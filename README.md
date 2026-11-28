@@ -1083,7 +1083,8 @@ importing the matching LizzieYzy Next settings.
   window is resized: their size is the smaller of 0.9 x the button's inner width divided by the
   length of the Java button text (2 for `|<`, `>|`, `<<`, `>>`; 1 for `<`, `>`; the length of the
   返回 / 涂鸦 text in the UI language, for example 2 in Chinese and 4 for English Back / Draw)
-  and half its inner height, about 51 px at the default size in Chinese.
+  and half its inner height, about 51 px at the default size in Chinese. The arrows are drawn to
+  fill that size, as Java's characters fill their font size.
 - 黑白胜率大字 (显示 > 黑白胜率大字, the item after 显示 > 自动播放(Ctrl+A); also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main
   window, showing Black's and White's win rates as large whole percents that add up to 100,

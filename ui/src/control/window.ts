@@ -4,7 +4,10 @@
 // (accessible name and tooltip) by what they do; 返回主分支 and 涂鸦 show their icon beside their
 // name, or above it when the two do not fit side by side. Every window resize sizes each button's
 // glyph as Java's setBtnFont sizes its font: min(0.9 x content width / Java text length,
-// 0.5 x content height), the icon's side and, on a named button, its name's font size.
+// 0.5 x content height), the icon's side and, on a named button, its name's font size. The icons
+// fill that side as Java's characters fill their font size: each set (the six arrows, the two
+// named buttons' icons) is drawn in a square frame fitted to its strokes instead of the shared
+// 16-unit grid with its margin, scaled uniformly and centred, the stroke kept at 1.5/16 of the frame.
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { icon, type IconName } from "../design/icons";
@@ -52,6 +55,23 @@ export function bootControlPanel(): void {
     return { b, symbol, label, text, name };
   });
   document.body.append(grid);
+
+  const ICON_STROKE = 1.5 / 16;
+  const frame = (symbols: SVGSVGElement[]) => {
+    const boxes = symbols.map((s) => s.getBBox());
+    const x0 = Math.min(...boxes.map((r) => r.x));
+    const y0 = Math.min(...boxes.map((r) => r.y));
+    const x1 = Math.max(...boxes.map((r) => r.x + r.width));
+    const y1 = Math.max(...boxes.map((r) => r.y + r.height));
+    // The geometry plus half a stroke on each side (round caps and joins) fills the frame.
+    const side = Math.max(x1 - x0, y1 - y0) / (1 - ICON_STROKE);
+    for (const s of symbols) {
+      s.setAttribute("viewBox", `${(x0 + x1 - side) / 2} ${(y0 + y1 - side) / 2} ${side} ${side}`);
+      s.style.strokeWidth = `${side * ICON_STROKE}`;
+    }
+  };
+  frame(buttons.filter((x) => x.name).map((x) => x.symbol));
+  frame(buttons.filter((x) => !x.name).map((x) => x.symbol));
 
   /** The button's content box (Java: size less the insets), as laid out. */
   const content = (b: HTMLElement) => {
