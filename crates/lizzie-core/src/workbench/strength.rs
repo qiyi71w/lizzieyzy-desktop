@@ -1024,33 +1024,31 @@ impl Workbench {
         }
     }
     /// What the count of analysed positions past the fingerprinted ones depends on: the document,
-    /// its content and which nodes have a result with visits (the store's coverage, which also
-    /// moves on with every record change).
+    /// its content and which of those positions have a result with visits (the coverage of the
+    /// store following them, which also moves on with every record change).
     fn strength_tail_key(&self) -> (u64, u64, u64) {
         (self.doc.id, self.doc.revision, self.store.coverage())
     }
     /// How many main-line positions from `node` on have analysis.
-    fn strength_analyzed_from(&self, mut node: Option<NodeId>) -> u32 {
+    fn strength_analyzed_from(&self, node: Option<NodeId>) -> u32 {
         let rec = &self.doc.record;
-        let mut analyzed = 0u32;
-        while let Some(id) = node {
-            analyzed += u32::from(self.store.get(rec, id).is_some_and(|a| a.visits > 0));
-            node = rec.main_child(id);
-        }
-        analyzed
+        std::iter::successors(node, |&id| rec.main_child(id)).map(|id| u32::from(self.store.has_visits(rec, id))).sum()
     }
     /// Counts the analysed positions past the fingerprinted ones again once what they depend on
-    /// changed, so that a view does not walk the rest of the main line for an unchanged count.
+    /// changed, so that a view does not walk the rest of the main line for an unchanged count;
+    /// the store follows those positions, so that results elsewhere leave the count standing.
     pub(super) fn refresh_strength_tail(&mut self) {
         let key = self.strength_tail_key();
         if self.strength.tail.is_some_and(|(counted, _)| counted == key) {
             return;
         }
+        let rec = &self.doc.record;
         let mut node = Some(ROOT);
         for _ in 0..FINGERPRINTED {
-            node = node.and_then(|id| self.doc.record.main_child(id));
+            node = node.and_then(|id| rec.main_child(id));
         }
-        self.strength.tail = Some((key, self.strength_analyzed_from(node)));
+        let analyzed = self.store.follow(rec, std::iter::successors(node, |&id| rec.main_child(id)));
+        self.strength.tail = Some((self.strength_tail_key(), analyzed));
     }
     /// StrengthDialogHost.analyzing: a whole-game analysis, an automatic quick analysis or a flash
     /// analysis is starting or running.

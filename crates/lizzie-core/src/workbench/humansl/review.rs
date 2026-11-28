@@ -9,6 +9,7 @@ use crate::humansl::assist::{Assist, CoachMarks};
 use crate::humansl::feedback::{self, MoveFeedback, PositionReview, Verdict};
 use serde_json::json;
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// The review of the player's position: about a second on a mid-range GPU, the time limit keeping
 /// slow engines to the same budget (`MoveReviewer.TURN_VISITS`, `TURN_TIME`).
@@ -26,8 +27,9 @@ pub(super) const VERDICT_WAIT: Duration = Duration::from_secs(4);
 
 #[derive(Default)]
 pub(super) struct Reviewer {
-    /// Finished reviews by position, with the position's stamp they were made for.
-    reviews: HashMap<NodeId, (u64, PositionReview)>,
+    /// Finished reviews by position, with the position's stamp they were made for; the turn's
+    /// review is the same one.
+    reviews: HashMap<NodeId, (u64, Arc<PositionReview>)>,
     tasks: VecDeque<Task>,
     running: Option<Running>,
     next: u64,
@@ -37,7 +39,7 @@ pub(super) struct Reviewer {
     summary: feedback::RatingSummary,
     /// The position the player is to move in, and its review once done.
     turn: Option<NodeId>,
-    turn_review: Option<PositionReview>,
+    turn_review: Option<Arc<PositionReview>>,
     /// The player's move being rated (the position after it).
     judging: Option<NodeId>,
     pub(super) assist: Assist,
@@ -80,7 +82,7 @@ impl Reviewer {
 
     /// The review of the position the player is to move in at `live`, once it is done.
     pub(super) fn turn_review_at(&self, live: NodeId) -> Option<&PositionReview> {
-        self.turn_review.as_ref().filter(|_| self.turn == Some(live))
+        self.turn_review.as_deref().filter(|_| self.turn == Some(live))
     }
 
     /// The rating of the player's move `move_number` when it is the latest and no move is being
@@ -93,7 +95,7 @@ impl Reviewer {
     /// 提示 at `live`, from the review of the position if the player is to move there and it is
     /// done (`CoachAssist.hint` with `currentReview`).
     pub(super) fn hint(&mut self, live: NodeId, size: crate::record::BoardSize) {
-        let review = self.turn_review.as_ref().filter(|_| self.turn == Some(live));
+        let review = self.turn_review.as_deref().filter(|_| self.turn == Some(live));
         self.assist.hint(review, size);
     }
 
@@ -166,7 +168,7 @@ impl Workbench {
     }
 
     /// The review of `node` made for its current meaning, if any.
-    fn human_sl_cached_review(&self, node: NodeId) -> Option<&PositionReview> {
+    fn human_sl_cached_review(&self, node: NodeId) -> Option<&Arc<PositionReview>> {
         let r = self.human_sl.session.as_ref()?.review.as_ref()?;
         let (stamp, review) = r.reviews.get(&node)?;
         (self.doc.record.contains(node) && self.doc.record.node(node).stamp == *stamp).then_some(review)
@@ -213,7 +215,7 @@ impl Workbench {
                         feedback::judge(number, vertex, first, None)
                     } else {
                         match self.human_sl_cached_review(after) {
-                            Some(second) => feedback::judge(number, vertex, first, Some(second)),
+                            Some(second) => feedback::judge(number, vertex, first, Some(second.as_ref())),
                             None => {
                                 self.human_sl_review_send(task, after, AFTER_VISITS, AFTER_SECONDS, now);
                                 continue;
@@ -274,8 +276,8 @@ impl Workbench {
         // The review is kept for the tasks to come; this one reads it back from there, as it was
         // made for the position's current meaning.
         let reviewed = review.is_some();
-        if let Some(found) = review {
-            r.reviews.insert(node, found);
+        if let Some((stamp, found)) = review {
+            r.reviews.insert(node, (stamp, Arc::new(found)));
         }
         match task {
             Task::Turn(turn) => {
@@ -292,7 +294,7 @@ impl Workbench {
                 true if node == before => r.tasks.push_front(task.clone()),
                 false if node == before => self.human_sl_judged(after, None, now),
                 _ => {
-                    let second = if reviewed { self.human_sl_cached_review(node) } else { None };
+                    let second = if reviewed { self.human_sl_cached_review(node).map(Arc::as_ref) } else { None };
                     let rating = self
                         .human_sl_cached_review(before)
                         .and_then(|first| feedback::judge(number, vertex, first, second));
@@ -305,7 +307,7 @@ impl Workbench {
 
     /// The review of the player's position `node` arrived: a hint asked for meanwhile is given
     /// (`onReviewChanged`, `reviewArrived`).
-    fn human_sl_turn_reviewed(&mut self, node: NodeId, review: Option<PositionReview>) {
+    fn human_sl_turn_reviewed(&mut self, node: NodeId, review: Option<Arc<PositionReview>>) {
         let size = self.doc.record.size;
         let Some(r) = self.human_sl.session.as_mut().and_then(|s| s.review.as_mut()) else {
             return;
@@ -314,7 +316,7 @@ impl Workbench {
             return;
         }
         r.turn_review = review;
-        let review = r.turn_review.as_ref();
+        let review = r.turn_review.as_deref();
         r.assist.review_arrived(review, size);
     }
 
