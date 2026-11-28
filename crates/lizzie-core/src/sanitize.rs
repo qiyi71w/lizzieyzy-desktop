@@ -105,9 +105,11 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
     ),
     after_joined: [
         // The assignment prefix is atomic: giving back a space after `=` would let the value
-        // start before an escaped quote the escaped-value rule already masked.
+        // start before an escaped quote the escaped-value rule already masked. A value the
+        // joined-value pass already masked ended at its argument boundary, so it is not extended
+        // to a comma in a later argument (`password=<redacted> -model a,b.bin`).
         Rule::new(
-            r#"(?i)(?:(?<![A-Za-z0-9_-])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["'])(?>(?:\\[\s\S])|[^"',\r\n])+(?=,)|(?<=,)((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["'])(?>(?:\\[\s\S])|[^"',\r\n])+(?=[,"']|$))"#,
+            r#"(?i)(?:(?<![A-Za-z0-9_-])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|<redacted>)(?>(?:\\[\s\S])|[^"',\r\n])+(?=,)|(?<=,)((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|<redacted>)(?>(?:\\[\s\S])|[^"',\r\n])+(?=[,"']|$))"#,
             "${1}${2}<redacted>",
         ),
         Rule::new(

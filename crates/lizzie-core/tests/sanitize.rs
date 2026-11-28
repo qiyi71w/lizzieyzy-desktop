@@ -536,6 +536,15 @@ fn an_unquoted_prefix_and_the_quoted_text_joined_to_it_are_masked_as_one_value()
             r#"password=PRE\"SEC RET\" -model \\wsl.localhost\Ubuntu\m.bin"#,
             r"password=<redacted> -model \\wsl.localhost\Ubuntu\m.bin",
         ),
+        // A later argument holding a comma is not part of the masked value.
+        (
+            r#"katago -override-config password=PRE"CANARY" -model a,b.bin"#,
+            "katago -override-config password=<redacted> -model a,b.bin",
+        ),
+        (
+            r#"katago -override-config "maxVisits=5, password=PRE"CANARY" -model a,b.bin""#,
+            r#"katago -override-config "maxVisits=5, password=<redacted> -model a,b.bin""#,
+        ),
         // A quote that closes the text around the assignment is not joined to the value.
         (
             r#"-override-config "maxVisits=5,password=SEC" -model m.bin"#,
