@@ -2019,7 +2019,9 @@ importing the matching LizzieYzy Next settings.
   never written to the settings files or logs. 讲解偏好 (level, style, terminology, pace, variations)
   only shape the prompt. 导入 Java 配置 migrates Java's AI commentary settings; a remembered Java API
   key is copied only when you tick it, and ChatGPT sign-ins are not migrated (sign in again).
-  Accounts and costs belong to your provider; nothing is sent until you start a commentary.
+  Accounts and costs belong to your provider; nothing is sent until you start a commentary. The
+  settings' fields and lists share one width; in a narrow AI 解说 window (a small work area) they
+  narrow to fit their rows, so none runs past the dialog.
 - 死活题 (分析 > 死活题, Shift+E, the top toolbar's 死活 button, function search): frames the
   current position for engine reading like Java's tsumego frame. The attacker (自动检测 picks the
   colour with more stones, Black on a tie, as Java's detection effectively does) walls in the

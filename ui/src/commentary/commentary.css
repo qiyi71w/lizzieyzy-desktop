@@ -490,9 +490,15 @@ body {
 }
 
 /* The pages' grouped rows (design/dialog.css): fields, the model combo and selects take one width,
-   so a group's controls start on one line. */
+   so a group's controls start on one line. In a narrow window the row text keeps its minimum
+   (min(10em, 35%) past the 16px gap, as in design/dialog.css) and the field narrows to the rest. */
+.ts-rows .ds-row-control:has(> :is(.ts-field, .ts-combo)) {
+  min-width: min(calc(var(--ds-size) * 18), 100% - min(10em, 35%) - 16px);
+}
 .ts-rows .ds-row-control > :is(.ts-field, .ts-combo) {
   width: calc(var(--ds-size) * 18);
+  min-width: 0;
+  max-width: 100%;
 }
 .ts-combo {
   position: relative;
