@@ -52,7 +52,7 @@ use lizzie_core::settings::{FramePlacement, Persisted, Storage, WindowPlacement}
 use lizzie_core::workbench::{OpenOrigin, PasteDecision, SaveJob, SavePlan, Workbench};
 use tauri::ipc::Channel;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -1775,6 +1775,27 @@ fn window_placement(window: &tauri::WebviewWindow, previous: Option<WindowPlacem
     })
 }
 
+/// The main window's configuration with the saved bounds, in logical pixels at the scale of the
+/// display the saved position is on (the primary display when it is on none).
+#[cfg(target_os = "windows")]
+fn restored_config(
+    app: &AppHandle,
+    config: &tauri::utils::config::WindowConfig,
+    p: WindowPlacement,
+) -> tauri::utils::config::WindowConfig {
+    let scale = app
+        .monitor_from_point(f64::from(p.x), f64::from(p.y))
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .map_or(1.0, |m| m.scale_factor());
+    tauri::utils::config::WindowConfig {
+        width: f64::from(p.width) / scale,
+        height: f64::from(p.height) / scale,
+        ..config.clone()
+    }
+}
+
 /// Window close and application Quit share the same save barrier, the exit automatic save and
 /// window persistence (`Lizzie.shutdown`: running saves first, then `saveAutoGame(1)`).
 /// Capture placement before the window is destroyed, not in the final RunEvent::Exit.
@@ -2379,12 +2400,21 @@ pub fn run() {
             // Windows and Linux the page's window bar is the title bar (title, window buttons,
             // move; Linux also resize), so the desktop's own decorations are left out. macOS keeps
             // its window buttons over the page's bar (titleBarStyle Overlay).
-            let main = WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
+            let config = &app.config().app.windows[0];
+            // Windows: the saved content size goes in at creation. Set on the built window, tao
+            // still measures the frame with the creation-time caption inset, and the content grows
+            // by the difference once the shadow inset applies (30 px at 96 DPI, every start).
+            #[cfg(target_os = "windows")]
+            let restored = placement.map(|p| restored_config(app.handle(), config, p));
+            #[cfg(target_os = "windows")]
+            let config = restored.as_ref().unwrap_or(config);
+            let main = WebviewWindowBuilder::from_config(app.handle(), config)?;
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             let main = main.decorations(false);
             let window = main.build()?;
             if let Some(p) = placement {
-                let _ = window.set_size(PhysicalSize::new(p.width, p.height));
+                #[cfg(not(target_os = "windows"))]
+                let _ = window.set_size(tauri::PhysicalSize::new(p.width, p.height));
                 let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
                 if p.maximized {
                     let _ = window.maximize();
