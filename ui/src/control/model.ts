@@ -20,8 +20,27 @@ export interface ControlReport {
   /** The window's content size. */
   width: number;
   height: number;
-  /** Each button's text, font size and centre in the window's client coordinates. */
-  buttons: { key: string; text: string; fontSize: number; x: number; y: number; width: number; height: number }[];
+  /** Each button as drawn, in the window's client coordinates: its text, centre and size, its
+   *  content box (size less padding and border), its icon's box and, on a named button, its
+   *  name's font size and box. */
+  buttons: {
+    key: string;
+    text: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    content: { width: number; height: number };
+    icon: Box;
+    label: (Box & { fontSize: number }) | null;
+  }[];
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export type ControlInput =

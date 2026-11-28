@@ -1078,7 +1078,12 @@ importing the matching LizzieYzy Next settings.
   510 x 470 centred on the main window, then keeps the place and size it was given; open when the
   application closes, it opens again at the next start. 重置界面位置 forgets its place. Its place
   and open state are this product's own and are not imported from LizzieYzy Next. Each button's
-  tooltip and accessible name say what it does (跳到第一手, 后退 5 手, …).
+  tooltip and accessible name say what it does (跳到第一手, 后退 5 手, …). As in Java, each
+  button's icon, and 返回's and 涂鸦's name beside or under it, scale with the button whenever the
+  window is resized: their size is the smaller of 0.9 x the button's inner width divided by the
+  length of the Java button text (2 for `|<`, `>|`, `<<`, `>>`; 1 for `<`, `>`; the length of the
+  返回 / 涂鸦 text in the UI language, for example 2 in Chinese and 4 for English Back / Draw)
+  and half its inner height, about 51 px at the default size in Chinese.
 - 黑白胜率大字 (显示 > 黑白胜率大字, the item after 显示 > 自动播放(Ctrl+A); also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main
   window, showing Black's and White's win rates as large whole percents that add up to 100,

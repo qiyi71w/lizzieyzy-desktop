@@ -1,7 +1,10 @@
 // 独立棋局控制面板 window (Controller.java): eight large buttons in a 4 x 2 grid filling the window.
 // Each press goes to the main window, which owns the record and runs the command. The browsing
 // buttons show the shared step icons, keep Java's arrow text as their unseen text and are named
-// (accessible name and tooltip) by what they do; 返回主分支 and 涂鸦 show their icon above their name.
+// (accessible name and tooltip) by what they do; 返回主分支 and 涂鸦 show their icon beside their
+// name, or above it when the two do not fit side by side. Every window resize sizes each button's
+// glyph as Java's setBtnFont sizes its font: min(0.9 x content width / Java text length,
+// 0.5 x content height), the icon's side and, on a named button, its name's font size.
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { icon, type IconName } from "../design/icons";
@@ -40,30 +43,56 @@ export function bootControlPanel(): void {
   const buttons = BUTTONS.map(([key, glyph, text, name]) => {
     const b = document.createElement("button");
     b.dataset.key = `control.${key}`;
+    const symbol = icon(glyph);
     const label = document.createElement("span");
     label.className = name ? "cp-unseen" : "cp-label";
-    b.append(icon(glyph), label);
+    b.append(symbol, label);
     b.onclick = () => send({ type: "button", button: key });
     grid.append(b);
-    return { b, label, text, name };
+    return { b, symbol, label, text, name };
   });
   document.body.append(grid);
 
+  /** The button's content box (Java: size less the insets), as laid out. */
+  const content = (b: HTMLElement) => {
+    const s = getComputedStyle(b);
+    return {
+      width: b.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight),
+      height: b.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom),
+    };
+  };
+  const fit = () => {
+    for (const { b, text } of buttons) {
+      const c = content(b);
+      const size = Math.max(0, Math.min((0.9 * c.width) / text().length, 0.5 * c.height));
+      b.style.setProperty("--cp-glyph", `${size}px`);
+    }
+  };
+
+  const tenth = (v: number) => Math.round(v * 10) / 10;
   let lastReport = "";
   const report = () => {
     const report = {
       width: window.innerWidth,
       height: window.innerHeight,
-      buttons: buttons.map(({ b }) => {
+      buttons: buttons.map(({ b, symbol, label, name }) => {
         const r = b.getBoundingClientRect();
+        const c = content(b);
+        const g = symbol.getBoundingClientRect();
+        const l = name ? null : label.getBoundingClientRect();
         return {
           key: b.dataset.key!,
           text: b.textContent ?? "",
-          fontSize: Math.round(parseFloat(getComputedStyle(b).fontSize)),
           x: Math.round(r.left + r.width / 2),
           y: Math.round(r.top + r.height / 2),
           width: Math.round(r.width),
           height: Math.round(r.height),
+          content: { width: tenth(c.width), height: tenth(c.height) },
+          icon: { x: tenth(g.left), y: tenth(g.top), width: tenth(g.width), height: tenth(g.height) },
+          label: l && {
+            fontSize: tenth(parseFloat(getComputedStyle(label).fontSize)),
+            x: tenth(l.left), y: tenth(l.top), width: tenth(l.width), height: tenth(l.height),
+          },
         };
       }),
     };
@@ -72,7 +101,11 @@ export function bootControlPanel(): void {
     lastReport = text;
     send({ type: "report", report });
   };
-  new ResizeObserver(report).observe(grid);
+  // Controller.componentResized: refit, then report the buttons as drawn.
+  new ResizeObserver(() => {
+    fit();
+    report();
+  }).observe(grid);
 
   const render = (p: ControlPayload) => {
     setLanguage(p.language);
@@ -80,6 +113,7 @@ export function bootControlPanel(): void {
       label.textContent = text();
       if (name) { b.setAttribute("aria-label", name()); b.title = name(); }
     }
+    fit();
     report();
   };
 

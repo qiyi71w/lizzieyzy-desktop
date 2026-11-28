@@ -1,5 +1,8 @@
 /* 独立棋局控制面板: eight base buttons scaled up, in a 4 x 2 grid that fills the window on
-   --ds-panel. Each shows its icon; 返回主分支 and 涂鸦 show their name under it. */
+   --ds-panel. Each shows its icon; 返回主分支 and 涂鸦 show their name beside it, or under it when
+   the two do not fit side by side. window.ts sets --cp-glyph on each button from its content box
+   (Java Controller.setBtnFont): the icon's side and the name's font size. The button keeps a 1px
+   padding inside its border, as Java's margin-less JButton keeps only its border's insets. */
 html,
 body {
   overflow: hidden;
@@ -16,18 +19,19 @@ body {
   padding: 12px;
 }
 #cp-grid button {
-  --menu-icon-size: 24px;
+  --menu-icon-size: var(--cp-glyph, 24px);
   min-width: 0;
   min-height: 0;
   height: auto;
   display: flex;
-  flex-direction: column;
+  flex-flow: row wrap;
   align-items: center;
+  align-content: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 12px;
+  /* No row gap: wrapped, the icon and the name (line height 1) take at most 2 x 0.5 x height. */
+  column-gap: calc(var(--cp-glyph, 24px) * 0.25);
+  padding: 1px;
   border-radius: var(--ds-radius-l);
-  font-size: var(--ds-size-l);
   white-space: normal;
   overflow: hidden;
 }
@@ -35,9 +39,9 @@ body {
   color: var(--ds-text-2);
 }
 .cp-label {
-  max-width: 100%;
-  text-align: center;
-  overflow-wrap: anywhere;
+  font-size: var(--cp-glyph, var(--ds-size-l));
+  line-height: 1;
+  white-space: nowrap;
 }
 /* Java's arrow text, kept for automation and screen readers, not drawn. */
 .cp-unseen {
