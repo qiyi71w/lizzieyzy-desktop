@@ -2238,8 +2238,10 @@ importing the matching LizzieYzy Next settings.
   in any text holding one, turning `\\server\share` into `\server\share`. Only a credential
   that escapes hid (`passw\u006frd=…`) is written in the decoded text, masked. A value between
   escaped quotes (`password=\"two words\"`, `-pw \"two words\"`) is masked up to the closing
-  escaped quote, and a percent-encoded assignment behind `\u0025` (`password\u0025\u0033d…`) is
-  found and masked; Java left part of these values visible.
+  escaped quote, an unquoted value goes on through quoted text joined to it as one launch
+  argument (`password=abc"two words"`, `password=abc\"two words\"`, masked whole up to the
+  next argument), and a percent-encoded assignment behind `\u0025` (`password\u0025\u0033d…`)
+  is found and masked; Java left part of these values visible.
 - Importing LizzieYzy Next settings: offered at the first start (no settings of this client
   yet) and in Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
@@ -2891,7 +2893,8 @@ channel when `LIZZIEYZY_TAURI_ACCEPTANCE_PORT` is set. It takes newline-delimite
 current view without consuming anything the UI receives, and `{"query": "ui"}` returns what the
 window shows (title, focus, open dialogs, status lines, tree scroll, last stone sound and the
 positions of visible controls). The `ui` report never carries what is typed or selected in a
-password field or a field marked `data-secret`, also while 显示密码 shows it as text. With the
+password field or a field marked `data-secret` (远程算力's 验证码 and 自建算力 link fields among
+them), also while 显示密码 shows a password as text. With the
 feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
 `<url>/<file name>` instead of the trusted source (digests and
 sizes stay pinned), for isolated download tests, and `LIZZIEYZY_TAURI_ZHIZI_BASE=<url>` sends

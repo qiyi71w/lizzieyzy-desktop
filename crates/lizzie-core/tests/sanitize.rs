@@ -504,3 +504,37 @@ fn values_between_escaped_quotes_or_behind_an_escaped_percent_are_masked_whole()
         ("-override-config 'password=',maxVisits=5", "-override-config 'password=<redacted>',maxVisits=5"),
     ]);
 }
+
+// Launch arguments join an unquoted prefix and the quoted text right after it into one value
+// (`password=PRE"two words"` is the single argument `password=PREtwo words`), as `-pw` already
+// reads it. Java masked only `PRE`.
+#[test]
+fn an_unquoted_prefix_and_the_quoted_text_joined_to_it_are_masked_as_one_value() {
+    assert_cases(&[
+        (r#"password=PRE"SEC RET" next"#, "password=<redacted> next"),
+        (r#"password=PRE\"SEC RET\" next"#, "password=<redacted> next"),
+        ("token: PRE'SEC RET' next", "token: <redacted> next"),
+        (r#"password=PRE"SEC RET"MID\"MORE TAIL\" next"#, "password=<redacted> next"),
+        (r#"password=PRE\"SEC\\\"RET TAIL\" next"#, "password=<redacted> next"),
+        (r#"password=PRE"SEC RET"#, "password=<redacted>"),
+        // The value still ends at the next setting or argument.
+        (r#"-override-config password=PRE"SEC,RET",maxVisits=5"#, "-override-config password=<redacted>,maxVisits=5"),
+        (
+            r#"password=PRE\"SEC RET\" -model \\wsl.localhost\Ubuntu\m.bin"#,
+            r"password=<redacted> -model \\wsl.localhost\Ubuntu\m.bin",
+        ),
+        // A quote that closes the text around the assignment is not joined to the value.
+        (
+            r#"-override-config "maxVisits=5,password=SEC" -model m.bin"#,
+            r#"-override-config "maxVisits=5,password=<redacted>" -model m.bin"#,
+        ),
+        (
+            r#"-override-config "maxVisits=5,password=SEC","rules=chinese""#,
+            r#"-override-config "maxVisits=5,password=<redacted>","rules=chinese""#,
+        ),
+        (
+            r#"{"command":"katago password=SEC","name":"A"}"#,
+            r#"{"command":"katago password=<redacted>","name":"A"}"#,
+        ),
+    ]);
+}

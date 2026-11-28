@@ -10,9 +10,11 @@
 //! so `\\server\share`, `\u0041` and `\"` stay as typed instead of being decoded.
 //!
 //! Also unlike Java, a value written between escaped quotes (`password=\"a b\"`,
-//! `-pw \"a b\"`) is masked up to the closing escaped quote, and `\u0025` decodes to
-//! `%` so a percent-encoded assignment hidden behind it is found. Java masked only
-//! the text before the first escape or space and left the rest of the value visible.
+//! `-pw \"a b\"`) is masked up to the closing escaped quote, an unquoted value goes on
+//! through quoted text joined to it the way a launch argument does (`password=a"b c"`,
+//! `password=a\"b c\"`), and `\u0025` decodes to `%` so a percent-encoded assignment
+//! hidden behind it is found. Java masked only the text before the first escape, quote
+//! or space and left the rest of the value visible.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -62,7 +64,7 @@ impl Rule {
 
 struct Patterns {
     command: Rule,
-    remaining: [Rule; 10],
+    remaining: [Rule; 11],
     escaped_value: Regex,
     credential_name: Regex,
     header_name: Regex,
@@ -102,6 +104,14 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
         Rule::new(
             r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(["'])(?>(?:\\[\s\S])|(?!\2)[\s\S])*(?:\2|$)"#,
             "${1}${2}<redacted>${2}",
+        ),
+        // An unquoted value joined to quoted text (`password=PRE"two words"`) is one launch
+        // argument through its last quoted part. A quote followed by a boundary or the end
+        // closes text around the assignment (`"a=1,password=x" -model m`) instead, as does one
+        // left by a rule above (`"password=<redacted>"`), so it is not joined.
+        Rule::new(
+            r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?>(?:\\(?!["'])|[^"'\s,;}&\\])+)(?:(?:(?=(?:\\)?["'](?![\s,;}&"']|\\["']|$))(?:"(?>(?:\\[\s\S])|[^"\\])*(?:"|$)|'(?>(?:\\[\s\S])|[^'\\])*(?:'|$)|{ESCAPED_QUOTED}))(?>(?:\\(?!["'])|[^"'\s,;}&\\])*))+"#,
+            "${1}<redacted>",
         ),
         Rule::new(
             r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?!\\["'])([^"'\s,;}&]+)"#,

@@ -123,11 +123,12 @@ function fieldRow(label: string, control: HTMLElement, input: HTMLInputElement):
   return row;
 }
 
-function textInput(key: string, placeholder: string, type: "text" | "password" = "text"): HTMLInputElement {
+/** `secret`: the value stays out of acceptance reports, including a password while 显示密码
+ *  shows it as text. */
+function textInput(key: string, placeholder: string, type: "text" | "password" = "text", secret = type === "password"): HTMLInputElement {
   const input = el("input", "rc-input");
   input.type = type;
-  // Stays secret in acceptance reports while 显示密码 shows it as text.
-  if (type === "password") input.dataset.secret = "";
+  if (secret) input.dataset.secret = "";
   input.placeholder = placeholder;
   input.dataset.key = key;
   input.autocomplete = "off";
@@ -230,7 +231,7 @@ function createCenter(initial: WorkbenchView): Center {
   const newPasswordRow = fieldRow(t("RemoteCompute.newPassword"), newPassword, newPassword);
   const confirmPassword = textInput("remote.confirmPassword", t("RemoteCompute.confirmPasswordPlaceholder"), "password");
   const confirmPasswordRow = fieldRow(t("RemoteCompute.confirmPassword"), confirmPassword, confirmPassword);
-  const code = textInput("remote.code", t("RemoteCompute.codePlaceholder"));
+  const code = textInput("remote.code", t("RemoteCompute.codePlaceholder"), "text", true);
   const sendCodeButton = button(t("RemoteCompute.sendCode"), "", "remote.sendCode", () => void sendCode());
   const codeControl = el("div", "rc-code");
   codeControl.append(code, sendCodeButton);
@@ -328,7 +329,7 @@ function createCenter(initial: WorkbenchView): Center {
 
   // ---- 自建算力 -------------------------------------------------------------------------------
   const customCard = el("div", "rc-section");
-  const link = textInput("remote.link", t("RemoteCompute.linkPlaceholder"));
+  const link = textInput("remote.link", t("RemoteCompute.linkPlaceholder"), "text", true);
   link.value = saved.customUrl;
   link.oninput = () => update();
   const importRow = el("div", "rc-import-row");
