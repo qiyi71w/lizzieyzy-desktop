@@ -190,8 +190,10 @@ importing the matching LizzieYzy Next settings.
   The saved size is the content area. On Linux it is the WebView content area, excluding GTK
   window decorations; on Windows the window is created with it, excluding the frame and shadow.
   Either way reopening does not enlarge the content area by the title bar or shadow dimensions.
-  On Windows, a window that was maximized at exit starts maximized and, when restored, returns to
-  the saved position and size, as in Java.
+  On Windows, once a position and size have been saved, a window that was maximized at exit
+  starts maximized and, when restored, returns to that saved position and size, as in Java. If
+  nothing has been saved yet (for example, the first run was closed while maximized), the next
+  start uses the default centred size.
   File > 强制退出 skips both the pending-save wait and window-placement capture; use normal
   close or Quit when a save must finish. Both exit paths end the whole application, including
   hidden tool windows such as 野狐棋谱 and 腾讯棋谱, and shut down the owned engines.
