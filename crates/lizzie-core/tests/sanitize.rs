@@ -517,6 +517,19 @@ fn an_unquoted_prefix_and_the_quoted_text_joined_to_it_are_masked_as_one_value()
         (r#"password=PRE"SEC RET"MID\"MORE TAIL\" next"#, "password=<redacted> next"),
         (r#"password=PRE\"SEC\\\"RET TAIL\" next"#, "password=<redacted> next"),
         (r#"password=PRE"SEC RET"#, "password=<redacted>"),
+        // Quoted text joined to the value may start with a space or hold a comma.
+        (r#"password=PRE" CANARY" next"#, "password=<redacted> next"),
+        ("password=PRE' CANARY' next", "password=<redacted> next"),
+        (r#"password=PRE\" CANARY\" next"#, "password=<redacted> next"),
+        (r"password=PRE\' CANARY\' next", "password=<redacted> next"),
+        (r#"password=PRE"CANARY, TAIL" next"#, "password=<redacted> next"),
+        ("password=PRE'CANARY, TAIL' next", "password=<redacted> next"),
+        (r#"password=PRE\"CANARY, TAIL\" next"#, "password=<redacted> next"),
+        (r"password=PRE\'CANARY, TAIL\' next", "password=<redacted> next"),
+        (
+            r#"{"command":"katago password=PRE\" CANARY\" next","name":"A"}"#,
+            r#"{"command":"katago password=<redacted> next","name":"A"}"#,
+        ),
         // The value still ends at the next setting or argument.
         (r#"-override-config password=PRE"SEC,RET",maxVisits=5"#, "-override-config password=<redacted>,maxVisits=5"),
         (
@@ -535,6 +548,11 @@ fn an_unquoted_prefix_and_the_quoted_text_joined_to_it_are_masked_as_one_value()
         (
             r#"{"command":"katago password=SEC","name":"A"}"#,
             r#"{"command":"katago password=<redacted>","name":"A"}"#,
+        ),
+        // A quote inside quoted text opened earlier does not start a joined part either.
+        (
+            r#"it's "password=SEC" -model m.bin"#,
+            r#"it's "password=<redacted>" -model m.bin"#,
         ),
     ]);
 }
