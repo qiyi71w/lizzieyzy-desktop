@@ -104,15 +104,15 @@ impl SignIn {
                     let values = match self.validate(&mut stream) {
                         Ok(values) => values,
                         Err(()) => {
-                            reply(&mut stream, 400);
+                            reply(stream, 400);
                             continue;
                         }
                     };
                     if self.cancel.load(Ordering::Acquire) || Instant::now() >= self.deadline {
-                        reply(&mut stream, 409);
+                        reply(stream, 409);
                         return Err(CommentaryFailure::cancelled());
                     }
-                    reply(&mut stream, 200);
+                    reply(stream, 200);
                     // Invalid callbacks remain 400 even after a valid one was consumed.
                     let finished = AtomicBool::new(false);
                     return std::thread::scope(|scope| {
@@ -120,7 +120,7 @@ impl SignIn {
                             while !finished.load(Ordering::Acquire) && !self.cancel.load(Ordering::Acquire) {
                                 if let Ok((mut stream, _)) = self.listener.accept() {
                                     let status = if self.validate(&mut stream).is_ok() { 409 } else { 400 };
-                                    reply(&mut stream, status);
+                                    reply(stream, status);
                                 }
                                 std::thread::sleep(Duration::from_millis(20));
                             }
@@ -274,10 +274,11 @@ impl SignIn {
 const DRAIN_TIME: Duration = Duration::from_millis(250);
 const DRAIN_BYTES: usize = 64 * 1024;
 
-/// Answers the callback, then closes the write side and reads what is left of the browser's
-/// request: a socket closed with unread bytes is reset, and the reset can discard the reply before
-/// the browser reads it.
-fn reply(stream: &mut TcpStream, status: u16) {
+/// Answers the callback and closes the write side, then drains what is left of the browser's
+/// request on a thread of its own: a socket closed with unread bytes is reset, and the reset can
+/// discard the reply before the browser reads it, while a browser that keeps its side open must
+/// not hold up the sign-in or the next callback.
+fn reply(mut stream: TcpStream, status: u16) {
     let body = if status == 200 {
         "Return to LizzieYzy Tauri to finish connecting ChatGPT."
     } else {
@@ -290,6 +291,11 @@ fn reply(stream: &mut TcpStream, status: u16) {
     };
     let _ = write!(stream, "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
     let _ = stream.shutdown(Shutdown::Write);
+    std::thread::spawn(move || drain(&mut stream));
+}
+
+/// Reads and discards the rest of the browser's request, within `DRAIN_TIME` and `DRAIN_BYTES`.
+fn drain(stream: &mut TcpStream) {
     let deadline = Instant::now() + DRAIN_TIME;
     let mut buffer = [0; 4096];
     let mut drained = 0;
@@ -298,7 +304,8 @@ fn reply(stream: &mut TcpStream, status: u16) {
         if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
             break;
         }
-        match stream.read(&mut buffer) {
+        let room = buffer.len().min(DRAIN_BYTES - drained);
+        match stream.read(&mut buffer[..room]) {
             Ok(0) | Err(_) => break,
             Ok(read) => drained += read,
         }
@@ -348,10 +355,9 @@ mod tests {
         SignIn::new(context, cancel).unwrap()
     }
 
-    /// Sends a complete browser request for `target` (request line, headers, blank line), reads
-    /// the reply to the end of the stream, and returns its status and body. A read error such as
-    /// a reset, or a body that disagrees with its `Content-Length`, is returned as the error.
-    fn exchange(port: u16, target: &str) -> Result<(u16, String), String> {
+    /// Sends a complete browser request for `target` (request line, headers, blank line) and
+    /// returns the connection, still open in both directions.
+    fn send(port: u16, target: &str) -> Result<TcpStream, String> {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("connect: {e}"))?;
         stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let request = format!(
@@ -364,6 +370,13 @@ mod tests {
         stream
             .write_all(request.as_bytes())
             .map_err(|e| format!("write: {e}"))?;
+        Ok(stream)
+    }
+
+    /// Reads the reply on `stream` to the end of the stream and returns its status and body. A
+    /// read error such as a reset, or a body that disagrees with its `Content-Length`, is returned
+    /// as the error.
+    fn receive(stream: &mut TcpStream) -> Result<(u16, String), String> {
         let mut reply = Vec::new();
         stream
             .read_to_end(&mut reply)
@@ -386,6 +399,158 @@ mod tests {
             return Err(format!("body of {} bytes, Content-Length {length}", body.len()));
         }
         Ok((status, body.to_owned()))
+    }
+
+    /// A browser's whole exchange: `send`, `receive`, close.
+    fn exchange(port: u16, target: &str) -> Result<(u16, String), String> {
+        receive(&mut send(port, target)?)
+    }
+
+    const EXPIRED: &str = "This sign-in callback is invalid or has expired.";
+    const FINISH: &str = "Return to LizzieYzy Tauri to finish connecting ChatGPT.";
+    /// Well inside the drain's time cap: a sign-in step that waits for a drain takes longer.
+    const PROMPT: Duration = Duration::from_millis(200);
+
+    #[test]
+    fn a_browser_that_keeps_its_connection_open_after_the_200_does_not_hold_up_the_sign_in() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signin = fixture(cancel.clone());
+        let port = signin.listener.local_addr().unwrap().port();
+        let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
+        let (completed, completion) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let server = scope.spawn(|| {
+                let (completed, released) = (completed, released);
+                signin.serve(|values| {
+                    completed.send(values).unwrap();
+                    let _ = released.recv_timeout(Duration::from_secs(10));
+                    Ok(())
+                })
+            });
+            let _stop = Cancel(&cancel);
+            // The browser reads the whole page but keeps its side of the connection open.
+            let mut held = send(port, &valid).unwrap();
+            let accepted = receive(&mut held);
+            let values = completion.recv_timeout(PROMPT);
+            let conflict = exchange(port, &valid);
+            assert_eq!(
+                [accepted, conflict],
+                [Ok((200, FINISH.into())), Ok((409, EXPIRED.into()))]
+            );
+            let values = values.expect("the sign-in waited for the browser to close its connection");
+            assert_eq!(values.get("code").map(String::as_str), Some("fixture-code"));
+            release.send(()).unwrap();
+            assert!(server.join().unwrap().is_ok());
+            assert!(completion.try_recv().is_err(), "the sign-in completes once");
+            drop(held);
+        });
+    }
+
+    #[test]
+    fn a_callback_just_before_the_deadline_completes_while_the_browser_keeps_its_connection_open() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut signin = fixture(cancel.clone());
+        signin.deadline = Instant::now() + PROMPT;
+        let deadline = signin.deadline;
+        let port = signin.listener.local_addr().unwrap().port();
+        let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
+        let (completed, completion) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let server = scope.spawn(|| {
+                let completed = completed;
+                signin.serve(|_| {
+                    completed.send(Instant::now()).unwrap();
+                    Ok(())
+                })
+            });
+            let _stop = Cancel(&cancel);
+            let mut held = send(port, &valid).unwrap();
+            assert_eq!(receive(&mut held), Ok((200, FINISH.into())));
+            assert!(server.join().unwrap().is_ok());
+            // `complete` gives up once the deadline has passed, so it must start before then.
+            let started = completion.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(
+                started < deadline,
+                "the sign-in started {:?} after its deadline",
+                started - deadline
+            );
+            assert!(completion.try_recv().is_err(), "the sign-in completes once");
+            drop(held);
+        });
+    }
+
+    #[test]
+    fn cancelling_while_a_callback_arrives_ends_the_sign_in_while_the_browser_keeps_its_connection_open() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signin = fixture(cancel.clone());
+        let port = signin.listener.local_addr().unwrap().port();
+        let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
+        let (completed, completion) = mpsc::channel();
+        let (ended, end) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let completed = completed;
+                ended
+                    .send(signin.serve(|values| {
+                        completed.send(values).unwrap();
+                        Ok(())
+                    }))
+                    .unwrap();
+            });
+            let _stop = Cancel(&cancel);
+            // The sign-in is cancelled while the callback's request line is arriving.
+            let mut held = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            held.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (head, tail) = valid.split_at(valid.len() / 2);
+            held.write_all(format!("GET {head}").as_bytes()).unwrap();
+            sleep(Duration::from_millis(100));
+            cancel.store(true, Ordering::Release);
+            held.write_all(format!("{tail} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
+                .unwrap();
+            assert_eq!(receive(&mut held), Ok((400, EXPIRED.into())));
+            let result = end
+                .recv_timeout(PROMPT)
+                .expect("the sign-in waited for the browser to close its connection");
+            assert_eq!(result.map_err(|failure| failure.cancelled), Err(true));
+            assert!(completion.try_recv().is_err(), "a cancelled sign-in does not complete");
+            drop(held);
+        });
+    }
+
+    #[test]
+    fn the_drain_after_a_reply_reads_no_more_than_its_byte_cap() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let total = DRAIN_BYTES + 16 * 1024;
+        let (written, all_written) = mpsc::channel();
+        let (finish, finished) = mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let mut browser = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                // A short first piece puts the drain's reads off any 4 KiB boundary.
+                browser.write_all(b"abc").unwrap();
+                sleep(Duration::from_millis(30));
+                browser.write_all(&vec![b'x'; total - 3]).unwrap();
+                written.send(()).unwrap();
+                let _ = finished.recv_timeout(Duration::from_secs(5));
+            });
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_nonblocking(false).unwrap();
+            sleep(Duration::from_millis(10));
+            drain(&mut stream);
+            all_written.recv_timeout(Duration::from_secs(5)).unwrap();
+            // What the drain left unread is still waiting on the socket.
+            stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+            let mut left = 0;
+            let mut buffer = [0; 4096];
+            while let Ok(read @ 1..) = stream.read(&mut buffer) {
+                left += read;
+            }
+            finish.send(()).unwrap();
+            let drained = total - left;
+            assert!(drained <= DRAIN_BYTES, "drained {drained} bytes, cap {DRAIN_BYTES}");
+        });
     }
 
     #[test]
