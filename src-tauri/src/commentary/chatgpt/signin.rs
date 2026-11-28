@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -269,6 +269,14 @@ impl SignIn {
         sessions.accept(&self.context, client, identity, &tokens)
     }
 }
+/// The drain after a reply ends at the browser's close, after this long in all, or after this
+/// many bytes, whichever comes first.
+const DRAIN_TIME: Duration = Duration::from_millis(250);
+const DRAIN_BYTES: usize = 64 * 1024;
+
+/// Answers the callback, then closes the write side and reads what is left of the browser's
+/// request: a socket closed with unread bytes is reset, and the reset can discard the reply before
+/// the browser reads it.
 fn reply(stream: &mut TcpStream, status: u16) {
     let body = if status == 200 {
         "Return to LizzieYzy Tauri to finish connecting ChatGPT."
@@ -281,6 +289,20 @@ fn reply(stream: &mut TcpStream, status: u16) {
         _ => "Conflict",
     };
     let _ = write!(stream, "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+    let _ = stream.shutdown(Shutdown::Write);
+    let deadline = Instant::now() + DRAIN_TIME;
+    let mut buffer = [0; 4096];
+    let mut drained = 0;
+    while drained < DRAIN_BYTES {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            break;
+        }
+        match stream.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => drained += read,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -290,8 +312,8 @@ mod tests {
     use std::thread::sleep;
 
     /// Sends `parts` to the callback port, pausing `pause` before each, and returns the reply's
-    /// status code (0 without one). The parts end with the request line: the callback reads no
-    /// further, and bytes left unread when it closes would reset the connection under its reply.
+    /// status code (0 without one). The parts end with the request line, which is all the
+    /// callback needs before it answers.
     fn request(port: u16, pause: Duration, parts: &[&str]) -> u16 {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -299,7 +321,7 @@ mod tests {
             sleep(pause);
             let _ = stream.write_all(part.as_bytes());
         }
-        // The status line only: the sign-in keeps the accepted connection until it completes.
+        // The status line is enough here; `exchange` checks a whole reply and its close.
         let mut status = String::new();
         let _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(stream), &mut status);
         status.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or(0)
@@ -314,9 +336,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_callback_whose_request_arrives_late_and_in_pieces_completes_the_sign_in() {
-        let cancel = Arc::new(AtomicBool::new(false));
+    fn fixture(cancel: Arc<AtomicBool>) -> SignIn {
         let context = SignInContext {
             profile: None,
             client: "dynamic_agent_client".into(),
@@ -325,7 +345,93 @@ mod tests {
             revision: 0,
             reconsent: false,
         };
-        let signin = SignIn::new(context, cancel.clone()).unwrap();
+        SignIn::new(context, cancel).unwrap()
+    }
+
+    /// Sends a complete browser request for `target` (request line, headers, blank line), reads
+    /// the reply to the end of the stream, and returns its status and body. A read error such as
+    /// a reset, or a body that disagrees with its `Content-Length`, is returned as the error.
+    fn exchange(port: u16, target: &str) -> Result<(u16, String), String> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("connect: {e}"))?;
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let request = format!(
+            "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\
+             User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\r\n\
+             Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\n\
+             Accept-Encoding: gzip, deflate, br\r\nAccept-Language: en-US,en;q=0.9\r\n\
+             Sec-Fetch-Dest: document\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Site: cross-site\r\n\r\n"
+        );
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|e| format!("write: {e}"))?;
+        let mut reply = Vec::new();
+        stream
+            .read_to_end(&mut reply)
+            .map_err(|e| format!("read after {} bytes: {e}", reply.len()))?;
+        let reply = String::from_utf8(reply).map_err(|e| e.to_string())?;
+        let (head, body) = reply
+            .split_once("\r\n\r\n")
+            .ok_or_else(|| format!("no header end: {reply:?}"))?;
+        let status = head
+            .split(' ')
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .ok_or_else(|| format!("no status: {head:?}"))?;
+        let length: usize = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| format!("no Content-Length: {head:?}"))?;
+        if body.len() != length {
+            return Err(format!("body of {} bytes, Content-Length {length}", body.len()));
+        }
+        Ok((status, body.to_owned()))
+    }
+
+    #[test]
+    fn a_complete_browser_request_receives_its_whole_reply_before_a_clean_close() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signin = fixture(cancel.clone());
+        let port = signin.listener.local_addr().unwrap().port();
+        let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
+        let (completed, completion) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let server = scope.spawn(|| {
+                let (completed, released) = (completed, released);
+                signin.serve(|values| {
+                    completed.send(values).unwrap();
+                    let _ = released.recv_timeout(Duration::from_secs(10));
+                    Ok(())
+                })
+            });
+            let _stop = Cancel(&cancel);
+            let invalid = exchange(port, "/auth/elsewhere");
+            let accepted = exchange(port, &valid);
+            let values = completion.recv_timeout(Duration::from_secs(5)).unwrap();
+            // While the sign-in completes, the same callback again is a conflict.
+            let conflict = exchange(port, &valid);
+            let expired = "This sign-in callback is invalid or has expired.";
+            let finish = "Return to LizzieYzy Tauri to finish connecting ChatGPT.";
+            assert_eq!(
+                [invalid, accepted, conflict],
+                [
+                    Ok((400, expired.into())),
+                    Ok((200, finish.into())),
+                    Ok((409, expired.into()))
+                ]
+            );
+            assert_eq!(values.get("code").map(String::as_str), Some("fixture-code"));
+            release.send(()).unwrap();
+            assert!(server.join().unwrap().is_ok());
+            assert!(completion.try_recv().is_err(), "the sign-in completes once");
+        });
+    }
+
+    #[test]
+    fn a_callback_whose_request_arrives_late_and_in_pieces_completes_the_sign_in() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signin = fixture(cancel.clone());
         let port = signin.listener.local_addr().unwrap().port();
         let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
         let (completed, completion) = mpsc::channel();
