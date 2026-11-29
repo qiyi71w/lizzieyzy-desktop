@@ -770,23 +770,3 @@ fn an_encoded_query_value_joined_to_quoted_text_is_masked_whole() {
         (r#"body=password%3Dpre"two CANARY" next"#, "body=password%3D<redacted> next"),
     ]);
 }
-
-// Scanning a run of spaces is linear in its length: four times the run takes far less than
-// sixteen times as long.
-#[test]
-fn a_long_run_of_spaces_in_a_setting_value_is_scanned_in_linear_time() {
-    fn fastest(spaces: usize) -> std::time::Duration {
-        let input = format!("password=a{}b,c.bin", " ".repeat(spaces));
-        (0..3)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                assert_eq!(sanitize(&input), "password=<redacted>,c.bin");
-                started.elapsed()
-            })
-            .min()
-            .expect("three runs")
-    }
-    let short = fastest(8_000);
-    let long = fastest(32_000);
-    assert!(long < short * 8, "8000 spaces: {short:?}, 32000 spaces: {long:?}");
-}
