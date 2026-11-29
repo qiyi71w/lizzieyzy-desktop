@@ -2252,9 +2252,14 @@ importing the matching LizzieYzy Next settings.
   that escapes hid (`passw\u006frd=…`) is written in the decoded text, masked. A value between
   escaped quotes (`password=\"two words\"`, `-pw \"two words\"`) is masked up to the closing
   escaped quote, an unquoted value goes on through quoted text joined to it as one launch
-  argument (`password=abc"two words"`, `password=abc\"two words\"`, masked whole up to the
-  next argument), and a percent-encoded assignment behind `\u0025` (`password\u0025\u0033d…`)
-  is found and masked; Java left part of these values visible.
+  argument (`password=abc"two words"`, `password=abc\"two words\"`, `password%3Dabc"two words"`,
+  masked whole up to the next argument), and a percent-encoded assignment behind `\u0025`
+  (`password\u0025\u0033d…`) is found and masked; Java left part of these values visible. A
+  setting in a comma-separated list (`-override-config "maxVisits=5,password=two words,rules=chinese"`)
+  is masked up to the next setting, but not past an escaped quote that closes the list
+  (`\"maxVisits=5,password=…\" -model m.bin`) or, outside quotes, past the space that ends its
+  argument (`password=abc -model a,b.bin` keeps `-model a,b.bin`); Java masked on to the next
+  comma. A value that itself reads `<redacted>` is masked like any other.
 - Importing LizzieYzy Next settings: offered at the first start (no settings of this client
   yet) and in Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared

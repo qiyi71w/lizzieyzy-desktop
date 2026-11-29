@@ -12,9 +12,13 @@
 //! Also unlike Java, a value written between escaped quotes (`password=\"a b\"`,
 //! `-pw \"a b\"`) is masked up to the closing escaped quote, an unquoted value goes on
 //! through quoted text joined to it the way a launch argument does (`password=a"b c"`,
-//! `password=a\" b, c\"`), and `\u0025` decodes to `%` so a percent-encoded assignment
-//! hidden behind it is found. Java masked only the text before the first escape, quote
-//! or space and left the rest of the value visible.
+//! `password=a\" b, c\"`, `password%3Da"b c"`), and `\u0025` decodes to `%` so a
+//! percent-encoded assignment hidden behind it is found. Java masked only the text before
+//! the first escape, quote or space and left the rest of the value visible. A setting in a
+//! comma-separated list (`maxVisits=5,password=a b,rules=chinese`) is masked up to the next
+//! setting, but not past an escaped quote that closes it or, outside quoted text, past the
+//! space that ends its launch argument (`password=a -model x,y.bin`), where Java masked on to
+//! the next comma.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -23,6 +27,10 @@ use fancy_regex::Regex;
 
 pub const FAILURE_MARKER: &str = "[redaction-failed]";
 const REDACTED: &str = "<redacted>";
+// Masking passes write this Unicode noncharacter in place of a value and `sanitize` turns it into
+// `REDACTED` once all passes ran, so a pass can tell a value an earlier pass masked from raw text
+// that reads `<redacted>`. Input holding it has it replaced by U+FFFD first.
+const MASK: &str = "\u{FDD0}";
 const MAX_CANONICALIZATION_PASSES: usize = 16;
 const MAX_PERCENT_ENCODING_LAYERS: usize = 4;
 const MAX_PERCENT_ENCODING_SCAN_LAYERS: usize = 64;
@@ -39,21 +47,21 @@ const ESCAPED_SINGLE_CHARS: &str = r#"(?>\\\\\\\\|\\\\\\["']|\\\\|(?!\\')[\s\S])
 
 struct Rule {
     pattern: Regex,
-    replacement: &'static str,
+    replacement: String,
 }
 
 impl Rule {
-    fn new(pattern: &str, replacement: &'static str) -> Self {
+    fn new(pattern: &str, replacement: &str) -> Self {
         Self {
             pattern: compile(pattern),
-            replacement,
+            replacement: replacement.replace("{MASK}", MASK),
         }
     }
 
     fn apply(&self, safe: &mut Cow<'_, str>) -> Result<(), ()> {
         // Unlike replace_all, try_replacen reports backtracking-limit failures.
         // Capture expansion preserves literal replacement metacharacters in input.
-        match self.pattern.try_replacen(safe.as_ref(), 0, self.replacement) {
+        match self.pattern.try_replacen(safe.as_ref(), 0, self.replacement.as_str()) {
             Ok(Cow::Owned(replaced)) => *safe = Cow::Owned(replaced),
             Ok(Cow::Borrowed(_)) => {}
             Err(_) => return Err(()),
@@ -64,9 +72,10 @@ impl Rule {
 
 struct Patterns {
     command: Rule,
-    before_joined: [Rule; 3],
+    before_joined: [Rule; 4],
     joined_value: Regex,
-    after_joined: [Rule; 7],
+    comma_setting: Regex,
+    after_settings: [Rule; 6],
     escaped_value: Regex,
     credential_name: Regex,
     header_name: Regex,
@@ -75,27 +84,35 @@ struct Patterns {
 static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
     command: Rule::new(
         r#"(?i)((?<![A-Za-z0-9_-])["']?(?:--?|/){NAME}["']?\s+)(?>(?:"(?>(?:\\[\s\S])|[^"\\])*(?:"|$))|(?:'(?>(?:\\[\s\S])|[^'\\])*(?:'|$))|{ESCAPED_QUOTED}|\\[\s\S]|[^ "'\\])+"#,
-        "${1}<redacted>",
+        "${1}{MASK}",
     ),
     before_joined: [
         Rule::new(
             r#"(?i)(?<![A-Za-z0-9_-])(["']?{HEADER}["']?\s*(?:[:=]\s*|\s+))[^\r\n]*"#,
-            "${1}<redacted>",
+            "${1}{MASK}",
         ),
         // A whole assignment inside quotes. A value between escaped quotes that close before the
         // outer quote is left to the next rule, which keeps a comma inside them; one that does
         // not close there runs to the outer quote. An empty value is one only where the outer
-        // quote ends the word: in `"password="<redacted>"` that quote opens the masked value.
+        // quote ends the word: in `"password="` and a masked value, that quote opens the value.
         Rule::new(
-            r#"(?i)(?<![A-Za-z0-9_-])(["'])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\"(?>\\\\\\\\|\\\\\\["']|\\\\|(?!\\"|\1)[\s\S])*\\"|\\'(?>\\\\\\\\|\\\\\\["']|\\\\|(?!\\'|\1)[\s\S])*\\')(?:\\["'](?>(?:\\[\s\S])|(?!\1)[^\r\n])*|(?>(?:\\[\s\S])|(?!\1)[^,\r\n])+|(?=\1(?:[\s,]|$)))(\1|,|$)"#,
-            "${1}${2}<redacted>${3}",
+            r#"(?i)(?<![A-Za-z0-9_\\-])(["'])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\"(?>\\\\\\\\|\\\\\\["']|\\\\|(?!\\"|\1)[\s\S])*\\"|\\'(?>\\\\\\\\|\\\\\\["']|\\\\|(?!\\'|\1)[\s\S])*\\')(?:\\["'](?>(?:\\[\s\S])|(?!\1)[^\r\n])*|(?>(?:\\[\s\S])|(?!\1)[^,\r\n])+|(?=\1(?:[\s,]|$)))(\1|,|$)"#,
+            "${1}${2}{MASK}${3}",
+        ),
+        // A whole assignment inside escaped quotes (`\"password=two words\" -model m`), up to the
+        // next setting or the closing escaped quote where that ends the argument. A value holding
+        // quotes, or text joined to the closing quote, leaves the value's end unclear, so such a
+        // value is masked through the end of the line.
+        Rule::new(
+            r#"(?i)(?<!\\)(\\["'])((?:--?|/)?{NAME}(?>\s*=\s*))(?:(?>(?:\\(?!["'])[\s\S]|[^"'\\,\r\n])+)(?=\1(?:[\s,;}&]|$)|,|$)|[^\r\n]+)"#,
+            "${1}${2}{MASK}",
         ),
         // Before the rules that read `\"` as one escaped character of a longer value: they would
         // end it at a comma or a space inside the quotes. They leave values opened by `\"` or
         // `\'` to this one, also once it has masked them.
         Rule::new(
             r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?:(\\"){ESCAPED_DOUBLE}|(\\'){ESCAPED_SINGLE})"#,
-            "${1}${2}${3}<redacted>${2}${3}",
+            "${1}${2}${3}{MASK}${2}${3}",
         ),
     ],
     // An unquoted value directly followed by a quote, where `redact_joined_values` decides
@@ -103,30 +120,32 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
     joined_value: compile(
         r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?>(?:\\(?!["'])|[^"'\s,;}&\\])+)(?=\\?["'])"#,
     ),
-    after_joined: [
-        // The assignment prefix is atomic: giving back a space after `=` would let the value
-        // start before an escaped quote the escaped-value rule already masked. A value the
-        // joined-value pass already masked ended at its argument boundary, so it is not extended
-        // to a comma in a later argument (`password=<redacted> -model a,b.bin`).
-        Rule::new(
-            r#"(?i)(?:(?<![A-Za-z0-9_-])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|<redacted>)(?>(?:\\[\s\S])|[^"',\r\n])+(?=,)|(?<=,)((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|<redacted>)(?>(?:\\[\s\S])|[^"',\r\n])+(?=[,"']|$))"#,
-            "${1}${2}<redacted>",
-        ),
+    // A credential setting in a comma-separated list, up to the next setting or, after a comma,
+    // also a quote or the end; `redact_comma_settings` decides where its argument ends. A setting
+    // after a comma is read first and stops at an escaped quote, which closes the list around it
+    // (`\"maxVisits=5,password=x\" -model m`). The assignment prefix is atomic: giving back a
+    // space after `=` would let the value start before an escaped quote the escaped-value rule
+    // already masked. A value an earlier pass masked ended at its argument boundary, so it is not
+    // extended to a comma in a later argument.
+    comma_setting: compile(
+        r#"(?i)(?:(?<=,)((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|{MASK})(?>\\(?!["'])[\s\S]|(?!\\["'])[^"',\r\n])+(?=[,"']|\\["']|$)|(?<![A-Za-z0-9_-])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|{MASK})(?>(?:\\[\s\S])|[^"',\r\n])+(?=,))"#,
+    ),
+    after_settings: [
         Rule::new(
             r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(["'])(?>(?:\\[\s\S])|(?!\2)[\s\S])*(?:\2|$)"#,
-            "${1}${2}<redacted>${2}",
+            "${1}${2}{MASK}${2}",
         ),
         Rule::new(
-            r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?!\\["'])([^"'\s,;}&]+)"#,
-            "${1}<redacted>",
+            r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?!\\["'])((?>\\(?!["'])|[^"'\s,;}&\\])+)"#,
+            "${1}{MASK}",
         ),
         Rule::new(
             r"(?i)([?&](?:token|key|secret|password|(?:x[-_]?)?api[-_]?key|(?:x[-_]?)?access[-_]?token|refresh[-_]?token|client[-_]?secret)=)[^&\s]+",
-            "${1}<redacted>",
+            "${1}{MASK}",
         ),
-        Rule::new(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s]+@", "${1}<redacted>@"),
-        Rule::new(r#"(?i)(?<![A-Za-z0-9_-])(bearer\s+)[^\s,;"'<>}\]]+"#, "${1}<redacted>"),
-        Rule::new(r"(?i)(?<![A-Za-z0-9_-])(basic\s+)[A-Za-z0-9+/=_-]+", "${1}<redacted>"),
+        Rule::new(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s]+@", "${1}{MASK}@"),
+        Rule::new(r#"(?i)(?<![A-Za-z0-9_-])(bearer\s+)[^\s,;"'<>}\]]+"#, "${1}{MASK}"),
+        Rule::new(r"(?i)(?<![A-Za-z0-9_-])(basic\s+)[A-Za-z0-9+/=_-]+", "${1}{MASK}"),
     ],
     escaped_value: compile(r"^{ESCAPED_QUOTED}"),
     credential_name: compile(r"(?i)^{NAME}$"),
@@ -142,6 +161,7 @@ fn compile(pattern: &str) -> Regex {
         .replace("{ESCAPED_SINGLE_CHARS}", ESCAPED_SINGLE_CHARS)
         .replace("{NAME}", CREDENTIAL_NAME)
         .replace("{HEADER}", HEADER_NAME)
+        .replace("{MASK}", MASK)
         .replace(r"[\s\S]", "(?s:.)");
     // Java Pattern's default \s is ASCII, whereas Rust's default is Unicode.
     // Expand it differently inside/outside character classes, without changing
@@ -177,12 +197,18 @@ fn compile(pattern: &str) -> Regex {
 /// Empty input remains empty. Encoded structural syntax is canonicalized only
 /// after masking, and the canonical form is returned only when masking it found a
 /// credential the written form hid; unsafe scan depth or regex evaluation returns
-/// [`FAILURE_MARKER`].
+/// [`FAILURE_MARKER`]. The noncharacter U+FDD0, which the sanitizer uses internally,
+/// is returned as U+FFFD.
 pub fn sanitize(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let mut written = Cow::Borrowed(text);
+    let text = if text.contains(MASK) {
+        Cow::Owned(text.replace(MASK, "\u{FFFD}"))
+    } else {
+        Cow::Borrowed(text)
+    };
+    let mut written = Cow::Borrowed(text.as_ref());
     if sanitize_canonical(&mut written).is_err() {
         return FAILURE_MARKER.to_owned();
     }
@@ -212,10 +238,15 @@ pub fn sanitize(text: &str) -> String {
     }
     // Without a hidden credential the canonical text holds the same secrets as the
     // written one, so the written form, already masked, is as safe.
-    if hidden_credential {
+    let safe = if hidden_credential {
         safe.into_owned()
     } else {
         written.into_owned()
+    };
+    if safe.contains(MASK) {
+        safe.replace(MASK, REDACTED)
+    } else {
+        safe
     }
 }
 
@@ -230,7 +261,10 @@ fn sanitize_canonical(safe: &mut Cow<'_, str>) -> Result<(), ()> {
     if let Some(redacted) = redact_joined_values(safe)? {
         *safe = Cow::Owned(redacted);
     }
-    for rule in &PATTERNS.after_joined {
+    if let Some(redacted) = redact_comma_settings(safe)? {
+        *safe = Cow::Owned(redacted);
+    }
+    for rule in &PATTERNS.after_settings {
         rule.apply(safe)?;
     }
     Ok(())
@@ -248,13 +282,13 @@ fn redact_joined_values(text: &str) -> Result<Option<String>, ()> {
             continue;
         }
         let value_start = captures.get(1).expect("assignment").end();
-        let value_end = joined_value_end(text, prefix.end(), &text[value_start..prefix.end()] != REDACTED)?;
+        let value_end = joined_value_end(text, prefix.end(), &text[value_start..prefix.end()] != MASK)?;
         if value_end == prefix.end() {
             continue;
         }
         let output = redacted.get_or_insert_with(|| String::with_capacity(text.len()));
         output.push_str(&text[copied_through..value_start]);
-        output.push_str(REDACTED);
+        output.push_str(MASK);
         copied_through = value_end;
     }
     if let Some(output) = &mut redacted {
@@ -269,7 +303,7 @@ fn redact_joined_values(text: &str) -> Result<Option<String>, ()> {
 /// A quote followed by more of the word opens a joined part. One followed by a boundary or the
 /// end opens one only outside quoted text, read the way a launch command groups it: otherwise it
 /// closes the text around the assignment (`"a=1,password=x" -model m`). A value a rule above
-/// already masked (`password=<redacted>"`) ended where that rule decided, so `open_by_structure`
+/// already masked, followed by a quote, ended where that rule decided, so `open_by_structure`
 /// is false for it.
 fn joined_value_end(text: &str, mut index: usize, mut open_by_structure: bool) -> Result<usize, ()> {
     let bytes = text.as_bytes();
@@ -284,7 +318,7 @@ fn joined_value_end(text: &str, mut index: usize, mut open_by_structure: bool) -
             Some(b'\\') => matches!(bytes.get(after + 1), Some(b'"' | b'\'')),
             Some(&next) => is_argument_boundary(next),
         };
-        if ends_word && (!open_by_structure || inside_quoted_text(text, index)) {
+        if ends_word && (!open_by_structure || open_quotes(text, index)[usize::from(escaped)]) {
             return Ok(index);
         }
         open_by_structure = true;
@@ -333,10 +367,10 @@ fn quoted_part_len(bytes: &[u8]) -> usize {
     bytes.len()
 }
 
-/// Whether `at`, where a quote or an escaped quote (`\"`) starts, lies inside quoted text opened
-/// earlier on its line. Quotes group text the way a launch command does: a quote of the other
-/// kind inside an open one is literal, and quotes escaped once pair separately from plain ones.
-fn inside_quoted_text(text: &str, at: usize) -> bool {
+/// Which quotes are open at `at` on its line: `[plain, escaped once]`. Quotes group text the way
+/// a launch command does: a quote of the other kind inside an open one is literal, and quotes
+/// escaped once (`\"`) pair separately from plain ones.
+fn open_quotes(text: &str, at: usize) -> [bool; 2] {
     let bytes = text.as_bytes();
     let mut open = [None; 2];
     let mut index = text[..at].rfind(['\r', '\n']).map_or(0, |line| line + 1);
@@ -364,7 +398,57 @@ fn inside_quoted_text(text: &str, at: usize) -> bool {
         };
         index += 1;
     }
-    open[usize::from(bytes[at] == b'\\')].is_some()
+    open.map(|quote| quote.is_some())
+}
+
+/// Masks a credential setting in a comma-separated list (`maxVisits=5,password=x,rules=chinese`)
+/// through the end of its launch argument.
+fn redact_comma_settings(text: &str) -> Result<Option<String>, ()> {
+    let mut redacted: Option<String> = None;
+    let mut copied_through = 0;
+    while let Some(captures) = PATTERNS
+        .comma_setting
+        .captures_from_pos(text, copied_through)
+        .map_err(|_| ())?
+    {
+        let value_start = captures.get(1).or_else(|| captures.get(2)).expect("assignment").end();
+        let value_end = setting_value_end(text, value_start, captures.get(0).expect("whole match").end());
+        let output = redacted.get_or_insert_with(|| String::with_capacity(text.len()));
+        output.push_str(&text[copied_through..value_start]);
+        output.push_str(MASK);
+        copied_through = value_end;
+    }
+    if let Some(output) = &mut redacted {
+        output.push_str(&text[copied_through..]);
+    }
+    Ok(redacted)
+}
+
+/// The whitespace Java's `\s` matches within a line.
+const SPACES: [char; 4] = [' ', '\t', '\x0B', '\x0C'];
+
+/// Where a setting's value matched up to `end` ends. A space in it ends its launch argument
+/// (`password=abc -model a,b.bin`) unless the space lies inside quoted text, or the value runs on
+/// to the next setting or the end of the text the way one argument's settings do
+/// (`password=two words,maxVisits=5`).
+fn setting_value_end(text: &str, start: usize, end: usize) -> usize {
+    let Some(space) = text[start..end].find(SPACES).map(|offset| start + offset) else {
+        return end;
+    };
+    let rest = &text[end..];
+    if rest.is_empty() || rest.strip_prefix(',').is_some_and(starts_setting) || open_quotes(text, space).contains(&true)
+    {
+        end
+    } else {
+        space
+    }
+}
+
+/// Whether `text` starts with a setting's name and `=`, after optional spaces.
+fn starts_setting(text: &str) -> bool {
+    let text = text.trim_start_matches(SPACES);
+    let name_len = text.len() - text.trim_start_matches(is_name_character).len();
+    name_len > 0 && text[name_len..].trim_start_matches(SPACES).starts_with('=')
 }
 
 #[derive(Clone, Copy)]
@@ -564,12 +648,16 @@ fn credential_value_end<'a>(text: &'a str, prefix: &PercentCredentialPrefix) -> 
     if is_unquoted_delimiter(first) {
         return Ok(None);
     }
-    Ok(Some((
-        text[start..]
-            .find(is_unquoted_delimiter)
-            .map_or(text.len(), |end| start + end),
-        "",
-    )))
+    // An unquoted value goes on through quoted text joined to it, as in `redact_joined_values`.
+    let bytes = text.as_bytes();
+    let unquoted_end = text[start..]
+        .char_indices()
+        .find(|&(offset, current)| {
+            is_unquoted_delimiter(current)
+                || (current == '\\' && matches!(bytes.get(start + offset + 1), Some(b'"' | b'\'')))
+        })
+        .map_or(text.len(), |(offset, _)| start + offset);
+    Ok(Some((joined_value_end(text, unquoted_end, true)?, "")))
 }
 
 fn redact_percent_encoded_credentials(text: &str) -> Result<Option<String>, ()> {
@@ -594,7 +682,7 @@ fn redact_percent_encoded_credentials(text: &str) -> Result<Option<String>, ()> 
         let output = redacted.get_or_insert_with(|| String::with_capacity(text.len()));
         output.push_str(&text[copied_through..prefix.end]);
         output.push_str(quote);
-        output.push_str(REDACTED);
+        output.push_str(MASK);
         output.push_str(quote);
         copied_through = value_end;
         index = value_end;
