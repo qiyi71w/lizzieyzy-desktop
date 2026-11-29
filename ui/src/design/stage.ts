@@ -1,44 +1,47 @@
 // The workbench stage: the wallpaper under the board and the palette the canvas panels draw with.
 // Without a theme wallpaper, a custom background image or a pure background colour the stage is
-// the program's own: a linen cloth in the colour mode's ground colour under translucent panels of
-// that mode. A wallpaper or colour the user chose stays as it is, under Java's translucent black
-// panels drawn with the dark theme's colours. The Java skins (Java 经典 and Java 柔和) are Java's own
+// the program's own: a linen cloth in the interface theme's ground colour under translucent panels
+// of that theme. A wallpaper or colour the user chose stays as it is, under Java's translucent black
+// panels drawn with the dark theme's colours. The Java skins (银灰, 莫兰迪 and 石墨) are Java's own
 // stage: its grey metal wallpaper (the theme's background, Java's default image) under dark glass, in
 // Java's colours.
 import type { MoveRank } from "../contract/generated";
 import { appearance, onAppearanceChange } from "../appearance/state";
-import { onThemeChange, resolvedTheme, skin } from "./theme";
+import { javaStage, onThemeChange, resolvedTheme, skin, type ResolvedTheme, type Skin } from "./theme";
 import "./stage.css";
 
 /** The bundled wallpaper the core resolves to without a theme or custom background image. */
 const DEFAULT_WALLPAPER = "/assets/background.jpg";
 
-/** The program's own wallpapers, 512 px tiles made by tools/stage_wallpapers.py. */
-const WALLPAPERS = { light: new Image(), dark: new Image() };
+/** The program's own wallpapers, 512 px tiles made by tools/stage_wallpapers.py: the light
+ *  interface's, 暖木夜's and 墨蓝's. */
+const WALLPAPERS = { light: new Image(), dark: new Image(), ink: new Image() };
 WALLPAPERS.light.src = "/assets/stage-light.jpg";
 WALLPAPERS.dark.src = "/assets/stage-dark.jpg";
+WALLPAPERS.ink.src = "/assets/stage-ink.jpg";
 
-/** Settles once both wallpapers can be painted (or cannot be read). */
-export const stageReady: Promise<unknown> = Promise.allSettled([WALLPAPERS.light.decode(), WALLPAPERS.dark.decode()]);
+/** Settles once the wallpapers can be painted (or cannot be read). */
+export const stageReady: Promise<unknown> = Promise.allSettled(Object.values(WALLPAPERS).map((w) => w.decode()));
 
-/** True when a background choice leaves the stage to the program: the program's skin, no pure
- *  colour, and the bundled wallpaper the core resolves to without a theme or custom image (`src`,
- *  that background's URL). */
+/** True when a background choice leaves the stage to the program: a skin that is not Java's, no
+ *  pure colour, and the bundled wallpaper the core resolves to without a theme or custom image
+ *  (`src`, that background's URL). */
 export function programStage(javaSkin: boolean, pureBackground: boolean, src: string | undefined): boolean {
   return !javaSkin && !pureBackground && !!src && new URL(src, location.href).pathname === DEFAULT_WALLPAPER;
 }
 
 /** True while the committed appearance leaves the stage to the program: the stage is then the
- *  program's wallpaper for the current colour mode and the panels take that mode's tokens. */
+ *  program's wallpaper for the current interface theme and the panels take its tokens. */
 export function builtinStage(): boolean {
   const a = appearance();
-  if (!a) return skin() === "modern";
-  return programStage(skin() !== "modern", a.theme.usePureBackground, a.images.background?.src);
+  if (!a) return !javaStage();
+  return programStage(javaStage(), a.theme.usePureBackground, a.images.background?.src);
 }
 
-/** The program's wallpaper for the current colour mode. */
-export function stageWallpaper(): HTMLImageElement {
-  return WALLPAPERS[resolvedTheme()];
+/** The program's wallpaper for an interface theme: `skin` in colour mode `mode`, the current one
+ *  by default. */
+export function stageWallpaper(mode: ResolvedTheme = resolvedTheme(), which: Skin = skin()): HTMLImageElement {
+  return mode === "light" ? WALLPAPERS.light : which === "ink" ? WALLPAPERS.ink : WALLPAPERS.dark;
 }
 
 /** The colours and the interface face the canvas panels draw with. */
@@ -212,7 +215,7 @@ export function onStageChange(listener: () => void): void {
  *  theme's in either colour mode, like the canvas panels beside them. */
 function applyStage(): void {
   const builtin = builtinStage();
-  document.documentElement.dataset.stage = builtin ? "builtin" : skin() !== "modern" ? "java" : "wallpaper";
+  document.documentElement.dataset.stage = builtin ? "builtin" : javaStage() ? "java" : "wallpaper";
   document.getElementById("main")?.setAttribute("data-theme", builtin ? resolvedTheme() : "dark");
 }
 

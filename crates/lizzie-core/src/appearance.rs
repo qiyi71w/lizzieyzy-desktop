@@ -11,9 +11,28 @@ use crate::settings::{self, Storage};
 pub enum BoardStyle { #[default] Japanese, ChineseClassic }
 
 /// 外观模式: the interface follows the system's light or dark setting, or is fixed to one. Light
-/// by default.
+/// by default. It picks which of the two 界面主题 shows, never the colours themselves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum AppearanceMode { System, #[default] Light, Dark }
+
+/// 浅色界面主题: the colours of everything but the board while 外观模式 shows light. 现代 is the
+/// program's own; 银灰 is Java's default interface (AppleStyleSupport classic) and 莫兰迪 Java's
+/// Morandi palette, both over Java's grey metal workbench.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum LightInterface { #[default] Modern, Silver, Morandi }
+
+/// 深色界面主题: the colours of everything but the board while 外观模式 shows dark. 暖木夜 is the
+/// program's own dark set, 石墨 Java's Apple style (its one dark interface), 墨蓝 a cool dark set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum DarkInterface { #[default] Wood, Graphite, Ink }
+
+impl LightInterface {
+    /// The light interface theme a theme carried before 界面主题 existed: Java 经典 changed the
+    /// interface to Java's colours, Java 柔和 to its Morandi palette.
+    pub fn of_theme(theme: &str) -> Self {
+        if same_name(theme, "java-classic") { Self::Silver } else if same_name(theme, JAVA_SOFT) { Self::Morandi } else { Self::Modern }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct ThemeNodeColor { pub node: crate::record::NodeId, pub color: Vec<u8> }
@@ -33,13 +52,26 @@ pub struct AppearanceSettings {
     /// and a soft one, and a stone picture with others beside it ([`ThemeImages::black_variants`])
     /// shows one of them per point. Off draws the stones as Java does.
     pub enhanced_stones: bool,
+    /// 界面主题, this product's own (Java's two interface switches map onto them): the colours
+    /// the interface takes in light and in dark 外观模式, whichever theme is chosen.
+    pub light_interface: LightInterface,
+    pub dark_interface: DarkInterface,
+}
+/// A stored appearance (the settings file's `appearance`). One saved before 界面主题 existed
+/// keeps the interface its theme gave it ([`LightInterface::of_theme`]).
+pub fn stored<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AppearanceSettings, D::Error> {
+    let raw = Value::deserialize(d)?;
+    let before = raw.get("lightInterface").is_none();
+    let mut settings: AppearanceSettings = serde_json::from_value(raw).map_err(serde::de::Error::custom)?;
+    if before { settings.light_interface = LightInterface::of_theme(&settings.theme); }
+    Ok(settings)
 }
 impl Default for AppearanceSettings {
     fn default() -> Self {
         // Config.java:1608,1871,2924; Menu.java:604-629.
         Self { theme: "default".into(), board_style: BoardStyle::Japanese, mode: AppearanceMode::Light,
             custom_board_image: String::new(), custom_background_image: String::new(), frame_font_size: 12,
-            glass_effect_level: 1, enhanced_stones: true }
+            glass_effect_level: 1, enhanced_stones: true, light_interface: LightInterface::Modern, dark_interface: DarkInterface::Wood }
     }
 }
 
@@ -745,13 +777,18 @@ pub(crate) fn owned_image_name(storage: &Storage, value: &str) -> String {
     owned_image(&themes_dir(storage).join(".images"), value).ok().flatten()
         .map_or_else(|| value.to_string(), |(file,_)| file.to_string_lossy().into_owned())
 }
-pub(crate) fn capture_external_images(storage: &Storage, settings: &mut AppearanceSettings, theme: &mut ThemeSettings) -> std::io::Result<ImageCopies> {
+/// Keeps a copy of every outside picture `settings` names, and `theme`'s when the theme is being
+/// saved too, and points the value at it.
+pub(crate) fn capture_external_images(storage: &Storage, settings: &mut AppearanceSettings, theme: Option<&mut ThemeSettings>) -> std::io::Result<ImageCopies> {
     let root = themes_dir(storage).join(".images");
     // Innermost first, so removing them in order empties the parent.
     let created = [root.clone(), themes_dir(storage)].into_iter().filter(|d| !d.exists()).collect();
     let mut copies = ImageCopies { files: Vec::new(), created };
-    for value in [&mut settings.custom_board_image, &mut settings.custom_background_image,
-        &mut theme.board_image, &mut theme.background_image, &mut theme.black_stone_image, &mut theme.white_stone_image] {
+    let mut values = vec![&mut settings.custom_board_image, &mut settings.custom_background_image];
+    if let Some(theme) = theme {
+        values.extend([&mut theme.board_image, &mut theme.background_image, &mut theme.black_stone_image, &mut theme.white_stone_image]);
+    }
+    for value in values {
         let Some((file,bytes)) = owned_image(&root,value)? else { continue };
         if !file.is_file() { settings::write_atomic(&file, &bytes)?; copies.files.push(file.clone()); }
         *value = file.to_string_lossy().into_owned();

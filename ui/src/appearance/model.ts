@@ -1,21 +1,19 @@
 // Presentation rules of the Java theme values (wimi321/lizzieyzy-next cb53acc): colour arrays,
 // derived colours, font roles, the 中式经典 board style and the 错误节点 rules. Pure functions only;
 // the active committed values live in ./state.
-import type { Language } from "../contract/generated";
+import type { DarkInterface, Language, LightInterface } from "../contract/generated";
 import type { Skin } from "../design/theme";
 
 export const DEFAULT_THEME = "default";
-/** The bundled theme with Java's own default values; while it is the committed theme the interface
- *  takes Java's colours and wallpaper (design/theme.ts skin "java"). */
+/** The bundled theme with Java's own default values. */
 export const JAVA_CLASSIC_THEME = "java-classic";
-/** The bundled theme with Java's default values under Java's Morandi palette (ui.use-morandi-colors);
- *  while it is the committed theme the interface takes those colours (skin "soft"). */
+/** The bundled theme with Java's default values, saved under Java's Morandi palette
+ *  (ui.use-morandi-colors). */
 export const JAVA_SOFT_THEME = "java-soft";
 
-/** The skin a theme selects: the bundled Java themes theirs, every other theme the program's. */
-export function themeSkin(theme: string): Skin {
-  return theme === JAVA_CLASSIC_THEME ? "java" : theme === JAVA_SOFT_THEME ? "soft" : "modern";
-}
+/** The skin (design/theme.ts) each 界面主题 draws with. */
+export const LIGHT_INTERFACE_SKINS: Record<LightInterface, Skin> = { Modern: "modern", Silver: "java", Morandi: "soft" };
+export const DARK_INTERFACE_SKINS: Record<DarkInterface, Skin> = { Wood: "modern", Graphite: "graphite", Ink: "ink" };
 
 /** ConfigDialog2.getFontItemName (ConfigDialog2.java:6374-6380): combo index 0 and 1. */
 export const LIZZIE_DEFAULT_FONT = "Lizzie Default";

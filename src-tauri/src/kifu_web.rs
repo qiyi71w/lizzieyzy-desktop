@@ -8,6 +8,7 @@ use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::kifu_web::{form_encode, Http};
 use lizzie_core::settings::NetworkSettings;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use crate::appearance::Grounded;
 
 /// `HTTP_CONNECT_TIMEOUT_MS`. Java's 25 s read timeout bounds each read; a blocking client has
 /// only a whole-request limit, the sum of both.
@@ -116,6 +117,7 @@ pub fn present(app: &AppHandle, label: &str, page: &str, title: String, on_top: 
         }
     }
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .grounded(app)
         .title(title)
         .inner_size(width, height)
         .resizable(true)

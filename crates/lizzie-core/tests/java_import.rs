@@ -2510,7 +2510,9 @@ fn appearance_import_applies_defaults_styles_fonts_and_owned_images() {
     let s = wb.view(true).settings;
     assert_eq!(s.appearance.theme,"default");
     assert_eq!(s.appearance.board_style,lizzie_core::appearance::BoardStyle::ChineseClassic);
-    assert_eq!(s.appearance.mode,lizzie_core::appearance::AppearanceMode::Dark);
+    // Apple style is 石墨, with the Morandi palette Java turns on beside it (莫兰迪).
+    assert_eq!((s.appearance.mode, s.appearance.dark_interface, s.appearance.light_interface),
+        (lizzie_core::appearance::AppearanceMode::Dark, lizzie_core::appearance::DarkInterface::Graphite, lizzie_core::appearance::LightInterface::Morandi));
     assert_eq!(s.appearance.frame_font_size,16); assert_eq!(s.active_frame_font_size,12);
     assert_eq!((&*s.theme.font_name,&*s.theme.ui_font_name,&*s.theme.winrate_font_name),("Board Font","UI Font","Win Font"));
     assert_eq!((s.theme.comment_font_size,s.theme.winrate_stroke_width),(21,2.5));
@@ -2525,6 +2527,27 @@ fn appearance_import_applies_defaults_styles_fonts_and_owned_images() {
     let v = reopened.view(true).settings;
     assert_eq!(v.active_frame_font_size,16);
     assert!(lizzie_core::appearance::images(reopened.storage(),&v.appearance,&v.theme).board.starts_with("data:image/png;"));
+}
+
+/// Java without Apple style shows its light interface: the import is 浅色, not 跟随系统, and leaves
+/// the interface themes as they are.
+#[test]
+fn apple_style_off_imports_the_light_mode() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    std::fs::write(java.join("config.txt"), json!({"ui": {"is-apple-style": false}}).to_string()).unwrap();
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let shown = wb.view(true).settings;
+    let mut before = shown.appearance;
+    before.mode = lizzie_core::appearance::AppearanceMode::Dark;
+    wb.set_appearance_settings(before, shown.theme).unwrap();
+    let p = preview(&mut wb, &java);
+    assert_eq!(item(&p.items,"ui.is-apple-style").status, ImportStatus::Imported);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let a = wb.view(true).settings.appearance;
+    assert_eq!((a.mode, a.light_interface, a.dark_interface),
+        (lizzie_core::appearance::AppearanceMode::Light, lizzie_core::appearance::LightInterface::Modern, lizzie_core::appearance::DarkInterface::Wood));
 }
 
 /// A Java folder whose 默认 theme holds a font, a colour and a board picture of its own.
@@ -2551,17 +2574,14 @@ fn morandi_colors_choose_java_soft_over_the_default_theme_and_keep_a_named_theme
         let p = preview(&mut wb, &java);
         let morandi = item(&p.items,"ui.use-morandi-colors");
         assert_eq!(morandi.target, Some(ImportTarget::Appearance), "{theme:?}");
-        if chosen == "java-soft" {
-            assert_eq!(morandi.status, ImportStatus::Imported, "{theme:?}");
-        } else {
-            // The named theme is kept; the palette has no place over it.
-            assert_eq!((morandi.status, morandi.reason), (ImportStatus::NotMigrated, Some(ImportReason::NotYetAvailable)));
-        }
+        // The palette is 莫兰迪 over any theme.
+        assert_eq!(morandi.status, ImportStatus::Imported, "{theme:?}");
         if theme.is_some() { assert_eq!(item(&p.items,"ui.theme").status, ImportStatus::Imported); }
         assert!(!p.replaces.contains(&ImportTarget::Themes) && p.replaced_themes.is_empty(), "{theme:?}");
         wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
         let s = wb.view(true).settings;
         assert_eq!(s.appearance.theme, chosen, "{theme:?}");
+        assert_eq!(s.appearance.light_interface, lizzie_core::appearance::LightInterface::Morandi, "{theme:?}");
         // The 默认 theme takes the values in every case.
         let default = wb.config().appearance_defaults.clone();
         if custom { assert_eq!((&*default.font_name, default.best_move_color.clone()), ("Board Font", vec![1, 2, 3])); }

@@ -237,15 +237,52 @@
   --ws-strength-rank-blunder: #cf82c6;
 }
 
-/* Java 经典 (data-skin="java"): Java's workbench colours over its grey metal wallpaper, on the
+/* 墨蓝 (data-skin="ink"): the dark cards, lines and neutrals above in the ink-blue of its design
+   tokens; data colours, ranks and charts stay the dark set's. */
+:root[data-skin="ink"],
+:root[data-skin="ink"] [data-theme="dark"] {
+  --ws-panel: rgba(24, 30, 40, 0.86);
+  --ws-panel-line: rgba(200, 220, 255, 0.1);
+  --ws-panel-solid: #1c222c;
+  --ws-card-edge: rgba(200, 220, 255, 0.1);
+
+  --ws-winrate-miss: #b8c2d2;
+  --ws-engine-white-line: #b8c2d2;
+
+  --ws-graph-grid: rgba(200, 220, 255, 0.14);
+  --ws-graph-baseline: rgba(200, 220, 255, 0.32);
+  --ws-graph-guide: rgba(232, 237, 245, 0.55);
+  --ws-graph-label: #c8d0dc;
+  --ws-graph-chip: rgba(8, 10, 14, 0.8);
+  --ws-graph-fill-below: rgba(220, 228, 240, 0.16);
+
+  --ws-stone-black-edge: rgba(200, 220, 255, 0.5);
+  --ws-stone-white: #e8edf5;
+  --ws-stone-white-edge: #e8edf5;
+  --ws-on-white: #1a1d22;
+  --ws-bar-grid: #9aa6b8;
+  --ws-idle: #7f8a9b;
+
+  --ws-tree-node: #cfd7e3;
+  --ws-tree-empty: #2c3442;
+  --ws-tree-line: #a9b4c4;
+  --ws-tree-line-off: #4c5566;
+  --ws-scroll-thumb: rgba(200, 220, 255, 0.26);
+  --ws-share-bar-strong: rgba(156, 194, 240, 0.6);
+}
+
+/* 银灰 (data-skin="java"): Java's workbench colours over its grey metal wallpaper, on the
    dark-themed workbench and the palette probe (stage.ts). The cards are about as dark as Java's
    glass panels over that wallpaper (overlay rgba(24,24,26,102) on panels already shaded), and the
    comment pane adds Java's comment layer (rgba(0,0,0,200) over the wallpaper) on its card. Graph,
    tree and marker colours are Java's defaults (Theme.java, WinrateGraph.java, VariationTree.java),
    lifted where Java's own value would vanish on the dark glass (the miss line, the comment ring).
-   Java 柔和 shares them: Java's Morandi palette leaves the wallpaper, the glass and these colours. */
+   莫兰迪 and 石墨 share them: Java's Morandi palette and its Apple style leave the wallpaper, the
+   glass and these colours; under 石墨 the windows' own grounds take them too. */
 :root[data-skin="java"] [data-theme="dark"],
-:root[data-skin="soft"] [data-theme="dark"] {
+:root[data-skin="soft"] [data-theme="dark"],
+:root[data-skin="graphite"],
+:root[data-skin="graphite"] [data-theme="dark"] {
   --ws-panel: rgba(16, 18, 20, 0.62);
   --ws-panel-line: rgba(255, 255, 255, 0.1);
   --ws-panel-solid: rgba(28, 31, 34, 0.92);
@@ -412,9 +449,11 @@
 
 /* 落子评价 marks on the board and the tracked points' quality rings (MoveRankDefinition.java:22-65),
    the ring of a tracked point not yet ranked, and the 指定区域 squares, allowed and avoided, at
-   alpha 45 (BoardRenderer.java:1172-1212): Java's colours in every colour mode and skin, Java's
-   Morandi ones under Java 柔和 (MoveRankDefinition.java:101-103, MorandiPalette.SUGGESTION_*).
-   Only the root sets them, so every element, the palette probe included, takes the skin's. */
+   alpha 45 (BoardRenderer.java:1172-1212): Java's colours whatever the 界面主题 and colour mode,
+   Java's Morandi ones under the theme Java 柔和 (data-marks, appearance/state.ts;
+   MoveRankDefinition.java:101-103, MorandiPalette.SUGGESTION_*). They belong to the board, so the
+   theme picks them, not the 界面主题. Only the root sets them, so every element, the palette probe
+   included, takes the theme's. */
 :root {
   --ws-move-best: #00b400;
   --ws-move-good: #8cca22;
@@ -426,7 +465,7 @@
   --ws-region-allow: rgba(0, 0, 120, 0.1765);
   --ws-region-avoid: rgba(120, 0, 0, 0.1765);
 }
-:root[data-skin="soft"] {
+:root[data-marks="morandi"] {
   --ws-move-best: #78a8a8;
   --ws-move-good: #8eac82;
   --ws-move-normal: #c6ba8a;

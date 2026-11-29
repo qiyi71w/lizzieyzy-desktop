@@ -172,7 +172,7 @@ impl Workbench {
         }
         let (mut config, persisted) =
             candidate.mapped.apply(&self.config, &self.persisted, copy_credentials, copy_contribution, copy_quick_links);
-        let images = match crate::appearance::capture_external_images(&self.storage, &mut config.appearance, &mut config.appearance_defaults) {
+        let images = match crate::appearance::capture_external_images(&self.storage, &mut config.appearance, Some(&mut config.appearance_defaults)) {
             Ok(images) => images,
             Err(e) => {
                 self.java_preview = Some((id, candidate));

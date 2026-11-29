@@ -1,5 +1,5 @@
 //! Appearance operations through the same committed settings/projection seam as the UI.
-use lizzie_core::appearance::{self, AppearanceMode, AppearanceSettings, BoardStyle, ThemeSettings};
+use lizzie_core::appearance::{self, AppearanceMode, AppearanceSettings, BoardStyle, DarkInterface, LightInterface, ThemeSettings};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::settings::Storage;
@@ -37,6 +37,54 @@ fn settings_written_with_the_former_interface_styles_still_load() {
     std::fs::write(&file,r#"{"appearance":{"boardStyle":"ChineseClassic","appleStyle":true,"morandiColors":true,"frameFontSize":16}}"#).unwrap();
     let a=workbench(dir.path()).view(true).settings.appearance;
     assert_eq!((a.board_style,a.mode,a.frame_font_size),(BoardStyle::ChineseClassic,AppearanceMode::Light,16));
+}
+/// A settings file from before 界面主题 keeps the interface its theme gave it: Java 经典 Java's
+/// colours (银灰), Java 柔和 the Morandi palette (莫兰迪), any other theme the program's (现代);
+/// once saved, the chosen interface theme stays whatever the theme.
+#[test]
+fn settings_from_before_interface_themes_keep_the_interface_their_theme_gave() {
+    for (theme, light) in [("java-classic", LightInterface::Silver), ("JAVA-SOFT", LightInterface::Morandi), ("kaya", LightInterface::Modern), ("default", LightInterface::Modern)] {
+        let dir=tempfile::tempdir().unwrap(); let file=storage(dir.path()).config_file;
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file,format!(r#"{{"appearance":{{"theme":"{theme}","mode":"Light"}}}}"#)).unwrap();
+        let mut wb=workbench(dir.path());
+        let v=wb.view(true).settings;
+        assert_eq!((v.appearance.light_interface,v.appearance.dark_interface),(light,DarkInterface::Wood),"{theme}");
+        let mut settings=v.appearance; settings.theme="sabaki".into(); settings.light_interface=LightInterface::Silver; settings.dark_interface=DarkInterface::Ink;
+        wb.set_appearance_settings(settings,v.theme).unwrap();
+        let a=workbench(dir.path()).view(true).settings.appearance;
+        assert_eq!((a.theme.as_str(),a.light_interface,a.dark_interface),("sabaki",LightInterface::Silver,DarkInterface::Ink),"{theme}");
+    }
+}
+/// 外观模式 and 界面主题 belong to the settings file only: changing them leaves a named theme's
+/// `theme.txt` as it is, so values the file does not hold keep following the 默认 theme, and
+/// copies no outside picture the theme names (only saving the theme does).
+#[test]
+fn mode_and_interface_changes_leave_the_theme_file_alone() {
+    let dir=tempfile::tempdir().unwrap(); let mut wb=workbench(dir.path());
+    wb.add_theme("Sparse").unwrap();
+    let settings=AppearanceSettings { theme:"Sparse".into(), ..Default::default() };
+    let theme=appearance::load_theme(wb.storage(),"Sparse",&wb.config().appearance_defaults);
+    wb.set_appearance_settings(settings.clone(),theme.clone()).unwrap();
+    let file=appearance::theme_file(wb.storage(),"Sparse").unwrap();
+    let external=dir.path().join("outside.png");
+    std::fs::write(&external,include_bytes!("../../../ui/public/assets/board.png")).unwrap();
+    let sparse=serde_json::to_vec(&serde_json::json!({"font-name":"Sparse Font","board-image":external.to_string_lossy()})).unwrap();
+    std::fs::write(&file,&sparse).unwrap();
+    let copies=appearance::themes_dir(wb.storage()).join(".images");
+    let mut wb=workbench(dir.path());
+    let shown=wb.view(true).settings;
+    let changes=[
+        AppearanceSettings { mode:AppearanceMode::Dark, ..shown.appearance.clone() },
+        AppearanceSettings { mode:AppearanceMode::Dark, light_interface:LightInterface::Morandi, dark_interface:DarkInterface::Graphite, ..shown.appearance.clone() },
+    ];
+    for change in changes {
+        assert!(wb.set_appearance_settings(change.clone(),shown.theme.clone()).unwrap());
+        assert_eq!(std::fs::read(&file).unwrap(),sparse,"{change:?}");
+        assert!(!copies.exists(),"{change:?}");
+    }
+    let v=workbench(dir.path()).view(true).settings;
+    assert_eq!((v.appearance.mode,v.appearance.dark_interface,&*v.theme.font_name),(AppearanceMode::Dark,DarkInterface::Graphite,"Sparse Font"));
 }
 #[test]
 fn frame_size_is_saved_but_the_session_keeps_its_original_size() {

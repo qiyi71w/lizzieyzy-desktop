@@ -3609,11 +3609,20 @@ glassEffectLevel: number,
  * and a soft one, and a stone picture with others beside it ([`ThemeImages::black_variants`])
  * shows one of them per point. Off draws the stones as Java does.
  */
-enhancedStones: boolean, };
+enhancedStones: boolean, 
+/**
+ * 界面主题, this product's own (Java's two interface switches map onto them): the colours
+ * the interface takes in light and in dark 外观模式, whichever theme is chosen.
+ */
+lightInterface: LightInterface, darkInterface: DarkInterface, };
 
 export type BoardStyle = "Japanese" | "ChineseClassic";
 
 export type AppearanceMode = "System" | "Light" | "Dark";
+
+export type LightInterface = "Modern" | "Silver" | "Morandi";
+
+export type DarkInterface = "Wood" | "Graphite" | "Ink";
 
 export type ThemeSettings = { usePureBoard: boolean, usePureBackground: boolean, usePureStone: boolean, pureBoardColor: Array<number>, pureBackgroundColor: Array<number>, showStoneShadow: boolean, shadowSize: number, stoneIndicatorType: number, winrateStrokeWidth: number, scoreLeadStrokeWidth: number, minimumBlunderBarWidth: number, commentFontSize: number, backgroundFilter: number, winrateLineColor: Array<number>, winrateMissLineColor: Array<number>, scoremeanLineColor: Array<number>, blunderBarColor: Array<number>, bestMoveColor: Array<number>, commentBackgroundColor: Array<number>, commentFontColor: Array<number>, commentNodeColor: Array<number>, showCommentNodeColor: boolean, useScorediffInVariationTree: boolean, scorediffInVariationTreeFactor: number, fontName: string, uiFontName: string, winrateFontName: string, boardImage: string, backgroundImage: string, blackStoneImage: string, whiteStoneImage: string, blunderWinrateThresholds: Array<number>, blunderNodeColors: Array<Array<number>>, glassPanelOverlayColor: Array<number>, glassPanelBorderColor: Array<number>, glassPanelHighlightColor: Array<number>, glassPanelShadowColor: Array<number>, glassAccentColor: Array<number>, glassBlurRadius: number, liquidBlurRadius: number, glassCornerRadius: number, 
 /**

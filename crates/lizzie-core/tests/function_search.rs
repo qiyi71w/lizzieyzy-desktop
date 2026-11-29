@@ -37,10 +37,10 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     let browse = function_search::search("", Language::EnUs);
     // Java's 360 functions less the three approved exceptions the product does not offer and the
     // 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
-    // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎 and 对局参数, the newer
-    // Java's three 自定义内容 items, the later upstream's 棋盘坐标 row, the newer Java commit's
-    // OGS棋谱, and this product's eight settings found inside their dialogs and windows.
-    assert_eq!(browse.len(), 364);
+    // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
+    // the newer Java's three 自定义内容 items, the later upstream's 棋盘坐标 row, the newer Java
+    // commit's OGS棋谱, and this product's eight settings found inside their dialogs and windows.
+    assert_eq!(browse.len(), 365);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -115,6 +115,35 @@ fn disconnecting_zhizi_is_found_as_an_action() {
         ("断开智子", Language::ZhCn), ("disconnect zhizi", Language::EnUs),
     ] {
         assert_eq!(function_search::search(query, language)[0].id, id, "{query}");
+    }
+}
+
+/// 界面主题 (this product's own row on 主题外观) is found by its title in every language and by
+/// the interface themes' names, and leads to its row on the theme page.
+#[test]
+fn interface_theme_row_is_found_on_the_theme_page() {
+    let id = "config.theme.interface";
+    let browse = function_search::search("", Language::EnUs);
+    let found = browse.iter().find(|m| m.id == id).expect(id);
+    assert_eq!(
+        (found.target, found.section, found.path.iter().map(String::as_str).collect::<Vec<_>>()),
+        (FunctionTarget::Setting, Some(SettingsSection::Theme),
+            vec!["Menu.settings", "Menu.comprehensiveSettings", "ConfigDialog2.modern.nav.theme", "ConfigDialog2.modern.theme.interface"]),
+    );
+    for (query, language) in [
+        ("界面主题", Language::ZhCn), ("介面主題", Language::ZhTw), ("Interface theme", Language::EnUs),
+        ("画面テーマ", Language::JaJp), ("화면 테마", Language::KoKr), ("ธีมหน้าจอ", Language::ThTh),
+        ("墨蓝", Language::ZhCn), ("graphite", Language::EnUs),
+    ] {
+        assert_eq!(function_search::search(query, language)[0].id, id, "{query}");
+    }
+    assert!(function_search::search("深色模式", Language::ZhCn).iter().any(|m| m.id == id));
+    // 现代, the default light theme, is found by its tile name too.
+    for (query, language) in [
+        ("现代", Language::ZhCn), ("現代", Language::ZhTw), ("Modern", Language::EnUs),
+        ("モダン", Language::JaJp), ("모던", Language::KoKr), ("โมเดิร์น", Language::ThTh),
+    ] {
+        assert!(function_search::search(query, language).iter().any(|m| m.id == id), "{query}");
     }
 }
 

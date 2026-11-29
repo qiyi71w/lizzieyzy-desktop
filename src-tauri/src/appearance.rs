@@ -1,10 +1,64 @@
 //! Read-only image transport and system font discovery. Work is done off the UI thread and
 //! outside the workbench lock. IPC returns decoded image bytes as data URLs: no blanket asset
-//! protocol scope is needed for either user themes or the rest of the filesystem.
+//! protocol scope is needed for either user themes or the rest of the filesystem. Also the
+//! native side of 外观模式: the app theme and the ground windows open in.
 use lizzie_core::appearance::{self, AppearanceCatalog, AppearanceSettings, ThemeImages, ThemeSettings};
+use tauri::Manager;
 use crate::{State, ApiError, ErrorKind};
 
 fn error(e: impl std::fmt::Display) -> ApiError { ApiError::new(ErrorKind::Io,format!("appearance: {e}")) }
+
+/// The window ground the workbench page last reported (its bars' colour, design/theme.ts).
+#[derive(Default)]
+pub(crate) struct Ground(std::sync::Mutex<Option<tauri::window::Color>>);
+
+/// The program webviews that take the ground: all but the 弈客 web page, which keeps its own,
+/// and the transparent 同步 overlay, whose clear parts must show the board under it.
+fn takes_ground(label:&str) -> bool { label!=crate::yike_browser::PAGE && label!=crate::floatboard::LABEL }
+
+/// 外观模式 from the workbench page: every program window and webview takes `ground` now, and
+/// the native window parts (the macOS title bar, GTK dialogs) follow `theme`, "light" or "dark",
+/// or the system's when it is absent.
+#[tauri::command]
+pub fn set_window_appearance(app:tauri::AppHandle, ground:[u8;3], theme:Option<String>) {
+    let color=tauri::window::Color(ground[0],ground[1],ground[2],255);
+    *app.state::<Ground>().0.lock().unwrap()=Some(color);
+    for (label,window) in app.windows() {
+        if label!=crate::floatboard::LABEL { let _=window.set_background_color(Some(color)); }
+    }
+    for (label,webview) in app.webviews() {
+        if takes_ground(&label) { let _=webview.set_background_color(Some(color)); }
+    }
+    app.set_theme(match theme.as_deref() { Some("dark")=>Some(tauri::Theme::Dark), Some("light")=>Some(tauri::Theme::Light), _=>None });
+}
+
+/// Opens a program window or webview in the reported ground, window and webview alike, so its
+/// first frame shows the interface theme's ground rather than white before the page paints.
+pub(crate) trait Grounded<R:tauri::Runtime>: Sized {
+    fn grounded(self, app:&impl Manager<R>) -> Self;
+}
+
+fn ground<R:tauri::Runtime>(app:&impl Manager<R>) -> Option<tauri::window::Color> {
+    *app.state::<Ground>().0.lock().unwrap()
+}
+
+impl<'a,R:tauri::Runtime,M:Manager<R>> Grounded<R> for tauri::WebviewWindowBuilder<'a,R,M> {
+    fn grounded(self, app:&impl Manager<R>) -> Self {
+        match ground(app) { Some(color)=>self.background_color(color), None=>self }
+    }
+}
+
+impl<R:tauri::Runtime> Grounded<R> for tauri::webview::WebviewBuilder<R> {
+    fn grounded(self, app:&impl Manager<R>) -> Self {
+        match ground(app) { Some(color)=>self.background_color(color), None=>self }
+    }
+}
+
+impl<'a,R:tauri::Runtime,M:Manager<R>> Grounded<R> for tauri::window::WindowBuilder<'a,R,M> {
+    fn grounded(self, app:&impl Manager<R>) -> Self {
+        match ground(app) { Some(color)=>self.background_color(color), None=>self }
+    }
+}
 
 #[tauri::command]
 pub async fn appearance_catalog(state:tauri::State<'_,State>) -> Result<AppearanceCatalog,ApiError> {

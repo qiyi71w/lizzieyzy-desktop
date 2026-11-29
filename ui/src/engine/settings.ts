@@ -25,9 +25,11 @@ registerProduct({
 export type SettingsSection = "display" | "kifu" | "engine" | "play" | "theme" | "advanced" | "about";
 
 /** A section page built by the module that owns its settings (显示, 主题). `save` applies the
- *  page's edits with 保存设置 and is false when they were invalid or the core refused them. */
+ *  page's edits with 保存设置 and is false when they were invalid or the core refused them;
+ *  `closed`, when given, runs once the dialog closed, however it closed. */
 export interface SettingsPage {
   save: () => Promise<boolean>;
+  closed?: () => void;
 }
 
 /** What a page may ask of its dialog: Java's `setVisible(false); openConfigDialog2(tab)` after
@@ -345,5 +347,6 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   footer(body, { primary: save, cancel });
   onOpened?.(body);
   await dialog.closed;
+  for (const page of registered) page.closed?.();
   if (!handedOver) await run({ type: "HoldAnalysis", held: false });
 }

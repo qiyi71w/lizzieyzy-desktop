@@ -15,6 +15,7 @@ use std::time::Duration;
 use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::tsumego::capture::{self, CapturePreview, CapturedProblem, Picture, Selection};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use crate::appearance::Grounded;
 
 use crate::screen::{self, Screenshot};
 use crate::State;
@@ -87,6 +88,7 @@ pub async fn start_tsumego_capture(app: AppHandle) -> Result<(), ApiError> {
     };
     *app.state::<Capture>().0.lock().unwrap() = Some(shot);
     let built = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("capture.html".into()))
+        .grounded(&app)
         .title("")
         .decorations(false)
         .always_on_top(true)
