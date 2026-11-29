@@ -42,6 +42,8 @@ const MAX_PERCENT_ENCODING_SCAN_LAYERS: usize = 64;
 const MAX_CREDENTIAL_NAME_CHARS: usize = 64;
 const CREDENTIAL_NAME: &str = r"(?:pw|password|passwd|token|secret|connectPassword|zhizi-account-token|zz-socketio-token|machine[-_]?key|(?:x[-_]?)?api[-_]?key|(?:x[-_]?)?access[-_]?token|refresh[-_]?token|client[-_]?secret)";
 const HEADER_NAME: &str = r"(?:proxy-authorization|authorization|set-cookie|cookie)";
+// Query keys whose value is a credential (`?api_key=…&`).
+const QUERY_KEY: &str = r"(?:token|key|secret|password|(?:x[-_]?)?api[-_]?key|(?:x[-_]?)?access[-_]?token|refresh[-_]?token|client[-_]?secret)";
 // A value between escaped quotes, read the way canonicalization would decode it: a run of n
 // backslashes before a quote decodes to n/2 backslashes and a quote, so the value ends where
 // n is 1, 5, 9, … (the decoded quote is not itself escaped) and goes on through `\\\"` (an
@@ -80,6 +82,9 @@ struct Patterns {
     before_joined: [Rule; 4],
     joined_value: Regex,
     comma_setting: Regex,
+    setting_through_escapes: Regex,
+    closing_follows: Regex,
+    query_argument: Regex,
     after_settings: [Rule; 6],
     escaped_value: Regex,
     credential_name: Regex,
@@ -105,11 +110,12 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
             "${1}${2}{MASK}${3}",
         ),
         // A whole assignment inside escaped quotes (`\"password=two words\" -model m`), up to the
-        // next setting or the closing escaped quote where that ends the argument. A value holding
-        // quotes, or text joined to the closing quote, leaves the value's end unclear, so such a
-        // value is masked through the end of the line.
+        // next setting or the closing escaped quote where that ends the argument, also as the
+        // last argument of a JSON string (`\"password=x\""`). A value holding quotes, or text
+        // joined to the closing quote, leaves the value's end unclear, so such a value is masked
+        // through the end of the text, as the plain quoted-assignment rule reads an unclosed one.
         Rule::new(
-            r#"(?i)(?<!\\)(\\["'])((?:--?|/)?{NAME}(?>\s*=\s*))(?:(?>(?:\\(?!["'])[\s\S]|[^"'\\,\r\n])+)(?=\1(?:[\s,;}&]|$)|,|$)|[^\r\n]+)"#,
+            r#"(?i)(?<!\\)(\\["'])((?:--?|/)?{NAME}(?>\s*=\s*))(?:(?>(?:\\(?!["'])[\s\S]|[^"'\\,\r\n])+)(?=\1{CLOSING_FOLLOWS}|,|$)|[\s\S]+)"#,
             "${1}${2}{MASK}",
         ),
         // Before the rules that read `\"` as one escaped character of a longer value: they would
@@ -135,6 +141,11 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
     comma_setting: compile(
         r#"(?i)(?:(?<=,)((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|{MASK})(?>\\(?!["'])[\s\S]|(?!\\["'])[^"',\r\n])+(?=[,"']|\\["']|$)|(?<![A-Za-z0-9_-])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|{MASK})(?>(?:\\[\s\S])|[^"',\r\n])+(?=,))"#,
     ),
+    // The first setting's value grammar, for a setting after a comma whose escaped quote does not
+    // close the list: it goes on through escaped characters to the comma, a quote or the end.
+    setting_through_escapes: compile(r#"^(?>(?:\\[\s\S])|[^"',\r\n])+(?=[,"']|$)"#),
+    closing_follows: compile(r"^{CLOSING_FOLLOWS}"),
+    query_argument: compile(r"(?i)^[?&]{QUERY_KEY}=[^&\s]*$"),
     after_settings: [
         Rule::new(
             r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(["'])(?>(?:\\[\s\S])|(?!\2)[\s\S])*(?:\2|$)"#,
@@ -144,10 +155,9 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
             r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?!\\["'])((?>\\(?!["'])|[^"'\s,;}&\\])+)"#,
             "${1}{MASK}",
         ),
-        Rule::new(
-            r"(?i)([?&](?:token|key|secret|password|(?:x[-_]?)?api[-_]?key|(?:x[-_]?)?access[-_]?token|refresh[-_]?token|client[-_]?secret)=)[^&\s]+",
-            "${1}{MASK}",
-        ),
+        // The query value stops before the percent scan's marker, which `redact_joinable_values`
+        // resolves.
+        Rule::new(r"(?i)([?&]{QUERY_KEY}=)[^&\s{JOINABLE}]+", "${1}{MASK}"),
         Rule::new(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s]+@", "${1}{MASK}@"),
         Rule::new(r#"(?i)(?<![A-Za-z0-9_-])(bearer\s+)[^\s,;"'<>}\]]+"#, "${1}{MASK}"),
         Rule::new(r"(?i)(?<![A-Za-z0-9_-])(basic\s+)[A-Za-z0-9+/=_-]+", "${1}{MASK}"),
@@ -159,6 +169,9 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
 
 fn compile(pattern: &str) -> Regex {
     let pattern = pattern
+        // What may follow a closing escaped quote that ends an argument: a space, a comma, the
+        // end, or the closing quote of a JSON string.
+        .replace("{CLOSING_FOLLOWS}", r#"(?:[\s,]|"(?:[\s,:}\]]|$)|$)"#)
         .replace("{ESCAPED_QUOTED}", r#"(?:\\"{ESCAPED_DOUBLE}|\\'{ESCAPED_SINGLE})"#)
         .replace("{ESCAPED_DOUBLE}", r#"{ESCAPED_DOUBLE_CHARS}(?:\\"|$)"#)
         .replace("{ESCAPED_SINGLE}", r#"{ESCAPED_SINGLE_CHARS}(?:\\'|$)"#)
@@ -166,7 +179,9 @@ fn compile(pattern: &str) -> Regex {
         .replace("{ESCAPED_SINGLE_CHARS}", ESCAPED_SINGLE_CHARS)
         .replace("{NAME}", CREDENTIAL_NAME)
         .replace("{HEADER}", HEADER_NAME)
+        .replace("{QUERY_KEY}", QUERY_KEY)
         .replace("{MASK}", MASK)
+        .replace("{JOINABLE}", JOINABLE)
         .replace(r"[\s\S]", "(?s:.)");
     // Java Pattern's default \s is ASCII, whereas Rust's default is Unicode.
     // Expand it differently inside/outside character classes, without changing
@@ -291,8 +306,11 @@ fn redact_joinable_values(text: &str) -> Result<Option<String>, ()> {
     while let Some(offset) = text[copied_through..].find(JOINABLE) {
         let marker = copied_through + offset;
         output.push_str(&text[copied_through..marker]);
-        output.push_str(MASK);
-        copied_through = joined_value_end(text, marker + JOINABLE.len(), true)?;
+        // A later rule may have masked the text before the marker already (`?key=…`).
+        if !output.ends_with(MASK) {
+            output.push_str(MASK);
+        }
+        copied_through = joined_value_end(text, marker + JOINABLE.len(), FirstQuote::ByStructure)?;
     }
     output.push_str(&text[copied_through..]);
     Ok(Some(output))
@@ -310,7 +328,12 @@ fn redact_joined_values(text: &str) -> Result<Option<String>, ()> {
             continue;
         }
         let value_start = captures.get(1).expect("assignment").end();
-        let value_end = joined_value_end(text, prefix.end(), &text[value_start..prefix.end()] != MASK)?;
+        let first = if &text[value_start..prefix.end()] == MASK {
+            FirstQuote::AfterMasked
+        } else {
+            FirstQuote::ByStructure
+        };
+        let value_end = joined_value_end(text, prefix.end(), first)?;
         if value_end == prefix.end() {
             continue;
         }
@@ -325,16 +348,27 @@ fn redact_joined_values(text: &str) -> Result<Option<String>, ()> {
     Ok(redacted)
 }
 
+/// How `joined_value_end` reads the quote right after a value.
+#[derive(Clone, Copy, PartialEq)]
+enum FirstQuote {
+    /// Opens a joined part unless it closes the quoted text around the assignment.
+    ByStructure,
+    /// Follows a value a rule above already masked, which ended where that rule decided.
+    AfterMasked,
+    /// Opens the value of an assignment that has nothing else after its `=`.
+    Opens,
+}
+
 /// Where a value joined through quoted parts from `index` ends: at the first argument boundary
 /// outside quotes, or before a quote that closes text around the assignment.
 ///
 /// A quote followed by more of the word opens a joined part. One followed by a boundary or the
 /// end opens one only outside quoted text, read the way a launch command groups it: otherwise it
-/// closes the text around the assignment (`"a=1,password=x" -model m`). A value a rule above
-/// already masked, followed by a quote, ended where that rule decided, so `open_by_structure`
-/// is false for it.
-fn joined_value_end(text: &str, mut index: usize, mut open_by_structure: bool) -> Result<usize, ()> {
+/// closes the text around the assignment (`"a=1,password=x" -model m`). `first` overrides that
+/// reading for the quote at `index`.
+fn joined_value_end(text: &str, mut index: usize, first: FirstQuote) -> Result<usize, ()> {
     let bytes = text.as_bytes();
+    let mut quote = first;
     loop {
         let escaped = bytes.get(index) == Some(&b'\\');
         let after = index + usize::from(escaped) + 1;
@@ -346,10 +380,16 @@ fn joined_value_end(text: &str, mut index: usize, mut open_by_structure: bool) -
             Some(b'\\') => matches!(bytes.get(after + 1), Some(b'"' | b'\'')),
             Some(&next) => is_argument_boundary(next),
         };
-        if ends_word && (!open_by_structure || open_quotes(text, index)[usize::from(escaped)]) {
+        let closes = ends_word
+            && match quote {
+                FirstQuote::ByStructure => open_quotes(text, index)[usize::from(escaped)].is_some(),
+                FirstQuote::AfterMasked => true,
+                FirstQuote::Opens => false,
+            };
+        if closes {
             return Ok(index);
         }
-        open_by_structure = true;
+        quote = FirstQuote::ByStructure;
         index += if escaped {
             PATTERNS
                 .escaped_value
@@ -395,52 +435,98 @@ fn quoted_part_len(bytes: &[u8]) -> usize {
     bytes.len()
 }
 
-/// Which quotes are open at `at` on its line: `[plain, escaped once]`. Quotes group text the way
-/// a launch command does: a quote of the other kind inside an open one is literal, and quotes
-/// escaped once (`\"`) pair separately from plain ones.
-fn open_quotes(text: &str, at: usize) -> [bool; 2] {
-    let bytes = text.as_bytes();
-    let mut open = [None; 2];
-    let mut index = text[..at].rfind(['\r', '\n']).map_or(0, |line| line + 1);
-    while index < at {
-        let level = match bytes[index] {
-            b'\\' => {
-                let run = bytes[index..at].iter().take_while(|&&byte| byte == b'\\').count();
-                index += run;
-                if run % 2 == 0 || index == at || !matches!(bytes[index], b'"' | b'\'') {
+/// Which quotes are open at `at` on its line: `[plain, escaped once]`.
+fn open_quotes(text: &str, at: usize) -> [Option<u8>; 2] {
+    let mut quotes = QuoteScan {
+        open: [None; 2],
+        at: text[..at].rfind(['\r', '\n']).map_or(0, |line| line + 1),
+    };
+    quotes.advance(text.as_bytes(), at);
+    quotes.open
+}
+
+/// The quotes open at a position, `[plain, escaped once]`, read the way a launch command groups
+/// text: a quote of the other kind inside an open one is literal, quotes escaped once (`\"`) pair
+/// separately from plain ones, and a line break closes them all.
+#[derive(Clone, Copy, Default)]
+struct QuoteScan {
+    open: [Option<u8>; 2],
+    at: usize,
+}
+
+impl QuoteScan {
+    /// Moves the scan forward to `to`.
+    fn advance(&mut self, bytes: &[u8], to: usize) {
+        let mut index = self.at;
+        while index < to {
+            let level = match bytes[index] {
+                b'\r' | b'\n' => {
+                    self.open = [None; 2];
+                    index += 1;
                     continue;
                 }
-                1
-            }
-            b'"' | b'\'' => 0,
-            _ => {
-                index += 1;
-                continue;
-            }
-        };
-        let quote = bytes[index];
-        open[level] = match open[level] {
-            None => Some(quote),
-            Some(opened) if opened == quote => None,
-            other => other,
-        };
-        index += 1;
+                b'\\' => {
+                    let run = bytes[index..to].iter().take_while(|&&byte| byte == b'\\').count();
+                    index += run;
+                    if run % 2 == 0 || index == to || !matches!(bytes[index], b'"' | b'\'') {
+                        continue;
+                    }
+                    1
+                }
+                b'"' | b'\'' => 0,
+                _ => {
+                    index += 1;
+                    continue;
+                }
+            };
+            let quote = bytes[index];
+            self.open[level] = match self.open[level] {
+                None => Some(quote),
+                Some(opened) if opened == quote => None,
+                other => other,
+            };
+            index += 1;
+        }
+        self.at = self.at.max(to);
     }
-    open.map(|quote| quote.is_some())
 }
 
 /// Masks a credential setting in a comma-separated list (`maxVisits=5,password=x,rules=chinese`)
 /// through the end of its launch argument.
 fn redact_comma_settings(text: &str) -> Result<Option<String>, ()> {
+    let bytes = text.as_bytes();
     let mut redacted: Option<String> = None;
     let mut copied_through = 0;
+    let mut quotes = QuoteScan::default();
     while let Some(captures) = PATTERNS
         .comma_setting
         .captures_from_pos(text, copied_through)
         .map_err(|_| ())?
     {
-        let value_start = captures.get(1).or_else(|| captures.get(2)).expect("assignment").end();
-        let value_end = setting_value_end(text, value_start, captures.get(0).expect("whole match").end());
+        let after_comma = captures.get(1);
+        let value_start = after_comma.or_else(|| captures.get(2)).expect("assignment").end();
+        let mut end = captures.get(0).expect("whole match").end();
+        quotes.advance(bytes, value_start);
+        if after_comma.is_some() && bytes.get(end) == Some(&b'\\') {
+            // Only an escaped quote that closes the escaped quote around the list and ends its
+            // argument ends the value (`\"maxVisits=5,password=x\" -model m`); inside other quoting
+            // or with text joined to it, it belongs to the value, which then goes on through
+            // escaped characters as the first setting's does.
+            let mut at_end = quotes;
+            at_end.advance(bytes, end);
+            let closes_list = at_end.open[1] == bytes.get(end + 1).copied()
+                && PATTERNS.closing_follows.is_match(&text[end + 2..]).map_err(|_| ())?;
+            if !closes_list {
+                if let Some(through) = PATTERNS
+                    .setting_through_escapes
+                    .find(&text[value_start..])
+                    .map_err(|_| ())?
+                {
+                    end = value_start + through.end();
+                }
+            }
+        }
+        let value_end = setting_value_end(text, value_start, end, quotes)?;
         let output = redacted.get_or_insert_with(|| String::with_capacity(text.len()));
         output.push_str(&text[copied_through..value_start]);
         output.push_str(MASK);
@@ -455,37 +541,94 @@ fn redact_comma_settings(text: &str) -> Result<Option<String>, ()> {
 /// The whitespace Java's `\s` matches within a line.
 const SPACES: [char; 4] = [' ', '\t', '\x0B', '\x0C'];
 
-/// Where a setting's value matched up to `end` ends. A space outside quotes followed by a launch
-/// option and its argument (`password=abc -model a,b.bin`) ends the value's argument, unless the
-/// value runs on to the next setting or the end of the text the way one argument's settings do.
-/// Any other space stays in the value (`password=two words,maxVisits=5`, `password=abc def,ghi`).
-fn setting_value_end(text: &str, start: usize, end: usize) -> usize {
-    let rest = &text[end..];
-    if rest.is_empty() || rest.strip_prefix(',').is_some_and(starts_setting) {
-        return end;
+/// Where a setting's value matched from `start` up to `end` ends, given the quotes open at
+/// `start`. The launcher splits unquoted arguments at ASCII spaces, so the value ends at such a
+/// space outside quotes when a launch option and its argument follow on the same line, before a
+/// comma that ends the match (`password=abc -model a,b.bin`, `password=abc -model "m b.bin"`),
+/// unless the value runs on to the next setting or the end of the text the way one argument's
+/// settings do. Any other space stays in the value (`password=two words,maxVisits=5`,
+/// `password=abc def,ghi`).
+///
+/// An argument of the value that ends in `=` or `:` (`?key=`, `token:`) is an assignment whose own
+/// value follows: the value is not ended before it, and when the match stopped at a quote, the
+/// quoted text joined there is masked with it, then the value goes on as before. A value holding
+/// text an earlier pass masked is not ended at a space, as that text may have held a quote. A last
+/// argument that is a query credential (`?api_key=…`) is left to the query rule, whose value goes
+/// on past the comma.
+fn setting_value_end(text: &str, mut start: usize, mut end: usize, mut quotes: QuoteScan) -> Result<usize, ()> {
+    let bytes = text.as_bytes();
+    loop {
+        let rest = &text[end..];
+        if rest.is_empty() || rest.strip_prefix(',').is_some_and(starts_setting) {
+            return Ok(end);
+        }
+        let line_end = text[start..end].find(['\r', '\n']).map_or(end, |offset| start + offset);
+        let masked_at = text[start..line_end]
+            .find(MASK)
+            .map_or(line_end, |offset| start + offset);
+        // An argument may begin at the quote that ended the match, not after a comma or line
+        // break; `starts_launch_option` reads no further than that argument's first character.
+        let argument_limit = if line_end < end || rest.starts_with(',') {
+            line_end
+        } else {
+            text.len()
+        };
+        let mut last_space = None;
+        let mut index = start;
+        while let Some(offset) = text[index..line_end].find(' ') {
+            let space = index + offset;
+            let awaits_value = text[index..space].ends_with(['=', ':']);
+            index = space + bytes[space..line_end].iter().take_while(|&&byte| byte == b' ').count();
+            quotes.advance(bytes, space);
+            last_space = Some(space);
+            if quotes.open == [None; 2]
+                && masked_at > space
+                && !awaits_value
+                && starts_launch_option(&text[index..argument_limit])
+            {
+                return Ok(space);
+            }
+        }
+        // Ending the value before a query credential masks no less: the query rule masks its
+        // value through the comma.
+        if let Some(space) = last_space.filter(|_| rest.starts_with(',') && line_end == end) {
+            if PATTERNS.query_argument.is_match(&text[index..end]).map_err(|_| ())? {
+                return Ok(space);
+            }
+        }
+        if !(rest.starts_with(['"', '\'']) && text[start..end].trim_end_matches(' ').ends_with(['=', ':'])) {
+            return Ok(end);
+        }
+        let joined_end = joined_value_end(text, end, FirstQuote::Opens)?;
+        let Some(through) = PATTERNS
+            .setting_through_escapes
+            .find(&text[joined_end..])
+            .map_err(|_| ())?
+        else {
+            return Ok(joined_end);
+        };
+        quotes.advance(bytes, joined_end);
+        start = joined_end;
+        end = joined_end + through.end();
     }
-    text[start..end]
-        .match_indices(SPACES)
-        .map(|(offset, _)| start + offset)
-        .find(|&space| starts_option_with_argument(&text[space..]) && !open_quotes(text, space).contains(&true))
-        .unwrap_or(end)
 }
 
-/// Whether `text` starts, after spaces, with a launch option (`-model`, `--config`) and then an
-/// argument that is neither another option nor a value a rule already masked as a credential's.
-fn starts_option_with_argument(text: &str) -> bool {
-    let text = text.trim_start_matches(SPACES);
+/// Whether `text` starts with a launch option (`-model`, `--config`), an ASCII space and the
+/// option's argument, which is neither another option nor a value a rule already masked.
+fn starts_launch_option(text: &str) -> bool {
     let Some(name) = text.strip_prefix("--").or_else(|| text.strip_prefix('-')) else {
         return false;
     };
     if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
         return false;
     }
-    let Some(space) = name.find(SPACES) else {
+    let after_name = name.trim_start_matches(is_name_character);
+    let Some(argument) = after_name.strip_prefix(' ') else {
         return false;
     };
-    let argument = name[space..].trim_start_matches(SPACES);
-    !argument.is_empty() && !argument.starts_with('-') && !argument.starts_with(MASK)
+    argument
+        .trim_start_matches(' ')
+        .starts_with(|c: char| c != '-' && !c.is_whitespace() && !MASK.starts_with(c))
 }
 
 /// Whether `text` starts with a setting's name and `=`, after optional spaces.
@@ -693,18 +836,26 @@ fn credential_value_end<'a>(text: &'a str, prefix: &PercentCredentialPrefix) -> 
         return Ok(None);
     }
     // Quoted text joined to an unquoted value is masked once the other rules ran: see
-    // `redact_joinable_values`.
+    // `redact_joinable_values`. In a run of backslashes before a quote, pairs are escaped
+    // backslashes of the value and an odd one left over escapes the quote.
     let bytes = text.as_bytes();
-    Ok(Some((
-        text[start..]
-            .char_indices()
-            .find(|&(offset, current)| {
-                is_unquoted_delimiter(current)
-                    || (current == '\\' && matches!(bytes.get(start + offset + 1), Some(b'"' | b'\'')))
-            })
-            .map_or(text.len(), |(offset, _)| start + offset),
-        "",
-    )))
+    let mut index = start;
+    while index < text.len() {
+        if bytes[index] == b'\\' {
+            let run = bytes[index..].iter().take_while(|&&byte| byte == b'\\').count();
+            if run % 2 == 1 && matches!(bytes.get(index + run), Some(b'"' | b'\'')) {
+                return Ok(Some((index + run - 1, "")));
+            }
+            index += run;
+            continue;
+        }
+        let current = text[index..].chars().next().expect("index in text");
+        if is_unquoted_delimiter(current) {
+            break;
+        }
+        index += current.len_utf8();
+    }
+    Ok(Some((index, "")))
 }
 
 fn redact_percent_encoded_credentials(text: &str) -> Result<Option<String>, ()> {

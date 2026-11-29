@@ -676,3 +676,117 @@ fn a_setting_value_with_a_space_and_no_following_option_is_masked_through_the_co
         ),
     ]);
 }
+
+// The launcher splits arguments at ASCII spaces only, so a tab is part of the value, and an option
+// ends the value only with its argument on the same line.
+#[test]
+fn a_setting_value_ends_only_at_an_ascii_space_before_an_option_and_its_argument_on_the_line() {
+    assert_cases(&[
+        (
+            "katago -override-config password=PRE\t-x\tCANARY,tail",
+            "katago -override-config password=<redacted>,tail",
+        ),
+        ("password=PRE -x,tail\nNEXT CANARY", "password=<redacted>,tail\nNEXT CANARY"),
+        ("password=pre\t-model\tCANARY -model a,b.bin", "password=<redacted> -model a,b.bin"),
+        ("password=a\t-x b,c", "password=<redacted>,c"),
+        ("maxVisits=5,password=a --xy b,c.bin", "maxVisits=5,password=<redacted> --xy b,c.bin"),
+        ("maxVisits=5,password=a -x b,c.bin", "maxVisits=5,password=<redacted> -x b,c.bin"),
+    ]);
+}
+
+// A value an earlier pass masked may have held a quote, so a later space does not end the setting.
+#[test]
+fn a_setting_value_holding_masked_text_is_not_ended_at_a_space() {
+    assert_cases(&[(
+        r#"%3Dpassword%3D\"maxVisits=5,password="\"maxVisits=5,password=a password%3Db --xy 'CANARY"#,
+        r#"%3Dpassword%3D"<redacted>"maxVisits=5,password=<redacted>"#,
+    )]);
+}
+
+// An assignment at the end of a value takes the quoted text joined to it, and the value goes on
+// after it the way it would without the assignment.
+#[test]
+fn a_setting_value_goes_on_after_a_quoted_assignment_value() {
+    assert_cases(&[
+        ("maxVisits=5,password=token: \":\"Bearer CANARY", "maxVisits=5,password=<redacted>"),
+        ("maxVisits=5,password=a ?key=\"x\" CANARY", "maxVisits=5,password=<redacted>"),
+        ("maxVisits=5,password=x token: \"a b\" CANARY", "maxVisits=5,password=<redacted>"),
+    ]);
+}
+
+// A query credential at the end of a value keeps the query rule's reach past the comma.
+#[test]
+fn a_query_credential_ending_a_setting_value_is_masked_past_the_comma() {
+    assert_cases(&[
+        (
+            r#"\"maxVisits=5,password=a -5 ?api_key=b,CANARY"#,
+            r#"\"maxVisits=5,password=<redacted> ?api_key=<redacted>"#,
+        ),
+        ("maxVisits=5,password=a ?api_key=b,CANARY", "maxVisits=5,password=<redacted> ?api_key=<redacted>"),
+        (
+            "maxVisits=5,password=a b ?api_key=c,CANARY next",
+            "maxVisits=5,password=<redacted> ?api_key=<redacted> next",
+        ),
+    ]);
+}
+
+// An escaped quote that does not close the quoting around the list belongs to the value.
+#[test]
+fn an_escaped_quote_inside_a_single_quoted_list_stays_in_the_setting_value() {
+    assert_cases(&[
+        (
+            r#"-override-config 'maxVisits=5,password=PRE WORD\" CANARY,rules=chinese'"#,
+            "-override-config 'maxVisits=5,password=<redacted>,rules=chinese'",
+        ),
+        (
+            r#"-override-config 'maxVisits=5,password=one two\" CANARY,rules=chinese'"#,
+            "-override-config 'maxVisits=5,password=<redacted>,rules=chinese'",
+        ),
+        (
+            r#"-override-config \"maxVisits=5,password=SEC\" -model m.bin"#,
+            r#"-override-config \"maxVisits=5,password=<redacted>\" -model m.bin"#,
+        ),
+    ]);
+}
+
+#[test]
+fn an_escaped_assignment_closed_before_the_enclosing_json_quote_keeps_the_json() {
+    assert_cases(&[
+        (
+            r#"{"command":"katago -override-config \"password=SEC\"","name":"A"}"#,
+            r#"{"command":"katago -override-config \"password=<redacted>\"","name":"A"}"#,
+        ),
+        (
+            r#"{"command":"katago -override-config \"a=1,password=SEC\" -model m","name":"A"}"#,
+            r#"{"command":"katago -override-config \"a=1,password=<redacted>\" -model m","name":"A"}"#,
+        ),
+    ]);
+}
+
+#[test]
+fn an_encoded_query_value_joined_to_quoted_text_is_masked_whole() {
+    assert_cases(&[
+        (r#"?key=password%3Dpre"two CANARY"&stage=done"#, "?key=<redacted>&stage=done"),
+        (r#"body=password%3Dpre"two CANARY" next"#, "body=password%3D<redacted> next"),
+    ]);
+}
+
+// Scanning a run of spaces is linear in its length: four times the run takes far less than
+// sixteen times as long.
+#[test]
+fn a_long_run_of_spaces_in_a_setting_value_is_scanned_in_linear_time() {
+    fn fastest(spaces: usize) -> std::time::Duration {
+        let input = format!("password=a{}b,c.bin", " ".repeat(spaces));
+        (0..3)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                assert_eq!(sanitize(&input), "password=<redacted>,c.bin");
+                started.elapsed()
+            })
+            .min()
+            .expect("three runs")
+    }
+    let short = fastest(8_000);
+    let long = fastest(32_000);
+    assert!(long < short * 8, "8000 spaces: {short:?}, 32000 spaces: {long:?}");
+}
