@@ -29,8 +29,13 @@ pub const FAILURE_MARKER: &str = "[redaction-failed]";
 const REDACTED: &str = "<redacted>";
 // Masking passes write this Unicode noncharacter in place of a value and `sanitize` turns it into
 // `REDACTED` once all passes ran, so a pass can tell a value an earlier pass masked from raw text
-// that reads `<redacted>`. Input holding it has it replaced by U+FFFD first.
+// that reads `<redacted>`.
 const MASK: &str = "\u{FDD0}";
+// The percent scan writes this noncharacter for a masked value that quoted text may be joined to;
+// `redact_joinable_values` turns it into `MASK` once the other rules ran. Input holding either
+// noncharacter has it replaced by U+FFFD first.
+const JOINABLE: &str = "\u{FDD1}";
+const MARKERS: [char; 2] = ['\u{FDD0}', '\u{FDD1}'];
 const MAX_CANONICALIZATION_PASSES: usize = 16;
 const MAX_PERCENT_ENCODING_LAYERS: usize = 4;
 const MAX_PERCENT_ENCODING_SCAN_LAYERS: usize = 64;
@@ -197,14 +202,14 @@ fn compile(pattern: &str) -> Regex {
 /// Empty input remains empty. Encoded structural syntax is canonicalized only
 /// after masking, and the canonical form is returned only when masking it found a
 /// credential the written form hid; unsafe scan depth or regex evaluation returns
-/// [`FAILURE_MARKER`]. The noncharacter U+FDD0, which the sanitizer uses internally,
-/// is returned as U+FFFD.
+/// [`FAILURE_MARKER`]. The noncharacters U+FDD0 and U+FDD1, which the sanitizer uses
+/// internally, are returned as U+FFFD.
 pub fn sanitize(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let text = if text.contains(MASK) {
-        Cow::Owned(text.replace(MASK, "\u{FFFD}"))
+    let text = if text.contains(MARKERS) {
+        Cow::Owned(text.replace(MARKERS, "\u{FFFD}"))
     } else {
         Cow::Borrowed(text)
     };
@@ -267,7 +272,30 @@ fn sanitize_canonical(safe: &mut Cow<'_, str>) -> Result<(), ()> {
     for rule in &PATTERNS.after_settings {
         rule.apply(safe)?;
     }
+    if let Some(redacted) = redact_joinable_values(safe)? {
+        *safe = Cow::Owned(redacted);
+    }
     Ok(())
+}
+
+/// Masks the quoted text joined to a percent-encoded assignment's value (`password%3Dabc"x y"`),
+/// which the percent scan left marked [`JOINABLE`]. It runs after every other rule, so text a
+/// joined part holds (another credential name, or a quote an earlier assignment's value goes on
+/// through) is still read by them first.
+fn redact_joinable_values(text: &str) -> Result<Option<String>, ()> {
+    if !text.contains(JOINABLE) {
+        return Ok(None);
+    }
+    let mut output = String::with_capacity(text.len());
+    let mut copied_through = 0;
+    while let Some(offset) = text[copied_through..].find(JOINABLE) {
+        let marker = copied_through + offset;
+        output.push_str(&text[copied_through..marker]);
+        output.push_str(MASK);
+        copied_through = joined_value_end(text, marker + JOINABLE.len(), true)?;
+    }
+    output.push_str(&text[copied_through..]);
+    Ok(Some(output))
 }
 
 /// Masks an unquoted value and the quoted text joined to it (`password=PRE"two words"`,
@@ -427,21 +455,37 @@ fn redact_comma_settings(text: &str) -> Result<Option<String>, ()> {
 /// The whitespace Java's `\s` matches within a line.
 const SPACES: [char; 4] = [' ', '\t', '\x0B', '\x0C'];
 
-/// Where a setting's value matched up to `end` ends. A space in it ends its launch argument
-/// (`password=abc -model a,b.bin`) unless the space lies inside quoted text, or the value runs on
-/// to the next setting or the end of the text the way one argument's settings do
-/// (`password=two words,maxVisits=5`).
+/// Where a setting's value matched up to `end` ends. A space outside quotes followed by a launch
+/// option and its argument (`password=abc -model a,b.bin`) ends the value's argument, unless the
+/// value runs on to the next setting or the end of the text the way one argument's settings do.
+/// Any other space stays in the value (`password=two words,maxVisits=5`, `password=abc def,ghi`).
 fn setting_value_end(text: &str, start: usize, end: usize) -> usize {
-    let Some(space) = text[start..end].find(SPACES).map(|offset| start + offset) else {
-        return end;
-    };
     let rest = &text[end..];
-    if rest.is_empty() || rest.strip_prefix(',').is_some_and(starts_setting) || open_quotes(text, space).contains(&true)
-    {
-        end
-    } else {
-        space
+    if rest.is_empty() || rest.strip_prefix(',').is_some_and(starts_setting) {
+        return end;
     }
+    text[start..end]
+        .match_indices(SPACES)
+        .map(|(offset, _)| start + offset)
+        .find(|&space| starts_option_with_argument(&text[space..]) && !open_quotes(text, space).contains(&true))
+        .unwrap_or(end)
+}
+
+/// Whether `text` starts, after spaces, with a launch option (`-model`, `--config`) and then an
+/// argument that is neither another option nor a value a rule already masked as a credential's.
+fn starts_option_with_argument(text: &str) -> bool {
+    let text = text.trim_start_matches(SPACES);
+    let Some(name) = text.strip_prefix("--").or_else(|| text.strip_prefix('-')) else {
+        return false;
+    };
+    if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let Some(space) = name.find(SPACES) else {
+        return false;
+    };
+    let argument = name[space..].trim_start_matches(SPACES);
+    !argument.is_empty() && !argument.starts_with('-') && !argument.starts_with(MASK)
 }
 
 /// Whether `text` starts with a setting's name and `=`, after optional spaces.
@@ -648,16 +692,19 @@ fn credential_value_end<'a>(text: &'a str, prefix: &PercentCredentialPrefix) -> 
     if is_unquoted_delimiter(first) {
         return Ok(None);
     }
-    // An unquoted value goes on through quoted text joined to it, as in `redact_joined_values`.
+    // Quoted text joined to an unquoted value is masked once the other rules ran: see
+    // `redact_joinable_values`.
     let bytes = text.as_bytes();
-    let unquoted_end = text[start..]
-        .char_indices()
-        .find(|&(offset, current)| {
-            is_unquoted_delimiter(current)
-                || (current == '\\' && matches!(bytes.get(start + offset + 1), Some(b'"' | b'\'')))
-        })
-        .map_or(text.len(), |(offset, _)| start + offset);
-    Ok(Some((joined_value_end(text, unquoted_end, true)?, "")))
+    Ok(Some((
+        text[start..]
+            .char_indices()
+            .find(|&(offset, current)| {
+                is_unquoted_delimiter(current)
+                    || (current == '\\' && matches!(bytes.get(start + offset + 1), Some(b'"' | b'\'')))
+            })
+            .map_or(text.len(), |(offset, _)| start + offset),
+        "",
+    )))
 }
 
 fn redact_percent_encoded_credentials(text: &str) -> Result<Option<String>, ()> {
@@ -682,7 +729,10 @@ fn redact_percent_encoded_credentials(text: &str) -> Result<Option<String>, ()> 
         let output = redacted.get_or_insert_with(|| String::with_capacity(text.len()));
         output.push_str(&text[copied_through..prefix.end]);
         output.push_str(quote);
-        output.push_str(MASK);
+        // A quote or an escaped quote right after an unquoted value may open joined text.
+        let after_value = text[value_end..].strip_prefix('\\').unwrap_or(&text[value_end..]);
+        let joinable = quote.is_empty() && after_value.starts_with(['"', '\'']);
+        output.push_str(if joinable { JOINABLE } else { MASK });
         output.push_str(quote);
         copied_through = value_end;
         index = value_end;
