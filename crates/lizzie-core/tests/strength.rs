@@ -1280,3 +1280,98 @@ fn the_stamp_follows_new_analysis_late_in_the_main_line() {
     assert!(v.analysis.is_none_or(|a| a.visits == 0), "move 220's analysis is cleared");
     assert_eq!(v.strength.stamp, before);
 }
+
+/// Moves `moves` of [`long_move`] as SGF nodes, without analysis.
+fn bare_moves(moves: std::ops::RangeInclusive<usize>) -> String {
+    moves
+        .map(|k| {
+            let (x, y) = long_move(k);
+            let colour = if k % 2 == 1 { "B" } else { "W" };
+            format!(";{colour}[{}{}]", (b'a' + x as u8) as char, (b'a' + y as u8) as char)
+        })
+        .collect()
+}
+
+/// 230 moves without analysis, with a two-move variation at move 215 in the empty middle rows
+/// (K10, L10).
+fn late_branch_game() -> String {
+    format!("(;SZ[19]KM[7.5]{}({})(;B[jj];W[kj]))", bare_moves(1..=214), bare_moves(215..=230))
+}
+
+/// The foreground engine's first result for the position on the board, at the empty `point`.
+fn analyse_here(f: &mut Fixture, id: InstanceId, point: &str) {
+    serve(f, id);
+    f.wb.engine_input(
+        id,
+        EngineInput::Stdout(format!("info move {point} visits 100 winrate 0.55 scoreLead 2 prior 0.2 order 0 pv {point}")),
+    );
+    assert!(f.wb.view(false).analysis.is_some_and(|a| a.visits > 0));
+}
+
+/// Goes to move `number` of the line through the variation at move 215.
+fn to_variation(f: &mut Fixture, number: u32) {
+    f.wb.navigate(Navigation::First);
+    f.wb.navigate(Navigation::Forward(215));
+    assert!(f.wb.navigate(Navigation::NextBranch));
+    f.wb.navigate(Navigation::Forward(number - 215));
+    assert_eq!(f.wb.view(false).position.move_number, number);
+}
+
+/// Late in the main line only its own analysed positions count: analysis in a variation there
+/// leaves the stamp alone until the variation becomes the main line, and then the old main line's
+/// does.
+#[test]
+fn the_stamp_counts_late_analysis_of_the_main_line_it_has_now() {
+    let mut f = still();
+    open(&mut f.wb, &late_branch_game());
+    let id = foreground(&mut f);
+    f.wb.navigate(Navigation::Forward(220));
+    analyse_here(&mut f, id, &vertex(9, 9));
+    f.wb.navigate(Navigation::Forward(1));
+    analyse_here(&mut f, id, &vertex(9, 9));
+    let main_analysed = f.wb.view(false).strength.stamp;
+    to_variation(&mut f, 216);
+    assert_eq!(f.wb.view(false).strength.stamp, main_analysed, "moving the board changes nothing");
+    analyse_here(&mut f, id, &vertex(9, 8));
+    assert_eq!(f.wb.view(false).strength.stamp, main_analysed, "a variation's analysis does not count");
+
+    assert_eq!(f.wb.edit(EditCommand::SetAsMain).unwrap(), CommandResult::Done);
+    let promoted = f.wb.view(false).strength.stamp;
+    assert_ne!(promoted, main_analysed, "the variation is the main line now");
+    // Move 220 of the old main line is in a variation now: its analysis no longer counts.
+    f.wb.navigate(Navigation::First);
+    f.wb.navigate(Navigation::Forward(215));
+    assert!(f.wb.navigate(Navigation::NextBranch));
+    f.wb.navigate(Navigation::Forward(5));
+    assert_eq!(f.wb.view(false).position.move_number, 220);
+    f.wb.clear_analysis_info(lizzie_core::api::AnalysisScope::Current);
+    assert_eq!(f.wb.view(false).strength.stamp, promoted);
+    // Move 215 of the new main line was never analysed: its first result counts, and its clearing.
+    f.wb.navigate(Navigation::First);
+    f.wb.navigate(Navigation::Forward(215));
+    analyse_here(&mut f, id, &vertex(9, 8));
+    assert_ne!(f.wb.view(false).strength.stamp, promoted);
+    f.wb.clear_analysis_info(lizzie_core::api::AnalysisScope::Current);
+    assert_eq!(f.wb.view(false).strength.stamp, promoted);
+}
+
+/// After another, longer game is opened, late analysis of its main line moves its stamp on and
+/// back, past where the game before ended too.
+#[test]
+fn the_stamp_counts_late_analysis_of_the_game_opened_next() {
+    let mut f = still();
+    open(&mut f.wb, &late_branch_game());
+    let id = foreground(&mut f);
+    f.wb.navigate(Navigation::Forward(220));
+    analyse_here(&mut f, id, &vertex(9, 9));
+    open(&mut f.wb, &format!("(;SZ[19]KM[7.5]{})", bare_moves(1..=245)));
+    let opened = f.wb.view(false).strength.stamp;
+    for number in [220, 240] {
+        f.wb.navigate(Navigation::First);
+        f.wb.navigate(Navigation::Forward(number));
+        analyse_here(&mut f, id, &vertex(9, 9));
+        assert_ne!(f.wb.view(false).strength.stamp, opened, "move {number} counts");
+        f.wb.clear_analysis_info(lizzie_core::api::AnalysisScope::Current);
+        assert_eq!(f.wb.view(false).strength.stamp, opened, "move {number} no longer counts once cleared");
+    }
+}

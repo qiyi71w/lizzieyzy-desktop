@@ -187,8 +187,13 @@ importing the matching LizzieYzy Next settings.
   saves still being written and record the window placement. On macOS, `⌘Q` (Quit), `⌘H` and
   `⌥⌘H` (Hide) always belong to the native application menu, in every window, as in Java;
   other Command shortcuts act as Java's Ctrl, and unhandled ones remain available to the menu.
-  On Linux, the saved size is the WebView content area, excluding GTK window decorations,
-  so reopening does not enlarge the content area by the title bar or shadow dimensions.
+  The saved size is the content area. On Linux it is the WebView content area, excluding GTK
+  window decorations; on Windows the window is created with it, excluding the frame and shadow.
+  Either way reopening does not enlarge the content area by the title bar or shadow dimensions.
+  On Windows, once a position and size have been saved, a window that was maximized at exit
+  starts maximized and, when restored, returns to that saved position and size, as in Java. If
+  nothing has been saved yet (for example, the first run was closed while maximized), the next
+  start uses the default centred size.
   File > 强制退出 skips both the pending-save wait and window-placement capture; use normal
   close or Quit when a save must finish. Both exit paths end the whole application, including
   hidden tool windows such as 野狐棋谱 and 腾讯棋谱, and shut down the owned engines.
@@ -1078,7 +1083,13 @@ importing the matching LizzieYzy Next settings.
   510 x 470 centred on the main window, then keeps the place and size it was given; open when the
   application closes, it opens again at the next start. 重置界面位置 forgets its place. Its place
   and open state are this product's own and are not imported from LizzieYzy Next. Each button's
-  tooltip and accessible name say what it does (跳到第一手, 后退 5 手, …).
+  tooltip and accessible name say what it does (跳到第一手, 后退 5 手, …). As in Java, each
+  button's icon, and 返回's and 涂鸦's name beside or under it, scale with the button whenever the
+  window is resized: their size is the smaller of 0.9 x the button's inner width divided by the
+  length of the Java button text (2 for `|<`, `>|`, `<<`, `>>`; 1 for `<`, `>`; the length of the
+  返回 / 涂鸦 text in the UI language, for example 2 in Chinese and 4 for English Back / Draw)
+  and half its inner height, about 51 px at the default size in Chinese. The arrows are drawn to
+  fill that size, as Java's characters fill their font size.
 - 黑白胜率大字 (显示 > 黑白胜率大字, the item after 显示 > 自动播放(Ctrl+A); also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main
   window, showing Black's and White's win rates as large whole percents that add up to 100,
@@ -2010,7 +2021,9 @@ importing the matching LizzieYzy Next settings.
   never written to the settings files or logs. 讲解偏好 (level, style, terminology, pace, variations)
   only shape the prompt. 导入 Java 配置 migrates Java's AI commentary settings; a remembered Java API
   key is copied only when you tick it, and ChatGPT sign-ins are not migrated (sign in again).
-  Accounts and costs belong to your provider; nothing is sent until you start a commentary.
+  Accounts and costs belong to your provider; nothing is sent until you start a commentary. The
+  settings' fields and lists share one width; in a narrow AI 解说 window (a small work area) they
+  narrow to fit their rows, so none runs past the dialog.
 - 死活题 (分析 > 死活题, Shift+E, the top toolbar's 死活 button, function search): frames the
   current position for engine reading like Java's tsumego frame. The attacker (自动检测 picks the
   colour with more stones, Black on a tie, as Java's detection effectively does) walls in the
@@ -2238,8 +2251,10 @@ importing the matching LizzieYzy Next settings.
   in any text holding one, turning `\\server\share` into `\server\share`. Only a credential
   that escapes hid (`passw\u006frd=…`) is written in the decoded text, masked. A value between
   escaped quotes (`password=\"two words\"`, `-pw \"two words\"`) is masked up to the closing
-  escaped quote, and a percent-encoded assignment behind `\u0025` (`password\u0025\u0033d…`) is
-  found and masked; Java left part of these values visible.
+  escaped quote, an unquoted value goes on through quoted text joined to it as one launch
+  argument (`password=abc"two words"`, `password=abc\"two words\"`, masked whole up to the
+  next argument), and a percent-encoded assignment behind `\u0025` (`password\u0025\u0033d…`)
+  is found and masked; Java left part of these values visible.
 - Importing LizzieYzy Next settings: offered at the first start (no settings of this client
   yet) and in Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
@@ -2891,7 +2906,8 @@ channel when `LIZZIEYZY_TAURI_ACCEPTANCE_PORT` is set. It takes newline-delimite
 current view without consuming anything the UI receives, and `{"query": "ui"}` returns what the
 window shows (title, focus, open dialogs, status lines, tree scroll, last stone sound and the
 positions of visible controls). The `ui` report never carries what is typed or selected in a
-password field or a field marked `data-secret`, also while 显示密码 shows it as text. With the
+password field or a field marked `data-secret` (远程算力's 验证码 and 自建算力 link fields among
+them), also while 显示密码 shows a password as text. With the
 feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
 `<url>/<file name>` instead of the trusted source (digests and
 sizes stay pinned), for isolated download tests, and `LIZZIEYZY_TAURI_ZHIZI_BASE=<url>` sends

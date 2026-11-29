@@ -80,10 +80,13 @@ pub(super) struct AnalysisStore {
     /// 最大候选点数 (0 = none) each result was limited with when it came or was loaded
     /// (`tryToLimitMoves` splits `bestMoves` then; a later change of the setting does not).
     limits: HashMap<NodeId, usize>,
-    /// Moves on whenever which nodes have a result with visits may have changed: a result stored
-    /// for another stamp, or with visits where the one before had none or the other way round,
-    /// results dropped, and every record change ([`Self::retain_valid`] follows each). A count of
-    /// such nodes along the record can be kept until it moves on.
+    /// The nodes [`Self::coverage`] follows (the last [`Self::follow`]).
+    followed: HashSet<NodeId>,
+    /// Moves on whenever which of the followed nodes have a result with visits may have changed:
+    /// a result stored for one of them for another stamp, or with visits where the one before had
+    /// none or the other way round, one of them erased; and with every change of the whole store
+    /// (reset, results split off or dropped, every record change: [`Self::retain_valid`] follows
+    /// each). A count of the followed nodes with a result can be kept until it moves on.
     coverage: u64,
 }
 
@@ -107,9 +110,34 @@ impl AnalysisStore {
         self.coverage = self.coverage.wrapping_add(1);
     }
 
-    /// Moves on whenever which nodes have a result with visits may have changed (see the field).
+    /// One of the followed nodes may have got or lost its result with visits.
+    fn node_changed(&mut self, node: NodeId) {
+        if self.followed.contains(&node) {
+            self.changed();
+        }
+    }
+
+    /// Moves on whenever which followed nodes have a result with visits may have changed (see
+    /// the field).
     pub(super) fn coverage(&self) -> u64 {
         self.coverage
+    }
+
+    /// From now on [`Self::coverage`] follows `nodes` of `rec`; returns how many of them have a
+    /// result with visits.
+    pub(super) fn follow(&mut self, rec: &GameRecord, nodes: impl Iterator<Item = NodeId>) -> u32 {
+        self.followed.clear();
+        let mut analyzed = 0u32;
+        for node in nodes {
+            self.followed.insert(node);
+            analyzed += u32::from(self.has_visits(rec, node));
+        }
+        analyzed
+    }
+
+    /// The node has a result with visits.
+    pub(super) fn has_visits(&self, rec: &GameRecord, node: NodeId) -> bool {
+        self.get(rec, node).is_some_and(|a| a.visits > 0)
     }
 
     pub(super) fn get(&self, rec: &GameRecord, node: NodeId) -> Option<&NodeAnalysisView> {
@@ -127,7 +155,7 @@ impl AnalysisStore {
         let after = (stamp, view.visits > 0);
         let before = self.nodes.insert(node, (stamp, view)).map(|(s, v)| (s, v.visits > 0));
         if before != Some(after) {
-            self.changed();
+            self.node_changed(node);
         }
         self.metadata.remove(&node);
         self.stale.remove(&node);
@@ -296,7 +324,7 @@ impl AnalysisStore {
 
     /// `clearBestMovesInfomation`: the node's analysis is gone; it is neither shown nor saved.
     pub(super) fn erase(&mut self, node: NodeId) {
-        self.changed();
+        self.node_changed(node);
         self.nodes.remove(&node);
         self.ownership.remove(&node);
         self.metadata.remove(&node);

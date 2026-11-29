@@ -10,9 +10,11 @@
 //! so `\\server\share`, `\u0041` and `\"` stay as typed instead of being decoded.
 //!
 //! Also unlike Java, a value written between escaped quotes (`password=\"a b\"`,
-//! `-pw \"a b\"`) is masked up to the closing escaped quote, and `\u0025` decodes to
-//! `%` so a percent-encoded assignment hidden behind it is found. Java masked only
-//! the text before the first escape or space and left the rest of the value visible.
+//! `-pw \"a b\"`) is masked up to the closing escaped quote, an unquoted value goes on
+//! through quoted text joined to it the way a launch argument does (`password=a"b c"`,
+//! `password=a\" b, c\"`), and `\u0025` decodes to `%` so a percent-encoded assignment
+//! hidden behind it is found. Java masked only the text before the first escape, quote
+//! or space and left the rest of the value visible.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -62,7 +64,9 @@ impl Rule {
 
 struct Patterns {
     command: Rule,
-    remaining: [Rule; 10],
+    before_joined: [Rule; 3],
+    joined_value: Regex,
+    after_joined: [Rule; 7],
     escaped_value: Regex,
     credential_name: Regex,
     header_name: Regex,
@@ -73,7 +77,7 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
         r#"(?i)((?<![A-Za-z0-9_-])["']?(?:--?|/){NAME}["']?\s+)(?>(?:"(?>(?:\\[\s\S])|[^"\\])*(?:"|$))|(?:'(?>(?:\\[\s\S])|[^'\\])*(?:'|$))|{ESCAPED_QUOTED}|\\[\s\S]|[^ "'\\])+"#,
         "${1}<redacted>",
     ),
-    remaining: [
+    before_joined: [
         Rule::new(
             r#"(?i)(?<![A-Za-z0-9_-])(["']?{HEADER}["']?\s*(?:[:=]\s*|\s+))[^\r\n]*"#,
             "${1}<redacted>",
@@ -93,10 +97,19 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
             r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?:(\\"){ESCAPED_DOUBLE}|(\\'){ESCAPED_SINGLE})"#,
             "${1}${2}${3}<redacted>${2}${3}",
         ),
+    ],
+    // An unquoted value directly followed by a quote, where `redact_joined_values` decides
+    // whether that quote opens text joined to the value.
+    joined_value: compile(
+        r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?>(?:\\(?!["'])|[^"'\s,;}&\\])+)(?=\\?["'])"#,
+    ),
+    after_joined: [
         // The assignment prefix is atomic: giving back a space after `=` would let the value
-        // start before an escaped quote the rule above already masked.
+        // start before an escaped quote the escaped-value rule already masked. A value the
+        // joined-value pass already masked ended at its argument boundary, so it is not extended
+        // to a comma in a later argument (`password=<redacted> -model a,b.bin`).
         Rule::new(
-            r#"(?i)(?:(?<![A-Za-z0-9_-])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["'])(?>(?:\\[\s\S])|[^"',\r\n])+(?=,)|(?<=,)((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["'])(?>(?:\\[\s\S])|[^"',\r\n])+(?=[,"']|$))"#,
+            r#"(?i)(?:(?<![A-Za-z0-9_-])((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|<redacted>)(?>(?:\\[\s\S])|[^"',\r\n])+(?=,)|(?<=,)((?:--?|/)?{NAME}(?>\s*=\s*))(?!\\["']|<redacted>)(?>(?:\\[\s\S])|[^"',\r\n])+(?=[,"']|$))"#,
             "${1}${2}<redacted>",
         ),
         Rule::new(
@@ -211,10 +224,147 @@ fn sanitize_canonical(safe: &mut Cow<'_, str>) -> Result<(), ()> {
     if let Some(redacted) = redact_percent_encoded_credentials(safe)? {
         *safe = Cow::Owned(redacted);
     }
-    for rule in &PATTERNS.remaining {
+    for rule in &PATTERNS.before_joined {
+        rule.apply(safe)?;
+    }
+    if let Some(redacted) = redact_joined_values(safe)? {
+        *safe = Cow::Owned(redacted);
+    }
+    for rule in &PATTERNS.after_joined {
         rule.apply(safe)?;
     }
     Ok(())
+}
+
+/// Masks an unquoted value and the quoted text joined to it (`password=PRE"two words"`,
+/// `password=PRE\" a, b\"`) as one launch argument, through its last joined part.
+fn redact_joined_values(text: &str) -> Result<Option<String>, ()> {
+    let mut redacted: Option<String> = None;
+    let mut copied_through = 0;
+    for captures in PATTERNS.joined_value.captures_iter(text) {
+        let captures = captures.map_err(|_| ())?;
+        let prefix = captures.get(0).expect("whole match");
+        if prefix.start() < copied_through {
+            continue;
+        }
+        let value_start = captures.get(1).expect("assignment").end();
+        let value_end = joined_value_end(text, prefix.end(), &text[value_start..prefix.end()] != REDACTED)?;
+        if value_end == prefix.end() {
+            continue;
+        }
+        let output = redacted.get_or_insert_with(|| String::with_capacity(text.len()));
+        output.push_str(&text[copied_through..value_start]);
+        output.push_str(REDACTED);
+        copied_through = value_end;
+    }
+    if let Some(output) = &mut redacted {
+        output.push_str(&text[copied_through..]);
+    }
+    Ok(redacted)
+}
+
+/// Where a value joined through quoted parts from `index` ends: at the first argument boundary
+/// outside quotes, or before a quote that closes text around the assignment.
+///
+/// A quote followed by more of the word opens a joined part. One followed by a boundary or the
+/// end opens one only outside quoted text, read the way a launch command groups it: otherwise it
+/// closes the text around the assignment (`"a=1,password=x" -model m`). A value a rule above
+/// already masked (`password=<redacted>"`) ended where that rule decided, so `open_by_structure`
+/// is false for it.
+fn joined_value_end(text: &str, mut index: usize, mut open_by_structure: bool) -> Result<usize, ()> {
+    let bytes = text.as_bytes();
+    loop {
+        let escaped = bytes.get(index) == Some(&b'\\');
+        let after = index + usize::from(escaped) + 1;
+        if !matches!(bytes.get(after - 1), Some(b'"' | b'\'')) {
+            return Ok(index);
+        }
+        let ends_word = match bytes.get(after) {
+            None => true,
+            Some(b'\\') => matches!(bytes.get(after + 1), Some(b'"' | b'\'')),
+            Some(&next) => is_argument_boundary(next),
+        };
+        if ends_word && (!open_by_structure || inside_quoted_text(text, index)) {
+            return Ok(index);
+        }
+        open_by_structure = true;
+        index += if escaped {
+            PATTERNS
+                .escaped_value
+                .find(&text[index..])
+                .map_err(|_| ())?
+                .ok_or(())?
+                .end()
+        } else {
+            quoted_part_len(&bytes[index..])
+        };
+        while let Some(&next) = bytes.get(index) {
+            let unquoted = if next == b'\\' {
+                !matches!(bytes.get(index + 1), Some(b'"' | b'\''))
+            } else {
+                !is_argument_boundary(next)
+            };
+            if !unquoted {
+                break;
+            }
+            index += 1;
+        }
+    }
+}
+
+/// Quotes, the whitespace Java's `\s` matches, and the separators that end an unquoted value.
+fn is_argument_boundary(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'"' | b'\'' | b',' | b';' | b'}' | b'&' | b' ' | b'\t' | b'\n' | b'\x0B' | b'\x0C' | b'\r'
+    )
+}
+
+/// The length of `"…"` or `'…'` at the start of `bytes`, through its closing quote or the end.
+fn quoted_part_len(bytes: &[u8]) -> usize {
+    let mut index = 1;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => index += 2,
+            current if current == bytes[0] => return index + 1,
+            _ => index += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// Whether `at`, where a quote or an escaped quote (`\"`) starts, lies inside quoted text opened
+/// earlier on its line. Quotes group text the way a launch command does: a quote of the other
+/// kind inside an open one is literal, and quotes escaped once pair separately from plain ones.
+fn inside_quoted_text(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    let mut open = [None; 2];
+    let mut index = text[..at].rfind(['\r', '\n']).map_or(0, |line| line + 1);
+    while index < at {
+        let level = match bytes[index] {
+            b'\\' => {
+                let run = bytes[index..at].iter().take_while(|&&byte| byte == b'\\').count();
+                index += run;
+                if run % 2 == 0 || index == at || !matches!(bytes[index], b'"' | b'\'') {
+                    continue;
+                }
+                1
+            }
+            b'"' | b'\'' => 0,
+            _ => {
+                index += 1;
+                continue;
+            }
+        };
+        let quote = bytes[index];
+        open[level] = match open[level] {
+            None => Some(quote),
+            Some(opened) if opened == quote => None,
+            other => other,
+        };
+        index += 1;
+    }
+    open[usize::from(bytes[at] == b'\\')].is_some()
 }
 
 #[derive(Clone, Copy)]
