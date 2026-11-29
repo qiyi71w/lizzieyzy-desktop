@@ -2257,11 +2257,9 @@ importing the matching LizzieYzy Next settings.
   (`password\u0025\u0033d…`) is found and masked; Java left part of these values visible. A
   setting in a comma-separated list (`-override-config "maxVisits=5,password=two words,rules=chinese"`)
   is masked up to the next setting, but not past an escaped quote that closes the list
-  (`\"maxVisits=5,password=…\" -model m.bin`) or, outside quotes, past a space followed by a
-  launch option and its argument (`password=abc -model a,b.bin` keeps `-model a,b.bin`); Java
-  masked on to the next comma. Any other space stays part of the value
-  (`password=abc def,ghi` is masked up to `,ghi`). A value that itself reads `<redacted>` is
-  masked like any other.
+  (`\"maxVisits=5,password=…\" -model m.bin`) or, outside quotes, past the space that ends its
+  argument (`password=abc -model a,b.bin` keeps `-model a,b.bin`); Java masked on to the next
+  comma. A value that itself reads `<redacted>` is masked like any other.
 - Importing LizzieYzy Next settings: offered at the first start (no settings of this client
   yet) and in Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared

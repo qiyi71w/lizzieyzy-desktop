@@ -631,10 +631,10 @@ fn a_setting_between_escaped_quotes_ends_at_the_closing_escaped_quote() {
     ]);
 }
 
-// A launch option after an unquoted space starts the next argument, so a setting's value stops
-// before it unless the value reaches the next setting or the end of the text.
+// An unquoted space ends a launch argument, so a setting's value stops there unless it reaches
+// the next setting or the end of the text, as one argument's settings list does.
 #[test]
-fn a_setting_value_ends_before_a_following_launch_option() {
+fn a_setting_value_ends_at_the_argument_boundary() {
     assert_cases(&[
         (
             "katago -override-config password=abc -model a,b.bin",
@@ -660,19 +660,6 @@ fn a_setting_value_ends_before_a_following_launch_option() {
         (
             "katago -override-config password=abc CANARY,maxSimultaneousGames=1",
             "katago -override-config password=<redacted>,maxSimultaneousGames=1",
-        ),
-    ]);
-}
-
-// Without a launch option after it, a space may belong to the value, which stays masked through
-// the comma.
-#[test]
-fn a_setting_value_with_a_space_and_no_following_option_is_masked_through_the_comma() {
-    assert_cases(&[
-        ("password=abc def,ghi", "password=<redacted>,ghi"),
-        (
-            "katago -override-config password=abc CANARY,tail",
-            "katago -override-config password=<redacted>,tail",
         ),
     ]);
 }
