@@ -959,6 +959,8 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   let selected = committed.name;
   /** The values of the selected theme as read; fields the page does not show round-trip. */
   let base: ThemeSettings = structuredClone(committed.values);
+  /** The draft as `fill` showed it, to tell the fields the user changed from those left alone. */
+  let shown: ThemeSettings = base;
   const redraw = () => schedulePreview();
 
   // 主题外观: 当前主题 and 棋盘预览.
@@ -1405,6 +1407,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
     setRules(v.blunderWinrateThresholds, v.blunderNodeColors);
     remove.disabled = selected === DEFAULT_THEME;
     syncPictures();
+    shown = collect();
   };
 
   /** writeThemeValues / writeDefaultTheme: the draft as the controls show it. */
@@ -1462,6 +1465,14 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
       uiAccentColor: [...interfaceColors.accent.get()],
       uiTextColor: [...interfaceColors.text.get()],
     };
+  };
+  /** The draft to save: a field left as `fill` showed it keeps the value the theme holds, so the
+   *  theme is written only when a value changed (the best move swatch shows alpha 240, the score
+   *  percentage passes through × 100, a colour of alpha 255 shows as three channels). */
+  const edited = (): ThemeSettings => {
+    const now = collect();
+    const keys = Object.keys(now) as (keyof ThemeSettings)[];
+    return Object.fromEntries(keys.map((k) => [k, JSON.stringify(now[k]) === JSON.stringify(shown[k]) ? base[k] : now[k]])) as ThemeSettings;
   };
 
   // 棋盘预览 repaints with the draft at once. Its images are decoded again 100 ms after the image
@@ -1598,7 +1609,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
         const result = await run({ type: "SetTrackingSettings", settings: { ...nowTracking, showOutline: outline.checked, outlineOpacity: Number(opacity.value) } });
         if (!result || result.type === "Refused") return false;
       }
-      const values = collect();
+      const values = edited();
       const now = state.view?.settings.appearance ?? view.settings.appearance;
       const chosen = { mode: mode.value as AppearanceMode, lightInterface: lightList.get(), darkInterface: darkList.get() };
       const settings = { ...view.settings.appearance, ...state.view?.settings.appearance, theme: selected, enhancedStones: depth.checked, ...chosen };
