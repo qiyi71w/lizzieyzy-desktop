@@ -12,7 +12,7 @@ import { fillTabular, panelFont, tabularWidth } from "../workbench/paint";
 import { appearance, frameMetrics } from "../appearance/state";
 import { belowBaselineFill, cssColor, graphBackground, sameRgba, THEME_DEFAULT, themeColor } from "../appearance/model";
 import { stagePalette } from "../design/stage";
-import { skin } from "../design/theme";
+import { javaStage } from "../design/theme";
 
 registerProduct({
   ZhCn: { graphMove: "第{0}手", graphNamed: "{0}（{1}）" },
@@ -170,7 +170,7 @@ function graphTheme() {
     /** The ring of the two current markers: the stage's marker ring over a wallpaper the user
      *  chose (a light ring, whatever the graph's ground), else the graph's own ground or the card
      *  under the graph. */
-    markerRing: own && (p.builtin || skin() !== "modern") ? cssColor(own) : p.graphMarkerRing,
+    markerRing: own && (p.builtin || javaStage()) ? cssColor(own) : p.graphMarkerRing,
     belowFill: own ? cssColor(belowBaselineFill(own)) : p.graphFillBelow,
   };
 }

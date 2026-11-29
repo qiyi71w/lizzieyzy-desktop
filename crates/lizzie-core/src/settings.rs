@@ -1955,6 +1955,7 @@ pub struct Config {
     pub top_toolbar: TopToolbarSettings,
     /// The bottom toolbar's buttons (自定义内容).
     pub bottom_buttons: BottomButtonSettings,
+    #[serde(deserialize_with = "crate::appearance::stored")]
     pub appearance: crate::appearance::AppearanceSettings,
     /// Default theme edits live in config; named themes have their own theme.txt.
     pub appearance_defaults: crate::appearance::ThemeSettings,

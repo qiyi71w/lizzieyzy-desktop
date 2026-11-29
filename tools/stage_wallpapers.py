@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Generates the workbench's two built-in wallpapers into ui/public/assets:
+"""Generates the workbench's three built-in wallpapers into ui/public/assets:
 
-  stage-light.jpg  the light mode's ground: a linen cloth in a pale kaya colour
-  stage-dark.jpg   the dark mode's ground: the same cloth in a walnut colour
+  stage-light.jpg  the light interface's ground: a linen cloth in a pale kaya colour
+  stage-dark.jpg   暖木夜's ground: the same cloth in a walnut colour
+  stage-ink.jpg    墨蓝's ground: the same cloth in an ink-stone blue
 
 Both are 512 x 512 tiles that repeat without a seam. The weave comes from one photograph, Poly
 Haven's `rough_linen` diffuse map (CC0, by colormass and Rico Cilliers), which itself tiles: its
@@ -26,7 +27,11 @@ WORK = 1024  # the source's size, where the detail is separated
 SIZE = 512  # the tile's size
 OUT = Path(__file__).resolve().parent.parent / "ui" / "public" / "assets"
 # Each tile's colour and how much of the weave's contrast it keeps.
-TILES = {"stage-light.jpg": ((201, 186, 158), 0.8), "stage-dark.jpg": ((75, 63, 47), 0.5)}
+TILES = {
+    "stage-light.jpg": ((201, 186, 158), 0.8),
+    "stage-dark.jpg": ((75, 63, 47), 0.5),
+    "stage-ink.jpg": ((47, 58, 76), 0.5),
+}
 
 
 def tiled(image: Image.Image) -> Image.Image:

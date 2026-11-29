@@ -956,8 +956,9 @@ importing the matching LizzieYzy Next settings.
     theme in another letter case is that theme's copy on every system, as it is on Windows and
     macOS (`custom` lists, saves and is deleted as `Custom`); user theme folders whose names differ
     only in case, where the file system allows both, stay two themes, as Java lists them.
-    The live preview shows the background the workbench would draw (the linen wallpaper for the
-    default background) and falls back to the pure colour when an image path cannot be read.
+    The live preview shows the background the workbench would draw (for the default background,
+    the wallpaper of the colour mode and 界面主题 chosen on the page) and falls back to the pure
+    colour when an image path cannot be read.
   - 棋盘坐标 (线条与字体, last row) sizes the coordinates around the main board 标准, 大 (140%) or
     特大 (200%) and can make them 加粗. Larger labels widen the board's margin by 60% of their
     growth (1.24 times at 大, 1.6 times at 特大), so the board itself gets a little smaller in the
@@ -967,26 +968,39 @@ importing the matching LizzieYzy Next settings.
     boards of 双引擎模式 and 思考模式. A size other than the three reads as 标准 (Java draws any
     stored percentage from 100 to 200). Taken over from LizzieYzy Next (`coordinate-size`,
     `coordinate-bold` in the global settings and in themes).
-  - Java 经典 is a bundled theme holding Java's own default values and images. While it is the
-    theme, the interface keeps its layout and controls but takes Java's colours: light grey bars,
-    white controls and menus, Java's teal accent, Java's grey metal wallpaper under panels as dark
-    as Java's glass, Java's comment background, and Java's colours for the win-rate graph, the variation tree, the stones' markers
-    and the candidate list (Java's white table). Java 柔和 (below) takes Java's Morandi colours;
-    every other theme keeps the program's own colours.
-  - Java 柔和 is a bundled theme with the same values and images as Java 经典, shown in the
-    colours Java draws with its Morandi switch (`use-morandi-colors`): warm grey bars, cream
-    dialogs, menus, fields and table, charcoal text and hairlines, and Java's Morandi colours for
-    the move-rank marks on the board, the candidate list's loss levels and the region selection.
-    Like Java's Morandi palette it keeps Java 经典's teal accent, its status colours (the danger
-    red included) and its dark workbench with the win-rate graph and variation tree.
+  - Java 经典 is a bundled theme holding Java's own default values and images, Java 柔和 one with
+    the same values and images that draws the move-rank marks and the region selection in Java's
+    Morandi colours (the LizzieYzy Next import chooses it for Java's Morandi palette, below). Like
+    every theme they choose the board, the stones, the analysis marks and the background picture,
+    and keep the comment and chart colours a theme saved; the interface's other colours, and the
+    wallpaper shown for the default background, come from the 界面主题.
+  - 界面主题 on 主题外观 (not in Java) chooses the colours of everything but the board, the stones
+    and the analysis marks, for light and for dark separately; 外观模式 picks which of the two is
+    shown. Each is a tile drawn in its own colours, the one shown now badged 正在使用. Light:
+    现代 (the program's own warm wood tones; the default), 银灰 (Java's default looks, its 经典配色:
+    light grey bars, white controls and menus, the teal accent, Java's grey metal wallpaper under
+    panels as dark as Java's glass, Java's comment background, Java's colours for the win-rate
+    graph, the variation tree and the stones' markers, and Java's white candidate list) and 莫兰迪
+    (Java with 经典配色 off, its Morandi palette: 银灰's stage and accent under warm grey bars,
+    cream dialogs, menus, fields and table, charcoal text and hairlines, and Java's Morandi colours
+    for the candidate list's loss levels). Dark:
+    暖木夜 (the program's own dark set in walnut tones; the default), 石墨 (Java's Apple-style UI,
+    its one dark interface: near-black bars, dark dialogs and menus, Java's light teal accent,
+    selection and status colours, over Java's grey metal workbench) and 墨蓝 (a cool dark set in
+    ink-stone blue over the program's linen in that colour). They are saved with the page; a
+    settings file from before 界面主题 existed starts with 银灰 under Java 经典, 莫兰迪 under Java
+    柔和 and 现代 otherwise, so the interface looks as it did. Changing 外观模式 from 显示 >
+    外观主题 leaves the theme's file as it is; 保存设置 on the page saves the theme too, as Java's
+    确定 does. Every window follows at once and opens on the chosen
+    colours' ground; the native title bars and system dialogs follow 外观模式 (macOS title bars
+    not yet checked on a Mac).
   - 日式榧木 (`kaya`), 胡桃木 (`walnut`) and 云子 (`yunzi`) are bundled themes of this program,
     not Java's: a pale straight-grained board with matte slate black stones and clam-shell white
     stones; a mid-brown walnut board with matte stones; a bamboo board with yunzi stones (a green
     rim on the black, a warm white). Their boards are Poly Haven veneer textures (CC0) and their
     stones are drawn by `tools/textured_themes.py`, which regenerates the folders. Each stone has
     several pictures (`black0.png` to `black3.png`, `white0.png` to `white7.png`), which 立体棋子
-    spreads over the board. Their other values are Java 经典's, so they keep the program's own
-    interface colours.
+    spreads over the board. Their other values are Java 经典's.
   - 立体棋子 on 主题外观 (not in Java; on by default) applies to every theme and is not stored with
     one. With the stone shadow on, each stone casts a dark contact shadow and a soft shadow to the
     lower right instead of Java's shadow; all shadows go under all stones, and the shadow size
@@ -1005,31 +1019,32 @@ importing the matching LizzieYzy Next settings.
     a missing file and falls back as it does for any image it cannot read. A bundled theme whose
     folder holds the user's own picture under a shipped picture's file name shows that picture
     (as Java reads it) as 其他图片…, and choosing the shipped one saves its address.
-  - 界面颜色 on 主题外观 (not in Java) sets four colours of the interface per theme: 条栏底色 (window
-    bar, menu bar, toolbar, bottom bar and the button strips of the other windows), 按钮底色
-    (buttons, fields, menus and the bars' capsules; dialogs and tables take a shade between the
-    two), 强调色 (primary buttons, selection, switches, focus ring) and 文字颜色 (text and icons,
-    with separators, hover shading and the secondary text steps derived from it). A colour left
-    unset, or reset with 恢复默认, keeps the theme's skin (the program's own, or a Java theme's);
-    nothing checks contrast, the colours are used as chosen. All windows follow at once. The
-    workbench's panels, the board and the stones keep their own colours, and the danger red stays.
-    A named theme stores them in its `theme.txt` (`ui-chrome-color`, `ui-control-color`,
-    `ui-accent-color`, `ui-text-color`, which Java ignores) and does not take the 默认 theme's.
+  - 界面颜色 on 主题外观 (not in Java) sets four colours of the light interface themes per theme:
+    条栏底色 (window bar, menu bar, toolbar, bottom bar and the button strips of the other
+    windows), 按钮底色 (buttons, fields, menus and the bars' capsules; dialogs and tables take a
+    shade between the two), 强调色 (primary buttons, selection, switches, focus ring) and 文字颜色
+    (text and icons, with separators, hover shading and the secondary text steps derived from it).
+    A colour left unset, or reset with 恢复默认, keeps the light interface theme's own; nothing
+    checks contrast, the colours are used as chosen. The dark interface themes show as they are.
+    All windows follow at once. The workbench's panels, the board and the stones keep their own
+    colours, and the danger red stays. A named theme stores them in its `theme.txt`
+    (`ui-chrome-color`, `ui-control-color`, `ui-accent-color`, `ui-text-color`, which Java
+    ignores) and does not take the 默认 theme's.
   - A theme's `glass-corner-radius` other than Java's default 12 rounds buttons, fields, lists
     and popup menus as Java does (an arc of at least 8, a corner radius of half of it);
     `glass-panel-shadow-color` is kept with the theme and, as in Java, nothing draws it.
   - 显示 > 外观主题: 棋盘风格 日式 / 中式经典 (corner markers instead of star points, Chinese
     numerals counted from the nearer edge as coordinates) and a custom board image (scaled to
     cover the main board under a light shade; the sub board keeps the theme's board) with its 清除
-    entry. 外观模式 (跟随系统 / 浅色 / 深色, default 浅色) is saved, and the LizzieYzy Next import
-    takes Java's Apple style (`is-apple-style`) on as 深色 and off as 跟随系统. Its Morandi colour
-    switch (`use-morandi-colors`) on, with Java's default theme, imports as the theme Java 柔和,
-    which also receives the imported theme values (the 默认 theme keeps them too; a Java 柔和
-    folder of the user's own is replaced with them, after the confirmation every replaced theme
-    asks for, even when they are Java's defaults); with a named
-    Java theme that theme stays chosen and the switch is reported as not carried over. While the
-    dark interface is unfinished, every window shows the light one whatever the saved mode, and
-    neither the menu nor 功能搜索 offers 外观模式.
+    entry. 外观模式 (跟随系统 / 浅色 / 深色, default 浅色; also on 主题外观 and in 功能搜索) applies
+    at once; 跟随系统 switches with the system's light or dark setting while the program runs. The
+    LizzieYzy Next import takes Java's Apple style (`is-apple-style`) on as 深色 with 石墨 and
+    莫兰迪 (Java turns its Morandi palette on with Apple style), and off as 浅色. Its Morandi
+    palette (`use-morandi-colors` on, 经典配色 off) imports as 莫兰迪; with Java's default theme it
+    also chooses the theme Java 柔和, which receives the imported theme values (the 默认 theme
+    keeps them too; a Java 柔和 folder of the user's own is replaced with them, after the
+    confirmation every replaced theme asks for, even when they are Java's defaults), and with a
+    named Java theme that theme stays chosen.
   - 设置 > 界面字体大小 (12, 16, 20 or 自定义 12-20) sets, from the next start, the interface's
     type: captions at that size and body text 1 px larger on macOS and 2 px larger on Windows and
     Linux (13 and 14 px at the default 12), in the menus, toolbars, panels, the main 选点 list and
@@ -3080,9 +3095,11 @@ packages do not need the `licenses/` folder or `source-package.json` that Lizzie
 
 ## License
 
-GPL-3.0-only (see `LICENSE.txt`). The images, stone sounds and the winrate font in `ui/public` are copied
-unchanged from LizzieYzy Next (GPL-3.0), and the application icons are generated from its icon;
-see `ui/public/assets/SOURCE.txt` and `ui/public/fonts/SOURCE.txt`. The strength models and the
+GPL-3.0-only (see `LICENSE.txt`). The images, stone sounds and the winrate font in `ui/public` are
+copied unchanged from LizzieYzy Next (GPL-3.0), except the workbench wallpapers and the 日式榧木,
+胡桃木 and 云子 themes, which this program generates from CC0 textures; the application icons are
+generated from LizzieYzy Next's icon; see `ui/public/assets/SOURCE.txt` and
+`ui/public/fonts/SOURCE.txt`. The strength models and the
 HumanSL 40 policy configuration in `crates/lizzie-core/resources/strength/` are copied unchanged
 from LizzieYzy Next's `src/main/resources/models/strength/` (GPL-3.0). The Web 旁观 viewer page
 (`src-tauri/web/index.html`, `board.js`, `board.css`) is copied unchanged from LizzieYzy Next's

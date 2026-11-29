@@ -9,26 +9,27 @@
 // including 默认 (Java fixes the default theme's images, 6313-6324).
 import { run, state } from "../app";
 import { appearanceCatalog, appearanceImages, chooseAppearanceImage } from "../contract/client";
-import type { AppearanceCatalog, AppearanceSettings, ShippedBoard, ShippedStones, ThemeSettings } from "../contract/generated";
+import type { AppearanceCatalog, AppearanceMode, AppearanceSettings, DarkInterface, LightInterface, ShippedBoard, ShippedStones, ThemeSettings } from "../contract/generated";
 import { ask, confirm, message } from "../dialogs";
 import { groupTitle, row as groupRow } from "../engine/controls";
-import { SETTINGS_PAGES, type SettingsDialog } from "../engine/settings";
+import { SETTINGS_PAGES, type SettingsDialog, type SettingsPage } from "../engine/settings";
 import { registerSettingTargets } from "../engine/settingsTargets";
 import { isChinese, product, registerProduct, t } from "../i18n";
-import { cssColor, DEFAULT_BLUNDER_COLORS, DEFAULT_BLUNDER_THRESHOLDS, DEFAULT_THEME, JAVA_CLASSIC_THEME, JAVA_SOFT_THEME, LIZZIE_DEFAULT_FONT, opaque, SYSTEM_DEFAULT_FONT, themeSkin } from "./model";
+import { cssColor, DARK_INTERFACE_SKINS, DEFAULT_BLUNDER_COLORS, DEFAULT_BLUNDER_THRESHOLDS, DEFAULT_THEME, JAVA_CLASSIC_THEME, JAVA_SOFT_THEME, LIGHT_INTERFACE_SKINS, LIZZIE_DEFAULT_FONT, opaque, SYSTEM_DEFAULT_FONT } from "./model";
 import { loadVariants, type LoadedImages } from "./state";
 import { softStoneShadow, stonePicture } from "./stones";
 import { icon } from "../design/icons";
 import type { InterfaceColors } from "../design/palette";
 import { stepper } from "../design/stepper";
 import { programStage, stageReady, stageWallpaper } from "../design/stage";
-import { skinColors } from "../design/theme";
+import { javaStage, onThemeChange, resolvedTheme, skinColors, type ResolvedTheme, type Skin } from "../design/theme";
 
 /** ConfigSettingTargets THEME rows this page has (ConfigSettingTargets.java:61-86), in row order,
  *  with 设置 > 界面字体大小's row (its catalog id), which this product keeps here instead of Java's
  *  SetFrameFontSize dialog. */
 const TARGETS = [
   "config.theme.current",
+  "config.theme.interface",
   "config.theme.winrate-width",
   "config.theme.blunder-width",
   "config.theme.shadow",
@@ -143,7 +144,7 @@ registerProduct({
 registerProduct({
   ZhCn: {
     themeUiTitle: "界面颜色",
-    themeUiSub: "条栏、按钮、强调色和文字的颜色，随主题保存。未修改的颜色沿用主题配色，工作台面板和棋盘不受影响。",
+    themeUiSub: "条栏、按钮、强调色和文字的颜色，随主题保存，只用于浅色界面主题。未修改的颜色沿用界面主题的配色，工作台面板和棋盘不受影响。",
     themeUiChrome: "条栏底色",
     themeUiChromeSub: "标题栏、菜单栏、工具栏、底栏和各窗口顶部的按钮条",
     themeUiControl: "按钮底色",
@@ -157,7 +158,7 @@ registerProduct({
   },
   ZhTw: {
     themeUiTitle: "介面顏色",
-    themeUiSub: "條欄、按鈕、強調色和文字的顏色，隨主題儲存。未修改的顏色沿用主題配色，工作台面板和棋盤不受影響。",
+    themeUiSub: "條欄、按鈕、強調色和文字的顏色，隨主題儲存，只用於淺色介面主題。未修改的顏色沿用介面主題的配色，工作台面板和棋盤不受影響。",
     themeUiChrome: "條欄底色",
     themeUiChromeSub: "標題列、選單列、工具列、底欄和各視窗頂部的按鈕列",
     themeUiControl: "按鈕底色",
@@ -171,7 +172,7 @@ registerProduct({
   },
   EnUs: {
     themeUiTitle: "Interface colors",
-    themeUiSub: "Colors of the bars, buttons, accent and text, saved with the theme. Colors you leave unchanged keep the theme's own; the workbench panels and the board stay as they are.",
+    themeUiSub: "Colors of the bars, buttons, accent and text, saved with the theme and used with the light interface themes only. Colors you leave unchanged keep the interface theme's own; the workbench panels and the board stay as they are.",
     themeUiChrome: "Bar background",
     themeUiChromeSub: "Title bar, menu bar, toolbar, bottom bar and the button strip at the top of each window",
     themeUiControl: "Button background",
@@ -185,7 +186,7 @@ registerProduct({
   },
   JaJp: {
     themeUiTitle: "画面の色",
-    themeUiSub: "バー、ボタン、強調色、文字の色です。テーマと一緒に保存されます。変更していない色はテーマの配色のままで、作業画面のパネルと碁盤は変わりません。",
+    themeUiSub: "バー、ボタン、強調色、文字の色です。テーマと一緒に保存され、ライトの画面テーマでのみ使われます。変更していない色は画面テーマの配色のままで、作業画面のパネルと碁盤は変わりません。",
     themeUiChrome: "バーの背景色",
     themeUiChromeSub: "タイトルバー、メニューバー、ツールバー、下部バー、各ウィンドウ上部のボタン列",
     themeUiControl: "ボタンの背景色",
@@ -199,7 +200,7 @@ registerProduct({
   },
   KoKr: {
     themeUiTitle: "화면 색상",
-    themeUiSub: "바, 버튼, 강조색, 글자의 색상이며 테마와 함께 저장됩니다. 바꾸지 않은 색상은 테마 색을 그대로 쓰고, 작업 화면의 패널과 바둑판은 바뀌지 않습니다.",
+    themeUiSub: "바, 버튼, 강조색, 글자의 색상이며 테마와 함께 저장되고 라이트 화면 테마에서만 쓰입니다. 바꾸지 않은 색상은 화면 테마 색을 그대로 쓰고, 작업 화면의 패널과 바둑판은 바뀌지 않습니다.",
     themeUiChrome: "바 배경색",
     themeUiChromeSub: "제목 표시줄, 메뉴 표시줄, 도구 모음, 하단 바와 각 창 위쪽의 버튼 줄",
     themeUiControl: "버튼 배경색",
@@ -213,7 +214,7 @@ registerProduct({
   },
   ThTh: {
     themeUiTitle: "สีของหน้าจอ",
-    themeUiSub: "สีของแถบ ปุ่ม สีเน้น และตัวอักษร บันทึกไปกับธีม สีที่ไม่ได้เปลี่ยนจะใช้สีของธีม แผงในพื้นที่ทำงานและกระดานจะไม่เปลี่ยน",
+    themeUiSub: "สีของแถบ ปุ่ม สีเน้น และตัวอักษร บันทึกไปกับธีมและใช้กับธีมหน้าจอโหมดสว่างเท่านั้น สีที่ไม่ได้เปลี่ยนจะใช้สีของธีมหน้าจอ แผงในพื้นที่ทำงานและกระดานจะไม่เปลี่ยน",
     themeUiChrome: "สีพื้นแถบ",
     themeUiChromeSub: "แถบชื่อเรื่อง แถบเมนู แถบเครื่องมือ แถบล่าง และแถบปุ่มด้านบนของแต่ละหน้าต่าง",
     themeUiControl: "สีพื้นปุ่ม",
@@ -224,6 +225,130 @@ registerProduct({
     themeUiTextSub: "ตัวอักษรและไอคอน เส้นแบ่งและสีเมื่อชี้เมาส์จะเปลี่ยนตามด้วย",
     themeUiReset: "คืนค่าเริ่มต้น",
     themeUiResetFor: "{0}: คืนค่าเริ่มต้น",
+  },
+});
+
+/** 界面主题: the 外观模式 row, the two lists, and each interface theme's name and note. */
+registerProduct({
+  ZhCn: {
+    themeModeSub: "选“跟随系统”时随系统的浅色、深色设置切换",
+    themeLightList: "浅色界面主题",
+    themeLightListSub: "外观模式为浅色时使用",
+    themeDarkList: "深色界面主题",
+    themeDarkListSub: "外观模式为深色时使用",
+    themeInUse: "正在使用",
+    uiModern: "现代",
+    uiModernNote: "暖木色调，本程序默认",
+    uiSilver: "银灰",
+    uiSilverNote: "Java 版的“经典配色”：浅灰条栏、白色按钮",
+    uiMorandi: "莫兰迪",
+    uiMorandiNote: "Java 版关闭“经典配色”后的暖灰配色",
+    uiWood: "暖木夜",
+    uiWoodNote: "胡桃木色的深色，与“现代”同一色调",
+    uiGraphite: "石墨",
+    uiGraphiteNote: "Java 版的“Apple 风格 UI”",
+    uiInk: "墨蓝",
+    uiInkNote: "偏蓝的冷色深色",
+  },
+  ZhTw: {
+    themeModeSub: "選「跟隨系統」時隨系統的淺色、深色設定切換",
+    themeLightList: "淺色介面主題",
+    themeLightListSub: "外觀模式為淺色時使用",
+    themeDarkList: "深色介面主題",
+    themeDarkListSub: "外觀模式為深色時使用",
+    themeInUse: "使用中",
+    uiModern: "現代",
+    uiModernNote: "暖木色調，本程式預設",
+    uiSilver: "銀灰",
+    uiSilverNote: "Java 版的「經典配色」：淺灰條欄、白色按鈕",
+    uiMorandi: "莫蘭迪",
+    uiMorandiNote: "Java 版關閉「經典配色」後的暖灰配色",
+    uiWood: "暖木夜",
+    uiWoodNote: "胡桃木色的深色，與「現代」同一色調",
+    uiGraphite: "石墨",
+    uiGraphiteNote: "Java 版的「Apple 風格 UI」",
+    uiInk: "墨藍",
+    uiInkNote: "偏藍的冷色深色",
+  },
+  EnUs: {
+    themeModeSub: "Match System switches with the system's light or dark setting",
+    themeLightList: "Light interface theme",
+    themeLightListSub: "Used when Appearance is Light",
+    themeDarkList: "Dark interface theme",
+    themeDarkListSub: "Used when Appearance is Dark",
+    themeInUse: "In use",
+    uiModern: "Modern",
+    uiModernNote: "Warm wood tones; the program's default",
+    uiSilver: "Silver",
+    uiSilverNote: "The Java version's Classic colors: light grey bars, white buttons",
+    uiMorandi: "Morandi",
+    uiMorandiNote: "The Java version's warm grey palette, with Classic colors off",
+    uiWood: "Night Wood",
+    uiWoodNote: "Dark walnut in the same hue as Modern",
+    uiGraphite: "Graphite",
+    uiGraphiteNote: "The Java version's Apple-style UI",
+    uiInk: "Ink Blue",
+    uiInkNote: "A cool dark set in ink-stone blue",
+  },
+  JaJp: {
+    themeModeSub: "「システムに合わせる」ではシステムのライト／ダーク設定に従って切り替わります",
+    themeLightList: "ライトの画面テーマ",
+    themeLightListSub: "外観モードがライトのときに使います",
+    themeDarkList: "ダークの画面テーマ",
+    themeDarkListSub: "外観モードがダークのときに使います",
+    themeInUse: "使用中",
+    uiModern: "モダン",
+    uiModernNote: "温かい木の色調。本プログラムの既定",
+    uiSilver: "シルバー",
+    uiSilverNote: "Java 版の「クラシック配色」：薄い灰色のバーと白いボタン",
+    uiMorandi: "モランディ",
+    uiMorandiNote: "Java 版で「クラシック配色」をオフにした暖かい灰色の配色",
+    uiWood: "ナイトウッド",
+    uiWoodNote: "「モダン」と同じ色合いの、胡桃材のようなダーク",
+    uiGraphite: "グラファイト",
+    uiGraphiteNote: "Java 版の「Apple 風 UI」",
+    uiInk: "インクブルー",
+    uiInkNote: "青みがかった墨色のダーク",
+  },
+  KoKr: {
+    themeModeSub: "'시스템 설정과 일치'를 고르면 시스템의 라이트/다크 설정에 따라 바뀝니다",
+    themeLightList: "라이트 화면 테마",
+    themeLightListSub: "화면 모드가 라이트일 때 씁니다",
+    themeDarkList: "다크 화면 테마",
+    themeDarkListSub: "화면 모드가 다크일 때 씁니다",
+    themeInUse: "사용 중",
+    uiModern: "모던",
+    uiModernNote: "따뜻한 나무 색조. 이 프로그램의 기본값",
+    uiSilver: "실버",
+    uiSilverNote: "Java 판의 '클래식 색상': 연회색 바와 흰 버튼",
+    uiMorandi: "모란디",
+    uiMorandiNote: "Java 판에서 '클래식 색상'을 끈 따뜻한 회색 배색",
+    uiWood: "나이트 우드",
+    uiWoodNote: "'모던'과 같은 색조의 호두나무 빛 다크",
+    uiGraphite: "그래파이트",
+    uiGraphiteNote: "Java 판의 'Apple 스타일 UI'",
+    uiInk: "잉크 블루",
+    uiInkNote: "푸른빛이 도는 먹색 다크",
+  },
+  ThTh: {
+    themeModeSub: "\"ตามระบบ\" จะสลับตามการตั้งค่าสว่างหรือมืดของระบบ",
+    themeLightList: "ธีมหน้าจอโหมดสว่าง",
+    themeLightListSub: "ใช้เมื่อโหมดการแสดงผลเป็นสว่าง",
+    themeDarkList: "ธีมหน้าจอโหมดมืด",
+    themeDarkListSub: "ใช้เมื่อโหมดการแสดงผลเป็นมืด",
+    themeInUse: "กำลังใช้",
+    uiModern: "โมเดิร์น",
+    uiModernNote: "โทนไม้อบอุ่น ค่าเริ่มต้นของโปรแกรม",
+    uiSilver: "ซิลเวอร์",
+    uiSilverNote: "\"สีคลาสสิก\" ของเวอร์ชัน Java: แถบสีเทาอ่อน ปุ่มสีขาว",
+    uiMorandi: "โมรันดี",
+    uiMorandiNote: "โทนเทาอุ่นของเวอร์ชัน Java เมื่อปิด \"สีคลาสสิก\"",
+    uiWood: "ไม้ยามค่ำ",
+    uiWoodNote: "โทนมืดสีไม้วอลนัต เฉดเดียวกับ \"โมเดิร์น\"",
+    uiGraphite: "กราไฟต์",
+    uiGraphiteNote: "\"แอปเปิ้ล-style UI\" ของเวอร์ชัน Java",
+    uiInk: "น้ำเงินหมึก",
+    uiInkNote: "โทนมืดเย็นสีน้ำเงินหมึก",
   },
 });
 
@@ -629,6 +754,69 @@ function tilePicture(...urls: string[]): HTMLElement {
   return box;
 }
 
+// ------------------------------------------------------------------ 界面主题
+
+const LIGHT_INTERFACES: readonly LightInterface[] = ["Modern", "Silver", "Morandi"];
+const DARK_INTERFACES: readonly DarkInterface[] = ["Wood", "Graphite", "Ink"];
+const MODES: readonly AppearanceMode[] = ["System", "Light", "Dark"];
+/** The data-ui value (design/tokens.css) that gives an element an interface theme's own tokens. */
+const PREVIEW_UI: Record<LightInterface | DarkInterface, string> = { Modern: "modern", Silver: "silver", Morandi: "morandi", Wood: "wood", Graphite: "graphite", Ink: "ink" };
+
+/** One list of 界面主题: a radio group of tiles, each a miniature window in that theme's colours
+ *  (bar, stage, a panel with text and an accent button) over its name and note. The tile of the
+ *  theme the interface shows now carries the 正在使用 badge (`mark`). */
+interface InterfaceList<T extends string> {
+  root: HTMLElement;
+  get(): T;
+  set(value: T): void;
+  /** Badges the tile of `value`, or none. */
+  mark(value: T | null): void;
+}
+function interfaceList<T extends LightInterface | DarkInterface>(name: string, keyBase: string, themes: readonly T[], onPick: () => void): InterfaceList<T> {
+  const root = el("span", "appearance-ui-list");
+  root.setAttribute("role", "radiogroup");
+  root.setAttribute("aria-label", name);
+  const radioName = `appearance-${keyBase}-${Math.random().toString(36).slice(2)}`;
+  const part = (className: string, ...children: HTMLElement[]) => {
+    const node = el("span", className);
+    node.append(...children);
+    return node;
+  };
+  const badges = new Map<T, HTMLElement>();
+  const inputs = themes.map((id) => {
+    const tile = el("label", "appearance-ui-tile");
+    const input = el("input");
+    input.type = "radio";
+    input.name = radioName;
+    input.value = id;
+    input.dataset.key = `${keyBase}.${id}`;
+    input.addEventListener("change", onPick);
+    const lines = ["wide", "", "short"].map((size) => el("span", `appearance-ui-line ${size}`.trim()));
+    const preview = part("appearance-ui-preview",
+      part("appearance-ui-bar", el("span", "appearance-ui-line short"), el("span", "appearance-ui-dot")),
+      part("appearance-ui-body", el("span", "appearance-ui-stage"), part("appearance-ui-panel", ...lines, el("span", "appearance-ui-button"))));
+    preview.dataset.ui = PREVIEW_UI[id];
+    preview.setAttribute("aria-hidden", "true");
+    const text = part("appearance-ui-text", el("span", "appearance-ui-name", product(`ui${id}`)), el("span", "appearance-ui-note", product(`ui${id}Note`)));
+    const badge = el("span", "appearance-ui-current", product("themeInUse"));
+    badge.hidden = true;
+    badges.set(id, badge);
+    tile.append(input, preview, text, badge);
+    root.append(tile);
+    return input;
+  });
+  return {
+    root,
+    get: () => themes.find((id) => inputs.some((input) => input.checked && input.value === id)) ?? themes[0],
+    set(value) {
+      for (const input of inputs) input.checked = input.value === value;
+    },
+    mark(value) {
+      for (const [id, badge] of badges) badge.hidden = id !== value;
+    },
+  };
+}
+
 // ------------------------------------------------------------------ 棋盘预览
 
 const PREVIEW_W = 220;
@@ -724,9 +912,10 @@ function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loade
  *  the core answers the default image only when neither the custom override nor the theme's own
  *  file reads. An empty path, or the default image's own address, is the default image, as on the
  *  board, and where the workbench shows the program's own wallpaper for that default background
- *  (any theme but the Java ones) the preview shows it too. `variants` (立体棋子's other stone
- *  pictures) settles separately, so the preview need not wait for pictures it may not show. */
-async function loadPreviewImages(settings: AppearanceSettings, draft: ThemeSettings): Promise<{ images: LoadedImages; variants: Promise<Pick<LoadedImages, "blackVariants" | "whiteVariants">> }> {
+ *  (a 界面主题 other than the Java ones) the preview shows that wallpaper for colour mode `shown`
+ *  and 界面主题 skin `which`. `variants` (立体棋子's other stone pictures) settles separately, so the
+ *  preview need not wait for pictures it may not show. */
+async function loadPreviewImages(settings: AppearanceSettings, draft: ThemeSettings, shown: ResolvedTheme, which: Skin): Promise<{ images: LoadedImages; variants: Promise<Pick<LoadedImages, "blackVariants" | "whiteVariants">> }> {
   const urls = await appearanceImages(settings, draft).catch(() => null);
   if (!urls) return { images: {}, variants: Promise.resolve({}) };
   const unread = (url: string, path: string, fallback: string) => path !== "" && path !== fallback && url === fallback;
@@ -738,9 +927,9 @@ async function loadPreviewImages(settings: AppearanceSettings, draft: ThemeSetti
   };
   const variants = Promise.all([loadVariants(urls.blackVariants), loadVariants(urls.whiteVariants)])
     .then(([blackVariants, whiteVariants]) => ({ blackVariants, whiteVariants }));
-  const linen = !unread(urls.background, draft.backgroundImage, DEFAULT_PATHS.background) && programStage(themeSkin(settings.theme) !== "modern", false, urls.background);
+  const linen = !unread(urls.background, draft.backgroundImage, DEFAULT_PATHS.background) && programStage(javaStage(which), false, urls.background);
   const [background, board, black, white] = await Promise.all([
-    linen ? stageReady.then(stageWallpaper) : decoded(urls.background, draft.backgroundImage, DEFAULT_PATHS.background),
+    linen ? stageReady.then(() => stageWallpaper(shown, which)) : decoded(urls.background, draft.backgroundImage, DEFAULT_PATHS.background),
     decoded(urls.board, draft.boardImage, DEFAULT_PATHS.board),
     decoded(urls.black, draft.blackStoneImage, DEFAULT_PATHS.black),
     decoded(urls.white, draft.whiteStoneImage, DEFAULT_PATHS.white),
@@ -763,7 +952,7 @@ async function themeNameDialog(): Promise<string | null> {
   return (await ask(t("ConfigDialog2.inputThemeNameTitle"), body, product("ok"), product("cancel"))) ? field.value : null;
 }
 
-function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () => Promise<boolean> } {
+function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage {
   const view = state.view!;
   const committed = { name: view.settings.appearance.theme, values: view.settings.theme };
   let catalog: AppearanceCatalog | null = null;
@@ -789,6 +978,43 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () =
   preview.dataset.key = "settings.theme.preview";
   row(profile, null, t("ConfigDialog2.modern.theme.preview"), t("ConfigDialog2.modern.theme.previewSub"), preview);
 
+  // 界面主题 (this product's own): 外观模式 and the light and dark interface theme, saved with
+  // the page like the theme.
+  const committedAppearance = view.settings.appearance;
+  const interfaceThemes = card(host, t("ConfigDialog2.modern.theme.interface"), t("ConfigDialog2.modern.theme.interfaceSub"));
+  const mode = el("select");
+  mode.dataset.key = "settings.appearance.mode";
+  for (const value of MODES) {
+    const option = el("option", undefined, t(`Menu.appearanceMode${value}`));
+    option.value = value;
+    mode.append(option);
+  }
+  mode.value = committedAppearance.mode;
+  row(interfaceThemes, "config.theme.interface", t("Menu.appearanceMode"), product("themeModeSub"), mode);
+  const lightList = interfaceList(product("themeLightList"), "settings.appearance.lightInterface", LIGHT_INTERFACES, () => lightChanged());
+  lightList.set(committedAppearance.lightInterface);
+  row(interfaceThemes, null, product("themeLightList"), product("themeLightListSub"), lightList.root);
+  const darkList = interfaceList(product("themeDarkList"), "settings.appearance.darkInterface", DARK_INTERFACES, () => undefined);
+  darkList.set(committedAppearance.darkInterface);
+  row(interfaceThemes, null, product("themeDarkList"), product("themeDarkListSub"), darkList.root);
+  // 正在使用 follows the interface, also a system change of colour while the page is open; the
+  // draft does not move it. The preview follows the system's colour itself, since a draft that
+  // follows the system changes with it while the interface, in a fixed mode, does not. Both stop
+  // once the dialog closed (`closed` below).
+  const markInUse = () => {
+    const shown = resolvedTheme();
+    lightList.mark(shown === "light" ? committedAppearance.lightInterface : null);
+    darkList.mark(shown === "dark" ? committedAppearance.darkInterface : null);
+  };
+  markInUse();
+  const stopMarking = onThemeChange(markInUse);
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+  systemDark.addEventListener("change", redraw);
+  const stopFollowing = () => {
+    stopMarking();
+    systemDark.removeEventListener("change", redraw);
+  };
+
   // 界面颜色 (this product's own): each swatch shows the theme's colour, or the skin's while unset.
   const interfaceCard = card(host, product("themeUiTitle"), product("themeUiSub"));
   const interfaceRow = (key: string, title: string, sub: string) => {
@@ -801,6 +1027,11 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () =
     control: interfaceRow("uiControlColor", product("themeUiControl"), product("themeUiControlSub")),
     accent: interfaceRow("uiAccentColor", product("themeUiAccent"), product("themeUiAccentSub")),
     text: interfaceRow("uiTextColor", product("themeUiText"), product("themeUiTextSub")),
+  };
+  /** A light interface theme picked: unset 界面颜色 swatches show its own colours. */
+  const lightChanged = () => {
+    const skin = skinColors(LIGHT_INTERFACE_SKINS[lightList.get()]);
+    for (const key of ["chrome", "control", "accent", "text"] as const) interfaceColors[key].set([...interfaceColors[key].get()], skin[key]);
   };
 
   // 线条与字体.
@@ -1127,7 +1358,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () =
   /** readThemeValues / readDefaultTheme: the controls show `v`. */
   const fill = (v: ThemeSettings) => {
     base = structuredClone(v);
-    const skin = skinColors(themeSkin(selected));
+    const skin = skinColors(LIGHT_INTERFACE_SKINS[lightList.get()]);
     interfaceColors.chrome.set(v.uiChromeColor, skin.chrome);
     interfaceColors.control.set(v.uiControlColor, skin.control);
     interfaceColors.accent.set(v.uiAccentColor, skin.accent);
@@ -1249,11 +1480,14 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () =
       if (!preview.isConnected && !host.isConnected) return;
       const draft = collect();
       // The default theme previews its own images without the custom overrides (readDefaultTheme),
-      // a named theme its effective ones (Theme.backgroundPath / boardPath with the override).
+      // a named theme its effective ones (Theme.backgroundPath / boardPath with the override); the
+      // program's wallpaper is the one the draft's colour mode and 界面主题 show now.
       const settings = selected === DEFAULT_THEME
         ? { ...view.settings.appearance, theme: selected, customBoardImage: "", customBackgroundImage: "" }
         : { ...view.settings.appearance, theme: selected };
-      const key = JSON.stringify([settings, draft.backgroundImage, draft.boardImage, draft.blackStoneImage, draft.whiteStoneImage]);
+      const shown = resolvedTheme(mode.value as AppearanceMode);
+      const which = shown === "light" ? LIGHT_INTERFACE_SKINS[lightList.get()] : DARK_INTERFACE_SKINS[darkList.get()];
+      const key = JSON.stringify([settings, shown, which, draft.backgroundImage, draft.boardImage, draft.blackStoneImage, draft.whiteStoneImage]);
       if (key === previewKey) {
         paintPreview(preview, draft, previewImages, depth.checked);
         return;
@@ -1264,7 +1498,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () =
       const mine = ++previewGeneration;
       window.clearTimeout(previewTimer);
       previewTimer = window.setTimeout(async () => {
-        const { images, variants } = await loadPreviewImages(settings, draft);
+        const { images, variants } = await loadPreviewImages(settings, draft, shown, which);
         const stale = () => mine !== previewGeneration || (!preview.isConnected && !host.isConnected);
         if (stale()) return;
         previewImages = images;
@@ -1350,6 +1584,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () =
   void reloadCatalog();
 
   return {
+    closed: stopFollowing,
     save: async () => {
       const size = Number(frameSize.value);
       if (size !== (state.view?.settings.appearance.frameFontSize ?? savedFrameSize)) {
@@ -1364,8 +1599,11 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): { save: () =
         if (!result || result.type === "Refused") return false;
       }
       const values = collect();
-      const settings = { ...view.settings.appearance, ...state.view?.settings.appearance, theme: selected, enhancedStones: depth.checked };
-      const unchanged = selected === committed.name && depth.checked === (state.view?.settings.appearance ?? view.settings.appearance).enhancedStones;
+      const now = state.view?.settings.appearance ?? view.settings.appearance;
+      const chosen = { mode: mode.value as AppearanceMode, lightInterface: lightList.get(), darkInterface: darkList.get() };
+      const settings = { ...view.settings.appearance, ...state.view?.settings.appearance, theme: selected, enhancedStones: depth.checked, ...chosen };
+      const unchanged = selected === committed.name && depth.checked === now.enhancedStones
+        && chosen.mode === now.mode && chosen.lightInterface === now.lightInterface && chosen.darkInterface === now.darkInterface;
       if (unchanged && JSON.stringify(values) === JSON.stringify(committed.values)) return true;
       const result = await run({ type: "SetAppearanceSettings", settings, theme: values });
       return !!result && result.type !== "Refused";

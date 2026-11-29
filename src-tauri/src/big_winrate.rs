@@ -9,6 +9,7 @@ use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::settings::{BigWinrateFit, BigWinrateSettings};
 use lizzie_core::workbench::Workbench;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use crate::appearance::Grounded;
 
 use super::{Shared, State};
 
@@ -67,6 +68,7 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     *FIT.lock().unwrap() = fit;
     let content = fit.map_or(outer, |fit| fit.content());
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("bigwinrate.html".into()))
+        .grounded(app)
         .title(title)
         .inner_size(f64::from(content[0]), f64::from(content[1]))
         .min_inner_size(MIN_INNER.0, MIN_INNER.1)

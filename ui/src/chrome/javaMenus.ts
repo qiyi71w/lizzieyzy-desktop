@@ -1,7 +1,7 @@
 // Java main-window menu bar, in Menu.java add() order: fixed Java
 // wimi321/lizzieyzy-next cb53acc55eda42c6c671b5f668cd3b597456bf07, src/main/java/featurecat/lizzie/gui/Menu.java,
 // with 同步 > OGS棋谱 after 腾讯棋谱 as in the newer 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b.
-// 显示 > 外观主题 > 外观模式 is this product's own submenu, shown once the dark set is ready;
+// 显示 > 外观主题 > 外观模式 is this product's own submenu;
 // 显示 > 面板 > 编辑面板布局… is this product's own item (the panel arrangement's edit mode);
 // 显示 > 黑白胜率大字 follows wimi321/lizzieyzy-next 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b
 // (Menu.java:652-655, after 自动播放), with this product's id; 棋局 > 对局参数 follows the same
@@ -820,7 +820,6 @@ export const JAVA_MENUS: TopMenu[] = [
      {
       "t": "submenu",
       "key": "Menu.appearanceMode",
-      "when": "darkMode",
       "items": [
        {
         "t": "check",

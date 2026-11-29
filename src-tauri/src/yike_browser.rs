@@ -22,6 +22,7 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 
+use crate::appearance::Grounded;
 use crate::{publish, Shared, State};
 
 /// 弈客直播中心.
@@ -31,7 +32,7 @@ pub const BROWSER: &str = "yike-browser";
 /// Its toolbar (后退, address, 加载, 停止同步; BF 392-435).
 const BAR: &str = "yike-bar";
 /// Its remote 弈客 page.
-const PAGE: &str = "yike-page";
+pub(crate) const PAGE: &str = "yike-page";
 /// Platform → `yike-bar`: `{ url }` whenever the page address changes.
 const ADDRESS_EVENT: &str = "yike-browser-address";
 const BAR_HEIGHT: f64 = 34.0;
@@ -328,6 +329,7 @@ pub async fn open_yike_live(app: AppHandle, title: String) -> Result<(), ApiErro
         height = height.min((bh - 20.0).max(1.0));
     }
     let mut builder = WebviewWindowBuilder::new(&app, LIVE, WebviewUrl::App("yikelive.html".into()))
+        .grounded(&app)
         .title(title)
         .inner_size(width, height)
         .disable_drag_drop_handler();
@@ -372,6 +374,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         return Ok(());
     }
     let window = WindowBuilder::new(&app, BROWSER)
+        .grounded(&app)
         .title(title)
         .inner_size(DEFAULT_SIZE.0, DEFAULT_SIZE.1)
         .position(DEFAULT_POSITION.0, DEFAULT_POSITION.1)
@@ -382,6 +385,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     let scale = window.scale_factor().map_err(failed)?;
     let size = window.inner_size().map_err(failed)?.to_logical::<f64>(scale);
     let bar = WebviewBuilder::new(BAR, WebviewUrl::App(format!("yikebrowser.html?url={}", encode_component(url.as_str())).into()))
+        .grounded(&app)
         .disable_drag_drop_handler();
     window
         .add_child(bar, LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, BAR_HEIGHT))

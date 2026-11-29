@@ -54,8 +54,9 @@ impl Reader<'_> {
                     else { appearance::listed_name(v).to_string() }
                 }).filter(|v|appearance::valid_name(v)).map(Value::from),
                 "board-style"=>raw.as_str().and_then(|v|match v {"japanese"=>Some(Value::from("Japanese")),"chinese-classic"=>Some(Value::from("ChineseClassic")),_=>None}),
-                // 外观模式 replaces Java's interface styles: Apple style was its dark interface.
-                "is-apple-style"=>as_bool(raw).map(|apple| Value::from(if apple {"Dark"} else {"System"})),
+                // 外观模式 replaces Java's interface styles: Apple style was its dark interface, the
+                // other styles light ones.
+                "is-apple-style"=>as_bool(raw).map(|apple| Value::from(if apple {"Dark"} else {"Light"})),
                 // Config.java:1871 reads optInt without the interactive dialog's 12..20 limit.
                 "frame-font-size"|"glass-effect-level"=>as_i64(raw).and_then(|v|i32::try_from(v).ok()).map(Value::from),
                 _=>self.appearance_image(raw,key),
@@ -77,18 +78,19 @@ impl Reader<'_> {
                 }
             }
         }
+        // Java's Apple style is 石墨; turning it on also turns on the Morandi palette, 莫兰迪
+        // (Menu.java:747-749).
+        let apple=ui.get("is-apple-style").and_then(as_bool)==Some(true);
+        if apple { self.mapped.appearance.push(("darkInterface",Value::from("Graphite"))); }
+        if apple || morandi.is_some() { self.mapped.appearance.push(("lightInterface",Value::from("Morandi"))); }
         if let Some(raw)=morandi {
             // Anything else is Java's 经典配色, reported with the unused keys.
             handled.push(("ui","use-morandi-colors"));
             if soft {
                 self.mapped.soft_theme=true;
                 if !ui.contains_key("theme") { self.mapped.appearance.push(("theme",Value::from(JAVA_SOFT))); }
-                self.imported("ui.use-morandi-colors".into(),ImportTarget::Appearance,super::shown(raw));
-            } else {
-                // A named theme is kept: this product has no Morandi palette over it.
-                self.not_migrated("ui.use-morandi-colors".into(),raw);
-                self.items.last_mut().expect("item just reported").target=Some(ImportTarget::Appearance);
             }
+            self.imported("ui.use-morandi-colors".into(),ImportTarget::Appearance,super::shown(raw));
         }
         let mut theme=serde_json::to_value(ThemeSettings::default()).expect("theme serializes");
         let mut image_failures=Vec::new();

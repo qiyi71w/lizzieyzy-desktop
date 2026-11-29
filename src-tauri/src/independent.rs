@@ -3,6 +3,7 @@ use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::settings::{IndependentBoard, WindowPlacement};
 use lizzie_core::workbench::Workbench;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use crate::appearance::Grounded;
 use super::{Shared, State};
 
 pub(super) const MAIN: &str = "independent-main";
@@ -90,6 +91,7 @@ pub(super) async fn open_independent_board(app: AppHandle, state: tauri::State<'
         width: (size * scale) as u32, height: (size * scale) as u32, maximized: false,
     });
     let window = WebviewWindowBuilder::new(&app, label(board), WebviewUrl::App("board.html".into()))
+        .grounded(&app)
         .title(title).decorations(false).resizable(true).always_on_top(top)
         .inner_size(f64::from(bounds.width) / scale, f64::from(bounds.height) / scale)
         .position(f64::from(bounds.x) / scale, f64::from(bounds.y) / scale)

@@ -1,11 +1,14 @@
 /* Design tokens: the only place interface colours, type and metrics are named. Every neutral takes
    the hue of the default board's wood (kaya, about 40 degrees) at a fraction of its saturation, so
    the board stays the most saturated thing in a window; the one accent is the green of a stone
-   bowl's lid. Light is the default; theme.ts sets data-theme on the root from the appearance mode,
-   and any element may carry data-theme to fix its subtree to one theme. Board, stone and
-   analysis-mark colours belong to the board theme, not to these tokens. */
+   bowl's lid. Light is the default; theme.ts sets data-theme (the colour mode) and data-skin (the
+   界面主题) on the root, and any element may carry data-theme to fix its subtree to one theme. An
+   element carrying data-ui takes one 界面主题's own values whatever the root's (the 界面主题
+   previews). Board, stone and analysis-mark colours belong to the board theme, not to these
+   tokens. */
 :root,
-[data-theme="light"] {
+[data-theme="light"],
+[data-ui="modern"] {
   color-scheme: light;
 
   /* Surfaces, from the window frame inwards. */
@@ -84,8 +87,9 @@
   --ds-bar-h: 32px; /* window bar */
 }
 
-/* The dark set is provisional: the same hue at the depth of a walnut table. */
-[data-theme="dark"] {
+/* 暖木夜 (the modern skin in dark): the same hue at the depth of a walnut table. */
+[data-theme="dark"],
+[data-ui="wood"] {
   color-scheme: dark;
 
   --ds-chrome: #2f2a23;
@@ -105,7 +109,7 @@
 
   --ds-text: #f1e9d9;
   --ds-text-2: #c4b9a3;
-  --ds-text-3: #a59a84;
+  --ds-text-3: #b6ab95;
   --ds-text-off: #716857;
 
   --ds-accent: #2f7359;
@@ -136,15 +140,17 @@
   --ds-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.8.8 4 4 7.2.8' fill='none' stroke='%23c4b9a3' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-/* Java 经典 (data-skin="java", the bundled theme with Java's defaults): the same components in
-   Java's colours (AppleStyleSupport classic: light grey bars, white controls and menus, the teal
+/* 银灰 (data-skin="java", the light interface theme of Java's default looks): the same components
+   in Java's colours (AppleStyleSupport classic: light grey bars, white controls and menus, the teal
    accent #126b62, cool neutrals). Its workbench is Java's grey metal wallpaper under dark glass, so
    the dark-themed workbench (#main, stage.ts) takes the second set: Java's comment-pane text
    palette on neutral slate. Besides the root, the hidden probe theme.ts reads the skin's own
-   colours from carries data-skin. Java 柔和 (data-skin="soft") starts from these values; its own
+   colours from carries data-skin. 莫兰迪 (data-skin="soft") starts from these values; its own
    follow below. */
 [data-skin="java"],
-[data-skin="soft"] {
+[data-skin="soft"],
+[data-ui="silver"],
+[data-ui="morandi"] {
   color-scheme: light;
 
   --ds-chrome: #f4f5f7;
@@ -243,13 +249,128 @@
   --ds-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.8.8 4 4 7.2.8' fill='none' stroke='%23b9c3bf' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-/* Java 柔和 (data-skin="soft", the bundled theme with Java's defaults under its Morandi palette,
-   ui.use-morandi-colors): Java 经典 in the values AppleStyleSupport's Morandi branch and
+/* 石墨 (data-skin="graphite"): Java's Apple style, its one dark interface (AppleStyleSupport.java:
+   509-684): bars of the strip colour (24,26,31), dialogs (30,33,38), menus (38,41,47), fields white
+   at alpha 22 over the dialog, white hairlines, text (244,247,251) and muted (185,195,191), the
+   accent (91,199,176) with its selection (37,76,69), and Java's success, warning and error colours.
+   Java's accent is light, so a filled accent carries dark text. The workbench is Java's grey metal
+   stage under dark glass (stage.css), and takes these values too. */
+:root[data-skin="graphite"],
+:root[data-skin="graphite"] [data-theme="dark"],
+[data-ui="graphite"] {
+  color-scheme: dark;
+
+  --ds-chrome: #181a1f;
+  --ds-stage: #26292f;
+  --ds-panel: #1e2126;
+  --ds-raised: #33363c;
+  --ds-popup: #26292f;
+  --ds-field: #313439;
+  --ds-sunken: #1a1c21;
+  --ds-well: rgba(0, 0, 0, 0.3);
+  --ds-hover: rgba(255, 255, 255, 0.08);
+  --ds-pressed: rgba(255, 255, 255, 0.15);
+  --ds-scrim: rgba(0, 0, 0, 0.55);
+
+  --ds-line: rgba(255, 255, 255, 0.1);
+  --ds-line-strong: rgba(255, 255, 255, 0.16);
+
+  --ds-text: #f4f7fb;
+  --ds-text-2: #b9c3bf;
+  --ds-text-3: #a3aeaa;
+  --ds-text-off: #6c7672;
+
+  --ds-accent: #5bc7b0;
+  --ds-accent-hover: #6fd1bc;
+  --ds-accent-pressed: #4cb39d;
+  --ds-on-accent: #10201c;
+  --ds-accent-text: #5bc7b0;
+  --ds-accent-soft: #254c45;
+  --ds-accent-soft-line: rgba(91, 199, 176, 0.45);
+  --ds-ring: rgba(91, 199, 176, 0.75);
+
+  --ds-danger: #b83a36;
+  --ds-danger-hover: #c84641;
+  --ds-danger-text: #f6a097;
+  --ds-danger-soft: #3e2427;
+  --ds-danger-soft-line: #6c3a3a;
+  --ds-warning-text: #efc270;
+  --ds-warning-soft: #3b3220;
+  --ds-warning-soft-line: #66552b;
+  --ds-success-text: #7dd7ad;
+  --ds-success-soft: #1d3a30;
+  --ds-success-soft-line: #33604c;
+
+  --ds-shadow-cap: inset 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --ds-shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 24px -4px rgba(0, 0, 0, 0.6);
+  --ds-shadow-dialog: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 20px 56px -8px rgba(0, 0, 0, 0.7);
+
+  --ds-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.8.8 4 4 7.2.8' fill='none' stroke='%23b9c3bf' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* 墨蓝 (data-skin="ink"): the program's dark set in the blue-black of an ink stone instead of
+   walnut, with a steel-blue accent; the workbench is the program's linen in that colour. */
+:root[data-skin="ink"],
+:root[data-skin="ink"] [data-theme="dark"],
+[data-ui="ink"] {
+  color-scheme: dark;
+
+  --ds-chrome: #232a36;
+  --ds-stage: #2f3a4c;
+  --ds-panel: #1f2530;
+  --ds-raised: #343e4e;
+  --ds-popup: var(--ds-raised);
+  --ds-field: #181d25;
+  --ds-sunken: #1b2029;
+  --ds-well: rgba(0, 0, 0, 0.28);
+  --ds-hover: rgba(200, 220, 255, 0.08);
+  --ds-pressed: rgba(200, 220, 255, 0.15);
+  --ds-scrim: rgba(0, 0, 0, 0.55);
+
+  --ds-line: rgba(200, 220, 255, 0.11);
+  --ds-line-strong: rgba(200, 220, 255, 0.24);
+
+  --ds-text: #e8edf5;
+  --ds-text-2: #b8c2d2;
+  --ds-text-3: #a4afc0;
+  --ds-text-off: #626d7e;
+
+  --ds-accent: #3a6fb0;
+  --ds-accent-hover: #3e73b4;
+  --ds-accent-pressed: #3263a0;
+  --ds-on-accent: #ffffff;
+  --ds-accent-text: #9cc2f0;
+  --ds-accent-soft: rgba(110, 160, 230, 0.2);
+  --ds-accent-soft-line: rgba(110, 160, 230, 0.42);
+  --ds-ring: rgba(156, 194, 240, 0.75);
+
+  --ds-danger: #c9503f;
+  --ds-danger-hover: #d45c4a;
+  --ds-danger-text: #f0958a;
+  --ds-danger-soft: #43262a;
+  --ds-danger-soft-line: #70393c;
+  --ds-warning-text: #e3bd62;
+  --ds-warning-soft: #3a3423;
+  --ds-warning-soft-line: #66572c;
+  --ds-success-text: #7fc591;
+  --ds-success-soft: #1f3530;
+  --ds-success-soft-line: #36594c;
+
+  --ds-shadow-cap: inset 0 0.5px 0 rgba(200, 220, 255, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --ds-shadow-pop: 0 0 0 1px rgba(200, 220, 255, 0.1), 0 8px 24px -4px rgba(0, 0, 0, 0.6);
+  --ds-shadow-dialog: 0 0 0 1px rgba(200, 220, 255, 0.12), 0 20px 56px -8px rgba(0, 0, 0, 0.7);
+
+  --ds-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.8.8 4 4 7.2.8' fill='none' stroke='%23b8c2d2' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* 莫兰迪 (data-skin="soft", the light interface theme of Java's Morandi palette,
+   ui.use-morandi-colors): 银灰 in the values AppleStyleSupport's Morandi branch and
    MorandiPalette give instead (AppleStyleSupport.java:518-591, 683-694): warm grey bars, cream
    dialogs, menus and fields, charcoal text, warm hairlines and button states, all from charcoal
    MENU_ITEM_TEXT (62,58,57). Java's Morandi keeps the teal accent, the muted text, the status
-   colours and the dark workbench, so those stay Java 经典's. */
-[data-skin="soft"] {
+   colours and the dark workbench, so those stay 银灰's. */
+[data-skin="soft"],
+[data-ui="morandi"] {
   --ds-chrome: #e1dcd5; /* TOOLBAR_BG */
   --ds-panel: #f0ebe4; /* CREAM_WHITE */
   --ds-raised: #eee9e2; /* TOOLBAR_BUTTON_BG */

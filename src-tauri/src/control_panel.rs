@@ -5,6 +5,7 @@
 use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::workbench::Workbench;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use crate::appearance::Grounded;
 
 use super::{Shared, State};
 
@@ -68,6 +69,7 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
         }
     };
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("control.html".into()))
+        .grounded(app)
         .title(title)
         .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
         .decorations(true)

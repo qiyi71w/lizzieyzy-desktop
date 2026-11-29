@@ -4,8 +4,9 @@
 //! 编辑面板布局… (`menu.editPanelLayout`, the panel arrangement's edit mode), 黑白胜率大字
 //! (`menu.bigWinrateWindow`, 显示's large win-rate window), 远程算力's 断开智子引擎
 //! (`engine.disconnect-zhizi`, an action) and 对局参数 (`menu.engineGameParameters`, 棋局's
-//! engine-game parameters panel) added, and the later upstream's 棋盘坐标 settings row
-//! (`config.theme.coordinates`, after 胜率目数字体) added, edited in place; their text
+//! engine-game parameters panel) added, the later upstream's 棋盘坐标 settings row
+//! (`config.theme.coordinates`, after 胜率目数字体) and this product's 界面主题 row
+//! (`config.theme.interface`, after 当前主题) added, edited in place; their text
 //! matches `ui/src/i18n/productStrings.json` and the Java resource bundles. The three later 顶部工具栏 > 自定义内容
 //! items 激进度, 广度 and 候选点上限 (`menu.showPDAInMenu`, `menu.showWRNInMenu`,
 //! `menu.showSuggestionLimit`) are added the same way, titled by the newer Java resource text with

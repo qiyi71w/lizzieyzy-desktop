@@ -58,6 +58,7 @@ use tauri::{
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+use appearance::Grounded;
 
 /// A Java entry whose capability is not implemented yet was used; payload names the capability.
 pub const UNAVAILABLE_EVENT: &str = "capability-unavailable";
@@ -1900,6 +1901,7 @@ async fn open_suggestions_frame(
     }
     let ((x, y, width, height), columns) = frame_bounds(&app, &state, nine);
     WebviewWindowBuilder::new(&app, SUGGESTIONS_WINDOW, WebviewUrl::App("suggestions.html".into()))
+        .grounded(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -1940,6 +1942,7 @@ async fn open_suggestions_sub(
         return Ok(columns);
     }
     WebviewWindowBuilder::new(&app, SUGGESTIONS_SUB_WINDOW, WebviewUrl::App("suggestions.html".into()))
+        .grounded(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2052,6 +2055,7 @@ async fn open_hawkeye(
     }
     let (x, y, width, height) = hawkeye_bounds(&app, &state, sub, chinese);
     WebviewWindowBuilder::new(&app, label, WebviewUrl::App("hawkeye.html".into()))
+        .grounded(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2093,6 +2097,7 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
         bounds = Some((origin.x, origin.y, size.width, size.height));
     }
     let mut builder = WebviewWindowBuilder::new(&app, "commentary", WebviewUrl::App("commentary.html".into()))
+        .grounded(&app)
         .title(title).inner_size(width, height).min_inner_size(760.0_f64.min(width), 540.0_f64.min(height))
         .resizable(true).always_on_top(false).decorations(true).disable_drag_drop_handler();
     if let Some(main) = &main {
@@ -2123,6 +2128,7 @@ async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result
     }
     let (width, height) = (617.0, 317.0);
     let mut builder = WebviewWindowBuilder::new(&app, BATCH_WINDOW, WebviewUrl::App("batch.html".into()))
+        .grounded(&app)
         .title(title)
         .inner_size(width, height)
         .resizable(false)
@@ -2260,6 +2266,7 @@ pub fn run() {
         // capability grants the plugin's own JavaScript commands.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(yike_browser::plugin())
+        .manage(appearance::Ground::default())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
@@ -2648,6 +2655,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         appearance::appearance_images,
         appearance::appearance_choose_image,
         appearance::strength_choose_model,
+        appearance::set_window_appearance,
         workbench_snapshot,
         search_functions,
         subscribe_workbench,
@@ -2716,6 +2724,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         appearance::appearance_images,
         appearance::appearance_choose_image,
         appearance::strength_choose_model,
+        appearance::set_window_appearance,
         workbench_snapshot,
         search_functions,
         subscribe_workbench,

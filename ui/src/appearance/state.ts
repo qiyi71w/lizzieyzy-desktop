@@ -5,8 +5,8 @@
 // value this session started with (LizzieFrame.java:20764-20767: applied after a restart).
 import type { AppearanceSettings, ThemeImages, ThemeSettings, WorkbenchView } from "../contract/generated";
 import { appearanceImages } from "../contract/client";
-import { applyTypeSizes, setInterfaceColors, setSkin, setThemeMode, typeSizes, type TypeSizes } from "../design/theme";
-import { cssColor, sameRgba, THEME_DEFAULT, themeSkin } from "./model";
+import { applyTypeSizes, setInterfaceColors, setSkins, setThemeMode, typeSizes, type TypeSizes } from "../design/theme";
+import { cssColor, DARK_INTERFACE_SKINS, JAVA_SOFT_THEME, LIGHT_INTERFACE_SKINS, sameRgba, THEME_DEFAULT } from "./model";
 
 export interface LoadedImages {
   board?: HTMLImageElement;
@@ -34,6 +34,8 @@ const DEFAULT_URLS: ThemeImages = { board: "/assets/board.png", background: "/as
 let current: ActiveAppearance | null = null;
 let revision = 0;
 let requested = "";
+/** What the images in `current` were decoded for: the appearance less its colour mode and 界面主题. */
+let loadedPictures = "";
 let generation = 0;
 const listeners = new Set<() => void>();
 
@@ -74,7 +76,8 @@ export async function loadVariants(urls: readonly string[]): Promise<HTMLImageEl
   return (await Promise.all(urls.map(loadImage))).filter((img) => img !== undefined);
 }
 
-/** The colour mode, the skin (the Java themes take Java's colours) and the theme's 界面颜色, and
+/** The colour mode, the light and dark 界面主题 and the theme's 界面颜色; the board's 落子评价 and
+ *  指定区域 colours, Java's Morandi ones under Java 柔和 (design/stage.css data-marks); and
  *  what the theme chooses for the comment pane: its colours and text size (LizzieFrame.java:11292-11304,
  *  11358-11359), the 评论 / 问题手 underline, the theme's accent colour at alpha 220
  *  (SidebarHeaderPanel.java:226-238), and the controls' corners: glass-corner-radius is the arc,
@@ -83,9 +86,11 @@ export async function loadVariants(urls: readonly string[]): Promise<HTMLImageEl
  *  value still at the theme default is left to the style sheet, which draws it for the current
  *  colour mode and skin. */
 function applyStyles(settings: AppearanceSettings, theme: ThemeSettings): void {
+  setSkins({ light: LIGHT_INTERFACE_SKINS[settings.lightInterface], dark: DARK_INTERFACE_SKINS[settings.darkInterface] });
   setThemeMode(settings.mode);
-  setSkin(themeSkin(settings.theme));
   setInterfaceColors({ chrome: theme.uiChromeColor, control: theme.uiControlColor, accent: theme.uiAccentColor, text: theme.uiTextColor });
+  if (settings.theme === JAVA_SOFT_THEME) document.documentElement.dataset.marks = "morandi";
+  else delete document.documentElement.dataset.marks;
   const root = document.documentElement.style;
   const own = (name: string, value: readonly number[], themeDefault: readonly number[], css = cssColor(value)) => {
     if (sameRgba(value, themeDefault)) root.removeProperty(name);
@@ -107,16 +112,20 @@ function applyStyles(settings: AppearanceSettings, theme: ThemeSettings): void {
 
 /** Applies a published appearance (the workbench's view, or the one a floating board window is
  *  sent). Unchanged values do nothing; a newer change wins over a slower earlier one, so images of
- *  a superseded change never reach the painters. */
+ *  a superseded change never reach the painters. A change of the colour mode or the 界面主题 alone
+ *  keeps the decoded images and applies at once. */
 export async function syncAppearance(settings: AppearanceSettings, theme: ThemeSettings, filesRevision: number): Promise<void> {
   // The revision changes when theme folders were rewritten in place under the same values.
   const key = JSON.stringify([settings, theme, filesRevision]);
   if (key === requested) return;
   requested = key;
+  const { mode: _mode, lightInterface: _light, darkInterface: _dark, ...pictured } = settings;
+  const picturesKey = JSON.stringify([pictured, theme, filesRevision]);
   const mine = ++generation;
-  const loaded = await loadThemeImages(settings, theme);
+  const loaded = picturesKey === loadedPictures && current ? current : await loadThemeImages(settings, theme);
   if (mine !== generation) return;
-  current = { settings, theme, ...loaded };
+  loadedPictures = picturesKey;
+  current = { images: loaded.images, customBoard: loaded.customBoard, settings, theme };
   revision++;
   applyStyles(settings, theme);
   for (const listener of listeners) listener();
