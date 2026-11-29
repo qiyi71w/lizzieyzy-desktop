@@ -1000,8 +1000,9 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   darkList.set(committedAppearance.darkInterface);
   row(interfaceThemes, null, product("themeDarkList"), product("themeDarkListSub"), darkList.root);
   // 正在使用 follows the interface, also a system change of colour while the page is open; the
-  // draft does not move it. The preview follows the system's colour itself, since a draft that
-  // follows the system changes with it while the interface, in a fixed mode, does not. Both stop
+  // draft does not move it. The preview redraws on the webview's colour scheme, which is the
+  // system's only while 跟随系统 is saved: with 浅色 or 深色 saved the program's own colour is fixed
+  // (set_window_appearance), so a draft of 跟随系统 shows that colour until it is saved. Both stop
   // once the dialog closed (`closed` below).
   const markInUse = () => {
     const shown = resolvedTheme();
