@@ -9,8 +9,10 @@ fn io(error: std::io::Error) -> ApiError { settings_error(SETTINGS_SAVE_FAILED, 
 impl Workbench {
     /// ConfigDialog2.java:6191-6286: default edits belong to ui, named edits to theme.txt, whose
     /// other keys stay (Theme.save). Persist both files before publishing the new projection; roll
-    /// the theme back on failure. A change of the other appearance values alone (外观模式, 界面主题,
-    /// 棋盘风格…) leaves theme.txt as it is, so values it does not hold keep following 默认.
+    /// the theme back on failure. theme.txt is written only when the values differ from those the
+    /// chosen theme holds (Java's 确定 writes it every time): choosing a theme, 外观模式, 界面主题 or
+    /// 棋盘风格 alone leaves it as it is, so a bundled theme keeps no folder of its own and values
+    /// the file does not hold keep following 默认.
     pub fn set_appearance_settings(&mut self, mut appearance: AppearanceSettings, mut theme: ThemeSettings) -> Result<bool, ApiError> {
         if !appearance::valid_name(&appearance.theme) || !theme.valid()
             || (!(12..=20).contains(&appearance.frame_font_size) && appearance.frame_font_size != self.config.appearance.frame_font_size) {
@@ -19,7 +21,8 @@ impl Workbench {
         // 默认 or a bundled theme named in another letter case is that theme, under its own name.
         appearance.theme = appearance::listed_name(&appearance.theme).to_string();
         if self.config.appearance == appearance && self.appearance_theme == theme { return Ok(false); }
-        let theme_edited = appearance.theme != self.config.appearance.theme || self.appearance_theme != theme;
+        let theme_edited = if appearance.theme == self.config.appearance.theme { self.appearance_theme != theme }
+            else { appearance::load_theme(&self.storage,&appearance.theme,&self.config.appearance_defaults) != theme };
         let images = appearance::capture_external_images(&self.storage, &mut appearance, theme_edited.then_some(&mut theme)).map_err(io)?;
         let path = if appearance.theme == "default" || !theme_edited { None } else { Some(appearance::theme_file(&self.storage,&appearance.theme).map_err(io)?) };
         let previous = if let Some(path) = &path {

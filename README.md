@@ -950,7 +950,9 @@ importing the matching LizzieYzy Next settings.
     compares, from every listed theme, from 默认 and from every bundled theme (also a deleted one),
     and from the names the list shows for them (Java 经典, Java 柔和, 日式榧木, 胡桃木, 云子) in any
     interface language. Saving a named theme writes the page's values
-    over that theme's `theme.txt` and keeps the keys the page does not edit, as Java does.
+    over that theme's `theme.txt` and keeps the keys the page does not edit, as Java does, but only
+    when a value differs from what the theme holds: Java's 确定 writes it every time, so choosing a
+    theme and saving it unedited would give a bundled theme a copy that no longer follows it.
     Bundled themes are read-only: deleting one hides it (its name stays taken), and edits are kept
     as the user's copy, the folder of its name in the themes folder. A folder named like a bundled
     theme in another letter case is that theme's copy on every system, as it is on Windows and
@@ -989,11 +991,10 @@ importing the matching LizzieYzy Next settings.
     selection and status colours, over Java's grey metal workbench) and 墨蓝 (a cool dark set in
     ink-stone blue over the program's linen in that colour). They are saved with the page; a
     settings file from before 界面主题 existed starts with 银灰 under Java 经典, 莫兰迪 under Java
-    柔和 and 现代 otherwise, so the interface looks as it did. Changing 外观模式 from 显示 >
-    外观主题 leaves the theme's file as it is; 保存设置 on the page saves the theme too, as Java's
-    确定 does. Every window follows at once and opens on the chosen
-    colours' ground; the native title bars and system dialogs follow 外观模式 (macOS title bars
-    not yet checked on a Mac).
+    柔和 and 现代 otherwise, so the interface looks as it did. Changing 外观模式 or 界面主题, from
+    显示 > 外观主题 or on the page, leaves the theme's file as it is. Every window follows at once
+    and opens on the chosen colours' ground; the native title bars and system dialogs follow
+    外观模式 (macOS title bars not yet checked on a Mac).
   - 日式榧木 (`kaya`), 胡桃木 (`walnut`) and 云子 (`yunzi`) are bundled themes of this program,
     not Java's: a pale straight-grained board with matte slate black stones and clam-shell white
     stones; a mid-brown walnut board with matte stones; a bamboo board with yunzi stones (a green

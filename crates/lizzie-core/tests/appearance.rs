@@ -86,6 +86,20 @@ fn mode_and_interface_changes_leave_the_theme_file_alone() {
     let v=workbench(dir.path()).view(true).settings;
     assert_eq!((v.appearance.mode,v.appearance.dark_interface,&*v.theme.font_name),(AppearanceMode::Dark,DarkInterface::Graphite,"Sparse Font"));
 }
+/// Choosing another theme and saving it as it is writes no theme file: a bundled theme gets no
+/// folder of its own, so it keeps following the bundled one.
+#[test]
+fn choosing_a_theme_without_editing_it_writes_no_theme_file() {
+    let dir=tempfile::tempdir().unwrap(); let mut wb=workbench(dir.path());
+    let shown=wb.view(true).settings.appearance;
+    for name in ["java-classic","sabaki"] {
+        let theme=appearance::load_theme(wb.storage(),name,&wb.config().appearance_defaults);
+        assert!(wb.set_appearance_settings(AppearanceSettings { theme:name.into(), ..shown.clone() },theme.clone()).unwrap());
+        assert!(!appearance::themes_dir(wb.storage()).join(name).exists(),"{name}");
+        let v=workbench(dir.path()).view(true).settings;
+        assert_eq!((v.appearance.theme.as_str(),&v.theme),(name,&theme));
+    }
+}
 #[test]
 fn frame_size_is_saved_but_the_session_keeps_its_original_size() {
     let dir=tempfile::tempdir().unwrap(); let mut wb=workbench(dir.path());
