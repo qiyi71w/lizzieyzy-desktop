@@ -1,7 +1,19 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "yike-bar",
-  "description": "弈客 web window toolbar (BrowserFrame toolbar): hears the page address and relays its input to the main window",
+  "description": "弈客 web window toolbar (BrowserFrame toolbar): hears the page address and relays its input to the main window, and as the window's own title bar shows its title and moves, resizes, minimizes, maximizes and closes it",
   "webviews": ["yike-bar"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-emit-to"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-emit-to",
+    "core:window:allow-set-title",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize"
+  ]
 }

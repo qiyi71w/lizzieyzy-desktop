@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { os } from "../design/theme";
 import { product, registerProduct } from "../i18n";
 import { titleGameText, type TitleGame } from "../workbench/wording";
+import "./windowBar.css";
 
 registerProduct({
   ZhCn: { windowMinimize: "最小化", windowMaximize: "最大化", windowRestore: "还原", windowClose: "关闭" },
@@ -220,8 +221,9 @@ function windowButtons(names: WindowButton[], leading: boolean): HTMLElement {
  *  direction there and a press hands the resize to the window manager. While the pointer is in the
  *  edge band, a transparent layer over the whole window carries the direction's cursor, so the
  *  controls under the band show it too. The layer is a child of the root element, outside the body
- *  a modal dialog makes inert, so it stays over dialogs as well. */
-function bindResizeEdges(): void {
+ *  a modal dialog makes inert, so it stays over dialogs as well. A page whose bottom is not the
+ *  window's (`toBottom` false) has only the top and side edges. */
+function bindResizeEdges(toBottom: boolean): void {
   const root = document.documentElement;
   // -1 within `reach` of the start of a side of length `size`, 1 within it of the end, else 0.
   const side = (at: number, size: number, reach: number) => (at < reach ? -1 : at >= size - reach ? 1 : 0);
@@ -234,8 +236,9 @@ function bindResizeEdges(): void {
   const edge = (e: MouseEvent): ResizeDirection | null => {
     if (root.hasAttribute("data-maximized") || root.hasAttribute("data-fullscreen")) return null;
     const onColumn = side(e.clientX, window.innerWidth, EDGE) !== 0;
-    const onRow = side(e.clientY, window.innerHeight, EDGE) !== 0;
-    const vertical = side(e.clientY, window.innerHeight, onColumn ? CORNER : EDGE);
+    const lowest = toBottom ? 1 : 0;
+    const onRow = Math.min(side(e.clientY, window.innerHeight, EDGE), lowest) !== 0;
+    const vertical = Math.min(side(e.clientY, window.innerHeight, onColumn ? CORNER : EDGE), lowest);
     const horizontal = side(e.clientX, window.innerWidth, onRow ? CORNER : EDGE);
     return DIRECTIONS[vertical + 1][horizontal + 1];
   };
@@ -277,9 +280,15 @@ function appMark(): HTMLElement {
   return mark;
 }
 
+/** How a page holds the window bar: `toBottom` false for a page over another (the 弈客 web
+ *  window's toolbar over the 弈客 page), whose bottom is no edge of the window. */
+export interface WindowBarOptions {
+  toBottom?: boolean;
+}
+
 /** Adds the mark, the title, the drag region and, where the system does not draw them, the
  *  window buttons and the resize edges to the bar that already holds the menus. */
-export async function mountWindowBar(host: HTMLElement): Promise<void> {
+export async function mountWindowBar(host: HTMLElement, { toBottom = true }: WindowBarOptions = {}): Promise<void> {
   bar = host;
   host.prepend(appMark());
   title = document.createElement("div");
@@ -309,7 +318,7 @@ export async function mountWindowBar(host: HTMLElement): Promise<void> {
     const known = leading.length + trailing.length > 0;
     if (leading.length) host.append(windowButtons(leading, true));
     if (trailing.length || !known) host.append(windowButtons(known ? trailing : ["minimize", "maximize", "close"], false));
-    bindResizeEdges();
+    bindResizeEdges(toBottom);
   }
   await syncFrame();
   await getCurrentWindow().onResized(() => void syncFrame());

@@ -14,14 +14,25 @@ function contribution(op: ContributionCommand) {
   return run({ type: "Contribution", op });
 }
 
+// The account group's note is a whole sentence with {0} for the 注册 link, so the user name and
+// password rows hold their fields alone and line up.
 registerProduct({
-  ZhCn: { contributionGroupEngine: "引擎", contributionGroupAccount: "账号", contributionGroupGames: "对局" },
-  ZhTw: { contributionGroupEngine: "引擎", contributionGroupAccount: "帳號", contributionGroupGames: "對局" },
-  EnUs: { contributionGroupEngine: "Engine", contributionGroupAccount: "Account", contributionGroupGames: "Games" },
-  JaJp: { contributionGroupEngine: "エンジン", contributionGroupAccount: "アカウント", contributionGroupGames: "対局" },
-  KoKr: { contributionGroupEngine: "엔진", contributionGroupAccount: "계정", contributionGroupGames: "대국" },
-  ThTh: { contributionGroupEngine: "เอนจิน", contributionGroupAccount: "บัญชี", contributionGroupGames: "เกม" },
+  ZhCn: { contributionGroupEngine: "引擎", contributionGroupAccount: "账号", contributionGroupGames: "对局", contributionSignUpNote: "没有账号？{0}" },
+  ZhTw: { contributionGroupEngine: "引擎", contributionGroupAccount: "帳號", contributionGroupGames: "對局", contributionSignUpNote: "沒有帳號？{0}" },
+  EnUs: { contributionGroupEngine: "Engine", contributionGroupAccount: "Account", contributionGroupGames: "Games", contributionSignUpNote: "No account yet? {0}" },
+  JaJp: { contributionGroupEngine: "エンジン", contributionGroupAccount: "アカウント", contributionGroupGames: "対局", contributionSignUpNote: "アカウントをお持ちでない方は{0}" },
+  KoKr: { contributionGroupEngine: "엔진", contributionGroupAccount: "계정", contributionGroupGames: "대국", contributionSignUpNote: "계정이 없으신가요? {0}" },
+  ThTh: { contributionGroupEngine: "เอนจิน", contributionGroupAccount: "บัญชี", contributionGroupGames: "เกม", contributionSignUpNote: "ยังไม่มีบัญชี? {0}" },
 });
+
+/** The account group's note under its title, with `link` in place of {0}. */
+function signUpNote(host: HTMLElement, link: HTMLButtonElement): void {
+  const note = document.createElement("p");
+  note.className = "ds-group-note";
+  const [before, after = ""] = product("contributionSignUpNote").split("{0}");
+  note.append(before, link, after);
+  host.append(note);
+}
 
 function passwordHint(s: SshPasswordState): string {
   switch (s) {
@@ -122,7 +133,11 @@ async function settingsDialog(saved: ContributionSettings): Promise<void> {
     if (keep) ssh = edited.ssh;
   });
   remoteSettings.dataset.key = "contribution.remoteSettings";
+  // A text link in the account group's note (DESIGN.md 文字链接); its tip is the page it opens
+  // (contribution.rs open_link).
   const signUp = button(t("ContributeSettings.btnSignUp"), () => void contribution({ type: "OpenLink", link: "SignUp" }));
+  signUp.classList.add("ds-link");
+  signUp.title = "https://katagotraining.org/accounts/signup/";
   signUp.dataset.key = "contribution.signUp";
 
   const qualification = document.createElement("span"); qualification.className = "ds-row-sub contribution-qualification"; qualification.setAttribute("aria-live", "polite");
@@ -164,7 +179,8 @@ async function settingsDialog(saved: ContributionSettings): Promise<void> {
   const remote = switchRow(body, t("ContributeSettings.chkRemote"), "", saved.remote, remoteSettings);
   const ignore = switchRow(body, t("ContributeSettings.chkIgnoreSettings"), "", saved.usePureCommand);
   groupTitle(body, product("contributionGroupAccount"));
-  row(body, t("ContributeSettings.lblUserName"), "", userName, signUp);
+  signUpNote(body, signUp);
+  row(body, t("ContributeSettings.lblUserName"), "", userName);
   row(body, t("ContributeSettings.lblPassword"), "", password);
   groupTitle(body, product("contributionGroupGames"));
   row(body, t("ContributeSettings.lblSimultaneousGames"), tip.games, games);

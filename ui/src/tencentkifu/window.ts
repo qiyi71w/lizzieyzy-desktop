@@ -1,15 +1,15 @@
-// 腾讯棋谱 window (TencentKifuDownload.java): the nickname / UID row, 当前腾讯查询, 近期搜索, the
-// game table with its 打开 buttons (or, while it has no rows, what the search came to), the page
-// buttons and the progress overlay. The layout is 野狐棋谱's (same Java frame and measures) without
-// its 查询方式, with the grey input hint. The core owns the search, the list and every busy state;
-// this window keeps only the field draft.
+// 腾讯棋谱 tab of the 在线棋谱 window (TencentKifuDownload.java): the nickname / UID row, 当前腾讯查询,
+// 近期搜索, the game table with its 打开 buttons (or, while it has no rows, what the search came
+// to), the page buttons and the progress overlay. The layout is 野狐棋谱's (same Java frame and
+// measures) without its 查询方式, with the grey input hint. The core owns the search, the list and
+// every busy state; this page keeps only the field draft.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { dispatch, isApiError } from "../contract/client";
 import { errorText } from "../errorText";
 import type { Command, KifuAfterGet, KifuPage, TencentKifuCommand, TencentKifuRow, TencentKifuView } from "../contract/generated";
-import { confirm, dialogOpen, message } from "../dialogs";
+import { confirm, message } from "../dialogs";
 import { isChinese, setLanguage, t } from "../i18n";
 import {
   TENCENT_KIFU_DATA_EVENT,
@@ -20,14 +20,24 @@ import {
 } from "./model";
 import { icon } from "../design/icons";
 import { applyTypeSizes } from "../design/theme";
-import "../design/window";
-import "../design/stage.css";
-import { fitHeaderColumns, kifuEmpty, kifuLocator, kifuProbe, probeGate, type KifuOutcome } from "../foxkifu/window";
+import {
+  type PlayerResult,
+  fitHeaderColumns,
+  kifuEmpty,
+  kifuLocator,
+  kifuProbe,
+  playerResultCell,
+  playerResultHeader,
+  playerResultShown,
+  probeGate,
+  type KifuOutcome,
+} from "../foxkifu/window";
+import type { OnlinePage, PageHost } from "../online/page";
 import "../foxkifu/foxkifu.css";
 import "./tencentkifu.css";
 
 /** The table's fixed columns in type sizes; 0 marks the two player columns, which share the rest. */
-const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 4.5, 5];
+const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 3.5, 4.5, 5];
 const AFTER_GET: KifuAfterGet[] = ["Minimize", "Close", "Keep"];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -103,7 +113,7 @@ function cells(r: TencentKifuRow): string[] {
   ];
 }
 
-export function bootTencentKifu(): void {
+export function mountTencentKifu(host: PageHost): OnlinePage {
   const self = getCurrentWebviewWindow();
   const emit = (input: TencentKifuInput) => void emitTo("main", TENCENT_KIFU_INPUT_EVENT, input);
 
@@ -193,10 +203,7 @@ export function bootTencentKifu(): void {
 
   const root = el("div", "fk-root");
   root.append(north, scroll, south, overlay);
-  const dialogHost = el("div");
-  dialogHost.id = "dialog";
-  dialogHost.hidden = true;
-  document.body.append(root, dialogHost);
+  host.root.append(root);
 
   // ---------------------------------------------------------------- commands
   const show = async (text: string) => {
@@ -248,7 +255,6 @@ export function bootTencentKifu(): void {
     afterOptions[2].textContent = t("TencentKifuDownload.cbxAfterGet.none");
     recentLabel.textContent = t("TencentKifuDownload.recentSearches");
     clearRecent.textContent = t("TencentKifuDownload.clearRecent");
-    document.title = t("TencentKifuDownload.title");
   }
 
   function renderHeader(): void {
@@ -261,6 +267,7 @@ export function bootTencentKifu(): void {
         t("TencentKifuDownload.column.white"),
         t("TencentKifuDownload.column.rank"),
         t("TencentKifuDownload.column.result"),
+        playerResultHeader(),
         t("TencentKifuDownload.column.moves"),
         t("TencentKifuDownload.column.open"),
       ].map((text) => el("th", "", text)),
@@ -271,9 +278,14 @@ export function bootTencentKifu(): void {
   function renderRows(view: TencentKifuView): void {
     body.replaceChildren();
     for (const r of view.rows) {
-      const tr = el("tr", r.won ? "won" : r.winner === 1 || r.winner === 2 ? "lost" : "");
+      // The searched player's result as the core tells it; the result text takes its colour.
+      const result: PlayerResult = r.won ? "won" : r.lost ? "lost" : null;
+      const tr = el("tr", result ?? "");
       if (r.chessid === selected) tr.classList.add("selected");
-      cells(r).forEach((text, column) => tr.append(el("td", column === 6 ? "fk-result" : "", text)));
+      cells(r).forEach((text, column) => {
+        tr.append(el("td", column === 6 ? "fk-result" : "", text));
+        if (column === 6) tr.append(playerResultCell(result));
+      });
       const openCell = el("td", "fk-open-cell");
       const open = el("button", "fk-open", t("TencentKifuDownload.column.open"));
       open.dataset.key = `tencent.open.${r.chessid}`;
@@ -336,10 +348,9 @@ export function bootTencentKifu(): void {
     const text = overlayMessage(view);
     overlay.hidden = text === null;
     overlayText.textContent = text ?? "";
-    // showProgressNotice → presentWindow: progress brings the window back, even when it was closed.
-    if (text !== null && (!previous || overlayMessage(previous) !== text)) {
-      void self.unminimize().then(() => self.show()).then(() => self.setFocus());
-    }
+    // showProgressNotice → presentWindow: progress brings the window back at this tab, even when
+    // it was closed.
+    if (text !== null && (!previous || overlayMessage(previous) !== text)) host.reveal();
     if (view.notice && view.notice.id !== notice) {
       const first = notice === -1 && !previous;
       notice = view.notice.id;
@@ -352,7 +363,7 @@ export function bootTencentKifu(): void {
     empty.show(view.rows.length === 0 && !view.busy ? outcome : null, searchButton.textContent ?? "");
     if (opened !== -1 && view.opened > opened) {
       // completeTencentKifuLoad: 打开棋谱后此窗口, then the main window comes forward.
-      void invoke("tencent_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
+      void invoke("online_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
     }
     opened = view.opened;
     report();
@@ -364,7 +375,7 @@ export function bootTencentKifu(): void {
   let sent = 0;
   function report(): void {
     if (!v || !probe.on) return;
-    const targets = [...document.querySelectorAll<HTMLElement>("button[data-key], select, input")].map((e) => {
+    const targets = [...root.querySelectorAll<HTMLElement>("button[data-key], select, input")].map((e) => {
       const r = e.getBoundingClientRect();
       return {
         key: e.dataset.key ?? e.id ?? e.className,
@@ -380,7 +391,7 @@ export function bootTencentKifu(): void {
       currentUser: currentUser.textContent ?? "",
       recent: [...recentButtons.children].map((c) => c.textContent ?? ""),
       header: [...headRow.children].map((c) => c.textContent ?? ""),
-      rows: v.rows.map((row) => ({ cells: cells(row), won: row.won, chessid: row.chessid })),
+      rows: v.rows.map((row, k) => ({ cells: cells(row), won: row.won, chessid: row.chessid, mark: playerResultShown(body.rows[k]?.cells[7]) })),
       page: pageLabel.textContent ?? "",
       overlay: overlay.hidden ? null : overlayText.textContent,
       tableEnabled: !v.loading,
@@ -405,25 +416,25 @@ export function bootTencentKifu(): void {
     report();
   });
 
-  // ---------------------------------------------------------------- keys and events
-  document.addEventListener("keydown", (e) => {
-    // installEscapeToClose: the frame closes (hidden, its search kept).
-    if (e.key === "Escape" && !dialogOpen() && !e.defaultPrevented) {
-      e.preventDefault();
-      void self.hide();
-    }
-  });
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
-
   void self
     .listen<TencentKifuPayload>(TENCENT_KIFU_DATA_EVENT, (e) => {
       applyTypeSizes(e.payload.frameFontSize);
       setLanguage(e.payload.language);
       render(e.payload.view);
-      locate(e.payload.locate);
+      locate.payload(e.payload.locate);
     })
-    .then(() => {
-      emit({ type: "ready" });
-      query.focus();
-    });
+    .then(() => emit({ type: "ready" }));
+
+  return {
+    chosen() {
+      void command({ type: "Open" });
+    },
+    shown(focus) {
+      // The headers have their widths only once the tab shows.
+      fitColumns();
+      report();
+      if (focus) query.focus();
+      locate.shown();
+    },
+  };
 }

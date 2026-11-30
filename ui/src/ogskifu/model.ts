@@ -1,9 +1,9 @@
-// The relay between the main window and the OGS 棋谱 window (label `ogs-kifu`, ogskifu.html). The
-// main window owns the only workbench subscription and sends the window its part of every view;
-// the window sends its commands itself (dispatch) and reports what it shows.
+// The relay between the main window and the OGS 棋谱 tab of the 在线棋谱 window (online.html). The
+// main window owns the only workbench subscription and sends the tab its part of every view; the
+// tab sends its commands itself (dispatch) and reports what it shows.
 import type { Language, OgsKifuRow, OgsKifuView } from "../contract/generated";
+import type { PlayerResultMark } from "../foxkifu/model";
 
-export const OGS_KIFU_LABEL = "ogs-kifu";
 /** main → window: OgsKifuPayload. */
 export const OGS_KIFU_DATA_EVENT = "ogs-kifu-data";
 /** window → main: OgsKifuInput. */
@@ -41,8 +41,10 @@ export interface OgsKifuReport {
   player: string;
   recent: string[];
   header: string[];
-  /** Shown rows, cell texts in column order (the 打开 column omitted). */
-  rows: { cells: string[]; id: number }[];
+  /** Shown rows, cell texts in column order (the 胜负 and 打开 columns omitted), with the core's
+   *  `won`, the 胜负 cell's mark (null when empty) and the computed text colours of the row, its
+   *  结果 cell and its mark (null without one). */
+  rows: { cells: string[]; id: number; won: boolean | null; mark: PlayerResultMark | null; colors: { row: string; result: string; mark: string | null } }[];
   /** The selected game, if any. */
   selected: number | null;
   /** The window's KifuProbe: the element with keyboard focus (its data-key, id or tag), the

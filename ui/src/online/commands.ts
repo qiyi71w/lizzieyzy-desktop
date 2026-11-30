@@ -1,34 +1,47 @@
 // 同步 menu's 弈客 entries and live options (Menu.java:4180-4352), 文件 > 打开在线链接(Q), the
 // bottom toolbar's 弈客 popup (BottomToolbar.java:1182-1213), Shift+O / Q (Input.java:548-558,
-// 717-724), and the relays to 弈客直播中心 and the 弈客 web window's toolbar. The core owns the
-// follow, the live list and both options (WorkbenchView.online); this module follows it, opens the
-// windows and turns their input into commands.
+// 717-724), and the relays to the 在线棋谱 window's 链接 and 弈客直播 tabs and the 弈客 web window's
+// toolbar. The core owns the follow, the live list and both options (WorkbenchView.online); this
+// module follows it, opens the windows and turns their input into commands.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { OnlineCommand, WorkbenchView } from "../contract/generated";
 import type { MenuNode } from "../chrome/javaMenus";
+import { message } from "../dialogs";
 import { language, t } from "../i18n";
-import { followedElsewhere, openOnlineDialog } from "./dialog";
 import {
   BAR_DATA_EVENT,
   BAR_INPUT_EVENT,
   BAR_LABEL,
+  LINK_DATA_EVENT,
+  LINK_INPUT_EVENT,
   LIVE_DATA_EVENT,
   LIVE_INPUT_EVENT,
-  LIVE_LABEL,
+  ONLINE_LABEL,
+  ONLINE_REPORT_EVENT,
   YIKE_GAME_URL,
   YIKE_LIVE_URL,
   type BarInput,
   type BarPayload,
+  type LinkInput,
+  type LinkPayload,
+  type LinkReport,
   type LiveInput,
   type LivePayload,
   type LiveReport,
+  type OnlineWindowReport,
 } from "./model";
+import { openOnlineWindow } from "./open";
 import { onlineText } from "./text";
 
 const online = (op: OnlineCommand) => run({ type: "Online", op });
+
+/** The follow was started from 链接 (OnlineDialog.fromBrowser false): a rejected link shows the
+ *  tab again with 无效的链接. 弈客直播 and the web window start theirs through applyChangeWeb
+ *  (fromBrowser true), whose errors leave 链接 alone. */
+let fromLink = false;
 
 // ------------------------------------------------------------------ 弈客 web window
 
@@ -44,12 +57,24 @@ function browserStatus(v: WorkbenchView | null): string {
   return text.trim() ? text : "";
 }
 
+/** The window's title now: the base title, or after a status change the base title and status. */
+let shownTitle = "";
+
+/** Tells the toolbar the interface language and `title`, which its window bar shows and gives the
+ *  system as the window's title. */
+function relayBar(title: string): void {
+  shownTitle = title;
+  const payload: BarPayload = { language: language(), title };
+  void emitTo(BAR_LABEL, BAR_DATA_EVENT, payload);
+}
+
 /** LizzieFrame.bowser(url, title, true): the web window opens (or is reused) at `url` titled
  *  `title` (openURL, BrowserFrame.java:653-669); a later status change extends the title. */
 function openBrowser(url: string, title: string): void {
   baseTitle = title;
   lastBrowserStatus = browserStatus(state.view);
   void invoke("open_yike_browser", { url, title });
+  relayBar(title);
 }
 
 /** BrowserFrame.setSyncStatus (BrowserFrame.java:1072-1084): base title, then "  —  " + status. */
@@ -57,22 +82,20 @@ function browserTitle(v: WorkbenchView): void {
   const status = browserStatus(v);
   if (status === lastBrowserStatus) return;
   lastBrowserStatus = status;
-  if (baseTitle) void invoke("yike_browser_set_title", { title: status ? `${baseTitle}  —  ${status}` : baseTitle });
+  if (baseTitle) relayBar(status ? `${baseTitle}  —  ${status}` : baseTitle);
 }
 
 function barInput(i: BarInput): void {
   switch (i.type) {
-    case "ready": {
-      const payload: BarPayload = { language: language() };
-      void emitTo(BAR_LABEL, BAR_DATA_EVENT, payload);
+    case "ready":
+      relayBar(shownTitle);
       return;
-    }
     case "back":
       void invoke("yike_browser_back");
       return;
     case "load":
       browserAddress = i.url;
-      followedElsewhere();
+      fromLink = false;
       // 加载: startYikeSync then loadURL; Enter: loadURL then startYikeSync (BrowserFrame.java:289-308, 412-421).
       if (i.enter) {
         void invoke("yike_browser_navigate", { url: i.url });
@@ -91,9 +114,61 @@ function barInput(i: BarInput): void {
   }
 }
 
-// ------------------------------------------------------------------ 弈客直播中心
+// ------------------------------------------------------------------ 链接
 
-/** The window was opened in this session (LizzieFrame.yikeLiveDialog != null). */
+/** The latest 打开在线链接 opening: its number and the clipboard's text. */
+let fill = { id: 0, url: "" };
+/** How many links followed from 链接 the core rejected. */
+let rejected = 0;
+let linkReport: LinkReport | null = null;
+let lastLink = "";
+
+function relayLink(): void {
+  const payload: LinkPayload = { language: language(), fill, rejected };
+  const text = JSON.stringify(payload);
+  if (text === lastLink) return;
+  lastLink = text;
+  void emitTo(ONLINE_LABEL, LINK_DATA_EVENT, payload);
+}
+
+/** LizzieFrame.openOnlineDialog: the follow stops, the clipboard's text fills the link field and
+ *  the window shows 链接. Text-less clipboard contents read as "" (paste, OnlineDialog.java:402-419). */
+async function openLink(): Promise<void> {
+  void online({ type: "Stop" });
+  const url = await invoke<string>("read_clipboard_text").catch(() => "");
+  fill = { id: fill.id + 1, url };
+  relayLink();
+  await openOnlineWindow("link");
+}
+
+function linkInput(i: LinkInput): void {
+  switch (i.type) {
+    case "ready":
+      lastLink = "";
+      relayLink();
+      return;
+    case "open":
+      // applyChange: the window steps aside for the board and the core reads the link; a rejected
+      // one comes back as dialog_error. The core reads 0 (blank) as 10 seconds.
+      fromLink = true;
+      void invoke("online_kifu_opened", { minimize: false, close: true });
+      void online({ type: "Open", url: i.url, refresh_seconds: i.refresh });
+      return;
+    case "interrupt":
+      // stopSync (OnlineDialog.java:4460-4504): the follow stops and the window steps aside.
+      void invoke("online_kifu_opened", { minimize: false, close: true });
+      void online({ type: "Stop" });
+      return;
+    case "report":
+      linkReport = i.report;
+      return;
+  }
+}
+
+// ------------------------------------------------------------------ 弈客直播
+
+/** The tab was opened in this session, by its entries or by choosing it (LizzieFrame.yikeLiveDialog
+ *  != null). */
 let liveOpened = false;
 let liveReport: LiveReport | null = null;
 let lastLive = "";
@@ -102,7 +177,7 @@ let lastReveal: number | null = null;
 /** LizzieFrame.openYikeLiveDialog: shown and focused, then refreshIfEmpty. */
 function openLive(): void {
   liveOpened = true;
-  void invoke("open_yike_live", { title: t("YikeLiveDialog.title") });
+  void openOnlineWindow("live");
   const live = state.view?.online.live;
   if (live && live.games.length === 0) void online({ type: "LoadLiveList", category: live.category, more: false });
 }
@@ -112,7 +187,7 @@ function relayLive(v: WorkbenchView): void {
   const text = JSON.stringify(payload);
   if (text === lastLive) return;
   lastLive = text;
-  void emitTo(LIVE_LABEL, LIVE_DATA_EVENT, payload);
+  void emitTo(ONLINE_LABEL, LIVE_DATA_EVENT, payload);
 }
 
 function liveInput(i: LiveInput): void {
@@ -122,14 +197,18 @@ function liveInput(i: LiveInput): void {
       if (state.view) relayLive(state.view);
       return;
     case "load":
+      liveOpened = true;
       void online({ type: "LoadLiveList", category: i.category, more: i.more });
       return;
     case "follow":
-      followedElsewhere();
+      fromLink = false;
       void online({ type: "FollowLive", url: i.url });
       return;
     case "web":
       COMMANDS["menu.yikeLiveWeb"].run();
+      return;
+    case "room":
+      COMMANDS["menu.yikeRoom"].run();
       return;
     case "report":
       liveReport = i.report;
@@ -137,11 +216,13 @@ function liveInput(i: LiveInput): void {
   }
 }
 
+let windowReport: OnlineWindowReport | null = null;
+
 // ------------------------------------------------------------------ entries
 
 Object.assign(COMMANDS, {
   // Menu.openUrl (Menu.java:276-285).
-  "files.url": { run: () => void openOnlineDialog() },
+  "files.url": { run: () => void openLink() },
   "menu.yikeLive": { run: openLive },
   // openYikeLiveWeb: the live page titled 弈客直播.
   "menu.yikeLiveWeb": { run: () => openBrowser(YIKE_LIVE_URL, t("BottomToolbar.yikeLive")) },
@@ -180,21 +261,48 @@ export function handleOnlineKey(e: KeyboardEvent): boolean {
   return true;
 }
 
+/** dialog_error / proxy_warning of the previous view; the first view only sets them. */
+let lastError: number | null = null;
+let lastProxy: number | null = null;
+
 registerViewHandler((v) => {
-  // revealYikeLiveSyncStatus: an opened 直播中心 comes to the front.
-  if (lastReveal !== null && v.online.reveal !== lastReveal && liveOpened) void invoke("open_yike_live", { title: t("YikeLiveDialog.title") });
-  lastReveal = v.online.reveal;
+  const o = v.online;
+  // error(true) (OnlineDialog.java:474-481): a link followed from 链接 that the core rejected shows
+  // the tab again, marked 无效的链接.
+  if (lastError !== null && o.dialog_error !== lastError && fromLink) {
+    rejected++;
+    relayLink();
+    void openOnlineWindow("link");
+  }
+  lastError = o.dialog_error;
+  // showNetworkProxyConfigWarning (OnlineDialog.java:483-492): JOptionPane WARNING with Java's
+  // hard-coded title.
+  const proxy = o.proxy_warning;
+  if (proxy && lastProxy !== null && proxy.seq !== lastProxy) void message("网络代理设置", proxy.message, "warning");
+  lastProxy = proxy?.seq ?? (lastProxy ?? 0);
+  // revealYikeLiveSyncStatus: an opened 弈客直播 comes to the front.
+  if (lastReveal !== null && o.reveal !== lastReveal && liveOpened) void openOnlineWindow("live");
+  lastReveal = o.reveal;
   relayLive(v);
   browserTitle(v);
 });
 
-/** Listens to 弈客直播中心 and the web window's toolbar. */
+/** Listens to the 在线棋谱 window's 链接 and 弈客直播 tabs, its own report and the web window's
+ *  toolbar. */
 export async function startOnline(): Promise<void> {
+  await listen<LinkInput>(LINK_INPUT_EVENT, (e) => linkInput(e.payload));
   await listen<LiveInput>(LIVE_INPUT_EVENT, (e) => liveInput(e.payload));
+  await listen<OnlineWindowReport>(ONLINE_REPORT_EVENT, (e) => (windowReport = e.payload));
   await listen<BarInput>(BAR_INPUT_EVENT, (e) => barInput(e.payload));
 }
 
-/** What the acceptance probe reports: 直播中心 as it drew itself, the web window's title and address. */
+/** What the acceptance probe reports: the 在线棋谱 window and its 链接 and 弈客直播 tabs as they drew
+ *  themselves, the web window's title and address. */
 export function onlineReport() {
-  return { live: liveOpened ? liveReport : null, browser: { baseTitle, status: lastBrowserStatus, address: browserAddress } };
+  return {
+    window: windowReport,
+    link: linkReport,
+    live: liveOpened ? liveReport : null,
+    browser: { baseTitle, status: lastBrowserStatus, address: browserAddress },
+  };
 }

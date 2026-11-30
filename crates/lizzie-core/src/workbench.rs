@@ -241,7 +241,8 @@ pub struct Workbench {
     /// what Java imports write over the defaults meanwhile; this is the file's content.
     persist_reset: Option<Persisted>,
     active_language: Language,
-    system_locale: Option<String>,
+    /// The OS locale's language, what `Language::System` is in this run.
+    system_language: Language,
     active_frame_font_size: i32,
     appearance_theme: crate::appearance::ThemeSettings,
     /// See [`crate::api::SettingsView::theme_files_revision`].
@@ -434,7 +435,8 @@ impl Workbench {
             config.panels.show_comment = false;
         }
         let persisted: Persisted = settings::load_json(&storage.persist_file);
-        let active_language = config.ui.language.resolve(system_locale);
+        let system_language = Language::from_system_locale(system_locale);
+        let active_language = config.ui.language.resolve(system_language);
         let active_frame_font_size = config.appearance.frame_font_size;
         let appearance_theme = crate::appearance::load_theme(&storage, &config.appearance.theme, &config.appearance_defaults);
         let mut engines = Engines::new(launcher, engine_roots);
@@ -463,7 +465,7 @@ impl Workbench {
             active_frame_font_size,
             appearance_theme,
             theme_files_revision: 0,
-            system_locale: system_locale.map(str::to_string),
+            system_language,
             doc: Document {
                 id: 1,
                 record: Arc::new(GameRecord::empty(BoardSize::STANDARD, DEFAULT_KOMI)),
@@ -1329,7 +1331,8 @@ impl Workbench {
                 cloud: self.config.cloud.clone(),
                 language: self.config.ui.language,
                 active_language: self.active_language,
-                restart_required: self.config.ui.language.resolve(self.system_locale.as_deref()) != self.active_language
+                system_language: self.system_language,
+                restart_required: self.config.ui.language.resolve(self.system_language) != self.active_language
                     || self.config.appearance.frame_font_size != self.active_frame_font_size,
                 read_komi: self.config.record.read_komi,
                 load_sgf_last: self.config.record.load_sgf_last,

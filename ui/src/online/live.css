@@ -1,11 +1,9 @@
-/* 弈客直播中心 (YikeLiveDialog): the control strip (分类, 筛选, 刷新, 更多, 同步, 打开网页) on
-   --ds-chrome, the live table on --ds-panel with the sort arrow in the sorted header, and the
-   status line. The base controls are design/base.css. */
-html,
-body {
-  overflow: hidden;
-}
-body {
+/* 弈客直播 (YikeLiveDialog) on the 在线棋谱 window: the control strip (分类, 筛选 | 刷新, 更多, 同步 |
+   打开弈客网页版, 弈客大厅 at its end) on --ds-chrome like the 棋谱 tabs' search strip, the live
+   table on --ds-panel with the sort arrow in the sorted header, and the status line on
+   --ds-chrome. The base controls are design/base.css. */
+#yl-root {
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--ds-panel);
@@ -15,20 +13,23 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 6px 16px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--ds-line);
   background: var(--ds-chrome);
 }
-#yl-top label {
+/* A name with its control, or a group of buttons: each wraps as a whole. */
+.yl-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   white-space: nowrap;
 }
-#yl-top label:not(:first-child) {
-  margin-left: 8px;
+.yl-end {
+  margin-left: auto;
 }
 #yl-filter {
-  width: calc(var(--ds-size) * 16);
-  margin-right: 8px;
+  width: calc(var(--ds-size) * 13);
 }
 
 #yl-scroll {
@@ -99,6 +100,7 @@ body {
   flex: none;
   padding: 6px 12px;
   border-top: 1px solid var(--ds-line);
+  background: var(--ds-chrome);
 }
 #yl-status {
   min-height: 1.4em;

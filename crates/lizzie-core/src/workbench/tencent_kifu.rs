@@ -47,9 +47,9 @@ pub(super) struct TencentKifuFlow {
     uid: String,
     /// 当前腾讯查询 as last drawn (`updateCurrentUserLabel`).
     label_query: String,
-    /// Every game listed by this search (`tencentKifuInfos`), with whether the searched player
-    /// won it.
-    games: Vec<(Game, bool)>,
+    /// Every game listed by this search (`tencentKifuInfos`), with the searched player's result:
+    /// won, lost, or neither ([`player_result`]).
+    games: Vec<(Game, Option<bool>)>,
     /// Their rows exist (`rows != null`): set by the first list, cleared by a new search.
     listed: bool,
     /// The table's shown rows (the JTable keeps the previous search's rows until a new list
@@ -361,8 +361,8 @@ impl Workbench {
         f.complete = fetched < FETCH_NUM;
         let (query, uid) = (f.query.clone(), f.uid.clone());
         f.games.extend(games.into_iter().map(|g| {
-            let won = won(&g, &query, &uid);
-            (g, won)
+            let result = player_result(&g, &query, &uid);
+            (g, result)
         }));
         f.label_query = query.clone();
         let first = old == 0 || !f.listed;
@@ -435,18 +435,34 @@ impl Workbench {
     }
 }
 
-/// `isCurrentUserWin`: the winner is the searched UID, or (searching a nickname) has its name,
-/// letter case aside.
-fn won(g: &Game, query: &str, uid: &str) -> bool {
-    let (winner_uid, winner_name) = match g.winner {
-        1 => (&g.black_uid, &g.black_name),
-        2 => (&g.white_uid, &g.white_name),
-        _ => return false,
+/// The searched player's result in `g`: `Some(true)` won, `Some(false)` lost, `None` for a game
+/// without a winner or when the player is not found on exactly one side. The player's side is the
+/// one with the searched UID (an all-digit search); without a UID (the service's reply names no
+/// player for a text search), the one with the searched text as any of its names (nickname,
+/// English name, name), letter case aside.
+///
+/// Java's `isCurrentUserWin` compared a text search with the winner's first name only, so a
+/// search by English name (KeJie for 柯洁) marked every game lost; this reads all three names and
+/// tells a loss from a player it cannot place.
+fn player_result(g: &Game, query: &str, uid: &str) -> Option<bool> {
+    let query = query.to_lowercase();
+    let on = |side_uid: &str, names: &[String]| {
+        if !uid.is_empty() {
+            return uid == side_uid;
+        }
+        !query.is_empty() && names.iter().any(|name| name.to_lowercase() == query)
     };
-    if !uid.is_empty() {
-        return uid == winner_uid;
+    let (black, white) = (on(&g.black_uid, &g.black_names), on(&g.white_uid, &g.white_names));
+    let black_won = match g.winner {
+        1 => true,
+        2 => false,
+        _ => return None,
+    };
+    match (black, white) {
+        (true, false) => Some(black_won),
+        (false, true) => Some(!black_won),
+        _ => None,
     }
-    !query.is_empty() && winner_name.as_ref().is_some_and(|name| name.to_lowercase() == query.to_lowercase())
 }
 
 impl TencentKifuFlow {
@@ -459,7 +475,7 @@ impl TencentKifuFlow {
             .enumerate()
             .skip(start)
             .take(PER_PAGE)
-            .map(|(i, (g, won))| row(i, g, *won))
+            .map(|(i, (g, result))| row(i, g, *result))
             .collect();
         self.label = (self.page, self.pages, self.complete);
     }
@@ -474,22 +490,23 @@ impl TencentKifuFlow {
     }
 }
 
-fn row(index: usize, g: &Game, won: bool) -> TencentKifuRow {
+fn row(index: usize, g: &Game, result: Option<bool>) -> TencentKifuRow {
     TencentKifuRow {
         index: index as u32 + 1,
         time: g.start_time.clone(),
         start_seconds: g.start_seconds,
-        black_name: g.black_name.clone(),
+        black_name: g.black_names.first().cloned(),
         black_uid: g.black_uid.clone(),
         black_rank: g.black_rank,
-        white_name: g.white_name.clone(),
+        white_name: g.white_names.first().cloned(),
         white_uid: g.white_uid.clone(),
         white_rank: g.white_rank,
         winner: g.winner,
         point: g.point,
         rule: g.rule,
         moves: g.moves,
-        won,
+        won: result == Some(true),
+        lost: result == Some(false),
         chessid: g.chessid.clone(),
     }
 }

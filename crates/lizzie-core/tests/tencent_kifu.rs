@@ -124,8 +124,9 @@ fn a_search_lists_the_games_of_a_nickname_or_uid() {
     assert_eq!(v.busy, None);
     assert_eq!(v.rows.len(), 25);
     assert_eq!((v.page, v.pages, v.complete), (1, 2, true), "fewer than 100 games: the list is complete");
-    // The searched nickname wins as Black (letter case aside), not as White.
-    assert!(v.rows[0].won && !v.rows[1].won);
+    // The searched nickname wins as Black (letter case aside) and loses as White.
+    assert!(v.rows[0].won && !v.rows[0].lost);
+    assert!(!v.rows[1].won && v.rows[1].lost);
     assert_eq!(v.recent, vec![TencentRecentSearch { uid: String::new(), query: "KeJie".into() }]);
 
     // An all-digit text is also the source UID, and wins are then matched by UID.
@@ -137,8 +138,9 @@ fn a_search_lists_the_games_of_a_nickname_or_uid() {
     );
     let v = view(&mut wb);
     assert_eq!(v.rows.len(), 2);
-    assert!(v.rows[0].won, "white uid 201 won game 1");
-    assert!(!v.rows[1].won);
+    assert!(v.rows[0].won && !v.rows[0].lost, "white uid 201 won game 1");
+    // UID 201 plays neither side of game 2 (UIDs 102 / 202): neither won nor lost.
+    assert!(!v.rows[1].won && !v.rows[1].lost);
     assert_eq!(v.recent[0], TencentRecentSearch { uid: "201".into(), query: "201".into() });
 }
 
@@ -157,8 +159,38 @@ fn a_real_service_list_reads_like_java() {
     assert_eq!((first.black_name.as_deref(), first.black_uid.as_str()), (Some("柯洁"), "6757425"));
     assert_eq!((first.black_rank, first.white_rank), (108, 108));
     assert_eq!((first.winner, first.point, first.rule, first.moves), (2, 0, 2, 252));
-    // KeJie is 柯洁's English name: Java compares the shown nickname, so no win is marked.
-    assert!(v.rows.iter().all(|r| !r.won));
+    // KeJie is 柯洁's English name: the player is found by any of its names, so 柯洁's wins and
+    // losses are told apart (Java compared the shown nickname only and marked every game lost).
+    let results: Vec<_> = v.rows.iter().map(|r| (r.won, r.lost)).collect();
+    assert_eq!(&results[..3], [(false, true), (true, false), (true, false)]);
+    assert!(results.iter().all(|&(won, lost)| won != lost), "柯洁 is on every listed game");
+}
+
+#[test]
+fn a_game_without_the_searched_player_or_with_it_on_both_sides_is_neither_won_nor_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    search(&mut wb, "kejie");
+    let by_english_name = |i: usize, black_en: &str, white_en: &str, winner: i64| {
+        let mut g = game(i, &format!("b{i}"), &format!("w{i}"), winner);
+        g["blackenname"] = json!(black_en);
+        g["whiteenname"] = json!(white_en);
+        g
+    };
+    let games = json!({"result": 0, "chesslist": [
+        by_english_name(1, "KeJie", "x", 1),
+        by_english_name(2, "x", "KeJie", 1),
+        by_english_name(3, "x", "y", 1),
+        by_english_name(4, "KeJie", "KeJie", 2),
+        by_english_name(5, "KeJie", "x", 0),
+    ]})
+    .to_string();
+    serve(&mut wb, &mut Script::default().reply("username=kejie", Ok(games)));
+    let results: Vec<_> = view(&mut wb).rows.iter().map(|r| (r.won, r.lost)).collect();
+    assert_eq!(
+        results,
+        [(true, false), (false, true), (false, false), (false, false), (false, false)]
+    );
 }
 
 #[test]

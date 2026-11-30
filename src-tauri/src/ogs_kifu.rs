@@ -1,4 +1,5 @@
-//! OGS 棋谱 (Java `OgsKifuDownload`, `OgsSgfClient.readResponse`): the window and the HTTP worker.
+//! OGS 棋谱 (Java `OgsKifuDownload`, `OgsSgfClient.readResponse`): the HTTP worker of the 在线棋谱
+//! window's OGS tab.
 //! Each request runs on its own thread with its own cancel flag; a request the workbench no longer
 //! wants when its thread starts sends nothing (its `Cancel` may have come before it was
 //! registered), a cancelled request sends no further GET, and the core drops whatever it still
@@ -10,16 +11,13 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use lizzie_core::api::{ApiError, OgsKifuCommand};
+use lizzie_core::api::OgsKifuCommand;
 use lizzie_core::ogs_kifu::{self, Http, Reply, Response};
 use lizzie_core::settings::NetworkSettings;
 use lizzie_core::workbench::{OgsKifuJob, OgsKifuTask, Workbench};
 use tauri::{AppHandle, Manager};
 
-use crate::{kifu_web, publish, State};
-
-/// The window label (`ogs-kifu`, ogskifu.html).
-pub const WINDOW: &str = "ogs-kifu";
+use crate::{publish, State};
 
 #[derive(Default)]
 pub struct Adapter {
@@ -211,32 +209,14 @@ impl Http for Transport {
     }
 }
 
-/// `openKifu(true)` → `presentWindow`.
-#[tauri::command]
-pub async fn open_ogs_kifu(app: AppHandle, title: String, on_top: bool) -> Result<(), ApiError> {
-    kifu_web::present(&app, WINDOW, "ogskifu.html", title, on_top)
-}
-
-/// The window was closed (its close box, Escape, or 打开棋谱后此窗口 关闭): it hides and its
-/// request is cancelled; the next opening starts empty (Java disposes the window).
-pub fn closing(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(WINDOW) {
-        let _ = window.hide();
-    }
+/// The 在线棋谱 window was closed (its close box, Escape, or 打开棋谱后此窗口 关闭): OGS 棋谱's
+/// request is cancelled and its tab starts empty next time (Java disposes the window).
+pub fn window_closed(app: &AppHandle) {
     let shared = app.state::<State>().inner().clone();
     let changed = shared.workbench.lock().unwrap().ogs_kifu(OgsKifuCommand::Close);
     if changed.is_ok() {
         publish(app, &shared);
     }
-}
-
-/// 打开棋谱后此窗口 after a record opened.
-#[tauri::command]
-pub fn ogs_kifu_opened(app: AppHandle, minimize: bool, close: bool) {
-    if close {
-        closing(&app);
-    }
-    kifu_web::after_open(&app, WINDOW, minimize, false);
 }
 
 #[cfg(test)]

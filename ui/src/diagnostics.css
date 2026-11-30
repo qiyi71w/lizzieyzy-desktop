@@ -1,5 +1,5 @@
 /* 诊断与日志 (diagnostics.ts): one column of grouped rows (design/dialog.css) in a form dialog;
-   its frame keeps the title and the 关闭 footer while the rows scroll. */
+   its frame keeps the title and the 应用 / 关闭 footer while the rows scroll. */
 .diagnostics {
   width: min(560px, 90vw);
 }
@@ -33,4 +33,11 @@
   overflow-wrap: anywhere;
   word-break: break-all;
   user-select: text;
+}
+/* 应用's result at the footer's start, beside the button; a long one wraps within the start. */
+.diag-status {
+  min-width: 0;
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+  overflow-wrap: anywhere;
 }

@@ -1,11 +1,11 @@
 /* OGS 棋谱 (OgsKifuDownload): the 野狐棋谱 window's layout (foxkifu.css) with its own columns
-   (时间, 黑方, 白方, 结果, 棋盘大小, 打开), a table body that takes keyboard focus, and the status
+   (时间, 黑方, 白方, 结果, 胜负, 棋盘大小, 打开), a table body that takes keyboard focus, and the status
    line under the page buttons. */
 .ogs-table :is(th, td) {
   text-align: left;
 }
-/* 棋盘大小 and 打开 are short and centred. */
-.ogs-table :is(th, td):is(:nth-child(5), :nth-child(6)) {
+/* 胜负, 棋盘大小 and 打开 are short and centred. */
+.ogs-table :is(th, td):is(:nth-child(5), :nth-child(6), :nth-child(7)) {
   text-align: center;
 }
 .ogs-table tbody:focus {
