@@ -604,11 +604,16 @@ importing the matching LizzieYzy Next settings.
     toolbar's 激进度 is ticked with a nonzero value, two segments after its `...` choose the side
     the 激进度 favours whichever side is to move (default 黑方). Choosing the other side sends
     `kata-set-param playoutDoublingAdvantagePla BLACK|WHITE` at once, without a restart; with a
-    nonzero 激进度 the stored results give way. The choice is saved with the other KataGo
+    nonzero 激进度 the foreground engine's stored results give way (the 双引擎模式 secondary engine
+    keeps its side and its results). The choice is saved with the other KataGo
     parameters and every ordinary KataGo gets it first when it starts, so it also decides which
-    side KataGo's own moves favour in a 人机对弈 game. KataGo cannot return to the side-to-move
-    behaviour until it restarts, which is why the side is always set. A `KataGoPda` engine and an
-    engine started for an engine match never get it.
+    side KataGo's own moves favour in a 人机对弈 game. An engine kept running (快速切换引擎, 预加载)
+    that takes the seat again gets the current side before it analyses when it holds another.
+    KataGo cannot return to the side-to-move behaviour until it restarts, which is why the side
+    is always set. A `KataGoPda` engine and an engine started for an engine match never get it.
+    While the 激进度 is unavailable (GMA, an engine match, another holder) the segments are
+    disabled and a side changed in the 引擎参数 window is refused with the same notice, saving
+    nothing.
   - 设置 > 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
     engine: Java's "no engine" hint). The rows start from the values the engine reports (as the
     toolbar shows them when they are the same value). 确定 applies only what was changed since

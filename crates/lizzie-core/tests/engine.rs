@@ -2754,3 +2754,76 @@ fn the_b11_speed_notice_follows_the_model_the_engine_loads() {
     assert!(wb.switch_engine(0).unwrap());
     assert!(b11(&mut wb), "a reused process keeps its model");
 }
+
+fn instance_of(world: &World, program: &str) -> InstanceId {
+    world.launched().into_iter().rev().find(|(_, p)| p == program).unwrap().0
+}
+
+fn side_sets(sent: &[String]) -> Vec<&str> {
+    sent.iter().filter(|c| c.starts_with("kata-set-param playoutDoublingAdvantagePla")).map(String::as_str).collect()
+}
+
+/// `sent` holds the side `side` before its first analysis.
+fn side_before_analysis(sent: &[String], side: &str) -> bool {
+    let set = sent.iter().position(|c| *c == format!("kata-set-param playoutDoublingAdvantagePla {side}"));
+    let analyse = sent.iter().position(|c| c.starts_with("kata-analyze"));
+    matches!((set, analyse), (Some(s), Some(a)) if s < a)
+}
+
+/// Fast engine change (on by default) keeps the left engine running: switched back, it gets the
+/// 激进度 side chosen meanwhile before it analyses; switching again with the side unchanged sends
+/// none.
+#[test]
+fn a_reused_katago_gets_the_side_chosen_while_it_was_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    assert!(wb.config().engine.analysis.fast_engine_change);
+    wb.save_engine_settings(vec![profile("A", "/opt/a-katago"), profile("B", "/opt/b-katago")], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let a = instance_of(&world, "/opt/a-katago");
+    let mut pa = engine_params("0.5", "0");
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    assert!(wb.switch_engine(1).unwrap());
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    let b = instance_of(&world, "/opt/b-katago");
+    let mut pb = engine_params("0.5", "0");
+    answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+    assert!(side_sets(&answer_params(&mut wb, &world, a, "KataGo", &mut pa)).is_empty(), "A is away");
+
+    assert!(wb.switch_engine(0).unwrap());
+    assert_eq!(world.launched().len(), 2, "A is reused");
+    let sent = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
+
+    assert!(wb.switch_engine(1).unwrap());
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    let sent = answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+    assert!(side_sets(&sent).is_empty(), "B already holds WHITE: {sent:?}");
+}
+
+/// A preloaded KataGo started with the side of its start: taking the seat after the side changed,
+/// it gets the new one before it analyses.
+#[test]
+fn a_preloaded_katago_gets_the_current_side_when_it_takes_the_seat() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let mut preloaded = profile("B", "/opt/b-katago");
+    preloaded.preload = true;
+    wb.save_engine_settings(vec![profile("A", "/opt/a-katago"), preloaded], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let a = instance_of(&world, "/opt/a-katago");
+    let b = instance_of(&world, "/opt/b-katago");
+    let (mut pa, mut pb) = (engine_params("0.5", "0"), engine_params("0.5", "0"));
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    assert_eq!(side_sets(&answer_params(&mut wb, &world, b, "KataGo", &mut pb)), ["kata-set-param playoutDoublingAdvantagePla BLACK"]);
+    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    assert!(wb.switch_engine(1).unwrap());
+    assert_eq!(world.launched().len(), 2, "B is reused");
+    let sent = answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
+}

@@ -999,6 +999,8 @@ impl Workbench {
         self.limit_stop = None;
         self.limit_tip_shown = false;
         self.empty_board_resumed = None;
+        // A process kept running (fast engine change, preload) may hold an older 激进度 side.
+        self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
         self.engines.set_foreground(Some(instance), keep);
         if remember_selection && self.config.engine.startup == EngineStartup::Last {
             let id = profile.id.clone();

@@ -767,6 +767,9 @@ struct Instance {
     /// `kata-set-param` / `kata-get-param` of a [`KataParam`] in flight, by GTP id.
     param_writes: HashMap<u64, (KataParam, f64)>,
     param_reads: HashMap<u64, KataParam>,
+    /// The 激进度 side last sent to this process ([`pda_side_command`]); `None` while it never got
+    /// one (a `KataGoPda` engine, an engine started for an engine match).
+    pda_side: Option<Stone>,
     /// KataGoPda's dedicated settings and what its private answers last reported.
     custom_pda: CustomPdaSettings,
     pda: Option<f64>,
@@ -1801,6 +1804,7 @@ impl Engines {
             kata_params: KataParams::default(),
             param_writes: HashMap::new(),
             param_reads: HashMap::new(),
+            pda_side: None,
             custom_pda: CustomPdaSettings::default(),
             pda: None,
             pda_cap: None,
@@ -2633,7 +2637,32 @@ impl Engines {
     /// The toolbar's and the 引擎参数 window's 激进度 side ([`pda_side_command`]) to the foreground
     /// engine, as [`Self::set_kata_param`] sends the 激进度. Returns whether the command was sent.
     pub fn set_kata_pda_side(&mut self, side: Stone) -> bool {
-        self.set_search_param(&pda_side_command(side), true)
+        if !self.set_search_param(&pda_side_command(side), true) {
+            return false;
+        }
+        if let Some(inst) = self.foreground.and_then(|f| self.get_mut(f)) {
+            inst.pda_side = Some(side);
+        }
+        true
+    }
+
+    /// Before running instance `id` takes the foreground seat again (fast engine change, a
+    /// preloaded engine): it gets the 激进度 side `side` when it holds another one, ahead of its
+    /// first analysis there. One still starting takes `side` with its start-up commands. A
+    /// process that never got a side (`KataGoPda`, an engine-match engine) gets none.
+    pub fn sync_pda_side(&mut self, id: InstanceId, side: Stone) {
+        let Some(inst) = self.get_mut(id) else { return };
+        if let Some(boot) = inst.boot.as_mut() {
+            if boot.pda_side.is_some() {
+                boot.pda_side = Some(side);
+            }
+            return;
+        }
+        if inst.pda_side.is_none_or(|sent| sent == side) {
+            return;
+        }
+        inst.pda_side = Some(side);
+        self.send(id, &pda_side_command(side), Purpose::Setup);
     }
 
     /// Sends `command` to the foreground engine when it is free for it, stopping the search it is
@@ -3257,6 +3286,7 @@ impl Engines {
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
         if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine) {
             cmds.push(pda_side_command(side));
+            inst.pda_side = Some(side);
         }
         if let Some(pda) = boot.pda.filter(|_| set_param && !pda_engine) {
             cmds.push(format!("kata-set-param {} {pda}", KataParam::Pda.gtp_name()));

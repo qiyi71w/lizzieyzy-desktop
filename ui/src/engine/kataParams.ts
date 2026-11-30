@@ -328,7 +328,10 @@ async function openKataEngines(locatePda: boolean): Promise<void> {
     if (!side) return;
     const hidden = !pdaSideShown(pda.edit.checked, pda.value.value);
     if (side.line.hidden !== hidden) side.line.hidden = hidden;
-    for (const radio of side.choice.inputs) if (radio.disabled !== engineGame) radio.disabled = engineGame;
+    // Like the toolbar's, the side cannot change while the 激进度 is unavailable (an engine match,
+    // GMA, another holder); 确定 refuses a side changed before that.
+    const sideHeld = engineGame || (v?.engine.kata_params.pda_unavailable ?? null) !== null;
+    for (const radio of side.choice.inputs) if (radio.disabled !== sideHeld) radio.disabled = sideHeld;
     const saved = v?.settings.engine.kata_params.pdaSide;
     if (!sideTouched && saved && side.choice.value() !== saved) side.choice.inputs[saved === "Black" ? 0 : 1].checked = true;
   };
