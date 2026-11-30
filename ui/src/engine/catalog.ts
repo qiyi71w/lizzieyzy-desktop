@@ -326,8 +326,8 @@ export function engineListCard(): SetupCard {
 
   // The draft's fields, each with the row that shows it and the name the footer gives it. A field
   // that the draft and another part of the program (another page of this window, another window)
-  // both changed keeps the draft's value; its row says 已在别处修改 and the footer names it until
-  // it is saved, dropped or set back to the saved value.
+  // both changed keeps the draft's value; its row says 已在别处修改 and the footer (and the question
+  // on closing the window) names it until it is saved, dropped or set back to the saved value.
   type Field = "name" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "ssh";
   const FIELDS: [Field, HTMLElement, string][] = [
     ["name", nameRow, caption(t("MoreEngines.lblName"))], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
@@ -599,22 +599,24 @@ export function engineListCard(): SetupCard {
       sideways: element.parentElement!.scrollWidth > element.parentElement!.clientWidth + 1,
     }),
   };
+  /** The draft with fields changed elsewhere too: names them and what each answer keeps. */
+  const conflictNote = () => product("engineListUnsavedElsewhere", engines[selected].name, new Intl.ListFormat(document.documentElement.lang || undefined, { type: "conjunction" })
+    .format([...new Set(FIELDS.filter(([field]) => elsewhere.has(field)).map(([, , label]) => label))]));
   return {
     element,
     update: (view) => { sync(view); updatePolicy(); },
     footer: {
-      status: () => !dirty() ? "" : elsewhere.size
-        ? product("engineListUnsavedElsewhere", engines[selected].name, new Intl.ListFormat(document.documentElement.lang || undefined, { type: "conjunction" })
-          .format([...new Set(FIELDS.filter(([field]) => elsewhere.has(field)).map(([, , label]) => label))]))
-        : product("engineListUnsaved", engines[selected].name),
+      status: () => !dirty() ? "" : elsewhere.size ? conflictNote() : product("engineListUnsaved", engines[selected].name),
       primary: saveButton, others: [discard],
     },
-    // Closing while a save runs waits for it: what it leaves unsaved is asked about after.
+    // Closing while a save runs waits for it: what it leaves unsaved is asked about after. A draft
+    // whose fields were changed elsewhere too is asked about as the footer describes it, since the
+    // question covers the footer.
     unsaved: () => !!running || dirty(),
     async settle() {
       if (running) await running;
       if (!dirty()) return true;
-      const choice = await options(t("AutoSetup.navEngineList"), product("engineListClosePrompt", engines[selected].name), [
+      const choice = await options(t("AutoSetup.navEngineList"), elsewhere.size ? conflictNote() : product("engineListClosePrompt", engines[selected].name), [
         [product("engineListSave"), "engine.closing.save"], [product("engineListDiscard"), "engine.closing.discard"], [product("cancel"), "engine.closing.cancel"],
       ], 0);
       if (choice === 0) return save();

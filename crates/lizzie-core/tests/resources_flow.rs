@@ -4,7 +4,7 @@ use lizzie_core::{
     engine::{
         gtp::LaunchSpec,
         profile::{EngineProfile, EngineStartup},
-        runtime::{EngineIo, InstanceId, Launcher},
+        runtime::{EngineInput, EngineIo, InstanceId, Launcher},
     },
     resources as r,
     settings::{NetworkSettings, ProxyMode, Storage},
@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -172,32 +172,117 @@ fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
     assert_ne!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.config().engine.engines.is_empty());
 }
+/// A GTP engine process this test answers: what each instance was sent, and whether it ended.
+#[derive(Clone, Default)]
+struct Gtp(Arc<Mutex<Vec<(InstanceId, Vec<String>, bool)>>>);
+struct GtpIo(InstanceId, Gtp);
+impl EngineIo for GtpIo {
+    fn send(&mut self, line: &str) -> io::Result<()> {
+        let mut all = self.1 .0.lock().unwrap();
+        all.iter_mut().find(|p| p.0 == self.0).unwrap().1.push(line.into());
+        Ok(())
+    }
+    fn terminate(self: Box<Self>) {
+        let mut all = self.1 .0.lock().unwrap();
+        all.iter_mut().find(|p| p.0 == self.0).unwrap().2 = true;
+    }
+}
+impl Launcher for Gtp {
+    fn launch(&self, id: InstanceId, _: &LaunchSpec) -> io::Result<Box<dyn EngineIo>> {
+        self.0.lock().unwrap().push((id, Vec::new(), false));
+        Ok(Box::new(GtpIo(id, self.clone())))
+    }
+}
+impl Gtp {
+    /// Answers what `id` was sent as KataGo 1.16.4 does, until it waits for nothing more. An
+    /// analysis gets its header and goes on until the next command, which ends it with a blank line.
+    fn answer(&self, wb: &mut Workbench, id: InstanceId) {
+        loop {
+            let sent = std::mem::take(&mut self.0.lock().unwrap().iter_mut().find(|p| p.0 == id).unwrap().1);
+            if sent.is_empty() {
+                return;
+            }
+            for line in sent {
+                wb.engine_input(id, EngineInput::Stdout(String::new()));
+                let (n, command) = line.split_once(' ').unwrap();
+                let reply = match command.split(' ').next().unwrap() {
+                    "name" => "KataGo",
+                    "version" => "1.16.4",
+                    "list_commands" => "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\nkata-analyze\nkata-set-rules\nkata-get-rules\nstop",
+                    "kata-get-rules" => r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#,
+                    "kata-analyze" => {
+                        wb.engine_input(id, EngineInput::Stdout(format!("={n}")));
+                        continue;
+                    }
+                    _ => "",
+                };
+                wb.engine_input(id, EngineInput::Stdout(format!("={n} {reply}")));
+                wb.engine_input(id, EngineInput::Stdout(String::new()));
+            }
+        }
+    }
+}
 /// Reinstalling the package the running engine uses checks the files just installed: the running
-/// engine says nothing about them.
+/// engine says nothing about them, and the check leaves it running in its seat.
 #[test]
 fn reinstalling_the_package_in_use_checks_the_new_files() {
-    let (_d, mut wb) = fixture();
+    let d = tempfile::tempdir().unwrap();
+    let gtp = Gtp::default();
+    let mut wb = Workbench::new(
+        Storage::in_dirs(&d.path().join("config"), &d.path().join("data")),
+        None,
+        Box::new(gtp.clone()),
+        vec![d.path().into()],
+    );
+    wb.set_auto_quick_analyze(false).unwrap();
     let bytes = archive();
     let job = package_job(&mut wb, &bytes);
     run(&mut wb, &job, &Fetch(bytes.clone()));
     let executable = wb.resource_snapshot().inventory.packages[0].executable.to_string_lossy().into_owned();
-    // The foreground engine runs this package's program.
+    // The foreground engine runs this package's program and is ready.
+    let profile = EngineProfile {
+        name: "Package".into(),
+        command: format!("\"{executable}\" gtp"),
+        ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    let engines = wb.config().engine.engines.clone();
+    wb.start_engines();
+    let id = gtp.0.lock().unwrap()[0].0;
+    gtp.answer(&mut wb, id);
+    let seat = |wb: &mut Workbench| {
+        let engine = wb.view(false).engine;
+        let f = engine.foreground.expect("a foreground engine");
+        (f.index, f.instance, f.ready, f.version, engine.secondary.is_some())
+    };
+    let before = seat(&mut wb);
+    assert!(before.2, "the foreground engine is ready");
     let reinstall = |wb: &mut Workbench, probe: &dyn r::Probe| {
-        let mut job = package_job(wb, &bytes);
-        job.active_executable = Some((executable.clone(), "1.18.2".into()));
+        let job = package_job(wb, &bytes);
+        assert_eq!(job.active_executable, Some((executable.clone(), "1.16.4".into())), "the package is the one in use");
         let result = run_resource_job(&job, &Fetch(bytes.clone()), probe, |_, _, _| {});
         assert!(wb.complete_resource_task(job.id, result));
+        gtp.answer(wb, id);
         wb.resource_snapshot()
     };
+    let unchanged = |wb: &mut Workbench| {
+        assert_eq!(seat(wb), before, "the same instance keeps the foreground seat, ready");
+        let launched = gtp.0.lock().unwrap();
+        assert_eq!((launched.len(), launched[0].2), (1, false), "nothing started or ended");
+        assert_eq!(wb.config().engine.engines, engines);
+    };
+    // The new files do not start: the failure shows, though the old process runs on.
     let view = reinstall(&mut wb, &NoStart);
     let outcome = view.last_outcome.unwrap();
     assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
-    assert_eq!(view.verification.unwrap().status, r::ValidationStatus::StartFailed);
+    assert_eq!(view.verifications[&executable].status, r::ValidationStatus::StartFailed);
+    unchanged(&mut wb);
+    // They start: the version is theirs, not the running engine's.
     let view = reinstall(&mut wb, &Probe);
     assert_eq!(view.last_outcome.unwrap().message_key, "AutoSetup.packageInstalledChecked");
-    let checked = view.verification.unwrap();
+    let checked = view.verifications[&executable].clone();
     assert_eq!((checked.status, checked.version.as_deref()), (r::ValidationStatus::Valid, Some("1.18.2")));
-    assert!(wb.config().engine.engines.is_empty(), "the check switches no engine");
+    unchanged(&mut wb);
 }
 #[test]
 fn integrity_failure_installs_nothing_and_stale_result_is_dropped() {
