@@ -1,7 +1,9 @@
-/* 远程算力 (RemoteComputeDialog), 智子账户明细 and 智子充值与 VIP: non-modal tool windows over the
-   workbench with the dialog's ground, radius and shadow and no scrim, centred, no wider than 860
-   px; the payment flow is a modal form dialog. Pages are text segments, each page two titled
-   columns divided by a hairline, the connection status below both. */
+/* 远程算力 (RemoteComputeDialog) is the last page of the 引擎设置 window (setup/setup.css); 智子账户
+   明细 is a non-modal tool window over the workbench with the dialog's ground, radius and shadow
+   and no scrim, centred, no wider than 860 px; the payment flow is a modal form dialog. 远程算力's
+   tabs are text segments, each tab two titled columns divided by a hairline, the connection status
+   below both. */
+.rc-root,
 .cloud-window,
 .rc-payment-root {
   --cloud-label: calc(var(--ds-size) * 9);
@@ -20,6 +22,7 @@
   box-shadow: var(--ds-shadow-dialog);
   outline: none;
 }
+.rc-root [hidden],
 .cloud-window [hidden],
 .rc-payment-root [hidden] {
   display: none;
@@ -86,31 +89,43 @@
   gap: 8px;
   margin-top: 12px;
 }
+/* A label longer than its column (Thai 启用自建算力) wraps inside the button, which grows taller. */
 .rc-root .rc-actions button {
   min-width: 76px;
+  max-width: 100%;
+  height: auto;
+  min-height: max(var(--ds-control-h-l), calc(var(--ds-size) * 1.4 + 6px));
+  padding-block: 2px;
+  white-space: normal;
 }
 
-/* ---- 远程算力: 860 wide at most, as high as its page (at most 738), inside the main window; the
-   content height lets the auto margins centre it. Its body takes its content's height (not the
-   rest of a fixed frame) and scrolls once the frame reaches its most. */
-.cloud-window.remote-compute {
-  container: rc-window / inline-size;
-  width: min(860px, calc(100vw - 24px));
-  height: -webkit-fit-content;
-  height: fit-content;
-  max-height: min(738px, calc(100vh - 24px));
-}
-.cloud-window.remote-compute > .cloud-window-body {
-  flex: 0 1 auto;
+/* ---- 远程算力: the page title and its tabs, then the columns and the footer across the whole
+   page area, their hairlines meeting its edges: the page area drops its side padding for this
+   page (each part pads itself), so nothing reaches past it and it never scrolls sideways. */
+.setup-content:has(> .rc-root) {
+  padding-inline: 0;
 }
 .rc-root {
+  container: rc-page / inline-size;
   display: flex;
   flex-direction: column;
-  min-height: 440px;
+  outline: none;
 }
 .rc-header {
   flex: none;
-  padding: 8px 20px 0;
+  padding: 0 20px;
+}
+.rc-header > .rc-tabs {
+  margin-top: 8px;
+}
+/* A tab name longer than the page area (Japanese カスタムコンピューティング in a small window, a
+   large font) wraps inside its segment, which grows taller. */
+.rc-header .rc-tab {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  text-align: left;
 }
 .rc-page {
   flex: 1;
@@ -134,7 +149,7 @@
   font-size: var(--ds-size-l);
   font-weight: 600;
 }
-.rc-section-subtitle {
+.rc-root .rc-section-subtitle {
   margin: 2px 0 0;
   color: var(--ds-text-3);
   font-size: var(--ds-size-s);
@@ -142,9 +157,9 @@
 .rc-section > .rc-field {
   margin-top: 12px;
 }
-/* A narrow window (520 wide at the least) stacks the two columns, so the fields keep their width
-   for their values; the window body scrolls. */
-@container rc-window (max-width: 640px) {
+/* A narrow page area stacks the two columns, so the fields keep their width for their values; the
+   page scrolls. */
+@container rc-page (max-width: 640px) {
   .rc-page {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -238,13 +253,14 @@
 .rc-eye:disabled {
   background-color: transparent;
 }
-.rc-hint,
+/* The page's paragraphs keep their own margins over the window's (.setup-content p). */
+.rc-root .rc-hint,
 .rc-options,
 .rc-login-button,
 .rc-import-row {
   margin-left: calc(var(--cloud-label) + 12px);
 }
-.rc-hint {
+.rc-root .rc-hint {
   margin-top: 0;
   margin-bottom: 0;
   color: var(--ds-text-3);
@@ -283,7 +299,7 @@
 .rc-account-value {
   font-weight: 600;
 }
-.rc-account-text {
+.rc-root .rc-account-text {
   margin: 0 0 4px;
   color: var(--ds-text-2);
   overflow-wrap: anywhere;
@@ -351,12 +367,13 @@
   justify-self: start;
 }
 /* A column too narrow for the label beside its field at the interface font (a small window, a
-   large font) puts each label above its field, so the field takes the whole width: the plan's
-   fields, and the sign-in fields, whose hints (Japanese's 電話番号またはメールアドレス) are cut
-   beside their labels. */
+   large font, a long navigation beside the page) puts each label above its field, so the field
+   takes the whole width: the plan's fields, the sign-in fields, whose hints (Japanese's
+   電話番号またはメールアドレス) are cut beside their labels, and 自建算力's link. */
 @container rc-column (max-width: 24em) {
   .rc-plan,
-  .rc-login .rc-field {
+  .rc-login .rc-field,
+  .rc-section > .rc-field {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
@@ -368,7 +385,8 @@
   }
   /* With the labels above, what stood under the fields' column starts where the fields do; the
      code field takes its row too, 发送验证码 under it. */
-  .rc-login > :is(.rc-hint, .rc-options, .rc-login-button) {
+  .rc-login > :is(.rc-hint, .rc-options, .rc-login-button),
+  .rc-section > .rc-import-row {
     margin-left: 0;
   }
   .rc-login .rc-code {
@@ -399,7 +417,7 @@
 }
 .rc-note-copy {
   flex: 1;
-  min-width: calc(var(--ds-size) * 14);
+  min-width: min(calc(var(--ds-size) * 14), 100%);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -432,7 +450,7 @@
   padding-bottom: 12px;
   border-bottom: 1px solid var(--ds-line);
 }
-.rc-host-key-text {
+.rc-root .rc-host-key-text {
   flex: 1 1 100%;
   min-width: 0;
   margin: 0;
@@ -471,12 +489,16 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* 断开智子引擎 wraps inside the button, which grows taller, in a column narrower than its label. */
 .rc-session button {
   flex: none;
   max-width: 100%;
+  height: auto;
+  min-height: max(var(--ds-control-h-l), calc(var(--ds-size) * 1.4 + 6px));
+  padding-block: 2px;
   white-space: normal;
 }
-.rc-session-note {
+.rc-root .rc-session-note {
   margin: 0;
   color: var(--ds-text-3);
   font-size: var(--ds-size-s);
