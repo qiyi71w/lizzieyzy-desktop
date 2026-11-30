@@ -104,9 +104,9 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
             let corner = WindowPlacement::main_corner(bounds, area, size, [px(INSET.0), px(INSET.1)]);
             Some(WindowPlacement { maximized: saved.is_some_and(|p| p.maximized), ..corner })
         });
-    // The bounds are physical pixels. The builder takes logical ones, which Windows turns back
-    // into physical at the scale of the screen they land on: convert at that screen's scale, as
-    // the main window's own bounds are (`restored_config`).
+    // The bounds are physical pixels. The builder takes logical ones: convert at the scale of the
+    // screen the saved position is on, as the main window's own bounds are (`restored_config`).
+    // On Windows that is only where the window is created; it is placed in physical pixels below.
     let scale = placement
         .and_then(|p| app.monitor_from_point(f64::from(p.x), f64::from(p.y)).ok().flatten())
         .or_else(|| app.primary_monitor().ok().flatten())
@@ -131,6 +131,19 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     }
     let window = builder.build().map_err(unavailable)?;
     if let Some(p) = placement {
+        // Windows (tao): the builder's logical position goes to the first screen it falls on at
+        // that screen's own scale, which on screens with different scaling can be another one
+        // than the bounds were saved on, and the created frame is measured at the system scale.
+        // The move comes first: a move onto a screen with another scale ends with tao's DPI change
+        // (the content keeps its logical size, at the size Windows suggests on Windows 11), so the
+        // saved content size is set once the window has that screen's scale and keeps it, and the
+        // position again after that, as the DPI change may shift the window.
+        #[cfg(target_os = "windows")]
+        {
+            let _ = window.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+            let _ = window.set_size(tauri::PhysicalSize::new(p.width, p.height));
+            let _ = window.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+        }
         // Its normal bounds until it is moved or resized, also when it opens maximized.
         shared.workbench.lock().unwrap().track_gtp_console(p);
         if p.maximized {

@@ -2276,8 +2276,8 @@ importing the matching LizzieYzy Next settings.
   engine. It opens again where it was and at the size it had, also after a restart, and a console
   shown when the program closed opens again at the next start (重置界面位置 forgets both). A
   console closed maximized opens maximized, and un-maximizing returns it to where it was last
-  moved or resized. Each screen's own scale applies, so on screens with different scaling it
-  opens on the screen it was on at the same physical position and size. The first opening places
+  moved or resized. On Windows with screens at different scaling it opens on the screen it was
+  on, at the same position and content size in that screen's pixels. The first opening places
   it inside the main window's bottom right corner; saved bounds that no longer lie on any screen
   go there too, keeping their size where the screen has room for it (otherwise cut to the
   screen). While a modal dialog is open in the main window, commands typed
