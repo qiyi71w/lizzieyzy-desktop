@@ -44,6 +44,11 @@ export function stepper(input: HTMLInputElement, options: StepperOptions = {}): 
     arrow.addEventListener("click", () => move(direction));
     arrows.append(arrow);
   }
+  // A click on the stepper outside its field is cancelled, so a stepper inside a switch row
+  // (controls.ts switchRow) does not also toggle the row's switch.
+  box.addEventListener("click", (event) => {
+    if (event.target !== input) event.preventDefault();
+  });
   input.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
