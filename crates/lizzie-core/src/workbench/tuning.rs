@@ -1,13 +1,17 @@
 //! Single writer of profile tuning and benchmark task identity (`commitBenchmarkResult`).
 use super::Workbench;
 use super::exporting::java_text;
-use crate::api::{ApiError, BenchmarkTaskView, ErrorKind, TuningOutcome, TuningProfileView, TuningView};
+use crate::api::{
+    ApiError, BenchmarkOutput, BenchmarkTaskView, ErrorKind, TuningOutcome, TuningProfileView, TuningView,
+    BENCHMARK_OUTPUT_LINES,
+};
 use crate::engine::benchmark::BenchmarkJob;
 use crate::engine::diagnosis::StartupDiagnosis;
 use crate::engine::{
     benchmark::{self, Observation, Target},
     tuning::{self, GtpConfiguration, ThreadPolicy, ThreadSource},
 };
+use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -20,6 +24,36 @@ struct Active {
     initial_setup: bool,
     automatic: bool,
     progress: benchmark::Progress,
+}
+/// The current or last run's kept output, and how much of it the UI has received.
+struct Output {
+    task_id: u64,
+    lines: VecDeque<String>,
+    omitted: u64,
+    /// Line count published so far; None until the run's output has been published once.
+    sent: Option<u64>,
+}
+impl Output {
+    fn push(&mut self, line: String) {
+        if self.lines.len() == BENCHMARK_OUTPUT_LINES {
+            self.lines.pop_front();
+            self.omitted += 1;
+        }
+        self.lines.push_back(line);
+    }
+    fn total(&self) -> u64 {
+        self.omitted + self.lines.len() as u64
+    }
+    /// The kept lines numbered `from` and later.
+    fn view(&self, from: u64) -> BenchmarkOutput {
+        let start = from.max(self.omitted);
+        BenchmarkOutput {
+            task_id: self.task_id,
+            start,
+            lines: self.lines.range((start - self.omitted) as usize..).cloned().collect(),
+            omitted: self.omitted,
+        }
+    }
 }
 #[derive(Clone)]
 struct MeasuredReview {
@@ -37,6 +71,7 @@ pub(super) struct TuningFlow {
     sent_profiles: Vec<crate::engine::profile::EngineProfile>,
     next: u64,
     active: Option<Active>,
+    output: Option<Output>,
     measured_review: Option<MeasuredReview>,
     outcome: Option<TuningOutcome>,
 }
@@ -235,11 +270,16 @@ impl Workbench {
                 experimental,
                 automatic: false,
                 permille: 0,
-                status_lines: Vec::new(),
                 cancelling: false,
             },
         });
         self.tuning.outcome = None;
+        self.tuning.output = Some(Output {
+            task_id: job.id,
+            lines: VecDeque::new(),
+            omitted: 0,
+            sent: None,
+        });
         self.tuning.revision += 1;
         self.sync_engine();
         Ok(job)
@@ -249,11 +289,8 @@ impl Workbench {
             return false;
         };
         task.view.permille = task.progress.line(line);
-        task.view
-            .status_lines
-            .push(crate::sanitize::sanitize(line).chars().take(300).collect());
-        if task.view.status_lines.len() > 8 {
-            task.view.status_lines.remove(0);
+        if let Some(output) = &mut self.tuning.output {
+            output.push(crate::sanitize::sanitize(line).chars().take(300).collect());
         }
         self.tuning.revision += 1;
         true
@@ -568,7 +605,15 @@ impl Workbench {
             .foreground()
             .is_some_and(|id| self.engines.phase(id) == Some(crate::engine::runtime::Phase::Ready))
     }
+    /// The current state with every kept output line (acceptance queries).
     pub(super) fn tuning_view(&self) -> TuningView {
+        TuningView {
+            output: self.tuning.output.as_ref().map(|o| o.view(0)),
+            ..self.tuning_state()
+        }
+    }
+    /// Everything but the output, which each publication carries only as far as it is new.
+    fn tuning_state(&self) -> TuningView {
         let profiles = self
             .config
             .engine
@@ -621,6 +666,7 @@ impl Workbench {
                 .filter(|t| t.automatic)
                 .map(|t| t.view.clone()),
             outcome: self.tuning.outcome.clone(),
+            output: None,
             apple_silicon: cfg!(all(target_os = "macos", target_arch = "aarch64")),
         }
     }
@@ -632,7 +678,15 @@ impl Workbench {
         {
             return None;
         }
-        let mut view = self.tuning_view();
+        let mut view = self.tuning_state();
+        // Only the lines the UI has not received: a run can print thousands, one per publication.
+        if let Some(output) = &mut self.tuning.output {
+            let total = output.total();
+            if full || output.sent != Some(total) {
+                view.output = Some(output.view(if full { 0 } else { output.sent.unwrap_or(0) }));
+                output.sent = Some(total);
+            }
+        }
         if !full && self.tuning.sent == Some(self.tuning.revision) {
             view.outcome = None;
         }

@@ -5,5 +5,5 @@ use lizzie_core::engine::tuning::{GtpConfiguration, ThreadPolicy, ThreadSource};
 use ts_rs::Config;
 
 pub fn decls(cfg: &Config) -> Vec<String> {
-    crate::decls![cfg; ThreadSource, ThreadPolicy, GtpConfiguration, TuningCommand, ScanChooserText, TuningResult, TuningProfileView, BenchmarkTaskView, TuningOutcome, TuningView]
+    crate::decls![cfg; ThreadSource, ThreadPolicy, GtpConfiguration, TuningCommand, ScanChooserText, TuningResult, TuningProfileView, BenchmarkTaskView, BenchmarkOutput, TuningOutcome, TuningView]
 }

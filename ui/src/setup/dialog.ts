@@ -13,7 +13,7 @@ import { overviewCard } from "./overview";
 import { backendLabel, packagesCard, packageTitle } from "./packages";
 import { weightsCard } from "./weights";
 import { accelerationCard } from "./acceleration";
-import { performanceCard } from "./performance";
+import { benchmarkOutput, onTuningChange, performanceCard } from "./performance";
 import { action, javaFormat, node, resourceText, row, size } from "./setupText";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
@@ -242,7 +242,10 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     if (task?.cancellable) await resourceCommand({ type: "CancelTask", task: task.id });
     else if (tuning?.task) await run({ type: "Tuning", op: { type: "StopBenchmark" } });
   });
-  const close = () => { for (const c of cards.values()) c.dispose?.(); frame.remove(); refreshWindow = null; windowInstance = null; previous?.focus(); };
+  // The footer's benchmark line comes from the output 性能优化 gathers, whichever view handler
+  // runs first: it is set again once that output has taken the view in.
+  const unsubscribeOutput = onTuningChange(() => { if (!resourceView()?.task) showLatestLine(); });
+  const close = () => { for (const c of cards.values()) c.dispose?.(); unsubscribeOutput(); frame.remove(); refreshWindow = null; windowInstance = null; previous?.focus(); };
   foot.append(progressBox);
   footer(foot, { start: [stop, status], cancel: action("setup.close", t("AutoSetup.close"), close) });
   frame.append(heading, layout, foot);
@@ -263,11 +266,19 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     // A package download names the hardware the package is for, as its row does.
     const downloaded = task?.kind === "download" ? resourceView()?.packages.find((a) => a.id === task.item) : undefined;
     const item = downloaded ? packageTitle(downloaded, resourceView()?.packages ?? []) : task?.kind === "download" ? task.item : "";
-    progressStatus.textContent = task ? [item, phaseText(task.phase), size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "")].filter(Boolean).join(" · ") : benchmark?.statusLines.join("\n") ?? "";
+    if (task) progressStatus.textContent = [item, phaseText(task.phase), size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "")].filter(Boolean).join(" · ");
+    else showLatestLine();
+    progressStatus.title = progressStatus.textContent;
     if (task?.total) { progress.max = Number(task.total); progress.value = Number(task.bytes); }
     else if (benchmark) { progress.max = 1000; progress.value = benchmark.permille; }
     else progress.removeAttribute("value");
     status.textContent = footerStatus;
+  }
+  /** A benchmark shows its latest output line in the footer; the whole output is on 性能优化. */
+  function showLatestLine() {
+    const output = benchmarkOutput(), benchmark = tuning?.task;
+    progressStatus.textContent = benchmark && output.taskId === benchmark.id ? output.lines.at(-1) ?? "" : "";
+    progressStatus.title = progressStatus.textContent;
   }
   frame.addEventListener("keydown", (event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); close(); } });
   frame.addEventListener("pointerdown", (event) => event.stopPropagation());

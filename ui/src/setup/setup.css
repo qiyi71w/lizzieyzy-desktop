@@ -537,12 +537,14 @@
   grid-column: 1 / -1;
   width: 100%;
 }
+/* One line (the whole of it in the tooltip): the footer keeps its height while a task runs. */
 .setup-progress-status {
-  max-height: 42px;
-  overflow: auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ds-text-2);
   font-variant-numeric: tabular-nums;
-  white-space: pre-wrap;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* ---- 确认引擎配置 / 导入引擎包 (modal dialogs): label and control per row. */

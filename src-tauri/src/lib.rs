@@ -2196,6 +2196,13 @@ fn read_clipboard_text(app: AppHandle) -> String {
     app.clipboard().read_text().unwrap_or_default()
 }
 
+/// Puts `text` on the system clipboard (性能优化's 复制全部输出). Unlike the page's own clipboard,
+/// it does not depend on the page having focus or a fresh click when the write reaches the system.
+#[tauri::command]
+fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
 /// The desktop's window button order for the page's window bar: GTK's `gtk-decoration-layout`
 /// ("close,minimize:" puts the buttons at the start). Empty where the system draws the buttons.
 #[tauri::command]
@@ -2690,6 +2697,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         set_suggestions_columns,
         main_list_columns,
         read_clipboard_text,
+        write_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
         yike_browser::open_yike_live,
@@ -2759,6 +2767,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         set_suggestions_columns,
         main_list_columns,
         read_clipboard_text,
+        write_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
         yike_browser::open_yike_live,

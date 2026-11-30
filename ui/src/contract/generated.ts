@@ -4759,13 +4759,29 @@ automatic: boolean,
  */
 permille: number, 
 /**
- * Recent sanitized process status (not analysis output).
- */
-statusLines: Array<string>, 
-/**
  * Stop requested; remains active until the process has been reaped.
  */
 cancelling: boolean, };
+
+export type BenchmarkOutput = { 
+/**
+ * The run the lines belong to; another id starts another output.
+ */
+taskId: number, 
+/**
+ * Number of the first line of `lines`, counting the run's first line as 0.
+ */
+start: number, 
+/**
+ * Lines from `start` on: every kept line in a full view, otherwise only the lines not
+ * published before. Each is cut at 300 characters.
+ */
+lines: Array<string>, 
+/**
+ * The oldest lines no longer kept (over [`BENCHMARK_OUTPUT_LINES`]); the kept lines start at
+ * this number.
+ */
+omitted: number, };
 
 export type TuningOutcome = { 
 /**
@@ -4806,6 +4822,10 @@ startupNotice: BenchmarkTaskView | null,
  * Terminal outcome sent once, not replayed by unrelated updates.
  */
 outcome: TuningOutcome | null, 
+/**
+ * Output lines not published before (all kept lines with a full view); none when unchanged.
+ */
+output: BenchmarkOutput | null, 
 /**
  * Enables the experimental button only on native macOS arm64.
  */
