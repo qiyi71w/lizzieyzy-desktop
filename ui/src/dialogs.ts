@@ -1,6 +1,7 @@
 // In-window modal dialogs in the role of Java JOptionPane message / confirm dialogs. While one is
 // open the rest of the window is inert and Tab cycles inside the dialog, so neither the mouse nor
 // the keyboard reaches the workbench, like a Swing modal dialog.
+import { dialogKey } from "./dialogKeys";
 import { product, t } from "./i18n";
 import { icon } from "./design/icons";
 import { cancelFirst } from "./design/theme";
@@ -146,18 +147,23 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
   }
   box.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.key === "Escape") close(dismissed);
-    // The key's default is cancelled: closing returns the focus to the opener, which would
-    // otherwise take the same Enter as a press and open the dialog again.
-    if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof Element && e.target.matches("summary"))) {
-      e.preventDefault();
-      close((buttons.find((b) => b.primary) ?? buttons[0]).value);
-    }
-    if (e.key === "Tab") {
-      // Focus cycles through the dialog's own controls (a folded detail's summary among them);
-      // the close box is for the pointer.
-      e.preventDefault();
-      cycleFocus([...box.querySelectorAll<HTMLElement>("button:not(:disabled):not(.modal-close), input:not(:disabled), select:not(:disabled), summary")], e.shiftKey);
+    const onButton = e.target instanceof HTMLButtonElement || (e.target instanceof Element && e.target.matches("summary"));
+    switch (dialogKey({ key: e.key, isComposing: e.isComposing, keyCode: e.keyCode, onButton })) {
+      case "dismiss":
+        close(dismissed);
+        break;
+      case "primary":
+        // The key's default is cancelled: closing returns the focus to the opener, which would
+        // otherwise take the same Enter as a press and open the dialog again.
+        e.preventDefault();
+        close((buttons.find((b) => b.primary) ?? buttons[0]).value);
+        break;
+      case "cycle":
+        // Focus cycles through the dialog's own controls (a folded detail's summary among them);
+        // the close box is for the pointer.
+        e.preventDefault();
+        cycleFocus([...box.querySelectorAll<HTMLElement>("button:not(:disabled):not(.modal-close), input:not(:disabled), select:not(:disabled), summary")], e.shiftKey);
+        break;
     }
   });
   head.append(closeBox(() => close(dismissed)));

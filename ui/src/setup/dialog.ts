@@ -23,7 +23,7 @@ let resources: ResourcesView | null = null;
 let officialWeights: OfficialWeightView[] | null = null;
 let tuning: TuningView | null = null;
 let refreshWindow: (() => void) | null = null;
-let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): void } | null = null;
+let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): boolean } | null = null;
 let footerStatus = "";
 const seenOutcomes = new Set<string>();
 export function resourceView(): ResourcesView | null { return resources ?? state.view?.resources ?? null; }
@@ -292,12 +292,17 @@ const NAV = [
 /** A page of the 引擎设置 window. */
 export type EngineSettingsPage = (typeof NAV)[number]["page"];
 
+/** Pages no setup task holds: 引擎列表 (MoreEngines, which Java opened whatever ran) and 远程算力
+ *  (Java's separate center). Their own entries still show them while a task runs, and they stay
+ *  usable meanwhile; the navigation stays held. */
+const FREE_PAGES: Partial<Record<EngineSettingsPage, true>> = { engines: true, remote: true };
+
 /** Opens the 引擎设置 window at `page`, or brings the open one forward and shows `page` there (not
- *  while a task runs, which holds the navigation, except for 远程算力); `ctx.packageId` brings that
- *  package's row into view on the packages page, `ctx.engineId` selects that entry on the engine
- *  list. */
-export async function openEngineSettings(page: EngineSettingsPage = "overview", ctx: SetupContext = {}): Promise<void> {
-  if (windowInstance) { windowInstance.focus(page, ctx); return; }
+ *  while a task runs, which holds the navigation, except for FREE_PAGES); `ctx.packageId` brings
+ *  that package's row into view on the packages page, `ctx.engineId` selects that entry on the
+ *  engine list. Resolves whether the window shows `page`. */
+export async function openEngineSettings(page: EngineSettingsPage = "overview", ctx: SetupContext = {}): Promise<boolean> {
+  if (windowInstance) return windowInstance.focus(page, ctx);
   const previous = document.activeElement as HTMLElement | null;
   const title = product("engineSettingsTitle");
   const frame = node("section", "", "auto-setup-window"); frame.dataset.key = "auto-setup"; frame.tabIndex = -1;
@@ -368,13 +373,12 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   function update() {
     const view = state.view; if (view) cards.get(active)?.update(view);
     // A task holds the navigation and says why (openRemoteComputeCenter's
-    // rejectOverlappingBackgroundTask). 远程算力 is no setup task: its own entries (the engine
-    // menu, the bottom toolbar, function search) still show it and it stays usable meanwhile, as
-    // Java's separate center did.
+    // rejectOverlappingBackgroundTask). FREE_PAGES are no setup task's: their own entries (Alt+X,
+    // the engine menu, the bottom toolbar, function search) still show them and they stay usable.
     const busy = setupBusy(), reason = busy ? t("AutoSetup.taskAlreadyRunning") : "";
     navButtons.forEach((b) => { b.disabled = busy; b.title = reason; });
     // A disabled fieldset preserves each card's own prerequisite/future-ticket disabled states.
-    content.disabled = busy && active !== "remote";
+    content.disabled = busy && !FREE_PAGES[active];
     const task = resourceView()?.task, benchmark = tuning?.task;
     stop.textContent = benchmark ? t("AutoSetup.stopBenchmark") : t("AutoSetup.stopDownload");
     stop.disabled = task ? !task.cancellable : !benchmark || benchmark.cancelling;
@@ -404,7 +408,16 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   });
   frame.addEventListener("pointerdown", (event) => event.stopPropagation());
   refreshWindow = update;
-  windowInstance = { focus(key, nextContext) { frame.focus(); if (!setupBusy() || key === "remote") show(key, nextContext); } };
+  windowInstance = {
+    focus(key, nextContext) {
+      frame.focus();
+      if (!setupBusy() || FREE_PAGES[key]) show(key, nextContext);
+      return active === key;
+    },
+  };
   document.body.append(frame); show(page); frame.focus();
-  await resourceCommand({ type: "Inspect", refresh: false });
+  // A running task refuses an inspection (its refusal would open a modal message under this
+  // window); the task publishes the resources as it goes.
+  if (!setupBusy()) await resourceCommand({ type: "Inspect", refresh: false });
+  return true;
 }

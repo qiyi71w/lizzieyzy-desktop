@@ -327,6 +327,19 @@
 .engine-list-file + button {
   flex: none;
 }
+/* 已在别处修改: a warning status label under the row's name (DESIGN.md 状态标签). */
+.engine-list-elsewhere {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-warning-soft);
+  color: var(--ds-warning-text);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+}
+.engine-list-elsewhere[hidden] {
+  display: none;
+}
 .engine-list :is(.ds-row-control, .ds-row-fields) > input:is([type="text"], [type="password"]):not([inputmode]) {
   width: min(calc(var(--ds-size) * 18), 100%);
 }
