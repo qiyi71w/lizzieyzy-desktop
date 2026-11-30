@@ -1329,6 +1329,7 @@ impl Workbench {
                 cloud: self.config.cloud.clone(),
                 language: self.config.ui.language,
                 active_language: self.active_language,
+                system_language: Language::System.resolve(self.system_locale.as_deref()),
                 restart_required: self.config.ui.language.resolve(self.system_locale.as_deref()) != self.active_language
                     || self.config.appearance.frame_font_size != self.active_frame_font_size,
                 read_komi: self.config.record.read_komi,

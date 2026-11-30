@@ -1318,6 +1318,8 @@ pub struct SettingsView {
     pub language: Language,
     /// Language the UI is displaying in this session (resolved at start).
     pub active_language: Language,
+    /// The language 系统默认 (`System`) starts with: the system locale resolved as at start.
+    pub system_language: Language,
     /// Whether the saved language or frame font size differs from this session until restart.
     pub restart_required: bool,
     pub read_komi: bool,

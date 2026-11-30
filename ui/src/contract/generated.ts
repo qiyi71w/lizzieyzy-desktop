@@ -273,6 +273,10 @@ export type SettingsView = { cloud: CloudSettings, language: Language,
  */
 active_language: Language, 
 /**
+ * The language 系统默认 (`System`) starts with: the system locale resolved as at start.
+ */
+system_language: Language, 
+/**
  * Whether the saved language or frame font size differs from this session until restart.
  */
 restart_required: boolean, read_komi: boolean, 

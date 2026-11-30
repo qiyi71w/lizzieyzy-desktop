@@ -385,7 +385,8 @@ importing the matching LizzieYzy Next settings.
     it is on are read the same way. Positions already placed keep their stones when it is
     switched; it is not a Gomoku rule set (no five-in-a-row detection).
 - Settings available now: reading komi from SGF records, stone sounds on/off, the UI language
-  (zh-CN, zh-TW, en, ja, ko, th; applied after a restart, like Java; the Thai texts this client
+  (zh-CN, zh-TW, en, ja, ko, th; applied after a restart, like Java, and the restart prompt is
+  already in the chosen language, for 系统默认 the one the system locale gives; the Thai texts this client
   adds to Java's are machine translations no Thai speaker has reviewed yet), and the editing toggles
   (启用双击找子, 启用拖动棋子, 启用点击棋子回看, 显示落子矩形, 显示清空棋盘提示对话框, 标记工具,
   五子棋无提子规则). A setting that cannot be saved is reported in the interface language, with

@@ -176,9 +176,9 @@ function setModal() {
 }
 
 /** JOptionPane.showMessageDialog: it only informs, so its one button is a plain 关闭 (DESIGN.md
- *  Buttons). */
-export function message(title: string, text: string | HTMLElement, kind: "info" | "warning" | "error" = "info"): Promise<void> {
-  return show(title, text, [{ label: product("close"), value: true }], kind, false).then(() => undefined);
+ *  Buttons); `close` is that button's text when the message is in another language. */
+export function message(title: string, text: string | HTMLElement, kind: "info" | "warning" | "error" = "info", close = product("close")): Promise<void> {
+  return show(title, text, [{ label: close, value: true }], kind, false).then(() => undefined);
 }
 
 /** JOptionPane.showConfirmDialog with OK_CANCEL_OPTION. */
