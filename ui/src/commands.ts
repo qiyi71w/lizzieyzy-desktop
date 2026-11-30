@@ -83,6 +83,7 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "engine.setup": { run: () => openEngineSettings("overview") },
   "weights.download": { run: () => openEngineSettings("weights") },
   "engine.acceleration": { run: () => openEngineSettings("acceleration") },
+  "engine.performance": { run: () => openEngineSettings("performance") },
   "engine.rules": { run: openRules },
   // 设置 > 引擎参数(Alt+D) and the toolbar's 参数 (Menu.java:5355-5363, 6136-6143).
   "engine.parameters": { run: () => void openEngineParameters() },

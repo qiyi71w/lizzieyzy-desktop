@@ -39,8 +39,9 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
     // the newer Java's three 自定义内容 items, the later upstream's 棋盘坐标 row, the newer Java
-    // commit's OGS棋谱, and this product's eight settings found inside their dialogs and windows.
-    assert_eq!(browse.len(), 365);
+    // commit's OGS棋谱, this product's eight settings found inside their dialogs and windows, and
+    // the 引擎设置 window's 性能优化 page.
+    assert_eq!(browse.len(), 366);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -116,6 +117,26 @@ fn disconnecting_zhizi_is_found_as_an_action() {
         ("断开智子", Language::ZhCn), ("disconnect zhizi", Language::EnUs),
     ] {
         assert_eq!(function_search::search(query, language)[0].id, id, "{query}");
+    }
+}
+
+/// Each page of the 引擎设置 window is found by the name its navigation shows, in every language,
+/// and leads there through the engine menu's 引擎一键设置.
+#[test]
+fn engine_settings_pages_are_found_by_their_names() {
+    let browse = function_search::search("", Language::EnUs);
+    let strings = java_strings();
+    for (id, nav) in [
+        ("engine.setup", "AutoSetup.navOverview"), ("weights.download", "AutoSetup.navWeights"),
+        ("engine.acceleration", "AutoSetup.navAcceleration"), ("engine.performance", "AutoSetup.navBenchmark"),
+    ] {
+        let found = browse.iter().find(|m| m.id == id).expect(id);
+        assert_eq!((found.target, &found.path[..2]), (FunctionTarget::Window, &["FunctionSearch.path.engineMenu".to_string(), "Menu.autoSetup".to_string()][..]), "{id}");
+        for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
+            (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
+            let name = strings[table][nav].as_str().unwrap_or_else(|| panic!("{table} {nav}"));
+            assert!(function_search::search(name, language).iter().any(|m| m.id == id), "{table}: {name} must find {id}");
+        }
     }
 }
 
