@@ -592,6 +592,16 @@ importing the matching LizzieYzy Next settings.
     自动加载) was on before the game, else the engine keeps the last value sent. They
     are disabled while the engine is busy elsewhere (GMA, an unrestored engine, and for 广度
     野狐 AI 直连, whose session owns the 激进度 edits; its 激进度 stays shown while it runs).
+  - 激进度 黑方／白方 (`playoutDoublingAdvantagePla`, this product's; Java leaves it to KataGo, which
+    gives the 激进度 to the side to move, so its bias changes sides with every move): while the
+    toolbar's 激进度 is ticked with a nonzero value, two segments after its `...` choose the side
+    the 激进度 favours whichever side is to move (default 黑方). Choosing the other side sends
+    `kata-set-param playoutDoublingAdvantagePla BLACK|WHITE` at once, without a restart; with a
+    nonzero 激进度 the stored results give way. The choice is saved with the other KataGo
+    parameters and every ordinary KataGo gets it first when it starts, so it also decides which
+    side KataGo's own moves favour in a 人机对弈 game. KataGo cannot return to the side-to-move
+    behaviour until it restarts, which is why the side is always set. A `KataGoPda` engine and an
+    engine started for an engine match never get it.
   - 设置 > 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
     engine: Java's "no engine" hint). The rows start from the values the engine reports (as the
     toolbar shows them when they are the same value). 确定 applies only what was changed since
@@ -599,6 +609,10 @@ importing the matching LizzieYzy Next settings.
     自动加载 is saved, and an unchanged row never overwrites newer engine or saved values;
     自动加载 makes every KataGo that starts get that value before the read-back (the 激进度
     row is skipped for a `KataGoPda` engine); 在工具栏中控制 shows or hides the toolbar group.
+    The 激进度 row also holds the 黑方／白方 choice (shown while the row's 激进度 is nonzero; it follows
+    the toolbar's choice until changed here and is applied by 确定) and a note that dynamic PDA
+    (`dynamicPlayoutDoublingAdvantageCapPerOppLead`) only affects KataGo's own moves in games
+    against it and is set in the engine's configuration file, taking effect after a restart.
     While an engine match holds the parameters both rows are locked, with the line
     “引擎对局中请通过‘对局参数’修改。” under them, and 确定 saves only 自动加载 and 在工具栏中控制.
     Without 自动加载 a starting engine keeps its own configuration values. The eight Java keys of
@@ -634,14 +648,15 @@ importing the matching LizzieYzy Next settings.
   by the LizzieYzy Next import. Other engines never get `lz-setoption`: for an engine that is neither
   KataGo nor Leela Zero / Sai (Sayuri, Pachi, Leela 0.11, unknown engines) the entry shows Java's
   "not Leela or Sai" notice instead of the window, where Java would open it.
-- KataGoPda settings: the `...` button beside the toolbar's PDA controls opens the dedicated
-  dialog. During an engine game (playing or paused) with a `KataGoPda` participant the button
-  stays, whichever engine is in front, and the dialog's commands go to that participant.
+- 激进度's `...` button: with an ordinary KataGo it opens 设置KataGo引擎高级参数 located at the 激进度
+  row (scrolled to, outlined and focused, as function search locates a setting); function search's
+  打开 PDA 选项 presses the same button. With a `KataGoPda` engine in front it opens the dedicated
+  KataGoPda 激进度设置 dialog. The button is hidden while an engine match holds the parameters.
   Choose 不启用PDA, 动态PDA with a nonzero coefficient, or 固定PDA with a value (one of the three,
   as a segmented control).
   确定 saves the choice; 取消 leaves it unchanged. An empty value is saved without sending a
-  command. The dialog can also be used with standard KataGo, but only an engine whose GTP name
-  begins with `KataGoPda` receives `pda`, `dympdacap`, `getpda` or `getdympdacap`.
+  command. Only an engine whose GTP name begins with `KataGoPda` receives `pda`, `dympdacap`,
+  `getpda` or `getdympdacap`.
   自动加载 applies the saved choice after startup read-back and again on the first white move
   of a handicap game. These are the Java implementation's triggers, not every new game. Like
   Java's saved command, the automatic apply of 动态PDA sends only `dympdacap <coefficient>`, so

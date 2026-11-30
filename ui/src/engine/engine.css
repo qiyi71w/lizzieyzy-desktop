@@ -500,6 +500,17 @@
 .engine-param-options > label > input {
   margin: 0;
 }
+/* 激进度's 黑方／白方: its short name, then the two choices, on a line under the check boxes while the
+   激进度 is not 0. */
+.kata-params-pda-side {
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--ds-text-2);
+}
+.kata-params-pda-side[hidden] {
+  display: none;
+}
 .kata-params-pda-engine {
   color: var(--ds-text-3);
 }

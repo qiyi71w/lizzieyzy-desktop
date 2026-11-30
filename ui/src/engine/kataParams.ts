@@ -3,14 +3,81 @@
 // 激进度 / 广度 groups are in chrome/toolbar.ts.
 import { invoke } from "@tauri-apps/api/core";
 import { registerViewHandler, run, state } from "../app";
-import type { KataEngineParamsEdit, KataParam, KataParamEdit, SearchThreadsCommand, SearchThreadsStatus, ThreadRestoreSource } from "../contract/generated";
+import type { KataEngineParamsEdit, KataParam, KataParamEdit, SearchThreadsCommand, SearchThreadsStatus, Stone, ThreadRestoreSource } from "../contract/generated";
 import { confirm, formPanel, message } from "../dialogs";
-import { format, t } from "../i18n";
+import { format, product, registerProduct, t } from "../i18n";
 import { messageText } from "../errorText";
 import { matchActive } from "../match/state";
+import { locateControl } from "../search/highlight";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
-import { button, checkbox, footer, groupNote, input, primaryButton, row, switchBox } from "./controls";
+import { button, checkbox, footer, groupNote, input, primaryButton, row, segmented, switchBox, type Segmented } from "./controls";
 import { openLeelaEngines, paramCaption } from "./leelaOptions";
+
+/** 激进度's 黑方／白方 (KataGo `playoutDoublingAdvantagePla`), in the toolbar and this window's
+ *  激进度 row, and the row's note on dynamic PDA, which only KataGo's configuration file sets. */
+registerProduct({
+  ZhCn: {
+    pdaSideBlack: "黑方",
+    pdaSideWhite: "白方",
+    pdaSideBlackTip: "激进度偏向黑方，不论轮到谁走",
+    pdaSideWhiteTip: "激进度偏向白方，不论轮到谁走",
+    pdaSideName: "偏向",
+    pdaDynamicNote: "动态 PDA 只影响人机对局中 KataGo 自己的落子，需在引擎配置文件里设置 dynamicPlayoutDoublingAdvantageCapPerOppLead，重启引擎后生效。",
+  },
+  ZhTw: {
+    pdaSideBlack: "黑方",
+    pdaSideWhite: "白方",
+    pdaSideBlackTip: "激進度偏向黑方，不論輪到誰下",
+    pdaSideWhiteTip: "激進度偏向白方，不論輪到誰下",
+    pdaSideName: "偏向",
+    pdaDynamicNote: "動態 PDA 只影響人機對局中 KataGo 自己的落子，需在引擎設定檔裡設定 dynamicPlayoutDoublingAdvantageCapPerOppLead，重新啟動引擎後生效。",
+  },
+  EnUs: {
+    pdaSideBlack: "Black",
+    pdaSideWhite: "White",
+    pdaSideBlackTip: "PDA favors Black, whichever side is to play",
+    pdaSideWhiteTip: "PDA favors White, whichever side is to play",
+    pdaSideName: "Favors",
+    pdaDynamicNote: "Dynamic PDA only affects KataGo's own moves in games against it. Set dynamicPlayoutDoublingAdvantageCapPerOppLead in the engine's config file; it applies after the engine restarts.",
+  },
+  JaJp: {
+    pdaSideBlack: "黒番",
+    pdaSideWhite: "白番",
+    pdaSideBlackTip: "どちらの手番でも、PDA は黒番に有利に働きます",
+    pdaSideWhiteTip: "どちらの手番でも、PDA は白番に有利に働きます",
+    pdaSideName: "有利にする側",
+    pdaDynamicNote: "動的 PDA は、人間との対局で KataGo 自身が打つ手にだけ効きます。エンジンの設定ファイルで dynamicPlayoutDoublingAdvantageCapPerOppLead を設定し、エンジンを再起動すると有効になります。",
+  },
+  KoKr: {
+    pdaSideBlack: "흑",
+    pdaSideWhite: "백",
+    pdaSideBlackTip: "차례와 관계없이 PDA를 흑에 유리하게 적용합니다",
+    pdaSideWhiteTip: "차례와 관계없이 PDA를 백에 유리하게 적용합니다",
+    pdaSideName: "유리한 쪽",
+    pdaDynamicNote: "동적 PDA는 사람과의 대국에서 KataGo가 직접 두는 수에만 적용됩니다. 엔진 설정 파일에서 dynamicPlayoutDoublingAdvantageCapPerOppLead를 설정하고 엔진을 다시 시작하면 적용됩니다.",
+  },
+  ThTh: {
+    pdaSideBlack: "ฝ่ายดำ",
+    pdaSideWhite: "ฝ่ายขาว",
+    pdaSideBlackTip: "พีดีเอเข้าข้างฝ่ายดำ ไม่ว่าจะถึงตาฝ่ายใด",
+    pdaSideWhiteTip: "พีดีเอเข้าข้างฝ่ายขาว ไม่ว่าจะถึงตาฝ่ายใด",
+    pdaSideName: "เข้าข้าง",
+    pdaDynamicNote: "PDA แบบไดนามิกมีผลเฉพาะตาที่ KataGo เดินเองในเกมที่เล่นกับคน ตั้งค่า dynamicPlayoutDoublingAdvantageCapPerOppLead ในไฟล์ตั้งค่าของเอนจิน แล้วรีสตาร์ทเอนจินจึงจะมีผล",
+  },
+});
+
+/** A side's name and what choosing it does. */
+export function pdaSide(side: Stone): { name: string; tip: string } {
+  return side === "Black"
+    ? { name: product("pdaSideBlack"), tip: product("pdaSideBlackTip") }
+    : { name: product("pdaSideWhite"), tip: product("pdaSideWhiteTip") };
+}
+
+/** The side is shown only with a 激进度 that is on and not 0: a check box (or 修改) and its text. */
+export function pdaSideShown(enabled: boolean, text: string): boolean {
+  const v = parseJavaDouble(text);
+  return enabled && v !== null && v !== 0;
+}
 
 /** 搜索线程数 operations the window waits for, by ticket. A newer operation supersedes an older
  *  one, whose waiter gets `null`. */
@@ -25,9 +92,10 @@ registerViewHandler((view) => {
   if (resolve && op.status.type !== "Running") { threadWaiters.delete(op.ticket); resolve(op.status); }
 });
 
-/** The open 引擎参数 window's lock (SetKataEngines.refreshOpenDialogs after a game transition). */
-let refreshOpenLock: (() => void) | null = null;
-registerViewHandler(() => refreshOpenLock?.());
+/** The open 引擎参数 window's refresh: its lock (SetKataEngines.refreshOpenDialogs after a game
+ *  transition) and the 激进度 side the toolbar may have changed. */
+let refreshOpen: (() => void) | null = null;
+registerViewHandler(() => refreshOpen?.());
 
 /** How 搜索线程数 operation `ticket` ended (or asks to go on), `null` once another replaced it. */
 function threadSettled(ticket: number): Promise<SearchThreadsStatus | null> {
@@ -102,11 +170,13 @@ export function kataValueInvalid(param: KataParam, text: string): boolean {
 /** setLzSaiEngine: no loaded engine → the hint; KataGo → SetKataEngines; Leela Zero / Sai →
  *  SetLeelaEngines. Java opens SetLeelaEngines for every other engine too, whose options would
  *  not apply; those get Java's not-Leela/Sai notice instead. A KataGo an engine match is using
- *  still opens the window, locked (its preferences can be saved). */
-export async function openEngineParameters(): Promise<void> {
+ *  still opens the window, locked (its preferences can be saved). `locatePda` (the toolbar's "…"
+ *  beside 激进度) shows the KataGo window located at its 激进度 row, as function search locates a
+ *  setting. */
+export async function openEngineParameters(locatePda = false): Promise<void> {
   const foreground = state.view?.engine.foreground;
   if (!foreground?.ready && !(foreground?.katago && matchActive())) { await message(t("Message.title"), t("LizzieFrame.setParamNoEngineHint")); return; }
-  if (foreground.katago) { await openKataEngines(); return; }
+  if (foreground.katago) { await openKataEngines(locatePda); return; }
   if (foreground.leela_sai) { await openLeelaEngines(); return; }
   await message(t("Message.title"), t("LizzieFrame.setParamsWarning"));
 }
@@ -184,7 +254,7 @@ function paramRow(host: HTMLElement, param: KataParam, label: string, enabled: b
   return r;
 }
 
-async function openKataEngines(): Promise<void> {
+async function openKataEngines(locatePda: boolean): Promise<void> {
   const view = state.view;
   if (!view) return;
   const s = view.settings.engine;
@@ -203,6 +273,33 @@ async function openKataEngines(): Promise<void> {
     note.textContent = t("SetKataEngines.lblPdaEngineUseMenu");
     pda.el.lastElementChild!.replaceChildren(note);
     pda.options.remove();
+  }
+  // 激进度's 黑方／白方 on a line under the row's check boxes while its 激进度 is not 0, then the note
+  // on dynamic PDA. The choice is a draft like the rows: 确定 applies it. Until the user picks one
+  // here, the line follows the toolbar's choice.
+  let side: { line: HTMLElement; choice: Segmented<Stone> } | null = null;
+  let sideTouched = false;
+  if (!pdaEngine) {
+    const choice = segmented<Stone>("kata-params-pda-side", [["Black", pdaSide("Black").name], ["White", pdaSide("White").name]], p.pdaSide);
+    choice.el.setAttribute("aria-label", product("pdaSideName"));
+    choice.inputs.forEach((radio, k) => {
+      const value: Stone = k === 0 ? "Black" : "White";
+      radio.dataset.key = `kataParams.pdaSide${value}`;
+      radio.parentElement!.title = pdaSide(value).tip;
+      radio.onchange = () => { sideTouched = true; };
+    });
+    const caption = document.createElement("span");
+    caption.textContent = product("pdaSideName");
+    const line = document.createElement("span");
+    line.className = "engine-param-options kata-params-pda-side";
+    line.append(caption, choice.el);
+    const note = document.createElement("span");
+    note.className = "ds-row-sub";
+    note.dataset.key = "kataParams.pdaDynamicNote";
+    note.textContent = product("pdaDynamicNote");
+    pda.el.firstElementChild!.append(line, note);
+    side = { line, choice };
+    pda.value.addEventListener("input", () => refreshOpen?.());
   }
   const wrnNow = current("Wrn", p.wrnEnabled, p.wrn);
   const wrn = paramRow(body, "Wrn", t("SetKataEngines.lblWRN"), wrnNow.enabled, wrnNow.text, p.autoLoadWrn, p.showWrn);
@@ -228,6 +325,12 @@ async function openKataEngines(): Promise<void> {
       if (r.value.classList.contains("invalid") !== invalid) r.value.classList.toggle("invalid", invalid);
     }
     if (lockNote.hidden === engineGame) lockNote.hidden = !engineGame;
+    if (!side) return;
+    const hidden = !pdaSideShown(pda.edit.checked, pda.value.value);
+    if (side.line.hidden !== hidden) side.line.hidden = hidden;
+    for (const radio of side.choice.inputs) if (radio.disabled !== engineGame) radio.disabled = engineGame;
+    const saved = v?.settings.engine.kata_params.pdaSide;
+    if (!sideTouched && saved && side.choice.value() !== saved) side.choice.inputs[saved === "Black" ? 0 : 1].checked = true;
   };
   lock();
   for (const r of [pda, wrn]) r.edit.addEventListener("change", lock);
@@ -292,10 +395,10 @@ async function openKataEngines(): Promise<void> {
   let busy = false;
   let open = true;
   const dialog = formPanel(t("SetKataEngines.title"), body, async () => !busy);
-  refreshOpenLock = lock;
+  refreshOpen = lock;
   void dialog.closed.then(() => {
     open = false;
-    refreshOpenLock = null;
+    refreshOpen = null;
   });
   // applyExistingSettings saves only what changed since the window loaded it (loadedPda,
   // loadedAutoPda, …), so an unchanged copy never overwrites newer engine or saved values; a
@@ -315,8 +418,13 @@ async function openKataEngines(): Promise<void> {
       auto_load_edited: now.auto !== loaded[param].auto && (!r.autoLoad.checked || valid),
     };
   };
+  const chosenSide = (): Stone | null => {
+    const chosen = side && sideTouched ? side.choice.value() : null;
+    return chosen === state.view?.settings.engine.kata_params.pdaSide ? null : chosen;
+  };
   const rows = (): KataEngineParamsEdit => ({
     pda: pdaEngine ? null : edits("Pda", pda),
+    pda_side: chosenSide(),
     wrn: edits("Wrn", wrn),
     show_pda: pda.inMenu.checked,
     show_wrn: wrn.inMenu.checked,
@@ -331,7 +439,7 @@ async function openKataEngines(): Promise<void> {
     }
     const now = rows();
     const shown = { pda: [pda.edit.checked, pda.value.value] as const, wrn: [wrn.edit.checked, wrn.value.value] as const };
-    const again = [now.pda, now.wrn].some((e) => e?.edited || e?.auto_load_edited);
+    const again = [now.pda, now.wrn].some((e) => e?.edited || e?.auto_load_edited) || now.pda_side !== null;
     if (again || now.show_pda !== committed.show_pda || now.show_wrn !== committed.show_wrn) {
       const result = await run({ type: "SaveKataEngineParams", params: now });
       if (!result || result.type === "Refused") return;
@@ -386,6 +494,7 @@ async function openKataEngines(): Promise<void> {
   const cancel = button(t("SetKataEngines.btnCancel"), () => void dialog.close());
   cancel.dataset.key = "kataParams.cancel";
   footer(body, { primary: apply, cancel });
+  if (locatePda) locateControl(pda.value.disabled ? pda.edit : pda.value, pda.el);
 
   // Opening reads the process's value; a value the user typed meanwhile stays.
   if (process !== null) {

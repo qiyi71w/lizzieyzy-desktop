@@ -2612,10 +2612,11 @@ fn a_process_that_ended_is_not_written_and_a_failed_restore_stops_its_process() 
         replacement != one && replacement != two,
         "引擎 2 starts again after the match"
     );
+    // The replacement is an ordinary start (it gets the 激进度 side), not given the match's values.
     assert!(
-        !sent
-            .iter()
-            .any(|(i, c)| *i == replacement && c.starts_with("kata-set-param")),
+        !sent.iter().any(|(i, c)| *i == replacement
+            && c.starts_with("kata-set-param")
+            && !c.starts_with("kata-set-param playoutDoublingAdvantagePla ")),
         "{sent:?}"
     );
     assert_eq!(m.params[&(one, WRN.to_string())], "1.5", "引擎 1 is restored");
@@ -3139,6 +3140,7 @@ fn the_engine_parameter_window_saves_only_preferences_until_the_batch_gave_its_v
     };
     let edit = KataEngineParamsEdit {
         pda: Some(row),
+        pda_side: None,
         wrn: row,
         show_pda: true,
         show_wrn: true,

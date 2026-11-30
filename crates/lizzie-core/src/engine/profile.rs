@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::runtime::LeelaOption;
+use crate::record::Stone;
 
 /// One configured engine (`EngineData`). Defaults are those of a new entry in Java.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -258,6 +259,10 @@ pub struct KataParamSettings {
     pub show_pda: bool,
     #[serde(deserialize_with = "crate::settings::bool_or_true")]
     pub show_wrn: bool,
+    /// `playoutDoublingAdvantagePla`: the side the 激进度 favours, whoever is to move (this
+    /// product's; Java leaves it to KataGo, which favours the side to move). Every ordinary
+    /// KataGo gets it when it starts and again when it changes; a `KataGoPda` engine never does.
+    pub pda_side: Stone,
 }
 
 impl Default for KataParamSettings {
@@ -271,6 +276,7 @@ impl Default for KataParamSettings {
             auto_load_wrn_value: None,
             show_pda: true,
             show_wrn: true,
+            pda_side: Stone::Black,
         }
     }
 }

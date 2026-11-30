@@ -852,6 +852,7 @@ impl Workbench {
             rules,
             pda: p.auto_load_pda_value.filter(|_| p.auto_load_pda),
             wrn: p.auto_load_wrn_value.filter(|_| p.auto_load_wrn),
+            pda_side: Some(p.pda_side),
             leela_options: s.leela_options.auto_loaded(),
             custom_pda: s.custom_pda.clone(),
         }
