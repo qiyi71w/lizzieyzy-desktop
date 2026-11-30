@@ -105,7 +105,7 @@ importing the matching LizzieYzy Next settings.
   affirmative button comes first on Windows and last on macOS; on Linux GTK's
   `gtk-alternative-button-order` decides (off, as on GNOME, puts 取消 first; KDE turns it on),
   and message boxes follow the same order and have the close box too. Unlike Java, a message
-  that only informs closes with 关闭 (Java 确定), 更多引擎 and 关于远程引擎 close with 关闭 (Java
+  that only informs closes with 关闭 (Java 确定), 关于远程引擎 closes with 关闭 (Java
   退出 / 确定), and 远程引擎设置, 精析设置, 局部精析, 设置显示手数 and 跑谱贡献设置 have a 取消 that
   discards the edits. A dialog opens with the focus on its first control, or on the chosen
   option when that control is a group of choices.
@@ -466,10 +466,22 @@ importing the matching LizzieYzy Next settings.
   any other dialog is open, the workbench shortcuts and the floating
   boards' mouse input are inactive. Below a 900 px wide window the toolbar button shows its
   icon only.
-- Engines: the engine list (更多引擎 / `Alt+X`) adds, edits, orders and removes engine profiles
-  with Java's fields (name, command with Java quoting, initial commands, board size, komi,
-  default engine, preload). The engine at start-up is the default one, the last one, none, or
-  chosen from the list. `Ctrl+1`…`Ctrl+0` switch the foreground engine; with fast engine change
+- Engines: the engine list (the 引擎列表 page of the 引擎设置 window, opened by `Alt+X`, the
+  engine menu's 引擎设置(Alt+X) and function search) adds, duplicates, edits, orders and removes
+  engine profiles with Java's fields (name, command with Java quoting, initial commands, board
+  size, komi, default engine, preload, SSH connection). Above the table are 新增, 复制 and 删除,
+  then 置顶, 上移5, 上移 and 下移, 下移5, 置底; below it the selected engine's fields in the groups
+  所选引擎, 棋盘 and 远程, then 程序启动时. 复制 puts an identical entry right below the selected
+  one, named "<name> 副本" (in the interface language) with the name ready to edit; it does not
+  take the default mark. The catalog operations and the start-up choice (the default engine, the
+  last one, none, or chosen from the list) are saved at once; the selected engine's fields are a
+  draft: the window's footer says it has unsaved changes and offers 放弃修改 and 保存修改. Choosing
+  another engine or a catalog operation asks to save or drop the draft first, as Java does;
+  closing the window asks to save, drop or keep it open (Java closed without asking); the window's
+  other pages leave the draft as it is. Unlike Java, which paused analysis while its modal dialog
+  was open, the window is non-modal and analysis goes on; saving restarts, in its seat, a running
+  engine whose command, initial commands, board size or connection changed, and leaves the others
+  running. `Ctrl+1`…`Ctrl+0` switch the foreground engine; with fast engine change
   the previous engine keeps running for a quick switch back. Analysis menu items close or
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
@@ -1227,8 +1239,10 @@ importing the matching LizzieYzy Next settings.
     as the foreground engine starts analysing a position or a stone is placed, so it stays only
     while the foreground engine is idle (for example with no engine). One on the SSH host stays.
     The process ends with the application.
-- <a id="remote-engines"></a>Remote (SSH) engines: 更多引擎's 远程引擎 row (IP, 端口, 用户名, 密码 or 密钥 with 浏览, and the 远程
-  column) and 精析设置's 远程引擎 run the command on the host over SSH (a port that is not a number
+- <a id="remote-engines"></a>Remote (SSH) engines: the engine list's 远程 group (the 远程引擎（SSH）
+  switch, then 地址 with IP and 端口, 用户名, 登录方式 密码 or 密钥, and the 密码 field or the 密钥文件
+  with 浏览…; the table's 远程 column) and 精析设置's 远程引擎 (the same rows) run the command on the
+  host over SSH (a port that is not a number
   means 22). An engine command runs exactly as written; the analysis command gets the same
   `analysisPVLen` and thread overrides as a local one, like Java. Paths, models and files belong
   to the host, so thread benchmarks, GTP configuration detection, 自动生成 and resource
@@ -1258,8 +1272,9 @@ importing the matching LizzieYzy Next settings.
   认证失败), a connection or key-exchange failure or timeout (3 s each), a missing password, the
   remote command ending on the host (its exit code or signal), or a connection lost without the
   command's end, when whether it still runs on the host is unknown (keepalive every 10 s, lost
-  after three unanswered). A configured engine whose login or connection failed opens 更多引擎
-  afterwards, like Java. Closing or switching the engine sends `quit` and closes its input; a
+  after three unanswered). A configured engine whose login or connection failed opens the engine
+  list with that engine selected afterwards (Java opened its engine dialog). Closing or switching
+  the engine sends `quit` and closes its input; a
   command still running 3 s later (also one that has stopped reading its input) is sent `KILL`
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (自动检测引擎是否存活, above).
@@ -2259,7 +2274,7 @@ importing the matching LizzieYzy Next settings.
   failed start get their own explanation in that dialog, in all six languages:
   - Windows error 206 while loading a DLL (a start-up output line such as `Could not load library
     cudnn64_9.dll. Error code 206`): the path is too long; move the engine's whole folder, DLLs
-    included, to a shorter path such as `C:\katago` and change the engine's command in 设置引擎
+    included, to a shorter path such as `C:\katago` and change the engine's command in the engine list
     to the new path, without moving DLLs on their own. The explanation is added under the failure
     message; Java lists it with the DLL, source and detail of each finding, which this client
     shows in 详细信息 as the engine's output. Path lengths and other numbers in the output, other
@@ -2388,7 +2403,7 @@ importing the matching LizzieYzy Next settings.
   toolbar's 限制: 时间 field, set in 综合设置 or read again after a restart; the saved value stays 0
   (Java stopped the analysis at once when 0 was typed into the toolbar, but read the same 0 as 9999
   minutes after a restart).
-- Engine resources (the 引擎设置 window, non-modal, with the pages 总览 | 引擎包, 权重管理,
+- Engine resources (the 引擎设置 window, non-modal, with the pages 总览, 引擎列表 | 引擎包, 权重管理,
   英伟达显卡提速组件, 性能优化 | 远程算力: the engine menu's 引擎一键设置, the toolbar 一键设置
   button and the "AI 未就绪 - 点击修复" banner shown while no engine has a command open it at 总览,
   the bottom bar 更新官方权重 button at the weights page; function search reaches each page by its
@@ -2448,7 +2463,7 @@ importing the matching LizzieYzy Next settings.
   Official models are named by family and purpose (for example 10B · 速度均衡 and 10B · 轻量快速).
   Selected-move focus is not supported by these releases.
   Network access follows Settings > 网络代理 (direct by default, system, or a manual HTTP proxy).
-- Engine performance: MoreEngines has Java's thread policy (CFG uses the engine's config file;
+- Engine performance: the engine list has Java's thread policy (CFG uses the engine's config file;
   Benchmark uses the measured recommendation and sends `kata-set-param numSearchThreads` at start),
   性能测试 opening the performance page, 扫描 to build a command from chosen files (including the
   ikatago account form), and GTP 配置 for engines that publish a configuration schema (saved with

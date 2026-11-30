@@ -63,6 +63,7 @@ import { controlPanelReport, startControlPanel } from "./control/commands";
 import { bigWinrateReport, startBigWinrate } from "./bigWinrate/commands";
 import { contributionReport } from "./contribution/window";
 import { remoteComputeReport } from "./cloud/center";
+import { engineListReport } from "./engine/catalog";
 import { foxKifuReport, startFoxKifu } from "./foxkifu/commands";
 import { startTencentKifu, tencentKifuReport } from "./tencentkifu/commands";
 import { ogsKifuReport, startOgsKifu } from "./ogskifu/commands";
@@ -2012,6 +2013,9 @@ function uiReport() {
     /** 远程算力's footer (智子 connections, 断开智子引擎, its note, the current engine) and the model
      *  refresh's host key refusal, or null when closed. */
     remoteCompute: remoteComputeReport(),
+    /** 引擎设置's 引擎列表 while it shows: the catalog, the selection, its draft and whether it is
+     *  unsaved, and the copy's name field after 复制. */
+    engineList: engineListReport(),
     /** 野狐棋谱 (T30): what its window last showed. */
     foxKifu: foxKifuReport(),
     /** 腾讯棋谱: what its window last showed. */

@@ -2,7 +2,7 @@ import { registerViewHandler, run, state } from "../app";
 import type { EngineFailureView, RulesPromptView, WorkbenchView } from "../contract/generated";
 import { chooseSave, closeBox, formPanel, message, panel } from "../dialogs";
 import { format, product, t } from "../i18n";
-import { chooseEngine, openMoreEngines } from "./catalog";
+import { chooseEngine } from "./catalog";
 import { actions, button, checkbox, footer, row } from "./controls";
 import { remoteFailureText } from "./remote";
 import { cloudStartText, VIP_ARGS } from "../cloud/service";
@@ -127,7 +127,8 @@ async function failureDialog(failure: EngineFailureView, text: string, restartCo
   }
   footer(body, { start: [button(t("EngineFailedMessage.details"), () => details(failure, error))], others, cancel: button(product("close"), () => dialog.close()) });
   await dialog.closed;
-  if (index >= 0 && (remote?.type === "Authentication" || remote?.type === "Connect" || remote?.type === "PasswordMissing")) await openMoreEngines();
+  // SSHController.java:21-30 opens 更多引擎; here the engine list with the failed entry selected.
+  if (index >= 0 && (remote?.type === "Authentication" || remote?.type === "Connect" || remote?.type === "PasswordMissing")) await openEngineSettings("engines", { engineId: failure.profile_id });
 }
 
 /** The 跑谱贡献 engine ended abnormally: the failure window with 重启引擎, queued with the others. */

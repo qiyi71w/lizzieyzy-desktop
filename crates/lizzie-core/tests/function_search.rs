@@ -141,6 +141,22 @@ fn engine_settings_pages_are_found_by_their_names() {
     }
 }
 
+/// 引擎列表, the 引擎设置 window's page that the engine menu's 引擎设置(Alt+X) opens, is found by
+/// its navigation name in every language and leads to that menu item.
+#[test]
+fn engine_list_page_is_found_by_its_name() {
+    let id = "engine.configuration";
+    let found = function_search::search("", Language::EnUs).into_iter().find(|m| m.id == id).expect(id);
+    assert_eq!((found.target, found.path.iter().map(String::as_str).collect::<Vec<_>>()),
+        (FunctionTarget::Window, vec!["FunctionSearch.path.engineMenu", "Menu.engineSettings"]));
+    let strings = java_strings();
+    for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
+        (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
+        let name = strings[table]["AutoSetup.navEngineList"].as_str().unwrap_or_else(|| panic!("{table}"));
+        assert!(function_search::search(name, language).iter().any(|m| m.id == id), "{table}: {name} must find {id}");
+    }
+}
+
 /// 界面主题 (this product's own row on 主题外观) is found by its title in every language and by
 /// the interface themes' names, and leads to its row on the theme page.
 #[test]

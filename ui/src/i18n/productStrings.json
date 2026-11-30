@@ -1,6 +1,7 @@
 {
  "strings": {
   "EnUs": {
+   "AutoSetup.navEngineList": "Engine list",
    "AutoSetup.navPackages": "Engine packages",
    "ConfigDialog2.modern.theme.interface": "Interface theme",
    "ConfigDialog2.modern.theme.interfaceSub": "Colors for everything except the board: choose one for light and one for dark",
@@ -35,6 +36,7 @@
    "RightClickMenu.trackPoint.analysisPaused": "Analysis paused; cannot evaluate this point"
   },
   "JaJp": {
+   "AutoSetup.navEngineList": "エンジン一覧",
    "AutoSetup.navPackages": "エンジンパッケージ",
    "ConfigDialog2.modern.theme.interface": "画面テーマ",
    "ConfigDialog2.modern.theme.interfaceSub": "碁盤以外の画面の配色。ライトとダークでそれぞれ選びます",
@@ -69,6 +71,7 @@
    "RightClickMenu.trackPoint.analysisPaused": "分析の一時停止中は、この点を評価できません"
   },
   "KoKr": {
+   "AutoSetup.navEngineList": "엔진 목록",
    "AutoSetup.navPackages": "엔진 패키지",
    "ConfigDialog2.modern.theme.interface": "화면 테마",
    "ConfigDialog2.modern.theme.interfaceSub": "바둑판을 제외한 화면 배색. 라이트와 다크에서 각각 고릅니다",
@@ -103,6 +106,7 @@
    "RightClickMenu.trackPoint.analysisPaused": "분석이 일시 중지되어 이 수를 평가할 수 없음"
   },
   "ThTh": {
+   "AutoSetup.navEngineList": "รายการเอนจิน",
    "AutoSetup.navPackages": "แพ็กเกจเอนจิน",
    "ConfigDialog2.modern.theme.interface": "ธีมหน้าจอ",
    "ConfigDialog2.modern.theme.interfaceSub": "สีของหน้าจอทั้งหมดยกเว้นกระดาน เลือกสำหรับโหมดสว่างและโหมดมืดอย่างละหนึ่งแบบ",
@@ -137,6 +141,7 @@
    "RightClickMenu.trackPoint.analysisPaused": "หยุดการวิเคราะห์ชั่วคราว จึงประเมินจุดนี้ไม่ได้"
   },
   "ZhCn": {
+   "AutoSetup.navEngineList": "引擎列表",
    "AutoSetup.navPackages": "引擎包",
    "ConfigDialog2.modern.theme.interface": "界面主题",
    "ConfigDialog2.modern.theme.interfaceSub": "棋盘以外的界面配色，浅色、深色各选一套",
@@ -171,6 +176,7 @@
    "RightClickMenu.trackPoint.analysisPaused": "分析已暂停，不能评估此点"
   },
   "ZhTw": {
+   "AutoSetup.navEngineList": "引擎列表",
    "AutoSetup.navPackages": "引擎套件",
    "ConfigDialog2.modern.theme.interface": "介面主題",
    "ConfigDialog2.modern.theme.interfaceSub": "棋盤以外的介面配色，淺色、深色各選一套",

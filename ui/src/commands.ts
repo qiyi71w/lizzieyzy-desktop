@@ -10,7 +10,6 @@ import { confirm, message } from "./dialogs";
 import { openDiagnostics } from "./diagnostics";
 import { openJavaImport } from "./javaImport";
 import { product, t } from "./i18n";
-import { openMoreEngines } from "./engine/catalog";
 import { consoleVisible, toggleConsole } from "./engine/console";
 import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
@@ -79,7 +78,7 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "menu.clearThisLizzieCache": { run: () => run({ type: "ClearAnalysisCache", scope: "Current" }) },
   "menu.clearAllLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "All" }) },
   "menu.clearThisLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "Current" }) },
-  "engine.configuration": { run: openMoreEngines },
+  "engine.configuration": { run: () => openEngineSettings("engines") },
   "engine.setup": { run: () => openEngineSettings("overview") },
   "engine.packages": { run: () => openEngineSettings("packages") },
   "weights.download": { run: () => openEngineSettings("weights") },
