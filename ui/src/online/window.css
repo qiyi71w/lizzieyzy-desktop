@@ -11,7 +11,9 @@ body {
   background: var(--ds-panel);
 }
 
-/* ---- the tabs: segments on a sunken well; the shown one is a raised segment at weight 600. */
+/* ---- the tabs: segments on a sunken well; the shown one is a raised segment at weight 600. A
+   tab is a window button (DESIGN Buttons): the control height, taller at a larger 界面字体大小 so
+   Thai marks above and below the line stay inside it (the shared `.rc-tab` is 24px). */
 .online-tabs {
   flex: none;
   display: flex;
@@ -29,7 +31,7 @@ body {
   background: var(--ds-sunken);
 }
 .online-tabs .rc-tab {
-  height: var(--ds-control-h-l);
+  height: max(var(--ds-control-h-l), calc(var(--ds-size) * 1.4 + 6px));
   padding: 0 10px;
   border-color: transparent;
   border-radius: var(--ds-radius-s);

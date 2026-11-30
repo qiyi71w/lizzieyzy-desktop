@@ -236,12 +236,16 @@ importing the matching LizzieYzy Next settings.
 - 在线棋谱 is one window for getting records from the web, with the program's own title bar like
   the main window's (drag to move, double-click or the button to maximize, minimize, close; on
   macOS the system's buttons over the bar) and five tabs: 链接 (文件 > 打开在线链接, `Q`), 弈客直播
-  (同步 > 弈客直播, `Shift+O`), 野狐, 腾讯 and OGS (their 同步 menu items, toolbar buttons and the
-  bottom bar's 同步 popup). Each of these entries, and function search for the tab's name, opens
-  the window at its tab, or brings the open window forward and switches to that tab; the tab row
-  is one `Tab` stop and `←` `→` `Home` `End` change tabs. Closing the window or `Escape` hides it
-  with every tab as it was, except OGS, which starts empty next time (see below). 弈客网页版,
-  弈客大厅 and 野狐 AI 直连 keep their own windows.
+  (同步 > 弈客直播, `Shift+O` or the bottom bar's 同步 popup), 野狐 (同步 > 野狐棋谱, the toolbar's
+  野狐棋谱 button or the bottom bar's 同步 popup), 腾讯 (同步 > 腾讯棋谱 or the toolbar's 腾讯棋谱
+  button) and OGS (同步 > OGS棋谱 or the toolbar's OGS button). Each of these entries, and function
+  search for the tab's name, opens the window at its tab, or brings the open window forward and
+  switches to that tab; the tab row is one `Tab` stop and `←` `→` `Home` `End` change tabs.
+  Switching to 野狐, 腾讯 or OGS in the row counts as opening it from its entry: the first time
+  the tab shows the saved account or query at page 1/1 (腾讯 takes 野狐棋谱's 打开棋谱后此窗口 then,
+  see below), and each time 启动Lizzie时预加载引擎 may start the analysis process. Closing the
+  window or `Escape` hides it with every tab as it was, except OGS, which starts empty next time
+  (see below). 弈客网页版, 弈客大厅 and 野狐 AI 直连 keep their own windows.
 - 野狐棋谱 (同步 menu, the toolbar's 野狐棋谱 button or the bottom bar's 同步 popup) opens the 野狐 tab
   of 在线棋谱 (Java's search window); opening it also lets 启动Lizzie时预加载引擎 start the
   analysis process, as in Java.

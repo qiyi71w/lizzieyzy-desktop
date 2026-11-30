@@ -74,6 +74,12 @@ export async function bootOnlineWindow(): Promise<void> {
     shown = tab;
     report();
   };
+  /** A tab chosen in the tab row: a page whose entry does more than show it (the 棋谱 tabs' core
+   *  `Open`) does that first, as when its entry opens the window there. */
+  const choose = (tab: OnlineTab) => {
+    if (tab !== current) tabs.get(tab)!.page.chosen?.();
+    select(tab, false);
+  };
 
   for (const tab of ONLINE_TABS) {
     const button = el("button", "rc-tab");
@@ -87,7 +93,7 @@ export async function bootOnlineWindow(): Promise<void> {
     panel.setAttribute("role", "tabpanel");
     panel.setAttribute("aria-labelledby", button.id);
     button.setAttribute("aria-controls", panel.id);
-    button.onclick = () => select(tab, false);
+    button.onclick = () => choose(tab);
     tabList.append(button);
     pages.append(panel);
     const host: PageHost = {
@@ -111,7 +117,7 @@ export async function bootOnlineWindow(): Promise<void> {
       : -1;
     if (to < 0) return;
     e.preventDefault();
-    select(ONLINE_TABS[to], false);
+    choose(ONLINE_TABS[to]);
     tabs.get(ONLINE_TABS[to])!.button.focus();
   });
 
@@ -156,7 +162,15 @@ export async function bootOnlineWindow(): Promise<void> {
     };
     const name = (e: Element) => (e instanceof HTMLElement && (e.dataset.key || e.id)) || e.tagName.toLowerCase();
     const clipped = [...document.querySelectorAll<HTMLElement>(".online-tabs .rc-tab, #windowTitle .title-game")]
-      .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > window.innerWidth + 0.5)
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        // The text's line boxes (with marks above and below the line) inside the box, up and down.
+        const text = document.createRange();
+        text.selectNodeContents(e);
+        const t = text.getBoundingClientRect();
+        const tall = e.classList.contains("rc-tab") && t.height > 0 && (t.top < r.top - 0.5 || t.bottom > r.bottom + 0.5);
+        return tall || e.scrollWidth > e.clientWidth + 1 || r.right > window.innerWidth + 0.5;
+      })
       .map((e) => `${name(e)}:${e.textContent ?? ""}`);
     const r: OnlineWindowReport = {
       tab: current,
