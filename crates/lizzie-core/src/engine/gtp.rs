@@ -11,17 +11,31 @@ use crate::record::{BoardSize, Point};
 /// `Utils.splitCommand`: tokens separated by single spaces; `'…'` and `"…"` group text, and a
 /// quoted empty string is kept as an empty token.
 pub fn split_command(line: &str) -> Vec<String> {
+    command_tokens(line).into_iter().map(|t| t.value).collect()
+}
+
+/// One token of a command line: its text as [`split_command`] gives it, and the bytes of the line
+/// it was read from, quotes included.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CommandToken {
+    pub value: String,
+    pub span: std::ops::Range<usize>,
+}
+
+/// The tokens of [`split_command`] with where each stands in `line`.
+pub(crate) fn command_tokens(line: &str) -> Vec<CommandToken> {
     #[derive(PartialEq)]
     enum State {
         Normal,
         Quote,
         Double,
     }
-    let mut out = Vec::new();
+    let mut out: Vec<CommandToken> = Vec::new();
     let mut param = String::new();
     let mut quoted = false;
+    let mut start = None;
     let mut state = State::Normal;
-    for c in line.chars() {
+    for (at, c) in line.char_indices() {
         match state {
             State::Quote if c == '\'' => {
                 state = State::Normal;
@@ -33,18 +47,25 @@ pub fn split_command(line: &str) -> Vec<String> {
             }
             State::Quote | State::Double => param.push(c),
             State::Normal => {
+                if c != ' ' {
+                    start.get_or_insert(at);
+                }
                 match c {
                     '\'' => state = State::Quote,
                     '"' => state = State::Double,
                     ' ' => {
                         if quoted || !param.is_empty() {
                             let token = std::mem::take(&mut param);
-                            out.push(if out.is_empty() {
-                                token.trim().to_string()
-                            } else {
-                                token
+                            out.push(CommandToken {
+                                value: if out.is_empty() {
+                                    token.trim().to_string()
+                                } else {
+                                    token
+                                },
+                                span: start.unwrap_or(at)..at,
                             });
                         }
+                        start = None;
                     }
                     _ => param.push(c),
                 }
@@ -53,7 +74,10 @@ pub fn split_command(line: &str) -> Vec<String> {
         }
     }
     if quoted || !param.is_empty() {
-        out.push(param);
+        out.push(CommandToken {
+            value: param,
+            span: start.unwrap_or(line.len())..line.len(),
+        });
     }
     out
 }

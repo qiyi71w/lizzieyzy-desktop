@@ -4,14 +4,15 @@
 // draft that the window's footer saves or discards. Choosing another entry, a catalog operation
 // and closing the window ask about an unsaved draft first; the window's other pages keep it.
 import { registerViewHandler, run, state } from "../app";
-import type { EngineProfile, EngineStartup, WorkbenchView } from "../contract/generated";
+import type { CommandFile, EngineProfile, EngineStartup, NamedFile, WorkbenchView } from "../contract/generated";
+import { engineCommandFiles } from "../contract/client";
 import { chooseSave, confirm, formPanel, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import type { SetupCard, SetupContext } from "../setup/card";
 import { openEngineSettings, refreshEngineSettings } from "../setup/dialog";
 import { onTuningChange, tuningView } from "../setup/performance";
 import { configureGtp } from "./gtpConfig";
-import { scanEngine } from "./scan";
+import { scanChooserText, scanEngine } from "./scan";
 import { tuningText } from "./tuningText";
 import { stepper } from "../design/stepper";
 import { icon } from "../design/icons";
@@ -25,6 +26,8 @@ registerProduct({
     engineRemote: "远程", engineSsh: "远程引擎（SSH）", engineSshSub: "通过 SSH 在另一台电脑上运行引擎",
     engineStartup: "程序启动时", engineStartupSub: "选择后立即保存，不受「{0}」影响",
     engineListUnsaved: "「{0}」有未保存的修改", engineListDiscard: "放弃修改", engineListSave: "保存修改", engineListClosePrompt: "「{0}」有未保存的修改。关闭窗口前要保存吗？",
+    engineModelRow: "权重（{0}）", engineConfigRow: "配置（{0}）", engineChangeFile: "更换…",
+    commandFileMissing: "命令行里找不到这个参数，没有更换。", commandFileUnquotable: "所选路径同时含有单引号和双引号，命令行写不进去，没有更换。请换一个文件夹里的文件。",
   },
   ZhTw: {
     engineCopy: "複製", engineCopyName: "{0} 副本", engineSelected: "所選引擎：{0}", engineSelectedNone: "所選引擎",
@@ -32,6 +35,8 @@ registerProduct({
     engineRemote: "遠端", engineSsh: "遠端引擎（SSH）", engineSshSub: "透過 SSH 在另一台電腦上執行引擎",
     engineStartup: "程式啟動時", engineStartupSub: "選擇後立即儲存，不受「{0}」影響",
     engineListUnsaved: "「{0}」有未儲存的修改", engineListDiscard: "放棄修改", engineListSave: "儲存修改", engineListClosePrompt: "「{0}」有未儲存的修改。關閉視窗前要儲存嗎？",
+    engineModelRow: "權重（{0}）", engineConfigRow: "設定檔（{0}）", engineChangeFile: "更換…",
+    commandFileMissing: "命令列裡找不到這個參數，沒有更換。", commandFileUnquotable: "所選路徑同時含有單引號和雙引號，命令列寫不進去，沒有更換。請改選其他資料夾裡的檔案。",
   },
   EnUs: {
     engineCopy: "Duplicate", engineCopyName: "{0} copy", engineSelected: "Selected engine: {0}", engineSelectedNone: "Selected engine",
@@ -39,6 +44,8 @@ registerProduct({
     engineRemote: "Remote", engineSsh: "Remote engine (SSH)", engineSshSub: "Runs the engine on another computer over SSH",
     engineStartup: "When the app starts", engineStartupSub: "Saved as soon as you choose, without {0}",
     engineListUnsaved: "“{0}” has unsaved changes", engineListDiscard: "Discard changes", engineListSave: "Save changes", engineListClosePrompt: "“{0}” has unsaved changes. Save them before closing?",
+    engineModelRow: "Weights ({0})", engineConfigRow: "Config ({0})", engineChangeFile: "Change…",
+    commandFileMissing: "The command doesn't have this option anymore. Nothing was changed.", commandFileUnquotable: "The chosen path has both single and double quotes, which the command can't hold. Nothing was changed; choose a file in another folder.",
   },
   JaJp: {
     engineCopy: "複製", engineCopyName: "{0} のコピー", engineSelected: "選択中のエンジン：{0}", engineSelectedNone: "選択中のエンジン",
@@ -46,6 +53,8 @@ registerProduct({
     engineRemote: "リモート", engineSsh: "リモートエンジン（SSH）", engineSshSub: "SSH で別のコンピューター上のエンジンを動かします",
     engineStartup: "アプリの起動時", engineStartupSub: "選ぶとすぐに保存されます（「{0}」は不要）",
     engineListUnsaved: "「{0}」に未保存の変更があります", engineListDiscard: "変更を破棄", engineListSave: "変更を保存", engineListClosePrompt: "「{0}」に未保存の変更があります。閉じる前に保存しますか？",
+    engineModelRow: "ウェイト（{0}）", engineConfigRow: "設定ファイル（{0}）", engineChangeFile: "変更…",
+    commandFileMissing: "コマンドにこのオプションが見つからないため、変更していません。", commandFileUnquotable: "選んだパスにシングルクォートとダブルクォートの両方が含まれていて、コマンドに書き込めません。変更していません。別のフォルダーのファイルを選んでください。",
   },
   KoKr: {
     engineCopy: "복제", engineCopyName: "{0} 사본", engineSelected: "선택한 엔진: {0}", engineSelectedNone: "선택한 엔진",
@@ -53,6 +62,8 @@ registerProduct({
     engineRemote: "원격", engineSsh: "원격 엔진(SSH)", engineSshSub: "SSH로 다른 컴퓨터에서 엔진을 실행합니다",
     engineStartup: "앱을 시작할 때", engineStartupSub: "선택하면 바로 저장됩니다(「{0}」 불필요)",
     engineListUnsaved: "「{0}」에 저장하지 않은 변경 사항이 있습니다", engineListDiscard: "변경 취소", engineListSave: "변경 사항 저장", engineListClosePrompt: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 닫기 전에 저장할까요?",
+    engineModelRow: "가중치({0})", engineConfigRow: "설정 파일({0})", engineChangeFile: "변경…",
+    commandFileMissing: "명령어에서 이 옵션을 찾을 수 없어 변경하지 않았습니다.", commandFileUnquotable: "선택한 경로에 작은따옴표와 큰따옴표가 모두 있어 명령어에 넣을 수 없습니다. 변경하지 않았습니다. 다른 폴더의 파일을 선택하세요.",
   },
   ThTh: {
     engineCopy: "ทำสำเนา", engineCopyName: "{0} (สำเนา)", engineSelected: "เอนจินที่เลือก: {0}", engineSelectedNone: "เอนจินที่เลือก",
@@ -60,6 +71,8 @@ registerProduct({
     engineRemote: "ระยะไกล", engineSsh: "เอนจินระยะไกล (SSH)", engineSshSub: "เรียกใช้เอนจินบนคอมพิวเตอร์อีกเครื่องผ่าน SSH",
     engineStartup: "เมื่อเปิดโปรแกรม", engineStartupSub: "บันทึกทันทีที่เลือก ไม่ต้องกด “{0}”",
     engineListUnsaved: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก", engineListDiscard: "ละทิ้งการเปลี่ยนแปลง", engineListSave: "บันทึกการเปลี่ยนแปลง", engineListClosePrompt: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก บันทึกก่อนปิดหรือไม่",
+    engineModelRow: "โมเดล ({0})", engineConfigRow: "ไฟล์กำหนดค่า ({0})", engineChangeFile: "เปลี่ยน…",
+    commandFileMissing: "ไม่พบตัวเลือกนี้ในคำสั่ง จึงไม่ได้เปลี่ยนแปลง", commandFileUnquotable: "พาธที่เลือกมีทั้งอัญประกาศเดี่ยวและอัญประกาศคู่ ซึ่งใส่ในคำสั่งไม่ได้ จึงไม่ได้เปลี่ยนแปลง โปรดเลือกไฟล์จากโฟลเดอร์อื่น",
   },
 });
 
@@ -140,7 +153,7 @@ export function engineListCard(): SetupCard {
     const entryId = engines[selected]?.id; scanBusy = true; updatePolicy();
     try {
       const scanned = await scanEngine();
-      if (scanned !== null && engines[selected]?.id === entryId) { command.value = scanned; updatePolicy(); changed(); }
+      if (scanned !== null && engines[selected]?.id === entryId) { command.value = scanned; updatePolicy(); void refreshFiles(); changed(); }
     } finally { scanBusy = false; updatePolicy(); }
   });
   scan.dataset.key = "engine.scan";
@@ -157,6 +170,53 @@ export function engineListCard(): SetupCard {
   const commandActions = document.createElement("span"); commandActions.className = "engine-list-command-actions"; commandActions.append(scan, gtp);
   commandRow.classList.add("engine-list-wide");
   commandRow.append(command, commandActions);
+  // 权重 and 配置: a local KataGo entry's -model and -config as the core reads the command, each
+  // with 更换…, whose file replaces only that option's value. A row shows while the command names
+  // its file once; a remote or other engine shows neither.
+  const fileRows = ([["Model", "model", "engineModelRow"], ["Config", "config", "engineConfigRow"]] as const).map(([file, key, label]) => {
+    const title = document.createElement("span");
+    const path = document.createElement("span"); path.className = "engine-list-file"; path.dataset.key = `engine.${key}.path`;
+    const change = button(product("engineChangeFile"), () => void replaceFile(file));
+    change.dataset.key = `engine.${key}.change`;
+    const fileRow = row(fields, title, "", path, change);
+    fileRow.dataset.key = `engine.${key}`; fileRow.hidden = true;
+    // Both buttons read 更换…: each also takes its row's name.
+    change.id = `engine-${key}-change`;
+    change.setAttribute("aria-labelledby", `${change.id} ${fileRow.querySelector(".ds-row-title")!.id}`);
+    return { file, key, label, row: fileRow, title, path, change, named: null as NamedFile | null };
+  });
+  /** Whether a 更换… chooser is open: the command is read-only meanwhile, so the line that comes
+   *  back replaces the line it was chosen for. */
+  let choosing = false;
+  let filesAsked = 0;
+  /** The rows follow the draft's command and its 远程 switch (the core answers; the latest ask wins). */
+  const refreshFiles = async () => {
+    const asked = ++filesAsked;
+    const entry = engines[selected];
+    const files = entry ? await engineCommandFiles({ ...entry, command: command.value, ssh: remoteEngine.checked ? remote.read() : undefined }).catch(() => null) : null;
+    if (asked !== filesAsked) return;
+    for (const item of fileRows) {
+      item.named = (item.file === "Model" ? files?.model : files?.config) ?? null;
+      item.row.hidden = !item.named;
+      item.title.textContent = item.named ? product(item.label, item.named.option) : "";
+      item.path.textContent = item.path.title = item.named?.path ?? "";
+      item.change.disabled = choosing;
+    }
+  };
+  /** 更换…: the chooser for the draft command's `file`; the line it gives back is the draft's. */
+  const replaceFile = async (file: CommandFile) => {
+    const entryId = engines[selected]?.id;
+    if (entryId === undefined || choosing) return;
+    choosing = true; command.readOnly = true;
+    for (const item of fileRows) item.change.disabled = true;
+    try {
+      const result = await run({ type: "Tuning", op: { type: "ReplaceCommandFile", command: command.value, file, text: scanChooserText() } });
+      if (result?.type === "Tuning" && result.result.type === "Scanned" && engines[selected]?.id === entryId) { command.value = result.result.command; updatePolicy(); changed(); }
+    } finally {
+      choosing = false; command.readOnly = false;
+      void refreshFiles();
+    }
+  };
   const initial = input("");
   initial.placeholder = t("MoreEngines.initialCommandHint"); initial.dataset.key = "engine.initialCommand";
   // 初始命令 too: its hint names the separator in full.
@@ -203,7 +263,7 @@ export function engineListCard(): SetupCard {
   const remoteEngine = switchRow(fields, product("engineSsh"), product("engineSshSub"), false, aboutRemoteButton()).input;
   remoteEngine.dataset.key = "engine.remoteEngine";
   const remote = new RemoteFields(fields, "engine.remote");
-  remoteEngine.addEventListener("change", () => { remote.setShown(remoteEngine.checked); updatePolicy(); });
+  remoteEngine.addEventListener("change", () => { remote.setShown(remoteEngine.checked); updatePolicy(); void refreshFiles(); });
 
   // ---- 程序启动时: 自动加载, saved once chosen
   groupTitle(fields, product("engineStartup"));
@@ -242,6 +302,7 @@ export function engineListCard(): SetupCard {
     scan.disabled = !entry || scanBusy; gtp.disabled = !entry || gtpBusy;
   };
   command.addEventListener("input", updatePolicy);
+  command.addEventListener("input", () => void refreshFiles());
 
   /** The draft: the selected entry with the fields' values; the fields this page does not edit
    *  (resource ownership, thread policy, GTP configuration) stay. */
@@ -299,6 +360,7 @@ export function engineListCard(): SetupCard {
     preload.input.checked = entry?.preload ?? false; defaultEngine.input.checked = entry?.isDefault ?? false;
     remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh);
     updatePolicy();
+    void refreshFiles();
     renderTable();
     changed();
   };
@@ -451,6 +513,9 @@ export function engineListCard(): SetupCard {
         width: entry.width, height: entry.height, komi: entry.komi, isDefault: entry.isDefault, ssh: entry.ssh ?? null,
       })),
       draft: { name: name.value, command: command.value },
+      // 权重 / 配置 rows: what each shows, null while hidden.
+      files: Object.fromEntries(fileRows.map((item) => [item.key, item.row.hidden ? null : { title: item.title.textContent, path: item.path.textContent, enabled: !item.change.disabled }])),
+      choosing,
       nameFocused: document.activeElement === name,
       nameSelected: document.activeElement === name ? name.value.slice(name.selectionStart ?? 0, name.selectionEnd ?? 0) : null,
       // The window's page area (client coordinates) and whether it scrolls sideways.

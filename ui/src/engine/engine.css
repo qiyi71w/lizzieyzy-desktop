@@ -309,6 +309,24 @@
   justify-content: flex-end;
   gap: 8px;
 }
+/* 权重 / 配置: the path, then 更换… at the row's end, as the row's other values. A path too long
+   for the row's end takes the line under the name (DESIGN.md: long content takes the whole line)
+   and wraps there, whole; where even that leaves it under 14 characters (a small window), 更换…
+   goes under it, at the end. */
+.engine-list .ds-row-control:has(> .engine-list-file) {
+  flex: 1 1 calc(var(--ds-size) * 20);
+}
+.engine-list-file {
+  flex: 1 1 calc(var(--ds-size) * 14);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
+  user-select: text;
+}
+.engine-list-file + button {
+  flex: none;
+}
 .engine-list :is(.ds-row-control, .ds-row-fields) > input:is([type="text"], [type="password"]):not([inputmode]) {
   width: min(calc(var(--ds-size) * 18), 100%);
 }

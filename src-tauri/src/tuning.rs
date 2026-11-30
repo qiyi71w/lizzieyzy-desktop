@@ -3,6 +3,7 @@ use crate::State;
 use lizzie_core::api::{ApiError, CommandResult, ErrorKind, ScanChooserText, TuningCommand, TuningResult};
 use lizzie_core::engine::{
     benchmark::{self, BenchmarkJob, Observation},
+    command_line::{self, CommandFile, ReplaceError},
     gtp::LaunchSpec,
     gtp_config, tuning,
 };
@@ -266,6 +267,14 @@ fn picked(builder: FileDialogBuilder<Wry>) -> Option<String> {
         .and_then(|p| p.into_path().ok())
         .map(|p| p.to_string_lossy().into_owned())
 }
+/// The filter of KataGo weight choosers.
+fn weight_filter(builder: FileDialogBuilder<Wry>) -> FileDialogBuilder<Wry> {
+    builder.add_filter("*.bin.gz / *.txt.gz", &["gz"])
+}
+/// The filter of KataGo config choosers.
+fn config_filter(builder: FileDialogBuilder<Wry>) -> FileDialogBuilder<Wry> {
+    builder.add_filter("*.cfg", &["cfg"])
+}
 /// Scan's executable chooser (GetEngineLine): on Windows programs (*.exe, *.bat) first and every
 /// file second; elsewhere programs have no extension, so every file.
 fn executable(app: &AppHandle, owner: Option<&Window>, text: &ScanChooserText) -> Option<String> {
@@ -477,11 +486,11 @@ pub async fn dispatch(
             let command = match engine_type.as_str() {
                 "KataGo" => {
                     let weight = chooser(&app, owner).set_title(&text.weight);
-                    let Some(model) = picked(weight.add_filter("*.bin.gz / *.txt.gz", &["gz"])) else {
+                    let Some(model) = picked(weight_filter(weight)) else {
                         return result(TuningResult::Cancelled);
                     };
                     let config = chooser(&app, owner).set_title(&text.config);
-                    let Some(config) = picked(config.add_filter("*.cfg", &["cfg"])) else {
+                    let Some(config) = picked(config_filter(config)) else {
                         return result(TuningResult::Cancelled);
                     };
                     if analysis {
@@ -505,6 +514,39 @@ pub async fn dispatch(
                 "ikatago" => return Err(api_error("ikatago requires platform and account selection")),
                 _ => q(&exe),
             };
+            result(TuningResult::Scanned { command })
+        })
+        .await
+        .map_err(|e| api_error(e.to_string()))?,
+        TuningCommand::ReplaceCommandFile { command, file, text } => tauri::async_runtime::spawn_blocking(move || {
+            let owner = owner.as_ref();
+            let current =
+                command_line::named_file(&command, file).ok_or_else(|| api_error("product.commandFileMissing"))?;
+            // The weights and config open where the current file is, when that folder exists.
+            let folder = std::path::Path::new(&current.path)
+                .parent()
+                .filter(|d| d.is_absolute() && d.is_dir());
+            let start = |title: &str| {
+                let builder = chooser(&app, owner).set_title(title);
+                match folder {
+                    Some(folder) => builder.set_directory(folder),
+                    None => builder,
+                }
+            };
+            let path = match file {
+                CommandFile::Program => executable(&app, owner, &text),
+                CommandFile::Model => picked(weight_filter(start(&text.weight))),
+                CommandFile::Config => picked(config_filter(start(&text.config))),
+            };
+            let Some(path) = path else {
+                return result(TuningResult::Cancelled);
+            };
+            let command = command_line::replace_file(&command, file, &path).map_err(|e| {
+                api_error(match e {
+                    ReplaceError::NotFound => "product.commandFileMissing",
+                    ReplaceError::Unrepresentable => "product.commandFileUnquotable",
+                })
+            })?;
             result(TuningResult::Scanned { command })
         })
         .await

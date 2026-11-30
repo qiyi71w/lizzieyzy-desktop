@@ -473,7 +473,15 @@ importing the matching LizzieYzy Next settings.
   then 置顶, 上移5, 上移 and 下移, 下移5, 置底; below it the selected engine's fields in the groups
   所选引擎, 棋盘 and 远程, then 程序启动时. 复制 puts an identical entry right below the selected
   one, named "<name> 副本" (in the interface language) with the name ready to edit; it does not
-  take the default mark. The catalog operations and the start-up choice (the default engine, the
+  take the default mark. For a KataGo engine that runs on this computer, two rows under the
+  command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
+  config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
+  whose file chooser opens in the current file's folder and replaces only that option's value in
+  the command (quoted when the path needs it; spelling, `-option=value` form and every other part
+  of the command stay as written). A row is absent when the command does not name its file
+  exactly once, and both are absent for remote, 远程算力 and non-KataGo engines. A path holding
+  both `'` and `"` cannot be written in a command and is refused; the change is part of the
+  draft below. The catalog operations and the start-up choice (the default engine, the
   last one, none, or chosen from the list) are saved at once; the selected engine's fields are a
   draft: the window's footer says it has unsaved changes and offers 放弃修改 and 保存修改. Choosing
   another engine or a catalog operation asks to save or drop the draft first, as Java does;

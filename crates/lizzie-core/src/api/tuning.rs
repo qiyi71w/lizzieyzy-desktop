@@ -1,4 +1,5 @@
 //! Engine performance operations. Engine ids are saved profile ids, never list indices.
+use crate::engine::command_line::CommandFile;
 use crate::engine::tuning::{GtpConfiguration, ThreadPolicy, ThreadSource};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,6 +47,16 @@ pub enum TuningCommand {
         password: String,
         text: ScanChooserText,
     },
+    /// 引擎列表 更换…: the chooser for `file` of the uncommitted command line `command` (the weights
+    /// and config start in the current file's folder); the line with only that file's value
+    /// replaced comes back as `Scanned`. Refused with `product.commandFileMissing` when the line
+    /// does not name `file` exactly once, `product.commandFileUnquotable` when the chosen path
+    /// cannot be written in it.
+    ReplaceCommandFile {
+        command: String,
+        file: CommandFile,
+        text: ScanChooserText,
+    },
 }
 /// The interface-language text of Scan's native choosers (the shell has no interface text).
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
@@ -76,7 +87,7 @@ pub enum TuningResult {
         #[ts(type = "Record<string, unknown> | null")]
         schema: Option<Value>,
     },
-    /// A Scan command to place in the uncommitted MoreEngines form.
+    /// A command line to place in the uncommitted 引擎列表 form (Scan, ReplaceCommandFile).
     Scanned { command: String },
     /// Verified report, not yet applied. Contains scene, alternating runs, baseline/candidate parameters and fingerprint.
     MeasuredReview {

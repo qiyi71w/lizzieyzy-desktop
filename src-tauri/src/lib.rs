@@ -1635,6 +1635,15 @@ fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64, picked:
     state.workbench.lock().unwrap().rule_set_of(&rules, komi, picked.as_deref()).map(str::to_string)
 }
 
+/// 引擎列表: the weights and config a (possibly unsaved) entry names when it is a local KataGo
+/// engine (`command_line::local_katago_files`). Reads nothing else.
+#[tauri::command]
+fn engine_command_files(
+    profile: lizzie_core::engine::profile::EngineProfile,
+) -> Option<lizzie_core::engine::command_line::KataGoFiles> {
+    lizzie_core::engine::command_line::local_katago_files(&profile)
+}
+
 /// The system engines start on, for the packaged engines' minimum macOS. Acceptance builds can
 /// stand in another one with `LIZZIEYZY_TAURI_HOST_SYSTEM` (`macos 12.7.6`): the refusal on too
 /// old a Mac cannot be reached on the machines acceptance runs on.
@@ -2683,6 +2692,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
+        engine_command_files,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,
@@ -2753,6 +2763,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
+        engine_command_files,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,
