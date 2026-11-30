@@ -17,6 +17,7 @@ import { performanceCard } from "./performance";
 import { action, javaFormat, node, resourceText, row, size } from "./setupText";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
+import { engineListCard } from "../engine/catalog";
 
 let resources: ResourcesView | null = null;
 let officialWeights: OfficialWeightView[] | null = null;
@@ -30,6 +31,8 @@ export function resourceView(): ResourcesView | null { return resources ?? state
 export function officialWeightRows(): OfficialWeightView[] { return officialWeights ?? state.view?.official_weights ?? []; }
 export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting; }
 export function setupStatus(text: string): void { footerStatus = text; refreshWindow?.(); }
+/** A page's own footer state changed (引擎列表's draft). */
+export function refreshEngineSettings(): void { refreshWindow?.(); }
 /** Rust task phases; the downloaded item is a catalog/asset identifier and stays as is. */
 function phaseText(phase: string): string {
   switch (phase) {
@@ -189,6 +192,7 @@ registerProduct({
  *  key is then a page the opener takes. */
 const NAV = [
   { group: "engines", page: "overview", title: () => t("AutoSetup.navOverview"), card: overviewCard },
+  { group: "engines", page: "engines", title: () => t("AutoSetup.navEngineList"), card: engineListCard },
   { group: "resources", page: "packages", title: () => t("AutoSetup.navPackages"), card: packagesCard },
   { group: "resources", page: "weights", title: () => t("AutoSetup.navWeights"), card: weightsCard },
   { group: "resources", page: "acceleration", title: () => t("AutoSetup.navAcceleration"), card: accelerationCard },
@@ -201,14 +205,15 @@ export type EngineSettingsPage = (typeof NAV)[number]["page"];
 
 /** Opens the 引擎设置 window at `page`, or brings the open one forward and shows `page` there (not
  *  while a task runs, which holds the navigation, except for 远程算力); `ctx.packageId` brings that
- *  package's row into view on the packages page. */
+ *  package's row into view on the packages page, `ctx.engineId` selects that entry on the engine
+ *  list. */
 export async function openEngineSettings(page: EngineSettingsPage = "overview", ctx: SetupContext = {}): Promise<void> {
   if (windowInstance) { windowInstance.focus(page, ctx); return; }
   const previous = document.activeElement as HTMLElement | null;
   const title = product("engineSettingsTitle");
   const frame = node("section", "", "auto-setup-window"); frame.dataset.key = "auto-setup"; frame.tabIndex = -1;
   frame.setAttribute("role", "dialog"); frame.setAttribute("aria-modal", "false"); frame.setAttribute("aria-label", title);
-  const heading = node("header", "", "modal-title setup-title"); heading.append(node("h2", title), closeBox(() => close()));
+  const heading = node("header", "", "modal-title setup-title"); heading.append(node("h2", title), closeBox(() => void close()));
   const layout = node("div", "", "setup-layout"), nav = node("nav", "", "setup-nav"), content = node("fieldset", "", "setup-content");
   nav.setAttribute("aria-label", t("AutoSetup.sidebarTitle"));
   const navButtons = new Map<EngineSettingsPage, HTMLButtonElement>();
@@ -221,6 +226,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     let item = cards.get(key);
     if (!item) { item = NAV.find((entry) => entry.page === key)!.card(context); cards.set(key, item); cardContexts.set(key, { ...context }); }
     content.replaceChildren(item.element);
+    placeFooter(item);
     navButtons.forEach((button, id) => { button.classList.toggle("selected", id === key); if (id === key) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current"); });
     update();
     item.reveal?.(context);
@@ -231,20 +237,40 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     navButtons.set(entry.page, button); nav.append(button);
   });
   layout.append(nav, content);
-  // The window's foot: the task in progress over the status line and the buttons. Every action
-  // takes effect at once, so 关闭 (and the close box, and Escape) is its only ending button;
+  // The window's foot: the task in progress over the status line and the buttons. The pages'
+  // actions take effect at once, so 关闭 (and the close box, and Escape) ends the window; a page
+  // with a draft (引擎列表) adds its status and the buttons that save or drop it while it shows.
   // 停止 ends a task, not the window.
   const foot = node("div", "", "setup-footer");
-  const progressTitle = node("strong", t("AutoSetup.progressTitle")), progress = node("progress"), progressStatus = node("span", "", "setup-progress-status"), status = node("span", "", "setup-footer-status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
+  const progressTitle = node("strong", t("AutoSetup.progressTitle")), progress = node("progress"), progressStatus = node("span", "", "setup-progress-status"), status = node("span", "", "setup-footer-status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.dataset.key = "setup.status";
   const progressBox = node("div", "", "setup-progress"); progressBox.append(progressTitle, progressStatus, progress);
   const stop = action("setup.stop", t("AutoSetup.stopDownload"), async () => {
     const task = resourceView()?.task;
     if (task?.cancellable) await resourceCommand({ type: "CancelTask", task: task.id });
     else if (tuning?.task) await run({ type: "Tuning", op: { type: "StopBenchmark" } });
   });
-  const close = () => { for (const c of cards.values()) c.dispose?.(); frame.remove(); refreshWindow = null; windowInstance = null; previous?.focus(); };
+  // A page's unsaved changes are shown and asked about first; keeping them keeps the window.
+  let closing = false;
+  const close = async () => {
+    if (closing) return;
+    closing = true;
+    try {
+      for (const [key, card] of cards) {
+        if (!card.unsaved?.()) continue;
+        if (key !== active) show(key);
+        if (!(await card.settle!())) return;
+      }
+      for (const c of cards.values()) c.dispose?.();
+      frame.remove(); refreshWindow = null; windowInstance = null; previous?.focus();
+    } finally { closing = false; }
+  };
+  const closeButton = action("setup.close", t("AutoSetup.close"), close);
   foot.append(progressBox);
-  footer(foot, { start: [stop, status], cancel: action("setup.close", t("AutoSetup.close"), close) });
+  let footRow: HTMLElement | null = null;
+  function placeFooter(item: SetupCard) {
+    footRow?.remove();
+    footRow = footer(foot, { start: [stop, status], primary: item.footer?.primary, others: item.footer?.others, cancel: closeButton });
+  }
   frame.append(heading, layout, foot);
   function update() {
     const view = state.view; if (view) cards.get(active)?.update(view);
@@ -267,9 +293,14 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     if (task?.total) { progress.max = Number(task.total); progress.value = Number(task.bytes); }
     else if (benchmark) { progress.max = 1000; progress.value = benchmark.permille; }
     else progress.removeAttribute("value");
-    status.textContent = footerStatus;
+    status.textContent = cards.get(active)?.footer?.status() || footerStatus;
   }
-  frame.addEventListener("keydown", (event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); close(); } });
+  // The window keeps its keys from the workbench; Alt+X, the engine list's own key, shows it here.
+  frame.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") { event.preventDefault(); void close(); }
+    else if (event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === "x") { event.preventDefault(); windowInstance?.focus("engines", {}); }
+  });
   frame.addEventListener("pointerdown", (event) => event.stopPropagation());
   refreshWindow = update;
   windowInstance = { focus(key, nextContext) { frame.focus(); if (!setupBusy() || key === "remote") show(key, nextContext); } };
