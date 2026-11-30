@@ -240,6 +240,9 @@ pub struct Workbench {
     /// Set by "重置界面位置": the persist file stays deleted until the next start, except for
     /// what Java imports write over the defaults meanwhile; this is the file's content.
     persist_reset: Option<Persisted>,
+    /// GTP 控制台's latest normal (not maximized) bounds this session, written when it is hidden
+    /// or at exit ([`Workbench::record_gtp_console`]).
+    gtp_console_normal: Option<crate::settings::WindowPlacement>,
     active_language: Language,
     system_locale: Option<String>,
     active_frame_font_size: i32,
@@ -459,6 +462,7 @@ impl Workbench {
             config,
             persisted,
             persist_reset: None,
+            gtp_console_normal: None,
             active_language,
             active_frame_font_size,
             appearance_theme,
