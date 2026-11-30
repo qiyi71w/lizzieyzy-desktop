@@ -4678,6 +4678,11 @@ verification: EngineValidation | null,
  */
 verificationExecutable: string | null, 
 /**
+ * Each checked executable's last check (a package row shows its own); a CUDA probe that failed
+ * is in its status.
+ */
+verifications: { [key in string]: EngineValidation }, 
+/**
  * Required CUDA inference result.
  */
 cudaProbe: CudaProbeResult | null, 

@@ -597,14 +597,33 @@ impl Workbench {
             .and_then(|w| w.model_name.clone())
             .or_else(|| self.resources.weight_headers.get(path).cloned())
     }
-    /// Saved profiles' weights whose model header has not been read yet (read off-lock by the shell).
+    /// Saved profiles' weights, and the current setup's, whose model header has not been read yet
+    /// (read off-lock by the shell).
     pub fn unread_weight_headers(&self) -> Vec<String> {
-        self.tuning_view()
+        let mut unread: Vec<String> = self
+            .tuning_view()
             .profiles
             .into_iter()
             .map(|p| p.model)
+            .chain(self.resources_view().current_setup.weight)
             .filter(|m| !m.is_empty() && self.weight_model_name(m).is_none())
-            .collect()
+            .collect();
+        unread.sort_unstable();
+        unread.dedup();
+        unread
+    }
+    /// The file the weight path `path` of `command` names when the engine starts: a relative path is
+    /// opened from the working directory [`prepare_launch`](crate::engine::gtp::prepare_launch) gives
+    /// the command (the candidate root its relative files are under, or the absolute program's
+    /// folder); with none, or for an absolute path, it is as written.
+    fn launch_path(&self, command: &str, path: String) -> String {
+        if Path::new(&path).is_absolute() {
+            return path;
+        }
+        match crate::engine::gtp::prepare_launch(command, self.engines.roots()).and_then(|l| l.working_dir) {
+            Some(dir) => dir.join(&path).to_string_lossy().into_owned(),
+            None => path,
+        }
     }
     pub fn record_weight_headers(&mut self, headers: BTreeMap<String, String>) {
         self.resources.weight_headers.extend(headers);
@@ -756,6 +775,8 @@ impl Workbench {
                 }
                 i += 1;
             }
+            // The file the engine opens; the command keeps the path as written.
+            let weight = weight.map(|w| self.launch_path(&p.command, w));
             let model_name = weight.as_deref().and_then(|w| self.weight_model_name(w));
             v.current_setup = ResourceSetupView {
                 profile_id: Some(p.id.clone()),
@@ -794,6 +815,7 @@ impl Workbench {
                 })
             })
             .collect();
+        v.verifications = self.resources.verified.clone();
         v
     }
     /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
@@ -891,7 +913,10 @@ struct OfficialKey {
     header: Option<String>,
     cards: Vec<String>,
 }
-/// Reads user-selected paths outside the workbench lock before pure profile planning.
+/// Reads user-selected paths outside the workbench lock before pure profile planning. `version`
+/// is the chosen executable's (None when it has not been checked; planning then refuses a setup
+/// that runs it). 使用此权重 on a profile keeps that profile's program, so only the weight must be
+/// there.
 pub fn prepare_resource_setup(
     engine: ResourceEngineChoice,
     weight: String,
@@ -901,13 +926,9 @@ pub fn prepare_resource_setup(
     let executable = PathBuf::from(&engine.executable);
     let config = PathBuf::from(&engine.config);
     let weight = PathBuf::from(weight);
-    if !executable.is_file() || !config.is_file() || !weight.is_file() {
+    let keeps_program = scope == r::SetupScope::Weight && engine.update_profile_id.is_some();
+    if !weight.is_file() || !keeps_program && (!executable.is_file() || !config.is_file()) {
         return Err(r::ResourceError::Invalid("Selected setup file is missing".into()));
-    }
-    if version.is_none() {
-        return Err(r::ResourceError::Invalid(
-            "Verify the selected executable before planning setup".into(),
-        ));
     }
     let model_name = r::read_weight_model_name(&weight);
     let model_display_name = model_name
@@ -1179,7 +1200,7 @@ pub fn run_resource_job(
             )?.to_string_lossy().into_owned());
         }
         ResourceCommand::Verify { target, weight } => {
-            verify_target(job, probe, target, weight.as_deref(), &mut out);
+            verify_target(job, probe, target, weight.as_deref(), false, &mut out);
         }
         ResourceCommand::ChooseLocalEngine { choice } => {
             let engine = ResourceEngineChoice {
@@ -1199,7 +1220,7 @@ pub fn run_resource_job(
                 .weight
                 .clone()
                 .ok_or_else(|| r::ResourceError::Invalid("Weight selection missing".into()))?;
-            verify_target(job, probe, &engine, Some(&weight), &mut out);
+            verify_target(job, probe, &engine, Some(&weight), false, &mut out);
             out.chosen = Some((engine, weight));
         }
         ResourceCommand::RepairAnalysisConfig => {
@@ -1238,7 +1259,8 @@ pub fn run_resource_job(
             backend: package.receipt.experimental_backend,
             update_profile_id: None,
         };
-        verify_target(job, probe, &target, weight.as_deref(), &mut out);
+        // A reinstalled package the foreground engine runs is new files: they are started too.
+        verify_target(job, probe, &target, weight.as_deref(), true, &mut out);
     }
     out.quick_model = quick_model;
     out.human_sl_model = human_sl_model;
@@ -1262,11 +1284,14 @@ pub fn run_resource_job(
     out.runtime_present = job.store.runtime_dir().is_dir();
     Ok(out)
 }
+/// `installed`: the target's files were just installed, so the running engine (started from the
+/// files before) says nothing about them.
 fn verify_target(
     job: &ResourceJob,
     probe: &dyn r::Probe,
     target: &ResourceEngineChoice,
     weight: Option<&str>,
+    installed: bool,
     out: &mut ResourceCompletion,
 ) {
     let backend = job
@@ -1278,7 +1303,7 @@ fn verify_target(
     let active = job
         .active_executable
         .as_ref()
-        .filter(|(exe, _)| exe == &target.executable);
+        .filter(|(exe, _)| !installed && exe == &target.executable);
     // Java validates through `configureBundledProcessBuilder`, whose macOS refusal escaped the
     // check and left it unanswered; here the refusal is the check's answer.
     let refusal = active

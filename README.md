@@ -477,9 +477,11 @@ importing the matching LizzieYzy Next settings.
   command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
   config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
   whose file chooser opens in the current file's folder and replaces only that option's value in
-  the command (quoted when the path needs it; spelling, `-option=value` form and every other part
-  of the command stay as written). A row is absent when the command does not name its file
-  exactly once, and both are absent for remote, 远程算力 and non-KataGo engines. A path holding
+  the command (quoted when the path needs it; spelling, form and every other part of the command
+  stay as written: in the `-option=value` form only what follows the `=` changes, unless that `=`
+  is inside quotes, when the whole token is written again). A row is absent when the command does
+  not name its file exactly once (an option followed directly by another option names none and
+  still counts), and both are absent for remote, 远程算力 and non-KataGo engines. A path holding
   both `'` and `"` cannot be written in a command and is refused; the change is part of the
   draft below. The catalog operations and the start-up choice (the default engine, the
   last one, none, or chosen from the list) are saved at once; the selected engine's fields are a
@@ -2427,7 +2429,7 @@ importing the matching LizzieYzy Next settings.
   each named by the hardware it is for (for example "CPU (processors with AVX2)", "ROCm gfx110X
   (AMD RX 7000 series)", "DirectML (any DirectX 12 GPU)"), with its package id, KataGo version and
   size beneath; 详情 shows its source, license, runtime needs, capability, the recommendation's
-  reasons and, once installed, where it is and the result of its start-up check. A row's state is
+  reasons and, once installed, where it is and the result of its own last start-up check. A row's state is
   正在使用, 已安装 or 正在下载, and its one action follows from it: 下载 when it is not installed,
   使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
   OpenVINO row chooses between running on the Intel GPU or NPU. The window's foot shows the running
@@ -2452,20 +2454,27 @@ importing the matching LizzieYzy Next settings.
   chosen. Every downloaded or imported package is started right after installing for
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
   inference probe); the window's foot reports the install with the check's result, and a package
-  that does not start stays installed with the failure on its row. There is no separate 验证
+  that does not start stays installed with the failure on its row, which stays after other packages
+  are checked. Reinstalling the package the running engine uses starts the newly installed files
+  for the check (the running engine is not switched). There is no separate 验证
   button. "使用此配置…" checks an installed package first when it has not been checked since it was
   installed. It and 使用此权重 (权重管理) open 确认引擎配置, where 应用设置 is the main button
   (Enter) and 取消 (Esc) changes nothing: choose the weight and either 新增托管引擎配置 or a profile
-  to update. The list holds the profiles this dialog created (by ownership, even after their
-  command was edited) and local KataGo profiles whose command names one `-model`; remote (SSH,
-  远程算力, `ssh …`) engines, other engines and KataGo commands without `-model` are not listed. An
+  to update. The list holds the profiles this dialog created (by ownership, even after their files
+  were changed, while the command is still a KataGo on this computer) and local KataGo profiles
+  whose command names one `-model`; remote (SSH, 远程算力, `ssh …`) engines and other programs
+  (a profile this dialog created included, once its command became one) and KataGo commands
+  without `-model` are not listed. An
   update keeps the profile's name and other fields and changes its command only: 使用此权重
   replaces the `-model` value; 使用此配置… regenerates a managed profile's command and, in a
   profile you wrote, replaces the program, `-model` and `-config` values, leaving every other
-  argument as written (same quoting rules as 更换…). The next step shows the name and the command
+  argument as written (same quoting rules as 更换…). 使用此权重 is available for any weight on this
+  computer whatever the engine in use is: the profile chosen in the dialog decides, by its own
+  KataGo version. The next step shows the name and the command
   before and after, the changed part marked, and saves only after confirming; a value the command
-  does not name exactly once, a path holding both quote kinds, or a Transformer weight for a
-  profile whose KataGo version is not known yet (start that engine once) refuses the change with
+  does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
+  whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or a
+  new profile (or 使用此配置…) with an engine not checked yet refuses the change with the reason and
   nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`, the placeholder
   shown. 英伟达显卡提速组件 is about NVIDIA only: on Windows 检查英伟达整合包
   (CUDA／cuDNN) downloads the missing CUDA 12.8 / cuDNN 9 runtime, and 修复 TensorRT reinstalls the
@@ -2475,10 +2484,12 @@ importing the matching LizzieYzy Next settings.
   digest and size from its API); a window open or 刷新 starts one load, and none while one is
   running. The official table is that list in katagotraining's order, with Elo, release date and
   the 「官网最强」「最新」 markers; the recommendation cards stay as quick choices and their weights
-  are not repeated as table rows. A failed load shows the reason above the table (the cards and a
-  previously loaded list stay). 「已下载」 and 「使用中」 follow the model's identity: a digest when
-  both sides have one, else a model header naming one katagotraining network, else the file name
-  (Transformer headers name only the architecture), so the weight in use counts wherever it is.
+  are not repeated as table rows. A failed load shows the
+  reason above the table (the cards and a previously loaded list stay). 「已下载」 and 「使用中」
+  follow the model's identity: a digest when both sides have one, else a model header naming one
+  katagotraining network, else the file name (Transformer headers name only the architecture), so
+  the weight in use counts wherever it is; a relative `-model` is the file the engine opens from
+  where it starts (the command keeps it as written).
   Official models are named by family and purpose (for example 10B · 速度均衡 and 10B · 轻量快速).
   Selected-move focus is not supported by these releases.
   Network access follows Settings > 网络代理 (direct by default, system, or a manual HTTP proxy).

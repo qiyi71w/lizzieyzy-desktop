@@ -8,7 +8,7 @@ use lizzie_core::{
     },
     resources as r,
     settings::{NetworkSettings, ProxyMode, Storage},
-    workbench::{fetch_remote_weights, run_resource_job, ResourceJob, Workbench},
+    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, Workbench},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -95,16 +95,20 @@ fn archive() -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 fn package_job(wb: &mut Workbench, bytes: &[u8]) -> ResourceJob {
+    package_job_for(wb, "linux-cpu", bytes)
+}
+/// The download of package `asset`, its catalog entry describing `bytes` (an [`archive`]).
+fn package_job_for(wb: &mut Workbench, asset: &str, bytes: &[u8]) -> ResourceJob {
     let mut job = wb
         .begin_resource_task(ResourceCommand::Download {
             item: ResourceItem::Package {
-                asset: "linux-cpu".into(),
+                asset: asset.into(),
                 confirmed: true,
                 backend: None,
             },
         })
         .unwrap();
-    let a = job.catalog.assets.get_mut("linux-cpu").unwrap();
+    let a = job.catalog.assets.get_mut(asset).unwrap();
     a.size_bytes = bytes.len() as u64;
     a.sha256 = digest(bytes);
     a.executable_sha256 = digest(b"fixture executable");
@@ -137,24 +141,25 @@ fn download_install_inventory_and_one_shot_outcome() {
     assert_eq!(wb.take_logs().len(), 1);
     assert!(wb.config().engine.engines.is_empty());
 }
+/// An engine that does not start: every probe fails as a missing program does.
+struct NoStart;
+impl r::Probe for NoStart {
+    fn run(&self, _: &str, _: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+        Ok(Vec::new())
+    }
+    fn env_var(&self, _: &str) -> Option<String> {
+        None
+    }
+}
 /// An engine that does not start stays installed; the outcome says the check failed.
 #[test]
 fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
-    struct NoStart;
-    impl r::Probe for NoStart {
-        fn run(&self, _: &str, _: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
-            Err(io::ErrorKind::NotFound.into())
-        }
-        fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
-            Err(io::ErrorKind::NotFound.into())
-        }
-        fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
-            Ok(Vec::new())
-        }
-        fn env_var(&self, _: &str) -> Option<String> {
-            None
-        }
-    }
     let (_d, mut wb) = fixture();
     let bytes = archive();
     let job = package_job(&mut wb, &bytes);
@@ -166,6 +171,33 @@ fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
     assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
     assert_ne!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.config().engine.engines.is_empty());
+}
+/// Reinstalling the package the running engine uses checks the files just installed: the running
+/// engine says nothing about them.
+#[test]
+fn reinstalling_the_package_in_use_checks_the_new_files() {
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Fetch(bytes.clone()));
+    let executable = wb.resource_snapshot().inventory.packages[0].executable.to_string_lossy().into_owned();
+    // The foreground engine runs this package's program.
+    let reinstall = |wb: &mut Workbench, probe: &dyn r::Probe| {
+        let mut job = package_job(wb, &bytes);
+        job.active_executable = Some((executable.clone(), "1.18.2".into()));
+        let result = run_resource_job(&job, &Fetch(bytes.clone()), probe, |_, _, _| {});
+        assert!(wb.complete_resource_task(job.id, result));
+        wb.resource_snapshot()
+    };
+    let view = reinstall(&mut wb, &NoStart);
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+    assert_eq!(view.verification.unwrap().status, r::ValidationStatus::StartFailed);
+    let view = reinstall(&mut wb, &Probe);
+    assert_eq!(view.last_outcome.unwrap().message_key, "AutoSetup.packageInstalledChecked");
+    let checked = view.verification.unwrap();
+    assert_eq!((checked.status, checked.version.as_deref()), (r::ValidationStatus::Valid, Some("1.18.2")));
+    assert!(wb.config().engine.engines.is_empty(), "the check switches no engine");
 }
 #[test]
 fn integrity_failure_installs_nothing_and_stale_result_is_dropped() {
@@ -385,6 +417,149 @@ fn setup_targets_are_managed_profiles_by_ownership_and_local_katago_naming_its_w
         ]
     );
 }
+/// A managed profile whose command became another program or a remote engine is no longer one a
+/// setup may update, though it keeps its ownership marker; one whose files changed still is.
+#[test]
+fn a_managed_profile_is_a_setup_target_only_while_it_is_a_local_katago() {
+    let (d, mut wb) = fixture();
+    let (first, second) = targets(d.path(), &mut wb);
+    let mut profiles = wb.config().engine.engines.clone();
+    let managed = profiles[0].clone();
+    let copy = |id: &str, command: &str| EngineProfile {
+        id: id.into(),
+        name: id.to_uppercase(),
+        command: command.into(),
+        ..managed.clone()
+    };
+    profiles.extend([
+        copy("python", "python3 engine.py -model /w.bin.gz -config /c.cfg"),
+        copy("plink", "ssh go@host katago gtp -model /w.bin.gz -config /c.cfg"),
+        EngineProfile {
+            ssh: Some(Default::default()),
+            ..copy("sshManaged", "katago gtp -model /w.bin.gz -config /c.cfg")
+        },
+        copy("moved", "/elsewhere/katago gtp -model /moved.bin.gz -config /c.cfg"),
+    ]);
+    wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
+    let listed = wb
+        .resource_snapshot()
+        .setup_targets
+        .into_iter()
+        .map(|t| t.profile_id)
+        .collect::<Vec<_>>();
+    assert_eq!(listed, [first.as_str(), second.as_str(), "hand", "bare", "moved"]);
+    for id in ["python", "plink", "sshManaged"] {
+        for scope in [r::SetupScope::Weight, r::SetupScope::Engine] {
+            let c = choice_for(d.path(), "new.bin.gz", Some(id.into()), scope);
+            assert_eq!(refusal(wb.plan_resource_setup(c)), "AutoSetup.setupTargetGone", "{id}");
+        }
+    }
+    let id = plan(wb.plan_resource_setup(choice_for(d.path(), "new.bin.gz", Some("moved".into()), r::SetupScope::Weight)));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    assert_eq!(
+        profile(&wb, "moved").command,
+        format!("/elsewhere/katago gtp -model {} -config /c.cfg", d.path().join("new.bin.gz").display())
+    );
+}
+/// `version` answers per program: one whose path holds `116` is KataGo 1.16, any other 1.18.
+struct Versions;
+impl r::Probe for Versions {
+    fn run(&self, program: &str, args: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
+        assert_eq!(args, ["version"]);
+        let version = if program.contains("116") { "1.16.0" } else { "1.18.2" };
+        Ok(r::ProbeOutput {
+            exit_code: Some(0),
+            stdout: format!("KataGo v{version}"),
+            ..Default::default()
+        })
+    }
+    fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+        Ok(Vec::new())
+    }
+    fn env_var(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+/// 使用此权重 asks the core with the engine in use as the page's engine; the profile chosen in the
+/// confirmation decides. Its own version decides a Transformer weight, whatever the engine in use
+/// is or whether it was checked; an added profile needs its engine checked.
+#[test]
+fn using_a_weight_is_judged_by_the_chosen_profile_not_the_engine_in_use() {
+    let (d, mut wb) = fixture();
+    let file = |path: &Path| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"fixture").unwrap();
+        path.display().to_string()
+    };
+    let (old, new, unknown, config) = (
+        file(&d.path().join("katago116/katago")),
+        file(&d.path().join("katago118/katago")),
+        file(&d.path().join("unchecked/katago")),
+        file(&d.path().join("gtp.cfg")),
+    );
+    let cnn = d.path().join("w/b18.bin.gz");
+    weight_file(&cnn, B18);
+    let transformer = d.path().join("w").join(format!("{STRONGEST}.bin.gz"));
+    weight_file(&transformer, "b11c768h12nbt3tflrs-fson-silu");
+    let engine = |id: &str, program: &str, default: bool| EngineProfile {
+        id: id.into(),
+        name: id.into(),
+        command: format!("{program} gtp -model {} -config {config}", cnn.display()),
+        is_default: default,
+        ..Default::default()
+    };
+    wb.save_engine_settings(
+        vec![engine("old", &old, true), engine("new", &new, false), engine("unknown", &unknown, false)],
+        EngineStartup::Empty,
+    )
+    .unwrap();
+    let page = |executable: &str, update: Option<&str>| lizzie_core::api::ResourceEngineChoice {
+        asset_id: "local".into(),
+        executable: executable.into(),
+        config: config.clone(),
+        backend: None,
+        update_profile_id: update.map(str::to_string),
+    };
+    // What the shell does for PlanSetup: the page engine's verified version, the files read off-lock.
+    let request = |wb: &mut Workbench, executable: &str, update: Option<&str>, weight: &Path| {
+        let version = wb.resource_verified_version(executable);
+        match prepare_resource_setup(page(executable, update), weight.display().to_string(), version, r::SetupScope::Weight) {
+            Ok(choice) => wb.plan_resource_setup(choice),
+            Err(e) => panic!("{executable} {update:?}: {e}"),
+        }
+    };
+    // The engine in use has not been checked: a profile chosen in the confirmation is still updated.
+    let before = wb.config().engine.engines.clone();
+    let id = plan(request(&mut wb, &old, Some("new"), &d.path().join("w/b18.bin.gz")));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    assert_eq!(wb.config().engine.engines, before, "the same weight changes nothing");
+    assert_eq!(refusal(request(&mut wb, &old, None, &cnn)), "AutoSetup.setupEngineUnchecked");
+    for executable in [&old, &new] {
+        let job = wb
+            .begin_resource_task(ResourceCommand::Verify {
+                target: page(executable, None),
+                weight: None,
+            })
+            .unwrap();
+        let result = run_resource_job(&job, &Fetch(Vec::new()), &Versions, |_, _, _| {});
+        assert!(wb.complete_resource_task(job.id, result));
+    }
+    assert_eq!(wb.resource_verified_version(&old).as_deref(), Some("1.16.0"));
+    // The engine in use is KataGo 1.16: a Transformer weight goes to the 1.18 profile, only its -model.
+    let id = plan(request(&mut wb, &old, Some("new"), &transformer));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    let engines = wb.config().engine.engines.clone();
+    assert_eq!(engines[1].command, format!("{new} gtp -model {} -config {config}", transformer.display()));
+    assert_eq!((&engines[0], &engines[2]), (&before[0], &before[2]));
+    // The 1.16 profile and the never-checked one are refused, each with its reason.
+    assert_eq!(refusal(request(&mut wb, &new, Some("old"), &transformer)), "AutoSetup.transformerRequires117");
+    assert_eq!(refusal(request(&mut wb, &new, Some("unknown"), &transformer)), "AutoSetup.setupVersionUnknown");
+    assert_eq!(refusal(request(&mut wb, &old, None, &transformer)), "AutoSetup.transformerRequires117");
+    assert_eq!(wb.config().engine.engines, engines);
+}
 #[test]
 fn using_a_weight_replaces_only_the_model_value_of_the_chosen_profile() {
     let (d, mut wb) = fixture();
@@ -464,7 +639,7 @@ fn a_stale_plan_is_refused_and_an_edited_managed_profile_is_regenerated() {
     let target = wb.config().engine.engines[0].id.clone();
     let stale = plan(wb.plan_resource_setup(choice(d.path(), Some(target.clone()))));
     let mut profiles = wb.config().engine.engines.clone();
-    profiles[0].command = "user edited command".into();
+    profiles[0].command = "katago gtp -model /user/edited.bin.gz".into();
     wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
     assert_eq!(
         refusal(wb.apply_resource_setup(stale, false, false, None).unwrap()),
@@ -785,6 +960,41 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     assert!(!row(&table(&mut wb), FEEDBACK).unwrap().presence.in_use);
 }
 
+/// A relative `-model` names the file the engine opens: resolved against the roots it starts from
+/// (here the application's folder, not the current directory), the line left as written.
+#[test]
+fn a_relative_weight_in_use_is_the_file_the_engine_opens() {
+    let (d, mut wb) = fixture();
+    // A renamed CNN network: only its header names it.
+    let file = d.path().join("weights").join("strong.bin.gz");
+    weight_file(&file, B18);
+    let command = "katago gtp -model weights/strong.bin.gz -config gtp.cfg";
+    let profile = EngineProfile {
+        id: "relative".into(),
+        command: command.into(),
+        is_default: true,
+        ..Default::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    run(&mut wb, &inspect, &Fetch(Vec::new()));
+    load_list(&mut wb, &Katago::new());
+    let setup = wb.resource_snapshot().current_setup;
+    assert_eq!(setup.weight.as_deref(), Some(file.to_str().unwrap()));
+    assert_eq!(setup.model_name.as_deref(), Some(B18));
+    let b18 = row(&table(&mut wb), B18).unwrap().presence.clone();
+    assert!(b18.in_use, "{b18:?}");
+    assert_eq!(b18.path.as_deref(), Some(file.to_str().unwrap()));
+    assert_eq!(wb.config().engine.engines[0].command, command);
+    // A file the engine would not find there stays as written.
+    let missing = "katago gtp -model weights/absent.bin.gz -config gtp.cfg";
+    let profile = EngineProfile {
+        command: missing.into(),
+        ..wb.config().engine.engines[0].clone()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
+    assert_eq!(wb.resource_snapshot().current_setup.weight.as_deref(), Some("weights/absent.bin.gz"));
+}
 #[test]
 fn task_progress_does_not_resend_the_official_table() {
     let (_d, mut wb) = fixture();
@@ -1118,4 +1328,27 @@ fn humansl_settings_normalize_and_corrupt_fields_do_not_drop_the_config() {
     assert_eq!((s.handicap, s.player_color), (9, PlayerColor::Black));
     let config: Config = serde_json::from_value(serde_json::json!({"humanSl": "broken"})).unwrap();
     assert_eq!(config.human_sl, Default::default());
+}
+/// Each package keeps its own check: one that did not start still says so after another package
+/// was installed and checked.
+#[test]
+fn each_installed_package_keeps_its_own_check() {
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let a = package_job_for(&mut wb, "linux-cpu", &bytes);
+    let result = run_resource_job(&a, &Fetch(bytes.clone()), &NoStart, |_, _, _| {});
+    assert!(wb.complete_resource_task(a.id, result));
+    let b = package_job_for(&mut wb, "linux-opencl", &bytes);
+    run(&mut wb, &b, &Fetch(bytes));
+    let view = wb.resource_snapshot();
+    let executable = |asset: &str| {
+        let package = view.inventory.packages.iter().find(|p| p.receipt.asset_id == asset).unwrap();
+        package.executable.to_string_lossy().into_owned()
+    };
+    let (a, b) = (executable("linux-cpu"), executable("linux-opencl"));
+    assert_ne!(a, b);
+    assert_eq!(view.verifications[&a].status, r::ValidationStatus::StartFailed);
+    assert!(!view.verifications[&a].detail.is_empty(), "the failure keeps its reason");
+    assert_eq!(view.verifications[&b].status, r::ValidationStatus::Valid);
+    assert_eq!(view.verification_executable.as_deref(), Some(b.as_str()), "the last check is still the last");
 }

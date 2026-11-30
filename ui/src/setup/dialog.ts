@@ -229,6 +229,7 @@ registerProduct({
     setupCommandFileMissing: "所选引擎的命令里找不到要替换的 -model 或 -config（或同一项写了不止一次），没有作任何修改。可以改为新增托管引擎配置。",
     setupCommandUnquotable: "所选路径同时含有单引号和双引号，命令写不进去，没有作任何修改。请换一个文件夹里的文件。",
     setupVersionUnknown: "这个权重需要 KataGo 1.17 或更高版本，所选引擎的版本还不知道，没有作任何修改。请先切换到这个引擎，等它启动后再试。",
+    setupEngineUnchecked: "还不知道所选引擎能否启动，没有作任何修改。请先在引擎包页检查这个引擎，或改为更新已有的引擎配置。",
   },
   ZhTw: {
     setupPlanIntro: "選擇權重和引擎設定。更新既有設定時，下一步會列出修改前和修改後的命令，確認後才儲存。",
@@ -238,6 +239,7 @@ registerProduct({
     setupCommandFileMissing: "所選引擎的命令裡找不到要取代的 -model 或 -config（或同一項寫了不只一次），沒有做任何修改。可以改為新增託管引擎設定。",
     setupCommandUnquotable: "所選路徑同時含有單引號和雙引號，命令寫不進去，沒有做任何修改。請改選其他資料夾裡的檔案。",
     setupVersionUnknown: "這個權重需要 KataGo 1.17 或更新版本，所選引擎的版本還不知道，沒有做任何修改。請先切換到這個引擎，等它啟動後再試。",
+    setupEngineUnchecked: "還不知道所選引擎能否啟動，沒有做任何修改。請先在引擎套件頁檢查這個引擎，或改為更新既有的引擎設定。",
   },
   EnUs: {
     setupPlanIntro: "Choose the weight and the engine profile. When you update an existing profile, the next step shows its command before and after; nothing is saved until you confirm.",
@@ -247,6 +249,7 @@ registerProduct({
     setupCommandFileMissing: "The chosen engine's command doesn't name a single -model or -config to replace. Nothing was changed; you can add a new managed profile instead.",
     setupCommandUnquotable: "The chosen path has both single and double quotes, which the command can't hold. Nothing was changed; choose a file in another folder.",
     setupVersionUnknown: "This weight needs KataGo 1.17 or later, and the chosen engine's version isn't known yet. Nothing was changed; switch to that engine, let it start, then try again.",
+    setupEngineUnchecked: "The chosen engine hasn't been checked to see that it starts. Nothing was changed; check it on the Engine packages page first, or update an existing profile instead.",
   },
   JaJp: {
     setupPlanIntro: "ウェイトとエンジンプロファイルを選択してください。既存のプロファイルを更新する場合は、次の画面で変更前と変更後のコマンドを表示し、確認するまで保存しません。",
@@ -256,6 +259,7 @@ registerProduct({
     setupCommandFileMissing: "選択したエンジンのコマンドに、置き換える -model または -config が 1 つだけ含まれていません。何も変更していません。代わりに新しい管理対象プロファイルを追加できます。",
     setupCommandUnquotable: "選んだパスにシングルクォートとダブルクォートの両方が含まれていて、コマンドに書き込めません。何も変更していません。別のフォルダーのファイルを選んでください。",
     setupVersionUnknown: "このウェイトには KataGo 1.17 以降が必要ですが、選択したエンジンのバージョンがまだわかりません。何も変更していません。そのエンジンに切り替えて起動してから、もう一度お試しください。",
+    setupEngineUnchecked: "選択したエンジンが起動できるかまだ確認していません。何も変更していません。先にエンジンパッケージで確認するか、既存のプロファイルを更新してください。",
   },
   KoKr: {
     setupPlanIntro: "가중치와 엔진 프로필을 선택하세요. 기존 프로필을 업데이트하면 다음 단계에서 변경 전후의 명령을 보여 주며, 확인하기 전에는 저장하지 않습니다.",
@@ -265,6 +269,7 @@ registerProduct({
     setupCommandFileMissing: "선택한 엔진의 명령에 바꿀 -model 또는 -config가 하나만 있지 않습니다. 아무것도 변경하지 않았습니다. 대신 새 관리형 프로필을 추가할 수 있습니다.",
     setupCommandUnquotable: "선택한 경로에 작은따옴표와 큰따옴표가 모두 있어 명령에 넣을 수 없습니다. 아무것도 변경하지 않았습니다. 다른 폴더의 파일을 선택하세요.",
     setupVersionUnknown: "이 가중치는 KataGo 1.17 이상이 필요하지만 선택한 엔진의 버전을 아직 알 수 없습니다. 아무것도 변경하지 않았습니다. 그 엔진으로 전환해 시작한 뒤 다시 시도하세요.",
+    setupEngineUnchecked: "선택한 엔진이 실행되는지 아직 확인하지 않았습니다. 아무것도 변경하지 않았습니다. 먼저 엔진 패키지에서 확인하거나 기존 프로필을 업데이트하세요.",
   },
   ThTh: {
     setupPlanIntro: "เลือกโมเดลและโปรไฟล์เอนจิน เมื่ออัปเดตโปรไฟล์ที่มีอยู่ ขั้นถัดไปจะแสดงคำสั่งก่อนและหลังการเปลี่ยนแปลง และจะยังไม่บันทึกจนกว่าคุณจะยืนยัน",
@@ -274,6 +279,7 @@ registerProduct({
     setupCommandFileMissing: "คำสั่งของเอนจินที่เลือกไม่มี -model หรือ -config ที่จะแทนที่เพียงรายการเดียว จึงไม่ได้เปลี่ยนแปลงอะไร คุณเพิ่มโปรไฟล์ที่จัดการใหม่แทนได้",
     setupCommandUnquotable: "พาธที่เลือกมีทั้งอัญประกาศเดี่ยวและอัญประกาศคู่ ซึ่งใส่ในคำสั่งไม่ได้ จึงไม่ได้เปลี่ยนแปลงอะไร โปรดเลือกไฟล์จากโฟลเดอร์อื่น",
     setupVersionUnknown: "โมเดลนี้ต้องใช้ KataGo 1.17 หรือใหม่กว่า แต่ยังไม่ทราบเวอร์ชันของเอนจินที่เลือก จึงไม่ได้เปลี่ยนแปลงอะไร โปรดสลับไปใช้เอนจินนั้นให้เริ่มทำงานก่อน แล้วลองอีกครั้ง",
+    setupEngineUnchecked: "ยังไม่ได้ตรวจสอบว่าเอนจินที่เลือกเริ่มทำงานได้ จึงไม่ได้เปลี่ยนแปลงอะไร โปรดตรวจสอบในแพ็กเกจเอนจินก่อน หรืออัปเดตโปรไฟล์ที่มีอยู่แทน",
   },
 });
 
