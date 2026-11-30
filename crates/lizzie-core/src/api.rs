@@ -1708,10 +1708,6 @@ pub struct WorkbenchView {
     pub problems: ProblemListView,
     /// Stored analysis of the current node (whether or not the engine is analysing it now).
     pub analysis: Option<NodeAnalysisView>,
-    /// The main board shows its first-use hint (Java `EmptyBoardHint.shows`): no record was ever
-    /// opened (the recent files are empty) and the record is a fresh empty board, shown at its
-    /// root, that no engine has analysed yet.
-    pub empty_board_hint: bool,
     /// Move numbers, 落子评价 and 下一手 详细 of the current position, as the display settings
     /// choose them.
     pub board: crate::display::BoardOverlayView,
