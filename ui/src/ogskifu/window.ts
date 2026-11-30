@@ -450,16 +450,20 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
       applyTypeSizes(e.payload.frameFontSize);
       setLanguage(e.payload.language);
       render(e.payload.view);
-      locate(e.payload.locate);
+      locate.payload(e.payload.locate);
     })
     .then(() => emit({ type: "ready" }));
 
   return {
+    chosen() {
+      void command({ type: "Open" });
+    },
     shown(focus) {
       // The texts have their widths only once the tab shows.
       fitDataColumns();
       report();
       if (focus) query.focus();
+      locate.shown();
     },
   };
 }

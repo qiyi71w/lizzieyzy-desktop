@@ -3290,9 +3290,14 @@ opened: number, };
 
 export type FoxKifuRow = { index: number, time: string, black_name: string | null, black_uid: string, black_rank: number, white_name: string | null, white_uid: string, white_rank: number, winner: number, point: number, rule: number, moves: number, 
 /**
- * The searched account won (red text).
+ * The account the list was searched for won (the result text in the gain colour).
  */
-won: boolean, chessid: string, };
+won: boolean, 
+/**
+ * That account lost (the loss colour). Neither for a game without a winner or one the
+ * account is not on. A later search leaves both as they were for the shown rows.
+ */
+lost: boolean, chessid: string, };
 
 export type FoxKifuBusy = { "type": "Searching", text: string, } | { "type": "Downloading" } | { "type": "Opening" };
 

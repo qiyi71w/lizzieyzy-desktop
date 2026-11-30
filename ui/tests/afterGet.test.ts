@@ -68,9 +68,9 @@ function track(p: Promise<unknown>) {
 test("the window's report for the current request locates it, and the window then hears the request ended", async () => {
   const { r, relays } = setup();
   const a = track(r.locate());
+  await flush();
   const id = r.request;
   assert.equal(typeof id, "number");
-  await flush();
   assert.deepEqual(relays, [id], "once open, the window is sent the request");
   r.located(id!);
   await flush();
@@ -80,22 +80,39 @@ test("the window's report for the current request locates it, and the window the
   assert.equal(clock.timers.length, 0, "no deadline left");
 });
 
-test("each request has its own number", () => {
+test("the window hears a request only once it has opened for it", async () => {
+  const opening = Promise.withResolvers<void>();
+  const { r, relays } = setup(() => opening.promise);
+  void r.locate();
+  await flush();
+  // The opening's own relays (the core's state as the window opens) carry no request: the window
+  // puts the focus on its tab's first field first.
+  assert.equal(r.request, null);
+  assert.deepEqual(relays, []);
+  opening.resolve();
+  await flush();
+  assert.equal(typeof r.request, "number");
+  assert.deepEqual(relays, [r.request]);
+});
+
+test("each request has its own number", async () => {
   const { r } = setup();
   void r.locate();
+  await flush();
   const first = r.request;
   void r.locate();
+  await flush();
   assert.notEqual(r.request, first);
 });
 
 test("a newer request ends the older one as not reached, and the older one's late report does not count for the newer", async () => {
   const { r, relays } = setup();
   const a = track(r.locate());
+  await flush();
   const aId = r.request!;
-  await flush();
   const b = track(r.locate());
-  const bId = r.request!;
   await flush();
+  const bId = r.request!;
   assert.deepEqual(a, { settled: true, value: TARGET_MISSING });
   const relaysBefore = relays.length;
   r.located(aId);
@@ -112,8 +129,8 @@ test("a newer request ends the older one as not reached, and the older one's lat
 test("a report from a request that ran out of time does not count for the next one", async () => {
   const { r } = setup();
   const a = track(r.locate());
-  const aId = r.request!;
   await flush();
+  const aId = r.request!;
   clock.advance(DEADLINE_MS + 1);
   await flush();
   assert.deepEqual(a, { settled: true, value: TARGET_MISSING });
@@ -128,8 +145,8 @@ test("a report from a request that ran out of time does not count for the next o
 test("a report after the request ended changes nothing", async () => {
   const { r, relays } = setup();
   const a = track(r.locate());
-  const aId = r.request!;
   await flush();
+  const aId = r.request!;
   clock.advance(DEADLINE_MS + 1);
   await flush();
   const relaysBefore = relays.length;

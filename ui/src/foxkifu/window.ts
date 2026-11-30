@@ -119,21 +119,37 @@ export function kifuEmpty(): { el: HTMLElement; show: (outcome: KifuOutcome | nu
   return { el: box, show };
 }
 
-/** Function search's 打开棋谱后此窗口 in a 棋谱 window: a payload carrying a request (`locate`) puts
- *  the focus and the gold line on the choice once per request, once the choice can take the focus
- *  (a busy window may disable it; the request's next payload tries again), and `located` tells the
- *  main window which request it located. The window's report follows the gold line coming and
- *  going. */
-export function kifuLocator(choice: HTMLSelectElement, around: HTMLElement, report: () => void, located: (request: number) => void): (locate: number | null) => void {
+/** Function search's 打开棋谱后此窗口 in a 棋谱 window: a payload carrying a request (`payload`)
+ *  puts the focus and the gold line on the choice once per request, once the choice can take the
+ *  focus: its tab is the one shown and the choice is enabled (a busy window may disable it). Until
+ *  then the request waits, and the request's next payload or the tab coming into view (`shown`,
+ *  after the tab's own first-field focus) tries again. `located` tells the main window which
+ *  request it located, once the choice has the focus. The window's report follows the gold line
+ *  coming and going. */
+export function kifuLocator(
+  choice: HTMLSelectElement,
+  around: HTMLElement,
+  report: () => void,
+  located: (request: number) => void,
+): { payload(locate: number | null): void; shown(): void } {
+  let latest: number | null = null;
   const request = pendingLocate(
-    () => !choice.disabled,
+    () => !choice.disabled && choice.getClientRects().length > 0,
     (id) => {
       locateControl(choice, around, report);
       report();
-      located(id);
+      if (document.activeElement === choice) located(id);
     },
   );
-  return (locate) => void request(locate);
+  return {
+    payload(locate) {
+      latest = locate;
+      request(locate);
+    },
+    shown() {
+      request(latest);
+    },
+  };
 }
 
 /** A 棋谱 tab's acceptance report goes out only once the acceptance channel has asked for one
@@ -243,15 +259,6 @@ function coreText(key: string): string {
     "KifuLoad.wait": t("KifuLoad.wait"),
   };
   return texts[key] ?? t(key);
-}
-
-/** The searched account's result (`uid`, the account the service named): won by the core's
- *  `won`, lost when the account is the loser's UID; empty for a game without a winner or one the
- *  account is not on. The result text takes the same colour. */
-function accountResult(r: FoxKifuRow, uid: string): PlayerResult {
-  if (r.won) return "won";
-  const loser = r.winner === 1 ? r.white_uid : r.winner === 2 ? r.black_uid : "";
-  return uid && loser === uid ? "lost" : null;
 }
 
 function cells(r: FoxKifuRow): string[] {
@@ -439,7 +446,7 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
   function renderRows(view: FoxKifuView): void {
     body.replaceChildren();
     for (const r of view.rows) {
-      const result = accountResult(r, view.uid);
+      const result: PlayerResult = r.won ? "won" : r.lost ? "lost" : null;
       const tr = el("tr", result ?? "");
       if (r.chessid === selected) tr.classList.add("selected");
       cells(r).forEach((text, column) => {
@@ -586,16 +593,20 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
       applyTypeSizes(e.payload.frameFontSize);
       setLanguage(e.payload.language);
       render(e.payload.view);
-      locate(e.payload.locate);
+      locate.payload(e.payload.locate);
     })
     .then(() => emit({ type: "ready" }));
 
   return {
+    chosen() {
+      void command({ type: "Open" });
+    },
     shown(focus) {
       // The headers have their widths only once the tab shows.
       fitColumns();
       report();
       if (focus) account.focus();
+      locate.shown();
     },
   };
 }
