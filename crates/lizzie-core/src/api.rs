@@ -2291,11 +2291,21 @@ pub struct EngineStartupView {
     /// When the start was asked for, in milliseconds since the Unix epoch.
     pub started_ms: u64,
     /// The last line it printed on stderr (KataGo: loading the model, tuning), KataGo's log
-    /// time stamp removed; none before its first line.
+    /// time stamp removed and credentials masked; none before its first line.
     pub line: Option<String>,
-    /// It said it tunes for this GPU (KataGo OpenCL autotuning, a new TensorRT timing or plan
-    /// cache): a first run does, and that can take several minutes.
+    /// It tunes for this GPU before it can answer (KataGo OpenCL autotuning it announced, or a
+    /// TensorRT KataGo without a tuning cache): a first run does, and that can take several minutes.
     pub tuning: bool,
+}
+
+/// Why the foreground engine is down (引擎未成功加载), and which failure that is.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct EngineDownView {
+    /// Every failure of the foreground seat has a new number: a dismissed one does not hide the
+    /// next, also with the same reason.
+    pub failure: u64,
+    /// Its text fields have credentials masked like the failure dialog's.
+    pub reason: crate::engine::runtime::DownReason,
 }
 
 /// The secondary engine (副引擎, Java `Lizzie.leelaz2`) of 双引擎模式: it analyses the same
@@ -2405,9 +2415,8 @@ pub struct EngineView {
     /// it is restarted (`LizzieFrame.display.foregroundUnrestored`).
     pub unrestored: Option<UnrestoredReason>,
     /// The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
-    /// Java `isDownWithError`): why — the last line it printed on stderr when it ended while
-    /// starting, else the failure's message (an exit code, a launch error, a lost connection).
-    pub down: Option<String>,
+    /// Java `isDownWithError`), and why.
+    pub down: Option<EngineDownView>,
     /// The foreground KataGo's PDA and WRN (toolbar 激进度 / 广度).
     pub kata_params: KataParamsView,
     /// The foreground KataGo process's 搜索线程数, while one is ready.

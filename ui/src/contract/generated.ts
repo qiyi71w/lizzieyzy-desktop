@@ -439,14 +439,27 @@ export type EngineStartupView = {
 started_ms: number, 
 /**
  * The last line it printed on stderr (KataGo: loading the model, tuning), KataGo's log
- * time stamp removed; none before its first line.
+ * time stamp removed and credentials masked; none before its first line.
  */
 line: string | null, 
 /**
- * It said it tunes for this GPU (KataGo OpenCL autotuning, a new TensorRT timing or plan
- * cache): a first run does, and that can take several minutes.
+ * It tunes for this GPU before it can answer (KataGo OpenCL autotuning it announced, or a
+ * TensorRT KataGo without a tuning cache): a first run does, and that can take several minutes.
  */
 tuning: boolean, };
+
+export type EngineDownView = { 
+/**
+ * Every failure of the foreground seat has a new number: a dismissed one does not hide the
+ * next, also with the same reason.
+ */
+failure: number, 
+/**
+ * Its text fields have credentials masked like the failure dialog's.
+ */
+reason: DownReason, };
+
+export type DownReason = { "type": "Output", text: string, } | { "type": "Exited", code: number | null, } | { "type": "Refused", key: string, } | { "type": "Remote", failure: RemoteFailure, } | { "type": "Cloud", failure: CloudStartFailure, } | { "type": "Message", text: string, };
 
 export type EngineView = { engines: Array<EngineEntryView>, foreground: ForegroundEngineView | null, 
 /**
@@ -503,10 +516,9 @@ lease: LeaseAvailabilityView,
 unrestored: UnrestoredReason | null, 
 /**
  * The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
- * Java `isDownWithError`): why — the last line it printed on stderr when it ended while
- * starting, else the failure's message (an exit code, a launch error, a lost connection).
+ * Java `isDownWithError`), and why.
  */
-down: string | null, 
+down: EngineDownView | null, 
 /**
  * The foreground KataGo's PDA and WRN (toolbar 激进度 / 广度).
  */

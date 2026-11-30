@@ -735,8 +735,10 @@ struct Instance {
     started_at: SystemTime,
     /// While starting: the last line it printed on stderr, KataGo's log time stamp removed.
     startup_line: Option<String>,
-    /// While starting it said it tunes for this GPU ([`TUNING_MARKERS`]).
+    /// While starting it tunes for this GPU ([`StartupProgress::tuning`]).
     tuning: bool,
+    /// The process ended with this exit code (none: a signal ended it).
+    exited: Option<Option<i32>>,
     /// Rules the engine last reported (`kata-get-rules`).
     confirmed_rules: Option<KataRules>,
     /// Session rules sent to it and how that went.
@@ -798,16 +800,21 @@ pub struct StartupProgress<'a> {
     pub since: SystemTime,
     /// The last line it printed on stderr, KataGo's log time stamp removed.
     pub line: Option<&'a str>,
-    /// It said it tunes for this GPU: a first run with a backend, model and GPU does, and that
-    /// can take minutes.
+    /// It tunes for this GPU before it can answer: it said so, or it is a TensorRT KataGo that
+    /// finds no tuning cache ([`super::gpu_tuning`]). A first run with a backend, model and GPU
+    /// does, and that can take minutes.
     pub tuning: bool,
 }
 
 /// KataGo's stderr announcing that it tunes for the GPU before it can answer: OpenCL autotuning
 /// (opencltuner.cpp, also printed when the log does not go to stderr) and a new TensorRT timing
-/// or plan cache (trtbackend.cpp, on stderr with `logToStderr = true`).
+/// or plan cache (trtbackend.cpp, on stderr only with `logToStderr = true`; otherwise the cache
+/// check at launch tells).
 const TUNING_MARKERS: [&str; 4] =
     ["Performing autotuning", "Beginning GPU tuning", "Creating new timing cache", "Creating new plan cache"];
+
+/// The start this program refuses for a Benchmark thread policy without a recommendation.
+pub const INVALID_RECOMMENDATION: &str = "EngineThreadPolicy.invalidRecommendation";
 
 /// `line` without the time stamp KataGo's log puts before each line on stderr
 /// (`2026-11-30 10:00:00+0800: Loaded model …`).
@@ -826,10 +833,53 @@ fn without_log_stamp(line: &str) -> &str {
     line[19..].find(": ").map_or(line, |at| &line[19 + at + 2..])
 }
 
-/// The foreground engine that failed and why, for the loading hint.
+/// Why the foreground engine is down (引擎未成功加载): free text as it was written (the view
+/// sanitizes it), program-owned causes by kind so the interface words them in its language.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(tag = "type")]
+pub enum DownReason {
+    /// It ended while starting; this was the last line it printed on stderr (KataGo's log time
+    /// stamp removed).
+    Output { text: String },
+    /// The process ended (printing nothing while starting, or after it was ready): its exit
+    /// code, none when a signal ended it.
+    Exited { code: Option<i32> },
+    /// This program refused to start it, for the reason the resource key names.
+    Refused { key: String },
+    /// A remote engine's connection failure or end.
+    Remote { failure: RemoteFailure },
+    /// A 智子 engine never became ready.
+    Cloud { failure: super::cloud::CloudStartFailure },
+    /// Any other failure: a launch error from the system, an answer the start could not use.
+    Message { text: String },
+}
+
+impl DownReason {
+    /// Why `failure` ended the engine. A process that exited while starting is explained by its
+    /// last startup line, when it printed one; a start that failed otherwise (a refused `name`,
+    /// a lost connection) by that failure, not by the benign line before it.
+    fn of(failure: &EngineFailure, exited: Option<Option<i32>>, startup_line: Option<&str>) -> DownReason {
+        if let Some(failure) = &failure.remote {
+            return DownReason::Remote { failure: failure.clone() };
+        }
+        if let Some(failure) = &failure.cloud {
+            return DownReason::Cloud { failure: failure.clone() };
+        }
+        match (exited, startup_line) {
+            (Some(_), Some(line)) if failure.during_startup => DownReason::Output { text: line.to_string() },
+            (Some(code), _) => DownReason::Exited { code },
+            _ if failure.message == INVALID_RECOMMENDATION => DownReason::Refused { key: failure.message.clone() },
+            _ => DownReason::Message { text: failure.message.clone() },
+        }
+    }
+}
+
+/// The foreground engine that failed, why, and which failure it was: every failure of the seat
+/// has its own number, so one the user dismissed does not hide the next.
 struct FailedSeat {
     profile: EngineProfile,
-    reason: String,
+    reason: DownReason,
+    number: u64,
 }
 
 const OUTPUT_TAIL: usize = 40;
@@ -1017,6 +1067,8 @@ pub struct Engines {
     /// The foreground engine that failed, while nothing took its seat since (Java's primary
     /// engine `isDownWithError && !isStarted()`).
     failed_foreground: Option<FailedSeat>,
+    /// Failures of the foreground seat so far: the number of the latest ([`FailedSeat::number`]).
+    seat_failures: u64,
     wish: Option<(Target, bool)>,
     /// 双引擎模式's secondary engine (Java `Lizzie.leelaz2`): never the foreground engine. It
     /// holds the position of its own wish; results name their instance, so they are never taken
@@ -1171,6 +1223,7 @@ impl Engines {
             next_instance: 1,
             foreground: None,
             failed_foreground: None,
+            seat_failures: 0,
             wish: None,
             secondary: None,
             secondary_wish: None,
@@ -1215,18 +1268,20 @@ impl Engines {
         self.failed_foreground.as_ref().map(|f| &f.profile)
     }
 
-    /// Why that engine failed: the last line it printed on stderr while it was starting, when it
-    /// ended then and printed one; else the failure's own message (an exit code, a launch error,
-    /// a remote or 智子 connection failure).
-    pub fn foreground_failure_reason(&self) -> Option<&str> {
-        self.failed_foreground.as_ref().map(|f| f.reason.as_str())
+    /// Why that engine failed and the failure's number (each failure of the seat has a new one).
+    pub fn foreground_failure_reason(&self) -> Option<(&DownReason, u64)> {
+        self.failed_foreground.as_ref().map(|f| (&f.reason, f.number))
     }
 
-    /// The engine chosen as the foreground engine could not even be launched (`reason`, the
-    /// launch failure's message): like one that failed in its seat, it is the failed primary
-    /// until an engine takes the seat.
-    pub fn foreground_launch_failed(&mut self, profile: &EngineProfile, reason: &str) {
-        self.failed_foreground = Some(FailedSeat { profile: profile.clone(), reason: reason.to_string() });
+    /// The engine chosen as the foreground engine could not even be launched (`failure`): like
+    /// one that failed in its seat, it is the failed primary until an engine takes the seat.
+    pub fn foreground_launch_failed(&mut self, profile: &EngineProfile, failure: &EngineFailure) {
+        self.seat_failed(profile.clone(), DownReason::of(failure, None, None));
+    }
+
+    fn seat_failed(&mut self, profile: EngineProfile, reason: DownReason) {
+        self.seat_failures += 1;
+        self.failed_foreground = Some(FailedSeat { profile, reason, number: self.seat_failures });
     }
 
     /// How far `id` got while it is still starting; `None` once it is ready.
@@ -1706,7 +1761,7 @@ impl Engines {
                 && super::tuning::is_local_katago(&profile.command)
                 && !super::tuning::has_search_threads(&profile.command)
             {
-                return Err(Box::new(fail("EngineThreadPolicy.invalidRecommendation".into())));
+                return Err(Box::new(fail(INVALID_RECOMMENDATION.into())));
             }
             spec.library_dirs = self.library_dirs.clone();
             super::tuning::apply_launch_policy(&profile.command, profile.thread_policy.as_ref(), &mut spec);
@@ -1732,6 +1787,7 @@ impl Engines {
             (spec, check)
         };
         let speed = speed_model::identify(id, profile, &spec);
+        let tuning = profile.cloud.is_none() && profile.ssh.is_none() && super::gpu_tuning::tensorrt_without_cache(profile, &spec);
         // Java FoxPdaCompatibility: only a physical local launch is inspected (Leelaz.java:1333, 1529).
         let fox_pda_compatibility = if profile.cloud.is_none() && profile.ssh.is_none() && check.is_none() {
             fox::inspect(&spec)
@@ -1783,7 +1839,8 @@ impl Engines {
             output_tail: VecDeque::new(),
             started_at: SystemTime::now(),
             startup_line: None,
-            tuning: false,
+            tuning,
+            exited: None,
             sent: HashMap::new(),
             confirmed_rules: None,
             rules_request: None,
@@ -1976,14 +2033,10 @@ impl Engines {
             || (failure.foreground && self.application_exclusive);
         failure.held = failure.reserved || self.leased(id) || self.game_restoring(id);
         if failure.foreground {
-            let startup_line = self
-                .get(id)
-                .filter(|_| failure.during_startup && failure.remote.is_none() && failure.cloud.is_none())
-                .and_then(|i| i.startup_line.clone());
-            self.failed_foreground = self.get(id).map(|i| FailedSeat {
-                profile: i.profile.clone(),
-                reason: startup_line.unwrap_or_else(|| failure.message.clone()),
-            });
+            if let Some(i) = self.get(id) {
+                let reason = DownReason::of(&failure, i.exited, i.startup_line.as_deref());
+                self.seat_failed(i.profile.clone(), reason);
+            }
         }
         self.terminate(id);
         RuntimeEvent::Failed(failure)
@@ -2918,6 +2971,7 @@ impl Engines {
                     Some(c) => format!("exit code {c}"),
                     None => "terminated".to_string(),
                 };
+                inst.exited = Some(code);
                 let failure = inst.failure(message.clone());
                 self.trace(&name, "--", &format!("exited: {message}"));
                 events.push(self.fail(id, failure));

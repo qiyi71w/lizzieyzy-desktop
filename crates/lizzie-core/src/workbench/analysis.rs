@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use super::Workbench;
 use crate::api::{
     AnalysisScope, AnalysisStatus, ApiError, CandidateView, CommandResult, ConsoleLineKind, ConsoleLineView, EngineEntryView,
-    EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineStartupView, EngineState, EngineView, ErrorKind,
+    EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineStartupView, EngineState, EngineView, ErrorKind,
     ForegroundEngineView, HistoryPoint, NodeAnalysisView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView,
     SessionRulesView,
     ClickReviewView,
@@ -31,7 +31,7 @@ use crate::engine::cloud::CloudStartFailure;
 use crate::engine::diagnosis::diagnose_output;
 use crate::engine::ssh::RemoteFailure;
 use crate::engine::runtime::{
-    Bootstrap, CheckedLaunch, ConsoleKind, EngineFailure, EngineInput, InstanceId, LaunchCheck, LeaseAvailability,
+    Bootstrap, CheckedLaunch, ConsoleKind, DownReason, EngineFailure, EngineInput, InstanceId, LaunchCheck, LeaseAvailability,
     ModelIdentity, ModelLookup, Phase, RulesOutcome, RuntimeEvent, Target, UserCommandError,
 };
 use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, Point, Position, Stone, ROOT};
@@ -989,7 +989,7 @@ impl Workbench {
                     i
                 }
                 Err(f) => {
-                    self.engines.foreground_launch_failed(&profile, &f.message);
+                    self.engines.foreground_launch_failed(&profile, &f);
                     self.engine_failed(*f);
                     return Ok(true);
                 }
@@ -2075,16 +2075,8 @@ impl Workbench {
     /// through the credential sanitizer like Java's failure dialog and copy (`redactSensitiveText`).
     pub(super) fn engine_failed(&mut self, f: EngineFailure) {
         self.log_engine_failure(&f);
-        let remote = f.remote.map(|r| match r {
-            RemoteFailure::Connect { detail } => RemoteFailure::Connect { detail: sanitize(&detail) },
-            RemoteFailure::Lost { detail } => RemoteFailure::Lost { detail: sanitize(&detail) },
-            other => other,
-        });
-        let cloud = f.cloud.map(|c| match c {
-            CloudStartFailure::Token { key } => CloudStartFailure::Token { key: sanitize(&key) },
-            CloudStartFailure::Refused { detail } => CloudStartFailure::Refused { detail: sanitize(&detail) },
-            other => other,
-        });
+        let remote = f.remote.map(masked_remote);
+        let cloud = f.cloud.map(masked_cloud);
         // Java diagnoses the output of a start-up attempt only (`EngineStartupDiagnostics`).
         let diagnosis = f
             .diagnosis
@@ -2161,7 +2153,7 @@ impl Workbench {
                 b11: self.engines.uses_b11(f),
                 startup: self.engines.startup(f).map(|s| EngineStartupView {
                     started_ms: s.since.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
-                    line: s.line.map(str::to_string),
+                    line: s.line.map(sanitize),
                     tuning: s.tuning,
                 }),
             })
@@ -2214,7 +2206,20 @@ impl Workbench {
             console_seq: self.engines.console_seq(),
             lease,
             unrestored,
-            down: if fg.is_none() { self.engines.foreground_failure_reason().map(str::to_string) } else { None },
+            down: if fg.is_none() {
+                self.engines.foreground_failure_reason().map(|(reason, failure)| EngineDownView {
+                    failure,
+                    reason: match reason.clone() {
+                        DownReason::Output { text } => DownReason::Output { text: sanitize(&text) },
+                        DownReason::Message { text } => DownReason::Message { text: sanitize(&text) },
+                        DownReason::Remote { failure } => DownReason::Remote { failure: masked_remote(failure) },
+                        DownReason::Cloud { failure } => DownReason::Cloud { failure: masked_cloud(failure) },
+                        other => other,
+                    },
+                })
+            } else {
+                None
+            },
             kata_params: self.kata_params_view(),
             search_threads: self.search_threads_view(),
             search_threads_operation: self.search_threads_operation_view(),
@@ -2476,5 +2481,23 @@ impl Workbench {
             analysis: self.shown_analysis_at(&self.store, shown),
             ranks,
         })
+    }
+}
+
+/// A remote failure's free text with credentials masked, as the failure dialog shows it.
+fn masked_remote(failure: RemoteFailure) -> RemoteFailure {
+    match failure {
+        RemoteFailure::Connect { detail } => RemoteFailure::Connect { detail: sanitize(&detail) },
+        RemoteFailure::Lost { detail } => RemoteFailure::Lost { detail: sanitize(&detail) },
+        other => other,
+    }
+}
+
+/// A 智子 start failure's free text with credentials masked, as the failure dialog shows it.
+fn masked_cloud(failure: CloudStartFailure) -> CloudStartFailure {
+    match failure {
+        CloudStartFailure::Token { key } => CloudStartFailure::Token { key: sanitize(&key) },
+        CloudStartFailure::Refused { detail } => CloudStartFailure::Refused { detail: sanitize(&detail) },
+        other => other,
     }
 }
