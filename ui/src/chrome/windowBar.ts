@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { os } from "../design/theme";
 import { product, registerProduct } from "../i18n";
+import "./windowBar.css";
 
 registerProduct({
   ZhCn: { windowMinimize: "最小化", windowMaximize: "最大化", windowRestore: "还原", windowClose: "关闭" },

@@ -66,7 +66,6 @@ import { foxKifuReport, startFoxKifu } from "./foxkifu/commands";
 import { startTencentKifu, tencentKifuReport } from "./tencentkifu/commands";
 import { ogsKifuReport, startOgsKifu } from "./ogskifu/commands";
 import { handleOnlineKey, onlineReport, startOnline } from "./online/commands";
-import { onlineDialogReport } from "./online/dialog";
 import { bindCommentEditor, commentEditing } from "./editing/comment";
 import { contextMenuItems, contextMenuOpen } from "./editing/contextMenu";
 import { bindBoardInput, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
@@ -2009,14 +2008,14 @@ function uiReport() {
     /** 远程算力's footer (智子 connections, 断开智子引擎, its note, the current engine) and the model
      *  refresh's host key refusal, or null when closed. */
     remoteCompute: remoteComputeReport(),
-    /** 野狐棋谱 (T30): what its window last showed. */
+    /** 在线棋谱's 野狐 tab (T30): what it last showed. */
     foxKifu: foxKifuReport(),
-    /** 腾讯棋谱: what its window last showed. */
+    /** 在线棋谱's 腾讯 tab: what it last showed. */
     tencentKifu: tencentKifuReport(),
-    /** OGS 棋谱: what its window last showed. */
+    /** 在线棋谱's OGS tab: what it last showed. */
     ogsKifu: ogsKifuReport(),
-    /** 弈客直播 / 打开在线链接 (T32): the link dialog, 弈客直播中心 as drawn and the web window's title. */
-    online: { dialog: onlineDialogReport(), ...onlineReport() },
+    /** 在线棋谱 (the window, its 链接 and 弈客直播 tabs as drawn) and the 弈客 web window's title (T32). */
+    online: onlineReport(),
     /** Visible menu, toolbar, bottom-bar and dialog controls with client-area centres, so
      *  automation clicks the real controls. */
     targets: [...document.querySelectorAll<HTMLElement>("[data-key], [data-name], #moveInput, .modal-box button")]

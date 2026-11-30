@@ -196,7 +196,7 @@ importing the matching LizzieYzy Next settings.
   start uses the default centred size.
   File > 强制退出 skips both the pending-save wait and window-placement capture; use normal
   close or Quit when a save must finish. Both exit paths end the whole application, including
-  hidden tool windows such as 野狐棋谱 and 腾讯棋谱, and shut down the owned engines.
+  hidden tool windows such as 在线棋谱, and shut down the owned engines.
 - File > 更多保存 has the Java exports, each through the save chooser like 另存为 (same folder,
   default name, `.sgf` completion and replace prompt):
   - 保存纯净棋谱 (`Ctrl+Shift+S`): the whole tree without analysis (`LZ`, `LZ2`) and without move
@@ -233,8 +233,18 @@ importing the matching LizzieYzy Next settings.
   save runs), still writes the record, without a picture.
   With 启动时自动恢复 on, a start without a record to open resumes the automatic slot at the end
   of its main line. Slots live in this program's data folder (`save/`), never in Java's.
-- 野狐棋谱 (同步 menu, the toolbar's 野狐棋谱 button or the bottom bar's 同步 popup) opens Java's
-  search window; opening it also lets 启动Lizzie时预加载引擎 start the analysis process, as in Java.
+- 在线棋谱 is one window for getting records from the web, with the program's own title bar like
+  the main window's (drag to move, double-click or the button to maximize, minimize, close; on
+  macOS the system's buttons over the bar) and five tabs: 链接 (文件 > 打开在线链接, `Q`), 弈客直播
+  (同步 > 弈客直播, `Shift+O`), 野狐, 腾讯 and OGS (their 同步 menu items, toolbar buttons and the
+  bottom bar's 同步 popup). Each of these entries, and function search for the tab's name, opens
+  the window at its tab, or brings the open window forward and switches to that tab; the tab row
+  is one `Tab` stop and `←` `→` `Home` `End` change tabs. Closing the window or `Escape` hides it
+  with every tab as it was, except OGS, which starts empty next time (see below). 弈客网页版,
+  弈客大厅 and 野狐 AI 直连 keep their own windows.
+- 野狐棋谱 (同步 menu, the toolbar's 野狐棋谱 button or the bottom bar's 同步 popup) opens the 野狐 tab
+  of 在线棋谱 (Java's search window); opening it also lets 启动Lizzie时预加载引擎 start the
+  analysis process, as in Java.
   Search a Fox account by 昵称 or UID (搜索 or `Enter`); 当前野狐账号 and up to eight 近期搜索
   buttons (a saved UID searches by UID; 清空历史 asks first) show the account. The table lists 25
   public games per page with Java's columns, the account's wins in red; `|<` `<` `>` `>|` page
@@ -253,8 +263,9 @@ importing the matching LizzieYzy Next settings.
   imported from LizzieYzy Next; Help > 清除所有个人数据 also clears 近期搜索. Unlike Java, a failed
   list page does not end a game download that is running. Fox's list currently ignores its paging
   cursor, so the next list repeats the newest games (Java sends the same request).
-- 腾讯棋谱 (同步 menu or the toolbar's 腾讯棋谱 button) opens Java's Tencent Weiqi search window,
-  laid out like 野狐棋谱; opening it also lets 启动Lizzie时预加载引擎 start the analysis process.
+- 腾讯棋谱 (同步 menu or the toolbar's 腾讯棋谱 button) opens the 腾讯 tab of 在线棋谱 (Java's
+  Tencent Weiqi search window), laid out like 野狐棋谱; opening it also lets 启动Lizzie时预加载引擎
+  start the analysis process.
   Enter a Tencent Weiqi nickname or numeric UID (搜索 or `Enter`; an all-digit text is also sent
   as the UID); 当前腾讯查询 and up to eight 近期搜索 buttons (清空历史 asks first) show the query.
   The table lists 25 games per page with Java's columns (time, players with their UIDs, ranks,
@@ -274,8 +285,9 @@ importing the matching LizzieYzy Next settings.
   LizzieYzy Next; as in Java, 清除所有个人数据 does not clear them. The service currently answers
   nicknames (including a player's English name) but returns no games for a numeric UID, and
   shows a resignation as a 0-point win (Java shows the same).
-- OGS棋谱 (同步 menu, the toolbar's OGS button beside 腾讯棋谱, or function search) opens the
-  online-go.com game browser, laid out like 野狐棋谱; opening it also lets 启动Lizzie时预加载引擎
+- OGS棋谱 (同步 menu, the toolbar's OGS button beside 腾讯棋谱, or function search) opens the OGS tab
+  of 在线棋谱 (the online-go.com game browser), laid out like 野狐棋谱; opening it also lets
+  启动Lizzie时预加载引擎
   start the analysis process. Enter an OGS username or numeric player ID (搜索 or `Enter`); the
   line under the search shows the player found as `name (ID)`, and up to eight 近期搜索 buttons
   repeat earlier searches (清空历史 clears them). The table lists the player's completed public
@@ -295,8 +307,8 @@ importing the matching LizzieYzy Next settings.
   requests each say so in the table area or under the
   page buttons; OGS limiting requests (HTTP 429) and an unknown player ID (HTTP 404) are told by
   the status alone, also when OGS sends no body or breaks it off. A failed download keeps the
-  current record. Closing the
-  window (or `Escape`) cancels its request and withdraws a downloaded game that is still waiting
+  current record. Closing the 在线棋谱
+  window (or `Escape`) cancels OGS's request and withdraws a downloaded game that is still waiting
   to open (for example while a borrowed engine is being given back); opening another record
   meanwhile ends the window's download at once. A reply arriving later changes nothing, and the
   next opening starts with an empty list.
@@ -2483,11 +2495,11 @@ importing the matching LizzieYzy Next settings.
     game-room links read the `golive/dtl` detail from that host's `api.` server, while new live
     rooms and 对局室 used fixed 弈客 service addresses. Here the `golive/dtl` detail is always read
     from `https://api.yikeweiqi.com`.
-    中断 stops the follow, empties the link and closes the dialog; closing the dialog leaves the
-    follow running. 新建 / 清空棋盘 and anything else that starts an empty board (人机对弈, AI
+    中断 stops the follow, empties the link and puts the window aside; closing the window leaves
+    the follow running. 新建 / 清空棋盘 and anything else that starts an empty board (人机对弈, AI
     陪练, 跑谱贡献) also ends the follow, as in Java; an engine match keeps it. An unknown link
     shows 无效的链接.
-  - 弈客直播 (`Shift+O`) opens 弈客直播中心: the 推荐 / 地方 / 个人 lists with Java's columns,
+  - 弈客直播 (`Shift+O`) opens the 弈客直播 tab: the 推荐 / 地方 / 个人 lists with Java's columns,
     filtering, sorting (by clicking a header, or `Tab` to the header row, `←`/`→` and `Enter`),
     刷新 / 更多, and 同步 (or double-click / Enter) to follow a room. A window too narrow for
     every column scrolls sideways rather than cut 对局 and the players below four characters. The
@@ -2499,7 +2511,8 @@ importing the matching LizzieYzy Next settings.
     同步 > 有新的一手时总是跳转到最新一手. Java replaced the whole game on every update, losing
     variations and moving the cursor; this client does not. A finished game adds its result to
     the last move's comment.
-  - 打开网页 / 弈客网页版 open a 弈客-only web window with Java's toolbar (后退, address, 加载,
+  - 打开弈客网页版 (on the 弈客直播 tab, or 同步 > 弈客网页版) and 弈客大厅 open a 弈客-only web
+    window with Java's toolbar (后退, address, 加载,
     停止同步). 加载 (or Enter) of a 弈客 room address follows it, and from then on a 弈客 room
     address the page moves to is followed automatically; any other address shows URL 无法识别.
     The 棋盘同步工具 helper's 弈客 signals act on this window as in Java: its start follows the
@@ -2766,7 +2779,7 @@ Java as described [there](#main-window-status).
 | Path | Contents |
 | --- | --- |
 | `crates/lizzie-core` | Platform-independent core: game record model, SGF/GIB readers and SGF writer, browsing, settings, the LizzieYzy Next settings reader (`java_import`), the engine runtime (GTP framing, launch, analysis requests, rules, the foreground lease, KataGo analysis processes, thread policy and benchmark), automatic quick analysis, engine resources (`resources`: trusted package/model catalog, machine detection, recommendation, downloads, installs, verification), online sources (`online`: link classification, the 弈客 REST client and the sans-IO 弈客 Socket.IO and huanle sessions; the workbench's follow flow writes their main line), the credential sanitizer and the workbench command/view contract. No Tauri or DOM dependency. |
-| `src-tauri` | Desktop shell: window, file dialogs, drag and drop, engine and helper processes, HTTP downloads, logging, diagnostics export, the 抓取死活题 screen picture (`screen.rs`) and overlay, the Web 旁观 page and board-stream servers (`web_board.rs`, Java's viewer page in `src-tauri/web`), the online transports (`online.rs`: GETs and WebSockets for the follow flow), the 弈客 windows and the remote page's one-command bridge (`yike_browser.rs`, `capabilities/yike-page.json`), and the optional acceptance channel. |
+| `src-tauri` | Desktop shell: window, file dialogs, drag and drop, engine and helper processes, HTTP downloads, logging, diagnostics export, the 抓取死活题 screen picture (`screen.rs`) and overlay, the Web 旁观 page and board-stream servers (`web_board.rs`, Java's viewer page in `src-tauri/web`), the online transports (`online.rs`: GETs and WebSockets for the follow flow), the 在线棋谱 window (`online_kifu.rs`) and the 野狐 / 腾讯 / OGS request workers, the 弈客 web window and the remote page's one-command bridge (`yike_browser.rs`, `capabilities/yike-page.json`), and the optional acceptance channel. |
 | `ui` | Web UI: menus, toolbars, canvas painters, dialogs and the Java UI strings. |
 | `fixtures` | Sample records used by tests and manual checks. |
 | `tools` | Maintenance scripts. |
@@ -2827,7 +2840,8 @@ binary with its output and exits non-zero, like `cargo test --no-fail-fast`.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
-window or menu calls it makes); the main window keeps `core:default`, and `devtools.json` lets
+window or menu calls it makes); the main window and 在线棋谱, which draw their own title bars,
+keep `core:default`, and `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. A child page that starts calling another `@tauri-apps/api` function (a window method,

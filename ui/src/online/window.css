@@ -1,0 +1,94 @@
+/* 在线棋谱 (online/window.ts): the window bar as the title bar (chrome/windowBar.css), the tab row
+   under it on the same --ds-chrome surface with a hairline below, then the shown tab's page filling
+   the rest of the window on --ds-panel. */
+html,
+body {
+  overflow: hidden;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-panel);
+}
+
+/* ---- the window bar: the mark, the title and, on Windows and Linux, the window buttons. */
+.online-bar {
+  flex: none;
+  height: var(--ds-bar-h);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  background: var(--ds-chrome);
+}
+/* The system's window buttons sit over the bar's left end, except in full screen. */
+:root[data-os="mac"]:not([data-fullscreen]) .online-bar {
+  padding-left: 78px;
+}
+/* Windows' buttons run to the window's corner. */
+:root[data-os="windows"] .online-bar {
+  padding-right: 0;
+}
+
+/* ---- the tabs: segments on a sunken well; the shown one is a raised segment at weight 600. */
+.online-tabs {
+  flex: none;
+  display: flex;
+  padding: 2px 12px 8px;
+  border-bottom: 1px solid var(--ds-line);
+  background: var(--ds-chrome);
+}
+.online-tabs .rc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  border-radius: var(--ds-radius);
+  background: var(--ds-sunken);
+}
+.online-tabs .rc-tab {
+  height: var(--ds-control-h-l);
+  padding: 0 10px;
+  border-color: transparent;
+  border-radius: var(--ds-radius-s);
+  background-color: transparent;
+  color: var(--ds-text-2);
+  white-space: nowrap;
+}
+.online-tabs .rc-tab:hover {
+  color: var(--ds-text);
+}
+.online-tabs .rc-tab.selected {
+  background-color: var(--ds-raised);
+  box-shadow: var(--ds-shadow-cap);
+  color: var(--ds-text);
+  font-weight: 600;
+}
+
+/* ---- the pages: the shown one fills the rest; 链接's form scrolls when the window is short. */
+.online-pages {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.online-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.online-panel[hidden] {
+  display: none;
+}
+.online-panel > :is(.fk-root, #yl-root) {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+/* 打开棋谱后此窗口 stands at the search strip's end, as the 弈客直播 tab's web buttons do. */
+.online-panel .fk-row > .fk-pair:last-child {
+  margin-left: auto;
+}
