@@ -467,7 +467,8 @@ importing the matching LizzieYzy Next settings.
   boards' mouse input are inactive. Below a 900 px wide window the toolbar button shows its
   icon only.
 - Engines: the engine list (the 引擎列表 page of the 引擎设置 window, opened by `Alt+X`, the
-  engine menu's 引擎设置(Alt+X) and function search) adds, duplicates, edits, orders and removes
+  engine menu's 引擎设置(Alt+X) and function search, also while a setup task such as a download
+  runs; the window's navigation stays held meanwhile) adds, duplicates, edits, orders and removes
   engine profiles with Java's fields (name, command with Java quoting, initial commands, board
   size, komi, default engine, preload, SSH connection). Above the table are 新增, 复制 and 删除,
   then 置顶, 上移5, 上移 and 下移, 下移5, 置底; below it the selected engine's fields in the groups
@@ -476,18 +477,25 @@ importing the matching LizzieYzy Next settings.
   take the default mark. For a KataGo engine that runs on this computer, two rows under the
   command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
   config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
-  whose file chooser opens in the current file's folder and replaces only that option's value in
-  the command (quoted when the path needs it; spelling, `-option=value` form and every other part
+  whose file chooser opens in the current file's folder when the command names it by an absolute
+  path whose folder exists (otherwise in the chooser's default starting folder), and replaces only
+  that option's value in the command (quoted when the path needs it; spelling, `-option=value`
+  form and every other part
   of the command stay as written). A row is absent when the command does not name its file
   exactly once, and both are absent for remote, 远程算力 and non-KataGo engines. A path holding
   both `'` and `"` cannot be written in a command and is refused; the change is part of the
   draft below. The catalog operations and the start-up choice (the default engine, the
   last one, none, or chosen from the list) are saved at once; the selected engine's fields are a
   draft: the window's footer says it has unsaved changes and offers 放弃修改 and 保存修改. Choosing
-  another engine or a catalog operation asks to save or drop the draft first, as Java does;
-  closing the window asks to save, drop or keep it open (Java closed without asking); the window's
-  other pages leave the draft as it is. Unlike Java, which paused analysis while its modal dialog
-  was open, the window is non-modal and analysis goes on; saving restarts, in its seat, a running
+  another engine or a catalog operation (删除 included, before its confirmation) asks to save or
+  drop the draft first, as Java does; closing the window asks to save, drop or keep it open (Java
+  closed without asking); the window's other pages leave the draft as it is. When the selected
+  engine is saved elsewhere meanwhile (使用此权重 or 使用此配置… on another page, for example), the
+  fields the draft did not change take the new values (the 权重 and 配置 rows with them); a field
+  changed in both places keeps the draft's value, is marked 已在别处修改, and the footer names it:
+  保存修改 keeps the values here, 放弃修改 takes the other ones. Unlike Java, which paused analysis
+  while its modal dialog was open, the window is non-modal and analysis goes on; saving restarts,
+  in its seat, a running
   engine whose command, initial commands, board size or connection changed, and leaves the others
   running. `Ctrl+1`…`Ctrl+0` switch the foreground engine; with fast engine change
   the previous engine keeps running for a quick switch back. Analysis menu items close or
@@ -496,7 +504,7 @@ importing the matching LizzieYzy Next settings.
   nothing). While an engine starts the status area shows 引擎正在加载中; after a failure it shows
   引擎未成功加载. As in Java, an engine that ended and was not started again is still the current
   engine: 重启当前引擎 starts it again. During an engine game the list's changes are refused with a
-  message and the list keeps the saved engines.
+  message; the list keeps the saved engines and the page keeps the selection and any draft.
 - 自动检测引擎是否存活 (综合设置 > 高级 > 日志与分析刷新, on by default, Java's
   `ui.auto-check-engine-alive`): when the foreground engine's process ends unexpectedly after it
   was ready, or a remote engine's command ends on the host or its connection is lost, the same

@@ -14,7 +14,7 @@ import { consoleVisible, toggleConsole } from "./engine/console";
 import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
 import { openAnalysisSettings } from "./engine/settings";
-import { openEngineSettings } from "./setup/dialog";
+import { type EngineSettingsPage, openEngineSettings } from "./setup/dialog";
 import { remoteComputeDisconnect, remoteComputeZhiziPending } from "./cloud/center";
 import "./engine/events";
 import { openContributionSettings } from "./contribution/settings";
@@ -71,6 +71,15 @@ export function setDisplay(change: Partial<DisplaySettings>): void {
   if (settings) void run({ type: "SetDisplaySettings", settings: { ...settings, ...change } });
 }
 
+/** A page of the 引擎设置 window. Function search hears when the open window could not show it
+ *  (a setup task holds its navigation). */
+function engineSettings(page: EngineSettingsPage): CommandEntry {
+  return {
+    run: () => void openEngineSettings(page),
+    locate: async () => (await openEngineSettings(page)) ? null : { key: "AutoSetup.taskAlreadyRunning" },
+  };
+}
+
 export const COMMANDS: Record<string, CommandEntry> = {
   "analysis.toggle": { run: () => run({ type: "ToggleAnalysis" }) },
   // 分析 > 清除Lizzie缓存 / 清除分析信息 (Menu.java:3533-3583); Shift+A is the 全局 cache item.
@@ -78,17 +87,17 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "menu.clearThisLizzieCache": { run: () => run({ type: "ClearAnalysisCache", scope: "Current" }) },
   "menu.clearAllLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "All" }) },
   "menu.clearThisLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "Current" }) },
-  "engine.configuration": { run: () => openEngineSettings("engines") },
-  "engine.setup": { run: () => openEngineSettings("overview") },
-  "engine.packages": { run: () => openEngineSettings("packages") },
-  "weights.download": { run: () => openEngineSettings("weights") },
-  "engine.acceleration": { run: () => openEngineSettings("acceleration") },
-  "engine.performance": { run: () => openEngineSettings("performance") },
+  "engine.configuration": engineSettings("engines"),
+  "engine.setup": engineSettings("overview"),
+  "engine.packages": engineSettings("packages"),
+  "weights.download": engineSettings("weights"),
+  "engine.acceleration": engineSettings("acceleration"),
+  "engine.performance": engineSettings("performance"),
   "engine.rules": { run: openRules },
   // 设置 > 引擎参数(Alt+D) and the toolbar's 参数 (Menu.java:5355-5363, 6136-6143).
   "engine.parameters": { run: () => void openEngineParameters() },
   // 设置 > 远程算力 (Menu.java:5334-5342): the 引擎设置 window's 远程算力 page.
-  "engine.remote": { run: () => openEngineSettings("remote") },
+  "engine.remote": engineSettings("remote"),
   // 远程算力 > 断开智子引擎 (ZhiziConnectionControls): the same action as the page's button, run
   // through the open page so that its 智子 switch still under way is dropped first.
   "engine.disconnect-zhizi": {

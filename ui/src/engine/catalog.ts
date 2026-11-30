@@ -9,7 +9,7 @@ import { engineCommandFiles } from "../contract/client";
 import { chooseSave, confirm, formPanel, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import type { SetupCard, SetupContext } from "../setup/card";
-import { openEngineSettings, refreshEngineSettings } from "../setup/dialog";
+import { openEngineSettings, refreshEngineSettings, setupBusy } from "../setup/dialog";
 import { onTuningChange, tuningView } from "../setup/performance";
 import { configureGtp } from "./gtpConfig";
 import { scanChooserText, scanEngine } from "./scan";
@@ -26,6 +26,7 @@ registerProduct({
     engineRemote: "远程", engineSsh: "远程引擎（SSH）", engineSshSub: "通过 SSH 在另一台电脑上运行引擎",
     engineStartup: "程序启动时", engineStartupSub: "选择后立即保存，不受「{0}」影响",
     engineListUnsaved: "「{0}」有未保存的修改", engineListDiscard: "放弃修改", engineListSave: "保存修改", engineListClosePrompt: "「{0}」有未保存的修改。关闭窗口前要保存吗？",
+    engineListElsewhere: "已在别处修改", engineListUnsavedElsewhere: "「{0}」有未保存的修改。别处也改了：{1}。保存修改会用这里的值，放弃修改则用别处的值。",
     engineModelRow: "权重（{0}）", engineConfigRow: "配置（{0}）", engineChangeFile: "更换…",
     commandFileMissing: "命令行里找不到这个参数，没有更换。", commandFileUnquotable: "所选路径同时含有单引号和双引号，命令行写不进去，没有更换。请换一个文件夹里的文件。",
   },
@@ -35,6 +36,7 @@ registerProduct({
     engineRemote: "遠端", engineSsh: "遠端引擎（SSH）", engineSshSub: "透過 SSH 在另一台電腦上執行引擎",
     engineStartup: "程式啟動時", engineStartupSub: "選擇後立即儲存，不受「{0}」影響",
     engineListUnsaved: "「{0}」有未儲存的修改", engineListDiscard: "放棄修改", engineListSave: "儲存修改", engineListClosePrompt: "「{0}」有未儲存的修改。關閉視窗前要儲存嗎？",
+    engineListElsewhere: "已在別處修改", engineListUnsavedElsewhere: "「{0}」有未儲存的修改。別處也改了：{1}。儲存修改會用這裡的值，放棄修改則用別處的值。",
     engineModelRow: "權重（{0}）", engineConfigRow: "設定檔（{0}）", engineChangeFile: "更換…",
     commandFileMissing: "命令列裡找不到這個參數，沒有更換。", commandFileUnquotable: "所選路徑同時含有單引號和雙引號，命令列寫不進去，沒有更換。請改選其他資料夾裡的檔案。",
   },
@@ -44,6 +46,7 @@ registerProduct({
     engineRemote: "Remote", engineSsh: "Remote engine (SSH)", engineSshSub: "Runs the engine on another computer over SSH",
     engineStartup: "When the app starts", engineStartupSub: "Saved as soon as you choose, without {0}",
     engineListUnsaved: "“{0}” has unsaved changes", engineListDiscard: "Discard changes", engineListSave: "Save changes", engineListClosePrompt: "“{0}” has unsaved changes. Save them before closing?",
+    engineListElsewhere: "Changed elsewhere", engineListUnsavedElsewhere: "“{0}” has unsaved changes. Also changed elsewhere: {1}. Save changes keeps the values here; Discard changes takes the other ones.",
     engineModelRow: "Weights ({0})", engineConfigRow: "Config ({0})", engineChangeFile: "Change…",
     commandFileMissing: "The command doesn't have this option anymore. Nothing was changed.", commandFileUnquotable: "The chosen path has both single and double quotes, which the command can't hold. Nothing was changed; choose a file in another folder.",
   },
@@ -53,6 +56,7 @@ registerProduct({
     engineRemote: "リモート", engineSsh: "リモートエンジン（SSH）", engineSshSub: "SSH で別のコンピューター上のエンジンを動かします",
     engineStartup: "アプリの起動時", engineStartupSub: "選ぶとすぐに保存されます（「{0}」は不要）",
     engineListUnsaved: "「{0}」に未保存の変更があります", engineListDiscard: "変更を破棄", engineListSave: "変更を保存", engineListClosePrompt: "「{0}」に未保存の変更があります。閉じる前に保存しますか？",
+    engineListElsewhere: "ほかの場所で変更済み", engineListUnsavedElsewhere: "「{0}」に未保存の変更があります。ほかの場所でも変更されています：{1}。「変更を保存」ではここの値を、「変更を破棄」ではほかの場所の値を使います。",
     engineModelRow: "ウェイト（{0}）", engineConfigRow: "設定ファイル（{0}）", engineChangeFile: "変更…",
     commandFileMissing: "コマンドにこのオプションが見つからないため、変更していません。", commandFileUnquotable: "選んだパスにシングルクォートとダブルクォートの両方が含まれていて、コマンドに書き込めません。変更していません。別のフォルダーのファイルを選んでください。",
   },
@@ -62,6 +66,7 @@ registerProduct({
     engineRemote: "원격", engineSsh: "원격 엔진(SSH)", engineSshSub: "SSH로 다른 컴퓨터에서 엔진을 실행합니다",
     engineStartup: "앱을 시작할 때", engineStartupSub: "선택하면 바로 저장됩니다(「{0}」 불필요)",
     engineListUnsaved: "「{0}」에 저장하지 않은 변경 사항이 있습니다", engineListDiscard: "변경 취소", engineListSave: "변경 사항 저장", engineListClosePrompt: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 닫기 전에 저장할까요?",
+    engineListElsewhere: "다른 곳에서 변경됨", engineListUnsavedElsewhere: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 다른 곳에서도 변경됨: {1}. 「변경 사항 저장」은 여기 값을, 「변경 취소」는 다른 곳의 값을 사용합니다.",
     engineModelRow: "가중치({0})", engineConfigRow: "설정 파일({0})", engineChangeFile: "변경…",
     commandFileMissing: "명령어에서 이 옵션을 찾을 수 없어 변경하지 않았습니다.", commandFileUnquotable: "선택한 경로에 작은따옴표와 큰따옴표가 모두 있어 명령어에 넣을 수 없습니다. 변경하지 않았습니다. 다른 폴더의 파일을 선택하세요.",
   },
@@ -71,6 +76,7 @@ registerProduct({
     engineRemote: "ระยะไกล", engineSsh: "เอนจินระยะไกล (SSH)", engineSshSub: "เรียกใช้เอนจินบนคอมพิวเตอร์อีกเครื่องผ่าน SSH",
     engineStartup: "เมื่อเปิดโปรแกรม", engineStartupSub: "บันทึกทันทีที่เลือก ไม่ต้องกด “{0}”",
     engineListUnsaved: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก", engineListDiscard: "ละทิ้งการเปลี่ยนแปลง", engineListSave: "บันทึกการเปลี่ยนแปลง", engineListClosePrompt: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก บันทึกก่อนปิดหรือไม่",
+    engineListElsewhere: "มีการแก้ไขจากที่อื่นแล้ว", engineListUnsavedElsewhere: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก และมีการแก้ไขจากที่อื่นด้วย: {1} “บันทึกการเปลี่ยนแปลง” จะใช้ค่าที่นี่ ส่วน “ละทิ้งการเปลี่ยนแปลง” จะใช้ค่าจากที่อื่น",
     engineModelRow: "โมเดล ({0})", engineConfigRow: "ไฟล์กำหนดค่า ({0})", engineChangeFile: "เปลี่ยน…",
     commandFileMissing: "ไม่พบตัวเลือกนี้ในคำสั่ง จึงไม่ได้เปลี่ยนแปลง", commandFileUnquotable: "พาธที่เลือกมีทั้งอัญประกาศเดี่ยวและอัญประกาศคู่ ซึ่งใส่ในคำสั่งไม่ได้ จึงไม่ได้เปลี่ยนแปลง โปรดเลือกไฟล์จากโฟลเดอร์อื่น",
   },
@@ -144,7 +150,7 @@ export function engineListCard(): SetupCard {
   const fields = document.createElement("div");
   const selection = groupTitle(fields, "");
   const name = input(""); name.dataset.key = "engine.name";
-  row(fields, caption(t("MoreEngines.lblName")), "", name);
+  const nameRow = row(fields, caption(t("MoreEngines.lblName")), "", name);
   const command = document.createElement("textarea");
   command.rows = 3; command.dataset.key = "engine.command";
   command.setAttribute("aria-label", caption(t("MoreEngines.lblCommand")));
@@ -220,7 +226,8 @@ export function engineListCard(): SetupCard {
   const initial = input("");
   initial.placeholder = t("MoreEngines.initialCommandHint"); initial.dataset.key = "engine.initialCommand";
   // 初始命令 too: its hint names the separator in full.
-  row(fields, caption(t("MoreEngines.lblInitialCommand")), "", initial).classList.add("engine-list-wide");
+  const initialRow = row(fields, caption(t("MoreEngines.lblInitialCommand")), "", initial);
+  initialRow.classList.add("engine-list-wide");
   const cfg = input("CFG", "radio"), benchmark = input("BENCHMARK", "radio");
   cfg.name = benchmark.name = "engine-thread-source";
   cfg.dataset.key = "engine.thread.cfg"; benchmark.dataset.key = "engine.thread.benchmark";
@@ -252,15 +259,16 @@ export function engineListCard(): SetupCard {
   width.setAttribute("aria-label", `${product("engineBoardSize")} ${t("MoreEngines.lblWidth")}`);
   height.setAttribute("aria-label", `${product("engineBoardSize")} ${t("MoreEngines.lblHeight")}`);
   width.dataset.key = "engine.width"; height.dataset.key = "engine.height"; komi.dataset.key = "engine.komi";
-  row(fields, product("engineBoardSize"), "", namedField(t("MoreEngines.lblWidth"), stepper(width)), namedField(t("MoreEngines.lblHeight"), stepper(height)));
-  row(fields, t("MoreEngines.lblKomi"), "", stepper(komi));
+  const boardRow = row(fields, product("engineBoardSize"), "", namedField(t("MoreEngines.lblWidth"), stepper(width)), namedField(t("MoreEngines.lblHeight"), stepper(height)));
+  const komiRow = row(fields, t("MoreEngines.lblKomi"), "", stepper(komi));
   const preload = switchRow(fields, t("MoreEngines.column3"), product("enginePreloadSub"), false);
   const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), "", false);
   preload.input.dataset.key = "engine.preload"; defaultEngine.input.dataset.key = "engine.default";
 
   // ---- 远程 (MoreEngines.java:479-493): the command runs on the SSH host as written.
   groupTitle(fields, product("engineRemote"));
-  const remoteEngine = switchRow(fields, product("engineSsh"), product("engineSshSub"), false, aboutRemoteButton()).input;
+  const remoteRow = switchRow(fields, product("engineSsh"), product("engineSshSub"), false, aboutRemoteButton());
+  const remoteEngine = remoteRow.input;
   remoteEngine.dataset.key = "engine.remoteEngine";
   const remote = new RemoteFields(fields, "engine.remote");
   remoteEngine.addEventListener("change", () => { remote.setShown(remoteEngine.checked); updatePolicy(); void refreshFiles(); });
@@ -297,7 +305,9 @@ export function engineListCard(): SetupCard {
     benchmark.disabled = !local || (recommendation <= 0 && policy?.source !== "BENCHMARK");
     benchmarkText.textContent = recommendation > 0 ? t("EngineThreadPolicy.benchmarkWithThreads").replace("%d", String(recommendation)) : t("EngineThreadPolicy.benchmarkNotDetected");
     benchmarkButton.textContent = recommendation > 0 ? t("EngineThreadPolicy.rerunBenchmark") : t("EngineThreadPolicy.startBenchmark");
-    benchmarkButton.disabled = !entry || !local;
+    // A benchmark is a setup task: while another one runs it waits, as the window's navigation does.
+    benchmarkButton.disabled = !entry || !local || setupBusy();
+    benchmarkButton.title = setupBusy() ? t("AutoSetup.taskAlreadyRunning") : "";
     policyStatus.textContent = remoteManaged ? t("EngineThreadPolicy.remoteManaged") : local ? [policy?.source === "BENCHMARK" && recommendation <= 0 ? t("EngineThreadPolicy.invalidRecommendation") : policy?.source === "BENCHMARK" ? t("EngineThreadPolicy.benchmarkDescription") : t("EngineThreadPolicy.cfgDescription"), profile?.environmentStatus ? tuningText(profile.environmentStatus) : "", /(?:numSearchThreads\s*=\s*[1-9]|--?threads\s+[1-9])/i.test(command.value) ? t("EngineThreadPolicy.explicitOverride") : ""].filter(Boolean).join(" · ") : "";
     scan.disabled = !entry || scanBusy; gtp.disabled = !entry || gtpBusy;
   };
@@ -313,9 +323,50 @@ export function engineListCard(): SetupCard {
     ssh: remoteEngine.checked ? remote.read() : undefined,
   });
   const dirty = (): boolean => selected >= 0 && (JSON.stringify(read()) !== JSON.stringify(engines[selected]) || remote.typedPassword() !== null);
-  /** The draft's state shows in the selected group's title, the footer and its buttons. */
+
+  // The draft's fields, each with the row that shows it and the name the footer gives it. A field
+  // that the draft and another part of the program (another page of this window, another window)
+  // both changed keeps the draft's value; its row says 已在别处修改 and the footer names it until
+  // it is saved, dropped or set back to the saved value.
+  type Field = "name" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "ssh";
+  const FIELDS: [Field, HTMLElement, string][] = [
+    ["name", nameRow, caption(t("MoreEngines.lblName"))], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
+    ["initialCommand", initialRow, caption(t("MoreEngines.lblInitialCommand"))],
+    ["width", boardRow, product("engineBoardSize")], ["height", boardRow, product("engineBoardSize")], ["komi", komiRow, t("MoreEngines.lblKomi")],
+    ["preload", preload.row, t("MoreEngines.column3")], ["isDefault", defaultEngine.row, t("MoreEngines.lblrdoDefault")], ["ssh", remoteRow.row, product("engineSsh")],
+  ];
+  const elsewhere = new Set<Field>();
+  const marks = new Map<HTMLElement, HTMLElement>();
+  for (const [field, at] of FIELDS) {
+    if (marks.has(at)) continue;
+    const mark = document.createElement("span");
+    mark.className = "engine-list-elsewhere"; mark.dataset.key = `engine.elsewhere.${field}`; mark.hidden = true;
+    mark.textContent = product("engineListElsewhere");
+    at.firstElementChild!.append(mark);
+    marks.set(at, mark);
+  }
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  /** Shows `field` of `entry` (an empty form without one). */
+  const fill = (field: Field, entry: EngineProfile | undefined) => {
+    switch (field) {
+      case "name": name.value = entry?.name ?? ""; break;
+      case "command": command.value = entry?.command ?? ""; break;
+      case "initialCommand": initial.value = entry?.initialCommand ?? ""; break;
+      case "width": width.value = String(entry?.width ?? 19); break;
+      case "height": height.value = String(entry?.height ?? 19); break;
+      case "komi": komi.value = String(entry?.komi ?? 7.5); break;
+      case "preload": preload.input.checked = entry?.preload ?? false; break;
+      case "isDefault": defaultEngine.input.checked = entry?.isDefault ?? false; break;
+      case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
+    }
+  };
+  /** The draft's state shows in the selected group's title, the footer and its buttons; a mark
+   *  goes once its field holds the saved value. */
   const changed = () => {
     selection.textContent = selected < 0 ? product("engineSelectedNone") : product("engineSelected", name.value || engines[selected].name);
+    const draft = read(), entry = engines[selected];
+    for (const field of elsewhere) if (!draft || !entry || same(draft[field], entry[field])) elsewhere.delete(field);
+    for (const [at, mark] of marks) mark.hidden = !FIELDS.some(([field, shown]) => shown === at && elsewhere.has(field));
     const unsaved = dirty();
     discard.disabled = saveButton.disabled = !unsaved;
     refreshEngineSettings();
@@ -355,24 +406,41 @@ export function engineListCard(): SetupCard {
     const entry = engines[selected];
     for (const control of [name, command, initial, width, height, komi, preload.input, defaultEngine.input, remoteEngine]) control.disabled = !entry;
     for (const control of [copy, remove, ...moves]) control.disabled = !entry;
-    name.value = entry?.name ?? ""; command.value = entry?.command ?? ""; initial.value = entry?.initialCommand ?? "";
-    width.value = String(entry?.width ?? 19); height.value = String(entry?.height ?? 19); komi.value = String(entry?.komi ?? 7.5);
-    preload.input.checked = entry?.preload ?? false; defaultEngine.input.checked = entry?.isDefault ?? false;
-    remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh);
+    for (const [field] of FIELDS) fill(field, entry);
+    elsewhere.clear();
     updatePolicy();
     void refreshFiles();
     renderTable();
     changed();
+  };
+  /** 自动加载 as the core keeps it. */
+  const takeStartup = (value: EngineStartup) => {
+    startup = value;
+    for (const radio of startupChoice.inputs) radio.checked = radio.value === startup;
   };
   /** Takes up the catalog the core keeps now (after an operation, or as another window changed it). */
   const adopt = (view: WorkbenchView | null) => {
     if (!view) return;
     engines = view.settings.engine.engines.map((entry) => ({ ...entry }));
     published = JSON.stringify(view.settings.engine.engines);
-    startup = view.settings.engine.startup;
-    for (const radio of startupChoice.inputs) radio.checked = radio.value === startup;
+    takeStartup(view.settings.engine.startup);
     selected = Math.min(selected, engines.length - 1);
     if (selected < 0 && engines.length) selected = 0;
+  };
+  /** The selected entry was saved elsewhere while the fields hold a draft of it (`draft`, made
+   *  from `base`): a field the draft left as it was shows the new value; one both changed keeps
+   *  the draft's and is marked. A typed password stays. */
+  const follow = (base: EngineProfile, draft: EngineProfile, next: EngineProfile) => {
+    const password = remote.password.value;
+    for (const [field] of FIELDS) {
+      if (same(draft[field], base[field])) fill(field, next);
+      else if (!same(next[field], base[field]) && !same(next[field], draft[field])) elsewhere.add(field);
+    }
+    remote.password.value = password;
+    updatePolicy();
+    void refreshFiles();
+    renderTable();
+    changed();
   };
   /** Saves the catalog and the start-up choice; false when the core refused (an active engine
    *  game) or failed. A change is published apart from the command's result: true once the
@@ -417,14 +485,17 @@ export function engineListCard(): SetupCard {
     return saved;
   });
   /** A catalog operation on the saved catalog; `change` edits the copy and returns the entry to
-   *  select after it. A refusal (an active engine game) leaves the catalog the core keeps. */
+   *  select after it. A refusal (an active engine game) leaves the catalog and the page as they
+   *  are. */
   const edit = (change: (list: EngineProfile[]) => number) => exclusive(async () => {
     const next = engines.map((entry) => ({ ...entry }));
     const target = change(next);
     const saved = await persist(next, startup);
-    adopt(state.view);
-    if (saved) selected = Math.min(target, engines.length - 1);
-    load();
+    if (saved) {
+      adopt(state.view);
+      selected = Math.min(target, engines.length - 1);
+      load();
+    }
     return saved;
   });
   /** Before the selection changes or the catalog does: an unsaved draft is saved or dropped
@@ -461,9 +532,10 @@ export function engineListCard(): SetupCard {
     });
     if (copied) { name.focus(); name.select(); }
   };
-  // 删除 removes the entry from the catalog: the danger button, after its confirmation.
+  // 删除 removes the entry from the catalog: the danger button, after the draft is settled as for
+  // every catalog operation, then its confirmation.
   const removeEngine = async () => {
-    if (selected < 0 || !(await confirm(t("MoreEngines.deleteHint6"), t("MoreEngines.deleteHint5")))) return;
+    if (selected < 0 || !(await settled()) || !(await confirm(t("MoreEngines.deleteHint6"), t("MoreEngines.deleteHint5")))) return;
     const at = selected;
     await edit((list) => { list.splice(at, 1); return Math.min(at, list.length - 1); });
   };
@@ -474,24 +546,24 @@ export function engineListCard(): SetupCard {
   };
   const chooseStartup = (value: EngineStartup) => exclusive(async () => {
     const saved = await persist(engines, value);
-    // A refusal puts the choice back to the one the core keeps.
-    adopt(state.view);
+    // A refusal puts the choice back to the one the core keeps; a saved one comes with the view.
+    if (!saved) takeStartup(startup);
     return saved;
   });
 
-  /** The catalog as another part of the program changed it: the table follows, and the fields
-   *  too unless they hold a draft of an entry that is still there. */
+  /** The catalog as another part of the program changed it: the table follows, and so do the
+   *  fields, except where they hold a draft of an entry that is still there (`follow`). */
   const sync = (view: WorkbenchView) => {
     if (running) return;
     const text = JSON.stringify(view.settings.engine.engines);
     if (text !== published) {
-      const id = engines[selected]?.id, keep = dirty();
+      const base = engines[selected], draft = dirty() ? read() : null;
       adopt(view);
-      const at = id === undefined ? -1 : engines.findIndex((entry) => entry.id === id);
+      const at = base ? engines.findIndex((entry) => entry.id === base.id) : -1;
       if (at >= 0) selected = at;
-      if (keep && at >= 0) { renderTable(); changed(); } else load();
+      if (base && draft && at >= 0) follow(base, draft, engines[at]); else load();
     } else if (view.settings.engine.startup !== startup) {
-      adopt(view);
+      takeStartup(view.settings.engine.startup);
     }
   };
   if (state.view) sync(state.view);
@@ -506,7 +578,11 @@ export function engineListCard(): SetupCard {
       selected,
       title: selection.textContent,
       dirty: dirty(),
+      // The fields marked 已在别处修改.
+      elsewhere: [...elsewhere],
       usable: { save: !saveButton.disabled, discard: !discard.disabled, copy: !copy.disabled, delete: !remove.disabled },
+      // Whether the fields take input (not under a disabled window area or an operation).
+      editable: !name.matches(":disabled") && !element.closest("[inert]"),
       startup,
       rows: engines.map((entry) => ({
         id: entry.id, name: entry.name, command: entry.command, initialCommand: entry.initialCommand, preload: entry.preload,
@@ -525,8 +601,14 @@ export function engineListCard(): SetupCard {
   };
   return {
     element,
-    update: sync,
-    footer: { status: () => dirty() ? product("engineListUnsaved", engines[selected].name) : "", primary: saveButton, others: [discard] },
+    update: (view) => { sync(view); updatePolicy(); },
+    footer: {
+      status: () => !dirty() ? "" : elsewhere.size
+        ? product("engineListUnsavedElsewhere", engines[selected].name, new Intl.ListFormat(document.documentElement.lang || undefined, { type: "conjunction" })
+          .format([...new Set(FIELDS.filter(([field]) => elsewhere.has(field)).map(([, , label]) => label))]))
+        : product("engineListUnsaved", engines[selected].name),
+      primary: saveButton, others: [discard],
+    },
     // Closing while a save runs waits for it: what it leaves unsaved is asked about after.
     unsaved: () => !!running || dirty(),
     async settle() {

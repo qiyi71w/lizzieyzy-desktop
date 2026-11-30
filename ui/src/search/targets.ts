@@ -392,11 +392,13 @@ function clickOnSpace(control: HTMLElement): void {
 
 /** FunctionSearchController.activate's doClick for a WINDOW destination (Java 225-236): the menu
  *  item, else the toolbar control, acts as clicked; a menu that is a submenu opens like a located
- *  one. Nothing is shown or located first. */
-function clickMenuItem(id: string): Reason | null {
+ *  one. Nothing is shown or located first. An item that can tell whether its window came up (its
+ *  `locate`) answers that. */
+async function clickMenuItem(id: string): Promise<Reason | null> {
   const entry = menuItemCommand(id);
   if (!entry) return locateMenuItem(id) ? null : TARGET_MISSING;
   if (entry.enabled && !entry.enabled()) return CONTEXT;
+  if (entry.locate) return entry.locate();
   entry.run();
   return null;
 }
