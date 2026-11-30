@@ -16,7 +16,7 @@ test("the restart prompt and its button are in the chosen language, not the sess
   assert.equal(t("Lizzie.hint.restart"), "重新打开Lizzie后设置生效!");
 
   setLanguage("EnUs");
-  assert.equal(tIn("JaJp", "Lizzie.hint.restart"), "Lizzieyzyを再起動すると更内容が反映されます。");
+  assert.equal(tIn("JaJp", "Lizzie.hint.restart"), "Lizzieyzyを再起動すると変更内容が反映されます。");
   assert.equal(productIn("JaJp", "close"), "閉じる");
   assert.equal(product("close"), "Close");
 });

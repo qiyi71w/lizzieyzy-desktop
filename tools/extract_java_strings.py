@@ -47,7 +47,8 @@ LOCALES = {
 # AI 陪练's 认输 button read as resigning from an office in Japanese and Korean (辞任, 사임); it
 # takes the words of the game's own resign button (Menu.resignBtn: 投了, 기권), as Thai already does.
 # AI 解说's address note adds that a system or manual 网络代理 receives HTTP requests and the key
-# unencrypted, which Java does not say.
+# unencrypted, which Java does not say. The Japanese restart hint (Lizzie.hint.restart) dropped
+# the 変 of 変更内容, reading 「Lizzieyzyを再起動すると更内容が反映されます。」.
 #
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
 # behaviour this product does not have yet; each goes when its feature follows the fixed commit.
@@ -89,6 +90,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
     "JaJp": {
         "ConfigDialog2.modern.proxy.subtitle": "アプリからのネットワーク リクエストでプロキシを使用する方法を選択します",
         "HumanSlGame.btn.resign": "投了",
+        "Lizzie.hint.restart": "Lizzieyzyを再起動すると変更内容が反映されます。",
         "LizzieChangeMove.txtMoveNumber.error": "無効な番号です!",
         "LizzieFrame.saveFileFailed": "保存に失敗しました!",
         "SetLeelaEngines.lblResign": "winRate を辞任 (%,default -1、範囲 -1 ～ 30):",
