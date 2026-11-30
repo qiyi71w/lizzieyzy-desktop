@@ -2,9 +2,11 @@
 // ID row with 搜索 and 打开棋谱后此窗口, the player line, 近期搜索, the game table (日期, 黑, 白, 结果,
 // 胜负, 棋盘大小, 打开) or, while it has no rows, what the search came to, the page buttons with
 // the status line, and the progress card. The layout is the 野狐棋谱 and 腾讯棋谱 tabs'
-// (foxkifu.css). The core owns the search, the list and every busy state; this page keeps only
-// the field draft and the selected row. The table body is one Tab stop: ↑/↓ and Home/End move
-// the selection, Enter opens the selected game, as a double click and 打开 do.
+// (foxkifu.css), the result in the searched player's win or loss colour as there. The core owns
+// the search, the list and every busy state; this page keeps only the field draft and the
+// selected row, and drops both when the window closes (Java disposes the window). The table body
+// is one Tab stop: ↑/↓ and Home/End move the selection, Enter opens the selected game, as a double
+// click and 打开 do.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -26,6 +28,7 @@ import {
   playerResultShown,
   probeGate,
   type KifuOutcome,
+  type PlayerResult,
 } from "../foxkifu/window";
 import type { OnlinePage, PageHost } from "../online/page";
 import "../foxkifu/foxkifu.css";
@@ -274,16 +277,17 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
   function renderRows(view: OgsKifuWindowView): void {
     body.replaceChildren();
     for (const r of view.rows) {
-      const tr = el("tr");
+      const result: PlayerResult = r.won === null ? null : r.won ? "won" : "lost";
+      const tr = el("tr", result ?? "");
       tr.dataset.id = String(r.id);
       tr.setAttribute("aria-selected", String(r.id === selected));
       if (r.id === selected) tr.classList.add("selected");
       cells(r).forEach((text, column) => {
-        const td = el("td", "", text);
+        const td = el("td", column === 3 ? "fk-result" : "", text);
         td.title = text;
         tr.append(td);
         // The searched player's result follows 结果.
-        if (column === 3) tr.append(playerResultCell(r.won === null ? null : r.won ? "won" : "lost"));
+        if (column === 3) tr.append(playerResultCell(result));
       });
       const openCell = el("td", "fk-open-cell");
       const open = el("button", "fk-open", t("TencentKifuDownload.column.open"));
@@ -419,7 +423,12 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
       player: player.textContent ?? "",
       recent: v.recent.slice(),
       header: [...headRow.children].map((c) => c.textContent ?? ""),
-      rows: v.rows.map((row, k) => ({ cells: cells(row), id: row.id, won: row.won, mark: playerResultShown(body.rows[k]?.cells[4]) })),
+      rows: v.rows.map((row, k) => {
+        const tr = body.rows[k];
+        const color = (cell: Element | undefined) => (cell ? getComputedStyle(cell).color : "");
+        const mark = playerResultShown(tr?.cells[4]);
+        return { cells: cells(row), id: row.id, won: row.won, mark, colors: { row: color(tr), result: color(tr?.cells[3]), mark: mark && color(tr.cells[4]) } };
+      }),
       selected,
       // 时间 and 结果 show in full.
       ...kifuProbe(root, [1, 4]),
@@ -464,6 +473,13 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
       report();
       if (focus) query.focus();
       locate.shown();
+    },
+    closed() {
+      // A new Java window: an empty field, no selection (the core drops the player and the list).
+      query.value = "";
+      selected = null;
+      scroll.scrollTo(0, 0);
+      report();
     },
   };
 }

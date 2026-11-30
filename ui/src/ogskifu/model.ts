@@ -42,8 +42,9 @@ export interface OgsKifuReport {
   recent: string[];
   header: string[];
   /** Shown rows, cell texts in column order (the 胜负 and 打开 columns omitted), with the core's
-   *  `won` and the 胜负 cell's mark (null when empty). */
-  rows: { cells: string[]; id: number; won: boolean | null; mark: PlayerResultMark | null }[];
+   *  `won`, the 胜负 cell's mark (null when empty) and the computed text colours of the row, its
+   *  结果 cell and its mark (null without one). */
+  rows: { cells: string[]; id: number; won: boolean | null; mark: PlayerResultMark | null; colors: { row: string; result: string; mark: string | null } }[];
   /** The selected game, if any. */
   selected: number | null;
   /** The window's KifuProbe: the element with keyboard focus (its data-key, id or tag), the

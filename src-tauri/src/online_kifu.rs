@@ -14,6 +14,8 @@ use crate::appearance::Grounded;
 pub const WINDOW: &str = "online-kifu";
 /// Platform → window: the [`Request`] of an opening while the window exists.
 const TAB_EVENT: &str = "online-kifu-tab";
+/// Platform → window: the window was closed ([`closing`]).
+const CLOSED_EVENT: &str = "online-kifu-closed";
 
 /// What an entry asks of the window: the tab to show, and the interface language with the
 /// window's title in it, which the page needs before any tab's data arrives.
@@ -104,10 +106,12 @@ pub fn online_kifu_request(app: AppHandle) -> Option<Request> {
 
 /// The window closes (its close box, Escape, 打开棋谱后此窗口 关闭, or 打开 / 中断 on 链接): it
 /// hides, keeping every tab as it is for the next opening (a JFrame's HIDE_ON_CLOSE), except OGS
-/// 棋谱, whose Java window is disposed: its request is cancelled and it starts empty next time.
+/// 棋谱, whose Java window is disposed: its request is cancelled and it starts empty next time,
+/// the page clearing its field when it hears [`CLOSED_EVENT`].
 pub fn closing(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW) {
         let _ = window.hide();
+        let _ = window.emit_to(WINDOW, CLOSED_EVENT, ());
     }
     crate::ogs_kifu::window_closed(app);
 }
