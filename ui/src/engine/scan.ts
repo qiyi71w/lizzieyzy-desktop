@@ -1,8 +1,32 @@
-// GetEngineLine.java:57-82,111-148. The shell owns native file choosers.
+// GetEngineLine.java:57-82,91-105,111-148,154-170. The shell owns native file choosers; their
+// titles and filter names come from here.
 import { run } from "../app";
+import type { ScanChooserText } from "../contract/generated";
 import { formPanel } from "../dialogs";
-import { t } from "../i18n";
+import { product, registerProduct, t } from "../i18n";
 import { button, footer, input, primaryButton, row, segmented } from "./controls";
+
+// Java's JFileChooser lists every file besides its filter; the native chooser needs it named.
+registerProduct({
+  ZhCn: { scanAllFiles: "所有文件" },
+  EnUs: { scanAllFiles: "All files" },
+  ZhTw: { scanAllFiles: "所有檔案" },
+  JaJp: { scanAllFiles: "すべてのファイル" },
+  KoKr: { scanAllFiles: "모든 파일" },
+  ThTh: { scanAllFiles: "ไฟล์ทั้งหมด" },
+});
+
+/** The titles and filter names of 自动生成's choosers: the executable (ikatago's own for
+ *  ikatago), the weight (model) file and the KataGo config file. */
+export function scanChooserText(ikatago = false): ScanChooserText {
+  return {
+    engine: t(ikatago ? "LizzieConfig.prompt.selectikatago" : "LizzieConfig.prompt.selectEngine"),
+    engine_filter: ikatago ? "ikatago" : t("LizzieConfig.title.engine"),
+    all_files: product("scanAllFiles"),
+    weight: t("LizzieConfig.prompt.selectWeight"),
+    config: t("MoreEngines.chooseConfig"),
+  };
+}
 
 export async function scanEngine(): Promise<string | null> {
   const body = document.createElement("div");
@@ -38,10 +62,10 @@ export async function scanEngine(): Promise<string | null> {
     footer(credentials, { primary: accept, cancel: button(t("MoreEngines.cancel"), () => prompt.close()) });
     await prompt.closed;
     if (!accepted) return null;
-    result = await run({ type: "Tuning", op: { type: "ScanIkatago", platform: platform.value(), user_name: user.value, password: password.value } });
+    result = await run({ type: "Tuning", op: { type: "ScanIkatago", platform: platform.value(), user_name: user.value, password: password.value, text: scanChooserText(true) } });
     password.value = "";
   } else {
-    result = await run({ type: "Tuning", op: { type: "Scan", engine_type: type, analysis: false } });
+    result = await run({ type: "Tuning", op: { type: "Scan", engine_type: type, analysis: false, text: scanChooserText() } });
   }
   return result?.type === "Tuning" && result.result.type === "Scanned" ? result.result.command : null;
 }

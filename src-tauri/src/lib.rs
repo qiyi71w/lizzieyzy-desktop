@@ -268,7 +268,7 @@ pub fn publish(app: &AppHandle, shared: &Shared) {
         let app = app.clone();
         let shared = app.state::<State>().inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = tauri::async_runtime::block_on(dispatch(app, shared.clone(), command)) {
+            if let Err(error) = tauri::async_runtime::block_on(dispatch(app, shared.clone(), command, None)) {
                 shared.log.warn(&error.message);
             }
         });
@@ -599,20 +599,32 @@ fn changed(app: &AppHandle, shared: &Shared, changed: bool) -> CommandResult {
 }
 
 /// The one entry for every command, used by the UI and by acceptance automation.
-pub async fn dispatch(app: AppHandle, shared: State, command: Command) -> Result<CommandResult, ApiError> {
+/// `chooser_owner`: the window that sent it (none from automation or the shell); the native
+/// choosers it opens are owned by that window.
+pub async fn dispatch(
+    app: AppHandle,
+    shared: State,
+    command: Command,
+    chooser_owner: Option<tauri::Window>,
+) -> Result<CommandResult, ApiError> {
     // A running game decides first what conflicting commands do.
     let gate = shared.workbench.lock().unwrap().game_gate(&command);
     if let Some(result) = gate {
         publish(&app, &shared);
         return Ok(result);
     }
-    let result = run_command(app.clone(), shared.clone(), command).await;
+    let result = run_command(app.clone(), shared.clone(), command, chooser_owner).await;
     // A command may start an engine without changing the view.
     check_launches(&app, &shared);
     result
 }
 
-async fn run_command(app: AppHandle, shared: State, command: Command) -> Result<CommandResult, ApiError> {
+async fn run_command(
+    app: AppHandle,
+    shared: State,
+    command: Command,
+    chooser_owner: Option<tauri::Window>,
+) -> Result<CommandResult, ApiError> {
     match command {
         Command::CloudAccount { op, owner } => cloud_dispatch::account_scoped(app, shared, op, owner).await,
         Command::CloudActivate { settings, confirmed } => cloud_dispatch::activate(app, shared, settings, confirmed).await,
@@ -1165,7 +1177,7 @@ async fn run_command(app: AppHandle, shared: State, command: Command) -> Result<
             Ok(changed(&app, &shared, done))
         }
         Command::Resource { op } => resources::dispatch(app, shared, op).await,
-        Command::Tuning { op } => tuning::dispatch(app, shared, op).await,
+        Command::Tuning { op } => tuning::dispatch(app, shared, op, chooser_owner).await,
         Command::Edit { op } => {
             let result = shared.workbench.lock().unwrap().edit(op)?;
             publish(&app, &shared);
@@ -1658,10 +1670,11 @@ fn engine_roots() -> Vec<PathBuf> {
 #[tauri::command]
 async fn dispatch_command(
     app: AppHandle,
+    window: tauri::Window,
     state: tauri::State<'_, State>,
     command: Command,
 ) -> Result<CommandResult, ApiError> {
-    dispatch(app, state.inner().clone(), command).await
+    dispatch(app, state.inner().clone(), command, Some(window)).await
 }
 
 /// Full view including the variation tree (UI start, reload).

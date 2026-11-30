@@ -103,7 +103,7 @@ fn handle(app: &AppHandle, line: &str) -> Value {
     };
     let shared = app.state::<State>().inner().clone();
     if let Some(command) = req.command {
-        let result = tauri::async_runtime::block_on(crate::dispatch(app.clone(), shared, command));
+        let result = tauri::async_runtime::block_on(crate::dispatch(app.clone(), shared, command, None));
         return match result {
             Ok(r) => json!({ "result": r }),
             Err(e) => json!({ "error": e }),

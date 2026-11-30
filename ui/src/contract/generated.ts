@@ -4640,7 +4640,29 @@ export type ThreadPolicy = { source: ThreadSource, sourceRevision: number, initi
 
 export type GtpConfiguration = { protocol: string, profile: Record<string, unknown>, };
 
-export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "ImportMeasured", engine_id: string, path: string | null, } | { "type": "ConfirmMeasured", engine_id: string, review_id: number, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, };
+export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "ImportMeasured", engine_id: string, path: string | null, } | { "type": "ConfirmMeasured", engine_id: string, review_id: number, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, text: ScanChooserText, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, text: ScanChooserText, };
+
+export type ScanChooserText = { 
+/**
+ * Title of the executable chooser.
+ */
+engine: string, 
+/**
+ * Name of its executable filter (Windows: *.exe, *.bat).
+ */
+engine_filter: string, 
+/**
+ * Name of the filter listing every file, after the executable filter.
+ */
+all_files: string, 
+/**
+ * Title of the weight (model) chooser.
+ */
+weight: string, 
+/**
+ * Title of the KataGo config chooser.
+ */
+config: string, };
 
 export type TuningResult = { "type": "Done" } | { "type": "Started", task_id: number, } | { "type": "Cancelled" } | { "type": "GtpSchema", engine_id: string, schema: Record<string, unknown> | null, } | { "type": "Scanned", command: string, } | { "type": "MeasuredReview", engine_id: string, review_id: number, report: Record<string, unknown>, };
 

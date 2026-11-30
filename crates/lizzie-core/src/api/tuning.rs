@@ -34,13 +34,32 @@ pub enum TuningCommand {
     },
     /// Scan helper chooser; engine_type is KataGo, LeelaZero, ikatago or other. `analysis`: a
     /// KataGo analysis engine line (`analysis … -quit-without-waiting`, 精析设置 > 自动生成).
-    Scan { engine_type: String, analysis: bool },
+    Scan {
+        engine_type: String,
+        analysis: bool,
+        text: ScanChooserText,
+    },
     /// ikatago Scan prompts for platform/account in UI, then chooses its executable in the shell.
     ScanIkatago {
         platform: String,
         user_name: String,
         password: String,
+        text: ScanChooserText,
     },
+}
+/// The interface-language text of Scan's native choosers (the shell has no interface text).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
+pub struct ScanChooserText {
+    /// Title of the executable chooser.
+    pub engine: String,
+    /// Name of its executable filter (Windows: *.exe, *.bat).
+    pub engine_filter: String,
+    /// Name of the filter listing every file, after the executable filter.
+    pub all_files: String,
+    /// Title of the weight (model) chooser.
+    pub weight: String,
+    /// Title of the KataGo config chooser.
+    pub config: String,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(tag = "type")]

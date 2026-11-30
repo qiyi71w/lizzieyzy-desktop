@@ -1,6 +1,6 @@
 //! Native tuning processes are isolated, cancellation-bound and never run under the workbench lock.
 use crate::State;
-use lizzie_core::api::{ApiError, CommandResult, ErrorKind, TuningCommand, TuningResult};
+use lizzie_core::api::{ApiError, CommandResult, ErrorKind, ScanChooserText, TuningCommand, TuningResult};
 use lizzie_core::engine::{
     benchmark::{self, BenchmarkJob, Observation},
     gtp::LaunchSpec,
@@ -14,8 +14,8 @@ use std::sync::{
     mpsc, Arc, LazyLock, Mutex,
 };
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Window, Wry};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static ENDING: AtomicBool = AtomicBool::new(false);
@@ -249,21 +249,45 @@ fn api_error(s: impl Into<String>) -> ApiError {
 fn result(result: TuningResult) -> Result<CommandResult, ApiError> {
     Ok(CommandResult::Tuning { result })
 }
-/// Same chooser convention as the other native dialogs: system title, technical file filter.
-fn chosen(app: &AppHandle, filter: Option<(&str, &[&str])>) -> Option<String> {
-    let mut builder = app.dialog().file();
-    if let Some((label, extensions)) = filter {
-        builder = builder.add_filter(label, extensions);
+/// A native file chooser owned by `owner`, the window that asked for it. On Windows it stays above
+/// that window and disables it while open, like Java's choosers owned by their dialog, so the next
+/// chooser of a sequence cannot open behind it. macOS would turn it into a sheet and GTK ignores
+/// the owner, so they keep their unowned chooser. No owner (acceptance automation): unowned.
+fn chooser(app: &AppHandle, owner: Option<&Window>) -> FileDialogBuilder<Wry> {
+    let builder = app.dialog().file();
+    match owner {
+        Some(window) if cfg!(windows) => builder.set_parent(window),
+        _ => builder,
     }
+}
+fn picked(builder: FileDialogBuilder<Wry>) -> Option<String> {
     builder
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.to_string_lossy().into_owned())
 }
+/// Scan's executable chooser (GetEngineLine): on Windows programs (*.exe, *.bat) first and every
+/// file second; elsewhere programs have no extension, so every file.
+fn executable(app: &AppHandle, owner: Option<&Window>, text: &ScanChooserText) -> Option<String> {
+    let builder = chooser(app, owner).set_title(&text.engine);
+    picked(if cfg!(windows) {
+        builder
+            .add_filter(&text.engine_filter, &["exe", "bat"])
+            .add_filter(&text.all_files, &["*"])
+    } else {
+        builder
+    })
+}
 fn selected(shared: &State, id: &str) -> Result<(String, LaunchSpec), ApiError> {
     shared.workbench.lock().unwrap().gtp_configuration_target(id)
 }
-pub async fn dispatch(app: AppHandle, shared: State, op: TuningCommand) -> Result<CommandResult, ApiError> {
+/// `owner`: the window whose request this is; the choosers it opens are owned by it.
+pub async fn dispatch(
+    app: AppHandle,
+    shared: State,
+    op: TuningCommand,
+    owner: Option<Window>,
+) -> Result<CommandResult, ApiError> {
     match op {
         TuningCommand::Refresh => {
             // Java reads the benchmark target's model header off the UI thread for the B11 notice.
@@ -323,7 +347,7 @@ pub async fn dispatch(app: AppHandle, shared: State, op: TuningCommand) -> Resul
             result(TuningResult::Done)
         }
         TuningCommand::ImportMeasured { engine_id, path } => tauri::async_runtime::spawn_blocking(move || {
-            let path = path.or_else(|| chosen(&app, Some(("*.json", &["json"]))));
+            let path = path.or_else(|| picked(chooser(&app, owner.as_ref()).add_filter("*.json", &["json"])));
             let Some(path) = path else {
                 return result(TuningResult::Cancelled);
             };
@@ -421,11 +445,12 @@ pub async fn dispatch(app: AppHandle, shared: State, op: TuningCommand) -> Resul
             platform,
             user_name,
             password,
+            text,
         } => tauri::async_runtime::spawn_blocking(move || {
             if !matches!(platform.as_str(), "colab" | "all") {
                 return Err(api_error("Invalid ikatago platform"));
             }
-            let Some(exe) = chosen(&app, None) else {
+            let Some(exe) = executable(&app, owner.as_ref(), &text) else {
                 return result(TuningResult::Cancelled);
             };
             if [&user_name, &password].iter().any(|s| s.contains(['\r', '\n', '"'])) {
@@ -439,17 +464,24 @@ pub async fn dispatch(app: AppHandle, shared: State, op: TuningCommand) -> Resul
         })
         .await
         .map_err(|e| api_error(e.to_string()))?,
-        TuningCommand::Scan { engine_type, analysis } => tauri::async_runtime::spawn_blocking(move || {
-            let Some(exe) = chosen(&app, None) else {
+        TuningCommand::Scan {
+            engine_type,
+            analysis,
+            text,
+        } => tauri::async_runtime::spawn_blocking(move || {
+            let owner = owner.as_ref();
+            let Some(exe) = executable(&app, owner, &text) else {
                 return result(TuningResult::Cancelled);
             };
             let q = |s: &str| format!("\"{}\"", s);
             let command = match engine_type.as_str() {
                 "KataGo" => {
-                    let Some(model) = chosen(&app, Some(("*.bin.gz / *.txt.gz", &["gz"]))) else {
+                    let weight = chooser(&app, owner).set_title(&text.weight);
+                    let Some(model) = picked(weight.add_filter("*.bin.gz / *.txt.gz", &["gz"])) else {
                         return result(TuningResult::Cancelled);
                     };
-                    let Some(config) = chosen(&app, Some(("*.cfg", &["cfg"]))) else {
+                    let config = chooser(&app, owner).set_title(&text.config);
+                    let Some(config) = picked(config.add_filter("*.cfg", &["cfg"])) else {
                         return result(TuningResult::Cancelled);
                     };
                     if analysis {
@@ -464,7 +496,8 @@ pub async fn dispatch(app: AppHandle, shared: State, op: TuningCommand) -> Resul
                     }
                 }
                 "LeelaZero" => {
-                    let Some(model) = chosen(&app, Some(("*.gz", &["gz"]))) else {
+                    let weight = chooser(&app, owner).set_title(&text.weight);
+                    let Some(model) = picked(weight.add_filter("*.gz", &["gz"])) else {
                         return result(TuningResult::Cancelled);
                     };
                     format!("{} -g -w {}", q(&exe), q(&model))
