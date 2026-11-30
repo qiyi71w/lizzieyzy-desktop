@@ -1,10 +1,11 @@
 //! GTP 控制台 (Java `GtpConsolePane`, a non-modal JDialog owned by the main frame): a decorated,
 //! resizable window of its own, so it can be moved off the main window and onto another screen.
 //! It is built at its first opening and afterwards hidden and shown again; its close box hides it
-//! and the text it shows stays. Its bounds and whether it is shown are kept when it is hidden and
-//! at exit, and a console shown at exit opens again at the next start. A first opening, and saved
-//! bounds that no longer lie on a screen, place it inside the main window's bottom right corner,
-//! where the console used to open over the workbench.
+//! and the text it shows stays. Its latest normal bounds (followed as it is moved and resized
+//! while not maximized), whether it is maximized and whether it is shown are kept when it is
+//! hidden and at exit, and a console shown at exit opens again at the next start. A first opening
+//! places it inside the main window's bottom right corner, where the console used to open over
+//! the workbench; saved bounds that no longer lie on a screen go there too, keeping their size.
 use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::settings::WindowPlacement;
 use lizzie_core::workbench::Workbench;
@@ -16,15 +17,17 @@ use super::{Shared, State};
 pub(super) const LABEL: &str = "gtp-console";
 /// The console's close box hid it; the main window's menu check follows.
 const CLOSED_EVENT: &str = "gtp-console-closed";
-/// The content of a first opening (logical): the size the console had over the workbench.
+/// The content of a first opening (logical, at the main window's scale): the size the console
+/// had over the workbench.
 const DEFAULT_INNER: (f64, f64) = (760.0, 420.0);
 /// The smallest content (logical): a few output lines and the whole command row in the longest
 /// language at the default type size.
 const MIN_INNER: (f64, f64) = (480.0, 160.0);
-/// A first opening's distance from the main window's right and bottom edges (logical), clear of
-/// the bottom bar.
+/// A first opening's distance from the main window's right and bottom edges (logical, at the
+/// main window's scale), clear of the bottom bar.
 const INSET: (f64, f64) = (12.0, 52.0);
-/// How much of saved bounds must lie on a screen (logical) for the console to open there.
+/// How much of saved bounds must lie on a screen (logical, at the main window's scale) for the
+/// console to open there.
 const VISIBLE: (f64, f64) = (80.0, 40.0);
 
 fn unavailable(e: tauri::Error) -> ApiError {
@@ -68,15 +71,17 @@ pub(super) async fn reopen_gtp_console(app: AppHandle, state: tauri::State<'_, S
 }
 
 /// Owned by the main window, at the bounds it last had while enough of them lies on a screen;
-/// otherwise inside the main window's bottom right corner, on the main window's screen.
+/// otherwise inside the main window's bottom right corner, on the main window's screen, at the
+/// saved size where that screen's work area has room for it. Maximized when it was.
 fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError> {
     let (saved, main_saved) = {
         let wb = shared.workbench.lock().unwrap();
         (wb.persisted().gtp_console, wb.persisted().window)
     };
     let main = app.get_webview_window("main");
-    let scale = main.as_ref().and_then(|m| m.scale_factor().ok()).unwrap_or(1.0);
-    let px = |v: f64| (v * scale).round() as i32;
+    // The corner's sizes are logical at the scale of the main window's screen, where it goes.
+    let main_scale = main.as_ref().and_then(|m| m.scale_factor().ok()).unwrap_or(1.0);
+    let px = |v: f64| (v * main_scale).round() as i32;
     let screens: Vec<[i32; 4]> = app.available_monitors().unwrap_or_default().iter()
         .map(|m| [m.position().x, m.position().y, m.size().width as i32, m.size().height as i32])
         .collect();
@@ -95,9 +100,17 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
                 let work = m.work_area();
                 [work.position.x, work.position.y, work.size.width as i32, work.size.height as i32]
             });
-            let inner = [px(DEFAULT_INNER.0) as u32, px(DEFAULT_INNER.1) as u32];
-            Some(WindowPlacement::main_corner(bounds, area, inner, [px(INSET.0), px(INSET.1)]))
+            let size = saved.map_or([px(DEFAULT_INNER.0) as u32, px(DEFAULT_INNER.1) as u32], |p| [p.width, p.height]);
+            let corner = WindowPlacement::main_corner(bounds, area, size, [px(INSET.0), px(INSET.1)]);
+            Some(WindowPlacement { maximized: saved.is_some_and(|p| p.maximized), ..corner })
         });
+    // The bounds are physical pixels. The builder takes logical ones, which Windows turns back
+    // into physical at the scale of the screen they land on: convert at that screen's scale, as
+    // the main window's own bounds are (`restored_config`).
+    let scale = placement
+        .and_then(|p| app.monitor_from_point(f64::from(p.x), f64::from(p.y)).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .map_or(main_scale, |m| m.scale_factor());
     let (width, height) = placement.map_or(DEFAULT_INNER, |p| (f64::from(p.width) / scale, f64::from(p.height) / scale));
     // The position goes to the builder: a window manager may place a mapped window again over a
     // later move.
@@ -117,21 +130,53 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
         builder = builder.parent(main).map_err(unavailable)?;
     }
     let window = builder.build().map_err(unavailable)?;
-    if placement.is_some_and(|p| p.maximized) {
-        let _ = window.maximize();
+    if let Some(p) = placement {
+        // Its normal bounds until it is moved or resized, also when it opens maximized.
+        shared.workbench.lock().unwrap().track_gtp_console(p);
+        if p.maximized {
+            let _ = window.maximize();
+        }
     }
     let _ = window.set_focus();
     Ok(())
 }
 
-/// Hides the console, keeping its bounds for the next opening and the next start.
-fn hide(shared: &Shared, window: &WebviewWindow) {
-    let mut wb = shared.workbench.lock().unwrap();
-    let placement = super::window_placement(window, wb.persisted().gtp_console);
-    if let Err(error) = wb.record_gtp_console(placement, false) {
+/// The console moved or was resized: while shown and neither maximized nor minimized, these are
+/// its latest normal bounds. On Linux the size kept is the page's (`window_placement`), which
+/// follows the window a moment later: the bounds are read again once it has.
+pub(super) fn tracked(app: &AppHandle) {
+    track_now(app);
+    #[cfg(target_os = "linux")]
+    {
+        let app = app.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || track_now(&app));
+    }
+}
+
+fn track_now(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    let normal = window.is_visible().unwrap_or(false) && !window.is_maximized().unwrap_or(true) && !window.is_minimized().unwrap_or(true);
+    if let Some(p) = normal.then(|| super::window_placement(&window, None)).flatten() {
+        app.state::<State>().workbench.lock().unwrap().track_gtp_console(p);
+    }
+}
+
+/// Records the shown console's bounds and whether it is maximized, and whether it stays shown.
+fn record(shared: &Shared, wb: &mut Workbench, window: &WebviewWindow, open: bool) {
+    let maximized = window.is_maximized().unwrap_or(false);
+    if !maximized {
+        if let Some(p) = super::window_placement(window, None) {
+            wb.track_gtp_console(p);
+        }
+    }
+    if let Err(error) = wb.record_gtp_console(Some(maximized), open) {
         shared.log.warn(&error.message);
     }
-    drop(wb);
+}
+
+/// Hides the console, keeping its bounds for the next opening and the next start.
+fn hide(shared: &Shared, window: &WebviewWindow) {
+    record(shared, &mut shared.workbench.lock().unwrap(), window, false);
     let _ = window.hide();
 }
 
@@ -148,9 +193,9 @@ pub(super) fn closing(app: &AppHandle) {
 /// console's bounds were kept when it was hidden; one not opened this session changes nothing.
 pub(super) fn capture(app: &AppHandle, shared: &Shared, wb: &mut Workbench) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
-    let shown = window.is_visible().unwrap_or(false);
-    let placement = if shown { super::window_placement(&window, wb.persisted().gtp_console) } else { None };
-    if let Err(error) = wb.record_gtp_console(placement, shown) {
+    if window.is_visible().unwrap_or(false) {
+        record(shared, wb, &window, true);
+    } else if let Err(error) = wb.record_gtp_console(None, false) {
         shared.log.warn(&error.message);
     }
 }

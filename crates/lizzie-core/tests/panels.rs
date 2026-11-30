@@ -608,10 +608,19 @@ fn gtp_console_otherwise_opens_in_the_main_windows_corner_on_its_screen() {
     assert_eq!(WindowPlacement::main_corner([100, 50, 1500, 900], area, [760, 420], [12, 52]), placement(828, 478, 760, 420));
     assert_eq!(WindowPlacement::main_corner([1500, 800, 1500, 900], area, [760, 420], [12, 52]), placement(1160, 620, 760, 420),
         "a main window partly off its screen: the console stays on the screen");
-    assert_eq!(WindowPlacement::main_corner([0, 0, 800, 600], Some([0, 0, 640, 480]), [760, 420], [12, 52]), placement(0, 60, 760, 420),
-        "wider than the screen: its left edge stays on it");
+    assert_eq!(WindowPlacement::main_corner([0, 0, 800, 600], Some([0, 0, 640, 480]), [760, 420], [12, 52]), placement(0, 60, 640, 420),
+        "wider than the screen: cut to its width, its left edge on it");
     assert_eq!(WindowPlacement::main_corner([-1280, 0, 1280, 1024], None, [760, 420], [12, 52]), placement(-772, 552, 760, 420),
         "without the screen's work area, the corner as it is");
+}
+
+#[test]
+fn gtp_console_off_every_screen_keeps_its_saved_size_in_the_main_windows_corner() {
+    let area = Some([0, 0, 2600, 1200]);
+    // Review R09-2: saved 700 x 380 bounds that lie on no screen come back at that size.
+    assert_eq!(WindowPlacement::main_corner([0, 0, 1500, 900], area, [700, 380], [12, 52]), placement(788, 468, 700, 380));
+    // A saved size the work area cannot hold is cut to it, the window kept on the screen.
+    assert_eq!(WindowPlacement::main_corner([0, 0, 1500, 900], Some([0, 0, 1280, 720]), [1600, 900], [12, 52]), placement(0, 0, 1280, 720));
 }
 
 #[test]
@@ -620,19 +629,50 @@ fn gtp_console_bounds_and_shown_state_survive_a_restart_until_the_ui_position_is
     let mut wb = workbench(dir.path());
     assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (None, false));
     let at = placement(2500, 300, 900, 500);
-    wb.record_gtp_console(Some(at), true).unwrap();
+    wb.track_gtp_console(at);
+    wb.record_gtp_console(Some(false), true).unwrap();
     drop(wb);
     let mut wb = workbench(dir.path());
     assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (Some(at), true));
-    // Hidden without bounds of this session: the saved bounds stay.
+    // Hidden without a console of this session: the saved bounds stay.
     wb.record_gtp_console(None, false).unwrap();
     drop(wb);
     let mut wb = workbench(dir.path());
     assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (Some(at), false));
     wb.reset_ui_position().unwrap();
     assert_eq!(wb.persisted().gtp_console, None, "the next opening uses the default place");
-    wb.record_gtp_console(Some(placement(0, 0, 800, 400)), true).unwrap();
+    wb.track_gtp_console(placement(0, 0, 800, 400));
+    wb.record_gtp_console(Some(false), true).unwrap();
     drop(wb);
     let wb = workbench(dir.path());
     assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (None, false), "nothing written after the reset");
+}
+
+#[test]
+fn gtp_console_closed_maximized_keeps_its_latest_normal_bounds() {
+    let maximized = |p: WindowPlacement| WindowPlacement { maximized: true, ..p };
+    // Review R09-1 a: first opening, moved and resized, then maximized and the program closed.
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    wb.track_gtp_console(placement(729, 448, 760, 420));
+    let latest = placement(1580, 130, 960, 680);
+    wb.track_gtp_console(latest);
+    wb.record_gtp_console(Some(true), true).unwrap();
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.persisted().gtp_console, Some(maximized(latest)), "the restart opens maximized over these normal bounds");
+    // Review R09-1 b: bounds kept by an earlier hide are not what a later maximized close keeps.
+    let newer = placement(200, 100, 820, 500);
+    wb.track_gtp_console(newer);
+    wb.record_gtp_console(Some(true), true).unwrap();
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.persisted().gtp_console, Some(maximized(newer)));
+    // Opened maximized and closed so without a move: the saved normal bounds stay, still maximized;
+    // un-maximized and closed: the same bounds, normal.
+    wb.record_gtp_console(Some(true), true).unwrap();
+    assert_eq!(wb.persisted().gtp_console, Some(maximized(newer)));
+    wb.record_gtp_console(Some(false), false).unwrap();
+    drop(wb);
+    assert_eq!(workbench(dir.path()).persisted().gtp_console, Some(newer));
 }

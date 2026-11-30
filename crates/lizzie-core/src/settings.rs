@@ -2310,7 +2310,9 @@ impl WindowPlacement {
     /// A tool window of `size` placed inside the bottom right corner of the main window `main`
     /// (x, y, width, height), `inset` (right, bottom) in from its edges, then moved onto `area`
     /// (the work area of the main window's screen) as far as it fits, its top left corner first.
+    /// A size larger than the work area is cut to it.
     pub fn main_corner(main: [i32; 4], area: Option<[i32; 4]>, size: [u32; 2], inset: [i32; 2]) -> Self {
+        let size = area.map_or(size, |[.., aw, ah]| [size[0].min(aw.max(1) as u32), size[1].min(ah.max(1) as u32)]);
         let (w, h) = (i64::from(size[0]), i64::from(size[1]));
         let mut x = i64::from(main[0]) + i64::from(main[2]) - w - i64::from(inset[0]);
         let mut y = i64::from(main[1]) + i64::from(main[3]) - h - i64::from(inset[1]);

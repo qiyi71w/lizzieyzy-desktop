@@ -2543,6 +2543,10 @@ pub fn run() {
                 api.prevent_close();
                 gtp_console::closing(window.app_handle());
             }
+            // GTP 控制台 moved or resized: its latest normal bounds, kept if it closes maximized.
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == gtp_console::LABEL => {
+                gtp_console::tracked(window.app_handle());
+            }
             // 黑白胜率大字's close box closes it: its bounds are kept and its page ends.
             WindowEvent::CloseRequested { .. } if window.label() == big_winrate::LABEL => {
                 big_winrate::closing(window.app_handle());
