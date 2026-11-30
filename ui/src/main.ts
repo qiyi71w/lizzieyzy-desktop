@@ -42,6 +42,7 @@ import { moveRect, rectPointer } from "./display/moveRect";
 import { paintingKey, paintingOpen, paintingReport } from "./display/painting";
 import { sameAnalysis, sameHistory } from "./workbench/viewEquality";
 import { consoleReport, startConsole } from "./engine/console";
+import { loadingDetailsReport, showLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
 import { handleDisplayKey } from "./display/keys";
@@ -1184,14 +1185,15 @@ function whenIdle(f: () => void, timeout: number) {
 /** LizzieFrame.drawPonderingState: only ambient status depends on active pondering. An engine left
  *  unrestored after a borrow shows its cause and the way back instead (loadingStatusLines,
  *  java:7871-7890); a foreground engine still starting shows 引擎正在加载中 and one that failed
- *  引擎未成功加载 (loadingTextResourceKey, 7894-7915); a retrying quick analysis replaces the
- *  shortcut hint (drawCommandString). While 野狐 AI 直连 history is browsed, its two lines say so
- *  and how to get back (java:8253-8256). Otherwise the engine's name, the core's analysis state
+ *  引擎未成功加载 (loadingTextResourceKey, 7894-7915), with `details` for the card above the lines
+ *  (engine/loading.ts); a retrying quick analysis replaces the shortcut hint (drawCommandString).
+ *  While 野狐 AI 直连 history is browsed, its two lines say so and how to get back
+ *  (java:8253-8256). Otherwise the engine's name, the core's analysis state
  *  (Java `StatusOverlay.state`: 自动分析中 / 分析中 / 已暂停) and what Space does now, left out
  *  while the record is analysed automatically (`StatusOverlay.hint`). `live` is whether that
  *  state analyses while the lines are the engine's own status, null for the other messages;
  *  `speed` the analysing engine's measured speed beside its name, as the title shows it. */
-function statusView(): { lines: string[]; live: boolean | null; speed: string } {
+function statusView(): { lines: string[]; live: boolean | null; speed: string; details?: LoadingDetails } {
   const v = state.view;
   const hint = notice && notice.until > performance.now()
     ? notice.text
@@ -1210,9 +1212,9 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string } 
       speed: "",
     };
   }
-  if (v?.engine.down) return { lines: [t("LizzieFrame.display.down"), hint], live: null, speed: "" };
+  if (v?.engine.down) return { lines: [t("LizzieFrame.display.down"), hint], live: null, speed: "", details: { kind: "down", reason: v.engine.down } };
   const fg = v?.engine.foreground;
-  if (fg && v?.engine.engines[fg.index]?.state === "Loading") return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "" };
+  if (fg?.startup) return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "", details: { kind: "loading", startup: fg.startup } };
   // LizzieFrame.statusEngineName: a cloud engine shows only its provider (compactDisplayNameForCommand).
   const cloud = fg ? v?.settings.engine.engines[fg.index]?.cloud?.provider : undefined;
   const status = v?.engine.status ?? "Paused";
@@ -1474,9 +1476,11 @@ function render() {
     emptyHintReport = v.empty_board_hint ? paintEmptyBoardHint(g, geo, P.board, t("BoardRenderer.emptyHint")) : null;
   }
   if (floating) emptyHintReport = null;
-  if (dual) renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
   // The sub boards and panels follow the current position, never a review.
-  else renderPanels(v, covered ? { ...P, shown: { ...P.shown, stat: false, graph: false } } : P, H, size, docSig, ui, base);
+  if (dual) {
+    renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
+    showLoadingDetails(null, null);
+  } else renderPanels(v, covered ? { ...P, shown: { ...P.shown, stat: false, graph: false } } : P, H, size, docSig, ui, base);
   if (side && mode === "Thinking") renderRawBoard(v, side.aux, size, docSig, scene);
   if (side && mode === "FourSub") renderQuads(v, side, size, docSig, ui, base);
   relayIndependent(v, {
@@ -1571,6 +1575,7 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   const status = statusView();
   if (P.shown.status && changed("status", `${at(statusRect)}:${status.lines.join("|")}:${status.live}:${status.speed}`))
     statusReport = paintStatus(prepare($("status"), statusRect), statusRect, status.lines, status.live, status.speed);
+  showLoadingDetails(status.details ?? null, P.shown.status ? statusRect : null);
   if (treeScrollFor !== docSig) {
     treeScroll = null;
     treeScrollFor = docSig;
@@ -1919,6 +1924,8 @@ function uiReport() {
     statusLines: statusView().lines,
     /** The status lines as drawn (cut with "..." where they did not fit) and their client box. */
     statusDrawn: statusReport && { ...statusReport, box: clientBox("status") },
+    /** The card above the status lines while the foreground engine starts or is down (engine/loading.ts). */
+    engineLoading: loadingDetailsReport(),
     candidates: state.view?.analysis?.candidates.map((c) => ({ order: c.order, point: c.point, visits: c.visits, pvLength: c.pv.length })) ?? [],
     /** Client-area geometry so automation points at real board / sub-board / graph / table spots. */
     geometry: panels && state.view && (() => {

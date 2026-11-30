@@ -1294,7 +1294,7 @@ fn shutting_all_engines_down_while_a_custom_engine_connects_empties_the_seat_and
     let v = b.wb.view(false);
     assert!(v.seq > before);
     assert!(v.engine.foreground.is_none());
-    assert!(!v.engine.down, "a shutdown is not a failure");
+    assert!(v.engine.down.is_none(), "a shutdown is not a failure");
     assert!(v.engine_failures.is_empty());
     assert!(v.engine.engines.iter().all(|e| e.state.is_none()), "nothing left running");
     b.finish();

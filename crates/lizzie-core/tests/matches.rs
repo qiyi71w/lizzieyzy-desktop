@@ -627,7 +627,7 @@ fn a_participant_replacement_that_fails_to_start_is_quiet_and_not_retried() {
     m.serve(&move |i, c| (i > newest && c == "name").then(|| "?cannot start".into()));
     let v = m.wb.view(false);
     assert!(v.engine_failures.is_empty(), "no start-up diagnostic for the replacement");
-    assert!(v.engine.foreground.is_none() && v.engine.down);
+    assert!(v.engine.foreground.is_none() && v.engine.down.is_some());
     let count = m.world.ids().len();
     m.wb.engine_tick(Instant::now() + Duration::from_secs(60));
     m.serve(&|_, _| None);

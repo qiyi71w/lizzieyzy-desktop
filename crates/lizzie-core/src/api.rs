@@ -2280,6 +2280,22 @@ pub struct ForegroundEngineView {
     /// This engine process loads an official B11 model (Java `Leelaz.usesB11ForSpeedNotice`):
     /// the title adds `B11SpeedNotice.title` after the speed. False until its model is known.
     pub b11: bool,
+    /// While the process is still starting (引擎正在加载中): what the loading hint shows of it.
+    pub startup: Option<EngineStartupView>,
+}
+
+/// How far a foreground engine that is still starting got. Engines report no percentage, so the
+/// loading hint shows the time since the start and the engine's own last line instead.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct EngineStartupView {
+    /// When the start was asked for, in milliseconds since the Unix epoch.
+    pub started_ms: u64,
+    /// The last line it printed on stderr (KataGo: loading the model, tuning), KataGo's log
+    /// time stamp removed; none before its first line.
+    pub line: Option<String>,
+    /// It said it tunes for this GPU (KataGo OpenCL autotuning, a new TensorRT timing or plan
+    /// cache): a first run does, and that can take several minutes.
+    pub tuning: bool,
 }
 
 /// The secondary engine (副引擎, Java `Lizzie.leelaz2`) of 双引擎模式: it analyses the same
@@ -2389,8 +2405,9 @@ pub struct EngineView {
     /// it is restarted (`LizzieFrame.display.foregroundUnrestored`).
     pub unrestored: Option<UnrestoredReason>,
     /// The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
-    /// Java `isDownWithError`).
-    pub down: bool,
+    /// Java `isDownWithError`): why — the last line it printed on stderr when it ended while
+    /// starting, else the failure's message (an exit code, a launch error, a lost connection).
+    pub down: Option<String>,
     /// The foreground KataGo's PDA and WRN (toolbar 激进度 / 广度).
     pub kata_params: KataParamsView,
     /// The foreground KataGo process's 搜索线程数, while one is ready.

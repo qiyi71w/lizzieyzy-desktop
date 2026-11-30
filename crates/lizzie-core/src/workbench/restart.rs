@@ -102,7 +102,7 @@ impl Workbench {
         let instance = match self.engines.start(&profile, self.bootstrap(&profile)) {
             Ok(i) => i,
             Err(f) => {
-                self.engines.foreground_launch_failed(&profile);
+                self.engines.foreground_launch_failed(&profile, &f.message);
                 self.engine_failed(*f);
                 return false;
             }
@@ -140,7 +140,7 @@ impl Workbench {
             }
             Err(f) => {
                 if seat {
-                    self.engines.foreground_launch_failed(&profile);
+                    self.engines.foreground_launch_failed(&profile, &f.message);
                 }
                 self.log(true, format!("engine restart [{}] failed: {}", profile.name, sanitize(&f.message)));
             }

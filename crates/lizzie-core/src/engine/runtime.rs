@@ -16,7 +16,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -368,6 +368,9 @@ pub enum RuntimeEvent {
     /// A `KataGoPda` engine reported its PDA or cap (`getpda` / `getdympdacap` answer, or an
     /// unsolicited `pda:` / `PDACap:` line).
     CustomPda { instance: InstanceId },
+    /// An engine still starting printed a line on stderr: what [`Engines::startup`] reports of it
+    /// changed.
+    StartupLine { instance: InstanceId },
     /// The foreground engine was asked to search a position (Java `Leelaz.ponder` of the
     /// primary engine, which calls `onMainEnginePonder`).
     Pondering { instance: InstanceId },
@@ -728,6 +731,12 @@ struct Instance {
     syncing: Option<TargetKey>,
     synced: bool,
     output_tail: VecDeque<String>,
+    /// When the start was asked for (the loading hint's elapsed time).
+    started_at: SystemTime,
+    /// While starting: the last line it printed on stderr, KataGo's log time stamp removed.
+    startup_line: Option<String>,
+    /// While starting it said it tunes for this GPU ([`TUNING_MARKERS`]).
+    tuning: bool,
     /// Rules the engine last reported (`kata-get-rules`).
     confirmed_rules: Option<KataRules>,
     /// Session rules sent to it and how that went.
@@ -776,6 +785,48 @@ struct Instance {
     threads_confirmed: Option<u32>,
     /// Those requests in flight, by GTP id.
     thread_requests: HashMap<u64, ThreadRequest>,
+}
+
+/// How far an engine that is still starting got ([`Engines::startup`]): engines report no
+/// percentage, so this is what the loading hint can show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StartupProgress<'a> {
+    /// When the start was asked for.
+    pub since: SystemTime,
+    /// The last line it printed on stderr, KataGo's log time stamp removed.
+    pub line: Option<&'a str>,
+    /// It said it tunes for this GPU: a first run with a backend, model and GPU does, and that
+    /// can take minutes.
+    pub tuning: bool,
+}
+
+/// KataGo's stderr announcing that it tunes for the GPU before it can answer: OpenCL autotuning
+/// (opencltuner.cpp, also printed when the log does not go to stderr) and a new TensorRT timing
+/// or plan cache (trtbackend.cpp, on stderr with `logToStderr = true`).
+const TUNING_MARKERS: [&str; 4] =
+    ["Performing autotuning", "Beginning GPU tuning", "Creating new timing cache", "Creating new plan cache"];
+
+/// `line` without the time stamp KataGo's log puts before each line on stderr
+/// (`2026-11-30 10:00:00+0800: Loaded model …`).
+fn without_log_stamp(line: &str) -> &str {
+    let b = line.as_bytes();
+    let stamped = b.len() > 19
+        && b[..19].iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b' ',
+            13 | 16 => *c == b':',
+            _ => c.is_ascii_digit(),
+        });
+    if !stamped {
+        return line;
+    }
+    line[19..].find(": ").map_or(line, |at| &line[19 + at + 2..])
+}
+
+/// The foreground engine that failed and why, for the loading hint.
+struct FailedSeat {
+    profile: EngineProfile,
+    reason: String,
 }
 
 const OUTPUT_TAIL: usize = 40;
@@ -962,7 +1013,7 @@ pub struct Engines {
     foreground: Option<InstanceId>,
     /// The foreground engine that failed, while nothing took its seat since (Java's primary
     /// engine `isDownWithError && !isStarted()`).
-    failed_foreground: Option<EngineProfile>,
+    failed_foreground: Option<FailedSeat>,
     wish: Option<(Target, bool)>,
     /// 双引擎模式's secondary engine (Java `Lizzie.leelaz2`): never the foreground engine. It
     /// holds the position of its own wish; results name their instance, so they are never taken
@@ -1158,13 +1209,30 @@ impl Engines {
 
     /// The profile of the foreground engine that failed, while no engine took its seat since.
     pub fn foreground_failure(&self) -> Option<&EngineProfile> {
-        self.failed_foreground.as_ref()
+        self.failed_foreground.as_ref().map(|f| &f.profile)
     }
 
-    /// The engine chosen as the foreground engine could not even be launched: like one that
-    /// failed in its seat, it is the failed primary until an engine takes the seat.
-    pub fn foreground_launch_failed(&mut self, profile: &EngineProfile) {
-        self.failed_foreground = Some(profile.clone());
+    /// Why that engine failed: the last line it printed on stderr while it was starting, when it
+    /// ended then and printed one; else the failure's own message (an exit code, a launch error,
+    /// a remote or 智子 connection failure).
+    pub fn foreground_failure_reason(&self) -> Option<&str> {
+        self.failed_foreground.as_ref().map(|f| f.reason.as_str())
+    }
+
+    /// The engine chosen as the foreground engine could not even be launched (`reason`, the
+    /// launch failure's message): like one that failed in its seat, it is the failed primary
+    /// until an engine takes the seat.
+    pub fn foreground_launch_failed(&mut self, profile: &EngineProfile, reason: &str) {
+        self.failed_foreground = Some(FailedSeat { profile: profile.clone(), reason: reason.to_string() });
+    }
+
+    /// How far `id` got while it is still starting; `None` once it is ready.
+    pub fn startup(&self, id: InstanceId) -> Option<StartupProgress<'_>> {
+        self.get(id).filter(|i| i.phase == Phase::Starting).map(|i| StartupProgress {
+            since: i.started_at,
+            line: i.startup_line.as_deref(),
+            tuning: i.tuning,
+        })
     }
 
     pub fn fox_pda_unavailable(&self, id: InstanceId) -> &'static str {
@@ -1710,6 +1778,9 @@ impl Engines {
             syncing: None,
             synced: false,
             output_tail: VecDeque::new(),
+            started_at: SystemTime::now(),
+            startup_line: None,
+            tuning: false,
             sent: HashMap::new(),
             confirmed_rules: None,
             rules_request: None,
@@ -1901,7 +1972,14 @@ impl Engines {
             || (failure.foreground && self.application_exclusive);
         failure.held = failure.reserved || self.leased(id) || self.game_restoring(id);
         if failure.foreground {
-            self.failed_foreground = self.get(id).map(|i| i.profile.clone());
+            let startup_line = self
+                .get(id)
+                .filter(|_| failure.during_startup && failure.remote.is_none() && failure.cloud.is_none())
+                .and_then(|i| i.startup_line.clone());
+            self.failed_foreground = self.get(id).map(|i| FailedSeat {
+                profile: i.profile.clone(),
+                reason: startup_line.unwrap_or_else(|| failure.message.clone()),
+            });
         }
         self.terminate(id);
         RuntimeEvent::Failed(failure)
@@ -2780,6 +2858,14 @@ impl Engines {
         match input {
             EngineInput::Stderr(line) => {
                 push_tail(&mut inst.output_tail, &line);
+                if phase == Phase::Starting {
+                    let shown = without_log_stamp(&line).trim();
+                    if !shown.is_empty() {
+                        inst.tuning |= TUNING_MARKERS.iter().any(|m| shown.contains(m));
+                        inst.startup_line = Some(shown.to_string());
+                        events.push(RuntimeEvent::StartupLine { instance: id });
+                    }
+                }
                 if inst.kind != EngineKind::KataGo {
                     if let Some(raw) = inst.raw_request.as_mut() {
                         if !raw.complete {

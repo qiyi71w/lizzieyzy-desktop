@@ -426,7 +426,27 @@ commands: Array<string>,
  * This engine process loads an official B11 model (Java `Leelaz.usesB11ForSpeedNotice`):
  * the title adds `B11SpeedNotice.title` after the speed. False until its model is known.
  */
-b11: boolean, };
+b11: boolean, 
+/**
+ * While the process is still starting (引擎正在加载中): what the loading hint shows of it.
+ */
+startup: EngineStartupView | null, };
+
+export type EngineStartupView = { 
+/**
+ * When the start was asked for, in milliseconds since the Unix epoch.
+ */
+started_ms: number, 
+/**
+ * The last line it printed on stderr (KataGo: loading the model, tuning), KataGo's log
+ * time stamp removed; none before its first line.
+ */
+line: string | null, 
+/**
+ * It said it tunes for this GPU (KataGo OpenCL autotuning, a new TensorRT timing or plan
+ * cache): a first run does, and that can take several minutes.
+ */
+tuning: boolean, };
 
 export type EngineView = { engines: Array<EngineEntryView>, foreground: ForegroundEngineView | null, 
 /**
@@ -483,9 +503,10 @@ lease: LeaseAvailabilityView,
 unrestored: UnrestoredReason | null, 
 /**
  * The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
- * Java `isDownWithError`).
+ * Java `isDownWithError`): why — the last line it printed on stderr when it ended while
+ * starting, else the failure's message (an exit code, a launch error, a lost connection).
  */
-down: boolean, 
+down: string | null, 
 /**
  * The foreground KataGo's PDA and WRN (toolbar 激进度 / 广度).
  */

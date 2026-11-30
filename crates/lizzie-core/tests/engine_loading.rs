@@ -1,0 +1,223 @@
+//! 引擎正在加载中 / 引擎未成功加载: what the loading hint shows of a foreground engine that is still
+//! starting (time since the start, its last stderr line, GPU tuning) and why one that failed is
+//! down, through the public `Workbench` operations with controlled GTP processes. Engines report
+//! no percentage; KataGo's tuning announcements are its own stderr text (opencltuner.cpp,
+//! trtbackend.cpp).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use lizzie_core::api::EngineStartupView;
+use lizzie_core::engine::gtp::LaunchSpec;
+use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::settings::Storage;
+use lizzie_core::workbench::Workbench;
+
+/// Launched processes: instance and lines not yet answered; whether launches fail.
+#[derive(Clone, Default)]
+struct World(Arc<Mutex<Vec<(InstanceId, Vec<String>)>>>, Arc<AtomicBool>);
+
+impl World {
+    fn take(&self, id: InstanceId) -> Vec<String> {
+        let mut w = self.0.lock().unwrap();
+        w.iter_mut().find(|p| p.0 == id).map(|p| std::mem::take(&mut p.1)).unwrap_or_default()
+    }
+    fn last(&self) -> InstanceId {
+        self.0.lock().unwrap().last().unwrap().0
+    }
+}
+
+struct Io(World, InstanceId);
+impl EngineIo for Io {
+    fn send(&mut self, line: &str) -> std::io::Result<()> {
+        let mut w = self.0 .0.lock().unwrap();
+        w.iter_mut().find(|p| p.0 == self.1).unwrap().1.push(line.to_string());
+        Ok(())
+    }
+    fn terminate(self: Box<Self>) {}
+}
+
+struct Launch(World);
+impl Launcher for Launch {
+    fn launch(&self, id: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+        if self.0 .1.load(Ordering::SeqCst) {
+            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory"));
+        }
+        self.0 .0.lock().unwrap().push((id, Vec::new()));
+        Ok(Box::new(Io(self.0.clone(), id)))
+    }
+}
+
+const KATA: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nkata-analyze\nstop";
+
+fn out(wb: &mut Workbench, id: InstanceId, line: &str) {
+    wb.engine_input(id, EngineInput::Stdout(line.to_string()));
+}
+
+/// One stderr line of `id`; whether the view changed.
+fn err(wb: &mut Workbench, id: InstanceId, line: &str) -> bool {
+    wb.engine_input(id, EngineInput::Stderr(line.to_string()))
+}
+
+/// Answers every command of `id` as KataGo (analysis requests get their header only, which the
+/// next answer's blank line ends).
+fn serve(wb: &mut Workbench, world: &World, id: InstanceId) {
+    loop {
+        let pending = world.take(id);
+        if pending.is_empty() {
+            return;
+        }
+        for line in pending {
+            out(wb, id, "");
+            let (n, cmd) = line.split_once(' ').unwrap();
+            let reply = match cmd.split(' ').next().unwrap() {
+                "name" => "KataGo",
+                "version" => "1.16.4",
+                "list_commands" => KATA,
+                _ => "",
+            };
+            out(wb, id, &format!("={n} {reply}"));
+            if !cmd.starts_with("kata-analyze") {
+                out(wb, id, "");
+            }
+        }
+    }
+}
+
+fn workbench(dir: &std::path::Path, world: &World) -> Workbench {
+    let storage = Storage::in_dirs(&dir.join("config"), &dir.join("data"));
+    let mut wb = Workbench::new(storage, None, Box::new(Launch(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    let profile = EngineProfile { id: "kata".into(), name: "kata".into(), command: "/opt/katago gtp".into(), ..EngineProfile::default() };
+    wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    wb
+}
+
+/// A workbench with one KataGo profile, started: its process is the foreground engine, starting.
+fn starting(dir: &std::path::Path, world: &World) -> (Workbench, InstanceId) {
+    let mut wb = workbench(dir, world);
+    wb.start_engines();
+    let id = world.last();
+    (wb, id)
+}
+
+fn startup(wb: &mut Workbench) -> Option<EngineStartupView> {
+    wb.view(false).engine.foreground.expect("the starting engine holds the seat").startup
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+#[test]
+fn a_starting_engine_shows_when_it_started_and_its_last_line_until_it_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let before = now_ms();
+    let (mut wb, id) = starting(dir.path(), &world);
+    let s = startup(&mut wb).expect("引擎正在加载中");
+    assert!(s.started_ms >= before && s.started_ms <= now_ms(), "the start, on the wall clock");
+    assert_eq!((s.line.as_deref(), s.tuning), (None, false), "nothing printed yet");
+
+    // KataGo's log time stamp is not part of what it says; blank lines say nothing. Each line
+    // changes the view, so the shell publishes it at once.
+    assert!(err(&mut wb, id, "2026-11-30 10:00:00+0800: Loading model and initializing benchmark..."));
+    assert_eq!(startup(&mut wb).unwrap().line.as_deref(), Some("Loading model and initializing benchmark..."));
+    err(&mut wb, id, "  ");
+    assert_eq!(startup(&mut wb).unwrap().line.as_deref(), Some("Loading model and initializing benchmark..."));
+    assert!(err(&mut wb, id, "Loaded model /models/b18.bin.gz"));
+    let later = startup(&mut wb).unwrap();
+    assert_eq!(later.line.as_deref(), Some("Loaded model /models/b18.bin.gz"));
+    assert!(!later.tuning, "loading a model is not tuning");
+    assert_eq!(later.started_ms, s.started_ms, "the same start");
+    assert_eq!(wb.view(false).engine.down, None);
+
+    serve(&mut wb, &world, id);
+    let fg = wb.view(false).engine.foreground.unwrap();
+    assert!(fg.ready);
+    assert_eq!(fg.startup, None, "the hint goes once the engine is ready");
+    err(&mut wb, id, "Warning: something after start-up");
+    assert_eq!(startup(&mut wb), None);
+}
+
+#[test]
+fn opencl_autotuning_and_a_new_tensorrt_cache_are_tuning_for_the_rest_of_the_start() {
+    for lines in [
+        &[
+            "No existing tuning parameters found or parseable or valid at: /home/u/.katago/opencltuning/tune.txt",
+            "Performing autotuning",
+            "*** On some systems, this may take several minutes, please be patient ***",
+        ][..],
+        &["2026-11-30 10:00:01+0800: Creating new timing cache (usingFP16=true 19x19 maxBatchSizeLimit=8)"][..],
+        &["2026-11-30 10:00:01+0800: Creating new plan cache"][..],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let (mut wb, id) = starting(dir.path(), &world);
+        for line in lines {
+            err(&mut wb, id, line);
+        }
+        assert!(startup(&mut wb).unwrap().tuning, "{lines:?}");
+        err(&mut wb, id, "Done tuning, saved results to /home/u/.katago/opencltuning/tune.txt");
+        let s = startup(&mut wb).unwrap();
+        assert!(s.tuning, "it explains this start's wait until the engine is ready");
+        assert_eq!(s.line.as_deref(), Some("Done tuning, saved results to /home/u/.katago/opencltuning/tune.txt"));
+        serve(&mut wb, &world, id);
+        assert_eq!(wb.view(false).engine.foreground.unwrap().startup, None);
+    }
+}
+
+#[test]
+fn an_engine_that_ends_while_starting_is_down_with_its_last_line_or_its_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    err(&mut wb, id, "KataGo v1.16.4");
+    err(&mut wb, id, "Uncaught exception: Could not open file /models/missing.bin.gz");
+    wb.engine_input(id, EngineInput::Exited(Some(1)));
+    let v = wb.view(false);
+    assert!(v.engine.foreground.is_none());
+    assert_eq!(v.engine.down.as_deref(), Some("Uncaught exception: Could not open file /models/missing.bin.gz"));
+
+    // Nothing printed: the exit itself.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    wb.engine_input(id, EngineInput::Exited(Some(127)));
+    assert_eq!(wb.view(false).engine.down.as_deref(), Some("exit code 127"));
+}
+
+#[test]
+fn an_engine_that_cannot_be_launched_is_down_with_the_launch_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    world.1.store(true, Ordering::SeqCst);
+    let mut wb = workbench(dir.path(), &world);
+    wb.switch_engine(0).unwrap();
+    let v = wb.view(false);
+    assert!(v.engine.foreground.is_none());
+    assert!(v.engine.down.as_deref().is_some_and(|r| r.contains("No such file or directory")), "{:?}", v.engine.down);
+}
+
+#[test]
+fn an_engine_that_ends_after_it_was_ready_is_down_with_its_exit_not_a_startup_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    let mut s = wb.config().engine.analysis.clone();
+    s.auto_check_engine_alive = false;
+    wb.set_analysis_settings(s).unwrap();
+    err(&mut wb, id, "GTP ready, beginning main protocol loop");
+    serve(&mut wb, &world, id);
+    wb.engine_input(id, EngineInput::Exited(Some(139)));
+    let v = wb.view(false);
+    assert!(v.engine.foreground.is_none());
+    assert_eq!(v.engine.down.as_deref(), Some("exit code 139"));
+    // A new start takes the seat: no longer down.
+    wb.switch_engine(0).unwrap();
+    let v = wb.view(false);
+    assert_eq!(v.engine.down, None);
+    assert!(v.engine.foreground.unwrap().startup.is_some());
+}
