@@ -14,7 +14,7 @@ use crate::api::{
     OpenOutcome,
 };
 use crate::ogs_kifu::{Game, GamePage, OgsFailure, Player, Reply, Request};
-use crate::record::RecordFormat;
+use crate::record::{RecordFormat, Stone};
 use crate::settings::KIFU_RECENT_LIMIT;
 
 /// Java `OgsKifuImport.failed`: an OGS link whose game could not be downloaded.
@@ -413,9 +413,10 @@ impl Workbench {
         }
     }
 
-    /// The shown page's rows.
+    /// The shown page's rows, each with the searched player's result.
     pub(super) fn ogs_kifu_rows(&self) -> Vec<OgsKifuRow> {
-        self.ogs_kifu.games.iter().map(row).collect()
+        let player = self.ogs_kifu.player.as_ref().map(|p| p.id);
+        self.ogs_kifu.games.iter().map(|g| row(g, player)).collect()
     }
 
     /// The rows for the next published view: with `full`, or when the UI has not received them
@@ -430,7 +431,7 @@ impl Workbench {
     }
 }
 
-fn row(g: &Game) -> OgsKifuRow {
+fn row(g: &Game, player: Option<u64>) -> OgsKifuRow {
     OgsKifuRow {
         id: g.id,
         ended: g.ended.clone(),
@@ -438,5 +439,17 @@ fn row(g: &Game) -> OgsKifuRow {
         white: g.white.clone(),
         result: g.result.clone(),
         size: g.size.clone(),
+        won: won(g, player),
     }
+}
+
+/// Whether `player` (the searched player's OGS ID) won `g`, told by the players' IDs.
+fn won(g: &Game, player: Option<u64>) -> Option<bool> {
+    let player = Some(player?);
+    let (winner, loser) = match g.winner? {
+        Stone::Black => (g.black_id, g.white_id),
+        Stone::White => (g.white_id, g.black_id),
+    };
+    // A game the searched player is not on (or whose IDs the reply leaves out) shows neither.
+    (winner == player || loser == player).then_some(winner == player)
 }

@@ -301,7 +301,7 @@ impl Workbench {
             config_file: candidate.config_file.to_string_lossy().into_owned(),
             items,
             engines,
-            restart_required: self.config.ui.language.resolve(self.system_locale.as_deref()) != self.active_language
+            restart_required: self.config.ui.language.resolve(self.system_language) != self.active_language
                 || self.config.appearance.frame_font_size != self.active_frame_font_size,
             recovery,
         }))

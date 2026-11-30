@@ -1,13 +1,18 @@
-// The relay between the main window and the 野狐棋谱 window (label `fox-kifu`, foxkifu.html).
-// The main window owns the only workbench subscription and sends the window its part of every
-// view; the window sends its commands itself (dispatch) and reports what it shows.
+// The relay between the main window and the 野狐棋谱 tab of the 在线棋谱 window (online.html). The
+// main window owns the only workbench subscription and sends the tab its part of every view; the
+// tab sends its commands itself (dispatch) and reports what it shows.
 import type { FoxKifuView, Language } from "../contract/generated";
 
-export const FOX_KIFU_LABEL = "fox-kifu";
 /** main → window: FoxKifuPayload. */
 export const FOX_KIFU_DATA_EVENT = "fox-kifu-data";
 /** window → main: FoxKifuInput. */
 export const FOX_KIFU_INPUT_EVENT = "fox-kifu-input";
+
+/** A 棋谱 table row's 胜负 mark as shown: the searched player's result and the mark's name. */
+export interface PlayerResultMark {
+  result: "won" | "lost";
+  name: string;
+}
 
 export interface FoxKifuPayload {
   language: Language;
@@ -26,8 +31,9 @@ export interface FoxKifuReport {
   currentUser: string;
   recent: string[];
   header: string[];
-  /** Shown rows, cell texts in column order (the 打开 column omitted), with their colour. */
-  rows: { cells: string[]; won: boolean; chessid: string }[];
+  /** Shown rows, cell texts in column order (the 胜负 and 打开 columns omitted), with their
+   *  colour and the 胜负 cell's mark (null when empty). */
+  rows: { cells: string[]; won: boolean; chessid: string; mark: PlayerResultMark | null }[];
   page: string;
   overlay: string | null;
   tableEnabled: boolean;

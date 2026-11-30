@@ -1324,6 +1324,8 @@ pub struct SettingsView {
     pub language: Language,
     /// Language the UI is displaying in this session (resolved at start).
     pub active_language: Language,
+    /// The language 系统默认 (`System`) starts with: the system locale resolved as at start.
+    pub system_language: Language,
     /// Whether the saved language or frame font size differs from this session until restart.
     pub restart_required: bool,
     pub read_komi: bool,
@@ -1716,10 +1718,6 @@ pub struct WorkbenchView {
     pub problems: ProblemListView,
     /// Stored analysis of the current node (whether or not the engine is analysing it now).
     pub analysis: Option<NodeAnalysisView>,
-    /// The main board shows its first-use hint (Java `EmptyBoardHint.shows`): no record was ever
-    /// opened (the recent files are empty) and the record is a fresh empty board, shown at its
-    /// root, that no engine has analysed yet.
-    pub empty_board_hint: bool,
     /// Move numbers, 落子评价 and 下一手 详细 of the current position, as the display settings
     /// choose them.
     pub board: crate::display::BoardOverlayView,

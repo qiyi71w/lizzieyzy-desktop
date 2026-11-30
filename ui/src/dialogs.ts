@@ -104,12 +104,12 @@ function cycleFocus(items: HTMLElement[], back: boolean) {
 }
 
 /** `dismissed` is the answer of Escape and of the title's close box (JOptionPane.CLOSED_OPTION's
- *  role); Enter outside a button and a folded detail's summary chooses the primary button, else the
- *  first, which also has the focus. `buttons` come in Java's order, the affirmative one first; where
- *  the platform puts cancel first (DESIGN.md Buttons) the affirmative button moves to the end with
- *  the one Escape answers before it, whichever of them is the default. Without an option Escape
- *  answers, the primary button moves to the end. */
-function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[], kind: "info" | "warning" | "error", dismissed: T): Promise<T> {
+ *  role), whose name is `closeLabel`; Enter outside a button and a folded detail's summary chooses
+ *  the primary button, else the first, which also has the focus. `buttons` come in Java's order,
+ *  the affirmative one first; where the platform puts cancel first (DESIGN.md Buttons) the
+ *  affirmative button moves to the end with the one Escape answers before it, whichever of them is
+ *  the default. Without an option Escape answers, the primary button moves to the end. */
+function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[], kind: "info" | "warning" | "error", dismissed: T, closeLabel = product("close")): Promise<T> {
   const { promise, resolve } = Promise.withResolvers<T>();
   const previous = document.activeElement as HTMLElement | null;
   const { overlay, box } = modalFrame(`modal-box ${kind}`);
@@ -156,7 +156,7 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
       cycleFocus([...box.querySelectorAll<HTMLElement>("button:not(:disabled):not(.modal-close), input:not(:disabled), summary")], e.shiftKey);
     }
   });
-  head.append(closeBox(() => close(dismissed)));
+  head.append(closeBox(() => close(dismissed), closeLabel));
   box.append(head, content, row);
   host().append(overlay);
   host().hidden = false;
@@ -177,9 +177,10 @@ function setModal() {
 }
 
 /** JOptionPane.showMessageDialog: it only informs, so its one button is a plain 关闭 (DESIGN.md
- *  Buttons). */
-export function message(title: string, text: string | HTMLElement, kind: "info" | "warning" | "error" = "info"): Promise<void> {
-  return show(title, text, [{ label: product("close"), value: true }], kind, false).then(() => undefined);
+ *  Buttons); `close` is that button's text, and the title's close box's name, when the message is
+ *  in another language. */
+export function message(title: string, text: string | HTMLElement, kind: "info" | "warning" | "error" = "info", close = product("close")): Promise<void> {
+  return show(title, text, [{ label: close, value: true }], kind, false, close).then(() => undefined);
 }
 
 /** JOptionPane.showConfirmDialog with OK_CANCEL_OPTION. */
@@ -214,15 +215,15 @@ export function panel(title: string, body: HTMLElement, close = product("close")
 
 /** The close box that ends a dialog's title row and closes it as Escape does (DESIGN.md Dialogs).
  *  It is for the pointer: Escape is its key, so Tab passes over it. Automation key `dialog.close`
- *  unless the caller names its own. */
-export function closeBox(close: () => void): HTMLButtonElement {
+ *  unless the caller names its own. `label` is its name and tooltip. */
+export function closeBox(close: () => void, label = product("close")): HTMLButtonElement {
   const x = document.createElement("button");
   x.type = "button";
   x.className = "modal-close";
   x.tabIndex = -1;
   x.dataset.key = "dialog.close";
-  x.setAttribute("aria-label", product("close"));
-  x.title = product("close");
+  x.setAttribute("aria-label", label);
+  x.title = label;
   x.append(icon("close"));
   x.onclick = () => close();
   return x;

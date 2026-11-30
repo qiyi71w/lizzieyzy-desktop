@@ -2,9 +2,9 @@
 // 2163-3250) and its hit testing for LizzieFrame's click / drag / hover (LizzieFrame.java:9600-10030,
 // 10371-10500). The single-engine graph plots Black's values from the core (`HistoryPoint.black`);
 // during an engine game (引擎对局) each engine's curve plots its own results instead (the side to
-// move's, `HistoryPoint.winrate`). The plot sits above an axis strip carrying the move numbers. The
-// painter records each layer's operations and replays them bottom up: grid and scales, area fill,
-// the legend, blunder bars, guides, curves, points and markers, then the readout chips and the caption.
+// move's, `HistoryPoint.winrate`). The plot sits above an axis strip carrying the move numbers and
+// the readout. The painter records each layer's operations and replays them bottom up: grid and
+// scales, area fill, the legend, blunder bars, guides, curves, points and markers, then the readout.
 import type { DisplaySettings, HistoryPoint, Stone, TreeNodeView } from "../contract/generated";
 import { product, registerProduct, t } from "../i18n";
 import { graphGeom, type Rect } from "../workbench/layout";
@@ -13,6 +13,7 @@ import { appearance, frameMetrics } from "../appearance/state";
 import { belowBaselineFill, cssColor, graphBackground, sameRgba, THEME_DEFAULT, themeColor } from "../appearance/model";
 import { stagePalette } from "../design/stage";
 import { javaStage } from "../design/theme";
+import { labelsYield, readoutKind, readoutSpan } from "./axisReadout";
 
 registerProduct({
   ZhCn: { graphMove: "第{0}手", graphNamed: "{0}（{1}）" },
@@ -41,6 +42,9 @@ export interface GraphScene {
    *  whose engine gives the score line (`PkBoardView.score_side`: whiteKataScoreMode, else
    *  blackKataScoreMode); null for the single-engine graph. */
   engineGame: { playing: boolean; black: string; white: string; scoreSide: Stone | null } | null;
+  /** A 胜率 panel is shown, reading the current move's values: the graph leaves the current
+   *  move's readout to it. */
+  panelShown: boolean;
 }
 
 /** A rendered anchor (GraphPoint) with its node's move number. */
@@ -74,8 +78,8 @@ export interface EngineGraphReport {
   /** The side whose engine the score line follows (whiteKataScoreMode before
    *  blackKataScoreMode), null without a score line. */
   scoreSide: "Black" | "White" | null;
-  /** Each engine's win rate (one decimal, no unit) in the current readout: the current move's and
-   *  the move's before it, by the side that was to move. */
+  /** Each engine's win rate (one decimal, no unit) as the current readout reads it: the current
+   *  move's and the move's before it, by the side that was to move. */
   blackText: string | null;
   whiteText: string | null;
   /** The same for the hovered move and the move before it. */
@@ -115,22 +119,29 @@ export interface GraphReport {
    *  coordinates, the space of currentMarker and of the click hit test; the curve's vertices lie on
    *  them. `move` is the move number. */
   points: { node: number; move: number; x: number; y: number }[];
+  /** The current move's markers as drawn: absent while the pointer is on a move, when the hovered
+   *  move's dashed guide and hollow dots stand alone in the plot. */
   currentMarker: { node: number; x: number; y: number } | null;
   scoreMarker: { x: number; y: number } | null;
   markersOverlap: boolean;
-  /** Black's current win rate (one decimal, no unit) shown in the current readout chip; null in
-   *  an engine game, whose readout is in `engineGame`. */
+  /** Black's current win rate (one decimal, no unit), as the current readout reads it; null in an
+   *  engine game, whose readout is in `engineGame`. */
   currentText: string | null;
-  /** The current score lead (formatScoreLead) shown in the current readout chip. */
+  /** The current score lead (formatScoreLead), as the current readout reads it. */
   currentScoreText: string | null;
   hoverNode: number | null;
-  /** The hovered move's win rate and score lead, as in the hover readout chip. */
+  /** The hovered move's win rate and score lead, as the hover readout reads it. */
   hoverText: string | null;
   hoverScoreText: string | null;
+  /** The readout drawn on the axis strip (one at a time), in graph-canvas coordinates: the
+   *  hovered move's or the current move's, its parts' texts and its scale (< 1 when shrunk to
+   *  the graph's width); null without one. */
+  readout: { kind: "hover" | "current"; x: number; y: number; w: number; h: number; scale: number; texts: string[] } | null;
   /** The curve names the legend draws (empty when it is left out). */
   legend: string[];
-  /** The move numbers on the axis strip. */
+  /** The move numbers drawn on the axis strip, and the ones left out under the readout. */
   xLabels: string[];
+  xLabelsYielded: string[];
   /** The engine-game graph, null for the single-engine graph. */
   engineGame: EngineGraphReport | null;
 }
@@ -178,9 +189,10 @@ function graphTheme() {
 const DOT_RADIUS = 3;
 const ANCHOR_HALF = 2;
 const MARKER_RADIUS = 4;
-/** Clearance between the plot's edges and the chips, scale labels and legend inside it. */
+/** Clearance between the plot's edges and the scale labels and legend inside it, and between the
+ *  readout and the move numbers beside it. */
 const INSET = 4;
-/** Readout chips, legend and caption: inner padding, gap between parts, corner radius. */
+/** The readout and the legend: inner padding, gap between parts, corner radius. */
 const CHIP_PAD = 6;
 const CHIP_GAP = 6;
 const CHIP_RADIUS = 4;
@@ -411,7 +423,7 @@ function strokePaths(g: CanvasRenderingContext2D, strokes: Stroke[]) {
   g.lineJoin = "miter";
 }
 
-/** A piece of a readout chip's text; `swatch` leads it with that curve's colour. */
+/** A piece of the readout's text; `swatch` leads it with that curve's colour. */
 interface ChipPart { text: string; font: string; color: string; swatch?: string }
 
 // ------------------------------------------------------------------ painter
@@ -432,7 +444,6 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   const type = frameMetrics().type;
   const large = W0 > 475 && H0 > 335;
   const labelFont = plain(large ? type.size : type.s);
-  const readSize = large ? type.l : type.size;
   const background: Op[] = [];
   const fills: Op[] = [];
   const legendLayer: Op[] = [];
@@ -440,7 +451,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   const guides: Op[] = [];
   const curves: Op[] = [];
   const front: Op[] = [];
-  /** Readout chips and caption, over everything. */
+  /** The readout, over everything. */
   const overlay: Op[] = [];
   const flush = () => {
     for (const op of [...background, ...fills, ...legendLayer, ...blunder]) op();
@@ -502,8 +513,10 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     hoverNode: s.hover,
     hoverText: null,
     hoverScoreText: null,
+    readout: null,
     legend: [],
     xLabels: [],
+    xLabelsYielded: [],
     engineGame: eg
       ? { black: eg.black, white: eg.white, blackPieces: 0, whitePieces: 0, scoreSide: scoreRenderable ? engineScoreSide : null, blackText: null, whiteText: null, hoverBlackText: null, hoverWhiteText: null }
       : null,
@@ -534,11 +547,8 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   });
   /** Where the scale labels stand, which the legend leaves free. */
   const scaleBoxes: Box[] = [];
-  /** The readout chips drawn; a scale label one of them covers is left out (a short graph's 75 %
-   *  labels share the band at the top of the plot with the chips). */
-  const readoutBoxes: Box[] = [];
   /** The current move's markers with their rings; a scale label one of them covers is left out
-   *  too (the current move at the line end stands over the right-hand labels). */
+   *  (the current move at the line end stands over the right-hand labels). */
   const markerBoxes: Box[] = [];
   if (s.suppressed) {
     flush();
@@ -571,7 +581,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     background.push(() => {
       g.font = labelFont;
       rows.forEach((row, k) => {
-        if ([...readoutBoxes, ...markerBoxes].some((box) => intersects(box, scaleBoxes[k]))) return;
+        if (markerBoxes.some((box) => intersects(box, scaleBoxes[k]))) return;
         g.fillStyle = row.color;
         fillTabular(g, row.text, row.right ? W0 - INSET - tabularWidth(g, row.text) : posx + INSET, row.y - 2 - lm.descent);
       });
@@ -945,20 +955,19 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   scaleLabels(report.maxScoreLead);
 
   // ---------------------------------------------------------------- move numbers on the axis strip
+  // Each is centred on its column, kept inside the strip; the hairline above it runs through the
+  // plot. The labels are drawn once the readout has taken its place on the strip.
+  const ticks: { label: string; x: number; w: number }[] = [];
   if (width >= 150) {
     const step = numMoves <= 63 ? 10 : numMoves <= 125 ? 20 : numMoves < 205 ? 30 : 40;
+    g.font = labelFont;
     for (let k = 1; k <= i(numMoves / step); k++) {
       if (numMoves - k * step <= 3) continue;
       const label = String(k * step);
       const x = X(k * step - 1);
-      report.xLabels.push(label);
-      background.push(() => {
-        line(g, x, posy, x, plotBottom - 1, p.graphGrid, 1, false);
-        g.font = labelFont;
-        const w = tabularWidth(g, label);
-        g.fillStyle = p.graphLabel;
-        fillTabular(g, label, Math.max(0, Math.min(W0 - w, Math.round(x + 0.5 - w / 2))), plotBottom + 2 + lm.ascent);
-      });
+      const w = tabularWidth(g, label);
+      ticks.push({ label, x: Math.max(0, Math.min(W0 - w, Math.round(x + 0.5 - w / 2))), w });
+      background.push(() => line(g, x, posy, x, plotBottom - 1, p.graphGrid, 1, false));
     }
   }
 
@@ -1023,100 +1032,48 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
       g.fillRect(a.x - half, a.y - ANCHOR_HALF, half * 2 + 1, ANCHOR_HALF * 2 + 1);
     }
   });
-  // drawMainCurrentMarkers (WinrateGraph.java:3131-3171).
+  // drawMainCurrentMarkers (WinrateGraph.java:3131-3171). While the pointer is on a move (the
+  // current one too) the plot shows the hovered move alone: its dashed guide and hollow dots stand
+  // in for the current move's guide and markers. The current move's place stays reserved for the
+  // scale labels and the legend, so nothing else moves as the pointer comes and goes.
   const movePoint = anchors.find((a) => a.node === cur) ?? null;
   const scorePoint = d.scoreLeadLine && markerIndex >= 0 ? { x: X(markerIndex), y: SY(markerMean) } : null;
-  if (movePoint) report.currentMarker = { node: cur, x: movePoint.x, y: movePoint.y };
-  report.scoreMarker = scorePoint;
   // The current move's guide: a solid hairline through the plot at its column.
   const guideX = movePoint ? movePoint.x : cmovenum >= 0 ? X(cmovenum) : scorePoint ? scorePoint.x : null;
-  if (guideX !== null) guides.push(() => line(g, guideX, posy, guideX, plotBottom - 1, p.graphGuide, 1, false));
-  if (scorePoint && movePoint) {
-    const dx = movePoint.x - scorePoint.x;
-    const dy = movePoint.y - scorePoint.y;
-    const overlap = MARKER_RADIUS * 2 + 2;
-    report.markersOverlap = dx * dx + dy * dy <= overlap * overlap;
-  }
-  // The engine readout's other value: a dot in its engine's colour at the move before.
-  front.push(() => {
-    for (const e of engineCurrent) if (e.node !== cur) marker(g, e.x, e.y, DOT_RADIUS, e.black ? LINE : theme.engineWhite, theme.ground);
-  });
-  front.push(() => {
-    if (scorePoint) marker(g, scorePoint.x, scorePoint.y, report.markersOverlap ? MARKER_RADIUS + 3 : MARKER_RADIUS, p.graphScoreMarker, theme.markerRing);
-    // Overlapping: the move's smaller core, ringed, on the larger score marker.
-    if (movePoint) marker(g, movePoint.x, movePoint.y, report.markersOverlap ? MARKER_RADIUS - 1 : MARKER_RADIUS, p.graphMoveMarker, theme.markerRing);
-  });
-  // The hovered move: a dashed guide and hollow dots on its values.
-  const hoverYs: number[] = [];
-  if (hoverX !== null) {
+  if (hoverX === null) {
+    if (movePoint) report.currentMarker = { node: cur, x: movePoint.x, y: movePoint.y };
+    report.scoreMarker = scorePoint;
+    if (guideX !== null) guides.push(() => line(g, guideX, posy, guideX, plotBottom - 1, p.graphGuide, 1, false));
+    if (scorePoint && movePoint) {
+      const dx = movePoint.x - scorePoint.x;
+      const dy = movePoint.y - scorePoint.y;
+      const overlap = MARKER_RADIUS * 2 + 2;
+      report.markersOverlap = dx * dx + dy * dy <= overlap * overlap;
+    }
+    front.push(() => {
+      // The engine readout's other value: a dot in its engine's colour at the move before.
+      for (const e of engineCurrent) if (e.node !== cur) marker(g, e.x, e.y, DOT_RADIUS, e.black ? LINE : theme.engineWhite, theme.ground);
+      if (scorePoint) marker(g, scorePoint.x, scorePoint.y, report.markersOverlap ? MARKER_RADIUS + 3 : MARKER_RADIUS, p.graphScoreMarker, theme.markerRing);
+      // Overlapping: the move's smaller core, ringed, on the larger score marker.
+      if (movePoint) marker(g, movePoint.x, movePoint.y, report.markersOverlap ? MARKER_RADIUS - 1 : MARKER_RADIUS, p.graphMoveMarker, theme.markerRing);
+    });
+  } else {
+    // The hovered move: a dashed guide and hollow dots on its values.
     const x = hoverX;
     guides.push(() => line(g, x, posy, x, plotBottom - 1, p.graphGuide, 1, true));
-  }
-  if (mwr >= 0) hoverYs.push(WY(mwr));
-  if (mScoreMoveNum >= 0) hoverYs.push(SY(drawHoverScore));
-  for (const e of engineHover) hoverYs.push(e.y);
-  front.push(() => {
-    if (mwr >= 0) hoverDot(g, X(mmovenum), WY(mwr), LINE, theme.ground);
-    if (mScoreMoveNum >= 0) hoverDot(g, X(mScoreMoveNum), SY(drawHoverScore), SCORE, theme.ground);
-    for (const e of engineHover) hoverDot(g, e.x, e.y, e.black ? LINE : theme.engineWhite, theme.ground);
-  });
-
-  // ---------------------------------------------------------------- readout chips (WinrateGraph.java:1474-1647)
-  const valueFont = bold(readSize);
-  g.font = valueFont;
-  const vm = metrics(g);
-  const chipH = vm.ascent + vm.descent + 4;
-  /** A readout chip centred over the guide at `cx` at the top of the plot, or at its bottom when
-   *  one of the values it reads (`ys`) lies in that band; kept inside the plot. A plot narrower
-   *  than the chip (a small window at a large font) gets it whole, scaled down to fit. */
-  const placeChip = (parts: ChipPart[], cx: number, ys: number[]): Box => {
-    let w = 2 * CHIP_PAD + CHIP_GAP * (parts.length - 1);
-    for (const part of parts) {
-      g.font = part.font;
-      w += tabularWidth(g, part.text) + (part.swatch ? SWATCH : 0);
-    }
-    const scale = Math.min(1, (W0 - posx) / w);
-    w *= scale;
-    const h = chipH * scale;
-    const x = Math.max(posx, Math.min(W0 - w, Math.round(cx + 0.5 - w / 2)));
-    const topY = posy + 2;
-    const clear = MARKER_RADIUS + 3;
-    const y = ys.some((v) => v + clear >= topY && v - clear <= topY + h) ? plotBottom - 2 - h : topY;
-    return { x, y, w, h };
-  };
-  const drawChip = (box: Box, parts: ChipPart[]) => {
-    readoutBoxes.push(box);
-    const scale = box.h / chipH;
-    overlay.push(() => {
-      g.save();
-      g.translate(box.x, box.y);
-      g.scale(scale, scale);
-      g.fillStyle = p.graphChip;
-      g.beginPath();
-      g.roundRect(0, 0, box.w / scale, chipH, CHIP_RADIUS);
-      g.fill();
-      let x = CHIP_PAD;
-      for (const part of parts) {
-        g.font = part.font;
-        if (part.swatch) {
-          const lineY = i(chipH / 2) + 0.5;
-          g.strokeStyle = part.swatch;
-          g.lineWidth = 2;
-          g.lineCap = "round";
-          g.beginPath();
-          g.moveTo(x + 1, lineY);
-          g.lineTo(x + 11, lineY);
-          g.stroke();
-          g.lineCap = "butt";
-          x += SWATCH;
-        }
-        g.fillStyle = part.color;
-        fillTabular(g, part.text, x, 2 + vm.ascent);
-        x += tabularWidth(g, part.text) + CHIP_GAP;
-      }
-      g.restore();
+    front.push(() => {
+      if (mwr >= 0) hoverDot(g, X(mmovenum), WY(mwr), LINE, theme.ground);
+      if (mScoreMoveNum >= 0) hoverDot(g, X(mScoreMoveNum), SY(drawHoverScore), SCORE, theme.ground);
+      for (const e of engineHover) hoverDot(g, e.x, e.y, e.black ? LINE : theme.engineWhite, theme.ground);
     });
-  };
+  }
+
+  // ---------------------------------------------------------------- readout on the axis strip (WinrateGraph.java:1474-1647)
+  // One readout at a time, centred on the axis strip under its guide: 第 N 手, the win rate and
+  // the score lead. The hovered move's while the pointer is on one; else the current move's when
+  // no shown 胜率 panel reads the same values. Set in the strip's type, the values 600; the move
+  // numbers it would cover give way to it.
+  const valueFont = bold(large ? type.size : type.s);
   /** An engine-game readout: each side's win rate after its curve's swatch and side, Black first;
    *  returns the parts and the two values as the report gives them. */
   const engineParts = (values: { wr: number; black: boolean }[]) => {
@@ -1127,7 +1084,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
       if (!value) continue;
       const text = javaFixed1(Math.max(0, Math.min(100, value.wr)));
       texts[black ? 0 : 1] = text;
-      parts.push({ text: black ? t("GameInfoDialog.black") : t("GameInfoDialog.white"), font: plain(readSize), color: p.graphLabel, swatch: black ? LINE : theme.engineWhite });
+      parts.push({ text: black ? t("GameInfoDialog.black") : t("GameInfoDialog.white"), font: labelFont, color: p.graphLabel, swatch: black ? LINE : theme.engineWhite });
       parts.push({ text: `${text}%`, font: valueFont, color: p.graphText });
     }
     return { parts, texts };
@@ -1146,37 +1103,94 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     report.currentScoreText = formatScoreLead(drawCurScore);
     currentParts.push({ text: report.currentScoreText, font: valueFont, color: p.graphScoreText });
   }
-  const markerYs = [movePoint?.y, scorePoint?.y, ...engineCurrent.map((e) => e.y)].filter((y): y is number => y !== undefined);
-  let currentBox = guideX !== null && currentParts.length ? placeChip(currentParts, guideX, markerYs) : null;
-  let hoverBox: Box | null = null;
+  const hoverParts: ChipPart[] = [];
   if (hoverX !== null) {
-    const parts: ChipPart[] = [{ text: product("graphMove", hoverMove), font: plain(readSize), color: p.graphLabel }];
     if (eg) {
       const readout = engineParts(engineHover);
-      parts.push(...readout.parts);
+      hoverParts.push(...readout.parts);
       [report.engineGame!.hoverBlackText, report.engineGame!.hoverWhiteText] = readout.texts;
     }
     if (mwr >= 0) {
       report.hoverText = javaFixed1(mwr);
-      parts.push({ text: `${report.hoverText}%`, font: valueFont, color: p.graphText });
+      hoverParts.push({ text: `${report.hoverText}%`, font: valueFont, color: p.graphText });
     }
     if (mScoreMoveNum >= 0) {
       report.hoverScoreText = formatScoreLead(drawHoverScore);
-      parts.push({ text: report.hoverScoreText, font: valueFont, color: p.graphScoreText });
+      hoverParts.push({ text: report.hoverScoreText, font: valueFont, color: p.graphScoreText });
     }
-    hoverBox = placeChip(parts, hoverX, hoverYs);
-    drawChip(hoverBox, parts);
   }
-  // While hovering, the current readout yields where the two would meet.
-  if (currentBox && hoverBox && intersects({ x: currentBox.x - INSET, y: currentBox.y, w: currentBox.w + 2 * INSET, h: currentBox.h }, hoverBox)) currentBox = null;
-  if (currentBox) drawChip(currentBox, currentParts);
+  const kind = readoutKind(hoverX !== null, s.panelShown);
+  // The current readout needs a guide and a value to read.
+  const shown =
+    kind === "hover" ? { kind, cx: hoverX!, move: hoverMove, values: hoverParts }
+    : kind === "current" && guideX !== null && currentParts.length ? { kind, cx: guideX, move: currentMoveNumber, values: currentParts }
+    : null;
+  /** The strip below the plot the readout fills, a line of its text with 1 px either side. */
+  const stripY = plotBottom + 1;
+  const stripH = labelH + 2;
+  let readoutBox: Box | null = null;
+  if (shown) {
+    const parts: ChipPart[] = [{ text: product("graphMove", shown.move), font: labelFont, color: p.graphLabel }, ...shown.values];
+    let width = 2 * CHIP_PAD + CHIP_GAP * (parts.length - 1);
+    for (const part of parts) {
+      g.font = part.font;
+      width += tabularWidth(g, part.text) + (part.swatch ? SWATCH : 0);
+    }
+    const span = readoutSpan(width, shown.cx - posx, W0 - posx);
+    const box = { x: posx + span.x, y: stripY + (stripH * (1 - span.scale)) / 2, w: span.w, h: stripH * span.scale };
+    readoutBox = box;
+    report.readout = { kind: shown.kind, ...box, scale: span.scale, texts: parts.map((part) => part.text) };
+    overlay.push(() => {
+      g.save();
+      g.translate(box.x, box.y);
+      g.scale(span.scale, span.scale);
+      g.fillStyle = p.graphChip;
+      g.beginPath();
+      g.roundRect(0, 0, width, stripH, CHIP_RADIUS);
+      g.fill();
+      let x = CHIP_PAD;
+      for (const part of parts) {
+        g.font = part.font;
+        if (part.swatch) {
+          const lineY = i(stripH / 2) + 0.5;
+          g.strokeStyle = part.swatch;
+          g.lineWidth = 2;
+          g.lineCap = "round";
+          g.beginPath();
+          g.moveTo(x + 1, lineY);
+          g.lineTo(x + 11, lineY);
+          g.stroke();
+          g.lineCap = "butt";
+          x += SWATCH;
+        }
+        g.fillStyle = part.color;
+        // On the move numbers' baseline.
+        fillTabular(g, part.text, x, 1 + lm.ascent);
+        x += tabularWidth(g, part.text) + CHIP_GAP;
+      }
+      g.restore();
+    });
+  }
+  const yielded = labelsYield(ticks, readoutBox, INSET);
+  ticks.forEach((tick, k) => {
+    if (yielded[k]) {
+      report.xLabelsYielded.push(tick.label);
+      return;
+    }
+    report.xLabels.push(tick.label);
+    background.push(() => {
+      g.font = labelFont;
+      g.fillStyle = p.graphLabel;
+      fillTabular(g, tick.label, tick.x, plotBottom + 2 + lm.ascent);
+    });
+  });
 
   // ---------------------------------------------------------------- legend (WinrateGraph.java:1774-1830)
   // Under the data on the chip ground: the curves, blunder bars, guides and markers draw over it,
   // so it never hides one. It takes the corner of the plot (top right, top left, bottom left,
-  // bottom right) no readout, current marker or scale label takes that has the least curve,
-  // current / hover guide and blunder bar under it, on one row, or with the names stacked when
-  // that leaves less under it (a narrow box fits beside a readout or a guide); it is left out
+  // bottom right) no current marker or scale label takes that has the least curve, current /
+  // hover guide and blunder bar under it, on one row, or with the names stacked when that leaves
+  // less under it (a narrow box fits beside a guide); it is left out
   // where something takes every corner or it is wider than the plot.
   const legend: [string, string][] = [];
   g.font = labelFont;
@@ -1200,8 +1214,6 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   const stackStep = labelH - 2;
   if (legend.length > 1) layouts.push({ w: 2 * CHIP_PAD + 16 + Math.max(...legendWidths), h: 4 + labelH + (legend.length - 1) * stackStep, stacked: true });
   const taken: Box[] = [...scaleBoxes];
-  if (currentBox) taken.push(currentBox);
-  if (hoverBox) taken.push(hoverBox);
   for (const pt of [movePoint, scorePoint, ...engineCurrent]) if (pt) markerBoxes.push({ x: pt.x - MARKER_RADIUS - 3, y: pt.y - MARKER_RADIUS - 3, w: 2 * MARKER_RADIUS + 6, h: 2 * MARKER_RADIUS + 6 });
   taken.push(...markerBoxes);
   const strokes = [...winStrokes, ...scoreStrokes].map((stroke) => stroke.points);

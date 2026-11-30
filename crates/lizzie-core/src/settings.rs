@@ -51,10 +51,11 @@ impl Language {
         }
     }
 
-    /// Concrete language for a setting, resolving `System` with the OS locale.
-    pub fn resolve(self, system_locale: Option<&str>) -> Language {
+    /// Concrete language for a setting: `System` is `system`, the OS locale's language
+    /// ([`Language::from_system_locale`]).
+    pub fn resolve(self, system: Language) -> Language {
         match self {
-            Language::System => Language::from_system_locale(system_locale),
+            Language::System => system,
             other => other,
         }
     }

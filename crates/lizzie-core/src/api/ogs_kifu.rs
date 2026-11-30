@@ -81,6 +81,9 @@ pub struct OgsKifuRow {
     pub white: String,
     pub result: String,
     pub size: String,
+    /// The searched player won (`true`) or lost (`false`); `None` when the game has no single
+    /// winner (annulled, drawn) or the reply does not name the searched player on either side.
+    pub won: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]

@@ -3,13 +3,14 @@
 // statistics panel's inputs (LizzieFrame.drawMoveStatistics) and the window title
 // (LizzieFrame.updateTitle with its visits-per-second sampler). Values come from the core
 // projections only; nothing is flipped by side or shifted by komi here.
-import { APP_TITLE, state, titlePlayers, windowTitle } from "../app";
+import { APP_TITLE, state, titleWords, windowTitle } from "../app";
 import type { WindowTitle } from "../chrome/windowBar";
 import type { CandidateView, HistoryPoint, WorkbenchView } from "../contract/generated";
 import { t } from "../i18n";
 import { playouts, type OwnershipLayer, type StatScene } from "../workbench/paint";
 import { matchPlaying, matchUi, sideName } from "../match/state";
 import { sameOwnership } from "../workbench/viewEquality";
+import { titleGame, type TitleGame } from "../workbench/wording";
 
 /** The ownership the main board draws: 纯网络's while it is on (shouldShowHeatmapFor suppresses
  *  Kata形势), else Kata形势 on the main board, the hovered candidate's own with 按选点显示评估
@@ -196,25 +197,31 @@ export function startTitleUpdates(repaint: () => void): void {
  *  is measuring (none while no analysis runs) and the B11 speed notice (appendSpeedModelNotice),
  *  the players, result and file, then the Web 旁观 address (webBoardSuffix). A Genmove 引擎对战
  *  game shows the thinking engine; the batch title (enginePkTitile) replaces the players and file.
- *  试下 keeps LizzieFrame.tryTitle. That line is the system title; the window bar shows the same
- *  parts as the game and, quieter, the analysis, without the app name its mark already carries. */
+ *  试下 keeps LizzieFrame.tryTitle. That line is the system title, its parts one space apart (Java
+ *  leaves a second space after the values and one at the end when nothing follows); the window bar
+ *  shows the same parts as the game and, quieter, the analysis, without the app name its mark
+ *  already carries. */
 export function workbenchTitle(v: WorkbenchView, version: string, history: Map<number, HistoryPoint>, parent: number | undefined): WindowTitle {
   if (v.editing.trying) {
     const text = windowTitle(version);
-    return { text, game: text, detail: [] };
+    return { text, game: { players: [text], result: "", file: "", fileLeftOut: false }, detail: [] };
   }
   const web = v.web_board.url;
   const title = mainTitle(v, version, history, parent);
   return web ? { ...title, text: `${title.text} | Web: ${web}`, detail: [...title.detail, `Web: ${web}`] } : title;
 }
 
-/** The game in the window bar: the players with the result, then the file. */
-function gameLine(v: WorkbenchView): string {
-  const parts: string[] = [];
-  if (v.document.format !== null) parts.push(titlePlayers(v.document.info));
-  const fileName = v.document.file_name ?? v.document.origin_name;
-  if (fileName) parts.push(fileName);
-  return parts.join(" — ") || APP_TITLE;
+/** The game in the window bar: the players with the result, then the file unless it repeats the
+ *  players; the batch title of an engine match in place of all three. */
+function gameLine(v: WorkbenchView, pk: string | null): TitleGame {
+  if (pk !== null) return { players: [pk], result: "", file: "", fileLeftOut: false };
+  const game = titleGame(v.document.format !== null ? v.document.info : null, v.document.file_name ?? v.document.origin_name ?? "", titleWords());
+  return game.players.length || game.file ? game : { ...game, players: [APP_TITLE] };
+}
+
+/** The system title's parts in order, one space between two that are not empty. */
+function titleLine(...parts: string[]): string {
+  return parts.map((part) => part.trim()).filter(Boolean).join(" ");
 }
 
 function mainTitle(v: WorkbenchView, version: string, history: Map<number, HistoryPoint>, parent: number | undefined): WindowTitle {
@@ -222,7 +229,7 @@ function mainTitle(v: WorkbenchView, version: string, history: Map<number, Histo
   const stem = `${APP_TITLE} ${version}`;
   const match = v.engine_match;
   const pk = matchUi.pkTitle;
-  const game = pk ?? gameLine(v);
+  const game = gameLine(v, pk);
   if (match && match.kind === "Genmove" && matchPlaying(v)) {
     const thinking = `${match.thinking_side ? sideName(match, match.thinking_side === "Black") : ""} ${t("LizzieFrame.thinking")}`;
     return { text: `${pk !== null ? `${pk} ` : ""}${stem}-${thinking}`, game, detail: [thinking.trim()] };
@@ -241,13 +248,12 @@ function mainTitle(v: WorkbenchView, version: string, history: Map<number, Histo
   const detailTip = values
     ? [`${t("WinrateGraph.legendWinrate")} ${values.black.winrate.toFixed(1)}%`, lead === null ? "" : `${label(t("LizzieFrame.scoreLeadJustScore"))} ${lead.toFixed(1)}`, `${label(t("LizzieFrame.visits"))} ${playouts(values.visits)}`].filter(Boolean).join(" · ")
     : "";
-  const prefix = values ? `[${numbers}] ` : shown && v.game ? "[ ---   ---   --- ] " : "";
+  const prefix = values ? `[${numbers}]` : shown && v.game ? "[ ---   ---   --- ]" : "";
   const foreground = v.engine.foreground;
-  if (!foreground) return { text: `${stem}${prefix ? ` - ${prefix}` : ""} ${rest}`, game, detail: numbers ? [numbers] : [], detailTip };
+  if (!foreground) return { text: titleLine(stem, prefix && `- ${prefix}`, rest), game, detail: numbers ? [numbers] : [], detailTip };
   const speed = searchSpeed();
   const notice = foreground.b11 ? t("B11SpeedNotice.title") : "";
   const detail = [numbers, `${foreground.name}${speed ? ` ${speed}` : ""}`, notice].filter(Boolean);
-  if (pk !== null) return { text: `${pk} ${stem} - ${prefix}${foreground.name}${speed ? ` ${speed}` : ""}${notice ? ` · ${notice}` : ""} ${rest}`, game, detail, detailTip };
   const tail = foreground.name + (speed ? ` ${speed}` : "") + (notice ? ` · ${notice}` : "");
-  return { text: `${stem} - ${prefix}${tail} ${rest}`, game, detail, detailTip };
+  return { text: titleLine(pk ?? "", stem, "-", prefix, tail, rest), game, detail, detailTip };
 }

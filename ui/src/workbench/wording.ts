@@ -84,8 +84,72 @@ export interface PlayerWords {
  *  joined by MainWindowTitle.join). A missing name leaves its place empty, as Java's format does;
  *  the ends are trimmed. */
 export function players(black: string, white: string, result: string, words: PlayerWords): string {
-  const names = `[${words.black}] ${black} vs [${words.white}] ${white}`.trim();
-  return result ? `${names} (${words.result}${result})` : names;
+  const names = playerSides(black, white, words).join(" ");
+  return result ? `${names} ${resultText(result, words)}` : names;
+}
+
+// The pieces of `players`, which the window bar lays out apart and the system title joins: each
+// side "[黑] X" and "vs [白] Y", then the result.
+function playerSides(black: string, white: string, words: PlayerWords): string[] {
+  return [`[${words.black}] ${black}`, `vs [${words.white}] ${white}`.trimEnd()];
+}
+
+function resultText(result: string, words: PlayerWords): string {
+  return `(${words.result}${result})`;
+}
+
+/** The game as the window bar shows it, in the order it gives up room last: the players (each
+ *  side, "[黑] X" and "vs [白] Y", or one text standing in their place), the result, the file. An
+ *  empty part is left out; `fileLeftOut` says the file was left out because it repeats the
+ *  players. */
+export interface TitleGame {
+  players: string[];
+  result: string;
+  file: string;
+  fileLeftOut: boolean;
+}
+
+/** The window bar's game: the players and the result of a record with game information
+ *  (`info`), then its file. A file name that only repeats both players, besides digits,
+ *  punctuation and "vs" (野狐's "[黑方]vs[白方]1775849746010001456.sgf"), is left out: the
+ *  players already name the game, and the system title and the tooltip keep the file. */
+export function titleGame(info: { black: string; white: string; result: string } | null, file: string, words: PlayerWords): TitleGame {
+  const sides = info ? playerSides(info.black, info.white, words) : [];
+  const result = info?.result ? resultText(info.result, words) : "";
+  const leftOut = info !== null && fileRepeatsPlayers(file, info.black, info.white);
+  return { players: sides, result, file: leftOut ? "" : file, fileLeftOut: leftOut };
+}
+
+/** The game in one line, as the window bar writes it whole: "players result — file". */
+export function titleGameText(game: TitleGame): string {
+  return [[...game.players, game.result].filter(Boolean).join(" "), game.file].filter(Boolean).join(" — ");
+}
+
+/** Whether the file's name, without its extension, holds both players' names as two separate
+ *  pieces of text (in any case and width) and nothing else but digits, punctuation, symbols,
+ *  spaces and "vs". */
+function fileRepeatsPlayers(file: string, black: string, white: string): boolean {
+  const fold = (s: string) => s.normalize("NFKC").toLowerCase().trim();
+  const b = fold(black);
+  const w = fold(white);
+  if (!b || !w) return false;
+  const stem = fold(file).replace(/\.[^.]*$/, "");
+  const places = (name: string) => {
+    const found: number[] = [];
+    for (let at = stem.indexOf(name); at >= 0; at = stem.indexOf(name, at + 1)) found.push(at);
+    return found;
+  };
+  // Every place of one name against every place of the other: a name inside the other counts only
+  // where the two do not overlap, and players of the same name need it twice. Names are short.
+  for (const i of places(b)) {
+    for (const j of places(w)) {
+      if (i < j + w.length && j < i + b.length) continue;
+      const [first, firstEnd, second, secondEnd] = i < j ? [i, i + b.length, j, j + w.length] : [j, j + w.length, i, i + b.length];
+      const rest = `${stem.slice(0, first)} ${stem.slice(firstEnd, second)} ${stem.slice(secondEnd)}`;
+      if (/^[\p{P}\p{S}\p{N}\s]*$/u.test(rest.replaceAll("vs", " "))) return true;
+    }
+  }
+  return false;
 }
 
 /** The game panel's komi without trailing zeros and always in plain digits: 7, 7.5, 6.25, 0,

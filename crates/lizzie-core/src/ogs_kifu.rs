@@ -23,7 +23,7 @@ use ts_rs::TS;
 
 use crate::formats::{self, ReadError};
 use crate::kifu_web::{as_int, form_encode, object, opt_string};
-use crate::record::{GameRecord, RecordFormat};
+use crate::record::{GameRecord, RecordFormat, Stone};
 
 /// `OgsGameClient.API`: the root every request is built from.
 pub const API: &str = "https://online-go.com/api/v1/";
@@ -81,6 +81,11 @@ pub struct Game {
     pub ended: String,
     pub black: String,
     pub white: String,
+    /// The players' OGS IDs, when the reply names them.
+    pub black_id: Option<u64>,
+    pub white_id: Option<u64>,
+    /// [`winner`]: the side that won, `None` without a single winner.
+    pub winner: Option<Stone>,
     /// [`result`]: `B+R`, `W+T`, `B+6.5 points` (OGS's own outcome text), `Void`, ...
     pub result: String,
     /// `width×height`.
@@ -265,35 +270,56 @@ fn game_page(body: &str, page: u32) -> Option<GamePage> {
 fn game(o: &Map<String, Value>) -> Option<Game> {
     let id = o.get("id").and_then(as_int).filter(|&id| id > 0)? as u64;
     let players = o.get("players")?.as_object()?;
-    let name = |color: &str| Some(players.get(color)?.as_object()?.get("username")?.as_str()?.to_string());
+    let player = |color: &str| players.get(color)?.as_object();
+    let name = |color: &str| Some(player(color)?.get("username")?.as_str()?.to_string());
+    let player_id = |color: &str| player(color)?.get("id").and_then(as_int).filter(|&id| id > 0).map(|id| id as u64);
     let side = |key: &str| o.get(key).and_then(as_int).and_then(|n| i32::try_from(n).ok());
     Some(Game {
         id,
         ended: o.get("ended")?.as_str()?.to_string(),
         black: name("black")?,
         white: name("white")?,
+        black_id: player_id("black"),
+        white_id: player_id("white"),
+        winner: winner(o),
         result: result(o),
         size: format!("{}×{}", side("width")?, side("height")?),
     })
+}
+
+/// An OGS true/false field, which OGS writes as a JSON boolean or as text.
+fn flag(game: &Map<String, Value>, key: &str) -> bool {
+    match game.get(key) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// The side that won: the other side when exactly one lost and the game was not annulled;
+/// `None` for an annulled game, a draw, or a game without a single loser.
+fn winner(game: &Map<String, Value>) -> Option<Stone> {
+    if flag(game, "annulled") {
+        return None;
+    }
+    match (flag(game, "black_lost"), flag(game, "white_lost")) {
+        (true, false) => Some(Stone::White),
+        (false, true) => Some(Stone::Black),
+        _ => None,
+    }
 }
 
 /// `OgsGameClient.result`: `Void` for an annulled game; with one loser, the winner and the
 /// outcome (`R` resignation, `T` timeout, otherwise OGS's text such as the points); without one,
 /// the outcome as OGS writes it.
 pub fn result(game: &Map<String, Value>) -> String {
-    let flag = |key: &str| match game.get(key) {
-        Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
-        _ => false,
-    };
     let outcome = opt_string(game, "outcome");
-    if flag("annulled") {
+    if flag(game, "annulled") {
         return "Void".into();
     }
-    let (black_lost, white_lost) = (flag("black_lost"), flag("white_lost"));
-    if black_lost == white_lost {
+    let Some(winner) = winner(game) else {
         return outcome;
-    }
+    };
     let outcome = if outcome.eq_ignore_ascii_case("Resignation") {
         "R"
     } else if outcome.eq_ignore_ascii_case("Timeout") {
@@ -301,7 +327,7 @@ pub fn result(game: &Map<String, Value>) -> String {
     } else {
         &outcome
     };
-    format!("{}{outcome}", if black_lost { "W+" } else { "B+" })
+    format!("{}{outcome}", if winner == Stone::Black { "B+" } else { "W+" })
 }
 
 /// `OgsSgfClient.download`'s check of the text: trimmed, without a byte-order mark, and starting

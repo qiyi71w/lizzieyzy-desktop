@@ -1,27 +1,27 @@
-// 野狐棋谱 window (FoxKifuDownload.java): the account row, 当前野狐账号, 近期搜索, the game table
-// with its 打开 buttons (or, while it has no rows, what the search came to), the page buttons and
-// the progress overlay. The core owns the search, the list and every busy state; this window keeps
-// only the account field and 查询方式 drafts.
+// 野狐棋谱 tab of the 在线棋谱 window (FoxKifuDownload.java): the account row, 当前野狐账号, 近期搜索,
+// the game table with its 打开 buttons (or, while it has no rows, what the search came to), the
+// page buttons and the progress overlay. The core owns the search, the list and every busy state;
+// this page keeps only the account field and 查询方式 drafts. Also what the 腾讯 and OGS tabs share
+// with it.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { dispatch, isApiError } from "../contract/client";
 import { errorText } from "../errorText";
 import type { Command, KifuAfterGet, FoxKifuCommand, KifuPage, FoxKifuRow, FoxKifuView } from "../contract/generated";
-import { confirm, dialogOpen, message } from "../dialogs";
+import { confirm, message } from "../dialogs";
 import { format, isChinese, product, registerProduct, setLanguage, t } from "../i18n";
-import { FOX_KIFU_DATA_EVENT, FOX_KIFU_INPUT_EVENT, type FoxKifuInput, type FoxKifuPayload, type FoxKifuReport } from "./model";
+import { FOX_KIFU_DATA_EVENT, FOX_KIFU_INPUT_EVENT, type FoxKifuInput, type FoxKifuPayload, type FoxKifuReport, type PlayerResultMark } from "./model";
 import { icon } from "../design/icons";
 import { applyTypeSizes } from "../design/theme";
-import "../design/window";
-import "../design/stage.css";
+import type { OnlinePage, PageHost } from "../online/page";
 import { locateControl } from "../search/highlight";
 import { pendingLocate } from "../search/locateRules";
 import "./foxkifu.css";
 
 const AFTER_GET: KifuAfterGet[] = ["Minimize", "Close", "Keep"];
 /** The table's fixed columns in type sizes; 0 marks the two player columns, which share the rest. */
-const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 4.5, 5];
+const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 3.5, 4.5, 5];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -38,6 +38,49 @@ registerProduct({
   KoKr: { kifuIdle: "아직 검색하지 않음", kifuIdleText: "닉네임 또는 UID를 입력하고 [{0}]을 누르면 기보가 여기에 표시됩니다.", kifuNone: "결과 없음", kifuNoneText: "“{0}”의 기보를 찾지 못했습니다. 닉네임 또는 UID를 확인하고 [{1}]을 다시 누르세요.", kifuFailed: "검색 실패", kifuFailedText: "{0} [{1}]을 눌러 다시 시도하세요." },
   ThTh: { kifuIdle: "ยังไม่ได้ค้นหา", kifuIdleText: "ป้อนชื่อเล่นหรือ UID แล้วกด “{0}” บันทึกเกมจะแสดงที่นี่", kifuNone: "ไม่มีผลลัพธ์", kifuNoneText: "ไม่พบบันทึกเกมของ “{0}” ตรวจสอบชื่อเล่นหรือ UID แล้วกด “{1}” อีกครั้ง", kifuFailed: "ค้นหาไม่สำเร็จ", kifuFailedText: "{0} กด “{1}” เพื่อลองอีกครั้ง" },
 });
+
+/** The 胜负 column of the 棋谱 tables: its header and the names of its two marks. */
+registerProduct({
+  ZhCn: { kifuPlayerResult: "胜负", kifuWon: "胜", kifuLost: "负" },
+  ZhTw: { kifuPlayerResult: "勝負", kifuWon: "勝", kifuLost: "負" },
+  EnUs: { kifuPlayerResult: "Win/Loss", kifuWon: "Won", kifuLost: "Lost" },
+  JaJp: { kifuPlayerResult: "勝敗", kifuWon: "勝ち", kifuLost: "負け" },
+  KoKr: { kifuPlayerResult: "승패", kifuWon: "승", kifuLost: "패" },
+  ThTh: { kifuPlayerResult: "แพ้ชนะ", kifuWon: "ชนะ", kifuLost: "แพ้" },
+});
+
+/** The searched player's result in a game: won, lost, or neither (a draw, no result, or a game
+ *  the player cannot be found on). */
+export type PlayerResult = "won" | "lost" | null;
+
+/** The 胜负 column's header. */
+export function playerResultHeader(): string {
+  return product("kifuPlayerResult");
+}
+
+/** A 胜负 cell: a check in the gain colour for a game the searched player won, a cross in the
+ *  loss colour for one lost, empty otherwise. The mark is named 胜 / 负 for assistive technology
+ *  and as the cell's tooltip. */
+export function playerResultCell(result: PlayerResult): HTMLTableCellElement {
+  const cell = el("td", "fk-player-result");
+  if (!result) return cell;
+  const name = product(result === "won" ? "kifuWon" : "kifuLost");
+  const mark = icon(result === "won" ? "check" : "close");
+  mark.removeAttribute("aria-hidden");
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", name);
+  cell.dataset.result = result;
+  cell.title = name;
+  cell.append(mark);
+  return cell;
+}
+
+/** What a row's 胜负 cell shows, for the acceptance reports: the result and the mark's name. */
+export function playerResultShown(cell: HTMLTableCellElement | undefined): PlayerResultMark | null {
+  const result = cell?.dataset.result;
+  if (result !== "won" && result !== "lost") return null;
+  return { result, name: cell!.querySelector("svg")?.getAttribute("aria-label") ?? "" };
+}
 
 /** What the latest search came to while the table has no rows: none yet, no games for the query
  *  shown, or the failure the core reported (Java's message). `told` carries the whole line (OGS 棋谱
@@ -76,25 +119,41 @@ export function kifuEmpty(): { el: HTMLElement; show: (outcome: KifuOutcome | nu
   return { el: box, show };
 }
 
-/** Function search's 打开棋谱后此窗口 in a 棋谱 window: a payload carrying a request (`locate`) puts
- *  the focus and the gold line on the choice once per request, once the choice can take the focus
- *  (a busy window may disable it; the request's next payload tries again), and `located` tells the
- *  main window which request it located. The window's report follows the gold line coming and
- *  going. */
-export function kifuLocator(choice: HTMLSelectElement, around: HTMLElement, report: () => void, located: (request: number) => void): (locate: number | null) => void {
+/** Function search's 打开棋谱后此窗口 in a 棋谱 window: a payload carrying a request (`payload`)
+ *  puts the focus and the gold line on the choice once per request, once the choice can take the
+ *  focus: its tab is the one shown and the choice is enabled (a busy window may disable it). Until
+ *  then the request waits, and the request's next payload or the tab coming into view (`shown`,
+ *  after the tab's own first-field focus) tries again. `located` tells the main window which
+ *  request it located, once the choice has the focus. The window's report follows the gold line
+ *  coming and going. */
+export function kifuLocator(
+  choice: HTMLSelectElement,
+  around: HTMLElement,
+  report: () => void,
+  located: (request: number) => void,
+): { payload(locate: number | null): void; shown(): void } {
+  let latest: number | null = null;
   const request = pendingLocate(
-    () => !choice.disabled,
+    () => !choice.disabled && choice.getClientRects().length > 0,
     (id) => {
       locateControl(choice, around, report);
       report();
-      located(id);
+      if (document.activeElement === choice) located(id);
     },
   );
-  return (locate) => void request(locate);
+  return {
+    payload(locate) {
+      latest = locate;
+      request(locate);
+    },
+    shown() {
+      request(latest);
+    },
+  };
 }
 
-/** A 棋谱 window's acceptance report goes out only once the acceptance channel has asked for one
- *  (`acceptance-probe`, which only acceptance builds send): until then the window measures and
+/** A 棋谱 tab's acceptance report goes out only once the acceptance channel has asked for one
+ *  (`acceptance-probe`, which only acceptance builds send): until then the page measures and
  *  sends nothing; from then on it reports at once and on every change. */
 export function probeGate(report: () => void): { readonly on: boolean } {
   const gate = { on: false };
@@ -125,7 +184,7 @@ export function fitHeaderColumns(columns: HTMLElement, headRow: HTMLTableRowElem
     .join(" + ");
 }
 
-/** What a 棋谱 window's acceptance probe adds to its texts: the focused control, the located one,
+/** What a 棋谱 tab's acceptance probe adds to its texts: the focused control, the located one,
  *  the interface size, and what is cut off (across or up and down) or reaches past the window's
  *  edges: the strip's labels, buttons, choices and fields, the recent searches, the page row and
  *  status, the table head, the 打开 buttons, and of the data only the `whole` columns (1-based),
@@ -141,7 +200,7 @@ export function kifuProbe(root: HTMLElement, whole: readonly number[]): { focus:
       return cut || (!e.closest(".fk-scroll") && (r.right > window.innerWidth + 0.5 || r.bottom > window.innerHeight + 0.5));
     })
     .map((e) => `${name(e)}:${e.textContent ?? ""}`);
-  const located = document.querySelector(".located");
+  const located = root.querySelector(".located");
   return {
     focus: document.activeElement ? name(document.activeElement) : "",
     located: located ? name(located.querySelector("select, input") ?? located) : null,
@@ -215,7 +274,7 @@ function cells(r: FoxKifuRow): string[] {
   ];
 }
 
-export function bootFoxKifu(): void {
+export function mountFoxKifu(host: PageHost): OnlinePage {
   const self = getCurrentWebviewWindow();
   const emit = (input: FoxKifuInput) => void emitTo("main", FOX_KIFU_INPUT_EVENT, input);
 
@@ -308,10 +367,7 @@ export function bootFoxKifu(): void {
 
   const root = el("div", "fk-root");
   root.append(north, scroll, south, overlay);
-  const dialogHost = el("div");
-  dialogHost.id = "dialog";
-  dialogHost.hidden = true;
-  document.body.append(root, dialogHost);
+  host.root.append(root);
 
   // ---------------------------------------------------------------- commands
   const show = async (text: string) => {
@@ -367,7 +423,6 @@ export function bootFoxKifu(): void {
     afterOptions[2].textContent = t("FoxKifuDownload.cbxAfterGet.none");
     recentLabel.textContent = t("FoxKifuDownload.recentSearches");
     clearRecent.textContent = t("FoxKifuDownload.clearRecent");
-    document.title = t("FoxKifuDownload.title");
   }
 
   function renderHeader(): void {
@@ -380,6 +435,7 @@ export function bootFoxKifu(): void {
         t("FoxKifuDownload.column.white"),
         t("FoxKifuDownload.column.rank"),
         t("FoxKifuDownload.column.result"),
+        playerResultHeader(),
         t("FoxKifuDownload.column.moves"),
         t("FoxKifuDownload.column.open"),
       ].map((text) => el("th", "", text)),
@@ -390,9 +446,13 @@ export function bootFoxKifu(): void {
   function renderRows(view: FoxKifuView): void {
     body.replaceChildren();
     for (const r of view.rows) {
-      const tr = el("tr", r.won ? "won" : r.winner === 1 || r.winner === 2 ? "lost" : "");
+      const result: PlayerResult = r.won ? "won" : r.lost ? "lost" : null;
+      const tr = el("tr", result ?? "");
       if (r.chessid === selected) tr.classList.add("selected");
-      cells(r).forEach((text, column) => tr.append(el("td", column === 6 ? "fk-result" : "", text)));
+      cells(r).forEach((text, column) => {
+        tr.append(el("td", column === 6 ? "fk-result" : "", text));
+        if (column === 6) tr.append(playerResultCell(result));
+      });
       const openCell = el("td", "fk-open-cell");
       const open = el("button", "fk-open", t("FoxKifuDownload.column.open"));
       open.dataset.key = `fox.open.${r.chessid}`;
@@ -458,10 +518,9 @@ export function bootFoxKifu(): void {
     const text = overlayMessage(view);
     overlay.hidden = text === null;
     overlayText.textContent = text ?? "";
-    // showProgressNotice → presentWindow: progress brings the window back, even when it was closed.
-    if (text !== null && (!previous || overlayMessage(previous) !== text)) {
-      void self.unminimize().then(() => self.show()).then(() => self.setFocus());
-    }
+    // showProgressNotice → presentWindow: progress brings the window back at this tab, even when
+    // it was closed.
+    if (text !== null && (!previous || overlayMessage(previous) !== text)) host.reveal();
     if (view.notice && view.notice.id !== notice) {
       const first = notice === -1 && !previous;
       notice = view.notice.id;
@@ -474,7 +533,7 @@ export function bootFoxKifu(): void {
     empty.show(view.rows.length === 0 && !view.busy ? outcome : null, searchButton.textContent ?? "");
     if (opened !== -1 && view.opened > opened) {
       // completeFoxKifuLoad: 打开棋谱后此窗口, then the main window comes forward.
-      void invoke("fox_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
+      void invoke("online_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
     }
     opened = view.opened;
     report();
@@ -486,7 +545,7 @@ export function bootFoxKifu(): void {
   let sent = 0;
   function report(): void {
     if (!v || !probe.on) return;
-    const targets = [...document.querySelectorAll<HTMLElement>("button[data-key], select, input")].map((e) => {
+    const targets = [...root.querySelectorAll<HTMLElement>("button[data-key], select, input")].map((e) => {
       const r = e.getBoundingClientRect();
       return {
         key: e.dataset.key ?? e.id ?? e.className,
@@ -503,7 +562,7 @@ export function bootFoxKifu(): void {
       currentUser: currentUser.textContent ?? "",
       recent: [...recentButtons.children].map((c) => c.textContent ?? ""),
       header: [...headRow.children].map((c) => c.textContent ?? ""),
-      rows: v.rows.map((row) => ({ cells: cells(row), won: row.won, chessid: row.chessid })),
+      rows: v.rows.map((row, k) => ({ cells: cells(row), won: row.won, chessid: row.chessid, mark: playerResultShown(body.rows[k]?.cells[7]) })),
       page: pageLabel.textContent ?? "",
       overlay: overlay.hidden ? null : overlayText.textContent,
       tableEnabled: !v.loading,
@@ -529,25 +588,25 @@ export function bootFoxKifu(): void {
     report();
   });
 
-  // ---------------------------------------------------------------- keys and events
-  document.addEventListener("keydown", (e) => {
-    // installEscapeToClose: the frame closes (hidden, its search kept).
-    if (e.key === "Escape" && !dialogOpen() && !e.defaultPrevented) {
-      e.preventDefault();
-      void self.hide();
-    }
-  });
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
-
   void self
     .listen<FoxKifuPayload>(FOX_KIFU_DATA_EVENT, (e) => {
       applyTypeSizes(e.payload.frameFontSize);
       setLanguage(e.payload.language);
       render(e.payload.view);
-      locate(e.payload.locate);
+      locate.payload(e.payload.locate);
     })
-    .then(() => {
-      emit({ type: "ready" });
-      account.focus();
-    });
+    .then(() => emit({ type: "ready" }));
+
+  return {
+    chosen() {
+      void command({ type: "Open" });
+    },
+    shown(focus) {
+      // The headers have their widths only once the tab shows.
+      fitColumns();
+      report();
+      if (focus) account.focus();
+      locate.shown();
+    },
+  };
 }

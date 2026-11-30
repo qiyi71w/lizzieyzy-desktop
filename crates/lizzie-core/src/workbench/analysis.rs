@@ -2019,17 +2019,6 @@ impl Workbench {
         self.cursor == ROOT && setup.add_black.is_empty() && setup.add_white.is_empty()
     }
 
-    /// The main board's first-use hint (Java `EmptyBoardHint.shows`): nobody has opened a record yet
-    /// (the recent files are empty), the record is a fresh empty board (`isEmptyGame`: shown at
-    /// its root, without moves, branches or setup stones) and its empty position has no analysis
-    /// (`getPlayouts() <= 0`), so the hint never covers that analysis.
-    pub(super) fn empty_board_hint(&self) -> bool {
-        self.config.recent_files.is_empty()
-            && self.at_empty_board()
-            && !self.doc.record.has_children_of_root()
-            && self.store.get(&self.doc.record, ROOT).is_none_or(|a| a.visits == 0)
-    }
-
     /// 空棋盘停止计算 (`Leelaz.java:7455-7468`): an ordinary analysis of the empty board stops at
     /// its result, once per position until the user resumes it. Like the limits it belongs to,
     /// it never applies to a game, an engine match or 自动分析, whose results do not get here.

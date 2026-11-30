@@ -1,10 +1,12 @@
-// OGS 棋谱 window (Java OgsKifuDownload / OgsKifuBrowser): the username / player ID row with 搜索 and
-// 打开棋谱后此窗口, the player line, 近期搜索, the game table (日期, 黑, 白, 结果, 棋盘大小, 打开) or,
-// while it has no rows, what the search came to, the page buttons with the status line, and the
-// progress card. The layout is the 野狐棋谱 and 腾讯棋谱 windows' (foxkifu.css). The core owns the
-// search, the list and every busy state; this window keeps only the field draft and the selected
-// row. The table body is one Tab stop: ↑/↓ and Home/End move the selection, Enter opens the
-// selected game, as a double click and 打开 do.
+// OGS 棋谱 tab of the 在线棋谱 window (Java OgsKifuDownload / OgsKifuBrowser): the username / player
+// ID row with 搜索 and 打开棋谱后此窗口, the player line, 近期搜索, the game table (日期, 黑, 白, 结果,
+// 胜负, 棋盘大小, 打开) or, while it has no rows, what the search came to, the page buttons with
+// the status line, and the progress card. The layout is the 野狐棋谱 and 腾讯棋谱 tabs'
+// (foxkifu.css), the result in the searched player's win or loss colour as there. The core owns
+// the search, the list and every busy state; this page keeps only the field draft and the
+// selected row, and drops both when the window closes (Java disposes the window). The table body
+// is one Tab stop: ↑/↓ and Home/End move the selection, Enter opens the selected game, as a double
+// click and 打开 do.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -15,9 +17,20 @@ import { language, product, setLanguage, t } from "../i18n";
 import { OGS_KIFU_DATA_EVENT, OGS_KIFU_INPUT_EVENT, type OgsKifuInput, type OgsKifuPayload, type OgsKifuReport, type OgsKifuWindowView } from "./model";
 import { icon } from "../design/icons";
 import { applyTypeSizes } from "../design/theme";
-import "../design/window";
-import "../design/stage.css";
-import { fitHeaderColumns, KIFU_CELL_PADDING, kifuEmpty, kifuLocator, kifuProbe, probeGate, type KifuOutcome } from "../foxkifu/window";
+import {
+  fitHeaderColumns,
+  KIFU_CELL_PADDING,
+  kifuEmpty,
+  kifuLocator,
+  kifuProbe,
+  playerResultCell,
+  playerResultHeader,
+  playerResultShown,
+  probeGate,
+  type KifuOutcome,
+  type PlayerResult,
+} from "../foxkifu/window";
+import type { OnlinePage, PageHost } from "../online/page";
 import "../foxkifu/foxkifu.css";
 import "./ogskifu.css";
 import "./text";
@@ -34,9 +47,9 @@ const LOCALES: Record<Exclude<Language, "System">, string> = {
 
 /** 时间 and 结果: the columns sized to their content. */
 const DATA_COLUMNS = [0, 3];
-/** 棋盘大小 and 打开 in type sizes, each at least as wide as its header; 0 marks the columns sized
- *  to their content and the two player columns. */
-const COLUMN_WIDTHS = [0, 0, 0, 0, 7.5, 5];
+/** 胜负, 棋盘大小 and 打开 in type sizes, each at least as wide as its header; 0 marks the columns
+ *  sized to their content and the two player columns. */
+const COLUMN_WIDTHS = [0, 0, 0, 0, 3.5, 7.5, 5];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -83,7 +96,7 @@ function statusText(s: OgsKifuStatus): string {
   }
 }
 
-export function bootOgsKifu(): void {
+export function mountOgsKifu(host: PageHost): OnlinePage {
   const self = getCurrentWebviewWindow();
   const emit = (input: OgsKifuInput) => void emitTo("main", OGS_KIFU_INPUT_EVENT, input);
 
@@ -175,7 +188,7 @@ export function bootOgsKifu(): void {
 
   const root = el("div", "fk-root");
   root.append(north, scroll, southBox, overlay);
-  document.body.append(root);
+  host.root.append(root);
 
   // ---------------------------------------------------------------- commands
   async function command(op: OgsKifuCommand): Promise<void> {
@@ -247,12 +260,12 @@ export function bootOgsKifu(): void {
     setText(recentLabel, t("TencentKifuDownload.recentSearches"));
     setText(clearRecent, t("TencentKifuDownload.clearRecent"));
     body.setAttribute("aria-label", t("Menu.ogsKifu"));
-    document.title = t("Menu.ogsKifu");
     const headers = [
       t("TencentKifuDownload.column.time"),
       t("TencentKifuDownload.column.black"),
       t("TencentKifuDownload.column.white"),
       t("TencentKifuDownload.column.result"),
+      playerResultHeader(),
       t("OgsKifuDownload.boardSize"),
       t("TencentKifuDownload.column.open"),
     ];
@@ -264,15 +277,18 @@ export function bootOgsKifu(): void {
   function renderRows(view: OgsKifuWindowView): void {
     body.replaceChildren();
     for (const r of view.rows) {
-      const tr = el("tr");
+      const result: PlayerResult = r.won === null ? null : r.won ? "won" : "lost";
+      const tr = el("tr", result ?? "");
       tr.dataset.id = String(r.id);
       tr.setAttribute("aria-selected", String(r.id === selected));
       if (r.id === selected) tr.classList.add("selected");
-      for (const text of cells(r)) {
-        const td = el("td", "", text);
+      cells(r).forEach((text, column) => {
+        const td = el("td", column === 3 ? "fk-result" : "", text);
         td.title = text;
         tr.append(td);
-      }
+        // The searched player's result follows 结果.
+        if (column === 3) tr.append(playerResultCell(result));
+      });
       const openCell = el("td", "fk-open-cell");
       const open = el("button", "fk-open", t("TencentKifuDownload.column.open"));
       open.dataset.key = `ogs.open.${r.id}`;
@@ -377,20 +393,20 @@ export function bootOgsKifu(): void {
 
     if (opened !== -1 && view.opened > opened) {
       // 打开棋谱后此窗口, then the main window comes forward.
-      void invoke("ogs_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
+      void invoke("online_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
     }
     opened = view.opened;
     report();
   }
 
   // ---------------------------------------------------------------- report
-  // Acceptance builds only (probeGate): ordinary builds never measure the window or send this.
+  // Acceptance builds only (probeGate): ordinary builds never measure the page or send this.
   const probe = probeGate(() => report());
   let lastReport = "";
   let sent = 0;
   function report(): void {
     if (!v || !probe.on) return;
-    const targets = [...document.querySelectorAll<HTMLElement>("button[data-key], select, input, tbody")].map((e) => {
+    const targets = [...root.querySelectorAll<HTMLElement>("button[data-key], select, input, tbody")].map((e) => {
       const r = e.getBoundingClientRect();
       return {
         key: e.dataset.key || e.id || e.className,
@@ -407,7 +423,12 @@ export function bootOgsKifu(): void {
       player: player.textContent ?? "",
       recent: v.recent.slice(),
       header: [...headRow.children].map((c) => c.textContent ?? ""),
-      rows: v.rows.map((row) => ({ cells: cells(row), id: row.id })),
+      rows: v.rows.map((row, k) => {
+        const tr = body.rows[k];
+        const color = (cell: Element | undefined) => (cell ? getComputedStyle(cell).color : "");
+        const mark = playerResultShown(tr?.cells[4]);
+        return { cells: cells(row), id: row.id, won: row.won, mark, colors: { row: color(tr), result: color(tr?.cells[3]), mark: mark && color(tr.cells[4]) } };
+      }),
       selected,
       // 时间 and 结果 show in full.
       ...kifuProbe(root, [1, 4]),
@@ -433,25 +454,32 @@ export function bootOgsKifu(): void {
     report();
   });
 
-  // ---------------------------------------------------------------- keys and events
-  document.addEventListener("keydown", (e) => {
-    // installEscapeToClose: the window closes, cancelling its request.
-    if (e.key === "Escape" && !e.defaultPrevented) {
-      e.preventDefault();
-      void self.close();
-    }
-  });
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
-
   void self
     .listen<OgsKifuPayload>(OGS_KIFU_DATA_EVENT, (e) => {
       applyTypeSizes(e.payload.frameFontSize);
       setLanguage(e.payload.language);
       render(e.payload.view);
-      locate(e.payload.locate);
+      locate.payload(e.payload.locate);
     })
-    .then(() => {
-      emit({ type: "ready" });
-      query.focus();
-    });
+    .then(() => emit({ type: "ready" }));
+
+  return {
+    chosen() {
+      void command({ type: "Open" });
+    },
+    shown(focus) {
+      // The texts have their widths only once the tab shows.
+      fitDataColumns();
+      report();
+      if (focus) query.focus();
+      locate.shown();
+    },
+    closed() {
+      // A new Java window: an empty field, no selection (the core drops the player and the list).
+      query.value = "";
+      selected = null;
+      scroll.scrollTo(0, 0);
+      report();
+    },
+  };
 }
