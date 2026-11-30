@@ -2,8 +2,9 @@
 use super::Workbench;
 use crate::{
     api::{
-        ApiError, ResourceAccelerationView, ResourceCommand, ResourceEngineChoice, ResourceItem, ResourceOutcome,
-        ResourcePlanView, ResourceRepairView, ResourceResult, ResourceSetupView, ResourceTaskView, ResourcesView,
+        ApiError, OfficialWeightView, ResourceAccelerationView, ResourceCommand, ResourceEngineChoice, ResourceItem,
+        ResourceOutcome, ResourcePlanView, ResourceRepairView, ResourceResult, ResourceSetupView, ResourceTaskView,
+        ResourcesView, WeightPresence,
     },
     engine::{
         diagnosis::HostSystem,
@@ -59,6 +60,14 @@ pub(super) struct ResourceFlow {
     projected_startup: Option<EngineStartup>,
     projected_version: Option<String>,
     pub(super) human_sl_verified: std::sync::Mutex<BTreeMap<PathBuf, super::humansl_model::VerifiedModel>>,
+    /// The last loaded katagotraining network list (`WorkbenchView::official_weights` shows it)
+    /// and how many lists have loaded.
+    online: Vec<r::RemoteWeight>,
+    online_revision: u64,
+    /// What the official table last sent was made from.
+    official_sent: Option<OfficialKey>,
+    /// The official list load in flight.
+    remote_load: Option<u64>,
 }
 impl ResourceFlow {
     pub(super) fn new(storage: &Storage) -> Self {
@@ -76,7 +85,6 @@ impl ResourceFlow {
                 .values()
                 .map(|m| (m.id.clone(), catalog.model_url(m)))
                 .collect(),
-            online_weights: r::pinned_weights(&catalog),
             remote_status: "idle".into(),
             ..Default::default()
         };
@@ -100,6 +108,10 @@ impl ResourceFlow {
             projected_startup: None,
             projected_version: None,
             human_sl_verified: Default::default(),
+            online: Vec::new(),
+            online_revision: 0,
+            official_sent: None,
+            remote_load: None,
         }
     }
     pub(super) fn store(&self) -> &r::ResourceStore {
@@ -135,7 +147,6 @@ pub struct ResourceJob {
 pub struct ResourceCompletion {
     pub machine: Option<r::MachineFacts>,
     pub inventory: r::ResourceInventory,
-    pub online: Option<Vec<r::RemoteWeight>>,
     pub validation: Option<(String, r::EngineValidation)>,
     pub cuda: Option<r::CudaProbeResult>,
     pub chosen: Option<(ResourceEngineChoice, String)>,
@@ -255,14 +266,12 @@ impl Workbench {
             ),
             ResourceCommand::Verify { .. } => ("verify", "engine".into(), "verifying"),
             ResourceCommand::ChooseLocalEngine { .. } => ("choose", "local".into(), "verifying"),
-            ResourceCommand::RefreshRemoteWeights => ("refresh", "weights".into(), "downloading"),
             ResourceCommand::RepairTensorRt { .. } => ("repair", "tensorrt".into(), "downloading"),
             _ => ("import", "resource".into(), "installing"),
         };
         // Package downloads and imports end with their engine check, which names the outcome.
         let success_key = match &operation {
             ResourceCommand::Inspect { .. } => "AutoSetup.inspectDone",
-            ResourceCommand::RefreshRemoteWeights => "AutoSetup.refresh",
             ResourceCommand::ImportWeight { .. } => "AutoSetup.importWeightDone",
             ResourceCommand::ImportHumanSlModel { .. } => "AutoSetup.importHumanSlModelDoneMessage",
             ResourceCommand::RepairTensorRt { .. } => "AutoSetup.tensorRtRepairDone",
@@ -287,9 +296,6 @@ impl Workbench {
             _ => "AutoSetup.packageChecksumFailed",
         };
         self.resources.view.detecting = matches!(operation, ResourceCommand::Inspect { .. });
-        if matches!(operation, ResourceCommand::RefreshRemoteWeights) {
-            self.resources.view.remote_status = "refreshing".into();
-        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.resources.active = Some(Active {
             id,
@@ -326,7 +332,7 @@ impl Workbench {
             catalog: self.resources.catalog.clone(),
             host: self.resources.host.clone(),
             machine: self.resources.view.machine.clone(),
-            online: self.resources.view.online_weights.clone(),
+            online: self.resources.online.clone(),
             active_executable,
             current_weight,
         })
@@ -350,6 +356,46 @@ impl Workbench {
         t.view.phase = "cancelling".into();
         self.resources.revision += 1;
         ResourceResult::Cancelled
+    }
+    /// Starts loading the official network list unless a load is running (then `None`): one
+    /// request in flight, beside any resource task.
+    pub fn begin_remote_weights(&mut self) -> Option<u64> {
+        if self.resources.remote_load.is_some() {
+            return None;
+        }
+        self.resources.next += 1;
+        self.resources.remote_load = Some(self.resources.next);
+        self.resources.view.remote_status = "refreshing".into();
+        self.resources.revision += 1;
+        self.resources.remote_load
+    }
+    /// Admits the list load `id` started. A failure keeps the last list and says why.
+    pub fn complete_remote_weights(&mut self, id: u64, result: r::ResourceResult<Vec<r::RemoteWeight>>) -> bool {
+        if self.resources.remote_load != Some(id) {
+            return false;
+        }
+        self.resources.remote_load = None;
+        match result {
+            Ok(online) => {
+                self.resources.online = online;
+                self.resources.online_revision += 1;
+                self.resources.view.remote_status = "done".into();
+                self.resources.view.remote_detail.clear();
+            }
+            Err(e) => {
+                let detail = safe_detail(&e.to_string(), &self.resources.store);
+                self.log(true, format!("official weight list {id} failed: {detail}"));
+                self.resources.view.remote_status = if self.resources.online.is_empty() {
+                    "AutoSetup.remoteUnavailable"
+                } else {
+                    "AutoSetup.remoteRefreshFailedCached"
+                }
+                .into();
+                self.resources.view.remote_detail = detail;
+            }
+        }
+        self.resources.revision += 1;
+        true
     }
     /// A stale result is discarded, including its inventory and hardware identity.
     pub fn complete_resource_task(&mut self, id: u64, result: r::ResourceResult<ResourceCompletion>) -> bool {
@@ -409,10 +455,6 @@ impl Workbench {
                 }
                 self.resources.view.inventory = done.inventory;
                 self.resources.view.acceleration = done.acceleration;
-                if let Some(online) = done.online {
-                    self.resources.view.online_weights = online;
-                    self.resources.view.remote_status = "done".into();
-                }
                 if let Some((exe, mut validation)) = done.validation {
                     validation.detail = safe_detail(&validation.detail, &self.resources.store);
                     self.resources.view.verification_executable = Some(exe.clone());
@@ -449,7 +491,6 @@ impl Workbench {
             Err(r::ResourceError::Cancelled) => ("cancelled", "AutoSetup.downloadCancelled", String::new()),
             Err(e) => {
                 let key = match &e {
-                    _ if task.view.kind == "refresh" => "AutoSetup.remoteRefreshFailedCached",
                     r::ResourceError::ImportMismatch => "AutoSetup.importPackageMismatch",
                     r::ResourceError::Invalid(key) if key == "AutoSetup.humanSlModelChecksumFailed" =>
                         "AutoSetup.humanSlModelChecksumFailed",
@@ -461,9 +502,6 @@ impl Workbench {
                     r::ResourceError::Integrity { .. } => task.integrity_key,
                     _ => "AutoSetup.failed",
                 };
-                if task.view.kind == "refresh" {
-                    self.resources.view.remote_status = "AutoSetup.remoteRefreshFailedCached".into();
-                }
                 ("failed", key, safe_detail(&e.to_string(), &self.resources.store))
             }
         };
@@ -736,9 +774,38 @@ impl Workbench {
                 discovery_source: if foreground.is_some() { "foreground" } else { "default" }.into(),
             };
         }
+        v.model_presence = v
+            .models
+            .iter()
+            .map(|m| (m.id.clone(), presence(&v, m.model_name(), Some(&m.sha256))))
+            .collect();
         v
     }
-    pub(super) fn take_resources_view(&mut self, full: bool) -> Option<ResourcesView> {
+    /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
+    /// recommendation cards' weights, each with its presence.
+    pub(super) fn official_weights_view(&self, view: &ResourcesView) -> Vec<OfficialWeightView> {
+        let cards: Vec<&r::Model> = view
+            .recommendation
+            .iter()
+            .flat_map(|rec| &rec.models)
+            .filter_map(|card| self.resources.catalog.models.get(&card.id))
+            .collect();
+        self.resources
+            .online
+            .iter()
+            .filter(|w| {
+                !cards.iter().any(|m| {
+                    m.model_name().eq_ignore_ascii_case(&w.name)
+                        || w.sha256.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&m.sha256))
+                })
+            })
+            .map(|w| OfficialWeightView {
+                weight: w.clone(),
+                presence: presence(view, &w.name, w.sha256.as_deref()),
+            })
+            .collect()
+    }
+    pub(super) fn take_resources_view(&mut self, full: bool) -> (Option<ResourcesView>, Option<Vec<OfficialWeightView>>) {
         let fg = self
             .engines
             .foreground()
@@ -765,13 +832,49 @@ impl Workbench {
             self.resources.revision += 1;
         }
         if !full && self.resources.sent == Some(self.resources.revision) {
-            return None;
+            return (None, None);
         }
         self.resources.sent = Some(self.resources.revision);
         let v = self.resources_view();
         self.resources.view.last_outcome = None;
-        Some(v)
+        // Task progress changes the resources view several times a second; the table (about a
+        // thousand rows) goes again only when the list or what decides its presence changed.
+        let key = OfficialKey {
+            list: self.resources.online_revision,
+            weights: v.inventory.weights.clone(),
+            current: v.current_setup.weight.clone(),
+            header: v.current_setup.model_name.clone(),
+            cards: v.recommendation.iter().flat_map(|rec| rec.models.iter().map(|m| m.id.clone())).collect(),
+        };
+        let official = (full || self.resources.official_sent.as_ref() != Some(&key)).then(|| self.official_weights_view(&v));
+        self.resources.official_sent = Some(key);
+        (Some(v), official)
     }
+}
+/// Where the weight `name` (digest `sha256` when the listing has one) is, by model identity: the
+/// weight in use counts wherever it is, else a matching file in the weights folder.
+fn presence(view: &ResourcesView, name: &str, sha256: Option<&str>) -> WeightPresence {
+    let weights = &view.inventory.weights;
+    if let Some(current) = view.current_setup.weight.as_deref() {
+        let digest = weights.iter().find(|w| w.path == Path::new(current)).and_then(|w| w.sha256.as_deref());
+        if r::is_same_weight(name, sha256, Path::new(current), view.current_setup.model_name.as_deref(), digest) {
+            return WeightPresence { path: Some(current.to_string()), in_use: true };
+        }
+    }
+    let path = weights
+        .iter()
+        .find(|w| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()))
+        .map(|w| w.path.to_string_lossy().into_owned());
+    WeightPresence { path, in_use: false }
+}
+/// What the official table last sent was made from: the list load and the presence inputs.
+#[derive(PartialEq)]
+struct OfficialKey {
+    list: u64,
+    weights: Vec<r::InstalledWeight>,
+    current: Option<String>,
+    header: Option<String>,
+    cards: Vec<String>,
 }
 /// Reads user-selected paths outside the workbench lock before pure profile planning.
 pub fn prepare_resource_setup(
@@ -841,6 +944,26 @@ fn fetch_text(fetch: &dyn r::Fetch, url: &str) -> r::ResourceResult<String> {
         return Err(r::ResourceError::Invalid("Remote metadata too large".into()));
     }
     Ok(body)
+}
+/// Loads the official network list: katagotraining's networks table in its order, with the
+/// strongest network's digest and size from its API (Java `fetchOfficialWeights`). The table must
+/// load. The strongest API is optional; when it answers, its network is the one marked strongest
+/// (leading the list when the table lacks it), else the table's own badge stays.
+pub fn fetch_remote_weights(fetch: &dyn r::Fetch) -> r::ResourceResult<Vec<r::RemoteWeight>> {
+    let mut rows = r::parse_official_weight_table(&fetch_text(fetch, r::NETWORKS_URL)?)?;
+    if let Ok(strongest) = fetch_text(fetch, r::STRONGEST_URL).and_then(|body| r::parse_official_strongest(&body)) {
+        for row in &mut rows {
+            row.recommended = row.name.eq_ignore_ascii_case(&strongest.name);
+        }
+        match rows.iter_mut().find(|w| w.recommended) {
+            Some(row) => {
+                row.sha256 = strongest.sha256;
+                row.size_bytes = strongest.size_bytes;
+            }
+            None => rows.insert(0, strongest),
+        }
+    }
+    Ok(rows)
 }
 /// Executes the real acquisition/verification seam with either native or deterministic adapters.
 pub fn run_resource_job(
@@ -1062,13 +1185,6 @@ pub fn run_resource_job(
             verify_target(job, probe, &engine, Some(&weight), &mut out);
             out.chosen = Some((engine, weight));
         }
-        ResourceCommand::RefreshRemoteWeights => {
-            let strongest = r::parse_official_strongest(&fetch_text(fetch, r::STRONGEST_URL)?)?;
-            let mut rows = r::parse_official_weight_table(&fetch_text(fetch, r::NETWORKS_URL)?)?;
-            rows.retain(|w| w.name != strongest.name);
-            rows.insert(0, strongest);
-            out.online = Some(rows);
-        }
         ResourceCommand::RepairAnalysisConfig => {
             job.store.repair_analysis_config()?;
         }
@@ -1115,7 +1231,6 @@ pub fn run_resource_job(
             ResourceCommand::Inspect { .. }
                 | ResourceCommand::Verify { .. }
                 | ResourceCommand::ChooseLocalEngine { .. }
-                | ResourceCommand::RefreshRemoteWeights
         )
     {
         return Err(r::ResourceError::Cancelled);

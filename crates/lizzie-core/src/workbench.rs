@@ -69,7 +69,7 @@ pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMIT
 pub use importing::{IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
-pub use resources::{prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob};
+pub use resources::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob};
 pub use update::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
 
 use crate::api::{
@@ -1263,7 +1263,7 @@ impl Workbench {
         v.engine_notice = self.engine_notice.take();
         v.flash_outcome = self.take_flash_outcome();
         v.rules_prompt = self.rules_prompt.take();
-        v.resources = self.take_resources_view(full);
+        (v.resources, v.official_weights) = self.take_resources_view(full);
         v.tuning = self.take_tuning_view(full);
         (v.game_outcome, v.game_notices, v.byoyomi_voices) = self.take_play_outcome();
         (v.match_outcome, v.match_notices, v.match_winrate_image) = self.take_match_outcome();
@@ -1291,7 +1291,9 @@ impl Workbench {
         v.engine_notice = self.engine_notice;
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
-        v.resources = Some(self.resources_view());
+        let resources = self.resources_view();
+        v.official_weights = Some(self.official_weights_view(&resources));
+        v.resources = Some(resources);
         v.tuning = Some(self.tuning_view());
         (v.game_outcome, v.game_notices, v.byoyomi_voices) = self.play_outcome_copy();
         (v.match_outcome, v.match_notices, v.match_winrate_image) = self.match_outcome_copy();
@@ -1408,6 +1410,7 @@ impl Workbench {
             rules_prompt: None,
             java_import: self.java_import_view(),
             resources: None,
+            official_weights: None,
             tuning: None,
             human_sl_levels: None,
             editing: self.editing_view(),

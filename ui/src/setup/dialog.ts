@@ -1,7 +1,7 @@
 // 引擎设置: one non-modal window whose pages are the engine's setup (KataGoAutoSetupDialog's cards and
 // what joins them); Rust owns acquisition and profiles.
 import { registerViewHandler, run, state } from "../app";
-import type { Asset, ExperimentalBackend, InstalledPackage, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, TuningView } from "../contract/generated";
+import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, TuningView } from "../contract/generated";
 import { ask, closeBox, message } from "../dialogs";
 import { footer } from "../engine/controls";
 import { diagnosisText } from "../engine/diagnosis";
@@ -19,12 +19,15 @@ import "./setup.css";
 import { openRemoteCompute } from "../cloud/center";
 
 let resources: ResourcesView | null = null;
+let officialWeights: OfficialWeightView[] | null = null;
 let tuning: TuningView | null = null;
 let refreshWindow: (() => void) | null = null;
 let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): void } | null = null;
 let footerStatus = "";
 const seenOutcomes = new Set<string>();
 export function resourceView(): ResourcesView | null { return resources ?? state.view?.resources ?? null; }
+/** 权重管理's official table; a view carries it only when it changed, so the last one stays. */
+export function officialWeightRows(): OfficialWeightView[] { return officialWeights ?? state.view?.official_weights ?? []; }
 export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting; }
 export function setupStatus(text: string): void { footerStatus = text; refreshWindow?.(); }
 /** Rust task phases; the downloaded item is a catalog/asset identifier and stays as is. */
@@ -41,6 +44,7 @@ function phaseText(phase: string): string {
 
 registerViewHandler((view) => {
   if (view.resources) resources = view.resources;
+  if (view.official_weights) officialWeights = view.official_weights;
   if (view.tuning) tuning = view.tuning;
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
