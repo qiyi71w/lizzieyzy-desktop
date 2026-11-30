@@ -471,12 +471,14 @@ importing the matching LizzieYzy Next settings.
   folder (`trtcache` under KataGo's `homeDataDir`) holds no cache yet — a cache made for another
   GPU or network still counts as one, and that start tunes unannounced. It goes once the engine is
   ready. After a failure it shows why: the engine's last stderr line when the process ended while
-  starting, else the failure itself (an exit code, a refused start, a launch error, a remote or
-  智子 connection failure, an answer the start could not use), in the interface's language where
-  the program words it and with credentials masked. Its close box hides it; the next failure,
-  also an immediate one with the same reason, shows it again. As in Java, an engine that ended and
-  was not started again is still the current engine: 重启当前引擎 starts it again. During an engine
-  game the list's changes are refused with a message and the list keeps the saved engines.
+  starting, else the failure itself (an exit code, a refused start — a thread policy without a
+  recommendation, or a packaged KataGo too new for this macOS, explained as in the failure dialog
+  with both versions — a launch error, a remote or 智子 connection failure, an answer the start
+  could not use), in the interface's language where the program words it and with credentials
+  masked. Its close box hides it; the next failure, also an immediate one with the same reason,
+  shows it again. As in Java, an engine that ended and was not started again is still the current
+  engine: 重启当前引擎 starts it again. During an engine game the list's changes are refused with a
+  message and the list keeps the saved engines.
 - 自动检测引擎是否存活 (综合设置 > 高级 > 日志与分析刷新, on by default, Java's
   `ui.auto-check-engine-alive`): when the foreground engine's process ends unexpectedly after it
   was ready, or a remote engine's command ends on the host or its connection is lost, the same

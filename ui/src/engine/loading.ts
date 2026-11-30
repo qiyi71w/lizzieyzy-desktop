@@ -14,6 +14,7 @@ import { cloudStartText } from "../cloud/service";
 import { closeBox } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { showConsole } from "./console";
+import { diagnosisText } from "./diagnosis";
 import { remoteFailureText } from "./remote";
 import { tuningText } from "./tuningText";
 
@@ -71,8 +72,8 @@ export type LoadingDetails = { kind: "loading"; startup: EngineStartupView } | {
 export type LoadingPlace = { x: number; y: number; w: number; place: "card" | "board" };
 
 /** The reason in the interface's words: what this program reports by kind is worded here (as the
- *  failure dialog words remote and 智子 failures); the engine's own text is shown as it came,
- *  credentials already masked by the core. */
+ *  failure dialog words remote and 智子 failures and refusals with an explanation); the engine's
+ *  own text is shown as it came, credentials already masked by the core. */
 function reasonText(reason: DownReason): string {
   switch (reason.type) {
     case "Output":
@@ -86,6 +87,8 @@ function reasonText(reason: DownReason): string {
       return remoteFailureText(reason.failure);
     case "Cloud":
       return cloudStartText(reason.failure, "");
+    case "Diagnosis":
+      return diagnosisText(reason.diagnosis);
   }
 }
 
@@ -223,10 +226,12 @@ export function startLoadingDetails(): void {
   root.addEventListener("keyup", own);
 }
 
-/** The section as shown, for automation: its texts and client box; null while hidden. */
+/** The section as shown, for automation: its texts and client box, and each shown text's box and
+ *  computed colour (for contrast measurements on the rendered section); null while hidden. */
 export function loadingDetailsReport(): {
   place: string | null; title: string | null; elapsed: string | null; line: string | null; tuning: string | null;
   reason: string | null; reasonTitle: string | null; console: string | null; box: { x: number; y: number; w: number; h: number };
+  texts: { key: string; color: string; box: { x: number; y: number; w: number; h: number } }[];
 } | null {
   if (!card || card.hidden) return null;
   const shown = (key: string) => {
@@ -245,5 +250,11 @@ export function loadingDetailsReport(): {
     reasonTitle: reason?.title ?? null,
     console: shown("engine.loading.console"),
     box: { x: r.left, y: r.top, w: r.width, h: r.height },
+    texts: [...card.querySelectorAll<HTMLElement>(".engine-loading-title, [data-key]")]
+      .filter((e) => !e.hidden && e.textContent && e.getClientRects().length > 0)
+      .map((e) => {
+        const b = e.getBoundingClientRect();
+        return { key: e.dataset.key ?? "engine.loading.title", color: getComputedStyle(e).color, box: { x: b.left, y: b.top, w: b.width, h: b.height } };
+      }),
   };
 }

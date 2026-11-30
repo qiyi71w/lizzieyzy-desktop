@@ -459,7 +459,7 @@ failure: number,
  */
 reason: DownReason, };
 
-export type DownReason = { "type": "Output", text: string, } | { "type": "Exited", code: number | null, } | { "type": "Refused", key: string, } | { "type": "Remote", failure: RemoteFailure, } | { "type": "Cloud", failure: CloudStartFailure, } | { "type": "Message", text: string, };
+export type DownReason = { "type": "Output", text: string, } | { "type": "Exited", code: number | null, } | { "type": "Refused", key: string, } | { "type": "Remote", failure: RemoteFailure, } | { "type": "Cloud", failure: CloudStartFailure, } | { "type": "Diagnosis", diagnosis: StartupDiagnosis, } | { "type": "Message", text: string, };
 
 export type EngineView = { engines: Array<EngineEntryView>, foreground: ForegroundEngineView | null, 
 /**

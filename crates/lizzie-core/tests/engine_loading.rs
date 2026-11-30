@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use lizzie_core::api::EngineStartupView;
 use lizzie_core::engine::cloud::CloudStartFailure;
+use lizzie_core::engine::diagnosis::{HostSystem, StartupDiagnosis};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{DownReason, EngineInput, EngineIo, InstanceId, Launcher};
@@ -346,4 +347,31 @@ fn a_tensorrt_katago_without_a_tuning_cache_is_tuning_from_the_launch() {
     assert!(!tuning_at_start(tensorrt), "a cache from an earlier run");
     std::fs::remove_dir_all(home.path().join("trtcache")).unwrap();
     assert!(!tuning_at_start("/opt/engines/windows-nvidia-0123456789ab/katago"), "CUDA does not tune");
+}
+
+/// A packaged KataGo this program refuses to start on too old a macOS is down for that refusal's
+/// explanation, with both versions, so the interface words it as the failure dialog does, not
+/// for the refusal's English log text.
+#[test]
+fn a_packaged_engine_refused_on_too_old_a_mac_is_down_for_the_explanation() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    // The resource store's layout: the receipt naming the asset beside the executable.
+    let package = dir.path().join("packages/macos-arm64-0123456789ab");
+    std::fs::create_dir_all(&package).unwrap();
+    let zeros = "0".repeat(64);
+    let receipt = format!(
+        r#"{{"assetId":"macos-arm64","version":"1.18.2","archiveSha256":"{zeros}","executableSha256":"{zeros}","executable":"katago","executableSize":1,"source":"download","installedAt":0,"experimentalBackend":null}}"#
+    );
+    std::fs::write(package.join("resource.json"), receipt).unwrap();
+    std::fs::write(package.join("katago"), b"x").unwrap();
+    let mut wb = workbench(dir.path(), &world);
+    wb.set_host_system(HostSystem { os: "macos".into(), version: Some("12.7.6".into()) });
+    let command = format!("{} gtp", package.join("katago").display());
+    let profile = EngineProfile { id: "kata".into(), name: "kata".into(), command, ..EngineProfile::default() };
+    wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    assert!(world.0.lock().unwrap().is_empty(), "no process is started");
+    let too_old = StartupDiagnosis::MacOsTooOld { minimum: "15.0".into(), actual: "12.7.6".into() };
+    assert_eq!(down(&mut wb), Some(DownReason::Diagnosis { diagnosis: too_old }));
 }
