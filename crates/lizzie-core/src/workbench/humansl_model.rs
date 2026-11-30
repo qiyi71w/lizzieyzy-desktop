@@ -80,8 +80,8 @@ impl Workbench {
         valid
     }
 
-    /// The settings part of the view; `rules` are [`Workbench::foreground_rules`] with the rule set
-    /// `chosen` last ([`Workbench::chosen_rule_set`]).
+    /// The settings part of the view; `rules` are [`Workbench::foreground_rules`] and `chosen` the
+    /// rule set chosen last ([`Workbench::chosen_rule_set`]).
     pub(super) fn human_sl_settings_view(&self, rules: Option<Recognition>, chosen: Option<&RuleSet>) -> HumanSlSettingsView {
         let path = self.human_sl_model_path();
         HumanSlSettingsView {

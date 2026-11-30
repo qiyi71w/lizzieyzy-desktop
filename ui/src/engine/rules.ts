@@ -210,11 +210,10 @@ export async function openRules(): Promise<void> {
   auto.input.dataset.key = "rules.autoLoad";
 
   groupTitle(body, product("rulesItemized"));
-  // The row picked last tells a draw rule from the rule set it counts like; until one is picked,
-  // the rule set chosen in the settings does. A later answer supersedes an earlier one.
   let picked: string | null = null;
   // 自定义 was picked last: 确定 applies no rule set, whatever rule set the rules resemble.
   let customPicked = false;
+  // A later recognition answer supersedes an earlier one.
   let asked = 0;
   let listening = false;
   // A handicap game keeps its komi in the field; the rule set picked there is still told by its
@@ -227,7 +226,7 @@ export async function openRules(): Promise<void> {
     customPicked = false;
     const ticket = ++asked;
     const k = komiValue();
-    const id = Number.isFinite(k) ? await ruleSetOf(JSON.stringify(rules), k, picked) : null;
+    const id = Number.isFinite(k) ? await ruleSetOf(JSON.stringify(rules), k) : null;
     if (ticket === asked) select(id);
   };
   const editor = ruleRows(body, initial, (rules) => { if (listening) void recognise(rules); });
@@ -247,7 +246,7 @@ export async function openRules(): Promise<void> {
   }
   const status = groupNote(body, view.engine.rules ? "" : t("SetKataRules.status.unconfirmed"));
   status.setAttribute("role", "status");
-  select(view.engine.rules ? await ruleSetOf(view.engine.rules, view.komi, null) : null);
+  select(view.engine.rules ? await ruleSetOf(view.engine.rules, view.komi) : null);
   listening = true;
 
   const dialog = formPanel(t("SetKataRules.title"), body);
@@ -258,7 +257,7 @@ export async function openRules(): Promise<void> {
     const rules = editor.rules();
     const requested = { ...rules, suicide: rules.suicide ?? false, hasButton: rules.hasButton ?? false, friendlyPassOk: rules.friendlyPassOk ?? false };
     asked++;
-    const ruleSet = customPicked ? null : await ruleSetOf(JSON.stringify(requested), k, picked);
+    const ruleSet = customPicked ? null : await ruleSetOf(JSON.stringify(requested), k);
     select(ruleSet);
     status.textContent = "";
     const result = await run({ type: "SetKataRules", rules: JSON.stringify(requested), komi: k, rule_set: ruleSet, auto_load: auto.input.checked });

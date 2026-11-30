@@ -1622,11 +1622,10 @@ fn engine_console(state: tauri::State<'_, State>, since: u64) -> Vec<ConsoleLine
     state.workbench.lock().unwrap().console_since(since)
 }
 
-/// 规则面板: the rule set its rules and komi are (`Workbench::rule_set_of`); `picked` is the row
-/// picked last in the panel.
+/// 规则面板: the rule set its rules and komi are (`Workbench::rule_set_of`).
 #[tauri::command]
-fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64, picked: Option<String>) -> Option<String> {
-    state.workbench.lock().unwrap().rule_set_of(&rules, komi, picked.as_deref()).map(str::to_string)
+fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64) -> Option<String> {
+    state.workbench.lock().unwrap().rule_set_of(&rules, komi).map(str::to_string)
 }
 
 /// The system engines start on, for the packaged engines' minimum macOS. Acceptance builds can

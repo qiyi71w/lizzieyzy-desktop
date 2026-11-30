@@ -117,11 +117,10 @@ impl MatchRuleOption {
 
 /// The engine game's standard rules choices; anything else is 自定义. Java offers one Chinese choice
 /// (the 2002 rules); here the Chinese rule sets come first, the rest follow in Java's order.
-pub const MATCH_RULE_OPTIONS: [MatchRuleOption; 10] = [
+pub const MATCH_RULE_OPTIONS: [MatchRuleOption; 9] = [
     MatchRuleOption::of(&RULE_SETS[0], "LizzieFrame.currentRules.chinese"),
-    MatchRuleOption::of(&RULE_SETS[1], "LizzieFrame.currentRules.chinese"),
-    MatchRuleOption::of(&RULE_SETS[2], "LizzieFrame.currentRules.chinese2027DrawToFirstPass"),
-    MatchRuleOption::of(&RULE_SETS[3], "LizzieFrame.currentRules.chinese"),
+    MatchRuleOption::of(&RULE_SETS[1], "LizzieFrame.currentRules.chinese2027DrawToFirstPass"),
+    MatchRuleOption::of(&RULE_SETS[2], "LizzieFrame.currentRules.chinese"),
     MatchRuleOption {
         id: "CHINESE_ANCIENT",
         rules: "stone-scoring",
@@ -201,9 +200,9 @@ impl MatchRuleOption {
 ///
 /// The Chinese rule sets are KataGo's chinese rules and differ in komi and in how a draw is
 /// broken. The 2027 Chinese rules have Black give 7 points, so a game can end in a draw; the 2002
-/// rules gave 7.5. Where a game must have a winner, the 2027 rules break a draw either for White,
-/// which counts exactly like komi 7.5, or for the player who passed first, which is KataGo's
-/// button rule with komi 7.
+/// rules gave 7.5. Where a game must have a winner, the 2027 rules break a draw for the player who
+/// passed first, which is KataGo's button rule with komi 7. Breaking it for White instead counts
+/// exactly like the 2002 rules, which is what that choice became ([`RuleSet::stored_id`]).
 #[derive(Debug)]
 pub struct RuleSet {
     /// Java's name for it (the `rule-preset` setting holds it).
@@ -215,27 +214,16 @@ pub struct RuleSet {
     pub label_key: &'static str,
     /// Display-string key of the rules caption, when it is not the rules' summary.
     caption_key: Option<&'static str>,
-    /// It counts exactly like another rule set and is recognised only when chosen.
-    draw_rule: bool,
 }
 
-/// The rule sets in Java's order (`RulePreset.values()`).
-pub const RULE_SETS: [RuleSet; 8] = [
+/// The rule sets in Java's order (`RulePreset.values()`), less Java's 平局时白方胜.
+pub const RULE_SETS: [RuleSet; 7] = [
     RuleSet {
         id: "CHINESE_2027",
         rules: "chinese",
         komi: 7.0,
         label_key: "RulesQuickMenu.chinese2027",
         caption_key: Some("LizzieFrame.currentRules.chinese2027"),
-        draw_rule: false,
-    },
-    RuleSet {
-        id: "CHINESE_2027_DRAW_TO_WHITE",
-        rules: "chinese",
-        komi: 7.5,
-        label_key: "RulesQuickMenu.chinese2027DrawToWhite",
-        caption_key: Some("LizzieFrame.currentRules.chinese2027DrawToWhite"),
-        draw_rule: true,
     },
     RuleSet {
         id: "CHINESE_2027_DRAW_TO_FIRST_PASS",
@@ -244,7 +232,6 @@ pub const RULE_SETS: [RuleSet; 8] = [
         komi: 7.0,
         label_key: "RulesQuickMenu.chinese2027DrawToFirstPass",
         caption_key: Some("LizzieFrame.currentRules.chinese2027DrawToFirstPass"),
-        draw_rule: true,
     },
     RuleSet {
         id: "CHINESE",
@@ -252,7 +239,6 @@ pub const RULE_SETS: [RuleSet; 8] = [
         komi: 7.5,
         label_key: "RulesQuickMenu.chinese",
         caption_key: None,
-        draw_rule: false,
     },
     RuleSet {
         id: "JAPANESE",
@@ -260,7 +246,6 @@ pub const RULE_SETS: [RuleSet; 8] = [
         komi: 6.5,
         label_key: "RulesQuickMenu.japanese",
         caption_key: None,
-        draw_rule: false,
     },
     RuleSet {
         id: "CHINESE_ANCIENT",
@@ -268,7 +253,6 @@ pub const RULE_SETS: [RuleSet; 8] = [
         komi: 7.5,
         label_key: "RulesQuickMenu.chnAncient",
         caption_key: None,
-        draw_rule: false,
     },
     RuleSet {
         id: "TROMP_TAYLOR",
@@ -276,7 +260,6 @@ pub const RULE_SETS: [RuleSet; 8] = [
         komi: 7.5,
         label_key: "RulesQuickMenu.trompTaylor",
         caption_key: None,
-        draw_rule: false,
     },
     RuleSet {
         id: "GOE",
@@ -284,7 +267,6 @@ pub const RULE_SETS: [RuleSet; 8] = [
         komi: 7.5,
         label_key: "RulesQuickMenu.goe",
         caption_key: None,
-        draw_rule: false,
     },
 ];
 
@@ -300,6 +282,11 @@ static RULE_SET_RULES: LazyLock<Vec<(KataRules, &'static str)>> = LazyLock::new(
         .collect()
 });
 
+/// Rule set ids that earlier versions and Java stored, each with the id of the rule set it now
+/// reads as. Java's 中国规则 2027·平局时白方胜 is KataGo's chinese rules with komi 7.5, which scores
+/// exactly like 中国规则 2002.
+const RETIRED_IDS: [(&str, &str); 1] = [("CHINESE_2027_DRAW_TO_WHITE", "CHINESE")];
+
 /// The komi new games start with when no rule set is chosen, as far as the even-game komi goes
 /// (`RulePreset.evenGameKomi` asks `newGameKomi(config, 7.5f)`).
 const NEW_GAME_KOMI: f64 = 7.5;
@@ -308,6 +295,14 @@ impl RuleSet {
     /// The rule set Java names `id` (`RulePreset.valueOf`).
     pub fn by_id(id: &str) -> Option<&'static RuleSet> {
         RULE_SETS.iter().find(|s| s.id == id)
+    }
+
+    /// The rule set that took the place of a retired rule set `id`, which stored settings may
+    /// still hold; none for any other id. Settings are read through it, so nothing past loading
+    /// sees a retired id.
+    pub fn replacing(id: &str) -> Option<&'static RuleSet> {
+        let (_, now) = RETIRED_IDS.iter().find(|(old, _)| *old == id)?;
+        RuleSet::by_id(now)
     }
 
     /// The rule set picked last (`RulePreset.chosen`): it counts only while KataGo starts with
@@ -329,23 +324,14 @@ impl RuleSet {
 
     /// The rule set these rules and komi are (`RulePreset.of`). Rule sets with the same rules are
     /// told apart by komi; one whose rules no other rule set has is recognised whatever the komi.
-    /// A draw rule that counts like another rule set is recognised only when it is `chosen`, the
-    /// one picked last.
-    pub fn of(rules: &KataRules, komi: f64, chosen: Option<&RuleSet>) -> Option<&'static RuleSet> {
-        RuleSet::recognise(rules, rules.summary_key(), komi, chosen)
+    pub fn of(rules: &KataRules, komi: f64) -> Option<&'static RuleSet> {
+        RuleSet::recognise(rules, rules.summary_key(), komi)
     }
 
-    fn recognise(rules: &KataRules, summary: &str, komi: f64, chosen: Option<&RuleSet>) -> Option<&'static RuleSet> {
-        let matches = || {
-            RULE_SETS
-                .iter()
-                .filter(move |s| s.has_rules(rules, summary) && (!s.shares_rules() || s.komi == komi))
-        };
-        if let Some(chosen) = chosen.and_then(|c| matches().find(|s| s.id == c.id)) {
-            return Some(chosen);
-        }
-        let single = matches().count() == 1;
-        matches().find(|s| !s.draw_rule || single)
+    fn recognise(rules: &KataRules, summary: &str, komi: f64) -> Option<&'static RuleSet> {
+        RULE_SETS
+            .iter()
+            .find(|s| s.has_rules(rules, summary) && (!s.shares_rules() || s.komi == komi))
     }
 
     /// The komi of an even game under the rules KataGo plays now (`RulePreset.evenGameKomi`),
@@ -397,9 +383,9 @@ pub struct Recognition {
 }
 
 impl Recognition {
-    pub fn of(rules: &KataRules, komi: f64, chosen: Option<&RuleSet>) -> Recognition {
+    pub fn of(rules: &KataRules, komi: f64) -> Recognition {
         let summary = rules.summary_key();
-        Recognition { summary, set: RuleSet::recognise(rules, summary, komi, chosen) }
+        Recognition { summary, set: RuleSet::recognise(rules, summary, komi) }
     }
 
     /// The captured-panel rules caption key (`RulePreset.captionKey`): the rule set's short name

@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::rules::RuleSet;
 use super::runtime::LeelaOption;
 use crate::record::Stone;
 
@@ -165,9 +166,9 @@ fn suggestion_limit_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result
     Ok(value.as_u64().and_then(|v| u32::try_from(v).ok()).unwrap_or(AnalysisSettings::default().limit_max_suggestion))
 }
 
-fn text_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+fn stored_rule_set<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match serde_json::Value::deserialize(d)? {
-        serde_json::Value::String(text) => Some(text),
+        serde_json::Value::String(id) => Some(RuleSet::replacing(&id).map_or(id, |set| set.id.to_string())),
         _ => None,
     })
 }
@@ -186,8 +187,9 @@ pub struct EngineSettings {
     pub auto_load_kata_rules: bool,
     /// `ui.rule-preset`: the id of the rule set (`RuleSet`) picked last in the 规则面板 with 启动时自动应用
     /// on. It counts only while KataGo still starts with its rules (`RuleSet::chosen`). A stored
-    /// value that is no text is none, and the rest of the settings stays.
-    #[serde(deserialize_with = "text_or_none")]
+    /// value that is no text is none, and the rest of the settings stays; a retired rule set's id
+    /// reads as the rule set that replaced it (`RuleSet::replacing`).
+    #[serde(deserialize_with = "stored_rule_set")]
     pub rule_set: Option<String>,
     /// `ui.txt-kata-engine-pda`: last confirmed PDA; Java's empty default is unconfirmed.
     pub kata_pda: Option<f64>,

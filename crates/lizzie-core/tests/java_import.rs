@@ -3278,7 +3278,8 @@ fn human_engine_game_imports_java_dialog_values_and_reports_each_key() {
 
 /// Java's 规则 menu writes the rule set it chose with its komi for new games and engine games and
 /// the startup rules (`RulesQuickSwitch.rememberForNewGames`): all of them come over, and the rule
-/// set is the chosen one (`RulePreset.chosen`). A name Java does not know is not taken over.
+/// set is the chosen one (`RulePreset.chosen`). Java's 平局时白方胜 comes over as 中国规则 2002,
+/// which scores the same; a name Java does not know is not taken over.
 #[test]
 fn the_chosen_rule_set_and_its_komi_come_over() {
     use lizzie_core::engine::rules::RuleSet;
@@ -3301,6 +3302,23 @@ fn the_chosen_rule_set_and_its_komi_come_over() {
     assert_eq!(c.engine.rule_set.as_deref(), Some("CHINESE_2027"));
     assert_eq!((c.game.komi, c.matches.komi), (7.0, 7.0));
     assert_eq!(RuleSet::chosen(&c.engine).map(|s| s.id), Some("CHINESE_2027"));
+
+    let white = tmp.path().join("white");
+    std::fs::create_dir_all(&white).unwrap();
+    let source = json!({"ui": {
+        "rule-preset": "CHINESE_2027_DRAW_TO_WHITE", "new-game-komi": 7.5, "new-engine-game-komi": 7.5,
+        "auto-load-kata-rules": true, "kata-rules": "chinese",
+    }});
+    std::fs::write(white.join("config.txt"), source.to_string()).unwrap();
+    let white_product = tmp.path().join("white-product");
+    let mut wb = workbench(&white_product, Recorder::default());
+    let p = preview(&mut wb, &white);
+    assert_eq!(item(&p.items, "ui.rule-preset").status, ImportStatus::Imported);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let c = saved_config(&white_product);
+    assert_eq!(c.engine.rule_set.as_deref(), Some("CHINESE"));
+    assert_eq!((c.game.komi, c.matches.komi), (7.5, 7.5));
+    assert_eq!(RuleSet::chosen(&c.engine).map(|s| s.id), Some("CHINESE"));
 
     let other = tmp.path().join("other");
     std::fs::create_dir_all(&other).unwrap();
