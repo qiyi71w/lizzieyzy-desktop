@@ -1,7 +1,8 @@
 // 在线棋谱 window (online.html): the program's own window bar as the title bar (as the main window
 // has it), the tab row 链接 · 弈客直播 · 野狐 · 腾讯 · OGS, and each tab's page under it. Every entry
 // opens the window at its tab, or brings it forward and switches there (ONLINE_TAB_EVENT). Escape
-// and the close box close the window: it hides, keeping the tabs for the next opening.
+// and the close box close the window: it hides, keeping the tabs for the next opening, and each
+// page hears of it (ONLINE_CLOSED_EVENT; OGS starts empty).
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -26,6 +27,9 @@ const MOUNT: Record<OnlineTab, (host: PageHost) => OnlinePage> = {
   tencent: mountTencentKifu,
   ogs: mountOgsKifu,
 };
+
+/** platform → window: the window was closed (online_kifu.rs `closing`). */
+const ONLINE_CLOSED_EVENT = "online-kifu-closed";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -133,6 +137,9 @@ export async function bootOnlineWindow(): Promise<void> {
 
   await mountWindowBar(bar);
   await self.listen<OnlineRequest>(ONLINE_TAB_EVENT, (e) => apply(e.payload));
+  await self.listen(ONLINE_CLOSED_EVENT, () => {
+    for (const { page } of tabs.values()) page.closed?.();
+  });
   // An opening while the page loaded told the platform, not the page: ask for the latest one.
   const latest = await invoke<OnlineRequest | null>("online_kifu_request");
   if (latest) apply(latest);

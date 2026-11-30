@@ -302,7 +302,8 @@ importing the matching LizzieYzy Next settings.
   line under the search shows the player found as `name (ID)`, and up to eight 近期搜索 buttons
   repeat earlier searches (清空历史 clears them). The table lists the player's completed public
   games, 20 per page and newest first: end time (in local time), Black, White, result (`B+R`,
-  `W+T`, `B+6.5 points`, `Void`, …), 胜负 (the searched player's win or loss by player ID, as in
+  `W+T`, `B+6.5 points`, `Void`, …; in the gain or loss colour when the searched player won or
+  lost, as in 野狐棋谱), 胜负 (the searched player's win or loss by player ID, as in
   野狐棋谱; empty for a void game, a draw or a game without the player) and board size;
   `|<` `<` `>` `>|` page through them. The table
   takes keyboard focus as one stop: `↑` `↓` `Home` `End` choose a game and `Enter` opens it, as a
@@ -322,8 +323,10 @@ importing the matching LizzieYzy Next settings.
   current record. Closing the 在线棋谱
   window (or `Escape`) cancels OGS's request and withdraws a downloaded game that is still waiting
   to open (for example while a borrowed engine is being given back); opening another record
-  meanwhile ends the window's download at once. A reply arriving later changes nothing, and the
-  next opening starts with an empty list.
+  meanwhile ends the window's download at once. A reply arriving later changes nothing. Closing
+  the window (close box, `Escape` or 打开棋谱后此窗口 关闭) leaves the OGS tab as Java's new window
+  starts: an empty field, no player, no list and no selection; 近期搜索 and 打开棋谱后此窗口 stay.
+  Minimizing the window or switching tabs keeps what was typed, the list and the selection.
   File > 打开在线链接 also accepts an OGS game address (`https://online-go.com/game/<id>`) or SGF
   download address (`https://online-go.com/api/v1/games/<id>/sgf`), recognized as Java does: the
   whole text must be a valid address, and the game ID may have any number of digits. The game is
@@ -2856,8 +2859,11 @@ binary with its output and exits non-zero, like `cargo test --no-fail-fast`.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
-window or menu calls it makes); the main window, 在线棋谱 and the 弈客 web window's toolbar, which
-draw their own title bars, keep `core:default`, and `devtools.json` lets
+window or menu calls it makes); the main window keeps `core:default`. 在线棋谱 and the 弈客 web
+window's toolbar, which draw their own title bars, list besides `listen` and `emit-to` the window
+commands their bars use: the title, the maximized and fullscreen state, minimize, maximize and
+restore (also by double click), close, dragging and edge resizing, and for 在线棋谱 also show,
+unminimize and focus, which bring it forward at a tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. A child page that starts calling another `@tauri-apps/api` function (a window method,
