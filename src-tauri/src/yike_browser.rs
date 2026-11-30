@@ -32,7 +32,9 @@ const BAR: &str = "yike-bar";
 pub(crate) const PAGE: &str = "yike-page";
 /// Platform → `yike-bar`: `{ url }` whenever the page address changes.
 const ADDRESS_EVENT: &str = "yike-browser-address";
-const BAR_HEIGHT: f64 = 34.0;
+/// The toolbar webview: the window bar (the title bar, chrome/windowBar.ts, `--ds-bar-h`: 30 px
+/// on macOS, 32 px elsewhere) over the 34 px strip of 后退, address, 加载 and 停止同步.
+const BAR_HEIGHT: f64 = if cfg!(target_os = "macos") { 30.0 } else { 32.0 } + 34.0;
 /// Java `body.substring(0,500000)` (BF 1123).
 const MAX_BODY_CHARS: usize = 500_000;
 /// Addresses, tags and messages.
@@ -315,15 +317,28 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         let _ = window.set_focus();
         return Ok(());
     }
-    let window = WindowBuilder::new(&app, BROWSER)
+    // The saved size goes in at creation: set on the built frameless window, Windows measures the
+    // frame with the creation-time inset and the content grows by the difference.
+    let (width, height) = opening_size(&app, saved);
+    let mut builder = WindowBuilder::new(&app, BROWSER)
         .grounded(&app)
         .title(title)
-        .inner_size(DEFAULT_SIZE.0, DEFAULT_SIZE.1)
+        .inner_size(width, height)
         .position(DEFAULT_POSITION.0, DEFAULT_POSITION.1)
-        .visible(false)
-        .build()
-        .map_err(failed)?;
-    place(&window, saved);
+        .visible(false);
+    // The toolbar's window bar is the title bar, as on the main window.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        builder = builder.decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    }
+    let window = builder.build().map_err(failed)?;
+    if let Some(p) = saved {
+        let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
+    }
     let scale = window.scale_factor().map_err(failed)?;
     let size = window.inner_size().map_err(failed)?.to_logical::<f64>(scale);
     let bar = WebviewBuilder::new(BAR, WebviewUrl::App(format!("yikebrowser.html?url={}", encode_component(url.as_str())).into()))
@@ -340,7 +355,15 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         )
         .map_err(failed)?;
     #[cfg(target_os = "linux")]
-    pack_bar(&app);
+    {
+        pack_bar(&app);
+        page_resize_edges(&app);
+    }
+    // Windows: tauri-runtime-wry gives a frameless window its resize edges only with a main
+    // webview, or when its resizability is set; set over the two webviews, the edges lie above
+    // them.
+    #[cfg(target_os = "windows")]
+    let _ = window.set_resizable(true);
     let laid_out = window.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
@@ -377,6 +400,19 @@ fn place(window: &Window, saved: Option<WindowPlacement>) {
     }
 }
 
+/// The content size a new window opens at, in logical pixels: the saved one at the scale of the
+/// display its saved position is on (the primary display when it is on none), or Java's default.
+fn opening_size(app: &AppHandle, saved: Option<WindowPlacement>) -> (f64, f64) {
+    let Some(p) = saved else { return DEFAULT_SIZE };
+    let scale = app
+        .monitor_from_point(f64::from(p.x), f64::from(p.y))
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .map_or(1.0, |m| m.scale_factor());
+    (f64::from(p.width) / scale, f64::from(p.height) / scale)
+}
+
 /// Linux: tauri-runtime-wry puts child webviews into the window's `GtkBox`, each expanding, and
 /// their bounds apply only inside a `GtkFixed` (wry `add_to_container` / `set_bounds`); the bar
 /// keeps its height and the page takes the rest, which `layout` cannot do there.
@@ -390,6 +426,68 @@ fn pack_bar(app: &AppHandle) {
         if let Some(parent) = view.parent().and_then(|p| p.downcast::<gtk::Box>().ok()) {
             parent.set_child_packing(&view, false, false, 0, gtk::PackType::Start);
         }
+    });
+}
+
+/// Linux: the frameless window resizes from the page's left, right and bottom edges as from the
+/// window bar's (chrome/windowBar.ts, which the toolbar's page draws): within 5 px of an edge,
+/// from a corner within 16 px of it, the pointer showing the direction; not while maximized.
+/// tauri-runtime-wry gives these edges only to a window's main webview.
+#[cfg(target_os = "linux")]
+fn page_resize_edges(app: &AppHandle) {
+    use gtk::gdk::{Cursor, EventMask, WindowEdge};
+    use gtk::glib::Propagation;
+    use gtk::prelude::*;
+
+    const EDGE: f64 = 5.0;
+    const CORNER: f64 = 16.0;
+    // The edge under the page's point (x, y), when the window resizes from its edges now.
+    fn edge(view: &gtk::Widget, (x, y): (f64, f64)) -> Option<(gtk::Window, WindowEdge)> {
+        let window = view.toplevel()?.downcast::<gtk::Window>().ok()?;
+        if window.is_decorated() || !window.is_resizable() || window.is_maximized() {
+            return None;
+        }
+        let (width, height) = (f64::from(view.allocated_width()), f64::from(view.allocated_height()));
+        let side = |at: f64, reach: f64| if at < reach { -1 } else if at >= width - reach { 1 } else { 0 };
+        let on_column = side(x, EDGE) != 0;
+        let bottom = y >= height - if on_column { CORNER } else { EDGE };
+        let horizontal = side(x, if y >= height - EDGE { CORNER } else { EDGE });
+        let edge = match (bottom, horizontal) {
+            (false, -1) => WindowEdge::West,
+            (false, 1) => WindowEdge::East,
+            (true, -1) => WindowEdge::SouthWest,
+            (true, 0) => WindowEdge::South,
+            (true, 1) => WindowEdge::SouthEast,
+            _ => return None,
+        };
+        Some((window, edge))
+    }
+
+    let Some(page) = app.get_webview(PAGE) else { return };
+    let _ = page.with_webview(|platform| {
+        let view = platform.inner();
+        view.add_events(EventMask::POINTER_MOTION_MASK | EventMask::BUTTON_PRESS_MASK);
+        // The motion and the press in the band belong to the window's edge, not to the page.
+        view.connect_motion_notify_event(|view, event| {
+            let Some((_, edge)) = edge(view.upcast_ref(), event.position()) else { return Propagation::Proceed };
+            let name = match edge {
+                WindowEdge::West | WindowEdge::East => "ew-resize",
+                WindowEdge::South => "ns-resize",
+                WindowEdge::SouthWest => "nesw-resize",
+                _ => "nwse-resize",
+            };
+            if let Some(window) = view.window() {
+                window.set_cursor(Cursor::from_name(&window.display(), name).as_ref());
+            }
+            Propagation::Stop
+        });
+        view.connect_button_press_event(|view, event| {
+            let found = if event.button() == 1 { edge(view.upcast_ref(), event.position()) } else { None };
+            let Some((window, edge)) = found else { return Propagation::Proceed };
+            let (x, y) = event.root();
+            window.begin_resize_drag(edge, 1, x as i32, y as i32, event.time());
+            Propagation::Stop
+        });
     });
 }
 
@@ -490,14 +588,6 @@ pub fn yike_browser_navigate(app: AppHandle, url: String) -> Result<(), ApiError
     let page = app.get_webview(PAGE).ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "the 弈客 page is not open"))?;
     forget_address(&app);
     page.navigate(url).map_err(failed)
-}
-
-/// The window title: the base title, or `base  —  status` (BF `setSyncStatus` 1072-1084).
-#[tauri::command]
-pub fn yike_browser_set_title(app: AppHandle, title: String) {
-    if let Some(window) = app.get_window(BROWSER) {
-        let _ = window.set_title(&title);
-    }
 }
 
 /// The web window hides on close (BF windowClosing 464-476).

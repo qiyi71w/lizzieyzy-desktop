@@ -1,11 +1,24 @@
-/* The 弈客 web window's 34 px strip above the page (BrowserFrame's toolbar): the 后退 icon button,
-   the address field taking the rest of the row and the 加载 / 停止同步 label buttons, all 22 px, on
-   --ds-chrome with a hairline towards the page. */
+/* The 弈客 web window's toolbar webview above the page: the window bar as the title bar
+   (chrome/windowBar.css .window-bar), then BrowserFrame's 34 px strip on the same --ds-chrome
+   surface: the 后退 icon button, the address field taking the rest of the row and the 加载 / 停止同步
+   label buttons, all 22 px, with a hairline towards the page. The two rows fill the webview, whose
+   height yike_browser.rs sets to theirs. */
 html,
 body {
   overflow: hidden;
 }
 body {
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-chrome);
+}
+/* The page below draws the window's lower part, so this webview's own frame has no bottom. */
+:root[data-frame="own"]:not([data-maximized]) body::after {
+  border-bottom-width: 0;
+}
+.yb-tools {
+  flex: none;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: 6px;

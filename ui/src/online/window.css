@@ -11,25 +11,6 @@ body {
   background: var(--ds-panel);
 }
 
-/* ---- the window bar: the mark, the title and, on Windows and Linux, the window buttons. */
-.online-bar {
-  flex: none;
-  height: var(--ds-bar-h);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px;
-  background: var(--ds-chrome);
-}
-/* The system's window buttons sit over the bar's left end, except in full screen. */
-:root[data-os="mac"]:not([data-fullscreen]) .online-bar {
-  padding-left: 78px;
-}
-/* Windows' buttons run to the window's corner. */
-:root[data-os="windows"] .online-bar {
-  padding-right: 0;
-}
-
 /* ---- the tabs: segments on a sunken well; the shown one is a raised segment at weight 600. */
 .online-tabs {
   flex: none;

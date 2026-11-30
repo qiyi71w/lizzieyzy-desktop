@@ -39,7 +39,7 @@ export async function bootOnlineWindow(): Promise<void> {
   const first = await invoke<OnlineRequest | null>("online_kifu_request");
   if (first) setLanguage(first.language);
 
-  const bar = el("div", "online-bar");
+  const bar = el("div", "window-bar");
   const band = el("div", "online-tabs");
   const tabList = el("div", "rc-tabs");
   tabList.setAttribute("role", "tablist");

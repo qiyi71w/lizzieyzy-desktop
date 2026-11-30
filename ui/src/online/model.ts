@@ -83,7 +83,7 @@ export const LIVE_DATA_EVENT = "yike-live-data";
 export const LIVE_INPUT_EVENT = "yike-live-input";
 
 export const BAR_LABEL = "yike-bar";
-/** main → toolbar: BarPayload (the answer to its `ready`). */
+/** main → toolbar: BarPayload, the answer to its `ready` and again whenever the title changes. */
 export const BAR_DATA_EVENT = "yike-bar-data";
 /** toolbar → main: BarInput. */
 export const BAR_INPUT_EVENT = "yike-bar-input";
@@ -131,8 +131,12 @@ export type LiveInput =
   | { type: "room" }
   | { type: "report"; report: LiveReport };
 
+/** main → toolbar: the interface language and the window's title (BrowserFrame.setSyncStatus:
+ *  the base title, then "  —  " and the follow's status), which the toolbar's window bar shows and
+ *  gives the system. */
 export interface BarPayload {
   language: Language;
+  title: string;
 }
 
 export type BarInput =
