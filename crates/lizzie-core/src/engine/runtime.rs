@@ -865,20 +865,27 @@ pub enum DownReason {
     Remote { failure: RemoteFailure },
     /// A 智子 engine never became ready.
     Cloud { failure: super::cloud::CloudStartFailure },
+    /// This program refused to start it for a reason with its own explanation (a packaged engine
+    /// too new for this macOS).
+    Diagnosis { diagnosis: StartupDiagnosis },
     /// Any other failure: a launch error from the system, an answer the start could not use.
     Message { text: String },
 }
 
 impl DownReason {
-    /// Why `failure` ended the engine. A process that exited while starting is explained by its
-    /// last startup line, when it printed one; a start that failed otherwise (a refused `name`,
-    /// a lost connection) by that failure, not by the benign line before it.
+    /// Why `failure` ended the engine. A start this program refused with an explanation is down
+    /// for that explanation. A process that exited while starting is explained by its last
+    /// startup line, when it printed one; a start that failed otherwise (a refused `name`, a lost
+    /// connection) by that failure, not by the benign line before it.
     fn of(failure: &EngineFailure, exited: Option<Option<i32>>, startup_line: Option<&str>) -> DownReason {
         if let Some(failure) = &failure.remote {
             return DownReason::Remote { failure: failure.clone() };
         }
         if let Some(failure) = &failure.cloud {
             return DownReason::Cloud { failure: failure.clone() };
+        }
+        if let Some(diagnosis) = &failure.diagnosis {
+            return DownReason::Diagnosis { diagnosis: diagnosis.clone() };
         }
         match (exited, startup_line) {
             (Some(_), Some(line)) if failure.during_startup => DownReason::Output { text: line.to_string() },
