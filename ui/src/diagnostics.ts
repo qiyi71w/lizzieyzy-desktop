@@ -1,11 +1,12 @@
 // Help > 诊断与日志 (DiagnosticsDialog): 诊断记录 and its modules, 完整日志 and its scopes (applied
 // with 应用), application/crash logs, and the ReadBoard helper's own log writers. The dialog is
-// grouped rows (engine/controls.ts) in one column, closed by 关闭 in its footer or the close box.
+// grouped rows (engine/controls.ts) in one column; its footer holds 应用 (the main button, with its
+// result at the footer's start) and 关闭, which closes it as the close box does.
 import { registerViewHandler, run, state } from "./app";
 import { logsStatus } from "./contract/client";
 import type { DiagnosticModule, HelperLoggingView, LoggingSettings, Persistence, Presentation, TraceScope } from "./contract/generated";
 import { confirm, formPanel } from "./dialogs";
-import { actions, button, footer, groupNote, groupTitle, row, switchRow } from "./engine/controls";
+import { actions, button, footer, groupNote, groupTitle, primaryButton, row, switchRow } from "./engine/controls";
 import { format, product, t } from "./i18n";
 import "./diagnostics.css";
 
@@ -163,22 +164,22 @@ export async function openDiagnostics(): Promise<void> {
     };
     if ((await run({ type: "SetLogging", settings: next })) === null) {
       refreshHost();
-      feedback.textContent = t("DiagnosticsDialog.applyFailed");
+      applyStatus.textContent = t("DiagnosticsDialog.applyFailed");
       return;
     }
-    feedback.textContent = t("DiagnosticsDialog.applied");
+    applyStatus.textContent = t("DiagnosticsDialog.applied");
     if (fullLogs.checked) {
       if (!active().length) {
         const message = `${t("DiagnosticsDialog.confirmMessage")}\n${scopeLabels(selectedScopes())}`;
         if (await confirm(t("DiagnosticsDialog.confirmTitle"), message)) {
           if ((await run({ type: "SetFullTrace", enabled: true, scopes: selectedScopes() })) === null) {
-            feedback.textContent = t("DiagnosticsDialog.applyFailed");
+            applyStatus.textContent = t("DiagnosticsDialog.applyFailed");
           }
         }
         refreshPending = true;
         refreshHost();
       } else {
-        feedback.textContent = t("DiagnosticsDialog.activeScopesUnchanged");
+        applyStatus.textContent = t("DiagnosticsDialog.activeScopesUnchanged");
       }
     } else if (active().length) {
       await run({ type: "SetFullTrace", enabled: false });
@@ -256,18 +257,29 @@ export async function openDiagnostics(): Promise<void> {
   path.className = "diag-path";
   path.textContent = status.directory;
   row(health, t("DiagnosticsDialog.logsFolder"), "").firstElementChild!.append(path);
-  actions(
-    body,
-    button(t("DiagnosticsDialog.openLogs"), () => run({ type: "OpenLogFolder" })),
-    button(t("DiagnosticsDialog.apply"), () => void apply()),
-    button(t("DiagnosticsDialog.exportDefault"), async () => {
-      feedback.textContent = t("DiagnosticsDialog.exporting");
-      const r = await run({ type: "ExportDiagnostics" });
-      feedback.textContent = r?.type === "Exported" ? `${t("DiagnosticsDialog.exportSuccess")}${r.path}` : r ? "" : t("DiagnosticsDialog.exportFailure");
-    }),
-  );
-  // The status area under the buttons (statusArea): 应用 and export results.
-  const feedback = groupNote(body, "");
+  const openLogs = button(t("DiagnosticsDialog.openLogs"), () => run({ type: "OpenLogFolder" }));
+  openLogs.dataset.key = "diagnostics.openLogs";
+  /** The export's state under the buttons; the content scrolls to its end (the note is the last
+   *  row) so a result that adds lines is not left under the footer. */
+  const exportShows = (text: string) => {
+    exportStatus.textContent = text;
+    body.scrollTop = body.scrollHeight;
+  };
+  const exportPackage = button(t("DiagnosticsDialog.exportDefault"), async () => {
+    exportShows(t("DiagnosticsDialog.exporting"));
+    const r = await run({ type: "ExportDiagnostics" });
+    exportShows(r?.type === "Exported" ? `${t("DiagnosticsDialog.exportSuccess")}${r.path}` : r ? "" : t("DiagnosticsDialog.exportFailure"));
+  });
+  exportPackage.dataset.key = "diagnostics.export";
+  actions(body, openLogs, exportPackage);
+  // The export's result under the log buttons; 应用's at the footer's start, beside 应用.
+  const exportStatus = groupNote(body, "");
+  exportStatus.setAttribute("role", "status");
+  exportStatus.dataset.key = "diagnostics.exportStatus";
+  const applyStatus = document.createElement("span");
+  applyStatus.className = "diag-status";
+  applyStatus.dataset.key = "diagnostics.applyStatus";
+  applyStatus.setAttribute("role", "status");
   const refresh = () => {
     updateReadBoard();
     if (refreshPending) {
@@ -281,7 +293,9 @@ export async function openDiagnostics(): Promise<void> {
   const dialog = formPanel(t("DiagnosticsDialog.title"), body);
   const close = button(product("close"), () => void dialog.close());
   close.dataset.key = "diagnostics.close";
-  footer(body, { cancel: close });
+  const applyButton = primaryButton(t("DiagnosticsDialog.apply"), () => void apply());
+  applyButton.dataset.key = "diagnostics.apply";
+  footer(body, { start: [applyStatus], primary: applyButton, cancel: close });
   try {
     await dialog.closed;
   } finally {
