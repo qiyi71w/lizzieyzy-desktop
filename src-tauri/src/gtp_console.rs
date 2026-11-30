@@ -168,10 +168,26 @@ pub(super) fn tracked(app: &AppHandle) {
 
 fn track_now(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
-    let normal = window.is_visible().unwrap_or(false) && !window.is_maximized().unwrap_or(true) && !window.is_minimized().unwrap_or(true);
+    let normal = window.is_visible().unwrap_or(false) && is_normal(&window);
     if let Some(p) = normal.then(|| super::window_placement(&window, None)).flatten() {
         app.state::<State>().workbench.lock().unwrap().track_gtp_console(p);
     }
+}
+
+/// Neither maximized nor minimized. Windows reads the window's own state: tao reports a maximize
+/// only at the `WM_SIZE` that follows the move it reports first, so on that move the runtime still
+/// calls the maximized console normal. Windows sets the state before it moves the window, for a
+/// maximize, a restore and a minimize alike, so every move and size change sees the state it ends in.
+#[cfg(target_os = "windows")]
+fn is_normal(window: &WebviewWindow) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed};
+    // SAFETY: `hwnd` is this live window's handle; the calls only read its state.
+    window.hwnd().is_ok_and(|hwnd| unsafe { !IsZoomed(hwnd).as_bool() && !IsIconic(hwnd).as_bool() })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_normal(window: &WebviewWindow) -> bool {
+    !window.is_maximized().unwrap_or(true) && !window.is_minimized().unwrap_or(true)
 }
 
 /// Records the shown console's bounds and whether it is maximized, and whether it stays shown.
