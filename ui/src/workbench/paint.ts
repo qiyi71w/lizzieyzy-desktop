@@ -3377,7 +3377,7 @@ export function paintStatus(g: CanvasRenderingContext2D, r: Rect, lines: string[
  *  centred. Returns the text as drawn and its width (0: nothing). Java split at half the panel, so
  *  a window wider than the two boards cut the secondary engine's box (starting at the right board)
  *  down to a few characters. */
-export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: number, y: number, split: number, panelW: number, panelH: number): { text: string; width: number } {
+export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: number, y: number, split: number, panelW: number, panelH: number): { text: string; width: number; top: number } {
   const rightEdge = x < split ? split : panelW;
   const maxWidth = Math.max(1, rightEdge - x - 4);
   // fitStatusFont over createStatusFont (LizzieFrame.java:8405-8448): the theme's font-name first.
@@ -3396,7 +3396,7 @@ export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: num
   }
   const shown = elide(g, text, maxWidth);
   const stringWidth = measure(shown);
-  if (stringWidth <= 0) return { text: "", width: 0 };
+  if (stringWidth <= 0) return { text: "", width: 0, top: y };
   const { ascent, descent } = javaMetrics(g);
   const fontHeight = ascent + descent;
   const width = Math.min(maxWidth, Math.max(stringWidth, 1));
@@ -3412,7 +3412,7 @@ export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: num
   g.textAlign = "left";
   g.textBaseline = "alphabetic";
   g.fillText(shown, drawX + (width - stringWidth) / 2, drawY + i((height - fontHeight) / 2) + ascent);
-  return { text: shown, width: stringWidth };
+  return { text: shown, width: stringWidth, top: drawY };
 }
 
 /** One drawing of VariationTree.drawTree (scroll pane) or VariationTreeBig.drawTree (whole tree

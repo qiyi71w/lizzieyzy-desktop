@@ -9,9 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lizzie_core::api::EngineStartupView;
+use lizzie_core::engine::cloud::CloudStartFailure;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
-use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::engine::runtime::{DownReason, EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::engine::ssh::RemoteFailure;
+use lizzie_core::engine::tuning::{ThreadPolicy, ThreadSource};
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::Workbench;
 
@@ -107,6 +110,10 @@ fn startup(wb: &mut Workbench) -> Option<EngineStartupView> {
     wb.view(false).engine.foreground.expect("the starting engine holds the seat").startup
 }
 
+fn down(wb: &mut Workbench) -> Option<DownReason> {
+    wb.view(false).engine.down.map(|d| d.reason)
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
 }
@@ -179,14 +186,14 @@ fn an_engine_that_ends_while_starting_is_down_with_its_last_line_or_its_exit() {
     wb.engine_input(id, EngineInput::Exited(Some(1)));
     let v = wb.view(false);
     assert!(v.engine.foreground.is_none());
-    assert_eq!(v.engine.down.as_deref(), Some("Uncaught exception: Could not open file /models/missing.bin.gz"));
+    assert_eq!(down(&mut wb), Some(DownReason::Output { text: "Uncaught exception: Could not open file /models/missing.bin.gz".into() }));
 
     // Nothing printed: the exit itself.
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let (mut wb, id) = starting(dir.path(), &world);
     wb.engine_input(id, EngineInput::Exited(Some(127)));
-    assert_eq!(wb.view(false).engine.down.as_deref(), Some("exit code 127"));
+    assert_eq!(down(&mut wb), Some(DownReason::Exited { code: Some(127) }));
 }
 
 #[test]
@@ -198,7 +205,11 @@ fn an_engine_that_cannot_be_launched_is_down_with_the_launch_error() {
     wb.switch_engine(0).unwrap();
     let v = wb.view(false);
     assert!(v.engine.foreground.is_none());
-    assert!(v.engine.down.as_deref().is_some_and(|r| r.contains("No such file or directory")), "{:?}", v.engine.down);
+    assert!(
+        matches!(&v.engine.down.as_ref().unwrap().reason, DownReason::Message { text } if text.contains("No such file or directory")),
+        "{:?}",
+        v.engine.down
+    );
 }
 
 #[test]
@@ -214,10 +225,125 @@ fn an_engine_that_ends_after_it_was_ready_is_down_with_its_exit_not_a_startup_li
     wb.engine_input(id, EngineInput::Exited(Some(139)));
     let v = wb.view(false);
     assert!(v.engine.foreground.is_none());
-    assert_eq!(v.engine.down.as_deref(), Some("exit code 139"));
+    assert_eq!(v.engine.down.map(|d| d.reason), Some(DownReason::Exited { code: Some(139) }));
     // A new start takes the seat: no longer down.
     wb.switch_engine(0).unwrap();
     let v = wb.view(false);
     assert_eq!(v.engine.down, None);
     assert!(v.engine.foreground.unwrap().startup.is_some());
+}
+
+/// A credential an engine prints while starting, or a remote failure carries, is masked in what
+/// the loading hint shows, as in the failure dialog; the rest of the line stays.
+#[test]
+fn credentials_in_startup_lines_and_failure_reasons_are_masked() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    err(&mut wb, id, "connecting with password=CANARY_SECRET");
+    let line = startup(&mut wb).unwrap().line.unwrap();
+    assert!(!line.contains("CANARY_SECRET") && line.starts_with("connecting with"), "{line}");
+    wb.engine_input(id, EngineInput::Exited(Some(1)));
+    let Some(DownReason::Output { text }) = down(&mut wb) else { panic!("{:?}", down(&mut wb)) };
+    assert!(!text.contains("CANARY_SECRET") && text.starts_with("connecting with"), "{text}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    wb.engine_input(id, EngineInput::Remote(RemoteFailure::Connect { detail: "ssh://user:CANARY_SECRET@host refused".into() }));
+    let Some(DownReason::Remote { failure: RemoteFailure::Connect { detail } }) = down(&mut wb) else { panic!("{:?}", down(&mut wb)) };
+    assert!(!detail.contains("CANARY_SECRET") && detail.ends_with("refused"), "{detail}");
+}
+
+/// What this program itself says about a failure reaches the view as its kind, so the interface
+/// words it in its own language: a refused thread policy, a remote or 智子 failure, an exit.
+#[test]
+fn program_owned_failure_reasons_come_as_kinds_not_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+    let mut wb = Workbench::new(storage, None, Box::new(Launch(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    let profile = EngineProfile {
+        id: "kata".into(),
+        name: "kata".into(),
+        command: "/opt/katago gtp".into(),
+        thread_policy: Some(ThreadPolicy { source: ThreadSource::BENCHMARK, threads: 0, ..ThreadPolicy::default() }),
+        ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    assert_eq!(down(&mut wb), Some(DownReason::Refused { key: "EngineThreadPolicy.invalidRecommendation".into() }));
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    err(&mut wb, id, "some startup line");
+    wb.engine_input(id, EngineInput::Remote(RemoteFailure::Authentication));
+    assert_eq!(down(&mut wb), Some(DownReason::Remote { failure: RemoteFailure::Authentication }));
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    wb.engine_input(id, EngineInput::CloudStartFailed(CloudStartFailure::NotReady));
+    assert_eq!(down(&mut wb), Some(DownReason::Cloud { failure: CloudStartFailure::NotReady }));
+}
+
+/// A start that fails without the process ending (its `name` refused) is down for that failure,
+/// not for the ordinary line the engine printed before it.
+#[test]
+fn a_start_refused_after_an_ordinary_line_is_down_for_the_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    err(&mut wb, id, "Loaded model /models/b18.bin.gz");
+    let pending = world.take(id);
+    let n = pending.iter().find(|l| l.ends_with(" name")).expect("name sent first").split(' ').next().unwrap().to_string();
+    out(&mut wb, id, &format!("?{n} unknown command"));
+    out(&mut wb, id, "");
+    assert_eq!(down(&mut wb), Some(DownReason::Message { text: "name: unknown command".into() }));
+}
+
+/// Each failure of the seat has its own number, also an immediate one with the same reason, so a
+/// dismissed failure card does not hide the next.
+#[test]
+fn every_failure_of_the_seat_has_a_new_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    world.1.store(true, Ordering::SeqCst);
+    let mut wb = workbench(dir.path(), &world);
+    wb.switch_engine(0).unwrap();
+    let first = wb.view(false).engine.down.expect("down");
+    wb.restart_engine().unwrap();
+    let second = wb.view(false).engine.down.expect("down again");
+    assert_eq!(first.reason, second.reason, "the same launch error");
+    assert_ne!(first.failure, second.failure);
+}
+
+/// A TensorRT KataGo tunes before it answers when its cache folder holds no cache yet, which it
+/// writes only to its log file: the start says so from the launch on. With a cache, or another
+/// backend, it does not.
+#[test]
+fn a_tensorrt_katago_without_a_tuning_cache_is_tuning_from_the_launch() {
+    let home = tempfile::tempdir().unwrap();
+    let tuning_at_start = |program: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+        let mut wb = Workbench::new(storage, None, Box::new(Launch(world.clone())), Vec::new());
+        wb.set_auto_quick_analyze(false).unwrap();
+        let command = format!("{program} gtp -override-config homeDataDir={}", home.path().display());
+        let profile = EngineProfile { id: "kata".into(), name: "kata".into(), command, ..EngineProfile::default() };
+        wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+        wb.start_engines();
+        startup(&mut wb).unwrap().tuning
+    };
+    let tensorrt = "/opt/engines/windows-tensorrt-0123456789ab/katago";
+    assert!(tuning_at_start(tensorrt), "no cache folder yet");
+    std::fs::create_dir_all(home.path().join("trtcache")).unwrap();
+    assert!(tuning_at_start(tensorrt), "an empty cache folder");
+    std::fs::write(home.path().join("trtcache/trt-100900_gpu-1a2b3c4d_tune-0123456789ab_mx19x19_b8_fp16"), b"x").unwrap();
+    assert!(!tuning_at_start(tensorrt), "a cache from an earlier run");
+    std::fs::remove_dir_all(home.path().join("trtcache")).unwrap();
+    assert!(!tuning_at_start("/opt/engines/windows-nvidia-0123456789ab/katago"), "CUDA does not tune");
 }

@@ -42,7 +42,7 @@ import { moveRect, rectPointer } from "./display/moveRect";
 import { paintingKey, paintingOpen, paintingReport } from "./display/painting";
 import { sameAnalysis, sameHistory } from "./workbench/viewEquality";
 import { consoleReport, startConsole } from "./engine/console";
-import { loadingDetailsReport, showLoadingDetails, type LoadingDetails } from "./engine/loading";
+import { loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
 import { handleDisplayKey } from "./display/keys";
@@ -193,6 +193,8 @@ let statusReport: StatusReport | null = null;
 let dual: DualPanels | null = null;
 let rightReport: BoardReport | null = null;
 let dualStatus: string[] = [];
+/** Where the main engine's strip of 双引擎模式 starts (its top, in the workbench). */
+let dualStripTop = 0;
 /** 思考模式 / 四方图模式's layout (the raw board or the four sub boards on the left). */
 let side: SidePanels | null = null;
 /** What 思考模式's raw board drew. */
@@ -1211,7 +1213,7 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
       speed: "",
     };
   }
-  if (v?.engine.down) return { lines: [t("LizzieFrame.display.down"), hint], live: null, speed: "", details: { kind: "down", reason: v.engine.down } };
+  if (v?.engine.down) return { lines: [t("LizzieFrame.display.down"), hint], live: null, speed: "", details: { kind: "down", down: v.engine.down } };
   const fg = v?.engine.foreground;
   if (fg?.startup) return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "", details: { kind: "loading", startup: fg.startup } };
   // LizzieFrame.statusEngineName: a cloud engine shows only its provider (compactDisplayNameForCommand).
@@ -1478,7 +1480,8 @@ function render() {
   // The sub boards and panels follow the current position, never a review.
   if (dual) {
     renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
-    showLoadingDetails(null, null);
+    // No status lines here: the section stands above the main engine's strip on the left board.
+    showLoadingDetails(statusView().details ?? null, { x: 4, y: dualStripTop - 6, w: Math.min(dual.size - 8, 420), place: "board" });
   } else renderPanels(v, covered ? { ...P, shown: { ...P.shown, stat: false, graph: false } } : P, H, size, docSig, ui, base);
   if (side && mode === "Thinking") renderRawBoard(v, side.aux, size, docSig, scene);
   if (side && mode === "FourSub") renderQuads(v, side, size, docSig, ui, base);
@@ -1574,7 +1577,7 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   const status = statusView();
   if (P.shown.status && changed("status", `${at(statusRect)}:${status.lines.join("|")}:${status.live}:${status.speed}`))
     statusReport = paintStatus(prepare($("status"), statusRect), statusRect, status.lines, status.live, status.speed);
-  showLoadingDetails(status.details ?? null, P.shown.status ? statusRect : null);
+  showLoadingDetails(status.details ?? null, P.shown.status ? { ...statusRect, place: "card" } : null);
   if (treeScrollFor !== docSig) {
     treeScroll = null;
     treeScrollFor = docSig;
@@ -1818,6 +1821,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
   // Each board's boxes start 8 px inside its left edge, in line with the cards' inset, and stand
   // 6 px apart (a box reaches 4 px beyond its text on either side).
   const first = paintDualStrip(g, text1, 8, d.size, d.size, W, H);
+  dualStripTop = first.top;
   const second = paintDualStrip(g, text2, d.size + 8, d.size, d.size, W, H);
   const third = result1 === null ? null : paintDualStrip(g, result1, 8 + first.width + 14, d.size, d.size, W, H);
   const fourth = result2 === null ? null : paintDualStrip(g, result2, d.size + 8 + second.width + 14, d.size, d.size, W, H);
@@ -2248,6 +2252,7 @@ async function boot() {
   // Lizzie.java:1020-1029: the GTP console and the control panel shown at the last exit open over
   // the shown workbench.
   await startConsole();
+  startLoadingDetails();
   await startControlPanel();
   await startBigWinrate();
   await getCurrentWindow().setFocus();
