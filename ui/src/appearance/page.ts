@@ -450,6 +450,16 @@ function check(key: string, label: string): HTMLInputElement {
   return input;
 }
 
+/** A switch row (controls.ts switchRow) carrying the switch's `key` and the row's `target`: the
+ *  `fields` it turns on first, the switch at the row's end, on the line of the page's other
+ *  row-end switches. Switch and fields take the row's name, the switch also its description. */
+function switchLine(box: HTMLElement, target: Target, title: string, subtitle: string, key: string, ...fields: (HTMLElement | string)[]): HTMLInputElement {
+  const { row: line, input } = switchRow(box, title, subtitle, false, ...fields);
+  line.dataset.settingTarget = target;
+  input.dataset.key = key;
+  return input;
+}
+
 /** A switch after its text, or a radio before it (the radio is drawn by its segmented group). */
 function labelled(input: HTMLInputElement, label: string): HTMLLabelElement {
   const wrap = el("label", "appearance-check");
@@ -508,6 +518,8 @@ interface ColorControl {
   get(): number[];
   set(c: readonly number[]): void;
   name(swatchName: string, subject?: string): void;
+  /** Enables or disables the swatch, the alpha and 选择. */
+  enable(on: boolean): void;
 }
 function colorControl(key: string, alpha: boolean, chooseButton: boolean, name: string, subject = name): ColorControl {
   const root = el("span", "appearance-color");
@@ -551,6 +563,9 @@ function colorControl(key: string, alpha: boolean, chooseButton: boolean, name: 
     name(swatchName, about = swatchName) {
       swatch.setAttribute("aria-label", swatchName);
       if (alpha) opacity.setAttribute("aria-label", product("themeFieldOpacity", about));
+    },
+    enable(on) {
+      for (const control of root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")) control.disabled = !on;
     },
   };
   control.name(name, subject);
@@ -1055,12 +1070,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   const barWidth = spinner("settings.theme.minimumBlunderBarWidth", 1, 10, 1, t("LizzieConfig.title.minimumBlunderBarWidth"));
   row(lines, "config.theme.blunder-width", t("ConfigDialog2.modern.theme.blunderWidth"), t("ConfigDialog2.modern.theme.blunderWidthSub"), stepper(barWidth));
   const shadowSize = spinner("settings.theme.shadowSize", 1, 150, 1, t("LizzieConfig.title.shadowSize"));
-  // A switch row: the size field and its unit first, the switch at the row's end; both take the
-  // row's name, the switch also its description.
-  const shadowRow = switchRow(lines, t("ConfigDialog2.modern.theme.shadow"), product("themeShadowSub"), false, stepper(shadowSize), "%");
-  shadowRow.row.dataset.settingTarget = "config.theme.shadow";
-  const showShadow = shadowRow.input;
-  showShadow.dataset.key = "settings.theme.showStoneShadow";
+  const showShadow = switchLine(lines, "config.theme.shadow", t("ConfigDialog2.modern.theme.shadow"), product("themeShadowSub"), "settings.theme.showStoneShadow", stepper(shadowSize), "%");
   showShadow.addEventListener("change", () => (shadowSize.disabled = !showShadow.checked));
   const infoFont = fontCombo("settings.theme.fontName");
   row(lines, "config.theme.info-font", t("ConfigDialog2.modern.theme.infoFont"), t("ConfigDialog2.modern.theme.infoFontSub"), infoFont.select);
@@ -1246,9 +1256,9 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   indicatorChoices.append(...indicatorInputs);
   row(colors, "config.theme.stone-indicator", t("ConfigDialog2.modern.theme.indicator"), t("ConfigDialog2.modern.theme.indicatorSub"), indicatorChoices);
   const commentNodeTitle = t("ConfigDialog2.modern.theme.commentNode");
-  const showCommentNode = check("settings.theme.showCommentNodeColor", commentNodeTitle);
   const commentNodeColor = colorControl("settings.theme.commentNodeColor", true, false, product("themeFieldColor", commentNodeTitle), commentNodeTitle);
-  row(colors, "config.theme.comment-node-color", commentNodeTitle, t("ConfigDialog2.modern.theme.commentNodeSub"), showCommentNode, commentNodeColor.root);
+  const showCommentNode = switchLine(colors, "config.theme.comment-node-color", commentNodeTitle, t("ConfigDialog2.modern.theme.commentNodeSub"), "settings.theme.showCommentNodeColor", commentNodeColor.root);
+  showCommentNode.addEventListener("change", () => commentNodeColor.enable(showCommentNode.checked));
 
   // 选点评估关注外框.
   const tracking = view.settings.tracking;
@@ -1347,7 +1357,6 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   const ruleButtons = el("div", "appearance-rule-buttons");
   ruleButtons.append(addRow, removeRow, resetRows);
   row(blunders, "config.theme.blunder-rules", t("ConfigDialog2.modern.theme.blunderRules"), t("ConfigDialog2.modern.theme.blunderRulesSub"), tableWrap, ruleButtons);
-  const useScoreDiff = check("settings.theme.useScorediffInVariationTree", t("LizzieConfig.chkUseScoreDiff"));
   // DoubleDocument: the field takes a decimal number.
   const scoreDiffPercent = el("input", "appearance-number");
   scoreDiffPercent.type = "text";
@@ -1357,8 +1366,8 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   scoreDiffPercent.addEventListener("beforeinput", (e) => {
     if (e.inputType.startsWith("insert") && /[^\d.\-]/.test(e.data ?? "")) e.preventDefault();
   });
+  const useScoreDiff = switchLine(blunders, "config.theme.score-blunders", t("ConfigDialog2.modern.theme.scoreBlunders"), t("ConfigDialog2.modern.theme.scoreBlundersSub"), "settings.theme.useScorediffInVariationTree", scoreDiffPercent);
   useScoreDiff.addEventListener("change", () => (scoreDiffPercent.disabled = !useScoreDiff.checked));
-  row(blunders, "config.theme.score-blunders", t("ConfigDialog2.modern.theme.scoreBlunders"), t("ConfigDialog2.modern.theme.scoreBlundersSub"), useScoreDiff, scoreDiffPercent);
 
   /** readThemeValues / readDefaultTheme: the controls show `v`. */
   const fill = (v: ThemeSettings) => {
@@ -1404,6 +1413,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
     }
     showCommentNode.checked = v.showCommentNodeColor;
     commentNodeColor.set(v.commentNodeColor);
+    commentNodeColor.enable(showCommentNode.checked);
     useScoreDiff.checked = v.useScorediffInVariationTree;
     scoreDiffPercent.value = String(v.scorediffInVariationTreeFactor * 100);
     scoreDiffPercent.disabled = !useScoreDiff.checked;

@@ -49,6 +49,13 @@
   border: none;
   border-radius: var(--ds-radius-s);
 }
+/* Off with its switch (评论节点颜色): the sunken frame, the colour faded as a disabled switch is. */
+.appearance-color input[type="color"]:disabled {
+  background-color: var(--ds-sunken);
+}
+.appearance-color input[type="color"]:disabled::-webkit-color-swatch {
+  opacity: 0.45;
+}
 .appearance-number,
 .appearance-card .ds-row-control input[type="number"] {
   width: calc(var(--ds-size) * 5.5);
