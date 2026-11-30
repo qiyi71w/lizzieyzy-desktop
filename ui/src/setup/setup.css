@@ -108,6 +108,30 @@
   padding-top: 12px;
   border-top: 1px solid var(--ds-line);
 }
+/* A section title with a page-wide action at its end (重新检查本机). */
+.setup-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.setup-section-head + .setup-hint {
+  margin-top: 2px;
+}
+/* 重新检查本机: the refresh icon before its name. */
+.setup-recheck {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.setup-recheck > .icon {
+  color: var(--ds-text-2);
+}
+.setup-recheck:disabled > .icon {
+  color: var(--ds-text-off);
+}
 .setup-section > h3:empty {
   display: none;
 }
@@ -193,37 +217,71 @@
   white-space: pre-wrap;
 }
 
-/* ---- 总览: the engine packages for this platform */
+/* ---- 引擎包 (and 总览's recommended package): one line per package, the hardware it is for over
+   a quiet subtitle, its state and buttons at the end; 详情 opens below the line. */
 .setup-package {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--ds-line);
 }
-.setup-content h4 + .setup-package {
+.setup-section > :is(h3, .setup-section-head, .setup-hint) + .setup-package {
   border-top: 0;
 }
-.setup-package-head {
+.setup-package-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 6px 12px;
 }
-.setup-package-head strong {
-  font-weight: 600;
+.setup-package-name {
+  flex: 1 1 16em;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.setup-package-name strong {
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
-.setup-package-state {
-  display: inline-flex;
-  align-items: baseline;
+.setup-package-name .setup-hint {
+  overflow-wrap: anywhere;
+}
+.setup-package-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  color: var(--ds-text-2);
+  margin-left: auto;
+}
+.setup-package-controls .setup-tag {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* OpenVINO's 运行于 显卡 | NPU. */
+.setup-package-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-text-2);
+}
+.setup-package > p.setup-hint {
+  margin-top: 4px;
+}
+.setup-package-details {
+  padding-bottom: 4px;
+}
+.setup-package-details[hidden] {
+  display: none;
 }
 .setup-package .setup-info-row {
   --setup-label: calc(var(--ds-size) * 7);
   margin-top: 4px;
+}
+.setup-package-details .setup-actions {
+  margin-top: 8px;
 }
 
 /* ---- 权重管理 */
@@ -400,14 +458,6 @@
 .setup-quick-use {
   display: inline-flex;
   align-items: center;
-}
-
-/* ---- 英伟达显卡提速组件 */
-.setup-acceleration select {
-  display: block;
-  min-width: calc(var(--ds-size) * 16);
-  max-width: 100%;
-  margin-top: 8px;
 }
 
 /* ---- the window's footer band: the task in progress, then 停止 and the status line at the start

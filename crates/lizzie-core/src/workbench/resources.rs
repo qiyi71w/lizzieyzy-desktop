@@ -259,20 +259,18 @@ impl Workbench {
             ResourceCommand::RepairTensorRt { .. } => ("repair", "tensorrt".into(), "downloading"),
             _ => ("import", "resource".into(), "installing"),
         };
+        // Package downloads and imports end with their engine check, which names the outcome.
         let success_key = match &operation {
-            ResourceCommand::Inspect { .. } | ResourceCommand::RefreshRemoteWeights => "AutoSetup.refresh",
+            ResourceCommand::Inspect { .. } => "AutoSetup.inspectDone",
+            ResourceCommand::RefreshRemoteWeights => "AutoSetup.refresh",
             ResourceCommand::ImportWeight { .. } => "AutoSetup.importWeightDone",
             ResourceCommand::ImportHumanSlModel { .. } => "AutoSetup.importHumanSlModelDoneMessage",
-            ResourceCommand::ImportPackage { .. } => "AutoSetup.importPackageDone",
             ResourceCommand::RepairTensorRt { .. } => "AutoSetup.tensorRtRepairDone",
             ResourceCommand::RepairAnalysisConfig => "AutoSetup.repairAnalysisConfig",
             ResourceCommand::CleanNvidiaCache { .. } => "AutoSetup.cleanTensorRtCacheDone",
             ResourceCommand::Download {
                 item: ResourceItem::NvidiaRuntime { .. },
             } => "AutoSetup.installNvidiaRuntimeDone",
-            ResourceCommand::Download {
-                item: ResourceItem::Package { backend: Some(_), .. },
-            } => "AutoSetup.experimentalBackendDone",
             _ => "AutoSetup.downloadDone",
         };
         let integrity_key = match &operation {
@@ -365,6 +363,9 @@ impl Workbench {
             .ok()
             .and_then(|done| done.validation.as_ref())
             .and_then(|(_, v)| v.diagnosis.clone());
+        // A package install carries the check that followed it: installed either way, it says
+        // whether the engine started.
+        let installs_package = matches!(task.view.kind.as_str(), "download" | "import");
         let (status, key, detail) = match result {
             Ok(done) => {
                 let terminal = done
@@ -377,6 +378,11 @@ impl Workbench {
                         r::ValidationStatus::WrongArchitecture => ("failed", "AutoSetup.validationWrongArchitecture"),
                         r::ValidationStatus::MissingDependency => ("failed", "AutoSetup.validationMissingDependency"),
                         r::ValidationStatus::StartFailed => ("failed", "AutoSetup.validationStartFailed"),
+                    })
+                    .map(|(status, key)| match (installs_package, status) {
+                        (true, "done") => (status, "AutoSetup.packageInstalledChecked"),
+                        (true, _) => (status, "AutoSetup.packageInstalledCheckFailed"),
+                        _ => (status, key),
                     })
                     .unwrap_or(("done", task.success_key));
                 let terminal_detail = done
@@ -849,6 +855,7 @@ pub fn run_resource_job(
     let mut out = ResourceCompletion::default();
     let mut quick_model = None;
     let mut human_sl_model = None;
+    let mut installed_package = None;
     let mut download_item =
         |item: &ResourceItem, progress: &mut dyn FnMut(&str, u64, Option<u64>)| -> r::ResourceResult<()> {
             match item {
@@ -864,14 +871,14 @@ pub fn run_resource_job(
                         progress("downloading", p.bytes, p.total)
                     })?;
                     progress("installing", d.size, Some(d.size));
-                    job.store.install_package(
+                    installed_package = Some(job.store.install_package(
                         &job.catalog,
                         asset,
                         &d.path,
                         r::ResourceSource::Download,
                         *backend,
                         &job.cancel,
-                    )?;
+                    )?);
                 }
                 ResourceItem::Model { model } => {
                     let m = job.catalog.model(model)?;
@@ -1015,8 +1022,13 @@ pub fn run_resource_job(
                     }
                 }
             }
-            job.store
-                .import_package(&job.catalog, platform, Path::new(path), *backend, &job.cancel)?;
+            installed_package = Some(job.store.import_package(
+                &job.catalog,
+                platform,
+                Path::new(path),
+                *backend,
+                &job.cancel,
+            )?);
         }
         ResourceCommand::ImportWeight { path: Some(path) } => {
             job.store.import_weight(&job.catalog, Path::new(path), &job.cancel)?;
@@ -1072,6 +1084,28 @@ pub fn run_resource_job(
                 "Unsupported off-lock resource operation".into(),
             ))
         }
+    }
+    // A package the user asked for is checked as soon as it is installed: the engine is started for
+    // its version (and the required CUDA probe), so the page shows whether it runs.
+    if let Some(package) = installed_package.filter(|_| {
+        matches!(
+            job.operation,
+            ResourceCommand::Download { item: ResourceItem::Package { .. } } | ResourceCommand::ImportPackage { .. }
+        )
+    }) {
+        progress("verifying", 0, None);
+        let weight = job.current_weight.clone().or_else(|| {
+            let weights = job.store.inventory().ok()?.weights;
+            weights.first().map(|w| w.path.to_string_lossy().into_owned())
+        });
+        let target = ResourceEngineChoice {
+            asset_id: package.receipt.asset_id.clone(),
+            executable: package.executable.to_string_lossy().into_owned(),
+            config: job.store.gtp_config().to_string_lossy().into_owned(),
+            backend: package.receipt.experimental_backend,
+            update_profile_id: None,
+        };
+        verify_target(job, probe, &target, weight.as_deref(), &mut out);
     }
     out.quick_model = quick_model;
     out.human_sl_model = human_sl_model;

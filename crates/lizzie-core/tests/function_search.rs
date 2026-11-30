@@ -40,8 +40,8 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
     // the newer Java's three 自定义内容 items, the later upstream's 棋盘坐标 row, the newer Java
     // commit's OGS棋谱, this product's eight settings found inside their dialogs and windows, and
-    // the 引擎设置 window's 性能优化 page.
-    assert_eq!(browse.len(), 366);
+    // the 引擎设置 window's 引擎包 and 性能优化 pages.
+    assert_eq!(browse.len(), 367);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -127,8 +127,9 @@ fn engine_settings_pages_are_found_by_their_names() {
     let browse = function_search::search("", Language::EnUs);
     let strings = java_strings();
     for (id, nav) in [
-        ("engine.setup", "AutoSetup.navOverview"), ("weights.download", "AutoSetup.navWeights"),
-        ("engine.acceleration", "AutoSetup.navAcceleration"), ("engine.performance", "AutoSetup.navBenchmark"),
+        ("engine.setup", "AutoSetup.navOverview"), ("engine.packages", "AutoSetup.navPackages"),
+        ("weights.download", "AutoSetup.navWeights"), ("engine.acceleration", "AutoSetup.navAcceleration"),
+        ("engine.performance", "AutoSetup.navBenchmark"),
     ] {
         let found = browse.iter().find(|m| m.id == id).expect(id);
         assert_eq!((found.target, &found.path[..2]), (FunctionTarget::Window, &["FunctionSearch.path.engineMenu".to_string(), "Menu.autoSetup".to_string()][..]), "{id}");

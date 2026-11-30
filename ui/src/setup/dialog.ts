@@ -10,6 +10,7 @@ import { tuningText } from "../engine/tuningText";
 import { messageText } from "../errorText";
 import type { SetupCard, SetupContext } from "./card";
 import { overviewCard } from "./overview";
+import { backendLabel, packagesCard, packageTitle } from "./packages";
 import { weightsCard } from "./weights";
 import { accelerationCard } from "./acceleration";
 import { performanceCard } from "./performance";
@@ -106,6 +107,14 @@ export function setupVerified(target: ResourceEngineChoice | null): boolean {
   if (r.currentSetup.executable === target.executable && r.currentSetup.discoverySource === "foreground" && foreground?.ready && foreground.katago) return true;
   return matches && (r.verification?.status === "VALID" || r.verification?.status === "ACTIVE");
 }
+/** The current setup works: its engine runs in the foreground, or its last check passed. */
+export function setupHealthy(): boolean {
+  const r = resourceView(); if (!r) return false;
+  const s = r.currentSetup, foreground = state.view?.engine.foreground;
+  if (foreground?.ready && s.discoverySource === "foreground") return true;
+  const checked = r.verificationExecutable === (s.executable ?? r.chosenEngine?.executable) ? r.verification : null;
+  return checked?.status === "VALID" || checked?.status === "ACTIVE";
+}
 export function currentTarget(): ResourceEngineChoice | null {
   const r = resourceView(); if (!r) return null;
   const s = r.currentSetup;
@@ -153,9 +162,10 @@ async function confirmSetup(plan: ResourcePlanView): Promise<void> {
 }
 export async function downloadPackage(asset: Asset, backend: ResourceEngineChoice["backend"] = null): Promise<void> {
   if (setupBusy()) return;
+  const r = resourceView(), name = backend ? backendLabel(backend) : r ? packageTitle(asset, r.packages) : asset.id;
   const text = asset.releaseTier === "experimental"
-    ? t("AutoSetup.experimentalBackendConfirm").replace("%s", asset.id).replace("%s", size(asset.sizeBytes))
-    : product("setupDownloadConfirm", asset.id, size(asset.sizeBytes));
+    ? javaFormat(t("AutoSetup.experimentalBackendConfirm"), name, size(asset.sizeBytes))
+    : product("setupDownloadConfirm", name, size(asset.sizeBytes));
   const body = node("p", text);
   if (await ask(t("AutoSetup.title"), body, t("AutoSetup.downloadShort"), product("cancel"), true)) {
     await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } });
@@ -176,6 +186,7 @@ registerProduct({
  *  takes. */
 const NAV = [
   { group: "engines", page: "overview", title: () => t("AutoSetup.navOverview"), card: overviewCard },
+  { group: "resources", page: "packages", title: () => t("AutoSetup.navPackages"), card: packagesCard },
   { group: "resources", page: "weights", title: () => t("AutoSetup.navWeights"), card: weightsCard },
   { group: "resources", page: "acceleration", title: () => t("AutoSetup.navAcceleration"), card: accelerationCard },
   { group: "resources", page: "performance", title: () => t("AutoSetup.navBenchmark"), card: performanceCard },
@@ -188,7 +199,8 @@ type NavPage = Extract<(typeof NAV)[number], { page: string }>;
 export type EngineSettingsPage = NavPage["page"];
 
 /** Opens the 引擎设置 window at `page`, or brings the open one forward and shows `page` there (not
- *  while a task runs, which holds the navigation). */
+ *  while a task runs, which holds the navigation); `ctx.packageId` brings that package's row into
+ *  view on the packages page. */
 export async function openEngineSettings(page: EngineSettingsPage = "overview", ctx: SetupContext = {}): Promise<void> {
   if (windowInstance) { windowInstance.focus(page, ctx); return; }
   const previous = document.activeElement as HTMLElement | null;
@@ -210,6 +222,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     content.replaceChildren(item.element);
     navButtons.forEach((button, id) => { button.classList.toggle("selected", id === key); if (id === key) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current"); });
     update();
+    item.reveal?.(context);
   };
   NAV.forEach((entry, k) => {
     if (k > 0 && NAV[k - 1].group !== entry.group) { const sep = node("div", "", "setup-nav-sep"); sep.setAttribute("role", "separator"); nav.append(sep); }
@@ -243,7 +256,10 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     stop.textContent = benchmark ? t("AutoSetup.stopBenchmark") : t("AutoSetup.stopDownload");
     stop.disabled = task ? !task.cancellable : !benchmark || benchmark.cancelling;
     progressBox.hidden = !task && !benchmark;
-    progressStatus.textContent = task ? [task.kind === "download" ? task.item : "", phaseText(task.phase), size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "")].filter(Boolean).join(" · ") : benchmark?.statusLines.join("\n") ?? "";
+    // A package download names the hardware the package is for, as its row does.
+    const downloaded = task?.kind === "download" ? resourceView()?.packages.find((a) => a.id === task.item) : undefined;
+    const item = downloaded ? packageTitle(downloaded, resourceView()?.packages ?? []) : task?.kind === "download" ? task.item : "";
+    progressStatus.textContent = task ? [item, phaseText(task.phase), size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "")].filter(Boolean).join(" · ") : benchmark?.statusLines.join("\n") ?? "";
     if (task?.total) { progress.max = Number(task.total); progress.value = Number(task.bytes); }
     else if (benchmark) { progress.max = 1000; progress.value = benchmark.permille; }
     else progress.removeAttribute("value");
