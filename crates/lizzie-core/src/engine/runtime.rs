@@ -171,7 +171,7 @@ impl KataParam {
 const PDA_SIDE_PARAM: &str = "playoutDoublingAdvantagePla";
 
 /// `kata-set-param playoutDoublingAdvantagePla`: the 激进度 favours `side` whoever is to move.
-/// Once set, KataGo cannot go back to favouring the side to move until it restarts.
+/// Once set, only a write without a value returns KataGo to favouring the side to move.
 pub fn pda_side_command(side: Stone) -> String {
     let side = match side {
         Stone::Black => "BLACK",
@@ -782,11 +782,13 @@ struct Instance {
     param_writes: HashMap<u64, (KataParam, f64)>,
     param_reads: HashMap<u64, KataParam>,
     /// The 激进度 side this process holds: the last one sent ([`pda_side_command`]) or another an
-    /// accepted raw `kata-set-param` (the GTP console) set; `None` while it never got one (a
-    /// `KataGoPda` engine, an engine started for an engine match).
-    pda_side: Option<Stone>,
-    /// `kata-set-param playoutDoublingAdvantagePla` in flight, by GTP id: the side it asks for.
-    pda_side_writes: HashMap<u64, Stone>,
+    /// accepted raw side write (the GTP console) set; `Some(None)` after an accepted write naming
+    /// no side (an empty value returns KataGo to favouring the side to move); `None` while it never
+    /// got one (a `KataGoPda` engine, an engine started for an engine match).
+    pda_side: Option<Option<Stone>>,
+    /// `kata-set-param(s) playoutDoublingAdvantagePla` in flight, by GTP id: the side it asks for,
+    /// `None` for a value naming no side.
+    pda_side_writes: HashMap<u64, Option<Stone>>,
     /// KataGoPda's dedicated settings and what its private answers last reported.
     custom_pda: CustomPdaSettings,
     pda: Option<f64>,
@@ -2513,9 +2515,19 @@ impl Engines {
         // holds.
         let mut words = command.split_whitespace();
         match (words.next(), words.next(), words.next(), words.next()) {
-            (Some("kata-set-param"), Some(PDA_SIDE_PARAM), Some(value), None) => {
-                if let Some(side) = pda_side_value(value) {
-                    inst.pda_side_writes.insert(n, side);
+            // KataGo refuses a value it cannot read as a player, except none (or an empty one),
+            // which makes it favour the side to move again: no side, so the saved one goes back.
+            (Some("kata-set-param"), Some(PDA_SIDE_PARAM), value, None) => {
+                inst.pda_side_writes.insert(n, value.and_then(pda_side_value));
+            }
+            // KataGo applies the JSON object's keys as `kata-set-param` would (a string value as
+            // is, any other as its JSON text, never a player); malformed JSON gets no `=`.
+            (Some("kata-set-params"), Some(_), _, _) => {
+                let json = command.trim_start().strip_prefix("kata-set-params").unwrap_or_default();
+                if let Ok(serde_json::Value::Object(settings)) = serde_json::from_str(json) {
+                    if let Some(value) = settings.get(PDA_SIDE_PARAM) {
+                        inst.pda_side_writes.insert(n, value.as_str().and_then(pda_side_value));
+                    }
                 }
             }
             (Some("kata-set-param"), Some(name), Some(value), None) => {
@@ -2725,7 +2737,7 @@ impl Engines {
             return false;
         }
         if let Some(inst) = self.foreground.and_then(|f| self.get_mut(f)) {
-            inst.pda_side = Some(side);
+            inst.pda_side = Some(Some(side));
         }
         true
     }
@@ -2744,10 +2756,10 @@ impl Engines {
             return;
         }
         let Some(held) = inst.pda_side else { return };
-        if held == side && inst.pda_side_writes.values().all(|&w| w == side) {
+        if held == Some(side) && inst.pda_side_writes.values().all(|&w| w == Some(side)) {
             return;
         }
-        inst.pda_side = Some(side);
+        inst.pda_side = Some(Some(side));
         self.send(id, &pda_side_command(side), Purpose::Setup);
     }
 
@@ -3378,7 +3390,7 @@ impl Engines {
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
         if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine) {
             cmds.push(pda_side_command(side));
-            inst.pda_side = Some(side);
+            inst.pda_side = Some(Some(side));
         }
         if let Some(pda) = boot.pda.filter(|_| set_param && !pda_engine) {
             cmds.push(format!("kata-set-param {} {pda}", KataParam::Pda.gtp_name()));
