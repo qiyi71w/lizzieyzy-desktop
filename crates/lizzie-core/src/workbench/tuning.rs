@@ -587,12 +587,13 @@ impl Workbench {
                 } else {
                     None
                 };
+                // The status above compares canonical paths; the rows show them as the user reads them.
                 let path = |key: &str| {
                     environment
                         .as_ref()
                         .and_then(|e| e[key]["path"].as_str())
-                        .unwrap_or("")
-                        .to_string()
+                        .map(tuning::display_path)
+                        .unwrap_or_default()
                 };
                 let model = path("model");
                 TuningProfileView {
