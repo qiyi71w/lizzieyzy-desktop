@@ -2804,6 +2804,48 @@ fn a_reused_katago_gets_the_side_chosen_while_it_was_away() {
     assert!(side_sets(&sent).is_empty(), "B already holds WHITE: {sent:?}");
 }
 
+/// The 激进度 side a GTP console command changed is the one the engine holds: switched back, the
+/// reused KataGo gets the saved side again before it analyses. A side write the engine refused
+/// changed nothing, so switching back then sends none.
+#[test]
+fn a_reused_katago_gets_the_saved_side_back_after_the_console_changed_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![profile("A", "/opt/a-katago"), profile("B", "/opt/b-katago")], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let a = instance_of(&world, "/opt/a-katago");
+    let mut pa = engine_params("0.5", "0");
+    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "BLACK"));
+    let mut pb = engine_params("0.5", "0");
+    let mut away_and_back = |wb: &mut Workbench, pa: &mut [(&str, String); 2]| {
+        assert!(wb.switch_engine(1).unwrap());
+        answer_params(wb, &world, a, "KataGo", pa);
+        answer_params(wb, &world, instance_of(&world, "/opt/b-katago"), "KataGo", &mut pb);
+        assert!(wb.switch_engine(0).unwrap());
+        assert_eq!(world.launched().len(), 2, "A is reused");
+        answer_params(wb, &world, a, "KataGo", pa)
+    };
+
+    // Refused: the engine keeps BLACK.
+    assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla WHITE").unwrap(), None);
+    let pending = world.take(a);
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    out(&mut wb, a, "");
+    out(&mut wb, a, &format!("?{} Could not set params", number(&pending[0])));
+    out(&mut wb, a, "");
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    let sent = away_and_back(&mut wb, &mut pa);
+    assert!(side_sets(&sent).is_empty() && sent.iter().any(|c| c.starts_with("kata-analyze")), "{sent:?}");
+
+    // Accepted: the engine holds WHITE until it gets BLACK back.
+    assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla WHITE").unwrap(), None);
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    let sent = away_and_back(&mut wb, &mut pa);
+    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
+    assert_eq!(side_sets(&sent).len(), 1, "{sent:?}");
+}
+
 /// A preloaded KataGo started with the side of its start: taking the seat after the side changed,
 /// it gets the new one before it analyses.
 #[test]
