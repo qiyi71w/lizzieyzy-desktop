@@ -112,18 +112,20 @@ importing the matching LizzieYzy Next settings.
   analysis and measured across a cleared analysis, a new search or an engine switch.
   The players read `[黑] X vs [白] Y`, with the result after them as `(结果:B+R)`; a missing
   name leaves its place empty (`[黑] X vs [白]`).
-  In the window bar, a game part (players, result, file name) too wide to fit beside the menus
-  takes a row of its own under them: the window's whole width, centred on the window's centre
-  line (on macOS too), at most two lines, while the window buttons stay in their corner of the
-  menus' row. Lines break at the spaces between the names first, and a hyphenated name or file
-  name that fits on a line is not broken at its hyphen; only a name or file name wider than the
-  whole row breaks inside itself (Chinese, Japanese and Korean between characters, a long word
-  with no break point of its own at any letter), so the title never reaches past the window. A
-  game that does not fit on two lines ends the second in "…", and hovering the row shows the
-  whole title; the system title shown by the taskbar or window list is always complete. A game
-  title of ordinary length is shown whole in all six interface languages. That row leaves out
-  the analysis figures, which stay in the system title. The bar grows by up to two lines and the
-  toolbars and workbench move down; where the game fits beside the menus, the bar is as before.
+  In the window bar the title is always one line beside the menus, and the bar keeps its height
+  however long the title is. The game (players, result, file name) is centred on the window, the
+  file name in a quieter color; a file name that only repeats both players besides digits,
+  punctuation and "vs" (the "[Black]vs[White]<number>.sgf" names of Fox records) is not shown
+  there. When the bar runs out of room it gives it up in this order: the analysis figures, from
+  the last; the file name, which ends in "…" and is left out once only a stub of it would show;
+  then the two players ("[黑] name", "vs [白] name"), which share the room the result leaves (a
+  side needing less than half keeps all of it) and end in "…"; the result, always whole when
+  shown, goes once a player would get less than five characters' room; with too little room
+  even then (as at the smallest window, 520 wide), the bar shows no game, the menus coming first.
+  Whenever the bar leaves part of the title out, hovering it shows the whole title (over the
+  figures, with their names on the next line), and the system title shown by the taskbar or
+  window list is always complete, its parts one space apart. Pressing the figures moves the
+  window like the rest of the title.
 - <a id="main-window-wording"></a>Main window wording follows the newer LizzieYzy Next release (next-2026-11-19.1) in five
   places; the reference commit wrote them differently:
   - the lead under the win-rate bar reads `黑领先 7.3 目` / `白领先 7.3 目`, and `均势` when the
@@ -149,12 +151,9 @@ importing the matching LizzieYzy Next settings.
   空格 继续; nothing while the quick analysis runs) above the existing hint line. In the 提子 panel
   the engine dot moves to the 贴目 row with the side to move after it (黑走 / 白走), left of the
   komi, when the row has room beside Black's AI总评分; otherwise the panel is as before (the dot
-  before the rules caption) and the side to move is left out, as it always is in the small strip
-  of 四方图 / 思考模式. The win-rate bar's two percentages follow their side's name
-  (黑 34.7% / 白 65.3%; the percentages alone when the section is too narrow for the names).
-  A first start's empty board, before any record has been opened and before the engine's first
-  result, shows in its centre how to begin (打开棋谱、把 SGF 拖进来，或新建对局), on a patch of the
-  board's own colour, broken over up to three lines on a small board.
+  before the rules caption) and the side to move is left out. The win-rate bar's two
+  percentages follow their side's name (黑 34.7% / 白 65.3%; the percentages alone when the
+  section is too narrow for the names).
   Differences from Java: Java draws the engine, its state and the keys (空格 暂停 / 空格 继续,
   then 按住 X 看快捷键 until the user has once held `X` for over two seconds) as one line on a dark
   translucent band at the bottom left of the window (Java `StatusOverlay.draw`); here they stay
@@ -163,9 +162,7 @@ importing the matching LizzieYzy Next settings.
   Java keeps the engine dot between the two stones and writes the side to move after it there
   (Java `InfoPanelText.drawStatusAndTurn`); here the pair moves to the 贴目 row or the side to
   move is left out, as above. Java writes both names on the win-rate bar however narrow the
-  section is; here a narrow section shows the percentages alone. Java's empty-board hint is one
-  line of light text on a dark rounded band (Java `EmptyBoardHint.paint`); here it is the board's
-  ink on a patch of the board's colour, kept inside the grid and wrapped over up to three lines.
+  section is; here a narrow section shows the percentages alone.
 - A failed or cancelled open keeps the current record. Opening a 9x9 record after a 19x19 one (or
   back) replaces the board completely.
 - Save with File > 保存, the toolbar save button or `Ctrl+S`: a record that came from (or was
@@ -703,12 +700,15 @@ importing the matching LizzieYzy Next settings.
     The graph has a move axis along its foot, 25 / 50 / 75 % lines with their labels on the left
     and the score scale on the right, and a legend naming the curves in the plot corner the
     curves and 恶手损失条 cover least, its names on one row or stacked, whichever leaves them clear;
-    it never covers a readout, a marker or a scale label, and the curves draw over it.
+    it never covers a marker or a scale label, and the curves draw over it.
     Gaps without analysis are bridged by a dashed line that is never filled, an analysed move
     with no analysed neighbour shows as a dot, and a branch shows the main line dashed from the
-    fork. The current move carries its markers and a readout of its win rate and score lead;
-    hovering shows the hovered move's number and values. A graph without analysis, whether or
-    not analysis is running, shows its grid and scales with no caption, as in Java, and a large
+    fork. The current move carries a guide and its markers. One readout at a time sits on the
+    move axis, centred under its guide, the move numbers it covers giving way: hovering shows the
+    hovered move's number, Black's win rate and the score lead; without a hover, the current
+    move's readout shows only while the 胜率 panel (which reads the same values) is not shown.
+    A graph without analysis, whether or not analysis is running, shows its grid and scales with
+    no caption, as in Java, and a large
     graph sets its text a step up. Click or drag navigates (a click on a branch may jump to the
     main line through the fork), the wheel steps through moves, and a right click clears a
     selected table row or steps back.
@@ -717,7 +717,8 @@ importing the matching LizzieYzy Next settings.
     win rate as its own unfilled curve (Black's engine in the win-rate colour, White's in the
     theme's miss colour, drawn darker than the gap bridge while that colour is the default), one
     score curve from the KataGo side (the white engine when it is KataGo or Sai, else the black
-    one; none when neither is), a readout of both engines' values and the lead, and a legend
+    one; none when neither is), a readout of both engines' own win rates (as their curves plot
+    them) and the lead, and a legend
     naming the two engines. Every save of such a board writes the `DZ` tag (`KW`, `KB` or `Y`),
     so a reopened game is one again. As in Java it ends with a new board, another record,
     清除Lizzie缓存(全局), starting 自动分析, or a 闪电分析, 自动棋谱快析 or 整盘精析 pass of the
@@ -861,7 +862,7 @@ importing the matching LizzieYzy Next settings.
   too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]` (显示 > 主棋盘/界面位置) move the
   board one eighth of the free width; 面板 > 恢复默认面板尺寸 restores the default sizes. In a small
   window or at a large interface font the list keeps each column wide enough for its header and
-  figures and scrolls sideways, and the win-rate graph scales a readout down to fit its plot
+  figures and scrolls sideways, and the win-rate graph scales its readout down to fit its width
   instead of cutting it. Holding
   `X` shows Java's key list over the workbench until the key is released; moving over the board,
   the variation tree or the list returns the keyboard to the workbench unless a comment is being
@@ -1099,11 +1100,30 @@ importing the matching LizzieYzy Next settings.
   四方图 (`Alt+5`), 双引擎 (`Alt+6`) and 浮动双棋盘 (`Alt+7`). Their panel choices are remembered;
   selecting 默认 restores the standard panels, while enabling the graph, comment or candidate
   list in 精简 leaves that mode without restoring the other hidden panels. 经典 hides the status
-  display without discarding its normal-mode preference. Unmaximized windows take Java's mode
-  proportions; maximized windows keep their size.
-  思考 shows the plain position (stones, move numbers and marks, no candidates or variation) in
-  a square on the left; 四方图 shows four sub boards there with the 1st-4th candidates'
-  variations, the fourth switching to the heat maps or 仅棋盘棋子 when that sub-board mode is set.
+  display without discarding its normal-mode preference. Choosing 默认, 经典, 思考, 四方图 or 双引擎
+  keeps the window's size: these layouts fill any window. 精简 and 浮动双棋盘 still size an
+  unmaximized window: 精简 makes the workbench (between the window bar and toolbars and the
+  bottom bar) square so its board fills it, 浮动双棋盘 makes it 0.65 times as wide as it is high
+  but no narrower than the window's 520 px minimum width allows (a 900 px high window gives a
+  520×613 workbench); maximized windows keep their size.
+  Outside 默认 and 精简 the panels keep the size 默认 gives them (the same text size) and the
+  boards take the rest, every board and card lined up with the workbench's edges and with each
+  other. The width set aside for the panel column is 0.4 of the workbench's height (280 to
+  380 px) and, with 选点列表 shown, no narrower than the list's columns need in the interface
+  language and font size, so the list does not scroll sideways unless that exceeds 380 px. When
+  the workbench's height limits the boards, the width they leave goes to the panel column, so no
+  background strip is left over: a 1920×749 workbench gives 经典 a 546 px column and 思考 or
+  四方图 a 670 px one.
+  经典 (also 放大小棋盘 in 默认) puts one column of panels (提子, 胜率, 选点列表 and whichever
+  others are shown) at the far left, the win-rate graph above the enlarged sub board next to it,
+  and the main board at full height on the right. In a narrow workbench the middle gives way
+  first: the main board is never narrower than the graph and sub board beside it, and the panel
+  column keeps its width. 思考 shows the plain position (stones, move numbers and marks, no
+  candidates or variation) in a square left of the main board, the same size and level with it;
+  四方图 shows four sub boards in that square with the 1st-4th candidates' variations, the
+  fourth switching to the heat maps or 仅棋盘棋子 when that sub-board mode is set. In both the
+  win-rate graph runs under the two squares and a full-height column on the right holds 提子,
+  胜率, the variation tree and 选点列表 (or the comment).
   Each of the four takes its own clicks (next / previous candidate) and wheel (variation
   length). The floating boards paint with the current theme and pass presses, hover and the
   wheel to the workbench; a board popup opened from the floating main board appears in the
@@ -1165,10 +1185,10 @@ importing the matching LizzieYzy Next settings.
   and bounds are configuration values, so 重置界面位置 leaves them; Java configuration import
   reads the same three settings from LizzieYzy Next.
 - 双引擎模式 (显示 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
-  position next to the foreground engine. The window takes Java's width for the mode (the board
-  height doubled, or 1.65 times it for 默认模式) unless it is maximized, and shows two equal
-  boards: the foreground engine's results on the left, the secondary engine's on the right, with
-  主引擎 / 副引擎 status strips. The secondary engine is chosen in its own menu (`[n]: name`, or
+  position next to the foreground engine. The window keeps its size, and the two equal boards
+  are the largest squares that fit side by side, centred in the workbench: the foreground
+  engine's results on the left, the secondary engine's on the right, each with its 主引擎 /
+  副引擎 status strip right under it. The secondary engine is chosen in its own menu (`[n]: name`, or
   未加载引擎) with restart and shut-down entries; the same engine cannot be both (第一引擎不能与
   第二引擎相同). Each result belongs to the engine and the node it was requested for, so results
   arriving after fast navigation are not shown on another move. Pausing (Space) and the
@@ -2791,7 +2811,7 @@ Two additions that are not part of the newer release's changes:
   draw variants, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
   See [引擎对战](#engine-games).
 
-The main window's status line, side to move, win-rate bar names and empty-board hint differ from
+The main window's status line, side to move and win-rate bar names differ from
 Java as described [there](#main-window-status).
 
 ## Layout

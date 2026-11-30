@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { os } from "../design/theme";
 import { product, registerProduct } from "../i18n";
+import { titleGameText, type TitleGame } from "../workbench/wording";
 import "./windowBar.css";
 
 registerProduct({
@@ -36,7 +37,7 @@ const LABEL: Record<Glyph, string> = { minimize: "windowMinimize", maximize: "wi
  *  title (task bar, window list). */
 export interface WindowTitle {
   text: string;
-  game: string;
+  game: TitleGame;
   detail: string[];
   detailTip?: string;
 }
@@ -46,6 +47,13 @@ const TITLE_PAD = 20;
 /** Space between the game and the analysis when they come close. */
 const TITLE_GAP = 24;
 const DETAIL_SEPARATOR = " · ";
+/** A file the bar has less room for than this many times the title's font size is left out
+ *  rather than cut down to a stub. */
+const FILE_MIN_EM = 5;
+/** Once the names are cut, each player's side keeps at least this many times the title's font
+ *  size, or its whole text when shorter: the result gives up its room first, and with less room
+ *  than that even without it the bar shows no game (the menus come first). */
+const SIDE_MIN_EM = 5;
 /** The system title is rewritten at most this often: an analysing engine changes it ten times a
  *  second, which task bars and window lists then repaint. */
 const SYSTEM_TITLE_INTERVAL_MS = 1000;
@@ -57,125 +65,94 @@ const CORNER = 16;
 let bar: HTMLElement | null = null;
 let title: HTMLElement | null = null;
 const titleGame = document.createElement("span");
+/** Each side of the players ("[黑] X", "vs [白] Y"), or the one text standing in their place. */
+const gameSides = [document.createElement("span"), document.createElement("span")];
+const gameResult = document.createElement("span");
+const gameFile = document.createElement("span");
 const titleDetail = document.createElement("span");
+/** Whether the bar shows less of the game than the whole of it. */
+let gameCut = false;
 const buttons = new Map<WindowButton, HTMLButtonElement>();
-const titleRowListeners: (() => void)[] = [];
 
-/** Calls `listener` when the bar gains or loses its title row, which changes the bar's height
- *  and so the room left to the workbench below it. */
-export function onTitleRowChange(listener: () => void): void {
-  titleRowListeners.push(listener);
-}
-
-/** The title is one line beside the menus where it fits. A game too wide for the bar's free space
- *  there takes a row of its own under the menus instead: the window's whole width, centred, broken
- *  between words onto a second line when even that is too narrow (inside a name only when the name
- *  alone is wider than the row). A game longer than two lines ends the second in "…". That row
- *  leaves the analysis out (the system title keeps it); its tooltip gives the whole title when the
- *  row leaves out the analysis or shortens the game. */
+/** The title is one line beside the menus, and the bar keeps its height however long the title
+ *  is. The game sits on the window's centre line, or as close to it as the menus and the analysis
+ *  allow (moving continuously, so a changing analysis never makes it jump); the analysis stands at
+ *  the bar's far end, quieter, with as many of its leading parts as fit beside the whole game,
+ *  none when not even the first does. A game too long even without the analysis gives up room
+ *  from its end: the file ends in "…", and is left out once only a stub of it would show; then
+ *  the players' names end in "…", sharing the room the result leaves; then the result is left
+ *  out; with too little room even then, the bar shows no game. Whenever the bar leaves part of
+ *  the title out (also a file left out for repeating the players), its tooltip is the whole
+ *  system title. The analysis's own tooltip names its values, under the whole title when the bar
+ *  gives that. */
 function layoutTitle(): void {
   if (!bar || !title) return;
-  const before = bar.hasAttribute("data-title-row");
-  bar.removeAttribute("data-title-row");
-  titleGame.textContent = wanted.game;
-  placeTitle();
-  if (titleGame.scrollWidth > titleGame.clientWidth) {
-    bar.setAttribute("data-title-row", "");
-    title.style.paddingLeft = "";
-    titleDetail.hidden = true;
-    if (breaksAfter("-", false)) titleGame.textContent = wanted.game.replace(/-(?=\S)/g, "-\u2060");
-    if (breaksAfter("([{", true)) keepPartsWhole();
-    title.title = wanted.detail.length || clamped() ? wanted.text : "";
-  }
-  if (before !== bar.hasAttribute("data-title-row")) titleRowListeners.forEach((listener) => listener());
-}
-
-/** Whether the title row breaks a line right after one of `marks` inside a part (with `fitting`,
- *  only inside a part the row could hold on one line). Lines should break only at the spaces, but
- *  Chromium (and so WebView2) also breaks after a hyphen ("Wolfeschlegel-" / "Steinhause"); the
- *  row then writes a word joiner after each such hyphen, which keeps a part the row holds on one
- *  line while a part wider than the row still breaks inside itself (overflow-wrap). The joiner is
- *  left out otherwise, as it can move the glyphs around it by a fraction of a pixel. WebKit on
- *  macOS, with the row's keep-all, breaks after an opening bracket instead ("申真谞 (" /
- *  "Result:B+R)"), joiner or not: see keepPartsWhole. A part wider than the row may break after
- *  its bracket in any engine, which is no reason for that. */
-function breaksAfter(marks: string, fitting: boolean): boolean {
-  const text = titleGame.firstChild;
-  const s = text?.textContent ?? "";
-  if (!text) return false;
-  const range = document.createRange();
-  const select = (start: number, end: number): Range => {
-    range.setStart(text, start);
-    range.setEnd(text, end);
-    return range;
-  };
-  const top = (i: number): number => select(i, i + 1).getBoundingClientRect().top;
-  // The width of the part around `i` on one line: its pieces' widths, wherever it broke.
-  const fits = (i: number): boolean => {
-    const end = s.indexOf(" ", i);
-    const pieces = select(s.lastIndexOf(" ", i) + 1, end < 0 ? s.length : end).getClientRects();
-    return [...pieces].reduce((width, piece) => width + piece.width, 0) <= titleGame.clientWidth;
-  };
-  for (let i = 0; i + 1 < s.length; i++) {
-    if (marks.includes(s[i]) && s[i + 1] !== " " && top(i + 1) > top(i) + 1 && (!fitting || fits(i))) return true;
-  }
-  return false;
-}
-
-/** Writes each part of the game (the text between spaces) that the row holds on one line as a
- *  span that does not break, leaving a part wider than the row to break inside itself. Only for an
- *  engine that breaks inside a part where no joiner stops it. */
-function keepPartsWhole(): void {
-  const parts = (titleGame.textContent ?? "").split(" ").map((part) => {
-    const span = document.createElement("span");
-    span.className = "title-part";
-    span.textContent = part;
-    return span;
+  const game = wanted.game;
+  gameSides.forEach((side, i) => {
+    side.textContent = i && game.players[i] ? ` ${game.players[i]}` : game.players[i] ?? "";
+    side.hidden = !game.players[i];
+    side.style.maxWidth = "";
   });
-  titleGame.replaceChildren(...parts.flatMap((span, i) => (i ? [" ", span] : [span])));
-  const room = titleGame.clientWidth;
-  for (const span of parts) if (span.getBoundingClientRect().width > room) span.replaceWith(span.textContent ?? "");
-}
-
-/** Whether the title row holds more of the game than its two lines show. */
-function clamped(): boolean {
-  return (bar?.hasAttribute("data-title-row") ?? false) && titleGame.scrollHeight > titleGame.clientHeight;
-}
-
-/** The title beside the menus: the game sits on the window's centre line, or as close to it as the
- *  menus and the analysis allow (moving continuously, so a changing analysis never makes it jump);
- *  the analysis stands at the bar's far end, quieter, with as many of its leading parts as fit
- *  beside the whole game, none when not even the first does. A shortened title has the whole of it
- *  as its tooltip. */
-function placeTitle(): void {
-  if (!bar || !title) return;
+  gameResult.textContent = game.players.length ? ` ${game.result}` : game.result;
+  gameFile.textContent = game.players.length || game.result ? ` — ${game.file}` : game.file;
+  gameResult.hidden = !game.result;
+  gameFile.hidden = !game.file;
+  gameFile.style.maxWidth = "";
+  titleGame.hidden = false;
   title.style.paddingLeft = "";
   titleDetail.hidden = false;
   const frame = bar.getBoundingClientRect();
   const box = title.getBoundingClientRect();
   const room = box.width - TITLE_PAD * 2;
-  // scrollWidth rounds the text's width; one pixel more keeps a text that fits from ending in "…".
-  const game = titleGame.scrollWidth + 1;
+  // scrollWidth rounds a text's width (and is its whole width while it is cut); one pixel more
+  // keeps a part that fits from ending in "…".
+  const width = (part: HTMLElement): number => (part.hidden ? 0 : part.scrollWidth + 1);
+  const players = width(gameSides[0]) + width(gameSides[1]) + width(gameResult);
+  const whole = players + width(gameFile);
   let parts = wanted.detail.length;
   let detail = 0;
   for (; parts > 0; parts--) {
     titleDetail.textContent = wanted.detail.slice(0, parts).join(DETAIL_SEPARATOR);
     detail = titleDetail.scrollWidth + 1;
-    if (game + TITLE_GAP + detail <= room) break;
+    if (whole + TITLE_GAP + detail <= room) break;
   }
   titleDetail.hidden = parts === 0;
-  titleDetail.title = wanted.detailTip ?? "";
+  let shown = whole;
+  gameCut = whole > room;
+  if (gameCut) {
+    shown = room;
+    const em = parseFloat(getComputedStyle(titleGame).fontSize);
+    if (room - players < FILE_MIN_EM * em) {
+      gameFile.hidden = true;
+      shown = Math.min(players, room);
+    } else gameFile.style.maxWidth = `${Math.floor(room - players)}px`;
+    if (players > room) {
+      // The sides share what the result leaves: a side that needs less than an even share keeps
+      // all of it, the other takes the rest.
+      const sides = gameSides.filter((side) => !side.hidden);
+      const naturals = sides.map(width);
+      const least = naturals.reduce((sum, w) => sum + Math.min(w, SIDE_MIN_EM * em), 0);
+      if (room - width(gameResult) < least) gameResult.hidden = true;
+      const left = room - width(gameResult);
+      if (left < least) titleGame.hidden = true;
+      else
+        sides.forEach((side, i) => {
+          const others = naturals.reduce((sum, w, k) => (k === i ? sum : sum + Math.min(w, left / sides.length)), 0);
+          side.style.maxWidth = `${Math.floor(Math.min(naturals[i], left - others))}px`;
+        });
+    }
+  }
   const start = box.left + TITLE_PAD;
   const end = box.right - TITLE_PAD - (parts ? detail + TITLE_GAP : 0);
   const centre = (frame.left + frame.right) / 2;
-  const left = Math.max(start, Math.min(end - game, centre - game / 2));
+  const left = Math.max(start, Math.min(end - shown, centre - shown / 2));
   title.style.paddingLeft = `${Math.floor(left - box.left)}px`;
-  const shortened = titleGame.scrollWidth > titleGame.clientWidth || parts < wanted.detail.length;
-  title.title = shortened ? wanted.text : "";
+  title.title = gameCut || parts < wanted.detail.length || game.fileLeftOut ? wanted.text : "";
+  titleDetail.title = [title.title, wanted.detailTip ?? ""].filter(Boolean).join("\n");
 }
 
 let systemTitle = "";
-let wanted: WindowTitle = { text: "", game: "", detail: [] };
+let wanted: WindowTitle = { text: "", game: { players: [], result: "", file: "", fileLeftOut: false }, detail: [] };
 let systemTimer = 0;
 
 function writeSystemTitle(): void {
@@ -191,18 +168,17 @@ function writeSystemTitle(): void {
 /** The workbench title: in the window bar at once; in the system's title (task bar, window list)
  *  at once when that was at rest, then at most once a second. */
 export function setWindowTitle(next: WindowTitle): void {
-  if (next.text === wanted.text && next.game === wanted.game && next.detail.join("\n") === wanted.detail.join("\n")) return;
+  if (next.text === wanted.text && JSON.stringify(next.game) === JSON.stringify(wanted.game) && next.detail.join("\n") === wanted.detail.join("\n")) return;
   wanted = next;
   layoutTitle();
   if (!systemTimer && wanted.text !== systemTitle) writeSystemTitle();
 }
 
-/** What the acceptance probe reports of the bar's title: the game, whether it is cut for want of
- *  room (one line ending in "…", or a title row past its two lines), whether it has the row under
- *  the menus and whether that row is past its two lines, and the tooltip giving the whole title. */
-export function titleReport(): { game: string; cut: boolean; row: boolean; clamped: boolean; tooltip: string } {
-  const rowClamped = clamped();
-  return { game: wanted.game, cut: titleGame.scrollWidth > titleGame.clientWidth || rowClamped, row: bar?.hasAttribute("data-title-row") ?? false, clamped: rowClamped, tooltip: title?.title ?? "" };
+/** What the acceptance probe reports of the bar's title: the game as the bar writes it whole,
+ *  whether the bar shows less of it for want of room (a part ending in "…" or left out, or no
+ *  game at all), the tooltip giving the whole title, and the bar's height. */
+export function titleReport(): { game: string; cut: boolean; tooltip: string; height: number } {
+  return { game: titleGameText(wanted.game), cut: gameCut, tooltip: title?.title ?? "", height: bar?.getBoundingClientRect().height ?? 0 };
 }
 
 /** The window's state the bar follows: a maximized window has no edge and its maximize button
@@ -318,13 +294,19 @@ export async function mountWindowBar(host: HTMLElement, { toBottom = true }: Win
   title = document.createElement("div");
   title.id = "windowTitle";
   titleGame.className = "title-game";
+  for (const side of gameSides) side.className = "title-side";
+  gameResult.className = "title-result";
+  gameFile.className = "title-file";
+  titleGame.append(...gameSides, gameResult, gameFile);
   titleDetail.className = "title-detail";
   title.append(titleGame, titleDetail);
   host.append(title);
   new ResizeObserver(layoutTitle).observe(title);
-  // Pressing the bar's free space or the title moves the window; a double press maximizes it.
+  // Pressing the bar's free space or the title moves the window; a double press maximizes it. The
+  // analysis takes the pointer for its tooltip, so it is a drag region of its own.
   host.toggleAttribute("data-tauri-drag-region", true);
   title.toggleAttribute("data-tauri-drag-region", true);
+  titleDetail.toggleAttribute("data-tauri-drag-region", true);
   if (os === "windows") host.append(windowButtons(["minimize", "maximize", "close"], false));
   if (os === "linux") {
     document.documentElement.dataset.frame = "own";

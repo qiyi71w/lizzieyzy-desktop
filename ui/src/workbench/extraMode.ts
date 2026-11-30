@@ -1,8 +1,9 @@
 // 显示 > 布局模式 (Menu.java:1839-1910), 浮动棋盘模式 (1912-1972), 面板 > 浮动主棋盘 / 浮动小棋盘
 // (1367-1401), 自定义布局 (1974-2128) and their Alt shortcuts (Input.java:717-731, 784-829): the
 // core switches the mode and its panels (SetExtraMode, SetClassicMode, ToggleIndependentBoard,
-// SetPanelSettings for Java's raw flag changes); this module sets the window width each entry
-// sets (LizzieFrame.java:3284-3535) and the 双引擎 hint after opening a record with secondary
+// SetPanelSettings for Java's raw flag changes); this module sizes the window for 简洁模式 and
+// 浮动棋盘模式, the layouts of the other modes filling any window (LizzieFrame.java:3284-3535 set
+// a width for every entry), and asks for 双引擎模式 after opening a record with secondary
 // analysis (SGFParser.java:127-140).
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { registerViewHandler, run, state } from "../app";
@@ -13,47 +14,58 @@ import { t } from "../i18n";
 import { applyCustomLayout, openSetCustomMode } from "./customLayout";
 import { holdIndependent } from "./independent";
 
-type Fit = ExtraMode | "Classic";
+type Fit = "Min" | "FloatBoard";
 
-/** Width per mode as a percentage of the outer height less the bottom toolbar (toolbarHeight). */
-const PERCENT: Partial<Record<Fit, number>> = { Normal: 165, Classic: 145, FourSub: 162, Thinking: 166, FloatBoard: 65 };
-
-/** The bounds each mode entry gives a window that is not maximized: it keeps its position; 双引擎
- *  is (height - toolbar - 65) * 2 wide; 简洁模式 is a square of the shorter side (less the toolbar)
- *  0.94 wide (minMode). setSize is the client area, so the frame's borders are taken off. */
+/** The bounds 简洁模式 and 浮动棋盘模式 give a window that is not maximized, from the workbench
+ *  (`#main`) as it is laid out between the window bar, the toolbars and the bottom bar: 简洁模式
+ *  makes the workbench square at its shorter side (its board alone then fills it); 浮动棋盘模式 makes
+ *  it 65% as wide as it is high (Java's width less the toolbar). The window keeps its position.
+ *  A narrower window can wrap the toolbars or the window bar's title onto more rows, which takes
+ *  height from the workbench, so the size is measured again once the page has laid it out until
+ *  it fits (each pass only narrows the window further, so this ends within a few passes). */
 async function fitWindow(fit: Fit): Promise<void> {
   const window = getCurrentWindow();
   if (await window.isMaximized()) return;
   const scale = await window.scaleFactor();
-  const outer = (await window.outerSize()).toLogical(scale);
-  const inner = (await window.innerSize()).toLogical(scale);
-  const bar = document.getElementById("bottombar")?.offsetHeight ?? 0;
-  const height = Math.trunc(outer.height);
-  const dw = outer.width - inner.width;
-  if (fit === "Min") {
-    const least = Math.min(Math.trunc(outer.width), height - bar);
-    await window.setSize(new LogicalSize(Math.trunc(least * 0.94) - dw, least + bar - (outer.height - inner.height)));
-    return;
+  const main = document.getElementById("main");
+  if (!main) return;
+  for (let pass = 0; pass < 8; pass++) {
+    const inner = (await window.innerSize()).toLogical(scale);
+    const [w, h] = [main.clientWidth, main.clientHeight];
+    const side = Math.min(w, h);
+    const [targetW, targetH] = fit === "Min" ? [side, side] : [Math.trunc(h * 0.65), h];
+    if (Math.abs(targetW - w) <= 1 && Math.abs(targetH - h) <= 1) return;
+    await window.setSize(new LogicalSize(Math.round(inner.width + targetW - w), Math.round(inner.height + targetH - h)));
+    if (!(await laidOut(main, w, h))) return;
   }
-  const width = fit === "DoubleEngine" ? (height - bar - 65) * 2 : Math.trunc(((height - bar) * PERCENT[fit]!) / 100);
-  await window.setSize(new LogicalSize(width - dw, inner.height));
 }
 
-/** A user's layout choice: the window takes the mode's width even when the mode was already
+/** Waits until the workbench's size has changed from `w` x `h` and the page has laid out the new
+ *  size (two frames later), up to half a second; false when it did not change (the window's
+ *  minimum size, a window manager that refuses). */
+async function laidOut(main: HTMLElement, w: number, h: number): Promise<boolean> {
+  const frame = () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    requestAnimationFrame(() => resolve());
+    return promise;
+  };
+  const end = performance.now() + 500;
+  while (performance.now() < end && main.clientWidth === w && main.clientHeight === h) await frame();
+  if (main.clientWidth === w && main.clientHeight === h) return false;
+  await frame();
+  await frame();
+  return true;
+}
+
+/** A user's layout choice. 简洁模式 and 浮动棋盘模式 size the window even when the mode was already
  *  chosen, as Java's mode entries always set the bounds. */
 export async function setExtraMode(mode: ExtraMode): Promise<void> {
   const result = await holdIndependent(() => run({ type: "SetExtraMode", mode }));
-  if (result?.type === "Done" || result?.type === "Unchanged") await fitWindow(mode);
+  if ((mode === "Min" || mode === "FloatBoard") && (result?.type === "Done" || result?.type === "Unchanged")) await fitWindow(mode);
 }
 
 function panels(): PanelSettings | undefined {
   return state.view?.settings.panels;
-}
-
-/** LizzieFrame.classicMode. */
-async function classicMode(): Promise<void> {
-  const result = await run({ type: "SetClassicMode" });
-  if (result?.type === "Done" || result?.type === "Unchanged") await fitWindow("Classic");
 }
 
 /** 浮动棋盘模式 > 浮动主棋盘: independentBoardMode(true) (SetExtraMode(FloatBoard)'s panels with the
@@ -89,7 +101,6 @@ async function extraFloatBoards(): Promise<void> {
       settings: { ...p, classicMode: false, showSubBoard: true, showListPane: true, showWinrateGraph: true, showComment: true, showCaptured: true, showVariationGraph: true, largeSubBoard: false, largeWinrateGraph: false, showingIndependentMain: true, showingIndependentSub: true },
     });
   });
-  await fitWindow("Normal");
 }
 
 /** 面板 > 浮动主棋盘(Alt+Q) (toggleOnlyIndependMainBoard, LizzieFrame.java:3415-3421, 3435-3440):
@@ -127,7 +138,8 @@ const mode = () => state.view?.settings.extra_mode;
 
 Object.assign(COMMANDS, {
   "Menu.defaultView": { run: () => void setExtraMode("Normal") },
-  "Menu.classicView": { run: () => void classicMode() },
+  // LizzieFrame.classicMode.
+  "Menu.classicView": { run: () => void run({ type: "SetClassicMode" }) },
   "Menu.minView": { run: () => void setExtraMode("Min") },
   "Menu.extraMode3": { run: () => void setExtraMode("Thinking"), checked: () => mode() === "Thinking" },
   "Menu.extraMode1": { run: () => void setExtraMode("FourSub"), checked: () => mode() === "FourSub" },

@@ -1395,7 +1395,6 @@ impl Workbench {
             whole_game: self.whole_game_view(),
             problems: self.problem_list(),
             analysis: self.current_analysis(),
-            empty_board_hint: self.empty_board_hint(),
             board: self.board_overlay(),
             raw_net: self.raw_net_view(),
             history: self.history(),

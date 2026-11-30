@@ -129,7 +129,7 @@ export async function bootOnlineWindow(): Promise<void> {
   const apply = (request: OnlineRequest) => {
     setLanguage(request.language);
     title = t("OnlineKifu.title");
-    setWindowTitle({ text: title, game: title, detail: [] });
+    setWindowTitle({ text: title, game: { players: [title], result: "", file: "", fileLeftOut: false }, detail: [] });
     tabList.setAttribute("aria-label", title);
     for (const [tab, { button }] of tabs) button.textContent = t(`OnlineKifu.tab.${tab}`);
     select(request.tab, true);
@@ -168,7 +168,7 @@ export async function bootOnlineWindow(): Promise<void> {
       };
     };
     const name = (e: Element) => (e instanceof HTMLElement && (e.dataset.key || e.id)) || e.tagName.toLowerCase();
-    const clipped = [...document.querySelectorAll<HTMLElement>(".online-tabs .rc-tab, #windowTitle .title-game")]
+    const clipped = [...document.querySelectorAll<HTMLElement>(".online-tabs .rc-tab, #windowTitle .title-game > span")]
       .filter((e) => {
         const r = e.getBoundingClientRect();
         // The text's line boxes (with marks above and below the line) inside the box, up and down.

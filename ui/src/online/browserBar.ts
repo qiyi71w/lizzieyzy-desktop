@@ -80,7 +80,7 @@ export function bootYikeBar(): void {
     setLanguage(language);
     labels();
     mounted ??= mountWindowBar(windowBar, { toBottom: false });
-    void mounted.then(() => setWindowTitle({ text: title, game: title, detail: [] }));
+    void mounted.then(() => setWindowTitle({ text: title, game: { players: [title], result: "", file: "", fileLeftOut: false }, detail: [] }));
   });
   // onAddressChange: the field shows the page's address, hash routes included.
   void listen<{ url: string }>(BAR_ADDRESS_EVENT, (e) => {

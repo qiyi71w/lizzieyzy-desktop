@@ -2,13 +2,13 @@
 // at a time in the order the user issued them (like Swing's event queue), so a quick Down/Up pair
 // can never be applied in the opposite order.
 import { dispatch, nativeDialog } from "./contract/client";
-import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, GameInfo, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
+import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, t } from "./i18n";
 import { tuningText } from "./engine/tuningText";
 import { contributionText } from "./contribution/text";
 import { errorText } from "./errorText";
-import { players } from "./workbench/wording";
+import { players, type PlayerWords } from "./workbench/wording";
 import "./ogskifu/text";
 
 export const APP_TITLE = "LizzieYzy Tauri";
@@ -285,21 +285,22 @@ export function unavailable(): void {
 }
 
 /** Java LizzieFrame.updateTitle without an engine: DEFAULT_TITLE, then the players with the result
- *  ("[黑] X vs [白] Y (结果:B+R)", titlePlayers) and the file.
+ *  ("[黑] X vs [白] Y (结果:B+R)") and the file.
  *  While 试下 is on the title is LizzieFrame.tryTitle only (tryPlay sets it; updateTitle returns). */
 export function windowTitle(version: string): string {
   const v = state.view;
   if (v?.editing.trying) return t("LizzieFrame.tryTitle");
   let title = `${APP_TITLE} ${version} `;
   if (!v) return title;
-  if (v.document.format !== null) title += `- ${titlePlayers(v.document.info)}`;
+  const info = v.document.info;
+  if (v.document.format !== null) title += `- ${players(info.black, info.white, info.result, titleWords())}`;
   // A record loaded from a 存档与读档 slot has no file of its own; Java shows the slot's file name.
   const fileName = v.document.file_name ?? v.document.origin_name;
   if (fileName) title += ` - ${fileName}`;
   return title;
 }
 
-/** The players and the result as the title writes them (LizzieFrame.setPlayers / setResult). */
-export function titlePlayers(info: GameInfo): string {
-  return players(info.black, info.white, info.result, { black: t("Menu.Black"), white: t("Menu.White"), result: t("LizzieFrame.result") });
+/** The interface words of the title's players and result (LizzieFrame.setPlayers / setResult). */
+export function titleWords(): PlayerWords {
+  return { black: t("Menu.Black"), white: t("Menu.White"), result: t("LizzieFrame.result") };
 }

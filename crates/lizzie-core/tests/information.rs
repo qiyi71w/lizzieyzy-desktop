@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use lizzie_core::api::{EditCommand, KataEstimateMode, OpenSource, ScoreCommand};
+use lizzie_core::api::{KataEstimateMode, ScoreCommand};
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
@@ -583,46 +583,4 @@ fn scoring_counts_marked_positions_and_returns_analysis() {
         v.score.is_none() && !v.engine.paused,
         "leaving scoring resumes analysis"
     );
-}
-
-/// The main board's first-use hint (Java `EmptyBoardHint.shows`): on the fresh empty board of
-/// someone who never opened a record from the chooser, until the engine has analysed that empty
-/// position; never at a board with a move or a setup stone, nor at the root with a move after it.
-#[test]
-fn the_empty_board_hint_shows_on_a_first_use_empty_board_until_it_is_analysed() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::default();
-    let (mut wb, id) = started(dir.path(), &world);
-    let hint = |wb: &mut Workbench| wb.view(false).empty_board_hint;
-    assert!(hint(&mut wb), "first start: the engine analyses the empty board, no result yet");
-    analyse(&mut wb, &world, id, "info move D4 visits 30 winrate 0.55 scoreLead 2 prior 0.2 order 0 pv D4");
-    assert!(wb.view(false).analysis.is_some());
-    assert!(!hint(&mut wb), "the empty board's analysis is never covered");
-
-    // A new empty board with analysis paused has no analysis of it.
-    wb.toggle_analysis().unwrap();
-    wb.edit(EditCommand::ClearBoard).unwrap();
-    assert!(hint(&mut wb));
-    wb.edit(EditCommand::Play { point: Point { x: 3, y: 3 }, color: None }).unwrap();
-    assert!(!hint(&mut wb), "a stone on the board");
-    wb.navigate(Navigation::First);
-    assert!(!hint(&mut wb), "the root with a move after it is no fresh board");
-
-    open(&mut wb, "(;SZ[19]AB[cc])");
-    assert!(!hint(&mut wb), "a setup stone");
-
-    // A record dropped on the window leaves the recent files alone (Java opens drops "from
-    // temp"); one opened from the chooser is remembered, and the hint is gone for good.
-    open(&mut wb, "(;SZ[19];B[pd])");
-    wb.edit(EditCommand::ClearBoard).unwrap();
-    assert!(hint(&mut wb));
-    let t = wb.begin_open(OpenOrigin::File { path: "/games/a.sgf".into(), source: OpenSource::Chooser });
-    assert!(wb.complete_open(t, Ok((RecordFormat::Sgf, sgf::read("(;SZ[19];B[pd])").unwrap()))));
-    assert!(!hint(&mut wb));
-    wb.edit(EditCommand::ClearBoard).unwrap();
-    assert!(!hint(&mut wb), "someone who opened a record knows the way");
-    drop(wb);
-    let world = World::default();
-    let (mut wb, _) = started(dir.path(), &world);
-    assert!(!hint(&mut wb), "the recent files are remembered across restarts");
 }

@@ -68,56 +68,6 @@ body {
   width: 32px;
   color: var(--ds-text-2);
 }
-/* A game too wide for the bar's free space beside the menus takes a row of its own under them
-   (windowBar.ts): the whole width, centred, on two lines when one is too narrow, never wider than
-   the window; a game that does not fit even two lines ends the second in "…". The menus' row
-   keeps the bar's height and the window buttons at its end; Windows' buttons still fill it to the
-   corner. */
-#menubar[data-title-row] {
-  height: auto;
-  flex-wrap: wrap;
-}
-#menubar[data-title-row] > :not(#windowTitle, .window-buttons) {
-  margin-block: calc((var(--ds-bar-h) - 24px) / 2);
-}
-#menubar[data-title-row] #windowTitle {
-  order: 1;
-  flex: 1 0 100%;
-  justify-content: center;
-  padding: 0 20px 6px;
-  white-space: normal;
-  text-align: center;
-}
-#menubar[data-title-row] .title-game {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  text-wrap: balance;
-  /* Lines break at the spaces, between the names and the result (windowBar.ts keeps a hyphen or
-     an opening bracket from breaking a part); only a name or file wider than the whole row breaks
-     inside itself, Chinese, Japanese and Korean between characters and a word without a break
-     anywhere. */
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-/* A part the row holds on one line, where the engine would break it after an opening bracket
-   (windowBar.ts keepPartsWhole). */
-#menubar[data-title-row] .title-part {
-  white-space: nowrap;
-}
-/* The title row is the window's whole width on macOS too: the clearance for the system's window
-   buttons (the bar's 78 px start, 72 px more than elsewhere) belongs to the menus' row only. */
-:root[data-os="mac"]:not([data-fullscreen]) #menubar[data-title-row] #windowTitle {
-  margin-left: -72px;
-  flex-basis: calc(100% + 72px);
-}
-/* Without the title beside them the menus take the free space's place, so the window buttons
-   after them stay at the row's end. (The space is the menus' margin: menubar.ts counts the
-   other items' margins as taken when it decides how many menus fit.) */
-#menubar[data-title-row] .menu-strip {
-  margin-right: auto;
-}
 
 /* ---- toolbar: two rows of capsules, each row wrapping by capsule. The upper row holds the icon
    groups and the search field, the lower one the game controls, the engine parameters and the
