@@ -771,6 +771,26 @@ fn console_refuses_board_commands_and_resumes_analysis_after_others() {
     assert!(!console.iter().any(|l| l.text.starts_with("info ")));
 }
 
+/// The full GTP trace records what went down the pipe, numbered and with any comment, whatever the
+/// runtime reads from the command; the console shows the command as typed.
+#[test]
+fn the_gtp_trace_records_the_numbered_line_sent_and_the_console_the_command_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    assert!(wb.set_full_trace(true, Some(vec![lizzie_core::diagnostics::TraceScope::EngineGtp])).unwrap());
+    let command = "kata-get-param playoutDoublingAdvantage # c";
+    assert_eq!(wb.send_gtp(command).unwrap(), None);
+    let sent = world.take(id);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0], format!("{} {command}", number(&sent[0])));
+    assert!(wb.set_full_trace(false, None).unwrap());
+    let trace = std::fs::read_to_string(storage(dir.path()).logs_dir.join("engine-trace.log")).unwrap();
+    let outgoing = format!(">> {}", sent[0]);
+    assert!(trace.lines().any(|l| l.ends_with(&outgoing)), "{trace}");
+    assert!(wb.console_since(0).iter().any(|l| l.text == command));
+}
+
 #[test]
 fn komi_change_reaches_the_engine_and_discards_stored_analysis() {
     let dir = tempfile::tempdir().unwrap();

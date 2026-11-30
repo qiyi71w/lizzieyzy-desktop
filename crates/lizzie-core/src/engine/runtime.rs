@@ -2527,8 +2527,8 @@ impl Engines {
         }
         // Whoever sets or reads PDA / WRN or sets the 激进度 side, the answer tells what the engine
         // holds: read the command as KataGo does.
-        let line = gtp_line_as_read(command);
-        let mut words = line.split_whitespace();
+        let as_read = gtp_line_as_read(command);
+        let mut words = as_read.split_whitespace();
         match (words.next(), words.next(), words.next(), words.next()) {
             // KataGo refuses a value it cannot read as a player, except none (or an empty one),
             // which makes it favour the side to move again: no side, so the saved one goes back.
@@ -2538,7 +2538,7 @@ impl Engines {
             // KataGo applies the JSON object's keys as `kata-set-param` would (a string value as
             // is, any other as its JSON text, never a player); malformed JSON gets no `=`.
             (Some("kata-set-params"), Some(_), _, _) => {
-                let json = line.strip_prefix("kata-set-params").unwrap_or_default();
+                let json = as_read.strip_prefix("kata-set-params").unwrap_or_default();
                 if let Ok(serde_json::Value::Object(settings)) = serde_json::from_str(json) {
                     if let Some(value) = settings.get(PDA_SIDE_PARAM) {
                         inst.pda_side_writes.insert(n, value.as_str().and_then(pda_side_value));
