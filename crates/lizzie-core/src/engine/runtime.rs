@@ -12,6 +12,7 @@
 //! most one batch of commands in flight; a newer wish made meanwhile replaces the pending one,
 //! so quick navigation does not queue a command batch per step.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
 use std::path::PathBuf;
@@ -187,6 +188,19 @@ fn pda_side_value(value: &str) -> Option<Stone> {
         "w" | "white" => Some(Stone::White),
         _ => None,
     }
+}
+
+/// `command` as KataGo reads it: `CommandLoop::processSingleCommandLine`, which its GTP loop runs
+/// on every line, trims it, keeps only printable ASCII and tabs, cuts it at the first `#` (a
+/// comment, even inside a JSON string), turns tabs into spaces and trims again.
+fn gtp_line_as_read(command: &str) -> Cow<'_, str> {
+    let command = command.trim();
+    if command.bytes().all(|b| (b' '..=b'~').contains(&b) && b != b'#') {
+        return Cow::Borrowed(command);
+    }
+    let kept: String = command.chars().filter(|&c| matches!(c, ' '..='~' | '\t')).collect();
+    let line = kept.split('#').next().unwrap_or_default().replace('\t', " ");
+    Cow::Owned(line.trim().to_string())
 }
 
 /// The values an engine last confirmed for the [`KataParam`]s: an accepted `kata-set-param` or
@@ -2512,8 +2526,9 @@ impl Engines {
             inst.sent.insert(n, (command_name.clone(), Instant::now()));
         }
         // Whoever sets or reads PDA / WRN or sets the 激进度 side, the answer tells what the engine
-        // holds.
-        let mut words = command.split_whitespace();
+        // holds: read the command as KataGo does.
+        let line = gtp_line_as_read(command);
+        let mut words = line.split_whitespace();
         match (words.next(), words.next(), words.next(), words.next()) {
             // KataGo refuses a value it cannot read as a player, except none (or an empty one),
             // which makes it favour the side to move again: no side, so the saved one goes back.
@@ -2523,7 +2538,7 @@ impl Engines {
             // KataGo applies the JSON object's keys as `kata-set-param` would (a string value as
             // is, any other as its JSON text, never a player); malformed JSON gets no `=`.
             (Some("kata-set-params"), Some(_), _, _) => {
-                let json = command.trim_start().strip_prefix("kata-set-params").unwrap_or_default();
+                let json = line.strip_prefix("kata-set-params").unwrap_or_default();
                 if let Ok(serde_json::Value::Object(settings)) = serde_json::from_str(json) {
                     if let Some(value) = settings.get(PDA_SIDE_PARAM) {
                         inst.pda_side_writes.insert(n, value.as_str().and_then(pda_side_value));

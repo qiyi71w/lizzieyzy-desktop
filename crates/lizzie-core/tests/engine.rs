@@ -2900,6 +2900,36 @@ fn a_reused_katago_gets_the_saved_side_back_after_a_console_bulk_write() {
     assert!(side_sets(&sent).is_empty(), "{sent:?}");
 }
 
+/// KataGo drops a GTP comment (`#` onwards) before it reads a line, so a commented console side
+/// write it accepted changed the side all the same: switched back, the reused KataGo gets the saved
+/// side again before it analyses.
+fn the_saved_side_comes_back_after_the_console_sent(command: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![profile("A", "/opt/a-katago"), profile("B", "/opt/b-katago")], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let a = instance_of(&world, "/opt/a-katago");
+    let mut pa = engine_params("0.5", "0");
+    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "BLACK"));
+    let mut pb = engine_params("0.5", "0");
+    assert_eq!(wb.send_gtp(command).unwrap(), None);
+    answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+    let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
+    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
+    assert_eq!(side_sets(&sent).len(), 1, "{sent:?}");
+}
+
+#[test]
+fn a_reused_katago_gets_the_saved_side_back_after_a_commented_console_bulk_write() {
+    the_saved_side_comes_back_after_the_console_sent(r#"kata-set-params {"playoutDoublingAdvantagePla":"WHITE"} # note"#);
+}
+
+#[test]
+fn a_reused_katago_gets_the_saved_side_back_after_a_commented_console_side_write() {
+    the_saved_side_comes_back_after_the_console_sent("kata-set-param playoutDoublingAdvantagePla WHITE # x");
+}
+
 /// A preloaded KataGo started with the side of its start: taking the seat after the side changed,
 /// it gets the new one before it analyses.
 #[test]
