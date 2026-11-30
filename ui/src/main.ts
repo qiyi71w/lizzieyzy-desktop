@@ -41,6 +41,7 @@ import { bindClickReview, clickReviewReport, pointerAt, reviewScene } from "./di
 import { moveRect, rectPointer } from "./display/moveRect";
 import { paintingKey, paintingOpen, paintingReport } from "./display/painting";
 import { sameAnalysis, sameHistory } from "./workbench/viewEquality";
+import { consoleReport, startConsole } from "./engine/console";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
 import { handleDisplayKey } from "./display/keys";
@@ -1996,6 +1997,8 @@ function uiReport() {
     batch: batchReport(),
     /** 独立棋局控制面板: whether it is shown and its buttons as the window last drew them. */
     controlPanel: controlPanelReport(),
+    /** GTP 控制台: whether it is shown and what its window last reported. */
+    gtpConsole: consoleReport(),
     /** 黑白胜率大字: whether it is open, what it was last sent and how often, and what it drew. */
     bigWinrate: bigWinrateReport(),
     /** 棋力评估 (T25): the dashboard, 详细数据 and HumanSL 40 progress dialogs as shown. */
@@ -2236,7 +2239,9 @@ async function boot() {
   await startOgsKifu();
   await startOnline();
   await getCurrentWindow().show();
-  // Lizzie.java:1029: the control panel shown at the last exit opens over the shown workbench.
+  // Lizzie.java:1020-1029: the GTP console and the control panel shown at the last exit open over
+  // the shown workbench.
+  await startConsole();
   await startControlPanel();
   await startBigWinrate();
   await getCurrentWindow().setFocus();
