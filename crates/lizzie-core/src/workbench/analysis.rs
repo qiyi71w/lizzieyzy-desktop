@@ -1972,7 +1972,7 @@ impl Workbench {
                     }
                     if let Some(result) = matched { self.match_analysis(&result, elapsed); }
                     if owned && !secondary {
-                        self.estimate_fetched((doc, node));
+                        self.estimate_fetched((doc, node), instance);
                     }
                 }
                 _ => {}

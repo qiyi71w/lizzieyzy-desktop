@@ -750,8 +750,11 @@ importing the matching LizzieYzy Next settings.
     output: KataGo restarts its search to report ownership, and that ownership is taken even
     while the stored result has more visits (the candidates stay until the new search passes
     them). When the analysis is paused or stopped by a limit, KataGo searches the position just
-    until the estimate arrives and stops again; the pause or limit stop stays. While a quick
-    analysis or another task holds the engine, the estimate comes once it is given back.
+    until the estimate arrives and stops again; the pause or limit stop stays. The same happens
+    when a hidden estimate is brought onto a board, and until that position's own estimate
+    arrives no other position's is shown in its place. While a quick analysis or another task
+    holds the engine, the estimate comes once it is given back; switching to another engine
+    before it arrives drops that search, and the new engine stays paused.
   - 终局点目 (棋局 menu, `Ctrl+Q`, bottom bar when added): analysis pauses, clicks mark dead
     groups and 不计入 points, the 点目结果 window counts by area or territory (切换规则), 重新计算
     starts over, 确定 writes the result into the game info, and leaving resumes analysis. The
