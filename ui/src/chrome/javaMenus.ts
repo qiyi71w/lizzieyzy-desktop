@@ -1,10 +1,22 @@
-// Java main-window menu bar, in Menu.java add() order: fixed Java
+// The main-window menu bar: the items of Java's Menu.java (fixed Java
 // wimi321/lizzieyzy-next cb53acc55eda42c6c671b5f668cd3b597456bf07, src/main/java/featurecat/lizzie/gui/Menu.java,
-// with 同步 > OGS棋谱 after 腾讯棋谱 as in the newer 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b.
+// with 同步 > OGS棋谱 after 腾讯棋谱 as in the newer 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b), grouped as
+// this product groups them. Each item keeps Java's text, check state and action; the menus they sit
+// in are this product's:
+// - the engine menu holds everything about engines: after Java's engine list, restart and close,
+//   设置's 引擎规则 / 引擎参数, 显示 > 面板's Gtp控制台, 设置's 引擎设置 (Java's 引擎(Alt+X), renamed),
+//   引擎一键设置 and 远程算力, and the 跑谱贡献 menu as its last submenu (shown as 设置 >
+//   显示跑谱贡献菜单 says);
+// - 窗口 (this product's menu, after 显示) holds 显示's 面板, 工具栏, 布局模式, 浮动棋盘模式, the two
+//   custom layouts, 主棋盘/界面位置, 黑白胜率大字 and 重置界面位置, and 主界面设置's 放大小棋盘,
+//   放大胜率图, 显示评论/问题手面板顶部控制条 and 总在最前; 显示 keeps what the board and graphs show,
+//   with 主界面设置's 棋盘下方显示黑白名字 and 记录选点信息到评论中; 主界面设置's two confirmation
+//   switches are in 设置;
+// - 起始局面设置 is in 编辑, after 交替落子; 编辑棋局信息 and 设置棋盘大小 are in 棋局, before 修改AI用时.
 // 显示 > 外观主题 > 外观模式 is this product's own submenu;
-// 显示 > 面板 > 编辑面板布局… is this product's own item (the panel arrangement's edit mode);
-// 显示 > 黑白胜率大字 follows wimi321/lizzieyzy-next 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b
-// (Menu.java:652-655, after 自动播放), with this product's id; 棋局 > 对局参数 follows the same
+// 窗口 > 面板 > 编辑面板布局… is this product's own item (the panel arrangement's edit mode);
+// 黑白胜率大字 follows wimi321/lizzieyzy-next 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b
+// (Menu.java:652-655), with this product's id; 棋局 > 对局参数 follows the same
 // commit (Menu.java:3125, EngineGameParameterControls.addMenuEntry, after 暂停/继续引擎对局),
 // with this product's id;
 // 顶部工具栏 > 自定义内容's 激进度 / 广度 (ToolbarParameterToggles) and 候选点上限
@@ -155,6 +167,539 @@ export const JAVA_MENUS: TopMenu[] = [
   "key": "Menu.viewMenu",
   "items": [
    {
+    "t": "check",
+    "key": "Menu.coordsMenu",
+    "id": "menu.coordsMenu"
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.moveMenu",
+    "id": "menu.moveMenu",
+    "items": [
+     {
+      "t": "check",
+      "key": "Menu.noMoveNum"
+     },
+     {
+      "t": "check",
+      "key": "Menu.lastOneMoveNum"
+     },
+     {
+      "t": "check",
+      "key": "Menu.lastFiveMoveNum"
+     },
+     {
+      "t": "check",
+      "key": "Menu.lastTenMoveNum"
+     },
+     {
+      "t": "check",
+      "key": "Menu.allMoveNum"
+     },
+     {
+      "t": "check",
+      "key": "Menu.anyMoveNum"
+     },
+     {
+      "t": "check",
+      "key": "Menu.moveNumberAlwaysFromOne",
+      "id": "menu.moveNumberAlwaysFromOne"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "check",
+      "key": "Menu.moveNumberInBracnhFromOne",
+      "id": "menu.moveNumberInBranchFromOne"
+     },
+     {
+      "t": "check",
+      "key": "Menu.moveNumberInBracnhFromOneContinue"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showAllMoveNumberInBranch",
+      "id": "menu.showAllMoveNumberInBranch"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showMoveNumberOnVariationPane",
+      "id": "menu.showMoveNumberOnVariationPane"
+     }
+    ]
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.moveRankMenu",
+    "id": "menu.moveRankMenu",
+    "items": [
+     {
+      "t": "check",
+      "key": "Menu.rankMenu.rankNoneMove"
+     },
+     {
+      "t": "check",
+      "key": "Menu.rankMenu.rankLastMove"
+     },
+     {
+      "t": "check",
+      "key": "Menu.rankMenu.lblCustomMove",
+      "when": "javaLooks"
+     },
+     {
+      "t": "check",
+      "key": "Menu.rankMenu.setCustomMoves",
+      "when": "windows",
+      "suffix": "{display.moveRankCustom}"
+     },
+     {
+      "t": "check",
+      "key": "Menu.rankMenu.rankAllMove"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showMoveRankInOrigin"
+     },
+     {
+      "t": "submenu",
+      "key": "Menu.rankMenu.evaluationMode",
+      "items": [
+       {
+        "t": "radio",
+        "key": "Menu.rankMenu.evaluationMode.auto"
+       },
+       {
+        "t": "radio",
+        "key": "Menu.rankMenu.evaluationMode.score"
+       },
+       {
+        "t": "radio",
+        "key": "Menu.rankMenu.evaluationMode.winrate"
+       },
+       {
+        "t": "sep"
+       },
+       {
+        "t": "radio",
+        "key": "Menu.rankMenu.evaluationMode.combined"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.Suggestions",
+    "items": [
+     {
+      "t": "check",
+      "key": "Menu.winrate",
+      "id": "menu.suggestion1"
+     },
+     {
+      "t": "check",
+      "key": "Menu.visits",
+      "id": "menu.suggestion2"
+     },
+     {
+      "t": "check",
+      "key": "Menu.scoreLead",
+      "id": "menu.suggestion3"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showScoreAsDiff",
+      "id": "menu.showScoreAsDiff"
+     },
+     {
+      "t": "item",
+      "key": "Menu.customInfoOrdr",
+      "id": "menu.customInfoOrdr"
+     },
+     {
+      "t": "check",
+      "key": "Menu.setCandidatesDelay",
+      "id": "menu.setCandidatesDelay"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showSuggestionOrder",
+      "id": "menu.showSuggestionOrder"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showMaxValueReverse",
+      "id": "menu.showMaxValueReverse"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showWhiteSuggestWhite",
+      "id": "menu.showWhiteSuggestWhite"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "check",
+      "key": "Menu.alwaysShowBlackWinrate",
+      "id": "settings.black-winrate"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showVariationOnMouse",
+      "id": "menu.showVariationOnMouse"
+     },
+     {
+      "t": "check",
+      "key": "Menu.noRefreshOnMouse",
+      "id": "menu.noRefreshOnMouse"
+     },
+     {
+      "t": "item",
+      "key": "Menu.setReplayInterval",
+      "id": "menu.setReplayInterval"
+     }
+    ]
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.nextMoveHint",
+    "id": "menu.nextMoveHint",
+    "items": [
+     {
+      "t": "check",
+      "key": "Menu.nextMoveHintNone"
+     },
+     {
+      "t": "check",
+      "key": "Menu.nextMoveHintSimple"
+     },
+     {
+      "t": "check",
+      "key": "Menu.nextMoveHintInformation"
+     },
+     {
+      "t": "item",
+      "key": "Menu.minPlayoutsForNextMove",
+      "id": "menu.minPlayoutsForNextMove",
+      "suffix": "{display.nextMoveMinPlayouts})"
+     }
+    ]
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.kataSettings",
+    "items": [
+     {
+      "t": "submenu",
+      "key": "Menu.kataScolreLead",
+      "id": "menu.kataScolreLead",
+      "items": [
+       {
+        "t": "check",
+        "key": "Menu.leadWithKomi"
+       },
+       {
+        "t": "check",
+        "key": "Menu.leadJustScore"
+       }
+      ]
+     },
+     {
+      "t": "submenu",
+      "key": "Menu.kataEstimate",
+      "id": "menu.kataEstimate",
+      "items": [
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateClose",
+        "id": "kataEstimate.Close"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateCloseView",
+        "id": "kataEstimate.Hide"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateOnMainBoard",
+        "id": "kataEstimate.Main"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateOnSubBoard",
+        "id": "kataEstimate.Sub"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateOnBothBoard",
+        "id": "kataEstimate.Both"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateSaveState",
+        "id": "menu.kataEstimateSaveState"
+       },
+       {
+        "t": "sep"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateByTransparentSmall",
+        "id": "menu.kataEstimateByTransparentSmall"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateByTransparent",
+        "id": "kataEstimate.Transparent"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateByTransparentNotOnLive",
+        "id": "kataEstimate.TransparentNotOnLive"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateByBigSquare",
+        "id": "kataEstimate.BigBelow"
+       },
+       {
+        "t": "check",
+        "key": "Menu.kataEstimateBySize",
+        "id": "kataEstimate.BySize"
+       },
+       {
+        "t": "submenu",
+        "key": "Menu.kataEstimateInPureNet",
+        "id": "menu.kataEstimateInPureNet",
+        "items": [
+         {
+          "t": "check",
+          "key": "Menu.kataEstimateByTransparentSmall",
+          "id": "pureEstimate.Small"
+         },
+         {
+          "t": "check",
+          "key": "Menu.kataEstimateByTransparent",
+          "id": "pureEstimate.Transparent"
+         },
+         {
+          "t": "check",
+          "key": "Menu.kataEstimateByTransparentNotOnLive",
+          "id": "pureEstimate.TransparentNotOnLive"
+         },
+         {
+          "t": "check",
+          "key": "Menu.kataEstimateByBigSquare",
+          "id": "pureEstimate.BigBelow"
+         },
+         {
+          "t": "check",
+          "key": "Menu.kataEstimateBySize",
+          "id": "pureEstimate.BySize"
+         }
+        ]
+       },
+       {
+        "t": "sep"
+       },
+       {
+        "t": "check",
+        "key": "Menu.useMovesOwnership",
+        "id": "menu.useMovesOwnership"
+       },
+       {
+        "t": "check",
+        "key": "Menu.useKataEstimateShortcut",
+        "id": "menu.useKataEstimateShortcut"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.winrateGraphSettings",
+    "items": [
+     {
+      "t": "submenu",
+      "key": "Menu.showWinRateOrScoreLeadLine",
+      "id": "menu.showWinRateOrScoreLeadLine",
+      "items": [
+       {
+        "t": "check",
+        "key": "Menu.showWinRateOrScoreLeadLine.winrate"
+       },
+       {
+        "t": "check",
+        "key": "Menu.showWinRateOrScoreLeadLine.scoreLead"
+       },
+       {
+        "t": "check",
+        "key": "Menu.showWinRateOrScoreLeadLine.both"
+       }
+      ]
+     },
+     {
+      "t": "check",
+      "key": "Menu.showWinrateGraphFill",
+      "id": "menu.showWinrateGraphFill"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showBlunderBar",
+      "id": "menu.showBlunderBar"
+     },
+     {
+      "t": "check",
+      "key": "Menu.showMouseOverWinrateGraph",
+      "id": "menu.showMouseOverWinrateGraph"
+     },
+     {
+      "t": "item",
+      "key": "Menu.initialMaxScoreLead",
+      "id": "menu.initialMaxScoreLead"
+     }
+    ]
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.subBoardSettings",
+    "items": [
+     {
+      "t": "submenu",
+      "key": "Menu.heatMapSettings",
+      "id": "menu.heatMapSettings",
+      "items": [
+       {
+        "t": "check",
+        "key": "Menu.showHeat"
+       },
+       {
+        "t": "check",
+        "key": "Menu.showHeatAfterCalc"
+       },
+       {
+        "t": "check",
+        "key": "Menu.notShowHeat"
+       }
+      ]
+     },
+     {
+      "t": "check",
+      "key": "Menu.subBoardShowVar",
+      "id": "menu.subBoardShowVar"
+     },
+     {
+      "t": "check",
+      "key": "Menu.subBoardShowRaw"
+     }
+    ]
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "check",
+    "key": "Menu.showNameInBoard",
+    "id": "menu.showNameInBoard"
+   },
+   {
+    "t": "check",
+    "key": "Menu.appendWinrateToComment",
+    "id": "menu.appendWinrateToComment"
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.appearanceTheme",
+    "items": [
+     {
+      "t": "submenu",
+      "key": "Menu.boardStyle",
+      "id": "menu.boardStyleMenu",
+      "items": [
+       {
+        "t": "check",
+        "key": "Menu.boardStyleJapanese"
+       },
+       {
+        "t": "check",
+        "key": "Menu.boardStyleChineseClassic"
+       }
+      ]
+     },
+     {
+      "t": "submenu",
+      "key": "Menu.appearanceMode",
+      "items": [
+       {
+        "t": "check",
+        "key": "Menu.appearanceModeSystem",
+        "id": "menu.appearanceModeSystem"
+       },
+       {
+        "t": "check",
+        "key": "Menu.appearanceModeLight",
+        "id": "menu.appearanceModeLight"
+       },
+       {
+        "t": "check",
+        "key": "Menu.appearanceModeDark",
+        "id": "menu.appearanceModeDark"
+       }
+      ]
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "item",
+      "key": "Menu.setCustomBoardBackground",
+      "id": "menu.setCustomBoard"
+     },
+     {
+      "t": "item",
+      "key": "Menu.clearCustomBoardBackground",
+      "id": "menu.clearCustomBoard"
+     }
+    ]
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "item",
+    "key": "Menu.makeAutoPlay",
+    "id": "menu.makeAutoPlay"
+   }
+  ]
+ },
+ {
+  "key": "Menu.window",
+  "items": [
+   {
     "t": "submenu",
     "key": "Menu.panel",
     "items": [
@@ -213,11 +758,6 @@ export const JAVA_MENUS: TopMenu[] = [
       "t": "check",
       "key": "Menu.statusPanel",
       "id": "menu.statusPanel"
-     },
-     {
-      "t": "check",
-      "key": "Menu.gtpPanel",
-      "id": "menu.gtpPanel"
      },
      {
       "t": "check",
@@ -530,592 +1070,6 @@ export const JAVA_MENUS: TopMenu[] = [
     ]
    },
    {
-    "t": "submenu",
-    "key": "Menu.mainBoardPos",
-    "id": "menu.mainBoardPos",
-    "items": [
-     {
-      "t": "item",
-      "key": "Menu.leftMove"
-     },
-     {
-      "t": "item",
-      "key": "Menu.rightMove"
-     }
-    ]
-   },
-   {
-    "t": "check",
-    "key": "Menu.coordsMenu",
-    "id": "menu.coordsMenu"
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.moveMenu",
-    "id": "menu.moveMenu",
-    "items": [
-     {
-      "t": "check",
-      "key": "Menu.noMoveNum"
-     },
-     {
-      "t": "check",
-      "key": "Menu.lastOneMoveNum"
-     },
-     {
-      "t": "check",
-      "key": "Menu.lastFiveMoveNum"
-     },
-     {
-      "t": "check",
-      "key": "Menu.lastTenMoveNum"
-     },
-     {
-      "t": "check",
-      "key": "Menu.allMoveNum"
-     },
-     {
-      "t": "check",
-      "key": "Menu.anyMoveNum"
-     },
-     {
-      "t": "check",
-      "key": "Menu.moveNumberAlwaysFromOne",
-      "id": "menu.moveNumberAlwaysFromOne"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.moveNumberInBracnhFromOne",
-      "id": "menu.moveNumberInBranchFromOne"
-     },
-     {
-      "t": "check",
-      "key": "Menu.moveNumberInBracnhFromOneContinue"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showAllMoveNumberInBranch",
-      "id": "menu.showAllMoveNumberInBranch"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showMoveNumberOnVariationPane",
-      "id": "menu.showMoveNumberOnVariationPane"
-     }
-    ]
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.moveRankMenu",
-    "id": "menu.moveRankMenu",
-    "items": [
-     {
-      "t": "check",
-      "key": "Menu.rankMenu.rankNoneMove"
-     },
-     {
-      "t": "check",
-      "key": "Menu.rankMenu.rankLastMove"
-     },
-     {
-      "t": "check",
-      "key": "Menu.rankMenu.lblCustomMove",
-      "when": "javaLooks"
-     },
-     {
-      "t": "check",
-      "key": "Menu.rankMenu.setCustomMoves",
-      "when": "windows",
-      "suffix": "{display.moveRankCustom}"
-     },
-     {
-      "t": "check",
-      "key": "Menu.rankMenu.rankAllMove"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showMoveRankInOrigin"
-     },
-     {
-      "t": "submenu",
-      "key": "Menu.rankMenu.evaluationMode",
-      "items": [
-       {
-        "t": "radio",
-        "key": "Menu.rankMenu.evaluationMode.auto"
-       },
-       {
-        "t": "radio",
-        "key": "Menu.rankMenu.evaluationMode.score"
-       },
-       {
-        "t": "radio",
-        "key": "Menu.rankMenu.evaluationMode.winrate"
-       },
-       {
-        "t": "sep"
-       },
-       {
-        "t": "radio",
-        "key": "Menu.rankMenu.evaluationMode.combined"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.Suggestions",
-    "items": [
-     {
-      "t": "check",
-      "key": "Menu.winrate",
-      "id": "menu.suggestion1"
-     },
-     {
-      "t": "check",
-      "key": "Menu.visits",
-      "id": "menu.suggestion2"
-     },
-     {
-      "t": "check",
-      "key": "Menu.scoreLead",
-      "id": "menu.suggestion3"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showScoreAsDiff",
-      "id": "menu.showScoreAsDiff"
-     },
-     {
-      "t": "item",
-      "key": "Menu.customInfoOrdr",
-      "id": "menu.customInfoOrdr"
-     },
-     {
-      "t": "check",
-      "key": "Menu.setCandidatesDelay",
-      "id": "menu.setCandidatesDelay"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showSuggestionOrder",
-      "id": "menu.showSuggestionOrder"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showMaxValueReverse",
-      "id": "menu.showMaxValueReverse"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showWhiteSuggestWhite",
-      "id": "menu.showWhiteSuggestWhite"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.alwaysShowBlackWinrate",
-      "id": "settings.black-winrate"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showVariationOnMouse",
-      "id": "menu.showVariationOnMouse"
-     },
-     {
-      "t": "check",
-      "key": "Menu.noRefreshOnMouse",
-      "id": "menu.noRefreshOnMouse"
-     },
-     {
-      "t": "item",
-      "key": "Menu.setReplayInterval",
-      "id": "menu.setReplayInterval"
-     }
-    ]
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.nextMoveHint",
-    "id": "menu.nextMoveHint",
-    "items": [
-     {
-      "t": "check",
-      "key": "Menu.nextMoveHintNone"
-     },
-     {
-      "t": "check",
-      "key": "Menu.nextMoveHintSimple"
-     },
-     {
-      "t": "check",
-      "key": "Menu.nextMoveHintInformation"
-     },
-     {
-      "t": "item",
-      "key": "Menu.minPlayoutsForNextMove",
-      "id": "menu.minPlayoutsForNextMove",
-      "suffix": "{display.nextMoveMinPlayouts})"
-     }
-    ]
-   },
-   {
-    "t": "item",
-    "key": "Menu.makeAutoPlay",
-    "id": "menu.makeAutoPlay"
-   },
-   {
-    "t": "item",
-    "key": "Menu.bigWinrateWindow",
-    "id": "menu.bigWinrateWindow"
-   },
-   {
-    "t": "item",
-    "key": "Menu.deletePersistFile",
-    "id": "menu.deletePersistFile"
-   },
-   {
-    "t": "sep"
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.appearanceTheme",
-    "items": [
-     {
-      "t": "submenu",
-      "key": "Menu.boardStyle",
-      "id": "menu.boardStyleMenu",
-      "items": [
-       {
-        "t": "check",
-        "key": "Menu.boardStyleJapanese"
-       },
-       {
-        "t": "check",
-        "key": "Menu.boardStyleChineseClassic"
-       }
-      ]
-     },
-     {
-      "t": "submenu",
-      "key": "Menu.appearanceMode",
-      "items": [
-       {
-        "t": "check",
-        "key": "Menu.appearanceModeSystem",
-        "id": "menu.appearanceModeSystem"
-       },
-       {
-        "t": "check",
-        "key": "Menu.appearanceModeLight",
-        "id": "menu.appearanceModeLight"
-       },
-       {
-        "t": "check",
-        "key": "Menu.appearanceModeDark",
-        "id": "menu.appearanceModeDark"
-       }
-      ]
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "item",
-      "key": "Menu.setCustomBoardBackground",
-      "id": "menu.setCustomBoard"
-     },
-     {
-      "t": "item",
-      "key": "Menu.clearCustomBoardBackground",
-      "id": "menu.clearCustomBoard"
-     }
-    ]
-   },
-   {
-    "t": "sep"
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.mainPanelSettings",
-    "items": [
-     {
-      "t": "check",
-      "key": "Menu.largeSubBoard",
-      "id": "menu.largeSubBoard"
-     },
-     {
-      "t": "check",
-      "key": "Menu.largeWinrateGraph",
-      "id": "menu.largeWinrateGraph"
-     },
-     {
-      "t": "check",
-      "key": "Menu.appendWinrateToComment",
-      "id": "menu.appendWinrateToComment"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showNameInBoard",
-      "id": "menu.showNameInBoard"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showCommentConrolPane",
-      "id": "menu.showCommentConrolPane"
-     },
-     {
-      "t": "check",
-      "key": "Menu.alwaysOnTop",
-      "id": "menu.alwaysOnTop"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showNewBoardConfirmDialog",
-      "id": "menu.showNewBoardConfirmDialog"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showReplaceFileConfirmDialog",
-      "id": "menu.showReplaceFileConfirmDialog"
-     }
-    ]
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.winrateGraphSettings",
-    "items": [
-     {
-      "t": "submenu",
-      "key": "Menu.showWinRateOrScoreLeadLine",
-      "id": "menu.showWinRateOrScoreLeadLine",
-      "items": [
-       {
-        "t": "check",
-        "key": "Menu.showWinRateOrScoreLeadLine.winrate"
-       },
-       {
-        "t": "check",
-        "key": "Menu.showWinRateOrScoreLeadLine.scoreLead"
-       },
-       {
-        "t": "check",
-        "key": "Menu.showWinRateOrScoreLeadLine.both"
-       }
-      ]
-     },
-     {
-      "t": "check",
-      "key": "Menu.showWinrateGraphFill",
-      "id": "menu.showWinrateGraphFill"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showBlunderBar",
-      "id": "menu.showBlunderBar"
-     },
-     {
-      "t": "check",
-      "key": "Menu.showMouseOverWinrateGraph",
-      "id": "menu.showMouseOverWinrateGraph"
-     },
-     {
-      "t": "item",
-      "key": "Menu.initialMaxScoreLead",
-      "id": "menu.initialMaxScoreLead"
-     }
-    ]
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.subBoardSettings",
-    "items": [
-     {
-      "t": "submenu",
-      "key": "Menu.heatMapSettings",
-      "id": "menu.heatMapSettings",
-      "items": [
-       {
-        "t": "check",
-        "key": "Menu.showHeat"
-       },
-       {
-        "t": "check",
-        "key": "Menu.showHeatAfterCalc"
-       },
-       {
-        "t": "check",
-        "key": "Menu.notShowHeat"
-       }
-      ]
-     },
-     {
-      "t": "check",
-      "key": "Menu.subBoardShowVar",
-      "id": "menu.subBoardShowVar"
-     },
-     {
-      "t": "check",
-      "key": "Menu.subBoardShowRaw"
-     }
-    ]
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.kataSettings",
-    "items": [
-     {
-      "t": "submenu",
-      "key": "Menu.kataScolreLead",
-      "id": "menu.kataScolreLead",
-      "items": [
-       {
-        "t": "check",
-        "key": "Menu.leadWithKomi"
-       },
-       {
-        "t": "check",
-        "key": "Menu.leadJustScore"
-       }
-      ]
-     },
-     {
-      "t": "submenu",
-      "key": "Menu.kataEstimate",
-      "id": "menu.kataEstimate",
-      "items": [
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateClose",
-        "id": "kataEstimate.Close"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateCloseView",
-        "id": "kataEstimate.Hide"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateOnMainBoard",
-        "id": "kataEstimate.Main"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateOnSubBoard",
-        "id": "kataEstimate.Sub"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateOnBothBoard",
-        "id": "kataEstimate.Both"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateSaveState",
-        "id": "menu.kataEstimateSaveState"
-       },
-       {
-        "t": "sep"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateByTransparentSmall",
-        "id": "menu.kataEstimateByTransparentSmall"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateByTransparent",
-        "id": "kataEstimate.Transparent"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateByTransparentNotOnLive",
-        "id": "kataEstimate.TransparentNotOnLive"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateByBigSquare",
-        "id": "kataEstimate.BigBelow"
-       },
-       {
-        "t": "check",
-        "key": "Menu.kataEstimateBySize",
-        "id": "kataEstimate.BySize"
-       },
-       {
-        "t": "submenu",
-        "key": "Menu.kataEstimateInPureNet",
-        "id": "menu.kataEstimateInPureNet",
-        "items": [
-         {
-          "t": "check",
-          "key": "Menu.kataEstimateByTransparentSmall",
-          "id": "pureEstimate.Small"
-         },
-         {
-          "t": "check",
-          "key": "Menu.kataEstimateByTransparent",
-          "id": "pureEstimate.Transparent"
-         },
-         {
-          "t": "check",
-          "key": "Menu.kataEstimateByTransparentNotOnLive",
-          "id": "pureEstimate.TransparentNotOnLive"
-         },
-         {
-          "t": "check",
-          "key": "Menu.kataEstimateByBigSquare",
-          "id": "pureEstimate.BigBelow"
-         },
-         {
-          "t": "check",
-          "key": "Menu.kataEstimateBySize",
-          "id": "pureEstimate.BySize"
-         }
-        ]
-       },
-       {
-        "t": "sep"
-       },
-       {
-        "t": "check",
-        "key": "Menu.useMovesOwnership",
-        "id": "menu.useMovesOwnership"
-       },
-       {
-        "t": "check",
-        "key": "Menu.useKataEstimateShortcut",
-        "id": "menu.useKataEstimateShortcut"
-       }
-      ]
-     }
-    ]
-   },
-   {
     "t": "sep"
    },
    {
@@ -1176,9 +1130,6 @@ export const JAVA_MENUS: TopMenu[] = [
     ]
    },
    {
-    "t": "sep"
-   },
-   {
     "t": "item",
     "key": "Menu.customLayout",
     "id": "menu.custom-layout-1",
@@ -1189,6 +1140,60 @@ export const JAVA_MENUS: TopMenu[] = [
     "key": "Menu.customLayout",
     "id": "menu.custom-layout-2",
     "suffix": "2{sp}(Alt+9)"
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "check",
+    "key": "Menu.largeSubBoard",
+    "id": "menu.largeSubBoard"
+   },
+   {
+    "t": "check",
+    "key": "Menu.largeWinrateGraph",
+    "id": "menu.largeWinrateGraph"
+   },
+   {
+    "t": "check",
+    "key": "Menu.showCommentConrolPane",
+    "id": "menu.showCommentConrolPane"
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.mainBoardPos",
+    "id": "menu.mainBoardPos",
+    "items": [
+     {
+      "t": "item",
+      "key": "Menu.leftMove"
+     },
+     {
+      "t": "item",
+      "key": "Menu.rightMove"
+     }
+    ]
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "item",
+    "key": "Menu.bigWinrateWindow",
+    "id": "menu.bigWinrateWindow"
+   },
+   {
+    "t": "check",
+    "key": "Menu.alwaysOnTop",
+    "id": "menu.alwaysOnTop"
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "item",
+    "key": "Menu.deletePersistFile",
+    "id": "menu.deletePersistFile"
    }
   ]
  },
@@ -1254,6 +1259,16 @@ export const JAVA_MENUS: TopMenu[] = [
    },
    {
     "t": "item",
+    "key": "Menu.setInfo",
+    "id": "game.komi"
+   },
+   {
+    "t": "item",
+    "key": "Menu.setBoard",
+    "id": "menu.setBoard"
+   },
+   {
+    "t": "item",
     "key": "Menu.setAiTime",
     "id": "menu.setAiTime"
    },
@@ -1302,61 +1317,6 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "item",
     "key": "Menu.playPassMove",
     "id": "menu.playPassMove"
-   },
-   {
-    "t": "submenu",
-    "key": "Menu.startingPositionSetup",
-    "items": [
-     {
-      "t": "check",
-      "key": "Menu.setupModeToggle",
-      "id": "menu.setupModeToggle"
-     },
-     {
-      "t": "radio",
-      "key": "Menu.setupToolBlack",
-      "id": "menu.setupToolBlack"
-     },
-     {
-      "t": "radio",
-      "key": "Menu.setupToolWhite",
-      "id": "menu.setupToolWhite"
-     },
-     {
-      "t": "radio",
-      "key": "Menu.setupToolErase",
-      "id": "menu.setupToolErase"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "item",
-      "key": "Menu.setupClearAll",
-      "id": "menu.setupClearAll"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "item",
-      "key": "Menu.setupBlackToPlay",
-      "id": "menu.setupBlackToPlay"
-     },
-     {
-      "t": "item",
-      "key": "Menu.setupWhiteToPlay",
-      "id": "menu.setupWhiteToPlay"
-     },
-     {
-      "t": "sep"
-     },
-     {
-      "t": "item",
-      "key": "Menu.convertCurrentPositionToStartingPosition",
-      "id": "menu.convertCurrentPosition"
-     }
-    ]
    },
    {
     "t": "item",
@@ -1520,6 +1480,61 @@ export const JAVA_MENUS: TopMenu[] = [
     "id": "menu.alternatelyMoves"
    },
    {
+    "t": "submenu",
+    "key": "Menu.startingPositionSetup",
+    "items": [
+     {
+      "t": "check",
+      "key": "Menu.setupModeToggle",
+      "id": "menu.setupModeToggle"
+     },
+     {
+      "t": "radio",
+      "key": "Menu.setupToolBlack",
+      "id": "menu.setupToolBlack"
+     },
+     {
+      "t": "radio",
+      "key": "Menu.setupToolWhite",
+      "id": "menu.setupToolWhite"
+     },
+     {
+      "t": "radio",
+      "key": "Menu.setupToolErase",
+      "id": "menu.setupToolErase"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "item",
+      "key": "Menu.setupClearAll",
+      "id": "menu.setupClearAll"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "item",
+      "key": "Menu.setupBlackToPlay",
+      "id": "menu.setupBlackToPlay"
+     },
+     {
+      "t": "item",
+      "key": "Menu.setupWhiteToPlay",
+      "id": "menu.setupWhiteToPlay"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "item",
+      "key": "Menu.convertCurrentPositionToStartingPosition",
+      "id": "menu.convertCurrentPosition"
+     }
+    ]
+   },
+   {
     "t": "check",
     "key": "Menu.allowDoubleClick",
     "id": "menu.allowDoubleClick"
@@ -1610,19 +1625,6 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "item",
     "key": "Menu.redoDelete",
     "id": "menu.redoDelete"
-   },
-   {
-    "t": "sep"
-   },
-   {
-    "t": "item",
-    "key": "Menu.setInfo",
-    "id": "game.komi"
-   },
-   {
-    "t": "item",
-    "key": "Menu.setBoard",
-    "id": "menu.setBoard"
    },
    {
     "t": "sep"
@@ -1818,39 +1820,6 @@ export const JAVA_MENUS: TopMenu[] = [
   "items": [
    {
     "t": "item",
-    "key": "Menu.engineConfig",
-    "id": "engine.configuration"
-   },
-   {
-    "t": "item",
-    "key": "Menu.remoteCompute",
-    "id": "engine.remote"
-   },
-   {
-    "t": "item",
-    "key": "Menu.engineRules",
-    "id": "engine.rules"
-   },
-   {
-    "t": "item",
-    "key": "Menu.engineParameters",
-    "id": "engine.parameters"
-   },
-   {
-    "t": "sep"
-   },
-   {
-    "t": "item",
-    "key": "Menu.initSettings",
-    "id": "menu.initSettings"
-   },
-   {
-    "t": "item",
-    "key": "Menu.autoSetup",
-    "id": "engine.setup"
-   },
-   {
-    "t": "item",
     "key": "Menu.comprehensiveSettings",
     "id": "settings.general"
    },
@@ -1858,6 +1827,11 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "item",
     "key": "Menu.theme",
     "id": "menu.theme"
+   },
+   {
+    "t": "item",
+    "key": "Menu.initSettings",
+    "id": "menu.initSettings"
    },
    {
     "t": "sep"
@@ -1935,34 +1909,23 @@ export const JAVA_MENUS: TopMenu[] = [
    },
    {
     "t": "check",
+    "key": "Menu.showNewBoardConfirmDialog",
+    "id": "menu.showNewBoardConfirmDialog"
+   },
+   {
+    "t": "check",
+    "key": "Menu.showReplaceFileConfirmDialog",
+    "id": "menu.showReplaceFileConfirmDialog"
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "check",
     "key": "Menu.showContribute",
     "id": "menu.showContribute"
    }
   ]
- },
- {
-  "key": "Menu.contributeMenu",
-  "items": [
-   {
-    "t": "item",
-    "key": "Menu.kataGoDistributedTraining",
-    "id": "menu.kataGoDistributedTraining",
-    "when": "contribute"
-   },
-   {
-    "t": "item",
-    "key": "Menu.kataGoTrainingSettings",
-    "id": "menu.kataGoTrainingSettings",
-    "when": "contribute"
-   },
-   {
-    "t": "item",
-    "key": "Menu.kataGoOfficialWebsite",
-    "id": "menu.kataGoOfficialWebsite",
-    "when": "contribute"
-   }
-  ],
-  "when": "contribute"
  },
  {
   "key": "Menu.noEngine",
@@ -1998,6 +1961,67 @@ export const JAVA_MENUS: TopMenu[] = [
       "t": "item",
       "key": "Menu.shutdownAllEngine",
       "id": "menu.shutdownAllEngine"
+     }
+    ]
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "item",
+    "key": "Menu.engineRules",
+    "id": "engine.rules"
+   },
+   {
+    "t": "item",
+    "key": "Menu.engineParameters",
+    "id": "engine.parameters"
+   },
+   {
+    "t": "check",
+    "key": "Menu.gtpPanel",
+    "id": "menu.gtpPanel"
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "item",
+    "key": "Menu.engineSettings",
+    "id": "engine.configuration"
+   },
+   {
+    "t": "item",
+    "key": "Menu.autoSetup",
+    "id": "engine.setup"
+   },
+   {
+    "t": "item",
+    "key": "Menu.remoteCompute",
+    "id": "engine.remote"
+   },
+   {
+    "t": "sep"
+   },
+   {
+    "t": "submenu",
+    "key": "Menu.contributeMenu",
+    "when": "contribute",
+    "items": [
+     {
+      "t": "item",
+      "key": "Menu.kataGoDistributedTraining",
+      "id": "menu.kataGoDistributedTraining"
+     },
+     {
+      "t": "item",
+      "key": "Menu.kataGoTrainingSettings",
+      "id": "menu.kataGoTrainingSettings"
+     },
+     {
+      "t": "item",
+      "key": "Menu.kataGoOfficialWebsite",
+      "id": "menu.kataGoOfficialWebsite"
      }
     ]
    }

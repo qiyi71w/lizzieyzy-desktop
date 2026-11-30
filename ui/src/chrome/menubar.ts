@@ -14,7 +14,7 @@ import { paintingOpen } from "../display/painting";
 import { contextMenuOpen } from "../editing/contextMenu";
 import { onAppearanceChange } from "../appearance/state";
 import { activateFirst, bindMenuRows, menuKey, OPEN_SUB, reveal, setActiveRow, subOpeners } from "./menuKeys";
-import { entries, functionPath, menuItemState, topEnabled, topShown, topTitle, type Row } from "./menuModel";
+import { entries, functionPath, menuItemState, topShown, topTitle, type Row } from "./menuModel";
 
 /** 更多菜单: the button at the menu bar's end that holds the menus a narrow window has no room for. */
 registerProduct({
@@ -236,14 +236,10 @@ let barHost: HTMLElement | null = null;
 /** Whether a menu title stands on the bar: shown now and not moved into 更多菜单. */
 const onBar = (top: HTMLElement) => top.style.display !== "none" && !top.classList.contains("overflowed");
 
-/** Whether a menu title can open: the engine menu is disabled while an 引擎对战 batch runs
- *  (Menu.engineMenu.setEnabled(false), SwingEngineGameChrome.java:49-53). */
-const enabledTop = (top: HTMLElement) => top.getAttribute("aria-disabled") !== "true";
-
-/** Left / Right on a menu's outer level: the neighbouring enabled menu on the bar, wrapping,
- *  opened as by a key. */
+/** Left / Right on a menu's outer level: the neighbouring menu on the bar, wrapping, opened as by
+ *  a key. */
 function stepTop(step: 1 | -1): void {
-  const shown = [...tops.values()].filter(({ top }) => onBar(top) && enabledTop(top));
+  const shown = [...tops.values()].filter(({ top }) => onBar(top));
   const at = shown.findIndex(({ top }) => top === openMenu);
   shown[(at + step + shown.length) % shown.length]?.open(true);
 }
@@ -287,7 +283,7 @@ function overflowedMenus(): TopMenu[] {
 }
 
 /** A dropdown of whole menus, a submenu row each, named as the menu's title (an engine menu's is
- *  its engine); a disabled menu's row is disabled. 更多菜单's, and macOS's menu panel. */
+ *  its engine). 更多菜单's, and macOS's menu panel. */
 function menusDropdown(menus: TopMenu[]): HTMLElement {
   const list = dropdown(menus.map((menu): MenuNode => ({ t: "submenu", key: menu.key, items: menu.items })));
   [...list.children].forEach((row, k) => {
@@ -295,9 +291,6 @@ function menusDropdown(menus: TopMenu[]): HTMLElement {
     const text = row.querySelector(".label");
     if (text) text.textContent = name;
     row.setAttribute("aria-label", name);
-    if (topEnabled(menus[k])) return;
-    row.classList.add("disabled");
-    row.setAttribute("aria-disabled", "true");
   });
   return list;
 }
@@ -324,10 +317,10 @@ export function buildMenubar(host: HTMLElement): void {
   document.addEventListener("mousedown", (e) => {
     if (openMenu && !openMenu.contains(e.target as Node)) closeMenus();
   }, true);
-  // Swing's menu keys: F10 opens the first enabled menu on the bar with its first item active (on
-  // macOS the menu panel), or closes the open one; in an open menu or toolbar popup the keys of
-  // menuKey work, Left / Right on a menu's outer level going to the neighbouring enabled menu. Not
-  // over a modal dialog (the bar is inert then), 自由涂鸦 or the board's right-click menu.
+  // Swing's menu keys: F10 opens the first menu on the bar with its first item active (on macOS
+  // the menu panel), or closes the open one; in an open menu or toolbar popup the keys of menuKey
+  // work, Left / Right on a menu's outer level going to the neighbouring menu. Not over a modal
+  // dialog (the bar is inert then), 自由涂鸦 or the board's right-click menu.
   document.addEventListener("keydown", (e) => {
     const f10 = e.key === "F10" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
     const menu = openMenu;
@@ -339,7 +332,7 @@ export function buildMenubar(host: HTMLElement): void {
       if (!f10 || host.closest("[inert]") || paintingOpen() || contextMenuOpen()) return;
       if (os === "mac") openMenuPanel(host, true);
       else {
-        const first = [...tops.values()].find(({ top }) => onBar(top) && enabledTop(top));
+        const first = [...tops.values()].find(({ top }) => onBar(top));
         if (!first) return;
         first.open(true);
       }
@@ -367,10 +360,9 @@ function buildStrip(host: HTMLElement): void {
   strip.toggleAttribute("data-tauri-drag-region", true);
   host.append(strip);
   for (const menu of JAVA_MENUS) {
-    // The secondary engine menu follows the layout mode, the 跑谱贡献 menu 跑谱贡献 设置 >
-    // 显示跑谱贡献菜单 and 快速启动 显示快速启动; they are built and shown or hidden as the view
-    // changes (setVisible).
-    const toggled = menu.when === "doubleEngine" || menu.when === "contribute" || menu.when === "quickLinks";
+    // The secondary engine menu follows the layout mode and 快速启动 显示快速启动; they are built
+    // and shown or hidden as the view changes (setVisible).
+    const toggled = menu.when === "doubleEngine" || menu.when === "quickLinks";
     if (!toggled && !topShown(menu)) continue;
     const top = document.createElement("span");
     top.className = "m";
@@ -383,7 +375,7 @@ function buildStrip(host: HTMLElement): void {
     top.setAttribute("aria-label", top.textContent);
     strip.append(top);
     fitTitle(top);
-    if (menu.when === "contribute" || menu.when === "quickLinks") {
+    if (menu.when === "quickLinks") {
       const update = () => {
         const shown = topShown(menu);
         top.style.display = shown ? "" : "none";
@@ -393,20 +385,12 @@ function buildStrip(host: HTMLElement): void {
     }
     if (menu.key === "Menu.noEngine") {
       const secondary = menu.when === "doubleEngine";
-      let matchShown = false;
       const update = () => {
         if (secondary) {
           const shown = topShown(menu);
           top.style.display = shown ? "" : "none";
           if (!shown && openMenu === top) closeMenus();
         }
-        // Disabled while an 引擎对战 batch runs; open when the batch starts, on the bar or inside
-        // 更多菜单, it closes.
-        const match = !topEnabled(menu);
-        top.classList.toggle("match-off", match);
-        top.setAttribute("aria-disabled", String(match));
-        if (match && !matchShown && (openMenu === top || (openMenu?.dataset.key === OVERFLOW.key && top.classList.contains("overflowed")))) closeMenus();
-        matchShown = match;
         const text = topTitle(menu);
         if (top.firstChild?.textContent === text) return;
         top.setAttribute("aria-label", text);

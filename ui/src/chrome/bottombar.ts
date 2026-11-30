@@ -10,7 +10,7 @@ import { rankMarkLit, toggleCoordinates, toggleMoveNumbers, toggleMoveRank } fro
 import { toggleRawNet } from "../display/state";
 import "../editing/commands";
 import { product, registerProduct, t } from "../i18n";
-import { openAutoSetup } from "../setup/dialog";
+import { openEngineSettings } from "../setup/dialog";
 import { openRemoteCompute } from "../cloud/center";
 import { toggleKataEstimate } from "../analysis/infoCommands";
 import { toggleScore } from "../analysis/scoreDialog";
@@ -212,7 +212,7 @@ const GROUPS: Record<"leftPrimary" | "leftOptional" | "center" | "rightPrimary" 
     { name: "openfile", key: "BottomToolbar.openfile", cap: "file", setting: "openFile", run: () => COMMANDS["files.open"].run() },
     { name: "savefile", key: "BottomToolbar.savefile", cap: "file", setting: "saveFile", run: () => COMMANDS["files.save"].run() },
     { name: "remoteComputeButton", key: "Menu.remoteCompute", cap: "services", run: openRemoteCompute },
-    { name: "downloadWeightButton", key: "BottomToolbar.downloadWeight", cap: "services", run: () => openAutoSetup("weights") },
+    { name: "downloadWeightButton", key: "BottomToolbar.downloadWeight", cap: "services", run: () => openEngineSettings("weights") },
     // toggleShowKataEstimate, shown only for a KataGo engine (BottomToolbar.java:1519-1524, 5192-5196)
     { name: "kataEstimate", key: "BottomToolbar.kataEstimate", cap: "views", setting: "kataEstimate", run: toggleKataEstimate, shown: () => !!state.view?.engine.foreground?.katago, lit: () => state.view?.kata_estimate.state.shown ?? false },
     // activeEngine.toggleHeatmap(false), as H (BottomToolbar.java:1365-1373)

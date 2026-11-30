@@ -311,8 +311,3 @@
   opacity: 0.5;
   pointer-events: none;
 }
-/* Menu.engineMenu.setEnabled(false) during a match. */
-.m.match-off {
-  color: var(--ds-text-off);
-  pointer-events: none;
-}

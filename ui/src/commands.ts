@@ -15,7 +15,7 @@ import { consoleVisible, toggleConsole } from "./engine/console";
 import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
 import { openAnalysisSettings } from "./engine/settings";
-import { openAutoSetup } from "./setup/dialog";
+import { openEngineSettings } from "./setup/dialog";
 import { openRemoteCompute, remoteComputeDisconnect, remoteComputeZhiziPending } from "./cloud/center";
 import "./engine/events";
 import { openContributionSettings } from "./contribution/settings";
@@ -80,9 +80,9 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "menu.clearAllLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "All" }) },
   "menu.clearThisLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "Current" }) },
   "engine.configuration": { run: openMoreEngines },
-  "engine.setup": { run: () => openAutoSetup("overview") },
-  "weights.download": { run: () => openAutoSetup("weights") },
-  "engine.acceleration": { run: () => openAutoSetup("acceleration") },
+  "engine.setup": { run: () => openEngineSettings("overview") },
+  "weights.download": { run: () => openEngineSettings("weights") },
+  "engine.acceleration": { run: () => openEngineSettings("acceleration") },
   "engine.rules": { run: openRules },
   // 设置 > 引擎参数(Alt+D) and the toolbar's 参数 (Menu.java:5355-5363, 6136-6143).
   "engine.parameters": { run: () => void openEngineParameters() },

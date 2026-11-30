@@ -24,6 +24,11 @@
 //! theme) carry that page as their `section`, also edited in place. The 详细工具栏's eleven
 //! entries (`legacy.*` and `toolbar.detailed`) are left out of it, as this product leaves out
 //! that toolbar; the bundles keep Java's whole `FunctionSearch.*` vocabulary.
+//! Paths follow this product's menu bar (`ui/src/chrome/javaMenus.ts`), also edited in place: the
+//! engine menu's items lead through `FunctionSearch.path.engineMenu`, 窗口's through `Menu.window`,
+//! 起始局面设置 is under 编辑 and 编辑棋局信息 / 设置棋盘大小 under 棋局; Java's 引擎(Alt+X) is titled
+//! by this product's `Menu.engineSettings`. Those three keys are in every bundle with the text of
+//! `ui/src/i18n/productStrings.json`.
 //! Resource keys are returned unchanged; presentation and activation belong to the caller.
 use std::cmp::Ordering;
 use std::collections::HashMap;

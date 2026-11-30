@@ -54,7 +54,8 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     }
 }
 
-/// Destinations as the fixed Java `FunctionCatalog` / `ConfigSettingTargets` declare them.
+/// Destinations as the fixed Java `FunctionCatalog` / `ConfigSettingTargets` declare them, under the
+/// menus that now hold their items (the engine menu, 棋局's 编辑棋局信息).
 #[test]
 fn representative_functions_lead_to_their_java_destinations() {
     use FunctionTarget::*;
@@ -63,8 +64,8 @@ fn representative_functions_lead_to_their_java_destinations() {
     }
     let cases: [(&str, FunctionTarget, Option<SettingsSection>, Vec<&str>); 8] = [
         ("weights.download", Window, None,
-            vec!["Menu.settings", "Menu.autoSetup", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
-        ("game.komi", Setting, None, vec!["Menu.edit", "Menu.setInfo", "GameInfoDialog.komi"]),
+            vec!["FunctionSearch.path.engineMenu", "Menu.autoSetup", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
+        ("game.komi", Setting, None, vec!["Menu.game", "Menu.setInfo", "GameInfoDialog.komi"]),
         ("sync.board", Window, None, vec!["Menu.sync", "Menu.readBoard"]),
         ("menu.webBoardToggle", Action, None, vec!["Menu.sync", "Menu.webBoard", "Menu.webBoardStart"]),
         ("files.recent", Navigation, None, vec!["Menu.fileMenu", "Menu.openRecent"]),
@@ -107,7 +108,7 @@ fn disconnecting_zhizi_is_found_as_an_action() {
     let found = browse.iter().find(|m| m.id == id).expect(id);
     assert_eq!(
         (found.target, found.section, found.path.iter().map(String::as_str).collect::<Vec<_>>(), found.title.as_str()),
-        (FunctionTarget::Action, None, vec!["Menu.settings", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
+        (FunctionTarget::Action, None, vec!["FunctionSearch.path.engineMenu", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
     );
     for (query, language) in [
         ("断开智子引擎", Language::ZhCn), ("中斷智子引擎連線", Language::ZhTw), ("Disconnect Zhizi engines", Language::EnUs),
@@ -155,7 +156,7 @@ fn later_top_toolbar_items_lead_to_custom_items() {
     for id in ["menu.showPDAInMenu", "menu.showWRNInMenu", "menu.showSuggestionLimit"] {
         let found = browse.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id}"));
         assert_eq!(found.target, FunctionTarget::Setting, "{id}");
-        assert_eq!(found.path[..4], ["Menu.viewMenu", "Menu.toolbar", "Menu.topToolBar", "Menu.customToolbar"], "{id}");
+        assert_eq!(found.path[..4], ["Menu.window", "Menu.toolbar", "Menu.topToolBar", "Menu.customToolbar"], "{id}");
     }
     for (query, language, id) in [
         ("候选点上限", Language::ZhCn, "menu.showSuggestionLimit"),

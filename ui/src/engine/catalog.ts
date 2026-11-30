@@ -4,7 +4,7 @@ import { run, state } from "../app";
 import type { EngineProfile, EngineStartup } from "../contract/generated";
 import { chooseSave, confirm, formPanel } from "../dialogs";
 import { product, t } from "../i18n";
-import { openAutoSetup } from "../setup/dialog";
+import { openEngineSettings } from "../setup/dialog";
 import { onTuningChange, tuningView } from "../setup/performance";
 import { configureGtp } from "./gtpConfig";
 import { scanEngine } from "./scan";
@@ -96,7 +96,7 @@ export async function openMoreEngines(): Promise<void> {
         if (!(await chooseSave(t("EngineThreadPolicy.settings"), t("EngineThreadPolicy.benchmarkSavePrompt"), t("EngineThreadPolicy.saveAndBenchmark"), t("MoreEngines.cancel"))) || !(await save())) return;
       }
       await dialog.close();
-      await openAutoSetup("performance", { engineId: entry.id });
+      await openEngineSettings("performance", { engineId: entry.id });
     }); benchmarkButton.dataset.key = "engine.performance";
     // 按引擎设置线程: CFG or the benchmark's recommendation; what the choice means under the name.
     const threadSource = radioGroup(cfgLabel, benchmarkLabel);

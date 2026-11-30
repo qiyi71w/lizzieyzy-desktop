@@ -59,16 +59,12 @@
   color: var(--ds-accent-text);
   font-weight: 600;
 }
-/* 远程算力 opens another window: set apart from the pages by a hairline. */
-.setup-nav > .setup-nav-remote {
-  position: relative;
-  margin-top: 13px;
-}
-.setup-nav > .setup-nav-remote::before {
-  content: "";
-  position: absolute;
-  inset: -8px 0 auto;
-  border-top: 1px solid var(--ds-line);
+/* Groups of pages, set apart by a hairline. */
+.setup-nav > .setup-nav-sep {
+  flex: none;
+  height: 1px;
+  margin: 6px 8px;
+  background: var(--ds-line);
 }
 .setup-content {
   flex: 1;
