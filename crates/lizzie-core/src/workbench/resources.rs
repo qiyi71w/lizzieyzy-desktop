@@ -4,9 +4,10 @@ use crate::{
     api::{
         ApiError, OfficialWeightView, ResourceAccelerationView, ResourceCommand, ResourceEngineChoice, ResourceItem,
         ResourceOutcome, ResourcePlanView, ResourceRepairView, ResourceResult, ResourceSetupView, ResourceTaskView,
-        ResourcesView, WeightPresence,
+        ResourcesView, SetupTargetView, WeightPresence,
     },
     engine::{
+        command_line::{named_file, CommandFile},
         diagnosis::HostSystem,
         gtp::split_command,
         profile::{EngineProfile, EngineStartup},
@@ -529,27 +530,27 @@ impl Workbench {
                 .weight_headers
                 .insert(choice.weight.to_string_lossy().into_owned(), name.clone());
         }
-        if let Some(id) = &choice.update_profile_id {
-            if self
-                .config
-                .engine
-                .engines
-                .iter()
-                .find(|p| &p.id == id)
-                .is_some_and(|p| !r::is_managed(p))
+        // 使用此权重 keeps the profile's own program: its version decides the weight's compatibility.
+        if choice.scope == r::SetupScope::Weight {
+            if let Some(p) = choice
+                .update_profile_id
+                .as_ref()
+                .and_then(|id| self.config.engine.engines.iter().find(|p| &p.id == id))
             {
-                choice.update_profile_id = None;
+                choice.engine_version = named_file(&p.command, CommandFile::Program)
+                    .and_then(|program| self.resource_verified_version(&program.path));
             }
         }
         let plan = match r::plan_setup(&self.config.engine.engines, &choice, self.resources.store.root()) {
             Ok(p) => p,
-            Err(_) => return refused("AutoSetup.setupInvalid"),
+            Err(refusal) => return refused(refusal.message_key()),
         };
         self.resources.next += 1;
         let id = self.resources.next;
         let view = ResourcePlanView {
             id,
             replaces_profile_id: plan.replaces_profile_id.clone(),
+            previous_command: plan.previous_command.clone(),
             name: plan.profile.name.clone(),
             command: plan.profile.command.clone(),
             is_default: plan.profile.is_default,
@@ -610,11 +611,13 @@ impl Workbench {
         self.resources.revision += 1;
         self.refresh_tuning();
     }
+    /// Commits plan `id`. `name` names an added profile; blank keeps the plan's default name.
     pub fn apply_resource_setup(
         &mut self,
         id: u64,
         make_default: bool,
         switch_now: bool,
+        name: Option<&str>,
     ) -> Result<ResourceResult, ApiError> {
         if self.resource_task_active() || self.benchmark_running() {
             return Ok(refused("EngineThreadPolicy.benchmarkBusy"));
@@ -622,23 +625,22 @@ impl Workbench {
         let Some(plan) = self.resources.plan.as_ref().filter(|p| p.id == id) else {
             return Ok(refused("AutoSetup.planStale"));
         };
+        // The profiles are as planned, so the updated one is still there and still a target.
         if plan.snapshot != self.config.engine.engines {
             return Ok(refused("AutoSetup.planStale"));
         }
         let mut profile = plan.value.profile.clone();
-        let index = if let Some(target) = &plan.value.replaces_profile_id {
-            let Some(i) = self
-                .config
-                .engine
-                .engines
-                .iter()
-                .position(|p| &p.id == target && r::is_managed(p))
-            else {
-                return Ok(refused("AutoSetup.unmanagedProfile"));
-            };
-            i
-        } else {
-            self.config.engine.engines.len()
+        let index = match &plan.value.replaces_profile_id {
+            Some(target) => match self.config.engine.engines.iter().position(|p| &p.id == target) {
+                Some(i) => i,
+                None => return Ok(refused("AutoSetup.planStale")),
+            },
+            None => {
+                if let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) {
+                    profile.name = name.to_owned();
+                }
+                self.config.engine.engines.len()
+            }
         };
         let updating = index < self.config.engine.engines.len();
         if make_default {
@@ -779,6 +781,19 @@ impl Workbench {
             .iter()
             .map(|m| (m.id.clone(), presence(&v, m.model_name(), Some(&m.sha256))))
             .collect();
+        v.setup_targets = self
+            .config
+            .engine
+            .engines
+            .iter()
+            .filter_map(|p| {
+                r::setup_target(p).map(|kind| SetupTargetView {
+                    profile_id: p.id.clone(),
+                    name: p.name.clone(),
+                    kind,
+                })
+            })
+            .collect();
         v
     }
     /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
@@ -881,6 +896,7 @@ pub fn prepare_resource_setup(
     engine: ResourceEngineChoice,
     weight: String,
     version: Option<String>,
+    scope: r::SetupScope,
 ) -> r::ResourceResult<r::SetupChoice> {
     let executable = PathBuf::from(&engine.executable);
     let config = PathBuf::from(&engine.config);
@@ -907,6 +923,7 @@ pub fn prepare_resource_setup(
         engine_version: version,
         experimental_backend: engine.backend,
         update_profile_id: engine.update_profile_id,
+        scope,
         set_as_default: false,
         switch_now: false,
     })

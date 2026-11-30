@@ -573,20 +573,53 @@
 .setup-plan > strong {
   font-weight: 600;
 }
-.setup-plan label:has(> select) {
+.setup-plan label:has(> :is(select, input[type="text"])) {
   display: grid;
   grid-template-columns: var(--setup-label) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   margin-top: 8px;
 }
-.setup-plan > select {
-  max-width: 100%;
+.setup-plan label > :is(select, input[type="text"]) {
+  width: 100%;
+  min-width: 0;
 }
 .setup-plan label:has(> input[type="checkbox"]) {
   display: flex;
   align-items: center;
   margin-top: 8px;
+}
+/* A command line takes the full width under its name (DESIGN.md Dialogs); the part a plan changes
+   is marked on both lines. */
+.setup-plan-command {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-top: 10px;
+}
+.setup-plan-command > code {
+  padding: 6px 8px;
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-sunken);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: var(--ds-size-s);
+  line-height: 1.5;
+}
+.setup-plan-command mark {
+  border-radius: 2px;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+}
+/* Two long commands can make the dialog taller than a short window (520 x 400 with a large font):
+   the body scrolls between the title and the buttons, which stay in view. It never scrolls
+   sideways (DESIGN.md Dialogs): a select's layout overflow (its longest option) is clipped. */
+.modal-box:has(> .modal-body > .setup-plan) {
+  display: flex;
+  flex-direction: column;
+  max-height: 94vh;
+}
+.modal-box:has(> .modal-body > .setup-plan) > .modal-body {
+  min-height: 0;
+  overflow: hidden auto;
 }
 
 /* ---- the engine start-up notice: a row between the toolbar and the workbench */

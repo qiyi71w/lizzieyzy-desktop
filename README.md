@@ -2454,9 +2454,20 @@ importing the matching LizzieYzy Next settings.
   inference probe); the window's foot reports the install with the check's result, and a package
   that does not start stays installed with the failure on its row. There is no separate 验证
   button. "使用此配置…" checks an installed package first when it has not been checked since it was
-  installed, then shows the exact profile it will add (or update, for a profile this dialog
-  created whose command is unchanged) and saves it only after confirming; profiles you configured
-  yourself are never changed. 英伟达显卡提速组件 is about NVIDIA only: on Windows 检查英伟达整合包
+  installed. It and 使用此权重 (权重管理) open 确认引擎配置, where 应用设置 is the main button
+  (Enter) and 取消 (Esc) changes nothing: choose the weight and either 新增托管引擎配置 or a profile
+  to update. The list holds the profiles this dialog created (by ownership, even after their
+  command was edited) and local KataGo profiles whose command names one `-model`; remote (SSH,
+  远程算力, `ssh …`) engines, other engines and KataGo commands without `-model` are not listed. An
+  update keeps the profile's name and other fields and changes its command only: 使用此权重
+  replaces the `-model` value; 使用此配置… regenerates a managed profile's command and, in a
+  profile you wrote, replaces the program, `-model` and `-config` values, leaving every other
+  argument as written (same quoting rules as 更换…). The next step shows the name and the command
+  before and after, the changed part marked, and saves only after confirming; a value the command
+  does not name exactly once, a path holding both quote kinds, or a Transformer weight for a
+  profile whose KataGo version is not known yet (start that engine once) refuses the change with
+  nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`, the placeholder
+  shown. 英伟达显卡提速组件 is about NVIDIA only: on Windows 检查英伟达整合包
   (CUDA／cuDNN) downloads the missing CUDA 12.8 / cuDNN 9 runtime, and 修复 TensorRT reinstalls the
   CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT 10.9
   runtime, each after confirming (drivers are never installed). Opening the 权重管理 page loads the

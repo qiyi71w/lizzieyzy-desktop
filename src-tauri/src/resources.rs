@@ -441,22 +441,23 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             plan,
             make_default,
             switch_now,
+            name,
         } => {
             let result = shared
                 .workbench
                 .lock()
                 .unwrap()
-                .apply_resource_setup(plan, make_default, switch_now)?;
+                .apply_resource_setup(plan, make_default, switch_now, name.as_deref())?;
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
-        ResourceCommand::PlanSetup { engine, weight } => {
+        ResourceCommand::PlanSetup { engine, weight, scope } => {
             let version = shared
                 .workbench
                 .lock()
                 .unwrap()
                 .resource_verified_version(&engine.executable);
-            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version))
+            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version, scope))
                 .await
                 .map_err(error)?
                 .map_err(error)?;
@@ -564,7 +565,7 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
                 let version = wb.resource_verified_version(&engine.executable);
                 (engine, weight, version)
             };
-            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version))
+            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version, r::SetupScope::Engine))
                 .await
                 .map_err(error)?
                 .map_err(error)?;

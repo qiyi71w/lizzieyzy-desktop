@@ -111,7 +111,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       const presence = r.modelPresence[model.id], weight = presence?.path ?? null, inUse = !!presence?.inUse;
       const incompatible = model.architecture === "transformer" && !supportsTransformer;
       const use = action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? incompatible ? t("AutoSetup.transformerRequires117Short") : t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
-        if (weight && target) await planSetup(target, weight);
+        if (weight && target) await planSetup(target, "Weight", weight);
         else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } });
       }, !inUse && (!weight || setupVerified(target) && !incompatible));
       if (weight && incompatible && !inUse) use.title = t("AutoSetup.transformerRequires117");
@@ -172,7 +172,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       if (!chosen?.item) return;
       if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item });
     }, !!chosen?.item && !chosen.path);
-    const use = action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, chosen.path) : undefined, setupVerified(target) && !!chosen?.path && !chosen.inUse && !blocked);
+    const use = action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, setupVerified(target) && !!chosen?.path && !chosen.inUse && !blocked);
     const importWeight = action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }));
     importWeight.title = t("AutoSetup.importWeightFilter");
     // The selected weight's next step: download it, or use it once it is here.

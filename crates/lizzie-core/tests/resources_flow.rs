@@ -259,9 +259,13 @@ fn mismatched_import_refuses_without_install() {
     assert!(wb.resource_snapshot().inventory.packages.is_empty());
 }
 fn choice(d: &Path, update: Option<String>) -> r::SetupChoice {
+    choice_for(d, "model.bin.gz", update, r::SetupScope::Engine)
+}
+/// A package setup's files under `d` (the program `katago`, `gtp.cfg` and `weight`).
+fn choice_for(d: &Path, weight: &str, update: Option<String>, scope: r::SetupScope) -> r::SetupChoice {
     let exe = d.join("katago");
     let cfg = d.join("gtp.cfg");
-    let weight = d.join("model.bin.gz");
+    let weight = d.join(weight);
     for p in [&exe, &cfg, &weight] {
         std::fs::write(p, b"fixture").unwrap();
     }
@@ -275,6 +279,7 @@ fn choice(d: &Path, update: Option<String>) -> r::SetupChoice {
         engine_version: Some("1.18.2".into()),
         experimental_backend: None,
         update_profile_id: update,
+        scope,
         set_as_default: false,
         switch_now: false,
     }
@@ -286,43 +291,190 @@ fn plan(result: ResourceResult) -> u64 {
         panic!("expected profile plan: {result:?}")
     }
 }
+fn refusal(result: ResourceResult) -> String {
+    match result {
+        ResourceResult::Refused { message_key } => message_key,
+        other => panic!("expected a refusal: {other:?}"),
+    }
+}
+fn profile(wb: &Workbench, id: &str) -> EngineProfile {
+    wb.config().engine.engines.iter().find(|p| p.id == id).unwrap().clone()
+}
 #[test]
-fn plan_apply_adds_managed_and_preserves_unmanaged_command() {
+fn an_added_profile_takes_the_given_name_or_the_default_and_other_engines_are_not_updated() {
     let (d, mut wb) = fixture();
     let original = EngineProfile {
         id: "user".into(),
-        command: "custom gtp".into(),
+        command: "custom gtp -model /w.bin.gz".into(),
         ..Default::default()
     };
     wb.save_engine_settings(vec![original.clone()], EngineStartup::Empty)
         .unwrap();
-    let id = plan(wb.plan_resource_setup(choice(d.path(), Some("user".into()))));
+    assert_eq!(
+        refusal(wb.plan_resource_setup(choice(d.path(), Some("user".into())))),
+        "AutoSetup.setupTargetGone"
+    );
+    let id = plan(wb.plan_resource_setup(choice(d.path(), None)));
     assert_eq!(wb.config().engine.engines.len(), 1);
-    wb.apply_resource_setup(id, true, false).unwrap();
-    assert_eq!(wb.config().engine.engines[0].command, original.command);
+    wb.apply_resource_setup(id, true, false, Some("  ")).unwrap();
+    assert_eq!(wb.config().engine.engines[0], original);
     let added = &wb.config().engine.engines[1];
     assert!(r::is_managed(added));
     assert!(added.is_default);
     assert!(added.thread_policy.as_ref().unwrap().initial_setup);
     assert_eq!(added.name, "KataGo (test model)");
+    let named = plan(wb.plan_resource_setup(choice(d.path(), None)));
+    wb.apply_resource_setup(named, false, false, Some(" My KataGo ")).unwrap();
+    assert_eq!(wb.config().engine.engines[2].name, "My KataGo");
+}
+/// Two managed profiles (the second's weights changed outside the setup, so its command no longer
+/// equals the marker's), a KataGo written by hand, and engines a setup never updates.
+fn targets(d: &Path, wb: &mut Workbench) -> (String, String) {
+    let first = plan(wb.plan_resource_setup(choice_for(d, "first.bin.gz", None, r::SetupScope::Engine)));
+    wb.apply_resource_setup(first, false, false, None).unwrap();
+    let second = plan(wb.plan_resource_setup(choice_for(d, "second.bin.gz", None, r::SetupScope::Engine)));
+    wb.apply_resource_setup(second, false, false, Some("Second")).unwrap();
+    let mut profiles = wb.config().engine.engines.clone();
+    profiles[1].command = profiles[1].command.replace("second.bin.gz", "elsewhere.bin.gz");
+    let hand = format!(
+        r#""{}" gtp -model "{}" -config "{}" -override-config numSearchThreads=2"#,
+        d.join("Kata Go/katago").display(),
+        d.join("My Weights/old b18.bin.gz").display(),
+        d.join("cfg dir/gtp old.cfg").display()
+    );
+    let engine = |id: &str, command: &str| EngineProfile {
+        id: id.into(),
+        name: id.to_uppercase(),
+        command: command.into(),
+        ..Default::default()
+    };
+    profiles.extend([
+        engine("hand", &hand),
+        engine("bare", "katago gtp --model=/w/bare.bin.gz"),
+        engine("noModel", "katago gtp -config /c/gtp.cfg"),
+        engine("ssh", "ssh user@host katago gtp -model /w.bin.gz"),
+        EngineProfile {
+            ssh: Some(Default::default()),
+            ..engine("remote", "katago gtp -model /w.bin.gz")
+        },
+        engine("leela", "leelaz -w /w.bin.gz -g"),
+        engine("other", "python3 engine.py -model /w.bin.gz"),
+    ]);
+    wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
+    let ids = wb.config().engine.engines.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+    (ids[0].clone(), ids[1].clone())
 }
 #[test]
-fn stale_plan_refused_then_edited_managed_target_becomes_addition() {
+fn setup_targets_are_managed_profiles_by_ownership_and_local_katago_naming_its_weights() {
+    let (d, mut wb) = fixture();
+    let (first, second) = targets(d.path(), &mut wb);
+    assert!(!r::is_managed(&profile(&wb, &second)), "the second's command differs from its marker");
+    let listed = wb
+        .resource_snapshot()
+        .setup_targets
+        .into_iter()
+        .map(|t| (t.profile_id, t.kind))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        listed,
+        [
+            (first, r::SetupTargetKind::Managed),
+            (second, r::SetupTargetKind::Managed),
+            ("hand".into(), r::SetupTargetKind::LocalKataGo),
+            ("bare".into(), r::SetupTargetKind::LocalKataGo),
+        ]
+    );
+}
+#[test]
+fn using_a_weight_replaces_only_the_model_value_of_the_chosen_profile() {
+    let (d, mut wb) = fixture();
+    let (first, second) = targets(d.path(), &mut wb);
+    // The generated commands quote every path; a path without spaces is written bare.
+    let new = d.path().join("new.bin.gz").display().to_string();
+    let swapped = |command: &str, old: &str| command.replace(&format!("\"{}\"", d.path().join(old).display()), &new);
+    // The second managed profile: only its -model changes; the first is left alone.
+    let before = wb.config().engine.engines.clone();
+    let old = profile(&wb, &second);
+    let result = wb.plan_resource_setup(choice_for(d.path(), "new.bin.gz", Some(second.clone()), r::SetupScope::Weight));
+    let ResourceResult::Plan { plan: view } = result else { panic!("{result:?}") };
+    assert_eq!(view.previous_command.as_deref(), Some(old.command.as_str()));
+    assert_eq!(view.name, "Second");
+    wb.apply_resource_setup(view.id, false, false, Some("ignored for an update")).unwrap();
+    let updated = profile(&wb, &second);
+    assert_eq!(updated.command, swapped(&old.command, "elsewhere.bin.gz"));
+    assert_eq!(updated.name, "Second");
+    assert_eq!(updated.managed.as_ref().unwrap().weight_path, new);
+    assert!(!r::is_managed(&updated), "an edited command does not regain ownership");
+    assert_eq!(profile(&wb, &first), before[0]);
+    // The first (still owned): its marker follows the new command.
+    let id = plan(wb.plan_resource_setup(choice_for(d.path(), "new.bin.gz", Some(first.clone()), r::SetupScope::Weight)));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    let updated = profile(&wb, &first);
+    assert_eq!(updated.command, swapped(&before[0].command, "first.bin.gz"));
+    assert!(r::is_managed(&updated));
+    // A hand-written KataGo: only -model's value, quoted as the shared syntax quotes it.
+    let spaced = d.path().join("New Weights/new b28.bin.gz");
+    std::fs::create_dir_all(spaced.parent().unwrap()).unwrap();
+    let old = profile(&wb, "hand");
+    let mut c = choice_for(d.path(), "new.bin.gz", Some("hand".into()), r::SetupScope::Weight);
+    c.weight = spaced.clone();
+    let id = plan(wb.plan_resource_setup(c));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    let updated = profile(&wb, "hand");
+    assert_eq!(
+        updated.command,
+        old.command.replace(&d.path().join("My Weights/old b18.bin.gz").display().to_string(), &spaced.display().to_string())
+    );
+    assert_eq!(EngineProfile { command: old.command.clone(), ..updated }, old, "nothing but the command changes");
+}
+#[test]
+fn using_a_package_replaces_program_model_and_config_of_a_hand_written_katago() {
+    let (d, mut wb) = fixture();
+    targets(d.path(), &mut wb);
+    let c = choice_for(d.path(), "new.bin.gz", Some("hand".into()), r::SetupScope::Engine);
+    let expected = format!(
+        "{} gtp -model {} -config {} -override-config numSearchThreads=2",
+        c.executable.display(),
+        c.weight.display(),
+        c.config.display()
+    );
+    let id = plan(wb.plan_resource_setup(c));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    let updated = profile(&wb, "hand");
+    assert_eq!(updated.command, expected);
+    assert_eq!((updated.name.as_str(), updated.managed.is_none()), ("HAND", true));
+    // A value the line does not name once, or cannot hold, refuses the whole change.
+    let before = wb.config().engine.engines.clone();
+    let missing = choice_for(d.path(), "new.bin.gz", Some("bare".into()), r::SetupScope::Engine);
+    assert_eq!(refusal(wb.plan_resource_setup(missing)), "AutoSetup.setupCommandFileMissing");
+    let mut quotes = choice_for(d.path(), "new.bin.gz", Some("hand".into()), r::SetupScope::Weight);
+    quotes.weight = d.path().join("it's \"q\".bin.gz");
+    assert_eq!(refusal(wb.plan_resource_setup(quotes)), "AutoSetup.setupCommandUnquotable");
+    let mut transformer = choice_for(d.path(), "new.bin.gz", Some("hand".into()), r::SetupScope::Weight);
+    transformer.model_name = Some("kata1-tf3-b11c768-s12002M-d6304M".into());
+    assert_eq!(refusal(wb.plan_resource_setup(transformer)), "AutoSetup.setupVersionUnknown");
+    assert_eq!(wb.config().engine.engines, before);
+}
+#[test]
+fn a_stale_plan_is_refused_and_an_edited_managed_profile_is_regenerated() {
     let (d, mut wb) = fixture();
     let first = plan(wb.plan_resource_setup(choice(d.path(), None)));
-    wb.apply_resource_setup(first, false, false).unwrap();
+    wb.apply_resource_setup(first, false, false, None).unwrap();
+    let generated = wb.config().engine.engines[0].command.clone();
     let target = wb.config().engine.engines[0].id.clone();
     let stale = plan(wb.plan_resource_setup(choice(d.path(), Some(target.clone()))));
     let mut profiles = wb.config().engine.engines.clone();
     profiles[0].command = "user edited command".into();
     wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
-    assert!(
-        matches!(wb.apply_resource_setup(stale,false,false).unwrap(),ResourceResult::Refused{message_key} if message_key=="AutoSetup.planStale")
+    assert_eq!(
+        refusal(wb.apply_resource_setup(stale, false, false, None).unwrap()),
+        "AutoSetup.planStale"
     );
     let fresh = plan(wb.plan_resource_setup(choice(d.path(), Some(target))));
-    wb.apply_resource_setup(fresh, false, false).unwrap();
-    assert_eq!(wb.config().engine.engines.len(), 2);
-    assert_eq!(wb.config().engine.engines[0].command, "user edited command");
+    wb.apply_resource_setup(fresh, false, false, None).unwrap();
+    assert_eq!(wb.config().engine.engines.len(), 1);
+    assert_eq!(wb.config().engine.engines[0].command, generated);
+    assert!(r::is_managed(&wb.config().engine.engines[0]));
 }
 #[test]
 fn mutual_busy_and_proxy_validation() {
@@ -387,7 +539,7 @@ fn failed_settings_save_does_not_apply_plan() {
     let id = plan(wb.plan_resource_setup(choice(d.path(), None)));
     let path = wb.storage().config_file.clone();
     std::fs::create_dir_all(&path).unwrap();
-    assert!(wb.apply_resource_setup(id, true, false).is_err());
+    assert!(wb.apply_resource_setup(id, true, false, None).is_err());
     assert!(wb.config().engine.engines.is_empty());
 }
 

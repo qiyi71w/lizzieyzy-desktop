@@ -6,7 +6,7 @@ use lizzie_core::resources::{
     EngineValidation, ExperimentalBackend, InstalledPackage, InstalledWeight, MachineFacts, ManagedProfile,
     MissingDependency, Model, ModelCard, NvidiaGpu, NvidiaQueryStatus, PackageOption, Recommendation,
     RecommendationReason, RemoteWeight, ResourceInventory, ResourceReceipt, ResourceSource, RuntimePackage,
-    RuntimeRequirement, SupportTier, ValidationStatus, WeightCompatibility,
+    RuntimeRequirement, SetupScope, SetupTargetKind, SupportTier, ValidationStatus, WeightCompatibility,
 };
 use lizzie_core::settings::{NetworkSettings, ProxyMode};
 use ts_rs::Config;
@@ -19,7 +19,8 @@ pub fn decls(cfg: &Config) -> Vec<String> {
         InstalledWeight, ResourceInventory, WeightCompatibility, RemoteWeight,
         ValidationStatus, EngineValidation, CudaProbeResult,
         NetworkSettings, ProxyMode,
-        ResourceItem, LocalEngineChoice, ResourceEngineChoice, ResourcePlanView, ResourceTaskView,
-        ResourceOutcome, ResourceSetupView, ResourceAccelerationView, ResourceRepairView, WeightPresence, OfficialWeightView,
+        ResourceItem, LocalEngineChoice, ResourceEngineChoice, SetupScope, ResourcePlanView, ResourceTaskView,
+        ResourceOutcome, ResourceSetupView, SetupTargetKind, SetupTargetView, ResourceAccelerationView, ResourceRepairView,
+        WeightPresence, OfficialWeightView,
         ResourceCommand, ResourceResult, ResourcesView]
 }

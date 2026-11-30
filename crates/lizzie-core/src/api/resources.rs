@@ -118,6 +118,8 @@ pub enum ResourceCommand {
         engine: ResourceEngineChoice,
         /// Installed or explicitly chosen weight path.
         weight: String,
+        /// What an update of an existing profile changes.
+        scope: SetupScope,
     },
     /// Commit the preview if its captured profile snapshot still matches.
     ApplySetup {
@@ -127,6 +129,9 @@ pub enum ResourceCommand {
         make_default: bool,
         /// Start through the normal switch-engine path.
         switch_now: bool,
+        /// An added profile's name; None or blank keeps the plan's default name. An update keeps
+        /// the profile's own name.
+        name: Option<String>,
     },
     /// Load the katagotraining network list (strongest API and networks table) beside any resource
     /// task; nothing new starts while a load runs, and a failure keeps the last list.
@@ -161,9 +166,11 @@ pub enum ResourceCommand {
 pub struct ResourcePlanView {
     /// Opaque workbench plan identity.
     pub id: u64,
-    /// Existing managed profile, or None for addition.
+    /// Profile the plan updates, or None for addition.
     pub replaces_profile_id: Option<String>,
-    /// Name that will be saved.
+    /// The updated profile's command as it is now; None for addition.
+    pub previous_command: Option<String>,
+    /// Name that will be saved (an addition's default when left blank).
     pub name: String,
     /// Exact launch command that will be saved.
     pub command: String,
@@ -249,6 +256,17 @@ pub struct ResourceOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub diagnosis: Option<crate::engine::diagnosis::StartupDiagnosis>,
+}
+/// A profile the setup confirmation can update.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupTargetView {
+    /// Profile identity.
+    pub profile_id: String,
+    /// Profile name.
+    pub name: String,
+    /// Managed, or a local KataGo the user wrote.
+    pub kind: SetupTargetKind,
 }
 /// Foreground/default profile details used by Overview.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
@@ -372,4 +390,6 @@ pub struct ResourcesView {
     pub startup_needs_repair: bool,
     /// Persisted network configuration.
     pub network: NetworkSettings,
+    /// Saved profiles a setup may update, in list order.
+    pub setup_targets: Vec<SetupTargetView>,
 }

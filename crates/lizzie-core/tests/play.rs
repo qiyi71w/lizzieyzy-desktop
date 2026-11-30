@@ -101,8 +101,8 @@ impl Game {
         if let Some(CommandResult::Refused { message_key }) = self.wb.game_gate(&Command::Resource { op: op.clone() }) {
             return ResourceResult::Refused { message_key };
         }
-        let ResourceCommand::ApplySetup { plan, make_default, switch_now } = op else { panic!("{op:?}") };
-        self.wb.apply_resource_setup(plan, make_default, switch_now).unwrap()
+        let ResourceCommand::ApplySetup { plan, make_default, switch_now, name } = op else { panic!("{op:?}") };
+        self.wb.apply_resource_setup(plan, make_default, switch_now, name.as_deref()).unwrap()
     }
 
     /// Answers everything the engine was sent and returns the commands. `genmove` is always held;
@@ -846,6 +846,7 @@ fn setup_choice(d: &std::path::Path, update: Option<String>) -> r::SetupChoice {
         engine_version: Some("1.18.2".into()),
         experimental_backend: None,
         update_profile_id: update,
+        scope: r::SetupScope::Engine,
         set_as_default: false,
         switch_now: false,
     }
@@ -863,7 +864,7 @@ fn a_resource_plan_switched_now_is_refused_during_a_game_and_saved_without_switc
     let mut g = Game::new();
     let dir = g._dir.path().to_path_buf();
     let first = setup_plan(g.wb.plan_resource_setup(setup_choice(&dir, None)));
-    let applied = g.dispatch_resource(ResourceCommand::ApplySetup { plan: first, make_default: true, switch_now: true });
+    let applied = g.dispatch_resource(ResourceCommand::ApplySetup { plan: first, make_default: true, switch_now: true, name: None });
     assert_eq!(applied, ResourceResult::Done);
     g.engine = *g.world.ids().last().unwrap();
     g.serve(&|_| None);
@@ -874,7 +875,7 @@ fn a_resource_plan_switched_now_is_refused_during_a_game_and_saved_without_switc
     let (processes, engines) = (g.world.ids(), g.wb.config().engine.engines.clone());
 
     let update = setup_plan(g.wb.plan_resource_setup(setup_choice(&dir, Some(managed.clone()))));
-    let now = g.dispatch_resource(ResourceCommand::ApplySetup { plan: update, make_default: false, switch_now: true });
+    let now = g.dispatch_resource(ResourceCommand::ApplySetup { plan: update, make_default: false, switch_now: true, name: None });
     assert_eq!(now, ResourceResult::Refused { message_key: "AnalysisSettings.reuseStatus.play_mode".into() });
     g.serve(&|_| None);
     assert_eq!(g.world.ids(), processes, "no engine is started or switched under the game");
@@ -882,7 +883,7 @@ fn a_resource_plan_switched_now_is_refused_during_a_game_and_saved_without_switc
     assert_eq!(g.phase(), Some(GamePhase::Playing));
 
     // Saving the same plan without switching stays available during the game.
-    let later = g.dispatch_resource(ResourceCommand::ApplySetup { plan: update, make_default: false, switch_now: false });
+    let later = g.dispatch_resource(ResourceCommand::ApplySetup { plan: update, make_default: false, switch_now: false, name: None });
     assert_eq!(later, ResourceResult::Done);
     g.serve(&|_| None);
     assert_eq!(g.world.ids(), processes);

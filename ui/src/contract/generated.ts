@@ -4290,17 +4290,23 @@ backend: ExperimentalBackend | null,
  */
 updateProfileId: string | null, };
 
+export type SetupScope = "Weight" | "Engine";
+
 export type ResourcePlanView = { 
 /**
  * Opaque workbench plan identity.
  */
 id: number, 
 /**
- * Existing managed profile, or None for addition.
+ * Profile the plan updates, or None for addition.
  */
 replacesProfileId: string | null, 
 /**
- * Name that will be saved.
+ * The updated profile's command as it is now; None for addition.
+ */
+previousCommand: string | null, 
+/**
+ * Name that will be saved (an addition's default when left blank).
  */
 name: string, 
 /**
@@ -4406,6 +4412,22 @@ managed: boolean,
  * foreground / default / local / downloaded / imported.
  */
 discoverySource: string, };
+
+export type SetupTargetKind = "Managed" | "LocalKataGo";
+
+export type SetupTargetView = { 
+/**
+ * Profile identity.
+ */
+profileId: string, 
+/**
+ * Profile name.
+ */
+name: string, 
+/**
+ * Managed, or a local KataGo the user wrote.
+ */
+kind: SetupTargetKind, };
 
 export type ResourceAccelerationView = { 
 /**
@@ -4515,7 +4537,11 @@ engine: ResourceEngineChoice,
 /**
  * Installed or explicitly chosen weight path.
  */
-weight: string, } | { "type": "ApplySetup", 
+weight: string, 
+/**
+ * What an update of an existing profile changes.
+ */
+scope: SetupScope, } | { "type": "ApplySetup", 
 /**
  * Plan identity.
  */
@@ -4527,7 +4553,12 @@ make_default: boolean,
 /**
  * Start through the normal switch-engine path.
  */
-switch_now: boolean, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "CleanNvidiaCache", 
+switch_now: boolean, 
+/**
+ * An added profile's name; None or blank keeps the plan's default name. An update keeps
+ * the profile's own name.
+ */
+name: string | null, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "CleanNvidiaCache", 
 /**
  * False inspects; true confirms deletion.
  */
@@ -4665,7 +4696,11 @@ startupNeedsRepair: boolean,
 /**
  * Persisted network configuration.
  */
-network: NetworkSettings, };
+network: NetworkSettings, 
+/**
+ * Saved profiles a setup may update, in list order.
+ */
+setupTargets: Array<SetupTargetView>, };
 
 export type ThreadSource = "CFG" | "BENCHMARK";
 

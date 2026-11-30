@@ -1,6 +1,7 @@
 //! Java `BundledKataGoProfile`, `applyEngineProfile`, and experimental command overrides.
 use super::{invalid, ManagedProfile, ResourceResult};
 use crate::engine::{
+    command_line::{local_katago_files, replace_file, CommandFile, ReplaceError},
     profile::{new_profile_id, EngineProfile},
     tuning::ThreadPolicy,
 };
@@ -15,6 +16,63 @@ pub fn is_managed(profile: &EngineProfile) -> bool {
             .managed
             .as_ref()
             .is_some_and(|marker| !marker.command.is_empty() && marker.command == profile.command)
+}
+/// How a setup may update an existing profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub enum SetupTargetKind {
+    /// A profile a setup created (its ownership marker names the package asset), whatever its
+    /// command became since.
+    Managed,
+    /// A KataGo the user wrote that runs on this computer and names one `-model`.
+    LocalKataGo,
+}
+/// Whether a setup may update `profile`: a managed profile by its ownership, or a local KataGo
+/// whose command names its weights; never a remote engine or another program.
+pub fn setup_target(profile: &EngineProfile) -> Option<SetupTargetKind> {
+    if profile.is_remote_managed() {
+        None
+    } else if profile.managed.as_ref().is_some_and(|m| !m.asset_id.is_empty()) {
+        Some(SetupTargetKind::Managed)
+    } else {
+        local_katago_files(profile)?.model.map(|_| SetupTargetKind::LocalKataGo)
+    }
+}
+/// What a setup changes in an existing profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub enum SetupScope {
+    /// 使用此权重: only the weights (`-model`'s value); the rest of the command stays.
+    Weight,
+    /// 使用此配置…: the engine itself. A managed profile gets the package's whole command; a local
+    /// KataGo gets the program, `-model` and `-config` values, its other arguments unchanged.
+    Engine,
+}
+/// Why a setup could not be planned; nothing was changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupRefusal {
+    /// Files that cannot be written into a generated command.
+    Invalid,
+    /// The chosen profile is gone or no longer one a setup may update.
+    NotATarget,
+    /// The command does not name exactly one of the values to replace.
+    CommandFileMissing,
+    /// A path holds both kinds of quote, which a command cannot hold.
+    Unquotable,
+    /// Transformer weights for an engine older than KataGo 1.17.
+    NeedsKataGo117,
+    /// Transformer weights for an engine whose version is not known yet.
+    VersionUnknown,
+}
+impl SetupRefusal {
+    pub fn message_key(self) -> &'static str {
+        match self {
+            Self::Invalid => "AutoSetup.setupInvalid",
+            Self::NotATarget => "AutoSetup.setupTargetGone",
+            Self::CommandFileMissing => "AutoSetup.setupCommandFileMissing",
+            Self::Unquotable => "AutoSetup.setupCommandUnquotable",
+            Self::NeedsKataGo117 => "AutoSetup.transformerRequires117",
+            Self::VersionUnknown => "AutoSetup.setupVersionUnknown",
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
@@ -99,8 +157,10 @@ pub struct SetupChoice {
     /// Version from explicit verification or the already-running engine's identification.
     pub engine_version: Option<String>,
     pub experimental_backend: Option<ExperimentalBackend>,
-    /// None adds a profile. Some(id) must name a still-managed profile.
+    /// None adds a profile; Some(id) names a profile [`setup_target`] accepts.
     pub update_profile_id: Option<String>,
+    /// What an update changes; an addition is always the whole generated command.
+    pub scope: SetupScope,
     pub set_as_default: bool,
     pub switch_now: bool,
 }
@@ -108,56 +168,105 @@ pub struct SetupChoice {
 pub struct SetupPlan {
     pub profile: EngineProfile,
     pub replaces_profile_id: Option<String>,
+    /// The updated profile's command before the change.
+    pub previous_command: Option<String>,
     pub set_as_default: bool,
     pub switch_now: bool,
 }
+/// The name of a profile a setup adds when the user leaves it blank.
+pub fn default_profile_name(model_display_name: &str) -> String {
+    format!("KataGo ({model_display_name})")
+}
 /// Returns one complete profile for the workbench's single writer to commit after confirmation.
-/// The plan never selects or modifies an unmanaged profile, including stale ownership markers.
-pub fn plan_setup(profiles: &[EngineProfile], choice: &SetupChoice, resources_dir: &Path) -> ResourceResult<SetupPlan> {
+/// An update keeps the profile's name and every other field; only its command (and a managed
+/// profile's marker) changes, as [`SetupScope`] says. A value that cannot be replaced refuses the
+/// whole plan.
+pub fn plan_setup(profiles: &[EngineProfile], choice: &SetupChoice, resources_dir: &Path) -> Result<SetupPlan, SetupRefusal> {
     if let Some(name) = &choice.model_name {
         if !super::weight_compatibility(name, choice.engine_version.as_deref()).compatible {
-            return Err(invalid(
-                "Transformer weights require KataGo >= 1.17.0; verify the engine version before applying",
-            ));
+            return Err(if choice.engine_version.is_some() {
+                SetupRefusal::NeedsKataGo117
+            } else {
+                SetupRefusal::VersionUnknown
+            });
         }
     }
-    let mut profile = if let Some(id) = &choice.update_profile_id {
-        let profile = profiles
-            .iter()
-            .find(|p| &p.id == id)
-            .ok_or_else(|| invalid("Selected profile no longer exists"))?;
-        if !is_managed(profile) {
-            return Err(invalid("Selected profile is not managed; nothing changed"));
+    let generated = || {
+        let command = build_gtp_command(
+            &choice.executable,
+            &choice.weight,
+            &choice.config,
+            choice.experimental_backend,
+            resources_dir,
+        )
+        .map_err(|_| SetupRefusal::Invalid)?;
+        let marker = ManagedProfile {
+            command: command.clone(),
+            asset_id: choice.asset_id.clone(),
+            weight_path: choice.weight.to_string_lossy().into_owned(),
+            config_path: choice.config.to_string_lossy().into_owned(),
+        };
+        Ok((command, Some(marker)))
+    };
+    let (mut profile, previous_command) = if let Some(id) = &choice.update_profile_id {
+        let current = profiles.iter().find(|p| &p.id == id).ok_or(SetupRefusal::NotATarget)?;
+        let kind = setup_target(current).ok_or(SetupRefusal::NotATarget)?;
+        let mut profile = current.clone();
+        let weight = choice.weight.to_string_lossy();
+        match (choice.scope, kind) {
+            (SetupScope::Engine, SetupTargetKind::Managed) => (profile.command, profile.managed) = generated()?,
+            (SetupScope::Engine, SetupTargetKind::LocalKataGo) => {
+                profile.command = replaced(
+                    &current.command,
+                    &[
+                        (CommandFile::Program, &choice.executable.to_string_lossy()),
+                        (CommandFile::Model, &weight),
+                        (CommandFile::Config, &choice.config.to_string_lossy()),
+                    ],
+                )?
+            }
+            (SetupScope::Weight, kind) => {
+                profile.command = replaced(&current.command, &[(CommandFile::Model, &weight)])?;
+                if let Some(marker) = profile.managed.as_mut().filter(|_| kind == SetupTargetKind::Managed) {
+                    // Ownership stays with a command the store generated; an edited one does not regain it.
+                    if marker.command == current.command {
+                        marker.command = profile.command.clone();
+                    }
+                    marker.weight_path = weight.into_owned();
+                }
+            }
         }
-        profile.clone()
+        (profile, Some(current.command.clone()))
     } else {
-        EngineProfile {
+        let (command, managed) = generated()?;
+        let profile = EngineProfile {
             id: new_profile_id(profiles),
+            name: default_profile_name(&choice.model_display_name),
+            command,
+            managed,
             thread_policy: Some(ThreadPolicy::initial_setup()),
             ..Default::default()
-        }
+        };
+        (profile, None)
     };
-    profile.name = format!("KataGo ({})", choice.model_display_name);
-    profile.command = build_gtp_command(
-        &choice.executable,
-        &choice.weight,
-        &choice.config,
-        choice.experimental_backend,
-        resources_dir,
-    )?;
-    profile.managed = Some(ManagedProfile {
-        command: profile.command.clone(),
-        asset_id: choice.asset_id.clone(),
-        weight_path: choice.weight.to_string_lossy().into_owned(),
-        config_path: choice.config.to_string_lossy().into_owned(),
-    });
     if choice.set_as_default {
         profile.is_default = true;
     }
     Ok(SetupPlan {
         profile,
         replaces_profile_id: choice.update_profile_id.clone(),
+        previous_command,
         set_as_default: choice.set_as_default,
         switch_now: choice.switch_now,
+    })
+}
+/// `command` with each value replaced in turn (the shared command-line syntax); any value that
+/// cannot be replaced refuses the whole change.
+fn replaced(command: &str, files: &[(CommandFile, &str)]) -> Result<String, SetupRefusal> {
+    files.iter().try_fold(command.to_owned(), |line, (file, path)| {
+        replace_file(&line, *file, path).map_err(|e| match e {
+            ReplaceError::NotFound => SetupRefusal::CommandFileMissing,
+            ReplaceError::Unrepresentable => SetupRefusal::Unquotable,
+        })
     })
 }

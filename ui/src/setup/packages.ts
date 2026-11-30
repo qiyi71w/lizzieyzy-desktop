@@ -262,11 +262,11 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
     const r = resourceView(), target = packageTarget(installed); if (!r || !target) return;
     const weight = r.currentSetup.weight ?? r.chosenWeight ?? r.inventory.weights[0]?.path ?? null;
     if (!weight) { await message(t("AutoSetup.title"), t("AutoSetup.needWeight"), "warning"); return; }
-    if (setupVerified(target)) { await planSetup(target); return; }
+    if (setupVerified(target)) { await planSetup(target, "Engine"); return; }
     const result = await resourceCommand({ type: "Verify", target, weight });
     if (disposed) return;
-    if (result?.type === "Started") { pending = { task: result.task, next: () => planSetup(target) }; complete(); }
-    else if (result?.type === "Verified" && (result.validation.status === "ACTIVE" || result.validation.status === "VALID")) await planSetup(target);
+    if (result?.type === "Started") { pending = { task: result.task, next: () => planSetup(target, "Engine") }; complete(); }
+    else if (result?.type === "Verified" && (result.validation.status === "ACTIVE" || result.validation.status === "VALID")) await planSetup(target, "Engine");
   };
   const reinstall = async (asset: Asset, title: string, backend: ExperimentalBackend | null) => {
     if (setupBusy()) return;

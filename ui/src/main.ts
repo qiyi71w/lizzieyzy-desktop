@@ -1891,6 +1891,9 @@ function uiReport() {
          *  top edge (null without a title or footer row). */
         titleBottom: box.querySelector(".modal-title")?.getBoundingClientRect().bottom ?? null,
         footerTop: box.querySelector(":scope > .ds-footer")?.getBoundingClientRect().top ?? null,
+        /** A message dialog's buttons in their order: which is the main one and which has the focus. */
+        buttons: [...box.querySelectorAll<HTMLButtonElement>(":scope > .modal-buttons > button")]
+          .map((b) => ({ text: b.textContent ?? "", primary: b.classList.contains("primary"), focused: b === document.activeElement })),
       };
     }),
     status: statusView().lines,
@@ -2035,6 +2038,7 @@ function uiReport() {
         checked: el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio") ? el.checked : el.hasAttribute("aria-checked") ? el.getAttribute("aria-checked") === "true" : undefined,
         // A secret field shown as text (显示密码) still reports no value.
         value: (el instanceof HTMLInputElement && (el.type === "text" || el.type === "number") && !("secret" in el.dataset)) || el instanceof HTMLSelectElement ? el.value : undefined,
+        placeholder: (el instanceof HTMLInputElement && el.placeholder) || undefined,
         disabled: el.classList.contains("disabled") || (el instanceof HTMLInputElement && el.disabled) || undefined,
         invalid: el.classList.contains("invalid") || undefined,
         title: el.title || undefined,

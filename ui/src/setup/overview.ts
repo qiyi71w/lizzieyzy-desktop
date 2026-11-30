@@ -54,7 +54,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
     if (r.chosenEngine) {
       const chosen = section(t("AutoSetup.sourceManualSelection"));
       row(chosen, t("AutoSetup.localEngine"), r.chosenEngine.executable); row(chosen, t("AutoSetup.localWeight"), r.chosenWeight ?? t("AutoSetup.notFound"));
-      const useLocal = action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, r.chosenWeight ?? undefined), setupVerified(r.chosenEngine));
+      const useLocal = action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, "Engine", r.chosenWeight ?? undefined), setupVerified(r.chosenEngine));
       if (!healthy && !useLocal.disabled) next = useLocal;
       actions(chosen, useLocal); summary.append(chosen);
     }
