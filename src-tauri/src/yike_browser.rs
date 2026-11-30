@@ -431,11 +431,12 @@ fn pack_bar(app: &AppHandle) {
 
 /// Linux: the frameless window resizes from the page's left, right and bottom edges as from the
 /// window bar's (chrome/windowBar.ts, which the toolbar's page draws): within 5 px of an edge,
-/// from a corner within 16 px of it, the pointer showing the direction; not while maximized.
+/// from a corner within 16 px of it, the pointer showing the direction; not while maximized or
+/// fullscreen, when the page gets those presses.
 /// tauri-runtime-wry gives these edges only to a window's main webview.
 #[cfg(target_os = "linux")]
 fn page_resize_edges(app: &AppHandle) {
-    use gtk::gdk::{Cursor, EventMask, WindowEdge};
+    use gtk::gdk::{Cursor, EventMask, WindowEdge, WindowState};
     use gtk::glib::Propagation;
     use gtk::prelude::*;
 
@@ -444,7 +445,8 @@ fn page_resize_edges(app: &AppHandle) {
     // The edge under the page's point (x, y), when the window resizes from its edges now.
     fn edge(view: &gtk::Widget, (x, y): (f64, f64)) -> Option<(gtk::Window, WindowEdge)> {
         let window = view.toplevel()?.downcast::<gtk::Window>().ok()?;
-        if window.is_decorated() || !window.is_resizable() || window.is_maximized() {
+        let fullscreen = window.window().is_some_and(|w| w.state().contains(WindowState::FULLSCREEN));
+        if window.is_decorated() || !window.is_resizable() || window.is_maximized() || fullscreen {
             return None;
         }
         let (width, height) = (f64::from(view.allocated_width()), f64::from(view.allocated_height()));
