@@ -1017,7 +1017,9 @@ importing the matching LizzieYzy Next settings.
     settings file from before 界面主题 existed starts with 银灰 under Java 经典, 莫兰迪 under Java
     柔和 and 现代 otherwise, so the interface looks as it did. Changing 外观模式 or 界面主题, from
     显示 > 外观主题 or on the page, leaves the theme's file as it is. Every window follows at once
-    and opens on the chosen colours' ground; the native title bars and system dialogs follow
+    and opens on the chosen colours' ground. The windows that draw their own title bar (the main
+    window, 在线棋谱 and the 弈客 web window) show it in the theme's colours on every platform,
+    including Windows 10; the native title bars of the other windows and system dialogs follow
     外观模式 (macOS title bars not yet checked on a Mac).
   - 日式榧木 (`kaya`), 胡桃木 (`walnut`) and 云子 (`yunzi`) are bundled themes of this program,
     not Java's: a pale straight-grained board with matte slate black stones and clam-shell white
@@ -2520,7 +2522,9 @@ importing the matching LizzieYzy Next settings.
     variations and moving the cursor; this client does not. A finished game adds its result to
     the last move's comment.
   - 打开弈客网页版 (on the 弈客直播 tab, or 同步 > 弈客网页版) and 弈客大厅 open a 弈客-only web
-    window with Java's toolbar (后退, address, 加载,
+    window with the program's own title bar like the main window's (drag to move, double-click or
+    the button to maximize, minimize, close; on macOS the system's buttons over the bar) and Java's
+    toolbar under it (后退, address, 加载,
     停止同步). 加载 (or Enter) of a 弈客 room address follows it, and from then on a 弈客 room
     address the page moves to is followed automatically; any other address shows URL 无法识别.
     The 棋盘同步工具 helper's 弈客 signals act on this window as in Java: its start follows the
@@ -2848,8 +2852,8 @@ binary with its output and exits non-zero, like `cargo test --no-fail-fast`.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
-window or menu calls it makes); the main window and 在线棋谱, which draw their own title bars,
-keep `core:default`, and `devtools.json` lets
+window or menu calls it makes); the main window, 在线棋谱 and the 弈客 web window's toolbar, which
+draw their own title bars, keep `core:default`, and `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. A child page that starts calling another `@tauri-apps/api` function (a window method,

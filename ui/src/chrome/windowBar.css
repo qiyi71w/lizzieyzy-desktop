@@ -1,5 +1,23 @@
 /* The window bar's own parts (windowBar.ts), on every window that draws its title bar: the main
-   window's bar (styles.css #menubar) and the 在线棋谱 window's (online/window.css). */
+   window's bar (styles.css #menubar), and .window-bar, the bar of a window without menus (在线棋谱,
+   online/window.css; the 弈客 web window's toolbar, online/bar.css). */
+.window-bar {
+  flex: none;
+  height: var(--ds-bar-h);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  background: var(--ds-chrome);
+}
+/* The system's window buttons sit over the bar's left end, except in full screen. */
+:root[data-os="mac"]:not([data-fullscreen]) .window-bar {
+  padding-left: 78px;
+}
+/* Windows' buttons run to the window's corner. */
+:root[data-os="windows"] .window-bar {
+  padding-right: 0;
+}
 .window-buttons {
   flex: none;
   display: flex;

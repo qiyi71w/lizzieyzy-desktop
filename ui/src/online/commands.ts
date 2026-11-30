@@ -57,12 +57,24 @@ function browserStatus(v: WorkbenchView | null): string {
   return text.trim() ? text : "";
 }
 
+/** The window's title now: the base title, or after a status change the base title and status. */
+let shownTitle = "";
+
+/** Tells the toolbar the interface language and `title`, which its window bar shows and gives the
+ *  system as the window's title. */
+function relayBar(title: string): void {
+  shownTitle = title;
+  const payload: BarPayload = { language: language(), title };
+  void emitTo(BAR_LABEL, BAR_DATA_EVENT, payload);
+}
+
 /** LizzieFrame.bowser(url, title, true): the web window opens (or is reused) at `url` titled
  *  `title` (openURL, BrowserFrame.java:653-669); a later status change extends the title. */
 function openBrowser(url: string, title: string): void {
   baseTitle = title;
   lastBrowserStatus = browserStatus(state.view);
   void invoke("open_yike_browser", { url, title });
+  relayBar(title);
 }
 
 /** BrowserFrame.setSyncStatus (BrowserFrame.java:1072-1084): base title, then "  —  " + status. */
@@ -70,16 +82,14 @@ function browserTitle(v: WorkbenchView): void {
   const status = browserStatus(v);
   if (status === lastBrowserStatus) return;
   lastBrowserStatus = status;
-  if (baseTitle) void invoke("yike_browser_set_title", { title: status ? `${baseTitle}  —  ${status}` : baseTitle });
+  if (baseTitle) relayBar(status ? `${baseTitle}  —  ${status}` : baseTitle);
 }
 
 function barInput(i: BarInput): void {
   switch (i.type) {
-    case "ready": {
-      const payload: BarPayload = { language: language() };
-      void emitTo(BAR_LABEL, BAR_DATA_EVENT, payload);
+    case "ready":
+      relayBar(shownTitle);
       return;
-    }
     case "back":
       void invoke("yike_browser_back");
       return;
