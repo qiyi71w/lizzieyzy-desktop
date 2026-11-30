@@ -10,6 +10,7 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { ArrangeablePanel, BottomToolbar, PanelArrangement, PanelSettings, PanelSizes, WorkbenchPanel, WorkbenchView } from "../contract/generated";
 import { commentEditing } from "../editing/comment";
+import { mainTableLeastWidth } from "../analysis/table";
 import { openAnalysisSettings } from "../engine/settings";
 import { t } from "../i18n";
 import type { ArrangementDivider } from "./arrangement";
@@ -61,6 +62,7 @@ export function layoutRequest(v: WorkbenchView): LayoutRequest {
     leftoverLeftShare: sizes.leftoverLeftShare,
     commentHeightShare: sizes.commentHeightShare,
     variationGraphShare: sizes.variationGraphShare,
+    listLeastWidth: mainTableLeastWidth(),
   };
 }
 

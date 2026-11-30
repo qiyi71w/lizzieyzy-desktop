@@ -1027,19 +1027,102 @@ function suggestionAlpha(percent: number): number {
   return i(MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * Math.max(0, Math.log(percent) / 5 + 1));
 }
 
-/** BoardRenderer.drawString (BoardRenderer.java:4253-4289): the 100-point font scaled to `maxW`,
- *  capped at `maxH`, centred on x; aboveOrBelow 0 centres on y, 1 puts the baseline on y. */
-function jString(g: CanvasRenderingContext2D, s: string, x: number, y: number, family: string, maxH: number, maxW: number, aboveOrBelow = 0, bold = false) {
+/** BoardRenderer.drawString's font (BoardRenderer.java:4253-4289): the 100-point font scaled to
+ *  `maxW`, capped at `maxH`; set on `g`. */
+function fitString(g: CanvasRenderingContext2D, s: string, family: string, maxH: number, maxW: number, bold: boolean) {
   const weight = weightOf(family, bold);
   g.font = `${weight}100px ${family}`;
   const size = Math.min(maxH, Math.round((100 * maxW) / Math.max(1, Math.round(g.measureText(s).width))));
   g.font = `${weight}${Math.max(1, size)}px ${family}`;
   g.textAlign = "left";
   g.textBaseline = "alphabetic";
+}
+
+/** BoardRenderer.drawString: `s` in the fitString font centred on x; aboveOrBelow 0 centres on y,
+ *  1 puts the baseline on y. */
+function jString(g: CanvasRenderingContext2D, s: string, x: number, y: number, family: string, maxH: number, maxW: number, aboveOrBelow = 0, bold = false) {
+  fitString(g, s, family, maxH, maxW, bold);
   const fm = javaMetrics(g);
   const height = fm.ascent - fm.descent;
   const offset = aboveOrBelow === -1 ? i(height / 2) : aboveOrBelow === 1 ? -i(height / 2) : 0;
   g.fillText(s, x - i(Math.round(g.measureText(s).width) / 2), y + i(height / 2) + offset);
+}
+
+/** Where a text's ink is centred, in device pixels from a whole device pixel, when its origin (left,
+ *  alphabetic baseline) is drawn `fx`, `fy` device pixels (each in [0, 1)) past that pixel; by font,
+ *  device pixel ratio, text and fraction: the board repaints its numbers with every analysis update,
+ *  and a text is rasterised again only when one changes. Two entries a number (stoneNumber), so a
+ *  board full of numbers stays inside the limit. */
+const inkCentres = new RecentCache<string, { x: number; y: number }>(2048);
+let inkContext: CanvasRenderingContext2D | null = null;
+
+/** The ink's box as the text rasterises on its own canvas, its edges counted by coverage (an edge
+ *  column or row a quarter covered moves the edge a quarter pixel in), and the box's centre. The
+ *  canvas is a hidden child of the body, so its text takes the page's style as the boards' canvases
+ *  do: a canvas outside the document has none, and on macOS draws glyphs heavier at the top than the
+ *  body's `-webkit-font-smoothing: antialiased`, which put their measured centre too high. */
+function inkCentre(font: string, s: string, dpr: number, fx = 0, fy = 0): { x: number; y: number } {
+  const key = `${dpr}\n${font}\n${s}\n${fx}\n${fy}`;
+  const known = inkCentres.get(key);
+  if (known) return known;
+  if (!inkContext) {
+    const canvas = document.createElement("canvas");
+    canvas.style.display = "none";
+    document.body.append(canvas);
+    inkContext = canvas.getContext("2d", { willReadFrequently: true })!;
+  }
+  const g = inkContext;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.font = font;
+  const em = Math.ceil(g.measureText("0").fontBoundingBoxAscent * dpr) + 2;
+  const [left, base] = [em, 2 * em];
+  const [w, h] = [Math.ceil(g.measureText(s).width * dpr) + 2 * em, 3 * em];
+  if (g.canvas.width < w || g.canvas.height < h) [g.canvas.width, g.canvas.height] = [Math.max(w, g.canvas.width), Math.max(h, g.canvas.height)];
+  g.clearRect(0, 0, w, h);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.font = font;
+  g.textAlign = "left";
+  g.textBaseline = "alphabetic";
+  g.fillStyle = "#000";
+  g.fillText(s, (left + fx) / dpr, (base + fy) / dpr);
+  const alpha = g.getImageData(0, 0, w, h).data;
+  const columns = new Float32Array(w);
+  const rows = new Float32Array(h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const a = alpha[(y * w + x) * 4 + 3] / 255;
+      if (a > columns[x]) columns[x] = a;
+      if (a > rows[y]) rows[y] = a;
+    }
+  const centre = (profile: Float32Array, origin: number) => {
+    const first = profile.findIndex((a) => a > 0.08);
+    const last = profile.findLastIndex((a) => a > 0.08);
+    return first < 0 ? 0 : (first + 1 - profile[first] + last + profile[last]) / 2 - origin;
+  };
+  const found = { x: centre(columns, left), y: centre(rows, base) };
+  inkCentres.set(key, found);
+  return found;
+}
+
+/** A number on the stone at (x, y) (move numbers, a variation's order) in jString's font, its ink
+ *  centred on the stone: the stone's picture or disc is centred half a pixel right of and below
+ *  (x, y) (drawStone, fillCircle), and the digits' own ink is off their font box's centre
+ *  (jString centred the box on whole pixels, which left numbers up to a pixel and a half up and
+ *  left of the stone's centre). The origin that centres the ink usually falls between device
+ *  pixels, and not every platform draws text there: macOS moves it down to the next whole device
+ *  pixel and across to a coarser step. On each axis the text goes at that origin when its ink,
+ *  measured drawn there, lands nearer the centre than at the nearest whole device pixel, else at
+ *  that pixel; what is left is under half a device pixel. */
+function stoneNumber(g: CanvasRenderingContext2D, s: string, x: number, y: number, maxH: number, maxW: number) {
+  fitString(g, s, UI_FONT, maxH, maxW, false);
+  const dpr = g.getTransform().a;
+  const ink = inkCentre(g.font, s, dpr);
+  const [ox, oy] = [(x + 0.5) * dpr - ink.x, (y + 0.5) * dpr - ink.y];
+  const [fx, fy] = [ox - Math.floor(ox), oy - Math.floor(oy)];
+  const landed = inkCentre(g.font, s, dpr, fx, fy);
+  // the origin, or the whole device pixel nearest it when the ink drawn at the origin misses by more
+  const nearer = (o: number, f: number, miss: number) => (Math.abs(miss) <= Math.abs(Math.round(f) - f) ? o : Math.round(o));
+  g.fillText(s, nearer(ox, fx, landed.x - ink.x - fx) / dpr, nearer(oy, fy, landed.y - ink.y - fy) / dpr);
 }
 
 /** drawCoordinate's sizing (jString's) by face, weight, limits and label: the board repaints with
@@ -1285,7 +1368,7 @@ function drawPreviewNumbers(g: CanvasRenderingContext2D, preview: Preview, px: (
     } else g.fillStyle = preview.stones[p] === "Black" ? "#fff" : "#000";
     const wide = !last && n >= 100;
     if (showVisits) jString(g, String(n), x, i(y + sq * 0.12), UI_FONT, r * 1.3, i(r * (wide ? 1.85 : 1.4)));
-    else jString(g, String(n), x, y, UI_FONT, r * 1.4, i(r * (n >= 100 ? 1.85 : 1.4)));
+    else stoneNumber(g, String(n), x, y, r * 1.4, i(r * (n >= 100 ? 1.85 : 1.4)));
     report.moveNumbers.push({ x: p % cols, y: i(p / cols), text: String(n), red: last });
   }
   return hide;
@@ -2094,7 +2177,7 @@ function drawReviewOverlay(g: CanvasRenderingContext2D, s: BoardScene, geo: Boar
       if (!stone) continue;
       const x = X(p % cols), y = Y(i(p / cols));
       g.fillStyle = stone === "Black" ? "#fff" : "#000";
-      jString(g, String(n), x, y, UI_FONT, r * 1.4, i(r * (n >= 100 ? 1.85 : 1.4)));
+      stoneNumber(g, String(n), x, y, r * 1.4, i(r * (n >= 100 ? 1.85 : 1.4)));
       report.moveNumbers.push({ x: p % cols, y: i(p / cols), text: String(n), red: false });
     }
     report.preview = { order: s.preview.order, length: s.preview.length, numbers: numbers.size };
@@ -2193,7 +2276,7 @@ function drawMoveOverlay(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardG
       const x = X(label.point.x), y = Y(label.point.y);
       if (label.last) { g.fillStyle = "#f00"; smallTriangle(g, x, y, r); }
       else g.fillStyle = s.stones[label.point.y * cols + label.point.x] === "Black" ? "#fff" : "#000";
-      jString(g, String(label.number), x, y, UI_FONT, r * 1.4, i(r * (label.number >= 100 ? 1.85 : 1.4)));
+      stoneNumber(g, String(label.number), x, y, r * 1.4, i(r * (label.number >= 100 ? 1.85 : 1.4)));
       report.moveNumbers.push({ x: label.point.x, y: label.point.y, text: String(label.number), red: label.last });
     }
   };
@@ -2392,88 +2475,6 @@ export function fitName(g: CanvasRenderingContext2D, name: string, maxWidth: num
   return shown;
 }
 
-/** What paintEmptyBoardHint drew, in the board canvas's coordinates. */
-export interface EmptyHintReport {
-  text: string;
-  lines: string[];
-  size: number;
-  box: Rect;
-}
-
-const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
-/** The hint's lines for a text, face and room: laid out again only when one of them changes. */
-let hintLayout: { key: string; lines: string[]; size: number } | null = null;
-
-/** `text` broken between words into lines no wider than `room` px in the current font: blanks
- *  at a break are dropped and punctuation stays with the word before it. Null when one word alone
- *  is wider. */
-function wrapWords(g: CanvasRenderingContext2D, text: string, room: number): string[] | null {
-  const lines: string[] = [];
-  let line = "";
-  for (const { segment, isWordLike } of WORDS.segment(text)) {
-    const blank = !segment.trim();
-    if (!line) {
-      if (!blank) line = segment;
-      continue;
-    }
-    // Punctuation and blanks never start a line.
-    if (!isWordLike || g.measureText(line + segment).width <= room) {
-      line += segment;
-      continue;
-    }
-    lines.push(line.trimEnd());
-    line = segment;
-  }
-  if (line.trim()) lines.push(line.trimEnd());
-  return lines.every((l) => g.measureText(l).width <= room) ? lines : null;
-}
-
-/** EmptyBoardHint.paint (Java) on the main board, painted over what paintBoard drew: `text` centred
- *  on the board at Java's max(13, board width / 48) px in the interface face and the board's ink,
- *  on a patch of the board's own paint so the grid does not cross it (as a label mark covers the
- *  grid) instead of Java's dark pill. The patch stays inside the grid, clear of the coordinates:
- *  a longer text breaks between words into at most three lines, shrinking to fit, never under
- *  9 px. Nothing on a board under 200 px (Java). */
-export function paintEmptyBoardHint(g: CanvasRenderingContext2D, geo: BoardGeom, origin: { x: number; y: number }, text: string): EmptyHintReport | null {
-  if (geo.size < 200) return null;
-  const family = panelFont("ui");
-  const grid = geo.size - 2 * geo.margin;
-  const key = `${family}\n${grid}\n${geo.size}\n${text}`;
-  if (hintLayout?.key !== key) {
-    let size = Math.max(13, geo.size / 48);
-    let lines: string[] | null = null;
-    for (; size >= 9; size--) {
-      g.font = `${size}px ${family}`;
-      lines = wrapWords(g, text, grid - 2 * Math.round(Math.round(size * 1.4) * 0.75));
-      if (lines && lines.length <= 3) break;
-    }
-    size = Math.max(9, size);
-    hintLayout = { key, lines: lines ?? [text], size };
-  }
-  const { lines, size } = hintLayout;
-  g.font = `${size}px ${family}`;
-  const lineH = Math.round(size * 1.4);
-  const padX = Math.round(lineH * 0.75);
-  const w = Math.min(grid, Math.ceil(Math.max(...lines.map((l) => measure(g, l).width))) + 2 * padX);
-  const h = lines.length * lineH + Math.round(lineH / 2);
-  const sizeY = geo.sizeY ?? geo.size;
-  const x = Math.round(geo.x - origin.x + (geo.size - w) / 2);
-  const y = Math.round(geo.y - origin.y + (sizeY - h) / 2);
-  g.save();
-  g.beginPath();
-  g.roundRect(x, y, w, h, Math.round(lineH / 4));
-  g.clip();
-  boardFill(g, x, y, w, h);
-  g.restore();
-  g.fillStyle = "#000";
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  lines.forEach((l, k) => g.fillText(l, x + w / 2, y + Math.round(lineH / 4) + k * lineH + lineH / 2));
-  g.textAlign = "left";
-  g.textBaseline = "alphabetic";
-  return { text, lines, size, box: { x, y, w, h } };
-}
-
 // ------------------------------------------------------------------ sub board
 
 /** What the sub board shows (SubBoardRenderer). */
@@ -2653,7 +2654,7 @@ function drawSubNumbers(g: CanvasRenderingContext2D, geo: BoardGeom, ox: number,
   for (const [p, n] of preview.numbers) {
     const red = s.length !== null ? p === preview.last : p === first;
     g.fillStyle = red ? "#f00" : preview.stones[p] === "Black" ? "#fff" : "#000";
-    jString(g, String(n), px(p), py(p), UI_FONT, r * 1.8, r * 1.7);
+    stoneNumber(g, String(n), px(p), py(p), r * 1.8, r * 1.7);
     report.numbers.push({ x: p % s.cols, y: i(p / s.cols), text: String(n), red });
   }
 }
@@ -2835,13 +2836,11 @@ export interface CapturedScene {
   /** AI总评分 of Black / White (core `statistics`), null when none of their moves is evaluated. */
   aiScoreBlack: number | null;
   aiScoreWhite: number | null;
-  /** isSmallCap: 四方图 / 思考模式's captured strip (LizzieFrame.java:9189-9373). */
-  small?: boolean;
 }
 
 /** What paintCaptured drew, in panel coordinates: the rules caption (null when the panel shows
- *  the move number or has no room for the caption), the side to move (null in the small strip or
- *  without room), the engine dot and the boxes beside and below them. */
+ *  the move number or has no room for the caption), the side to move (null without room), the
+ *  engine dot and the boxes beside and below them. */
 export interface CapturedReport {
   width: number;
   height: number;
@@ -2894,15 +2893,14 @@ const MIN_TEXT = 9;
  *  left and White on the right, each a flat stone (the side to move full size, the other smaller,
  *  as Java draws it) with its 提子 beside it and its AI总评分 below; in the middle the engine dot
  *  with the rules caption (else the move number) and the komi under it. The side to move (Java
- *  `InfoPanelText.turn`, not in the small strip) follows the dot: the two go together to the
- *  komi row, at the komi's left, where they fit whole beside Black's AI总评分; the caption and the
- *  komi keep their place and size either way (Java sets the dot and the side to move on a row of
- *  their own under the caption). The small strip of 四方图 / 思考模式 has no capture counts. The
- *  dot shows pondering; stored analysis is independent of it.
+ *  `InfoPanelText.turn`) follows the dot: the two go together to the komi row, at the komi's
+ *  left, where they fit whole beside Black's AI总评分; the caption and the komi keep their place
+ *  and size either way (Java sets the dot and the side to move on a row of their own under the
+ *  caption). The dot shows pondering; stored analysis is independent of it.
  *  Text shrinks to fit, never under MIN_TEXT; a section too short or narrow for that drops rows
- *  instead: first the second row (吻合度, 贴目; the small strip moves 吻合度 beside its stones
- *  while that fits), then the caption (the dot stays), then the 提子 names (each count stays
- *  beside its stone). The side to move never makes the other text smaller, moves or drops it.
+ *  instead: first the second row (吻合度, 贴目), then the caption (the dot stays), then the 提子
+ *  names (each count stays beside its stone). The side to move never makes the other text
+ *  smaller, moves or drops it.
  *  Returns what was drawn; its captionBox is the rules caption's text box as drawn (Java's
  *  matchRulesCaptionHitBox), null when no caption is drawn. */
 export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedScene): CapturedReport | null {
@@ -2914,7 +2912,7 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   const pad = sidePad(w);
   const room = w - 2 * pad;
   const side = (captures: number, score: number | null) => ({
-    top: s.small ? [] : [{ name: nameOf(t("LizzieFrame.captures")), value: String(captures) }],
+    top: [{ name: nameOf(t("LizzieFrame.captures")), value: String(captures) }],
     bottom: score === null ? [] : [{ name: nameOf(t("LizzieFrame.AIscore")), value: score.toFixed(1) }],
   });
   const black = side(s.blackCaptures, s.aiScoreBlack);
@@ -2941,17 +2939,9 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   const bare: [Figure[], Figure[]] = [black.top.map((f) => ({ ...f, name: "" })), white.top.map((f) => ({ ...f, name: "" }))];
   const plans = [
     { twoRows: true, caption: true, top: tops },
-    ...(s.small
-      ? [
-          { twoRows: false, caption: true, top: [black.bottom, white.bottom] as [Figure[], Figure[]] },
-          { twoRows: false, caption: true, top: tops },
-          { twoRows: false, caption: false, top: tops },
-        ]
-      : [
-          { twoRows: false, caption: true, top: tops },
-          { twoRows: false, caption: false, top: tops },
-          { twoRows: false, caption: false, top: bare },
-        ]),
+    { twoRows: false, caption: true, top: tops },
+    { twoRows: false, caption: false, top: tops },
+    { twoRows: false, caption: false, top: bare },
   ];
   /** The space between the two sides and the middle, which does not scale with the text. */
   const FIXED = 2 * 12;
@@ -3007,7 +2997,7 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   // The middle as the dot and the caption lay it out on the first row.
   const start = i(w / 2 - (z.dot + (plan.caption ? 5 * k + captionWidth(z) : 0)) / 2);
   // The side to move with the dot on the komi row, left of the komi, clear of Black's AI总评分.
-  const turn = s.small || !plan.twoRows ? null : t(s.toPlay === "Black" ? "LizzieFrame.info.blackToPlay" : "LizzieFrame.info.whiteToPlay");
+  const turn = !plan.twoRows ? null : t(s.toPlay === "Black" ? "LizzieFrame.info.blackToPlay" : "LizzieFrame.info.whiteToPlay");
   g.font = `${z.body}px ${family}`;
   const turnText = turn ? measure(g, turn).width : 0;
   const scoreW = figuresWidth(g, black.bottom, z.label, z.large, family);
@@ -3368,18 +3358,26 @@ export function paintStatus(g: CanvasRenderingContext2D, r: Rect, lines: string[
   return report;
 }
 
+/** The space between a board of 双引擎模式 and the status boxes under it. */
+const DUAL_STRIP_GAP = 2;
+
+/** The height 双引擎模式's status boxes take under a board, with the space above them: what
+ *  doubleEngineLayout keeps free under the boards. */
+export function dualStripHeight(g: CanvasRenderingContext2D): number {
+  g.font = `${typeScale().body}px ${panelFont("info")}`;
+  const { ascent, descent } = javaMetrics(g);
+  return DUAL_STRIP_GAP + Math.max(i((ascent + descent) * 1.2), 1);
+}
+
 /** LizzieFrame.drawPonderingStateForExtraMode2 (LizzieFrame.java:8324-8354) with fitStatusFont /
- *  truncateStatusText (8405-8430, 8553-8577): one status box of 双引擎模式 at (x, y) of a panel
- *  `panelW` x `panelH`. The font is the panels' Body size (Java's 18 px box reached over the
+ *  truncateStatusText (8405-8430, 8553-8577): one status box of 双引擎模式 right under the board
+ *  whose bottom edge is at `y`, its text starting at `x` and the box ending left of `right` (the
+ *  board's right edge). The font is the panels' Body size (Java's 18 px box reached over the
  *  players' names under a board that fills the panel's height); it shrinks to at most 10 to fit
- *  the width left on its board's side (`split`, where the right board starts), then the text is
- *  cut with "..."; the box is a small rounded patch of the card ground, the text primary and
- *  centred. Returns the text as drawn and its width (0: nothing). Java split at half the panel, so
- *  a window wider than the two boards cut the secondary engine's box (starting at the right board)
- *  down to a few characters. */
-export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: number, y: number, split: number, panelW: number, panelH: number): { text: string; width: number } {
-  const rightEdge = x < split ? split : panelW;
-  const maxWidth = Math.max(1, rightEdge - x - 4);
+ *  that width, then the text is cut with "..."; the box is a small rounded patch of the card
+ *  ground, the text primary and centred. Returns the text as drawn and its width (0: nothing). */
+export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: number, y: number, right: number): { text: string; width: number } {
+  const maxWidth = Math.max(1, right - x - 4);
   // fitStatusFont over createStatusFont (LizzieFrame.java:8405-8448): the theme's font-name first.
   const family = panelFont("info");
   const font = (px: number) => `${px}px ${family}`;
@@ -3401,17 +3399,16 @@ export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: num
   const fontHeight = ascent + descent;
   const width = Math.min(maxWidth, Math.max(stringWidth, 1));
   const height = Math.max(i(fontHeight * 1.2), 1);
-  const drawX = Math.max(0, Math.min(x, panelW - width));
-  const drawY = Math.max(0, Math.min(y, Math.max(0, panelH - height - 4)));
+  const top = y + DUAL_STRIP_GAP;
   const p = stagePalette();
   g.fillStyle = p.panel;
   g.beginPath();
-  g.roundRect(drawX - 4, drawY, width + 8, height, 4);
+  g.roundRect(x - 4, top, width + 8, height, 4);
   g.fill();
   g.fillStyle = p.text;
   g.textAlign = "left";
   g.textBaseline = "alphabetic";
-  g.fillText(shown, drawX + (width - stringWidth) / 2, drawY + i((height - fontHeight) / 2) + ascent);
+  g.fillText(shown, x + (width - stringWidth) / 2, top + i((height - fontHeight) / 2) + ascent);
   return { text: shown, width: stringWidth };
 }
 
@@ -3725,9 +3722,12 @@ export function paintTree(
   // edge) never scrolls sideways: Java's centring would move it by the vertical bar's width with no
   // horizontal bar to move it back, which here would put the first lane under the number column.
   const clampLeft = (v: number) => (maxX <= w ? 0 : Math.max(0, Math.min(i(v), maxX - viewW)));
-  // renderVarTree: the current node centred in each direction; the root keeps the origin.
+  // renderVarTree: the current node centred in each direction; the root keeps the origin. The
+  // view so placed starts 4 px above a row (rows are TREE_YS apart from y = TREE_YS), never through
+  // one: a row cut at the panel's top edge read as covered by the section above it.
   const atRoot = nodes.get(current)!.parent === null;
-  const top = clampTop(scroll ? scroll.top : curY <= viewH / 2 || atRoot ? 0 : curY - viewH / 2);
+  const centred = clampTop(curY <= viewH / 2 || atRoot ? 0 : curY - viewH / 2);
+  const top = scroll ? clampTop(scroll.top) : Math.max(0, centred - ((centred + 4) % TREE_YS));
   const left = clampLeft(scroll ? scroll.left : curX <= viewW / 2 || atRoot ? 0 : curX - viewW / 2);
   // The cut image is maxX wide: nothing beyond it shows.
   const shownW = Math.min(viewW, maxX - left);

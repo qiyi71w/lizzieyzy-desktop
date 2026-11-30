@@ -742,12 +742,6 @@ problems: ProblemListView,
  */
 analysis: NodeAnalysisView | null, 
 /**
- * The main board shows its first-use hint (Java `EmptyBoardHint.shows`): no record was ever
- * opened (the recent files are empty) and the record is a fresh empty board, shown at its
- * root, that no engine has analysed yet.
- */
-empty_board_hint: boolean, 
-/**
  * Move numbers, 落子评价 and 下一手 详细 of the current position, as the display settings
  * choose them.
  */

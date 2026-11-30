@@ -5,7 +5,7 @@
 // Run with `npm test` (Node 22.18 or later runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeFromBest, komiText, lead, lossLevel, players, previousMove, withChange } from "../src/workbench/wording.ts";
+import { changeFromBest, komiText, lead, lossLevel, players, previousMove, titleGame, titleGameText, withChange } from "../src/workbench/wording.ts";
 
 test("the lead names the side ahead, and a lead that rounds to 0.0 is even", () => {
   assert.deepEqual(lead(7.3), { side: "Black", points: "7.3" });
@@ -102,6 +102,55 @@ test("the title writes both players in brackets with the result after them", () 
   assert.equal(players("", "", "", zh), "[黑]  vs [白]");
   assert.equal(players("柯洁", "申真谞", "B+R", zh), "[黑] 柯洁 vs [白] 申真谞 (结果:B+R)");
   assert.equal(players("Ke Jie", "Shin Jinseo", "W+0.5", { black: "B", white: "W", result: "Result:" }), "[B] Ke Jie vs [W] Shin Jinseo (Result:W+0.5)");
+});
+
+test("the window bar's game keeps the players and the result apart from the file, joined as the title writes them", () => {
+  const zh = { black: "黑", white: "白", result: "结果:" };
+  const game = titleGame({ black: "柯洁", white: "申真谞", result: "B+R" }, "2024 名人战 第三局.sgf", zh);
+  assert.deepEqual(game, { players: ["[黑] 柯洁", "vs [白] 申真谞"], result: "(结果:B+R)", file: "2024 名人战 第三局.sgf", fileLeftOut: false });
+  assert.equal(titleGameText(game), "[黑] 柯洁 vs [白] 申真谞 (结果:B+R) — 2024 名人战 第三局.sgf");
+  assert.equal(titleGameText(titleGame({ black: "柯洁", white: "申真谞", result: "" }, "", zh)), "[黑] 柯洁 vs [白] 申真谞");
+  // A missing name leaves its place empty as the system title does.
+  for (const [black, white] of [["柯洁", ""], ["", "申真谞"], ["", ""]]) {
+    assert.equal(titleGameText(titleGame({ black, white, result: "B+R" }, "", zh)), players(black, white, "B+R", zh));
+  }
+  // A record without game information shows its file alone.
+  assert.equal(titleGameText(titleGame(null, "名局.sgf", zh)), "名局.sgf");
+});
+
+test("a file named after both players and a number (野狐's form) is left out of the window bar's game", () => {
+  const zh = { black: "黑", white: "白", result: "结果:" };
+  const fox = titleGame({ black: "星河棋手88", white: "晚风の白子", result: "W+R" }, "[星河棋手88]vs[晚风の白子]1700000000000000001.sgf", zh);
+  assert.deepEqual(fox, { players: ["[黑] 星河棋手88", "vs [白] 晚风の白子"], result: "(结果:W+R)", file: "", fileLeftOut: true });
+  assert.equal(titleGameText(fox), "[黑] 星河棋手88 vs [白] 晚风の白子 (结果:W+R)");
+  // Case, full-width letters and other separators and numbers repeat the players as well.
+  assert.equal(titleGame({ black: "Alpha", white: "Beta", result: "" }, "ALPHA VS ｂｅｔａ 2024-05-01 (2).SGF", zh).fileLeftOut, true);
+  assert.equal(titleGame({ black: "Alpha", white: "Beta", result: "" }, "alpha-beta.sgf", zh).fileLeftOut, true);
+  // A name inside the other is not cut out of the longer one first.
+  assert.equal(titleGame({ black: "Lee", white: "Kim Lee", result: "" }, "Lee vs Kim Lee.sgf", zh).fileLeftOut, true);
+  assert.equal(titleGame({ black: "Lee", white: "Kim Lee", result: "" }, "Lee vs Kim Lee 2024.sgf", zh).fileLeftOut, true);
+  // Players of the same name are both named in the file.
+  assert.equal(titleGame({ black: "Lee", white: "Lee", result: "" }, "Lee vs Lee.sgf", zh).fileLeftOut, true);
+  // A name inside the other is found where it follows the other, even when a number runs on.
+  assert.equal(titleGame({ black: "Lee2", white: "Lee", result: "" }, "Lee2vsLee2024.sgf", zh).fileLeftOut, true);
+  assert.equal(titleGame({ black: "Lee2", white: "Lee", result: "" }, "Lee2 vs Lee 2024.sgf", zh).fileLeftOut, true);
+  assert.equal(titleGame({ black: "AB", white: "A", result: "" }, "ABvsA1.sgf", zh).fileLeftOut, true);
+});
+
+test("a file that adds words to the players, or names only one of them, stays in the window bar's game", () => {
+  const zh = { black: "黑", white: "白", result: "结果:" };
+  assert.equal(titleGame({ black: "柯洁", white: "申真谞", result: "" }, "柯洁vs申真谞 LG杯决赛.sgf", zh).file, "柯洁vs申真谞 LG杯决赛.sgf");
+  assert.equal(titleGame({ black: "柯洁", white: "申真谞", result: "" }, "柯洁 第一局.sgf", zh).fileLeftOut, false);
+  assert.equal(titleGame({ black: "柯洁", white: "申真谞", result: "" }, "柯洁 123.sgf", zh).fileLeftOut, false);
+  // Without both names nothing is repeated.
+  assert.equal(titleGame({ black: "柯洁", white: "", result: "" }, "柯洁.sgf", zh).fileLeftOut, false);
+  assert.equal(titleGame({ black: "", white: "", result: "" }, "123.sgf", zh).fileLeftOut, false);
+  // A name inside the other names one player when the file holds it only within the other.
+  const lees = { black: "Lee", white: "Kim Lee", result: "" };
+  assert.equal(titleGame(lees, "Kim Lee 2024.sgf", zh).file, "Kim Lee 2024.sgf");
+  assert.equal(titleGame(lees, "Kim Lee 2025.sgf", zh).fileLeftOut, false);
+  assert.equal(titleGame({ black: "Lee", white: "Lee", result: "" }, "Lee 2024.sgf", zh).fileLeftOut, false);
+  assert.equal(titleGame({ black: "Lee2", white: "Lee", result: "" }, "Lee2 2024.sgf", zh).file, "Lee2 2024.sgf");
 });
 
 test("the game panel's komi drops trailing zeros", () => {
