@@ -617,9 +617,9 @@ importing the matching LizzieYzy Next settings.
     parameters and every ordinary KataGo gets it first when it starts, so it also decides which
     side KataGo's own moves favour in a 人机对弈 game. An engine kept running (快速切换引擎, 预加载)
     that takes the seat again gets the current side before it analyses when it holds another,
-    including a side set from the GTP console that the engine accepted.
-    KataGo cannot return to the side-to-move behaviour until it restarts, which is why the side
-    is always set. A `KataGoPda` engine and an engine started for an engine match never get it.
+    including after a GTP console write the engine accepted: another side, or an empty value (or
+    none), which returns KataGo to favouring the side to move. The program always sends ordinary
+    KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
     While the 激进度 is unavailable (GMA, an engine match, another holder) the segments are
     disabled. In GMA or while another holder has the engine, a side changed in the 引擎参数
     window is refused with the same notice, saving nothing; during an engine match the window
