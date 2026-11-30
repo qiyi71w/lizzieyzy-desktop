@@ -483,7 +483,10 @@ importing the matching LizzieYzy Next settings.
   engine is restarted too (Java's check missed a local process that had ended).
 - 棋盘同步工具 (同步 menu and `Alt+O`, Windows only): starts the bundled ReadBoard helper
   (`readboard/readboard.exe` next to the program) with Java's arguments; opening it again closes
-  the running helper first. Boards the helper reads become the record's moves (a jump or a
+  the running helper first. The helper gets the program's environment without
+  `WEBVIEW2_USER_DATA_FOLDER` and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which configure only
+  the program's own WebView, so its WebView2 keeps its own default data folder even when a
+  launcher sets them. Boards the helper reads become the record's moves (a jump or a
   changed position becomes a snapshot of the synced board); with two-way sync a move played here
   is clicked on the target window, and the next move waits until the helper confirms it. The
   float board follows the helper's target rectangle and draws like Java's: candidates, the

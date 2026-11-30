@@ -133,7 +133,9 @@ fn not_running(helper: HelperId) -> io::Error {
 }
 
 impl HelperHost for ProcessHelperHost {
-    /// No `CREATE_NO_WINDOW`: the helper is a window application.
+    /// No `CREATE_NO_WINDOW`: the helper is a window application. Its WebView2 must not get the
+    /// settings of the app's own WebView: sharing the app's data folder with other options fails
+    /// its initialization (0x8007139F).
     fn launch(&mut self, helper: HelperId, spec: &HelperLaunch) -> io::Result<()> {
         if self.running.contains_key(&helper) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("helper {helper} is already running")));
@@ -141,6 +143,8 @@ impl HelperHost for ProcessHelperHost {
         let (output, output_writer) = io::pipe()?;
         let mut command = Command::new(&spec.program);
         command
+            .env_remove("WEBVIEW2_USER_DATA_FOLDER")
+            .env_remove("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
             .args(&spec.args)
             .current_dir(&spec.dir)
             .stdin(Stdio::piped())
@@ -341,6 +345,40 @@ mod tests {
         assert!(started.elapsed() >= EXIT_WAIT);
         assert_eq!(next(&rx), (2, HelperInput::Ended { error: None }));
         host.waiter().wait(WAIT);
+    }
+
+    #[test]
+    fn the_helper_does_not_inherit_the_app_webview2_environment() {
+        const CHILD: &str = "LIZZIE_READBOARD_ENV_TEST_CHILD";
+        const NAME: &str = "the_helper_does_not_inherit_the_app_webview2_environment";
+        if std::env::var_os(CHILD).is_none() {
+            // The app process (this test, re-run alone) carries the main WebView's settings, as
+            // when a launcher sets them; no environment mutation races the other tests.
+            let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
+            let run = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &format!("{module}::{NAME}"), "--nocapture"])
+                .env(CHILD, "1")
+                .env("WEBVIEW2_USER_DATA_FOLDER", "/tmp/lizzie-main-webview")
+                .env("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--remote-debugging-port=9222")
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&run.stdout);
+            let errors = String::from_utf8_lossy(&run.stderr);
+            assert!(run.status.success() && report.contains(" 1 passed"), "{report}{errors}");
+            return;
+        }
+        let (mut host, rx, _exits) = host();
+        host.launch(
+            5,
+            &sh("echo \"folder=${WEBVIEW2_USER_DATA_FOLDER-unset}\"; \
+                 echo \"arguments=${WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS-unset}\"; \
+                 echo \"other=${LIZZIE_READBOARD_ENV_TEST_CHILD-unset}\""),
+        )
+        .unwrap();
+        // Only the main WebView's two settings are dropped; the rest of the environment stays.
+        for expected in [line("folder=unset"), line("arguments=unset"), line("other=1"), HelperInput::Ended { error: None }] {
+            assert_eq!(next(&rx), (5, expected));
+        }
     }
 
     #[test]
