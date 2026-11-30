@@ -342,9 +342,6 @@ pub struct ResourcesView {
     pub model_urls: std::collections::BTreeMap<String, String>,
     /// Bounded store inventory including receipts and header identities.
     pub inventory: ResourceInventory,
-    /// The official table: the loaded katagotraining network list in its order, without the
-    /// networks the recommendation cards offer.
-    pub online_weights: Vec<OfficialWeightView>,
     /// The official list's load: idle / refreshing / done, or after a failure
     /// `AutoSetup.remoteUnavailable` (nothing loaded yet) or `AutoSetup.remoteRefreshFailedCached`
     /// (the last list is kept).

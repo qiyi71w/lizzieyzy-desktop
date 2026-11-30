@@ -60,8 +60,12 @@ pub(super) struct ResourceFlow {
     projected_startup: Option<EngineStartup>,
     projected_version: Option<String>,
     pub(super) human_sl_verified: std::sync::Mutex<BTreeMap<PathBuf, super::humansl_model::VerifiedModel>>,
-    /// The last loaded katagotraining network list (`ResourcesView::online_weights` shows it).
+    /// The last loaded katagotraining network list (`WorkbenchView::official_weights` shows it)
+    /// and how many lists have loaded.
     online: Vec<r::RemoteWeight>,
+    online_revision: u64,
+    /// What the official table last sent was made from.
+    official_sent: Option<OfficialKey>,
     /// The official list load in flight.
     remote_load: Option<u64>,
 }
@@ -105,6 +109,8 @@ impl ResourceFlow {
             projected_version: None,
             human_sl_verified: Default::default(),
             online: Vec::new(),
+            online_revision: 0,
+            official_sent: None,
             remote_load: None,
         }
     }
@@ -375,6 +381,7 @@ impl Workbench {
         match result {
             Ok(online) => {
                 self.resources.online = online;
+                self.resources.online_revision += 1;
                 self.resources.view.remote_status = "done".into();
                 self.resources.view.remote_detail.clear();
             }
@@ -762,34 +769,23 @@ impl Workbench {
                 discovery_source: if foreground.is_some() { "foreground" } else { "default" }.into(),
             };
         }
-        // Where each listed weight is, by model identity: the weight in use counts wherever it is.
-        let weights = &v.inventory.weights;
-        let current = v.current_setup.weight.as_deref().map(|path| {
-            let receipt = weights.iter().find(|w| w.path == Path::new(path)).and_then(|w| w.sha256.as_deref());
-            (path, v.current_setup.model_name.as_deref(), receipt)
-        });
-        let presence = |name: &str, sha256: Option<&str>| {
-            let in_use = current
-                .is_some_and(|(path, header, digest)| r::is_same_weight(name, sha256, Path::new(path), header, digest));
-            let path = if in_use {
-                current.map(|(path, ..)| path.to_string())
-            } else {
-                weights
-                    .iter()
-                    .find(|w| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()))
-                    .map(|w| w.path.to_string_lossy().into_owned())
-            };
-            WeightPresence { path, in_use }
-        };
-        // The recommendation cards offer their weights; the official table does not repeat them.
-        let cards: Vec<&r::Model> = v
+        v.model_presence = v
+            .models
+            .iter()
+            .map(|m| (m.id.clone(), presence(&v, m.model_name(), Some(&m.sha256))))
+            .collect();
+        v
+    }
+    /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
+    /// recommendation cards' weights, each with its presence.
+    pub(super) fn official_weights_view(&self, view: &ResourcesView) -> Vec<OfficialWeightView> {
+        let cards: Vec<&r::Model> = view
             .recommendation
             .iter()
             .flat_map(|rec| &rec.models)
             .filter_map(|card| self.resources.catalog.models.get(&card.id))
             .collect();
-        let online = self
-            .resources
+        self.resources
             .online
             .iter()
             .filter(|w| {
@@ -800,19 +796,11 @@ impl Workbench {
             })
             .map(|w| OfficialWeightView {
                 weight: w.clone(),
-                presence: presence(&w.name, w.sha256.as_deref()),
+                presence: presence(view, &w.name, w.sha256.as_deref()),
             })
-            .collect();
-        let models = v
-            .models
-            .iter()
-            .map(|m| (m.id.clone(), presence(m.model_name(), Some(&m.sha256))))
-            .collect();
-        v.online_weights = online;
-        v.model_presence = models;
-        v
+            .collect()
     }
-    pub(super) fn take_resources_view(&mut self, full: bool) -> Option<ResourcesView> {
+    pub(super) fn take_resources_view(&mut self, full: bool) -> (Option<ResourcesView>, Option<Vec<OfficialWeightView>>) {
         let fg = self
             .engines
             .foreground()
@@ -839,13 +827,49 @@ impl Workbench {
             self.resources.revision += 1;
         }
         if !full && self.resources.sent == Some(self.resources.revision) {
-            return None;
+            return (None, None);
         }
         self.resources.sent = Some(self.resources.revision);
         let v = self.resources_view();
         self.resources.view.last_outcome = None;
-        Some(v)
+        // Task progress changes the resources view several times a second; the table (about a
+        // thousand rows) goes again only when the list or what decides its presence changed.
+        let key = OfficialKey {
+            list: self.resources.online_revision,
+            weights: v.inventory.weights.clone(),
+            current: v.current_setup.weight.clone(),
+            header: v.current_setup.model_name.clone(),
+            cards: v.recommendation.iter().flat_map(|rec| rec.models.iter().map(|m| m.id.clone())).collect(),
+        };
+        let official = (full || self.resources.official_sent.as_ref() != Some(&key)).then(|| self.official_weights_view(&v));
+        self.resources.official_sent = Some(key);
+        (Some(v), official)
     }
+}
+/// Where the weight `name` (digest `sha256` when the listing has one) is, by model identity: the
+/// weight in use counts wherever it is, else a matching file in the weights folder.
+fn presence(view: &ResourcesView, name: &str, sha256: Option<&str>) -> WeightPresence {
+    let weights = &view.inventory.weights;
+    if let Some(current) = view.current_setup.weight.as_deref() {
+        let digest = weights.iter().find(|w| w.path == Path::new(current)).and_then(|w| w.sha256.as_deref());
+        if r::is_same_weight(name, sha256, Path::new(current), view.current_setup.model_name.as_deref(), digest) {
+            return WeightPresence { path: Some(current.to_string()), in_use: true };
+        }
+    }
+    let path = weights
+        .iter()
+        .find(|w| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()))
+        .map(|w| w.path.to_string_lossy().into_owned());
+    WeightPresence { path, in_use: false }
+}
+/// What the official table last sent was made from: the list load and the presence inputs.
+#[derive(PartialEq)]
+struct OfficialKey {
+    list: u64,
+    weights: Vec<r::InstalledWeight>,
+    current: Option<String>,
+    header: Option<String>,
+    cards: Vec<String>,
 }
 /// Reads user-selected paths outside the workbench lock before pure profile planning.
 pub fn prepare_resource_setup(

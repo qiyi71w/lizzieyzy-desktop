@@ -881,6 +881,13 @@ rules_prompt: RulesPromptView | null, java_import: JavaImportView,
  */
 resources: ResourcesView | null, 
 /**
+ * 权重管理's official table: the loaded katagotraining network list in its order, without the
+ * networks the recommendation cards offer, each with where it is here. Present when it changed
+ * since the previous view (a list load, or an identity input: weights folder, weight in use,
+ * recommendation), and in full snapshots; task progress never resends it.
+ */
+official_weights: Array<OfficialWeightView> | null, 
+/**
  * Engine performance (thread policy, benchmark); present when changed since the previous
  * view, and in full snapshots.
  */
@@ -4601,11 +4608,6 @@ modelUrls: { [key in string]: string },
  * Bounded store inventory including receipts and header identities.
  */
 inventory: ResourceInventory, 
-/**
- * The official table: the loaded katagotraining network list in its order, without the
- * networks the recommendation cards offer.
- */
-onlineWeights: Array<OfficialWeightView>, 
 /**
  * The official list's load: idle / refreshing / done, or after a failure
  * `AutoSetup.remoteUnavailable` (nothing loaded yet) or `AutoSetup.remoteRefreshFailedCached`

@@ -5,7 +5,7 @@ import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus, setupVerified } from "./dialog";
+import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus, setupVerified } from "./dialog";
 import { action, actions, node, notice, resourceText, section, size } from "./setupText";
 
 /** The catalog's purpose tiers, after the model family in a row's name, so two models of one
@@ -84,7 +84,7 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
 export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
   let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last: ResourcesView | null = null;
-  let table: { key: string; wrap: HTMLElement } | null = null;
+  let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
   const render = () => {
     const r = resourceView(); if (!r) return;
     last = r;
@@ -127,11 +127,11 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }), tab !== "official" || r.remoteStatus !== "refreshing");
     reload.className = "setup-icon-button"; reload.append(icon("refresh"));
     reload.title = t("AutoSetup.refreshOfficialWeights"); reload.setAttribute("aria-label", t("AutoSetup.refreshOfficialWeights")); tabs.append(reload); catalog.append(tabs);
-    const rows: WeightRow[] = [];
+    const rows: WeightRow[] = [], official = officialWeightRows();
     if (tab === "official") {
       const note = remoteNote(r); if (note) catalog.append(note);
       // katagotraining's list as loaded; Rust leaves out the recommendation cards' weights.
-      for (const { weight: w, presence } of r.onlineWeights) {
+      for (const { weight: w, presence } of official) {
         rows.push({ id: w.name, name: w.name, transformer: w.transformer, elo: w.elo || "—", date: w.publishedAt, bytes: w.sizeBytes, path: presence.path, inUse: presence.inUse,
           item: { type: "OnlineWeight", name: w.name }, url: w.downloadUrl, strongest: w.recommended, latest: w.latest });
       }
@@ -148,10 +148,10 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     }
     let tableWrap: HTMLElement | null = null;
     if (rows.length || tab === "custom") {
-      // Progress updates re-render the page several times a second; the table (up to ~1000 rows)
-      // is rebuilt only when what it shows changes.
-      const key = [tab, selected, ...rows.map((w) => [w.id, w.path, w.inUse, w.elo, w.strongest, w.latest].join("\t"))].join("\n");
-      if (table?.key !== key) table = { key, wrap: weightTable(rows, selected, (id) => { selected = id; render(); }) };
+      // Progress updates re-render the page several times a second; the table (about a thousand
+      // rows) is rebuilt only when Rust sends a new official table, or the few custom rows change.
+      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, w.inUse].join("\t")).join("\n");
+      if (table?.source !== source || table.selected !== selected) table = { source, selected, wrap: weightTable(rows, selected, (id) => { selected = id; render(); }) };
       tableWrap = table.wrap; catalog.append(tableWrap);
     }
     if (!rows.length && (tab === "custom" || r.remoteStatus === "done")) catalog.append(node("p", tab === "custom" ? t("AutoSetup.noCustomWeights") : t("AutoSetup.noRemoteWeights"), "setup-hint"));

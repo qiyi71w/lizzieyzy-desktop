@@ -1,6 +1,6 @@
 //! Resource lifecycle through Workbench and the same off-lock runner as the shell.
 use lizzie_core::{
-    api::{ResourceCommand, ResourceItem, ResourceResult},
+    api::{OfficialWeightView, ResourceCommand, ResourceItem, ResourceResult},
     engine::{
         gtp::LaunchSpec,
         profile::{EngineProfile, EngineStartup},
@@ -507,14 +507,18 @@ fn use_weight(wb: &mut Workbench, weight: &Path) {
     let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
     run(wb, &inspect, &Fetch(Vec::new()));
 }
-fn row<'a>(view: &'a lizzie_core::api::ResourcesView, name: &str) -> Option<&'a lizzie_core::api::OfficialWeightView> {
-    view.online_weights.iter().find(|w| w.weight.name == name)
+/// The official table as a full view carries it.
+fn table(wb: &mut Workbench) -> Vec<OfficialWeightView> {
+    wb.view(true).official_weights.expect("full views carry the table")
+}
+fn row<'a>(rows: &'a [OfficialWeightView], name: &str) -> Option<&'a OfficialWeightView> {
+    rows.iter().find(|w| w.weight.name == name)
 }
 
 #[test]
 fn the_official_list_loads_once_at_a_time_beside_tasks_with_katagotraining_markers() {
     let (_d, mut wb) = fixture();
-    assert!(wb.resource_snapshot().online_weights.is_empty(), "no list before it loads");
+    assert!(table(&mut wb).is_empty(), "no list before it loads");
     let id = wb.begin_remote_weights().unwrap();
     assert_eq!(wb.begin_remote_weights(), None, "a second open or refresh while loading starts nothing");
     assert_eq!(wb.resource_snapshot().remote_status, "refreshing");
@@ -523,20 +527,20 @@ fn the_official_list_loads_once_at_a_time_beside_tasks_with_katagotraining_marke
     run(&mut wb, &inspect.unwrap(), &Fetch(Vec::new()));
     assert!(wb.complete_remote_weights(id, fetch_remote_weights(&Katago::new())));
     assert!(!wb.complete_remote_weights(id, fetch_remote_weights(&Katago::new())), "a load is admitted once");
-    let view = wb.resource_snapshot();
-    assert_eq!(view.remote_status, "done");
-    let names: Vec<&str> = view.online_weights.iter().map(|w| w.weight.name.as_str()).collect();
+    assert_eq!(wb.resource_snapshot().remote_status, "done");
+    let rows = table(&mut wb);
+    let names: Vec<&str> = rows.iter().map(|w| w.weight.name.as_str()).collect();
     // katagotraining's order; the card's 11B is not repeated and kata1-random has no file.
     assert_eq!(names, [LATEST, STRONGEST, FEEDBACK, B18, B6]);
-    let strongest = &row(&view, STRONGEST).unwrap().weight;
+    let strongest = &row(&rows, STRONGEST).unwrap().weight;
     assert!(strongest.recommended && !strongest.latest);
     assert_eq!(strongest.elo, "14637.9 ± 16.2 - (4,277 games)", "the strongest row keeps its Elo");
     assert_eq!((strongest.size_bytes, strongest.sha256.as_deref()), (Some(262041254), Some("a".repeat(64).as_str())));
     assert_eq!(strongest.published_at, "2026-11-01 05:49:19 UTC");
-    let latest = &row(&view, LATEST).unwrap().weight;
+    let latest = &row(&rows, LATEST).unwrap().weight;
     assert!(latest.latest && !latest.recommended);
-    assert_eq!(view.online_weights.iter().filter(|w| w.weight.recommended || w.weight.latest).count(), 2);
-    assert_eq!(row(&view, B6).unwrap().weight.file_name(), format!("{B6}.txt.gz"));
+    assert_eq!(rows.iter().filter(|w| w.weight.recommended || w.weight.latest).count(), 2);
+    assert_eq!(row(&rows, B6).unwrap().weight.file_name(), format!("{B6}.txt.gz"));
 }
 
 #[test]
@@ -546,16 +550,16 @@ fn a_failed_list_load_says_why_and_keeps_the_last_list() {
     let view = wb.resource_snapshot();
     assert_eq!(view.remote_status, "AutoSetup.remoteUnavailable");
     assert!(view.remote_detail.contains("Connection refused"), "{}", view.remote_detail);
-    assert!(view.online_weights.is_empty());
+    assert!(table(&mut wb).is_empty());
     assert!(view.last_outcome.is_none(), "a list failure is shown on the page, not as a message box");
     load_list(&mut wb, &Katago::new());
     assert_eq!(wb.resource_snapshot().remote_detail, "");
-    let loaded = wb.resource_snapshot().online_weights;
+    let loaded = table(&mut wb);
     load_list(&mut wb, &Fetch(b"maintenance page".to_vec()));
     let view = wb.resource_snapshot();
     assert_eq!(view.remote_status, "AutoSetup.remoteRefreshFailedCached");
     assert!(!view.remote_detail.is_empty());
-    assert_eq!(view.online_weights, loaded);
+    assert_eq!(table(&mut wb), loaded);
 }
 
 #[test]
@@ -572,15 +576,16 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     use_weight(&mut wb, &elsewhere);
     load_list(&mut wb, &Katago::new());
     let view = wb.resource_snapshot();
+    let rows = table(&mut wb);
     assert!(view.recommendation.as_ref().unwrap().models.iter().any(|m| m.id == "b11-flagship"));
-    let feedback = &row(&view, FEEDBACK).unwrap().presence;
+    let feedback = &row(&rows, FEEDBACK).unwrap().presence;
     assert!(feedback.in_use);
     assert_eq!(feedback.path.as_deref(), Some(elsewhere.to_str().unwrap()));
-    let b18 = &row(&view, B18).unwrap().presence;
+    let b18 = &row(&rows, B18).unwrap().presence;
     assert!(!b18.in_use);
     assert_eq!(b18.path.as_deref(), Some(weights.join("my-b18.bin.gz").to_str().unwrap()));
-    assert_eq!(row(&view, LATEST).unwrap().presence, Default::default());
-    assert!(row(&view, CARD).is_none(), "the card's weight is not a table row");
+    assert_eq!(row(&rows, LATEST).unwrap().presence, Default::default());
+    assert!(row(&rows, CARD).is_none(), "the card's weight is not a table row");
     assert_eq!(view.model_presence["b11-flagship"], Default::default());
     // An external copy of the card's 11B in use: the card's model is in use there.
     let copy = d.path().join("copy").join(format!("{CARD}.bin.gz"));
@@ -590,7 +595,27 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     let card = &view.model_presence["b11-flagship"];
     assert!(card.in_use);
     assert_eq!(card.path.as_deref(), Some(copy.to_str().unwrap()));
-    assert!(!row(&view, FEEDBACK).unwrap().presence.in_use);
+    assert!(!row(&table(&mut wb), FEEDBACK).unwrap().presence.in_use);
+}
+
+#[test]
+fn task_progress_does_not_resend_the_official_table() {
+    let (_d, mut wb) = fixture();
+    load_list(&mut wb, &Katago::new());
+    let first = wb.view(false);
+    assert!(first.resources.is_some());
+    assert_eq!(first.official_weights.map(|t| t.len()), Some(6), "a loaded list is sent once");
+    let job = package_job(&mut wb, b"archive");
+    for bytes in [1, 2, 3] {
+        assert!(wb.resource_progress(job.id, "downloading", bytes, Some(10)));
+        let view = wb.view(false);
+        assert!(view.resources.is_some_and(|r| r.task.is_some_and(|t| t.bytes == bytes)), "progress is sent");
+        assert!(view.official_weights.is_none(), "an unchanged table is not sent with progress");
+    }
+    assert!(wb.view(true).official_weights.is_some(), "a full view carries the table");
+    // A changed list goes again.
+    load_list(&mut wb, &Katago::new());
+    assert!(wb.view(false).official_weights.is_some());
 }
 
 #[test]
