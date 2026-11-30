@@ -167,6 +167,16 @@ impl KataParam {
     }
 }
 
+/// `kata-set-param playoutDoublingAdvantagePla`: the 激进度 favours `side` whoever is to move.
+/// Once set, KataGo cannot go back to favouring the side to move until it restarts.
+pub fn pda_side_command(side: Stone) -> String {
+    let side = match side {
+        Stone::Black => "BLACK",
+        Stone::White => "WHITE",
+    };
+    format!("kata-set-param playoutDoublingAdvantagePla {side}")
+}
+
 /// The values an engine last confirmed for the [`KataParam`]s: an accepted `kata-set-param` or
 /// a `kata-get-param` answer, whoever sent it. `None` until one is known.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -803,6 +813,8 @@ pub struct Bootstrap {
     /// is not sent to a `KataGoPda` engine (`Leelaz.setKataEnginePara`).
     pub pda: Option<f64>,
     pub wrn: Option<f64>,
+    /// The 激进度 side every ordinary KataGo gets first ([`pda_side_command`]); `None` sends none.
+    pub pda_side: Option<Stone>,
     /// Options set on Leela Zero / Sai after start-up (`setLeelaSaiEnginePara`: 修改 and
     /// 自动加载 both checked).
     pub leela_options: Vec<(LeelaOption, String)>,
@@ -2537,20 +2549,32 @@ impl Engines {
     /// once the engine answered, the seat's wish searches again with the new value; the stopped
     /// search's late lines are not published. Returns whether the command was sent.
     pub fn set_kata_param(&mut self, param: KataParam, value: f64) -> bool {
+        value.is_finite() && self.set_search_param(&format!("kata-set-param {} {value}", param.gtp_name()), param == KataParam::Pda)
+    }
+
+    /// The toolbar's and the 引擎参数 window's 激进度 side ([`pda_side_command`]) to the foreground
+    /// engine, as [`Self::set_kata_param`] sends the 激进度. Returns whether the command was sent.
+    pub fn set_kata_pda_side(&mut self, side: Stone) -> bool {
+        self.set_search_param(&pda_side_command(side), true)
+    }
+
+    /// Sends `command` to the foreground engine when it is free for it, stopping the search it is
+    /// running ([`Self::set_kata_param`]); `pda` admits an engine missing the borrowing commands.
+    fn set_search_param(&mut self, command: &str, pda: bool) -> bool {
         let Some(id) = self.foreground else { return false };
         let free = match self.exclusive_gtp_availability() {
             LeaseAvailability::Available => true,
-            LeaseAvailability::MissingCapability => param == KataParam::Pda,
+            LeaseAvailability::MissingCapability => pda,
             _ => false,
         };
-        if !free || !value.is_finite() {
+        if !free {
             return false;
         }
         let inst = self.get_mut(id).unwrap();
         if let Some(old) = inst.stream {
             inst.requests.retain(|(r, _)| *r != old);
         }
-        self.send(id, &format!("kata-set-param {} {value}", param.gtp_name()), Purpose::Setup);
+        self.send(id, command, Purpose::Setup);
         self.fence_last(id);
         true
     }
@@ -3114,6 +3138,7 @@ impl Engines {
             komi: 7.5,
             rules: None,
             pda: None,
+            pda_side: None,
             wrn: None,
             leela_options: Vec::new(),
             custom_pda: CustomPdaSettings::default(),
@@ -3140,9 +3165,13 @@ impl Engines {
             inst.lz_visits = sent_visits(&boot.leela_options);
         }
         let katago = inst.kind == EngineKind::KataGo;
-        // `setKataEnginePara`: the auto-loaded PDA, the launch threads, then the auto-loaded WRN.
+        // `setKataEnginePara`: the 激进度 side (this product's), the auto-loaded PDA, the launch
+        // threads, then the auto-loaded WRN.
         let set_param = katago && inst.has("kata-set-param");
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
+        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine) {
+            cmds.push(pda_side_command(side));
+        }
         if let Some(pda) = boot.pda.filter(|_| set_param && !pda_engine) {
             cmds.push(format!("kata-set-param {} {pda}", KataParam::Pda.gtp_name()));
         }

@@ -380,6 +380,12 @@ pub enum Command {
         enabled: bool,
         value: f64,
     },
+    /// Toolbar 激进度's 黑方／白方: the side the 激进度 favours is saved and the foreground ordinary
+    /// KataGo gets it at once (`playoutDoublingAdvantagePla`) and searches again; nothing changes
+    /// while the 激进度 is refused.
+    SetKataPdaSide {
+        side: Stone,
+    },
     /// 引擎参数 window (`SetKataEngines`) 确定: the settings are saved, then the foreground
     /// KataGo gets each parameter's value (0 when unchecked).
     SaveKataEngineParams {
@@ -1554,6 +1560,8 @@ pub struct KataParamEdit {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, TS)]
 pub struct KataEngineParamsEdit {
     pub pda: Option<KataParamEdit>,
+    /// The 激进度 row's 黑方／白方 when the user changed it in the window; `None` leaves the saved side.
+    pub pda_side: Option<Stone>,
     pub wrn: KataParamEdit,
     /// 在工具栏中控制 (`show-pda-in-menu`, `show-wrn-in-menu`).
     pub show_pda: bool,

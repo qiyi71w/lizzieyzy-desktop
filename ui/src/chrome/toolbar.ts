@@ -20,9 +20,9 @@ import { clockText } from "../game/commands";
 import { matchActive, matchPlaying } from "../match/state";
 import { openMatchParameters, parametersGame, refreshParametersButton } from "../match/parameters";
 import { foxOwnsEngine, submitFoxPda } from "../fox/dialog";
-import type { AnalysisSettings, KataParam } from "../contract/generated";
+import type { AnalysisSettings, KataParam, Stone } from "../contract/generated";
 import { PendingChanges, taken } from "./analysisDraft";
-import { kataGoPda, kataRevealed, kataToolbarState, kataToolbarUse, kataValueInvalid } from "../engine/kataParams";
+import { kataGoPda, kataRevealed, kataToolbarState, kataToolbarUse, kataValueInvalid, openEngineParameters, pdaSide, pdaSideShown } from "../engine/kataParams";
 import { openCustomPda } from "../engine/customPda";
 import "../editing/chrome.css";
 import "../strength/commands";
@@ -540,7 +540,8 @@ function kataGroup(param: KataParam): HTMLElement {
   const name = document.createElement("label");
   name.className = "tb-checklabel";
   name.title = tip;
-  name.append(at(pda ? "engine.pda" : "toolbar.wrn", box), document.createTextNode(pda ? t("Menu.separateLblPda") : t("Menu.separateLblWrn")));
+  const control = pda ? box : at("toolbar.wrn", box);
+  name.append(control, document.createTextNode(pda ? t("Menu.separateLblPda") : t("Menu.separateLblWrn")));
   const g = group(pda ? "pda" : "wrn", name, stepper(value, { format: javaDouble }));
   updaters.push(() => {
     const display = kataGroupShown(param) ? "" : "none";
@@ -581,10 +582,11 @@ function kataGroup(param: KataParam): HTMLElement {
   return g;
 }
 
-/** more2 "..." (Menu.java:6101-6116) opens KataGo 激进参数PDA设置. Java shows it only in a
- *  KataGoPda engine's own PDA panel; here it follows every foreground KataGo outside engine games
- *  (approved: the window can be opened and saved with any KataGo). Like the ordinary groups it is
- *  hidden while a batch holds the parameters. */
+/** more2 "..." (Menu.java:6101-6116): a KataGoPda engine's own window (KataGoPda 激进度设置); with
+ *  another KataGo the 引擎参数 window located at its 激进度 row, which holds the 黑方／白方 choice and
+ *  where dynamic PDA is set. Java shows it only in a KataGoPda engine's own PDA panel; here it
+ *  follows every foreground KataGo outside engine games, hidden like the ordinary groups while a
+ *  batch holds the parameters. */
 function pdaIdleShown(): boolean {
   const v = state.view;
   return !!v?.engine.foreground?.katago && !matchActive(v);
@@ -627,14 +629,49 @@ function pdaMoreButton(): HTMLElement {
   b.setAttribute("role", "button");
   b.setAttribute("aria-label", t("Accessibility.pdaOptions"));
   b.dataset.key = "toolbar.pdaMore";
-  // Function search's engine.pda with a KataGoPda engine (search/targets.ts toolbarControl).
+  // Function search's engine.pda (Menu.topFunctionTarget → more2).
   at("engine.pda", b);
-  b.onclick = () => void openCustomPda();
+  b.onclick = () => void (kataGoPda() ? openCustomPda() : openEngineParameters(true));
   updaters.push(() => {
     const display = pdaIdleShown() ? "" : "none";
     if (b.style.display !== display) b.style.display = display;
   });
   return b;
+}
+
+/** 激进度's 黑方／白方 after its "…": the side the 激进度 favours whoever is to move (KataGo
+ *  `playoutDoublingAdvantagePla`), shown while the 激进度 group is and its 激进度 is not 0 (the check
+ *  box on, a nonzero number). The saved choice is lit; choosing the other sends it at once, and
+ *  the 引擎参数 window's 激进度 row shows the same choice. Unavailable while the 激进度 is. */
+function pdaSideButtons(): HTMLElement[] {
+  return (["Black", "White"] as Stone[]).map((side) => {
+    const { name, tip } = pdaSide(side);
+    const b = document.createElement("span");
+    b.className = "tb-pill pda-side";
+    b.textContent = name;
+    b.title = tip;
+    b.setAttribute("role", "button");
+    b.setAttribute("aria-label", tip);
+    b.dataset.key = `toolbar.pdaSide${side}`;
+    b.onclick = () => {
+      if (b.getAttribute("aria-disabled") === "true" || b.classList.contains("on")) return;
+      void run({ type: "SetKataPdaSide", side });
+    };
+    updaters.push(() => {
+      const pda = kataToolbarState.Pda?.();
+      const shown = kataGroupShown("Pda") && !foxOwnsEngine() && !!pda && pdaSideShown(pda.enabled, pda.text);
+      const display = shown ? "" : "none";
+      if (b.style.display !== display) b.style.display = display;
+      const v = state.view;
+      const lit = v?.settings.engine.kata_params.pdaSide === side;
+      b.classList.toggle("on", lit);
+      b.setAttribute("aria-pressed", String(lit));
+      const off = (v?.engine.kata_params.pda_unavailable ?? null) !== null;
+      b.classList.toggle("disabled", off);
+      b.setAttribute("aria-disabled", String(off));
+    });
+    return b;
+  });
 }
 
 /** 贴目: typed in, or stepped by 0.5 with the arrows, ↑ / ↓ and the wheel; Enter or leaving the
@@ -1008,7 +1045,7 @@ export function buildToolbar(host: HTMLElement): void {
     row(
       capsule(shownGroup("showGameControls"), ...gameControls()),
       capsule(null, buildAiCoachButton(), buildCommentaryButton()),
-      capsule(null, group("komi", label(t("Menu.komi")), komiField()), kataGroup("Pda"), customPdaGroup(), pdaMoreButton(), kataGroup("Wrn")),
+      capsule(null, group("komi", label(t("Menu.komi")), komiField()), kataGroup("Pda"), customPdaGroup(), pdaMoreButton(), ...pdaSideButtons(), kataGroup("Wrn")),
       limitCapsule(),
       capsule(shownGroup("showAnalyzeSides"), group("choices", label(t("Menu.lblShowAnalyze")), analyzeCheck(true), analyzeCheck(false))),
       candidateCapsule(),

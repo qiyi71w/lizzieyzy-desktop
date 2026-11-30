@@ -916,6 +916,11 @@ async fn run_command(app: AppHandle, shared: State, command: Command) -> Result<
             publish(&app, &shared);
             Ok(refused.map_or(CommandResult::Done, |key| CommandResult::Refused { message_key: key.to_string() }))
         }
+        Command::SetKataPdaSide { side } => {
+            let refused = shared.workbench.lock().unwrap().set_kata_pda_side(side)?;
+            publish(&app, &shared);
+            Ok(refused.map_or(CommandResult::Done, |key| CommandResult::Refused { message_key: key.to_string() }))
+        }
         Command::SaveKataEngineParams { params } => {
             let refused = shared.workbench.lock().unwrap().save_kata_engine_params(params)?;
             publish(&app, &shared);
