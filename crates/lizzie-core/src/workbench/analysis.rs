@@ -173,6 +173,22 @@ impl AnalysisStore {
         }
     }
 
+    /// `AnalysisAdoption.OWNERSHIP_ONLY`: a live result the cache keeps out still brings its
+    /// ownership to the stored result when it searched less (or the two are not comparable) or
+    /// the stored result has none. KataGo restarts its search when ownership is first asked for,
+    /// so Kata形势 turned on gets the estimate before the new search passes the stored one.
+    pub(super) fn adopt_ownership(&mut self, rec: &GameRecord, node: NodeId, result: &NodeAnalysisView, ownership: Vec<f64>) {
+        let Some(old) = self.get(rec, node) else { return };
+        let less = match (result.root_visits, old.root_visits) {
+            (Some(n), Some(o)) => n < o,
+            (None, Some(_)) => true,
+            _ => result.visits < old.visits,
+        };
+        if less || !self.ownership.contains_key(&node) {
+            self.ownership.insert(node, ownership);
+        }
+    }
+
     /// An engine's new result for the node (`BoardData.tryToSetBestMoves`): beyond `limit`
     /// candidates (0 = none) the one just past it stays a candidate while it was one of the node's
     /// previous candidates and is still searched, and so do `tracked` points (选点重点研究 and
@@ -797,10 +813,8 @@ impl Workbench {
         // `kata-genmove_analyze`), as does the engine's own pondering after a hand. Armed GMA
         // alone does not stop the analysis.
         let gma_holds = self.gma_holds_analysis();
-        let analyse = !hold
-            && !self.paused
+        let free = !hold
             && !self.benchmark_running()
-            && self.limit_stop.is_none()
             && self.side_hold.is_none()
             && !self.quick_holds_foreground()
             && !self.flash_holds_foreground()
@@ -808,6 +822,10 @@ impl Workbench {
             && !self.batch_holds_foreground()
             && !gma_holds
             && self.rules_permit_analysis();
+        let analyse = free && !self.paused && self.limit_stop.is_none();
+        // Turning Kata形势 on searches this position for its estimate even while the user's
+        // pause or a limit stops the analysis; the search stops again once it has arrived.
+        let fetch = self.estimate_fetch_here() && free && !self.engines.raw_net_active();
         let target = self.analysis_target();
         self.sync_search(analyse);
         if self.double_engine() {
@@ -816,7 +834,7 @@ impl Workbench {
         } else {
             self.engines.want_secondary(None, false);
         }
-        self.engines.want(Some(target), analyse);
+        self.engines.want(Some(target), analyse || fetch);
         self.check_rules_prompt();
     }
 
@@ -1928,12 +1946,15 @@ impl Workbench {
                         &mut self.store
                     };
                     let replace = automatic || in_game || tracked || store.takes_place(rec, node, &result, cache, pda);
+                    let owned = ownership.is_some();
                     if replace {
                         let mut result = result;
                         let limit = self.config.engine.analysis.limit_branch_length;
                         fill_pv_captures(&mut result, &rec.position(node), limit, !self.config.edit.no_capture);
                         store.update(node, stamp, result, ownership, shown, &tracked_points);
                         store.made_with(node, pda, wrn);
+                    } else if let Some(ownership) = ownership {
+                        store.adopt_ownership(rec, node, &result, ownership);
                     }
                     let running = node == self.cursor
                         && !self.paused
@@ -1949,6 +1970,9 @@ impl Workbench {
                         self.play_analysis(&result, elapsed);
                     }
                     if let Some(result) = matched { self.match_analysis(&result, elapsed); }
+                    if owned && !secondary {
+                        self.estimate_fetched((doc, node));
+                    }
                 }
                 _ => {}
             }

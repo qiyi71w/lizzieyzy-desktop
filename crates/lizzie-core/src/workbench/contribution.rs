@@ -483,16 +483,14 @@ impl Workbench {
         } else if !state.on_main && !self.config.panels.show_sub_board {
             state.on_main = true;
         }
-        self.estimate = super::information::EstimateSession {
-            state,
-            hidden: false,
-        };
+        self.estimate.state = state;
+        self.estimate.hidden = false;
         self.apply_estimate();
     }
 
     fn contribution_restore_estimate(&mut self, session: &mut Session) {
         if let Some((state, hidden)) = session.estimate_saved.take() {
-            self.estimate = super::information::EstimateSession { state, hidden };
+            (self.estimate.state, self.estimate.hidden) = (state, hidden);
             self.apply_estimate();
         }
     }
@@ -1037,7 +1035,7 @@ impl Workbench {
                 .push(ContributionNotice::Failed { failure: Box::new(failure) });
         }
         if let Some((state, hidden)) = saved {
-            self.estimate = super::information::EstimateSession { state, hidden };
+            (self.estimate.state, self.estimate.hidden) = (state, hidden);
             self.apply_estimate();
         }
     }

@@ -316,6 +316,131 @@ fn kata_estimate_menu_state_is_remembered_like_java() {
     assert!(!wb.view(false).kata_estimate.state.shown);
 }
 
+fn estimate_line(visits: u64) -> String {
+    let own = numbers(&[0.5; 25]);
+    format!("info move B2 visits {visits} winrate 0.6 scoreLead 2 prior 0.2 order 0 pv B2 ownership {own}")
+}
+
+fn analyses_with_ownership(sent: &[String]) -> usize {
+    sent.iter().filter(|c| c.starts_with("kata-analyze") && c.contains(" ownership true")).count()
+}
+
+/// Kata形势 turned on while the user paused the analysis: KataGo searches the position at once
+/// for the estimate, stops at its first output with ownership, and the pause stays. Turned off
+/// before it arrives, that search stops; another position drops it too.
+#[test]
+fn kata_estimate_turned_on_while_paused_fetches_the_estimate_and_stays_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+    answer_all(&mut wb, &world, id);
+    wb.toggle_analysis().unwrap();
+    assert!(answer_all(&mut wb, &world, id).iter().any(|c| c == "stop"));
+    assert!(wb.view(false).engine.paused);
+
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    assert!(wb.view(false).engine.analysing);
+    out(&mut wb, id, &estimate_line(4));
+    let v = wb.view(false);
+    assert_eq!(v.kata_estimate.ownership.as_ref().map(Vec::len), Some(25));
+    assert!(v.engine.paused && !v.engine.analysing, "the pause stays");
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(sent, ["stop"]);
+
+    // Off and on again where the estimate is already stored: nothing to search.
+    assert!(wb.toggle_kata_estimate());
+    assert!(wb.toggle_kata_estimate());
+    assert_eq!(analyses_with_ownership(&answer_all(&mut wb, &world, id)), 0);
+
+    // Turned off before the estimate arrives: the search stops.
+    wb.navigate(Navigation::Forward(1));
+    assert!(wb.toggle_kata_estimate());
+    answer_all(&mut wb, &world, id);
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    assert!(wb.toggle_kata_estimate());
+    assert!(answer_all(&mut wb, &world, id).iter().any(|c| c == "stop"));
+    assert!(!wb.view(false).engine.analysing);
+
+    // Browsing away before it arrives: the paused engine does not follow.
+    assert!(wb.toggle_kata_estimate());
+    answer_all(&mut wb, &world, id);
+    wb.navigate(Navigation::Back(1));
+    answer_all(&mut wb, &world, id);
+    let v = wb.view(false);
+    assert!(v.engine.paused && !v.engine.analysing);
+
+    // While the engine is held it does not search; given back, it fetches the estimate.
+    assert!(wb.toggle_kata_estimate());
+    assert!(wb.hold_analysis(true));
+    wb.navigate(Navigation::Forward(1));
+    assert!(wb.toggle_kata_estimate());
+    assert_eq!(analyses_with_ownership(&answer_all(&mut wb, &world, id)), 0);
+    assert!(wb.hold_analysis(false));
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    out(&mut wb, id, &estimate_line(2));
+    assert!(wb.view(false).kata_estimate.ownership.is_some());
+    assert_eq!(answer_all(&mut wb, &world, id), ["stop"]);
+}
+
+/// After a limit stopped the analysis, Kata形势 turned on searches again for the estimate.
+/// KataGo restarts its search when asked for ownership, so the new output has fewer visits
+/// than the stored result: like Java's `OWNERSHIP_ONLY` its ownership is shown at once and
+/// the stored candidates stay. The limit stop stays as well.
+#[test]
+fn kata_estimate_after_a_limit_stop_is_fetched_beside_the_deeper_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    let mut settings = wb.config().engine.analysis.clone();
+    settings.limit_playout = true;
+    settings.limit_playouts = 100;
+    wb.set_analysis_settings(settings).unwrap();
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+    answer_all(&mut wb, &world, id);
+    out(&mut wb, id, "info move B2 visits 101 winrate 0.6 scoreLead 2 prior 0.2 order 0 pv B2");
+    assert!(wb.view(false).engine.stopped_by_limit);
+    assert!(answer_all(&mut wb, &world, id).iter().any(|c| c == "stop"));
+
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    out(&mut wb, id, &estimate_line(3));
+    let v = wb.view(false);
+    assert_eq!(v.kata_estimate.ownership.as_ref().map(Vec::len), Some(25));
+    assert_eq!(v.analysis.unwrap().visits, 101, "the deeper result stays");
+    assert!(v.engine.stopped_by_limit && !v.engine.analysing);
+    assert_eq!(answer_all(&mut wb, &world, id), ["stop"]);
+}
+
+/// With the analysis running, Kata形势 turned on asks the running search for ownership; the
+/// first output brings the estimate although it has fewer visits than the stored result, and
+/// the analysis goes on.
+#[test]
+fn kata_estimate_turned_on_while_analysing_shows_the_next_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+    answer_all(&mut wb, &world, id);
+    out(&mut wb, id, "info move B2 visits 500 winrate 0.6 scoreLead 2 prior 0.2 order 0 pv B2");
+
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    out(&mut wb, id, &estimate_line(20));
+    let v = wb.view(false);
+    assert_eq!(v.kata_estimate.ownership.as_ref().map(Vec::len), Some(25));
+    assert_eq!(v.analysis.unwrap().visits, 500);
+    assert!(v.engine.analysing);
+    assert!(answer_all(&mut wb, &world, id).is_empty(), "the analysis goes on");
+}
+
 /// `.` and the bottom-bar toggle need a KataGo foreground engine.
 #[test]
 fn kata_estimate_toggle_needs_katago() {

@@ -719,7 +719,12 @@ importing the matching LizzieYzy Next settings.
   - Kata形势 (显示 > Kata形势显示, the bottom-bar button, `.` with 使用快捷键): KataGo is asked for
     the ownership while it is shown, drawn on the main board, the sub board, both or hidden, in
     the five square styles; 按选点显示评估 shows a hovered candidate's own ownership, 记忆评估显示状态
-    remembers the boards for the next start.
+    remembers the boards for the next start. Turned on, it shows with KataGo's next analysis
+    output: KataGo restarts its search to report ownership, and that ownership is taken even
+    while the stored result has more visits (the candidates stay until the new search passes
+    them). When the analysis is paused or stopped by a limit, KataGo searches the position just
+    until the estimate arrives and stops again; the pause or limit stop stays. While a quick
+    analysis or another task holds the engine, the estimate comes once it is given back.
   - 终局点目 (棋局 menu, `Ctrl+Q`, bottom bar when added): analysis pauses, clicks mark dead
     groups and 不计入 points, the 点目结果 window counts by area or territory (切换规则), 重新计算
     starts over, 确定 writes the result into the game info, and leaving resumes analysis. The
