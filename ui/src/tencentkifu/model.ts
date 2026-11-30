@@ -1,10 +1,8 @@
-// The relay between the main window and the 腾讯棋谱 window (label `tencent-kifu`,
-// tencentkifu.html). The main window owns the only workbench subscription and sends the window
-// its part of every view; the window sends its commands itself (dispatch) and reports what it
-// shows.
+// The relay between the main window and the 腾讯棋谱 tab of the 在线棋谱 window (online.html). The
+// main window owns the only workbench subscription and sends the tab its part of every view; the
+// tab sends its commands itself (dispatch) and reports what it shows.
 import type { Language, TencentKifuView } from "../contract/generated";
 
-export const TENCENT_KIFU_LABEL = "tencent-kifu";
 /** main → window: TencentKifuPayload. */
 export const TENCENT_KIFU_DATA_EVENT = "tencent-kifu-data";
 /** window → main: TencentKifuInput. */

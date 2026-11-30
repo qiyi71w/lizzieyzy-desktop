@@ -8,17 +8,14 @@
     "commentary",
     "control-panel",
     "readboard-float",
-    "fox-kifu",
     "hawkeye",
     "hawkeye-sub",
     "independent-main",
     "independent-sub",
-    "ogs-kifu",
+    "online-kifu",
     "suggestions",
     "suggestions-sub",
-    "tencent-kifu",
-    "tsumego-capture",
-    "yike-live"
+    "tsumego-capture"
   ],
   "webviews": ["yike-bar"],
   "permissions": ["core:webview:allow-internal-toggle-devtools"]

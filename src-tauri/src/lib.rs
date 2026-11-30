@@ -21,6 +21,7 @@ mod matches;
 mod ogs_kifu;
 mod on_top;
 mod online;
+mod online_kifu;
 mod output;
 mod readboard;
 mod resources;
@@ -2396,6 +2397,7 @@ pub fn run() {
             app.manage(fox_kifu::Adapter::default());
             app.manage(tencent_kifu::Adapter::default());
             app.manage(ogs_kifu::Adapter::default());
+            app.manage(online_kifu::Adapter::default());
             run_refresher(app.handle().clone(), shared.clone());
             shared.workbench.lock().unwrap().start_engines();
             update::setup(app.handle(), &shared);
@@ -2513,19 +2515,11 @@ pub fn run() {
             WindowEvent::CloseRequested { .. } if window.label() == BATCH_WINDOW => {}
             // AI 解说 is a modeless dialog (TeacherDialog DISPOSE_ON_CLOSE): it closes alone; its
             // request is cancelled on Destroyed above.
-            // 野狐棋谱's and 腾讯棋谱's close boxes hide them (a JFrame's HIDE_ON_CLOSE): their
-            // searches stay for the next opening.
-            WindowEvent::CloseRequested { api, .. }
-                if window.label() == fox_kifu::WINDOW || window.label() == tencent_kifu::WINDOW =>
-            {
+            // 在线棋谱's close box hides it (a JFrame's HIDE_ON_CLOSE): its tabs stay for the next
+            // opening, except OGS 棋谱, which starts empty (DISPOSE_ON_CLOSE).
+            WindowEvent::CloseRequested { api, .. } if window.label() == online_kifu::WINDOW => {
                 api.prevent_close();
-                let _ = window.hide();
-            }
-            // OGS 棋谱's close box (DISPOSE_ON_CLOSE): it hides, its request is cancelled and the
-            // next opening starts empty.
-            WindowEvent::CloseRequested { api, .. } if window.label() == ogs_kifu::WINDOW => {
-                api.prevent_close();
-                ogs_kifu::closing(window.app_handle());
+                online_kifu::closing(window.app_handle());
             }
             // 独立棋局控制面板's close box hides it (a JDialog's HIDE_ON_CLOSE).
             WindowEvent::CloseRequested { api, .. } if window.label() == control_panel::LABEL => {
@@ -2546,8 +2540,8 @@ pub fn run() {
             // 棋盘同步工具's float board has no close of its own: the helper shows and hides it,
             // and Alt+F4 there must not take the main window's exit path.
             WindowEvent::CloseRequested { api, .. } if window.label() == floatboard::LABEL => api.prevent_close(),
-            // 弈客直播中心 and the 弈客 web window hide (HIDE_ON_CLOSE; BrowserFrame windowClosing
-            // keeps its bounds first).
+            // The 弈客 web window hides (HIDE_ON_CLOSE; BrowserFrame windowClosing keeps its
+            // bounds first).
             WindowEvent::CloseRequested { api, .. } if yike_browser::hides_on_close(window.label()) => {
                 api.prevent_close();
                 yike_browser::hide(window);
@@ -2560,7 +2554,7 @@ pub fn run() {
                 } else {
                     // Java exits with the main window; the tool windows must not keep the
                     // application running.
-                    for label in [SUGGESTIONS_WINDOW, SUGGESTIONS_SUB_WINDOW, HAWKEYE_WINDOW, HAWKEYE_SUB_WINDOW, BATCH_WINDOW, fox_kifu::WINDOW, tencent_kifu::WINDOW, ogs_kifu::WINDOW, independent::MAIN, independent::SUB, floatboard::LABEL, control_panel::LABEL, big_winrate::LABEL] {
+                    for label in [SUGGESTIONS_WINDOW, SUGGESTIONS_SUB_WINDOW, HAWKEYE_WINDOW, HAWKEYE_SUB_WINDOW, BATCH_WINDOW, online_kifu::WINDOW, independent::MAIN, independent::SUB, floatboard::LABEL, control_panel::LABEL, big_winrate::LABEL] {
                         if let Some(frame) = app.get_webview_window(label) {
                             let _ = frame.destroy();
                         }
@@ -2679,19 +2673,15 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         read_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
-        yike_browser::open_yike_live,
+        online_kifu::open_online_kifu,
+        online_kifu::online_kifu_request,
+        online_kifu::online_kifu_opened,
         yike_browser::open_yike_browser,
         yike_browser::yike_browser_back,
         yike_browser::yike_browser_navigate,
         yike_browser::yike_browser_set_title,
         open_hawkeye,
         open_commentary,
-        fox_kifu::open_fox_kifu,
-        fox_kifu::fox_kifu_opened,
-        tencent_kifu::open_tencent_kifu,
-        tencent_kifu::tencent_kifu_opened,
-        ogs_kifu::open_ogs_kifu,
-        ogs_kifu::ogs_kifu_opened,
         commentary::commentary_api_key_draft,
         close_hawkeye,
         close_hawkeye_sub,
@@ -2748,19 +2738,15 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         read_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
-        yike_browser::open_yike_live,
+        online_kifu::open_online_kifu,
+        online_kifu::online_kifu_request,
+        online_kifu::online_kifu_opened,
         yike_browser::open_yike_browser,
         yike_browser::yike_browser_back,
         yike_browser::yike_browser_navigate,
         yike_browser::yike_browser_set_title,
         open_hawkeye,
         open_commentary,
-        fox_kifu::open_fox_kifu,
-        fox_kifu::fox_kifu_opened,
-        tencent_kifu::open_tencent_kifu,
-        tencent_kifu::tencent_kifu_opened,
-        ogs_kifu::open_ogs_kifu,
-        ogs_kifu::ogs_kifu_opened,
         commentary::commentary_api_key_draft,
         close_hawkeye,
         close_hawkeye_sub,

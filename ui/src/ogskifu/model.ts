@@ -1,9 +1,8 @@
-// The relay between the main window and the OGS 棋谱 window (label `ogs-kifu`, ogskifu.html). The
-// main window owns the only workbench subscription and sends the window its part of every view;
-// the window sends its commands itself (dispatch) and reports what it shows.
+// The relay between the main window and the OGS 棋谱 tab of the 在线棋谱 window (online.html). The
+// main window owns the only workbench subscription and sends the tab its part of every view; the
+// tab sends its commands itself (dispatch) and reports what it shows.
 import type { Language, OgsKifuRow, OgsKifuView } from "../contract/generated";
 
-export const OGS_KIFU_LABEL = "ogs-kifu";
 /** main → window: OgsKifuPayload. */
 export const OGS_KIFU_DATA_EVENT = "ogs-kifu-data";
 /** window → main: OgsKifuInput. */

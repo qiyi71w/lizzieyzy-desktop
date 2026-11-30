@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "online-kifu",
+  "description": "在线棋谱 (链接, 弈客直播, 野狐, 腾讯, OGS): sends its tabs' commands and input, comes forward for a tab's progress, and is moved, resized, minimized, maximized and closed from its own title bar",
+  "windows": ["online-kifu"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-title",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize"
+  ]
+}

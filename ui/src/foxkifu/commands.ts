@@ -1,31 +1,29 @@
 // 野狐棋谱 entries (同步 > 野狐棋谱, the toolbar's 野狐棋谱 button and the bottom 同步 popup;
-// `openFoxReq`), function search's 打开棋谱后此窗口 and the relay to its window. The core owns the
-// search and its list; the window shows them.
-import { invoke } from "@tauri-apps/api/core";
+// `openFoxReq`), function search's 打开棋谱后此窗口 and the relay to the 在线棋谱 window's 野狐 tab.
+// The core owns the search and its list; the tab shows them.
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { frameMetrics } from "../appearance/state";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { WorkbenchView } from "../contract/generated";
-import { language, t } from "../i18n";
+import { language } from "../i18n";
+import { ONLINE_LABEL } from "../online/model";
+import { openOnlineWindow } from "../online/open";
 import { afterGetRequest } from "./afterGet";
-import { FOX_KIFU_DATA_EVENT, FOX_KIFU_INPUT_EVENT, FOX_KIFU_LABEL, type FoxKifuInput, type FoxKifuPayload, type FoxKifuReport } from "./model";
+import { FOX_KIFU_DATA_EVENT, FOX_KIFU_INPUT_EVENT, type FoxKifuInput, type FoxKifuPayload, type FoxKifuReport } from "./model";
 
 let lastSent = "";
 let report: FoxKifuReport | null = null;
 let opening = false;
 
-/** openFoxReq: the window comes up (or forward) and browsing may preload the analysis engine.
- *  The JFrame follows the main window's 总在最前. */
+/** openFoxReq: the window comes up (or forward) at 野狐 and browsing may preload the analysis
+ *  engine. */
 export async function openFoxKifu(): Promise<void> {
   if (opening) return;
   opening = true;
   try {
     await run({ type: "FoxKifu", op: { type: "Open" } });
-    await invoke("open_fox_kifu", {
-      title: t("FoxKifuDownload.title"),
-      onTop: state.view?.settings.panels.alwaysOnTop ?? false,
-    });
+    await openOnlineWindow("fox");
   } finally {
     opening = false;
   }
@@ -41,7 +39,7 @@ function relay(v: WorkbenchView): void {
   const text = JSON.stringify(payload);
   if (text === lastSent) return;
   lastSent = text;
-  void emitTo(FOX_KIFU_LABEL, FOX_KIFU_DATA_EVENT, payload);
+  void emitTo(ONLINE_LABEL, FOX_KIFU_DATA_EVENT, payload);
 }
 
 registerViewHandler(relay);

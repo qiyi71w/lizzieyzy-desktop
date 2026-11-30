@@ -1,6 +1,5 @@
-//! 弈客直播中心 (`YikeLiveDialog`) and the 弈客 web window (`BrowserFrame` with `isYike`): one
-//! native window holding the local toolbar webview and the remote 弈客 page, the page's bridge
-//! plugin and the scripts injected into it.
+//! The 弈客 web window (`BrowserFrame` with `isYike`): one native window holding the local toolbar
+//! webview and the remote 弈客 page, the page's bridge plugin and the scripts injected into it.
 //!
 //! Bridge: the remote page can call only `plugin:yike-page|report` (capabilities/yike-page.json);
 //! [`report`] admits it only from the `yike-page` webview at a 弈客 address and passes bounded,
@@ -18,15 +17,13 @@ use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
 use tauri::{
     AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Url,
-    Webview, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent, Wry,
+    Webview, WebviewUrl, Window, WindowEvent, Wry,
 };
 use tauri_plugin_opener::OpenerExt;
 
 use crate::appearance::Grounded;
 use crate::{publish, Shared, State};
 
-/// 弈客直播中心.
-pub const LIVE: &str = "yike-live";
 /// The 弈客 web window.
 pub const BROWSER: &str = "yike-browser";
 /// Its toolbar (后退, address, 加载, 停止同步; BF 392-435).
@@ -299,61 +296,6 @@ saved=null;ROOM='';
 }};
 })();"#;
 
-/// Opens 弈客直播中心 or brings it forward (`showAndActivate`, YLD 199-204): 920 × 420
-/// centred on the main window (`setLocationRelativeTo`), fitted into the work area minus 20
-/// (`fitOnScreen`, YLD 324-334), on top when the main window is (YLD 69). Async: building a
-/// window in a synchronous command deadlocks on Windows.
-#[tauri::command]
-pub async fn open_yike_live(app: AppHandle, title: String) -> Result<(), ApiError> {
-    if let Some(window) = app.get_webview_window(LIVE) {
-        let _ = window.set_title(&title);
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let (mut width, mut height) = (920.0_f64, 420.0_f64);
-    let main = app.get_webview_window("main");
-    let monitor = main
-        .as_ref()
-        .and_then(|window| window.current_monitor().ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten());
-    let bounds = monitor.map(|monitor| {
-        let scale = monitor.scale_factor();
-        let work = monitor.work_area();
-        let (origin, size) = (work.position.to_logical::<f64>(scale), work.size.to_logical::<f64>(scale));
-        (origin.x, origin.y, size.width, size.height)
-    });
-    if let Some((_, _, bw, bh)) = bounds {
-        width = width.min((bw - 20.0).max(1.0));
-        height = height.min((bh - 20.0).max(1.0));
-    }
-    let mut builder = WebviewWindowBuilder::new(&app, LIVE, WebviewUrl::App("yikelive.html".into()))
-        .grounded(&app)
-        .title(title)
-        .inner_size(width, height)
-        .disable_drag_drop_handler();
-    let centre = main.as_ref().and_then(|main| {
-        let scale = main.scale_factor().ok()?;
-        let (pos, size) = (main.outer_position().ok()?.to_logical::<f64>(scale), main.outer_size().ok()?.to_logical::<f64>(scale));
-        Some((pos.x, pos.y, size.width, size.height))
-    });
-    if let Some((x, y, w, h)) = centre.or(bounds) {
-        let (mut x, mut y) = (x + (w - width) / 2.0, y + (h - height) / 2.0);
-        if let Some((bx, by, bw, bh)) = bounds {
-            x = x.clamp(bx, (bx + bw - width).max(bx));
-            y = y.clamp(by, (by + bh - height).max(by));
-        }
-        builder = builder.position(x, y);
-    }
-    let on_top = main.as_ref().is_some_and(|main| main.is_always_on_top().unwrap_or(false));
-    builder
-        .always_on_top(on_top)
-        .build()
-        .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the 弈客 live center failed: {e}")))?;
-    Ok(())
-}
-
 /// Java `LizzieFrame.bowser` / `BrowserFrame.openURL` (BF 653-672): reuses or creates the 弈客
 /// web window, loads `url`, sets the base title, re-applies the saved placement
 /// (`setFrameSize`) and shows it.
@@ -558,29 +500,25 @@ pub fn yike_browser_set_title(app: AppHandle, title: String) {
     }
 }
 
-/// Both windows hide on close (YLD `HIDE_ON_CLOSE`, BF windowClosing 464-476).
+/// The web window hides on close (BF windowClosing 464-476).
 pub fn hides_on_close(label: &str) -> bool {
-    label == LIVE || label == BROWSER
+    label == BROWSER
 }
 
 /// The web window's placement is kept for its next opening (BF 468-473: `bowserX/Y/Width/
 /// Height`), then the window hides.
 pub fn hide(window: &Window) {
-    if window.label() == BROWSER {
-        if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
-            let placement = WindowPlacement { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false };
-            window.app_handle().state::<State>().workbench.lock().unwrap().set_yike_browser_placement(placement);
-        }
+    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+        let placement = WindowPlacement { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false };
+        window.app_handle().state::<State>().workbench.lock().unwrap().set_yike_browser_placement(placement);
     }
     let _ = window.hide();
 }
 
-/// Application exit: the hidden windows must not keep it running.
+/// Application exit: the hidden window must not keep it running.
 pub fn destroy(app: &AppHandle) {
-    for label in [LIVE, BROWSER] {
-        if let Some(window) = app.get_window(label) {
-            let _ = window.destroy();
-        }
+    if let Some(window) = app.get_window(BROWSER) {
+        let _ = window.destroy();
     }
 }
 

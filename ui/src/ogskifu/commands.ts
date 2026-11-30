@@ -1,19 +1,19 @@
 // OGS 棋谱 entries (同步 > OGS棋谱 and the toolbar's OGS button; Java `Menu.openKifu(true)`),
-// function search's 打开棋谱后此窗口 and the relay to its window. The core owns the search and its
-// list; the window shows them.
-import { invoke } from "@tauri-apps/api/core";
+// function search's 打开棋谱后此窗口 and the relay to the 在线棋谱 window's OGS tab. The core owns
+// the search and its list; the tab shows them.
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { frameMetrics } from "../appearance/state";
 import { COMMANDS, type CommandEntry } from "../commands";
 import { afterGetRequest } from "../foxkifu/afterGet";
 import type { WorkbenchView } from "../contract/generated";
-import { language, registerProduct, t } from "../i18n";
+import { language, registerProduct } from "../i18n";
+import { ONLINE_LABEL } from "../online/model";
+import { openOnlineWindow } from "../online/open";
 import { ogsAfterGetReason } from "../search/locateRules";
 import {
   OGS_KIFU_DATA_EVENT,
   OGS_KIFU_INPUT_EVENT,
-  OGS_KIFU_LABEL,
   RelayedRows,
   type OgsKifuInput,
   type OgsKifuPayload,
@@ -26,17 +26,14 @@ let report: OgsKifuReport | null = null;
 let opening = false;
 const relayed = new RelayedRows();
 
-/** openKifu(true): the window comes up (or forward) and browsing may preload the analysis engine.
- *  The JFrame follows the main window's 总在最前. */
+/** openKifu(true): the window comes up (or forward) at OGS and browsing may preload the analysis
+ *  engine. */
 export async function openOgsKifu(): Promise<void> {
   if (opening) return;
   opening = true;
   try {
     await run({ type: "OgsKifu", op: { type: "Open" } });
-    await invoke("open_ogs_kifu", {
-      title: t("Menu.ogsKifu"),
-      onTop: state.view?.settings.panels.alwaysOnTop ?? false,
-    });
+    await openOnlineWindow("ogs");
   } finally {
     opening = false;
   }
@@ -54,7 +51,7 @@ function relay(v: WorkbenchView): void {
   const text = JSON.stringify(payload);
   if (text === lastSent) return;
   lastSent = text;
-  void emitTo(OGS_KIFU_LABEL, OGS_KIFU_DATA_EVENT, payload);
+  void emitTo(ONLINE_LABEL, OGS_KIFU_DATA_EVENT, payload);
 }
 
 registerViewHandler(relay);

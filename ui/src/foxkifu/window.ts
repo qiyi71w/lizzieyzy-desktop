@@ -1,20 +1,20 @@
-// 野狐棋谱 window (FoxKifuDownload.java): the account row, 当前野狐账号, 近期搜索, the game table
-// with its 打开 buttons (or, while it has no rows, what the search came to), the page buttons and
-// the progress overlay. The core owns the search, the list and every busy state; this window keeps
-// only the account field and 查询方式 drafts.
+// 野狐棋谱 tab of the 在线棋谱 window (FoxKifuDownload.java): the account row, 当前野狐账号, 近期搜索,
+// the game table with its 打开 buttons (or, while it has no rows, what the search came to), the
+// page buttons and the progress overlay. The core owns the search, the list and every busy state;
+// this page keeps only the account field and 查询方式 drafts. Also what the 腾讯 and OGS tabs share
+// with it.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { dispatch, isApiError } from "../contract/client";
 import { errorText } from "../errorText";
 import type { Command, KifuAfterGet, FoxKifuCommand, KifuPage, FoxKifuRow, FoxKifuView } from "../contract/generated";
-import { confirm, dialogOpen, message } from "../dialogs";
+import { confirm, message } from "../dialogs";
 import { format, isChinese, product, registerProduct, setLanguage, t } from "../i18n";
 import { FOX_KIFU_DATA_EVENT, FOX_KIFU_INPUT_EVENT, type FoxKifuInput, type FoxKifuPayload, type FoxKifuReport } from "./model";
 import { icon } from "../design/icons";
 import { applyTypeSizes } from "../design/theme";
-import "../design/window";
-import "../design/stage.css";
+import type { OnlinePage, PageHost } from "../online/page";
 import { locateControl } from "../search/highlight";
 import { pendingLocate } from "../search/locateRules";
 import "./foxkifu.css";
@@ -93,8 +93,8 @@ export function kifuLocator(choice: HTMLSelectElement, around: HTMLElement, repo
   return (locate) => void request(locate);
 }
 
-/** A 棋谱 window's acceptance report goes out only once the acceptance channel has asked for one
- *  (`acceptance-probe`, which only acceptance builds send): until then the window measures and
+/** A 棋谱 tab's acceptance report goes out only once the acceptance channel has asked for one
+ *  (`acceptance-probe`, which only acceptance builds send): until then the page measures and
  *  sends nothing; from then on it reports at once and on every change. */
 export function probeGate(report: () => void): { readonly on: boolean } {
   const gate = { on: false };
@@ -125,7 +125,7 @@ export function fitHeaderColumns(columns: HTMLElement, headRow: HTMLTableRowElem
     .join(" + ");
 }
 
-/** What a 棋谱 window's acceptance probe adds to its texts: the focused control, the located one,
+/** What a 棋谱 tab's acceptance probe adds to its texts: the focused control, the located one,
  *  the interface size, and what is cut off (across or up and down) or reaches past the window's
  *  edges: the strip's labels, buttons, choices and fields, the recent searches, the page row and
  *  status, the table head, the 打开 buttons, and of the data only the `whole` columns (1-based),
@@ -141,7 +141,7 @@ export function kifuProbe(root: HTMLElement, whole: readonly number[]): { focus:
       return cut || (!e.closest(".fk-scroll") && (r.right > window.innerWidth + 0.5 || r.bottom > window.innerHeight + 0.5));
     })
     .map((e) => `${name(e)}:${e.textContent ?? ""}`);
-  const located = document.querySelector(".located");
+  const located = root.querySelector(".located");
   return {
     focus: document.activeElement ? name(document.activeElement) : "",
     located: located ? name(located.querySelector("select, input") ?? located) : null,
@@ -215,7 +215,7 @@ function cells(r: FoxKifuRow): string[] {
   ];
 }
 
-export function bootFoxKifu(): void {
+export function mountFoxKifu(host: PageHost): OnlinePage {
   const self = getCurrentWebviewWindow();
   const emit = (input: FoxKifuInput) => void emitTo("main", FOX_KIFU_INPUT_EVENT, input);
 
@@ -308,10 +308,7 @@ export function bootFoxKifu(): void {
 
   const root = el("div", "fk-root");
   root.append(north, scroll, south, overlay);
-  const dialogHost = el("div");
-  dialogHost.id = "dialog";
-  dialogHost.hidden = true;
-  document.body.append(root, dialogHost);
+  host.root.append(root);
 
   // ---------------------------------------------------------------- commands
   const show = async (text: string) => {
@@ -367,7 +364,6 @@ export function bootFoxKifu(): void {
     afterOptions[2].textContent = t("FoxKifuDownload.cbxAfterGet.none");
     recentLabel.textContent = t("FoxKifuDownload.recentSearches");
     clearRecent.textContent = t("FoxKifuDownload.clearRecent");
-    document.title = t("FoxKifuDownload.title");
   }
 
   function renderHeader(): void {
@@ -458,10 +454,9 @@ export function bootFoxKifu(): void {
     const text = overlayMessage(view);
     overlay.hidden = text === null;
     overlayText.textContent = text ?? "";
-    // showProgressNotice → presentWindow: progress brings the window back, even when it was closed.
-    if (text !== null && (!previous || overlayMessage(previous) !== text)) {
-      void self.unminimize().then(() => self.show()).then(() => self.setFocus());
-    }
+    // showProgressNotice → presentWindow: progress brings the window back at this tab, even when
+    // it was closed.
+    if (text !== null && (!previous || overlayMessage(previous) !== text)) host.reveal();
     if (view.notice && view.notice.id !== notice) {
       const first = notice === -1 && !previous;
       notice = view.notice.id;
@@ -474,7 +469,7 @@ export function bootFoxKifu(): void {
     empty.show(view.rows.length === 0 && !view.busy ? outcome : null, searchButton.textContent ?? "");
     if (opened !== -1 && view.opened > opened) {
       // completeFoxKifuLoad: 打开棋谱后此窗口, then the main window comes forward.
-      void invoke("fox_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
+      void invoke("online_kifu_opened", { minimize: view.after_get === "Minimize", close: view.after_get === "Close" });
     }
     opened = view.opened;
     report();
@@ -486,7 +481,7 @@ export function bootFoxKifu(): void {
   let sent = 0;
   function report(): void {
     if (!v || !probe.on) return;
-    const targets = [...document.querySelectorAll<HTMLElement>("button[data-key], select, input")].map((e) => {
+    const targets = [...root.querySelectorAll<HTMLElement>("button[data-key], select, input")].map((e) => {
       const r = e.getBoundingClientRect();
       return {
         key: e.dataset.key ?? e.id ?? e.className,
@@ -529,16 +524,6 @@ export function bootFoxKifu(): void {
     report();
   });
 
-  // ---------------------------------------------------------------- keys and events
-  document.addEventListener("keydown", (e) => {
-    // installEscapeToClose: the frame closes (hidden, its search kept).
-    if (e.key === "Escape" && !dialogOpen() && !e.defaultPrevented) {
-      e.preventDefault();
-      void self.hide();
-    }
-  });
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
-
   void self
     .listen<FoxKifuPayload>(FOX_KIFU_DATA_EVENT, (e) => {
       applyTypeSizes(e.payload.frameFontSize);
@@ -546,8 +531,14 @@ export function bootFoxKifu(): void {
       render(e.payload.view);
       locate(e.payload.locate);
     })
-    .then(() => {
-      emit({ type: "ready" });
-      account.focus();
-    });
+    .then(() => emit({ type: "ready" }));
+
+  return {
+    shown(focus) {
+      // The headers have their widths only once the tab shows.
+      fitColumns();
+      report();
+      if (focus) account.focus();
+    },
+  };
 }
