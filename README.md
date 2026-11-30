@@ -461,9 +461,16 @@ importing the matching LizzieYzy Next settings.
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
   nothing). While an engine starts the status area shows 引擎正在加载中; after a failure it shows
-  引擎未成功加载. As in Java, an engine that ended and was not started again is still the current
-  engine: 重启当前引擎 starts it again. During an engine game the list's changes are refused with a
-  message and the list keeps the saved engines.
+  引擎未成功加载. Engines report no percentage, so a card above those lines shows how long the
+  start has taken, the last line the engine printed on stderr (KataGo's log time stamp removed),
+  and 查看 GTP 控制台, which opens the GTP console window. When KataGo announces GPU tuning (OpenCL
+  autotuning, a new TensorRT timing or plan cache; TensorRT writes this only with
+  `logToStderr = true`) the card adds that a first run tunes and can take several minutes. It
+  goes once the engine is ready. After a failure it shows why: the engine's last stderr line when
+  it ended while starting, else the failure itself (an exit code, a launch error); its close box
+  hides it until the next failure. As in Java, an engine that ended and was not started again is
+  still the current engine: 重启当前引擎 starts it again. During an engine game the list's changes
+  are refused with a message and the list keeps the saved engines.
 - 自动检测引擎是否存活 (综合设置 > 高级 > 日志与分析刷新, on by default, Java's
   `ui.auto-check-engine-alive`): when the foreground engine's process ends unexpectedly after it
   was ready, or a remote engine's command ends on the host or its connection is lost, the same

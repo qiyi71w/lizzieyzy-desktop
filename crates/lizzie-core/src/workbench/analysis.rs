@@ -12,12 +12,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use super::Workbench;
 use crate::api::{
     AnalysisScope, AnalysisStatus, ApiError, CandidateView, CommandResult, ConsoleLineKind, ConsoleLineView, EngineEntryView,
-    EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineState, EngineView, ErrorKind,
+    EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineStartupView, EngineState, EngineView, ErrorKind,
     ForegroundEngineView, HistoryPoint, NodeAnalysisView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView,
     SessionRulesView,
     ClickReviewView,
@@ -988,7 +988,7 @@ impl Workbench {
                     i
                 }
                 Err(f) => {
-                    self.engines.foreground_launch_failed(&profile);
+                    self.engines.foreground_launch_failed(&profile, &f.message);
                     self.engine_failed(*f);
                     return Ok(true);
                 }
@@ -2159,6 +2159,11 @@ impl Workbench {
                 ready: self.engines.foreground_complete(),
                 commands: self.engines.known_commands(f),
                 b11: self.engines.uses_b11(f),
+                startup: self.engines.startup(f).map(|s| EngineStartupView {
+                    started_ms: s.since.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+                    line: s.line.map(str::to_string),
+                    tuning: s.tuning,
+                }),
             })
         });
         let rules = fg.and_then(|f| self.engines.confirmed_rules(f));
@@ -2209,7 +2214,7 @@ impl Workbench {
             console_seq: self.engines.console_seq(),
             lease,
             unrestored,
-            down: fg.is_none() && self.engines.foreground_failure().is_some(),
+            down: if fg.is_none() { self.engines.foreground_failure_reason().map(str::to_string) } else { None },
             kata_params: self.kata_params_view(),
             search_threads: self.search_threads_view(),
             search_threads_operation: self.search_threads_operation_view(),

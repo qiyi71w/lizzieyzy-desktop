@@ -327,7 +327,7 @@ fn disconnecting_the_foreground_zhizi_engine_empties_its_seat_and_keeps_the_loca
     let view = b.wb.view(false);
     assert_eq!(view.engine.zhizi, ZhiziConnection::Disconnected);
     assert!(view.engine.foreground.is_none(), "no current foreground engine");
-    assert!(!view.engine.down, "a disconnection is not a failure");
+    assert!(view.engine.down.is_none(), "a disconnection is not a failure");
     assert!(view.engine_failures.is_empty());
     assert_eq!(view.engine.engines[zhizi_index].state, None);
     assert_eq!(view.engine.engines[0].state, Some(EngineState::Ready), "the local engine keeps running");

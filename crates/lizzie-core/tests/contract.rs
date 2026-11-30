@@ -44,7 +44,7 @@ fn generate() -> String {
         Command, CommandResult, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,
         OpenOutcome, SaveOutcome, PendingOpen, EngineSettingsView, SettingsView, StoneSound,
-        EngineState, EngineEntryView, ForegroundEngineView, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
+        EngineState, EngineEntryView, ForegroundEngineView, EngineStartupView, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,
         WorkbenchView, LogsStatus, JavaImportView, ImportStatus, ImportReason, ImportTarget, ImportItemView,

@@ -179,7 +179,7 @@ fn a_foreground_engine_that_dies_starts_again_and_resumes_the_current_position()
     assert_eq!(launched[1].1, "/opt/katago");
     // While it starts it is the foreground engine (引擎正在加载中), not a failed one.
     let fg = v.engine.foreground.expect("restarted in the foreground");
-    assert!(!fg.ready && !v.engine.down);
+    assert!(!fg.ready && v.engine.down.is_none());
 
     let sent = serve(&mut wb, &world, new);
     let v = wb.view(false);
@@ -271,17 +271,17 @@ fn cloud_switch_boundary_separates_an_old_failure_from_the_switch_outcome() {
     assert_eq!(wb.config().engine.engines.iter().find(|p| p.is_default).unwrap().id, profile);
     let failed = wb.view(false);
     assert!(failed.seq > after);
-    assert!(failed.engine.down && failed.engine.foreground.is_none(), "the immediate launch failure is the first later view");
+    assert!(failed.engine.down.is_some() && failed.engine.foreground.is_none(), "the immediate launch failure is the first later view");
 
     world.1.store(false, Ordering::SeqCst);
     let old = wb.view(false);
-    assert!(old.engine.down, "the old failure is still published before the next switch commits");
+    assert!(old.engine.down.is_some(), "the old failure is still published before the next switch commits");
     let again = wb.activate_cloud(wb.cloud_ticket(), zhizi(""), true).unwrap();
     let after = wb.view_seq();
     assert_eq!(again, profile);
     assert!(old.seq <= after, "the old failure is not an outcome of the new switch");
     let starting = wb.view(false);
-    assert!(starting.seq > after && !starting.engine.down);
+    assert!(starting.seq > after && starting.engine.down.is_none());
     let fg = starting.engine.foreground.expect("the switched-in engine holds the seat");
     assert!(!fg.ready);
     assert_eq!(wb.config().engine.engines[fg.index as usize].id, profile);
@@ -449,7 +449,7 @@ fn turning_the_setting_off_leaves_a_dead_engine_down() {
     wb.engine_input(old, EngineInput::Exited(Some(1)));
     assert_eq!(world.launched().len(), 1);
     let v = wb.view(false);
-    assert!(v.engine.foreground.is_none() && v.engine.down, "引擎未成功加载");
+    assert!(v.engine.foreground.is_none() && v.engine.down.is_some(), "引擎未成功加载");
     assert!(!v.engine_failures.is_empty());
     // On again: the next end of a running engine restarts it.
     set_auto_check(&mut wb, true);
@@ -472,7 +472,7 @@ fn a_restarted_engine_that_dies_before_producing_anything_is_not_restarted_again
     wb.engine_input(second, EngineInput::Exited(Some(1)));
     assert_eq!(world.launched().len(), 2, "no restart loop");
     let v = wb.view(false);
-    assert!(v.engine.down && !v.engine_failures.is_empty());
+    assert!(v.engine.down.is_some() && !v.engine_failures.is_empty());
 
     // A manually started engine is checked once ready; a restarted one after its first line.
     wb.switch_engine(0).unwrap();
@@ -497,7 +497,7 @@ fn an_engine_that_fails_while_starting_is_not_restarted() {
     wb.engine_input(id, EngineInput::Exited(Some(127)));
     assert_eq!(world.launched().len(), 1);
     let v = wb.view(false);
-    assert!(v.engine_failures.into_iter().last().unwrap().during_startup && v.engine.down);
+    assert!(v.engine_failures.into_iter().last().unwrap().during_startup && v.engine.down.is_some());
 }
 
 #[test]
@@ -510,7 +510,7 @@ fn a_restart_that_cannot_launch_is_reported_like_any_start_and_not_retried() {
     let v = wb.view(false);
     let failure = v.engine_failures.into_iter().last().expect("the launch failure is shown");
     assert!(failure.during_startup && failure.message.contains("No such file"));
-    assert!(v.engine.foreground.is_none() && v.engine.down);
+    assert!(v.engine.foreground.is_none() && v.engine.down.is_some());
     assert_eq!(world.launched().len(), 1);
     wb.engine_tick(Instant::now() + Duration::from_secs(10));
     assert!(wb.view(false).engine_failures.is_empty(), "no further attempt");
@@ -539,7 +539,7 @@ fn user_shutdown_switch_and_exit_are_not_deaths() {
     wb.engine_input(b, EngineInput::Exited(Some(0)));
     assert_eq!(world.launched().len(), 2);
     let v = wb.view(false);
-    assert!(v.engine.foreground.is_none() && !v.engine.down);
+    assert!(v.engine.foreground.is_none() && v.engine.down.is_none());
     // Exit.
     wb.switch_engine(0).unwrap();
     let c = world.last();
@@ -584,7 +584,7 @@ fn an_engine_lent_to_quick_analysis_when_it_dies_is_not_restarted() {
     assert!(wb.view(true).quick.borrowed, "the foreground engine is lent");
     wb.engine_input(id, EngineInput::Exited(Some(1)));
     assert_eq!(world.launched().len(), 1, "the lease owned its state (exclusive GTP session)");
-    assert!(wb.view(false).engine.down);
+    assert!(wb.view(false).engine.down.is_some());
 }
 
 /// A restarted engine analysing 批量分析's record is proven only by a line that record accepts
