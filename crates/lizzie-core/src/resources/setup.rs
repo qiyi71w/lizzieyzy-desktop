@@ -20,21 +20,20 @@ pub fn is_managed(profile: &EngineProfile) -> bool {
 /// How a setup may update an existing profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub enum SetupTargetKind {
-    /// A profile a setup created (its ownership marker names the package asset), whatever its
-    /// command became since.
+    /// A profile a setup created (its ownership marker names the package asset) that is still a
+    /// KataGo on this computer, whatever its files became since.
     Managed,
     /// A KataGo the user wrote that runs on this computer and names one `-model`.
     LocalKataGo,
 }
-/// Whether a setup may update `profile`: a managed profile by its ownership, or a local KataGo
-/// whose command names its weights; never a remote engine or another program.
+/// Whether a setup may update `profile`: a local KataGo, managed by its ownership or else naming
+/// its weights; never a remote engine or another program, ownership marker or not.
 pub fn setup_target(profile: &EngineProfile) -> Option<SetupTargetKind> {
-    if profile.is_remote_managed() {
-        None
-    } else if profile.managed.as_ref().is_some_and(|m| !m.asset_id.is_empty()) {
+    let files = local_katago_files(profile)?;
+    if profile.managed.as_ref().is_some_and(|m| !m.asset_id.is_empty()) {
         Some(SetupTargetKind::Managed)
     } else {
-        local_katago_files(profile)?.model.map(|_| SetupTargetKind::LocalKataGo)
+        files.model.map(|_| SetupTargetKind::LocalKataGo)
     }
 }
 /// What a setup changes in an existing profile.
@@ -61,6 +60,9 @@ pub enum SetupRefusal {
     NeedsKataGo117,
     /// Transformer weights for an engine whose version is not known yet.
     VersionUnknown,
+    /// The setup would run the chosen engine (an added profile, or 使用此配置…), which has not
+    /// passed its start-up check.
+    EngineUnchecked,
 }
 impl SetupRefusal {
     pub fn message_key(self) -> &'static str {
@@ -71,6 +73,7 @@ impl SetupRefusal {
             Self::Unquotable => "AutoSetup.setupCommandUnquotable",
             Self::NeedsKataGo117 => "AutoSetup.transformerRequires117",
             Self::VersionUnknown => "AutoSetup.setupVersionUnknown",
+            Self::EngineUnchecked => "AutoSetup.setupEngineUnchecked",
         }
     }
 }
@@ -154,7 +157,8 @@ pub struct SetupChoice {
     pub model_display_name: String,
     /// Header identity from read_weight_model_name (not a guessed identity from a renamed file).
     pub model_name: Option<String>,
-    /// Version from explicit verification or the already-running engine's identification.
+    /// The version of the engine the setup runs: the chosen executable's from its check (or the
+    /// running engine's identification); for 使用此权重 on a profile, that profile's own program's.
     pub engine_version: Option<String>,
     pub experimental_backend: Option<ExperimentalBackend>,
     /// None adds a profile; Some(id) names a profile [`setup_target`] accepts.
@@ -182,6 +186,11 @@ pub fn default_profile_name(model_display_name: &str) -> String {
 /// profile's marker) changes, as [`SetupScope`] says. A value that cannot be replaced refuses the
 /// whole plan.
 pub fn plan_setup(profiles: &[EngineProfile], choice: &SetupChoice, resources_dir: &Path) -> Result<SetupPlan, SetupRefusal> {
+    // Only 使用此权重 on a profile keeps that profile's program; anything else runs the chosen one.
+    let runs_chosen_engine = choice.scope == SetupScope::Engine || choice.update_profile_id.is_none();
+    if runs_chosen_engine && choice.engine_version.is_none() {
+        return Err(SetupRefusal::EngineUnchecked);
+    }
     if let Some(name) = &choice.model_name {
         if !super::weight_compatibility(name, choice.engine_version.as_deref()).compatible {
             return Err(if choice.engine_version.is_some() {

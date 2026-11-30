@@ -380,6 +380,9 @@ pub struct ResourcesView {
     pub verification: Option<EngineValidation>,
     /// Executable associated with `verification`; both are updated atomically on task completion.
     pub verification_executable: Option<String>,
+    /// Each checked executable's last check (a package row shows its own); a CUDA probe that failed
+    /// is in its status.
+    pub verifications: std::collections::BTreeMap<String, EngineValidation>,
     /// Required CUDA inference result.
     pub cuda_probe: Option<CudaProbeResult>,
     /// Complete local selection after native choosers.

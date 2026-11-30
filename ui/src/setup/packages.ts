@@ -328,9 +328,10 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         if (!healthy && !lead && option?.recommended && next && !next.disabled) lead = next;
         const sub = [asset.id, `KataGo ${asset.version}`, size(asset.sizeBytes), previous ? product("pkgPrevious") : ""].filter(Boolean).join(" · ");
         item.append(packageLine(option?.recommended ? `${name} · ${t("AutoSetup.recommendedBadge")}` : name, sub, ...controls));
-        const checked = installed && r.verificationExecutable === installed.executable ? r.verification : null;
+        // This package's own last check, whatever was checked since.
+        const checked = installed ? r.verifications[installed.executable] ?? null : null;
         if (checked && checked.status !== "VALID" && checked.status !== "ACTIVE") {
-          const failed = node("p", product("pkgCheckFailed", validationText(checked.status)), "setup-hint setup-warning"); failed.title = checked.detail; item.append(failed);
+          const failed = node("p", product("pkgCheckFailed", validationText(checked.status)), "setup-hint setup-warning"); failed.title = checked.detail; failed.dataset.key = `setup.package.${asset.id}.checkFailed`; item.append(failed);
         }
         if (installed && !target) item.append(node("p", product("pkgNoConfig"), "setup-hint setup-warning"));
         const origin = asset.origin === "official-release" ? product("setupOriginOfficial") : product("setupOriginProject", asset.sourceTag);
@@ -363,7 +364,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
       complete();
       const r = resourceView(); if (!r) return;
       // A download's byte count changes only its tag; anything else redraws the list.
-      const shape = JSON.stringify([r.inventory, r.packages.length, r.currentSetup.executable, r.verification, r.verificationExecutable, r.recommendation, r.machine?.os, r.detecting, r.task?.id, r.task?.kind, r.task?.item, r.task?.phase, setupHealthy()]);
+      const shape = JSON.stringify([r.inventory, r.packages.length, r.currentSetup.executable, r.verifications, r.recommendation, r.machine?.os, r.detecting, r.task?.id, r.task?.kind, r.task?.item, r.task?.phase, setupHealthy()]);
       if (shape !== drawn) { drawn = shape; render(r); }
       else if (progressTag && r.task) progressTag.textContent = downloadingText(r.task);
     },

@@ -102,9 +102,10 @@ fn aliases_and_the_equals_form_keep_their_spelling() {
         named_file(command, CommandFile::Config),
         named("--config", "/c/gtp.cfg")
     );
+    // The option and its `=` stay as written; only the value after them is replaced.
     assert_eq!(
         replaced(command, CommandFile::Config, "/new dir/x.cfg"),
-        r#"katago gtp --weights w.bin.gz "--config=/new dir/x.cfg""#
+        r#"katago gtp --weights w.bin.gz --config="/new dir/x.cfg""#
     );
     let command = r#"katago gtp -model="/a b/w.bin.gz" -config c.cfg"#;
     assert_eq!(
@@ -115,6 +116,60 @@ fn aliases_and_the_equals_form_keep_their_spelling() {
         replaced(command, CommandFile::Model, "/w2.bin.gz"),
         "katago gtp -model=/w2.bin.gz -config c.cfg"
     );
+}
+
+#[test]
+fn an_equals_outside_quotes_keeps_every_byte_before_it() {
+    for (command, file, path, expected) in [
+        (
+            "katago gtp '-model'=a.gz -config c.cfg",
+            CommandFile::Model,
+            "/new dir/b.bin.gz",
+            r#"katago gtp '-model'="/new dir/b.bin.gz" -config c.cfg"#,
+        ),
+        (
+            r#"katago gtp '--model'="/old dir/a" -config c.cfg"#,
+            CommandFile::Model,
+            "/w/x.bin.gz",
+            "katago gtp '--model'=/w/x.bin.gz -config c.cfg",
+        ),
+        (
+            r#"katago gtp -model w.bin.gz "-"-config=c.cfg"#,
+            CommandFile::Config,
+            "/my cfg/d.cfg",
+            r#"katago gtp -model w.bin.gz "-"-config="/my cfg/d.cfg""#,
+        ),
+    ] {
+        assert_eq!(replaced(command, file, path), expected, "{command}");
+        assert_eq!(named_file(expected, file).unwrap().path, path, "{expected}");
+    }
+    // `=` inside the quotes: the token is rewritten whole, the value read the same way after.
+    let command = r#"katago gtp "-model=/a b/w.bin.gz" -config c.cfg"#;
+    assert_eq!(named_file(command, CommandFile::Model), named("-model", "/a b/w.bin.gz"));
+    assert_eq!(
+        replaced(command, CommandFile::Model, "/w2 x.bin.gz"),
+        r#"katago gtp "-model=/w2 x.bin.gz" -config c.cfg"#
+    );
+}
+
+#[test]
+fn an_option_followed_by_another_option_has_no_value() {
+    use CommandFile::{Config, Model};
+    for (command, file) in [
+        ("katago gtp -model a.bin.gz --weights", Model),
+        ("katago gtp -model -config c.cfg", Model),
+        ("katago gtp -config c.cfg --config", Config),
+        ("katago gtp -config -model a.bin.gz", Config),
+        ("katago gtp --weights --model=a.bin.gz -config c.cfg", Model),
+    ] {
+        assert_eq!(named_file(command, file), None, "{command}");
+        assert_eq!(replace_file(command, file, "/x"), Err(ReplaceError::NotFound), "{command}");
+        let files = local_katago_files(&profile(command)).unwrap();
+        assert_eq!(if file == Model { files.model } else { files.config }, None, "{command}");
+    }
+    // The option without a value takes nothing from the next one.
+    assert_eq!(named_file("katago gtp -model -config c.cfg", Config), named("-config", "c.cfg"));
+    assert_eq!(named_file("katago gtp -config -model a.bin.gz", Model), named("-model", "a.bin.gz"));
 }
 
 #[test]

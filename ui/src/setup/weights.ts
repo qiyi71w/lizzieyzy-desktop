@@ -5,7 +5,7 @@ import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus, setupVerified } from "./dialog";
+import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus } from "./dialog";
 import { action, actions, node, notice, resourceText, section, size } from "./setupText";
 
 /** The catalog's purpose tiers, after the model family in a row's name, so two models of one
@@ -110,10 +110,12 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       // By model identity: a copy anywhere that is in use counts.
       const presence = r.modelPresence[model.id], weight = presence?.path ?? null, inUse = !!presence?.inUse;
       const incompatible = model.architecture === "transformer" && !supportsTransformer;
-      const use = action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? incompatible ? t("AutoSetup.transformerRequires117Short") : t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
+      // The profile to update is chosen in the confirmation; the core judges that profile's
+      // engine and says why when it cannot take this weight.
+      const use = action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
         if (weight && target) await planSetup(target, "Weight", weight);
         else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } });
-      }, !inUse && (!weight || setupVerified(target) && !incompatible));
+      }, !inUse && (!weight || !!target));
       if (weight && incompatible && !inUse) use.title = t("AutoSetup.transformerRequires117");
       card.append(button, use); card.classList.toggle("selected", pickedCard === model.id); recommendations.append(card);
     }
@@ -166,13 +168,13 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       if (chosen.url) info.append(node("small", `${product("setupSource")}: ${chosen.url}`));
     }
     details.append(info);
-    const blocked = !!chosen?.transformer && !supportsTransformer;
-    if (blocked) info.append(node("p", t("AutoSetup.transformerRequires117"), "setup-warning"));
+    // Shown for the engine in use; the confirmation may update another profile, which the core judges.
+    if (chosen?.transformer && !supportsTransformer) info.append(node("p", t("AutoSetup.transformerRequires117"), "setup-warning"));
     const download = action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
       if (!chosen?.item) return;
       if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item });
     }, !!chosen?.item && !chosen.path);
-    const use = action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, setupVerified(target) && !!chosen?.path && !chosen.inUse && !blocked);
+    const use = action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse);
     const importWeight = action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }));
     importWeight.title = t("AutoSetup.importWeightFilter");
     // The selected weight's next step: download it, or use it once it is here.

@@ -827,10 +827,18 @@ fn managed_setup_plan_roundtrips_paths_and_updates_only_setup_targets() {
         SetupRefusal::NeedsKataGo117
     );
     choice.engine_version = None;
+    // 使用此配置… runs the chosen engine, which has not been checked; 使用此权重 keeps the profile's
+    // program, whose version is not known.
+    assert_eq!(
+        plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path()).unwrap_err(),
+        SetupRefusal::EngineUnchecked
+    );
+    choice.scope = SetupScope::Weight;
     assert_eq!(
         plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path()).unwrap_err(),
         SetupRefusal::VersionUnknown
     );
+    choice.scope = SetupScope::Engine;
     choice.engine_version = Some("1.18.2".into());
     assert_eq!(
         plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path())
