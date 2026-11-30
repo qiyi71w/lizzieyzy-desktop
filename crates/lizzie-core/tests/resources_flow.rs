@@ -127,9 +127,44 @@ fn download_install_inventory_and_one_shot_outcome() {
     assert_eq!(view.inventory.packages.len(), 1);
     assert!(view.inventory.packages[0].usable);
     assert!(view.inventory.gtp_config.is_some());
-    assert_eq!(view.last_outcome.unwrap().status, "done");
+    // The installed engine was started for its version right after the install.
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("done", "AutoSetup.packageInstalledChecked"));
+    let executable = view.inventory.packages[0].executable.to_string_lossy().into_owned();
+    assert_eq!(view.verification_executable.as_deref(), Some(executable.as_str()));
+    assert_eq!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.view(false).resources.is_none_or(|v| v.last_outcome.is_none()));
     assert_eq!(wb.take_logs().len(), 1);
+    assert!(wb.config().engine.engines.is_empty());
+}
+/// An engine that does not start stays installed; the outcome says the check failed.
+#[test]
+fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
+    struct NoStart;
+    impl r::Probe for NoStart {
+        fn run(&self, _: &str, _: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
+            Err(io::ErrorKind::NotFound.into())
+        }
+        fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+            Err(io::ErrorKind::NotFound.into())
+        }
+        fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+            Ok(Vec::new())
+        }
+        fn env_var(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    let result = run_resource_job(&job, &Fetch(bytes), &NoStart, |_, _, _| {});
+    assert!(wb.complete_resource_task(job.id, result));
+    let view = wb.resource_snapshot();
+    assert_eq!(view.inventory.packages.len(), 1);
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+    assert_ne!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.config().engine.engines.is_empty());
 }
 #[test]

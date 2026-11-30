@@ -81,6 +81,7 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "menu.clearThisLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "Current" }) },
   "engine.configuration": { run: openMoreEngines },
   "engine.setup": { run: () => openEngineSettings("overview") },
+  "engine.packages": { run: () => openEngineSettings("packages") },
   "weights.download": { run: () => openEngineSettings("weights") },
   "engine.acceleration": { run: () => openEngineSettings("acceleration") },
   "engine.performance": { run: () => openEngineSettings("performance") },

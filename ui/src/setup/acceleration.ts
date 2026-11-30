@@ -1,15 +1,16 @@
-// Java KataGoAutoSetupDialog.createAccelerationSection + KataGoAccelerationLayout.
+// Java KataGoAutoSetupDialog.createAccelerationSection + KataGoAccelerationLayout: NVIDIA only. The
+// experimental backends are packages and live on the packages page.
 import { state } from "../app";
-import type { ExperimentalBackend, ResourceCommand, ResourceOutcome, ResourcesView } from "../contract/generated";
+import type { ResourceCommand, ResourceOutcome, ResourcesView } from "../contract/generated";
 import { confirm } from "../dialogs";
 import { product, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { assetBackends, currentPackage, packageTarget, planSetup, resourceCommand, resourceView, setupStatus } from "./dialog";
+import { currentPackage, packageTarget, resourceCommand, resourceView, setupStatus } from "./dialog";
 import { action, actions, javaFormat, node, row, section, size } from "./setupText";
 
 export function accelerationCard(ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-acceleration");
-  let last: ResourcesView | null = null, selected: ExperimentalBackend = "direct-ml", disposed = false;
+  let last: ResourcesView | null = null, disposed = false;
   let pending: { task: ResourceOutcome["task"]; next: () => Promise<unknown> } | null = null;
   const complete = () => {
     const outcome = resourceView()?.lastOutcome;
@@ -57,11 +58,6 @@ export function accelerationCard(ctx: SetupContext): SetupCard {
     const ready = !!windows && !missingActivation.length;
     const active = !!engine && r.currentSetup.executable === engine.executable;
     tagged(row(card, t("AutoSetup.tensorRtActivationStatus"), !windows ? notApplicable : active ? t("AutoSetup.tensorRtProfileActive") : ready ? t("AutoSetup.tensorRtProfileInactive") : `${t("AutoSetup.tensorRtProfileNotReady")} · ${missingActivation.join(", ")}`), !windows || ready && !active ? "neutral" : active ? "ready" : "missing");
-    const experimentalAsset = r.packages.find((a) => assetBackends(a).includes(selected));
-    const labels: Record<ExperimentalBackend, string> = { "direct-ml": t("AutoSetup.experimentalDirectMl"), "open-vino-gpu": t("AutoSetup.experimentalOpenVinoGpu"), "open-vino-npu": t("AutoSetup.experimentalOpenVinoNpu"), "rocm-gfx103x": t("AutoSetup.experimentalRocmGfx103x"), "rocm-gfx110x": t("AutoSetup.experimentalRocmGfx110x"), "rocm-gfx1151": t("AutoSetup.experimentalRocmGfx1151"), "rocm-gfx120x": t("AutoSetup.experimentalRocmGfx120x") };
-    const experimentalPackage = experimentalAsset && currentPackage(r, experimentalAsset.id, selected);
-    const experimentalActive = !!experimentalPackage && r.currentSetup.executable === experimentalPackage.executable;
-    tagged(row(card, t("AutoSetup.experimentalBackendStatus"), `${labels[selected]} · ${experimentalPackage ? experimentalActive ? t("AutoSetup.experimentalBackendActive") : t("AutoSetup.experimentalBackendInstalled") : t("AutoSetup.experimentalBackendNotInstalled")}`), experimentalActive ? "ready" : "neutral");
     const repair = action("setup.acceleration.repair", t("AutoSetup.repairTensorRt"), async () => {
       if (await confirm(t("AutoSetup.tensorRtRepairConfirmTitle"), javaFormat(t("AutoSetup.tensorRtRepairConfirmMessage"), "3.7 GB", t("AutoSetup.tensorRtGpuHint")))) await resourceCommand({ type: "RepairTensorRt", confirmed: true });
     }, !!windows); repair.title = t("AutoSetup.repairTensorRtTooltip"); repair.setAttribute("aria-label", t("AutoSetup.repairTensorRtAccessibleName")); repair.setAttribute("aria-description", t("AutoSetup.repairTensorRtAccessibleDescription"));
@@ -69,32 +65,17 @@ export function accelerationCard(ctx: SetupContext): SetupCard {
     // TensorRT's next step on Windows: switch to it once every piece is here, else install them.
     if (windows && !active) (ready ? enable : repair).classList.add("primary");
     card.append(node("h4", t("AutoSetup.installTensorRt")), node("p", t("AutoSetup.accelerationTensorRtHint"), "setup-hint")); actions(card, repair, enable);
-    card.append(node("h4", t("AutoSetup.experimentalBackends")), node("p", t("AutoSetup.experimentalBackendHint"), "setup-hint"));
-    const selector = node("select"); selector.dataset.key = "setup.acceleration.backend";
-    for (const backend of Object.keys(labels) as ExperimentalBackend[]) { const option = node("option", labels[backend]); option.value = backend; selector.append(option); }
-    selector.value = selected; selector.onchange = () => { const backend = (Object.keys(labels) as ExperimentalBackend[]).find((b) => b === selector.value); if (backend) selected = backend; render(); };
-    card.append(selector);
-    actions(card, action("setup.acceleration.installExperimental", experimentalPackage ? t("AutoSetup.enableExperimentalBackend") : t("AutoSetup.installExperimentalBackend"), async () => {
-      const asset = experimentalAsset; if (!asset) return;
-      const backend = selected;
-      const use = async () => {
-        const current = resourceView(), installed = current && currentPackage(current, asset.id, backend);
-        const target = installed && packageTarget(installed); if (!target) return;
-        await afterTask({ type: "Verify", target, weight: current?.currentSetup.weight ?? current?.chosenWeight ?? current?.inventory.weights[0]?.path ?? null }, () => planSetup(target));
-      };
-      if (experimentalPackage) await use();
-      else if (await confirm(t("AutoSetup.experimentalBackends"), javaFormat(t("AutoSetup.experimentalBackendConfirm"), labels[backend], size(asset.sizeBytes)))) await afterTask({ type: "Download", item: { type: "Package", asset: asset.id, backend, confirmed: true } }, use);
-    }, !!windows && !!r.inventory.gtpConfig && !!(r.currentSetup.weight ?? r.chosenWeight ?? r.inventory.weights[0]?.path) && (!experimentalPackage || r.currentSetup.executable !== experimentalPackage.executable)));
-    if (!windows) card.append(node("p", t("AutoSetup.experimentalBackendWindowsOnly"), "setup-hint"));
+    card.append(node("p", product("pkgRepairHint"), "setup-hint"));
     card.append(node("h4", t("AutoSetup.maintenanceActions")));
     actions(card,
-      action("setup.acceleration.checkNvidia", t("AutoSetup.installNvidiaRuntime"), async () => { if (await confirm(t("AutoSetup.installNvidiaRuntime"), product("setupNvidiaConfirm"))) await resourceCommand({ type: "Download", item: { type: "NvidiaRuntime", backend: "cuda", confirmed: true } }); }, !!windows && !!cuda?.missing.length),
+      action("setup.acceleration.checkNvidia", product("pkgCheckNvidia"), async () => { if (await confirm(product("pkgCheckNvidia"), product("setupNvidiaConfirm"))) await resourceCommand({ type: "Download", item: { type: "NvidiaRuntime", backend: "cuda", confirmed: true } }); }, !!windows && !!cuda?.missing.length),
       action("setup.acceleration.cuda", t("AutoSetup.switchBackCuda"), () => activate("windows-nvidia", "SwitchBackToCuda"), !!windows && !!companion && !!r.currentSetup.weight && !!r.inventory.gtpConfig && r.currentSetup.executable !== companion.executable),
       action("setup.acceleration.cleanCache", t("AutoSetup.cleanTensorRtCache"), async () => {
         const result = await resourceCommand({ type: "CleanNvidiaCache", confirmed: false }); if (result?.type !== "CacheSize") return;
         if (!Number(result.bytes)) { setupStatus(t("AutoSetup.cleanTensorRtCacheEmpty")); return; }
         if (await confirm(t("AutoSetup.cleanTensorRtCache"), javaFormat(t("AutoSetup.cleanTensorRtCacheConfirm"), size(result.bytes)))) await resourceCommand({ type: "CleanNvidiaCache", confirmed: true });
       }, !!windows && Number(trt?.cacheBytes ?? 0) > 0));
+    card.append(node("p", product("pkgCheckNvidiaHint"), "setup-hint"));
     element.append(card);
   };
   return { element, update() { complete(); if (resourceView() !== last) render(); }, dispose() { disposed = true; pending = null; } };

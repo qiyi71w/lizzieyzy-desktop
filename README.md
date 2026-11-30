@@ -2382,20 +2382,31 @@ importing the matching LizzieYzy Next settings.
   toolbar's 限制: 时间 field, set in 综合设置 or read again after a restart; the saved value stays 0
   (Java stopped the analysis at once when 0 was typed into the toolbar, but read the same 0 as 9999
   minutes after a restart).
-- Engine resources (the 引擎设置 window, non-modal, with the pages 总览 | 权重管理,
+- Engine resources (the 引擎设置 window, non-modal, with the pages 总览 | 引擎包, 权重管理,
   英伟达显卡提速组件, 性能优化 | 远程算力: the engine menu's 引擎一键设置, the toolbar 一键设置
   button and the "AI 未就绪 - 点击修复" banner shown while no engine has a command open it at 总览,
-  the bottom bar 更新官方权重 button at the weights page): this client does not bundle an engine.
+  the bottom bar 更新官方权重 button at the weights page; function search reaches each page by its
+  name): this client does not bundle an engine.
   Opening the window detects the computer (OS,
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and
   compute capability, Apple chip and Rosetta through `sysctl`, CUDA/cuDNN libraries and the OpenCL
-  driver on Linux, `OpenCL.dll` on Windows); a value that cannot be read is shown as unknown. It
-  then lists every KataGo package for this platform with its tier (stable, optional, experimental),
-  source, license, runtime needs, size and capability, recommends one with its reasons and missing
-  dependencies, and offers the three Java model choices (balanced, strongest (default),
-  lightweight). Nothing is downloaded, installed, switched or replaced without a click and a
-  confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never recommended and
-  ask first. Downloads resume and can be stopped (the partial file is kept for a later resume).
+  driver on Linux, `OpenCL.dll` on Windows); a value that cannot be read is shown as unknown.
+  重新检查本机 (on 总览 and 引擎包) detects it again and rereads the installed engines, weights and
+  configurations. 总览 shows the current setup, this computer and the recommended package with its
+  reasons and missing dependencies; 在引擎包页查看 opens 引擎包 at that package's row. 引擎包 lists
+  every KataGo package for this platform in three groups (stable, optional, experimental), one row
+  each named by the hardware it is for (for example "CPU (processors with AVX2)", "ROCm gfx110X
+  (AMD RX 7000 series)", "DirectML (any DirectX 12 GPU)"), with its package id, KataGo version and
+  size beneath; 详情 shows its source, license, runtime needs, capability, the recommendation's
+  reasons and, once installed, where it is and the result of its start-up check. A row's state is
+  正在使用, 已安装 or 正在下载, and its one action follows from it: 下载 when it is not installed,
+  使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
+  OpenVINO row chooses between running on the Intel GPU or NPU. The window's foot shows the running
+  download and its progress, with 停止下载. The model choices (balanced, strongest (default),
+  lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
+  click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
+  recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
+  later resume).
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,
@@ -2405,15 +2416,21 @@ importing the matching LizzieYzy Next settings.
   list keeps only rows whose download link is `https://` on katagotraining.org or one of its
   subdomains and ends in a plain weight file name (`.bin.gz` or `.txt.gz`, no folders); other
   rows are left out, as in Java. A mismatch
-  deletes the partial file and is reported. An engine package can also be imported from a zip
-  obtained elsewhere (accepted only when it is the same trusted package), a weight file
-  (`.bin.gz`/`.txt.gz`) can be imported,
-  and an existing KataGo can be chosen. "验证" runs `katago version` (and, for NVIDIA drivers
-  between 528.33 and 570.65, KataGo's one-second inference probe). "使用此配置…" shows the exact
-  profile it will add (or update, for a profile this dialog created whose command is unchanged)
-  and saves it only after confirming; profiles you configured yourself are never changed. On
-  Windows the NVIDIA page installs the CUDA 12.8 / cuDNN 9 / TensorRT 10.9 runtime from NVIDIA
-  after confirming (drivers are never installed). The official online weight list
+  deletes the partial file and is reported. 导入引擎包… (离线安装 on 引擎包) installs a package zip
+  downloaded earlier, for a computer without network access; the dialog says so first, and the zip
+  is accepted only when its size and SHA-256 match one of this platform's packages in the built-in
+  catalog. A weight file (`.bin.gz`/`.txt.gz`) can be imported, and an existing KataGo can be
+  chosen. Every downloaded or imported package is started right after installing for
+  `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
+  inference probe); the window's foot reports the install with the check's result, and a package
+  that does not start stays installed with the failure on its row. There is no separate 验证
+  button. "使用此配置…" checks an installed package first when it has not been checked since it was
+  installed, then shows the exact profile it will add (or update, for a profile this dialog
+  created whose command is unchanged) and saves it only after confirming; profiles you configured
+  yourself are never changed. 英伟达显卡提速组件 is about NVIDIA only: on Windows 检查英伟达整合包
+  (CUDA／cuDNN) downloads the missing CUDA 12.8 / cuDNN 9 runtime, and 修复 TensorRT reinstalls the
+  CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT 10.9
+  runtime, each after confirming (drivers are never installed). The official online weight list
   (katagotraining.org) can be refreshed; a failed refresh keeps the previous list. Official
   models are named by family and purpose (for example 10B · 速度均衡 and 10B · 轻量快速). Selected-move
   focus is not supported by these releases.

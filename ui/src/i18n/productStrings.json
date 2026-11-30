@@ -1,10 +1,12 @@
 {
  "strings": {
   "EnUs": {
+   "AutoSetup.navPackages": "Engine packages",
    "ConfigDialog2.modern.theme.interface": "Interface theme",
    "ConfigDialog2.modern.theme.interfaceSub": "Colors for everything except the board: choose one for light and one for dark",
    "FunctionSearch.description.board.name-winrates": "Show or hide both sides' live win rates beside the players' names under the board, as clicking a name does.",
    "FunctionSearch.description.engine.disconnect-zhizi": "Close the connections of the main, comparison and retained Zhizi engines; local engines and Custom Compute keep running. Closing the connection does not confirm that server billing has ended.",
+   "FunctionSearch.description.engine.packages": "Open Engine packages to download, import or reinstall the KataGo package for this computer's hardware and make it your engine. Nothing downloads automatically.",
    "FunctionSearch.description.engine.performance": "Open KataGo performance optimization to measure search speed and find the recommended thread count. Optimization does not start automatically.",
    "FunctionSearch.description.fox.after-get": "Choose whether the Fox kifu window minimizes, closes or stays open after it opens a game.",
    "FunctionSearch.description.humansl.training-mode": "Choose Live feedback, Post-game review or Live analysis in the AI Coach settings.",
@@ -33,10 +35,12 @@
    "RightClickMenu.trackPoint.analysisPaused": "Analysis paused; cannot evaluate this point"
   },
   "JaJp": {
+   "AutoSetup.navPackages": "エンジンパッケージ",
    "ConfigDialog2.modern.theme.interface": "画面テーマ",
    "ConfigDialog2.modern.theme.interfaceSub": "碁盤以外の画面の配色。ライトとダークでそれぞれ選びます",
    "FunctionSearch.description.board.name-winrates": "碁盤の下の対局者名の横に、双方のリアルタイム勝率を表示または非表示にします。名前をクリックした場合と同じです。",
    "FunctionSearch.description.engine.disconnect-zhizi": "主・比較用と切り替え時に保持された智子エンジンの接続を閉じます。ローカルエンジンとカスタムコンピューティングはそのまま動作します。接続を閉じてもサーバー側の課金終了は保証されません。",
+   "FunctionSearch.description.engine.packages": "エンジンパッケージを開き、このコンピューターのハードウェアに合う KataGo パッケージをダウンロード・インポート・再インストールして、エンジンとして使います。自動ではダウンロードしません。",
    "FunctionSearch.description.engine.performance": "KataGo 性能最適化を開き、探索速度を測定して推奨スレッド数を求めます。最適化は自動では始まりません。",
    "FunctionSearch.description.fox.after-get": "野狐棋譜ウィンドウで棋譜を開いた後、このウィンドウを最小化するか、閉じるか、そのままにするかを選びます。",
    "FunctionSearch.description.humansl.training-mode": "AI コーチの設定で、一手ごとに評価・対局後に検討・対局中に解析のいずれかを選びます。",
@@ -65,10 +69,12 @@
    "RightClickMenu.trackPoint.analysisPaused": "分析の一時停止中は、この点を評価できません"
   },
   "KoKr": {
+   "AutoSetup.navPackages": "엔진 패키지",
    "ConfigDialog2.modern.theme.interface": "화면 테마",
    "ConfigDialog2.modern.theme.interfaceSub": "바둑판을 제외한 화면 배색. 라이트와 다크에서 각각 고릅니다",
    "FunctionSearch.description.board.name-winrates": "바둑판 아래 대국자 이름 옆에 양쪽의 실시간 승률을 표시하거나 숨깁니다. 이름을 클릭한 것과 같습니다.",
    "FunctionSearch.description.engine.disconnect-zhizi": "주 엔진, 비교 엔진과 전환 시 유지된 즈즈 엔진 연결을 닫습니다. 로컬 엔진과 맞춤형 컴퓨팅은 그대로 실행됩니다. 연결을 닫아도 서버 과금 종료가 확인되지는 않습니다.",
+   "FunctionSearch.description.engine.packages": "엔진 패키지를 열어 이 컴퓨터의 하드웨어에 맞는 KataGo 패키지를 다운로드, 가져오기, 다시 설치하고 엔진으로 씁니다. 자동으로 다운로드하지 않습니다.",
    "FunctionSearch.description.engine.performance": "KataGo 성능 최적화를 열어 탐색 속도를 측정하고 권장 스레드 수를 찾습니다. 최적화는 자동으로 시작하지 않습니다.",
    "FunctionSearch.description.fox.after-get": "Fox 기보 창에서 기보를 연 뒤 이 창을 최소화할지, 닫을지, 그대로 둘지 고릅니다.",
    "FunctionSearch.description.humansl.training-mode": "AI 코치 설정에서 실시간 피드백, 대국 후 복기, 대국 중 분석 중 하나를 고릅니다.",
@@ -97,10 +103,12 @@
    "RightClickMenu.trackPoint.analysisPaused": "분석이 일시 중지되어 이 수를 평가할 수 없음"
   },
   "ThTh": {
+   "AutoSetup.navPackages": "แพ็กเกจเอนจิน",
    "ConfigDialog2.modern.theme.interface": "ธีมหน้าจอ",
    "ConfigDialog2.modern.theme.interfaceSub": "สีของหน้าจอทั้งหมดยกเว้นกระดาน เลือกสำหรับโหมดสว่างและโหมดมืดอย่างละหนึ่งแบบ",
    "FunctionSearch.description.board.name-winrates": "แสดงหรือซ่อนอัตราชนะสดของทั้งสองฝ่ายข้างชื่อผู้เล่นใต้กระดาน เหมือนการคลิกที่ชื่อ",
    "FunctionSearch.description.engine.disconnect-zhizi": "ปิดการเชื่อมต่อของเอนจิน Zhizi หลัก เอนจินเปรียบเทียบ และที่คงไว้เมื่อสลับเอนจิน เอนจินในเครื่องและการคำนวณแบบกำหนดเองยังทำงานต่อ การปิดการเชื่อมต่อไม่ได้ยืนยันว่าการคิดค่าบริการบนเซิร์ฟเวอร์สิ้นสุดแล้ว",
+   "FunctionSearch.description.engine.packages": "เปิดแพ็กเกจเอนจินเพื่อดาวน์โหลด นำเข้า หรือติดตั้งแพ็กเกจ KataGo ที่เหมาะกับฮาร์ดแวร์ของเครื่องนี้ใหม่ และใช้เป็นเอนจิน โดยไม่ดาวน์โหลดอัตโนมัติ",
    "FunctionSearch.description.engine.performance": "เปิดการปรับประสิทธิภาพ KataGo เพื่อวัดความเร็วการค้นหาและหาจำนวนเธรดที่แนะนำ โดยไม่เริ่มปรับอัตโนมัติ",
    "FunctionSearch.description.fox.after-get": "เลือกว่าหลังจากเปิดเกมจากหน้าต่างบันทึกเกม Fox แล้ว จะย่อ ปิด หรือเก็บหน้าต่างนี้ไว้",
    "FunctionSearch.description.humansl.training-mode": "เลือกบอกผลทุกตา ทบทวนหลังจบเกม หรือวิเคราะห์ระหว่างเล่น ในการตั้งค่าโค้ช AI",
@@ -129,10 +137,12 @@
    "RightClickMenu.trackPoint.analysisPaused": "หยุดการวิเคราะห์ชั่วคราว จึงประเมินจุดนี้ไม่ได้"
   },
   "ZhCn": {
+   "AutoSetup.navPackages": "引擎包",
    "ConfigDialog2.modern.theme.interface": "界面主题",
    "ConfigDialog2.modern.theme.interfaceSub": "棋盘以外的界面配色，浅色、深色各选一套",
    "FunctionSearch.description.board.name-winrates": "显示或隐藏棋盘下方黑白名字旁的实时胜率，与点击名字相同。",
    "FunctionSearch.description.engine.disconnect-zhizi": "关闭主引擎、对比引擎和快速切换保留的智子引擎连接，本地引擎和自建算力不受影响。关闭连接不代表服务端已停止计费。",
+   "FunctionSearch.description.engine.packages": "打开引擎包页：按本机硬件下载、导入或重新安装 KataGo 引擎包，并设为引擎。不会自动下载。",
    "FunctionSearch.description.engine.performance": "打开 KataGo 性能优化，测量搜索速度并得出推荐线程数。不会自动开始优化。",
    "FunctionSearch.description.fox.after-get": "选择在野狐棋谱窗口打开一盘棋后，这个窗口最小化、关闭还是保留。",
    "FunctionSearch.description.humansl.training-mode": "在 AI 陪练设置中选择边下边提醒、实战后复盘或边下边分析。",
@@ -161,10 +171,12 @@
    "RightClickMenu.trackPoint.analysisPaused": "分析已暂停，不能评估此点"
   },
   "ZhTw": {
+   "AutoSetup.navPackages": "引擎套件",
    "ConfigDialog2.modern.theme.interface": "介面主題",
    "ConfigDialog2.modern.theme.interfaceSub": "棋盤以外的介面配色，淺色、深色各選一套",
    "FunctionSearch.description.board.name-winrates": "顯示或隱藏棋盤下方黑白名字旁的即時勝率，與點擊名字相同。",
    "FunctionSearch.description.engine.disconnect-zhizi": "關閉主引擎、對比引擎和快速切換保留的智子引擎連線，本機引擎和自建算力不受影響。關閉連線不代表伺服器已停止計費。",
+   "FunctionSearch.description.engine.packages": "開啟引擎套件頁：依本機硬體下載、匯入或重新安裝 KataGo 引擎套件，並設為引擎。不會自動下載。",
    "FunctionSearch.description.engine.performance": "開啟 KataGo 效能最佳化，測量搜尋速度並得出建議執行緒數。不會自動開始最佳化。",
    "FunctionSearch.description.fox.after-get": "選擇在野狐棋譜視窗開啟一盤棋後，這個視窗最小化、關閉還是保留。",
    "FunctionSearch.description.humansl.training-mode": "在 AI 陪練設定中選擇邊下邊提醒、實戰後覆盤或邊下邊分析。",

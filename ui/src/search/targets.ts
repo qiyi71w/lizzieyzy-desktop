@@ -70,6 +70,7 @@ export function reasonKey(reason: Reason | null): string | null {
 const OPENERS: Record<string, true> = {
   "weights.download": true, // openKataGoWeightDownload
   "engine.acceleration": true, // openKataGoAcceleration
+  "engine.packages": true, // 引擎设置's 引擎包 page
   "engine.performance": true, // 引擎设置's 性能优化 page
   "game.komi": true, // editGameKomi
   "engine.rules": true, // setRulesAtEditor
