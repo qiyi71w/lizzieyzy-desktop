@@ -2413,10 +2413,17 @@ importing the matching LizzieYzy Next settings.
   profile it will add (or update, for a profile this dialog created whose command is unchanged)
   and saves it only after confirming; profiles you configured yourself are never changed. On
   Windows the NVIDIA page installs the CUDA 12.8 / cuDNN 9 / TensorRT 10.9 runtime from NVIDIA
-  after confirming (drivers are never installed). The official online weight list
-  (katagotraining.org) can be refreshed; a failed refresh keeps the previous list. Official
-  models are named by family and purpose (for example 10B · 速度均衡 and 10B · 轻量快速). Selected-move
-  focus is not supported by these releases.
+  after confirming (drivers are never installed). Opening the 权重管理 page loads the official
+  network list from katagotraining.org (its networks table, with the strongest network's digest
+  and size from its API); a window open or 刷新 starts one load, and none while one is running.
+  The official table is that list in katagotraining's order, with Elo, release date and the
+  「官网最强」「最新」 markers; the recommendation cards stay as quick choices and their weights are
+  not repeated as table rows. A failed load shows the reason above the table (the cards and a
+  previously loaded list stay). 「已下载」 and 「使用中」 follow the model's identity: a digest when
+  both sides have one, else a model header naming one katagotraining network, else the file name
+  (Transformer headers name only the architecture), so the weight in use counts wherever it is.
+  Official models are named by family and purpose (for example 10B · 速度均衡 and 10B · 轻量快速).
+  Selected-move focus is not supported by these releases.
   Network access follows Settings > 网络代理 (direct by default, system, or a manual HTTP proxy).
 - Engine performance: MoreEngines has Java's thread policy (CFG uses the engine's config file;
   Benchmark uses the measured recommendation and sends `kata-set-param numSearchThreads` at start),

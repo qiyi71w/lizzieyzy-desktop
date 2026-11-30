@@ -8,7 +8,7 @@ use lizzie_core::{
     },
     resources as r,
     settings::{NetworkSettings, ProxyMode, Storage},
-    workbench::{run_resource_job, ResourceJob, Workbench},
+    workbench::{fetch_remote_weights, run_resource_job, ResourceJob, Workbench},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -426,18 +426,171 @@ fn current_setup_reads_java_option_spellings() {
     }
 }
 
+const MODELS: &str = "https://media.katagotraining.org/uploaded/networks/models/kata1/";
+const LATEST: &str = "kata1-tf3-b11c768-s12502M-d6619M";
+const STRONGEST: &str = "kata1-tf3-b11c768-s12382M-d6533M";
+/// The catalog's 11B (`b11-flagship`), offered by a recommendation card.
+const CARD: &str = "kata1-tf3-b11c768-s12002M-d6304M";
+/// A B11 network whose model header names only the architecture, as the feedback's weight.
+const FEEDBACK: &str = "kata1-tf3-b11c768-s11001M-d5973M";
+const B18: &str = "kata1-b18c384nbt-s9996604416-d4316597426";
+const B6: &str = "kata1-b6c96-s1248000-d550347";
+/// katagotraining as the app reads it: the networks page (badges, then the table in upload order,
+/// the strongest row with its Elo) and the strongest-network API.
+struct Katago {
+    networks: String,
+    strongest: String,
+}
+impl Katago {
+    fn new() -> Self {
+        let row = |name: &str, date: &str, elo: &str, ext: &str| {
+            format!(r#"<tr><td> {name} <i title="note"></i></td><td>{date} UTC</td><td>{elo}</td><td><a href="{MODELS}{name}.{ext}">[Download]</a></td><td></td></tr>"#)
+        };
+        let networks = format!(
+            r#"<span>Strongest confidently-rated network:</span> <a href="{MODELS}{STRONGEST}.bin.gz">{STRONGEST}</a>
+            <span>Latest network:</span> <a href="{MODELS}{LATEST}.bin.gz">{LATEST}</a>
+            <table class="table mt-3"><tr><th>Name</th></tr>{}{}{}{}{}{}<tr><td>kata1-random</td><td>2020-11-28</td><td>0.0</td><td></td></tr></table>"#,
+            row(LATEST, "2026-11-19 05:39:56", "14635.9 &plusmn; 18.0 - (3,536 games)", "bin.gz"),
+            row(STRONGEST, "2026-11-01 05:49:19", "14637.9 &plusmn; 16.2 - (4,277 games)", "bin.gz"),
+            row(CARD, "2026-09-25 00:00:00", "14597.5 &plusmn; 14.3 - (5,434 games)", "bin.gz"),
+            row(FEEDBACK, "2026-06-01 00:00:00", "14400.0 &plusmn; 15.0 - (5,000 games)", "bin.gz"),
+            row(B18, "2024-05-01 00:00:00", "13600.0 &plusmn; 15.0 - (9,000 games)", "bin.gz"),
+            row(B6, "2020-11-28 20:29:21", "482.2 &plusmn; 16.4 - (7,855 games)", "txt.gz"),
+        );
+        let strongest = serde_json::json!({"name": STRONGEST, "model_file": format!("{MODELS}{STRONGEST}.bin.gz"),
+            "model_file_sha256": "a".repeat(64), "model_file_bytes": 262041254, "created_at": "2026-11-01T05:49:19.204587Z"})
+        .to_string();
+        Self { networks, strongest }
+    }
+}
+impl r::Fetch for Katago {
+    fn get(&self, url: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        let body = match url {
+            r::NETWORKS_URL => &self.networks,
+            r::STRONGEST_URL => &self.strongest,
+            _ => return Err(r::ResourceError::Http(404)),
+        };
+        Ok(r::FetchResponse {
+            status: 200,
+            total_length: Some(body.len() as u64),
+            body: Box::new(Cursor::new(body.clone().into_bytes())),
+        })
+    }
+}
+/// Every request fails as without a network.
+struct Offline;
+impl r::Fetch for Offline {
+    fn get(&self, _: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        Err(r::ResourceError::Invalid("error sending request: tcp connect error: Connection refused".into()))
+    }
+}
+fn load_list(wb: &mut Workbench, fetch: &dyn r::Fetch) {
+    let id = wb.begin_remote_weights().expect("no load running");
+    assert!(wb.complete_remote_weights(id, fetch_remote_weights(fetch)));
+}
+/// A gzip weight file whose model header is `header`.
+fn weight_file(path: &Path, header: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut gz = flate2::write::GzEncoder::new(std::fs::File::create(path).unwrap(), flate2::Compression::fast());
+    gz.write_all(format!("{header}\n17\n22\n19\n20.0\ntrunk\n").as_bytes()).unwrap();
+    gz.finish().unwrap();
+}
+/// The default profile uses `weight`; detection (as opening 引擎设置 runs) reads its header.
+fn use_weight(wb: &mut Workbench, weight: &Path) {
+    let profile = EngineProfile {
+        id: "katago".into(),
+        command: format!("katago gtp -model {} -config /c/gtp.cfg", weight.display()),
+        is_default: true,
+        ..Default::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    run(wb, &inspect, &Fetch(Vec::new()));
+}
+fn row<'a>(view: &'a lizzie_core::api::ResourcesView, name: &str) -> Option<&'a lizzie_core::api::OfficialWeightView> {
+    view.online_weights.iter().find(|w| w.weight.name == name)
+}
+
 #[test]
-fn failed_remote_refresh_preserves_last_catalog() {
+fn the_official_list_loads_once_at_a_time_beside_tasks_with_katagotraining_markers() {
     let (_d, mut wb) = fixture();
-    let cached = wb.resource_snapshot().online_weights;
-    let job = wb.begin_resource_task(ResourceCommand::RefreshRemoteWeights).unwrap();
-    run(&mut wb, &job, &Fetch(b"invalid metadata".to_vec()));
+    assert!(wb.resource_snapshot().online_weights.is_empty(), "no list before it loads");
+    let id = wb.begin_remote_weights().unwrap();
+    assert_eq!(wb.begin_remote_weights(), None, "a second open or refresh while loading starts nothing");
+    assert_eq!(wb.resource_snapshot().remote_status, "refreshing");
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false });
+    assert!(inspect.is_ok(), "the list load holds no resource task");
+    run(&mut wb, &inspect.unwrap(), &Fetch(Vec::new()));
+    assert!(wb.complete_remote_weights(id, fetch_remote_weights(&Katago::new())));
+    assert!(!wb.complete_remote_weights(id, fetch_remote_weights(&Katago::new())), "a load is admitted once");
     let view = wb.resource_snapshot();
-    assert_eq!(view.online_weights, cached);
+    assert_eq!(view.remote_status, "done");
+    let names: Vec<&str> = view.online_weights.iter().map(|w| w.weight.name.as_str()).collect();
+    // katagotraining's order; the card's 11B is not repeated and kata1-random has no file.
+    assert_eq!(names, [LATEST, STRONGEST, FEEDBACK, B18, B6]);
+    let strongest = &row(&view, STRONGEST).unwrap().weight;
+    assert!(strongest.recommended && !strongest.latest);
+    assert_eq!(strongest.elo, "14637.9 ± 16.2 - (4,277 games)", "the strongest row keeps its Elo");
+    assert_eq!((strongest.size_bytes, strongest.sha256.as_deref()), (Some(262041254), Some("a".repeat(64).as_str())));
+    assert_eq!(strongest.published_at, "2026-11-01 05:49:19 UTC");
+    let latest = &row(&view, LATEST).unwrap().weight;
+    assert!(latest.latest && !latest.recommended);
+    assert_eq!(view.online_weights.iter().filter(|w| w.weight.recommended || w.weight.latest).count(), 2);
+    assert_eq!(row(&view, B6).unwrap().weight.file_name(), format!("{B6}.txt.gz"));
+}
+
+#[test]
+fn a_failed_list_load_says_why_and_keeps_the_last_list() {
+    let (_d, mut wb) = fixture();
+    load_list(&mut wb, &Offline);
+    let view = wb.resource_snapshot();
+    assert_eq!(view.remote_status, "AutoSetup.remoteUnavailable");
+    assert!(view.remote_detail.contains("Connection refused"), "{}", view.remote_detail);
+    assert!(view.online_weights.is_empty());
+    assert!(view.last_outcome.is_none(), "a list failure is shown on the page, not as a message box");
+    load_list(&mut wb, &Katago::new());
+    assert_eq!(wb.resource_snapshot().remote_detail, "");
+    let loaded = wb.resource_snapshot().online_weights;
+    load_list(&mut wb, &Fetch(b"maintenance page".to_vec()));
+    let view = wb.resource_snapshot();
     assert_eq!(view.remote_status, "AutoSetup.remoteRefreshFailedCached");
-    let outcome = view.last_outcome.unwrap();
-    assert_eq!(outcome.status, "failed");
-    assert_eq!(outcome.message_key, "AutoSetup.remoteRefreshFailedCached");
+    assert!(!view.remote_detail.is_empty());
+    assert_eq!(view.online_weights, loaded);
+}
+
+#[test]
+fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_in_use_is() {
+    let (d, mut wb) = fixture();
+    let weights = wb.resource_store().weights_dir();
+    // A renamed CNN network in the weights folder: its header names it.
+    weight_file(&weights.join("my-b18.bin.gz"), B18);
+    // Named after the latest network but its header names another one: not the latest.
+    weight_file(&weights.join(format!("{LATEST}.bin.gz")), B6);
+    // The weight in use, outside the weights folder; its header names only the architecture.
+    let elsewhere = d.path().join("elsewhere").join(format!("{FEEDBACK}.bin.gz"));
+    weight_file(&elsewhere, "b11c768h12nbt3tflrs-fson-silu");
+    use_weight(&mut wb, &elsewhere);
+    load_list(&mut wb, &Katago::new());
+    let view = wb.resource_snapshot();
+    assert!(view.recommendation.as_ref().unwrap().models.iter().any(|m| m.id == "b11-flagship"));
+    let feedback = &row(&view, FEEDBACK).unwrap().presence;
+    assert!(feedback.in_use);
+    assert_eq!(feedback.path.as_deref(), Some(elsewhere.to_str().unwrap()));
+    let b18 = &row(&view, B18).unwrap().presence;
+    assert!(!b18.in_use);
+    assert_eq!(b18.path.as_deref(), Some(weights.join("my-b18.bin.gz").to_str().unwrap()));
+    assert_eq!(row(&view, LATEST).unwrap().presence, Default::default());
+    assert!(row(&view, CARD).is_none(), "the card's weight is not a table row");
+    assert_eq!(view.model_presence["b11-flagship"], Default::default());
+    // An external copy of the card's 11B in use: the card's model is in use there.
+    let copy = d.path().join("copy").join(format!("{CARD}.bin.gz"));
+    weight_file(&copy, "b11c768h12nbt3tflrs-fson-silu");
+    use_weight(&mut wb, &copy);
+    let view = wb.resource_snapshot();
+    let card = &view.model_presence["b11-flagship"];
+    assert!(card.in_use);
+    assert_eq!(card.path.as_deref(), Some(copy.to_str().unwrap()));
+    assert!(!row(&view, FEEDBACK).unwrap().presence.in_use);
 }
 
 #[test]
@@ -676,7 +829,7 @@ fn humansl_custom_model_import_is_unique_persisted_and_not_an_analysis_weight() 
     }
     let snapshot = wb.resource_snapshot();
     assert!(snapshot.models.iter().all(|m| m.analysis && m.id != "humansl-b18c384nbt-v0"));
-    assert!(snapshot.online_weights.iter().all(|m| m.name != "b18c384nbt-humanv0"));
+    assert!(!snapshot.model_presence.contains_key("humansl-b18c384nbt-v0"));
     assert!(snapshot.inventory.weights.is_empty());
     let expected = wb.config().human_sl.clone();
     drop(wb);

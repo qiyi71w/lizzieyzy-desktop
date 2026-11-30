@@ -338,12 +338,15 @@
   text-align: left;
   white-space: nowrap;
 }
+/* A long header (Transformer 新架构 over a TF/CNN tag) wraps rather than taking the names' width. */
 .setup-weight-table th {
   position: sticky;
   top: 0;
   background: var(--ds-sunken);
   color: var(--ds-text-2);
   font-weight: 400;
+  white-space: normal;
+  vertical-align: bottom;
 }
 .setup-weight-table tbody tr:hover {
   background: var(--ds-hover);
@@ -369,6 +372,23 @@
 }
 .setup-weight-table td:first-child > button:hover:enabled {
   background-image: none;
+}
+/* A tag in the table stays whole (使用中, 已下载, TF, and 官网最强 / 最新 after a name); the name
+ *  column gives way instead. */
+.setup-weight-table .setup-tag {
+  white-space: nowrap;
+}
+/* The official list loading, or why it did not load and what to do, above the table. */
+.setup-remote {
+  margin-bottom: 8px;
+}
+.setup-remote small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .setup-weight-details {
   display: flex;

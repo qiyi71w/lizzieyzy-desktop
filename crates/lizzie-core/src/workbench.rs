@@ -69,7 +69,7 @@ pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMIT
 pub use importing::{IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
-pub use resources::{prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob};
+pub use resources::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob};
 pub use update::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
 
 use crate::api::{

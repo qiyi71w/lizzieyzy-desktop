@@ -21,7 +21,7 @@ pub enum ResourceItem {
         /// Catalog model identifier.
         model: String,
     },
-    /// A network from the last successful official refresh.
+    /// A network of the last loaded official list.
     OnlineWeight {
         /// Network name, not a URL.
         name: String,
@@ -128,7 +128,8 @@ pub enum ResourceCommand {
         /// Start through the normal switch-engine path.
         switch_now: bool,
     },
-    /// Refresh strongest API and networks table, retaining cache on failure.
+    /// Load the katagotraining network list (strongest API and networks table) beside any resource
+    /// task; nothing new starts while a load runs, and a failure keeps the last list.
     RefreshRemoteWeights,
     /// Restore a missing analysis config without overwriting user edits.
     RepairAnalysisConfig,
@@ -289,6 +290,25 @@ pub struct ResourceAccelerationView {
     /// Experimental packages are never automatic recommendations.
     pub experimental: bool,
 }
+/// Where a listed weight is on this computer, by model identity
+/// ([`is_same_weight`]): a file in the weights folder, or the weight in use wherever it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WeightPresence {
+    /// The file of this weight: the weight in use when it is this one, else one in the weights folder.
+    pub path: Option<String>,
+    /// The current setup's weight is this one.
+    pub in_use: bool,
+}
+/// One row of the official weight table: a katagotraining network and where it is here.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficialWeightView {
+    /// The network as katagotraining lists it.
+    pub weight: RemoteWeight,
+    /// Where it is on this computer.
+    pub presence: WeightPresence,
+}
 /// Resource repair action attached to a managed NVIDIA engine failure.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -322,10 +342,17 @@ pub struct ResourcesView {
     pub model_urls: std::collections::BTreeMap<String, String>,
     /// Bounded store inventory including receipts and header identities.
     pub inventory: ResourceInventory,
-    /// Cached official network list.
-    pub online_weights: Vec<RemoteWeight>,
-    /// idle / refreshing / done / Java cache-preserving failure key.
+    /// The official table: the loaded katagotraining network list in its order, without the
+    /// networks the recommendation cards offer.
+    pub online_weights: Vec<OfficialWeightView>,
+    /// The official list's load: idle / refreshing / done, or after a failure
+    /// `AutoSetup.remoteUnavailable` (nothing loaded yet) or `AutoSetup.remoteRefreshFailedCached`
+    /// (the last list is kept).
     pub remote_status: String,
+    /// Why the last load failed (sanitized), empty otherwise.
+    pub remote_detail: String,
+    /// Catalog analysis model id → where that model is on this computer (the recommendation cards).
+    pub model_presence: std::collections::BTreeMap<String, WeightPresence>,
     /// Current foreground/default setup.
     pub current_setup: ResourceSetupView,
     /// CUDA, TensorRT and experimental status rows.

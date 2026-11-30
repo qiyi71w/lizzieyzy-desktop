@@ -4440,6 +4440,26 @@ missing: Array<string>,
  */
 messageKey: string, };
 
+export type WeightPresence = { 
+/**
+ * The file of this weight: the weight in use when it is this one, else one in the weights folder.
+ */
+path: string | null, 
+/**
+ * The current setup's weight is this one.
+ */
+inUse: boolean, };
+
+export type OfficialWeightView = { 
+/**
+ * The network as katagotraining lists it.
+ */
+weight: RemoteWeight, 
+/**
+ * Where it is on this computer.
+ */
+presence: WeightPresence, };
+
 export type ResourceCommand = { "type": "Inspect", 
 /**
  * Re-probe even when cached.
@@ -4582,13 +4602,24 @@ modelUrls: { [key in string]: string },
  */
 inventory: ResourceInventory, 
 /**
- * Cached official network list.
+ * The official table: the loaded katagotraining network list in its order, without the
+ * networks the recommendation cards offer.
  */
-onlineWeights: Array<RemoteWeight>, 
+onlineWeights: Array<OfficialWeightView>, 
 /**
- * idle / refreshing / done / Java cache-preserving failure key.
+ * The official list's load: idle / refreshing / done, or after a failure
+ * `AutoSetup.remoteUnavailable` (nothing loaded yet) or `AutoSetup.remoteRefreshFailedCached`
+ * (the last list is kept).
  */
 remoteStatus: string, 
+/**
+ * Why the last load failed (sanitized), empty otherwise.
+ */
+remoteDetail: string, 
+/**
+ * Catalog analysis model id → where that model is on this computer (the recommendation cards).
+ */
+modelPresence: { [key in string]: WeightPresence }, 
 /**
  * Current foreground/default setup.
  */

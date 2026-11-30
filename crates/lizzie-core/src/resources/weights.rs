@@ -1,5 +1,5 @@
 //! Java `readWeightModelName`, Transformer compatibility, and katagotraining parsers.
-use super::{invalid, matches_pattern, validate_sha256, Catalog, ResourceResult, OFFICIAL_MODEL_PREFIX};
+use super::{invalid, matches_pattern, validate_sha256, ResourceResult, OFFICIAL_MODEL_PREFIX};
 use fancy_regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
@@ -101,27 +101,55 @@ pub struct RemoteWeight {
     pub latest: bool,
 }
 impl RemoteWeight {
+    /// The file the network downloads as: its link's file name (`.bin.gz`, or `.txt.gz` for the
+    /// oldest networks), as the listing gave it.
     pub fn file_name(&self) -> String {
-        format!("{}.bin.gz", self.name)
+        self.download_url
+            .rsplit('/')
+            .next()
+            .filter(|name| matches_pattern(PLAIN_WEIGHT_FILE_NAME, name))
+            .map_or_else(|| format!("{}.bin.gz", self.name), str::to_string)
     }
 }
-pub fn pinned_weights(catalog: &Catalog) -> Vec<RemoteWeight> {
-    catalog
-        .models
-        .values()
-        .filter(|m| m.analysis)
-        .map(|m| RemoteWeight {
-            name: m.model_name().into(),
-            download_url: catalog.model_url(m),
-            published_at: m.published_at.clone(),
-            elo: String::new(),
-            sha256: Some(m.sha256.clone()),
-            size_bytes: Some(m.size_bytes),
-            transformer: m.architecture == "transformer",
-            recommended: m.id == catalog.default_model_id,
-            latest: false,
+/// A weight file name without its `.bin.gz` / `.txt.gz` (or `.bin`, `.txt`, `.gz`) extension.
+fn weight_stem(file_name: &str) -> &str {
+    [".bin.gz", ".txt.gz", ".bin", ".txt", ".gz"]
+        .iter()
+        .find_map(|ext| {
+            let cut = file_name.len().checked_sub(ext.len())?;
+            file_name
+                .get(cut..)
+                .filter(|tail| tail.eq_ignore_ascii_case(ext))
+                .map(|_| &file_name[..cut])
         })
-        .collect()
+        .unwrap_or(file_name)
+}
+/// Whether the weight file at `path` is the network or model `name`, by model identity.
+/// `expected_sha256` is the listing's digest when it has one; `header` is the file's model header
+/// ([`read_weight_model_name`]) and `sha256` its digest from a receipt, when known. Digests on
+/// both sides decide. Otherwise a header that names one katagotraining network
+/// (`kata1-…`) decides, so a renamed file is still its network. A Transformer header names only
+/// its architecture (`b11c768h12nbt3tflrs-fson-silu` for every B11 network), so then the file name
+/// identifies the network, as katagotraining names its files, or the header equals `name`.
+pub fn is_same_weight(
+    name: &str,
+    expected_sha256: Option<&str>,
+    path: &Path,
+    header: Option<&str>,
+    sha256: Option<&str>,
+) -> bool {
+    if let (Some(expected), Some(actual)) = (expected_sha256, sha256) {
+        return expected.eq_ignore_ascii_case(actual);
+    }
+    let name = weight_stem(name.trim());
+    if let Some(header) = header.map(str::trim).filter(|h| h.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("kata1-"))) {
+        return header.eq_ignore_ascii_case(name);
+    }
+    header.is_some_and(|h| h.trim().eq_ignore_ascii_case(name))
+        || path
+            .file_name()
+            .and_then(|f| f.to_str())
+            .is_some_and(|f| weight_stem(f).eq_ignore_ascii_case(name))
 }
 /// Exact media origin/name binding and integrity metadata, as in `parseOfficialStrongest`.
 pub fn parse_official_strongest(body: &str) -> ResourceResult<RemoteWeight> {
