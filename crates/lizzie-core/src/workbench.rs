@@ -1194,6 +1194,7 @@ impl Workbench {
         self.persisted.independent_main_board = None;
         self.persisted.independent_sub_board = None;
         self.persisted.control_panel = None;
+        self.persisted.gtp_console = None;
         self.set_replace_file_hint(true)?;
         Ok(())
     }

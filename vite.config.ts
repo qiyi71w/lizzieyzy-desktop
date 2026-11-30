@@ -13,7 +13,7 @@ export default defineConfig({
     // The workbench, the 独立选点列表 window, the 超级鹰眼 window, 批量分析进度表, the
     // 浮动主棋盘 / 浮动小棋盘 windows, 抓取死活题's full-screen overlay, the AI 解说 window,
     // 棋盘同步工具's float board, 野狐棋谱, 腾讯棋谱, 弈客直播中心, the 弈客 web window's toolbar,
-    // 独立棋局控制面板 and 黑白胜率大字.
+    // 独立棋局控制面板, 黑白胜率大字 and GTP 控制台.
     rollupOptions: {
       input: {
         main: resolve(__dirname, "ui/index.html"),
@@ -31,6 +31,7 @@ export default defineConfig({
         yikebrowser: resolve(__dirname, "ui/yikebrowser.html"),
         control: resolve(__dirname, "ui/control.html"),
         bigwinrate: resolve(__dirname, "ui/bigwinrate.html"),
+        gtpconsole: resolve(__dirname, "ui/gtpconsole.html"),
       },
     },
   },

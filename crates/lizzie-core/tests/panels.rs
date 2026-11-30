@@ -1,7 +1,7 @@
 //! Java's workbench presentation through the same operations used by menus and shortcuts.
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
-use lizzie_core::settings::{BigWinrateFit, BigWinrateSettings, BigWinrateStyle, BottomToolbar, ExtraMode, PanelSettings, PanelSizes, Storage, WorkbenchPanel};
+use lizzie_core::settings::{BigWinrateFit, BigWinrateSettings, BigWinrateStyle, BottomToolbar, ExtraMode, PanelSettings, PanelSizes, Storage, WindowPlacement, WorkbenchPanel};
 use lizzie_core::workbench::Workbench;
 
 struct NoEngines;
@@ -582,4 +582,57 @@ fn big_winrate_refits_a_bounded_number_of_times_and_never_after_another_size() {
     fit.settle();
     assert_eq!(fit.measured([522, 285], [520, 260]), None, "settled: no refit");
     assert_eq!(fit.kept_outer([522, 285], [520, 260]), [520, 260], "the size asked for keeps the kept whole size");
+}
+
+fn placement(x: i32, y: i32, width: u32, height: u32) -> WindowPlacement {
+    WindowPlacement { x, y, width, height, maximized: false }
+}
+
+#[test]
+fn gtp_console_opens_at_its_saved_bounds_only_while_they_show_on_a_screen() {
+    let screens = [[0, 0, 1920, 1080], [1920, 0, 2560, 1440]];
+    let second = placement(2500, 300, 760, 420);
+    assert_eq!(second.on_screens(&screens, [80, 40]), Some(second), "moved onto the second screen");
+    assert_eq!(second.on_screens(&screens[..1], [80, 40]), None, "the second screen taken away");
+    assert_eq!(placement(1900, 100, 760, 420).on_screens(&screens[..1], [80, 40]), None, "only a sliver shows");
+    let edge = placement(1840, 1040, 760, 420);
+    assert_eq!(edge.on_screens(&screens[..1], [80, 40]), Some(edge), "80 x 40 of it shows");
+    let left = [[-1280, 0, 1280, 1024], [0, 0, 1920, 1080]];
+    let west = placement(-1000, 200, 760, 420);
+    assert_eq!(west.on_screens(&left, [80, 40]), Some(west), "a screen left of the primary one");
+}
+
+#[test]
+fn gtp_console_otherwise_opens_in_the_main_windows_corner_on_its_screen() {
+    let area = Some([0, 0, 1920, 1040]);
+    assert_eq!(WindowPlacement::main_corner([100, 50, 1500, 900], area, [760, 420], [12, 52]), placement(828, 478, 760, 420));
+    assert_eq!(WindowPlacement::main_corner([1500, 800, 1500, 900], area, [760, 420], [12, 52]), placement(1160, 620, 760, 420),
+        "a main window partly off its screen: the console stays on the screen");
+    assert_eq!(WindowPlacement::main_corner([0, 0, 800, 600], Some([0, 0, 640, 480]), [760, 420], [12, 52]), placement(0, 60, 760, 420),
+        "wider than the screen: its left edge stays on it");
+    assert_eq!(WindowPlacement::main_corner([-1280, 0, 1280, 1024], None, [760, 420], [12, 52]), placement(-772, 552, 760, 420),
+        "without the screen's work area, the corner as it is");
+}
+
+#[test]
+fn gtp_console_bounds_and_shown_state_survive_a_restart_until_the_ui_position_is_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (None, false));
+    let at = placement(2500, 300, 900, 500);
+    wb.record_gtp_console(Some(at), true).unwrap();
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (Some(at), true));
+    // Hidden without bounds of this session: the saved bounds stay.
+    wb.record_gtp_console(None, false).unwrap();
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (Some(at), false));
+    wb.reset_ui_position().unwrap();
+    assert_eq!(wb.persisted().gtp_console, None, "the next opening uses the default place");
+    wb.record_gtp_console(Some(placement(0, 0, 800, 400)), true).unwrap();
+    drop(wb);
+    let wb = workbench(dir.path());
+    assert_eq!((wb.persisted().gtp_console, wb.persisted().gtp_console_open), (None, false), "nothing written after the reset");
 }

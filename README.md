@@ -2232,8 +2232,17 @@ importing the matching LizzieYzy Next settings.
   here they are this panel's list, applied with 确定 and remembered only with 启动时自动应用 on, and
   a click on the caption does not open a menu. The panel's 贴目 stepper takes the place of Java's
   note that the komi differs from the rules' usual komi.
-- GTP console (`E`) shows the engine traffic and sends commands; its title's close box or `Esc`
-  (from any of its controls) hides it without stopping the engine. Like Java, `komi <v>` sets the
+- GTP console (`E`; also 显示 > 面板, the function search, 跑谱贡献's 完整控制台 and 等待分析's
+  GTP控制台) shows the engine traffic and sends commands. It is a window of its own (system title
+  bar, resizable, owned by the main window, so it minimizes with it and closes with the program)
+  that can be moved off the main window and onto another screen. Its close box, `Esc` (from any
+  of its controls) or the same entries again hide it, keeping its text, without stopping the
+  engine. It opens again where it was and at the size it had, also after a restart, and a console
+  shown when the program closed opens again at the next start (重置界面位置 forgets both). The
+  first opening, and saved bounds that no longer lie on any screen, place it inside the main
+  window's bottom right corner. While a modal dialog is open in the main window, commands typed
+  in the console are not sent; while 闪电分析's progress window disables the workbench, the
+  console stays usable. Like Java, `komi <v>` sets the
   game komi and `undo` steps back in the record; other commands that would change the engine's
   board (`play`, `clear_board`, `place_free_handicap`, …) are refused because the record owns the
   position. 完整日志 with the 引擎/GTP scope writes the GTP traffic to `logs/engine-trace.log`. With 控制台隐藏时仍记录
