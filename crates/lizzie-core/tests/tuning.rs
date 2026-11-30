@@ -314,6 +314,59 @@ fn fresh_fingerprint_detects_same_size_artifact_replacement() {
     let after = tuning::measured_fingerprint(&target, "GPU", "driver", 8000).unwrap();
     assert_ne!(before["modelSha256"], after["modelSha256"]);
 }
+#[test]
+fn display_path_drops_only_the_verbatim_prefix() {
+    for (canonical, shown) in [
+        (r"\\?\D:\katago\gtp.cfg", r"D:\katago\gtp.cfg"),
+        (r"\\?\c:\", r"c:\"),
+        (
+            r"\\?\UNC\server\share\weights\model.bin.gz",
+            r"\\server\share\weights\model.bin.gz",
+        ),
+        (r"\\?\UNC\server\share", r"\\server\share"),
+    ] {
+        assert_eq!(tuning::display_path(canonical), shown);
+    }
+    let long = format!(r"\\?\D:\{}\gtp.cfg", "k".repeat(250));
+    for kept in [
+        // Already plain.
+        r"D:\katago\gtp.cfg",
+        r"\\server\share\model.bin.gz",
+        "/home/user/katago/gtp.cfg",
+        // The plain form would name the console device, or a file without the trailing dot.
+        r"\\?\D:\katago\CON",
+        r"\\?\D:\katago\con.cfg",
+        r"\\?\D:\katago\gtp.",
+        // Without the prefix the path is too long for Win32.
+        long.as_str(),
+        // No plain form: a server without a share, a volume GUID path.
+        r"\\?\UNC\server",
+        r"\\?\Volume{0b8f2b4e-0000-0000-0000-100000000000}\gtp.cfg",
+    ] {
+        assert_eq!(tuning::display_path(kept), kept);
+    }
+}
+#[test]
+fn performance_rows_show_plain_paths_and_stored_results_still_match() {
+    let (dir, mut wb, id) = fixture();
+    let job = wb.begin_benchmark(&id, false).unwrap();
+    assert!(wb.complete_benchmark(job.id, Ok(valid())));
+    let policy = wb.config().engine.engines[0].thread_policy.clone().unwrap();
+    let stored = policy.environment.as_ref().unwrap();
+    let view = wb.view(true).tuning.unwrap();
+    let profile = view.profiles.iter().find(|p| p.engine_id == id).unwrap();
+    // The saved result keeps the canonical paths and is recognised for the same configuration.
+    assert_eq!(profile.environment_status, None);
+    for (key, file, shown) in [
+        ("config", "gtp.cfg", &profile.config),
+        ("model", "model.bin.gz", &profile.model),
+    ] {
+        let canonical = std::fs::canonicalize(dir.path().join(file)).unwrap();
+        assert_eq!(stored[key]["path"].as_str(), Some(&*canonical.to_string_lossy()));
+        assert!(!shown.starts_with(r"\\?\"), "{shown}");
+        assert_eq!(std::fs::canonicalize(shown).unwrap(), canonical);
+    }
+}
 
 #[test]
 fn measured_review_is_explicit_and_stale_reviews_are_refused() {
