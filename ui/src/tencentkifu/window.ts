@@ -20,13 +20,24 @@ import {
 } from "./model";
 import { icon } from "../design/icons";
 import { applyTypeSizes } from "../design/theme";
-import { fitHeaderColumns, kifuEmpty, kifuLocator, kifuProbe, probeGate, type KifuOutcome } from "../foxkifu/window";
+import {
+  type PlayerResult,
+  fitHeaderColumns,
+  kifuEmpty,
+  kifuLocator,
+  kifuProbe,
+  playerResultCell,
+  playerResultHeader,
+  playerResultShown,
+  probeGate,
+  type KifuOutcome,
+} from "../foxkifu/window";
 import type { OnlinePage, PageHost } from "../online/page";
 import "../foxkifu/foxkifu.css";
 import "./tencentkifu.css";
 
 /** The table's fixed columns in type sizes; 0 marks the two player columns, which share the rest. */
-const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 4.5, 5];
+const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 3.5, 4.5, 5];
 const AFTER_GET: KifuAfterGet[] = ["Minimize", "Close", "Keep"];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -256,6 +267,7 @@ export function mountTencentKifu(host: PageHost): OnlinePage {
         t("TencentKifuDownload.column.white"),
         t("TencentKifuDownload.column.rank"),
         t("TencentKifuDownload.column.result"),
+        playerResultHeader(),
         t("TencentKifuDownload.column.moves"),
         t("TencentKifuDownload.column.open"),
       ].map((text) => el("th", "", text)),
@@ -266,9 +278,14 @@ export function mountTencentKifu(host: PageHost): OnlinePage {
   function renderRows(view: TencentKifuView): void {
     body.replaceChildren();
     for (const r of view.rows) {
-      const tr = el("tr", r.won ? "won" : r.winner === 1 || r.winner === 2 ? "lost" : "");
+      // The searched player's result as the core tells it; the result text takes its colour.
+      const result: PlayerResult = r.won ? "won" : r.lost ? "lost" : null;
+      const tr = el("tr", result ?? "");
       if (r.chessid === selected) tr.classList.add("selected");
-      cells(r).forEach((text, column) => tr.append(el("td", column === 6 ? "fk-result" : "", text)));
+      cells(r).forEach((text, column) => {
+        tr.append(el("td", column === 6 ? "fk-result" : "", text));
+        if (column === 6) tr.append(playerResultCell(result));
+      });
       const openCell = el("td", "fk-open-cell");
       const open = el("button", "fk-open", t("TencentKifuDownload.column.open"));
       open.dataset.key = `tencent.open.${r.chessid}`;
@@ -374,7 +391,7 @@ export function mountTencentKifu(host: PageHost): OnlinePage {
       currentUser: currentUser.textContent ?? "",
       recent: [...recentButtons.children].map((c) => c.textContent ?? ""),
       header: [...headRow.children].map((c) => c.textContent ?? ""),
-      rows: v.rows.map((row) => ({ cells: cells(row), won: row.won, chessid: row.chessid })),
+      rows: v.rows.map((row, k) => ({ cells: cells(row), won: row.won, chessid: row.chessid, mark: playerResultShown(body.rows[k]?.cells[7]) })),
       page: pageLabel.textContent ?? "",
       overlay: overlay.hidden ? null : overlayText.textContent,
       tableEnabled: !v.loading,

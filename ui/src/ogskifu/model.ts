@@ -2,6 +2,7 @@
 // main window owns the only workbench subscription and sends the tab its part of every view; the
 // tab sends its commands itself (dispatch) and reports what it shows.
 import type { Language, OgsKifuRow, OgsKifuView } from "../contract/generated";
+import type { PlayerResultMark } from "../foxkifu/model";
 
 /** main → window: OgsKifuPayload. */
 export const OGS_KIFU_DATA_EVENT = "ogs-kifu-data";
@@ -40,8 +41,9 @@ export interface OgsKifuReport {
   player: string;
   recent: string[];
   header: string[];
-  /** Shown rows, cell texts in column order (the 打开 column omitted). */
-  rows: { cells: string[]; id: number }[];
+  /** Shown rows, cell texts in column order (the 胜负 and 打开 columns omitted), with the core's
+   *  `won` and the 胜负 cell's mark (null when empty). */
+  rows: { cells: string[]; id: number; won: boolean | null; mark: PlayerResultMark | null }[];
   /** The selected game, if any. */
   selected: number | null;
   /** The window's KifuProbe: the element with keyboard focus (its data-key, id or tag), the

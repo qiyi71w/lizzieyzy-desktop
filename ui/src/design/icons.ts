@@ -79,7 +79,8 @@ const ICONS = {
   pin: '<path d="M5.75 2.5h4.5M6.75 2.5v3.75L4.5 9.25h7L9.25 6.25V2.5M8 9.25v4.25"/>',
   plus: '<path d="M8 3.5v9M3.5 8h9"/>',
   minus: '<path d="M3.5 8h9"/>',
-  /** A yes in a table cell (更多引擎's 预加载 / 默认 / SSH). */
+  /** A yes in a table cell (更多引擎's 预加载 / 默认 / SSH); a won game in the 棋谱 tables' 胜负,
+   *  where `close` marks a lost one. */
   check: '<path d="m3.25 8.5 3 3 6.5-7"/>',
   /** An engine of the engine menu (Java's ● ◐ ○): ready, loading, not running. */
   "engine-ready": '<circle class="ic-fill" cx="8" cy="8" r="4.5"/>',

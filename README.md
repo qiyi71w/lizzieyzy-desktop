@@ -247,7 +247,9 @@ importing the matching LizzieYzy Next settings.
   analysis process, as in Java.
   Search a Fox account by 昵称 or UID (搜索 or `Enter`); 当前野狐账号 and up to eight 近期搜索
   buttons (a saved UID searches by UID; 清空历史 asks first) show the account. The table lists 25
-  public games per page with Java's columns, the account's wins in red; `|<` `<` `>` `>|` page
+  public games per page with Java's columns, the result of a game the account won or lost in the
+  gain or loss colour, and after 结果 a 胜负 column: a green check for a win, a red cross for a
+  loss (named 胜 / 负 for screen readers), empty for a game without a winner; `|<` `<` `>` `>|` page
   through them, and on the last page (or the one before it, once there are four) the next Fox
   list is fetched, until 没有更多棋谱. 打开 or a double click downloads a game behind a progress
   overlay; it opens through the ordinary open path as a new unsaved record without a file of its
@@ -269,8 +271,9 @@ importing the matching LizzieYzy Next settings.
   Enter a Tencent Weiqi nickname or numeric UID (搜索 or `Enter`; an all-digit text is also sent
   as the UID); 当前腾讯查询 and up to eight 近期搜索 buttons (清空历史 asks first) show the query.
   The table lists 25 games per page with Java's columns (time, players with their UIDs, ranks,
-  result, moves), the searched player's wins in red, and the last pages fetch the next Tencent
-  list behind a 正在加载更多腾讯棋谱 card until 没有更多棋谱. 打开 or a double click downloads a
+  result, moves) and 野狐棋谱's 胜负 column and result colours for the searched player, and the
+  last pages fetch the next Tencent list behind a 正在加载更多腾讯棋谱 card until 没有更多棋谱. 打开
+  or a double click downloads a
   game; it opens through the ordinary open path as a new unsaved record without a file of its
   own, with every variation and comment the service sends. As in Java, the record's KM is not
   taken as the komi (Tencent writes komi × 100) unless the game starts from setup or handicap,
@@ -284,7 +287,10 @@ importing the matching LizzieYzy Next settings.
   replies. The last query, 打开棋谱后此窗口 and 近期搜索 are kept in the settings and imported from
   LizzieYzy Next; as in Java, 清除所有个人数据 does not clear them. The service currently answers
   nicknames (including a player's English name) but returns no games for a numeric UID, and
-  shows a resignation as a 0-point win (Java shows the same).
+  shows a resignation as a 0-point win (Java shows the same). The searched player is found on a
+  game by the UID (an all-digit search) or by the searched text as any of the side's names
+  (nickname, English name, name); Java compared only the shown nickname, so a search by English
+  name marked every game lost. A game the player cannot be placed on shows neither win nor loss.
 - OGS棋谱 (同步 menu, the toolbar's OGS button beside 腾讯棋谱, or function search) opens the OGS tab
   of 在线棋谱 (the online-go.com game browser), laid out like 野狐棋谱; opening it also lets
   启动Lizzie时预加载引擎
@@ -292,7 +298,9 @@ importing the matching LizzieYzy Next settings.
   line under the search shows the player found as `name (ID)`, and up to eight 近期搜索 buttons
   repeat earlier searches (清空历史 clears them). The table lists the player's completed public
   games, 20 per page and newest first: end time (in local time), Black, White, result (`B+R`,
-  `W+T`, `B+6.5 points`, `Void`, …) and board size; `|<` `<` `>` `>|` page through them. The table
+  `W+T`, `B+6.5 points`, `Void`, …), 胜负 (the searched player's win or loss by player ID, as in
+  野狐棋谱; empty for a void game, a draw or a game without the player) and board size;
+  `|<` `<` `>` `>|` page through them. The table
   takes keyboard focus as one stop: `↑` `↓` `Home` `End` choose a game and `Enter` opens it, as a
   double click or 打开 does. The game is downloaded as SGF and opens through the ordinary open
   path as a new unsaved record (with its komi), so loading and analysis work as for 野狐棋谱 and

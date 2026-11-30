@@ -1,10 +1,10 @@
 // OGS 棋谱 tab of the 在线棋谱 window (Java OgsKifuDownload / OgsKifuBrowser): the username / player
 // ID row with 搜索 and 打开棋谱后此窗口, the player line, 近期搜索, the game table (日期, 黑, 白, 结果,
-// 棋盘大小, 打开) or, while it has no rows, what the search came to, the page buttons with the status
-// line, and the progress card. The layout is the 野狐棋谱 and 腾讯棋谱 tabs' (foxkifu.css). The core
-// owns the search, the list and every busy state; this page keeps only the field draft and the
-// selected row. The table body is one Tab stop: ↑/↓ and Home/End move the selection, Enter opens
-// the selected game, as a double click and 打开 do.
+// 胜负, 棋盘大小, 打开) or, while it has no rows, what the search came to, the page buttons with
+// the status line, and the progress card. The layout is the 野狐棋谱 and 腾讯棋谱 tabs'
+// (foxkifu.css). The core owns the search, the list and every busy state; this page keeps only
+// the field draft and the selected row. The table body is one Tab stop: ↑/↓ and Home/End move
+// the selection, Enter opens the selected game, as a double click and 打开 do.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -15,7 +15,18 @@ import { language, product, setLanguage, t } from "../i18n";
 import { OGS_KIFU_DATA_EVENT, OGS_KIFU_INPUT_EVENT, type OgsKifuInput, type OgsKifuPayload, type OgsKifuReport, type OgsKifuWindowView } from "./model";
 import { icon } from "../design/icons";
 import { applyTypeSizes } from "../design/theme";
-import { fitHeaderColumns, KIFU_CELL_PADDING, kifuEmpty, kifuLocator, kifuProbe, probeGate, type KifuOutcome } from "../foxkifu/window";
+import {
+  fitHeaderColumns,
+  KIFU_CELL_PADDING,
+  kifuEmpty,
+  kifuLocator,
+  kifuProbe,
+  playerResultCell,
+  playerResultHeader,
+  playerResultShown,
+  probeGate,
+  type KifuOutcome,
+} from "../foxkifu/window";
 import type { OnlinePage, PageHost } from "../online/page";
 import "../foxkifu/foxkifu.css";
 import "./ogskifu.css";
@@ -33,9 +44,9 @@ const LOCALES: Record<Exclude<Language, "System">, string> = {
 
 /** 时间 and 结果: the columns sized to their content. */
 const DATA_COLUMNS = [0, 3];
-/** 棋盘大小 and 打开 in type sizes, each at least as wide as its header; 0 marks the columns sized
- *  to their content and the two player columns. */
-const COLUMN_WIDTHS = [0, 0, 0, 0, 7.5, 5];
+/** 胜负, 棋盘大小 and 打开 in type sizes, each at least as wide as its header; 0 marks the columns
+ *  sized to their content and the two player columns. */
+const COLUMN_WIDTHS = [0, 0, 0, 0, 3.5, 7.5, 5];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -251,6 +262,7 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
       t("TencentKifuDownload.column.black"),
       t("TencentKifuDownload.column.white"),
       t("TencentKifuDownload.column.result"),
+      playerResultHeader(),
       t("OgsKifuDownload.boardSize"),
       t("TencentKifuDownload.column.open"),
     ];
@@ -266,11 +278,13 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
       tr.dataset.id = String(r.id);
       tr.setAttribute("aria-selected", String(r.id === selected));
       if (r.id === selected) tr.classList.add("selected");
-      for (const text of cells(r)) {
+      cells(r).forEach((text, column) => {
         const td = el("td", "", text);
         td.title = text;
         tr.append(td);
-      }
+        // The searched player's result follows 结果.
+        if (column === 3) tr.append(playerResultCell(r.won === null ? null : r.won ? "won" : "lost"));
+      });
       const openCell = el("td", "fk-open-cell");
       const open = el("button", "fk-open", t("TencentKifuDownload.column.open"));
       open.dataset.key = `ogs.open.${r.id}`;
@@ -405,7 +419,7 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
       player: player.textContent ?? "",
       recent: v.recent.slice(),
       header: [...headRow.children].map((c) => c.textContent ?? ""),
-      rows: v.rows.map((row) => ({ cells: cells(row), id: row.id })),
+      rows: v.rows.map((row, k) => ({ cells: cells(row), id: row.id, won: row.won, mark: playerResultShown(body.rows[k]?.cells[4]) })),
       selected,
       // 时间 and 结果 show in full.
       ...kifuProbe(root, [1, 4]),

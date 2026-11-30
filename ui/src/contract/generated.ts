@@ -3363,9 +3363,14 @@ export type TencentKifuRow = { index: number,
  */
 time: string, start_seconds: number, black_name: string | null, black_uid: string, black_rank: number, white_name: string | null, white_uid: string, white_rank: number, winner: number, point: number, rule: number, moves: number, 
 /**
- * The searched player won (red text).
+ * The searched player won (the result text in the gain colour).
  */
-won: boolean, chessid: string, };
+won: boolean, 
+/**
+ * The searched player lost (the loss colour). Neither when the game has no winner or the
+ * searched player is not found on exactly one side.
+ */
+lost: boolean, chessid: string, };
 
 export type TencentKifuBusy = { "type": "Searching", text: string, } | { "type": "LoadingMore" } | { "type": "Downloading" } | { "type": "Opening" };
 
@@ -3418,7 +3423,12 @@ export type OgsKifuRow = { id: number,
 /**
  * When the game ended, as OGS writes it (ISO-8601); shown in local time.
  */
-ended: string, black: string, white: string, result: string, size: string, };
+ended: string, black: string, white: string, result: string, size: string, 
+/**
+ * The searched player won (`true`) or lost (`false`); `None` when the game has no single
+ * winner (annulled, drawn) or the reply does not name the searched player on either side.
+ */
+won: boolean | null, };
 
 export type OgsKifuLabel = { "type": "Hint" } | { "type": "Searched", text: string, } | { "type": "Player", name: string, id: number, };
 

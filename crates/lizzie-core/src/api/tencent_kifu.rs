@@ -74,8 +74,11 @@ pub struct TencentKifuRow {
     pub point: i64,
     pub rule: i64,
     pub moves: i64,
-    /// The searched player won (red text).
+    /// The searched player won (the result text in the gain colour).
     pub won: bool,
+    /// The searched player lost (the loss colour). Neither when the game has no winner or the
+    /// searched player is not found on exactly one side.
+    pub lost: bool,
     pub chessid: String,
 }
 

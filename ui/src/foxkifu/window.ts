@@ -11,7 +11,7 @@ import { errorText } from "../errorText";
 import type { Command, KifuAfterGet, FoxKifuCommand, KifuPage, FoxKifuRow, FoxKifuView } from "../contract/generated";
 import { confirm, message } from "../dialogs";
 import { format, isChinese, product, registerProduct, setLanguage, t } from "../i18n";
-import { FOX_KIFU_DATA_EVENT, FOX_KIFU_INPUT_EVENT, type FoxKifuInput, type FoxKifuPayload, type FoxKifuReport } from "./model";
+import { FOX_KIFU_DATA_EVENT, FOX_KIFU_INPUT_EVENT, type FoxKifuInput, type FoxKifuPayload, type FoxKifuReport, type PlayerResultMark } from "./model";
 import { icon } from "../design/icons";
 import { applyTypeSizes } from "../design/theme";
 import type { OnlinePage, PageHost } from "../online/page";
@@ -21,7 +21,7 @@ import "./foxkifu.css";
 
 const AFTER_GET: KifuAfterGet[] = ["Minimize", "Close", "Keep"];
 /** The table's fixed columns in type sizes; 0 marks the two player columns, which share the rest. */
-const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 4.5, 5];
+const COLUMN_WIDTHS = [4.5, 12, 0, 4.5, 0, 4.5, 10, 3.5, 4.5, 5];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -38,6 +38,49 @@ registerProduct({
   KoKr: { kifuIdle: "아직 검색하지 않음", kifuIdleText: "닉네임 또는 UID를 입력하고 [{0}]을 누르면 기보가 여기에 표시됩니다.", kifuNone: "결과 없음", kifuNoneText: "“{0}”의 기보를 찾지 못했습니다. 닉네임 또는 UID를 확인하고 [{1}]을 다시 누르세요.", kifuFailed: "검색 실패", kifuFailedText: "{0} [{1}]을 눌러 다시 시도하세요." },
   ThTh: { kifuIdle: "ยังไม่ได้ค้นหา", kifuIdleText: "ป้อนชื่อเล่นหรือ UID แล้วกด “{0}” บันทึกเกมจะแสดงที่นี่", kifuNone: "ไม่มีผลลัพธ์", kifuNoneText: "ไม่พบบันทึกเกมของ “{0}” ตรวจสอบชื่อเล่นหรือ UID แล้วกด “{1}” อีกครั้ง", kifuFailed: "ค้นหาไม่สำเร็จ", kifuFailedText: "{0} กด “{1}” เพื่อลองอีกครั้ง" },
 });
+
+/** The 胜负 column of the 棋谱 tables: its header and the names of its two marks. */
+registerProduct({
+  ZhCn: { kifuPlayerResult: "胜负", kifuWon: "胜", kifuLost: "负" },
+  ZhTw: { kifuPlayerResult: "勝負", kifuWon: "勝", kifuLost: "負" },
+  EnUs: { kifuPlayerResult: "Win/Loss", kifuWon: "Won", kifuLost: "Lost" },
+  JaJp: { kifuPlayerResult: "勝敗", kifuWon: "勝ち", kifuLost: "負け" },
+  KoKr: { kifuPlayerResult: "승패", kifuWon: "승", kifuLost: "패" },
+  ThTh: { kifuPlayerResult: "แพ้ชนะ", kifuWon: "ชนะ", kifuLost: "แพ้" },
+});
+
+/** The searched player's result in a game: won, lost, or neither (a draw, no result, or a game
+ *  the player cannot be found on). */
+export type PlayerResult = "won" | "lost" | null;
+
+/** The 胜负 column's header. */
+export function playerResultHeader(): string {
+  return product("kifuPlayerResult");
+}
+
+/** A 胜负 cell: a check in the gain colour for a game the searched player won, a cross in the
+ *  loss colour for one lost, empty otherwise. The mark is named 胜 / 负 for assistive technology
+ *  and as the cell's tooltip. */
+export function playerResultCell(result: PlayerResult): HTMLTableCellElement {
+  const cell = el("td", "fk-player-result");
+  if (!result) return cell;
+  const name = product(result === "won" ? "kifuWon" : "kifuLost");
+  const mark = icon(result === "won" ? "check" : "close");
+  mark.removeAttribute("aria-hidden");
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", name);
+  cell.dataset.result = result;
+  cell.title = name;
+  cell.append(mark);
+  return cell;
+}
+
+/** What a row's 胜负 cell shows, for the acceptance reports: the result and the mark's name. */
+export function playerResultShown(cell: HTMLTableCellElement | undefined): PlayerResultMark | null {
+  const result = cell?.dataset.result;
+  if (result !== "won" && result !== "lost") return null;
+  return { result, name: cell!.querySelector("svg")?.getAttribute("aria-label") ?? "" };
+}
 
 /** What the latest search came to while the table has no rows: none yet, no games for the query
  *  shown, or the failure the core reported (Java's message). `told` carries the whole line (OGS 棋谱
@@ -200,6 +243,15 @@ function coreText(key: string): string {
     "KifuLoad.wait": t("KifuLoad.wait"),
   };
   return texts[key] ?? t(key);
+}
+
+/** The searched account's result (`uid`, the account the service named): won by the core's
+ *  `won`, lost when the account is the loser's UID; empty for a game without a winner or one the
+ *  account is not on. The result text takes the same colour. */
+function accountResult(r: FoxKifuRow, uid: string): PlayerResult {
+  if (r.won) return "won";
+  const loser = r.winner === 1 ? r.white_uid : r.winner === 2 ? r.black_uid : "";
+  return uid && loser === uid ? "lost" : null;
 }
 
 function cells(r: FoxKifuRow): string[] {
@@ -376,6 +428,7 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
         t("FoxKifuDownload.column.white"),
         t("FoxKifuDownload.column.rank"),
         t("FoxKifuDownload.column.result"),
+        playerResultHeader(),
         t("FoxKifuDownload.column.moves"),
         t("FoxKifuDownload.column.open"),
       ].map((text) => el("th", "", text)),
@@ -386,9 +439,13 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
   function renderRows(view: FoxKifuView): void {
     body.replaceChildren();
     for (const r of view.rows) {
-      const tr = el("tr", r.won ? "won" : r.winner === 1 || r.winner === 2 ? "lost" : "");
+      const result = accountResult(r, view.uid);
+      const tr = el("tr", result ?? "");
       if (r.chessid === selected) tr.classList.add("selected");
-      cells(r).forEach((text, column) => tr.append(el("td", column === 6 ? "fk-result" : "", text)));
+      cells(r).forEach((text, column) => {
+        tr.append(el("td", column === 6 ? "fk-result" : "", text));
+        if (column === 6) tr.append(playerResultCell(result));
+      });
       const openCell = el("td", "fk-open-cell");
       const open = el("button", "fk-open", t("FoxKifuDownload.column.open"));
       open.dataset.key = `fox.open.${r.chessid}`;
@@ -498,7 +555,7 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
       currentUser: currentUser.textContent ?? "",
       recent: [...recentButtons.children].map((c) => c.textContent ?? ""),
       header: [...headRow.children].map((c) => c.textContent ?? ""),
-      rows: v.rows.map((row) => ({ cells: cells(row), won: row.won, chessid: row.chessid })),
+      rows: v.rows.map((row, k) => ({ cells: cells(row), won: row.won, chessid: row.chessid, mark: playerResultShown(body.rows[k]?.cells[7]) })),
       page: pageLabel.textContent ?? "",
       overlay: overlay.hidden ? null : overlayText.textContent,
       tableEnabled: !v.loading,
