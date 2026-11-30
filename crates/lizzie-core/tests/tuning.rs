@@ -111,6 +111,60 @@ fn source_revision_prevents_initial_setup_switch() {
     assert_eq!(p.source_revision, 1);
     assert!(!p.initial_setup);
 }
+/// The output each published view carries for the run (None: nothing new).
+fn published(wb: &mut Workbench, full: bool) -> Option<lizzie_core::api::BenchmarkOutput> {
+    wb.view(full).tuning.and_then(|t| t.output)
+}
+#[test]
+fn benchmark_output_is_kept_in_order_and_published_as_new_lines_only() {
+    let (_dir, mut wb, id) = fixture();
+    let job = wb.begin_benchmark(&id, false).unwrap();
+    // A run that has printed nothing yet still replaces the previous output.
+    let empty = published(&mut wb, false).unwrap();
+    assert_eq!((empty.task_id, empty.start, empty.lines.len(), empty.omitted), (job.id, 0, 0, 0));
+    for line in ["first", "second", "third"] {
+        assert!(wb.benchmark_progress(job.id, line));
+    }
+    let first = published(&mut wb, false).unwrap();
+    assert_eq!((first.start, first.lines.clone(), first.omitted), (0, vec!["first".into(), "second".into(), "third".into()], 0));
+    assert!(wb.benchmark_progress(job.id, &"x".repeat(400)));
+    let next = published(&mut wb, false).unwrap();
+    assert_eq!((next.start, next.lines.len(), next.lines[0].chars().count()), (3, 1, 300));
+    assert!(published(&mut wb, false).is_none(), "nothing new is not resent");
+    // A full view (a reloaded window) carries every kept line.
+    assert_eq!(published(&mut wb, true).unwrap().lines.len(), 4);
+    // The output stays after the run ends, until the next run starts.
+    assert!(wb.complete_benchmark(job.id, Ok(valid())));
+    let view = wb.view(true).tuning.unwrap();
+    assert!(view.task.is_none());
+    assert_eq!(view.output.unwrap().lines[..2], ["first".to_string(), "second".into()]);
+    assert_eq!(wb.inspect().tuning.unwrap().output.unwrap().lines.len(), 4);
+    let again = wb.begin_benchmark(&id, false).unwrap();
+    let fresh = published(&mut wb, false).unwrap();
+    assert_eq!((fresh.task_id, fresh.lines.len()), (again.id, 0));
+}
+#[test]
+fn benchmark_output_drops_the_oldest_lines_over_the_cap_and_counts_them() {
+    use lizzie_core::api::BENCHMARK_OUTPUT_LINES as CAP;
+    let (_dir, mut wb, id) = fixture();
+    let job = wb.begin_benchmark(&id, false).unwrap();
+    let line = |n: usize| format!("numSearchThreads = {n}: 1 / 6 positions, visits/s = 420.06 (3.8 secs) {}", "·".repeat(200));
+    for n in 0..CAP + 7 {
+        wb.benchmark_progress(job.id, &line(n));
+    }
+    let kept = published(&mut wb, true).unwrap();
+    assert_eq!((kept.omitted, kept.start, kept.lines.len()), (7, 7, CAP));
+    assert_eq!(kept.lines[0], line(7));
+    assert_eq!(kept.lines[CAP - 1], line(CAP + 6));
+    // Each further line costs one line per publication, not the whole log.
+    wb.benchmark_progress(job.id, &line(CAP + 7));
+    let view = wb.view(false).tuning.unwrap();
+    let delta = view.output.clone().unwrap();
+    assert_eq!((delta.omitted, delta.start, delta.lines.len()), (8, CAP as u64 + 7, 1));
+    assert_eq!(delta.lines[0], line(CAP + 7));
+    let bytes = serde_json::to_vec(&view.output).unwrap().len();
+    assert!(bytes < 1024, "{bytes} bytes for one line");
+}
 #[test]
 fn parses_katago_1182_java_samples() {
     // KataGoBenchmarkParserTest.java:62-82 (fixed Java cb53acc).

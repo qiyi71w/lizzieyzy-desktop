@@ -49,6 +49,7 @@ import { openAutoAnalysis } from "./quick/autoAnalysis";
 import { bindScoreDialog, scoreDialogReport, scorePoint } from "./analysis/scoreDialog";
 import { layerSignature, mainOwnership, searchSpeed, secondaryOwnership, startTitleUpdates, statScene, subOwnership, workbenchTitle } from "./analysis/info";
 import { mountSetupBanner } from "./setup/banner";
+import { benchmarkOutputReport } from "./setup/performance";
 import "./editing/commands";
 import "./analysis/graphCommands";
 import { graphDestination, graphTarget, paintGraph, type GraphHits, type GraphReport } from "./analysis/graph";
@@ -1892,6 +1893,8 @@ function uiReport() {
       };
     }),
     status: statusView().lines,
+    /** 性能优化's benchmark output: the kept log and its box as shown. */
+    benchmarkOutput: benchmarkOutputReport(),
     candidateCount: boardReport?.candidates.length ?? 0,
     hoveredCandidate,
     subBoardCandidateIndex: subCandidate,

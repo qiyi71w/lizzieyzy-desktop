@@ -121,10 +121,30 @@ pub struct BenchmarkTaskView {
     pub automatic: bool,
     /// Progress in thousandths, from real KataGo positions output.
     pub permille: u16,
-    /// Recent sanitized process status (not analysis output).
-    pub status_lines: Vec<String>,
     /// Stop requested; remains active until the process has been reaped.
     pub cancelling: bool,
+}
+/// Most benchmark output lines kept for one run. An official run prints about 170 lines (its
+/// config and startup, then 7 lines per thread count tried); the longest run, the experimental
+/// Apple search, starts up to 23 benchmark processes, at most about 3,900 lines. So a whole run is
+/// kept, while a runaway process cannot grow the log without bound: at 300 characters per line
+/// the kept log is at most 1.5 million characters.
+pub const BENCHMARK_OUTPUT_LINES: usize = 5000;
+/// A benchmark's sanitized process output (not analysis output): the current run's, or the last
+/// run's after it ended, until the next run starts. Published as an append-only delta.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkOutput {
+    /// The run the lines belong to; another id starts another output.
+    pub task_id: u64,
+    /// Number of the first line of `lines`, counting the run's first line as 0.
+    pub start: u64,
+    /// Lines from `start` on: every kept line in a full view, otherwise only the lines not
+    /// published before. Each is cut at 300 characters.
+    pub lines: Vec<String>,
+    /// The oldest lines no longer kept (over [`BENCHMARK_OUTPUT_LINES`]); the kept lines start at
+    /// this number.
+    pub omitted: u64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -151,6 +171,8 @@ pub struct TuningView {
     pub startup_notice: Option<BenchmarkTaskView>,
     /// Terminal outcome sent once, not replayed by unrelated updates.
     pub outcome: Option<TuningOutcome>,
+    /// Output lines not published before (all kept lines with a full view); none when unchanged.
+    pub output: Option<BenchmarkOutput>,
     /// Enables the experimental button only on native macOS arm64.
     pub apple_silicon: bool,
 }

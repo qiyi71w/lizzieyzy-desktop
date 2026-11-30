@@ -2441,7 +2441,12 @@ importing the matching LizzieYzy Next settings.
   ikatago account form), and GTP 配置 for engines that publish a configuration schema (saved with
   the profile, the engine's config file is not edited). The official benchmark runs only when
   clicked, or after start-up when "首次启动时引导运行智能测速优化" is turned on (off by default);
-  it can be stopped. Its recommended search threads stay in use until the policy is changed or
+  it can be stopped. The performance page keeps the run's whole output (sanitized, each line cut at
+  300 characters) in a box that scrolls back to its first line: new lines are followed while the
+  box is at the bottom and leave it where it is once scrolled up, the output stays after the run
+  until the next one starts, and 复制全部输出 copies it. A run that prints more than 5,000 lines
+  keeps the last 5,000 and says how many earlier ones were not kept; the window's footer shows only
+  the latest line. Its recommended search threads stay in use until the policy is changed or
   measured again; the measured server threads and batch size apply only while the engine, model
   and config are unchanged, and the page then marks the result as historical. Measured tuning
   reports can be reviewed, applied and restored (a running engine, the 双引擎模式 secondary one
