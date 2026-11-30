@@ -11,8 +11,7 @@ import { diagnosisText } from "../engine/diagnosis";
 import { ask, closeBox, openModalLayer } from "../dialogs";
 import { format, product, registerProduct, t } from "../i18n";
 import { messageText } from "../errorText";
-import { openAutoSetup, resourceCommand, resourceView } from "../setup/dialog";
-import type { SetupCardKey } from "../setup/card";
+import { openEngineSettings, resourceCommand, resourceView, type EngineSettingsPage } from "../setup/dialog";
 import { javaFormat, resourceText } from "../setup/setupText";
 import { openRankTable } from "./rankTable";
 import { humanSlSession, humanSlUi, humanSlUiChanged, levelDetail, levelFox, levelKataGo } from "./state";
@@ -97,9 +96,9 @@ function failureReason(key: string): string {
 }
 
 /** The parts AI 陪练 cannot start without (AnalysisEngineCommandHelper.missingPart), by their
- *  message key, and the page of 一键设置 that provides each: the weight is downloaded on its own
+ *  message key, and the page of 引擎设置 that provides each: the weight is downloaded on its own
  *  page, the engine and its analysis config are set up from the overview. */
-const MISSING_PARTS = new Map<string, SetupCardKey>([
+const MISSING_PARTS = new Map<string, EngineSettingsPage>([
   ["AnalysisEngineCommandHelper.noEngineSelected", "overview"],
   ["AnalysisEngineCommandHelper.noAnalysisConfig", "overview"],
   ["AnalysisEngineCommandHelper.noWeight", "weights"],
@@ -189,7 +188,7 @@ export function openHumanSlDialog(locateMode = false): void {
    *  succeeded. */
   let failure: StartFailure | null = null;
   /** A start that lacked a part: the page of 一键设置 its link opens. */
-  let missingPart: SetupCardKey | null = null;
+  let missingPart: EngineSettingsPage | null = null;
   /** Closes the open rank table without a choice, else null. */
   let closeRankTable: (() => void) | null = null;
 
@@ -475,7 +474,7 @@ export function openHumanSlDialog(locateMode = false): void {
     if (repair) {
       repair = false;
       dispose();
-      await openAutoSetup("acceleration");
+      await openEngineSettings("acceleration");
       return;
     }
     if (!modelInstalled()) {
@@ -508,7 +507,7 @@ export function openHumanSlDialog(locateMode = false): void {
     const card = missingPart;
     if (!card || phase !== "idle") return;
     dispose();
-    await openAutoSetup(card);
+    await openEngineSettings(card);
   }
 
   /** startConfiguredGame: the core prepares the companion and reports the stages. A running batch

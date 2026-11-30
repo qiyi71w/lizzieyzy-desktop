@@ -21,7 +21,7 @@ importing the matching LizzieYzy Next settings.
   comment), `B` (back to the main branch), the mouse wheel, the bottom bar navigation buttons and
   move-number field, and clicks in the variation tree. The variation tree scrolls with its own
   scroll bars and mouse wheel; it re-centres on the current node when the position changes.
-  显示 > 面板 > 分支面板设置 chooses how it fits: unticking 使用滚动面板拓展宽度 lays the tree out
+  窗口 > 面板 > 分支面板设置 chooses how it fits: unticking 使用滚动面板拓展宽度 lays the tree out
   inside the panel without scroll bars, with the current node in the middle row and the wheel
   stepping through the moves as over the board (the other two items are then disabled).
   设置最大宽度 (10000 by default) cuts a scrolled tree at that width; a tree that reaches it is
@@ -62,6 +62,18 @@ importing the matching LizzieYzy Next settings.
   down to the smallest window (520 × 400). In a window too narrow for every menu, the last ones
   move into 更多菜单 (`…`) at the end of the menus, each as a submenu with its usual name, and the
   window buttons stay on the bar; `Left`/`Right` reach 更多菜单 like any menu.
+- The menu bar groups Java's items by purpose, a change from Java's order; every item keeps its
+  name, check mark, dialog and key. The engine menu (titled with the foreground engine) lists the
+  engines, 重启当前引擎 and 关闭引擎, then 引擎规则(KataGo) (`Shift+D`), 引擎参数 (`Alt+D`) and
+  Gtp控制台 (`E`), then 引擎设置 (`Alt+X`, Java's 引擎), 引擎一键设置 and 远程算力, and last the
+  跑谱贡献 submenu, shown while 设置 > 显示跑谱贡献菜单 is ticked. 窗口, after 显示, holds 面板,
+  工具栏, 布局模式, 浮动棋盘模式, 自定义布局 1 / 2, 放大小棋盘, 放大胜率图,
+  显示评论/问题手面板顶部控制条, 主棋盘/界面位置, 黑白胜率大字, 总在最前 and 重置界面位置; 显示
+  keeps what the board and the graphs show, with 棋盘下方显示黑白名字 and 记录选点信息到评论中.
+  显示清空棋盘提示对话框 and 显示覆盖文件提示对话框 are in 设置, 起始局面设置 is in 编辑, and
+  编辑棋局信息 and 设置棋盘大小 are in 棋局. While an engine game runs, only the engine list,
+  重启当前引擎 and 关闭引擎 are disabled; the rest of the engine menu stays usable (Java disabled
+  the whole menu).
 - On macOS the menus are in the system menu bar at the top of the screen, a change from Java,
   which keeps them inside the window. They have the same items in the same order, with check
   marks and enabled states kept current, after the application menu (关于, 服务, 隐藏,
@@ -78,8 +90,9 @@ importing the matching LizzieYzy Next settings.
   Java's items: the keys work as everywhere else. Java's items, 关于 and 退出 first close a menu
   or toolbar popup open in the window, and do nothing while a dialog is open; the text editing
   items still work in the dialog's text fields. `F10` opens the menus as a panel under the window
-  bar's mark, with the keys above, and function search shows a menu item there. There is no
-  Window menu.
+  bar's mark, with the keys above, and function search shows a menu item there. 窗口 is also the
+  system's Window menu: after its own items come 最小化, 缩放 and 前置全部窗口, and macOS lists the
+  program's windows there.
 - The top and bottom toolbars are each one `Tab` stop: `Left`/`Right` and `Home`/`End` move along
   the bar, `Enter` or `Space` presses the focused button (a disabled one, such as 暂停 outside a
   game, does nothing), and the other keys still reach the shortcuts. The bottom bar's step
@@ -170,8 +183,8 @@ importing the matching LizzieYzy Next settings.
   back) replaces the board completely.
 - Save with File > 保存, the toolbar save button or `Ctrl+S`: a record that came from (or was
   saved to) a file overwrites that same file, under its own name, after the Java "覆盖原文件?"
-  prompt (Cancel is the default; "不再提示" turns it off, View > 主界面设置 >
-  显示覆盖文件提示对话框 and View > 重置界面位置 turn it back on). A new, pasted or GIB record
+  prompt (Cancel is the default; "不再提示" turns it off, 设置 >
+  显示覆盖文件提示对话框 and 窗口 > 重置界面位置 turn it back on). A new, pasted or GIB record
   goes to the save chooser instead.
 - Save As with File > 另存为 or `S`: the system save chooser opens in the last save folder (at
   first the home folder, Documents on Windows) with the Java default name (`<black>_Vs_<white>`
@@ -363,7 +376,7 @@ importing the matching LizzieYzy Next settings.
     right clicks, wheel or keys. The lines are never saved: they do not enter the record or mark
     it unsaved, and they go when the layer closes. Only the pen is kept (saved on closing, used
     the next time, imported from LizzieYzy Next).
-  - 起始局面设置 (Game menu): setup mode is available on a record without moves (otherwise it
+  - 起始局面设置 (编辑 menu): setup mode is available on a record without moves (otherwise it
     asks to turn the current position into the starting position) while no foreground engine
     runs, and no engine starts while it is on. Clicks place black or white setup stones or erase
     them (right click the other colour); 黑先 / 白先 set the side to play (`PL`). Setup stones take
@@ -402,7 +415,7 @@ importing the matching LizzieYzy Next settings.
   (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
   Diagnostics exports include the active files.
 - Help > 清除所有个人数据 clears the recent-record list and the 近期搜索 of 野狐棋谱 and OGS棋谱;
-  View > 重置界面位置 resets the saved window placement and last folder and turns the overwrite
+  窗口 > 重置界面位置 resets the saved window placement and last folder and turns the overwrite
   prompt back on. Folders a Java settings import brings over afterwards, in one import or
   several, are kept for the next start; the reset placement does not come back.
 - 搜索功能 (the top toolbar button, or `Ctrl+K`, `⌘K` on macOS, with no other modifier) opens a
@@ -446,8 +459,8 @@ importing the matching LizzieYzy Next settings.
   beside the player names, as clicking the names does, and can be used only while the names
   show under the board.
   Entries this client does not provide yet, or that the current state refuses (no engine, no
-  KataGo, no edit to restore, a whole-game analysis running, the engine menu during an engine
-  game, …), are marked 不可用 with their
+  KataGo, no edit to restore, a whole-game analysis running, switching, restarting or closing
+  engines during an engine game, …), are marked 不可用 with their
   reason and cannot be opened. `Ctrl+K` from the 浮动主棋盘 window gives the main window the keyboard for
   the bar; `Esc` or 取消 then gives the keyboard back to the 浮动主棋盘 window. While the bar or
   any other dialog is open, the workbench shortcuts and the floating
@@ -592,7 +605,7 @@ importing the matching LizzieYzy Next settings.
     自动加载) was on before the game, else the engine keeps the last value sent. They
     are disabled while the engine is busy elsewhere (GMA, an unrestored engine, and for 广度
     野狐 AI 直连, whose session owns the 激进度 edits; its 激进度 stays shown while it runs).
-  - 设置 > 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
+  - The engine menu's 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
     engine: Java's "no engine" hint). The rows start from the values the engine reports (as the
     toolbar shows them when they are the same value). 确定 applies only what was changed since
     the window opened: a changed row's value (0 when 修改 is off) is sent and saved, a changed
@@ -621,7 +634,7 @@ importing the matching LizzieYzy Next settings.
     it was open. Requests are refused while the engine is occupied (games, matches, GMA, a lease,
     an unrestored engine, a restart in progress; AI 陪练 searches with its own engine and does not
     count) and fail after 8 s without an answer.
-- Leela Zero / Sai options: with Leela Zero or Sai in the foreground, 设置 > 引擎参数 (`Alt+D`) or the
+- Leela Zero / Sai options: with Leela Zero or Sai in the foreground, the engine menu's 引擎参数 (`Alt+D`) or the
   toolbar's 参数 opens 设置Leela(Sai)引擎高级参数 with Java's four rows (最大内存, 访问量, 延迟缓冲,
   认输胜率; the labels give Java's ranges, which are not checked). 确定 saves the rows and sends
   `lz-setoption name <option> value <value>` for each row whose 修改 is ticked, then the analysis
@@ -731,7 +744,7 @@ importing the matching LizzieYzy Next settings.
     Unlike Java, which put its localized wording (黑胜3.5目) into `RE`, the result is written in
     SGF form so other programs can read it: `B+3.5`, `W+4`, `0` for a draw, and `B+` / `W+` for
     a draw won by passing first.
-  - 记录选点信息到评论中 (显示 > 主界面设置, on by default): while an engine runs, the comment pane
+  - 记录选点信息到评论中 (显示 menu, on by default): while an engine runs, the comment pane
     shows the move's comment with its analysis summary, and saving writes those summaries into
     the move comments. Saving also writes the analysis itself (`LZ`, `LZOP`) and opening a record
     reads it back, so a reopened file shows its analysis without an engine.
@@ -813,20 +826,20 @@ importing the matching LizzieYzy Next settings.
     right after the root no longer start the count at 2; 纯网络形势 > 小方块 has its own effect
     (Java read the KataGo-estimate setting there); 设置自动播放's 落子最佳选点 shows its own setting
     (Java filled it from the other check box).
-- Workbench panels (显示 > 面板, Java shortcuts): 小棋盘 (`Alt+Z`), 胜率图 (`Alt+W`), 评论/问题手面板
+- Workbench panels (窗口 > 面板, Java shortcuts): 小棋盘 (`Alt+Z`), 胜率图 (`Alt+W`), 评论/问题手面板
   (`Alt+T`; disabled in 四方图 and 双引擎模式), 分支面板 (`Shift+G`), 选点列表面板 (`Alt+G`), 信息面板 and 状态面板
   show or hide their panels and are remembered; 放大小棋盘 (`Ctrl+F`) and 放大胜率图 (`Ctrl+W`) use
   Java's enlarged layouts (the large win-rate graph hides the list and, with the variation tree
   shown, the sub board until it is left again), 总在最前 (`Ctrl+Z`) keeps the main window on top.
   On macOS `Command` also works for `Ctrl+W` / `Ctrl+F`; `Ctrl+Z` takes the Control key only, as in
   Java. The panels sit where Java's fixed in-frame layout puts them for
-  each combination, until a panel arrangement says otherwise (显示 > 面板 > 编辑面板布局…, see
+  each combination, until a panel arrangement says otherwise (窗口 > 面板 > 编辑面板布局…, see
   [Panel arrangement](#panel-arrangement)). Dragging the board's left or right edge moves the board, dragging the
   comment's top edge changes its height (at least 68 px) and dragging the line between the
   variation tree and the list shares that column (the list keeps at least 36 px); a drag is
   saved when the button is released and `Esc` cancels it. Without an arrangement, where 编辑面板布局…
   is available, the line between any other two neighbouring panels of a column can be dragged
-  too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]` (显示 > 主棋盘/界面位置) move the
+  too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]` (窗口 > 主棋盘/界面位置) move the
   board one eighth of the free width; 面板 > 恢复默认面板尺寸 restores the default sizes. In a small
   window or at a large interface font the list keeps each column wide enough for its header and
   figures and scrolls sideways, and the win-rate graph scales a readout down to fit its plot
@@ -1088,7 +1101,7 @@ importing the matching LizzieYzy Next settings.
   saves the panels, board position and (for a slot) the snapshot together, and a save that fails
   keeps the dialog open with its choices. Java configuration import recognizes these modes, the
   classic flag and both saved layouts.
-- 独立棋局控制面板 (显示 > 面板, a check item; the top toolbar's control button; also found by
+- 独立棋局控制面板 (窗口 > 面板, a check item; the top toolbar's control button; also found by
   function search): a separate, ordinary window (title bar, resizable, not always on top) with
   eight large buttons: `|<` / `>|` go to the first / last move, `<<` / `>>` back / forward five
   moves, `<` / `>` one move, 返回 goes back to the main line and 涂鸦 opens 自由涂鸦 on the
@@ -1106,7 +1119,7 @@ importing the matching LizzieYzy Next settings.
   返回 / 涂鸦 text in the UI language, for example 2 in Chinese and 4 for English Back / Draw)
   and half its inner height, about 51 px at the default size in Chinese. The arrows are drawn to
   fill that size, as Java's characters fill their font size.
-- 黑白胜率大字 (显示 > 黑白胜率大字, the item after 显示 > 自动播放(Ctrl+A); also found by function
+- 黑白胜率大字 (窗口 > 黑白胜率大字; also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main
   window, showing Black's and White's win rates as large whole percents that add up to 100,
   Black's on the left. It shows the
@@ -1130,7 +1143,7 @@ importing the matching LizzieYzy Next settings.
   (主题外观) shows in it at once, without waiting for the next analysis update. Its style, 窗口置顶
   and bounds are configuration values, so 重置界面位置 leaves them; Java configuration import
   reads the same three settings from LizzieYzy Next.
-- 双引擎模式 (显示 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
+- 双引擎模式 (窗口 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
   position next to the foreground engine. The window takes Java's width for the mode (the board
   height doubled, or 1.65 times it for 默认模式) unless it is maximized, and shows two equal
   boards: the foreground engine's results on the left, the secondary engine's on the right, with
@@ -1250,8 +1263,8 @@ importing the matching LizzieYzy Next settings.
   command still running 3 s later (also one that has stopped reading its input) is sent `KILL`
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (自动检测引擎是否存活, above).
-- Cloud engines: 设置 > 远程算力, the bottom toolbar's 远程算力 button and 引擎一键设置's
-  远程算力 entry open the same non-modal center. 智子云算力 supports password/code sign-in,
+- Cloud engines: the engine menu's 远程算力, the bottom toolbar's 远程算力 button and the 引擎设置
+  window's 远程算力 entry open the same non-modal center. 智子云算力 supports password/code sign-in,
   password reset, account balances, usage and credit details, available models, membership
   and balance orders. 自建算力 takes a `ws://` or `wss://` KataGo Analysis WebSocket link,
   including one imported from a QR image. It is not a raw GTP-over-WebSocket endpoint. In a
@@ -2369,9 +2382,11 @@ importing the matching LizzieYzy Next settings.
   toolbar's 限制: 时间 field, set in 综合设置 or read again after a restart; the saved value stays 0
   (Java stopped the analysis at once when 0 was typed into the toolbar, but read the same 0 as 9999
   minutes after a restart).
-- Engine resources (Settings > 引擎一键设置, the toolbar 一键设置 button, the bottom bar 更新官方权重
-  button for the weights page, and the "AI 未就绪 - 点击修复" banner shown while no engine has a
-  command): this client does not bundle an engine. Opening the dialog detects the computer (OS,
+- Engine resources (the 引擎设置 window, non-modal, with the pages 总览 | 权重管理,
+  英伟达显卡提速组件, 性能优化 | 远程算力: the engine menu's 引擎一键设置, the toolbar 一键设置
+  button and the "AI 未就绪 - 点击修复" banner shown while no engine has a command open it at 总览,
+  the bottom bar 更新官方权重 button at the weights page): this client does not bundle an engine.
+  Opening the window detects the computer (OS,
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and
   compute capability, Apple chip and Rosetta through `sysctl`, CUDA/cuDNN libraries and the OpenCL
   driver on Linux, `OpenCL.dll` on Windows); a value that cannot be read is shown as unknown. It
@@ -2416,7 +2431,7 @@ importing the matching LizzieYzy Next settings.
   included, starts again with the result and keeps its seat); they and Apple Silicon tuning apply only while
   the content of the engine, model and config still matches, which is checked before the engine
   starts without blocking the window. Apple Silicon deep tuning is experimental and asks first.
-- 跑谱贡献 (KataGo distributed training, the 跑谱贡献 menu; Settings > 显示跑谱贡献菜单 hides it):
+- 跑谱贡献 (KataGo distributed training, the engine menu's 跑谱贡献 submenu; Settings > 显示跑谱贡献菜单 hides it):
   KataGo跑谱贡献设置 keeps Java's fields (engine path, optional config, custom command with the
   Java SSH remote, user name, password, simultaneous games, ownership, no rating games, auto save)
   and 已配置引擎… fills the path from a saved engine. The line under the fields says what this
@@ -2587,7 +2602,7 @@ prompt, and full input-method coverage on Windows and macOS.
 
 #### Editing the panel layout
 
-- 显示 > 面板 > 编辑面板布局… (also found by function search; no default shortcut; on macOS in the
+- 窗口 > 面板 > 编辑面板布局… (also found by function search; no default shortcut; on macOS in the
   system menu bar too) starts the panel layout edit mode. A row above the workbench says what to
   do and holds 恢复 Java 布局, 取消 and 完成; the workbench gives it the room, so nothing is covered.
   Every shown panel gets an outline and a grip with its name, and the board and the panels take no
@@ -2608,7 +2623,7 @@ prompt, and full input-method coverage on Windows and macOS.
   screen reader hears why. `Enter` on a grip is 完成 and `Esc` (outside a pointer drag) is 取消;
   the row's buttons keep their own `Enter` and `Space`. On macOS `Alt` is `Option`. Heights are
   changed with the pointer only. Outside edit mode `Alt` + arrows browse the record as before.
-- Each hidden panel has a tag in the row; choosing it is the same as ticking the panel in 显示 >
+- Each hidden panel has a tag in the row; choosing it is the same as ticking the panel in 窗口 >
   面板 (it is shown and remembered at once, and 取消 does not hide it again); the panel appears
   at its place in the arrangement (a tag chosen by keyboard hands the focus to that panel's grip).
 - Changes to the arrangement are not saved while editing; showing a hidden panel from its tag is
@@ -2656,7 +2671,7 @@ prompt, and full input-method coverage on Windows and macOS.
   the room Java leaves around a hidden panel given to the others, so other panels may move), and
   releasing saves it, with a notice for 8 seconds on how to return. `Esc`, the window losing the
   focus, a lost pointer capture or a release with no change saves nothing. To return to the Java layout:
-  显示 > 面板 > 编辑面板布局…, 恢复 Java 布局, then 完成.
+  窗口 > 面板 > 编辑面板布局…, 恢复 Java 布局, then 完成.
 - Differences from LizzieYzy Next: the 编辑面板布局… item and the edit mode are new; with an
   arrangement the panels' columns and order follow it, each column has a divider between every
   two neighbouring panels instead of Java's comment-top and tree/list zones, and the comment no

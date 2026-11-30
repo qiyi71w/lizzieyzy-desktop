@@ -12,18 +12,48 @@ import { COMMANDS } from "../commands";
 import type { EngineState } from "../contract/generated";
 import { product, registerProduct } from "../i18n";
 import { JAVA_MENUS } from "./javaMenus";
-import { entries, topEnabled, topShown, topTitle, type Entry } from "./menuModel";
+import { entries, topShown, topTitle, type Entry } from "./menuModel";
 import { closeMenus } from "./menubar";
 
-/** The application menu's and 编辑's system items, named as macOS names them in each language. */
+/** The application menu's, 编辑's and 窗口's system items, named as macOS names them in each
+ *  language. */
 registerProduct({
-  ZhCn: { macAbout: "关于 LizzieYzy Tauri", macServices: "服务", macHide: "隐藏 LizzieYzy Tauri", macHideOthers: "隐藏其他", macShowAll: "全部显示", macQuit: "退出 LizzieYzy Tauri", macUndo: "撤销", macRedo: "重做", macCut: "剪切", macCopy: "拷贝", macPaste: "粘贴", macSelectAll: "全选" },
-  ZhTw: { macAbout: "關於 LizzieYzy Tauri", macServices: "服務", macHide: "隱藏 LizzieYzy Tauri", macHideOthers: "隱藏其他", macShowAll: "顯示全部", macQuit: "結束 LizzieYzy Tauri", macUndo: "還原", macRedo: "重做", macCut: "剪下", macCopy: "拷貝", macPaste: "貼上", macSelectAll: "全選" },
-  EnUs: { macAbout: "About LizzieYzy Tauri", macServices: "Services", macHide: "Hide LizzieYzy Tauri", macHideOthers: "Hide Others", macShowAll: "Show All", macQuit: "Quit LizzieYzy Tauri", macUndo: "Undo", macRedo: "Redo", macCut: "Cut", macCopy: "Copy", macPaste: "Paste", macSelectAll: "Select All" },
-  JaJp: { macAbout: "LizzieYzy Tauri について", macServices: "サービス", macHide: "LizzieYzy Tauri を非表示", macHideOthers: "ほかを非表示", macShowAll: "すべてを表示", macQuit: "LizzieYzy Tauri を終了", macUndo: "取り消す", macRedo: "やり直す", macCut: "カット", macCopy: "コピー", macPaste: "ペースト", macSelectAll: "すべてを選択" },
-  KoKr: { macAbout: "LizzieYzy Tauri에 관하여", macServices: "서비스", macHide: "LizzieYzy Tauri 가리기", macHideOthers: "기타 가리기", macShowAll: "모두 보기", macQuit: "LizzieYzy Tauri 종료", macUndo: "실행 취소", macRedo: "실행 복귀", macCut: "오려두기", macCopy: "복사하기", macPaste: "붙여넣기", macSelectAll: "전체 선택" },
-  ThTh: { macAbout: "เกี่ยวกับ LizzieYzy Tauri", macServices: "บริการ", macHide: "ซ่อน LizzieYzy Tauri", macHideOthers: "ซ่อนรายการอื่น", macShowAll: "แสดงทั้งหมด", macQuit: "ออกจาก LizzieYzy Tauri", macUndo: "เลิกทำ", macRedo: "ทำซ้ำ", macCut: "ตัด", macCopy: "คัดลอก", macPaste: "วาง", macSelectAll: "เลือกทั้งหมด" },
+  ZhCn: { macAbout: "关于 LizzieYzy Tauri", macServices: "服务", macHide: "隐藏 LizzieYzy Tauri", macHideOthers: "隐藏其他", macShowAll: "全部显示", macQuit: "退出 LizzieYzy Tauri", macUndo: "撤销", macRedo: "重做", macCut: "剪切", macCopy: "拷贝", macPaste: "粘贴", macSelectAll: "全选", macMinimize: "最小化", macZoom: "缩放", macBringAllToFront: "前置全部窗口" },
+  ZhTw: { macAbout: "關於 LizzieYzy Tauri", macServices: "服務", macHide: "隱藏 LizzieYzy Tauri", macHideOthers: "隱藏其他", macShowAll: "顯示全部", macQuit: "結束 LizzieYzy Tauri", macUndo: "還原", macRedo: "重做", macCut: "剪下", macCopy: "拷貝", macPaste: "貼上", macSelectAll: "全選", macMinimize: "縮到最小", macZoom: "縮放", macBringAllToFront: "將此程式所有視窗移至最前" },
+  EnUs: { macAbout: "About LizzieYzy Tauri", macServices: "Services", macHide: "Hide LizzieYzy Tauri", macHideOthers: "Hide Others", macShowAll: "Show All", macQuit: "Quit LizzieYzy Tauri", macUndo: "Undo", macRedo: "Redo", macCut: "Cut", macCopy: "Copy", macPaste: "Paste", macSelectAll: "Select All", macMinimize: "Minimize", macZoom: "Zoom", macBringAllToFront: "Bring All to Front" },
+  JaJp: { macAbout: "LizzieYzy Tauri について", macServices: "サービス", macHide: "LizzieYzy Tauri を非表示", macHideOthers: "ほかを非表示", macShowAll: "すべてを表示", macQuit: "LizzieYzy Tauri を終了", macUndo: "取り消す", macRedo: "やり直す", macCut: "カット", macCopy: "コピー", macPaste: "ペースト", macSelectAll: "すべてを選択", macMinimize: "しまう", macZoom: "拡大／縮小", macBringAllToFront: "すべてを手前に移動" },
+  KoKr: { macAbout: "LizzieYzy Tauri에 관하여", macServices: "서비스", macHide: "LizzieYzy Tauri 가리기", macHideOthers: "기타 가리기", macShowAll: "모두 보기", macQuit: "LizzieYzy Tauri 종료", macUndo: "실행 취소", macRedo: "실행 복귀", macCut: "오려두기", macCopy: "복사하기", macPaste: "붙여넣기", macSelectAll: "전체 선택", macMinimize: "최소화", macZoom: "확대/축소", macBringAllToFront: "모두 앞으로 가져오기" },
+  ThTh: { macAbout: "เกี่ยวกับ LizzieYzy Tauri", macServices: "บริการ", macHide: "ซ่อน LizzieYzy Tauri", macHideOthers: "ซ่อนรายการอื่น", macShowAll: "แสดงทั้งหมด", macQuit: "ออกจาก LizzieYzy Tauri", macUndo: "เลิกทำ", macRedo: "ทำซ้ำ", macCut: "ตัด", macCopy: "คัดลอก", macPaste: "วาง", macSelectAll: "เลือกทั้งหมด", macMinimize: "ย่อ", macZoom: "ซูม", macBringAllToFront: "นำทั้งหมดมาไว้ด้านหน้า" },
 });
+
+/** The system's items a menu ends with: 编辑's text editing (the text fields' ⌘Z, ⌘C, ⌘V and the
+ *  rest are theirs), and in 窗口, which takes the place of the 窗口 menu macOS gives every program,
+ *  the system's window items (the system lists the open windows after them, see make). */
+function systemItems(uid: string): PredefinedMenuItemOptions[] {
+  switch (uid) {
+    case "Menu.edit":
+      return [
+        { item: "Separator" },
+        { item: "Undo", text: product("macUndo") },
+        { item: "Redo", text: product("macRedo") },
+        { item: "Separator" },
+        { item: "Cut", text: product("macCut") },
+        { item: "Copy", text: product("macCopy") },
+        { item: "Paste", text: product("macPaste") },
+        { item: "SelectAll", text: product("macSelectAll") },
+      ];
+    case "Menu.window":
+      return [
+        { item: "Separator" },
+        { item: "Minimize", text: product("macMinimize") },
+        { item: "Maximize", text: product("macZoom") },
+        { item: "Separator" },
+        { item: "BringAllToFront", text: product("macBringAllToFront") },
+      ];
+    default:
+      return [];
+  }
+}
 
 /** An item of the system menu bar as the model has it. */
 interface Spec {
@@ -57,11 +87,11 @@ function specs(list: Entry[]): Spec[] {
   });
 }
 
-/** The menus after the application menu: the catalog's shown menus, in Java's order. */
+/** The menus after the application menu: the catalog's shown menus, in its order. */
 function menus(): Spec[] {
   return JAVA_MENUS.filter(topShown).map((menu): Spec => {
     const at = menu.when ? `${menu.key}[${menu.when}]` : menu.key;
-    return { uid: at, kind: "submenu", text: topTitle(menu), checked: false, enabled: topEnabled(menu), items: specs(entries(menu.items, at, false)) };
+    return { uid: at, kind: "submenu", text: topTitle(menu), checked: false, enabled: true, items: specs(entries(menu.items, at, false)) };
   });
 }
 
@@ -106,24 +136,8 @@ function options(item: Shown): MenuItemOptions | CheckMenuItemOptions | SubmenuO
   switch (spec.kind) {
     case "sep":
       return { item: "Separator" };
-    case "submenu": {
-      const items: (MenuItemOptions | CheckMenuItemOptions | SubmenuOptions | PredefinedMenuItemOptions)[] = item.items.map(options);
-      // 编辑 ends with the system's text editing items: the text fields' ⌘Z, ⌘C, ⌘V and the rest
-      // are theirs.
-      if (spec.uid === "Menu.edit") {
-        items.push(
-          { item: "Separator" },
-          { item: "Undo", text: product("macUndo") },
-          { item: "Redo", text: product("macRedo") },
-          { item: "Separator" },
-          { item: "Cut", text: product("macCut") },
-          { item: "Copy", text: product("macCopy") },
-          { item: "Paste", text: product("macPaste") },
-          { item: "SelectAll", text: product("macSelectAll") },
-        );
-      }
-      return { text, enabled: spec.enabled, items };
-    }
+    case "submenu":
+      return { text, enabled: spec.enabled, items: [...item.items.map(options), ...systemItems(spec.uid)] };
     case "check":
       return { text, enabled: spec.enabled, checked: spec.checked, action: () => choose(item) };
     case "item":
@@ -146,7 +160,7 @@ async function release(item: Shown): Promise<void> {
 }
 
 /** Takes hold of the items just made in the submenu `owner` from options, and of the items in
- *  them; lets go of the others (编辑's text editing). */
+ *  them; lets go of the others (the system's items). */
 async function attach(owner: Submenu, shown: Shown[]): Promise<void> {
   const handles = await counted(owner.items());
   await Promise.all(handles.map((handle, k) => {
@@ -157,13 +171,15 @@ async function attach(owner: Submenu, shown: Shown[]): Promise<void> {
   }));
 }
 
-/** Makes the item of `spec`, with its submenu's items, and takes hold of them. */
+/** Makes the item of `spec`, with its submenu's items, and takes hold of them. 窗口 becomes the
+ *  menu macOS lists the program's windows in. */
 async function make(spec: Spec): Promise<{ item: Shown; handle: Handle }> {
   const item = track(spec);
   const made = options(item);
   const handle = await counted("item" in made ? PredefinedMenuItem.new(made) : "items" in made ? Submenu.new(made) : "checked" in made ? CheckMenuItem.new(made) : MenuItem.new(made));
   item.handle = handle;
   if (handle instanceof Submenu && item.items.length > 0) await attach(handle, item.items);
+  if (handle instanceof Submenu && spec.uid === "Menu.window") await counted(handle.setAsWindowsMenuForNSApp());
   return { item, handle };
 }
 
@@ -283,10 +299,14 @@ export async function installNativeMenu(): Promise<void> {
   schedule();
 }
 
-type Reported = "-" | { text: string; kind: Spec["kind"]; checked: boolean; enabled: boolean; items?: Reported[] };
+type Reported = "-" | { text: string; kind: Spec["kind"] | "system"; checked: boolean; enabled: boolean; items?: Reported[] };
 
+/** A menu level as the system menu bar shows it, a submenu's system items after its own. */
 function report(list: Shown[]): Reported[] {
-  return list.map(({ spec, items }) => spec.kind === "sep" ? "-" : { text: spec.text, kind: spec.kind, checked: spec.checked, enabled: spec.enabled, items: spec.kind === "submenu" ? report(items) : undefined });
+  return list.map(({ spec, items }) => spec.kind === "sep" ? "-" : {
+    text: spec.text, kind: spec.kind, checked: spec.checked, enabled: spec.enabled,
+    items: spec.kind === "submenu" ? [...report(items), ...systemItems(spec.uid).map((o): Reported => o.item === "Separator" ? "-" : { text: o.text ?? "", kind: "system", checked: false, enabled: true })] : undefined,
+  });
 }
 
 /** The system menu bar's menus as the model has them now, on every system (acceptance probe). */

@@ -1,13 +1,14 @@
-// KataGoAutoSetupDialog: a single non-modal setup window; Rust owns acquisition and profiles.
+// 引擎设置: one non-modal window whose pages are the engine's setup (KataGoAutoSetupDialog's cards and
+// what joins them); Rust owns acquisition and profiles.
 import { registerViewHandler, run, state } from "../app";
 import type { Asset, ExperimentalBackend, InstalledPackage, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, TuningView } from "../contract/generated";
 import { ask, closeBox, message } from "../dialogs";
 import { footer } from "../engine/controls";
 import { diagnosisText } from "../engine/diagnosis";
-import { product, t } from "../i18n";
+import { product, registerProduct, t } from "../i18n";
 import { tuningText } from "../engine/tuningText";
 import { messageText } from "../errorText";
-import type { SetupCard, SetupCardKey, SetupContext } from "./card";
+import type { SetupCard, SetupContext } from "./card";
 import { overviewCard } from "./overview";
 import { weightsCard } from "./weights";
 import { accelerationCard } from "./acceleration";
@@ -19,7 +20,7 @@ import { openRemoteCompute } from "../cloud/center";
 let resources: ResourcesView | null = null;
 let tuning: TuningView | null = null;
 let refreshWindow: (() => void) | null = null;
-let windowInstance: { focus(card: SetupCardKey, ctx: SetupContext): void } | null = null;
+let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): void } | null = null;
 let footerStatus = "";
 const seenOutcomes = new Set<string>();
 export function resourceView(): ResourcesView | null { return resources ?? state.view?.resources ?? null; }
@@ -161,34 +162,62 @@ export async function downloadPackage(asset: Asset, backend: ResourceEngineChoic
   }
 }
 
-export async function openAutoSetup(card: SetupCardKey = "overview", ctx: SetupContext = {}): Promise<void> {
-  if (windowInstance) { windowInstance.focus(card, ctx); return; }
+registerProduct({
+  ZhCn: { engineSettingsTitle: "引擎设置" },
+  ZhTw: { engineSettingsTitle: "引擎設定" },
+  EnUs: { engineSettingsTitle: "Engine Settings" },
+  JaJp: { engineSettingsTitle: "エンジン設定" },
+  KoKr: { engineSettingsTitle: "엔진 설정" },
+  ThTh: { engineSettingsTitle: "การตั้งค่าเอนจิน" },
+});
+
+/** The window's navigation in order, a hairline between groups: a page shows in the window, a link
+ *  opens a window of its own. Adding a page is one entry here; its key is then a page the opener
+ *  takes. */
+const NAV = [
+  { group: "engines", page: "overview", title: () => t("AutoSetup.navOverview"), card: overviewCard },
+  { group: "resources", page: "weights", title: () => t("AutoSetup.navWeights"), card: weightsCard },
+  { group: "resources", page: "acceleration", title: () => t("AutoSetup.navAcceleration"), card: accelerationCard },
+  { group: "resources", page: "performance", title: () => t("AutoSetup.navBenchmark"), card: performanceCard },
+  // openRemoteComputeCenter: refused with the status notice while a setup task runs.
+  { group: "remote", link: "remote", title: () => t("Menu.remoteCompute"), open: () => { if (setupBusy()) setupStatus(t("AutoSetup.taskAlreadyRunning")); else openRemoteCompute(); } },
+] as const;
+
+type NavPage = Extract<(typeof NAV)[number], { page: string }>;
+/** A page of the 引擎设置 window. */
+export type EngineSettingsPage = NavPage["page"];
+
+/** Opens the 引擎设置 window at `page`, or brings the open one forward and shows `page` there (not
+ *  while a task runs, which holds the navigation). */
+export async function openEngineSettings(page: EngineSettingsPage = "overview", ctx: SetupContext = {}): Promise<void> {
+  if (windowInstance) { windowInstance.focus(page, ctx); return; }
   const previous = document.activeElement as HTMLElement | null;
+  const title = product("engineSettingsTitle");
   const frame = node("section", "", "auto-setup-window"); frame.dataset.key = "auto-setup"; frame.tabIndex = -1;
-  frame.setAttribute("role", "dialog"); frame.setAttribute("aria-modal", "false"); frame.setAttribute("aria-label", t("AutoSetup.title"));
-  const heading = node("header", "", "modal-title setup-title"); heading.append(node("h2", t("AutoSetup.title")), closeBox(() => close()));
+  frame.setAttribute("role", "dialog"); frame.setAttribute("aria-modal", "false"); frame.setAttribute("aria-label", title);
+  const heading = node("header", "", "modal-title setup-title"); heading.append(node("h2", title), closeBox(() => close()));
   const layout = node("div", "", "setup-layout"), nav = node("nav", "", "setup-nav"), content = node("fieldset", "", "setup-content");
   nav.setAttribute("aria-label", t("AutoSetup.sidebarTitle"));
-  const navButtons = new Map<SetupCardKey, HTMLButtonElement>();
-  let active = card, context = ctx;
-  const cards = new Map<SetupCardKey, SetupCard>();
-  const cardContexts = new Map<SetupCardKey, SetupContext>();
-  const factory = (key: SetupCardKey): SetupCard => key === "overview" ? overviewCard(context) : key === "weights" ? weightsCard(context) : key === "acceleration" ? accelerationCard(context) : performanceCard(context);
-  const show = (key: SetupCardKey, nextContext = context) => {
+  const navButtons = new Map<EngineSettingsPage, HTMLButtonElement>();
+  let active = page, context = ctx;
+  const cards = new Map<EngineSettingsPage, SetupCard>();
+  const cardContexts = new Map<EngineSettingsPage, SetupContext>();
+  const show = (key: EngineSettingsPage, nextContext = context) => {
     if (cards.has(key) && (key === "performance" || key === "acceleration") && nextContext.engineId !== cardContexts.get(key)?.engineId) { cards.get(key)?.dispose?.(); cards.delete(key); }
     context = nextContext; active = key;
-    let item = cards.get(key); if (!item) { item = factory(key); cards.set(key, item); cardContexts.set(key, { ...context }); }
+    let item = cards.get(key);
+    if (!item) { item = NAV.find((entry): entry is NavPage => "page" in entry && entry.page === key)!.card(context); cards.set(key, item); cardContexts.set(key, { ...context }); }
     content.replaceChildren(item.element);
     navButtons.forEach((button, id) => { button.classList.toggle("selected", id === key); if (id === key) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current"); });
     update();
   };
-  for (const [key, title] of [["overview", t("AutoSetup.navOverview")], ["weights", t("AutoSetup.navWeights")], ["performance", t("AutoSetup.navBenchmark")], ["acceleration", t("AutoSetup.navAcceleration")]] as const) {
-    const button = action(`setup.nav.${key}`, title, () => show(key));
-    navButtons.set(key, button); nav.append(button);
-  }
-  // openRemoteComputeCenter: refused with the status notice while a setup task runs.
-  const remote = action("setup.nav.remote", t("Menu.remoteCompute"), () => { if (setupBusy()) setupStatus(t("AutoSetup.taskAlreadyRunning")); else openRemoteCompute(); });
-  remote.classList.add("setup-nav-remote"); nav.append(remote);
+  NAV.forEach((entry, k) => {
+    if (k > 0 && NAV[k - 1].group !== entry.group) { const sep = node("div", "", "setup-nav-sep"); sep.setAttribute("role", "separator"); nav.append(sep); }
+    if ("page" in entry) {
+      const button = action(`setup.nav.${entry.page}`, entry.title(), () => show(entry.page));
+      navButtons.set(entry.page, button); nav.append(button);
+    } else nav.append(action(`setup.nav.${entry.link}`, entry.title(), entry.open));
+  });
   layout.append(nav, content);
   // The window's foot: the task in progress over the status line and the buttons. Every action
   // takes effect at once, so 关闭 (and the close box, and Escape) is its only ending button;
@@ -224,6 +253,6 @@ export async function openAutoSetup(card: SetupCardKey = "overview", ctx: SetupC
   frame.addEventListener("pointerdown", (event) => event.stopPropagation());
   refreshWindow = update;
   windowInstance = { focus(key, nextContext) { frame.focus(); if (!setupBusy()) show(key, nextContext); } };
-  document.body.append(frame); show(card); frame.focus();
+  document.body.append(frame); show(page); frame.focus();
   await resourceCommand({ type: "Inspect", refresh: false });
 }

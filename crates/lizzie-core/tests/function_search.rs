@@ -39,8 +39,9 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
     // the newer Java's three 自定义内容 items, the later upstream's 棋盘坐标 row, the newer Java
-    // commit's OGS棋谱, and this product's eight settings found inside their dialogs and windows.
-    assert_eq!(browse.len(), 365);
+    // commit's OGS棋谱, this product's eight settings found inside their dialogs and windows, and
+    // the 引擎设置 window's 性能优化 page.
+    assert_eq!(browse.len(), 366);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -54,7 +55,8 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     }
 }
 
-/// Destinations as the fixed Java `FunctionCatalog` / `ConfigSettingTargets` declare them.
+/// Destinations as the fixed Java `FunctionCatalog` / `ConfigSettingTargets` declare them, under the
+/// menus that now hold their items (the engine menu, 棋局's 编辑棋局信息).
 #[test]
 fn representative_functions_lead_to_their_java_destinations() {
     use FunctionTarget::*;
@@ -63,8 +65,8 @@ fn representative_functions_lead_to_their_java_destinations() {
     }
     let cases: [(&str, FunctionTarget, Option<SettingsSection>, Vec<&str>); 8] = [
         ("weights.download", Window, None,
-            vec!["Menu.settings", "Menu.autoSetup", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
-        ("game.komi", Setting, None, vec!["Menu.edit", "Menu.setInfo", "GameInfoDialog.komi"]),
+            vec!["FunctionSearch.path.engineMenu", "Menu.autoSetup", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
+        ("game.komi", Setting, None, vec!["Menu.game", "Menu.setInfo", "GameInfoDialog.komi"]),
         ("sync.board", Window, None, vec!["Menu.sync", "Menu.readBoard"]),
         ("menu.webBoardToggle", Action, None, vec!["Menu.sync", "Menu.webBoard", "Menu.webBoardStart"]),
         ("files.recent", Navigation, None, vec!["Menu.fileMenu", "Menu.openRecent"]),
@@ -107,7 +109,7 @@ fn disconnecting_zhizi_is_found_as_an_action() {
     let found = browse.iter().find(|m| m.id == id).expect(id);
     assert_eq!(
         (found.target, found.section, found.path.iter().map(String::as_str).collect::<Vec<_>>(), found.title.as_str()),
-        (FunctionTarget::Action, None, vec!["Menu.settings", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
+        (FunctionTarget::Action, None, vec!["FunctionSearch.path.engineMenu", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
     );
     for (query, language) in [
         ("断开智子引擎", Language::ZhCn), ("中斷智子引擎連線", Language::ZhTw), ("Disconnect Zhizi engines", Language::EnUs),
@@ -115,6 +117,26 @@ fn disconnecting_zhizi_is_found_as_an_action() {
         ("断开智子", Language::ZhCn), ("disconnect zhizi", Language::EnUs),
     ] {
         assert_eq!(function_search::search(query, language)[0].id, id, "{query}");
+    }
+}
+
+/// Each page of the 引擎设置 window is found by the name its navigation shows, in every language,
+/// and leads there through the engine menu's 引擎一键设置.
+#[test]
+fn engine_settings_pages_are_found_by_their_names() {
+    let browse = function_search::search("", Language::EnUs);
+    let strings = java_strings();
+    for (id, nav) in [
+        ("engine.setup", "AutoSetup.navOverview"), ("weights.download", "AutoSetup.navWeights"),
+        ("engine.acceleration", "AutoSetup.navAcceleration"), ("engine.performance", "AutoSetup.navBenchmark"),
+    ] {
+        let found = browse.iter().find(|m| m.id == id).expect(id);
+        assert_eq!((found.target, &found.path[..2]), (FunctionTarget::Window, &["FunctionSearch.path.engineMenu".to_string(), "Menu.autoSetup".to_string()][..]), "{id}");
+        for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
+            (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
+            let name = strings[table][nav].as_str().unwrap_or_else(|| panic!("{table} {nav}"));
+            assert!(function_search::search(name, language).iter().any(|m| m.id == id), "{table}: {name} must find {id}");
+        }
     }
 }
 
@@ -155,7 +177,7 @@ fn later_top_toolbar_items_lead_to_custom_items() {
     for id in ["menu.showPDAInMenu", "menu.showWRNInMenu", "menu.showSuggestionLimit"] {
         let found = browse.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id}"));
         assert_eq!(found.target, FunctionTarget::Setting, "{id}");
-        assert_eq!(found.path[..4], ["Menu.viewMenu", "Menu.toolbar", "Menu.topToolBar", "Menu.customToolbar"], "{id}");
+        assert_eq!(found.path[..4], ["Menu.window", "Menu.toolbar", "Menu.topToolBar", "Menu.customToolbar"], "{id}");
     }
     for (query, language, id) in [
         ("候选点上限", Language::ZhCn, "menu.showSuggestionLimit"),
