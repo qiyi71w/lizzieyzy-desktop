@@ -16,7 +16,7 @@ import { accelerationCard } from "./acceleration";
 import { performanceCard } from "./performance";
 import { action, javaFormat, node, resourceText, row, size } from "./setupText";
 import "./setup.css";
-import { openRemoteCompute } from "../cloud/center";
+import { remoteComputeCard } from "../cloud/center";
 
 let resources: ResourcesView | null = null;
 let officialWeights: OfficialWeightView[] | null = null;
@@ -185,26 +185,23 @@ registerProduct({
   ThTh: { engineSettingsTitle: "การตั้งค่าเอนจิน" },
 });
 
-/** The window's navigation in order, a hairline between groups: a page shows in the window, a link
- *  opens a window of its own. Adding a page is one entry here; its key is then a page the opener
- *  takes. */
+/** The window's pages in order, a hairline between groups. Adding a page is one entry here; its
+ *  key is then a page the opener takes. */
 const NAV = [
   { group: "engines", page: "overview", title: () => t("AutoSetup.navOverview"), card: overviewCard },
   { group: "resources", page: "packages", title: () => t("AutoSetup.navPackages"), card: packagesCard },
   { group: "resources", page: "weights", title: () => t("AutoSetup.navWeights"), card: weightsCard },
   { group: "resources", page: "acceleration", title: () => t("AutoSetup.navAcceleration"), card: accelerationCard },
   { group: "resources", page: "performance", title: () => t("AutoSetup.navBenchmark"), card: performanceCard },
-  // openRemoteComputeCenter: refused with the status notice while a setup task runs.
-  { group: "remote", link: "remote", title: () => t("Menu.remoteCompute"), open: () => { if (setupBusy()) setupStatus(t("AutoSetup.taskAlreadyRunning")); else openRemoteCompute(); } },
+  { group: "remote", page: "remote", title: () => t("Menu.remoteCompute"), card: remoteComputeCard },
 ] as const;
 
-type NavPage = Extract<(typeof NAV)[number], { page: string }>;
 /** A page of the 引擎设置 window. */
-export type EngineSettingsPage = NavPage["page"];
+export type EngineSettingsPage = (typeof NAV)[number]["page"];
 
 /** Opens the 引擎设置 window at `page`, or brings the open one forward and shows `page` there (not
- *  while a task runs, which holds the navigation); `ctx.packageId` brings that package's row into
- *  view on the packages page. */
+ *  while a task runs, which holds the navigation, except for 远程算力); `ctx.packageId` brings that
+ *  package's row into view on the packages page. */
 export async function openEngineSettings(page: EngineSettingsPage = "overview", ctx: SetupContext = {}): Promise<void> {
   if (windowInstance) { windowInstance.focus(page, ctx); return; }
   const previous = document.activeElement as HTMLElement | null;
@@ -222,7 +219,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     if (cards.has(key) && (key === "performance" || key === "acceleration") && nextContext.engineId !== cardContexts.get(key)?.engineId) { cards.get(key)?.dispose?.(); cards.delete(key); }
     context = nextContext; active = key;
     let item = cards.get(key);
-    if (!item) { item = NAV.find((entry): entry is NavPage => "page" in entry && entry.page === key)!.card(context); cards.set(key, item); cardContexts.set(key, { ...context }); }
+    if (!item) { item = NAV.find((entry) => entry.page === key)!.card(context); cards.set(key, item); cardContexts.set(key, { ...context }); }
     content.replaceChildren(item.element);
     navButtons.forEach((button, id) => { button.classList.toggle("selected", id === key); if (id === key) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current"); });
     update();
@@ -230,10 +227,8 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   };
   NAV.forEach((entry, k) => {
     if (k > 0 && NAV[k - 1].group !== entry.group) { const sep = node("div", "", "setup-nav-sep"); sep.setAttribute("role", "separator"); nav.append(sep); }
-    if ("page" in entry) {
-      const button = action(`setup.nav.${entry.page}`, entry.title(), () => show(entry.page));
-      navButtons.set(entry.page, button); nav.append(button);
-    } else nav.append(action(`setup.nav.${entry.link}`, entry.title(), entry.open));
+    const button = action(`setup.nav.${entry.page}`, entry.title(), () => show(entry.page));
+    navButtons.set(entry.page, button); nav.append(button);
   });
   layout.append(nav, content);
   // The window's foot: the task in progress over the status line and the buttons. Every action
@@ -253,9 +248,14 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   frame.append(heading, layout, foot);
   function update() {
     const view = state.view; if (view) cards.get(active)?.update(view);
-    const busy = setupBusy(); navButtons.forEach((b) => { b.disabled = busy; });
+    // A task holds the navigation and says why (openRemoteComputeCenter's
+    // rejectOverlappingBackgroundTask). 远程算力 is no setup task: its own entries (the engine
+    // menu, the bottom toolbar, function search) still show it and it stays usable meanwhile, as
+    // Java's separate center did.
+    const busy = setupBusy(), reason = busy ? t("AutoSetup.taskAlreadyRunning") : "";
+    navButtons.forEach((b) => { b.disabled = busy; b.title = reason; });
     // A disabled fieldset preserves each card's own prerequisite/future-ticket disabled states.
-    content.disabled = busy;
+    content.disabled = busy && active !== "remote";
     const task = resourceView()?.task, benchmark = tuning?.task;
     stop.textContent = benchmark ? t("AutoSetup.stopBenchmark") : t("AutoSetup.stopDownload");
     stop.disabled = task ? !task.cancellable : !benchmark || benchmark.cancelling;
@@ -272,7 +272,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   frame.addEventListener("keydown", (event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); close(); } });
   frame.addEventListener("pointerdown", (event) => event.stopPropagation());
   refreshWindow = update;
-  windowInstance = { focus(key, nextContext) { frame.focus(); if (!setupBusy()) show(key, nextContext); } };
+  windowInstance = { focus(key, nextContext) { frame.focus(); if (!setupBusy() || key === "remote") show(key, nextContext); } };
   document.body.append(frame); show(page); frame.focus();
   await resourceCommand({ type: "Inspect", refresh: false });
 }

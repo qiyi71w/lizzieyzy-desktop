@@ -1263,12 +1263,18 @@ importing the matching LizzieYzy Next settings.
   command still running 3 s later (also one that has stopped reading its input) is sent `KILL`
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (自动检测引擎是否存活, above).
-- Cloud engines: the engine menu's 远程算力, the bottom toolbar's 远程算力 button and the 引擎设置
-  window's 远程算力 entry open the same non-modal center. 智子云算力 supports password/code sign-in,
+- Cloud engines: 远程算力 is the last page of the 引擎设置 window (below). The engine menu's
+  远程算力, the bottom toolbar's 远程算力 button and function search open that window at this page,
+  or show it in the open window; the window's navigation switches to it in place. While a download,
+  check or benchmark runs, the navigation is held (each entry says why) but these entries still
+  show 远程算力 and the page stays usable. Its drafts (typed fields, model and plan choice) and
+  an engine switch it started stay while the window is open, whichever page shows, and end when
+  the window closes; the remembered account fills the sign-in fields only where nothing was typed
+  or ticked before it loaded. 智子云算力 supports password/code sign-in,
   password reset, account balances, usage and credit details, available models, membership
   and balance orders. 自建算力 takes a `ws://` or `wss://` KataGo Analysis WebSocket link,
   including one imported from a QR image. It is not a raw GTP-over-WebSocket endpoint. In a
-  window narrower than about 660 px the center stacks its two columns, and a column too narrow
+  page area narrower than about 640 px the page stacks its two columns, and a column too narrow
   at the interface font puts the labels of 连接方式, 智子模型 and the sign-in fields above their
   fields, so the fields keep room for their values and the sign-in hints.
   - Sign-in and account refresh do not start an engine. 启用智子云算力 or 使用此远程链接

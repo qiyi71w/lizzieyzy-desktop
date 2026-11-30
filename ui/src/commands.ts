@@ -16,7 +16,7 @@ import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
 import { openAnalysisSettings } from "./engine/settings";
 import { openEngineSettings } from "./setup/dialog";
-import { openRemoteCompute, remoteComputeDisconnect, remoteComputeZhiziPending } from "./cloud/center";
+import { remoteComputeDisconnect, remoteComputeZhiziPending } from "./cloud/center";
 import "./engine/events";
 import { openContributionSettings } from "./contribution/settings";
 import "./contribution/window";
@@ -88,10 +88,10 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "engine.rules": { run: openRules },
   // 设置 > 引擎参数(Alt+D) and the toolbar's 参数 (Menu.java:5355-5363, 6136-6143).
   "engine.parameters": { run: () => void openEngineParameters() },
-  // 设置 > 远程算力 (Menu.java:5334-5342).
-  "engine.remote": { run: openRemoteCompute },
-  // 远程算力 > 断开智子引擎 (ZhiziConnectionControls): the same action as the window's button, run
-  // through the open window so that its 智子 switch still under way is dropped first.
+  // 设置 > 远程算力 (Menu.java:5334-5342): the 引擎设置 window's 远程算力 page.
+  "engine.remote": { run: () => openEngineSettings("remote") },
+  // 远程算力 > 断开智子引擎 (ZhiziConnectionControls): the same action as the page's button, run
+  // through the open page so that its 智子 switch still under way is dropped first.
   "engine.disconnect-zhizi": {
     run: () => { if (!remoteComputeDisconnect()) void run({ type: "DisconnectZhizi" }); },
     disabledReason: () => (state.view?.engine.zhizi === "Disconnected" && !remoteComputeZhiziPending() ? { key: "zhiziNothingToDisconnect", product: true } : null),

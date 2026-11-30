@@ -4,6 +4,7 @@
    page is titled sections divided by hairlines; the footer band (task progress, status, 停止,
    关闭) sits below both and only the page scrolls. */
 .auto-setup-window {
+  container: setup-window / inline-size;
   --setup-label: calc(var(--ds-size) * 10);
   position: fixed;
   z-index: 25;
@@ -73,6 +74,21 @@
   padding: 0 20px 16px;
   border: 0;
   overflow: auto;
+}
+/* A narrow window (a small main window, a large 界面字体大小) keeps the page the larger share: the
+   navigation takes at most a third of the width and its names wrap, whole, onto more lines. */
+@container setup-window (max-width: 600px) {
+  .setup-nav {
+    min-width: 0;
+    max-width: 34%;
+    padding: 0 8px 12px;
+  }
+  .setup-nav > button {
+    height: auto;
+    min-height: max(var(--ds-control-h-l), calc(var(--ds-size) * 1.4 + 6px));
+    padding: 2px 8px;
+    white-space: normal;
+  }
 }
 
 /* ---- the page: titled sections divided by hairlines */
