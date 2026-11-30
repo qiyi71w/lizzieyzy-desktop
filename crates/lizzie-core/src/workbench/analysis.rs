@@ -1467,7 +1467,7 @@ impl Workbench {
             None => None,
             Some(id) => Some(
                 RuleSet::by_id(id)
-                    .filter(|&set| RuleSet::of(&parsed, komi, Some(set)).is_some_and(|s| s.id == set.id))
+                    .filter(|&set| RuleSet::of(&parsed, komi).is_some_and(|s| s.id == set.id))
                     .ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, format!("not the rule set {id}")))?,
             ),
         };
@@ -1503,12 +1503,10 @@ impl Workbench {
     }
 
     /// The rule set `rules` (KataGo rules JSON or a preset name) and `komi` are, by its id, as the
-    /// 规则面板 shows it: rule sets with the same rules are told apart by komi, and `picked` (the
-    /// row picked last in the panel), else the rule set chosen in the settings, tells a draw rule
-    /// from the rule set it counts like. `None` for rules that are no rule set (自定义).
-    pub fn rule_set_of(&self, rules: &str, komi: f64, picked: Option<&str>) -> Option<&'static str> {
-        let chosen = picked.and_then(RuleSet::by_id).or_else(|| RuleSet::chosen(&self.config.engine));
-        RuleSet::of(&KataRules::parse(rules)?, komi, chosen).map(|s| s.id)
+    /// 规则面板 shows it: rule sets with the same rules are told apart by komi. `None` for rules
+    /// that are no rule set (自定义).
+    pub fn rule_set_of(&self, rules: &str, komi: f64) -> Option<&'static str> {
+        RuleSet::of(&KataRules::parse(rules)?, komi).map(|s| s.id)
     }
 
     /// The komi of a new game on the foreground engine (`Leelaz.orikomi`): the chosen rule set's
@@ -2115,11 +2113,10 @@ impl Workbench {
 
     // -------------------------------------------------------------------- projection
 
-    /// The foreground KataGo's confirmed rules recognised with the game's komi and the rule set
-    /// `chosen` last ([`Self::chosen_rule_set`]).
-    pub(super) fn foreground_rules(&self, chosen: Option<&RuleSet>) -> Option<Recognition> {
+    /// The foreground KataGo's confirmed rules recognised with the game's komi.
+    pub(super) fn foreground_rules(&self) -> Option<Recognition> {
         let fg = self.engines.foreground()?;
-        self.engines.confirmed_rules(fg).map(|r| Recognition::of(r, self.komi, chosen))
+        self.engines.confirmed_rules(fg).map(|r| Recognition::of(r, self.komi))
     }
 
     /// The engine part of the view; `recognised` is [`Self::foreground_rules`] for its caption.

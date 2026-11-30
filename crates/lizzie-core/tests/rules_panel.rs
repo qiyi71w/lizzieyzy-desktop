@@ -461,48 +461,73 @@ fn a_stored_rule_set_that_is_no_text_is_none() {
     assert!(backups.is_empty(), "{backups:?}");
 }
 
-/// 平局时白方胜 is told from 中国规则 2002 only while it is the chosen rule set (`RulePreset.chosen`):
-/// once the startup rules are others it is not chosen any more.
+/// The rule set chosen last counts only while KataGo starts with its rules (`RulePreset.chosen`):
+/// once the startup rules are others it is kept but not chosen any more.
 #[test]
 fn the_chosen_rule_set_lasts_while_kata_go_starts_with_its_rules() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let (mut wb, id) = started(dir.path(), &world);
-    let white = "CHINESE_2027_DRAW_TO_WHITE";
-    applied(wb.set_kata_rules(&rules_of(white), 7.5, Some(white), true));
+    applied(wb.set_kata_rules(&rules_of("CHINESE"), 7.5, Some("CHINESE"), true));
     answer_all(&mut wb, &world, id);
-    assert_eq!(caption(&mut wb), key("chinese2027DrawToWhite"));
-    assert_eq!(wb.rule_set_of(CHINESE, 7.5, None), Some(white), "the panel opens on it");
-    assert_eq!(wb.rule_set_of(CHINESE, 7.0, None), Some("CHINESE_2027"));
+    assert_eq!(RuleSet::chosen(&wb.config().engine).map(|s| s.id), Some("CHINESE"));
 
     // The startup rules change (自定义, 启动时自动应用 on).
     applied(wb.set_kata_rules(JAPANESE, 7.5, None, true));
     answer_all(&mut wb, &world, id);
-    assert_eq!(wb.config().engine.rule_set.as_deref(), Some(white), "kept, but no longer chosen");
-    assert_eq!(wb.rule_set_of(CHINESE, 7.5, None), Some("CHINESE"));
-    applied(wb.set_kata_rules(CHINESE, 7.5, None, false));
-    answer_all(&mut wb, &world, id);
-    assert_eq!(caption(&mut wb), key("chinese"));
+    assert_eq!(wb.config().engine.rule_set.as_deref(), Some("CHINESE"), "kept");
+    assert!(RuleSet::chosen(&wb.config().engine).is_none(), "no longer chosen");
 }
 
-/// The panel's recognition: the row picked last tells a draw rule from the rule set it counts
-/// like; other rules than a rule set's, or another komi of shared rules, are 自定义.
+/// Settings saved with the retired 中国规则 2027·平局时白方胜 (the rule set chosen in the 规则面板 and
+/// the 引擎对战 本局规则 entry) load as 中国规则 2002, which it scored exactly like: KataGo starts
+/// with the same chinese rules, the game komi stays 7.5 and the panel and caption show 2002.
+#[test]
+fn settings_with_the_retired_draw_to_white_rule_set_load_as_the_2002_rules() {
+    let retired = "CHINESE_2027_DRAW_TO_WHITE";
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    applied(wb.set_kata_rules(&rules_of("CHINESE"), 7.5, Some("CHINESE"), true));
+    answer_all(&mut wb, &world, id);
+    drop(wb);
+    let file = storage(dir.path()).config_file;
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    json["engine"]["ruleSet"] = serde_json::json!(retired);
+    json["matches"]["rulesChoice"] = serde_json::json!(retired);
+    std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    let world = World::default();
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    assert_eq!(wb.config().engine.rule_set.as_deref(), Some("CHINESE"));
+    assert_eq!(wb.config().matches.rules_choice.as_deref(), Some("CHINESE"));
+    assert_eq!(RuleSet::chosen(&wb.config().engine).map(|s| s.id), Some("CHINESE"));
+    wb.start_engines();
+    let id = world.last();
+    let sent = answer_all(&mut wb, &world, id);
+    assert!(sent.contains(&format!("kata-set-rules {}", rules_of("CHINESE"))), "{sent:?}");
+    let v = wb.view(false);
+    assert_eq!(v.komi, 7.5);
+    assert_eq!(v.engine.rules.as_deref(), Some(CHINESE));
+    assert_eq!(caption(&mut wb), key("chinese"));
+    assert_eq!(wb.rule_set_of(CHINESE, 7.5), Some("CHINESE"), "the panel opens on 2002");
+}
+
+/// The panel's recognition: other rules than a rule set's, or another komi of shared rules, are
+/// 自定义.
 #[test]
 fn the_panel_recognises_the_rule_set_of_its_rules_and_komi() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let (wb, _) = started(dir.path(), &world);
-    let white = "CHINESE_2027_DRAW_TO_WHITE";
-    assert_eq!(wb.rule_set_of(CHINESE, 7.0, None), Some("CHINESE_2027"));
-    assert_eq!(wb.rule_set_of(CHINESE, 7.5, None), Some("CHINESE"), "2027 at 7 changed to 7.5 is 2002");
-    assert_eq!(wb.rule_set_of(CHINESE, 7.5, Some(white)), Some(white));
-    assert_eq!(wb.rule_set_of(CHINESE, 7.0, Some(white)), Some("CHINESE_2027"));
-    assert_eq!(wb.rule_set_of(CHINESE, 6.5, None), None);
-    assert_eq!(wb.rule_set_of(JAPANESE, 7.0, None), Some("JAPANESE"));
+    assert_eq!(wb.rule_set_of(CHINESE, 7.0), Some("CHINESE_2027"));
+    assert_eq!(wb.rule_set_of(CHINESE, 7.5), Some("CHINESE"), "2027 at 7 changed to 7.5 is 2002");
+    assert_eq!(wb.rule_set_of(CHINESE, 6.5), None);
+    assert_eq!(wb.rule_set_of(JAPANESE, 7.0), Some("JAPANESE"));
     // Chinese rules with a seki tax are no KataGo preset (positional superko would still be
     // Chinese, as OGS plays them).
     let taxed = CHINESE.replace("\"NONE\"", "\"SEKI\"");
-    assert_eq!(wb.rule_set_of(&taxed, 7.0, None), None, "one rule changed: 自定义");
+    assert_eq!(wb.rule_set_of(&taxed, 7.0), None, "one rule changed: 自定义");
 }
 
 /// A rule set the rules and komi are not is refused as an argument; it changes nothing.

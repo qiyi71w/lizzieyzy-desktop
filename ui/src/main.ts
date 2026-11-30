@@ -229,7 +229,6 @@ function rulesCaption(key: string | null): string | null {
   if (!key) return null;
   const captions: Record<string, string> = {
     "LizzieFrame.currentRules.chinese2027": t("LizzieFrame.currentRules.chinese2027"),
-    "LizzieFrame.currentRules.chinese2027DrawToWhite": t("LizzieFrame.currentRules.chinese2027DrawToWhite"),
     "LizzieFrame.currentRules.chinese2027DrawToFirstPass": t("LizzieFrame.currentRules.chinese2027DrawToFirstPass"),
     "LizzieFrame.currentRules.chinese": t("LizzieFrame.currentRules.chinese"),
     "LizzieFrame.currentRules.chn-ancient": t("LizzieFrame.currentRules.chn-ancient"),

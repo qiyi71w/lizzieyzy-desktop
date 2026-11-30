@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::engine::rules::RuleSet;
+
 /// Java DesktopTimeControl.SideMode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum MatchTimeMode {
@@ -69,12 +71,22 @@ impl MatchOpeningParameters {
 
 /// The saved 引擎对战 values as a settings file holds them. A missing, unreadable or out-of-range
 /// opening value is 0 (Java `EngineGameOpeningParameters.stored`), an unreadable rules choice is
-/// none, and neither makes the file unusable.
+/// none, and neither makes the file unusable; a retired rule set's choice reads as the rule set
+/// that replaced it (`RuleSet::replacing`).
 pub(super) fn stored<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<MatchSettings, D::Error> {
     let mut value = serde_json::Value::deserialize(deserializer)?;
     if let Some(object) = value.as_object_mut() {
-        if object.get("rulesChoice").is_some_and(|c| !c.is_string()) {
-            object.remove("rulesChoice");
+        if let Some(choice) = object.get("rulesChoice") {
+            match choice.as_str() {
+                None => {
+                    object.remove("rulesChoice");
+                }
+                Some(id) => {
+                    if let Some(set) = RuleSet::replacing(id) {
+                        object.insert("rulesChoice".into(), set.id.into());
+                    }
+                }
+            }
         }
         let opening = object.get("opening").and_then(serde_json::Value::as_object);
         let read = |key: &str, valid: fn(f64) -> bool| {

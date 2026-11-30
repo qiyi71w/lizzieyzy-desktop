@@ -1674,19 +1674,19 @@ importing the matching LizzieYzy Next settings.
   left out, as the engine's rules caption is; `Shift+D` still opens the details. A saved engine
   game opened again shows no 本局规则 (Java does not read them back either).
   本局规则 choices (an addition: Java's dialog has a single Chinese entry, the 2002 rules): the
-  list starts with the 规则面板's four Chinese rule sets, worded as there with their komi
-  (中国规则 2027; 2027 with a draw going to White; 2027 with a draw going to whoever passed first;
-  中国规则 2002), followed by Java's 中国古棋, 日本／韩国规则, AGA／BGA, 新西兰, Tromp-Taylor, 应氏 and
-  自定义 entries. Picking an entry fills the dialog's 贴目 with the komi of its rule set (7, 7.5, 7
-  and 7.5 for the Chinese ones, 6.5 for 日本／韩国规则, 7.5 for 中国古棋, Tromp-Taylor and 应氏;
-  AGA／BGA and 新西兰 have none and leave it), which can still be edited; in a handicap game the
-  komi is left alone, and opening the dialog or changing the handicap never changes it. The
-  entry is saved when a game starts, so the three Chinese entries with the same KataGo rules
-  (2027, its draw-to-White variant and 2002) reopen as picked; saved rules without a readable
-  entry show as 2002. The engines get KataGo's `chinese` rules for three of them and the button
-  rules (`hasButton`) for the draw-to-first-pass one. The game's rules are named by the rules
-  alone, so in the caption, 本局规则详情, the consent question and the saved record the button rules
-  are 2027·平局先停胜 and the other three are 中国规则, also for a game set up another way.
+  list starts with the 规则面板's three Chinese rule sets, worded as there with their komi
+  (中国规则 2027; 2027 with a draw going to whoever passed first; 中国规则 2002), followed by Java's
+  中国古棋, 日本／韩国规则, AGA／BGA, 新西兰, Tromp-Taylor, 应氏 and 自定义 entries. Picking an entry
+  fills the dialog's 贴目 with the komi of its rule set (7, 7 and 7.5 for the Chinese ones, 6.5
+  for 日本／韩国规则, 7.5 for 中国古棋, Tromp-Taylor and 应氏; AGA／BGA and 新西兰 have none and
+  leave it), which can still be edited; in a handicap game the komi is left alone, and opening
+  the dialog or changing the handicap never changes it. The entry is saved when a game starts,
+  so the two Chinese entries with the same KataGo rules (2027 and 2002) reopen as picked; saved
+  rules without a readable entry show as 2002, and so does a saved 2027 draw-to-White entry
+  (below). The engines get KataGo's `chinese` rules for two of them and the button rules
+  (`hasButton`) for the draw-to-first-pass one. The game's rules are named by the rules alone,
+  so in the caption, 本局规则详情, the consent question and the saved record the button rules are
+  2027·平局先停胜 and the other two are 中国规则, also for a game set up another way.
   分析模式 opening parameters: the dialog's 开局广度 (0–2, `analysisWideRootNoise`) and 开局激进度
   (−3–3, `playoutDoublingAdvantage`) rows hold one value for 引擎 1 and one for 引擎 2 (default 0;
   they follow the engine, not the colour, when colours are exchanged) and are hidden in
@@ -2206,28 +2206,28 @@ importing the matching LizzieYzy Next settings.
   engine cannot confirm it, a dialog asks whether to continue with the engine's current rules
   (no pauses analysis). The rules caption names the rules KataGo reports together with the game
   komi. The core keeps one table of rule sets, each KataGo rules with the komi that belongs to
-  them, in this order: 中国规则 2027 (komi 7), its 平局时白方胜 variant (the same rules, komi 7.5),
-  its 平局时最先放弃着手一方胜 variant (Chinese rules with the button, komi 7), 中国规则 2002 (7.5),
-  日本规则 (6.5), 中国古棋 (7.5), Tromp-Taylor (7.5) and 应氏规则 (7.5). Rule sets with the same
-  rules are told apart by komi; one whose rules are its own is recognised whatever the komi. The
-  caption shows a short name for the three 2027 rule sets (中国规则2027, 2027·平局白胜,
-  2027·平局先停胜) and otherwise the rules' name; it changes with the komi as well as the rules,
-  so Chinese rules with komi 7.5 read 中国规则 and with a komi of no rule set (such as 6.5) still
-  中国规则. Because 平局时白方胜 counts exactly like 中国规则 2002, it is recognised only while it is
-  the chosen rule set (below). The same table gives the komi of an even game under the current
+  them, in this order: 中国规则 2027 (komi 7), its 平局时最先放弃着手一方胜 variant (Chinese rules
+  with the button, komi 7), 中国规则 2002 (7.5), 日本规则 (6.5), 中国古棋 (7.5), Tromp-Taylor (7.5)
+  and 应氏规则 (7.5). Rule sets with the same rules are told apart by komi; one whose rules are its
+  own is recognised whatever the komi. Java's 中国规则 2027·平局时白方胜 is not offered: it is the
+  same rules with komi 7.5 and scores exactly like 中国规则 2002, so settings that hold it (the
+  rule set chosen in the 规则面板, the 引擎对战 本局规则 entry, or a Java `rule-preset` brought
+  over by the Java import) read as 中国规则 2002. The caption shows a short name for the two 2027
+  rule sets (中国规则2027, 2027·平局先停胜) and otherwise the rules' name; it changes with the komi
+  as well as the rules, so Chinese rules with komi 7.5 read 中国规则 and with a komi of no rule set
+  (such as 6.5) still 中国规则. The same table gives the komi of an even game under the current
   rules: the recognised rule set's komi, otherwise the komi new games start with after a handicap
   game (the chosen rule set's, else 7.5), otherwise the current game komi. KataGo's Japanese and
   Korean presets have 未提净死子时允许停一手 off, as KataGo reports them; territory scoring does not
   use that field, so territory rules keep their name (日本规则) whichever way it is set. The same
   comparison names the engine game's 本局规则 and the 野狐 rules.
 - <a id="rules-panel"></a>规则面板 (KataGo规则设置; `Shift+D` without 本局规则 to show, and 引擎规则 in the menu), top down:
-  典型规则, a list of the eight rule sets (each with its komi in brackets) and 自定义, the current
+  典型规则, a list of the seven rule sets (each with its komi in brackets) and 自定义, the current
   one selected; 贴目, a stepper (0.5 steps) starting at the game komi; 启动时自动应用; then
   逐项设置, the seven rules. Picking a rule set fills in its rules and komi and turns 启动时自动应用
   on; 自定义 changes nothing. After any change of the komi or a rule the list selects the rule set
   the rules and komi now are (2027 at komi 7 changed to 7.5 becomes 中国规则 2002; a changed rule
-  matching no rule set becomes 自定义); 平局时白方胜 stays selected as long as it was the one
-  picked. In a handicap game the komi field keeps the game's komi and cannot be changed
+  matching no rule set becomes 自定义). In a handicap game the komi field keeps the game's komi and cannot be changed
   (让子棋：只换规则，贴目不变); picking a rule set there fills in only its rules. `Tab` walks the list,
   the komi, the switch, every rule and the buttons; `Up`/`Down` in the list pick a rule set as a
   click does. 确定 applies it
@@ -2786,8 +2786,8 @@ Two additions that are not part of the newer release's changes:
 - Engine games show the game's own rules in the rules caption and in 本局规则详情. Java has had
   them since the reference commit (Java `MatchRulesDetailsDialog`) and the newer release left them
   as they were; this client adds them. See [引擎对战](#engine-games).
-- An engine game's 本局规则 choices start with the 规则面板's four Chinese rule sets (2027, its two
-  draw variants, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
+- An engine game's 本局规则 choices start with the 规则面板's three Chinese rule sets (2027, its
+  draw-to-first-pass variant, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
   See [引擎对战](#engine-games).
 
 The main window's status line, side to move, win-rate bar names and empty-board hint differ from
