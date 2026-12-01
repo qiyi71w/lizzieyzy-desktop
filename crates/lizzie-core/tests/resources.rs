@@ -870,6 +870,10 @@ fn a_version_check_that_times_out_or_fails_to_start_is_answered_by_one_more_run(
     assert_eq!(verify_engine(&p, Path::new("katago"), false, false).status, ValidationStatus::TimedOut);
     assert_eq!(p.calls.borrow().len(), 2);
 
+    // A check stopped before the second run keeps the first run's answer.
+    let p = ScriptedProbe::new(vec![timed_out(), Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"))]);
+    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).status, ValidationStatus::TimedOut);
+
     // Answers that another run would not change, and a cancelled check, are not repeated.
     let missing = ProbeOutput {
         exit_code: Some(1),
