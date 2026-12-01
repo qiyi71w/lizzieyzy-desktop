@@ -213,6 +213,29 @@ fn an_engine_that_cannot_be_launched_is_down_with_the_launch_error() {
     );
 }
 
+/// The guide's engine list marks the engine that failed: `down.index` is its place in the list,
+/// and there is none while no engine failed.
+#[test]
+fn the_down_view_names_the_engine_that_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let second = EngineProfile { id: "other".into(), name: "other".into(), command: "/opt/other gtp".into(), ..EngineProfile::default() };
+    let first = wb.config().engine.engines[0].clone();
+    wb.save_engine_settings(vec![first, second], EngineStartup::Default).unwrap();
+    assert_eq!(wb.view(false).engine.down, None, "nothing failed yet");
+    world.1.store(true, Ordering::SeqCst);
+    wb.switch_engine(1).unwrap();
+    assert_eq!(wb.view(false).engine.down.expect("down").index, Some(1), "the second engine failed to launch");
+    world.1.store(false, Ordering::SeqCst);
+    wb.switch_engine(0).unwrap();
+    let id = world.last();
+    serve(&mut wb, &world, id);
+    let v = wb.view(false);
+    assert!(v.engine.foreground.unwrap().ready);
+    assert_eq!(v.engine.down, None, "a ready engine took the seat");
+}
+
 #[test]
 fn an_engine_that_ends_after_it_was_ready_is_down_with_its_exit_not_a_startup_line() {
     let dir = tempfile::tempdir().unwrap();

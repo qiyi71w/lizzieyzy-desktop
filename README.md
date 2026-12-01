@@ -1036,30 +1036,44 @@ importing the matching LizzieYzy Next settings.
   (step list, page, footer). It opens by itself after the main window shows when this client has
   no settings yet, and goes on at the step reached after a restart or a crash until it is finished.
   Steps: 开始 (the language, and whether the settings come from LizzieYzy Next or start fresh),
-  导入设置 (the LizzieYzy Next import below, shown only when importing), 引擎 (the engines there
-  are, or this computer and four ways to get one: download the recommended package and weight,
-  an existing KataGo, a downloaded package, or later), 规则 (KataGo's startup rules, preselected
-  by the interface language: Chinese 中国规则 2002, Japanese and Korean 日本规则, others none),
-  界面主题 and 棋盘与棋子 (applied as they change, with a live preview), 胜率图 (the 胜率图设置
-  items and the 胜率(目数) perspective, with a sample graph), 分析习惯 (the rows of Java's quick
-  settings form other than the language) and 完成 (what each step left set and where to change it
-  later). Each other page saves with its main button; 上一步 keeps the values entered. A
-  language change asks, in the new language, to restart now and comes back to 开始. The download
-  runs in the background (closing the guide does not stop it): the package, then the weight, then
-  a check; the engine is then added, made the default and started, without 确认引擎配置. A failure
-  is shown on 完成 and in 引擎设置 and is not retried. 跳过引导, the close box and Escape ask
-  first and end the guide; what was saved stays. 规则 applies the rules as the 规则面板's 确定 when
-  a KataGo is ready, otherwise saves them for the next start.
+  导入设置 (the LizzieYzy Next import below, shown only when importing: what comes over by kind
+  with a short summary, then the questions to answer — each engine with a password or key, the
+  other remembered credentials, the program folder, replacements — with the counts, engines and
+  item lists folded under 逐项明细; the report after the import is the Help dialog's), 引擎 (the
+  engines there are, the default one being the one marked, else the first, as the engine starts
+  it; each tagged as starting correctly, failed to start or not checked, the last for one this
+  session never started — remote engines are not started to find out — and the commands shown
+  with their credentials masked; or this computer and four ways to get one: download the
+  recommended package and weight, an existing KataGo, a downloaded package, or later; while this
+  computer is still being detected an existing KataGo is proposed, and the download once its
+  recommendation arrives, unless the user chose a way), 规则 (KataGo's startup rules,
+  preselected by the interface language: Chinese 中国规则 2002, Japanese and Korean 日本规则,
+  others none), 界面主题 and 棋盘与棋子 (applied as they change, with a live preview; Black's and
+  White's own pictures each on its own row, 其他图片… showing them while chosen, as 设置 > 主题),
+  胜率图 (the 胜率图设置 items and the 胜率(目数) perspective, with a sample graph and its legend;
+  已导入 marks the rows the import took over), 分析习惯 (the rows of Java's quick settings form
+  other than the language) and 完成 (what each step left set and where to change it later; a
+  stored time limit of 0 reads as 9999 minutes). Each other page saves with its main button,
+  which Enter in a field also presses; 上一步 keeps the values entered. 引擎 goes on only once
+  确认引擎配置 applied the profile (取消 in either question keeps the page) or with 以后再设置. A
+  language change asks, in the new language, to restart now and comes back to the step it was
+  made on. The download runs in the background (closing the guide does not stop it): the package,
+  then the weight, then a check; the engine is then added, made the default and started, without
+  确认引擎配置. A failure is shown on 完成 and in 引擎设置 and is not retried. 跳过引导, the close
+  box and Escape ask first and end the guide; what was saved stays. 规则 applies the rules as the
+  规则面板's 确定 when a KataGo is ready, otherwise saves them for the next start. Tab and
+  Shift+Tab stay in the guide; the focus starts on the page's first control.
 - 设置 > 初始化设置 opens the guide again from 引擎, every step free and showing the current
-  settings, with the language at the top of 界面主题; 关闭 ends it at once. 分析习惯 keeps Java's
+  settings, with the language at the top of 界面主题 (a language change there reopens the guide at
+  界面主题 once after the restart, leaving it finished); 关闭 ends it at once. 分析习惯 keeps Java's
   form rules: 加载默认设置 changes only that page (an empty 计算量 field keeps the saved visit
-  limit); a field that is not a whole number shows 错误的输入格式 and keeps the page (a time or visit
-  field whose switch is off is not checked); a time limit of 0 or less entered, even a 0 cleared
-  and typed again, is saved as 9999 minutes as in Java (a saved 0 whose field is left untouched
-  stays 0), and negative candidate / variation limits as 0 (no limit). While a mode refuses one of
-  the rows (for example the analysis limits while 野狐 AI 直连 holds the engine), the page shows
-  that mode's notice and saves nothing. Java's 界面样式 row (Swing look and feel) has no
-  counterpart here.
+  limit); a field that is not a whole number is marked with its reason under it and keeps the page
+  (a time or visit field whose switch is off is not checked; an edit clears the mark); a time limit
+  of 0 or less entered, even a 0 cleared and typed again, is saved as 9999 minutes as in Java (a
+  saved 0 whose field is left untouched stays 0), and negative candidate / variation limits as 0
+  (no limit). 胜率图's range field likewise needs a number. While a mode refuses one of the rows
+  (for example the analysis limits while 野狐 AI 直连 holds the engine), the page shows that mode's
+  notice and saves nothing. Java's 界面样式 row (Swing look and feel) has no counterpart here.
 - Appearance (Java defaults; saved and taken over by the LizzieYzy Next import):
   - 设置 > 主题 opens 综合设置 > 主题外观: the theme (默认 plus the bundled Java 经典, Java 柔和,
     sabaki, yasnaya, Megapack, Custom and Fast, this program's 日式榧木, 胡桃木 and 云子 (below),

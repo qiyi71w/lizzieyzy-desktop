@@ -10,8 +10,10 @@ import { reopenPath } from "./guide";
 import { choiceList, el, pageHead, type GuideContext, type Step } from "./step";
 
 /** 语言(Language): the 语言 menu's choices. Another language asks, in that language, to restart now:
- *  语言 is saved, a first use records this step and the program starts again; 取消 keeps the old
- *  choice. A choice that shows the same language (跟随系统 resolving to it) is only saved. */
+ *  语言 is saved, the guide records this step (a first use its progress, the reopened guide the
+ *  step to reopen at once, its progress left finished) and the program starts again back here;
+ *  取消 keeps the old choice. A choice that shows the same language (跟随系统 resolving to it) is
+ *  only saved. */
 export function languageRow(host: HTMLElement, ctx: GuideContext): void {
   groupTitle(host, t("FirstUseSettings.lblLanguage"));
   const select = el("select");
@@ -19,7 +21,7 @@ export function languageRow(host: HTMLElement, ctx: GuideContext): void {
   for (const [value, text] of LANGUAGES) select.append(new Option(text(), value));
   const saved = () => state.view?.settings.language ?? "System";
   select.value = saved();
-  row(host, product("obLanguage"), product(ctx.reopen ? "obLanguageSubReopen" : "obLanguageSub"), select);
+  row(host, product("obLanguage"), product("obLanguageSub"), select);
   select.addEventListener("change", async () => {
     const view = state.view;
     if (!view) return;
@@ -31,12 +33,13 @@ export function languageRow(host: HTMLElement, ctx: GuideContext): void {
       return;
     }
     const name = LANGUAGES.find(([value]) => value === shows)?.[1]() ?? shows;
-    const answer = await options("LizzieYzy Tauri", productIn(shows, ctx.reopen ? "obRestartTextReopen" : "obRestartText", name),
+    const answer = await options("LizzieYzy Tauri", productIn(shows, "obRestartText", name),
       [[productIn(shows, "obRestartNow"), "guide.language.restart"], [productIn(shows, "cancel"), "guide.language.cancel"]], 0, "info");
     if (answer !== 0) { select.value = saved(); return; }
     const result = await run({ type: "SetLanguage", language: chosen });
     if (!result || result.type === "Refused") { select.value = saved(); return; }
-    if (!ctx.reopen) await run({ type: "SetOnboarding", onboarding: { state: "InProgress", step: "Welcome", import: ctx.importChoice() } });
+    if (ctx.reopen) await run({ type: "SetOnboardingReopen", step: "Interface" });
+    else await run({ type: "SetOnboarding", onboarding: { state: "InProgress", step: "Welcome", import: ctx.importChoice() } });
     await run({ type: "Restart" });
   });
 }

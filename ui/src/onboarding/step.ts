@@ -1,6 +1,7 @@
 // The seam between the guide (guide.ts) and its pages, and the parts the pages share: the page's
 // head and choices that are a sentence each.
-import type { OnboardingStep, WorkbenchView } from "../contract/generated";
+import type { ImportReportView, ImportTarget, OnboardingStep, WorkbenchView } from "../contract/generated";
+import { product } from "../i18n";
 import type { EngineSettingsPage } from "../setup/dialog";
 
 /** What a page knows of the guide it is in. */
@@ -13,8 +14,11 @@ export interface GuideContext {
   /** The LizzieYzy Next settings were imported in this guide (or before the restart it went on
    *  from): the pages after 导入设置 show and mark the imported values. */
   imported(): boolean;
-  /** 导入设置 imported: the pages after it are built again from the imported settings. */
-  markImported(): void;
+  /** Whether the import took over a setting of `target`: as its report says, or (the report gone
+   *  with a restart since) whenever the settings were imported. */
+  importedTo(target: ImportTarget): boolean;
+  /** 导入设置 imported (`report`): the pages after it are built again from the imported settings. */
+  markImported(report: ImportReportView): void;
   /** The page's main button changed its text or whether it can be pressed. */
   refresh(): void;
   /** Opens 引擎设置 at `page` above the guide; resolves once it is closed again. */
@@ -56,6 +60,49 @@ export function pageHead(host: HTMLElement, title: string, lead = "", ...extra: 
   p.hidden = !lead;
   host.append(p);
   return p;
+}
+
+/** The 已导入 tag of a setting the import took over (accent-soft, as the mockups draw it). */
+export function importedTag(): HTMLSpanElement {
+  return el("span", "setup-tag ob-imported", product("obImported"));
+}
+
+let reasons = 0;
+
+/** A field refused on the main button (DESIGN.md Dialogs, 校验不通过): the returned function marks
+ *  `field` red and writes `reason` as a line under its row's name, announced and tied to the field
+ *  (aria-invalid, aria-errormessage, aria-describedby); null clears both, as does the field's next
+ *  edit. `field` must already be in its row. */
+export function fieldReason(field: HTMLInputElement): (reason: string | null) => void {
+  const line = el("span", "ob-field-error");
+  line.id = `ob-field-error-${++reasons}`;
+  line.setAttribute("role", "alert");
+  line.hidden = true;
+  field.closest(".ds-row")!.querySelector(".ds-row-text")!.append(line);
+  const described = field.getAttribute("aria-describedby");
+  const show = (reason: string | null) => {
+    field.classList.toggle("invalid", !!reason);
+    line.textContent = reason ?? "";
+    line.hidden = !reason;
+    if (reason) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-errormessage", line.id);
+      field.setAttribute("aria-describedby", [described, line.id].filter(Boolean).join(" "));
+      return;
+    }
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-errormessage");
+    if (described) field.setAttribute("aria-describedby", described);
+    else field.removeAttribute("aria-describedby");
+  };
+  field.addEventListener("input", () => show(null));
+  return show;
+}
+
+/** Puts the focus on a refused field with its whole row (name and reason) in view. */
+export function focusRefused(field: HTMLInputElement): void {
+  field.focus({ preventScroll: true });
+  field.closest(".ds-row")!.scrollIntoView({ block: "nearest" });
 }
 
 /** One choice of a list whose choices are a sentence each: a radio named `name` before its title

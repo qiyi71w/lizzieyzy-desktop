@@ -2,13 +2,13 @@
 // 显示鼠标悬停信息, 设置初始目数差最大值) and 胜率(目数)视角, over a sample game the workbench's graph
 // painter draws with the page's choices. 下一步 saves them (SetDisplaySettings).
 import { run, state } from "../app";
-import type { DisplaySettings, HistoryPoint, TreeNodeView } from "../contract/generated";
+import type { DisplaySettings, HistoryPoint, ImportTarget, TreeNodeView } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { groupTitle, row, segmented, switchRow } from "../engine/controls";
 import { paintGraph } from "../analysis/graph";
 import { product, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
-import { el, pageHead, type GuideContext, type Step } from "./step";
+import { el, fieldReason, focusRefused, importedTag, pageHead, type GuideContext, type Step } from "./step";
 
 /** Where the graph is changed later, as the menus name it. */
 export function graphPath(): string {
@@ -43,23 +43,41 @@ function sampleGame(): { nodes: Map<number, TreeNodeView>; history: Map<number, 
   return { nodes, history };
 }
 
-export function graphStep(_ctx: GuideContext): Step {
+export function graphStep(ctx: GuideContext): Step {
   const element = el("section", "ob-page");
   pageHead(element, product("obGraphTitle"), product("obGraphLead", graphPath()));
   const d = state.view!.settings.display;
   const card = el("div", "ob-graph");
+  // The curves' names above the sample (the sample draws none of its own), as the shown lines are.
+  const legend = el("div", "ob-graph-legend");
+  legend.dataset.key = "guide.graph.legend";
+  const legendItem = (name: string, line: string) => {
+    const item = el("span", "", name);
+    item.prepend(el("i", `ob-graph-swatch ${line}`));
+    legend.append(item);
+    return item;
+  };
+  const winrateName = legendItem(t("WinrateGraph.legendWinrate"), "winrate");
+  const scoreName = legendItem(t("WinrateGraph.legendScoreLead"), "score");
   const canvas = el("canvas");
   canvas.dataset.key = "guide.graph.sample";
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", product("obGraphSample"));
-  card.append(canvas);
+  card.append(legend, canvas);
   element.append(card);
 
   groupTitle(element, product("obCurves"));
   const lineChoice = d.winrateLine && d.scoreLeadLine ? "both" : d.scoreLeadLine ? "score" : "winrate";
   const lines = segmented("guide-graph-lines", [["winrate", t("Menu.showWinRateOrScoreLeadLine.winrate")], ["score", t("Menu.showWinRateOrScoreLeadLine.scoreLead")], ["both", t("Menu.showWinRateOrScoreLeadLine.both")]], lineChoice);
   for (const input of lines.inputs) input.dataset.key = `guide.graph.lines.${input.value}`;
-  row(element, t("Menu.showWinRateOrScoreLeadLine"), "", lines.el);
+  /** A row's control with the 已导入 tag before it when the import took over `target`. */
+  const tagged = (control: HTMLElement, target: ImportTarget) => {
+    if (!ctx.importedTo(target)) return control;
+    const both = el("span", "ob-tags");
+    both.append(importedTag(), control);
+    return both;
+  };
+  row(element, t("Menu.showWinRateOrScoreLeadLine"), "", tagged(lines.el, "WinrateGraph"));
   const fill = switchRow(element, t("Menu.showWinrateGraphFill"), product("obFillSub"), d.winrateGraphFill);
   fill.input.dataset.key = "guide.graph.fill";
   const blunder = switchRow(element, t("Menu.showBlunderBar"), product("obBlunderSub"), d.blunderBar);
@@ -73,10 +91,11 @@ export function graphStep(_ctx: GuideContext): Step {
   scale.value = javaDouble(Math.abs(d.initialMaxScoreLead));
   scale.dataset.key = "guide.graph.scoreScale";
   row(element, t("Menu.initialMaxScoreLead"), product("settingsScoreScaleSub"), stepper(scale), product("unitPoints"));
+  const scaleReason = fieldReason(scale);
   groupTitle(element, product("obPerspective"));
   const perspective = segmented("guide-graph-perspective", [["black", t("FirstUseSettings.rdoAlwaysBlack")], ["alternate", t("FirstUseSettings.rdoAlternately")]], d.winrateAlwaysBlack ? "black" : "alternate");
   for (const input of perspective.inputs) input.dataset.key = `guide.graph.perspective.${input.value}`;
-  row(element, t("FirstUseSettings.lblWinratePerspective"), product("obPerspectiveSub"), perspective.el);
+  row(element, t("FirstUseSettings.lblWinratePerspective"), product("obPerspectiveSub"), tagged(perspective.el, "WinrateAlwaysBlack"));
 
   /** The page's choices over the display settings `base`; null while 初始目数差 reads as no number. */
   const draft = (base: DisplaySettings): DisplaySettings | null => {
@@ -106,12 +125,11 @@ export function graphStep(_ctx: GuideContext): Step {
     canvas.height = Math.round(h * dpr);
     const g = canvas.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    paintGraph(g, { x: 0, y: 0, w, h }, { ...game, current: CURRENT, display, hover: null, suppressed: false, engineGame: null, panelShown: false });
+    paintGraph(g, { x: 0, y: 0, w, h }, { ...game, current: CURRENT, display, hover: null, suppressed: false, engineGame: null, panelShown: false, legend: false });
+    winrateName.hidden = !display.winrateLine;
+    scoreName.hidden = !display.scoreLeadLine;
   };
-  element.addEventListener("input", () => {
-    scale.classList.toggle("invalid", parseJavaDouble(scale.value) === null);
-    paint();
-  });
+  element.addEventListener("input", paint);
   element.addEventListener("change", paint);
   return {
     element,
@@ -121,7 +139,7 @@ export function graphStep(_ctx: GuideContext): Step {
       const base = state.view?.settings.display;
       if (!base) return false;
       const next = draft(base);
-      if (!next) { scale.classList.add("invalid"); scale.focus(); return false; }
+      if (!next) { scaleReason(product("obNeedNumber")); focusRefused(scale); return false; }
       if (JSON.stringify(next) === JSON.stringify(base)) return true;
       const result = await run({ type: "SetDisplaySettings", settings: next });
       return !!result && result.type !== "Refused";

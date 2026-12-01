@@ -2271,8 +2271,14 @@ async function boot() {
   await getCurrentWindow().setFocus();
   schedule();
   // A first use, or one left midway (the guide's progress in the settings): the guide opens over the
-  // shown workbench at the step reached.
+  // shown workbench at the step reached. The reopened guide's language change brings it back once
+  // at the step it restarted from.
   if (first.settings.onboarding.state === "InProgress") openGuide(false);
+  else if (first.settings.onboarding_reopen) {
+    const at = first.settings.onboarding_reopen;
+    await run({ type: "SetOnboardingReopen", step: null });
+    openGuide(true, at);
+  }
 }
 
 // A start-up failure must not leave the hidden window invisible forever.

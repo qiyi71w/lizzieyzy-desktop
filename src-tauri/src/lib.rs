@@ -773,6 +773,10 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().set_onboarding(onboarding)?;
             Ok(changed(&app, &shared, done))
         }
+        Command::SetOnboardingReopen { step } => {
+            let done = shared.workbench.lock().unwrap().set_onboarding_reopen(step)?;
+            Ok(changed(&app, &shared, done))
+        }
         Command::SetPlaySound { enabled } => {
             let done = shared.workbench.lock().unwrap().set_play_sound(enabled)?;
             Ok(changed(&app, &shared, done))

@@ -270,6 +270,11 @@ pub enum Command {
     SetOnboarding {
         onboarding: crate::settings::Onboarding,
     },
+    /// The step the reopened guide opens at on the next start, once (its language change), or
+    /// none (it opened).
+    SetOnboardingReopen {
+        step: Option<crate::settings::OnboardingStep>,
+    },
     /// Settings > "播放落子音效".
     SetPlaySound {
         enabled: bool,
@@ -1333,6 +1338,8 @@ pub struct SettingsView {
     pub language: Language,
     /// The first-use guide's (初始化设置) progress: it opens at start while in progress.
     pub onboarding: crate::settings::Onboarding,
+    /// The step the reopened guide opens at on this start, once (see [`Command::SetOnboardingReopen`]).
+    pub onboarding_reopen: Option<crate::settings::OnboardingStep>,
     /// Language the UI is displaying in this session (resolved at start).
     pub active_language: Language,
     /// The language 系统默认 (`System`) starts with: the system locale resolved as at start.
@@ -2318,6 +2325,8 @@ pub struct EngineDownView {
     pub failure: u64,
     /// Its text fields have credentials masked like the failure dialog's.
     pub reason: crate::engine::runtime::DownReason,
+    /// The failed engine's position in the engine list; `None` once it is no longer listed.
+    pub index: Option<u32>,
 }
 
 /// The secondary engine (副引擎, Java `Lizzie.leelaz2`) of 双引擎模式: it analyses the same

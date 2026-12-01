@@ -2041,6 +2041,11 @@ pub struct Config {
     /// The first-use guide's progress.
     #[serde(deserialize_with = "lenient")]
     pub onboarding: Onboarding,
+    /// The step the reopened guide (设置 > 初始化设置) opens at on the next start, once: set by
+    /// its language change before the restart, cleared when the guide opens. The guide's
+    /// progress (`onboarding`) stays as it is.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub onboarding_reopen: Option<OnboardingStep>,
 }
 
 /// A stored value read leniently: one this version cannot read is the default, and does not stop

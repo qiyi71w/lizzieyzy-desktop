@@ -206,7 +206,7 @@ const JAVA_TARGET_LABELS: Partial<Record<ImportTarget, () => string>> = {
   BigWinrate: () => t("Menu.bigWinrateWindow"),
 };
 
-function targetLabel(target: ImportTarget): string {
+export function targetLabel(target: ImportTarget): string {
   const java = JAVA_TARGET_LABELS[target];
   return java ? java() : product(`target${target}`);
 }
@@ -303,20 +303,40 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map
  *  `reshow` takes the preview again with another program folder. `changed` runs when whether it can
  *  be imported changes; `ready()` says whether it can (a replacement not yet confirmed holds it);
  *  `apply()` imports it with the choices made and resolves to the report, or null when refused or
- *  failed (`run` says why). */
+ *  failed (`run` says why). `guide` (初始化设置's 导入设置, after its own summary of what comes over)
+ *  asks its questions first, under 需要确认, as switch rows (a credential engine's each its own),
+ *  then folds the counts, the engine table and the lists into one closed 逐项明细. */
 export interface PreviewParts {
   ready: () => boolean;
   apply: () => Promise<ImportReportView | null>;
 }
-export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView) => void, changed: () => void): PreviewParts {
-  host.append(text("p", product("importSource", p.config_file)));
-  host.append(text("p", product("importCounts", count(p.items, "Imported"), count(p.items, "Incompatible"), count(p.items, "NotMigrated")), "java-import-counts"));
+export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView) => void, changed: () => void, guide = false): PreviewParts {
+  const details = guide ? document.createElement("details") : null;
+  /** Where the counts, the engine table and the lists go. */
+  const lists = details ?? host;
+  const credentialEngines = p.engines.filter((e) => e.credential && e.status === "Imported");
+  const programNeeded = p.engines.some((e) => e.problems.some((x) => x.type === "ProgramNotFound" || x.type === "FileNotFound")) || !!p.program_dir;
+  const recoverable = p.recovery.some((s) => s.status === "Imported");
+  const asks = credentialEngines.length > 0 || !!p.commentary_credential || !!p.analysis_ssh_credential || !!p.cloud_credentials?.token || !!p.cloud_credentials?.password
+    || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded;
+  if (guide && asks) groupTitle(host, product("obImportConfirm"));
   const credentials = new Map<number, HTMLInputElement>();
-  engineTable(host, p.engines, credentials);
+  if (guide) {
+    for (const e of credentialEngines) {
+      const box = switchRow(host, product("obImportCopyEngine", e.name), product("obImportCopyEngineSub"), false).input;
+      box.dataset.key = `import-credential-${e.index}`;
+      credentials.set(e.index, box);
+    }
+  }
+  lists.append(text("p", product("importSource", p.config_file)));
+  lists.append(text("p", product("importCounts", count(p.items, "Imported"), count(p.items, "Incompatible"), count(p.items, "NotMigrated")), "java-import-counts"));
+  engineTable(lists, p.engines, guide ? null : credentials);
   // The credentials Java remembered: each comes over only when its switch is on.
-  const choices = document.createElement("div");
-  choices.className = "java-import-choices";
-  host.append(choices);
+  const choices = guide ? host : document.createElement("div");
+  if (!guide) {
+    choices.className = "java-import-choices";
+    host.append(choices);
+  }
   // The remembered AI 解说 API key (Java's secure-credentials).
   const commentaryKey = p.commentary_credential
     ? choice(choices, product("importCopyCommentaryKey", p.commentary_credential.base_url || p.commentary_credential.source), "import-commentary-key")
@@ -330,7 +350,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   const contribution = p.contribution_credential ? choice(choices, product("importCopyContribution", t("Menu.contributeMenu")), "import-contribution-credentials") : null;
   // 快速启动 commands carrying passwords or tokens: the program list comes over only when chosen.
   const quickLinks = p.quick_link_credential ? choice(choices, product("importCopyQuickLinks", t("Menu.quickLinks")), "import-quick-link-credentials") : null;
-  if (p.engines.some((e) => e.problems.some((x) => x.type === "ProgramNotFound" || x.type === "FileNotFound")) || p.program_dir) {
+  if (programNeeded) {
     const program = input(p.program_dir ?? "");
     program.className = "java-import-path";
     program.dataset.key = "import-program";
@@ -345,22 +365,32 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   }
   let replace: HTMLInputElement | null = null;
   if (p.replaces.length) {
-    const box = document.createElement("div");
-    box.className = "java-import-replaces";
     // The replaced themes are named: each is a whole folder of this product's own.
     const label = (target: ImportTarget) => target === "Themes" ? `${targetLabel(target)}（${p.replaced_themes.join("、")}）` : targetLabel(target);
-    box.append(text("p", product("importReplaces", p.replaces.map(label).join("、"))));
-    const confirm = checkbox(product("importReplaceConfirm"), false);
-    confirm.input.dataset.key = "import-replace";
-    replace = confirm.input;
+    const replaces = product("importReplaces", p.replaces.map(label).join("、"));
+    if (guide) replace = switchRow(host, product("importReplaceConfirm"), replaces, false).input;
+    else {
+      const box = document.createElement("div");
+      box.className = "java-import-replaces";
+      box.append(text("p", replaces));
+      const confirm = checkbox(product("importReplaceConfirm"), false);
+      replace = confirm.input;
+      box.append(confirm.label);
+      host.append(box);
+    }
+    replace.dataset.key = "import-replace";
     replace.addEventListener("change", changed);
-    box.append(confirm.label);
-    host.append(box);
   }
-  itemLists(host, p.items, false);
-  slotList(host, p.recovery);
+  itemLists(lists, p.items, false);
+  slotList(lists, p.recovery);
   // The Java slots come over only when chosen explicitly.
-  const recovery = p.recovery.some((s) => s.status === "Imported") ? choice(host, product("javaImportRecovery"), "import-recovery") : null;
+  const recovery = recoverable ? choice(host, product("javaImportRecovery"), "import-recovery") : null;
+  if (details) {
+    host.append(text("p", product("obImportFullList"), "ds-note"));
+    details.dataset.key = "import-details";
+    details.prepend(text("summary", product("obImportDetails")));
+    host.append(details);
+  }
   return {
     ready: () => !replace || replace.checked,
     apply: async () => {
