@@ -22,7 +22,7 @@ use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperLaunch};
 use lizzie_core::record::{NodeKind, Point, Stone, ROOT};
-use lizzie_core::settings::{AutoAnalysisSettings, GameSettings, Storage};
+use lizzie_core::settings::{AutoAnalysisSettings, GameSettings, Onboarding, Storage};
 use lizzie_core::web_board::parse_client_message;
 use lizzie_core::workbench::Workbench;
 
@@ -1492,6 +1492,8 @@ fn the_java_choice_not_to_show_the_pondering_notice_is_imported() {
     let java = r._dir.path().join("java");
     std::fs::create_dir_all(&java).unwrap();
     std::fs::write(java.join("config.txt"), r#"{"ui": {"suppress-readboard-websocket-pondering-notice": true}}"#).unwrap();
+    // An import from the Help menu, the first-use guide finished: the imported engine starts.
+    r.wb.set_onboarding(Onboarding::Completed).unwrap();
     let preview = r.wb.preview_java_import(java_import::read(&JavaSource::new(&java, None)).unwrap());
     let item = preview.items.iter().find(|i| i.key == "ui.suppress-readboard-websocket-pondering-notice").expect("listed");
     assert_eq!((item.status, item.target), (ImportStatus::Imported, Some(ImportTarget::ReadBoardPonderingNotice)));
