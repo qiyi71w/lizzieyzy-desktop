@@ -2747,8 +2747,11 @@ importing the matching LizzieYzy Next settings.
   - 打开弈客网页版 (on the 弈客直播 tab, or 同步 > 弈客网页版) and 弈客大厅 open a 弈客-only web
     window with the program's own title bar like the main window's (drag to move, double-click or
     the button to maximize, minimize, close; on macOS the system's buttons over the bar) and Java's
-    toolbar under it (后退, address, 加载,
-    停止同步). 加载 (or Enter) of a 弈客 room address follows it, and from then on a 弈客 room
+    toolbar under it (后退, address, 加载, 停止同步). Closing the window hides it; the next
+    opening, and the first one after a restart, brings it back where it was. Closed while
+    maximized, it opens maximized again and 还原 returns it to its position and size from before
+    it was maximized (Java reopened it normal at the maximized size and lost those). 加载 (or
+    Enter) of a 弈客 room address follows it, and from then on a 弈客 room
     address the page moves to is followed automatically; any other address shows URL 无法识别.
     The 棋盘同步工具 helper's 弈客 signals act on this window as in Java: its start follows the
     room the page shows (reloading it) unless it is followed already, and its stop ends the sync.
