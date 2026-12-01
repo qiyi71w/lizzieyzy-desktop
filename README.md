@@ -1038,18 +1038,24 @@ importing the matching LizzieYzy Next settings.
   Steps: 开始 (the language, and whether the settings come from LizzieYzy Next or start fresh),
   导入设置 (the LizzieYzy Next import below, shown only when importing), 引擎 (the engines there
   are, or this computer and four ways to get one: download the recommended package and weight,
-  an existing KataGo, a downloaded package, or later), 规则 (KataGo's startup rules, preselected
-  by the interface language: Chinese 中国规则 2002, Japanese and Korean 日本规则, others none),
+  an existing KataGo, a downloaded package, or later), 规则 (KataGo's startup rules; while they are
+  unset and no import brought them, preselected by the interface language: Chinese 中国规则 2002,
+  Japanese and Korean 日本规则, others none),
   界面主题 and 棋盘与棋子 (applied as they change, with a live preview), 胜率图 (the 胜率图设置
   items and the 胜率(目数) perspective, with a sample graph), 分析习惯 (the rows of Java's quick
   settings form other than the language) and 完成 (what each step left set and where to change it
   later). Each other page saves with its main button; 上一步 keeps the values entered. A
-  language change asks, in the new language, to restart now and comes back to 开始. The download
-  runs in the background (closing the guide does not stop it): the package, then the weight, then
-  a check; the engine is then added, made the default and started, without 确认引擎配置. A failure
-  is shown on 完成 and in 引擎设置 and is not retried. 跳过引导, the close box and Escape ask
-  first and end the guide; what was saved stays. 规则 applies the rules as the 规则面板's 确定 when
-  a KataGo is ready, otherwise saves them for the next start.
+  language change asks, in the new language, to restart now; the restart ends the program as 退出
+  does (running saves, the exit automatic save and the window placement are written first) and
+  comes back to 开始. The download runs in the background (closing the guide does not stop it):
+  the weight, then the package, whose check as it is installed already has the weight for the CUDA
+  probe a driver may need (a package not checked with it is checked again with the weight); the
+  engine is then added, made the default and started, without 确认引擎配置. A failure is shown on 完成
+  and in 引擎设置 and is not retried. 跳过引导, the close box and Escape ask first and end the guide;
+  what was saved stays. 规则 applies the rules as the 规则面板's 确定 when a KataGo is ready and goes
+  on once KataGo reads them back; a refusal, no answer within 10 seconds or a replaced engine keeps
+  the page with the reason, and 下一步 tries again. Without a ready KataGo it saves them for the next
+  start.
 - 设置 > 初始化设置 opens the guide again from 引擎, every step free and showing the current
   settings, with the language at the top of 界面主题; 关闭 ends it at once. 分析习惯 keeps Java's
   form rules: 加载默认设置 changes only that page (an empty 计算量 field keeps the saved visit
