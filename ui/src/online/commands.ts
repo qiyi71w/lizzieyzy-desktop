@@ -23,6 +23,7 @@ import {
   ONLINE_REPORT_EVENT,
   YIKE_GAME_URL,
   YIKE_LIVE_URL,
+  type BarFrameReport,
   type BarInput,
   type BarPayload,
   type LinkInput,
@@ -50,6 +51,8 @@ let baseTitle = "";
 /** BrowserFrame.lastSyncStatus: the status the title shows. */
 let lastBrowserStatus = "";
 let browserAddress = "";
+/** The toolbar's window bar as it last reported itself (acceptance probe). */
+let browserFrame: BarFrameReport | null = null;
 
 /** reportSyncStatus's text; a blank one is none (Utils.isBlank). */
 function browserStatus(v: WorkbenchView | null): string {
@@ -110,6 +113,9 @@ function barInput(i: BarInput): void {
       return;
     case "report":
       browserAddress = i.address;
+      return;
+    case "frame":
+      browserFrame = i.frame;
       return;
   }
 }
@@ -297,12 +303,12 @@ export async function startOnline(): Promise<void> {
 }
 
 /** What the acceptance probe reports: the 在线棋谱 window and its 链接 and 弈客直播 tabs as they drew
- *  themselves, the web window's title and address. */
+ *  themselves, the web window's title and address and its window bar's state. */
 export function onlineReport() {
   return {
     window: windowReport,
     link: linkReport,
     live: liveOpened ? liveReport : null,
-    browser: { baseTitle, status: lastBrowserStatus, address: browserAddress },
+    browser: { baseTitle, status: lastBrowserStatus, address: browserAddress, bar: browserFrame },
   };
 }

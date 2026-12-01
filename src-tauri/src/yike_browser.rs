@@ -338,6 +338,8 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     let window = builder.build().map_err(failed)?;
     if let Some(p) = saved {
         let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
+        // Its normal bounds until it is moved or resized, also when it opens maximized.
+        app.state::<State>().workbench.lock().unwrap().track_yike_browser(p);
     }
     let scale = window.scale_factor().map_err(failed)?;
     let size = window.inner_size().map_err(failed)?.to_logical::<f64>(scale);
@@ -369,7 +371,15 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         if matches!(event, WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
             layout(&laid_out);
         }
+        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+            tracked(&laid_out);
+        }
     });
+    // Closed maximized, it opens maximized over its normal bounds, maximized before it shows so
+    // that it does not show normal first.
+    if saved.is_some_and(|p| p.maximized) {
+        let _ = window.maximize();
+    }
     window.show().map_err(failed)?;
     let _ = window.set_focus();
     // Java's first focusable component, the address field (the back button is not focusable),
@@ -386,8 +396,17 @@ const DEFAULT_POSITION: (f64, f64) = (-5.0, 0.0);
 const DEFAULT_SIZE: (f64, f64) = (1240.0, 750.0);
 
 /// BF `setFrameSize` (645-651): the placement saved when the window last closed, or Java's
-/// default.
+/// default. A window closed maximized is still maximized over the normal bounds the desktop keeps
+/// for it; otherwise saved maximized bounds are set as its normal ones first, which 还原 returns to.
 fn place(window: &Window, saved: Option<WindowPlacement>) {
+    let maximized = window.is_maximized().unwrap_or(false);
+    let reopen_maximized = saved.is_some_and(|p| p.maximized);
+    if maximized && reopen_maximized {
+        return;
+    }
+    if maximized {
+        let _ = window.unmaximize();
+    }
     match saved {
         Some(p) => {
             let _ = window.set_size(PhysicalSize::new(p.width, p.height));
@@ -397,6 +416,9 @@ fn place(window: &Window, saved: Option<WindowPlacement>) {
             let _ = window.set_size(LogicalSize::new(DEFAULT_SIZE.0, DEFAULT_SIZE.1));
             let _ = window.set_position(LogicalPosition::new(DEFAULT_POSITION.0, DEFAULT_POSITION.1));
         }
+    }
+    if reopen_maximized {
+        let _ = window.maximize();
     }
 }
 
@@ -598,13 +620,52 @@ pub fn hides_on_close(label: &str) -> bool {
 }
 
 /// The web window's placement is kept for its next opening (BF 468-473: `bowserX/Y/Width/
-/// Height`), then the window hides.
+/// Height`): its latest normal bounds and whether it is maximized; then the window hides.
 pub fn hide(window: &Window) {
-    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
-        let placement = WindowPlacement { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false };
-        window.app_handle().state::<State>().workbench.lock().unwrap().set_yike_browser_placement(placement);
-    }
+    track(window);
+    let maximized = window.is_maximized().unwrap_or(false);
+    window.app_handle().state::<State>().workbench.lock().unwrap().record_yike_browser(maximized);
     let _ = window.hide();
+}
+
+/// The window moved or was resized (its window events, on the main thread). On Linux the window
+/// manager's maximized state can follow the size change, so the bounds are read a moment later,
+/// once it has. The timer is the main thread's: set from an async command's thread, it left the
+/// window's later bar drags stopping short under X11.
+fn tracked(window: &Window) {
+    #[cfg(not(target_os = "linux"))]
+    track(window);
+    #[cfg(target_os = "linux")]
+    {
+        let window = window.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || track(&window));
+    }
+}
+
+/// While shown and neither maximized nor minimized, the window's bounds (its outer position and
+/// content size) are its latest normal ones.
+fn track(window: &Window) {
+    if !window.is_visible().unwrap_or(false) || !is_normal(window) {
+        return;
+    }
+    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+        let normal = WindowPlacement { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false };
+        window.app_handle().state::<State>().workbench.lock().unwrap().track_yike_browser(normal);
+    }
+}
+
+/// Neither maximized nor minimized. Windows reads the window's own state: tao reports a maximize
+/// only at the `WM_SIZE` that follows the move it reports first (as for GTP 控制台).
+#[cfg(target_os = "windows")]
+fn is_normal(window: &Window) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed};
+    // SAFETY: `hwnd` is this live window's handle; the calls only read its state.
+    window.hwnd().is_ok_and(|hwnd| unsafe { !IsZoomed(hwnd).as_bool() && !IsIconic(hwnd).as_bool() })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_normal(window: &Window) -> bool {
+    !window.is_maximized().unwrap_or(true) && !window.is_minimized().unwrap_or(true)
 }
 
 /// Application exit: the hidden window must not keep it running.

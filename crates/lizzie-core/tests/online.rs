@@ -14,7 +14,7 @@ use lizzie_core::formats;
 use lizzie_core::online::url::{classify, yike_room_key, OnlineSource};
 use lizzie_core::online::{invalid_proxy_message, yike, HttpReply, OnlineText, SocketEvent};
 use lizzie_core::record::{GameRecord, NodeId, NodeKind, Point, RecordFormat, ROOT};
-use lizzie_core::settings::{NetworkSettings, ProxyMode, Storage};
+use lizzie_core::settings::{NetworkSettings, ProxyMode, Storage, WindowPlacement};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 struct NoEngines;
@@ -823,4 +823,43 @@ fn a_unite_reply_is_taken_only_by_the_room_it_was_read_for() {
     assert_eq!((wb.document().id, wb.document().revision), before, "room 222's follow ignores it");
     assert!(wb.online_page(reply(222, "(;GM[1]SZ[19];B[bb])")));
     assert_eq!(main_line(&wb).len(), 1, "room 222's own reply is its game");
+}
+
+// ------------------------------------------------------------------ the 弈客 web window's place
+
+#[test]
+fn yike_web_window_closed_maximized_keeps_its_normal_bounds_across_a_restart() {
+    let at = |x, y, width, height, maximized| WindowPlacement { x, y, width, height, maximized };
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    // Opened at Java's default, moved and resized, then maximized and closed: what Java saved was
+    // the screen-sized maximized window, normal.
+    wb.track_yike_browser(at(200, 120, 1080, 650, false));
+    wb.record_yike_browser(true);
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.persisted().yike_browser, Some(at(200, 120, 1080, 650, true)), "reopens maximized over its normal bounds");
+    // The next start opens it maximized at the saved bounds (the platform tracks them) and it is
+    // closed so again, then restored, moved and closed normal.
+    wb.track_yike_browser(at(200, 120, 1080, 650, true));
+    wb.record_yike_browser(true);
+    assert_eq!(wb.persisted().yike_browser, Some(at(200, 120, 1080, 650, true)));
+    wb.track_yike_browser(at(300, 200, 1080, 650, false));
+    wb.record_yike_browser(false);
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.persisted().yike_browser, Some(at(300, 200, 1080, 650, false)));
+    // Closed maximized before any bounds of this session are known: the saved ones stay normal
+    // bounds, now maximized.
+    wb.record_yike_browser(true);
+    assert_eq!(wb.persisted().yike_browser, Some(at(300, 200, 1080, 650, true)));
+}
+
+#[test]
+fn yike_web_window_without_known_bounds_keeps_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    wb.record_yike_browser(true);
+    drop(wb);
+    assert_eq!(workbench(dir.path()).persisted().yike_browser, None, "the next opening uses Java's default place");
 }
