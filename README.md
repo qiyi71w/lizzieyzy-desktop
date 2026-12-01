@@ -1237,10 +1237,12 @@ importing the matching LizzieYzy Next settings.
   workbench. While a candidate's variation shows, `<<`, `<`, `>` and `>>` step it instead (see
   browsing above). As in Java, `<<`, `<`, `>` and `>>` do nothing during a game against the engine,
   and no button does anything while a modal dialog (综合设置, 初始化设置, a message) is open. The
-  menu item and the toolbar button show it or hide it; its close box hides it. It first opens
-  510 x 470 centred on the main window, then keeps the place and size it was given; open when the
-  application closes, it opens again at the next start. 重置界面位置 forgets its place. Its place
-  and open state are this product's own and are not imported from LizzieYzy Next. Each button's
+  menu item and the toolbar button show it or hide it; its close box hides it. It is owned by the
+  main window: on macOS it moves with it and goes to the Dock and back with it, also after it was
+  hidden and shown again. It first opens 510 x 470 centred on the main window, then keeps the
+  place and size it was given; open when the application closes, it opens again at the next
+  start. 重置界面位置 forgets its place. Its place and open state are this product's own and are
+  not imported from LizzieYzy Next. Each button's
   tooltip and accessible name say what it does (跳到第一手, 后退 5 手, …). As in Java, each
   button's icon, and 返回's and 涂鸦's name beside or under it, scale with the button whenever the
   window is resized: their size is the smaller of 0.9 x the button's inner width divided by the

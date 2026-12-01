@@ -42,11 +42,7 @@ pub(super) async fn show_gtp_console(app: AppHandle, state: tauri::State<'_, Sta
         return build(&app, &state, title);
     };
     let _ = window.set_title(&title);
-    window.show().map_err(unavailable)?;
-    #[cfg(target_os = "macos")]
-    if let Some(main) = app.get_webview_window("main") {
-        reattach(&main, &window);
-    }
+    super::owned::show(&window).map_err(unavailable)?;
     let _ = window.unminimize();
     let _ = window.set_focus();
     Ok(())
@@ -72,25 +68,6 @@ pub(super) async fn reopen_gtp_console(app: AppHandle, state: tauri::State<'_, S
     }
     build(&app, &state, title)?;
     Ok(true)
-}
-
-/// macOS: AppKit takes a child window off its parent when it is ordered out (the console hidden:
-/// tao's `set_visible(false)` sends `orderOut:`), and ordering it in again
-/// (`makeKeyAndOrderFront:`) does not put it back, so the console shown again would no longer move
-/// and minimize with the main window. It is made the main window's child again, as `build` made
-/// it. On the main thread, after the show queued before it.
-#[cfg(target_os = "macos")]
-fn reattach(main: &WebviewWindow, console: &WebviewWindow) {
-    use objc2_app_kit::{NSWindow, NSWindowOrderingMode};
-    let (parent, child) = (main.clone(), console.clone());
-    let _ = main.run_on_main_thread(move || {
-        let (Ok(parent), Ok(child)) = (parent.ns_window(), child.ns_window()) else { return };
-        // SAFETY: on the main thread; both are the live NSWindows of open windows.
-        let (parent, child) = unsafe { (&*parent.cast::<NSWindow>(), &*child.cast::<NSWindow>()) };
-        if child.parentWindow().is_none() {
-            unsafe { parent.addChildWindow_ordered(child, NSWindowOrderingMode::Above) };
-        }
-    });
 }
 
 /// Owned by the main window, at the bounds it last had while enough of them lies on a screen;

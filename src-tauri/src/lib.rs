@@ -23,6 +23,7 @@ mod ogs_kifu;
 mod on_top;
 mod online;
 mod online_kifu;
+mod owned;
 mod output;
 mod readboard;
 mod resources;
