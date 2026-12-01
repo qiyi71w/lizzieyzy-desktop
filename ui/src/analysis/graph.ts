@@ -560,8 +560,9 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   /** The scale labels just above the lines at 75 / 50 / 25 % (the midline's alone where the
    *  quarters are closer than a line of Label text): the win rate at the left edge; the score
    *  lead at ±maxScore / 2 and 0 at the right edge, at the left without the win-rate curve. A
-   *  graph too narrow for a row's two labels side by side (2 × INSET apart) keeps the win rate's;
-   *  a label wider than the graph is left out. */
+   *  label wider than the graph is left out. A row with both curves keeps the win rate's label
+   *  alone where the two do not fit side by side (2 × INSET apart), and none where the win
+   *  rate's does not fit either: the score lead's never stands in the win rate's place. */
   const scaleLabels = (maxScore: number | null) => {
     const quarters = baselineY - quarterY(3) >= labelH + 2;
     const rows: { y: number; text: string; color: string; right: boolean }[] = [];
@@ -577,11 +578,11 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     // The labels' ink (digits, signs and "%" reach neither the line's ascent nor its descent), so
     // a legend in a top corner may stand in the space above a short graph's 75 % labels.
     g.font = labelFont;
-    const fitting = rows
+    // A score label meets every win-rate label of its row, drawn or not.
+    const placed = rows
       .map((row) => ({ ...row, w: tabularWidth(g, row.text) }))
-      .map((row) => ({ ...row, x: row.right ? W0 - INSET - row.w : posx + INSET }))
-      .filter((row) => row.w <= W0 - posx - 2 * INSET);
-    const shown = fitting.filter((row) => !row.right || !fitting.some((o) => !o.right && o.y === row.y && o.x + o.w + 2 * INSET > row.x));
+      .map((row) => ({ ...row, x: row.right ? W0 - INSET - row.w : posx + INSET }));
+    const shown = placed.filter((row) => row.w <= W0 - posx - 2 * INSET && (!row.right || !placed.some((o) => !o.right && o.y === row.y && o.x + o.w + 2 * INSET > row.x)));
     for (const row of shown) {
       const ink = g.measureText(row.text);
       const baseline = row.y - 2 - lm.descent;
