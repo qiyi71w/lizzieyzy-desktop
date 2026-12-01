@@ -1,5 +1,5 @@
 /* 从 LizzieYzy Next 导入设置: three steps in one form dialog (source folder, preview, report), each
-   grouped rows (design/dialog.css) among its text, tables and lists, and ending in the footer. The
+   grouped rows (design/dialog.css) among its text and engine table, and ending in the footer. The
    engine table is engine/engine.css .engine-table under its group title; notices are the 提示条
    of DESIGN. */
 .java-import {
@@ -127,7 +127,7 @@
 .java-import-problem {
   color: var(--ds-danger-text);
 }
-/* The item lists: a disclosure per status, the items below in a scrolling well. */
+/* The guide's folded 引擎明细. */
 .java-import details {
   border-top: 1px solid var(--ds-line);
   padding-top: 6px;
@@ -136,13 +136,8 @@
   color: var(--ds-text-2);
   font-weight: 600;
 }
-.java-import details ul {
-  max-height: min(220px, 26vh);
-  margin: 6px 0 0;
-  padding-left: 20px;
-  overflow: auto;
-  user-select: text;
-}
-.java-import li.credential {
-  color: var(--ds-warning-text);
+/* A row's outcome tag (导入, 不导入, 未复制) stays on one line; the row's text wraps beside it. */
+.java-import > .ds-row .setup-tag {
+  flex-shrink: 0;
+  white-space: nowrap;
 }

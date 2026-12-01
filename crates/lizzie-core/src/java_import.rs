@@ -1707,7 +1707,19 @@ const JAVA_UNUSED: &[&str] = &[
     // 显示拓展/隐藏详细工具栏按钮; not carried over by approved decision (this product leaves out
     // the 详细工具栏).
     "ui.show-detailed-toolbar-menu",
+    // Written by earlier Java versions and no longer read by the fixed one, which keeps them in
+    // config.txt: the Zen 形势判断 (removed in 04a3cc38, replaced by KataGo's), the auto setup's
+    // weight name (6846db3a, read from the weight file's header since) and 搜索线程数's text
+    // (d25e1835, kept per saved engine since).
+    "ui.estimate-area", "ui.estimate-command", "ui.estimate-threshold", "ui.load-estimate-engine",
+    "ui.use-estimate-command", "ui.use-zen-estimate", "leelaz.estimate-engine-ssh-info",
+    "ui.katago-auto-setup-weight-name", "ui.txt-kata-engine-threads",
 ];
+
+/// The 搜索线程数 switches Java reads only to give a saved engine its thread policy once
+/// (`EngineThreadPolicy.migrateLegacyEntries`); after `ui.engine-thread-policy-migrated` it never
+/// reads them again.
+const JAVA_THREAD_POLICY_LEGACY: &[&str] = &["ui.autoload-kata-engine-threads", "ui.chk-kata-engine-threads"];
 
 /// Java's own bookkeeping, not settings: one-time migration markers, first-start and machine
 /// markers, windows left open, and the paths its KataGo auto setup remembers (this product keeps
@@ -2164,6 +2176,7 @@ impl Reader<'_> {
         // `Utils.getEngineData`: the older engine lists are read only without
         // `engine-settings-list` (then they are the engines, see `engines`).
         let listed = leelaz.contains_key("engine-settings-list");
+        let threads_migrated = ui.get("engine-thread-policy-migrated").and_then(as_bool).unwrap_or(false);
         for (section, value) in root {
             match value.as_object() {
                 Some(map) => {
@@ -2172,7 +2185,8 @@ impl Reader<'_> {
                             continue;
                         }
                         let name = format!("{section}.{key}");
-                        if listed && section == "leelaz" && LEGACY_ENGINE_KEYS.contains(&key.as_str()) {
+                        if (listed && section == "leelaz" && LEGACY_ENGINE_KEYS.contains(&key.as_str()))
+                            || (threads_migrated && JAVA_THREAD_POLICY_LEGACY.contains(&name.as_str())) {
                             self.obsolete(name);
                         } else {
                             self.leftover(name, v);

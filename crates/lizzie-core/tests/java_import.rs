@@ -1299,6 +1299,52 @@ fn java_keys_without_a_setting_say_why() {
 }
 
 #[test]
+fn keys_earlier_java_versions_wrote_are_no_longer_used() {
+    // Java removed the Zen 形势判断 (04a3cc38), the auto setup's weight name (6846db3a) and
+    // 搜索线程数's text (d25e1835) but keeps their keys in config.txt; it reads the thread
+    // switches only to migrate them once (EngineThreadPolicy.migrateLegacyEntries).
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let removed = ["use-zen-estimate", "estimate-command", "load-estimate-engine", "estimate-area", "katago-auto-setup-weight-name", "txt-kata-engine-threads"];
+    let mut ui: serde_json::Map<String, serde_json::Value> = removed.iter().map(|k| (k.to_string(), json!("x"))).collect();
+    ui.insert("autoload-kata-engine-threads".into(), json!(true));
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    for migrated in [false, true] {
+        ui.insert("engine-thread-policy-migrated".into(), json!(migrated));
+        std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+        let p = preview(&mut wb, &java);
+        let reason = |key: &str| item(&p.items, key).reason;
+        for key in removed {
+            assert_eq!(reason(&format!("ui.{key}")), Some(ImportReason::Obsolete), "{key}");
+        }
+        let threads = if migrated { ImportReason::Obsolete } else { ImportReason::NotYetAvailable };
+        assert_eq!(reason("ui.autoload-kata-engine-threads"), Some(threads), "migrated {migrated}");
+    }
+}
+
+#[test]
+fn the_import_writes_what_happened_to_each_setting_to_the_log() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = preview(&mut wb, &java);
+    wb.take_logs();
+    let report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
+    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    for i in &report.items {
+        let line = format!("java import item {}: {:?}", i.key, i.status);
+        assert!(logs.iter().any(|l| l.starts_with(&line)), "{line}");
+    }
+    for e in &report.engines {
+        assert!(logs.iter().any(|l| l.starts_with(&format!("java import engine {} {}:", e.index + 1, e.name))), "{}", e.name);
+    }
+    for secret in SECRETS {
+        assert!(logs.iter().all(|l| !l.contains(secret)), "{secret} logged");
+    }
+}
+
+#[test]
 fn unreadable_java_files_are_diagnosed_without_changing_anything() {
     let tmp = tempfile::tempdir().unwrap();
     let empty = tmp.path().join("empty");

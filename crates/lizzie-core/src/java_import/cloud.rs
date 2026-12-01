@@ -105,7 +105,14 @@ impl Reader<'_> {
             let name = format!("{PREFIX}{key}");
             match key.as_str() {
                 "zhizi-account-token" | "zhizi-password-v1" | "remember-zhizi-token"
-                | "remember-zhizi-password" | "zhizi-credential-backend" => self.not_migrated(name, value),
+                | "remember-zhizi-password" | "zhizi-credential-backend" => {
+                    // Never read: the account's token and password come over only through their
+                    // own choices (`credential:cloud-*`), which stand for these keys.
+                    self.not_migrated(name, value);
+                    let item = self.items.last_mut().unwrap();
+                    item.target = Some(ImportTarget::Cloud);
+                    item.reason = Some(ImportReason::Credential);
+                }
                 "provider" | "zhizi-identifier" | "zhizi-args" | "custom-remote-code"
                 | "zhizi-engine-catalog" | "zhizi-catalog-updated-at" => {
                     // Catalog and URL text are intentionally not echoed, even for malformed data.

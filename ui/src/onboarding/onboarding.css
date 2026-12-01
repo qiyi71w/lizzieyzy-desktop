@@ -197,8 +197,7 @@
   gap: 6px;
 }
 .ob-tags .setup-tag,
-.setup-tag.ob-imported,
-.ob-import > .ds-row .setup-tag {
+.setup-tag.ob-imported {
   flex-shrink: 0;
   white-space: nowrap;
 }
