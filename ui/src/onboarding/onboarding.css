@@ -121,7 +121,7 @@
   outline: none;
 }
 .ob-path {
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   font-size: var(--ds-size-s);
   color: var(--ds-text-2);
   overflow-wrap: anywhere;

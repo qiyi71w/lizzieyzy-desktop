@@ -10,6 +10,6 @@
 #commentText .ai-commentary ul, #commentText .ai-commentary ol { margin: 4px 0; padding-left: 22px; }
 #commentText .ai-commentary blockquote { margin: 4px 0; padding-left: 10px; border-left: 2px solid currentColor; }
 #commentText .ai-commentary pre { margin: 4px 0; white-space: pre-wrap; }
-#commentText .ai-commentary code { font-family: Consolas, Menlo, Monaco, "Ubuntu Mono", monospace; }
+#commentText .ai-commentary code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
 #commentText .ai-commentary table { border-collapse: collapse; margin: 4px 0; }
 #commentText .ai-commentary th, #commentText .ai-commentary td { border: 1px solid currentColor; padding: 3px 6px; text-align: left; }
