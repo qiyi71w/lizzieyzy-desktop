@@ -951,7 +951,12 @@ export type JavaImportView = {
 /**
  * Java configuration folders found in Java's conventional per-user / shared locations.
  */
-candidates: Array<string>, };
+candidates: Array<string>, 
+/**
+ * Whether the Java import applied in this run brought KataGo's startup rules (`kata-rules`
+ * or `auto-load-kata-rules` imported); null while none was applied in this run.
+ */
+rules_imported: boolean | null, };
 
 export type ImportStatus = "Imported" | "Incompatible" | "NotMigrated";
 
