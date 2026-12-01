@@ -1389,6 +1389,36 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     assert_eq!(workbench(&product, Recorder::default()).view(false).settings.onboarding, Onboarding::Completed);
 }
 
+/// A first-use import finds this product's workbench state still at its defaults: nothing the user
+/// arranged, so the Java panel sizes, 自动落子, custom layouts and engine match come over without
+/// a replacement to confirm.
+#[test]
+fn a_first_use_import_replaces_no_workbench_state_still_at_its_defaults() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let layout = json!({ "show-subboard": true, "show-winrate-graph": true, "show-comment": true, "show-list-pane": true, "board-position-proportion": 4 });
+    let ui = json!({ "custom-layout-1": layout, "engine-pk-black-name": "First", "engine-pk-white-name": "Second" });
+    std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+    let mut toolbar = vec![json!(-1); 51];
+    for (index, value) in [1, 1, 1, 6, 1, 300, 1, 100].into_iter().enumerate() {
+        toolbar[9 + index] = json!(value);
+    }
+    let persist = json!({ "ui-persist": { "board-postion-propotion": 2, "toolbar-parameter": toolbar } });
+    std::fs::write(java.join("persist"), persist.to_string()).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    assert!(wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) }).unwrap());
+    let p = preview(&mut wb, &java);
+    for target in [ImportTarget::PanelSizes, ImportTarget::AutoPlay, ImportTarget::WorkbenchPanels, ImportTarget::EngineMatch] {
+        assert!(p.items.iter().any(|i| i.status == ImportStatus::Imported && i.target == Some(target)), "{target:?} comes over");
+    }
+    assert!(p.replaces.is_empty(), "{:?}", p.replaces);
+    wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
+    assert_eq!(wb.persisted().panel_sizes.board_position_proportion, 2);
+    assert_eq!(&*wb.config().matches.first.name, "First");
+}
+
 /// While the first-use guide is in progress no engine starts: not after its import, not at a
 /// program start (a language restart, a quit midway); its end (开始使用, 跳过, the close box)
 /// starts the startup engine once.

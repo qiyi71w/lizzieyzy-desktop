@@ -3952,7 +3952,9 @@ impl Mapped {
     /// Settings of this product the import with the credentials in `copy_credentials` would
     /// change, once this product has settings of its own (`has_settings`; on first use there is
     /// nothing to protect). Any of them may have been chosen, even at its default value. An
-    /// empty engine list and a missing last folder hold no choice.
+    /// empty engine list and a missing last folder hold no choice. The workbench state (folders,
+    /// panels, 自动落子, engine match) outlives the settings file, so on first use it is protected
+    /// only where it holds a choice: stored, or changed from its default.
     pub fn replaces(&self, config: &Config, persisted: &Persisted, has_settings: bool, copy_credentials: &[u32]) -> Vec<ImportTarget> {
         let mut out = Vec::new();
         if let Some(folder) = &self.last_folder {
@@ -3965,30 +3967,34 @@ impl Mapped {
                 out.push(ImportTarget::LastImageFolder);
             }
         }
+        let defaults = Persisted::default();
+        let chosen = |changed: bool| has_settings || changed;
         // The Java panel sizes also take the place of the 排列.
         if let Ok(current) = serde_json::to_value(persisted.panel_sizes) {
-            if self.panel_sizes.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value))
+            if (chosen(persisted.panel_sizes != defaults.panel_sizes)
+                && self.panel_sizes.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)))
                 || (!self.panel_sizes.is_empty() && persisted.panel_arrangement.is_some()) {
                 out.push(ImportTarget::PanelSizes);
             }
         }
-        if self.bottom_toolbar.is_some_and(|v| v != persisted.bottom_toolbar) {
+        if chosen(persisted.bottom_toolbar != defaults.bottom_toolbar) && self.bottom_toolbar.is_some_and(|v| v != persisted.bottom_toolbar) {
             out.push(ImportTarget::BottomToolbar);
         }
         if let Ok(current) = serde_json::to_value(persisted.autoplay) {
-            if self.autoplay.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)) {
+            if chosen(persisted.autoplay != defaults.autoplay) && self.autoplay.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)) {
                 out.push(ImportTarget::AutoPlay);
             }
         }
-        if self.custom_layouts.iter().enumerate().any(|(i, layout)| layout.is_some() && layout != &config.custom_layouts[i])
-            || self.independent_main_board.is_some_and(|v| Some(v) != persisted.independent_main_board)
-            || self.independent_sub_board.is_some_and(|v| Some(v) != persisted.independent_sub_board) {
+        if self.custom_layouts.iter().enumerate().any(|(i, layout)| layout.is_some() && chosen(config.custom_layouts[i].is_some()) && layout != &config.custom_layouts[i])
+            || self.independent_main_board.is_some_and(|v| chosen(persisted.independent_main_board.is_some()) && Some(v) != persisted.independent_main_board)
+            || self.independent_sub_board.is_some_and(|v| chosen(persisted.independent_sub_board.is_some()) && Some(v) != persisted.independent_sub_board) {
             out.push(ImportTarget::WorkbenchPanels);
         }
         let matches = serde_json::to_value(&config.matches).expect("settings serialize");
         let toolbar = serde_json::to_value(&persisted.matches).expect("settings serialize");
-        if self.match_values(copy_credentials).any(|v|v.current(&matches).is_none_or(|c|c!=v.value))
-            || self.match_toolbar.iter().any(|v|v.current(&toolbar).is_none_or(|c|c!=v.value)) {
+        if chosen(config.matches != crate::settings::MatchSettings::default() || persisted.matches != defaults.matches)
+            && (self.match_values(copy_credentials).any(|v|v.current(&matches).is_none_or(|c|c!=v.value))
+                || self.match_toolbar.iter().any(|v|v.current(&toolbar).is_none_or(|c|c!=v.value))) {
             out.push(ImportTarget::EngineMatch);
         }
         if !has_settings {
