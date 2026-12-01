@@ -1295,7 +1295,7 @@ pub enum OpenOutcome {
     },
     /// Reading failed; the previous document is unchanged. `message_key` is the Java resource
     /// key of the user message, or a product key: `fileNotFound` (a file open whose file is not
-    /// there; `detail` is its path) and `ogsRecordRateLimited`.
+    /// there; `detail` is its full path) and `ogsRecordRateLimited`.
     Failed {
         ticket: u64,
         message_key: String,

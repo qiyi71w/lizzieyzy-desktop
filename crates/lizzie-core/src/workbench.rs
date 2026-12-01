@@ -92,8 +92,9 @@ pub const DEFAULT_KOMI: f64 = 7.5;
 
 /// Java `LizzieFrame.prompt.failedToOpenFile`: file opens of either format.
 pub const FAILED_TO_OPEN_FILE: &str = "LizzieFrame.prompt.failedToOpenFile";
-/// A file open whose file is not there; the failure's detail is the path. Java reports this as
-/// [`FAILED_TO_OPEN_FILE`] like any other failure; naming the missing file tells the user why.
+/// A file open whose file is not there; the failure's detail is its full path (a relative one,
+/// as a command line may give, made absolute). Java reports this as [`FAILED_TO_OPEN_FILE`] like
+/// any other failure; naming the missing file tells the user why.
 pub const FILE_NOT_FOUND: &str = "fileNotFound";
 /// Java `KifuLoad.failed`: clipboard loads.
 pub const KIFU_LOAD_FAILED: &str = "KifuLoad.failed";
@@ -695,7 +696,10 @@ impl Workbench {
         match result {
             Err(e) => {
                 let (message_key, detail) = match (&pending.origin, &e) {
-                    (OpenOrigin::File { path, .. }, ReadError::NotFound(_)) => (FILE_NOT_FOUND, path.clone()),
+                    (OpenOrigin::File { path, .. }, ReadError::NotFound(_)) => {
+                        let full = std::path::absolute(path).map_or_else(|_| path.clone(), |p| p.to_string_lossy().into_owned());
+                        (FILE_NOT_FOUND, full)
+                    }
                     (OpenOrigin::File { .. } | OpenOrigin::Recovery { .. }, _) => (FAILED_TO_OPEN_FILE, e.to_string()),
                     (OpenOrigin::Clipboard | OpenOrigin::Downloaded(_) | OpenOrigin::Online { .. }, _) => {
                         (KIFU_LOAD_FAILED, e.to_string())
