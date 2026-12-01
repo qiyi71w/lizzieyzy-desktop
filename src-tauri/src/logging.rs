@@ -36,7 +36,9 @@ pub fn file_label(path: &str) -> String {
 /// that the text is not a valid record, because parser messages quote the record.
 pub fn read_error(e: &lizzie_core::formats::ReadError) -> String {
     match e {
-        lizzie_core::formats::ReadError::Io(m) => format!("read failed: {m}"),
+        lizzie_core::formats::ReadError::Io(m) | lizzie_core::formats::ReadError::NotFound(m) => {
+            format!("read failed: {m}")
+        }
         lizzie_core::formats::ReadError::Invalid(_) => "not a valid record".to_string(),
     }
 }
