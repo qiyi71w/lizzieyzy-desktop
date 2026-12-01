@@ -240,6 +240,9 @@ pub struct Workbench {
     /// Set by "重置界面位置": the persist file stays deleted until the next start, except for
     /// what Java imports write over the defaults meanwhile; this is the file's content.
     persist_reset: Option<Persisted>,
+    /// GTP 控制台's latest normal (not maximized) bounds this session, written when it is hidden
+    /// or at exit ([`Workbench::record_gtp_console`]).
+    gtp_console_normal: Option<crate::settings::WindowPlacement>,
     active_language: Language,
     /// The OS locale's language, what `Language::System` is in this run.
     system_language: Language,
@@ -461,6 +464,7 @@ impl Workbench {
             config,
             persisted,
             persist_reset: None,
+            gtp_console_normal: None,
             active_language,
             active_frame_font_size,
             appearance_theme,
@@ -1196,6 +1200,7 @@ impl Workbench {
         self.persisted.independent_main_board = None;
         self.persisted.independent_sub_board = None;
         self.persisted.control_panel = None;
+        self.persisted.gtp_console = None;
         self.set_replace_file_hint(true)?;
         Ok(())
     }
@@ -1307,9 +1312,10 @@ impl Workbench {
     /// copies.
     fn build_view(&self, tree: Option<TreeView>) -> WorkbenchView {
         // Worked out once for the projection: the rules caption and the even-game komi both come
-        // from the foreground rules recognised with the rule set chosen last.
+        // from the foreground rules recognised with the game komi, the latter also from the rule
+        // set chosen last.
         let chosen = self.chosen_rule_set();
-        let rules = self.foreground_rules(chosen);
+        let rules = self.foreground_rules();
         let position = self.position_view();
         let board_captures = (position.black_captures, position.white_captures);
         WorkbenchView {

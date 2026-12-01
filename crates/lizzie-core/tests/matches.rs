@@ -627,7 +627,7 @@ fn a_participant_replacement_that_fails_to_start_is_quiet_and_not_retried() {
     m.serve(&move |i, c| (i > newest && c == "name").then(|| "?cannot start".into()));
     let v = m.wb.view(false);
     assert!(v.engine_failures.is_empty(), "no start-up diagnostic for the replacement");
-    assert!(v.engine.foreground.is_none() && v.engine.down);
+    assert!(v.engine.foreground.is_none() && v.engine.down.is_some());
     let count = m.world.ids().len();
     m.wb.engine_tick(Instant::now() + Duration::from_secs(60));
     m.serve(&|_, _| None);
@@ -2612,10 +2612,11 @@ fn a_process_that_ended_is_not_written_and_a_failed_restore_stops_its_process() 
         replacement != one && replacement != two,
         "引擎 2 starts again after the match"
     );
+    // The replacement is an ordinary start (it gets the 激进度 side), not given the match's values.
     assert!(
-        !sent
-            .iter()
-            .any(|(i, c)| *i == replacement && c.starts_with("kata-set-param")),
+        !sent.iter().any(|(i, c)| *i == replacement
+            && c.starts_with("kata-set-param")
+            && !c.starts_with("kata-set-param playoutDoublingAdvantagePla ")),
         "{sent:?}"
     );
     assert_eq!(m.params[&(one, WRN.to_string())], "1.5", "引擎 1 is restored");
@@ -3139,6 +3140,7 @@ fn the_engine_parameter_window_saves_only_preferences_until_the_batch_gave_its_v
     };
     let edit = KataEngineParamsEdit {
         pda: Some(row),
+        pda_side: None,
         wrn: row,
         show_pda: true,
         show_wrn: true,
@@ -3276,7 +3278,7 @@ fn katago_preset(name: &str) -> Option<&'static str> {
 /// the Chinese rule sets, `MatchRuleOption` for the others.
 fn rules_of_choice(id: &str) -> serde_json::Value {
     let rules = match id {
-        "CHINESE_2027" | "CHINESE_2027_DRAW_TO_WHITE" | "CHINESE" => katago_preset("chinese").unwrap(),
+        "CHINESE_2027" | "CHINESE" => katago_preset("chinese").unwrap(),
         "CHINESE_2027_DRAW_TO_FIRST_PASS" => {
             r#"{"ko":"SIMPLE","scoring":"AREA","tax":"NONE","suicide":false,"hasButton":true,"whiteHandicapBonus":"N","friendlyPassOk":true}"#
         }
@@ -3402,7 +3404,7 @@ fn the_first_pass_draw_rule_set_sends_the_button_and_is_named_by_its_short_name(
 
 #[test]
 fn the_other_chinese_rule_sets_send_the_chinese_rules_and_are_all_named_chinese() {
-    for id in ["CHINESE_2027", "CHINESE_2027_DRAW_TO_WHITE", "CHINESE"] {
+    for id in ["CHINESE_2027", "CHINESE"] {
         let mut m = Match::with_locale(Some("en-US"));
         let sent = start_with_rules_choice(&mut m, id, genmove());
         assert_eq!(rules_sent(&sent), ["chinese", "chinese"], "{id}");
@@ -3435,7 +3437,8 @@ fn javas_other_rules_choices_are_sent_and_named_as_before() {
 }
 
 /// The entry is remembered with the start; the Chinese entries share their rules, so only the
-/// remembered entry tells them apart, and one that does not name them is the 2002 rules.
+/// remembered entry tells them apart, and one that does not name them is the 2002 rules. A saved
+/// entry of the retired 平局时白方胜 loads as the 2002 entry, which sends the same chinese rules.
 #[test]
 fn the_rules_entry_is_remembered_and_an_unreadable_one_is_the_2002_rules() {
     let dir = tempfile::tempdir().unwrap();
@@ -3449,11 +3452,7 @@ fn the_rules_entry_is_remembered_and_an_unreadable_one_is_the_2002_rules() {
         "nothing saved yet: Chinese rules, the 2002 entry"
     );
     for (rules, choice, expected) in [
-        (
-            "chinese",
-            Some("CHINESE_2027_DRAW_TO_WHITE"),
-            Some("CHINESE_2027_DRAW_TO_WHITE"),
-        ),
+        ("chinese", Some("CHINESE_2027_DRAW_TO_WHITE"), Some("CHINESE")),
         ("chinese", Some("CHINESE_2027"), Some("CHINESE_2027")),
         ("japanese", Some("JAPANESE_KOREAN"), Some("JAPANESE_KOREAN")),
         ("chinese", Some("JAPANESE_KOREAN"), Some("CHINESE")),
@@ -3480,7 +3479,7 @@ fn the_rules_entry_is_remembered_and_an_unreadable_one_is_the_2002_rules() {
     }
     let settings = MatchSettings {
         rules: "chinese".into(),
-        rules_choice: Some("CHINESE_2027_DRAW_TO_WHITE".into()),
+        rules_choice: Some("CHINESE_2027".into()),
         ..wb.config().matches.clone()
     };
     wb.engine_match(MatchCommand::SetValues {
@@ -3491,12 +3490,21 @@ fn the_rules_entry_is_remembered_and_an_unreadable_one_is_the_2002_rules() {
     drop(wb);
     assert_eq!(
         shown(&workbench()).as_deref(),
-        Some("CHINESE_2027_DRAW_TO_WHITE"),
+        Some("CHINESE_2027"),
         "read back after a restart"
     );
 
-    // A settings file whose entry is no text keeps everything else.
+    // A settings file saved with the retired entry reads it as the 2002 one.
     let file = storage().config_file;
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    json["matches"]["rulesChoice"] = serde_json::json!("CHINESE_2027_DRAW_TO_WHITE");
+    std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+    let wb = workbench();
+    assert_eq!(wb.config().matches.rules_choice.as_deref(), Some("CHINESE"));
+    assert_eq!(shown(&wb).as_deref(), Some("CHINESE"));
+    drop(wb);
+
+    // A settings file whose entry is no text keeps everything else.
     let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     json["matches"]["rulesChoice"] = serde_json::json!(7);
     json["matches"]["komi"] = serde_json::json!(6.5);

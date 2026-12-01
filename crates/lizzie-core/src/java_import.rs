@@ -1940,7 +1940,7 @@ impl Reader<'_> {
         // startup rules are its rules (`RuleSet::chosen`).
         if let Some(raw) = ui.get("rule-preset") {
             handled.push(("ui", "rule-preset"));
-            match raw.as_str().and_then(RuleSet::by_id) {
+            match raw.as_str().and_then(|id| RuleSet::by_id(id).or_else(|| RuleSet::replacing(id))) {
                 Some(set) => {
                     self.mapped.rule_set = Some(Some(set.id.to_string()));
                     self.imported("ui.rule-preset".into(), ImportTarget::KataRules, set.id.to_string());

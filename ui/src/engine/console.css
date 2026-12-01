@@ -1,0 +1,62 @@
+/* GTP 控制台 (GtpConsolePane), a window of its own: the output is a dark console surface
+   (data-theme="dark") whatever the mode, over the command row, both on the window's panel ground. */
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  overflow: hidden;
+  background: var(--ds-panel);
+}
+.gtp-output {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  /* A read-only field: the field's edge keeps it apart from the panel in dark mode too. */
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius);
+  background: var(--ds-field);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: var(--ds-size);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+.gtp-line-sent { color: var(--ds-text); }
+.gtp-line-output { color: var(--ds-success-text); }
+.gtp-line-error { color: var(--ds-danger-text); }
+/* One row; a window too narrow for it (a large 界面字体大小) moves the buttons under the field
+   rather than cutting their text. */
+.gtp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gtp-prompt {
+  flex: 1 1 120px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ds-text-2);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  white-space: nowrap;
+}
+.gtp-prompt > input {
+  flex: 1;
+  min-width: 60px;
+  font-family: inherit;
+}
+.gtp-row > button {
+  flex: none;
+  white-space: nowrap;
+}
+.gtp-row > select {
+  flex: none;
+  max-width: 180px;
+}

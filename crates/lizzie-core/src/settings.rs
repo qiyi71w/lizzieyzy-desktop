@@ -2293,6 +2293,40 @@ pub struct WindowPlacement {
     pub maximized: bool,
 }
 
+impl WindowPlacement {
+    /// The saved bounds of a tool window while at least `visible` (width, height) of them lies
+    /// on one of `screens` (x, y, width, height), all in physical pixels; `None` when a screen
+    /// was taken away or rearranged and the window would open where it cannot be seen.
+    pub fn on_screens(self, screens: &[[i32; 4]], visible: [i32; 2]) -> Option<Self> {
+        let (x, y) = (i64::from(self.x), i64::from(self.y));
+        let (right, bottom) = (x + i64::from(self.width), y + i64::from(self.height));
+        screens.iter().any(|&[sx, sy, sw, sh]| {
+            let (sx, sy) = (i64::from(sx), i64::from(sy));
+            let w = right.min(sx + i64::from(sw)) - x.max(sx);
+            let h = bottom.min(sy + i64::from(sh)) - y.max(sy);
+            w >= i64::from(visible[0]) && h >= i64::from(visible[1])
+        }).then_some(self)
+    }
+
+    /// A tool window of `size` placed inside the bottom right corner of the main window `main`
+    /// (x, y, width, height), `inset` (right, bottom) in from its edges, then moved onto `area`
+    /// (the work area of the main window's screen) as far as it fits, its top left corner first.
+    /// A size larger than the work area is cut to it.
+    pub fn main_corner(main: [i32; 4], area: Option<[i32; 4]>, size: [u32; 2], inset: [i32; 2]) -> Self {
+        let size = area.map_or(size, |[.., aw, ah]| [size[0].min(aw.max(1) as u32), size[1].min(ah.max(1) as u32)]);
+        let (w, h) = (i64::from(size[0]), i64::from(size[1]));
+        let mut x = i64::from(main[0]) + i64::from(main[2]) - w - i64::from(inset[0]);
+        let mut y = i64::from(main[1]) + i64::from(main[3]) - h - i64::from(inset[1]);
+        if let Some([ax, ay, aw, ah]) = area {
+            let (ax, ay) = (i64::from(ax), i64::from(ay));
+            x = x.min(ax + i64::from(aw) - w).max(ax);
+            y = y.min(ay + i64::from(ah) - h).max(ay);
+        }
+        let clamp = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        WindowPlacement { x: clamp(x), y: clamp(y), width: size[0], height: size[1], maximized: false }
+    }
+}
+
 /// A tool window's bounds and column widths (Java `persistedUi.suggestions-list-position-7/9`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -2337,6 +2371,12 @@ pub struct Persisted {
     pub yike_browser: Option<WindowPlacement>,
     /// 独立棋局控制面板's bounds (physical pixels; Java `persistedUi.ctrl-position`, not imported).
     pub control_panel: Option<WindowPlacement>,
+    /// GTP 控制台's bounds (physical pixels, the content's size; Java
+    /// `persistedUi.gtp-console-position`, not imported).
+    pub gtp_console: Option<WindowPlacement>,
+    /// GTP 控制台 was shown when the application last closed and opens again at start (Java
+    /// `persistedUi.gtp-console-opened`, not imported).
+    pub gtp_console_open: bool,
 }
 
 /// File locations inside the product's per-user data directories.

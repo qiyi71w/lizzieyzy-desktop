@@ -122,6 +122,30 @@ impl Workbench {
         Ok(None)
     }
 
+    /// Toolbar 激进度's 黑方／白方: the side the 激进度 favours is saved, and a changed side reaches
+    /// the foreground ordinary KataGo at once; a `KataGoPda` engine keeps its own (its 激进度
+    /// belongs to its own window). With a nonzero 激进度 every stored result gives way, as they
+    /// favour the other side. A refusal is returned as its message key and changes nothing.
+    pub fn set_kata_pda_side(&mut self, side: Stone) -> Result<Option<&'static str>, ApiError> {
+        if let Some(refusal) = self.kata_param_refusal(KataParam::Pda) {
+            return Ok(Some(refusal));
+        }
+        if self.config.engine.kata_params.pda_side != side {
+            self.commit_config(|c| c.engine.kata_params.pda_side = side)?;
+            self.send_pda_side(side);
+        }
+        Ok(None)
+    }
+
+    /// The foreground ordinary KataGo gets `side`. With a nonzero 激进度 its own stored results
+    /// give way; the 双引擎模式 secondary engine keeps its side and so its results.
+    fn send_pda_side(&mut self, side: Stone) {
+        let Some(f) = self.engines.foreground().filter(|&f| !self.engines.is_kata_go_pda(f)) else { return };
+        if self.engines.set_kata_pda_side(side) && self.engine_pda(f) != 0.0 {
+            self.store.invalidate_all();
+        }
+    }
+
     /// 引擎参数 window 确定 (`SetKataEngines.applyExistingSettings`): the toolbar groups' display is
     /// saved; a row's 自动加载 only when it or the value was changed (a checked 自动加载 takes the
     /// row's value for start-up); a row's 修改 and value only when they were changed, and then the
@@ -129,8 +153,10 @@ impl Workbench {
     /// results give way. An unchanged row never overwrites newer engine or saved values. A row
     /// whose value is not a number is saved but not sent. Needs a ready KataGo in the foreground;
     /// the values reach it only when it is free for them. While an engine match holds the two
-    /// parameters (until its batch gave them back), 修改 and the values are left alone and
-    /// only the preferences are saved: they change in 对局参数.
+    /// parameters (until its batch gave them back), 修改, the values and the 激进度 side are left
+    /// alone and only the preferences are saved: they change in 对局参数. A changed 激进度 side the
+    /// engine cannot take now is refused, as the toolbar refuses it, and nothing is saved;
+    /// otherwise it is saved and sent before the values, as [`Self::set_kata_pda_side`] sends it.
     pub fn save_kata_engine_params(&mut self, edit: KataEngineParamsEdit) -> Result<Option<&'static str>, ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() {
             return Ok(Some("Fox.conflict"));
@@ -151,10 +177,21 @@ impl Workbench {
             ..row
         };
         let (pda, wrn) = (edit.pda.map(finite), finite(edit.wrn));
+        let side = edit
+            .pda_side
+            .filter(|&s| pda.is_some() && !engine_game && s != self.config.engine.kata_params.pda_side);
+        // A changed side the engine cannot take now is refused like the toolbar's, before anything
+        // is saved: the window stays open with its draft and nothing shows a side the engine lacks.
+        if let Some(refusal) = side.and_then(|_| self.kata_param_refusal(KataParam::Pda)) {
+            return Ok(Some(refusal));
+        }
         self.commit_config(|c| {
             let e = &mut c.engine;
             e.kata_params.show_pda = edit.show_pda;
             e.kata_params.show_wrn = edit.show_wrn;
+            if let Some(side) = side {
+                e.kata_params.pda_side = side;
+            }
             if let Some(row) = pda {
                 if row.edited {
                     e.kata_pda_enabled = row.enabled;
@@ -178,6 +215,9 @@ impl Workbench {
                 }
             }
         })?;
+        if let Some(side) = side.filter(|_| self.kata_param_refusal(KataParam::Pda).is_none()) {
+            self.send_pda_side(side);
+        }
         for (param, row) in [(KataParam::Pda, pda), (KataParam::Wrn, Some(wrn))] {
             let Some(row) = row.filter(|r| r.edited && self.kata_param_refusal(param).is_none()) else { continue };
             let value = if row.enabled { row.value } else { Some(0.0) };

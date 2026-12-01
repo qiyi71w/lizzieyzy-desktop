@@ -1574,3 +1574,32 @@ fn the_helpers_yike_signals_start_and_stop_the_web_window_sync() {
     let o = r.wb.view(true).online;
     assert!(!o.browser_sync && o.following.is_none(), "the helper's stop ends the web window's sync");
 }
+
+/// While GMA holds the foreground KataGo the 引擎参数 window refuses a new 激进度 side as the
+/// toolbar does, saving nothing; once the hold ends the side is taken and sent.
+#[test]
+fn the_parameter_window_refuses_a_pda_side_while_gma_holds_the_engine() {
+    use lizzie_core::api::{KataEngineParamsEdit, KataParamEdit};
+    let (mut r, h) = gma_rig();
+    r.serve(&|_| None);
+    assert_eq!(r.lease(), LeaseAvailabilityView::ReadBoardGma);
+    let gma = Some("AnalysisSettings.reuseStatus.readboard_gma");
+    assert_eq!(r.wb.set_kata_pda_side(Stone::White).unwrap(), gma);
+    let unchanged = KataParamEdit { enabled: false, value: Some(1.0), auto_load: false, edited: false, auto_load_edited: false };
+    let edit = KataEngineParamsEdit { pda: Some(unchanged), pda_side: Some(Stone::White), wrn: unchanged, show_pda: false, show_wrn: true };
+    assert_eq!(r.wb.save_kata_engine_params(edit).unwrap(), gma);
+    let sent = r.serve(&|_| None);
+    let s = &r.wb.config().engine.kata_params;
+    assert_eq!((s.pda_side, s.show_pda), (Stone::Black, true), "nothing of the window is saved");
+    assert!(!sent.iter().any(|c| c.contains("playoutDoublingAdvantagePla")), "{sent:?}");
+
+    r.answer_genmove("Q16");
+    r.serve(&|_| None);
+    r.line(h, "stopsync");
+    r.serve(&|_| None);
+    assert_ne!(r.lease(), LeaseAvailabilityView::ReadBoardGma);
+    assert_eq!(r.wb.save_kata_engine_params(edit).unwrap(), None);
+    let sent = r.serve(&|_| None);
+    assert_eq!(r.wb.config().engine.kata_params.pda_side, Stone::White);
+    assert!(sent.iter().any(|c| c.ends_with("kata-set-param playoutDoublingAdvantagePla WHITE")), "{sent:?}");
+}

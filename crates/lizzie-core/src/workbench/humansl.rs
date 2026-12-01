@@ -321,7 +321,7 @@ impl Workbench {
             humansl::HANDICAP_KOMI
         } else {
             let chosen = self.chosen_rule_set();
-            self.human_sl_even_komi(self.foreground_rules(chosen), chosen)
+            self.human_sl_even_komi(self.foreground_rules(), chosen)
         };
         let resignation = humansl::Resignation::for_play(settings.level.play());
         let review = (settings.mode == TrainingMode::LiveFeedback).then(review::Reviewer::default);
@@ -369,10 +369,9 @@ impl Workbench {
 
     /// The komi of an even game under the rules the foreground KataGo plays
     /// (`CoachSetupContext.ofMainWindow`, `RulePreset.evenGameKomi`): that of the rule set they
-    /// are (`rules`, [`Workbench::foreground_rules`]), the rule set `chosen` last
-    /// ([`Workbench::chosen_rule_set`]) telling apart those with the same rules; else, after a
-    /// handicap game, the komi new games start with (the chosen rule set's, or 7.5); else the
-    /// current komi.
+    /// are (`rules`, [`Workbench::foreground_rules`]); else, after a handicap game, the komi new
+    /// games start with (that of the rule set `chosen` last, [`Workbench::chosen_rule_set`], or
+    /// 7.5); else the current komi.
     pub(super) fn human_sl_even_komi(&self, rules: Option<Recognition>, chosen: Option<&RuleSet>) -> f64 {
         RuleSet::even_game_komi(rules, self.komi, self.doc.record.info.handicap > 0, chosen)
     }

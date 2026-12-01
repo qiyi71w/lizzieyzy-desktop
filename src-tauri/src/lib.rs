@@ -14,6 +14,7 @@ mod control_panel;
 mod diagnostics;
 mod floatboard;
 mod fox_kifu;
+mod gtp_console;
 mod independent;
 mod kifu_web;
 mod logging;
@@ -917,6 +918,11 @@ async fn run_command(app: AppHandle, shared: State, command: Command) -> Result<
             publish(&app, &shared);
             Ok(refused.map_or(CommandResult::Done, |key| CommandResult::Refused { message_key: key.to_string() }))
         }
+        Command::SetKataPdaSide { side } => {
+            let refused = shared.workbench.lock().unwrap().set_kata_pda_side(side)?;
+            publish(&app, &shared);
+            Ok(refused.map_or(CommandResult::Done, |key| CommandResult::Refused { message_key: key.to_string() }))
+        }
         Command::SaveKataEngineParams { params } => {
             let refused = shared.workbench.lock().unwrap().save_kata_engine_params(params)?;
             publish(&app, &shared);
@@ -1617,11 +1623,10 @@ fn engine_console(state: tauri::State<'_, State>, since: u64) -> Vec<ConsoleLine
     state.workbench.lock().unwrap().console_since(since)
 }
 
-/// 规则面板: the rule set its rules and komi are (`Workbench::rule_set_of`); `picked` is the row
-/// picked last in the panel.
+/// 规则面板: the rule set its rules and komi are (`Workbench::rule_set_of`).
 #[tauri::command]
-fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64, picked: Option<String>) -> Option<String> {
-    state.workbench.lock().unwrap().rule_set_of(&rules, komi, picked.as_deref()).map(str::to_string)
+fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64) -> Option<String> {
+    state.workbench.lock().unwrap().rule_set_of(&rules, komi).map(str::to_string)
 }
 
 /// The system engines start on, for the packaged engines' minimum macOS. Acceptance builds can
@@ -1825,6 +1830,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     }
     if let Err(error) = independent::capture(app, &mut wb) { shared.log.warn(&error.message); }
     control_panel::capture(app, shared, &mut wb);
+    gtp_console::capture(app, shared, &mut wb);
     big_winrate::capture(app, shared, &mut wb);
     persist_ui(app, shared, &mut wb);
     wb.shutdown_strength();
@@ -2526,6 +2532,15 @@ pub fn run() {
                 api.prevent_close();
                 control_panel::closing(window.app_handle());
             }
+            // GTP 控制台's close box hides it (GtpConsolePane windowClosing → toggleGtpConsole).
+            WindowEvent::CloseRequested { api, .. } if window.label() == gtp_console::LABEL => {
+                api.prevent_close();
+                gtp_console::closing(window.app_handle());
+            }
+            // GTP 控制台 moved or resized: its latest normal bounds, kept if it closes maximized.
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == gtp_console::LABEL => {
+                gtp_console::tracked(window.app_handle());
+            }
             // 黑白胜率大字's close box closes it: its bounds are kept and its page ends.
             WindowEvent::CloseRequested { .. } if window.label() == big_winrate::LABEL => {
                 big_winrate::closing(window.app_handle());
@@ -2554,7 +2569,7 @@ pub fn run() {
                 } else {
                     // Java exits with the main window; the tool windows must not keep the
                     // application running.
-                    for label in [SUGGESTIONS_WINDOW, SUGGESTIONS_SUB_WINDOW, HAWKEYE_WINDOW, HAWKEYE_SUB_WINDOW, BATCH_WINDOW, online_kifu::WINDOW, independent::MAIN, independent::SUB, floatboard::LABEL, control_panel::LABEL, big_winrate::LABEL] {
+                    for label in [SUGGESTIONS_WINDOW, SUGGESTIONS_SUB_WINDOW, HAWKEYE_WINDOW, HAWKEYE_SUB_WINDOW, BATCH_WINDOW, online_kifu::WINDOW, independent::MAIN, independent::SUB, floatboard::LABEL, control_panel::LABEL, big_winrate::LABEL, gtp_console::LABEL] {
                         if let Some(frame) = app.get_webview_window(label) {
                             let _ = frame.destroy();
                         }
@@ -2692,6 +2707,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_batch_table,
         control_panel::toggle_control_panel,
         control_panel::reopen_control_panel,
+        gtp_console::show_gtp_console,
+        gtp_console::hide_gtp_console,
+        gtp_console::reopen_gtp_console,
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,
@@ -2756,6 +2774,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_batch_table,
         control_panel::toggle_control_panel,
         control_panel::reopen_control_panel,
+        gtp_console::show_gtp_console,
+        gtp_console::hide_gtp_console,
+        gtp_console::reopen_gtp_console,
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,

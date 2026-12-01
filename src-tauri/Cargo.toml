@@ -68,6 +68,9 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGWindow"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFData"] }
+# GTP 控制台 shown again is made the main window's child again (src/gtp_console.rs); already part
+# of the dependency tree through tao.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics", "NSResponder", "NSWindow"] }
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]

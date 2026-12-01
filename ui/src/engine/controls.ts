@@ -226,10 +226,13 @@ export function switchRow(host: ParentNode, title: string, sub: string, checked:
   return { row: r, input: box };
 }
 
+/** A segmented control: `inputs` are the radios in `choices` order, `value()` the checked
+ *  choice's value. */
+export interface Segmented<T extends string> { el: HTMLSpanElement; inputs: HTMLInputElement[]; value: () => T }
+
 /** Two to four exclusive choices as one segmented control over radio buttons named `name`;
- *  `inputs` are the radios in `choices` order, `value()` the checked choice's value (`value`
- *  while none is checked). */
-export function segmented<T extends string>(name: string, choices: [value: T, text: string][], value: T): { el: HTMLSpanElement; inputs: HTMLInputElement[]; value: () => T } {
+ *  `value()` is `value` while none is checked. */
+export function segmented<T extends string>(name: string, choices: [value: T, text: string][], value: T): Segmented<T> {
   const el = document.createElement("span");
   el.className = "ds-seg";
   el.setAttribute("role", "radiogroup");

@@ -19,6 +19,7 @@ import type {
 import { formPanel, message } from "./dialogs";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
+import { customPdaTitle } from "./engine/customPda";
 import "./javaImport.css";
 
 let opened = false;
@@ -132,8 +133,8 @@ const JAVA_TARGET_LABELS: Partial<Record<ImportTarget, () => string>> = {
   KataParamAutoLoad: () => t("SetKataEngines.title"),
   KataParamToolbar: () => t("SetKataEngines.title"),
   LeelaOptions: () => t("SetLeelaEngines.title"),
-  // KataGo 激进参数PDA设置 (SetKataPDA.java): mode, ratio / value and 自动加载.
-  CustomPda: () => t("SetKataPDA.title"),
+  // KataGoPda 激进度设置 (SetKataPDA.java): mode, ratio / value and 自动加载.
+  CustomPda: customPdaTitle,
   Scoring: () => t("BottomToolbar.finalScore"),
   SuggestionsFrame: () => t("Menu.SuggestionList"),
   ExtraMode: () => t("Menu.layoutMode"),

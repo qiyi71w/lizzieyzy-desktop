@@ -59,8 +59,9 @@ export function openModalLayer(layer: HTMLElement): () => void {
 }
 
 /** A non-modal window that disables the main window while it is shown (WaitForAnalysis
- *  disableOwnerFrame): the workbench is inert, while windows marked `data-free-window` (the GTP
- *  console, that window itself) stay usable. Modal dialogs still block everything. */
+ *  disableOwnerFrame): the workbench is inert, while windows marked `data-free-window` (that
+ *  window itself) stay usable, as does the GTP console's own window. Modal dialogs still block
+ *  everything. */
 let ownerDisabled = false;
 
 export function setOwnerDisabled(disabled: boolean): void {

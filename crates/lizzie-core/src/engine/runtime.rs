@@ -12,11 +12,12 @@
 //! most one batch of commands in flight; a newer wish made meanwhile replaces the pending one,
 //! so quick navigation does not queue a command batch per step.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -165,6 +166,41 @@ impl KataParam {
     fn named(name: &str) -> Option<KataParam> {
         [KataParam::Pda, KataParam::Wrn].into_iter().find(|p| p.gtp_name() == name)
     }
+}
+
+/// The `kata-set-param` parameter naming the side the 激进度 favours.
+const PDA_SIDE_PARAM: &str = "playoutDoublingAdvantagePla";
+
+/// `kata-set-param playoutDoublingAdvantagePla`: the 激进度 favours `side` whoever is to move.
+/// Once set, only a write without a value returns KataGo to favouring the side to move.
+pub fn pda_side_command(side: Stone) -> String {
+    let side = match side {
+        Stone::Black => "BLACK",
+        Stone::White => "WHITE",
+    };
+    format!("kata-set-param {PDA_SIDE_PARAM} {side}")
+}
+
+/// The side a `playoutDoublingAdvantagePla` value names, as KataGo reads a player.
+fn pda_side_value(value: &str) -> Option<Stone> {
+    match value.to_ascii_lowercase().as_str() {
+        "b" | "black" => Some(Stone::Black),
+        "w" | "white" => Some(Stone::White),
+        _ => None,
+    }
+}
+
+/// `command` as KataGo reads it: `CommandLoop::processSingleCommandLine`, which its GTP loop runs
+/// on every line, trims it, keeps only printable ASCII and tabs, cuts it at the first `#` (a
+/// comment, even inside a JSON string), turns tabs into spaces and trims again.
+fn gtp_line_as_read(command: &str) -> Cow<'_, str> {
+    let command = command.trim();
+    if command.bytes().all(|b| (b' '..=b'~').contains(&b) && b != b'#') {
+        return Cow::Borrowed(command);
+    }
+    let kept: String = command.chars().filter(|&c| matches!(c, ' '..='~' | '\t')).collect();
+    let line = kept.split('#').next().unwrap_or_default().replace('\t', " ");
+    Cow::Owned(line.trim().to_string())
 }
 
 /// The values an engine last confirmed for the [`KataParam`]s: an accepted `kata-set-param` or
@@ -358,6 +394,9 @@ pub enum RuntimeEvent {
     /// A `KataGoPda` engine reported its PDA or cap (`getpda` / `getdympdacap` answer, or an
     /// unsolicited `pda:` / `PDACap:` line).
     CustomPda { instance: InstanceId },
+    /// An engine still starting printed a line on stderr: what [`Engines::startup`] reports of it
+    /// changed.
+    StartupLine { instance: InstanceId },
     /// The foreground engine was asked to search a position (Java `Leelaz.ponder` of the
     /// primary engine, which calls `onMainEnginePonder`).
     Pondering { instance: InstanceId },
@@ -718,6 +757,14 @@ struct Instance {
     syncing: Option<TargetKey>,
     synced: bool,
     output_tail: VecDeque<String>,
+    /// When the start was asked for (the loading hint's elapsed time).
+    started_at: SystemTime,
+    /// While starting: the last line it printed on stderr, KataGo's log time stamp removed.
+    startup_line: Option<String>,
+    /// While starting it tunes for this GPU ([`StartupProgress::tuning`]).
+    tuning: bool,
+    /// The process ended with this exit code (none: a signal ended it).
+    exited: Option<Option<i32>>,
     /// Rules the engine last reported (`kata-get-rules`).
     confirmed_rules: Option<KataRules>,
     /// Session rules sent to it and how that went.
@@ -748,6 +795,14 @@ struct Instance {
     /// `kata-set-param` / `kata-get-param` of a [`KataParam`] in flight, by GTP id.
     param_writes: HashMap<u64, (KataParam, f64)>,
     param_reads: HashMap<u64, KataParam>,
+    /// The 激进度 side this process holds: the last one sent ([`pda_side_command`]) or another an
+    /// accepted raw side write (the GTP console) set; `Some(None)` after an accepted write naming
+    /// no side (an empty value returns KataGo to favouring the side to move); `None` while it never
+    /// got one (a `KataGoPda` engine, an engine started for an engine match).
+    pda_side: Option<Option<Stone>>,
+    /// `kata-set-param(s) playoutDoublingAdvantagePla` in flight, by GTP id: the side it asks for,
+    /// `None` for a value naming no side.
+    pda_side_writes: HashMap<u64, Option<Stone>>,
     /// KataGoPda's dedicated settings and what its private answers last reported.
     custom_pda: CustomPdaSettings,
     pda: Option<f64>,
@@ -766,6 +821,103 @@ struct Instance {
     threads_confirmed: Option<u32>,
     /// Those requests in flight, by GTP id.
     thread_requests: HashMap<u64, ThreadRequest>,
+}
+
+/// How far an engine that is still starting got ([`Engines::startup`]): engines report no
+/// percentage, so this is what the loading hint can show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StartupProgress<'a> {
+    /// When the start was asked for.
+    pub since: SystemTime,
+    /// The last line it printed on stderr, KataGo's log time stamp removed.
+    pub line: Option<&'a str>,
+    /// It tunes for this GPU before it can answer: it said so, or it is a TensorRT KataGo that
+    /// finds no tuning cache ([`super::gpu_tuning`]). A first run with a backend, model and GPU
+    /// does, and that can take minutes.
+    pub tuning: bool,
+}
+
+/// KataGo's stderr announcing that it tunes for the GPU before it can answer: OpenCL autotuning
+/// (opencltuner.cpp, also printed when the log does not go to stderr) and a new TensorRT timing
+/// or plan cache (trtbackend.cpp, on stderr only with `logToStderr = true`; otherwise the cache
+/// check at launch tells).
+const TUNING_MARKERS: [&str; 4] =
+    ["Performing autotuning", "Beginning GPU tuning", "Creating new timing cache", "Creating new plan cache"];
+
+/// The start this program refuses for a Benchmark thread policy without a recommendation.
+pub const INVALID_RECOMMENDATION: &str = "EngineThreadPolicy.invalidRecommendation";
+
+/// `line` without the time stamp KataGo's log puts before each line on stderr
+/// (`2026-11-30 10:00:00+0800: Loaded model …`).
+fn without_log_stamp(line: &str) -> &str {
+    let b = line.as_bytes();
+    let stamped = b.len() > 19
+        && b[..19].iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b' ',
+            13 | 16 => *c == b':',
+            _ => c.is_ascii_digit(),
+        });
+    if !stamped {
+        return line;
+    }
+    line[19..].find(": ").map_or(line, |at| &line[19 + at + 2..])
+}
+
+/// Why the foreground engine is down (引擎未成功加载): free text as it was written (the view
+/// sanitizes it), program-owned causes by kind so the interface words them in its language.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(tag = "type")]
+pub enum DownReason {
+    /// It ended while starting; this was the last line it printed on stderr (KataGo's log time
+    /// stamp removed).
+    Output { text: String },
+    /// The process ended (printing nothing while starting, or after it was ready): its exit
+    /// code, none when a signal ended it.
+    Exited { code: Option<i32> },
+    /// This program refused to start it, for the reason the resource key names.
+    Refused { key: String },
+    /// A remote engine's connection failure or end.
+    Remote { failure: RemoteFailure },
+    /// A 智子 engine never became ready.
+    Cloud { failure: super::cloud::CloudStartFailure },
+    /// This program refused to start it for a reason with its own explanation (a packaged engine
+    /// too new for this macOS).
+    Diagnosis { diagnosis: StartupDiagnosis },
+    /// Any other failure: a launch error from the system, an answer the start could not use.
+    Message { text: String },
+}
+
+impl DownReason {
+    /// Why `failure` ended the engine. A start this program refused with an explanation is down
+    /// for that explanation. A process that exited while starting is explained by its last
+    /// startup line, when it printed one; a start that failed otherwise (a refused `name`, a lost
+    /// connection) by that failure, not by the benign line before it.
+    fn of(failure: &EngineFailure, exited: Option<Option<i32>>, startup_line: Option<&str>) -> DownReason {
+        if let Some(failure) = &failure.remote {
+            return DownReason::Remote { failure: failure.clone() };
+        }
+        if let Some(failure) = &failure.cloud {
+            return DownReason::Cloud { failure: failure.clone() };
+        }
+        if let Some(diagnosis) = &failure.diagnosis {
+            return DownReason::Diagnosis { diagnosis: diagnosis.clone() };
+        }
+        match (exited, startup_line) {
+            (Some(_), Some(line)) if failure.during_startup => DownReason::Output { text: line.to_string() },
+            (Some(code), _) => DownReason::Exited { code },
+            _ if failure.message == INVALID_RECOMMENDATION => DownReason::Refused { key: failure.message.clone() },
+            _ => DownReason::Message { text: failure.message.clone() },
+        }
+    }
+}
+
+/// The foreground engine that failed, why, and which failure it was: every failure of the seat
+/// has its own number, so one the user dismissed does not hide the next.
+struct FailedSeat {
+    profile: EngineProfile,
+    reason: DownReason,
+    number: u64,
 }
 
 const OUTPUT_TAIL: usize = 40;
@@ -803,6 +955,8 @@ pub struct Bootstrap {
     /// is not sent to a `KataGoPda` engine (`Leelaz.setKataEnginePara`).
     pub pda: Option<f64>,
     pub wrn: Option<f64>,
+    /// The 激进度 side every ordinary KataGo gets first ([`pda_side_command`]); `None` sends none.
+    pub pda_side: Option<Stone>,
     /// Options set on Leela Zero / Sai after start-up (`setLeelaSaiEnginePara`: 修改 and
     /// 自动加载 both checked).
     pub leela_options: Vec<(LeelaOption, String)>,
@@ -950,7 +1104,9 @@ pub struct Engines {
     foreground: Option<InstanceId>,
     /// The foreground engine that failed, while nothing took its seat since (Java's primary
     /// engine `isDownWithError && !isStarted()`).
-    failed_foreground: Option<EngineProfile>,
+    failed_foreground: Option<FailedSeat>,
+    /// Failures of the foreground seat so far: the number of the latest ([`FailedSeat::number`]).
+    seat_failures: u64,
     wish: Option<(Target, bool)>,
     /// 双引擎模式's secondary engine (Java `Lizzie.leelaz2`): never the foreground engine. It
     /// holds the position of its own wish; results name their instance, so they are never taken
@@ -1105,6 +1261,7 @@ impl Engines {
             next_instance: 1,
             foreground: None,
             failed_foreground: None,
+            seat_failures: 0,
             wish: None,
             secondary: None,
             secondary_wish: None,
@@ -1146,13 +1303,32 @@ impl Engines {
 
     /// The profile of the foreground engine that failed, while no engine took its seat since.
     pub fn foreground_failure(&self) -> Option<&EngineProfile> {
-        self.failed_foreground.as_ref()
+        self.failed_foreground.as_ref().map(|f| &f.profile)
     }
 
-    /// The engine chosen as the foreground engine could not even be launched: like one that
-    /// failed in its seat, it is the failed primary until an engine takes the seat.
-    pub fn foreground_launch_failed(&mut self, profile: &EngineProfile) {
-        self.failed_foreground = Some(profile.clone());
+    /// Why that engine failed and the failure's number (each failure of the seat has a new one).
+    pub fn foreground_failure_reason(&self) -> Option<(&DownReason, u64)> {
+        self.failed_foreground.as_ref().map(|f| (&f.reason, f.number))
+    }
+
+    /// The engine chosen as the foreground engine could not even be launched (`failure`): like
+    /// one that failed in its seat, it is the failed primary until an engine takes the seat.
+    pub fn foreground_launch_failed(&mut self, profile: &EngineProfile, failure: &EngineFailure) {
+        self.seat_failed(profile.clone(), DownReason::of(failure, None, None));
+    }
+
+    fn seat_failed(&mut self, profile: EngineProfile, reason: DownReason) {
+        self.seat_failures += 1;
+        self.failed_foreground = Some(FailedSeat { profile, reason, number: self.seat_failures });
+    }
+
+    /// How far `id` got while it is still starting; `None` once it is ready.
+    pub fn startup(&self, id: InstanceId) -> Option<StartupProgress<'_>> {
+        self.get(id).filter(|i| i.phase == Phase::Starting).map(|i| StartupProgress {
+            since: i.started_at,
+            line: i.startup_line.as_deref(),
+            tuning: i.tuning,
+        })
     }
 
     pub fn fox_pda_unavailable(&self, id: InstanceId) -> &'static str {
@@ -1623,7 +1799,7 @@ impl Engines {
                 && super::tuning::is_local_katago(&profile.command)
                 && !super::tuning::has_search_threads(&profile.command)
             {
-                return Err(Box::new(fail("EngineThreadPolicy.invalidRecommendation".into())));
+                return Err(Box::new(fail(INVALID_RECOMMENDATION.into())));
             }
             spec.library_dirs = self.library_dirs.clone();
             super::tuning::apply_launch_policy(&profile.command, profile.thread_policy.as_ref(), &mut spec);
@@ -1649,6 +1825,7 @@ impl Engines {
             (spec, check)
         };
         let speed = speed_model::identify(id, profile, &spec);
+        let tuning = profile.cloud.is_none() && profile.ssh.is_none() && super::gpu_tuning::tensorrt_without_cache(profile, &spec);
         // Java FoxPdaCompatibility: only a physical local launch is inspected (Leelaz.java:1333, 1529).
         let fox_pda_compatibility = if profile.cloud.is_none() && profile.ssh.is_none() && check.is_none() {
             fox::inspect(&spec)
@@ -1698,6 +1875,10 @@ impl Engines {
             syncing: None,
             synced: false,
             output_tail: VecDeque::new(),
+            started_at: SystemTime::now(),
+            startup_line: None,
+            tuning,
+            exited: None,
             sent: HashMap::new(),
             confirmed_rules: None,
             rules_request: None,
@@ -1718,6 +1899,8 @@ impl Engines {
             kata_params: KataParams::default(),
             param_writes: HashMap::new(),
             param_reads: HashMap::new(),
+            pda_side: None,
+            pda_side_writes: HashMap::new(),
             custom_pda: CustomPdaSettings::default(),
             pda: None,
             pda_cap: None,
@@ -1889,7 +2072,10 @@ impl Engines {
             || (failure.foreground && self.application_exclusive);
         failure.held = failure.reserved || self.leased(id) || self.game_restoring(id);
         if failure.foreground {
-            self.failed_foreground = self.get(id).map(|i| i.profile.clone());
+            if let Some(i) = self.get(id) {
+                let reason = DownReason::of(&failure, i.exited, i.startup_line.as_deref());
+                self.seat_failed(i.profile.clone(), reason);
+            }
         }
         self.terminate(id);
         RuntimeEvent::Failed(failure)
@@ -2339,16 +2525,35 @@ impl Engines {
         if summary {
             inst.sent.insert(n, (command_name.clone(), Instant::now()));
         }
-        // Whoever sets or reads PDA / WRN, the answer tells what the engine holds.
-        let mut words = command.split_whitespace();
-        match (words.next(), words.next().and_then(KataParam::named), words.next(), words.next()) {
-            (Some("kata-set-param"), Some(param), Some(value), None) => {
-                if let Ok(value) = value.parse::<f64>() {
+        // Whoever sets or reads PDA / WRN or sets the 激进度 side, the answer tells what the engine
+        // holds: read the command as KataGo does.
+        let as_read = gtp_line_as_read(command);
+        let mut words = as_read.split_whitespace();
+        match (words.next(), words.next(), words.next(), words.next()) {
+            // KataGo refuses a value it cannot read as a player, except none (or an empty one),
+            // which makes it favour the side to move again: no side, so the saved one goes back.
+            (Some("kata-set-param"), Some(PDA_SIDE_PARAM), value, None) => {
+                inst.pda_side_writes.insert(n, value.and_then(pda_side_value));
+            }
+            // KataGo applies the JSON object's keys as `kata-set-param` would (a string value as
+            // is, any other as its JSON text, never a player); malformed JSON gets no `=`.
+            (Some("kata-set-params"), Some(_), _, _) => {
+                let json = as_read.strip_prefix("kata-set-params").unwrap_or_default();
+                if let Ok(serde_json::Value::Object(settings)) = serde_json::from_str(json) {
+                    if let Some(value) = settings.get(PDA_SIDE_PARAM) {
+                        inst.pda_side_writes.insert(n, value.as_str().and_then(pda_side_value));
+                    }
+                }
+            }
+            (Some("kata-set-param"), Some(name), Some(value), None) => {
+                if let (Some(param), Ok(value)) = (KataParam::named(name), value.parse::<f64>()) {
                     inst.param_writes.insert(n, (param, value));
                 }
             }
-            (Some("kata-get-param"), Some(param), None, None) => {
-                inst.param_reads.insert(n, param);
+            (Some("kata-get-param"), Some(name), None, None) => {
+                if let Some(param) = KataParam::named(name) {
+                    inst.param_reads.insert(n, param);
+                }
             }
             _ => {}
         }
@@ -2537,20 +2742,59 @@ impl Engines {
     /// once the engine answered, the seat's wish searches again with the new value; the stopped
     /// search's late lines are not published. Returns whether the command was sent.
     pub fn set_kata_param(&mut self, param: KataParam, value: f64) -> bool {
+        value.is_finite() && self.set_search_param(&format!("kata-set-param {} {value}", param.gtp_name()), param == KataParam::Pda)
+    }
+
+    /// The toolbar's and the 引擎参数 window's 激进度 side ([`pda_side_command`]) to the foreground
+    /// engine, as [`Self::set_kata_param`] sends the 激进度. Returns whether the command was sent.
+    pub fn set_kata_pda_side(&mut self, side: Stone) -> bool {
+        if !self.set_search_param(&pda_side_command(side), true) {
+            return false;
+        }
+        if let Some(inst) = self.foreground.and_then(|f| self.get_mut(f)) {
+            inst.pda_side = Some(Some(side));
+        }
+        true
+    }
+
+    /// Before running instance `id` takes the foreground seat again (fast engine change, a
+    /// preloaded engine): it gets the 激进度 side `side` unless it holds that side and no side
+    /// write in flight asks for another, ahead of its first analysis there. One still starting
+    /// takes `side` with its start-up commands. A process that never got a side (`KataGoPda`, an
+    /// engine-match engine) gets none.
+    pub fn sync_pda_side(&mut self, id: InstanceId, side: Stone) {
+        let Some(inst) = self.get_mut(id) else { return };
+        if let Some(boot) = inst.boot.as_mut() {
+            if boot.pda_side.is_some() {
+                boot.pda_side = Some(side);
+            }
+            return;
+        }
+        let Some(held) = inst.pda_side else { return };
+        if held == Some(side) && inst.pda_side_writes.values().all(|&w| w == Some(side)) {
+            return;
+        }
+        inst.pda_side = Some(Some(side));
+        self.send(id, &pda_side_command(side), Purpose::Setup);
+    }
+
+    /// Sends `command` to the foreground engine when it is free for it, stopping the search it is
+    /// running ([`Self::set_kata_param`]); `pda` admits an engine missing the borrowing commands.
+    fn set_search_param(&mut self, command: &str, pda: bool) -> bool {
         let Some(id) = self.foreground else { return false };
         let free = match self.exclusive_gtp_availability() {
             LeaseAvailability::Available => true,
-            LeaseAvailability::MissingCapability => param == KataParam::Pda,
+            LeaseAvailability::MissingCapability => pda,
             _ => false,
         };
-        if !free || !value.is_finite() {
+        if !free {
             return false;
         }
         let inst = self.get_mut(id).unwrap();
         if let Some(old) = inst.stream {
             inst.requests.retain(|(r, _)| *r != old);
         }
-        self.send(id, &format!("kata-set-param {} {value}", param.gtp_name()), Purpose::Setup);
+        self.send(id, command, Purpose::Setup);
         self.fence_last(id);
         true
     }
@@ -2756,6 +3000,14 @@ impl Engines {
         match input {
             EngineInput::Stderr(line) => {
                 push_tail(&mut inst.output_tail, &line);
+                if phase == Phase::Starting {
+                    let shown = without_log_stamp(&line).trim();
+                    if !shown.is_empty() {
+                        inst.tuning |= TUNING_MARKERS.iter().any(|m| shown.contains(m));
+                        inst.startup_line = Some(shown.to_string());
+                        events.push(RuntimeEvent::StartupLine { instance: id });
+                    }
+                }
                 if inst.kind != EngineKind::KataGo {
                     if let Some(raw) = inst.raw_request.as_mut() {
                         if !raw.complete {
@@ -2779,6 +3031,7 @@ impl Engines {
                     Some(c) => format!("exit code {c}"),
                     None => "terminated".to_string(),
                 };
+                inst.exited = Some(code);
                 let failure = inst.failure(message.clone());
                 self.trace(&name, "--", &format!("exited: {message}"));
                 events.push(self.fail(id, failure));
@@ -2957,6 +3210,11 @@ impl Engines {
                         events.push(RuntimeEvent::KataParams { instance: id });
                     }
                 }
+                if let Some(side) = inst.pda_side_writes.remove(&n).filter(|_| ok) {
+                    if inst.pda_side.is_some() {
+                        inst.pda_side = Some(side);
+                    }
+                }
                 let read = inst.param_reads.remove(&n).filter(|_| ok);
                 if let Some((param, value)) = read.zip(text.trim().parse::<f64>().ok().filter(|v| v.is_finite())) {
                     inst.kata_params.set(param, value);
@@ -3114,6 +3372,7 @@ impl Engines {
             komi: 7.5,
             rules: None,
             pda: None,
+            pda_side: None,
             wrn: None,
             leela_options: Vec::new(),
             custom_pda: CustomPdaSettings::default(),
@@ -3140,9 +3399,14 @@ impl Engines {
             inst.lz_visits = sent_visits(&boot.leela_options);
         }
         let katago = inst.kind == EngineKind::KataGo;
-        // `setKataEnginePara`: the auto-loaded PDA, the launch threads, then the auto-loaded WRN.
+        // `setKataEnginePara`: the 激进度 side (this product's), the auto-loaded PDA, the launch
+        // threads, then the auto-loaded WRN.
         let set_param = katago && inst.has("kata-set-param");
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
+        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine) {
+            cmds.push(pda_side_command(side));
+            inst.pda_side = Some(Some(side));
+        }
         if let Some(pda) = boot.pda.filter(|_| set_param && !pda_engine) {
             cmds.push(format!("kata-set-param {} {pda}", KataParam::Pda.gtp_name()));
         }

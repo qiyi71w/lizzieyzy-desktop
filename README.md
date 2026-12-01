@@ -487,7 +487,22 @@ importing the matching LizzieYzy Next settings.
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
   nothing). While an engine starts the status area shows 引擎正在加载中; after a failure it shows
-  引擎未成功加载. As in Java, an engine that ended and was not started again is still the current
+  引擎未成功加载. Engines report no percentage, so a section of the left card just above those
+  lines (in 双引擎模式, a box above the main engine's strip on the left board) shows how long the
+  start has taken, the last line the engine printed on stderr (KataGo's log time stamp removed,
+  credentials masked) and 查看 GTP 控制台, which opens the GTP console window (also with Enter or
+  Space when it has the keyboard focus). When the start will tune for the GPU it adds that a first
+  run tunes and can take several minutes: KataGo OpenCL says so on stderr; a TensorRT KataGo
+  (the packaged one) writes it only to its log, so the section says so when its tuning cache
+  folder (`trtcache` under KataGo's `homeDataDir`) holds no cache yet — a cache made for another
+  GPU or network still counts as one, and that start tunes unannounced. It goes once the engine is
+  ready. After a failure it shows why: the engine's last stderr line when the process ended while
+  starting, else the failure itself (an exit code, a refused start — a thread policy without a
+  recommendation, or a packaged KataGo too new for this macOS, explained as in the failure dialog
+  with both versions — a launch error, a remote or 智子 connection failure, an answer the start
+  could not use), in the interface's language where the program words it and with credentials
+  masked. Its close box hides it; the next failure, also an immediate one with the same reason,
+  shows it again. As in Java, an engine that ended and was not started again is still the current
   engine: 重启当前引擎 starts it again. During an engine game the list's changes are refused with a
   message and the list keeps the saved engines.
 - 自动检测引擎是否存活 (综合设置 > 高级 > 日志与分析刷新, on by default, Java's
@@ -621,6 +636,23 @@ importing the matching LizzieYzy Next settings.
     自动加载) was on before the game, else the engine keeps the last value sent. They
     are disabled while the engine is busy elsewhere (GMA, an unrestored engine, and for 广度
     野狐 AI 直连, whose session owns the 激进度 edits; its 激进度 stays shown while it runs).
+  - 激进度 黑方／白方 (`playoutDoublingAdvantagePla`, this product's; Java leaves it to KataGo, which
+    gives the 激进度 to the side to move, so its bias changes sides with every move): while the
+    toolbar's 激进度 is ticked with a nonzero value, two segments after its `...` choose the side
+    the 激进度 favours whichever side is to move (default 黑方). Choosing the other side sends
+    `kata-set-param playoutDoublingAdvantagePla BLACK|WHITE` at once, without a restart; with a
+    nonzero 激进度 the foreground engine's stored results give way (the 双引擎模式 secondary engine
+    keeps its side and its results). The choice is saved with the other KataGo
+    parameters and every ordinary KataGo gets it first when it starts, so it also decides which
+    side KataGo's own moves favour in a 人机对弈 game. An engine kept running (快速切换引擎, 预加载)
+    that takes the seat again gets the current side before it analyses when it holds another,
+    including after a GTP console write the engine accepted: another side, or an empty value (or
+    none), which returns KataGo to favouring the side to move. The program always sends ordinary
+    KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
+    While the 激进度 is unavailable (GMA, an engine match, another holder) the segments are
+    disabled. In GMA or while another holder has the engine, a side changed in the 引擎参数
+    window is refused with the same notice, saving nothing; during an engine match the window
+    locks the side with its rows (see below).
   - 设置 > 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
     engine: Java's "no engine" hint). The rows start from the values the engine reports (as the
     toolbar shows them when they are the same value). 确定 applies only what was changed since
@@ -628,6 +660,10 @@ importing the matching LizzieYzy Next settings.
     自动加载 is saved, and an unchanged row never overwrites newer engine or saved values;
     自动加载 makes every KataGo that starts get that value before the read-back (the 激进度
     row is skipped for a `KataGoPda` engine); 在工具栏中控制 shows or hides the toolbar group.
+    The 激进度 row also holds the 黑方／白方 choice (shown while the row's 激进度 is nonzero; it follows
+    the toolbar's choice until changed here and is applied by 确定) and a note that dynamic PDA
+    (`dynamicPlayoutDoublingAdvantageCapPerOppLead`) only affects KataGo's own moves in games
+    against it and is set in the engine's configuration file, taking effect after a restart.
     While an engine match holds the parameters both rows are locked, with the line
     “引擎对局中请通过‘对局参数’修改。” under them, and 确定 saves only 自动加载 and 在工具栏中控制.
     Without 自动加载 a starting engine keeps its own configuration values. The eight Java keys of
@@ -663,14 +699,15 @@ importing the matching LizzieYzy Next settings.
   by the LizzieYzy Next import. Other engines never get `lz-setoption`: for an engine that is neither
   KataGo nor Leela Zero / Sai (Sayuri, Pachi, Leela 0.11, unknown engines) the entry shows Java's
   "not Leela or Sai" notice instead of the window, where Java would open it.
-- KataGoPda settings: the `...` button beside the toolbar's PDA controls opens the dedicated
-  dialog. During an engine game (playing or paused) with a `KataGoPda` participant the button
-  stays, whichever engine is in front, and the dialog's commands go to that participant.
+- 激进度's `...` button: with an ordinary KataGo it opens 设置KataGo引擎高级参数 located at the 激进度
+  row (scrolled to, outlined and focused, as function search locates a setting); function search's
+  打开 PDA 选项 presses the same button. With a `KataGoPda` engine in front it opens the dedicated
+  KataGoPda 激进度设置 dialog. The button is hidden while an engine match holds the parameters.
   Choose 不启用PDA, 动态PDA with a nonzero coefficient, or 固定PDA with a value (one of the three,
   as a segmented control).
   确定 saves the choice; 取消 leaves it unchanged. An empty value is saved without sending a
-  command. The dialog can also be used with standard KataGo, but only an engine whose GTP name
-  begins with `KataGoPda` receives `pda`, `dympdacap`, `getpda` or `getdympdacap`.
+  command. Only an engine whose GTP name begins with `KataGoPda` receives `pda`, `dympdacap`,
+  `getpda` or `getdympdacap`.
   自动加载 applies the saved choice after startup read-back and again on the first white move
   of a handicap game. These are the Java implementation's triggers, not every new game. Like
   Java's saved command, the automatic apply of 动态PDA sends only `dympdacap <coefficient>`, so
@@ -752,7 +789,15 @@ importing the matching LizzieYzy Next settings.
   - Kata形势 (显示 > Kata形势显示, the bottom-bar button, `.` with 使用快捷键): KataGo is asked for
     the ownership while it is shown, drawn on the main board, the sub board, both or hidden, in
     the five square styles; 按选点显示评估 shows a hovered candidate's own ownership, 记忆评估显示状态
-    remembers the boards for the next start.
+    remembers the boards for the next start. Turned on, it shows with KataGo's next analysis
+    output: KataGo restarts its search to report ownership, and that ownership is taken even
+    while the stored result has more visits (the candidates stay until the new search passes
+    them). When the analysis is paused or stopped by a limit, KataGo searches the position just
+    until the estimate arrives and stops again; the pause or limit stop stays. The same happens
+    when a hidden estimate is brought onto a board, and until that position's own estimate
+    arrives no other position's is shown in its place. While a quick analysis or another task
+    holds the engine, the estimate comes once it is given back; switching to another engine
+    before it arrives drops that search, and the new engine stays paused.
   - 终局点目 (棋局 menu, `Ctrl+Q`, bottom bar when added): analysis pauses, clicks mark dead
     groups and 不计入 points, the 点目结果 window counts by area or territory (切换规则), 重新计算
     starts over, 确定 writes the result into the game info, and leaving resumes analysis. The
@@ -1701,19 +1746,19 @@ importing the matching LizzieYzy Next settings.
   left out, as the engine's rules caption is; `Shift+D` still opens the details. A saved engine
   game opened again shows no 本局规则 (Java does not read them back either).
   本局规则 choices (an addition: Java's dialog has a single Chinese entry, the 2002 rules): the
-  list starts with the 规则面板's four Chinese rule sets, worded as there with their komi
-  (中国规则 2027; 2027 with a draw going to White; 2027 with a draw going to whoever passed first;
-  中国规则 2002), followed by Java's 中国古棋, 日本／韩国规则, AGA／BGA, 新西兰, Tromp-Taylor, 应氏 and
-  自定义 entries. Picking an entry fills the dialog's 贴目 with the komi of its rule set (7, 7.5, 7
-  and 7.5 for the Chinese ones, 6.5 for 日本／韩国规则, 7.5 for 中国古棋, Tromp-Taylor and 应氏;
-  AGA／BGA and 新西兰 have none and leave it), which can still be edited; in a handicap game the
-  komi is left alone, and opening the dialog or changing the handicap never changes it. The
-  entry is saved when a game starts, so the three Chinese entries with the same KataGo rules
-  (2027, its draw-to-White variant and 2002) reopen as picked; saved rules without a readable
-  entry show as 2002. The engines get KataGo's `chinese` rules for three of them and the button
-  rules (`hasButton`) for the draw-to-first-pass one. The game's rules are named by the rules
-  alone, so in the caption, 本局规则详情, the consent question and the saved record the button rules
-  are 2027·平局先停胜 and the other three are 中国规则, also for a game set up another way.
+  list starts with the 规则面板's three Chinese rule sets, worded as there with their komi
+  (中国规则 2027; 2027 with a draw going to whoever passed first; 中国规则 2002), followed by Java's
+  中国古棋, 日本／韩国规则, AGA／BGA, 新西兰, Tromp-Taylor, 应氏 and 自定义 entries. Picking an entry
+  fills the dialog's 贴目 with the komi of its rule set (7, 7 and 7.5 for the Chinese ones, 6.5
+  for 日本／韩国规则, 7.5 for 中国古棋, Tromp-Taylor and 应氏; AGA／BGA and 新西兰 have none and
+  leave it), which can still be edited; in a handicap game the komi is left alone, and opening
+  the dialog or changing the handicap never changes it. The entry is saved when a game starts,
+  so the two Chinese entries with the same KataGo rules (2027 and 2002) reopen as picked; saved
+  rules without a readable entry show as 2002, and so does a saved 2027 draw-to-White entry
+  (below). The engines get KataGo's `chinese` rules for two of them and the button rules
+  (`hasButton`) for the draw-to-first-pass one. The game's rules are named by the rules alone,
+  so in the caption, 本局规则详情, the consent question and the saved record the button rules are
+  2027·平局先停胜 and the other two are 中国规则, also for a game set up another way.
   分析模式 opening parameters: the dialog's 开局广度 (0–2, `analysisWideRootNoise`) and 开局激进度
   (−3–3, `playoutDoublingAdvantage`) rows hold one value for 引擎 1 and one for 引擎 2 (default 0;
   they follow the engine, not the colour, when colours are exchanged) and are hidden in
@@ -2233,28 +2278,28 @@ importing the matching LizzieYzy Next settings.
   engine cannot confirm it, a dialog asks whether to continue with the engine's current rules
   (no pauses analysis). The rules caption names the rules KataGo reports together with the game
   komi. The core keeps one table of rule sets, each KataGo rules with the komi that belongs to
-  them, in this order: 中国规则 2027 (komi 7), its 平局时白方胜 variant (the same rules, komi 7.5),
-  its 平局时最先放弃着手一方胜 variant (Chinese rules with the button, komi 7), 中国规则 2002 (7.5),
-  日本规则 (6.5), 中国古棋 (7.5), Tromp-Taylor (7.5) and 应氏规则 (7.5). Rule sets with the same
-  rules are told apart by komi; one whose rules are its own is recognised whatever the komi. The
-  caption shows a short name for the three 2027 rule sets (中国规则2027, 2027·平局白胜,
-  2027·平局先停胜) and otherwise the rules' name; it changes with the komi as well as the rules,
-  so Chinese rules with komi 7.5 read 中国规则 and with a komi of no rule set (such as 6.5) still
-  中国规则. Because 平局时白方胜 counts exactly like 中国规则 2002, it is recognised only while it is
-  the chosen rule set (below). The same table gives the komi of an even game under the current
+  them, in this order: 中国规则 2027 (komi 7), its 平局时最先放弃着手一方胜 variant (Chinese rules
+  with the button, komi 7), 中国规则 2002 (7.5), 日本规则 (6.5), 中国古棋 (7.5), Tromp-Taylor (7.5)
+  and 应氏规则 (7.5). Rule sets with the same rules are told apart by komi; one whose rules are its
+  own is recognised whatever the komi. Java's 中国规则 2027·平局时白方胜 is not offered: it is the
+  same rules with komi 7.5 and scores exactly like 中国规则 2002, so settings that hold it (the
+  rule set chosen in the 规则面板, the 引擎对战 本局规则 entry, or a Java `rule-preset` brought
+  over by the Java import) read as 中国规则 2002. The caption shows a short name for the two 2027
+  rule sets (中国规则2027, 2027·平局先停胜) and otherwise the rules' name; it changes with the komi
+  as well as the rules, so Chinese rules with komi 7.5 read 中国规则 and with a komi of no rule set
+  (such as 6.5) still 中国规则. The same table gives the komi of an even game under the current
   rules: the recognised rule set's komi, otherwise the komi new games start with after a handicap
   game (the chosen rule set's, else 7.5), otherwise the current game komi. KataGo's Japanese and
   Korean presets have 未提净死子时允许停一手 off, as KataGo reports them; territory scoring does not
   use that field, so territory rules keep their name (日本规则) whichever way it is set. The same
   comparison names the engine game's 本局规则 and the 野狐 rules.
 - <a id="rules-panel"></a>规则面板 (KataGo规则设置; `Shift+D` without 本局规则 to show, and 引擎规则 in the menu), top down:
-  典型规则, a list of the eight rule sets (each with its komi in brackets) and 自定义, the current
+  典型规则, a list of the seven rule sets (each with its komi in brackets) and 自定义, the current
   one selected; 贴目, a stepper (0.5 steps) starting at the game komi; 启动时自动应用; then
   逐项设置, the seven rules. Picking a rule set fills in its rules and komi and turns 启动时自动应用
   on; 自定义 changes nothing. After any change of the komi or a rule the list selects the rule set
   the rules and komi now are (2027 at komi 7 changed to 7.5 becomes 中国规则 2002; a changed rule
-  matching no rule set becomes 自定义); 平局时白方胜 stays selected as long as it was the one
-  picked. In a handicap game the komi field keeps the game's komi and cannot be changed
+  matching no rule set becomes 自定义). In a handicap game the komi field keeps the game's komi and cannot be changed
   (让子棋：只换规则，贴目不变); picking a rule set there fills in only its rules. `Tab` walks the list,
   the komi, the switch, every rule and the buttons; `Up`/`Down` in the list pick a rule set as a
   click does. 确定 applies it
@@ -2281,8 +2326,21 @@ importing the matching LizzieYzy Next settings.
   here they are this panel's list, applied with 确定 and remembered only with 启动时自动应用 on, and
   a click on the caption does not open a menu. The panel's 贴目 stepper takes the place of Java's
   note that the komi differs from the rules' usual komi.
-- GTP console (`E`) shows the engine traffic and sends commands; its title's close box or `Esc`
-  (from any of its controls) hides it without stopping the engine. Like Java, `komi <v>` sets the
+- GTP console (`E`; also 显示 > 面板, the function search, 跑谱贡献's 完整控制台 and 等待分析's
+  GTP控制台) shows the engine traffic and sends commands. It is a window of its own (system title
+  bar, resizable, owned by the main window, so it minimizes with it and closes with the program)
+  that can be moved off the main window and onto another screen. Its close box, `Esc` (from any
+  of its controls) or the same entries again hide it, keeping its text, without stopping the
+  engine. It opens again where it was and at the size it had, also after a restart, and a console
+  shown when the program closed opens again at the next start (重置界面位置 forgets both). A
+  console closed maximized opens maximized, and un-maximizing returns it to where it was last
+  moved or resized. On Windows with screens at different scaling it opens on the screen it was
+  on, at the same position and content size in that screen's pixels. The first opening places
+  it inside the main window's bottom right corner; saved bounds that no longer lie on any screen
+  go there too, keeping their size where the screen has room for it (otherwise cut to the
+  screen). While a modal dialog is open in the main window, commands typed
+  in the console are not sent; while 闪电分析's progress window disables the workbench, the
+  console stays usable. Like Java, `komi <v>` sets the
   game komi and `undo` steps back in the record; other commands that would change the engine's
   board (`play`, `clear_board`, `place_free_handicap`, …) are refused because the record owns the
   position. 完整日志 with the 引擎/GTP scope writes the GTP traffic to `logs/engine-trace.log`. With 控制台隐藏时仍记录
@@ -2807,8 +2865,8 @@ Two additions that are not part of the newer release's changes:
 - Engine games show the game's own rules in the rules caption and in 本局规则详情. Java has had
   them since the reference commit (Java `MatchRulesDetailsDialog`) and the newer release left them
   as they were; this client adds them. See [引擎对战](#engine-games).
-- An engine game's 本局规则 choices start with the 规则面板's four Chinese rule sets (2027, its two
-  draw variants, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
+- An engine game's 本局规则 choices start with the 规则面板's three Chinese rule sets (2027, its
+  draw-to-first-pass variant, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
   See [引擎对战](#engine-games).
 
 The main window's status line, side to move and win-rate bar names differ from

@@ -3375,8 +3375,9 @@ export function dualStripHeight(g: CanvasRenderingContext2D): number {
  *  board's right edge). The font is the panels' Body size (Java's 18 px box reached over the
  *  players' names under a board that fills the panel's height); it shrinks to at most 10 to fit
  *  that width, then the text is cut with "..."; the box is a small rounded patch of the card
- *  ground, the text primary and centred. Returns the text as drawn and its width (0: nothing). */
-export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: number, y: number, right: number): { text: string; width: number } {
+ *  ground, the text primary and centred. Returns the text as drawn, its width (0: nothing) and the
+ *  box's top. */
+export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: number, y: number, right: number): { text: string; width: number; top: number } {
   const maxWidth = Math.max(1, right - x - 4);
   // fitStatusFont over createStatusFont (LizzieFrame.java:8405-8448): the theme's font-name first.
   const family = panelFont("info");
@@ -3394,7 +3395,7 @@ export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: num
   }
   const shown = elide(g, text, maxWidth);
   const stringWidth = measure(shown);
-  if (stringWidth <= 0) return { text: "", width: 0 };
+  if (stringWidth <= 0) return { text: "", width: 0, top: y + DUAL_STRIP_GAP };
   const { ascent, descent } = javaMetrics(g);
   const fontHeight = ascent + descent;
   const width = Math.min(maxWidth, Math.max(stringWidth, 1));
@@ -3409,7 +3410,7 @@ export function paintDualStrip(g: CanvasRenderingContext2D, text: string, x: num
   g.textAlign = "left";
   g.textBaseline = "alphabetic";
   g.fillText(shown, x + (width - stringWidth) / 2, top + i((height - fontHeight) / 2) + ascent);
-  return { text: shown, width: stringWidth };
+  return { text: shown, width: stringWidth, top };
 }
 
 /** One drawing of VariationTree.drawTree (scroll pane) or VariationTreeBig.drawTree (whole tree

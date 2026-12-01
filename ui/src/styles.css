@@ -405,6 +405,86 @@ body {
   box-shadow: var(--ws-board-shadow);
 }
 
+/* What 引擎正在加载中 / 引擎未成功加载 have no room for (engine/loading.ts). In the left column it
+   is one more section of the card, directly above the status lines: the card's own opaque
+   ground (it covers the pane above), a hairline over it like the card's other seams, the panes'
+   14 px inset, and the status lines' Label rows in --ds-text-3. In 双引擎模式 it stands over the
+   left board above the main engine's strip, in that strip's ground and corner. Its bottom edge is
+   the given y. */
+#engineLoading {
+  z-index: 2;
+  box-sizing: border-box;
+  padding: 7px 14px 6px;
+  border-top: 1px solid var(--ws-panel-line);
+  background-color: var(--ws-panel-solid);
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+  transform: translateY(-100%);
+}
+#engineLoading[data-place="board"] {
+  padding: 6px 10px 7px;
+  border-top: 0;
+  border-radius: var(--ds-radius-s);
+}
+#engineLoading:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.engine-loading-title {
+  color: var(--ds-text);
+  font-size: var(--ds-size);
+  font-weight: 600;
+}
+.engine-loading-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.engine-loading-elapsed {
+  color: var(--ds-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#engineLoading .ds-link {
+  flex: none;
+  font-size: inherit;
+  text-align: start;
+}
+.engine-loading-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+.engine-loading-tuning {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: var(--ds-radius-s);
+  background-color: var(--ds-warning-soft);
+  color: var(--ds-warning-text);
+}
+.engine-loading-reason {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-2);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  user-select: text;
+}
+#engineLoading .modal-close {
+  align-self: start;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: -1px -6px 0 0;
+}
+
 /* Comment and problem-move pane: a section of its card, on the card's own comment layer
    (`--ws-comment-ground`, none except under Java 经典). The appearance module sets
    --comment-background, --comment-color, --comment-font-size and --theme-accent-underline when
