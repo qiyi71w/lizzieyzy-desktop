@@ -342,6 +342,14 @@
   --ws-scroll-thumb: rgba(230, 230, 250, 0.5);
 }
 
+/* 石墨 only: the 棋谱 tables' result text and mark on a selected row, a lighter red of Java's loss
+   hue that keeps 4.5:1 on the selection ground (--ds-accent-soft, #254c45), where #ff5a52 does
+   not. Every other loss colour, and every other theme, stays --ws-loss (foxkifu.css). */
+:root[data-skin="graphite"],
+:root[data-skin="graphite"] [data-theme="dark"] {
+  --ws-loss-selected: #ff9e99;
+}
+
 /* Java 经典 on light ground: the program's light windows (鹰眼, 棋力评估, 独立选点列表) and the
    candidate list, which is Java's white table (ColorTableCellRenderer, LizzieFrame.java:14951-15105,
    in AppleStyleSupport classic) inside the dark workbench. Cool neutral hairlines and chart lines
