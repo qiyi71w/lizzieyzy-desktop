@@ -1,7 +1,8 @@
 // Import of LizzieYzy Next (Java) settings: choose the Java settings folder, preview what is taken
-// over, left out or not usable, confirm credentials and replacements, then read the report.
-// Java has no counterpart; each step is grouped rows (engine/controls.ts) with the tables and
-// lists as full-width content, and a footer: 预览 or 导入 with 取消, then 关闭 under the report.
+// over and what needs attention, confirm credentials and replacements, then read the report.
+// Java has no counterpart; each step is grouped rows (engine/controls.ts) with the engine table as
+// full-width content, and a footer: 预览 or 导入 with 取消, then 关闭 under the report. What
+// happened to each Java setting is not listed here but written to the log by the core.
 // The preview's and the report's content (previewParts, reportParts) are also the guide's 导入设置
 // step (onboarding/importStep.ts). The core reads and writes; this dialog only holds the user's
 // choices until "导入".
@@ -12,6 +13,7 @@ import type {
   ImportFailure,
   ImportItemView,
   ImportPreviewView,
+  ImportReason,
   ImportReportView,
   ImportSlotView,
   ImportStatus,
@@ -21,6 +23,8 @@ import { formPanel, message } from "./dialogs";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { customPdaTitle } from "./engine/customPda";
+import { tagged } from "./setup/card";
+import "./setup/setup.css";
 import "./javaImport.css";
 
 let opened = false;
@@ -70,8 +74,8 @@ function wideRow(host: HTMLElement, title: string, wide: HTMLElement, ...control
 }
 
 /** A switch row for a choice the import makes only when asked, keyed `key`. */
-function choice(host: HTMLElement, label: string, key: string): HTMLInputElement {
-  const box = switchRow(host, label, "", false).input;
+function choice(host: HTMLElement, label: string, key: string, sub = ""): HTMLInputElement {
+  const box = switchRow(host, label, sub, false).input;
   box.dataset.key = key;
   return box;
 }
@@ -211,48 +215,59 @@ export function targetLabel(target: ImportTarget): string {
   return java ? java() : product(`target${target}`);
 }
 
-function itemLine(i: ImportItemView): string {
-  const parts = [i.key];
-  if (i.target) parts.push(`→ ${targetLabel(i.target)}`);
-  if (i.value !== null && !i.credential) parts.push(`= ${i.value.replaceAll("\n", ", ")}`);
-  if (i.reason) parts.push(`（${product(`reason${i.reason}`)}）`);
-  if (i.detail) parts.push(i.detail);
-  return parts.join(" ");
+/** The settings with `reason`, by what they would set (none last). */
+function byTarget(items: ImportItemView[], reason: ImportReason): Map<ImportTarget | null, ImportItemView[]> {
+  const groups = new Map<ImportTarget | null, ImportItemView[]>();
+  for (const i of items) if (i.reason === reason) groups.set(i.target, [...(groups.get(i.target) ?? []), i]);
+  return groups;
 }
 
-function itemLists(host: HTMLElement, items: ImportItemView[], report: boolean): void {
-  for (const status of ["Imported", "Incompatible", "NotMigrated"] as const) {
-    const list = items.filter((i) => i.status === status);
-    if (!list.length) continue;
-    const details = document.createElement("details");
-    details.dataset.key = `import-list-${status}`;
-    details.open = status === "Incompatible";
-    details.append(text("summary", `${product(report && status === "Imported" ? "importListImported" : `importList${status}`)} (${list.length})`));
-    const ul = document.createElement("ul");
-    for (const i of list) ul.append(text("li", itemLine(i), i.credential ? "credential" : ""));
-    details.append(ul);
-    host.append(details);
+/** 需要留意: what the import leaves out that the user may need to know or do something about, a
+ *  row each with its outcome tagged at the row's end. Settings Java no longer uses, its own
+ *  bookkeeping, its window positions and what the user chose not to bring are not shown; every
+ *  setting's own result goes to the log. Before the import (`report` false) the credential
+ *  switches ask about the credentials; after it, those not copied are named. */
+function attention(host: HTMLElement, items: ImportItemView[], engines: ImportEngineView[], slots: ImportSlotView[], report: boolean): void {
+  const leftOut = product(report ? "attnLeftOut" : "attnLeaveOut");
+  const label = (target: ImportTarget | null) => target ? targetLabel(target) : product("attnOtherTitle");
+  const notes: [string, string, string][] = [];
+  for (const e of engines) {
+    if (e.status !== "Imported") notes.push([product("attnEngine", e.name), product(e.reason ? `reason${e.reason}` : `status${e.status}`), leftOut]);
   }
+  if (report) {
+    // A default or last engine left out with its engine (named in `detail`) has the engine's row.
+    const notCopied = items.filter((i) => !i.detail);
+    for (const target of byTarget(notCopied, "CredentialNotConfirmed").keys()) notes.push([label(target), product("attnNotCopied"), product("attnNotCopiedTag")]);
+    for (const target of byTarget(items, "SessionOnly").keys()) notes.push([label(target), product("reasonSessionOnly"), product("attnSessionTag")]);
+  }
+  for (const [target, list] of byTarget(items, "Unreadable")) {
+    notes.push([label(target), product("attnUnreadable", list.map((i) => i.detail ?? i.key).join(product("obWordSep"))), leftOut]);
+  }
+  for (const [target, list] of byTarget(items, "InvalidValue")) notes.push([label(target), product("attnInvalid", list.length), leftOut]);
+  // Credentials with a target come over only through that target's own credential choice.
+  const secrets = items.filter((i) => i.reason === "Credential" && !i.target).length;
+  if (secrets) notes.push([product("attnSecretsTitle"), product("attnSecrets", secrets), leftOut]);
+  const unknown = items.filter((i) => i.reason === "NotYetAvailable").length;
+  if (unknown) notes.push([product("attnOtherTitle"), product("attnOther", unknown), leftOut]);
+  const unreadableGames = slots.filter((s) => s.status === "Incompatible").length;
+  if (unreadableGames) notes.push([product("attnGamesTitle"), product("attnGames", unreadableGames), leftOut]);
+  if (!notes.length) return;
+  groupTitle(host, product("importAttention"));
+  for (const [title, sub, tag] of notes) row(host, title, sub, tagged(text("span", tag), "missing"));
 }
 
-/** A Java 存档与读档 slot: which one, its name, time and move, and what happens to it. */
-function slotLine(s: ImportSlotView): string {
-  const parts = [s.key, s.name || (s.auto ? t("LizzieFrame.saveAndLoad.exitRecord") : ""), s.time, product("importMoveNumber", s.move_number), product(`status${s.status}`)];
-  if (s.reason) parts.push(`（${product(`reason${s.reason}`)}）`);
-  if (s.detail) parts.push(s.detail);
-  return parts.filter((p) => p !== "").join(" ");
+/** What the 存档与读档 choice brings: the one game by its name and when it was saved, or how
+ *  many and when the latest was. */
+function gamesLine(slots: ImportSlotView[]): string {
+  const games = slots.filter((s) => s.status === "Imported");
+  if (games.length !== 1) return product("importGames", games.length, games.map((s) => s.time).sort().at(-1) ?? "");
+  const [s] = games;
+  return product("importGameOne", s.name || (s.auto ? t("LizzieFrame.saveAndLoad.exitRecord") : product("importGameUnnamed")), s.time);
 }
 
-function slotList(host: HTMLElement, slots: ImportSlotView[]): void {
-  if (!slots.length) return;
-  const details = document.createElement("details");
-  details.dataset.key = "import-list-recovery";
-  details.open = true;
-  details.append(text("summary", `${product("importListRecovery")} (${slots.length})`));
-  const ul = document.createElement("ul");
-  for (const s of slots) ul.append(text("li", slotLine(s)));
-  details.append(ul);
-  host.append(details);
+/** Where every setting's own result is written (帮助 > 诊断与日志). */
+function logNote(host: HTMLElement, report: boolean): void {
+  host.append(text("p", product(report ? "importLogged" : "importWillLog", `${t("Menu.help")} > ${t("Menu.diagnosticsAndLogs")}`), "ds-note"));
 }
 
 function problemText(p: EngineProblem): string {
@@ -264,10 +279,11 @@ function problemText(p: EngineProblem): string {
   }
 }
 
-/** The engine table; with `choose`, rows with credentials get the "复制凭据" box. */
-function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map<number, HTMLInputElement> | null): void {
+/** The engine table under its group title (none inside the guide's folded 引擎明细); with
+ *  `choose`, rows with credentials get the "复制凭据" box. */
+function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map<number, HTMLInputElement> | null, titled = true): void {
   if (!engines.length) return;
-  groupTitle(host, product("importEngines"));
+  if (titled) groupTitle(host, product("importEngines"));
   const wrap = document.createElement("div");
   wrap.className = "engine-table-wrap java-import-engines";
   const table = document.createElement("table");
@@ -298,27 +314,28 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map
   host.append(wrap);
 }
 
-/** A preview's content, added to `host`: its counts, the engines with their credential choices,
- *  the other credentials, the program folder, the replacements to confirm, the item and slot lists.
- *  `reshow` takes the preview again with another program folder. `changed` runs when whether it can
- *  be imported changes; `ready()` says whether it can (a replacement not yet confirmed holds it);
- *  `apply()` imports it with the choices made and resolves to the report, or null when refused or
- *  failed (`run` says why). `guide` (初始化设置's 导入设置, after its own summary of what comes over)
- *  asks its questions first, under 需要确认, as switch rows (a credential engine's each its own),
- *  then folds the counts, the engine table and the lists into one closed 逐项明细. */
+/** A preview's content, added to `host`: how much comes over, the engines with their credential
+ *  choices, the other credentials, the program folder, the replacements to confirm, the saved
+ *  games and what needs attention. `reshow` takes the preview again with another program folder.
+ *  `changed` runs when whether it can be imported changes; `ready()` says whether it can (a
+ *  replacement not yet confirmed holds it); `apply()` imports it with the choices made and
+ *  resolves to the report, or null when refused or failed (`run` says why). `guide` (初始化设置's
+ *  导入设置, after its own summary of what comes over) puts 需要留意 first, asks its questions
+ *  under 需要确认 as switch rows (a credential engine's each its own), then folds the engine table
+ *  into a closed 引擎明细 (open when an engine has a problem). */
 export interface PreviewParts {
   ready: () => boolean;
   apply: () => Promise<ImportReportView | null>;
 }
 export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView) => void, changed: () => void, guide = false): PreviewParts {
+  /** The guide folds the engine table away: its 将导入 already names the engines. */
   const details = guide ? document.createElement("details") : null;
-  /** Where the counts, the engine table and the lists go. */
-  const lists = details ?? host;
   const credentialEngines = p.engines.filter((e) => e.credential && e.status === "Imported");
   const programNeeded = p.engines.some((e) => e.problems.some((x) => x.type === "ProgramNotFound" || x.type === "FileNotFound")) || !!p.program_dir;
   const recoverable = p.recovery.some((s) => s.status === "Imported");
   const asks = credentialEngines.length > 0 || !!p.commentary_credential || !!p.analysis_ssh_credential || !!p.cloud_credentials?.token || !!p.cloud_credentials?.password
     || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded;
+  if (guide) attention(host, p.items, p.engines, p.recovery, false);
   if (guide && asks) groupTitle(host, product("obImportConfirm"));
   const credentials = new Map<number, HTMLInputElement>();
   if (guide) {
@@ -328,9 +345,11 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
       credentials.set(e.index, box);
     }
   }
-  lists.append(text("p", product("importSource", p.config_file)));
-  lists.append(text("p", product("importCounts", count(p.items, "Imported"), count(p.items, "Incompatible"), count(p.items, "NotMigrated")), "java-import-counts"));
-  engineTable(lists, p.engines, guide ? null : credentials);
+  if (!guide) {
+    host.append(text("p", product("importSource", p.config_file)));
+    host.append(text("p", product("importWillCount", count(p.items, "Imported")), "java-import-counts"));
+  }
+  engineTable(details ?? host, p.engines, guide ? null : credentials, !details);
   // The credentials Java remembered: each comes over only when its switch is on.
   const choices = guide ? host : document.createElement("div");
   if (!guide) {
@@ -381,16 +400,15 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     replace.dataset.key = "import-replace";
     replace.addEventListener("change", changed);
   }
-  itemLists(lists, p.items, false);
-  slotList(lists, p.recovery);
   // The Java slots come over only when chosen explicitly.
-  const recovery = recoverable ? choice(host, product("javaImportRecovery"), "import-recovery") : null;
+  const recovery = recoverable ? choice(host, product("javaImportRecovery"), "import-recovery", gamesLine(p.recovery)) : null;
   if (details) {
-    host.append(text("p", product("obImportFullList"), "ds-note"));
     details.dataset.key = "import-details";
-    details.prepend(text("summary", product("obImportDetails")));
+    details.open = p.engines.some((e) => e.problems.length > 0);
+    details.prepend(text("summary", product("obImportEngineDetails", p.engines.length)));
     host.append(details);
-  }
+  } else attention(host, p.items, p.engines, p.recovery, false);
+  logNote(host, false);
   return {
     ready: () => !replace || replace.checked,
     apply: async () => {
@@ -429,17 +447,19 @@ function showPreview(body: HTMLElement, p: ImportPreviewView, close: () => Promi
   footer(body, { start: [back], primary: apply, cancel: button(product("cancel"), close) });
 }
 
-/** A report's content, added to `host`: what was imported, the engines, what to fix later and
- *  whether a restart is needed, the item and slot lists. */
+/** A report's content, added to `host`: how much was imported, what needs the user's attention,
+ *  the engines, what to fix later and whether a restart is needed. */
 export function reportParts(host: HTMLElement, r: ImportReportView): void {
   host.append(text("p", product("importDone"), "java-import-section"));
   host.append(text("p", product("importSource", r.config_file)));
-  host.append(text("p", product("importReportCounts", count(r.items, "Imported"), count(r.items, "Incompatible"), count(r.items, "NotMigrated")), "java-import-counts"));
+  host.append(text("p", product("importDoneCount", count(r.items, "Imported")), "java-import-counts"));
+  const games = r.recovery.filter((s) => s.status === "Imported").length;
+  if (games) host.append(text("p", product("importDoneGames", games)));
+  attention(host, r.items, r.engines, r.recovery, true);
   engineTable(host, r.engines, null);
   if (r.engines.some((e) => e.problems.length)) host.append(text("p", product("importFixLater", t("Menu.engineSettings"))));
   if (r.restart_required) host.append(text("p", t("Lizzie.hint.restart"), "java-import-restart"));
-  itemLists(host, r.items, true);
-  slotList(host, r.recovery);
+  logNote(host, true);
 }
 
 /** Step 3: what was imported. */

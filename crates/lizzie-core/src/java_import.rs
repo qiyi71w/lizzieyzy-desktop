@@ -1707,7 +1707,19 @@ const JAVA_UNUSED: &[&str] = &[
     // 显示拓展/隐藏详细工具栏按钮; not carried over by approved decision (this product leaves out
     // the 详细工具栏).
     "ui.show-detailed-toolbar-menu",
+    // Written by earlier Java versions and no longer read by the fixed one, which keeps them in
+    // config.txt: the Zen 形势判断 (removed in 04a3cc38, replaced by KataGo's), the auto setup's
+    // weight name (6846db3a, read from the weight file's header since) and 搜索线程数's text
+    // (d25e1835, kept per saved engine since).
+    "ui.estimate-area", "ui.estimate-command", "ui.estimate-threshold", "ui.load-estimate-engine",
+    "ui.use-estimate-command", "ui.use-zen-estimate", "leelaz.estimate-engine-ssh-info",
+    "ui.katago-auto-setup-weight-name", "ui.txt-kata-engine-threads",
 ];
+
+/// The 搜索线程数 switches Java reads only to give a saved engine its thread policy once
+/// (`EngineThreadPolicy.migrateLegacyEntries`); after `ui.engine-thread-policy-migrated` it never
+/// reads them again.
+const JAVA_THREAD_POLICY_LEGACY: &[&str] = &["ui.autoload-kata-engine-threads", "ui.chk-kata-engine-threads"];
 
 /// Java's own bookkeeping, not settings: one-time migration markers, first-start and machine
 /// markers, windows left open, and the paths its KataGo auto setup remembers (this product keeps
@@ -2164,6 +2176,7 @@ impl Reader<'_> {
         // `Utils.getEngineData`: the older engine lists are read only without
         // `engine-settings-list` (then they are the engines, see `engines`).
         let listed = leelaz.contains_key("engine-settings-list");
+        let threads_migrated = ui.get("engine-thread-policy-migrated").and_then(as_bool).unwrap_or(false);
         for (section, value) in root {
             match value.as_object() {
                 Some(map) => {
@@ -2172,7 +2185,8 @@ impl Reader<'_> {
                             continue;
                         }
                         let name = format!("{section}.{key}");
-                        if listed && section == "leelaz" && LEGACY_ENGINE_KEYS.contains(&key.as_str()) {
+                        if (listed && section == "leelaz" && LEGACY_ENGINE_KEYS.contains(&key.as_str()))
+                            || (threads_migrated && JAVA_THREAD_POLICY_LEGACY.contains(&name.as_str())) {
                             self.obsolete(name);
                         } else {
                             self.leftover(name, v);
@@ -3952,7 +3966,9 @@ impl Mapped {
     /// Settings of this product the import with the credentials in `copy_credentials` would
     /// change, once this product has settings of its own (`has_settings`; on first use there is
     /// nothing to protect). Any of them may have been chosen, even at its default value. An
-    /// empty engine list and a missing last folder hold no choice.
+    /// empty engine list and a missing last folder hold no choice. The workbench state (folders,
+    /// panels, 自动落子, engine match) outlives the settings file, so on first use it is protected
+    /// only where it holds a choice: stored, or changed from its default.
     pub fn replaces(&self, config: &Config, persisted: &Persisted, has_settings: bool, copy_credentials: &[u32]) -> Vec<ImportTarget> {
         let mut out = Vec::new();
         if let Some(folder) = &self.last_folder {
@@ -3965,30 +3981,34 @@ impl Mapped {
                 out.push(ImportTarget::LastImageFolder);
             }
         }
+        let defaults = Persisted::default();
+        let chosen = |changed: bool| has_settings || changed;
         // The Java panel sizes also take the place of the 排列.
         if let Ok(current) = serde_json::to_value(persisted.panel_sizes) {
-            if self.panel_sizes.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value))
+            if (chosen(persisted.panel_sizes != defaults.panel_sizes)
+                && self.panel_sizes.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)))
                 || (!self.panel_sizes.is_empty() && persisted.panel_arrangement.is_some()) {
                 out.push(ImportTarget::PanelSizes);
             }
         }
-        if self.bottom_toolbar.is_some_and(|v| v != persisted.bottom_toolbar) {
+        if chosen(persisted.bottom_toolbar != defaults.bottom_toolbar) && self.bottom_toolbar.is_some_and(|v| v != persisted.bottom_toolbar) {
             out.push(ImportTarget::BottomToolbar);
         }
         if let Ok(current) = serde_json::to_value(persisted.autoplay) {
-            if self.autoplay.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)) {
+            if chosen(persisted.autoplay != defaults.autoplay) && self.autoplay.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)) {
                 out.push(ImportTarget::AutoPlay);
             }
         }
-        if self.custom_layouts.iter().enumerate().any(|(i, layout)| layout.is_some() && layout != &config.custom_layouts[i])
-            || self.independent_main_board.is_some_and(|v| Some(v) != persisted.independent_main_board)
-            || self.independent_sub_board.is_some_and(|v| Some(v) != persisted.independent_sub_board) {
+        if self.custom_layouts.iter().enumerate().any(|(i, layout)| layout.is_some() && chosen(config.custom_layouts[i].is_some()) && layout != &config.custom_layouts[i])
+            || self.independent_main_board.is_some_and(|v| chosen(persisted.independent_main_board.is_some()) && Some(v) != persisted.independent_main_board)
+            || self.independent_sub_board.is_some_and(|v| chosen(persisted.independent_sub_board.is_some()) && Some(v) != persisted.independent_sub_board) {
             out.push(ImportTarget::WorkbenchPanels);
         }
         let matches = serde_json::to_value(&config.matches).expect("settings serialize");
         let toolbar = serde_json::to_value(&persisted.matches).expect("settings serialize");
-        if self.match_values(copy_credentials).any(|v|v.current(&matches).is_none_or(|c|c!=v.value))
-            || self.match_toolbar.iter().any(|v|v.current(&toolbar).is_none_or(|c|c!=v.value)) {
+        if chosen(config.matches != crate::settings::MatchSettings::default() || persisted.matches != defaults.matches)
+            && (self.match_values(copy_credentials).any(|v|v.current(&matches).is_none_or(|c|c!=v.value))
+                || self.match_toolbar.iter().any(|v|v.current(&toolbar).is_none_or(|c|c!=v.value))) {
             out.push(ImportTarget::EngineMatch);
         }
         if !has_settings {

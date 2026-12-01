@@ -300,6 +300,30 @@ impl Workbench {
                 candidate.slots.len(),
             ),
         );
+        // The report shows only what needs the user's attention; what happened to each Java
+        // setting, engine and saved game is written here (帮助 > 诊断与日志).
+        for i in &items {
+            let mut line = format!("java import item {}: {:?}", i.key, i.status);
+            if let Some(target) = i.target { line += &format!(", target {target:?}"); }
+            if let Some(reason) = i.reason { line += &format!(", reason {reason:?}"); }
+            if let Some(value) = &i.value { line += &format!(", value {value}"); }
+            if let Some(detail) = &i.detail { line += &format!(", detail {detail}"); }
+            self.log(false, line);
+        }
+        for e in &engines {
+            let mut line = format!("java import engine {} {}: {:?}", e.index + 1, e.name, e.status);
+            if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
+            if !e.problems.is_empty() { line += &format!(", problems {:?}", e.problems); }
+            if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
+            if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
+            self.log(false, line);
+        }
+        for s in &recovery {
+            let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);
+            if let Some(reason) = s.reason { line += &format!(", reason {reason:?}"); }
+            if let Some(detail) = &s.detail { line += &format!(", detail {detail}"); }
+            self.log(false, line);
+        }
         Ok(Ok(ImportReportView {
             config_file: candidate.config_file.to_string_lossy().into_owned(),
             items,

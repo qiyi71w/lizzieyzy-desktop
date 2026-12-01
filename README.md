@@ -1044,9 +1044,9 @@ importing the matching LizzieYzy Next settings.
   no settings yet, and goes on at the step reached after a restart or a crash until it is finished.
   Steps: 开始 (the language, and whether the settings come from LizzieYzy Next or start fresh),
   导入设置 (the LizzieYzy Next import below, shown only when importing: what comes over by kind
-  with a short summary, then the questions to answer — each engine with a password or key, the
-  other remembered credentials, the program folder, replacements — with the counts, engines and
-  item lists folded under 逐项明细; the report after the import is the Help dialog's), 引擎 (the
+  with a short summary, 需要留意, then the questions to answer — each engine with a password or
+  key, the other remembered credentials, the program folder, replacements, the saved games — with
+  the engine table folded under 引擎明细; the report after the import is the Help dialog's), 引擎 (the
   engines there are, the default one being the one marked, else the first, as the engine starts
   it; each tagged as starting correctly, failed to start or not checked, the last for one this
   session never started — remote engines are not started to find out — and the commands shown
@@ -2494,9 +2494,14 @@ importing the matching LizzieYzy Next settings.
 - Importing LizzieYzy Next settings: the guide's 导入设置 step at the first start (no settings of
   this client yet) and Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
-  `LizzieYzyNext` folders are suggested when they exist). A preview lists every Java setting as
-  imported, not usable here (invalid values; Java window positions) or left out (features not in
-  this client yet, accounts and credentials), with the engine list. Imported: record settings
+  `LizzieYzyNext` folders are suggested when they exist). The preview shows how many settings come
+  over and the engine list, and under 需要留意 only what may need the user: Java files that cannot
+  be read, invalid values, engines left out, settings this client does not support yet, saved
+  games that cannot be read and, after the import, credentials that were not copied. Java window
+  positions, settings Java no longer uses (including keys earlier Java versions left in
+  `config.txt`, such as the Zen 形势判断's), Java's own bookkeeping and what was not chosen are
+  not listed; what happened to each Java setting, engine and saved game is written to `app.log`
+  (Help > 诊断与日志 > 打开日志文件夹). Imported: record settings
   (load komi, go to last move, replace prompt), language, stone sounds, 棋盘同步工具选项,
   同步时不播放落子声 and the 不再提示 of the 自建算力 pondering notice, the editing settings
   (double click, drag, right-click menu or back, new-board prompt, markup tools, 其他 board
@@ -2580,7 +2585,10 @@ importing the matching LizzieYzy Next settings.
   The 快速启动 switch and program list migrate too; a list whose commands carry credentials
   comes over only after ticking its own box, and importing never starts a program.
   Once this client has its own settings, every setting the import would change is
-  listed and replaced only after confirming. Importing writes this client's `config.json` and
+  listed and replaced only after confirming. Before that (the first-use guide), only workbench
+  state already chosen here needs confirming: a remembered folder, a panel arrangement, or panel
+  sizes, 自动落子, toolbar, layout slots, independent boards and engine-match settings changed from
+  their defaults. Importing writes this client's `config.json` and
   `persist.json` together (a failed write leaves both unchanged; an existing settings file that
   cannot be read is not replaced), restarts the engines with the imported choice, and shows the
   report; the language applies after a restart. Java's files are never written, so both programs

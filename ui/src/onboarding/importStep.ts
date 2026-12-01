@@ -1,9 +1,9 @@
 // 导入设置: the LizzieYzy Next import of Help > 从 LizzieYzy Next 导入设置 inside the guide. The
 // folder found (or chosen with 更改…) is previewed at once (mockup 03): 将导入, what comes over by
-// kind with a short summary each, then the import dialog's own questions and content in its guide
-// form (javaImport.ts previewParts: credentials, program folder, replacements under 需要确认, the
-// counts, engines and item lists folded away); 导入 applies it and the report (reportParts, as the
-// dialog shows it) takes the page, the main button turning into 下一步.
+// kind with a short summary each, then the import dialog's own content in its guide form
+// (javaImport.ts previewParts: 需要留意, then credentials, program folder, replacements and saved
+// games under 需要确认, the engine table folded under 引擎明细); 导入 applies it and the report
+// (reportParts, as the dialog shows it) takes the page, the main button turning into 下一步.
 import { run, state } from "../app";
 import type { ImportPreviewView, ImportTarget } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";

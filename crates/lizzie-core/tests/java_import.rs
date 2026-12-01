@@ -1299,6 +1299,52 @@ fn java_keys_without_a_setting_say_why() {
 }
 
 #[test]
+fn keys_earlier_java_versions_wrote_are_no_longer_used() {
+    // Java removed the Zen 形势判断 (04a3cc38), the auto setup's weight name (6846db3a) and
+    // 搜索线程数's text (d25e1835) but keeps their keys in config.txt; it reads the thread
+    // switches only to migrate them once (EngineThreadPolicy.migrateLegacyEntries).
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let removed = ["use-zen-estimate", "estimate-command", "load-estimate-engine", "estimate-area", "katago-auto-setup-weight-name", "txt-kata-engine-threads"];
+    let mut ui: serde_json::Map<String, serde_json::Value> = removed.iter().map(|k| (k.to_string(), json!("x"))).collect();
+    ui.insert("autoload-kata-engine-threads".into(), json!(true));
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    for migrated in [false, true] {
+        ui.insert("engine-thread-policy-migrated".into(), json!(migrated));
+        std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+        let p = preview(&mut wb, &java);
+        let reason = |key: &str| item(&p.items, key).reason;
+        for key in removed {
+            assert_eq!(reason(&format!("ui.{key}")), Some(ImportReason::Obsolete), "{key}");
+        }
+        let threads = if migrated { ImportReason::Obsolete } else { ImportReason::NotYetAvailable };
+        assert_eq!(reason("ui.autoload-kata-engine-threads"), Some(threads), "migrated {migrated}");
+    }
+}
+
+#[test]
+fn the_import_writes_what_happened_to_each_setting_to_the_log() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = preview(&mut wb, &java);
+    wb.take_logs();
+    let report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
+    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    for i in &report.items {
+        let line = format!("java import item {}: {:?}", i.key, i.status);
+        assert!(logs.iter().any(|l| l.starts_with(&line)), "{line}");
+    }
+    for e in &report.engines {
+        assert!(logs.iter().any(|l| l.starts_with(&format!("java import engine {} {}:", e.index + 1, e.name))), "{}", e.name);
+    }
+    for secret in SECRETS {
+        assert!(logs.iter().all(|l| !l.contains(secret)), "{secret} logged");
+    }
+}
+
+#[test]
 fn unreadable_java_files_are_diagnosed_without_changing_anything() {
     let tmp = tempfile::tempdir().unwrap();
     let empty = tmp.path().join("empty");
@@ -1387,6 +1433,36 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     // 开始使用, 跳过 or the close box end it: the next start opens no guide.
     assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
     assert_eq!(workbench(&product, Recorder::default()).view(false).settings.onboarding, Onboarding::Completed);
+}
+
+/// A first-use import finds this product's workbench state still at its defaults: nothing the user
+/// arranged, so the Java panel sizes, 自动落子, custom layouts and engine match come over without
+/// a replacement to confirm.
+#[test]
+fn a_first_use_import_replaces_no_workbench_state_still_at_its_defaults() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let layout = json!({ "show-subboard": true, "show-winrate-graph": true, "show-comment": true, "show-list-pane": true, "board-position-proportion": 4 });
+    let ui = json!({ "custom-layout-1": layout, "engine-pk-black-name": "First", "engine-pk-white-name": "Second" });
+    std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+    let mut toolbar = vec![json!(-1); 51];
+    for (index, value) in [1, 1, 1, 6, 1, 300, 1, 100].into_iter().enumerate() {
+        toolbar[9 + index] = json!(value);
+    }
+    let persist = json!({ "ui-persist": { "board-postion-propotion": 2, "toolbar-parameter": toolbar } });
+    std::fs::write(java.join("persist"), persist.to_string()).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    assert!(wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) }).unwrap());
+    let p = preview(&mut wb, &java);
+    for target in [ImportTarget::PanelSizes, ImportTarget::AutoPlay, ImportTarget::WorkbenchPanels, ImportTarget::EngineMatch] {
+        assert!(p.items.iter().any(|i| i.status == ImportStatus::Imported && i.target == Some(target)), "{target:?} comes over");
+    }
+    assert!(p.replaces.is_empty(), "{:?}", p.replaces);
+    wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
+    assert_eq!(wb.persisted().panel_sizes.board_position_proportion, 2);
+    assert_eq!(&*wb.config().matches.first.name, "First");
 }
 
 /// While the first-use guide is in progress no engine starts: not after its import, not at a
