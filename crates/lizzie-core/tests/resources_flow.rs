@@ -223,7 +223,8 @@ impl Gtp {
     }
 }
 /// Reinstalling the package the running engine uses checks the files just installed: the running
-/// engine says nothing about them, and the check leaves it running in its seat.
+/// engine says nothing about them, and the check leaves it running in its seat. A passed check says
+/// so without pointing to 使用此配置… (the package is the engine already); another package still does.
 #[test]
 fn reinstalling_the_package_in_use_checks_the_new_files() {
     let d = tempfile::tempdir().unwrap();
@@ -279,9 +280,14 @@ fn reinstalling_the_package_in_use_checks_the_new_files() {
     unchanged(&mut wb);
     // They start: the version is theirs, not the running engine's.
     let view = reinstall(&mut wb, &Probe);
-    assert_eq!(view.last_outcome.unwrap().message_key, "AutoSetup.packageInstalledChecked");
+    assert_eq!(view.last_outcome.unwrap().message_key, "AutoSetup.packageInUseInstalledChecked");
     let checked = view.verifications[&executable].clone();
     assert_eq!((checked.status, checked.version.as_deref()), (r::ValidationStatus::Valid, Some("1.18.2")));
+    unchanged(&mut wb);
+    let other = package_job_for(&mut wb, "linux-opencl", &bytes);
+    run(&mut wb, &other, &Fetch(bytes.clone()));
+    gtp.answer(&mut wb, id);
+    assert_eq!(wb.resource_snapshot().last_outcome.unwrap().message_key, "AutoSetup.packageInstalledChecked");
     unchanged(&mut wb);
 }
 /// A CUDA KataGo that starts; its benchmark (the CUDA probe) passes or not, and the arguments of

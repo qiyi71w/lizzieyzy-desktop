@@ -129,6 +129,15 @@ export function currentTarget(): ResourceEngineChoice | null {
   const installed = r.inventory.packages.find((p) => p.executable === s.executable);
   return { assetId: installed?.receipt.assetId ?? "local", executable: s.executable, config: s.config, backend: installed?.receipt.experimentalBackend ?? null, updateProfileId: null };
 }
+/** 使用此权重's last resort when nothing above can run a setup: the engine in use, a local KataGo
+ *  naming -model but no -config. Updating its profile changes only -model, so no config is needed;
+ *  without one a new profile cannot be generated, and the confirmation does not offer it. */
+export function weightOnlyTarget(): ResourceEngineChoice | null {
+  const r = resourceView(); if (!r) return null;
+  const s = r.currentSetup;
+  if (!s.executable || !s.weight || !r.setupTargets.some((p) => p.profileId === s.profileId)) return null;
+  return { assetId: "local", executable: s.executable, config: "", backend: null, updateProfileId: null };
+}
 
 /** The user chooses the weight and the profile to add or update before Rust captures the exact
  *  change. `scope` is what an update changes: 使用此权重 only the weights, 使用此配置… the engine. */
@@ -148,10 +157,11 @@ export async function planSetup(target: ResourceEngineChoice, scope: SetupScope,
   // Rust lists the profiles a setup may update: managed ones by ownership, and local KataGo
   // engines whose command names their weights.
   const profile = node("select"); profile.dataset.key = "setup.plan.profile";
-  const add = node("option", product("setupNewProfile")); add.value = ""; profile.append(add);
+  if (target.config) { const add = node("option", product("setupNewProfile")); add.value = ""; profile.append(add); }
   for (const p of r.setupTargets) {
     const option = node("option", product(p.kind === "Managed" ? "setupUpdateManagedNamed" : "setupUpdateLocalNamed", p.name)); option.value = p.profileId; profile.append(option);
   }
+  if (!target.config && r.currentSetup.profileId) profile.value = r.currentSetup.profileId;
   const weightLabel = node("label", product("setupPlanWeight")); weightLabel.append(weights);
   const profileLabel = node("label", product("setupTargetProfile")); profileLabel.append(profile);
   body.append(weightLabel, profileLabel);
@@ -160,20 +170,34 @@ export async function planSetup(target: ResourceEngineChoice, scope: SetupScope,
   }
 }
 /** A command line on the full width under its name; `other` marks the part that differs from it,
- *  widened to whole path parts and words. */
+ *  widened to whole path parts and words. The line wraps at its spaces only: each run of non-space
+ *  characters is one word, broken inside only when it is wider than the line. */
 function commandRow(host: HTMLElement, label: string, command: string, key: string, other?: string): void {
   const el = node("div", "", "setup-info-row setup-plan-command"), value = node("code", "", "setup-info-value");
   value.dataset.key = key;
+  let start = 0, end = 0;
   if (other !== undefined && other !== command) {
     const same = Math.min(command.length, other.length), edge = /[\s"'=/\\]/;
-    let start = 0, tail = 0;
+    let tail = 0;
     while (start < same && command[start] === other[start]) start++;
     while (tail < same - start && command[command.length - 1 - tail] === other[other.length - 1 - tail]) tail++;
-    let end = command.length - tail;
+    end = command.length - tail;
     while (start > 0 && !edge.test(command[start - 1])) start--;
     while (end < command.length && !edge.test(command[end])) end++;
-    value.append(command.slice(0, start), node("mark", command.slice(start, end)), command.slice(end));
-  } else value.textContent = command;
+  }
+  // The marked part spans words and spaces: each piece is marked, rounded only at its two ends.
+  const marks: HTMLElement[] = [];
+  const append = (to: HTMLElement, at: number, text: string) => {
+    const from = Math.max(start, at), until = Math.min(end, at + text.length);
+    if (from >= until) { to.append(text); return; }
+    const mark = node("mark", command.slice(from, until)); marks.push(mark);
+    to.append(command.slice(at, from), mark, command.slice(until, at + text.length));
+  };
+  for (const m of command.matchAll(/\s+|\S+/g)) {
+    if (/\s/.test(m[0])) append(value, m.index, m[0]);
+    else { const word = node("span", "", "setup-command-word"); append(word, m.index, m[0]); value.append(word); }
+  }
+  marks[0]?.classList.add("setup-mark-start"); marks.at(-1)?.classList.add("setup-mark-end");
   el.append(node("span", label), value); host.append(el);
 }
 async function confirmSetup(plan: ResourcePlanView): Promise<void> {

@@ -147,4 +147,13 @@ export type BarInput =
   | { type: "load"; url: string; enter: boolean }
   /** 停止同步 (stopYikeBrowserSync(true)). */
   | { type: "stop" }
-  | { type: "report"; address: string };
+  | { type: "report"; address: string }
+  /** Acceptance probe: the window bar's state as the toolbar drew it. */
+  | { type: "frame"; frame: BarFrameReport };
+
+/** What the acceptance probe reports for the toolbar's window bar: whether it shows the window
+ *  maximized (`data-maximized`) and its window buttons with their names and client-area centres. */
+export interface BarFrameReport {
+  maximized: boolean;
+  buttons: { key: string; title: string; x: number; y: number }[];
+}

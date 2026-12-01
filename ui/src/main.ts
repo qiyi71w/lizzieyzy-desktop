@@ -1552,10 +1552,11 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
         }
       : null;
   const engineSig = engineGame ? `${engineGame.playing}:${engineGame.black}:${engineGame.white}:${engineGame.scoreSide}` : "";
-  // The 胜率 panel (统计条) as it shows: in whichever column and layout mode places it, not hidden
-  // and with room to draw (paintStat draws nothing narrower than 10 or lower than 5). While it
-  // shows, it reads the current move's values and the graph leaves them out.
-  const panelShown = P.shown.stat && P.stat.w >= 10 && P.stat.h >= 5;
+  // The 胜率 panel (统计条) as it shows: in whichever column and layout mode places it, not hidden,
+  // with room to draw (paintStat draws nothing narrower than 10 or lower than 5) and with the win
+  // rates drawn (paintStat leaves them out where they do not fit, the bar alone remaining). While
+  // it shows them, it reads the current move's values and the graph leaves them out.
+  const panelShown = P.shown.stat && P.stat.w >= 10 && P.stat.h >= 5 && !(statReport?.winratesLeftOut ?? false);
   if (P.shown.graph && changed("graph", `${at(P.graph)}:${docSig}:${pos.line_end}:${historyRevision}:${graphSettings}:${graphHover}:${playMode}:${engineSig}:${panelShown}`)) {
     // WinrateGraph suppressGraphContent: nothing plotted in play mode.
     const painted = paintGraph(prepare($("graph"), P.graph), P.graph, {
@@ -1931,7 +1932,8 @@ function uiReport() {
     /** 初始化设置 while it is open (onboarding/guide.ts guideReport). */
     onboarding: guideReport(),
     graphPointCount: graphReport?.pointCount ?? 0,
-    graph: graphReport,
+    /** What the graph drew, with its canvas's client box (`client`). */
+    graph: graphReport && { ...graphReport, client: clientBox("graph") },
     statusLines: statusView().lines,
     /** The status lines as drawn (cut with "..." where they did not fit) and their client box. */
     statusDrawn: statusReport && { ...statusReport, box: clientBox("status") },

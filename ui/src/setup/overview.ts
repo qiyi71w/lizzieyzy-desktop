@@ -8,7 +8,7 @@ import { errorText } from "../errorText";
 import { product, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
 import { currentPackage, openEngineSettings, planSetup, resourceCommand, resourceView, setupHealthy, setupStatus, setupVerified } from "./dialog";
-import { missingText, packageLine, packageTitle, reasonText, recheckButton, validationText } from "./packages";
+import { dependencyRows, packageLine, packageTitle, reasonText, recheckButton, validationText } from "./packages";
 import { action, actions, node, notice, row, section, size } from "./setupText";
 
 export function overviewCard(_ctx: SetupContext): SetupCard {
@@ -76,7 +76,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
       const item = node("article", "", "setup-package");
       item.append(packageLine(packageTitle(asset, r.packages), recommended.reasons.map(reasonText).join(" · "), ...controls));
       recommendation.append(item);
-      if (recommended.missingDependencies.length) tagged(row(recommendation, product("setupMissing"), recommended.missingDependencies.map(missingText).join(" · ")), "missing");
+      dependencyRows(recommendation, recommended);
       if (!healthy && !next && !inUse) next = view;
     } else {
       recommendation.append(node("p", r.recommendation?.packages.length ? product("setupNoEligible") : product("setupUnknown")));

@@ -1,7 +1,7 @@
 // 引擎包: the engine packages for this platform, one row each, with offline import. Each row names
 // the hardware it is for, its state (正在使用, 已安装 or 正在下载) and the one next step; the rest
 // is behind 详情. A download or import ends with the engine check the core runs after installing.
-import type { Asset, CapabilityStatus, ExperimentalBackend, InstalledPackage, MissingDependency, RecommendationReason, ResourceOutcome, ResourceResult, ResourcesView, ResourceTaskView, RuntimeRequirement } from "../contract/generated";
+import type { Asset, CapabilityStatus, ExperimentalBackend, InstalledPackage, MissingDependency, PackageOption, RecommendationReason, ResourceOutcome, ResourceResult, ResourcesView, ResourceTaskView, RuntimeRequirement, UncheckedRequirement } from "../contract/generated";
 import { icon } from "../design/icons";
 import { ask, confirm, message } from "../dialogs";
 import { segmented } from "../engine/controls";
@@ -13,17 +13,18 @@ import { action, node, resourceText, row, section, size } from "./setupText";
 
 registerProduct({
   ZhCn: {
-    pkgLead: "引擎包是 KataGo 引擎程序。下载只安装文件，不改变当前使用的引擎；下载完会自动检查能否启动，再用「使用此配置…」设为引擎。",
+    pkgLead: "引擎包是 KataGo 引擎程序。下载只安装文件，不改变当前使用的引擎；下载完会自动检查 KataGo 版本，再用「使用此配置…」设为引擎。",
     pkgOffline: "离线安装", pkgOfflineHint: "导入事先下载好的引擎包 ZIP（下载地址见各包的「详情」）。只接受与内置目录一致的官方包。",
-    pkgImportIntro: "选择事先下载好的引擎包 ZIP，用于没有网络时安装。只接受与内置目录里本平台引擎包完全一致的文件（大小和 SHA-256 都相同），其他文件不会安装。安装后会自动检查能否启动，不改变引擎配置。",
+    pkgImportIntro: "选择事先下载好的引擎包 ZIP，用于没有网络时安装。只接受与内置目录里本平台引擎包完全一致的文件（大小和 SHA-256 都相同），其他文件不会安装。安装后会自动检查 KataGo 版本，不改变引擎配置。",
     pkgImportKind: "这个 ZIP 是", pkgChooseZip: "选择 ZIP 文件…",
     pkgRecheck: "重新检查本机", pkgRecheckHint: "重新检测本机硬件，并重新读取已安装的引擎、权重和配置。", pkgInspectDone: "本机检查完成。",
     pkgExperimentalNote: "本应用未完整验证这些后端。下载前请确认显卡型号与括号里的一致。", pkgNone: "没有适用于此平台的引擎包。",
     pkgInUse: "正在使用", pkgDownloading: "正在下载", pkgDetails: "详情", pkgReinstall: "重新安装",
-    pkgReinstallConfirm: "重新下载并安装 {0}（{1}）？安装后会自动检查能否启动；引擎配置不变。", pkgViewInPage: "在引擎包页查看",
+    pkgReinstallConfirm: "重新下载并安装 {0}（{1}）？安装后会自动检查 KataGo 版本；引擎配置不变。", pkgViewInPage: "在引擎包页查看",
     pkgRunsOn: "运行于", pkgGpu: "显卡", pkgNpu: "NPU", pkgPrevious: "本机装的是旧版本", pkgCheckFailed: "启动检查未通过：{0}",
     pkgNoConfig: "缺少 GTP 配置（configs/gtp.cfg），重新安装此引擎包会补上。", pkgLocation: "安装位置",
-    pkgInstalledChecked: "引擎包已安装，KataGo 可以正常启动。用「使用此配置…」设为引擎。", pkgInstalledCheckFailed: "引擎包已安装，但 KataGo 启动检查没有通过。",
+    pkgInstalledChecked: "引擎包已安装，KataGo 版本检查通过。用「使用此配置…」设为引擎。", pkgInstalledCheckFailed: "引擎包已安装，但 KataGo 启动检查没有通过。",
+    pkgInUseInstalledChecked: "引擎包已安装，KataGo 版本检查通过。",
     pkgCpuAvx2: "CPU（支持 AVX2 的处理器）", pkgCpu: "CPU（兼容所有处理器，较慢）", pkgOpencl: "OpenCL（多数独立显卡和核显）",
     pkgNvidia: "NVIDIA 显卡（CUDA）", pkgNvidiaVersion: "NVIDIA 显卡（CUDA {0}）", pkgTensorRt: "TensorRT（NVIDIA RTX 30 系及以下更快）",
     pkgDirectMl: "DirectML（任何 DirectX 12 显卡）", pkgOpenVino: "OpenVINO（Intel 显卡或 NPU）",
@@ -33,17 +34,18 @@ registerProduct({
     pkgRepairHint: "「修复 TensorRT」重新安装 CUDA 引擎包（HumanSL CUDA companion）、TensorRT 引擎包和 TensorRT 运行库，需要时下载，共约 3.7 GB；不改变引擎配置。",
   },
   ZhTw: {
-    pkgLead: "引擎套件是 KataGo 引擎程式。下載只安裝檔案，不改變目前使用的引擎；下載完會自動檢查能否啟動，再用「使用此設定…」設為引擎。",
+    pkgLead: "引擎套件是 KataGo 引擎程式。下載只安裝檔案，不改變目前使用的引擎；下載完會自動檢查 KataGo 版本，再用「使用此設定…」設為引擎。",
     pkgOffline: "離線安裝", pkgOfflineHint: "匯入事先下載好的引擎套件 ZIP（下載網址見各套件的「詳情」）。只接受與內建目錄一致的官方套件。",
-    pkgImportIntro: "選擇事先下載好的引擎套件 ZIP，用於沒有網路時安裝。只接受與內建目錄裡本平台引擎套件完全一致的檔案（大小和 SHA-256 都相同），其他檔案不會安裝。安裝後會自動檢查能否啟動，不改變引擎設定。",
+    pkgImportIntro: "選擇事先下載好的引擎套件 ZIP，用於沒有網路時安裝。只接受與內建目錄裡本平台引擎套件完全一致的檔案（大小和 SHA-256 都相同），其他檔案不會安裝。安裝後會自動檢查 KataGo 版本，不改變引擎設定。",
     pkgImportKind: "這個 ZIP 是", pkgChooseZip: "選擇 ZIP 檔案…",
     pkgRecheck: "重新檢查本機", pkgRecheckHint: "重新偵測本機硬體，並重新讀取已安裝的引擎、權重和設定。", pkgInspectDone: "本機檢查完成。",
     pkgExperimentalNote: "本應用程式未完整驗證這些後端。下載前請確認顯示卡型號與括號裡的一致。", pkgNone: "沒有適用此平台的引擎套件。",
     pkgInUse: "使用中", pkgDownloading: "正在下載", pkgDetails: "詳情", pkgReinstall: "重新安裝",
-    pkgReinstallConfirm: "重新下載並安裝 {0}（{1}）？安裝後會自動檢查能否啟動；引擎設定不變。", pkgViewInPage: "在引擎套件頁查看",
+    pkgReinstallConfirm: "重新下載並安裝 {0}（{1}）？安裝後會自動檢查 KataGo 版本；引擎設定不變。", pkgViewInPage: "在引擎套件頁查看",
     pkgRunsOn: "執行於", pkgGpu: "顯示卡", pkgNpu: "NPU", pkgPrevious: "本機裝的是舊版本", pkgCheckFailed: "啟動檢查未通過：{0}",
     pkgNoConfig: "缺少 GTP 設定（configs/gtp.cfg），重新安裝此引擎套件會補上。", pkgLocation: "安裝位置",
-    pkgInstalledChecked: "引擎套件已安裝，KataGo 可以正常啟動。用「使用此設定…」設為引擎。", pkgInstalledCheckFailed: "引擎套件已安裝，但 KataGo 啟動檢查沒有通過。",
+    pkgInstalledChecked: "引擎套件已安裝，KataGo 版本檢查通過。用「使用此設定…」設為引擎。", pkgInstalledCheckFailed: "引擎套件已安裝，但 KataGo 啟動檢查沒有通過。",
+    pkgInUseInstalledChecked: "引擎套件已安裝，KataGo 版本檢查通過。",
     pkgCpuAvx2: "CPU（支援 AVX2 的處理器）", pkgCpu: "CPU（相容所有處理器，較慢）", pkgOpencl: "OpenCL（多數獨立顯示卡和內顯）",
     pkgNvidia: "NVIDIA 顯示卡（CUDA）", pkgNvidiaVersion: "NVIDIA 顯示卡（CUDA {0}）", pkgTensorRt: "TensorRT（NVIDIA RTX 30 系列及以下更快）",
     pkgDirectMl: "DirectML（任何 DirectX 12 顯示卡）", pkgOpenVino: "OpenVINO（Intel 顯示卡或 NPU）",
@@ -53,17 +55,18 @@ registerProduct({
     pkgRepairHint: "「修復 TensorRT」重新安裝 CUDA 引擎套件（HumanSL CUDA companion）、TensorRT 引擎套件和 TensorRT 執行庫，需要時下載，共約 3.7 GB；不改變引擎設定。",
   },
   EnUs: {
-    pkgLead: "Engine packages are KataGo engine programs. A download installs the files only and leaves the engine in use as it is; each downloaded package is checked to see that it starts. Make it your engine with “Use this setup…”.",
+    pkgLead: "Engine packages are KataGo engine programs. A download installs the files only and leaves the engine in use as it is; each downloaded package gets a KataGo version check. Make it your engine with “Use this setup…”.",
     pkgOffline: "Offline install", pkgOfflineHint: "Import an engine package ZIP you downloaded earlier (each package’s Details give its download address). Only official packages that match the built-in catalog are accepted.",
-    pkgImportIntro: "Choose an engine package ZIP you downloaded earlier, to install without a network connection. Only a file identical to one of this platform’s packages in the built-in catalog (same size and SHA-256) is accepted; any other file is not installed. Once installed, it is checked to see that it starts; engine profiles are not changed.",
+    pkgImportIntro: "Choose an engine package ZIP you downloaded earlier, to install without a network connection. Only a file identical to one of this platform’s packages in the built-in catalog (same size and SHA-256) is accepted; any other file is not installed. Once installed, KataGo’s version is checked; engine profiles are not changed.",
     pkgImportKind: "This ZIP is", pkgChooseZip: "Choose ZIP file…",
     pkgRecheck: "Check this computer again", pkgRecheckHint: "Detect this computer’s hardware again and reread the installed engines, weights and configurations.", pkgInspectDone: "Finished checking this computer.",
     pkgExperimentalNote: "This app has not fully verified these backends. Before downloading, check that your graphics card matches the one in brackets.", pkgNone: "No engine package is available for this platform.",
     pkgInUse: "In use", pkgDownloading: "Downloading", pkgDetails: "Details", pkgReinstall: "Reinstall",
-    pkgReinstallConfirm: "Download and install {0} ({1}) again? It is checked to see that it starts afterwards; engine profiles are not changed.", pkgViewInPage: "Show in Engine packages",
+    pkgReinstallConfirm: "Download and install {0} ({1}) again? KataGo’s version is checked afterwards; engine profiles are not changed.", pkgViewInPage: "Show in Engine packages",
     pkgRunsOn: "Runs on", pkgGpu: "GPU", pkgNpu: "NPU", pkgPrevious: "an older version is installed", pkgCheckFailed: "Start-up check failed: {0}",
     pkgNoConfig: "The GTP config (configs/gtp.cfg) is missing; reinstalling this package restores it.", pkgLocation: "Location",
-    pkgInstalledChecked: "The engine package is installed and KataGo starts correctly. Make it your engine with “Use this setup…”.", pkgInstalledCheckFailed: "The engine package is installed, but KataGo did not pass the start-up check.",
+    pkgInstalledChecked: "The engine package is installed and KataGo passed the version check. Make it your engine with “Use this setup…”.", pkgInstalledCheckFailed: "The engine package is installed, but KataGo did not pass the start-up check.",
+    pkgInUseInstalledChecked: "The engine package is installed and KataGo passed the version check.",
     pkgCpuAvx2: "CPU (processors with AVX2)", pkgCpu: "CPU (any processor, slower)", pkgOpencl: "OpenCL (most dedicated and integrated GPUs)",
     pkgNvidia: "NVIDIA GPU (CUDA)", pkgNvidiaVersion: "NVIDIA GPU (CUDA {0})", pkgTensorRt: "TensorRT (faster on NVIDIA RTX 30 series and earlier)",
     pkgDirectMl: "DirectML (any DirectX 12 GPU)", pkgOpenVino: "OpenVINO (Intel GPU or NPU)",
@@ -73,17 +76,18 @@ registerProduct({
     pkgRepairHint: "Repair TensorRT reinstalls the CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT runtime, downloading them as needed (about 3.7 GB in all); engine profiles are not changed.",
   },
   JaJp: {
-    pkgLead: "エンジンパッケージは KataGo のエンジンプログラムです。ダウンロードはファイルをインストールするだけで、使用中のエンジンは変わりません。ダウンロード後に起動できるかを自動で確認します。エンジンとして使うには「この設定を使用…」を押します。",
+    pkgLead: "エンジンパッケージは KataGo のエンジンプログラムです。ダウンロードはファイルをインストールするだけで、使用中のエンジンは変わりません。ダウンロード後に KataGo のバージョンを自動で確認します。エンジンとして使うには「この設定を使用…」を押します。",
     pkgOffline: "オフラインインストール", pkgOfflineHint: "事前にダウンロードしたエンジンパッケージの ZIP をインポートします（ダウンロード先は各パッケージの「詳細」にあります）。内蔵カタログと一致する公式パッケージのみ受け付けます。",
-    pkgImportIntro: "ネットワークがない環境でインストールするために、事前にダウンロードしたエンジンパッケージの ZIP を選びます。内蔵カタログにあるこのプラットフォームのパッケージと完全に同じファイル（サイズと SHA-256 が一致）だけを受け付け、それ以外はインストールしません。インストール後に起動できるかを自動で確認します。エンジンプロファイルは変わりません。",
+    pkgImportIntro: "ネットワークがない環境でインストールするために、事前にダウンロードしたエンジンパッケージの ZIP を選びます。内蔵カタログにあるこのプラットフォームのパッケージと完全に同じファイル（サイズと SHA-256 が一致）だけを受け付け、それ以外はインストールしません。インストール後に KataGo のバージョンを自動で確認します。エンジンプロファイルは変わりません。",
     pkgImportKind: "この ZIP の種類", pkgChooseZip: "ZIP ファイルを選択…",
     pkgRecheck: "このコンピューターを再確認", pkgRecheckHint: "このコンピューターのハードウェアを再検出し、インストール済みのエンジン、重み、設定を読み直します。", pkgInspectDone: "このコンピューターの確認が完了しました。",
     pkgExperimentalNote: "このアプリはこれらのバックエンドを十分に検証していません。ダウンロードする前に、お使いのグラフィックカードが括弧内のものと一致するか確認してください。", pkgNone: "このプラットフォーム向けのエンジンパッケージはありません。",
     pkgInUse: "使用中", pkgDownloading: "ダウンロード中", pkgDetails: "詳細", pkgReinstall: "再インストール",
-    pkgReinstallConfirm: "{0}（{1}）をもう一度ダウンロードしてインストールしますか？インストール後に起動できるかを確認します。エンジンプロファイルは変わりません。", pkgViewInPage: "エンジンパッケージで表示",
+    pkgReinstallConfirm: "{0}（{1}）をもう一度ダウンロードしてインストールしますか？インストール後に KataGo のバージョンを確認します。エンジンプロファイルは変わりません。", pkgViewInPage: "エンジンパッケージで表示",
     pkgRunsOn: "実行先", pkgGpu: "GPU", pkgNpu: "NPU", pkgPrevious: "古いバージョンがインストール済み", pkgCheckFailed: "起動チェックに失敗しました：{0}",
     pkgNoConfig: "GTP 設定（configs/gtp.cfg）がありません。このパッケージを再インストールすると復元されます。", pkgLocation: "インストール先",
-    pkgInstalledChecked: "エンジンパッケージをインストールしました。KataGo は正常に起動します。エンジンとして使うには「この設定を使用…」を押します。", pkgInstalledCheckFailed: "エンジンパッケージはインストールしましたが、KataGo の起動チェックに失敗しました。",
+    pkgInstalledChecked: "エンジンパッケージをインストールしました。KataGo のバージョン確認に成功しました。エンジンとして使うには「この設定を使用…」を押します。", pkgInstalledCheckFailed: "エンジンパッケージはインストールしましたが、KataGo の起動チェックに失敗しました。",
+    pkgInUseInstalledChecked: "エンジンパッケージをインストールしました。KataGo のバージョン確認に成功しました。",
     pkgCpuAvx2: "CPU（AVX2 対応プロセッサー）", pkgCpu: "CPU（すべてのプロセッサーに対応、低速）", pkgOpencl: "OpenCL（ほとんどの単体 GPU と内蔵 GPU）",
     pkgNvidia: "NVIDIA GPU（CUDA）", pkgNvidiaVersion: "NVIDIA GPU（CUDA {0}）", pkgTensorRt: "TensorRT（NVIDIA RTX 30 シリーズ以前で高速）",
     pkgDirectMl: "DirectML（DirectX 12 対応の GPU）", pkgOpenVino: "OpenVINO（Intel GPU または NPU）",
@@ -93,17 +97,18 @@ registerProduct({
     pkgRepairHint: "「TensorRT を修復」は CUDA エンジンパッケージ（HumanSL CUDA companion）、TensorRT エンジンパッケージ、TensorRT ランタイムを再インストールします。必要に応じてダウンロードし、合計約 3.7 GB です。エンジンプロファイルは変わりません。",
   },
   KoKr: {
-    pkgLead: "엔진 패키지는 KataGo 엔진 프로그램입니다. 다운로드는 파일만 설치하며 사용 중인 엔진은 바뀌지 않습니다. 다운로드가 끝나면 실행되는지 자동으로 확인합니다. 엔진으로 쓰려면 「이 설정 사용…」을 누르세요.",
+    pkgLead: "엔진 패키지는 KataGo 엔진 프로그램입니다. 다운로드는 파일만 설치하며 사용 중인 엔진은 바뀌지 않습니다. 다운로드가 끝나면 KataGo 버전을 자동으로 확인합니다. 엔진으로 쓰려면 「이 설정 사용…」을 누르세요.",
     pkgOffline: "오프라인 설치", pkgOfflineHint: "미리 다운로드한 엔진 패키지 ZIP을 가져옵니다(다운로드 주소는 각 패키지의 「자세히」에 있습니다). 내장 목록과 일치하는 공식 패키지만 받습니다.",
-    pkgImportIntro: "네트워크 없이 설치하려고 미리 다운로드한 엔진 패키지 ZIP을 고릅니다. 내장 목록에 있는 이 플랫폼의 패키지와 완전히 같은 파일(크기와 SHA-256 일치)만 받으며, 다른 파일은 설치하지 않습니다. 설치 후 실행되는지 자동으로 확인하며 엔진 프로필은 바뀌지 않습니다.",
+    pkgImportIntro: "네트워크 없이 설치하려고 미리 다운로드한 엔진 패키지 ZIP을 고릅니다. 내장 목록에 있는 이 플랫폼의 패키지와 완전히 같은 파일(크기와 SHA-256 일치)만 받으며, 다른 파일은 설치하지 않습니다. 설치 후 KataGo 버전을 자동으로 확인하며 엔진 프로필은 바뀌지 않습니다.",
     pkgImportKind: "이 ZIP의 종류", pkgChooseZip: "ZIP 파일 선택…",
     pkgRecheck: "이 컴퓨터 다시 확인", pkgRecheckHint: "이 컴퓨터의 하드웨어를 다시 감지하고 설치된 엔진, 가중치, 설정을 다시 읽습니다.", pkgInspectDone: "이 컴퓨터 확인을 마쳤습니다.",
     pkgExperimentalNote: "이 앱은 이 백엔드들을 충분히 검증하지 않았습니다. 다운로드하기 전에 그래픽 카드가 괄호 안의 것과 같은지 확인하세요.", pkgNone: "이 플랫폼용 엔진 패키지가 없습니다.",
     pkgInUse: "사용 중", pkgDownloading: "다운로드 중", pkgDetails: "자세히", pkgReinstall: "다시 설치",
-    pkgReinstallConfirm: "{0}({1})을(를) 다시 다운로드해 설치할까요? 설치 후 실행되는지 확인하며 엔진 프로필은 바뀌지 않습니다.", pkgViewInPage: "엔진 패키지에서 보기",
+    pkgReinstallConfirm: "{0}({1})을(를) 다시 다운로드해 설치할까요? 설치 후 KataGo 버전을 확인하며 엔진 프로필은 바뀌지 않습니다.", pkgViewInPage: "엔진 패키지에서 보기",
     pkgRunsOn: "실행 장치", pkgGpu: "GPU", pkgNpu: "NPU", pkgPrevious: "이전 버전이 설치됨", pkgCheckFailed: "실행 확인 실패: {0}",
     pkgNoConfig: "GTP 설정(configs/gtp.cfg)이 없습니다. 이 패키지를 다시 설치하면 복구됩니다.", pkgLocation: "설치 위치",
-    pkgInstalledChecked: "엔진 패키지를 설치했고 KataGo가 정상적으로 실행됩니다. 엔진으로 쓰려면 「이 설정 사용…」을 누르세요.", pkgInstalledCheckFailed: "엔진 패키지는 설치했지만 KataGo 실행 확인에 실패했습니다.",
+    pkgInstalledChecked: "엔진 패키지를 설치했고 KataGo 버전 확인을 통과했습니다. 엔진으로 쓰려면 「이 설정 사용…」을 누르세요.", pkgInstalledCheckFailed: "엔진 패키지는 설치했지만 KataGo 실행 확인에 실패했습니다.",
+    pkgInUseInstalledChecked: "엔진 패키지를 설치했고 KataGo 버전 확인을 통과했습니다.",
     pkgCpuAvx2: "CPU(AVX2 지원 프로세서)", pkgCpu: "CPU(모든 프로세서 호환, 느림)", pkgOpencl: "OpenCL(대부분의 외장·내장 그래픽)",
     pkgNvidia: "NVIDIA 그래픽 카드(CUDA)", pkgNvidiaVersion: "NVIDIA 그래픽 카드(CUDA {0})", pkgTensorRt: "TensorRT(NVIDIA RTX 30 시리즈 이하에서 더 빠름)",
     pkgDirectMl: "DirectML(DirectX 12 지원 그래픽 카드)", pkgOpenVino: "OpenVINO(Intel 그래픽 또는 NPU)",
@@ -113,17 +118,18 @@ registerProduct({
     pkgRepairHint: "「TensorRT 복구」는 CUDA 엔진 패키지(HumanSL CUDA companion), TensorRT 엔진 패키지, TensorRT 런타임을 다시 설치하며 필요하면 다운로드합니다(모두 약 3.7 GB). 엔진 프로필은 바뀌지 않습니다.",
   },
   ThTh: {
-    pkgLead: "แพ็กเกจเอนจินคือโปรแกรมเอนจิน KataGo การดาวน์โหลดจะติดตั้งเฉพาะไฟล์ ไม่เปลี่ยนเอนจินที่ใช้อยู่ เมื่อดาวน์โหลดเสร็จจะตรวจสอบโดยอัตโนมัติว่าเริ่มทำงานได้ จากนั้นกด “ใช้การตั้งค่านี้…” เพื่อใช้เป็นเอนจิน",
+    pkgLead: "แพ็กเกจเอนจินคือโปรแกรมเอนจิน KataGo การดาวน์โหลดจะติดตั้งเฉพาะไฟล์ ไม่เปลี่ยนเอนจินที่ใช้อยู่ เมื่อดาวน์โหลดเสร็จจะตรวจสอบเวอร์ชัน KataGo โดยอัตโนมัติ จากนั้นกด “ใช้การตั้งค่านี้…” เพื่อใช้เป็นเอนจิน",
     pkgOffline: "ติดตั้งแบบออฟไลน์", pkgOfflineHint: "นำเข้าไฟล์ ZIP ของแพ็กเกจเอนจินที่ดาวน์โหลดไว้ก่อน (ที่อยู่ดาวน์โหลดอยู่ใน “รายละเอียด” ของแต่ละแพ็กเกจ) รับเฉพาะแพ็กเกจทางการที่ตรงกับแค็ตตาล็อกในตัว",
-    pkgImportIntro: "เลือกไฟล์ ZIP ของแพ็กเกจเอนจินที่ดาวน์โหลดไว้ก่อน เพื่อติดตั้งโดยไม่ต้องใช้เครือข่าย รับเฉพาะไฟล์ที่ตรงกับแพ็กเกจของแพลตฟอร์มนี้ในแค็ตตาล็อกในตัวทุกประการ (ขนาดและ SHA-256 ตรงกัน) ไฟล์อื่นจะไม่ถูกติดตั้ง หลังติดตั้งจะตรวจสอบโดยอัตโนมัติว่าเริ่มทำงานได้ และไม่เปลี่ยนโปรไฟล์เอนจิน",
+    pkgImportIntro: "เลือกไฟล์ ZIP ของแพ็กเกจเอนจินที่ดาวน์โหลดไว้ก่อน เพื่อติดตั้งโดยไม่ต้องใช้เครือข่าย รับเฉพาะไฟล์ที่ตรงกับแพ็กเกจของแพลตฟอร์มนี้ในแค็ตตาล็อกในตัวทุกประการ (ขนาดและ SHA-256 ตรงกัน) ไฟล์อื่นจะไม่ถูกติดตั้ง หลังติดตั้งจะตรวจสอบเวอร์ชัน KataGo โดยอัตโนมัติ และไม่เปลี่ยนโปรไฟล์เอนจิน",
     pkgImportKind: "ZIP นี้คือ", pkgChooseZip: "เลือกไฟล์ ZIP…",
     pkgRecheck: "ตรวจสอบเครื่องนี้อีกครั้ง", pkgRecheckHint: "ตรวจหาฮาร์ดแวร์ของเครื่องนี้อีกครั้ง และอ่านเอนจิน โมเดล และการตั้งค่าที่ติดตั้งไว้ใหม่", pkgInspectDone: "ตรวจสอบเครื่องนี้เสร็จแล้ว",
     pkgExperimentalNote: "แอปนี้ยังไม่ได้ตรวจสอบแบ็กเอนด์เหล่านี้อย่างครบถ้วน ก่อนดาวน์โหลดโปรดตรวจว่าการ์ดจอของคุณตรงกับที่ระบุในวงเล็บ", pkgNone: "ไม่มีแพ็กเกจเอนจินสำหรับแพลตฟอร์มนี้",
     pkgInUse: "กำลังใช้", pkgDownloading: "กำลังดาวน์โหลด", pkgDetails: "รายละเอียด", pkgReinstall: "ติดตั้งใหม่",
-    pkgReinstallConfirm: "ดาวน์โหลดและติดตั้ง {0} ({1}) อีกครั้งหรือไม่ หลังติดตั้งจะตรวจสอบว่าเริ่มทำงานได้ และไม่เปลี่ยนโปรไฟล์เอนจิน", pkgViewInPage: "ดูในแพ็กเกจเอนจิน",
+    pkgReinstallConfirm: "ดาวน์โหลดและติดตั้ง {0} ({1}) อีกครั้งหรือไม่ หลังติดตั้งจะตรวจสอบเวอร์ชัน KataGo และไม่เปลี่ยนโปรไฟล์เอนจิน", pkgViewInPage: "ดูในแพ็กเกจเอนจิน",
     pkgRunsOn: "ทำงานบน", pkgGpu: "GPU", pkgNpu: "NPU", pkgPrevious: "ติดตั้งเวอร์ชันเก่าไว้", pkgCheckFailed: "ตรวจสอบการเริ่มทำงานไม่ผ่าน: {0}",
     pkgNoConfig: "ไม่มีการตั้งค่า GTP (configs/gtp.cfg) ติดตั้งแพ็กเกจนี้ใหม่เพื่อกู้คืน", pkgLocation: "ตำแหน่งติดตั้ง",
-    pkgInstalledChecked: "ติดตั้งแพ็กเกจเอนจินแล้ว และ KataGo เริ่มทำงานได้ตามปกติ กด “ใช้การตั้งค่านี้…” เพื่อใช้เป็นเอนจิน", pkgInstalledCheckFailed: "ติดตั้งแพ็กเกจเอนจินแล้ว แต่ KataGo ไม่ผ่านการตรวจสอบการเริ่มทำงาน",
+    pkgInstalledChecked: "ติดตั้งแพ็กเกจเอนจินแล้ว และ KataGo ผ่านการตรวจสอบเวอร์ชัน กด “ใช้การตั้งค่านี้…” เพื่อใช้เป็นเอนจิน", pkgInstalledCheckFailed: "ติดตั้งแพ็กเกจเอนจินแล้ว แต่ KataGo ไม่ผ่านการตรวจสอบการเริ่มทำงาน",
+    pkgInUseInstalledChecked: "ติดตั้งแพ็กเกจเอนจินแล้ว และ KataGo ผ่านการตรวจสอบเวอร์ชัน",
     pkgCpuAvx2: "CPU (โปรเซสเซอร์ที่รองรับ AVX2)", pkgCpu: "CPU (ใช้ได้กับทุกโปรเซสเซอร์ ช้ากว่า)", pkgOpencl: "OpenCL (การ์ดจอแยกและการ์ดจอออนบอร์ดส่วนใหญ่)",
     pkgNvidia: "การ์ดจอ NVIDIA (CUDA)", pkgNvidiaVersion: "การ์ดจอ NVIDIA (CUDA {0})", pkgTensorRt: "TensorRT (เร็วกว่าบน NVIDIA RTX 30 ซีรีส์และรุ่นก่อน)",
     pkgDirectMl: "DirectML (การ์ดจอที่รองรับ DirectX 12)", pkgOpenVino: "OpenVINO (Intel GPU หรือ NPU)",
@@ -169,7 +175,7 @@ export function reasonText(reason: RecommendationReason): string {
   return product(keys[reason]);
 }
 
-export function missingText(d: MissingDependency): string {
+function missingText(d: MissingDependency): string {
   switch (d.kind) {
     case "nvidiaGpu": return product("setupDependencyGpu");
     case "minimumDriver": return product("setupDependencyDriver", d.detail);
@@ -178,12 +184,24 @@ export function missingText(d: MissingDependency): string {
     case "windowsNvidiaRuntime": return product("setupDependencyNvidia");
     case "tensorRtRuntime": return product("setupDependencyTrt");
     case "openclIcd": return product("setupDependencyOpencl");
-    case "directX12": return product("setupDependencyDx");
-    case "openVinoDevice": return product("setupDependencyIntel");
-    case "rocmFamily": return product("setupDependencyRocm", d.detail);
     case "cpuFeature": return product("setupDependencyCpu", d.detail);
     case "appImageFuse": return product("setupDependencyFuse");
   }
+}
+
+function requirementText(r: UncheckedRequirement): string {
+  switch (r.kind) {
+    case "directX12": return product("setupDependencyDx");
+    case "openVinoDevice": return product("setupDependencyIntel");
+    case "rocmFamily": return product("setupDependencyRocm", r.detail);
+  }
+}
+
+/** A package's dependencies as recommendation reports them: what detection found missing, tagged
+ *  as such, apart from what the package needs but detection does not check. */
+export function dependencyRows(host: HTMLElement, option: PackageOption): void {
+  if (option.missingDependencies.length) tagged(row(host, product("setupMissing"), option.missingDependencies.map(missingText).join(" · ")), "missing");
+  if (option.uncheckedRequirements.length) row(host, product("setupRequires"), option.uncheckedRequirements.map(requirementText).join(" · "));
 }
 
 function runtimeText(asset: Asset): string {
@@ -344,7 +362,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         details.append(node("p", product("setupCapabilities", focus[asset.focus], contribution[asset.contribution]), "setup-hint"));
         if (option) {
           details.append(node("p", option.reasons.map(reasonText).join(" · "), "setup-hint"));
-          if (option.missingDependencies.length) tagged(row(details, product("setupMissing"), option.missingDependencies.map(missingText).join(" · ")), "missing");
+          dependencyRows(details, option);
         }
         if (installed) {
           row(details, product("pkgLocation"), installed.directory);

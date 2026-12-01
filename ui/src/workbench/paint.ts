@@ -376,11 +376,14 @@ export function loadImages(names: string[]): Promise<void> {
   ).then(() => undefined);
 }
 
+/** Places `canvas` over `r` and clears it for painting. A rectangle without room (a column the
+ *  board leaves no width, in a portrait window) gives the canvas no size, so the picture it
+ *  last had does not stay on screen at its earlier size. */
 export function prepare(canvas: HTMLCanvasElement, r: Rect): CanvasRenderingContext2D {
   canvas.style.left = `${r.x}px`;
   canvas.style.top = `${r.y}px`;
-  canvas.style.width = `${r.w}px`;
-  canvas.style.height = `${r.h}px`;
+  canvas.style.width = `${Math.max(0, r.w)}px`;
+  canvas.style.height = `${Math.max(0, r.h)}px`;
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(r.w * dpr));
   const h = Math.max(1, Math.round(r.h * dpr));
@@ -3085,6 +3088,16 @@ export interface StatReport {
    *  lacked: the section's height (whatever the text) or the width for its text. */
   note: boolean;
   noteLacks: "height" | "width" | null;
+  /** The win rates' size as drawn; null when they are left out (no room for them at MIN_TEXT,
+   *  or no win rate to show). */
+  headline: number | null;
+  /** The lines the win rates take: 1 side by side, 2 Black's above White's; 0 left out. */
+  headlineLines: number;
+  /** There are win rates to show but no room for them: the bar alone shows the split, so the
+   *  win-rate graph reads the current move instead. */
+  winratesLeftOut: boolean;
+  /** The text drawn (each group of figures), in section coordinates. */
+  boxes: { text: string; x: number; y: number; w: number; h: number }[];
 }
 
 /** LizzieFrame.drawMoveStatistics (LizzieFrame.java:8702-9025) outside play mode, as a card
@@ -3097,7 +3110,7 @@ export interface StatReport {
  *  drawn as zero. `report.text` is Java's line of the same values. */
 export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): StatReport {
   const { w, h } = r;
-  const report: StatReport = { text: "", bar: null, change: null, moveNumber: false, note: false, noteLacks: null };
+  const report: StatReport = { text: "", bar: null, change: null, moveNumber: false, note: false, noteLacks: null, headline: null, headlineLines: 0, winratesLeftOut: false, boxes: [] };
   if (w < 10 || h < 5) return report;
   const p = stagePalette();
   // The lead with komi keeps its label and signed figure; Black's lead on the board is worded by
@@ -3139,17 +3152,21 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
   // Headline row, 6 px, the bar, 8 px (the change marker), the note row; the scale follows the
   // height, text never under MIN_TEXT. Without room for the note row at that size (height, or
   // width for the lead and the last move side by side) the row is left out, and the percentages
-  // and the bar take the height with room for the change marker under the bar.
-  const rows = (note: boolean) => {
-    const k = Math.max(0.3, Math.min(1, note ? (h - 6) / (type.headline * 1.25 + 6 + 10 + 8 + type.body * 1.4) : (h - 4) / (type.headline * 1.25 + 6 + 10 + 6)));
+  // and the bar take the height with room for the change marker under the bar. The headline row
+  // holds `lines` lines: two where the percentages stand one above the other, none where they are
+  // left out (the bar then takes its height as well).
+  const rows = (note: boolean, lines = 1) => {
+    const headRow = lines ? lines * type.headline * 1.25 + 6 : 0;
+    const k = Math.max(0.3, Math.min(1, note ? (h - 6) / (headRow + 10 + 8 + type.body * 1.4) : (h - 4) / (headRow + 10 + 6)));
     const headline = Math.max(MIN_TEXT, type.headline * k);
     const label = Math.max(MIN_TEXT, type.label * k);
     const body = Math.max(MIN_TEXT, type.body * k);
     const barH = Math.max(4, Math.round(10 * k));
-    const rowH1 = Math.round(headline * 1.25);
+    const rowH1 = Math.round(lines * headline * 1.25);
+    const gap1 = lines ? 6 * k : 0;
     const rowH3 = note ? Math.round(body * 1.4) : 0;
-    const total = rowH1 + 6 * k + barH + (note ? 8 * k + rowH3 : 6);
-    return { k, headline, label, body, barH, rowH1, rowH3, total };
+    const total = rowH1 + gap1 + barH + (note ? 8 * k + rowH3 : 6);
+    return { k, headline, label, body, barH, rowH1, gap1, rowH3, total, lines };
   };
   let z = rows(true);
   const notesW = figuresWidth(g, lead, z.label, z.body, family) + figuresWidth(g, last, z.label, z.body, family) + (lead.length ? 12 : 0);
@@ -3158,45 +3175,87 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
     report.noteLacks = z.total > h - 2 ? "height" : "width";
     z = rows(false);
   }
-  const { k, headline, label, body, barH, rowH1, rowH3, total } = z;
+  // The headline: each percentage after its side's name (Java `Menu.Black` / `Menu.White`), the
+  // name a Label, side by side 12 px apart at least. A section too narrow for both names keeps
+  // the percentages alone; narrower still, Black's at the left above White's at the right where
+  // the height has room for two lines, else side by side smaller, whichever is the larger, never
+  // under MIN_TEXT. Where neither fits they are left out with their row, and the bar alone shows
+  // the split.
+  type Ends = { ends: [Figure[], Figure[]]; size: number; widths: [number, number]; z: typeof z };
+  let head: Ends | null = null;
+  if (s.black !== null) {
+    const winB = `${s.black.toFixed(1)}%`, winW = `${(100 - s.black).toFixed(1)}%`;
+    const fit = (ends: [Figure[], Figure[]], size: number, at: typeof z): Ends | null => {
+      const widths = ends.map((f) => figuresWidth(g, f, at.label, size, ui)) as [number, number];
+      return (at.lines === 2 ? Math.max(...widths) : widths[0] + widths[1] + 12) <= room ? { ends, size, widths, z: at } : null;
+    };
+    const named: [Figure[], Figure[]] = [[{ name: t("Menu.Black"), value: winB }], [{ name: t("Menu.White"), value: winW }]];
+    const bare: [Figure[], Figure[]] = [[{ name: "", value: winB }], [{ name: "", value: winW }]];
+    /** The largest size from `at.headline` down to MIN_TEXT at which `ends` fit. */
+    const shrunk = (ends: [Figure[], Figure[]], at: typeof z): Ends | null => {
+      let found: Ends | null = null;
+      for (let size = Math.floor(2 * at.headline) / 2; !found && size >= MIN_TEXT; size -= 0.5) found = fit(ends, size, at);
+      return found;
+    };
+    head = fit(named, z.headline, z) ?? fit(bare, z.headline, z);
+    if (!head) {
+      const two = rows(note, 2);
+      const stacked = two.total <= h - 2 ? shrunk(bare, two) : null;
+      const side = shrunk(bare, z);
+      head = stacked && (!side || stacked.size > side.size) ? stacked : side;
+    }
+    z = head ? head.z : rows(note, 0);
+    report.winratesLeftOut = !head;
+  }
+  const { k, headline, label, body, barH, rowH1, gap1, rowH3, total, lines } = z;
   // Spare height goes to the two gaps around the bar as well as the edges, up to 6 px each.
   const extra = Math.min(6 * k, Math.max(0, (h - total - 4) / 4));
   const top = Math.max(0, (h - total - 2 * extra) / 2);
-  const base1 = Math.round(top + rowH1 / 2 + headline * 0.36);
-  const barY = Math.round(top + rowH1 + 6 * k + extra);
+  /** The baseline of headline line `line` for text of `size`. */
+  const base1 = (size: number, line = 0) => Math.round(top + ((line + 0.5) * rowH1) / Math.max(1, lines) + size * 0.36);
+  const barY = Math.round(top + rowH1 + gap1 + extra);
   const base3 = Math.round(barY + barH + 8 * k + extra + rowH3 / 2 + body * 0.36);
+  /** Draws `figures` and reports their ink box (names and units at Label size, figures at `size`). */
+  const drawn = (figures: Figure[], x: number, base: number, size: number, font: string) => {
+    drawFigures(g, figures, x, base, label, size, font, p);
+    let ascent = 0, descent = 0;
+    for (const [face, text] of [[`600 ${size}px ${font}`, figures.map((f) => f.value).join("")], [`${label}px ${font}`, figures.map((f) => `${f.name}${f.unit ?? ""}`).join("")]]) {
+      if (!text) continue;
+      g.font = face;
+      const m = g.measureText(text);
+      ascent = Math.max(ascent, m.actualBoundingBoxAscent);
+      descent = Math.max(descent, m.actualBoundingBoxDescent);
+    }
+    report.boxes.push({ text: figures.map((f) => [f.name, f.value, f.unit].filter(Boolean).join(" ")).join(" "), x, y: base - ascent, w: figuresWidth(g, figures, label, size, font), h: ascent + descent });
+  };
 
   // The note row: the lead at the left, the last move at the right.
   if (note) {
     report.note = true;
-    drawFigures(g, lead, pad, base3, label, body, family, p);
-    drawFigures(g, last, w - pad - figuresWidth(g, last, label, body, family), base3, label, body, family, p);
+    if (lead.length) drawn(lead, pad, base3, body, family);
+    if (last.length) drawn(last, w - pad - figuresWidth(g, last, label, body, family), base3, body, family);
   }
 
   const moveW = figuresWidth(g, moveNumber, label, body, family);
   const centreMove = (ends: number) => {
     if (!s.moveNumberDown || room < ends + moveW + 24) return;
-    drawFigures(g, moveNumber, i(w / 2 - moveW / 2), base1, label, body, family, p);
+    drawn(moveNumber, i(w / 2 - moveW / 2), base1(headline), body, family);
     report.moveNumber = true;
   };
   if (s.black === null) {
     centreMove(0);
     return report;
   }
-  const winB = `${s.black.toFixed(1)}%`, winW = `${(100 - s.black).toFixed(1)}%`;
-  // Each percentage after its side's name (Java `Menu.Black` / `Menu.White`), the name a Label;
-  // a section too narrow for both names keeps the percentages alone.
-  let ends: [Figure[], Figure[]] = [[{ name: t("Menu.Black"), value: winB }], [{ name: t("Menu.White"), value: winW }]];
-  let [winBWidth, winWWidth] = ends.map((f) => figuresWidth(g, f, label, headline, ui));
-  if (winBWidth + winWWidth + 12 > room) {
-    ends = [[{ name: "", value: winB }], [{ name: "", value: winW }]];
-    [winBWidth, winWWidth] = ends.map((f) => figuresWidth(g, f, label, headline, ui));
+  if (head) {
+    const { ends, size, widths } = head;
+    const [barBlack, barWhite] = ends.map(([f]) => (f.name ? `${f.name} ${f.value}` : f.value));
+    report.bar = { black: barBlack, white: barWhite };
+    report.headline = size;
+    report.headlineLines = lines;
+    drawn(ends[0], pad, base1(size), size, ui);
+    drawn(ends[1], w - pad - widths[1], base1(size, lines - 1), size, ui);
+    if (lines === 1) centreMove(widths[0] + widths[1]);
   }
-  const [barBlack, barWhite] = ends.map(([f]) => (f.name ? `${f.name} ${f.value}` : f.value));
-  report.bar = { black: barBlack, white: barWhite };
-  drawFigures(g, ends[0], pad, base1, label, headline, ui, p);
-  drawFigures(g, ends[1], w - pad - winWWidth, base1, label, headline, ui, p);
-  centreMove(winBWidth + winWWidth);
 
   // The bar: White's track with its edge inside, Black's share over it, the centre tick.
   const radius = barH / 2;

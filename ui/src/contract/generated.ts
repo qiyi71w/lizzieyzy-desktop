@@ -3909,7 +3909,7 @@ export type RemoteFailure = { "type": "Connect", detail: string, } | { "type": "
 
 export type CloudStartFailure = { "type": "Token", key: string, } | { "type": "Unreachable" } | { "type": "Refused", detail: string, } | { "type": "Disconnected" } | { "type": "NotReady" };
 
-export type StartupDiagnosis = { "type": "PathTooLong" } | { "type": "MacOsTooOld", minimum: string, actual: string, };
+export type StartupDiagnosis = { "type": "PathTooLong" } | { "type": "OldOnnxRuntime", loaded: string, } | { "type": "MacOsTooOld", minimum: string, actual: string, };
 
 export type SshCredentialCommand = { "type": "PasswordState", ssh: SshSettings, } | { "type": "StagePassword", ssh: SshSettings, password: string, } | { "type": "SettlePassword", ssh: SshSettings, keep: boolean, } | { "type": "TrustHostKey", host: string, port: number, offered: string, } | { "type": "ChooseKeyFile", title: string, };
 
@@ -4244,13 +4244,15 @@ loaderLibraries: Array<string> | null, openclIcd: boolean | null, };
 
 export type RecommendationReason = "nvidiaDetected" | "nvidiaNotDetected" | "driverSupported" | "driverProbeRequired" | "driverUnknown" | "driverTooOld" | "openclAvailable" | "openclUnavailable" | "cpuFallback" | "cpuOptimized" | "cpuFeaturesUnknown" | "fuseUnknown" | "libraryVersionUnknown" | "nativeMetal" | "rosettaUseArm64" | "tensorRtAllowed" | "tensorRtNotRecommended" | "computeUnknown" | "experimentalManualOnly" | "dependenciesMissing";
 
-export type MissingDependency = { "kind": "nvidiaGpu" } | { "kind": "minimumDriver", "detail": string } | { "kind": "linuxLibrary", "detail": string } | { "kind": "loaderCacheUnknown" } | { "kind": "windowsNvidiaRuntime" } | { "kind": "tensorRtRuntime" } | { "kind": "openclIcd" } | { "kind": "directX12" } | { "kind": "openVinoDevice" } | { "kind": "rocmFamily", "detail": string } | { "kind": "cpuFeature", "detail": string } | { "kind": "appImageFuse" };
+export type MissingDependency = { "kind": "nvidiaGpu" } | { "kind": "minimumDriver", "detail": string } | { "kind": "linuxLibrary", "detail": string } | { "kind": "loaderCacheUnknown" } | { "kind": "windowsNvidiaRuntime" } | { "kind": "tensorRtRuntime" } | { "kind": "openclIcd" } | { "kind": "cpuFeature", "detail": string } | { "kind": "appImageFuse" };
+
+export type UncheckedRequirement = { "kind": "directX12" } | { "kind": "openVinoDevice" } | { "kind": "rocmFamily", "detail": string };
 
 export type PackageOption = { assetId: string, tier: SupportTier, 
 /**
  * Advisory eligibility only: all listed options remain manually selectable.
  */
-eligible: boolean, recommended: boolean, reasons: Array<RecommendationReason>, missingDependencies: Array<MissingDependency>, downloadSize: number, };
+eligible: boolean, recommended: boolean, reasons: Array<RecommendationReason>, missingDependencies: Array<MissingDependency>, uncheckedRequirements: Array<UncheckedRequirement>, downloadSize: number, };
 
 export type ModelCard = { id: string, tier: string, isDefault: boolean, hintKey: string, };
 
