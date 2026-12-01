@@ -80,18 +80,31 @@ pub fn classify_version(result: std::io::Result<ProbeOutput>, active: bool) -> E
     }
 }
 /// No process is launched for an already active engine. NVIDIA packages get Java's 20s budget.
+///
+/// A run that fails to start or times out is followed, after Java's 250 ms pause, by one more
+/// run whose answer stands. Java (`validateEngineWithActiveSession`) repeats only a start
+/// failure; a timeout is repeated too because a newly installed KataGo's first run can spend
+/// 6–8 s in the system's first-launch check (macOS), which is not repeated for the second run.
+/// A cancelled check is not repeated.
 pub fn verify_engine(probe: &dyn Probe, executable: &Path, nvidia_package: bool, active: bool) -> EngineValidation {
     if active {
         return classify_version(Ok(ProbeOutput::default()), true);
     }
-    classify_version(
+    let run = || {
         probe.run(
             &executable.to_string_lossy(),
             &["version".into()],
             Duration::from_secs(if nvidia_package { 20 } else { 8 }),
-        ),
-        false,
-    )
+        )
+    };
+    let first = run();
+    let cancelled = matches!(&first, Err(e) if e.kind() == std::io::ErrorKind::Interrupted);
+    let validation = classify_version(first, false);
+    if cancelled || !matches!(validation.status, ValidationStatus::StartFailed | ValidationStatus::TimedOut) {
+        return validation;
+    }
+    std::thread::sleep(Duration::from_millis(250));
+    classify_version(run(), false)
 }
 pub fn cuda_probe_args(config: &Path, model: &Path) -> Vec<String> {
     vec![

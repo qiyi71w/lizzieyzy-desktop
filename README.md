@@ -2591,7 +2591,11 @@ importing the matching LizzieYzy Next settings.
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
   inference probe); the window's foot reports the install with the check's result, and a package
   that does not start stays installed with the failure on its row, which stays after other packages
-  are checked. Like Java's check, a pass means the version command succeeded (with the CUDA probe
+  are checked. The version command has 8 s (20 s for NVIDIA packages); when it fails to start or
+  runs out of time, it is run once more after a quarter second and that answer stands, because a
+  newly installed KataGo's first run can take 6–8 s in macOS's first-launch check, which the
+  second run does not repeat (Java repeats only a failure to start). Like Java's check, a pass
+  means the version command succeeded (with the CUDA probe
   where it applies), so it reads 版本检查通过 (version check passed); a backend failure those
   commands do not exercise, such as a GPU runtime that fails to load, first shows when the engine
   starts, in its loading card and failure dialog. Reinstalling the
