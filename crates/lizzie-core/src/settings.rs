@@ -61,6 +61,50 @@ impl Language {
     }
 }
 
+/// A step of the guide (初始化设置), in its order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum OnboardingStep {
+    /// 开始: the language and where the settings come from.
+    #[default]
+    Welcome,
+    /// 导入设置 (when importing from LizzieYzy Next was chosen).
+    Import,
+    Engine,
+    Rules,
+    /// 界面主题.
+    Interface,
+    /// 棋盘与棋子.
+    Board,
+    /// 胜率图.
+    Graph,
+    /// 分析习惯.
+    Analysis,
+    /// 完成.
+    Done,
+}
+
+/// The first-use guide's progress. Settings written by a version without the guide hold none and
+/// read as [`Onboarding::Completed`]; a first use (no settings file) starts it at
+/// [`OnboardingStep::Welcome`]. Importing the LizzieYzy Next settings keeps it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "state")]
+pub enum Onboarding {
+    /// Finished, skipped or closed: the guide does not open at start.
+    #[default]
+    Completed,
+    /// The guide opens at `step` at start. `import` is the choice of 开始's 设置从哪里来 (import
+    /// from LizzieYzy Next, or start afresh), none before it was made.
+    InProgress { step: OnboardingStep, import: Option<bool> },
+}
+
+impl Onboarding {
+    /// The guide is still before its 引擎 step: settings written so far are its own progress and
+    /// the language, nothing an import would take from the user.
+    pub fn before_engine(self) -> bool {
+        matches!(self, Onboarding::InProgress { step: OnboardingStep::Welcome | OnboardingStep::Import, .. })
+    }
+}
+
 /// Record open/save settings (Java `read-komi` default true, `load-sgf-last` default false,
 /// `ui.show-replace-file-hint` default true, `ui.auto-quick-analyze-on-load` default true).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1994,6 +2038,9 @@ pub struct Config {
     /// 黑白胜率大字.
     #[serde(deserialize_with = "lenient")]
     pub big_winrate: BigWinrateSettings,
+    /// The first-use guide's progress.
+    #[serde(deserialize_with = "lenient")]
+    pub onboarding: Onboarding,
 }
 
 /// A stored value read leniently: one this version cannot read is the default, and does not stop

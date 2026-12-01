@@ -1,0 +1,110 @@
+// 规则: KataGo's startup rules, as the 规则面板 saves them with 启动时自动应用 (启动默认配置). The list is
+// the 规则面板's rule sets, 中国规则 2002 first, and 不指定 (启动时自动应用 off). A first use with the
+// rules still at their defaults and nothing imported preselects by the interface language: Chinese
+// (简体, 繁體) 中国规则 2002, Japanese and Korean 日本规则, others 不指定. 下一步 applies them as the
+// 规则面板's 确定 does when a KataGo is ready, else only saves them for the next engine start.
+import { run, state } from "../app";
+import { ruleSetOf } from "../contract/client";
+import { RULE_SETS, type Language } from "../contract/generated";
+import { groupTitle } from "../engine/controls";
+import { product, t } from "../i18n";
+import { tagged } from "../setup/card";
+import { el, pageHead, type GuideContext, type Step } from "./step";
+
+const NONE = "none";
+const CUSTOM = "custom";
+/** 中国规则 2002 first, then the 规则面板's order. */
+const SETS = [...RULE_SETS.filter((s) => s.id === "CHINESE"), ...RULE_SETS.filter((s) => s.id !== "CHINESE")];
+
+/** The rule set a first use starts with for the interface language `language` (跟随系统 resolved). */
+function preselected(language: Language): string {
+  if (language === "ZhCn" || language === "ZhTw") return "CHINESE";
+  if (language === "JaJp" || language === "KoKr") return "JAPANESE";
+  return NONE;
+}
+
+/** Where the rules are changed later, as the menus name it. */
+export function rulesPath(): string {
+  return `${product("obEngineMenu")} > ${t("Menu.engineRules")}`;
+}
+
+/** The startup rules as saved: the rule set they are, 不指定, or rules no set is (自定义). */
+export async function savedRules(): Promise<string> {
+  const engine = state.view?.settings.engine;
+  if (!engine?.auto_load_kata_rules) return NONE;
+  return (await ruleSetOf(engine.kata_rules, state.view!.settings.game.komi)) ?? CUSTOM;
+}
+
+/** The rules' line on 完成. */
+export function rulesSummary(id: string): string {
+  if (id === NONE) return product("obRulesOff");
+  if (id === CUSTOM) return product("obRulesCustomAuto");
+  const set = RULE_SETS.find((s) => s.id === id);
+  return set ? product("obRulesAuto", t(set.labelKey)) : product("obRulesCustomAuto");
+}
+
+export function rulesStep(ctx: GuideContext): Step {
+  const element = el("section", "ob-page");
+  pageHead(element, product("obRulesTitle"), product("obRulesLead"));
+  const listName = groupTitle(element, t("SetKataRules.lblClassicRules").replace(/[:：]\s*$/, ""));
+  listName.id = "guide-rules-name";
+  const list = el("div", "rules-sets ob-rules");
+  list.setAttribute("role", "radiogroup");
+  list.setAttribute("aria-labelledby", listName.id);
+  element.append(list);
+  const note = el("p", "ds-note", product("obRulesNote", rulesPath(), t("NewEngineGameDialog.matchRules.custom")));
+  element.append(note);
+  let saved = NONE;
+  const radios: HTMLInputElement[] = [];
+  const option = (id: string, text: string) => {
+    const radio = el("input");
+    radio.type = "radio";
+    radio.name = "guide-rule";
+    radio.value = id;
+    radio.dataset.key = `guide.rules.${id}`;
+    const choice = el("label", "ds-row rules-set");
+    choice.append(radio, el("span", "ds-row-title", text));
+    list.append(choice);
+    radios.push(radio);
+    return choice;
+  };
+  for (const set of SETS) option(set.id, t(set.labelKey));
+  option(NONE, product("obRulesNone"));
+  const fill = async () => {
+    const view = state.view;
+    if (!view) return;
+    saved = await savedRules();
+    const engine = view.settings.engine;
+    const untouched = !engine.auto_load_kata_rules && engine.kata_rules.trim() === "";
+    const language = view.settings.language === "System" ? view.settings.system_language : view.settings.language;
+    const chosen = !ctx.reopen && untouched && !ctx.imported() ? preselected(language) : saved;
+    // Rules no rule set is (set in the 规则面板's 逐项设置) stay as they are when kept.
+    if (chosen === CUSTOM) option(CUSTOM, product("obRulesCustom"));
+    for (const radio of radios) radio.checked = radio.value === chosen;
+    if (ctx.imported() && chosen === saved) {
+      const mine = radios.find((r) => r.checked)?.closest("label");
+      mine?.append(tagged(el("span", "ob-tag-end", product("obImported")), "neutral"));
+    }
+    ctx.refresh();
+  };
+  void fill();
+  return {
+    element,
+    primary: () => ({ label: product("obNext"), enabled: radios.some((r) => r.checked) }),
+    async commit() {
+      const chosen = radios.find((r) => r.checked)?.value;
+      if (!chosen || chosen === CUSTOM) return true;
+      const view = state.view;
+      const set = RULE_SETS.find((s) => s.id === chosen);
+      const katago = view?.engine.foreground?.ready && view.engine.foreground.katago;
+      if (set && katago) {
+        // As the 规则面板's 确定 with this rule set picked: applied now, saved for every start.
+        if (chosen === saved) return true;
+        const result = await run({ type: "SetKataRules", rules: JSON.stringify(set.rules), komi: set.komi, rule_set: set.id, auto_load: true });
+        return result?.type === "RulesApplied";
+      }
+      const result = await run({ type: "SaveStartupRules", rule_set: set ? set.id : null });
+      return !!result && result.type !== "Refused";
+    },
+  };
+}

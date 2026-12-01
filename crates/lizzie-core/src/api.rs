@@ -264,6 +264,12 @@ pub enum Command {
     SetLanguage {
         language: Language,
     },
+    /// Ends the program as 退出 does and starts it again (the guide's language change).
+    Restart,
+    /// The first-use guide's (初始化设置) progress ([`crate::settings::Onboarding`]).
+    SetOnboarding {
+        onboarding: crate::settings::Onboarding,
+    },
     /// Settings > "播放落子音效".
     SetPlaySound {
         enabled: bool,
@@ -350,12 +356,11 @@ pub enum Command {
     SetAnalysisSettings {
         settings: AnalysisSettings,
     },
-    /// 设置 > 初始化设置 确定 (`FirstUseSettings`): display, analysis and language saved together.
-    /// The mode gates judge each changed part; one refusal refuses all and nothing is saved.
+    /// 初始化设置's 分析习惯 (`FirstUseSettings`): display and analysis saved together. The mode
+    /// gates judge each changed part; one refusal refuses all and nothing is saved.
     SaveInitSettings {
         display: crate::settings::DisplaySettings,
         analysis: AnalysisSettings,
-        language: Language,
     },
     /// Toolbar komi field: the game komi, sent to the engine; stored analysis is cleared.
     SetKomi {
@@ -371,6 +376,12 @@ pub enum Command {
         komi: f64,
         rule_set: Option<String>,
         auto_load: bool,
+    },
+    /// 初始化设置's 规则: KataGo's startup rules as the 规则面板 saves them with 启动时自动应用,
+    /// without an engine: the rule set `rule_set` (an id of `RULE_SETS`), its komi that of new
+    /// games and engine games; none turns 启动时自动应用 off. The next engine start applies them.
+    SaveStartupRules {
+        rule_set: Option<String>,
     },
     /// Toolbar 激进度 / 广度 (`chkPDA` / `txtGfPDA`, `chkWRN` / `txtWRN`): the foreground KataGo
     /// uses `value` when `enabled`, else 0, and searches again; the check and the value are
@@ -518,8 +529,6 @@ pub enum Command {
         replace: bool,
         recovery: Option<RecoveryImport>,
     },
-    /// The first-use import offer was declined; it is not shown again.
-    DismissJavaImportOffer,
     /// Engine resources: KataGo auto setup (detection, recommendation, download, offline import,
     /// reuse, verification, applying a setup), weights and acceleration components.
     Resource {
@@ -1322,6 +1331,8 @@ pub struct PendingOpen {
 pub struct SettingsView {
     pub cloud: crate::cloud::CloudSettings,
     pub language: Language,
+    /// The first-use guide's (初始化设置) progress: it opens at start while in progress.
+    pub onboarding: crate::settings::Onboarding,
     /// Language the UI is displaying in this session (resolved at start).
     pub active_language: Language,
     /// The language 系统默认 (`System`) starts with: the system locale resolved as at start.
@@ -1828,8 +1839,6 @@ pub struct WorkbenchView {
 /// Java import availability.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaImportView {
-    /// First use (this product has no settings file yet): offer the import.
-    pub offer: bool,
     /// Java configuration folders found in Java's conventional per-user / shared locations.
     pub candidates: Vec<String>,
 }

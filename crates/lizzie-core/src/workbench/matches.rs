@@ -311,6 +311,7 @@ impl Workbench {
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
             | Command::SetKataRules { .. }
+            | Command::SaveStartupRules { .. }
             | Command::SetKataParam { .. }
             | Command::SetKataPdaSide { .. }
             | Command::SaveLeelaEngineOptions { .. }

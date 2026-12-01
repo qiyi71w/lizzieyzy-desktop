@@ -1032,24 +1032,34 @@ importing the matching LizzieYzy Next settings.
   client is migrated from LizzieYzy Next (Java), and 项目主页 / 发布下载 / 问题反馈 buttons that open
   this project's GitHub repository, Releases and Issues pages in the system browser. Java's feature
   cards, QQ group and 查看更新 button are not shown.
-- 设置 > 初始化设置 opens Java's quick settings form, filled from the current settings: 变化图 and
-  小棋盘 refresh while hovered (不断刷新 / 不刷新), 目数 on candidates (盘面目数差 / 计算贴目后目数差), the
-  胜率(目数) perspective (总是黑棋 / 黑白交替), the Lizzie cache, the 选点信息 items with 自定义显示顺序,
-  限制选点个数 and 限制变化图长度, the per-move time and visit limits with their switches, and the
-  language. 加载默认设置 puts Java's defaults into the form only (the language stays; an empty
-  计算量 field keeps the saved visit limit); 确定 saves every row at once, through the same settings
-  as the menus, toolbar and 综合设置; Escape or the close box saves nothing. While a mode refuses
-  one of the changed rows (for example the analysis limits while 野狐 AI 直连 holds the engine),
-  确定 shows that mode's notice, saves nothing and keeps the dialog open with the edits; Java's
-  dialog has no such check and saved every row. A field that is not a whole
-  number shows 错误的输入格式 and keeps the dialog open (a time or visit field whose switch is off is
-  not checked); a time limit of 0 or less entered in the form, even a 0 cleared and typed again,
-  is saved as 9999 minutes as in Java (a saved 0 whose field is left untouched stays 0, which
-  means the same; Java rewrote it as 9999 minutes on every 确定), and
-  negative candidate / variation limits as 0 (no limit). The language applies from the next start,
-  without a restart notice, as in
-  Java. Java's 界面样式 row (Swing look and feel) has no counterpart here, and the form does not open
-  by itself on first start.
+- 初始化设置 is the first-use guide: a stepped dialog over the main window in the frame of 引擎设置
+  (step list, page, footer). It opens by itself after the main window shows when this client has
+  no settings yet, and goes on at the step reached after a restart or a crash until it is finished.
+  Steps: 开始 (the language, and whether the settings come from LizzieYzy Next or start fresh),
+  导入设置 (the LizzieYzy Next import below, shown only when importing), 引擎 (the engines there
+  are, or this computer and four ways to get one: download the recommended package and weight,
+  an existing KataGo, a downloaded package, or later), 规则 (KataGo's startup rules, preselected
+  by the interface language: Chinese 中国规则 2002, Japanese and Korean 日本规则, others none),
+  界面主题 and 棋盘与棋子 (applied as they change, with a live preview), 胜率图 (the 胜率图设置
+  items and the 胜率(目数) perspective, with a sample graph), 分析习惯 (the rows of Java's quick
+  settings form other than the language) and 完成 (what each step left set and where to change it
+  later). Each other page saves with its main button; 上一步 keeps the values entered. A
+  language change asks, in the new language, to restart now and comes back to 开始. The download
+  runs in the background (closing the guide does not stop it): the package, then the weight, then
+  a check; the engine is then added, made the default and started, without 确认引擎配置. A failure
+  is shown on 完成 and in 引擎设置 and is not retried. 跳过引导, the close box and Escape ask
+  first and end the guide; what was saved stays. 规则 applies the rules as the 规则面板's 确定 when
+  a KataGo is ready, otherwise saves them for the next start.
+- 设置 > 初始化设置 opens the guide again from 引擎, every step free and showing the current
+  settings, with the language at the top of 界面主题; 关闭 ends it at once. 分析习惯 keeps Java's
+  form rules: 加载默认设置 changes only that page (an empty 计算量 field keeps the saved visit
+  limit); a field that is not a whole number shows 错误的输入格式 and keeps the page (a time or visit
+  field whose switch is off is not checked); a time limit of 0 or less entered, even a 0 cleared
+  and typed again, is saved as 9999 minutes as in Java (a saved 0 whose field is left untouched
+  stays 0), and negative candidate / variation limits as 0 (no limit). While a mode refuses one of
+  the rows (for example the analysis limits while 野狐 AI 直连 holds the engine), the page shows
+  that mode's notice and saves nothing. Java's 界面样式 row (Swing look and feel) has no
+  counterpart here.
 - Appearance (Java defaults; saved and taken over by the LizzieYzy Next import):
   - 设置 > 主题 opens 综合设置 > 主题外观: the theme (默认 plus the bundled Java 经典, Java 柔和,
     sabaki, yasnaya, Megapack, Custom and Fast, this program's 日式榧木, 胡桃木 and 云子 (below),
@@ -2435,8 +2445,8 @@ importing the matching LizzieYzy Next settings.
   argument (`password=abc"two words"`, `password=abc\"two words\"`, masked whole up to the
   next argument), and a percent-encoded assignment behind `\u0025` (`password\u0025\u0033d…`)
   is found and masked; Java left part of these values visible.
-- Importing LizzieYzy Next settings: offered at the first start (no settings of this client
-  yet) and in Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
+- Importing LizzieYzy Next settings: the guide's 导入设置 step at the first start (no settings of
+  this client yet) and Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
   `LizzieYzyNext` folders are suggested when they exist). A preview lists every Java setting as
   imported, not usable here (invalid values; Java window positions) or left out (features not in
@@ -3240,8 +3250,8 @@ account list (no tokens) in `chatgpt/accounts.json` in the data directory; on Wi
 remembers are DPAPI-encrypted under `secure-credentials/` in the configuration directory, while
 macOS and Linux use the Keychain and Secret Service. LizzieYzy Next keeps its own
 `config.txt` and `persist` elsewhere (for example `~/.lizzieyzy-next/`); this client never writes
-there. The first start is detected by the missing `config.json`; declining the import offer
-writes it. A `config.json` that is there but cannot be used is not a first start. Content that
+there. The first start is detected by the missing `config.json`; the guide's progress is kept in
+it (a `config.json` without it counts as finished). A `config.json` that is there but cannot be used is not a first start. Content that
 is not settings is kept beside it as `config.json.unreadable-backup` (then `.1`, `.2`, …; an
 earlier backup is never replaced), as Java does with `config.txt`, and the file is rebuilt from
 the defaults. Some values of the wrong kind fall back on their own instead, keeping the rest of

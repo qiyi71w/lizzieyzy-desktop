@@ -1,0 +1,301 @@
+/* 初始化设置 (onboarding/guide.ts): the 引擎设置 window's frame (setup/setup.css) over the modal scrim;
+   its pages are grouped rows (design/dialog.css) under a page head, at most 640 px wide, scrolling
+   between the title and the footer. */
+
+/* The window's own z-index (25, for 引擎设置 over the workbench) stays inside the guide's layer, so
+   a message box opened above the guide (跳过引导, the language question) shows above it. */
+.ob-modal {
+  isolation: isolate;
+}
+/* While 引擎设置 is open above it, the guide leaves the modal layer and waits under that window. */
+.ob-modal.ob-under {
+  position: fixed;
+  z-index: 24;
+}
+
+/* The step list: a step's name, then its tick once passed. Its scroll bar has room of its own, so
+   a list that scrolls (a small window) does not take that room from the names (guide.ts `fitNav`
+   widens the list by that room, which WebKit leaves out of its width). */
+.ob-window .setup-nav {
+  scrollbar-gutter: stable;
+}
+.ob-window .setup-nav > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ob-nav-name {
+  flex: 1;
+}
+.ob-window .setup-nav > button > .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ds-accent-text);
+}
+
+.ob-content {
+  container: ob-page / inline-size;
+  flex: 1;
+  min-width: 0;
+  padding: 0 20px 16px;
+  overflow: auto;
+}
+.ob-page {
+  max-width: 640px;
+}
+/* A narrow page (the smallest window): a row's controls take a line of their own under its name,
+   and their text wraps there rather than reach past the page. */
+@container ob-page (max-width: 460px) {
+  .ob-page .ds-row {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ob-page .ds-row-control {
+    min-width: 0;
+    max-width: 100%;
+    margin-left: auto;
+    white-space: normal;
+  }
+}
+.ob-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 2px 4px 0;
+}
+.ob-head > h2 {
+  margin: 0;
+  font-size: var(--ds-size-l);
+  font-weight: 600;
+}
+.ob-lead {
+  margin: 4px 4px 0;
+  color: var(--ds-text-2);
+  line-height: 1.5;
+}
+.ob-head + .ob-lead[hidden] + .ds-group-title,
+.ob-lead + .ds-group-title,
+.ob-lead + .ob-preview,
+.ob-lead + .ob-graph {
+  margin-top: 18px;
+}
+
+/* Choices that are a sentence each: the radio before the name and its description. */
+.ob-choice {
+  align-items: flex-start;
+  gap: 10px;
+}
+.ob-choice > input[type="radio"] {
+  flex: none;
+  margin: 2px 0 0;
+}
+.ob-choice > .ds-row-control {
+  align-self: center;
+}
+.ob-choice:hover {
+  background-image: linear-gradient(var(--ds-hover), var(--ds-hover));
+}
+.ob-choice:has(> input:checked) {
+  background-color: var(--ds-accent-soft);
+}
+.ob-choice:has(> input:checked) .ds-row-title {
+  color: var(--ds-accent-text);
+  font-weight: 600;
+}
+.ob-choice:has(> input:disabled) .ds-row-title {
+  color: var(--ds-text-off);
+}
+.ob-choice:has(> input:focus-visible) {
+  outline: 2px solid var(--ds-ring);
+  outline-offset: -2px;
+}
+.ob-choice > input:focus-visible {
+  outline: none;
+}
+.ob-path {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: var(--ds-size-s);
+  color: var(--ds-text-2);
+  overflow-wrap: anywhere;
+}
+.ob-folder .ds-row-title {
+  overflow-wrap: anywhere;
+}
+
+/* Rows whose control is a whole line under the name: the picture tiles, two long choices. */
+.ob-wide {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+.ob-wide > :is(.ds-row-control, .ob-radios) {
+  flex: 1 1 100%;
+  justify-content: flex-start;
+  white-space: normal;
+}
+.ob-radios {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.ob-radios > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ds-text);
+}
+.ob-radios > label > input {
+  flex: none;
+  margin: 0;
+}
+
+/* A help button beside a group's title or a row's name. */
+.ob-page .ds-group-title:has(> .ob-help),
+.ob-titled {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ob-help {
+  display: inline-grid;
+  place-items: center;
+  width: var(--ds-control-h);
+  height: var(--ds-control-h);
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--ds-radius-s);
+  background-color: transparent;
+  color: var(--ds-text-2);
+}
+.ob-help:hover {
+  color: var(--ds-text);
+}
+.ob-help .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* State tags at a row's end. */
+.ob-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ob-engine .ds-row-sub {
+  overflow-wrap: anywhere;
+}
+.ob-rules .rules-set {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 14px;
+}
+.ob-tag-end {
+  flex: none;
+  margin-left: auto;
+}
+
+/* 导入设置's preview and report, as the import dialog shows them. */
+.ob-import {
+  width: auto;
+  margin-top: 12px;
+}
+
+/* The previews: the board on its shadow, the graph on a card. */
+.ob-preview {
+  padding: 14px 4px 4px;
+}
+.ob-preview > canvas {
+  display: block;
+  width: 100%;
+  height: 200px;
+  border-radius: 2px;
+  box-shadow: var(--ws-board-shadow);
+}
+.ob-graph {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--ds-radius-l);
+  background: var(--ws-panel-solid);
+  box-shadow: 0 0 0 0.5px var(--ds-line), 0 2px 8px -2px rgba(70, 50, 15, 0.25);
+}
+.ob-graph > canvas {
+  display: block;
+  width: 100%;
+  height: 150px;
+}
+
+/* 完成: a name, then what it is and where to change it. */
+.ob-summary {
+  margin-top: 14px;
+}
+.ob-summary .ds-row {
+  align-items: flex-start;
+}
+.ob-summary .ds-row-text {
+  flex: 0 0 7em;
+  min-width: 7em;
+}
+.ob-summary-value {
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 3px;
+  min-width: 0;
+  color: var(--ds-text);
+  text-align: start;
+  white-space: pre-line;
+}
+.ob-where {
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+}
+
+/* The footer: 跳过引导 and the download at its start, 上一步 and the main button at its end. The
+   start (its download text wrapping first) is never squeezed below its narrowest, which would cut
+   its button's text: when even that does not fit beside the buttons, they go to a line of their
+   own under it, at the end. */
+.ob-window .setup-footer .ds-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.ob-window .setup-footer .ds-footer-start {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  flex: 1 1 0;
+  min-width: min-content;
+}
+.ob-window .setup-footer .ds-footer-end {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.ob-task {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  color: var(--ds-text-2);
+}
+.ob-task[hidden] {
+  display: none;
+}
+.ob-task > progress {
+  flex: none;
+  width: 110px;
+}
+.ob-task-bytes {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

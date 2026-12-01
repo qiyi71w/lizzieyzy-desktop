@@ -1,0 +1,406 @@
+// 初始化设置: the first-use guide, a modal stepped dialog over the main window in the frame of the
+// 引擎设置 window (its step list at the start, the page, the footer). A first use (the settings say
+// it is in progress) opens it at start at the step reached; 设置 > 初始化设置 opens it again from 引擎
+// with every step free and nothing ticked. Each page saves with its main button (界面主题 and 棋盘与棋子
+// apply as they change); 跳过引导, the close box and Escape end a first use after a confirmation and
+// keep what was saved; reopened, 关闭 ends it at once. The core keeps the progress (SetOnboarding).
+import { registerViewHandler, run, state } from "../app";
+import { COMMANDS } from "../commands";
+import type { Onboarding, OnboardingStep } from "../contract/generated";
+import { icon } from "../design/icons";
+import { closeBox, openModalLayer, options } from "../dialogs";
+import { product, t } from "../i18n";
+import { openEngineSettings as openEngineWindow } from "../setup/dialog";
+import { analysisStep } from "./analysis";
+import { doneStep } from "./done";
+import { byteProgress, downloadTask, onDownloadChange } from "./download";
+import { engineStep } from "./engine";
+import { graphStep } from "./graph";
+import { importStep } from "./importStep";
+import { boardStep, interfaceStep } from "./looks";
+import { rulesStep } from "./rules";
+import { el, STEP_ORDER, type GuideContext, type Step, type StepFactory } from "./step";
+import { welcomeStep } from "./welcome";
+import "../setup/setup.css";
+import "./onboarding.css";
+import "./text";
+
+const PAGES: Record<OnboardingStep, { title: string; build: StepFactory }> = {
+  Welcome: { title: "obStepWelcome", build: welcomeStep },
+  Import: { title: "obStepImport", build: importStep },
+  Engine: { title: "obStepEngine", build: engineStep },
+  Rules: { title: "obStepRules", build: rulesStep },
+  Interface: { title: "obStepInterface", build: interfaceStep },
+  Board: { title: "obStepBoard", build: boardStep },
+  Graph: { title: "obStepGraph", build: graphStep },
+  Analysis: { title: "obStepAnalysis", build: analysisStep },
+  Done: { title: "obStepDone", build: doneStep },
+};
+/** The step list's groups, a hairline between them. */
+const GROUPS: readonly (readonly OnboardingStep[])[] = [["Welcome", "Import"], ["Engine", "Rules"], ["Interface", "Board", "Graph"], ["Analysis"], ["Done"]];
+
+/** The way to open the guide again, as the menus name it. */
+export function reopenPath(): string {
+  return `${t("Menu.settings")} > ${t("Menu.initSettings")}`;
+}
+
+/** The open guide, for the acceptance report. */
+let open: { report(): unknown } | null = null;
+
+/** Opens the guide: at start while a first use is in progress (`reopen` false), or from 设置 >
+ *  初始化设置 (`reopen` true). */
+export function openGuide(reopen: boolean): void {
+  const view = state.view;
+  if (!view || open) return;
+  const saved = view.settings.onboarding;
+  const first: OnboardingStep = reopen ? "Engine" : saved.state === "InProgress" ? saved.step : "Welcome";
+  let importChoice: boolean | null = saved.state === "InProgress" ? saved.import : null;
+  let importedNow = !reopen && importChoice === true && STEP_ORDER.indexOf(first) > STEP_ORDER.indexOf("Import");
+  const title = t("Menu.initSettings");
+  const overlay = el("div", "modal ob-modal");
+  const frame = el("section", "auto-setup-window ob-window");
+  frame.dataset.key = "guide";
+  frame.tabIndex = -1;
+  frame.setAttribute("role", "dialog");
+  frame.setAttribute("aria-modal", "true");
+  frame.setAttribute("aria-label", title);
+  const heading = el("header", "modal-title setup-title");
+  const close = closeBox(() => void leave(), reopen ? product("close") : product("obSkip"));
+  close.dataset.key = "guide.close";
+  heading.append(el("h2", "", title), close);
+  const layout = el("div", "setup-layout");
+  const nav = el("nav", "setup-nav");
+  nav.setAttribute("aria-label", product("obSteps"));
+  const content = el("div", "ob-content");
+  layout.append(nav, content);
+  const foot = el("div", "setup-footer");
+  const bar = el("div", "ds-footer");
+  const start = el("span", "ds-footer-start");
+  const end = el("span", "ds-footer-end");
+  bar.append(start, end);
+  foot.append(bar);
+  frame.append(heading, layout, foot);
+  overlay.append(frame);
+
+  const pages = new Map<OnboardingStep, Step>();
+  let current: OnboardingStep = first;
+  /** The furthest step a first use reached: steps before it are ticked, and it and they are free. */
+  let reached = STEP_ORDER.indexOf(first);
+  let busy = false;
+
+  const shown = (): OnboardingStep[] => STEP_ORDER.filter((id) => reopen ? id !== "Welcome" && id !== "Import" : id !== "Import" || importChoice !== false);
+  const ctx: GuideContext = {
+    reopen,
+    importChoice: () => importChoice,
+    setImportChoice(importing) {
+      importChoice = importing;
+      drawNav();
+    },
+    imported: () => importedNow,
+    markImported() {
+      importedNow = true;
+      // The pages after 导入设置 show the imported settings.
+      for (const [id, page] of pages) if (STEP_ORDER.indexOf(id) > STEP_ORDER.indexOf("Import")) { page.dispose?.(); pages.delete(id); }
+      drawFoot();
+    },
+    refresh: () => drawFoot(),
+    openEngineSettings: (page) => aboveEngineSettings(page),
+  };
+  const page = (id: OnboardingStep): Step => {
+    let p = pages.get(id);
+    if (!p) { p = PAGES[id].build(ctx); pages.set(id, p); }
+    return p;
+  };
+
+  function drawNav() {
+    // Redrawing replaces the buttons: a focused one hands the focus to the current step's button.
+    const hadFocus = nav.contains(document.activeElement);
+    nav.replaceChildren();
+    const ids = shown();
+    let groups = 0;
+    for (const group of GROUPS) {
+      const members = group.filter((id) => ids.includes(id));
+      if (!members.length) continue;
+      if (groups++) {
+        const sep = el("div", "setup-nav-sep");
+        sep.setAttribute("role", "separator");
+        nav.append(sep);
+      }
+      for (const id of members) {
+        const k = STEP_ORDER.indexOf(id);
+        const b = el("button");
+        b.type = "button";
+        b.dataset.key = `guide.step.${id}`;
+        b.append(el("span", "ob-nav-name", product(PAGES[id].title)));
+        const passed = !reopen && k < reached && id !== current;
+        if (passed) {
+          const tick = icon("check");
+          tick.setAttribute("aria-hidden", "true");
+          b.append(tick);
+          b.setAttribute("aria-description", product("obStepPassed"));
+        }
+        if (id === current) b.setAttribute("aria-current", "page");
+        b.disabled = busy || (!reopen && k > reached);
+        b.onclick = () => void go(id);
+        nav.append(b);
+      }
+    }
+    if (hadFocus) nav.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    fitNav();
+  }
+
+  /** WebKit sizes the step list to its names without its scroll bar's room (`scrollbar-gutter`),
+   *  which then takes that room from them and breaks a name inside a word. The list gets that room
+   *  on top of its own width; `max-width` still holds it in a narrow window, where names wrap whole. */
+  function fitNav() {
+    nav.style.width = "";
+    const gutter = nav.offsetWidth - nav.clientWidth - parseFloat(getComputedStyle(nav).borderRightWidth);
+    if (gutter > 0) nav.style.width = `${nav.offsetWidth + gutter}px`;
+  }
+  // The window's size moves between the wide and the narrow list.
+  addEventListener("resize", fitNav);
+
+  const skip = el("button", "", reopen ? product("close") : product("obSkip"));
+  skip.type = "button";
+  skip.dataset.key = "guide.skip";
+  skip.onclick = () => void leave();
+  const task = el("span", "ob-task");
+  task.setAttribute("role", "status");
+  const taskText = el("span", "ob-task-name");
+  const taskBar = el("progress");
+  const taskBytes = el("span", "ob-task-bytes");
+  task.append(taskText, taskBar, taskBytes);
+  const back = el("button", "", product("obBack"));
+  back.type = "button";
+  back.dataset.key = "guide.back";
+  back.onclick = () => {
+    const ids = shown();
+    const at = ids.indexOf(current);
+    if (at > 0) void go(ids[at - 1]);
+  };
+  const primary = el("button", "primary");
+  primary.type = "button";
+  primary.dataset.key = "guide.primary";
+  primary.onclick = () => void forward();
+
+  function drawTask() {
+    const now = downloadTask();
+    task.hidden = !now;
+    if (!now) return;
+    taskText.textContent = now.text;
+    taskText.title = now.text;
+    taskBytes.textContent = now.total || now.bytes ? byteProgress(now.bytes, now.total) : "";
+    if (now.total) { taskBar.max = now.total; taskBar.value = now.bytes; } else taskBar.removeAttribute("value");
+  }
+  function drawFoot() {
+    const ids = shown();
+    skip.hidden = current === "Done";
+    start.replaceChildren(...(skip.hidden ? [] : [skip]), task);
+    drawTask();
+    back.hidden = ids.indexOf(current) <= 0;
+    const main = page(current).primary();
+    primary.textContent = main.label;
+    primary.disabled = busy || !main.enabled;
+    end.replaceChildren(...(back.hidden ? [] : [back]), primary);
+  }
+
+  /** Shows `id`; a first use records it as the step to go on from. */
+  async function go(id: OnboardingStep) {
+    current = id;
+    reached = Math.max(reached, STEP_ORDER.indexOf(id));
+    const p = page(id);
+    content.replaceChildren(p.element);
+    content.scrollTop = 0;
+    drawNav();
+    drawFoot();
+    p.shown?.();
+    if (!reopen) await save({ state: "InProgress", step: id, import: importChoice });
+  }
+  const save = (onboarding: Onboarding) => run({ type: "SetOnboarding", onboarding });
+
+  /** The main button: the page saves, then the next page shows (完成 ends the guide). */
+  async function forward() {
+    if (busy) return;
+    busy = true;
+    drawFoot();
+    drawNav();
+    let next = false;
+    try {
+      next = await page(current).commit();
+    } finally {
+      busy = false;
+    }
+    if (!open) return;
+    if (!next) { drawNav(); drawFoot(); return; }
+    if (current === "Done") {
+      if (!reopen) await save({ state: "Completed" });
+      end_();
+      return;
+    }
+    const ids = shown();
+    await go(ids[ids.indexOf(current) + 1]);
+  }
+
+  /** 跳过引导 (or the close box, or Escape): a first use asks first, then ends as finished. Reopened,
+   *  关闭 ends it at once. Saved pages stay; the shown page's unsaved changes are dropped. */
+  async function leave() {
+    if (busy) return;
+    if (!reopen) {
+      const answer = await options(product("obSkip"), product("obSkipText", reopenPath()), [[product("obSkipConfirm"), "guide.skip.confirm"], [product("obSkipContinue"), "guide.skip.continue"]], 0, "info");
+      if (answer !== 0) return;
+      await save({ state: "Completed" });
+    }
+    end_();
+  }
+
+  // 引擎设置 above the guide: the guide steps out of the modal layer (so the window takes input),
+  // its scrim staying over the workbench and itself inert, and comes back once the window is
+  // closed.
+  let closeLayer = () => {};
+  async function aboveEngineSettings(pageName?: Parameters<typeof openEngineWindow>[0]) {
+    closeLayer();
+    overlay.classList.add("ob-under");
+    overlay.inert = true;
+    document.body.append(overlay);
+    await openEngineWindow(pageName);
+    const engineWindow = document.querySelector('[data-key="auto-setup"]');
+    if (engineWindow) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const watch = new MutationObserver(() => { if (!engineWindow.isConnected) { watch.disconnect(); resolve(); } });
+      watch.observe(document.body, { childList: true });
+      await promise;
+    }
+    overlay.classList.remove("ob-under");
+    overlay.inert = false;
+    if (!open) { overlay.remove(); return; }
+    closeLayer = openModalLayer(overlay);
+    if (state.view) page(current).update?.(state.view);
+    drawFoot();
+    frame.focus();
+  }
+
+  const unsubscribeView = registerViewHandler((v) => {
+    for (const p of pages.values()) p.update?.(v);
+    drawFoot();
+  });
+  const unsubscribeDownload = onDownloadChange(() => {
+    pages.get("Engine")?.update?.(state.view!);
+    pages.get("Done")?.update?.(state.view!);
+    drawFoot();
+  });
+  const previous = document.activeElement as HTMLElement | null;
+  function end_() {
+    for (const p of pages.values()) p.dispose?.();
+    unsubscribeView();
+    unsubscribeDownload();
+    removeEventListener("resize", fitNav);
+    closeLayer();
+    overlay.remove();
+    open = null;
+    previous?.focus?.();
+  }
+
+  frame.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); void leave(); return; }
+    if (e.key === "Tab") {
+      const items = [...frame.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex='0']")]
+        .filter((item) => item !== close && item.getClientRects().length > 0);
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      e.preventDefault();
+      const nextItem = at < 0 ? items.at(e.shiftKey ? -1 : 0) : items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length];
+      nextItem?.focus({ focusVisible: true } as FocusOptions);
+    }
+  });
+  frame.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  open = {
+    report: () => ({
+      reopen,
+      step: current,
+      steps: [...nav.querySelectorAll<HTMLButtonElement>("button")].map((b) => ({ key: b.dataset.key, text: b.textContent, current: b.getAttribute("aria-current") === "page", passed: !!b.querySelector(".icon"), disabled: b.disabled })),
+      primary: { text: primary.textContent, disabled: primary.disabled },
+      back: !back.hidden,
+      skip: skip.hidden ? null : skip.textContent,
+      task: task.hidden ? null : { text: taskText.textContent, bytes: taskBytes.textContent },
+      box: frame.getBoundingClientRect().toJSON(),
+      footerTop: foot.getBoundingClientRect().top,
+      // What the guide cuts short: an element whose content is wider than its box, or an option
+      // wider than its list's field.
+      cut: cutTexts(frame),
+      page: content.textContent,
+      scrolls: content.scrollHeight > content.clientHeight + 1,
+      // The page wider than its area (a horizontal scroll bar): the elements reaching past it.
+      wide: content.scrollWidth > content.clientWidth + 1 ? widerThan(content) : [],
+      // A step name broken inside a word (between two letters or two CJK characters).
+      navBroken: brokenNames(nav),
+      nav: { width: nav.offsetWidth, client: nav.clientWidth, scroll: nav.scrollWidth, names: [...nav.querySelectorAll<HTMLElement>(".ob-nav-name")].map((n) => [n.textContent, Math.round(n.getBoundingClientRect().width), Math.round(n.getBoundingClientRect().height)]) },
+    }),
+  };
+  closeLayer = openModalLayer(overlay);
+  void go(first);
+  frame.focus();
+}
+
+/** The elements inside `area` whose right edge passes its own, outermost first. */
+function widerThan(area: HTMLElement): string[] {
+  const right = area.getBoundingClientRect().left + area.clientWidth;
+  return [...area.querySelectorAll<HTMLElement>("*")]
+    .filter((node) => node.getClientRects().length > 0 && node.getBoundingClientRect().right > right + 1)
+    .slice(0, 6)
+    .map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")} ${Math.round(node.getBoundingClientRect().right - right)}px: ${(node.textContent ?? "").slice(0, 40)}`);
+}
+
+/** The step names that wrap anywhere but at a space (or, in Thai, which has none, between words):
+ *  each line's first character, by grapheme, must start a word. */
+function brokenNames(nav: HTMLElement): string[] {
+  const broken: string[] = [];
+  const graphemes = new Intl.Segmenter("th", { granularity: "grapheme" });
+  const words = new Intl.Segmenter("th", { granularity: "word" });
+  for (const name of nav.querySelectorAll<HTMLElement>(".ob-nav-name")) {
+    const text = name.firstChild;
+    if (!(text instanceof Text) || name.getClientRects().length === 0) continue;
+    const starts = new Set([...words.segment(text.data)].map((s) => s.index));
+    const range = document.createRange();
+    let line: number | null = null;
+    for (const { index, segment } of graphemes.segment(text.data)) {
+      range.setStart(text, index);
+      range.setEnd(text, index + segment.length);
+      // A character at a line break may also report an empty box at the end of the line before.
+      const rect = [...range.getClientRects()].filter((r) => r.width > 0).at(-1);
+      if (!rect || /\s/.test(segment)) continue;
+      const middle = rect.top + rect.height / 2;
+      // A new line: the grapheme's middle below the line before it.
+      if (line !== null && middle > line + rect.height / 2 && !starts.has(index)) { broken.push(text.data); break; }
+      if (line === null || middle > line + rect.height / 2) line = middle;
+    }
+  }
+  return broken;
+}
+
+/** The texts the guide shows cut: a box narrower than its content (a select's option wider than
+ *  the field; its padding holds the chevron). */
+function cutTexts(root: HTMLElement): string[] {
+  const measure = document.createElement("canvas").getContext("2d")!;
+  const cut: string[] = [];
+  for (const node of root.querySelectorAll<HTMLElement>("*")) {
+    if (node.getClientRects().length === 0) continue;
+    const style = getComputedStyle(node);
+    if (node instanceof HTMLSelectElement) {
+      measure.font = style.font;
+      const room = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      for (const option of node.options) if (measure.measureText(option.text).width > room + 0.5) cut.push(option.text);
+    } else if (style.display !== "inline" && !(node instanceof HTMLCanvasElement) && style.overflowX !== "auto" && style.overflowY !== "auto" && node.scrollWidth > node.clientWidth + 1) cut.push((node.textContent ?? "").slice(0, 80));
+  }
+  return cut;
+}
+
+/** The open guide as drawn, for the acceptance probe; null while closed. */
+export function guideReport(): unknown {
+  return open?.report() ?? null;
+}
+
+Object.assign(COMMANDS, {
+  "menu.initSettings": { run: () => openGuide(true) },
+});

@@ -407,7 +407,7 @@ registerProduct({
 
 /** A theme as the list names it: 默认 and the bundled themes above translated, every other theme as
  *  stored. */
-function themeName(name: string): string {
+export function themeName(name: string): string {
   if (name === DEFAULT_THEME) return t("LizzieConfig.title.defaultTheme");
   const key = BUNDLED_THEME_KEYS[name];
   return key ? product(key) : name;
@@ -415,7 +415,30 @@ function themeName(name: string): string {
 
 /** The program's own default images: what the core answers when a theme names no image or one
  *  that does not read (Theme.java:146-204 fallbacks). */
-const DEFAULT_PATHS = { background: "/assets/background.jpg", board: "/assets/board.png", black: "/assets/black0.png", white: "/assets/white0.png" };
+export const DEFAULT_PATHS = { background: "/assets/background.jpg", board: "/assets/board.png", black: "/assets/black0.png", white: "/assets/white0.png" };
+
+/** The address an image value of theme `theme` names, as the core reads it (appearance::images): a
+ *  shipped address as it is, a relative path as the theme's own file (a bundled theme's own file is
+ *  its shipped picture unless its folder replaces it (`replaced`), when it is no shipped picture:
+ *  ""), an empty value as the default picture `fallback`. */
+export function pictureAddress(theme: string, replaced: readonly string[], value: string, fallback: string): string {
+  const path = value.trim().replaceAll("\\", "/");
+  if (path === "") return fallback;
+  if (path.startsWith("/")) return path;
+  return replaced.includes(path) ? "" : `/themes/${theme}/${path}`;
+}
+
+/** The value choosing the shipped picture at `addresses` writes into theme `theme`: the theme's
+ *  own file by its name, so a bundled theme keeps its own value, or by its address where the
+ *  theme's folder replaces that file (`replaced`); the 默认 theme's default picture as an empty
+ *  value; else the picture's first address. */
+export function pictureValue(theme: string, replaced: readonly string[], addresses: readonly string[], fallback: string): string {
+  const own = `/themes/${theme}/`;
+  if (theme === DEFAULT_THEME && addresses[0] === fallback) return "";
+  const mine = addresses.find((a) => a.startsWith(own));
+  if (!mine) return addresses[0];
+  return replaced.includes(mine.slice(own.length)) ? mine : mine.slice(own.length);
+}
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -696,7 +719,7 @@ function interfaceColor(key: string, name: string): InterfaceColorControl {
 /** 棋盘 or 棋子 chosen by thumbnail (DESIGN.md 图片选择): a radio group of the pictures the program
  *  ships and 纯色, then 其他图片…, a button that opens the file chooser. The page keeps the values;
  *  `show` marks the choice they make. */
-interface Tiles {
+export interface Tiles {
   root: HTMLElement;
   /** The 纯色 tile's picture. */
   pure: HTMLElement;
@@ -706,7 +729,7 @@ interface Tiles {
   /** Marks `id`: "pure", "other" or a shipped tile's id. */
   show(id: string): void;
 }
-function tiles(name: string, keyBase: string, pureKey: string, onPick: (id: string) => void): Tiles {
+export function tiles(name: string, keyBase: string, pureKey: string, onPick: (id: string) => void): Tiles {
   const root = el("span", "appearance-tiles");
   const group = el("span", "appearance-tile-group");
   group.setAttribute("role", "radiogroup");
@@ -757,7 +780,7 @@ function tiles(name: string, keyBase: string, pureKey: string, onPick: (id: stri
 }
 
 /** A tile's picture: one image (a board), or two side by side (a black and a white stone). */
-function tilePicture(...urls: string[]): HTMLElement {
+export function tilePicture(...urls: string[]): HTMLElement {
   const box = el("span", urls.length > 1 ? "appearance-tile-stones" : "appearance-tile-image");
   for (const url of urls) {
     const img = el("img");
@@ -771,23 +794,23 @@ function tilePicture(...urls: string[]): HTMLElement {
 
 // ------------------------------------------------------------------ 界面主题
 
-const LIGHT_INTERFACES: readonly LightInterface[] = ["Modern", "Silver", "Morandi"];
-const DARK_INTERFACES: readonly DarkInterface[] = ["Wood", "Graphite", "Ink"];
-const MODES: readonly AppearanceMode[] = ["System", "Light", "Dark"];
+export const LIGHT_INTERFACES: readonly LightInterface[] = ["Modern", "Silver", "Morandi"];
+export const DARK_INTERFACES: readonly DarkInterface[] = ["Wood", "Graphite", "Ink"];
+export const MODES: readonly AppearanceMode[] = ["System", "Light", "Dark"];
 /** The data-ui value (design/tokens.css) that gives an element an interface theme's own tokens. */
 const PREVIEW_UI: Record<LightInterface | DarkInterface, string> = { Modern: "modern", Silver: "silver", Morandi: "morandi", Wood: "wood", Graphite: "graphite", Ink: "ink" };
 
 /** One list of 界面主题: a radio group of tiles, each a miniature window in that theme's colours
  *  (bar, stage, a panel with text and an accent button) over its name and note. The tile of the
  *  theme the interface shows now carries the 正在使用 badge (`mark`). */
-interface InterfaceList<T extends string> {
+export interface InterfaceList<T extends string> {
   root: HTMLElement;
   get(): T;
   set(value: T): void;
   /** Badges the tile of `value`, or none. */
   mark(value: T | null): void;
 }
-function interfaceList<T extends LightInterface | DarkInterface>(name: string, keyBase: string, themes: readonly T[], onPick: () => void): InterfaceList<T> {
+export function interfaceList<T extends LightInterface | DarkInterface>(name: string, keyBase: string, themes: readonly T[], onPick: () => void): InterfaceList<T> {
   const root = el("span", "appearance-ui-list");
   root.setAttribute("role", "radiogroup");
   root.setAttribute("aria-label", name);
@@ -864,10 +887,6 @@ function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loade
   } else tiled(images.board, 30);
   const [x, y, square] = [60, 60, 30];
   const radius = square / 2 - 1;
-  const size = radius * 2 + 1;
-  const r = (radius * v.shadowSize) / 100;
-  const shadow = Math.trunc(r * 0.2) || 1;
-  const farther = Math.trunc(r * 0.17) || 1;
   g.strokeStyle = "#000";
   g.lineWidth = 1;
   g.beginPath();
@@ -878,48 +897,58 @@ function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loade
     g.lineTo(x + square * k + 0.5, PREVIEW_W);
   }
   g.stroke();
+  // The two stones stand on points (2, 3) and (1, 2) of the grid; 立体棋子 picks their pictures there
+  // as the board does.
+  const stones = [[x + square * 2, y + square * 3, 2, 3], [x + square, y + square * 2, 1, 2]];
+  if (enhanced && v.showStoneShadow) for (const [sx, sy] of stones) softStoneShadow(g, sx + 0.5, sy + 0.5, radius, v.shadowSize);
+  drawPreviewStone(g, stones[0][0], stones[0][1], radius, true, previewPicture(images.black, images.blackVariants, stones[0][2], stones[0][3], enhanced), v, enhanced);
+  drawPreviewStone(g, stones[1][0], stones[1][1], radius, false, previewPicture(images.white, images.whiteVariants, stones[1][2], stones[1][3], enhanced), v, enhanced);
+}
+
+/** The picture a stone on grid point (`px`, `py`) shows: its own, or with 立体棋子 (`enhanced`) the
+ *  one of its pictures that point picks, as the board does. */
+export function previewPicture(own: HTMLImageElement | undefined, others: HTMLImageElement[] | undefined, px: number, py: number, enhanced: boolean): HTMLImageElement | undefined {
+  if (!enhanced || !others?.length) return own;
+  const pick = stonePicture(others.length + 1, px, py);
+  return pick === 0 ? own : others[pick - 1];
+}
+
+/** One preview stone of `radius` at (`sx`, `sy`) as pnlBoardPreview draws it: the Java shadow
+ *  (without 立体棋子, whose shadows are painted under all stones first), then the picture `img`, or a
+ *  plain stone for 纯色 or a picture that does not read (drawStoneSimple, 5264-5273). */
+export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: number, radius: number, black: boolean, img: HTMLImageElement | undefined, v: ThemeSettings, enhanced: boolean): void {
+  const size = radius * 2 + 1;
+  const r = (radius * v.shadowSize) / 100;
+  const shadow = Math.trunc(r * 0.2) || 1;
+  const farther = Math.trunc(r * 0.17) || 1;
   const oval = (cx: number, cy: number, rr: number) => {
     g.beginPath();
     g.ellipse(cx + 0.5, cy + 0.5, rr + 0.5, rr + 0.5, 0, 0, Math.PI * 2);
     g.fill();
   };
-  // The two stones stand on points (2, 3) and (1, 2) of the grid; 立体棋子 picks their pictures there
-  // as the board does.
-  const stones = [[x + square * 2, y + square * 3, 2, 3], [x + square, y + square * 2, 1, 2]];
-  if (enhanced && v.showStoneShadow) for (const [sx, sy] of stones) softStoneShadow(g, sx + 0.5, sy + 0.5, radius, v.shadowSize);
-  const picture = (own: HTMLImageElement | undefined, others: HTMLImageElement[] | undefined, [, , px, py]: number[]) => {
-    if (!enhanced || !others?.length) return own;
-    const pick = stonePicture(others.length + 1, px, py);
-    return pick === 0 ? own : others[pick - 1];
-  };
-  const stone = (sx: number, sy: number, black: boolean, img: HTMLImageElement | undefined) => {
-    if (v.showStoneShadow && !enhanced) {
-      const top = g.createRadialGradient(sx, sy, 0, sx, sy, radius + shadow);
-      top.addColorStop(0.3, "rgba(50,50,50,0.588)");
-      top.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = top;
-      oval(sx, sy, radius + shadow);
-      const lower = g.createRadialGradient(sx + shadow, sy + shadow, 0, sx + shadow, sy + shadow, radius + farther);
-      lower.addColorStop(0.6, "rgba(0,0,0,0.549)");
-      lower.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = lower;
-      oval(sx + shadow, sy + shadow, radius + farther);
+  if (v.showStoneShadow && !enhanced) {
+    const top = g.createRadialGradient(sx, sy, 0, sx, sy, radius + shadow);
+    top.addColorStop(0.3, "rgba(50,50,50,0.588)");
+    top.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = top;
+    oval(sx, sy, radius + shadow);
+    const lower = g.createRadialGradient(sx + shadow, sy + shadow, 0, sx + shadow, sy + shadow, radius + farther);
+    lower.addColorStop(0.6, "rgba(0,0,0,0.549)");
+    lower.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = lower;
+    oval(sx + shadow, sy + shadow, radius + farther);
+  }
+  if (v.usePureStone || !img) {
+    g.fillStyle = black ? "#000" : "#fff";
+    oval(sx, sy, radius);
+    if (!black) {
+      g.strokeStyle = "#000";
+      g.lineWidth = Math.max(radius / 16, 1);
+      g.beginPath();
+      g.arc(sx, sy, radius, 0, Math.PI * 2);
+      g.stroke();
     }
-    if (v.usePureStone || !img) {
-      // drawStoneSimple (5264-5273).
-      g.fillStyle = black ? "#000" : "#fff";
-      oval(sx, sy, radius);
-      if (!black) {
-        g.strokeStyle = "#000";
-        g.lineWidth = Math.max(radius / 16, 1);
-        g.beginPath();
-        g.arc(sx, sy, radius, 0, Math.PI * 2);
-        g.stroke();
-      }
-    } else g.drawImage(img, sx - radius, sy - radius, size, size);
-  };
-  stone(stones[0][0], stones[0][1], true, picture(images.black, images.blackVariants, stones[0]));
-  stone(stones[1][0], stones[1][1], false, picture(images.white, images.whiteVariants, stones[1]));
+  } else g.drawImage(img, sx - radius, sy - radius, size, size);
 }
 
 /** The draft's preview images. An image the theme names that does not read is left out, so the
@@ -930,7 +959,7 @@ function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loade
  *  (a 界面主题 other than the Java ones) the preview shows that wallpaper for colour mode `shown`
  *  and 界面主题 skin `which`. `variants` (立体棋子's other stone pictures) settles separately, so the
  *  preview need not wait for pictures it may not show. */
-async function loadPreviewImages(settings: AppearanceSettings, draft: ThemeSettings, shown: ResolvedTheme, which: Skin): Promise<{ images: LoadedImages; variants: Promise<Pick<LoadedImages, "blackVariants" | "whiteVariants">> }> {
+export async function loadPreviewImages(settings: AppearanceSettings, draft: ThemeSettings, shown: ResolvedTheme, which: Skin): Promise<{ images: LoadedImages; variants: Promise<Pick<LoadedImages, "blackVariants" | "whiteVariants">> }> {
   const urls = await appearanceImages(settings, draft).catch(() => null);
   if (!urls) return { images: {}, variants: Promise.resolve({}) };
   const unread = (url: string, path: string, fallback: string) => path !== "" && path !== fallback && url === fallback;
@@ -1141,27 +1170,10 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   pureBackground.addEventListener("change", syncEnabled);
   /** The selected theme's bundled pictures its folder replaces with the user's own of that name. */
   const replaced = () => catalog?.themes.find((e) => e.name === selected)?.replaced_images ?? [];
-  /** The address an image value names, as the core reads it (appearance::images): a shipped
-   *  address as it is, a relative path as the selected theme's own file (a bundled theme's own
-   *  file is its shipped picture unless its folder replaces it, when it is no shipped picture: ""),
-   *  an empty value as the default picture `fallback`. */
-  const addressOf = (value: string, fallback: string) => {
-    const path = value.trim().replaceAll("\\", "/");
-    if (path === "") return fallback;
-    if (path.startsWith("/")) return path;
-    return replaced().includes(path) ? "" : `/themes/${selected}/${path}`;
-  };
-  /** The value choosing the shipped picture at `addresses` writes: the selected theme's own file by
-   *  its name, so a bundled theme keeps its own value, or by its address where the theme's folder
-   *  replaces that file; the 默认 theme's default picture as an empty value; else the picture's
-   *  first address. */
-  const valueFor = (addresses: readonly string[], fallback: string) => {
-    const own = `/themes/${selected}/`;
-    if (selected === DEFAULT_THEME && addresses[0] === fallback) return "";
-    const mine = addresses.find((a) => a.startsWith(own));
-    if (!mine) return addresses[0];
-    return replaced().includes(mine.slice(own.length)) ? mine : mine.slice(own.length);
-  };
+  /** The address an image value names and the value a shipped picture writes, for the selected
+   *  theme (pictureAddress, pictureValue). */
+  const addressOf = (value: string, fallback: string) => pictureAddress(selected, replaced(), value, fallback);
+  const valueFor = (addresses: readonly string[], fallback: string) => pictureValue(selected, replaced(), addresses, fallback);
   /** The tile the draft's values make: 纯色, a shipped picture, or 其他图片… for the user's own;
    *  none until the shipped pictures are known. */
   const boardChoice = () => {

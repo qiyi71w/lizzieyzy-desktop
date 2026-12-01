@@ -341,8 +341,6 @@ pub struct Workbench {
     logs: Vec<LogLine>,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
-    /// No settings file existed at start (Java `isNewProfile`): the Java import is offered.
-    new_profile: bool,
     /// Why the settings file is not written in this run ([`settings::SettingsFile::LeftAsItIs`]);
     /// `None` when it may be.
     settings_file_fault: Option<String>,
@@ -424,12 +422,16 @@ impl Workbench {
         // resume (see `recovery`).
         let recovery = crate::recovery::Store::open(&storage.save_dir);
         let loaded = settings::load_config(&storage.config_file);
-        let (new_profile, settings_file_fault) = match loaded.file {
-            settings::SettingsFile::Missing => (true, None),
-            settings::SettingsFile::Usable => (false, None),
-            settings::SettingsFile::LeftAsItIs(cause) => (false, Some(cause)),
+        // No settings file at all is a first use: the guide (初始化设置) opens at its first step.
+        let first_use = matches!(loaded.file, settings::SettingsFile::Missing);
+        let settings_file_fault = match loaded.file {
+            settings::SettingsFile::Missing | settings::SettingsFile::Usable => None,
+            settings::SettingsFile::LeftAsItIs(cause) => Some(cause),
         };
         let mut config = loaded.config;
+        if first_use {
+            config.onboarding = settings::Onboarding::InProgress { step: settings::OnboardingStep::Welcome, import: None };
+        }
         config.commentary.preferences = config.commentary.preferences.normalized();
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
@@ -525,7 +527,6 @@ impl Workbench {
             engine_notice: None,
             logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text }).collect(),
             diagnostics,
-            new_profile,
             settings_file_fault,
             java_candidates: Vec::new(),
             java_preview: None,
@@ -1111,20 +1112,23 @@ impl Workbench {
         Ok(true)
     }
 
-    /// 初始化设置 确定 (`FirstUseSettings` sets every value, then saves once): display,
-    /// analysis and language in one write, each then taking effect as its own setter does. A
-    /// failed write keeps all three as they were. The mode gates judge the command first
-    /// ([`Self::game_gate`]).
-    pub fn save_init_settings(
-        &mut self,
-        display: DisplaySettings,
-        analysis: AnalysisSettings,
-        language: Language,
-    ) -> Result<bool, ApiError> {
+    /// The guide's (初始化设置) progress: the step it is at, or that it was finished, skipped or
+    /// closed. Saved at once, so a start after an exit midway goes on from that step.
+    pub fn set_onboarding(&mut self, onboarding: settings::Onboarding) -> Result<bool, ApiError> {
+        if self.config.onboarding == onboarding {
+            return Ok(false);
+        }
+        self.commit_config(|c| c.onboarding = onboarding)?;
+        Ok(true)
+    }
+
+    /// 初始化设置's 分析习惯 (`FirstUseSettings` sets every value, then saves once): display and
+    /// analysis in one write, each then taking effect as its own setter does. A failed write keeps
+    /// both as they were. The mode gates judge the command first ([`Self::game_gate`]).
+    pub fn save_init_settings(&mut self, display: DisplaySettings, analysis: AnalysisSettings) -> Result<bool, ApiError> {
         let display = self.next_display(display)?;
         let analysis = (self.config.engine.analysis != analysis).then_some(analysis);
-        let language = (self.config.ui.language != language).then_some(language);
-        if display.is_none() && analysis.is_none() && language.is_none() {
+        if display.is_none() && analysis.is_none() {
             return Ok(false);
         }
         let previous_display = self.config.display.clone();
@@ -1136,9 +1140,6 @@ impl Workbench {
             }
             if let Some(analysis) = analysis {
                 c.engine.analysis = analysis;
-            }
-            if let Some(language) = language {
-                c.ui.language = language;
             }
         })?;
         if display_changed {
@@ -1338,6 +1339,7 @@ impl Workbench {
             settings: SettingsView {
                 cloud: self.config.cloud.clone(),
                 language: self.config.ui.language,
+                onboarding: self.config.onboarding,
                 active_language: self.active_language,
                 system_language: self.system_language,
                 restart_required: self.config.ui.language.resolve(self.system_language) != self.active_language

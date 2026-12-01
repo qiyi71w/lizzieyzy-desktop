@@ -251,6 +251,46 @@ fn with_auto_apply_a_rule_set_becomes_the_default_of_new_games() {
     assert_eq!(wb.view(false).komi, 7.0);
 }
 
+/// 初始化设置's 规则 saves without an engine what the panel's 确定 saves with 启动时自动应用 on: the
+/// same five settings for every rule set. The next engine start applies them. 不指定 only turns
+/// 启动时自动应用 off.
+#[test]
+fn the_guide_saves_the_startup_rules_as_the_panel_does_without_an_engine() {
+    let saved = |c: &lizzie_core::settings::Config| {
+        (c.engine.kata_rules.clone(), c.engine.auto_load_kata_rules, c.engine.rule_set.clone(), c.game.komi, c.matches.komi)
+    };
+    for set in lizzie_core::engine::rules::RULE_SETS.iter() {
+        let panel_dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let (mut panel, id) = started(panel_dir.path(), &world);
+        applied(panel.set_kata_rules(&rules_of(set.id), set.komi, Some(set.id), true));
+        answer_all(&mut panel, &world, id);
+
+        let guide_dir = tempfile::tempdir().unwrap();
+        let mut guide = Workbench::new(storage(guide_dir.path()), None, Box::new(FakeLauncher(World::default())), Vec::new());
+        assert_eq!(guide.save_startup_rules(Some(set.id)).unwrap(), CommandResult::Done, "{}", set.id);
+        assert_eq!(saved(guide.config()), saved(panel.config()), "{}", set.id);
+        assert_eq!(RuleSet::chosen(&guide.config().engine).map(|s| s.id), Some(set.id));
+    }
+
+    // The next start sends them to KataGo and starts new games with the rule set's komi.
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(World::default())), Vec::new());
+    wb.save_startup_rules(Some("CHINESE_2027")).unwrap();
+    drop(wb);
+    let world = World::default();
+    let (mut wb, _) = started(dir.path(), &world);
+    assert_eq!(wb.view(false).engine.rules.as_deref(), Some(CHINESE), "the startup rules");
+    assert_eq!(wb.view(false).komi, 7.0);
+
+    // 不指定: 启动时自动应用 off; the rules, rule set and komi stay as they were.
+    let before = saved(wb.config());
+    assert_eq!(wb.save_startup_rules(None).unwrap(), CommandResult::Done);
+    assert_eq!(saved(wb.config()), (before.0, false, before.2, before.3, before.4));
+    assert!(RuleSet::chosen(&wb.config().engine).is_none());
+    assert_eq!(wb.save_startup_rules(None).unwrap(), CommandResult::Unchanged);
+}
+
 /// 启动时自动应用 off: only the game and the engine change; no default does.
 #[test]
 fn without_auto_apply_no_default_changes() {

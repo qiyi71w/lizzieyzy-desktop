@@ -762,6 +762,17 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().set_language(language)?;
             Ok(changed(&app, &shared, done))
         }
+        // The language just saved takes effect: the program ends as 退出 does (the exit's save and
+        // automatic save) and starts again.
+        Command::Restart => {
+            shared.log.info("restart requested");
+            app.request_restart();
+            Ok(CommandResult::Done)
+        }
+        Command::SetOnboarding { onboarding } => {
+            let done = shared.workbench.lock().unwrap().set_onboarding(onboarding)?;
+            Ok(changed(&app, &shared, done))
+        }
         Command::SetPlaySound { enabled } => {
             let done = shared.workbench.lock().unwrap().set_play_sound(enabled)?;
             Ok(changed(&app, &shared, done))
@@ -908,8 +919,8 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().set_analysis_settings(settings)?;
             Ok(changed(&app, &shared, done))
         }
-        Command::SaveInitSettings { display, analysis, language } => {
-            let done = shared.workbench.lock().unwrap().save_init_settings(display, analysis, language)?;
+        Command::SaveInitSettings { display, analysis } => {
+            let done = shared.workbench.lock().unwrap().save_init_settings(display, analysis)?;
             Ok(changed(&app, &shared, done))
         }
         Command::SetKomi { komi } => {
@@ -922,6 +933,11 @@ async fn run_command(
         }
         Command::SetKataRules { rules, komi, rule_set, auto_load } => {
             let result = shared.workbench.lock().unwrap().set_kata_rules(&rules, komi, rule_set.as_deref(), auto_load)?;
+            publish(&app, &shared);
+            Ok(result)
+        }
+        Command::SaveStartupRules { rule_set } => {
+            let result = shared.workbench.lock().unwrap().save_startup_rules(rule_set.as_deref())?;
             publish(&app, &shared);
             Ok(result)
         }
@@ -1178,10 +1194,6 @@ async fn run_command(
             }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java credential import worker stopped."))?;
             publish(&app, &shared);
             Ok(CommandResult::JavaImported { report })
-        }
-        Command::DismissJavaImportOffer => {
-            let done = shared.workbench.lock().unwrap().dismiss_java_import_offer()?;
-            Ok(changed(&app, &shared, done))
         }
         Command::Resource { op } => resources::dispatch(app, shared, op).await,
         Command::Tuning { op } => tuning::dispatch(app, shared, op, chooser_owner).await,
