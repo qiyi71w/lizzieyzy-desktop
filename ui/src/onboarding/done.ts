@@ -5,7 +5,7 @@ import { state } from "../app";
 import type { WorkbenchView } from "../contract/generated";
 import { product, t } from "../i18n";
 import { downloadState } from "./download";
-import { engineSettingsPath } from "./engine";
+import { defaultEngine, engineSettingsPath } from "./engine";
 import { graphPath } from "./graph";
 import { reopenPath } from "./guide";
 import { boardSummary } from "./looks";
@@ -19,7 +19,8 @@ function engineLine(view: WorkbenchView): string {
   const chain = downloadState();
   if (chain && chain.phase === "failed") return `${product("obDownloadFailed", chain.reason)}\n${product("obDownloadRetry", engineSettingsPath())}`;
   if (chain && chain.phase !== "done") return product("obDownloadRunning", chain.packageName, chain.modelName);
-  return view.settings.engine.engines.find((e) => e.isDefault)?.name ?? view.settings.engine.engines[0]?.name ?? product("obNoEngine");
+  const engines = view.settings.engine.engines;
+  return engines[defaultEngine(engines) ?? -1]?.name ?? product("obNoEngine");
 }
 
 function graphLine(view: WorkbenchView): string {
@@ -32,7 +33,9 @@ function graphLine(view: WorkbenchView): string {
 function analysisLine(view: WorkbenchView): string {
   const d = view.settings.display, a = view.settings.engine.analysis;
   const shows = [d.suggestionWinrate && t("FirstUseSettings.chkWinrate"), d.suggestionPlayouts && t("FirstUseSettings.chkVisits"), d.suggestionScore && t("FirstUseSettings.chkScoreLead")].filter((s): s is string => !!s);
-  const limits = [a.limitTime ? product("obSumTime", a.maxAnalyzeTimeSeconds) : "", a.limitPlayout ? product("obSumVisits", a.limitPlayouts) : ""].filter(Boolean);
+  // A saved time limit of 0 (or less) is 9999 minutes (README, analysis.ts UNLIMITED_SECONDS).
+  const time = a.maxAnalyzeTimeSeconds > 0 ? product("obSumTime", a.maxAnalyzeTimeSeconds) : product("obSumTimeMinutes", 9999);
+  const limits = [a.limitTime ? time : "", a.limitPlayout ? product("obSumVisits", a.limitPlayouts) : ""].filter(Boolean);
   return join([
     shows.length ? product("obSumShows", shows.join(product("obWordSep"))) : product("obSumShowsNone"),
     limits.length ? limits.join(product("obListSep")) : product("obSumNoLimit"),

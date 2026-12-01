@@ -11,7 +11,8 @@ import { onThemeChange, resolvedTheme } from "../design/theme";
 import { groupTitle, row, segmented, switchRow } from "../engine/controls";
 import { product, t } from "../i18n";
 import { cssColor, DARK_INTERFACE_SKINS, LIGHT_INTERFACE_SKINS, opaque } from "../appearance/model";
-import { DARK_INTERFACES, DEFAULT_PATHS, drawPreviewStone, interfaceList, LIGHT_INTERFACES, loadPreviewImages, MODES, pictureAddress, pictureValue, previewPicture, themeName, tilePicture, tiles } from "../appearance/page";
+import { DARK_INTERFACES, DEFAULT_PATHS, drawPreviewStone, interfaceList, LIGHT_INTERFACES, loadPreviewImages, MODES, pathControl, pictureAddress, pictureValue, previewPicture, themeName, tilePicture, tiles } from "../appearance/page";
+import { icon } from "../design/icons";
 import type { LoadedImages } from "../appearance/state";
 import { softStoneShadow } from "../appearance/stones";
 import { el, pageHead, type GuideContext, type Step } from "./step";
@@ -154,6 +155,15 @@ export function boardStep(_ctx: GuideContext): Step {
   const stoneTiles = tiles(product("themeStones"), "guide.stones", "guide.stones.pure", (id) => void pickStones(id));
   stoneTiles.pure.append(el("span", "appearance-flat-stone black"), el("span", "appearance-flat-stone white"));
   wideRow(element, product("themeStones"), stoneTiles.root);
+  // Black's and White's own pictures, each on its own (设置 > 主题's 黑棋图片 and 白棋图片).
+  const stonePath = (key: string, field: "blackStoneImage" | "whiteStoneImage") => {
+    const path = pathControl(key, () => void applyLooks({}, { usePureStone: false, [field]: path.input.value }));
+    return path;
+  };
+  const blackPath = stonePath("guide.blackStoneImage", "blackStoneImage");
+  row(element, t("ConfigDialog2.modern.theme.blackStoneImage"), product("themeStonePathSub"), blackPath.root);
+  const whitePath = stonePath("guide.whiteStoneImage", "whiteStoneImage");
+  row(element, t("ConfigDialog2.modern.theme.whiteStoneImage"), product("themeStonePathSub"), whitePath.root);
 
   groupTitle(element, product("obDepthGroup"));
   const depth = switchRow(element, product("themeDepth"), product("themeDepthSub"), false);
@@ -189,9 +199,8 @@ export function boardStep(_ctx: GuideContext): Step {
   async function pickStones(id: string) {
     if (id === "pure") return applyLooks({}, { usePureStone: true });
     if (id === "other") {
-      const path = await chooseAppearanceImage();
-      if (path) await applyLooks({}, { usePureStone: false, blackStoneImage: path });
-      else show(state.view!);
+      // As 设置 > 主题: 其他图片… chooses Black's picture; White's has its own row.
+      if (!(await blackPath.choose())) { showing = ""; show(state.view!); }
       return;
     }
     const set = catalog?.stones.find((s) => s.theme === id);
@@ -205,6 +214,15 @@ export function boardStep(_ctx: GuideContext): Step {
   let showing = "";
   let images: LoadedImages = {};
   let generation = 0;
+  /** 其他图片… shows the user's own picture while it is the choice (as 设置 > 主题 does). */
+  const otherPictures = () => {
+    const v = state.view;
+    if (!v) return;
+    const chosen = choices(catalog, v.settings.appearance.theme, v.settings.theme);
+    boardTiles.other.replaceChildren(chosen.board === "other" && images.board ? tilePicture(images.board.src) : icon("open"));
+    const stones = chosen.stones === "other" ? [images.black, images.white].filter((img) => img !== undefined) : [];
+    stoneTiles.other.replaceChildren(stones.length > 0 ? tilePicture(...stones.map((img) => img.src)) : icon("open"));
+  };
   const repaint = async (view: WorkbenchView) => {
     const a = view.settings.appearance, v = view.settings.theme;
     const shown = resolvedTheme();
@@ -216,6 +234,7 @@ export function boardStep(_ctx: GuideContext): Step {
       const loaded = await loadPreviewImages(a, v, shown, which);
       if (mine !== generation) return;
       images = loaded.images;
+      otherPictures();
       paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance.enhancedStones);
       const more = await loaded.variants;
       if (mine !== generation) return;
@@ -237,6 +256,12 @@ export function boardStep(_ctx: GuideContext): Step {
     shadow.input.checked = v.showStoneShadow;
     if (document.activeElement !== size) size.value = String(v.shadowSize);
     size.disabled = !v.showStoneShadow;
+    // The paths as saved (one being typed stays), off while the stones are 纯色 (as 设置 > 主题).
+    for (const [path, value] of [[blackPath, v.blackStoneImage], [whitePath, v.whiteStoneImage]] as const) {
+      if (document.activeElement !== path.input) path.input.value = value;
+      path.input.disabled = path.browse.disabled = v.usePureStone;
+    }
+    otherPictures();
     void repaint(view);
   };
   void appearanceCatalog().then((c) => {

@@ -6,7 +6,7 @@
 // keep what was saved; reopened, 关闭 ends it at once. The core keeps the progress (SetOnboarding).
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS } from "../commands";
-import type { Onboarding, OnboardingStep } from "../contract/generated";
+import type { ImportTarget, Onboarding, OnboardingStep } from "../contract/generated";
 import { icon } from "../design/icons";
 import { closeBox, openModalLayer, options } from "../dialogs";
 import { product, t } from "../i18n";
@@ -48,14 +48,18 @@ export function reopenPath(): string {
 let open: { report(): unknown } | null = null;
 
 /** Opens the guide: at start while a first use is in progress (`reopen` false), or from 设置 >
- *  初始化设置 (`reopen` true). */
-export function openGuide(reopen: boolean): void {
+ *  初始化设置 (`reopen` true), there at 引擎 or at `at` (the step its language change restarted
+ *  from). */
+export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   const view = state.view;
   if (!view || open) return;
   const saved = view.settings.onboarding;
-  const first: OnboardingStep = reopen ? "Engine" : saved.state === "InProgress" ? saved.step : "Welcome";
+  const first: OnboardingStep = reopen ? at ?? "Engine" : saved.state === "InProgress" ? saved.step : "Welcome";
   let importChoice: boolean | null = saved.state === "InProgress" ? saved.import : null;
   let importedNow = !reopen && importChoice === true && STEP_ORDER.indexOf(first) > STEP_ORDER.indexOf("Import");
+  /** The targets this guide's import took over; null when its report is not known (imported
+   *  before a restart, or not at all). */
+  let importedTargets: Set<ImportTarget> | null = null;
   const title = t("Menu.initSettings");
   const overlay = el("div", "modal ob-modal");
   const frame = el("section", "auto-setup-window ob-window");
@@ -81,6 +85,8 @@ export function openGuide(reopen: boolean): void {
   foot.append(bar);
   frame.append(heading, layout, foot);
   overlay.append(frame);
+  // A press on the scrim leaves the focus where it is, so Escape and Tab still reach the guide.
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) e.preventDefault(); });
 
   const pages = new Map<OnboardingStep, Step>();
   let current: OnboardingStep = first;
@@ -97,8 +103,10 @@ export function openGuide(reopen: boolean): void {
       drawNav();
     },
     imported: () => importedNow,
-    markImported() {
+    importedTo: (target) => importedNow && (!importedTargets || importedTargets.has(target)),
+    markImported(report) {
       importedNow = true;
+      importedTargets = new Set(report.items.flatMap((i) => i.status === "Imported" && i.target ? [i.target] : []));
       // The pages after 导入设置 show the imported settings.
       for (const [id, page] of pages) if (STEP_ORDER.indexOf(id) > STEP_ORDER.indexOf("Import")) { page.dispose?.(); pages.delete(id); }
       drawFoot();
@@ -195,14 +203,36 @@ export function openGuide(reopen: boolean): void {
   function drawFoot() {
     const ids = shown();
     skip.hidden = current === "Done";
-    start.replaceChildren(...(skip.hidden ? [] : [skip]), task);
+    place(start, [...(skip.hidden ? [] : [skip]), task]);
     drawTask();
     back.hidden = ids.indexOf(current) <= 0;
     const main = page(current).primary();
     primary.textContent = main.label;
     primary.disabled = busy || !main.enabled;
-    end.replaceChildren(...(back.hidden ? [] : [back]), primary);
+    place(end, [...(back.hidden ? [] : [back]), primary]);
+    regainFocus();
   }
+  /** The control last focused in the guide: a button disabled while the page saves, or a page
+   *  drawn again, drops the focus to the document, which then no longer reaches the guide. */
+  let lastFocus: HTMLElement | null = null;
+  frame.addEventListener("focusin", (e) => { lastFocus = e.target as HTMLElement; });
+  const usable = (item: Element | null): item is HTMLElement => item instanceof HTMLElement && item.isConnected && frame.contains(item) && !(item as HTMLButtonElement).disabled && item.getClientRects().length > 0;
+  /** The focus fell to the document (or, after the main button, to the guide's frame): back to
+   *  `to`, else the control drawn again in place of the one last focused (the same `data-key`),
+   *  else the main button. Not while the page saves (the main button is disabled then) nor while
+   *  引擎设置 is above the guide. */
+  function regainFocus(to: Element | null = lastFocus, fromFrame = false) {
+    const now = document.activeElement;
+    if (!open || busy || overlay.inert || (now && now !== document.body && !(fromFrame && now === frame))) return;
+    const key = lastFocus?.dataset.key;
+    const redrawn = key ? frame.querySelector(`[data-key="${CSS.escape(key)}"]`) : null;
+    (usable(to) ? to : usable(redrawn) ? redrawn : usable(primary) ? primary : frame).focus();
+  }
+  // A focused control removed by a redraw (a step list or page drawn again on a new view) leaves
+  // the focus on the document, as does WebKit once a pressed control was replaced while the press
+  // was handled (its focus then goes nowhere): it comes back once the redraw or the press is done.
+  new MutationObserver(() => regainFocus()).observe(frame, { childList: true, subtree: true });
+  frame.addEventListener("focusout", (e) => { if (!e.relatedTarget) setTimeout(() => regainFocus(), 0); });
 
   /** Shows `id`; a first use records it as the step to go on from. */
   async function go(id: OnboardingStep) {
@@ -221,6 +251,7 @@ export function openGuide(reopen: boolean): void {
   /** The main button: the page saves, then the next page shows (完成 ends the guide). */
   async function forward() {
     if (busy) return;
+    const pressed = document.activeElement;
     busy = true;
     drawFoot();
     drawNav();
@@ -231,7 +262,7 @@ export function openGuide(reopen: boolean): void {
       busy = false;
     }
     if (!open) return;
-    if (!next) { drawNav(); drawFoot(); return; }
+    if (!next) { drawNav(); drawFoot(); regainFocus(pressed, true); return; }
     if (current === "Done") {
       if (!reopen) await save({ state: "Completed" });
       end_();
@@ -239,6 +270,7 @@ export function openGuide(reopen: boolean): void {
     }
     const ids = shown();
     await go(ids[ids.indexOf(current) + 1]);
+    regainFocus(pressed, true);
   }
 
   /** 跳过引导 (or the close box, or Escape): a first use asks first, then ends as finished. Reopened,
@@ -304,9 +336,16 @@ export function openGuide(reopen: boolean): void {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); void leave(); return; }
+    // Enter is the main button (DESIGN.md), once a press, except on a control with its own Enter.
+    if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      const at = e.target as HTMLElement;
+      if (at instanceof HTMLButtonElement || at instanceof HTMLTextAreaElement || at.tagName === "SUMMARY") return;
+      e.preventDefault();
+      if (!e.repeat && !primary.disabled) primary.click();
+      return;
+    }
     if (e.key === "Tab") {
-      const items = [...frame.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex='0']")]
-        .filter((item) => item !== close && item.getClientRects().length > 0);
+      const items = focusables(frame).filter((item) => item !== close);
       const at = items.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();
       const nextItem = at < 0 ? items.at(e.shiftKey ? -1 : 0) : items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length];
@@ -330,6 +369,16 @@ export function openGuide(reopen: boolean): void {
       // wider than its list's field.
       cut: cutTexts(frame),
       page: content.textContent,
+      // What assistive technology reads beside the text: names, descriptions, tooltips, and the
+      // fields' error reasons (aria-describedby / aria-errormessage targets are in `page`).
+      names: [...frame.querySelectorAll<HTMLElement>("[aria-label], [aria-description], [title]")]
+        .map((node) => [node.getAttribute("aria-label"), node.getAttribute("aria-description"), node.title].filter(Boolean).join(" | ")),
+      invalid: [...frame.querySelectorAll<HTMLElement>("[aria-invalid='true']")].map((node) => ({
+        key: node.dataset.key ?? node.querySelector<HTMLElement>("[data-key]")?.dataset.key ?? null,
+        reason: (node.getAttribute("aria-errormessage") && document.getElementById(node.getAttribute("aria-errormessage")!)?.textContent) || null,
+      })),
+      // The pictures the 其他图片… tiles show (the user's own while chosen).
+      pictures: [...frame.querySelectorAll<HTMLImageElement>("button.appearance-tile img")].map((img) => img.src),
       scrolls: content.scrollHeight > content.clientHeight + 1,
       // The page wider than its area (a horizontal scroll bar): the elements reaching past it.
       wide: content.scrollWidth > content.clientWidth + 1 ? widerThan(content) : [],
@@ -340,7 +389,29 @@ export function openGuide(reopen: boolean): void {
   };
   closeLayer = openModalLayer(overlay);
   void go(first);
-  frame.focus();
+  // The first control of the page takes the focus (a page without any: the main button).
+  (focusables(content)[0] ?? (primary.disabled ? frame : primary)).focus();
+}
+
+/** The controls Tab stops at inside `root`, in order: the shown, enabled ones; of a radio group
+ *  only its checked radio (or its first, none being checked). */
+function focusables(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex='0']")]
+    .filter((item) => item.getClientRects().length > 0)
+    .filter((item, _, all) => {
+      if (!(item instanceof HTMLInputElement) || item.type !== "radio" || item.checked) return true;
+      const group = all.filter((o): o is HTMLInputElement => o instanceof HTMLInputElement && o.type === "radio" && o.name === item.name);
+      return !group.some((o) => o.checked) && group[0] === item;
+    });
+}
+
+/** Puts `nodes` into `host` unless it holds them already in that order; moving a node would take
+ *  its focus away, so a moved focused node gets it back. */
+function place(host: HTMLElement, nodes: HTMLElement[]): void {
+  if (nodes.length === host.children.length && nodes.every((node, k) => host.children[k] === node)) return;
+  const focused = document.activeElement;
+  host.replaceChildren(...nodes);
+  if (focused instanceof HTMLElement && focused !== document.activeElement && focused.isConnected) focused.focus();
 }
 
 /** The elements inside `area` whose right edge passes its own, outermost first. */

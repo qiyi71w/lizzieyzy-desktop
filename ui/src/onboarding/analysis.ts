@@ -11,7 +11,7 @@ import { message } from "../dialogs";
 import { openInfoOrderDialog, parseJavaInt } from "../display/dialogs";
 import { groupNote, groupTitle, row, segmented, switchRow } from "../engine/controls";
 import { product, t } from "../i18n";
-import { el, pageHead, type GuideContext, type Step } from "./step";
+import { el, fieldReason, focusRefused, pageHead, type GuideContext, type Step } from "./step";
 
 /** maxAnalyzeTimeMillis <= 0 is saved as 9999 minutes. */
 const UNLIMITED_SECONDS = 9999 * 60;
@@ -163,7 +163,16 @@ export function analysisStep(_ctx: GuideContext): Step {
     limitPlayout.checked = false;
     maxPlayouts.disabled = true;
     maxPlayouts.value = "";
+    for (const show of [suggestionReason, variationReason, timeReason, playoutsReason]) show(null);
   };
+  // A field that does not read as a whole number keeps the page, its reason under it; a limit
+  // switched off does not hold the page (its field keeps the saved value).
+  const suggestionReason = fieldReason(limitSuggestion);
+  const variationReason = fieldReason(limitVariation);
+  const timeReason = fieldReason(maxTime);
+  const playoutsReason = fieldReason(maxPlayouts);
+  limitTime.addEventListener("change", () => timeReason(null));
+  limitPlayout.addEventListener("change", () => playoutsReason(null));
 
   return {
     element,
@@ -176,10 +185,19 @@ export function analysisStep(_ctx: GuideContext): Step {
       const suggestions = parseJavaInt(limitSuggestion.value);
       const time = parseJavaInt(maxTime.value);
       const playouts = parseJavaLong(maxPlayouts.value);
-      if (variation === null || suggestions === null || (limitTime.checked && time === null) || (limitPlayout.checked && playouts === null)) {
-        await message(t("Message.title"), t("FirstUseSettings.confirmHint2"));
+      const refused: [boolean, (reason: string | null) => void, HTMLInputElement][] = [
+        [suggestions === null, suggestionReason, limitSuggestion],
+        [variation === null, variationReason, limitVariation],
+        [limitTime.checked && time === null, timeReason, maxTime],
+        [limitPlayout.checked && playouts === null, playoutsReason, maxPlayouts],
+      ];
+      for (const [bad, show] of refused) show(bad ? product("obNeedWholeNumber") : null);
+      const firstBad = refused.find(([bad]) => bad);
+      if (firstBad) {
+        focusRefused(firstBad[2]);
         return false;
       }
+      if (variation === null || suggestions === null) return false;
       // The time limit as saved stays when its field was given no input: a saved 0 (kept by the
       // toolbar and 综合设置) is not an analysis change. A limit of 0 or less entered in the field,
       // even the same 0 typed again, means 9999 minutes (FirstUseSettings.java:656-658).

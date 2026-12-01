@@ -2224,6 +2224,11 @@ impl Workbench {
             down: if fg.is_none() {
                 self.engines.foreground_failure_reason().map(|(reason, failure)| EngineDownView {
                     failure,
+                    index: self
+                        .engines
+                        .foreground_failure()
+                        .and_then(|p| self.config.engine.index_of(&p.id))
+                        .map(|i| i as u32),
                     reason: match reason.clone() {
                         DownReason::Output { text } => DownReason::Output { text: sanitize(&text) },
                         DownReason::Message { text } => DownReason::Message { text: sanitize(&text) },

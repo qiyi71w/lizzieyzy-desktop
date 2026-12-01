@@ -53,3 +53,25 @@ fn settings_without_the_guide_progress_count_as_finished() {
         assert!(!wb.view(false).settings.read_komi, "the rest of the settings still load");
     }
 }
+
+/// The reopened guide's language change: the step to reopen at survives the restart once, and the
+/// finished guide stays finished.
+#[test]
+fn the_reopened_guide_comes_back_at_its_step_once_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = start(dir.path());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    assert_eq!(wb.view(false).settings.onboarding_reopen, None);
+    assert!(wb.set_onboarding_reopen(Some(OnboardingStep::Interface)).unwrap());
+    drop(wb);
+    let mut wb = start(dir.path());
+    let s = wb.view(false).settings;
+    assert_eq!((s.onboarding, s.onboarding_reopen), (Onboarding::Completed, Some(OnboardingStep::Interface)));
+    // The guide opened: cleared, so the start after it opens none.
+    assert!(wb.set_onboarding_reopen(None).unwrap());
+    assert!(!wb.set_onboarding_reopen(None).unwrap(), "nothing left to clear");
+    drop(wb);
+    let mut wb = start(dir.path());
+    let s = wb.view(false).settings;
+    assert_eq!((s.onboarding, s.onboarding_reopen), (Onboarding::Completed, None));
+}

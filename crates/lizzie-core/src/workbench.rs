@@ -1125,6 +1125,16 @@ impl Workbench {
         Ok(true)
     }
 
+    /// The step the reopened guide opens at on the next start, once: its language change sets it
+    /// before the restart; the guide clears it as it opens. The progress (`onboarding`) stays.
+    pub fn set_onboarding_reopen(&mut self, step: Option<settings::OnboardingStep>) -> Result<bool, ApiError> {
+        if self.config.onboarding_reopen == step {
+            return Ok(false);
+        }
+        self.commit_config(|c| c.onboarding_reopen = step)?;
+        Ok(true)
+    }
+
     /// 初始化设置's 分析习惯 (`FirstUseSettings` sets every value, then saves once): display and
     /// analysis in one write, each then taking effect as its own setter does. A failed write keeps
     /// both as they were. The mode gates judge the command first ([`Self::game_gate`]).
@@ -1343,6 +1353,7 @@ impl Workbench {
                 cloud: self.config.cloud.clone(),
                 language: self.config.ui.language,
                 onboarding: self.config.onboarding,
+                onboarding_reopen: self.config.onboarding_reopen,
                 active_language: self.active_language,
                 system_language: self.system_language,
                 restart_required: self.config.ui.language.resolve(self.system_language) != self.active_language

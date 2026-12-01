@@ -647,13 +647,13 @@ function fontCombo(key: string): FontCombo {
 
 /** An image path field with its "..." chooser (addAssetRow, 4117-4143; getImagePath 5283-5302);
  *  `choose` opens the chooser and tells whether a file was chosen. */
-interface PathControl {
+export interface PathControl {
   root: HTMLElement;
   input: HTMLInputElement;
   browse: HTMLButtonElement;
   choose(): Promise<boolean>;
 }
-function pathControl(key: string, onChange: () => void): PathControl {
+export function pathControl(key: string, onChange: () => void): PathControl {
   const root = el("span", "appearance-path");
   const input = el("input");
   input.type = "text";

@@ -1,14 +1,57 @@
 // 导入设置: the LizzieYzy Next import of Help > 从 LizzieYzy Next 导入设置 inside the guide. The
-// folder found (or chosen with 更改…) is previewed at once with the import dialog's own content
-// (javaImport.ts previewParts: engines, credentials, program folder, replacements, item lists);
-// 导入 applies it and the report (reportParts) takes the page, the main button turning into 下一步.
+// folder found (or chosen with 更改…) is previewed at once (mockup 03): 将导入, what comes over by
+// kind with a short summary each, then the import dialog's own questions and content in its guide
+// form (javaImport.ts previewParts: credentials, program folder, replacements under 需要确认, the
+// counts, engines and item lists folded away); 导入 applies it and the report (reportParts, as the
+// dialog shows it) takes the page, the main button turning into 下一步.
 import { run, state } from "../app";
-import type { ImportPreviewView } from "../contract/generated";
+import type { ImportPreviewView, ImportTarget } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
-import { failureText, previewParts, reportParts, type PreviewParts } from "../javaImport";
+import { failureText, previewParts, reportParts, targetLabel, type PreviewParts } from "../javaImport";
+import { tagged } from "../setup/card";
 import { el, pageHead, type GuideContext, type Step } from "./step";
 import "../javaImport.css";
+
+/** The kinds 将导入 sums the imported settings up by, in their order; the rest are 其他. */
+const KINDS: [string, readonly ImportTarget[]][] = [
+  ["obKindLooks", ["Appearance", "Themes"]],
+  ["obKindRules", ["KataRules", "AutoLoadKataRules"]],
+  ["obKindGraph", ["WinrateGraph", "WinrateAlwaysBlack"]],
+  ["obKindAnalysis", ["AnalysisInterval", "LimitTime", "MaxAnalyzeTime", "LimitPlayout", "LimitPlayouts", "LimitMaxSuggestion", "LimitBranchLength", "LizzieCache",
+    "ScoreLeadWithKomi", "Suggestions", "NextMoves", "SubBoard", "Coordinates", "NamesOnBoard", "MoveNumbers", "VariationTree", "MoveRank", "PureNetwork", "KataEstimate"]],
+];
+/** A kind's summary lists this many of its settings, then how many there are in all. */
+const NAMED = 3;
+
+/** 将导入: a row a kind (外观, 引擎, 规则, 胜率图设置, 分析与显示, 其他) of what the preview takes over,
+ *  with what it is (the engines by name, the default marked; the other kinds by their settings). */
+function summary(host: HTMLElement, p: ImportPreviewView): void {
+  const imported = p.items.filter((i) => i.status === "Imported" && i.target);
+  const engines = p.engines.filter((e) => e.status === "Imported");
+  const rows: [string, string][] = [];
+  const named = (items: typeof imported) => {
+    const labels = [...new Set(items.map((i) => targetLabel(i.target!)))];
+    const shown = labels.slice(0, NAMED).join(product("obWordSep"));
+    return labels.length > NAMED ? product("obKindMore", shown, items.length) : shown;
+  };
+  const kinds = KINDS.map(([key, targets]) => [key, imported.filter((i) => targets.includes(i.target!))] as const);
+  const [looks, ...rest] = kinds;
+  if (looks[1].length) rows.push([looks[0], named(looks[1])]);
+  if (engines.length) {
+    const names = engines.map((e) => e.is_default ? product("obKindDefault", e.name) : e.name).join(product("obWordSep"));
+    rows.push(["obKindEngines", product("obKindEnginesSum", engines.length, names)]);
+  }
+  for (const [key, items] of rest) if (items.length) rows.push([key, named(items)]);
+  const known = new Set(KINDS.flatMap(([, targets]) => targets).concat("Engines"));
+  const other = imported.filter((i) => !known.has(i.target!));
+  if (other.length) rows.push(["obKindOther", named(other)]);
+  if (!rows.length) return;
+  groupTitle(host, product("obImportWill"));
+  for (const [key, sub] of rows) {
+    row(host, product(key), sub, tagged(el("span", "", product("importDo")), "ready")).dataset.key = `guide.import.kind.${key.slice("obKind".length).toLowerCase()}`;
+  }
+}
 
 export function importStep(ctx: GuideContext): Step {
   const element = el("section", "ob-page");
@@ -34,7 +77,8 @@ export function importStep(ctx: GuideContext): Step {
   };
   const show = (p: ImportPreviewView) => {
     body.replaceChildren();
-    parts = previewParts(body, p, folder, show, () => ctx.refresh());
+    summary(body, p);
+    parts = previewParts(body, p, folder, show, () => ctx.refresh(), true);
     ctx.refresh();
   };
   // Clears the page and previews `folder`. It does not redraw the footer itself: it first runs while
@@ -74,7 +118,7 @@ export function importStep(ctx: GuideContext): Step {
       lead.hidden = true;
       body.replaceChildren();
       reportParts(body, report);
-      ctx.markImported();
+      ctx.markImported(report);
       return false;
     },
   };
