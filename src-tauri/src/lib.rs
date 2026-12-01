@@ -96,6 +96,9 @@ pub struct Shared {
     saves: Mutex<Sender<SaveJob>>,
     /// An exit was requested during a save; close the main window after all writes finish.
     close_after_saves: AtomicBool,
+    /// 立即重启 (the language just saved takes effect): the exit that follows starts the program
+    /// again once it has ended its work.
+    restart_after_exit: AtomicBool,
     /// The exit automatic save (自动存档) of the window being closed.
     exit_save: Mutex<output::ExitSave>,
     views: Mutex<ViewSubscription>,
@@ -762,11 +765,16 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().set_language(language)?;
             Ok(changed(&app, &shared, done))
         }
-        // The language just saved takes effect: the program ends as 退出 does (the exit's save and
-        // automatic save) and starts again.
+        // The language just saved takes effect: the program ends as 退出 does (the main window
+        // closes through the exit's save barrier: running saves, the exit automatic save, the
+        // windows' placement) and starts again at the end of that exit. Tauri's own restart
+        // request would skip the barrier: it ignores `prevent_exit` for its restart exit code.
         Command::Restart => {
             shared.log.info("restart requested");
-            app.request_restart();
+            shared.restart_after_exit.store(true, Ordering::SeqCst);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.close();
+            }
             Ok(CommandResult::Done)
         }
         Command::SetOnboarding { onboarding } => {
@@ -2433,6 +2441,7 @@ pub fn run() {
                 helpers,
                 saves: Mutex::new(spawn_save_lane(app.handle().clone())),
                 close_after_saves: AtomicBool::new(false),
+                restart_after_exit: AtomicBool::new(false),
                 exit_save: Mutex::new(output::ExitSave::Idle),
                 views: Mutex::new(ViewSubscription::default()),
                 tables: Mutex::new(tables),
@@ -2686,6 +2695,11 @@ pub fn run() {
                 shared.log.info("exit");
                 // A Windows update installs once the program has ended its work.
                 update::finish_on_exit(app, &shared);
+                if shared.restart_after_exit.load(Ordering::SeqCst) {
+                    shared.log.info("restarting");
+                    app.cleanup_before_exit();
+                    tauri::process::restart(&app.env());
+                }
             }
         }),
         Err(e) => {
