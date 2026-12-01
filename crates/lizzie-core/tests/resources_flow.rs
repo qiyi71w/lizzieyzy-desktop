@@ -284,6 +284,110 @@ fn reinstalling_the_package_in_use_checks_the_new_files() {
     assert_eq!((checked.status, checked.version.as_deref()), (r::ValidationStatus::Valid, Some("1.18.2")));
     unchanged(&mut wb);
 }
+/// A CUDA KataGo that starts; its benchmark (the CUDA probe) passes or not, and the arguments of
+/// every benchmark it was asked to run are kept.
+#[derive(Default)]
+struct Cuda {
+    probe_passes: bool,
+    benchmarks: Mutex<Vec<Vec<String>>>,
+}
+impl r::Probe for Cuda {
+    fn run(&self, program: &str, args: &[String], timeout: Duration) -> io::Result<r::ProbeOutput> {
+        if args.first().is_some_and(|a| a == "benchmark") {
+            self.benchmarks.lock().unwrap().push(args.to_vec());
+            return Ok(r::ProbeOutput {
+                exit_code: Some(if self.probe_passes { 0 } else { 1 }),
+                stdout: if self.probe_passes {
+                    "numSearchThreads = 1: 6 / 6 positions, visits/s = 74.25 nnEvals/s = 63.50 nnBatches/s = 40.00 avgBatchSize = 1.59".into()
+                } else {
+                    "CUDA Error: no kernel image is available for execution on the device".into()
+                },
+                ..Default::default()
+            });
+        }
+        Probe.run(program, args, timeout)
+    }
+    fn read_file(&self, path: &Path) -> io::Result<Vec<u8>> {
+        Probe.read_file(path)
+    }
+    fn list_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
+        Probe.list_dir(path)
+    }
+    fn env_var(&self, key: &str) -> Option<String> {
+        Probe.env_var(key)
+    }
+}
+/// The recommended weight's download, its catalog entry describing `bytes`.
+fn model_job(wb: &mut Workbench, bytes: &[u8]) -> ResourceJob {
+    let model = r::Catalog::embedded().unwrap().default_model_id;
+    let mut job = wb
+        .begin_resource_task(ResourceCommand::Download { item: ResourceItem::Model { model: model.clone() } })
+        .unwrap();
+    let m = job.catalog.models.get_mut(&model).unwrap();
+    m.size_bytes = bytes.len() as u64;
+    m.sha256 = digest(bytes);
+    job
+}
+/// The CUDA package's download on a computer whose driver needs the CUDA probe to be trusted.
+fn cuda_package_job(wb: &mut Workbench, bytes: &[u8]) -> ResourceJob {
+    let mut job = package_job_for(wb, "linux-nvidia-cu128", bytes);
+    job.machine = Some(r::MachineFacts {
+        os: "linux".into(),
+        arch: "x86_64".into(),
+        cuda_compatibility: r::CudaCompatibility::ProbeRequired,
+        ..Default::default()
+    });
+    job
+}
+/// 引擎's 下载推荐的引擎和权重 on a computer whose driver needs the CUDA probe, with no weight yet.
+/// Package first, its check as it is installed has no weight to probe with, and the install ends
+/// failed: the guide's chain stopped there. Weight first (the chain's order), the same check runs
+/// the probe on that weight and passes; a probe that fails on it still fails the install's check.
+#[test]
+fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_before_it() {
+    let package = archive();
+    let weight = b"fixture weight".to_vec();
+    // Package first, no weight: no probe could run, the check failed.
+    let (_d, mut wb) = fixture();
+    let cuda = Cuda { probe_passes: true, ..Default::default() };
+    let job = cuda_package_job(&mut wb, &package);
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package.clone()), &cuda, |_, _, _| {})));
+    let view = wb.resource_snapshot();
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+    assert_eq!(view.cuda_probe.unwrap().detail, "CUDA probe requires a weight");
+    assert!(cuda.benchmarks.lock().unwrap().is_empty());
+    // Weight first, then the package: its check probes with that weight and passes.
+    for passes in [true, false] {
+        let (_d, mut wb) = fixture();
+        let job = model_job(&mut wb, &weight);
+        run(&mut wb, &job, &Fetch(weight.clone()));
+        assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "done", "the weight is installed");
+        let weights = wb.resource_snapshot().inventory.weights;
+        assert_eq!(weights.len(), 1, "the only weight is the one downloaded");
+        let path = weights[0].path.to_string_lossy().into_owned();
+        let cuda = Cuda { probe_passes: passes, ..Default::default() };
+        let job = cuda_package_job(&mut wb, &package);
+        assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package.clone()), &cuda, |_, _, _| {})));
+        let probes = cuda.benchmarks.lock().unwrap().clone();
+        assert_eq!(probes.len(), 1, "one CUDA probe");
+        assert!(probes[0].windows(2).any(|a| a[0] == "-model" && a[1] == path), "probed with the downloaded weight: {probes:?}");
+        let view = wb.resource_snapshot();
+        let outcome = view.last_outcome.unwrap();
+        let executable = view.inventory.packages[0].executable.to_string_lossy().into_owned();
+        assert_eq!(view.verification_executable.as_deref(), Some(executable.as_str()));
+        if passes {
+            assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("done", "AutoSetup.packageInstalledChecked"));
+            assert_eq!(view.verification.unwrap().status, r::ValidationStatus::Valid);
+            assert!(view.cuda_probe.unwrap().passed);
+        } else {
+            // A real failure stays one: nothing is retried and no engine is added.
+            assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+            assert!(!view.cuda_probe.unwrap().passed);
+        }
+        assert!(wb.config().engine.engines.is_empty());
+    }
+}
 #[test]
 fn integrity_failure_installs_nothing_and_stale_result_is_dropped() {
     let (_d, mut wb) = fixture();

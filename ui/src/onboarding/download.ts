@@ -1,8 +1,10 @@
-// 引擎's 下载推荐的引擎和权重: the recommended engine package, then the recommended weight, each a
-// background resource task; once both are in, the package is checked if it was not, added as a new
-// managed engine, made the default and started (no 确认引擎配置). The chain belongs to the program,
-// not to the guide: closing the guide leaves it running. A failure stops it, is shown on 完成 and in
-// 引擎设置's status line, and is not retried.
+// 引擎's 下载推荐的引擎和权重: the recommended weight, then the recommended engine package, each a
+// background resource task. The weight comes first so that the package's check as it is installed
+// (and the CUDA probe a driver may need, which runs on a weight) already has it; a package checked
+// without it, or installed before, is checked with this weight before use. Once checked, the pair
+// is added as a new managed engine, made the default and started (no 确认引擎配置). The chain belongs
+// to the program, not to the guide: closing the guide leaves it running. A failure stops it, is
+// shown on 完成 and in 引擎设置's status line, and is not retried.
 import { registerViewHandler, run } from "../app";
 import type { Asset, Model, ResourceCommand, ResourceEngineChoice, ResourceResult } from "../contract/generated";
 import { diagnosisText } from "../engine/diagnosis";
@@ -88,15 +90,15 @@ async function next(passed?: boolean): Promise<void> {
   const r = resourceView();
   if (!chain || !r) return;
   const phase = chain.state.phase;
-  if (phase === "package") {
-    if (!r.modelPresence[chain.model.id]?.path) return startTask("model", { type: "Download", item: { type: "Model", model: chain.model.id } });
-    chain.state.phase = "model";
+  if (phase === "model") {
+    if (!currentPackage(r, chain.asset.id)) return startTask("package", { type: "Download", item: { type: "Package", asset: chain.asset.id, confirmed: true, backend: null } });
+    chain.state.phase = "package";
     return next();
   }
   const pair = target();
   if (!pair) return fail(resourceText("AutoSetup.failed"));
-  if (phase === "model") {
-    // The package was checked when it was installed, unless with this weight it still needs to be.
+  if (phase === "package") {
+    // The package was checked with the weight as it was installed, unless it still needs to be.
     if (!setupVerified(pair.engine)) return startTask("check", { type: "Verify", target: pair.engine, weight: pair.weight });
     chain.state.phase = "check";
     return next(true);
@@ -157,10 +159,10 @@ export function recommendedDownload(): { asset: Asset; model: Model; packageName
 /** Starts the chain for the recommended pair; one that already runs is left as it is. */
 export function startRecommendedDownload(asset: Asset, model: Model, packageName: string, modelName: string): void {
   if (chain && chain.state.phase !== "done" && chain.state.phase !== "failed") return;
-  chain = { asset, model, task: null, state: { phase: "package", packageName, modelName, reason: "", bytes: 0, total: null } };
+  chain = { asset, model, task: null, state: { phase: "model", packageName, modelName, reason: "", bytes: 0, total: null } };
   const r = resourceView();
-  if (r && currentPackage(r, asset.id)) void next();
-  else void startTask("package", { type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend: null } });
+  if (r?.modelPresence[model.id]?.path) void next();
+  else void startTask("model", { type: "Download", item: { type: "Model", model: model.id } });
 }
 
 /** The footer's line while the chain runs: what downloads or what is done, and its bytes. */
