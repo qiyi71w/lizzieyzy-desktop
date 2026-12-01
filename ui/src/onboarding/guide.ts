@@ -355,16 +355,26 @@ function widerThan(area: HTMLElement): string[] {
 /** A step's name whose lines may break only between its words: one text node a word, a `<wbr>`
  *  between them, and (onboarding.css) no break between two CJK characters of a word. Chinese and
  *  Japanese have no spaces, so without this a narrow step list breaks 設定のインポート or 棋盘与棋子
- *  inside a word. */
+ *  inside a word. ICU splits a katakana loanword into its dictionary's parts (イン|ポート), so a run
+ *  of katakana stays one word. */
 function wordWrapped(name: string): HTMLElement {
   const span = el("span", "ob-nav-name");
-  const words = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: "word" });
-  for (const { segment, index } of words.segment(name)) {
-    if (index > 0) span.append(document.createElement("wbr"));
-    span.append(segment);
+  const segments = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: "word" });
+  const words: string[] = [];
+  for (const { segment } of segments.segment(name)) {
+    const last = words.length - 1;
+    if (last >= 0 && KATAKANA.test(words[last]) && KATAKANA.test(segment)) words[last] += segment;
+    else words.push(segment);
   }
+  words.forEach((word, k) => {
+    if (k > 0) span.append(document.createElement("wbr"));
+    span.append(word);
+  });
   return span;
 }
+
+/** Katakana with its long-vowel mark ー (which Unicode counts as common to both kana). */
+const KATAKANA = /^[\p{Script=Katakana}ー]+$/u;
 
 /** The step names broken inside a word: a line that starts other than at the start of one of the
  *  name's words (`wordWrapped`), which happens only when a word alone is wider than the list. */
