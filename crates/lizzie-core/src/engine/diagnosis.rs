@@ -15,8 +15,9 @@ use ts_rs::TS;
 pub enum StartupDiagnosis {
     /// Windows reported error 206 loading a DLL: a file name or path is too long.
     PathTooLong,
-    /// KataGo loaded ONNX Runtime `loaded`, older than the API it was built for: Windows chose a
-    /// same-named DLL outside the package, such as the one in System32.
+    /// KataGo loaded ONNX Runtime `loaded`, older than the API it was built for. The output names
+    /// only the version; on Windows a same-named system DLL can win (an inherited "prefer System32"
+    /// launch policy).
     OldOnnxRuntime { loaded: String },
     /// The packaged engine needs macOS `minimum` or later; this Mac runs `actual`.
     MacOsTooOld { minimum: String, actual: String },
@@ -31,7 +32,7 @@ impl fmt::Display for StartupDiagnosis {
             }
             StartupDiagnosis::OldOnnxRuntime { loaded } => write!(
                 f,
-                "KataGo loaded ONNX Runtime {loaded}, older than the one it needs (a same-named DLL outside its package)"
+                "KataGo loaded ONNX Runtime {loaded}, older than the version it needs"
             ),
             StartupDiagnosis::MacOsTooOld { minimum, actual } => write!(
                 f,

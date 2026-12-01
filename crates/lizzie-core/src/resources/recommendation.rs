@@ -26,8 +26,8 @@ pub enum RecommendationReason {
     ExperimentalManualOnly,
     DependenciesMissing,
 }
-/// A dependency the package lacks on this machine: detected as absent, or a separately
-/// downloaded runtime (the Windows NVIDIA and TensorRT runtimes) that no package bundles.
+/// A dependency recommendation lists as missing: one machine detection reports absent or could not
+/// read (the Linux loader cache), or a separately downloaded NVIDIA or TensorRT runtime.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
 pub enum MissingDependency {
