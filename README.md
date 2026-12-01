@@ -2596,10 +2596,10 @@ importing the matching LizzieYzy Next settings.
   architecture or missing library is reported at once), it is run once more after a quarter
   second and that answer stands, because a newly installed KataGo's first run can take 6–8 s in
   macOS's first-launch check, which the second run does not repeat (Java repeats only the start
-  failure). Stopping the check starts no second run and keeps the first run's answer. Like
-  Java's check, a pass means the version command succeeded (with the CUDA probe
-  where it applies), so it reads 版本检查通过 (version check passed); a backend failure those
-  commands do not exercise, such as a GPU runtime that fails to load, first shows when the engine
+  failure). Stopping the check before the second run starts keeps the first run's answer and
+  starts no second run. Like Java's check, a pass means the version command succeeded (with the
+  CUDA probe where it applies), so it reads 版本检查通过 (version check passed); a backend failure
+  those commands do not exercise, such as a GPU runtime that fails to load, first shows when the engine
   starts, in its loading card and failure dialog. Reinstalling the
   package the running engine uses starts the newly installed files
   for the check (the running engine is not switched). There is no separate 验证
