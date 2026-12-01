@@ -2623,10 +2623,10 @@ importing the matching LizzieYzy Next settings.
   `-config` (so it is in that list), and no installed package or chosen KataGo can run a setup,
   使用此权重 still opens the dialog with that profile selected and no 新增托管引擎配置 (a new
   profile needs a config). The next step shows the name and the command before and after, the
-  changed part marked, each line wrapping only between its arguments (an option such as `-config`
-  or a path that fits the line moves to the next line whole; one longer than the line breaks
-  inside it), and saves only after confirming; a value the command
-  does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
+  changed part marked, each line wrapping only at its spaces, also those inside a quoted path (a
+  run without spaces, such as `-config` or a folder name, moves to the next line whole when it fits
+  there; one longer than the line breaks inside it), and saves only after confirming; a value the
+  command does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
   whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or a
   new profile (or 使用此配置…) with an engine not checked yet refuses the change with the reason and
   nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`, the placeholder

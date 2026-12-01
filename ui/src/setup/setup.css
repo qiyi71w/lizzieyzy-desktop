@@ -590,8 +590,8 @@
   margin-top: 8px;
 }
 /* A command line takes the full width under its name (DESIGN.md Dialogs); the part a plan changes
-   is marked on both lines. It wraps between its arguments only: an argument (-config, a path) that
-   fits the line moves to the next one whole; one wider than the line breaks inside it. */
+   is marked on both lines. It wraps at its spaces only: a run without spaces (-config, a folder
+   name) that fits the line moves to the next one whole; one wider than the line breaks inside it. */
 .setup-plan-command {
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;

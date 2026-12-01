@@ -170,8 +170,8 @@ export async function planSetup(target: ResourceEngineChoice, scope: SetupScope,
   }
 }
 /** A command line on the full width under its name; `other` marks the part that differs from it,
- *  widened to whole path parts and words. The line wraps between its arguments only: each run of
- *  non-space characters is one word, broken inside only when it is wider than the line. */
+ *  widened to whole path parts and words. The line wraps at its spaces only: each run of non-space
+ *  characters is one word, broken inside only when it is wider than the line. */
 function commandRow(host: HTMLElement, label: string, command: string, key: string, other?: string): void {
   const el = node("div", "", "setup-info-row setup-plan-command"), value = node("code", "", "setup-info-value");
   value.dataset.key = key;
