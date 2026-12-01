@@ -21,7 +21,7 @@ pub enum ResourceItem {
         /// Catalog model identifier.
         model: String,
     },
-    /// A network from the last successful official refresh.
+    /// A network of the last loaded official list.
     OnlineWeight {
         /// Network name, not a URL.
         name: String,
@@ -118,6 +118,8 @@ pub enum ResourceCommand {
         engine: ResourceEngineChoice,
         /// Installed or explicitly chosen weight path.
         weight: String,
+        /// What an update of an existing profile changes.
+        scope: SetupScope,
     },
     /// Commit the preview if its captured profile snapshot still matches.
     ApplySetup {
@@ -127,8 +129,12 @@ pub enum ResourceCommand {
         make_default: bool,
         /// Start through the normal switch-engine path.
         switch_now: bool,
+        /// An added profile's name; None or blank keeps the plan's default name. An update keeps
+        /// the profile's own name.
+        name: Option<String>,
     },
-    /// Refresh strongest API and networks table, retaining cache on failure.
+    /// Load the katagotraining network list (strongest API and networks table) beside any resource
+    /// task; nothing new starts while a load runs, and a failure keeps the last list.
     RefreshRemoteWeights,
     /// Restore a missing analysis config without overwriting user edits.
     RepairAnalysisConfig,
@@ -160,9 +166,11 @@ pub enum ResourceCommand {
 pub struct ResourcePlanView {
     /// Opaque workbench plan identity.
     pub id: u64,
-    /// Existing managed profile, or None for addition.
+    /// Profile the plan updates, or None for addition.
     pub replaces_profile_id: Option<String>,
-    /// Name that will be saved.
+    /// The updated profile's command as it is now; None for addition.
+    pub previous_command: Option<String>,
+    /// Name that will be saved (an addition's default when left blank).
     pub name: String,
     /// Exact launch command that will be saved.
     pub command: String,
@@ -249,6 +257,17 @@ pub struct ResourceOutcome {
     #[ts(optional)]
     pub diagnosis: Option<crate::engine::diagnosis::StartupDiagnosis>,
 }
+/// A profile the setup confirmation can update.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupTargetView {
+    /// Profile identity.
+    pub profile_id: String,
+    /// Profile name.
+    pub name: String,
+    /// Managed, or a local KataGo the user wrote.
+    pub kind: SetupTargetKind,
+}
 /// Foreground/default profile details used by Overview.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -289,6 +308,25 @@ pub struct ResourceAccelerationView {
     /// Experimental packages are never automatic recommendations.
     pub experimental: bool,
 }
+/// Where a listed weight is on this computer, by model identity
+/// ([`is_same_weight`]): a file in the weights folder, or the weight in use wherever it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WeightPresence {
+    /// The file of this weight: the weight in use when it is this one, else one in the weights folder.
+    pub path: Option<String>,
+    /// The current setup's weight is this one.
+    pub in_use: bool,
+}
+/// One row of the official weight table: a katagotraining network and where it is here.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficialWeightView {
+    /// The network as katagotraining lists it.
+    pub weight: RemoteWeight,
+    /// Where it is on this computer.
+    pub presence: WeightPresence,
+}
 /// Resource repair action attached to a managed NVIDIA engine failure.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -322,10 +360,14 @@ pub struct ResourcesView {
     pub model_urls: std::collections::BTreeMap<String, String>,
     /// Bounded store inventory including receipts and header identities.
     pub inventory: ResourceInventory,
-    /// Cached official network list.
-    pub online_weights: Vec<RemoteWeight>,
-    /// idle / refreshing / done / Java cache-preserving failure key.
+    /// The official list's load: idle / refreshing / done, or after a failure
+    /// `AutoSetup.remoteUnavailable` (nothing loaded yet) or `AutoSetup.remoteRefreshFailedCached`
+    /// (the last list is kept).
     pub remote_status: String,
+    /// Why the last load failed (sanitized), empty otherwise.
+    pub remote_detail: String,
+    /// Catalog analysis model id → where that model is on this computer (the recommendation cards).
+    pub model_presence: std::collections::BTreeMap<String, WeightPresence>,
     /// Current foreground/default setup.
     pub current_setup: ResourceSetupView,
     /// CUDA, TensorRT and experimental status rows.
@@ -338,6 +380,9 @@ pub struct ResourcesView {
     pub verification: Option<EngineValidation>,
     /// Executable associated with `verification`; both are updated atomically on task completion.
     pub verification_executable: Option<String>,
+    /// Each checked executable's last check (a package row shows its own); a CUDA probe that failed
+    /// is in its status.
+    pub verifications: std::collections::BTreeMap<String, EngineValidation>,
     /// Required CUDA inference result.
     pub cuda_probe: Option<CudaProbeResult>,
     /// Complete local selection after native choosers.
@@ -348,4 +393,6 @@ pub struct ResourcesView {
     pub startup_needs_repair: bool,
     /// Persisted network configuration.
     pub network: NetworkSettings,
+    /// Saved profiles a setup may update, in list order.
+    pub setup_targets: Vec<SetupTargetView>,
 }

@@ -390,7 +390,7 @@ function showReport(body: HTMLElement, r: ImportReportView, close: () => Promise
   body.append(text("p", product("importSource", r.config_file)));
   body.append(text("p", product("importReportCounts", count(r.items, "Imported"), count(r.items, "Incompatible"), count(r.items, "NotMigrated")), "java-import-counts"));
   engineTable(body, r.engines, null);
-  if (r.engines.some((e) => e.problems.length)) body.append(text("p", product("importFixLater", t("Menu.engineConfig"))));
+  if (r.engines.some((e) => e.problems.length)) body.append(text("p", product("importFixLater", t("Menu.engineSettings"))));
   if (r.restart_required) body.append(text("p", t("Lizzie.hint.restart"), "java-import-restart"));
   itemLists(body, r.items, true);
   slotList(body, r.recovery);

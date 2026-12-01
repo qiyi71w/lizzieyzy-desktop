@@ -41,9 +41,10 @@ export interface Row {
 
 export type Entry = { t: "sep" } | Row;
 
-/** Java conditional menus: 快速启动 follows 显示快速启动 (Config.java: show-quick-links, false by
- *  default); show-Contribute is settings.contribution.showMenu, true by default; the secondary
- *  engine menu needs double-engine mode; ReadBoard is Windows only. */
+/** Java conditional menus and items: 快速启动 follows 显示快速启动 (Config.java: show-quick-links,
+ *  false by default); the engine menu's 跑谱贡献 submenu follows show-Contribute
+ *  (settings.contribution.showMenu, true by default); the secondary engine menu needs double-engine
+ *  mode; ReadBoard is Windows only. */
 function visible(when: string | undefined): boolean {
   switch (when) {
     case undefined:
@@ -119,21 +120,33 @@ function listed(node: CatalogNode, uid: string, text: string, command: CommandEn
   return { t: "item", node, uid, text, checked: false, enabled: true, unavailable: false, danger: false, command, ...more };
 }
 
+/** While an 引擎对战 batch runs, the engine menu's items that switch, restart or close engines take
+ *  no press. Java disabled the whole menu (Menu.engineMenu.setEnabled(false),
+ *  SwingEngineGameChrome.java:49-53); here it also holds 引擎规则, 引擎参数, the GTP console and the
+ *  engine settings, which stay usable during the match as they were in 设置 and 显示. The secondary
+ *  engine menu stays as Java has it. */
+const MATCH_LOCKED = new Set(["engine.select", "menu.restartCurrentEngine", "Menu.shutdownEngine"]);
+function matchLocked(node: MenuNode): boolean {
+  return node.t !== "sep" && !!state.view?.engine_match && MATCH_LOCKED.has(node.id ?? node.key);
+}
+
 /** The engine menu's engines (Menu.java:7407-7429), the twentieth slot being the overflow chooser;
  *  engine.select-secondary is the same list for 双引擎模式's secondary slot (Menu.java:7453-7485). */
 function engineRows(node: CatalogNode, uid: (name: string) => string): Row[] {
   const secondary = node.id === "engine.select-secondary";
   const current = secondary ? state.view?.engine.secondary : state.view?.engine.foreground;
   const engines = state.view?.engine.engines ?? [];
+  const enabled = !matchLocked(node);
   const rows = engines.slice(0, engines.length > 20 ? 19 : 20).map((engine, index) => listed(node, uid(`engine.${index}`), `[${index + 1}] ${engine.name}`, {
     run: () => void run(secondary ? { type: "SwitchSecondaryEngine", index } : { type: "SwitchEngine", index }),
   }, {
     t: "radio",
     checked: current?.index === index,
+    enabled,
     title: engine.command,
     engine: { index, state: engine.state },
   }));
-  if (engines.length > 20) rows.push(listed(node, uid("engine.more"), t("Menu.moreEngines"), { run: () => void chooseEngine(false, secondary) }));
+  if (engines.length > 20) rows.push(listed(node, uid("engine.more"), t("Menu.moreEngines"), { run: () => void chooseEngine(false, secondary) }, { enabled }));
   return rows;
 }
 
@@ -155,7 +168,7 @@ function catalogRow(node: CatalogNode, uid: string): Row | null {
     const children = node.key === "Menu.openRecent" ? recentItems() : (node.items ?? []);
     // A submenu with nothing in the catalog leads to nothing this client has; 最近打开 may be empty.
     const empty = children.length === 0 && node.key !== "Menu.openRecent";
-    return { ...base, t: "submenu", children, enabled: !empty, unavailable: empty, title: empty ? product("unavailable") : tip };
+    return { ...base, t: "submenu", children, enabled: !empty && !matchLocked(node), unavailable: empty, title: empty ? product("unavailable") : tip };
   }
   const recent = node.id?.startsWith(RECENT) ? node.id.slice(RECENT.length) : null;
   const command: CommandEntry | undefined = recent
@@ -169,7 +182,7 @@ function catalogRow(node: CatalogNode, uid: string): Row | null {
     t: kind,
     text: command?.label?.() ?? base.text,
     checked: kind !== "item" && !!command?.checked?.(),
-    enabled: command !== undefined && reason === null && (!command.enabled || command.enabled()),
+    enabled: command !== undefined && reason === null && (!command.enabled || command.enabled()) && !matchLocked(node),
     unavailable: command === undefined,
     title: command === undefined ? product("unavailable") : reason !== null ? reasonText(reason) : (recent ?? tip),
     command,
@@ -220,12 +233,6 @@ export function topShown(menu: TopMenu): boolean {
   return menu.key !== "Menu.aiCoach" && menu.key !== "Menu.aiCommentary" && visible(menu.when);
 }
 
-/** The engine menu takes no press while an 引擎对战 batch runs (Menu.engineMenu.setEnabled(false),
- *  SwingEngineGameChrome.java:49-53). */
-export function topEnabled(menu: TopMenu): boolean {
-  return !(menu.key === "Menu.noEngine" && menu.when !== "doubleEngine" && state.view?.engine_match);
-}
-
 /** A menu's title. The engine menus' (Menu.java:10419, EngineManager.reStartEngine2): "[n]: name" of
  *  the foreground engine, or of the secondary engine on 双引擎模式's menu, else Menu.noEngine; the
  *  foreground one reads 对战中 while an 引擎对战 batch runs (SwingEngineGameChrome; the strip shows no
@@ -271,8 +278,8 @@ function implemented(items: MenuNode[]): boolean {
 }
 
 /** A Java menu destination: null when no menu has the id, "missing" when its item is not
- *  available in this client, "hidden" when it is not shown now, "disabled" when its menu is
- *  disabled (the engine menu while an engine game runs), else "ok". */
+ *  available in this client, "hidden" when it is not shown now, "disabled" when it takes no press
+ *  now (the engine menu's switch, restart and close items while an engine game runs), else "ok". */
 export function menuItemState(id: string): "ok" | "hidden" | "missing" | "disabled" | null {
   const path = functionPath(id);
   if (!path) return null;
@@ -285,8 +292,8 @@ export function menuItemState(id: string): "ok" | "hidden" | "missing" | "disabl
   const shown = topShown(path.menu) && path.nodes.every((node) => node.t === "sep" || visible(node.when));
   if (!shown || (entry?.visible && !entry.visible())) return "hidden";
   if (leaf.t === "dynamic" && leaf.key === "engine.list" && (state.view?.engine.engines.length ?? 0) === 0) return "hidden";
-  // Its menu takes no press now, so search may not open it either.
-  if (!topEnabled(path.menu)) return "disabled";
+  // It takes no press now, so search may not open it either.
+  if (path.nodes.some(matchLocked)) return "disabled";
   return "ok";
 }
 

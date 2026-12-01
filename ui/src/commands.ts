@@ -10,13 +10,12 @@ import { confirm, message } from "./dialogs";
 import { openDiagnostics } from "./diagnostics";
 import { openJavaImport } from "./javaImport";
 import { product, productIn, t, tIn } from "./i18n";
-import { openMoreEngines } from "./engine/catalog";
 import { consoleVisible, toggleConsole } from "./engine/console";
 import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
 import { openAnalysisSettings } from "./engine/settings";
-import { openAutoSetup } from "./setup/dialog";
-import { openRemoteCompute, remoteComputeDisconnect, remoteComputeZhiziPending } from "./cloud/center";
+import { type EngineSettingsPage, openEngineSettings } from "./setup/dialog";
+import { remoteComputeDisconnect, remoteComputeZhiziPending } from "./cloud/center";
 import "./engine/events";
 import { openContributionSettings } from "./contribution/settings";
 import "./contribution/window";
@@ -74,6 +73,15 @@ export function setDisplay(change: Partial<DisplaySettings>): void {
   if (settings) void run({ type: "SetDisplaySettings", settings: { ...settings, ...change } });
 }
 
+/** A page of the 引擎设置 window. Function search hears when the open window could not show it
+ *  (a setup task holds its navigation). */
+function engineSettings(page: EngineSettingsPage): CommandEntry {
+  return {
+    run: () => void openEngineSettings(page),
+    locate: async () => (await openEngineSettings(page)) ? null : { key: "AutoSetup.taskAlreadyRunning" },
+  };
+}
+
 export const COMMANDS: Record<string, CommandEntry> = {
   "analysis.toggle": { run: () => run({ type: "ToggleAnalysis" }) },
   // 分析 > 清除Lizzie缓存 / 清除分析信息 (Menu.java:3533-3583); Shift+A is the 全局 cache item.
@@ -81,17 +89,19 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "menu.clearThisLizzieCache": { run: () => run({ type: "ClearAnalysisCache", scope: "Current" }) },
   "menu.clearAllLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "All" }) },
   "menu.clearThisLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "Current" }) },
-  "engine.configuration": { run: openMoreEngines },
-  "engine.setup": { run: () => openAutoSetup("overview") },
-  "weights.download": { run: () => openAutoSetup("weights") },
-  "engine.acceleration": { run: () => openAutoSetup("acceleration") },
+  "engine.configuration": engineSettings("engines"),
+  "engine.setup": engineSettings("overview"),
+  "engine.packages": engineSettings("packages"),
+  "weights.download": engineSettings("weights"),
+  "engine.acceleration": engineSettings("acceleration"),
+  "engine.performance": engineSettings("performance"),
   "engine.rules": { run: openRules },
   // 设置 > 引擎参数(Alt+D) and the toolbar's 参数 (Menu.java:5355-5363, 6136-6143).
   "engine.parameters": { run: () => void openEngineParameters() },
-  // 设置 > 远程算力 (Menu.java:5334-5342).
-  "engine.remote": { run: openRemoteCompute },
-  // 远程算力 > 断开智子引擎 (ZhiziConnectionControls): the same action as the window's button, run
-  // through the open window so that its 智子 switch still under way is dropped first.
+  // 设置 > 远程算力 (Menu.java:5334-5342): the 引擎设置 window's 远程算力 page.
+  "engine.remote": engineSettings("remote"),
+  // 远程算力 > 断开智子引擎 (ZhiziConnectionControls): the same action as the page's button, run
+  // through the open page so that its 智子 switch still under way is dropped first.
   "engine.disconnect-zhizi": {
     run: () => { if (!remoteComputeDisconnect()) void run({ type: "DisconnectZhizi" }); },
     disabledReason: () => (state.view?.engine.zhizi === "Disconnected" && !remoteComputeZhiziPending() ? { key: "zhiziNothingToDisconnect", product: true } : null),

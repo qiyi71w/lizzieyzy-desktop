@@ -1,0 +1,245 @@
+//! The files a command line names (引擎列表 更换…, the setup confirmation's engine choice): read
+//! and replaced through `engine::command_line`, everything else of the line kept byte for byte.
+
+use lizzie_core::engine::command_line::{
+    local_katago_files, named_file, replace_file, CommandFile, KataGoFiles, NamedFile, ReplaceError,
+};
+use lizzie_core::engine::gtp::split_command;
+use lizzie_core::engine::profile::EngineProfile;
+use lizzie_core::engine::ssh::SshSettings;
+
+fn named(option: &str, path: &str) -> Option<NamedFile> {
+    Some(NamedFile {
+        option: option.into(),
+        path: path.into(),
+    })
+}
+
+/// `replace_file`, checked to change no token but the one replaced.
+fn replaced(command: &str, file: CommandFile, path: &str) -> String {
+    let out = replace_file(command, file, path).unwrap();
+    let (before, after) = (split_command(command.trim()), split_command(out.trim()));
+    assert_eq!(before.len(), after.len(), "{out}");
+    assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), 1, "{out}");
+    out
+}
+
+const SPACED: &str = r#""C:\Program Files\KataGo\katago.exe" gtp -model "D:\My Weights\b18 c384.bin.gz" -config "D:\KataGo configs\gtp.cfg" -override-config numSearchThreads=8"#;
+
+#[test]
+fn spaced_quoted_paths_are_read_without_their_quotes() {
+    assert_eq!(
+        named_file(SPACED, CommandFile::Model),
+        named("-model", r"D:\My Weights\b18 c384.bin.gz")
+    );
+    assert_eq!(
+        named_file(SPACED, CommandFile::Config),
+        named("-config", r"D:\KataGo configs\gtp.cfg")
+    );
+    assert_eq!(
+        named_file(SPACED, CommandFile::Program),
+        named("", r"C:\Program Files\KataGo\katago.exe")
+    );
+}
+
+#[test]
+fn replacing_the_weights_changes_only_the_model_value() {
+    let out = replaced(SPACED, CommandFile::Model, r"E:\new weights\b28.bin.gz");
+    assert_eq!(
+        out,
+        r#""C:\Program Files\KataGo\katago.exe" gtp -model "E:\new weights\b28.bin.gz" -config "D:\KataGo configs\gtp.cfg" -override-config numSearchThreads=8"#
+    );
+    assert_eq!(
+        named_file(&out, CommandFile::Model),
+        named("-model", r"E:\new weights\b28.bin.gz")
+    );
+    // A path without spaces or quotes needs none.
+    assert_eq!(
+        replaced(SPACED, CommandFile::Config, "/cfg/analysis.cfg"),
+        r#""C:\Program Files\KataGo\katago.exe" gtp -model "D:\My Weights\b18 c384.bin.gz" -config /cfg/analysis.cfg -override-config numSearchThreads=8"#
+    );
+}
+
+#[test]
+fn the_rest_of_the_line_keeps_its_spacing_quotes_and_surrounding_whitespace() {
+    let command = "  katago  gtp   -model 'a b.bin.gz'   -config c.cfg\n";
+    assert_eq!(
+        replaced(command, CommandFile::Model, "/w/x.bin.gz"),
+        "  katago  gtp   -model /w/x.bin.gz   -config c.cfg\n"
+    );
+    assert_eq!(
+        replaced(command, CommandFile::Config, "/my cfg/d.cfg"),
+        "  katago  gtp   -model 'a b.bin.gz'   -config \"/my cfg/d.cfg\"\n"
+    );
+    assert_eq!(
+        replaced(command, CommandFile::Program, "/opt/Kata Go/katago"),
+        "  \"/opt/Kata Go/katago\"  gtp   -model 'a b.bin.gz'   -config c.cfg\n"
+    );
+}
+
+#[test]
+fn quotes_follow_join_command_and_a_path_with_both_kinds_is_refused() {
+    let command = "katago gtp -model a.bin.gz -config c.cfg";
+    assert_eq!(
+        replaced(command, CommandFile::Model, r#"/w/"x".bin.gz"#),
+        r#"katago gtp -model '/w/"x".bin.gz' -config c.cfg"#
+    );
+    assert_eq!(
+        replaced(command, CommandFile::Model, "/w/it's.bin.gz"),
+        r#"katago gtp -model "/w/it's.bin.gz" -config c.cfg"#
+    );
+    assert_eq!(
+        replace_file(command, CommandFile::Model, r#"/w/it's "x".bin.gz"#),
+        Err(ReplaceError::Unrepresentable)
+    );
+}
+
+#[test]
+fn aliases_and_the_equals_form_keep_their_spelling() {
+    let command = "katago gtp --weights w.bin.gz --config=/c/gtp.cfg";
+    assert_eq!(named_file(command, CommandFile::Model), named("--weights", "w.bin.gz"));
+    assert_eq!(
+        named_file(command, CommandFile::Config),
+        named("--config", "/c/gtp.cfg")
+    );
+    // The option and its `=` stay as written; only the value after them is replaced.
+    assert_eq!(
+        replaced(command, CommandFile::Config, "/new dir/x.cfg"),
+        r#"katago gtp --weights w.bin.gz --config="/new dir/x.cfg""#
+    );
+    let command = r#"katago gtp -model="/a b/w.bin.gz" -config c.cfg"#;
+    assert_eq!(
+        named_file(command, CommandFile::Model),
+        named("-model", "/a b/w.bin.gz")
+    );
+    assert_eq!(
+        replaced(command, CommandFile::Model, "/w2.bin.gz"),
+        "katago gtp -model=/w2.bin.gz -config c.cfg"
+    );
+}
+
+#[test]
+fn an_equals_outside_quotes_keeps_every_byte_before_it() {
+    for (command, file, path, expected) in [
+        (
+            "katago gtp '-model'=a.gz -config c.cfg",
+            CommandFile::Model,
+            "/new dir/b.bin.gz",
+            r#"katago gtp '-model'="/new dir/b.bin.gz" -config c.cfg"#,
+        ),
+        (
+            r#"katago gtp '--model'="/old dir/a" -config c.cfg"#,
+            CommandFile::Model,
+            "/w/x.bin.gz",
+            "katago gtp '--model'=/w/x.bin.gz -config c.cfg",
+        ),
+        (
+            r#"katago gtp -model w.bin.gz "-"-config=c.cfg"#,
+            CommandFile::Config,
+            "/my cfg/d.cfg",
+            r#"katago gtp -model w.bin.gz "-"-config="/my cfg/d.cfg""#,
+        ),
+    ] {
+        assert_eq!(replaced(command, file, path), expected, "{command}");
+        assert_eq!(named_file(expected, file).unwrap().path, path, "{expected}");
+    }
+    // `=` inside the quotes: the token is rewritten whole, the value read the same way after.
+    let command = r#"katago gtp "-model=/a b/w.bin.gz" -config c.cfg"#;
+    assert_eq!(named_file(command, CommandFile::Model), named("-model", "/a b/w.bin.gz"));
+    assert_eq!(
+        replaced(command, CommandFile::Model, "/w2 x.bin.gz"),
+        r#"katago gtp "-model=/w2 x.bin.gz" -config c.cfg"#
+    );
+}
+
+#[test]
+fn an_option_followed_by_another_option_has_no_value() {
+    use CommandFile::{Config, Model};
+    for (command, file) in [
+        ("katago gtp -model a.bin.gz --weights", Model),
+        ("katago gtp -model -config c.cfg", Model),
+        ("katago gtp -config c.cfg --config", Config),
+        ("katago gtp -config -model a.bin.gz", Config),
+        ("katago gtp --weights --model=a.bin.gz -config c.cfg", Model),
+    ] {
+        assert_eq!(named_file(command, file), None, "{command}");
+        assert_eq!(replace_file(command, file, "/x"), Err(ReplaceError::NotFound), "{command}");
+        let files = local_katago_files(&profile(command)).unwrap();
+        assert_eq!(if file == Model { files.model } else { files.config }, None, "{command}");
+    }
+    // The option without a value takes nothing from the next one.
+    assert_eq!(named_file("katago gtp -model -config c.cfg", Config), named("-config", "c.cfg"));
+    assert_eq!(named_file("katago gtp -config -model a.bin.gz", Model), named("-model", "a.bin.gz"));
+}
+
+#[test]
+fn a_file_named_not_at_all_or_more_than_once_is_not_found() {
+    use CommandFile::{Config, Model, Program};
+    for (command, file) in [
+        ("katago gtp -config c.cfg", Model),
+        ("katago gtp -model a.bin.gz", Config),
+        // No value after the option.
+        ("katago gtp -config c.cfg -model", Model),
+        // Two weights, or two configs (KataGo layers configs): no single file to replace.
+        ("katago gtp -model a.bin.gz --weights b.bin.gz -config c.cfg", Model),
+        ("katago gtp -model a.bin.gz -config c.cfg -config=d.cfg", Config),
+        // Other options that name models.
+        ("katago gtp -human-model h.bin.gz -analysis-model a.bin.gz", Model),
+        ("", Model),
+        ("   ", Program),
+    ] {
+        assert_eq!(named_file(command, file), None, "{command}");
+        assert_eq!(
+            replace_file(command, file, "/x"),
+            Err(ReplaceError::NotFound),
+            "{command}"
+        );
+    }
+    // An empty value is still the one value named.
+    assert_eq!(
+        named_file(r#"katago gtp -model """#, CommandFile::Model),
+        named("-model", "")
+    );
+}
+
+fn profile(command: &str) -> EngineProfile {
+    EngineProfile {
+        command: command.into(),
+        ..EngineProfile::default()
+    }
+}
+
+#[test]
+fn only_local_katago_engines_have_katago_files() {
+    assert_eq!(
+        local_katago_files(&profile(SPACED)),
+        Some(KataGoFiles {
+            model: named("-model", r"D:\My Weights\b18 c384.bin.gz"),
+            config: named("-config", r"D:\KataGo configs\gtp.cfg"),
+        })
+    );
+    // Each file on its own: a line without -config still has its weights.
+    assert_eq!(
+        local_katago_files(&profile("/opt/katago/katago gtp -model w.bin.gz")),
+        Some(KataGoFiles {
+            model: named("-model", "w.bin.gz"),
+            config: None
+        })
+    );
+    let remote = EngineProfile {
+        ssh: Some(SshSettings {
+            host: "10.0.0.2".into(),
+            user: "go".into(),
+            ..SshSettings::default()
+        }),
+        ..profile("katago gtp -model w.bin.gz -config c.cfg")
+    };
+    for p in [
+        remote,
+        profile("ssh go@10.0.0.2 katago gtp -model w.bin.gz -config c.cfg"),
+        profile(r#""D:\leela\leelaz.exe" -g --weights w.gz"#),
+        profile("https://example.com/katago gtp -model w.bin.gz"),
+    ] {
+        assert_eq!(local_katago_files(&p), None, "{}", p.command);
+    }
+}

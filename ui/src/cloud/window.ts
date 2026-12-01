@@ -1,5 +1,6 @@
-// A non-modal in-window JDialog of the remote compute feature: the title row ending in the close
-// box, Esc closing it (AccessibilitySupport.installEscapeToClose), the workbench left usable.
+// The remote compute feature's DOM helpers and its non-modal in-window JDialog (智子账户明细): the
+// title row ending in the close box, Esc closing it (AccessibilitySupport.installEscapeToClose), the
+// workbench left usable.
 import { closeBox } from "../dialogs";
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {

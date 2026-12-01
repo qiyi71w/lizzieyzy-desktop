@@ -4,7 +4,7 @@ use lizzie_core::{
     api::{ApiError, CommandResult, ErrorKind, ResourceCommand, ResourceEngineChoice, ResourceResult},
     resources as r,
     settings::{NetworkSettings, ProxyMode},
-    workbench::{prepare_resource_setup, run_resource_job, ResourceJob},
+    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob},
 };
 use std::{
     io::{self, Read},
@@ -97,8 +97,17 @@ impl HttpFetch {
         })
     }
 }
+/// The error with its causes (a connection failure says why), without the URL.
 fn http_error(e: reqwest::Error) -> r::ResourceError {
-    r::ResourceError::Invalid(e.without_url().to_string())
+    let e = e.without_url();
+    let mut text = e.to_string();
+    let mut cause = std::error::Error::source(&e);
+    while let Some(c) = cause {
+        text.push_str(": ");
+        text.push_str(&c.to_string());
+        cause = c.source();
+    }
+    r::ResourceError::Invalid(text)
 }
 impl r::Fetch for HttpFetch {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
@@ -407,6 +416,22 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
+        ResourceCommand::RefreshRemoteWeights => {
+            let started = {
+                let mut wb = shared.workbench.lock().unwrap();
+                wb.begin_remote_weights().map(|id| (id, wb.resource_network()))
+            };
+            if let Some((id, network)) = started {
+                crate::publish(&app, &shared);
+                thread::spawn(move || {
+                    let result = HttpFetch::new(&network).and_then(|fetch| fetch_remote_weights(&fetch));
+                    if shared.workbench.lock().unwrap().complete_remote_weights(id, result) {
+                        crate::publish(&app, &shared);
+                    }
+                });
+            }
+            return Ok(response(ResourceResult::Done));
+        }
         ResourceCommand::SetNetworkProxy { settings } => {
             let result = shared.workbench.lock().unwrap().set_resource_proxy(settings)?;
             crate::publish(&app, &shared);
@@ -416,22 +441,23 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             plan,
             make_default,
             switch_now,
+            name,
         } => {
             let result = shared
                 .workbench
                 .lock()
                 .unwrap()
-                .apply_resource_setup(plan, make_default, switch_now)?;
+                .apply_resource_setup(plan, make_default, switch_now, name.as_deref())?;
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
-        ResourceCommand::PlanSetup { engine, weight } => {
+        ResourceCommand::PlanSetup { engine, weight, scope } => {
             let version = shared
                 .workbench
                 .lock()
                 .unwrap()
                 .resource_verified_version(&engine.executable);
-            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version))
+            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version, scope))
                 .await
                 .map_err(error)?
                 .map_err(error)?;
@@ -539,7 +565,7 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
                 let version = wb.resource_verified_version(&engine.executable);
                 (engine, weight, version)
             };
-            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version))
+            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version, r::SetupScope::Engine))
                 .await
                 .map_err(error)?
                 .map_err(error)?;

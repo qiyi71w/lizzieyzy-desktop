@@ -270,7 +270,7 @@ pub fn publish(app: &AppHandle, shared: &Shared) {
         let app = app.clone();
         let shared = app.state::<State>().inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = tauri::async_runtime::block_on(dispatch(app, shared.clone(), command)) {
+            if let Err(error) = tauri::async_runtime::block_on(dispatch(app, shared.clone(), command, None)) {
                 shared.log.warn(&error.message);
             }
         });
@@ -601,20 +601,32 @@ fn changed(app: &AppHandle, shared: &Shared, changed: bool) -> CommandResult {
 }
 
 /// The one entry for every command, used by the UI and by acceptance automation.
-pub async fn dispatch(app: AppHandle, shared: State, command: Command) -> Result<CommandResult, ApiError> {
+/// `chooser_owner`: the window that sent it (none from automation or the shell); the native
+/// choosers it opens are owned by that window.
+pub async fn dispatch(
+    app: AppHandle,
+    shared: State,
+    command: Command,
+    chooser_owner: Option<tauri::Window>,
+) -> Result<CommandResult, ApiError> {
     // A running game decides first what conflicting commands do.
     let gate = shared.workbench.lock().unwrap().game_gate(&command);
     if let Some(result) = gate {
         publish(&app, &shared);
         return Ok(result);
     }
-    let result = run_command(app.clone(), shared.clone(), command).await;
+    let result = run_command(app.clone(), shared.clone(), command, chooser_owner).await;
     // A command may start an engine without changing the view.
     check_launches(&app, &shared);
     result
 }
 
-async fn run_command(app: AppHandle, shared: State, command: Command) -> Result<CommandResult, ApiError> {
+async fn run_command(
+    app: AppHandle,
+    shared: State,
+    command: Command,
+    chooser_owner: Option<tauri::Window>,
+) -> Result<CommandResult, ApiError> {
     match command {
         Command::CloudAccount { op, owner } => cloud_dispatch::account_scoped(app, shared, op, owner).await,
         Command::CloudActivate { settings, confirmed } => cloud_dispatch::activate(app, shared, settings, confirmed).await,
@@ -1172,7 +1184,7 @@ async fn run_command(app: AppHandle, shared: State, command: Command) -> Result<
             Ok(changed(&app, &shared, done))
         }
         Command::Resource { op } => resources::dispatch(app, shared, op).await,
-        Command::Tuning { op } => tuning::dispatch(app, shared, op).await,
+        Command::Tuning { op } => tuning::dispatch(app, shared, op, chooser_owner).await,
         Command::Edit { op } => {
             let result = shared.workbench.lock().unwrap().edit(op)?;
             publish(&app, &shared);
@@ -1629,6 +1641,15 @@ fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64) -> Opti
     state.workbench.lock().unwrap().rule_set_of(&rules, komi).map(str::to_string)
 }
 
+/// 引擎列表: the weights and config a (possibly unsaved) entry names when it is a local KataGo
+/// engine (`command_line::local_katago_files`). Reads nothing else.
+#[tauri::command]
+fn engine_command_files(
+    profile: lizzie_core::engine::profile::EngineProfile,
+) -> Option<lizzie_core::engine::command_line::KataGoFiles> {
+    lizzie_core::engine::command_line::local_katago_files(&profile)
+}
+
 /// The system engines start on, for the packaged engines' minimum macOS. Acceptance builds can
 /// stand in another one with `LIZZIEYZY_TAURI_HOST_SYSTEM` (`macos 12.7.6`): the refusal on too
 /// old a Mac cannot be reached on the machines acceptance runs on.
@@ -1664,10 +1685,11 @@ fn engine_roots() -> Vec<PathBuf> {
 #[tauri::command]
 async fn dispatch_command(
     app: AppHandle,
+    window: tauri::Window,
     state: tauri::State<'_, State>,
     command: Command,
 ) -> Result<CommandResult, ApiError> {
-    dispatch(app, state.inner().clone(), command).await
+    dispatch(app, state.inner().clone(), command, Some(window)).await
 }
 
 /// Full view including the variation tree (UI start, reload).
@@ -2190,6 +2212,13 @@ fn read_clipboard_text(app: AppHandle) -> String {
     app.clipboard().read_text().unwrap_or_default()
 }
 
+/// Puts `text` on the system clipboard (性能优化's 复制全部输出). Unlike the page's own clipboard,
+/// it does not depend on the page having focus or a fresh click when the write reaches the system.
+#[tauri::command]
+fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
 /// The desktop's window button order for the page's window bar: GTK's `gtk-decoration-layout`
 /// ("close,minimize:" puts the buttons at the start). Empty where the system draws the buttons.
 #[tauri::command]
@@ -2672,6 +2701,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
+        engine_command_files,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,
@@ -2686,6 +2716,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         set_suggestions_columns,
         main_list_columns,
         read_clipboard_text,
+        write_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
         online_kifu::open_online_kifu,
@@ -2739,6 +2770,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
+        engine_command_files,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,
@@ -2753,6 +2785,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         set_suggestions_columns,
         main_list_columns,
         read_clipboard_text,
+        write_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
         online_kifu::open_online_kifu,

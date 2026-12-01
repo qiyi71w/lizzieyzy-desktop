@@ -2,11 +2,11 @@ import { registerViewHandler, run, state } from "../app";
 import type { EngineFailureView, RulesPromptView, WorkbenchView } from "../contract/generated";
 import { chooseSave, closeBox, formPanel, message, panel } from "../dialogs";
 import { format, product, t } from "../i18n";
-import { chooseEngine, openMoreEngines } from "./catalog";
+import { chooseEngine } from "./catalog";
 import { actions, button, checkbox, footer, row } from "./controls";
 import { remoteFailureText } from "./remote";
 import { cloudStartText, VIP_ARGS } from "../cloud/service";
-import { openAutoSetup } from "../setup/dialog";
+import { openEngineSettings } from "../setup/dialog";
 import { diagnosisText } from "./diagnosis";
 
 /** The failure text: SSHController's or ZhiziGtpTransport's wording for a remote or 智子 engine,
@@ -95,7 +95,7 @@ async function failureDialog(failure: EngineFailureView, text: string, restartCo
   // Buttons that end the dialog another way sit with 关闭; 详细信息 opens more and stays at the start.
   const others: HTMLElement[] = [];
   if (failure.repair) {
-    const repair = button(t("EngineFailedMessage.openTensorRtRepair"), async () => { await dialog.close(); await openAutoSetup("acceleration", { engineId: failure.repair!.profileId }); });
+    const repair = button(t("EngineFailedMessage.openTensorRtRepair"), async () => { await dialog.close(); await openEngineSettings("acceleration", { engineId: failure.repair!.profileId }); });
     repair.dataset.key = "engine.failure.repair";
     repair.setAttribute("aria-label", t("EngineFailedMessage.openTensorRtRepairAccessibleName"));
     repair.setAttribute("aria-description", t("EngineFailedMessage.openTensorRtRepairAccessibleDescription"));
@@ -127,7 +127,8 @@ async function failureDialog(failure: EngineFailureView, text: string, restartCo
   }
   footer(body, { start: [button(t("EngineFailedMessage.details"), () => details(failure, error))], others, cancel: button(product("close"), () => dialog.close()) });
   await dialog.closed;
-  if (index >= 0 && (remote?.type === "Authentication" || remote?.type === "Connect" || remote?.type === "PasswordMissing")) await openMoreEngines();
+  // SSHController.java:21-30 opens 更多引擎; here the engine list with the failed entry selected.
+  if (index >= 0 && (remote?.type === "Authentication" || remote?.type === "Connect" || remote?.type === "PasswordMissing")) await openEngineSettings("engines", { engineId: failure.profile_id });
 }
 
 /** The 跑谱贡献 engine ended abnormally: the failure window with 重启引擎, queued with the others. */

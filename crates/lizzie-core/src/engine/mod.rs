@@ -3,6 +3,7 @@
 //!
 //! - [`profile`]: committed engine settings.
 //! - [`gtp`]: command lines, response framing, analysis lines, vertices.
+//! - [`command_line`]: the program, weights and config a command line names, read and replaced.
 //! - [`kata_analysis`]: the KataGo analysis engine's JSON queries and answers.
 //! - [`analysis_command`]: the analysis engine's command line.
 //! - [`rules`]: KataGo rules values.
@@ -16,6 +17,7 @@
 pub mod analysis_command;
 pub mod benchmark;
 pub mod cloud;
+pub mod command_line;
 pub mod diagnosis;
 pub mod gtp;
 pub mod gtp_config;

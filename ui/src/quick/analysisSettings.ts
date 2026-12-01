@@ -12,6 +12,7 @@ import { parseJavaInt } from "../display/dialogs";
 import { button, footer, primaryButton, row, switchRow } from "../engine/controls";
 import { editAnalysisRules } from "../engine/rules";
 import { editRemoteEngine, stagePassword } from "../engine/remote";
+import { scanChooserText } from "../engine/scan";
 import { format, product, t } from "../i18n";
 import "./quick.css";
 
@@ -223,7 +224,7 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
   // 自动生成 (GetEngineLine(dialog, true, true, false, false)): the KataGo executable, model and
   // config choosers build an `analysis … -quit-without-waiting` line.
   const generateButton = jbutton(t("AnalysisSettings.btnGenerate"), "generate", async () => {
-    const result = await run({ type: "Tuning", op: { type: "Scan", engine_type: "KataGo", analysis: true } });
+    const result = await run({ type: "Tuning", op: { type: "Scan", engine_type: "KataGo", analysis: true, text: scanChooserText() } });
     if (result?.type === "Tuning" && result.result.type === "Scanned") {
       command.value = result.result.command;
       edited = true;

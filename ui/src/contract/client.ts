@@ -3,7 +3,7 @@
 // query only reads it.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandResult, ConsoleLineView, FunctionMatch, Language, LogsStatus, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, KataGoFiles, Language, LogsStatus, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -40,7 +40,7 @@ function chooses(command: Command): boolean {
     case "Contribution":
       return command.op.type === "ChooseFile";
     case "Tuning":
-      return command.op.type === "Scan" || command.op.type === "ScanIkatago" || (command.op.type === "ImportMeasured" && command.op.path === null);
+      return command.op.type === "Scan" || command.op.type === "ScanIkatago" || command.op.type === "ReplaceCommandFile" || (command.op.type === "ImportMeasured" && command.op.path === null);
     case "Resource": {
       const op = command.op;
       if (op.type === "ChooseLocalEngine") return op.choice.executable === null || op.choice.config === null || op.choice.weight === null;
@@ -64,6 +64,12 @@ export function searchFunctions(query: string, language: Language): Promise<Func
  *  (自定义). */
 export function ruleSetOf(rules: string, komi: number): Promise<string | null> {
   return invoke<string | null>("rule_set_of", { rules, komi });
+}
+
+/** 引擎列表: the weights and config `profile` (an entry, possibly unsaved) names when it is a
+ *  local KataGo engine; null otherwise. The core reads the command line; the UI keeps no parser. */
+export function engineCommandFiles(profile: EngineProfile): Promise<KataGoFiles | null> {
+  return invoke<KataGoFiles | null>("engine_command_files", { profile });
 }
 
 export function snapshot(): Promise<WorkbenchView> {

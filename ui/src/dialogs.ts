@@ -147,13 +147,22 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
   }
   box.addEventListener("keydown", (e) => {
     e.stopPropagation();
+    // While an input method composes (a name typed in Chinese), Enter commits the text and Escape
+    // cancels the composition: the dialog leaves both alone. WebView2 marks these keys
+    // `isComposing`; WKWebView sends them as keyCode 229 ("Process") without that flag.
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") close(dismissed);
-    if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof Element && e.target.matches("summary"))) close((buttons.find((b) => b.primary) ?? buttons[0]).value);
+    // The key's default is cancelled: closing returns the focus to the opener, which would
+    // otherwise take the same Enter as a press and open the dialog again.
+    if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof Element && e.target.matches("summary"))) {
+      e.preventDefault();
+      close((buttons.find((b) => b.primary) ?? buttons[0]).value);
+    }
     if (e.key === "Tab") {
       // Focus cycles through the dialog's own controls (a folded detail's summary among them);
       // the close box is for the pointer.
       e.preventDefault();
-      cycleFocus([...box.querySelectorAll<HTMLElement>("button:not(:disabled):not(.modal-close), input:not(:disabled), summary")], e.shiftKey);
+      cycleFocus([...box.querySelectorAll<HTMLElement>("button:not(:disabled):not(.modal-close), input:not(:disabled), select:not(:disabled), summary")], e.shiftKey);
     }
   });
   head.append(closeBox(() => close(dismissed), closeLabel));

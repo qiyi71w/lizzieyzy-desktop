@@ -912,6 +912,13 @@ rules_prompt: RulesPromptView | null, java_import: JavaImportView,
  */
 resources: ResourcesView | null, 
 /**
+ * 权重管理's official table: the loaded katagotraining network list in its order, without the
+ * networks the recommendation cards offer, each with where it is here. Present when it changed
+ * since the previous view (a list load, or an identity input: weights folder, weight in use,
+ * recommendation), and in full snapshots; task progress never resends it.
+ */
+official_weights: Array<OfficialWeightView> | null, 
+/**
  * Engine performance (thread policy, benchmark); present when changed since the previous
  * view, and in full snapshots.
  */
@@ -4339,17 +4346,23 @@ backend: ExperimentalBackend | null,
  */
 updateProfileId: string | null, };
 
+export type SetupScope = "Weight" | "Engine";
+
 export type ResourcePlanView = { 
 /**
  * Opaque workbench plan identity.
  */
 id: number, 
 /**
- * Existing managed profile, or None for addition.
+ * Profile the plan updates, or None for addition.
  */
 replacesProfileId: string | null, 
 /**
- * Name that will be saved.
+ * The updated profile's command as it is now; None for addition.
+ */
+previousCommand: string | null, 
+/**
+ * Name that will be saved (an addition's default when left blank).
  */
 name: string, 
 /**
@@ -4456,6 +4469,22 @@ managed: boolean,
  */
 discoverySource: string, };
 
+export type SetupTargetKind = "Managed" | "LocalKataGo";
+
+export type SetupTargetView = { 
+/**
+ * Profile identity.
+ */
+profileId: string, 
+/**
+ * Profile name.
+ */
+name: string, 
+/**
+ * Managed, or a local KataGo the user wrote.
+ */
+kind: SetupTargetKind, };
+
 export type ResourceAccelerationView = { 
 /**
  * Backend identifier.
@@ -4495,6 +4524,26 @@ missing: Array<string>,
  * Java action label.
  */
 messageKey: string, };
+
+export type WeightPresence = { 
+/**
+ * The file of this weight: the weight in use when it is this one, else one in the weights folder.
+ */
+path: string | null, 
+/**
+ * The current setup's weight is this one.
+ */
+inUse: boolean, };
+
+export type OfficialWeightView = { 
+/**
+ * The network as katagotraining lists it.
+ */
+weight: RemoteWeight, 
+/**
+ * Where it is on this computer.
+ */
+presence: WeightPresence, };
 
 export type ResourceCommand = { "type": "Inspect", 
 /**
@@ -4544,7 +4593,11 @@ engine: ResourceEngineChoice,
 /**
  * Installed or explicitly chosen weight path.
  */
-weight: string, } | { "type": "ApplySetup", 
+weight: string, 
+/**
+ * What an update of an existing profile changes.
+ */
+scope: SetupScope, } | { "type": "ApplySetup", 
 /**
  * Plan identity.
  */
@@ -4556,7 +4609,12 @@ make_default: boolean,
 /**
  * Start through the normal switch-engine path.
  */
-switch_now: boolean, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "CleanNvidiaCache", 
+switch_now: boolean, 
+/**
+ * An added profile's name; None or blank keeps the plan's default name. An update keeps
+ * the profile's own name.
+ */
+name: string | null, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "CleanNvidiaCache", 
 /**
  * False inspects; true confirms deletion.
  */
@@ -4638,13 +4696,19 @@ modelUrls: { [key in string]: string },
  */
 inventory: ResourceInventory, 
 /**
- * Cached official network list.
- */
-onlineWeights: Array<RemoteWeight>, 
-/**
- * idle / refreshing / done / Java cache-preserving failure key.
+ * The official list's load: idle / refreshing / done, or after a failure
+ * `AutoSetup.remoteUnavailable` (nothing loaded yet) or `AutoSetup.remoteRefreshFailedCached`
+ * (the last list is kept).
  */
 remoteStatus: string, 
+/**
+ * Why the last load failed (sanitized), empty otherwise.
+ */
+remoteDetail: string, 
+/**
+ * Catalog analysis model id → where that model is on this computer (the recommendation cards).
+ */
+modelPresence: { [key in string]: WeightPresence }, 
 /**
  * Current foreground/default setup.
  */
@@ -4670,6 +4734,11 @@ verification: EngineValidation | null,
  */
 verificationExecutable: string | null, 
 /**
+ * Each checked executable's last check (a package row shows its own); a CUDA probe that failed
+ * is in its status.
+ */
+verifications: { [key in string]: EngineValidation }, 
+/**
  * Required CUDA inference result.
  */
 cudaProbe: CudaProbeResult | null, 
@@ -4688,7 +4757,11 @@ startupNeedsRepair: boolean,
 /**
  * Persisted network configuration.
  */
-network: NetworkSettings, };
+network: NetworkSettings, 
+/**
+ * Saved profiles a setup may update, in list order.
+ */
+setupTargets: Array<SetupTargetView>, };
 
 export type ThreadSource = "CFG" | "BENCHMARK";
 
@@ -4696,7 +4769,43 @@ export type ThreadPolicy = { source: ThreadSource, sourceRevision: number, initi
 
 export type GtpConfiguration = { protocol: string, profile: Record<string, unknown>, };
 
-export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "ImportMeasured", engine_id: string, path: string | null, } | { "type": "ConfirmMeasured", engine_id: string, review_id: number, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, };
+export type CommandFile = "Program" | "Model" | "Config";
+
+export type NamedFile = { 
+/**
+ * The option as written (`-model`, `--weights`, …); empty for the program.
+ */
+option: string, 
+/**
+ * The path as the engine receives it: quotes removed.
+ */
+path: string, };
+
+export type KataGoFiles = { model?: NamedFile, config?: NamedFile, };
+
+export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "ImportMeasured", engine_id: string, path: string | null, } | { "type": "ConfirmMeasured", engine_id: string, review_id: number, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, text: ScanChooserText, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, text: ScanChooserText, } | { "type": "ReplaceCommandFile", command: string, file: CommandFile, text: ScanChooserText, };
+
+export type ScanChooserText = { 
+/**
+ * Title of the executable chooser.
+ */
+engine: string, 
+/**
+ * Name of its executable filter (Windows: *.exe, *.bat).
+ */
+engine_filter: string, 
+/**
+ * Name of the filter listing every file, after the executable filter.
+ */
+all_files: string, 
+/**
+ * Title of the weight (model) chooser.
+ */
+weight: string, 
+/**
+ * Title of the KataGo config chooser.
+ */
+config: string, };
 
 export type TuningResult = { "type": "Done" } | { "type": "Started", task_id: number, } | { "type": "Cancelled" } | { "type": "GtpSchema", engine_id: string, schema: Record<string, unknown> | null, } | { "type": "Scanned", command: string, } | { "type": "MeasuredReview", engine_id: string, review_id: number, report: Record<string, unknown>, };
 
@@ -4760,13 +4869,29 @@ automatic: boolean,
  */
 permille: number, 
 /**
- * Recent sanitized process status (not analysis output).
- */
-statusLines: Array<string>, 
-/**
  * Stop requested; remains active until the process has been reaped.
  */
 cancelling: boolean, };
+
+export type BenchmarkOutput = { 
+/**
+ * The run the lines belong to; another id starts another output.
+ */
+taskId: number, 
+/**
+ * Number of the first line of `lines`, counting the run's first line as 0.
+ */
+start: number, 
+/**
+ * Lines from `start` on: every kept line in a full view, otherwise only the lines not
+ * published before. Each is cut at 300 characters.
+ */
+lines: Array<string>, 
+/**
+ * The oldest lines no longer kept (over [`BENCHMARK_OUTPUT_LINES`]); the kept lines start at
+ * this number.
+ */
+omitted: number, };
 
 export type TuningOutcome = { 
 /**
@@ -4807,6 +4932,10 @@ startupNotice: BenchmarkTaskView | null,
  * Terminal outcome sent once, not replayed by unrelated updates.
  */
 outcome: TuningOutcome | null, 
+/**
+ * Output lines not published before (all kept lines with a full view); none when unchanged.
+ */
+output: BenchmarkOutput | null, 
 /**
  * Enables the experimental button only on native macOS arm64.
  */

@@ -1,8 +1,9 @@
-// 远程算力 (Java RemoteComputeDialog): a non-modal window with the 智子云算力 and 自建算力 pages,
-// each a sign-in/link column beside a 一键启用 column, and the current-engine/status footer.
-// Rust owns the account session, credentials, settings and the engine; this window holds only
-// unsaved drafts (fields, plan/model choice, link) and presentation state. A reply that arrives
-// after the window closed, or after a newer request of the same kind, is dropped.
+// 远程算力 (Java RemoteComputeDialog), the last page of the 引擎设置 window: the 智子云算力 and
+// 自建算力 tabs, each a sign-in/link column beside a 一键启用 column, and the current-engine/status
+// footer. Rust owns the account session, credentials, settings and the engine; this page holds
+// only unsaved drafts (fields, plan/model choice, link) and presentation state for as long as the
+// window is open, whichever page shows. A reply that arrives after the window closed, or after a
+// newer request of the same kind, is dropped.
 import { registerViewHandler, run, state } from "../app";
 import type { CloudCatalog, CloudCommand, Command, CloudFailure, CloudReply, CloudSettings, CloudState, EngineFailureView, EngineProfile, Overview, RemoteFailure, WorkbenchView, ZhiziConnection } from "../contract/generated";
 import { remoteFailureText } from "../engine/remote";
@@ -16,7 +17,8 @@ import {
   requestOwner, withKataWeight, zhiziDisplayName, type AccountOutcome,
 } from "./service";
 import { icon } from "../design/icons";
-import { button, el, openCloudWindow } from "./window";
+import type { SetupCard, SetupContext } from "../setup/card";
+import { button, el } from "./window";
 import "./cloud.css";
 
 type Page = "zhizi" | "custom";
@@ -25,37 +27,46 @@ type Provider = "zhizi" | "custom" | "local";
 const CATALOG_REFRESH_MS = 6 * 60 * 60 * 1000;
 
 interface Center {
-  focus(): void;
+  element: HTMLElement;
   onView(view: WorkbenchView): void;
-  report(): object;
+  /** Null while another page of the window shows. */
+  report(): object | null;
   zhiziPending(): boolean;
   disconnect(): void;
+  dispose(): void;
 }
 
 let instance: Center | null = null;
+// Every view, also while another page shows: an engine switch started here is decided by them.
 registerViewHandler((view) => instance?.onView(view));
 
-/** Menu 设置 > 远程算力, the bottom toolbar 远程算力 button and the setup window's 远程算力 entry. */
-export function openRemoteCompute(): void {
-  if (instance) { instance.focus(); return; }
-  const view = state.view;
-  if (!view) return;
-  instance = createCenter(view);
+/** The 引擎设置 window's 远程算力 page, which the engine menu's 远程算力, the bottom toolbar's
+ *  远程算力 button and function search open. It lives until the window closes. */
+export function remoteComputeCard(_ctx: SetupContext): SetupCard {
+  const center = createCenter(state.view!);
+  instance = center;
+  return {
+    element: center.element,
+    // The page draws itself from the views its handler above passes on.
+    update() {},
+    dispose: center.dispose,
+  };
 }
 
-/** 远程算力's footer as drawn (client coordinates), or null when the window is closed. */
+/** 远程算力's footer as drawn (client coordinates; `frame` is the window's page area), or null
+ *  when the page is not shown. */
 export function remoteComputeReport(): object | null {
   return instance?.report() ?? null;
 }
 
-/** A 智子 switch the 远程算力 window started that the core does not report yet: 断开智子引擎
+/** A 智子 switch the 远程算力 page started that the core does not report yet: 断开智子引擎
  *  still has it to drop (ZhiziConnectionControls' pending switch). */
 export function remoteComputeZhiziPending(): boolean {
   return instance?.zhiziPending() ?? false;
 }
 
-/** 断开智子引擎 through the open 远程算力 window, which drops its pending 智子 switch first;
- *  `false` when the window is closed. */
+/** 断开智子引擎 through the 远程算力 page of the open 引擎设置 window, which drops its pending
+ *  智子 switch first; `false` when the window is closed or the page was not opened in it. */
 export function remoteComputeDisconnect(): boolean {
   if (!instance) return false;
   instance.disconnect();
@@ -148,18 +159,17 @@ function memoryChip(label: string, key: string, tip: string): { chip: HTMLLabelE
 }
 
 function createCenter(initial: WorkbenchView): Center {
-  const title = t("RemoteCompute.title");
   let alive = true;
-  const win = openCloudWindow(title, "remote-compute", "remote-compute", () => {
+  /** The window closed: requests end or their replies are dropped, and field secrets go. */
+  function dispose() {
     alive = false;
-    instance = null;
+    if (instance === center) instance = null;
     clearInterval(cooldownTimer);
     closeOwner(owner);
     closeOwner(writes);
     monitor = null;
-    // Field secrets end with the window.
     password.value = newPassword.value = confirmPassword.value = code.value = "";
-  });
+  }
 
   // ---- presentation state -------------------------------------------------------------------
   let saved: CloudSettings = initial.settings.cloud;
@@ -199,13 +209,13 @@ function createCenter(initial: WorkbenchView): Center {
   const authenticated = () => !!account?.authenticated;
   const status = (text: string, ok: boolean) => { statusText = text; statusOk = ok; dotOk = ok; };
 
-  // ---- header: the two pages as text segments -------------------------------------------------
+  // ---- header: the page title, then the two tabs as text segments ----------------------------
   const header = el("div", "rc-header");
   const tabs = el("div", "rc-tabs");
   const zhiziTab = button(t("RemoteCompute.zhizi"), "rc-tab", "remote.tab.zhizi", () => { page = "zhizi"; update(); });
   const customTab = button(t("RemoteCompute.custom"), "rc-tab", "remote.tab.custom", () => { page = "custom"; update(); });
   tabs.append(zhiziTab, customTab);
-  header.append(tabs);
+  header.append(el("h3", "", t("RemoteCompute.title")), tabs);
 
   // ---- 智子云算力: sign-in ----------------------------------------------------------------------
   const loginCard = el("div", "rc-section");
@@ -383,9 +393,12 @@ function createCenter(initial: WorkbenchView): Center {
   currentRow.append(currentGroup, statusLabel);
   footer.append(session, billing, currentRow);
 
+  // Focusable itself, so a control that turns disabled hands the focus to the page and Esc still
+  // reaches the window.
   const root = el("div", "rc-root");
+  root.tabIndex = -1;
+  root.dataset.key = "remote-compute";
   root.append(header, zhiziPage, customPage, footer);
-  win.body.append(root);
 
   // ---- drafts derived from the controls ------------------------------------------------------
   const selectedWeight = () => weightSelect.value || DEFAULT_WEIGHT;
@@ -415,7 +428,7 @@ function createCenter(initial: WorkbenchView): Center {
     presetSelect.value = String(Math.max(0, index));
   }
 
-  // ---- the projection of the window ----------------------------------------------------------
+  // ---- the projection of the page ------------------------------------------------------------
   function zhiziActionState(view: WorkbenchView): { text: string; tip: string; enabled: boolean } {
     const usingZhizi = saved.provider === "zhizi";
     const sameArgs = currentArgs() === saved.args;
@@ -462,9 +475,9 @@ function createCenter(initial: WorkbenchView): Center {
   }
 
   function update() {
-    // A control this update disables or hides would drop the focus to the page, where Esc no
+    // A control this update disables or hides would drop the focus to the document, where Esc no
     // longer reaches the window; Swing moves it on within the window, so here it goes to the
-    // window itself.
+    // page itself.
     const focused = document.activeElement;
     const view = state.view ?? initial;
     const signedInNow = authenticated();
@@ -548,7 +561,7 @@ function createCenter(initial: WorkbenchView): Center {
     const connection = view.engine.zhizi;
     if (connection !== lastSession) { lastSession = connection; sessionNotice = null; }
     setText(sessionLabel, disconnecting ? t("RemoteCompute.zhiziSession.disconnecting") : sessionNotice ?? t(SESSION_TEXT[connection]));
-    // Usable while a 智子 engine runs or this window's 智子 switch is under way (refresh()).
+    // Usable while a 智子 engine runs or this page's 智子 switch is under way (refresh()).
     const nothing = connection === "Disconnected" && !zhiziPending();
     disconnectButton.disabled = disconnecting || nothing;
     const why = nothing ? product("zhiziNothingToDisconnect") : "";
@@ -567,8 +580,8 @@ function createCenter(initial: WorkbenchView): Center {
     statusLabel.className = `rc-status ${statusOk === null ? "" : statusOk ? "rc-ok" : "rc-error"}`;
     dot.classList.toggle("rc-dot-error", !dotOk);
     dot.classList.toggle("rc-dot-idle", dotOk && active === null);
-    if (focused instanceof HTMLElement && focused !== win.frame && win.frame.contains(focused) && (focused.matches(":disabled") || focused.closest("[hidden]"))) {
-      win.frame.focus();
+    if (focused instanceof HTMLElement && focused !== root && root.contains(focused) && (focused.matches(":disabled") || focused.closest("[hidden]"))) {
+      root.focus();
     }
   }
 
@@ -846,7 +859,7 @@ function createCenter(initial: WorkbenchView): Center {
   }
 
   // ---- engine switches ---------------------------------------------------------------------
-  /** ZhiziConnectionControls.disconnect: this window's 智子 switch still under way is dropped
+  /** ZhiziConnectionControls.disconnect: this page's 智子 switch still under way is dropped
    *  first (cancelPendingSwitch); then the core ends every 智子 engine, or says why it cannot. */
   async function disconnectZhizi() {
     if (disconnecting) return;
@@ -957,13 +970,16 @@ function createCenter(initial: WorkbenchView): Center {
   selectPreset(saved.args);
   update();
   void (async () => {
+    // The stored account fills only the fields still as the page drew them: a slow reply must not
+    // undo what was typed or ticked meanwhile.
+    const drawn = { identifier: identifier.value, token: rememberToken.input.checked, password: rememberPassword.input.checked };
     const outcome = await request({ type: "State" });
     if (!outcome) return;
     if (outcome.failure) { update(); return; }
     applyReply(outcome.reply);
-    identifier.value = saved.identifier;
-    rememberToken.input.checked = saved.rememberToken;
-    rememberPassword.input.checked = saved.rememberPassword;
+    if (identifier.value === drawn.identifier) identifier.value = saved.identifier;
+    if (rememberToken.input.checked === drawn.token) rememberToken.input.checked = saved.rememberToken;
+    if (rememberPassword.input.checked === drawn.password) rememberPassword.input.checked = saved.rememberPassword;
     if (outcome.reply.state.storageWarning) status(t("RemoteCompute.status.credentialReadFailed"), false);
     update();
     if (authenticated()) {
@@ -974,8 +990,9 @@ function createCenter(initial: WorkbenchView): Center {
     }
   })();
 
-  return {
-    focus: () => win.frame.focus(),
+  const center: Center = {
+    element: root,
+    dispose,
     zhiziPending,
     disconnect: () => void disconnectZhizi(),
     onView(view) {
@@ -985,6 +1002,9 @@ function createCenter(initial: WorkbenchView): Center {
       update();
     },
     report() {
+      // Shown: the window holds the page; its scrolling page area is what the page has.
+      const area = root.isConnected ? root.closest(".setup-content") ?? root : null;
+      if (!area) return null;
       const box = (node: Element) => {
         const r = node.getBoundingClientRect();
         return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
@@ -995,7 +1015,9 @@ function createCenter(initial: WorkbenchView): Center {
         cut: node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1,
       });
       return {
-        frame: box(win.frame),
+        frame: box(area),
+        // The page area scrolls sideways: something on the page is wider than it.
+        sideways: area.scrollWidth > area.clientWidth + 1,
         footer: box(footer),
         session: part(sessionLabel),
         disconnect: { ...part(disconnectButton), disabled: disconnectButton.disabled, title: disconnectButton.title },
@@ -1010,4 +1032,5 @@ function createCenter(initial: WorkbenchView): Center {
       };
     },
   };
+  return center;
 }

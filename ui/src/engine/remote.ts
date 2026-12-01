@@ -123,56 +123,93 @@ export function aboutRemoteButton(): HTMLButtonElement {
   return about;
 }
 
-/** Labels of one remote form: 更多引擎 and 远程引擎设置 use their own Java keys. */
-export interface RemoteLabels { host: string; port: string; user: string; password: string; key: string; browse: string }
+registerProduct({
+  ZhCn: { sshAddress: "地址", sshHost: "IP", sshPort: "端口", sshUser: "用户名", sshLogin: "登录方式", sshPassword: "密码", sshKey: "密钥", sshKeyFile: "密钥文件", sshKeyNone: "未选择", sshBrowse: "浏览…" },
+  ZhTw: { sshAddress: "位址", sshHost: "IP", sshPort: "連接埠", sshUser: "使用者名稱", sshLogin: "登入方式", sshPassword: "密碼", sshKey: "金鑰", sshKeyFile: "金鑰檔案", sshKeyNone: "未選擇", sshBrowse: "瀏覽…" },
+  EnUs: { sshAddress: "Address", sshHost: "IP", sshPort: "Port", sshUser: "User name", sshLogin: "Sign in with", sshPassword: "Password", sshKey: "Key file", sshKeyFile: "Key file", sshKeyNone: "None chosen", sshBrowse: "Browse…" },
+  JaJp: { sshAddress: "アドレス", sshHost: "IP", sshPort: "ポート", sshUser: "ユーザー名", sshLogin: "ログイン方法", sshPassword: "パスワード", sshKey: "鍵ファイル", sshKeyFile: "鍵ファイル", sshKeyNone: "未選択", sshBrowse: "参照…" },
+  KoKr: { sshAddress: "주소", sshHost: "IP", sshPort: "포트", sshUser: "사용자 이름", sshLogin: "로그인 방식", sshPassword: "비밀번호", sshKey: "키 파일", sshKeyFile: "키 파일", sshKeyNone: "선택 안 함", sshBrowse: "찾아보기…" },
+  ThTh: { sshAddress: "ที่อยู่", sshHost: "IP", sshPort: "พอร์ต", sshUser: "ชื่อผู้ใช้", sshLogin: "เข้าสู่ระบบด้วย", sshPassword: "รหัสผ่าน", sshKey: "ไฟล์คีย์", sshKeyFile: "ไฟล์คีย์", sshKeyNone: "ยังไม่ได้เลือก", sshBrowse: "เลือกไฟล์…" },
+});
 
-/** IP, 端口, 用户名, 密码 / 密钥 with 浏览. 密码 / 密钥 are radios: a form with a connection has one
- *  of them chosen, 更多引擎 without a remote engine neither. */
+/** A field with its own short visible name before it, kept together when the row wraps (DESIGN.md
+ *  Inputs: 一行几个框). */
+export function namedField(name: string, field: HTMLElement): HTMLSpanElement {
+  const pair = document.createElement("span");
+  pair.className = "engine-pair";
+  const label = document.createElement("span");
+  label.textContent = name;
+  pair.append(label, field);
+  return pair;
+}
+
+/** The connection rows of an SSH engine, each on its own row: 地址 (IP and 端口), 用户名, 登录方式
+ *  (密码 / 密钥 as a segmented control), then the chosen way's row: 密码 with its field, or
+ *  密钥文件 with the chosen file under its name and 浏览…. 更多引擎 shows them only while 远程引擎
+ *  is on. */
 export class RemoteFields {
   readonly host = input("");
   readonly port = input("");
   readonly user = input("");
-  readonly usePassword: HTMLInputElement;
-  readonly useKey: HTMLInputElement;
+  readonly usePassword = input("", "radio");
+  readonly useKey = input("", "radio");
   readonly password = input("", "password");
   readonly browse: HTMLButtonElement;
-  readonly passwordLabel = document.createElement("label");
-  readonly keyLabel = document.createElement("label");
+  private readonly rows: HTMLElement[];
+  /** 密码 or 密钥文件: one row whose name and control follow the choice, so the group stays whole. */
+  private readonly credentialName: HTMLElement;
+  private readonly keyText: HTMLElement;
   private keyPath = "";
-  private enabled = true;
+  private shown = true;
   private checked = 0;
 
-  constructor(readonly labels: RemoteLabels, readonly prefix: string) {
-    this.usePassword = input("", "radio");
-    this.useKey = input("", "radio");
+  /** Appends the rows to `host`; automation keys are `<prefix>.host` and so on. */
+  constructor(host: ParentNode, readonly prefix: string) {
     this.usePassword.name = this.useKey.name = `${prefix}-auth`;
-    this.passwordLabel.append(this.usePassword, labels.password);
-    this.keyLabel.append(this.useKey, labels.key);
+    const passwordLabel = document.createElement("label"), keyLabel = document.createElement("label");
+    passwordLabel.append(this.usePassword, product("sshPassword"));
+    keyLabel.append(this.useKey, product("sshKey"));
+    const auth = document.createElement("span"); auth.className = "ds-seg"; auth.setAttribute("role", "radiogroup");
+    auth.append(passwordLabel, keyLabel);
     this.password.autocomplete = "off";
-    this.password.setAttribute("aria-label", labels.password);
-    this.host.setAttribute("aria-label", labels.host);
-    this.port.setAttribute("aria-label", labels.port);
-    this.user.setAttribute("aria-label", labels.user);
+    this.port.inputMode = "numeric";
+    this.host.setAttribute("aria-label", product("sshHost"));
+    this.port.setAttribute("aria-label", product("sshPort"));
     for (const [el, key] of [[this.host, "host"], [this.port, "port"], [this.user, "user"], [this.password, "password"], [this.usePassword, "usePassword"], [this.useKey, "useKey"]] as const) el.dataset.key = `${prefix}.${key}`;
-    this.browse = button(labels.browse, async () => {
+    this.browse = button(product("sshBrowse"), async () => {
       const r = await run({ type: "SshCredential", op: { type: "ChooseKeyFile", title: t("MoreEngines.chooseKeygen") } });
-      if (r?.type === "FileChosen") this.setKeyPath(r.path);
+      if (r?.type !== "FileChosen") return;
+      this.setKeyPath(r.path);
+      // The page around the fields sees the chosen file as an edit.
+      this.browse.dispatchEvent(new Event("change", { bubbles: true }));
     });
     this.browse.dataset.key = `${prefix}.browse`;
+    this.rows = [
+      row(host, product("sshAddress"), "", namedField(product("sshHost"), this.host), namedField(product("sshPort"), this.port)),
+      row(host, product("sshUser"), "", this.user),
+      row(host, product("sshLogin"), "", auth),
+    ];
+    const credential = row(host, "", " ", this.password, this.browse);
+    credential.classList.add("engine-remote-credential");
+    this.rows.push(credential);
+    this.credentialName = credential.querySelector(".ds-row-title")!;
+    // The chosen key file under the row's name, whole however long its path.
+    this.keyText = credential.querySelector(".ds-row-sub")!;
+    this.keyText.dataset.key = `${prefix}.keyPath`;
     this.usePassword.onchange = this.useKey.onchange = () => this.update();
     for (const el of [this.host, this.port, this.user]) el.addEventListener("change", () => void this.refreshPassword());
   }
 
   private setKeyPath(path: string): void {
     this.keyPath = path;
-    this.browse.title = this.keyLabel.title = path;
+    this.keyText.textContent = path || product("sshKeyNone");
   }
 
-  /** The fields of `ssh`, or empty ones (MoreEngines without a remote engine selects neither). */
-  set(ssh: SshSettings | undefined, defaultChoice = false): void {
+  /** The fields of `ssh`; without one, empty fields and 密码 chosen (`useKey` false). */
+  set(ssh: SshSettings | undefined): void {
     this.host.value = ssh?.host ?? ""; this.port.value = ssh?.port ?? ""; this.user.value = ssh?.user ?? "";
-    this.usePassword.checked = ssh ? !ssh.useKey : defaultChoice;
     this.useKey.checked = ssh?.useKey ?? false;
+    this.usePassword.checked = !this.useKey.checked;
     this.setKeyPath(ssh?.keyPath ?? "");
     this.password.value = "";
     this.update();
@@ -188,15 +225,19 @@ export class RemoteFields {
     return !this.useKey.checked && this.password.value ? this.password.value : null;
   }
 
-  setEnabled(on: boolean): void {
-    this.enabled = on;
+  /** Shows or hides the rows (更多引擎's 远程引擎 switch). */
+  setShown(on: boolean): void {
+    this.shown = on;
     this.update();
   }
 
   private update(): void {
-    for (const el of [this.host, this.port, this.user, this.usePassword, this.useKey]) el.disabled = !this.enabled;
-    this.password.disabled = !this.enabled || !this.usePassword.checked;
-    this.browse.disabled = !this.enabled || !this.useKey.checked;
+    for (const el of this.rows) el.hidden = !this.shown;
+    const key = this.useKey.checked;
+    this.credentialName.textContent = product(key ? "sshKeyFile" : "sshPassword");
+    this.keyText.hidden = !key;
+    this.password.hidden = key;
+    this.browse.hidden = !key;
   }
 
   /** Shows whether a password is kept for the account the fields name. */
@@ -234,22 +275,11 @@ function passwordHint(state: SshPasswordState): string {
 /** 远程引擎设置 for 精析设置 (RemoteEngineSettings(owner, initialData, consumer)): 确定 hands the
  *  fields back as pending data; nothing is kept until 精析设置 is saved. */
 export async function editRemoteEngine(initial: SshSettings, password: string | null): Promise<{ ssh: SshSettings; password: string | null } | null> {
-  const fields = new RemoteFields({
-    host: t("RemoteEngineSettings.lblIP"), port: t("RemoteEngineSettings.lblProt"), user: t("RemoteEngineSettings.lblUserName"),
-    password: t("RemoteEngineSettings.chkUsePassword"), key: t("RemoteEngineSettings.chkUseKeyGen"), browse: t("RemoteEngineSettings.scanKeyGen"),
-  }, "remoteEngineSettings");
+  // One group: the connection rows as 更多引擎 has them.
+  const body = document.createElement("div"); body.className = "engine-remote";
+  const fields = new RemoteFields(body, "remoteEngineSettings");
   fields.set(initial);
   if (password !== null) fields.password.value = password;
-  fields.port.inputMode = "numeric";
-  // One group: IP, 端口, 用户名, then 密码 / 密钥 as the last row's choice with the field or 浏览
-  // it enables at the end.
-  const body = document.createElement("div"); body.className = "engine-remote";
-  row(body, fields.labels.host, "", fields.host);
-  row(body, fields.labels.port, "", fields.port);
-  row(body, fields.labels.user, "", fields.user);
-  const auth = document.createElement("span"); auth.className = "ds-seg"; auth.setAttribute("role", "radiogroup");
-  auth.append(fields.passwordLabel, fields.keyLabel);
-  row(body, auth, "", fields.password, fields.browse);
   let result: { ssh: SshSettings; password: string | null } | null = null;
   const dialog = formPanel(t("RemoteEngineSettings.title"), body);
   const ok = primaryButton(t("RemoteEngineSettings.okButton"), () => {

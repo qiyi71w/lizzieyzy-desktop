@@ -21,7 +21,7 @@ importing the matching LizzieYzy Next settings.
   comment), `B` (back to the main branch), the mouse wheel, the bottom bar navigation buttons and
   move-number field, and clicks in the variation tree. The variation tree scrolls with its own
   scroll bars and mouse wheel; it re-centres on the current node when the position changes.
-  显示 > 面板 > 分支面板设置 chooses how it fits: unticking 使用滚动面板拓展宽度 lays the tree out
+  窗口 > 面板 > 分支面板设置 chooses how it fits: unticking 使用滚动面板拓展宽度 lays the tree out
   inside the panel without scroll bars, with the current node in the middle row and the wheel
   stepping through the moves as over the board (the other two items are then disabled).
   设置最大宽度 (10000 by default) cuts a scrolled tree at that width; a tree that reaches it is
@@ -62,6 +62,18 @@ importing the matching LizzieYzy Next settings.
   down to the smallest window (520 × 400). In a window too narrow for every menu, the last ones
   move into 更多菜单 (`…`) at the end of the menus, each as a submenu with its usual name, and the
   window buttons stay on the bar; `Left`/`Right` reach 更多菜单 like any menu.
+- The menu bar groups Java's items by purpose, a change from Java's order; every item keeps its
+  name, check mark, dialog and key. The engine menu (titled with the foreground engine) lists the
+  engines, 重启当前引擎 and 关闭引擎, then 引擎规则(KataGo) (`Shift+D`), 引擎参数 (`Alt+D`) and
+  Gtp控制台 (`E`), then 引擎设置 (`Alt+X`, Java's 引擎), 引擎一键设置 and 远程算力, and last the
+  跑谱贡献 submenu, shown while 设置 > 显示跑谱贡献菜单 is ticked. 窗口, after 显示, holds 面板,
+  工具栏, 布局模式, 浮动棋盘模式, 自定义布局 1 / 2, 放大小棋盘, 放大胜率图,
+  显示评论/问题手面板顶部控制条, 主棋盘/界面位置, 黑白胜率大字, 总在最前 and 重置界面位置; 显示
+  keeps what the board and the graphs show, with 棋盘下方显示黑白名字 and 记录选点信息到评论中.
+  显示清空棋盘提示对话框 and 显示覆盖文件提示对话框 are in 设置, 起始局面设置 is in 编辑, and
+  编辑棋局信息 and 设置棋盘大小 are in 棋局. While an engine game runs, only the engine list,
+  重启当前引擎 and 关闭引擎 are disabled; the rest of the engine menu stays usable (Java disabled
+  the whole menu).
 - On macOS the menus are in the system menu bar at the top of the screen, a change from Java,
   which keeps them inside the window. They have the same items in the same order, with check
   marks and enabled states kept current, after the application menu (关于, 服务, 隐藏,
@@ -78,8 +90,9 @@ importing the matching LizzieYzy Next settings.
   Java's items: the keys work as everywhere else. Java's items, 关于 and 退出 first close a menu
   or toolbar popup open in the window, and do nothing while a dialog is open; the text editing
   items still work in the dialog's text fields. `F10` opens the menus as a panel under the window
-  bar's mark, with the keys above, and function search shows a menu item there. There is no
-  Window menu.
+  bar's mark, with the keys above, and function search shows a menu item there. 窗口 is also the
+  system's Window menu: after its own items come 最小化, 缩放 and 前置全部窗口, and macOS lists the
+  program's windows there.
 - The top and bottom toolbars are each one `Tab` stop: `Left`/`Right` and `Home`/`End` move along
   the bar, `Enter` or `Space` presses the focused button (a disabled one, such as 暂停 outside a
   game, does nothing), and the other keys still reach the shortcuts. The bottom bar's step
@@ -92,7 +105,7 @@ importing the matching LizzieYzy Next settings.
   affirmative button comes first on Windows and last on macOS; on Linux GTK's
   `gtk-alternative-button-order` decides (off, as on GNOME, puts 取消 first; KDE turns it on),
   and message boxes follow the same order and have the close box too. Unlike Java, a message
-  that only informs closes with 关闭 (Java 确定), 更多引擎 and 关于远程引擎 close with 关闭 (Java
+  that only informs closes with 关闭 (Java 确定), 关于远程引擎 closes with 关闭 (Java
   退出 / 确定), and 远程引擎设置, 精析设置, 局部精析, 设置显示手数 and 跑谱贡献设置 have a 取消 that
   discards the edits. A dialog opens with the focus on its first control, or on the chosen
   option when that control is a group of choices.
@@ -167,8 +180,8 @@ importing the matching LizzieYzy Next settings.
   back) replaces the board completely.
 - Save with File > 保存, the toolbar save button or `Ctrl+S`: a record that came from (or was
   saved to) a file overwrites that same file, under its own name, after the Java "覆盖原文件?"
-  prompt (Cancel is the default; "不再提示" turns it off, View > 主界面设置 >
-  显示覆盖文件提示对话框 and View > 重置界面位置 turn it back on). A new, pasted or GIB record
+  prompt (Cancel is the default; "不再提示" turns it off, 设置 >
+  显示覆盖文件提示对话框 and 窗口 > 重置界面位置 turn it back on). A new, pasted or GIB record
   goes to the save chooser instead.
 - Save As with File > 另存为 or `S`: the system save chooser opens in the last save folder (at
   first the home folder, Documents on Windows) with the Java default name (`<black>_Vs_<white>`
@@ -388,7 +401,7 @@ importing the matching LizzieYzy Next settings.
     right clicks, wheel or keys. The lines are never saved: they do not enter the record or mark
     it unsaved, and they go when the layer closes. Only the pen is kept (saved on closing, used
     the next time, imported from LizzieYzy Next).
-  - 起始局面设置 (Game menu): setup mode is available on a record without moves (otherwise it
+  - 起始局面设置 (编辑 menu): setup mode is available on a record without moves (otherwise it
     asks to turn the current position into the starting position) while no foreground engine
     runs, and no engine starts while it is on. Clicks place black or white setup stones or erase
     them (right click the other colour); 黑先 / 白先 set the side to play (`PL`). Setup stones take
@@ -428,7 +441,7 @@ importing the matching LizzieYzy Next settings.
   (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
   Diagnostics exports include the active files.
 - Help > 清除所有个人数据 clears the recent-record list and the 近期搜索 of 野狐棋谱 and OGS棋谱;
-  View > 重置界面位置 resets the saved window placement and last folder and turns the overwrite
+  窗口 > 重置界面位置 resets the saved window placement and last folder and turns the overwrite
   prompt back on. Folders a Java settings import brings over afterwards, in one import or
   several, are kept for the next start; the reset placement does not come back.
 - 搜索功能 (the top toolbar button, or `Ctrl+K`, `⌘K` on macOS, with no other modifier) opens a
@@ -472,17 +485,47 @@ importing the matching LizzieYzy Next settings.
   beside the player names, as clicking the names does, and can be used only while the names
   show under the board.
   Entries this client does not provide yet, or that the current state refuses (no engine, no
-  KataGo, no edit to restore, a whole-game analysis running, the engine menu during an engine
-  game, …), are marked 不可用 with their
+  KataGo, no edit to restore, a whole-game analysis running, switching, restarting or closing
+  engines during an engine game, …), are marked 不可用 with their
   reason and cannot be opened. `Ctrl+K` from the 浮动主棋盘 window gives the main window the keyboard for
   the bar; `Esc` or 取消 then gives the keyboard back to the 浮动主棋盘 window. While the bar or
   any other dialog is open, the workbench shortcuts and the floating
   boards' mouse input are inactive. Below a 900 px wide window the toolbar button shows its
   icon only.
-- Engines: the engine list (更多引擎 / `Alt+X`) adds, edits, orders and removes engine profiles
-  with Java's fields (name, command with Java quoting, initial commands, board size, komi,
-  default engine, preload). The engine at start-up is the default one, the last one, none, or
-  chosen from the list. `Ctrl+1`…`Ctrl+0` switch the foreground engine; with fast engine change
+- Engines: the engine list (the 引擎列表 page of the 引擎设置 window, opened by `Alt+X`, the
+  engine menu's 引擎设置(Alt+X) and function search, also while a setup task such as a download
+  runs; the window's navigation stays held meanwhile) adds, duplicates, edits, orders and removes
+  engine profiles with Java's fields (name, command with Java quoting, initial commands, board
+  size, komi, default engine, preload, SSH connection). Above the table are 新增, 复制 and 删除,
+  then 置顶, 上移5, 上移 and 下移, 下移5, 置底; below it the selected engine's fields in the groups
+  所选引擎, 棋盘 and 远程, then 程序启动时. 复制 puts an identical entry right below the selected
+  one, named "<name> 副本" (in the interface language) with the name ready to edit; it does not
+  take the default mark. For a KataGo engine that runs on this computer, two rows under the
+  command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
+  config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
+  whose file chooser opens in the current file's folder when the command names it by an absolute
+  path whose folder exists (otherwise in the chooser's default starting folder), and replaces only
+  that option's value in the command (quoted when the path needs it; spelling, form and every
+  other part of the command stay as written: in the `-option=value` form only what follows the `=`
+  changes, unless that `=` is inside quotes, when the whole token is written again). A row is
+  absent when the command does not name its file exactly once (an option followed directly by
+  another option names none and still counts), and both are absent for remote, 远程算力 and
+  non-KataGo engines. A path holding
+  both `'` and `"` cannot be written in a command and is refused; the change is part of the
+  draft below. The catalog operations and the start-up choice (the default engine, the
+  last one, none, or chosen from the list) are saved at once; the selected engine's fields are a
+  draft: the window's footer says it has unsaved changes and offers 放弃修改 and 保存修改. Choosing
+  another engine or a catalog operation (删除 included, before its confirmation) asks to save or
+  drop the draft first, as Java does; closing the window asks to save, drop or keep it open (Java
+  closed without asking); the window's other pages leave the draft as it is. When the selected
+  engine is saved elsewhere meanwhile (使用此权重 or 使用此配置… on another page, for example), the
+  fields the draft did not change take the new values (the 权重 and 配置 rows with them); a field
+  changed in both places keeps the draft's value, is marked 已在别处修改, and the footer names it:
+  保存修改 keeps the values here, 放弃修改 takes the other ones. Unlike Java, which paused analysis
+  while its modal dialog was open, the window is non-modal and analysis goes on; saving restarts,
+  in its seat, a running
+  engine whose command, initial commands, board size or connection changed, and leaves the others
+  running. `Ctrl+1`…`Ctrl+0` switch the foreground engine; with fast engine change
   the previous engine keeps running for a quick switch back. Analysis menu items close or
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
@@ -504,7 +547,7 @@ importing the matching LizzieYzy Next settings.
   masked. Its close box hides it; the next failure, also an immediate one with the same reason,
   shows it again. As in Java, an engine that ended and was not started again is still the current
   engine: 重启当前引擎 starts it again. During an engine game the list's changes are refused with a
-  message and the list keeps the saved engines.
+  message; the list keeps the saved engines and the page keeps the selection and any draft.
 - 自动检测引擎是否存活 (综合设置 > 高级 > 日志与分析刷新, on by default, Java's
   `ui.auto-check-engine-alive`): when the foreground engine's process ends unexpectedly after it
   was ready, or a remote engine's command ends on the host or its connection is lost, the same
@@ -653,7 +696,7 @@ importing the matching LizzieYzy Next settings.
     disabled. In GMA or while another holder has the engine, a side changed in the 引擎参数
     window is refused with the same notice, saving nothing; during an engine match the window
     locks the side with its rows (see below).
-  - 设置 > 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
+  - The engine menu's 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
     engine: Java's "no engine" hint). The rows start from the values the engine reports (as the
     toolbar shows them when they are the same value). 确定 applies only what was changed since
     the window opened: a changed row's value (0 when 修改 is off) is sent and saved, a changed
@@ -686,7 +729,7 @@ importing the matching LizzieYzy Next settings.
     it was open. Requests are refused while the engine is occupied (games, matches, GMA, a lease,
     an unrestored engine, a restart in progress; AI 陪练 searches with its own engine and does not
     count) and fail after 8 s without an answer.
-- Leela Zero / Sai options: with Leela Zero or Sai in the foreground, 设置 > 引擎参数 (`Alt+D`) or the
+- Leela Zero / Sai options: with Leela Zero or Sai in the foreground, the engine menu's 引擎参数 (`Alt+D`) or the
   toolbar's 参数 opens 设置Leela(Sai)引擎高级参数 with Java's four rows (最大内存, 访问量, 延迟缓冲,
   认输胜率; the labels give Java's ranges, which are not checked). 确定 saves the rows and sends
   `lz-setoption name <option> value <value>` for each row whose 修改 is ticked, then the analysis
@@ -809,7 +852,7 @@ importing the matching LizzieYzy Next settings.
     Unlike Java, which put its localized wording (黑胜3.5目) into `RE`, the result is written in
     SGF form so other programs can read it: `B+3.5`, `W+4`, `0` for a draw, and `B+` / `W+` for
     a draw won by passing first.
-  - 记录选点信息到评论中 (显示 > 主界面设置, on by default): while an engine runs, the comment pane
+  - 记录选点信息到评论中 (显示 menu, on by default): while an engine runs, the comment pane
     shows the move's comment with its analysis summary, and saving writes those summaries into
     the move comments. Saving also writes the analysis itself (`LZ`, `LZOP`) and opening a record
     reads it back, so a reopened file shows its analysis without an engine.
@@ -891,20 +934,20 @@ importing the matching LizzieYzy Next settings.
     right after the root no longer start the count at 2; 纯网络形势 > 小方块 has its own effect
     (Java read the KataGo-estimate setting there); 设置自动播放's 落子最佳选点 shows its own setting
     (Java filled it from the other check box).
-- Workbench panels (显示 > 面板, Java shortcuts): 小棋盘 (`Alt+Z`), 胜率图 (`Alt+W`), 评论/问题手面板
+- Workbench panels (窗口 > 面板, Java shortcuts): 小棋盘 (`Alt+Z`), 胜率图 (`Alt+W`), 评论/问题手面板
   (`Alt+T`; disabled in 四方图 and 双引擎模式), 分支面板 (`Shift+G`), 选点列表面板 (`Alt+G`), 信息面板 and 状态面板
   show or hide their panels and are remembered; 放大小棋盘 (`Ctrl+F`) and 放大胜率图 (`Ctrl+W`) use
   Java's enlarged layouts (the large win-rate graph hides the list and, with the variation tree
   shown, the sub board until it is left again), 总在最前 (`Ctrl+Z`) keeps the main window on top.
   On macOS `Command` also works for `Ctrl+W` / `Ctrl+F`; `Ctrl+Z` takes the Control key only, as in
   Java. The panels sit where Java's fixed in-frame layout puts them for
-  each combination, until a panel arrangement says otherwise (显示 > 面板 > 编辑面板布局…, see
+  each combination, until a panel arrangement says otherwise (窗口 > 面板 > 编辑面板布局…, see
   [Panel arrangement](#panel-arrangement)). Dragging the board's left or right edge moves the board, dragging the
   comment's top edge changes its height (at least 68 px) and dragging the line between the
   variation tree and the list shares that column (the list keeps at least 36 px); a drag is
   saved when the button is released and `Esc` cancels it. Without an arrangement, where 编辑面板布局…
   is available, the line between any other two neighbouring panels of a column can be dragged
-  too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]` (显示 > 主棋盘/界面位置) move the
+  too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]` (窗口 > 主棋盘/界面位置) move the
   board one eighth of the free width; 面板 > 恢复默认面板尺寸 restores the default sizes. In a small
   window or at a large interface font the list keeps each column wide enough for its header and
   figures and scrolls sideways, and the win-rate graph scales its readout down to fit its width
@@ -1187,7 +1230,7 @@ importing the matching LizzieYzy Next settings.
   saves the panels, board position and (for a slot) the snapshot together, and a save that fails
   keeps the dialog open with its choices. Java configuration import recognizes these modes, the
   classic flag and both saved layouts.
-- 独立棋局控制面板 (显示 > 面板, a check item; the top toolbar's control button; also found by
+- 独立棋局控制面板 (窗口 > 面板, a check item; the top toolbar's control button; also found by
   function search): a separate, ordinary window (title bar, resizable, not always on top) with
   eight large buttons: `|<` / `>|` go to the first / last move, `<<` / `>>` back / forward five
   moves, `<` / `>` one move, 返回 goes back to the main line and 涂鸦 opens 自由涂鸦 on the
@@ -1205,7 +1248,7 @@ importing the matching LizzieYzy Next settings.
   返回 / 涂鸦 text in the UI language, for example 2 in Chinese and 4 for English Back / Draw)
   and half its inner height, about 51 px at the default size in Chinese. The arrows are drawn to
   fill that size, as Java's characters fill their font size.
-- 黑白胜率大字 (显示 > 黑白胜率大字, the item after 显示 > 自动播放(Ctrl+A); also found by function
+- 黑白胜率大字 (窗口 > 黑白胜率大字; also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main
   window, showing Black's and White's win rates as large whole percents that add up to 100,
   Black's on the left. It shows the
@@ -1229,7 +1272,7 @@ importing the matching LizzieYzy Next settings.
   (主题外观) shows in it at once, without waiting for the next analysis update. Its style, 窗口置顶
   and bounds are configuration values, so 重置界面位置 leaves them; Java configuration import
   reads the same three settings from LizzieYzy Next.
-- 双引擎模式 (显示 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
+- 双引擎模式 (窗口 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
   position next to the foreground engine. The window keeps its size, and the two equal boards
   are the largest squares that fit side by side, centred in the workbench: the foreground
   engine's results on the left, the secondary engine's on the right, each with its 主引擎 /
@@ -1313,8 +1356,10 @@ importing the matching LizzieYzy Next settings.
     as the foreground engine starts analysing a position or a stone is placed, so it stays only
     while the foreground engine is idle (for example with no engine). One on the SSH host stays.
     The process ends with the application.
-- <a id="remote-engines"></a>Remote (SSH) engines: 更多引擎's 远程引擎 row (IP, 端口, 用户名, 密码 or 密钥 with 浏览, and the 远程
-  column) and 精析设置's 远程引擎 run the command on the host over SSH (a port that is not a number
+- <a id="remote-engines"></a>Remote (SSH) engines: the engine list's 远程 group (the 远程引擎（SSH）
+  switch, then 地址 with IP and 端口, 用户名, 登录方式 密码 or 密钥, and the 密码 field or the 密钥文件
+  with 浏览…; the table's 远程 column) and 精析设置's 远程引擎 (the same rows) run the command on the
+  host over SSH (a port that is not a number
   means 22). An engine command runs exactly as written; the analysis command gets the same
   `analysisPVLen` and thread overrides as a local one, like Java. Paths, models and files belong
   to the host, so thread benchmarks, GTP configuration detection, 自动生成 and resource
@@ -1344,17 +1389,24 @@ importing the matching LizzieYzy Next settings.
   认证失败), a connection or key-exchange failure or timeout (3 s each), a missing password, the
   remote command ending on the host (its exit code or signal), or a connection lost without the
   command's end, when whether it still runs on the host is unknown (keepalive every 10 s, lost
-  after three unanswered). A configured engine whose login or connection failed opens 更多引擎
-  afterwards, like Java. Closing or switching the engine sends `quit` and closes its input; a
+  after three unanswered). A configured engine whose login or connection failed opens the engine
+  list with that engine selected afterwards (Java opened its engine dialog). Closing or switching
+  the engine sends `quit` and closes its input; a
   command still running 3 s later (also one that has stopped reading its input) is sent `KILL`
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (自动检测引擎是否存活, above).
-- Cloud engines: 设置 > 远程算力, the bottom toolbar's 远程算力 button and 引擎一键设置's
-  远程算力 entry open the same non-modal center. 智子云算力 supports password/code sign-in,
+- Cloud engines: 远程算力 is the last page of the 引擎设置 window (below). The engine menu's
+  远程算力, the bottom toolbar's 远程算力 button and function search open that window at this page,
+  or show it in the open window; the window's navigation switches to it in place. While a download,
+  check or benchmark runs, the navigation is held (each entry says why) but these entries still
+  show 远程算力 and the page stays usable. Its drafts (typed fields, model and plan choice) and
+  an engine switch it started stay while the window is open, whichever page shows, and end when
+  the window closes; the remembered account fills the sign-in fields only where nothing was typed
+  or ticked before it loaded. 智子云算力 supports password/code sign-in,
   password reset, account balances, usage and credit details, available models, membership
   and balance orders. 自建算力 takes a `ws://` or `wss://` KataGo Analysis WebSocket link,
   including one imported from a QR image. It is not a raw GTP-over-WebSocket endpoint. In a
-  window narrower than about 660 px the center stacks its two columns, and a column too narrow
+  page area narrower than about 640 px the page stacks its two columns, and a column too narrow
   at the interface font puts the labels of 连接方式, 智子模型 and the sign-in fields above their
   fields, so the fields keep room for their values and the sign-in hints.
   - Sign-in and account refresh do not start an engine. 启用智子云算力 or 使用此远程链接
@@ -2326,7 +2378,7 @@ importing the matching LizzieYzy Next settings.
   here they are this panel's list, applied with 确定 and remembered only with 启动时自动应用 on, and
   a click on the caption does not open a menu. The panel's 贴目 stepper takes the place of Java's
   note that the komi differs from the rules' usual komi.
-- GTP console (`E`; also 显示 > 面板, the function search, 跑谱贡献's 完整控制台 and 等待分析's
+- GTP console (`E`; also the engine menu's Gtp控制台, the function search, 跑谱贡献's 完整控制台 and 等待分析's
   GTP控制台) shows the engine traffic and sends commands. It is a window of its own (system title
   bar, resizable, owned by the main window, so it minimizes with it and closes with the program)
   that can be moved off the main window and onto another screen. Its close box, `Esc` (from any
@@ -2352,7 +2404,7 @@ importing the matching LizzieYzy Next settings.
   failed start get their own explanation in that dialog, in all six languages:
   - Windows error 206 while loading a DLL (a start-up output line such as `Could not load library
     cudnn64_9.dll. Error code 206`): the path is too long; move the engine's whole folder, DLLs
-    included, to a shorter path such as `C:\katago` and change the engine's command in 设置引擎
+    included, to a shorter path such as `C:\katago` and change the engine's command in the engine list
     to the new path, without moving DLLs on their own. The explanation is added under the failure
     message; Java lists it with the DLL, source and detail of each finding, which this client
     shows in 详细信息 as the engine's output. Path lengths and other numbers in the output, other
@@ -2481,18 +2533,31 @@ importing the matching LizzieYzy Next settings.
   toolbar's 限制: 时间 field, set in 综合设置 or read again after a restart; the saved value stays 0
   (Java stopped the analysis at once when 0 was typed into the toolbar, but read the same 0 as 9999
   minutes after a restart).
-- Engine resources (Settings > 引擎一键设置, the toolbar 一键设置 button, the bottom bar 更新官方权重
-  button for the weights page, and the "AI 未就绪 - 点击修复" banner shown while no engine has a
-  command): this client does not bundle an engine. Opening the dialog detects the computer (OS,
+- Engine resources (the 引擎设置 window, non-modal, with the pages 总览, 引擎列表 | 引擎包, 权重管理,
+  英伟达显卡提速组件, 性能优化 | 远程算力: the engine menu's 引擎一键设置, the toolbar 一键设置
+  button and the "AI 未就绪 - 点击修复" banner shown while no engine has a command open it at 总览,
+  the bottom bar 更新官方权重 button at the weights page; function search reaches each page by its
+  name): this client does not bundle an engine.
+  Opening the window detects the computer (OS,
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and
   compute capability, Apple chip and Rosetta through `sysctl`, CUDA/cuDNN libraries and the OpenCL
-  driver on Linux, `OpenCL.dll` on Windows); a value that cannot be read is shown as unknown. It
-  then lists every KataGo package for this platform with its tier (stable, optional, experimental),
-  source, license, runtime needs, size and capability, recommends one with its reasons and missing
-  dependencies, and offers the three Java model choices (balanced, strongest (default),
-  lightweight). Nothing is downloaded, installed, switched or replaced without a click and a
-  confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never recommended and
-  ask first. Downloads resume and can be stopped (the partial file is kept for a later resume).
+  driver on Linux, `OpenCL.dll` on Windows); a value that cannot be read is shown as unknown.
+  重新检查本机 (on 总览 and 引擎包) detects it again and rereads the installed engines, weights and
+  configurations. 总览 shows the current setup, this computer and the recommended package with its
+  reasons and missing dependencies; 在引擎包页查看 opens 引擎包 at that package's row. 引擎包 lists
+  every KataGo package for this platform in three groups (stable, optional, experimental), one row
+  each named by the hardware it is for (for example "CPU (processors with AVX2)", "ROCm gfx110X
+  (AMD RX 7000 series)", "DirectML (any DirectX 12 GPU)"), with its package id, KataGo version and
+  size beneath; 详情 shows its source, license, runtime needs, capability, the recommendation's
+  reasons and, once installed, where it is and the result of its own last start-up check. A row's state is
+  正在使用, 已安装 or 正在下载, and its one action follows from it: 下载 when it is not installed,
+  使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
+  OpenVINO row chooses between running on the Intel GPU or NPU. The window's foot shows the running
+  download and its progress, with 停止下载. The model choices (balanced, strongest (default),
+  lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
+  click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
+  recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
+  later resume).
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,
@@ -2502,33 +2567,71 @@ importing the matching LizzieYzy Next settings.
   list keeps only rows whose download link is `https://` on katagotraining.org or one of its
   subdomains and ends in a plain weight file name (`.bin.gz` or `.txt.gz`, no folders); other
   rows are left out, as in Java. A mismatch
-  deletes the partial file and is reported. An engine package can also be imported from a zip
-  obtained elsewhere (accepted only when it is the same trusted package), a weight file
-  (`.bin.gz`/`.txt.gz`) can be imported,
-  and an existing KataGo can be chosen. "验证" runs `katago version` (and, for NVIDIA drivers
-  between 528.33 and 570.65, KataGo's one-second inference probe). "使用此配置…" shows the exact
-  profile it will add (or update, for a profile this dialog created whose command is unchanged)
-  and saves it only after confirming; profiles you configured yourself are never changed. On
-  Windows the NVIDIA page installs the CUDA 12.8 / cuDNN 9 / TensorRT 10.9 runtime from NVIDIA
-  after confirming (drivers are never installed). The official online weight list
-  (katagotraining.org) can be refreshed; a failed refresh keeps the previous list. Official
-  models are named by family and purpose (for example 10B · 速度均衡 and 10B · 轻量快速). Selected-move
-  focus is not supported by these releases.
+  deletes the partial file and is reported. 导入引擎包… (离线安装 on 引擎包) installs a package zip
+  downloaded earlier, for a computer without network access; the dialog says so first, and the zip
+  is accepted only when its size and SHA-256 match one of this platform's packages in the built-in
+  catalog. A weight file (`.bin.gz`/`.txt.gz`) can be imported, and an existing KataGo can be
+  chosen. Every downloaded or imported package is started right after installing for
+  `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
+  inference probe); the window's foot reports the install with the check's result, and a package
+  that does not start stays installed with the failure on its row, which stays after other packages
+  are checked. Reinstalling the package the running engine uses starts the newly installed files
+  for the check (the running engine is not switched). There is no separate 验证
+  button. "使用此配置…" checks an installed package first when it has not been checked since it was
+  installed. It and 使用此权重 (权重管理) open 确认引擎配置, where 应用设置 is the main button
+  (Enter) and 取消 (Esc) changes nothing: choose the weight and either 新增托管引擎配置 or a profile
+  to update. The list holds the profiles this dialog created (by ownership, even after their files
+  were changed, while the command is still a KataGo on this computer) and local KataGo profiles
+  whose command names one `-model`; remote (SSH, 远程算力, `ssh …`) engines and other programs
+  (a profile this dialog created included, once its command became one) and KataGo commands
+  without `-model` are not listed. An
+  update keeps the profile's name and other fields and changes its command only: 使用此权重
+  replaces the `-model` value; 使用此配置… regenerates a managed profile's command and, in a
+  profile you wrote, replaces the program, `-model` and `-config` values, leaving every other
+  argument as written (same quoting rules as 更换…). 使用此权重 is available for any weight on this
+  computer whatever the engine in use is: the profile chosen in the dialog decides, by its own
+  KataGo version. The next step shows the name and the command
+  before and after, the changed part marked, and saves only after confirming; a value the command
+  does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
+  whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or a
+  new profile (or 使用此配置…) with an engine not checked yet refuses the change with the reason and
+  nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`, the placeholder
+  shown. 英伟达显卡提速组件 is about NVIDIA only: on Windows 检查英伟达整合包
+  (CUDA／cuDNN) downloads the missing CUDA 12.8 / cuDNN 9 runtime, and 修复 TensorRT reinstalls the
+  CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT 10.9
+  runtime, each after confirming (drivers are never installed). Opening the 权重管理 page loads the
+  official network list from katagotraining.org (its networks table, with the strongest network's
+  digest and size from its API); a window open or 刷新 starts one load, and none while one is
+  running. The official table is that list in katagotraining's order, with Elo, release date and
+  the 「官网最强」「最新」 markers; the recommendation cards stay as quick choices and their weights
+  are not repeated as table rows. A failed load shows the
+  reason above the table (the cards and a previously loaded list stay). 「已下载」 and 「使用中」
+  follow the model's identity: a digest when both sides have one, else a model header naming one
+  katagotraining network, else the file name (Transformer headers name only the architecture), so
+  the weight in use counts wherever it is; a relative `-model` is the file the engine opens from
+  where it starts (the command keeps it as written).
+  Official models are named by family and purpose (for example 10B · 速度均衡 and 10B · 轻量快速).
+  Selected-move focus is not supported by these releases.
   Network access follows Settings > 网络代理 (direct by default, system, or a manual HTTP proxy).
-- Engine performance: MoreEngines has Java's thread policy (CFG uses the engine's config file;
+- Engine performance: the engine list has Java's thread policy (CFG uses the engine's config file;
   Benchmark uses the measured recommendation and sends `kata-set-param numSearchThreads` at start),
   性能测试 opening the performance page, 扫描 to build a command from chosen files (including the
   ikatago account form), and GTP 配置 for engines that publish a configuration schema (saved with
   the profile, the engine's config file is not edited). The official benchmark runs only when
   clicked, or after start-up when "首次启动时引导运行智能测速优化" is turned on (off by default);
-  it can be stopped. Its recommended search threads stay in use until the policy is changed or
+  it can be stopped. The performance page keeps the run's whole output (sanitized, each line cut at
+  300 characters) in a box that scrolls back to its first line: new lines are followed while the
+  box is at the bottom and leave it where it is once scrolled up, the output stays after the run
+  until the next one starts, and 复制全部输出 copies it. A run that prints more than 5,000 lines
+  keeps the last 5,000 and says how many earlier ones were not kept; the window's footer shows only
+  the latest line. Its recommended search threads stay in use until the policy is changed or
   measured again; the measured server threads and batch size apply only while the engine, model
   and config are unchanged, and the page then marks the result as historical. Measured tuning
   reports can be reviewed, applied and restored (a running engine, the 双引擎模式 secondary one
   included, starts again with the result and keeps its seat); they and Apple Silicon tuning apply only while
   the content of the engine, model and config still matches, which is checked before the engine
   starts without blocking the window. Apple Silicon deep tuning is experimental and asks first.
-- 跑谱贡献 (KataGo distributed training, the 跑谱贡献 menu; Settings > 显示跑谱贡献菜单 hides it):
+- 跑谱贡献 (KataGo distributed training, the engine menu's 跑谱贡献 submenu; Settings > 显示跑谱贡献菜单 hides it):
   KataGo跑谱贡献设置 keeps Java's fields (engine path, optional config, custom command with the
   Java SSH remote, user name, password, simultaneous games, ownership, no rating games, auto save)
   and 已配置引擎… fills the path from a saved engine. The line under the fields says what this
@@ -2702,7 +2805,7 @@ prompt, and full input-method coverage on Windows and macOS.
 
 #### Editing the panel layout
 
-- 显示 > 面板 > 编辑面板布局… (also found by function search; no default shortcut; on macOS in the
+- 窗口 > 面板 > 编辑面板布局… (also found by function search; no default shortcut; on macOS in the
   system menu bar too) starts the panel layout edit mode. A row above the workbench says what to
   do and holds 恢复 Java 布局, 取消 and 完成; the workbench gives it the room, so nothing is covered.
   Every shown panel gets an outline and a grip with its name, and the board and the panels take no
@@ -2723,7 +2826,7 @@ prompt, and full input-method coverage on Windows and macOS.
   screen reader hears why. `Enter` on a grip is 完成 and `Esc` (outside a pointer drag) is 取消;
   the row's buttons keep their own `Enter` and `Space`. On macOS `Alt` is `Option`. Heights are
   changed with the pointer only. Outside edit mode `Alt` + arrows browse the record as before.
-- Each hidden panel has a tag in the row; choosing it is the same as ticking the panel in 显示 >
+- Each hidden panel has a tag in the row; choosing it is the same as ticking the panel in 窗口 >
   面板 (it is shown and remembered at once, and 取消 does not hide it again); the panel appears
   at its place in the arrangement (a tag chosen by keyboard hands the focus to that panel's grip).
 - Changes to the arrangement are not saved while editing; showing a hidden panel from its tag is
@@ -2771,7 +2874,7 @@ prompt, and full input-method coverage on Windows and macOS.
   the room Java leaves around a hidden panel given to the others, so other panels may move), and
   releasing saves it, with a notice for 8 seconds on how to return. `Esc`, the window losing the
   focus, a lost pointer capture or a release with no change saves nothing. To return to the Java layout:
-  显示 > 面板 > 编辑面板布局…, 恢复 Java 布局, then 完成.
+  窗口 > 面板 > 编辑面板布局…, 恢复 Java 布局, then 完成.
 - Differences from LizzieYzy Next: the 编辑面板布局… item and the edit mode are new; with an
   arrangement the panels' columns and order follow it, each column has a divider between every
   two neighbouring panels instead of Java's comment-top and tree/list zones, and the comment no

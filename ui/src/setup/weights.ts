@@ -5,18 +5,20 @@ import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus, setupVerified } from "./dialog";
+import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus } from "./dialog";
 import { action, actions, node, notice, resourceText, section, size } from "./setupText";
 
 /** The catalog's purpose tiers, after the model family in a row's name, so two models of one
- *  family (10B balanced and 10B lightweight) read apart; the words of the recommendation cards. */
+ *  family (10B balanced and 10B lightweight) read apart; the words of the recommendation cards.
+ *  katagotraining's 最新 marker (Java's AutoSetup.recommendedLatest reads 最新推荐 in Chinese and is
+ *  no recommendation), and what to do when the official list cannot load. */
 registerProduct({
-  ZhCn: { setupTierStrongest: "棋力优先", setupTierBalanced: "速度均衡", setupTierLightweight: "轻量快速" },
-  ZhTw: { setupTierStrongest: "棋力優先", setupTierBalanced: "速度均衡", setupTierLightweight: "輕量快速" },
-  EnUs: { setupTierStrongest: "strength first", setupTierBalanced: "balanced speed", setupTierLightweight: "lightweight fast" },
-  JaJp: { setupTierStrongest: "棋力優先", setupTierBalanced: "速度バランス", setupTierLightweight: "軽量・高速" },
-  KoKr: { setupTierStrongest: "기력 우선", setupTierBalanced: "속도 균형", setupTierLightweight: "경량 고속" },
-  ThTh: { setupTierStrongest: "เน้นความแข็งแกร่ง", setupTierBalanced: "สมดุลความเร็ว", setupTierLightweight: "เบาและเร็ว" },
+  ZhCn: { setupTierStrongest: "棋力优先", setupTierBalanced: "速度均衡", setupTierLightweight: "轻量快速", setupLatestNetwork: "最新", setupRemoteRetry: "检查网络或网络代理设置后，点刷新按钮重试。" },
+  ZhTw: { setupTierStrongest: "棋力優先", setupTierBalanced: "速度均衡", setupTierLightweight: "輕量快速", setupLatestNetwork: "最新", setupRemoteRetry: "檢查網路或網路代理設定後，點重新整理按鈕重試。" },
+  EnUs: { setupTierStrongest: "strength first", setupTierBalanced: "balanced speed", setupTierLightweight: "lightweight fast", setupLatestNetwork: "Latest", setupRemoteRetry: "Check the network or the proxy setting, then refresh to try again." },
+  JaJp: { setupTierStrongest: "棋力優先", setupTierBalanced: "速度バランス", setupTierLightweight: "軽量・高速", setupLatestNetwork: "最新", setupRemoteRetry: "ネットワークまたはプロキシの設定を確認してから、更新ボタンで再試行してください。" },
+  KoKr: { setupTierStrongest: "기력 우선", setupTierBalanced: "속도 균형", setupTierLightweight: "경량 고속", setupLatestNetwork: "최신", setupRemoteRetry: "네트워크 또는 프록시 설정을 확인한 뒤 새로 고침 버튼으로 다시 시도하세요." },
+  ThTh: { setupTierStrongest: "เน้นความแข็งแกร่ง", setupTierBalanced: "สมดุลความเร็ว", setupTierLightweight: "เบาและเร็ว", setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง" },
 });
 
 /** A catalog model as the list, its details and the download question name it: its family and,
@@ -26,6 +28,7 @@ function modelName(model: Model): string {
   return tiers[model.tier] ? `${model.displayFamily} · ${tiers[model.tier]}` : model.displayFamily;
 }
 
+/** A row of the official table (a katagotraining network) or of the custom one (a weight file). */
 interface WeightRow {
   id: string;
   name: string;
@@ -33,17 +36,60 @@ interface WeightRow {
   elo: string;
   date: string;
   bytes: number | bigint | null;
+  /** The file of this weight here: the weight in use, or one in the weights folder. */
   path: string | null;
+  inUse: boolean;
   item: ResourceItem | null;
   url: string;
-  model: Model | null;
+  strongest: boolean;
+  latest: boolean;
+}
+/** The official list's loading or its failure with the reason, above the table. */
+function remoteNote(r: ResourcesView): HTMLElement | null {
+  if (r.remoteStatus !== "refreshing" && !r.remoteStatus.startsWith("AutoSetup.")) return null;
+  const note = node("div", "", "setup-remote");
+  note.dataset.key = "setup.weight.remote"; note.setAttribute("role", "status");
+  if (r.remoteStatus === "refreshing") note.append(node("p", t("AutoSetup.loadingRemote"), "setup-hint"));
+  else note.append(node("p", resourceText(r.remoteStatus), "setup-warning"), node("small", [r.remoteDetail, product("setupRemoteRetry")].filter(Boolean).join("\n")));
+  return note;
+}
+/** The weight table in its scrolling box: a row per weight, `selected` highlighted, a row's name
+ *  choosing it. */
+function weightTable(rows: WeightRow[], selected: string, choose: (id: string) => void): HTMLElement {
+  const wrap = node("div", "", "setup-weight-table-wrap"), table = node("table", "", "setup-weight-table"), head = node("thead"), header = node("tr");
+  wrap.dataset.key = "setup.weight.table";
+  for (const label of [t("AutoSetup.weightColumnModel"), t("AutoSetup.transformerBadge"), t("AutoSetup.weightColumnElo"), t("AutoSetup.weightColumnReleaseDate"), t("AutoSetup.weightColumnStatus")]) header.append(node("th", label));
+  head.append(header); table.append(head); const tbody = node("tbody");
+  for (const w of rows) {
+    const tr = node("tr"); tr.classList.toggle("selected", w.id === selected);
+    // The name, then its 官网最强 / 最新 markers flowing after it (part of the row's name to a reader).
+    const model = node("td"), select = action(`setup.weight.select.${w.id}`, w.name, () => choose(w.id));
+    select.title = w.url || w.path || w.name;
+    for (const [on, mark, text] of [[w.strongest, "strongest", t("AutoSetup.officialStrongestBadge")], [w.latest, "latest", product("setupLatestNetwork")]] as const) {
+      if (!on) continue;
+      const tag = tagged(node("span", text), "neutral"); tag.dataset.key = `setup.weight.mark.${mark}.${w.id}`; select.append(" ", tag);
+    }
+    model.append(select);
+    const badge = node("td"); badge.append(tagged(node("span", w.transformer ? "TF" : "CNN"), "neutral"));
+    // katagotraining's rating without its game count; the tooltip and the details have both.
+    const elo = node("td", w.elo.replace(/\s*-\s*\([^)]*\)\s*$/, "") || "—"); elo.dataset.key = `setup.weight.elo.${w.id}`; elo.title = w.elo;
+    const status = w.inUse ? tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready") : w.path ? tagged(node("span", t("AutoSetup.downloaded")), "neutral") : node("span", t("AutoSetup.notDownloaded"));
+    status.dataset.key = `setup.weight.status.${w.id}`;
+    const statusCell = node("td"); statusCell.append(status);
+    tr.append(model, badge, elo, node("td", w.date.slice(0, 10)), statusCell); tbody.append(tr);
+  }
+  table.append(tbody); wrap.append(table);
+  return wrap;
 }
 export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
-  let tab: "official" | "custom" = "official", selected = "", last: ResourcesView | null = null;
+  let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last: ResourcesView | null = null;
+  let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
   const render = () => {
     const r = resourceView(); if (!r) return;
-    last = r; element.replaceChildren();
+    last = r;
+    const scrollTop = element.querySelector<HTMLElement>(".setup-weight-table-wrap")?.scrollTop ?? 0;
+    element.replaceChildren();
     element.append(node("h2", t("AutoSetup.weightsTitle")), node("p", t("AutoSetup.weightsSubtitle"), "setup-hint"));
     const current = node("div", "", "setup-current-weight");
     current.append(node("span", t("AutoSetup.currentWeight")), node("strong", r.currentSetup.modelName ?? t("AutoSetup.notFound")),
@@ -59,17 +105,19 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     for (const recommendation of r.recommendation?.models ?? []) {
       const model = r.models.find((m) => m.id === recommendation.id); if (!model) continue;
       const card = node("article", "", "setup-recommendation");
-      const button = action(`setup.weight.recommend.${model.id}`, "", () => { tab = "official"; selected = model.id; render(); });
+      const button = action(`setup.weight.recommend.${model.id}`, "", () => { pickedCard = model.id; render(); });
       button.className = "setup-recommendation-select"; button.append(node("strong", labels[recommendation.tier] ?? model.displayFamily), node("small", resourceText(recommendation.hintKey)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
-      const weight = r.inventory.weights.find((w) => w.catalogModelId === model.id);
-      const inUse = !!r.currentSetup.weight && (weight?.path === r.currentSetup.weight || r.currentSetup.modelName === model.fileName.replace(/\.(bin|txt)\.gz$/i, ""));
+      // By model identity: a copy anywhere that is in use counts.
+      const presence = r.modelPresence[model.id], weight = presence?.path ?? null, inUse = !!presence?.inUse;
       const incompatible = model.architecture === "transformer" && !supportsTransformer;
-      const use = action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? incompatible ? t("AutoSetup.transformerRequires117Short") : t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
-        if (weight && target) await planSetup(target, weight.path);
+      // The profile to update is chosen in the confirmation; the core judges that profile's
+      // engine and says why when it cannot take this weight.
+      const use = action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
+        if (weight && target) await planSetup(target, "Weight", weight);
         else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } });
-      }, !inUse && (!weight || setupVerified(target) && !incompatible));
-      if (weight && incompatible) use.title = t("AutoSetup.transformerRequires117");
-      card.append(button, use); card.classList.toggle("selected", selected === model.id); recommendations.append(card);
+      }, !inUse && (!weight || !!target));
+      if (weight && incompatible && !inUse) use.title = t("AutoSetup.transformerRequires117");
+      card.append(button, use); card.classList.toggle("selected", pickedCard === model.id); recommendations.append(card);
     }
     element.append(recommendations, node("h3", t("AutoSetup.moreWeights")));
     const catalog = section(""), tabs = node("div", "", "setup-weight-tabs");
@@ -77,75 +125,75 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       const button = action(`setup.weight.tab.${id}`, title, () => { tab = id; selected = ""; render(); });
       button.classList.add("setup-segment"); button.classList.toggle("selected", id === tab); button.setAttribute("aria-pressed", String(id === tab)); tabs.append(button);
     }
-    // 刷新 as its icon; its name and tooltip are the refresh's full name.
-    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }));
+    // 刷新 as its icon; its name and tooltip are the refresh's full name. One list load at a time.
+    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }), tab !== "official" || r.remoteStatus !== "refreshing");
     reload.className = "setup-icon-button"; reload.append(icon("refresh"));
     reload.title = t("AutoSetup.refreshOfficialWeights"); reload.setAttribute("aria-label", t("AutoSetup.refreshOfficialWeights")); tabs.append(reload); catalog.append(tabs);
-    const rows: WeightRow[] = [];
+    const rows: WeightRow[] = [], official = officialWeightRows();
     if (tab === "official") {
-      const seen = new Set<string>();
-      for (const model of r.models) {
-        const name = model.fileName.replace(/\.(bin|txt)\.gz$/i, ""); seen.add(name);
-        const installed = r.inventory.weights.find((w) => w.catalogModelId === model.id || w.modelName === name);
-        const remote = r.onlineWeights.find((w) => w.name === name);
-        rows.push({ id: model.id, name: modelName(model), transformer: model.architecture === "transformer", elo: remote?.elo ?? "—", date: model.publishedAt, bytes: model.sizeBytes, path: installed?.path ?? null, item: { type: "Model", model: model.id }, url: r.modelUrls[model.id] ?? model.downloadUrl, model });
-      }
-      for (const remote of r.onlineWeights) {
-        if (seen.has(remote.name)) continue; seen.add(remote.name);
-        const installed = r.inventory.weights.find((w) => w.modelName === remote.name || w.path.endsWith(`${remote.name}.bin.gz`));
-        rows.push({ id: remote.name, name: remote.name, transformer: remote.transformer, elo: remote.elo || "—", date: remote.publishedAt, bytes: remote.sizeBytes, path: installed?.path ?? null, item: { type: "OnlineWeight", name: remote.name }, url: remote.downloadUrl, model: null });
+      const note = remoteNote(r); if (note) catalog.append(note);
+      // katagotraining's list as loaded; Rust leaves out the recommendation cards' weights.
+      for (const { weight: w, presence } of official) {
+        rows.push({ id: w.name, name: w.name, transformer: w.transformer, elo: w.elo || "—", date: w.publishedAt, bytes: w.sizeBytes, path: presence.path, inUse: presence.inUse,
+          item: { type: "OnlineWeight", name: w.name }, url: w.downloadUrl, strongest: w.recommended, latest: w.latest });
       }
     } else {
       for (const w of r.inventory.weights.filter((w) => !w.catalogModelId)) {
         const name = w.modelName ?? w.path.split(/[\\/]/).at(-1) ?? w.path;
-        rows.push({ id: w.path, name, transformer: /tflrs|^kata1-tf[23]-b\d+c\d+-/i.test(name), elo: "—", date: "—", bytes: w.size, path: w.path, item: null, url: "", model: null });
+        rows.push({ id: w.path, name, transformer: /tflrs|^kata1-tf[23]-b\d+c\d+-/i.test(name), elo: "—", date: "—", bytes: w.size, path: w.path, inUse: w.path === r.currentSetup.weight,
+          item: null, url: "", strongest: false, latest: false });
       }
     }
-    // A row is in use only when it is installed and is the current setup's weight file.
-    const inUsePath = (path: string | null): boolean => !!path && path === r.currentSetup.weight;
-    if (!rows.some((w) => w.id === selected)) selected = rows.find((w) => inUsePath(w.path))?.id ?? rows[0]?.id ?? "";
-    const tableWrap = node("div", "", "setup-weight-table-wrap"), table = node("table", "", "setup-weight-table"), head = node("thead"), header = node("tr");
-    for (const label of [t("AutoSetup.weightColumnModel"), t("AutoSetup.transformerBadge"), t("AutoSetup.weightColumnElo"), t("AutoSetup.weightColumnReleaseDate"), t("AutoSetup.weightColumnStatus")]) header.append(node("th", label));
-    head.append(header); table.append(head); const tbody = node("tbody");
-    for (const w of rows) {
-      const tr = node("tr"); tr.classList.toggle("selected", w.id === selected);
-      const model = node("td"); const select = action(`setup.weight.select.${w.id}`, w.name, () => { selected = w.id; render(); }); select.title = w.url || w.path || w.name; model.append(select);
-      const badge = node("td"); badge.append(tagged(node("span", w.transformer ? "TF" : "CNN"), "neutral"));
-      const status = node("td");
-      if (inUsePath(w.path)) status.append(tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready"));
-      else if (w.path) status.append(tagged(node("span", t("AutoSetup.downloaded")), "neutral"));
-      else status.textContent = t("AutoSetup.notDownloaded");
-      tr.append(model, badge, node("td", w.elo), node("td", w.date.slice(0, 10)), status); tbody.append(tr);
+    if (!rows.some((w) => w.id === selected)) {
+      selected = (rows.find((w) => w.inUse) ?? rows.find((w) => w.strongest) ?? rows[0])?.id ?? "";
+      reveal = true;
     }
-    table.append(tbody); tableWrap.append(table); catalog.append(tableWrap);
-    if (!rows.length) catalog.append(node("p", tab === "custom" ? t("AutoSetup.noCustomWeights") : t("AutoSetup.noRemoteWeights"), "setup-hint"));
+    let tableWrap: HTMLElement | null = null;
+    if (rows.length || tab === "custom") {
+      // Progress updates re-render the page several times a second; the table (about a thousand
+      // rows) is rebuilt only when Rust sends a new official table, or the few custom rows change.
+      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, w.inUse].join("\t")).join("\n");
+      if (table?.source !== source || table.selected !== selected) table = { source, selected, wrap: weightTable(rows, selected, (id) => { selected = id; render(); }) };
+      tableWrap = table.wrap; catalog.append(tableWrap);
+    }
+    if (!rows.length && (tab === "custom" || r.remoteStatus === "done")) catalog.append(node("p", tab === "custom" ? t("AutoSetup.noCustomWeights") : t("AutoSetup.noRemoteWeights"), "setup-hint"));
     const chosen = rows.find((w) => w.id === selected), details = node("div", "", "setup-weight-details");
-    const info = node("div"); info.append(node("strong", chosen?.name ?? t("AutoSetup.notFound")));
+    const info = node("div");
     if (chosen) {
+      info.append(node("strong", chosen.name));
       info.title = chosen.url || chosen.path || "";
-      info.append(node("p", `${chosen.transformer ? t("AutoSetup.transformerBadge") : "CNN"} · Elo ${chosen.elo} · ${size(chosen.bytes)} · ${chosen.date}`, "setup-hint"));
-      if (chosen.model) info.append(node("small", `${product("setupLicense")}: ${chosen.model.licenseSummary} · ${chosen.model.licenseTexts.join(", ")}\n${product("setupSource")}: ${chosen.url}`));
+      const marks = [chosen.strongest && t("AutoSetup.officialStrongestBadge"), chosen.latest && product("setupLatestNetwork")];
+      const facts = [chosen.transformer ? t("AutoSetup.transformerBadge") : "CNN", `Elo ${chosen.elo}`, chosen.bytes != null && size(chosen.bytes), chosen.date, ...marks];
+      info.append(node("p", facts.filter(Boolean).join(" · "), "setup-hint"));
+      if (chosen.url) info.append(node("small", `${product("setupSource")}: ${chosen.url}`));
     }
     details.append(info);
-    const blocked = !!chosen?.transformer && !supportsTransformer;
-    if (blocked) info.append(node("p", t("AutoSetup.transformerRequires117"), "setup-warning"));
+    // Shown for the engine in use; the confirmation may update another profile, which the core judges.
+    if (chosen?.transformer && !supportsTransformer) info.append(node("p", t("AutoSetup.transformerRequires117"), "setup-warning"));
     const download = action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
       if (!chosen?.item) return;
       if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item });
     }, !!chosen?.item && !chosen.path);
-    const use = action("setup.weight.use", inUsePath(chosen?.path ?? null) ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, chosen.path) : undefined, setupVerified(target) && !!chosen?.path && !inUsePath(chosen.path) && !blocked);
+    const use = action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse);
     const importWeight = action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }));
     importWeight.title = t("AutoSetup.importWeightFilter");
     // The selected weight's next step: download it, or use it once it is here.
     (!download.disabled ? download : !use.disabled ? use : null)?.classList.add("primary");
     actions(details, download, use, importWeight);
     catalog.append(details);
-    if (r.remoteStatus === "refreshing") catalog.append(node("p", t("AutoSetup.loadingRemote"), "setup-hint"));
-    else if (r.remoteStatus.startsWith("AutoSetup.")) catalog.append(node("p", resourceText(r.remoteStatus), "setup-warning"));
     element.append(catalog);
     element.append(quickModelCard());
     element.append(humanSlModelCard());
+    // A rebuilt table keeps where the user scrolled; a selection made for them (the weight in use,
+    // else 官网最强) is scrolled into view once it is laid out.
+    if (tableWrap?.isConnected) {
+      const row = tableWrap.querySelector<HTMLElement>("tr.selected");
+      tableWrap.scrollTop = reveal && row ? row.offsetTop - (tableWrap.clientHeight - row.offsetHeight) / 2 : scrollTop;
+      reveal = false;
+    }
   };
+  // Opening the page loads katagotraining's list (Rust starts nothing while a load runs).
+  void resourceCommand({ type: "RefreshRemoteWeights" });
   let lastModels = "";
   return { element, update(view) { const models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]); if (resourceView() !== last || models !== lastModels) { lastModels = models; render(); } } };
 }

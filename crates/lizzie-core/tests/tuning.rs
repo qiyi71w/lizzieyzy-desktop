@@ -111,6 +111,60 @@ fn source_revision_prevents_initial_setup_switch() {
     assert_eq!(p.source_revision, 1);
     assert!(!p.initial_setup);
 }
+/// The output each published view carries for the run (None: nothing new).
+fn published(wb: &mut Workbench, full: bool) -> Option<lizzie_core::api::BenchmarkOutput> {
+    wb.view(full).tuning.and_then(|t| t.output)
+}
+#[test]
+fn benchmark_output_is_kept_in_order_and_published_as_new_lines_only() {
+    let (_dir, mut wb, id) = fixture();
+    let job = wb.begin_benchmark(&id, false).unwrap();
+    // A run that has printed nothing yet still replaces the previous output.
+    let empty = published(&mut wb, false).unwrap();
+    assert_eq!((empty.task_id, empty.start, empty.lines.len(), empty.omitted), (job.id, 0, 0, 0));
+    for line in ["first", "second", "third"] {
+        assert!(wb.benchmark_progress(job.id, line));
+    }
+    let first = published(&mut wb, false).unwrap();
+    assert_eq!((first.start, first.lines.clone(), first.omitted), (0, vec!["first".into(), "second".into(), "third".into()], 0));
+    assert!(wb.benchmark_progress(job.id, &"x".repeat(400)));
+    let next = published(&mut wb, false).unwrap();
+    assert_eq!((next.start, next.lines.len(), next.lines[0].chars().count()), (3, 1, 300));
+    assert!(published(&mut wb, false).is_none(), "nothing new is not resent");
+    // A full view (a reloaded window) carries every kept line.
+    assert_eq!(published(&mut wb, true).unwrap().lines.len(), 4);
+    // The output stays after the run ends, until the next run starts.
+    assert!(wb.complete_benchmark(job.id, Ok(valid())));
+    let view = wb.view(true).tuning.unwrap();
+    assert!(view.task.is_none());
+    assert_eq!(view.output.unwrap().lines[..2], ["first".to_string(), "second".into()]);
+    assert_eq!(wb.inspect().tuning.unwrap().output.unwrap().lines.len(), 4);
+    let again = wb.begin_benchmark(&id, false).unwrap();
+    let fresh = published(&mut wb, false).unwrap();
+    assert_eq!((fresh.task_id, fresh.lines.len()), (again.id, 0));
+}
+#[test]
+fn benchmark_output_drops_the_oldest_lines_over_the_cap_and_counts_them() {
+    use lizzie_core::api::BENCHMARK_OUTPUT_LINES as CAP;
+    let (_dir, mut wb, id) = fixture();
+    let job = wb.begin_benchmark(&id, false).unwrap();
+    let line = |n: usize| format!("numSearchThreads = {n}: 1 / 6 positions, visits/s = 420.06 (3.8 secs) {}", "·".repeat(200));
+    for n in 0..CAP + 7 {
+        wb.benchmark_progress(job.id, &line(n));
+    }
+    let kept = published(&mut wb, true).unwrap();
+    assert_eq!((kept.omitted, kept.start, kept.lines.len()), (7, 7, CAP));
+    assert_eq!(kept.lines[0], line(7));
+    assert_eq!(kept.lines[CAP - 1], line(CAP + 6));
+    // Each further line costs one line per publication, not the whole log.
+    wb.benchmark_progress(job.id, &line(CAP + 7));
+    let view = wb.view(false).tuning.unwrap();
+    let delta = view.output.clone().unwrap();
+    assert_eq!((delta.omitted, delta.start, delta.lines.len()), (8, CAP as u64 + 7, 1));
+    assert_eq!(delta.lines[0], line(CAP + 7));
+    let bytes = serde_json::to_vec(&view.output).unwrap().len();
+    assert!(bytes < 1024, "{bytes} bytes for one line");
+}
 #[test]
 fn parses_katago_1182_java_samples() {
     // KataGoBenchmarkParserTest.java:62-82 (fixed Java cb53acc).
@@ -313,6 +367,59 @@ fn fresh_fingerprint_detects_same_size_artifact_replacement() {
     std::fs::write(dir.path().join("model.bin.gz"), b"changed").unwrap();
     let after = tuning::measured_fingerprint(&target, "GPU", "driver", 8000).unwrap();
     assert_ne!(before["modelSha256"], after["modelSha256"]);
+}
+#[test]
+fn display_path_drops_only_the_verbatim_prefix() {
+    for (canonical, shown) in [
+        (r"\\?\D:\katago\gtp.cfg", r"D:\katago\gtp.cfg"),
+        (r"\\?\c:\", r"c:\"),
+        (
+            r"\\?\UNC\server\share\weights\model.bin.gz",
+            r"\\server\share\weights\model.bin.gz",
+        ),
+        (r"\\?\UNC\server\share", r"\\server\share"),
+    ] {
+        assert_eq!(tuning::display_path(canonical), shown);
+    }
+    let long = format!(r"\\?\D:\{}\gtp.cfg", "k".repeat(250));
+    for kept in [
+        // Already plain.
+        r"D:\katago\gtp.cfg",
+        r"\\server\share\model.bin.gz",
+        "/home/user/katago/gtp.cfg",
+        // The plain form would name the console device, or a file without the trailing dot.
+        r"\\?\D:\katago\CON",
+        r"\\?\D:\katago\con.cfg",
+        r"\\?\D:\katago\gtp.",
+        // Without the prefix the path is too long for Win32.
+        long.as_str(),
+        // No plain form: a server without a share, a volume GUID path.
+        r"\\?\UNC\server",
+        r"\\?\Volume{0b8f2b4e-0000-0000-0000-100000000000}\gtp.cfg",
+    ] {
+        assert_eq!(tuning::display_path(kept), kept);
+    }
+}
+#[test]
+fn performance_rows_show_plain_paths_and_stored_results_still_match() {
+    let (dir, mut wb, id) = fixture();
+    let job = wb.begin_benchmark(&id, false).unwrap();
+    assert!(wb.complete_benchmark(job.id, Ok(valid())));
+    let policy = wb.config().engine.engines[0].thread_policy.clone().unwrap();
+    let stored = policy.environment.as_ref().unwrap();
+    let view = wb.view(true).tuning.unwrap();
+    let profile = view.profiles.iter().find(|p| p.engine_id == id).unwrap();
+    // The saved result keeps the canonical paths and is recognised for the same configuration.
+    assert_eq!(profile.environment_status, None);
+    for (key, file, shown) in [
+        ("config", "gtp.cfg", &profile.config),
+        ("model", "model.bin.gz", &profile.model),
+    ] {
+        let canonical = std::fs::canonicalize(dir.path().join(file)).unwrap();
+        assert_eq!(stored[key]["path"].as_str(), Some(&*canonical.to_string_lossy()));
+        assert!(!shown.starts_with(r"\\?\"), "{shown}");
+        assert_eq!(std::fs::canonicalize(shown).unwrap(), canonical);
+    }
 }
 
 #[test]

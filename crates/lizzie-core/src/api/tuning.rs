@@ -1,4 +1,5 @@
 //! Engine performance operations. Engine ids are saved profile ids, never list indices.
+use crate::engine::command_line::CommandFile;
 use crate::engine::tuning::{GtpConfiguration, ThreadPolicy, ThreadSource};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,13 +35,42 @@ pub enum TuningCommand {
     },
     /// Scan helper chooser; engine_type is KataGo, LeelaZero, ikatago or other. `analysis`: a
     /// KataGo analysis engine line (`analysis … -quit-without-waiting`, 精析设置 > 自动生成).
-    Scan { engine_type: String, analysis: bool },
+    Scan {
+        engine_type: String,
+        analysis: bool,
+        text: ScanChooserText,
+    },
     /// ikatago Scan prompts for platform/account in UI, then chooses its executable in the shell.
     ScanIkatago {
         platform: String,
         user_name: String,
         password: String,
+        text: ScanChooserText,
     },
+    /// 引擎列表 更换…: the chooser for `file` of the uncommitted command line `command` (the weights
+    /// and config start in the current file's folder); the line with only that file's value
+    /// replaced comes back as `Scanned`. Refused with `product.commandFileMissing` when the line
+    /// does not name `file` exactly once, `product.commandFileUnquotable` when the chosen path
+    /// cannot be written in it.
+    ReplaceCommandFile {
+        command: String,
+        file: CommandFile,
+        text: ScanChooserText,
+    },
+}
+/// The interface-language text of Scan's native choosers (the shell has no interface text).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
+pub struct ScanChooserText {
+    /// Title of the executable chooser.
+    pub engine: String,
+    /// Name of its executable filter (Windows: *.exe, *.bat).
+    pub engine_filter: String,
+    /// Name of the filter listing every file, after the executable filter.
+    pub all_files: String,
+    /// Title of the weight (model) chooser.
+    pub weight: String,
+    /// Title of the KataGo config chooser.
+    pub config: String,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(tag = "type")]
@@ -57,7 +87,7 @@ pub enum TuningResult {
         #[ts(type = "Record<string, unknown> | null")]
         schema: Option<Value>,
     },
-    /// A Scan command to place in the uncommitted MoreEngines form.
+    /// A command line to place in the uncommitted 引擎列表 form (Scan, ReplaceCommandFile).
     Scanned { command: String },
     /// Verified report, not yet applied. Contains scene, alternating runs, baseline/candidate parameters and fingerprint.
     MeasuredReview {
@@ -102,10 +132,30 @@ pub struct BenchmarkTaskView {
     pub automatic: bool,
     /// Progress in thousandths, from real KataGo positions output.
     pub permille: u16,
-    /// Recent sanitized process status (not analysis output).
-    pub status_lines: Vec<String>,
     /// Stop requested; remains active until the process has been reaped.
     pub cancelling: bool,
+}
+/// Most benchmark output lines kept for one run. An official run prints about 170 lines (its
+/// config and startup, then 7 lines per thread count tried); the longest run, the experimental
+/// Apple search, starts up to 23 benchmark processes, at most about 3,900 lines. So a whole run is
+/// kept, while a runaway process cannot grow the log without bound: at 300 characters per line
+/// the kept log is at most 1.5 million characters.
+pub const BENCHMARK_OUTPUT_LINES: usize = 5000;
+/// A benchmark's sanitized process output (not analysis output): the current run's, or the last
+/// run's after it ended, until the next run starts. Published as an append-only delta.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkOutput {
+    /// The run the lines belong to; another id starts another output.
+    pub task_id: u64,
+    /// Number of the first line of `lines`, counting the run's first line as 0.
+    pub start: u64,
+    /// Lines from `start` on: every kept line in a full view, otherwise only the lines not
+    /// published before. Each is cut at 300 characters.
+    pub lines: Vec<String>,
+    /// The oldest lines no longer kept (over [`BENCHMARK_OUTPUT_LINES`]); the kept lines start at
+    /// this number.
+    pub omitted: u64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -132,6 +182,8 @@ pub struct TuningView {
     pub startup_notice: Option<BenchmarkTaskView>,
     /// Terminal outcome sent once, not replayed by unrelated updates.
     pub outcome: Option<TuningOutcome>,
+    /// Output lines not published before (all kept lines with a full view); none when unchanged.
+    pub output: Option<BenchmarkOutput>,
     /// Enables the experimental button only on native macOS arm64.
     pub apple_silicon: bool,
 }

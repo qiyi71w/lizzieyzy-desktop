@@ -115,15 +115,31 @@
 .tuning-startup-notice progress {
   width: 100%;
 }
-.setup-performance .benchmark-task pre {
-  max-height: 140px;
-  margin: 4px 0 8px;
-  overflow: auto;
-  color: var(--ds-text-2);
-  font: inherit;
+/* The run's output: a read-only, sunken box of about sixteen lines that scrolls back to the first
+   line; the note of dropped lines over it, the stop and copy buttons under it. */
+.setup-performance .benchmark-output-omitted {
+  margin-top: 8px;
+  color: var(--ds-text-3);
   font-size: var(--ds-size-s);
+}
+.setup-performance .benchmark-output {
+  max-height: calc(16 * 1.45em + 12px);
+  margin-top: 8px;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius);
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.setup-performance .benchmark-task .engine-actions {
+  margin-top: 8px;
 }
 .setup-performance .benchmark-actions {
   margin-top: 16px;
@@ -133,6 +149,8 @@
   margin-top: 8px;
 }
 .benchmark-task[hidden],
+.benchmark-task > [hidden],
+.benchmark-task button[hidden],
 .benchmark-model-notice[hidden],
 .benchmark-actions button[hidden] {
   display: none;

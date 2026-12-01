@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { product, t } from "../i18n";
 
 /** Explicit keys keep the Java bundle extractor aware of server-reported outcomes. */
 export function tuningText(key: string): string {
@@ -18,6 +18,9 @@ export function tuningText(key: string): string {
     "MeasuredTuning.saved": t("MeasuredTuning.saved"),
     "MeasuredTuning.rejected": t("MeasuredTuning.rejected"),
     "AutoSetup.experimentalBenchmarkUnavailable": t("AutoSetup.experimentalBenchmarkUnavailable"),
+    // 引擎列表 更换… (catalog.ts registers the text).
+    "product.commandFileMissing": product("commandFileMissing"),
+    "product.commandFileUnquotable": product("commandFileUnquotable"),
   };
   return messages[key] ?? t(key);
 }

@@ -51,6 +51,7 @@ import { openAutoAnalysis } from "./quick/autoAnalysis";
 import { bindScoreDialog, scoreDialogReport, scorePoint } from "./analysis/scoreDialog";
 import { layerSignature, mainOwnership, searchSpeed, secondaryOwnership, startTitleUpdates, statScene, subOwnership, workbenchTitle } from "./analysis/info";
 import { mountSetupBanner } from "./setup/banner";
+import { benchmarkOutputReport } from "./setup/performance";
 import "./editing/commands";
 import "./analysis/graphCommands";
 import { graphDestination, graphTarget, paintGraph, type GraphHits, type GraphReport } from "./analysis/graph";
@@ -64,6 +65,7 @@ import { controlPanelReport, startControlPanel } from "./control/commands";
 import { bigWinrateReport, startBigWinrate } from "./bigWinrate/commands";
 import { contributionReport } from "./contribution/window";
 import { remoteComputeReport } from "./cloud/center";
+import { engineListReport } from "./engine/catalog";
 import { foxKifuReport, startFoxKifu } from "./foxkifu/commands";
 import { startTencentKifu, tencentKifuReport } from "./tencentkifu/commands";
 import { ogsKifuReport, startOgsKifu } from "./ogskifu/commands";
@@ -1898,9 +1900,14 @@ function uiReport() {
          *  top edge (null without a title or footer row). */
         titleBottom: box.querySelector(".modal-title")?.getBoundingClientRect().bottom ?? null,
         footerTop: box.querySelector(":scope > .ds-footer")?.getBoundingClientRect().top ?? null,
+        /** A message dialog's buttons in their order: which is the main one and which has the focus. */
+        buttons: [...box.querySelectorAll<HTMLButtonElement>(":scope > .modal-buttons > button")]
+          .map((b) => ({ text: b.textContent ?? "", primary: b.classList.contains("primary"), focused: b === document.activeElement })),
       };
     }),
     status: statusView().lines,
+    /** 性能优化's benchmark output: the kept log and its box as shown. */
+    benchmarkOutput: benchmarkOutputReport(),
     candidateCount: boardReport?.candidates.length ?? 0,
     hoveredCandidate,
     subBoardCandidateIndex: subCandidate,
@@ -2023,6 +2030,9 @@ function uiReport() {
     /** 远程算力's footer (智子 connections, 断开智子引擎, its note, the current engine) and the model
      *  refresh's host key refusal, or null when closed. */
     remoteCompute: remoteComputeReport(),
+    /** 引擎设置's 引擎列表 while it shows: the catalog, the selection, its draft and whether it is
+     *  unsaved, and the copy's name field after 复制. */
+    engineList: engineListReport(),
     /** 在线棋谱's 野狐 tab (T30): what it last showed. */
     foxKifu: foxKifuReport(),
     /** 在线棋谱's 腾讯 tab: what it last showed. */
@@ -2042,6 +2052,7 @@ function uiReport() {
         checked: el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio") ? el.checked : el.hasAttribute("aria-checked") ? el.getAttribute("aria-checked") === "true" : undefined,
         // A secret field shown as text (显示密码) still reports no value.
         value: (el instanceof HTMLInputElement && (el.type === "text" || el.type === "number") && !("secret" in el.dataset)) || el instanceof HTMLSelectElement ? el.value : undefined,
+        placeholder: (el instanceof HTMLInputElement && el.placeholder) || undefined,
         disabled: el.classList.contains("disabled") || (el instanceof HTMLInputElement && el.disabled) || undefined,
         invalid: el.classList.contains("invalid") || undefined,
         title: el.title || undefined,

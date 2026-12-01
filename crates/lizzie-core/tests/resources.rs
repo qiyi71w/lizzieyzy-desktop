@@ -794,7 +794,7 @@ fn verification_classifies_java_markers_and_uses_exact_probe_arguments() {
     assert_eq!(p.calls.borrow().last().unwrap().2, Duration::from_secs(300));
 }
 #[test]
-fn managed_setup_plan_roundtrips_paths_and_never_overwrites_unmanaged_profiles() {
+fn managed_setup_plan_roundtrips_paths_and_updates_only_setup_targets() {
     let temp = TempDir::new().unwrap();
     let choice = SetupChoice {
         asset_id: "windows-openvino".into(),
@@ -806,6 +806,7 @@ fn managed_setup_plan_roundtrips_paths_and_never_overwrites_unmanaged_profiles()
         engine_version: Some("1.18.2".into()),
         experimental_backend: Some(ExperimentalBackend::OpenVinoNpu),
         update_profile_id: None,
+        scope: SetupScope::Engine,
         set_as_default: true,
         switch_now: true,
     };
@@ -821,7 +822,23 @@ fn managed_setup_plan_roundtrips_paths_and_never_overwrites_unmanaged_profiles()
     let mut choice = choice;
     choice.update_profile_id = Some(plan.profile.id.clone());
     choice.engine_version = Some("1.16.4".into());
-    assert!(plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path()).is_err());
+    assert_eq!(
+        plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path()).unwrap_err(),
+        SetupRefusal::NeedsKataGo117
+    );
+    choice.engine_version = None;
+    // 使用此配置… runs the chosen engine, which has not been checked; 使用此权重 keeps the profile's
+    // program, whose version is not known.
+    assert_eq!(
+        plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path()).unwrap_err(),
+        SetupRefusal::EngineUnchecked
+    );
+    choice.scope = SetupScope::Weight;
+    assert_eq!(
+        plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path()).unwrap_err(),
+        SetupRefusal::VersionUnknown
+    );
+    choice.scope = SetupScope::Engine;
     choice.engine_version = Some("1.18.2".into());
     assert_eq!(
         plan_setup(std::slice::from_ref(&plan.profile), &choice, temp.path())
@@ -830,17 +847,21 @@ fn managed_setup_plan_roundtrips_paths_and_never_overwrites_unmanaged_profiles()
             .id,
         plan.profile.id
     );
-    let mut edited = plan.profile;
+    // Ownership is the marker's asset: a package setup regenerates an edited managed command.
+    let mut edited = plan.profile.clone();
     edited.command.push_str(" -custom");
     assert!(!is_managed(&edited));
-    assert!(plan_setup(&[edited], &choice, temp.path()).is_err());
+    let regenerated = plan_setup(std::slice::from_ref(&edited), &choice, temp.path()).unwrap();
+    assert_eq!(regenerated.profile.command, plan.profile.command);
+    assert_eq!(regenerated.previous_command.as_deref(), Some(edited.command.as_str()));
+    assert!(is_managed(&regenerated.profile));
     let manual = EngineProfile {
         id: "manual".into(),
         command: "custom engine".into(),
         ..Default::default()
     };
     choice.update_profile_id = Some("manual".into());
-    assert!(plan_setup(&[manual], &choice, temp.path()).is_err());
+    assert_eq!(plan_setup(&[manual], &choice, temp.path()).unwrap_err(), SetupRefusal::NotATarget);
 }
 /// Java `NvidiaRuntimePins` at the reference commit: key, version and SHA-256.
 const JAVA_NVIDIA_PINS: [(&str, &str, &str); 5] = [

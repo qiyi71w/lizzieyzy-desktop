@@ -163,6 +163,44 @@ pub fn add_overrides(spec: &mut LaunchSpec, values: impl IntoIterator<Item = (St
     spec.args.extend(["-override-config".into(), config]);
 }
 
+/// A path from [`environment`] as the user reads it. The environment keeps canonical paths, which
+/// on Windows are verbatim: `\\?\D:\…` shows as `D:\…` and `\\?\UNC\server\share\…` as
+/// `\\server\share\…`. A path stays verbatim when its plain form would name something else (a
+/// reserved device name, a name ending in a dot or space, a character Win32 parsing reads
+/// specially) or would exceed MAX_PATH. Other paths are shown as they are.
+pub fn display_path(path: &str) -> String {
+    fn plain_name(name: &str) -> bool {
+        const RESERVED: [&str; 22] = [
+            "AUX", "NUL", "PRN", "CON", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1",
+            "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        ];
+        // Win32 drops trailing dots and spaces and reads `CON.txt` / `CON ` as the device.
+        let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ');
+        !name.is_empty()
+            && !name.ends_with(['.', ' '])
+            && !name
+                .chars()
+                .any(|c| c < ' ' || matches!(c, '<' | '>' | ':' | '"' | '/' | '|' | '?' | '*'))
+            && !RESERVED.iter().any(|r| stem.eq_ignore_ascii_case(r))
+    }
+    let plain = path.strip_prefix(r"\\?\").and_then(|rest| {
+        let (plain, names) = match rest.strip_prefix(r"UNC\") {
+            // Server and share are required; the rest is the path below the share.
+            Some(unc) if unc.split('\\').count() >= 2 => (format!(r"\\{unc}"), unc),
+            Some(_) => return None,
+            None => {
+                let names = rest
+                    .strip_prefix(|c: char| c.is_ascii_alphabetic())?
+                    .strip_prefix(r":\")?;
+                (rest.to_string(), names)
+            }
+        };
+        let names_ok = names.is_empty() || names.split('\\').all(plain_name);
+        (names_ok && plain.encode_utf16().count() < 260).then_some(plain)
+    });
+    plain.unwrap_or_else(|| path.to_string())
+}
+
 /// Java `EngineThreadPolicy.environment`: file sizes/mtime, command and execution directory.
 pub fn environment(command: &str, spec: &LaunchSpec) -> Result<Value, String> {
     fn state(path: &Path) -> Result<Value, String> {

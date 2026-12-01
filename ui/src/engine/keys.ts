@@ -1,7 +1,7 @@
 // Input.java:336, 438-440, 606-608, 751-755, 784-834.
 import { run } from "../app";
 import { inspectMatchRules } from "../match/rulesDetails";
-import { openMoreEngines } from "./catalog";
+import { openEngineSettings } from "../setup/dialog";
 import { toggleConsole } from "./console";
 import { openEngineParameters } from "./kataParams";
 import { openRules } from "./rules";
@@ -19,7 +19,7 @@ export function handleEngineKey(event: KeyboardEvent): boolean {
     if (event.code === "Space" || key === " ") { void run({ type: "ToggleAnalysis" }); return true; }
     if (key === "e") { void toggleConsole(); return true; }
   }
-  if (event.altKey && !event.ctrlKey && !event.shiftKey && key === "x") { void openMoreEngines(); return true; }
+  if (event.altKey && !event.ctrlKey && !event.shiftKey && key === "x") { void openEngineSettings("engines"); return true; }
   // VK_D with Alt, whatever else is held (Input.java:750-752).
   if (event.altKey && key === "d") { void openEngineParameters(); return true; }
   if (event.shiftKey && !event.altKey && !event.ctrlKey && key === "d") { void inspectMatchRulesOrSetRules(); return true; }
