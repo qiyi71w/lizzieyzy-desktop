@@ -60,8 +60,10 @@
   --ws-on-black: #ffffff;
   --ws-on-white: #1f1d1a;
   --ws-bar-grid: #5e5543;
-  --ws-gain: #2c6b3f;
-  --ws-loss: #a5321f;
+  /* Also the 棋谱 tables' result text and mark, where they keep 4.5:1 on a selected row's
+     --ds-accent-soft ground over --ds-panel in every light interface theme. */
+  --ws-gain: #27613a;
+  --ws-loss: #9a2d1c;
   --ws-live: #2f7a47;
   --ws-idle: #8f856f; /* not analysing is an ordinary state: red is kept for losses and danger */
 
@@ -338,6 +340,14 @@
   --ws-node-6: #00dc00;
   --ws-node-7: #00d2d2;
   --ws-scroll-thumb: rgba(230, 230, 250, 0.5);
+}
+
+/* 石墨 only: the 棋谱 tables' result text and mark on a selected row, a lighter red of Java's loss
+   hue that keeps 4.5:1 on the selection ground (--ds-accent-soft, #254c45), where #ff5a52 does
+   not. Every other loss colour, and every other theme, stays --ws-loss (foxkifu.css). */
+:root[data-skin="graphite"],
+:root[data-skin="graphite"] [data-theme="dark"] {
+  --ws-loss-selected: #ff9e99;
 }
 
 /* Java 经典 on light ground: the program's light windows (鹰眼, 棋力评估, 独立选点列表) and the

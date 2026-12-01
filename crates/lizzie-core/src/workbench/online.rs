@@ -126,6 +126,9 @@ pub(super) struct OnlineFlow {
     /// The 弈客 web window's page address as last reported (BF `currentAddressForYikeSync`).
     page_address: Option<String>,
     browser_status: Option<OnlineText>,
+    /// The 弈客 web window's latest normal (not maximized) bounds this session
+    /// ([`Workbench::track_yike_browser`]).
+    browser_normal: Option<crate::settings::WindowPlacement>,
     live: LiveList,
     curve: Option<Curve>,
 }
@@ -229,7 +232,24 @@ impl Workbench {
         std::mem::take(&mut self.online.jobs)
     }
 
-    pub fn set_yike_browser_placement(&mut self, placement: crate::settings::WindowPlacement) {
+    /// The 弈客 web window opened at, moved to or was resized to these bounds while neither
+    /// maximized nor minimized: its latest normal bounds, which a maximized window does not show
+    /// (Java `noneMax`).
+    pub fn track_yike_browser(&mut self, normal: crate::settings::WindowPlacement) {
+        self.online.browser_normal = Some(crate::settings::WindowPlacement { maximized: false, ..normal });
+    }
+
+    /// The 弈客 web window closed (BF windowClosing 464-476, `bowserX/Y/Width/Height`): its latest
+    /// normal bounds this session, else the saved ones, with whether it is maximized, for its next
+    /// opening and the next start. Java kept the bounds the window showed, so a window closed
+    /// maximized came back normal at the screen's size; it reopens maximized over its normal
+    /// bounds instead. Without known bounds nothing is kept.
+    pub fn record_yike_browser(&mut self, maximized: bool) {
+        let Some(placement) = self.online.browser_normal.or(self.persisted.yike_browser) else { return };
+        let placement = crate::settings::WindowPlacement { maximized, ..placement };
+        if self.persisted.yike_browser == Some(placement) {
+            return;
+        }
         self.persisted.yike_browser = Some(placement);
         let _ = self.save_persisted();
     }

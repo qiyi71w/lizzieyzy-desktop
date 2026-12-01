@@ -165,6 +165,11 @@ body {
 .fk-table td.fk-player-result[data-result="lost"] {
   color: var(--ws-loss);
 }
+/* A selected row's loss: the theme's --ws-loss-selected where it sets one (石墨, stage.css). */
+.fk-table tr.selected.lost .fk-result,
+.fk-table tr.selected td.fk-player-result[data-result="lost"] {
+  color: var(--ws-loss-selected, var(--ws-loss));
+}
 .fk-player-result > .icon {
   margin: 0 auto;
 }

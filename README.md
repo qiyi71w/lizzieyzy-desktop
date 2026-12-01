@@ -166,7 +166,14 @@ importing the matching LizzieYzy Next settings.
   komi, when the row has room beside Black's AI总评分; otherwise the panel is as before (the dot
   before the rules caption) and the side to move is left out. The win-rate bar's two
   percentages follow their side's name (黑 34.7% / 白 65.3%; the percentages alone when the
-  section is too narrow for the names).
+  section is too narrow for the names). Narrower still (the left column of a window about
+  800 wide and taller than 700, or near the 520 minimum), the percentages alone stand Black's
+  above White's where the section's height allows, or both get smaller (not under 9 px); where
+  neither fits they are left out, the bar alone shows the split and the win-rate graph shows
+  the current move's readout on its axis strip instead. On the win-rate graph, a row with no
+  room for both scale labels keeps the win rate's and drops the score lead's, and has none
+  where the win rate's does not fit either.
+  A portrait window, where the board leaves the left column no width, shows no panels there.
   Differences from Java: Java draws the engine, its state and the keys (空格 暂停 / 空格 继续,
   then 按住 X 看快捷键 until the user has once held `X` for over two seconds) as one line on a dark
   translucent band at the bottom left of the window (Java `StatusOverlay.draw`); here they stay
@@ -175,7 +182,7 @@ importing the matching LizzieYzy Next settings.
   Java keeps the engine dot between the two stones and writes the side to move after it there
   (Java `InfoPanelText.drawStatusAndTurn`); here the pair moves to the 贴目 row or the side to
   move is left out, as above. Java writes both names on the win-rate bar however narrow the
-  section is; here a narrow section shows the percentages alone.
+  section is; here a narrow section fits or leaves them out as above.
 - A failed or cancelled open keeps the current record. Opening a 9x9 record after a 19x19 one (or
   back) replaces the board completely.
 - Save with File > 保存, the toolbar save button or `Ctrl+S`: a record that came from (or was
@@ -1237,10 +1244,12 @@ importing the matching LizzieYzy Next settings.
   workbench. While a candidate's variation shows, `<<`, `<`, `>` and `>>` step it instead (see
   browsing above). As in Java, `<<`, `<`, `>` and `>>` do nothing during a game against the engine,
   and no button does anything while a modal dialog (综合设置, 初始化设置, a message) is open. The
-  menu item and the toolbar button show it or hide it; its close box hides it. It first opens
-  510 x 470 centred on the main window, then keeps the place and size it was given; open when the
-  application closes, it opens again at the next start. 重置界面位置 forgets its place. Its place
-  and open state are this product's own and are not imported from LizzieYzy Next. Each button's
+  menu item and the toolbar button show it or hide it; its close box hides it. It is owned by the
+  main window: on macOS it moves with it and goes to the Dock and back with it, also after it was
+  hidden and shown again. It first opens 510 x 470 centred on the main window, then keeps the
+  place and size it was given; open when the application closes, it opens again at the next
+  start. 重置界面位置 forgets its place. Its place and open state are this product's own and are
+  not imported from LizzieYzy Next. Each button's
   tooltip and accessible name say what it does (跳到第一手, 后退 5 手, …). As in Java, each
   button's icon, and 返回's and 涂鸦's name beside or under it, scale with the button whenever the
   window is resized: their size is the smaller of 0.9 x the button's inner width divided by the
@@ -2747,8 +2756,11 @@ importing the matching LizzieYzy Next settings.
   - 打开弈客网页版 (on the 弈客直播 tab, or 同步 > 弈客网页版) and 弈客大厅 open a 弈客-only web
     window with the program's own title bar like the main window's (drag to move, double-click or
     the button to maximize, minimize, close; on macOS the system's buttons over the bar) and Java's
-    toolbar under it (后退, address, 加载,
-    停止同步). 加载 (or Enter) of a 弈客 room address follows it, and from then on a 弈客 room
+    toolbar under it (后退, address, 加载, 停止同步). Closing the window hides it; the next
+    opening, and the first one after a restart, brings it back where it was. Closed while
+    maximized, it opens maximized again and 还原 returns it to its position and size from before
+    it was maximized (Java reopened it normal at the maximized size and lost those). 加载 (or
+    Enter) of a 弈客 room address follows it, and from then on a 弈客 room
     address the page moves to is followed automatically; any other address shows URL 无法识别.
     The 棋盘同步工具 helper's 弈客 signals act on this window as in Java: its start follows the
     room the page shows (reloading it) unless it is followed already, and its stop ends the sync.

@@ -87,4 +87,21 @@ export function bootYikeBar(): void {
     address.value = e.payload.url;
     send({ type: "report", address: address.value });
   }).then(() => send({ type: "ready" }));
+
+  // Only builds with the acceptance channel send `acceptance-probe`: from then on the window bar
+  // reports its state as drawn, again whenever it changes.
+  let probing = false;
+  const frame = () => {
+    if (!probing) return;
+    const buttons = [...windowBar.querySelectorAll<HTMLElement>(".window-buttons button")].map((b) => {
+      const r = b.getBoundingClientRect();
+      return { key: b.dataset.key ?? "", title: b.title, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    });
+    send({ type: "frame", frame: { maximized: document.documentElement.hasAttribute("data-maximized"), buttons } });
+  };
+  new MutationObserver(frame).observe(document.documentElement, { attributes: true, attributeFilter: ["data-maximized", "title"], subtree: true });
+  void listen("acceptance-probe", () => {
+    probing = true;
+    frame();
+  });
 }

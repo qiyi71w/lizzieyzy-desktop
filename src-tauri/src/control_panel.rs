@@ -31,7 +31,7 @@ pub(super) async fn toggle_control_panel(app: AppHandle, state: tauri::State<'_,
         hide(&state, &window);
         return Ok(false);
     }
-    window.show().map_err(unavailable)?;
+    super::owned::show(&window).map_err(unavailable)?;
     let _ = window.set_focus();
     Ok(true)
 }
