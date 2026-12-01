@@ -167,10 +167,12 @@ importing the matching LizzieYzy Next settings.
   before the rules caption) and the side to move is left out. The win-rate bar's two
   percentages follow their side's name (黑 34.7% / 白 65.3%; the percentages alone when the
   section is too narrow for the names). Narrower still (the left column of a window about
-  800 wide and taller than 700, or near the 520 minimum), Black's percentage stands above
-  White's where the section's height allows, or both get smaller (not under 9 px); where
-  neither fits they are left out and the bar alone shows the split. On the win-rate graph, a
-  row with no room for both scale labels keeps the win rate's and drops the score lead's.
+  800 wide and taller than 700, or near the 520 minimum), the percentages alone stand Black's
+  above White's where the section's height allows, or both get smaller (not under 9 px); where
+  neither fits they are left out, the bar alone shows the split and the win-rate graph shows
+  the current move's readout on its axis strip instead. On the win-rate graph, a row with no
+  room for both scale labels keeps the win rate's and drops the score lead's, and has none
+  where the win rate's does not fit either.
   A portrait window, where the board leaves the left column no width, shows no panels there.
   Differences from Java: Java draws the engine, its state and the keys (空格 暂停 / 空格 继续,
   then 按住 X 看快捷键 until the user has once held `X` for over two seconds) as one line on a dark

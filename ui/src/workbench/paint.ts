@@ -3093,6 +3093,9 @@ export interface StatReport {
   headline: number | null;
   /** The lines the win rates take: 1 side by side, 2 Black's above White's; 0 left out. */
   headlineLines: number;
+  /** There are win rates to show but no room for them: the bar alone shows the split, so the
+   *  win-rate graph reads the current move instead. */
+  winratesLeftOut: boolean;
   /** The text drawn (each group of figures), in section coordinates. */
   boxes: { text: string; x: number; y: number; w: number; h: number }[];
 }
@@ -3107,7 +3110,7 @@ export interface StatReport {
  *  drawn as zero. `report.text` is Java's line of the same values. */
 export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): StatReport {
   const { w, h } = r;
-  const report: StatReport = { text: "", bar: null, change: null, moveNumber: false, note: false, noteLacks: null, headline: null, headlineLines: 0, boxes: [] };
+  const report: StatReport = { text: "", bar: null, change: null, moveNumber: false, note: false, noteLacks: null, headline: null, headlineLines: 0, winratesLeftOut: false, boxes: [] };
   if (w < 10 || h < 5) return report;
   const p = stagePalette();
   // The lead with komi keeps its label and signed figure; Black's lead on the board is worded by
@@ -3197,11 +3200,12 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
     head = fit(named, z.headline, z) ?? fit(bare, z.headline, z);
     if (!head) {
       const two = rows(note, 2);
-      const stacked = two.total <= h - 2 ? fit(named, two.headline, two) ?? shrunk(bare, two) : null;
+      const stacked = two.total <= h - 2 ? shrunk(bare, two) : null;
       const side = shrunk(bare, z);
       head = stacked && (!side || stacked.size > side.size) ? stacked : side;
     }
     z = head ? head.z : rows(note, 0);
+    report.winratesLeftOut = !head;
   }
   const { k, headline, label, body, barH, rowH1, gap1, rowH3, total, lines } = z;
   // Spare height goes to the two gaps around the bar as well as the edges, up to 6 px each.
