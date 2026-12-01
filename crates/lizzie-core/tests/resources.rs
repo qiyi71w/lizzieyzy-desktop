@@ -374,6 +374,76 @@ fn machine_probe_is_bounded_and_platform_paths_are_testable() {
     assert_eq!(f.logical_cpus, Some(12));
     assert_eq!(f.apple.unwrap().build.as_deref(), Some("24G90"));
 }
+#[test]
+fn non_nvidia_gpus_are_named_for_display_without_changing_the_recommendation() {
+    let c = catalog();
+    let windows_script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_VideoController | ForEach-Object { \"$($_.PNPDeviceID)`t$($_.Name)\" }";
+    let windows = |opencl: bool| {
+        let mut p = FixtureProbe::default();
+        p.env.insert("SystemRoot".into(), "C:\\Windows".into());
+        if opencl {
+            p.files.insert("C:\\Windows\\System32\\OpenCL.dll".into(), vec![1]);
+        }
+        p.outputs.insert(
+            format!("powershell.exe -NoProfile -NonInteractive -Command {windows_script}"),
+            success("ROOT\\DISPLAY\\0000\tMuMu Virtual Display Adapter\r\nPCI\\VEN_1002&DEV_13C0\\4&1\tAMD Radeon(TM) 610M\r\nSWD\\REMOTEDISPLAYENUM\\1\tMicrosoft Remote Display Adapter\r\nPCI\\VEN_8086&DEV_46A6\\3&2\tIntel(R) Iris(R) Xe Graphics\r\n"),
+        );
+        detect_machine(&p, "windows", "x86_64")
+    };
+    // Software display adapters are not graphics cards; OpenCL alone decides between OpenCL and CPU.
+    let f = windows(true);
+    assert_eq!(f.gpu_names, ["AMD Radeon(TM) 610M", "Intel(R) Iris(R) Xe Graphics"]);
+    assert_eq!(f.nvidia_status, NvidiaQueryStatus::Failed);
+    assert_eq!(recommended(&recommend(&f, &c)), Some("windows-opencl"));
+    assert_eq!(recommended(&recommend(&windows(false), &c)), Some("windows-cpu-avx2"));
+
+    // Linux: DRM cards named from pci.ids, the vendor alone for a device it does not list yet.
+    let mut p = FixtureProbe::default();
+    p.dirs.insert(
+        "/sys/class/drm".into(),
+        ["card1", "card0-Virtual-1", "renderD128", "version", "card0"]
+            .map(|n| PathBuf::from(format!("/sys/class/drm/{n}")))
+            .to_vec(),
+    );
+    for (card, vendor, device) in [("card0", "0x15ad", "0x0405"), ("card1", "0x1002", "0x7fff")] {
+        p.files.insert(format!("/sys/class/drm/{card}/device/vendor").into(), format!("{vendor}\n").into_bytes());
+        p.files.insert(format!("/sys/class/drm/{card}/device/device").into(), format!("{device}\n").into_bytes());
+    }
+    p.files.insert(
+        "/usr/share/misc/pci.ids".into(),
+        b"# pci.ids\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t7480  Navi 33 [Radeon RX 7600]\n15ad  VMware\n\t0405  SVGA II Adapter\n\t\t15ad 0405  SVGA II Adapter\n\t0710  SVGA Adapter\n1af4  Red Hat, Inc.\n\t0405  Not it\nC 03  Display controller\n".to_vec(),
+    );
+    p.outputs.insert(
+        "/sbin/ldconfig -p".into(),
+        success("libssl.so.3 (libc6,x86-64) => /lib/libssl.so.3\nlibcrypto.so.3 (libc6,x86-64) => /lib/libcrypto.so.3"),
+    );
+    let f = detect_machine(&p, "linux", "x86_64");
+    assert_eq!(f.gpu_names, ["VMware SVGA II Adapter", "Advanced Micro Devices, Inc. [AMD/ATI]"]);
+    assert_eq!(recommended(&recommend(&f, &c)), Some("linux-cpu-avx2"));
+    // An OpenCL loader and ICD (an AMD or Intel driver's) make it the OpenCL package.
+    p.outputs.insert(
+        "/sbin/ldconfig -p".into(),
+        success("libssl.so.3 (libc6,x86-64) => /lib/libssl.so.3\nlibcrypto.so.3 (libc6,x86-64) => /lib/libcrypto.so.3\nlibOpenCL.so.1 (libc6,x86-64) => /lib/libOpenCL.so.1"),
+    );
+    p.dirs.insert("/etc/OpenCL/vendors".into(), vec!["/etc/OpenCL/vendors/amdocl64.icd".into()]);
+    assert_eq!(recommended(&recommend(&detect_machine(&p, "linux", "x86_64"), &c)), Some("linux-opencl"));
+    // A found NVIDIA GPU keeps its own row: the same cards are not looked up.
+    p.outputs.insert("nvidia-smi --query-gpu=name,compute_cap,driver_version,memory.total --format=csv,noheader,nounits".into(), success("RTX 4070, 8.9, 580.88, 12282"));
+    assert!(detect_machine(&p, "linux", "x86_64").gpu_names.is_empty());
+
+    // Intel Mac: system_profiler's adapters; the recommendation stays the Intel Metal package.
+    let mut p = FixtureProbe::default();
+    for (key, value) in [("machdep.cpu.brand_string", "Intel(R) Core(TM) i7-8559U"), ("hw.machine", "x86_64"), ("sysctl.proc_translated", "0")] {
+        p.outputs.insert(format!("/usr/sbin/sysctl -n {key}"), success(value));
+    }
+    p.outputs.insert(
+        "/usr/sbin/system_profiler SPDisplaysDataType -json".into(),
+        success(r#"{"SPDisplaysDataType":[{"_name":"kHW_IntelIrisPlusGraphics655Item","sppci_model":"Intel Iris Plus Graphics 655"}]}"#),
+    );
+    let f = detect_machine(&p, "macos", "x86_64");
+    assert_eq!(f.gpu_names, ["Intel Iris Plus Graphics 655"]);
+    assert_eq!(recommended(&recommend(&f, &c)), Some("macos-amd64"));
+}
 
 /// A queued response: status, total length, body.
 type Response = (u16, Option<u64>, Vec<u8>);

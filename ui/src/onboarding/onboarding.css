@@ -129,6 +129,11 @@
 .ob-folder .ds-row-title {
   overflow-wrap: anywhere;
 }
+/* 显卡: one graphics card per line; a long name wraps in the row rather than run past the page. */
+.ob-gpu {
+  white-space: pre-line;
+  text-align: end;
+}
 
 /* Rows whose control is a whole line under the name: the picture tiles, two long choices. */
 .ob-wide {

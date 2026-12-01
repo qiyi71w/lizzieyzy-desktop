@@ -63,7 +63,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
     row(machine, product("setupOsArch"), m ? `${m.os} / ${m.arch}${m.rosetta ? " (Rosetta)" : ""}` : product("setupUnknown"));
     row(machine, product("setupCpu"), m ? `${m.cpuName ?? product("setupUnknown")}${m.logicalCpus ? ` · ${m.logicalCpus}` : ""}` : product("setupUnknown"));
     row(machine, product("setupMemory"), size(m?.totalMemoryBytes));
-    row(machine, product("setupGpu"), m?.nvidiaGpus.length ? m.nvidiaGpus.map((g) => `${g.name} · ${product("setupVram")}: ${g.memoryMib == null ? product("setupUnknown") : size(Number(g.memoryMib) * 1024 ** 2)} · ${product("setupDriver")}: ${g.driver ?? product("setupUnknown")}`).join("\n") : m?.apple ? `${m.apple.chip ?? product("setupUnknown")} · Metal · ${product("setupVram")}: ${product("setupUnknown")}` : product("setupUnknown"));
+    row(machine, product("setupGpu"), m?.nvidiaGpus.length ? m.nvidiaGpus.map((g) => `${g.name} · ${product("setupVram")}: ${g.memoryMib == null ? product("setupUnknown") : size(Number(g.memoryMib) * 1024 ** 2)} · ${product("setupDriver")}: ${g.driver ?? product("setupUnknown")}`).join("\n") : m?.gpuNames.length ? m.gpuNames.join("\n") : m?.apple ? `${m.apple.chip ?? product("setupUnknown")} · Metal · ${product("setupVram")}: ${product("setupUnknown")}` : product("setupUnknown"));
     element.append(machine);
     // The recommended package: its hardware, why, its state, and the way to its row.
     const recommended = r.recommendation?.packages.find((p) => p.recommended);
