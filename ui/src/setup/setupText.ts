@@ -368,7 +368,7 @@ export function javaFormat(text: string, ...args: string[]): string { let i = 0;
 /** Literal calls keep runtime projection keys in the Java string extraction set. */
 export function resourceText(key: string): string {
   const strings: Record<string, string> = {
-    "AutoSetup.packageInstalledChecked": product("pkgInstalledChecked"), "AutoSetup.packageInstalledCheckFailed": product("pkgInstalledCheckFailed"), "AutoSetup.inspectDone": product("pkgInspectDone"),
+    "AutoSetup.packageInstalledChecked": product("pkgInstalledChecked"), "AutoSetup.packageInUseInstalledChecked": product("pkgInUseInstalledChecked"), "AutoSetup.packageInstalledCheckFailed": product("pkgInstalledCheckFailed"), "AutoSetup.inspectDone": product("pkgInspectDone"),
     "AutoSetup.installNvidiaRuntimeDone": t("AutoSetup.installNvidiaRuntimeDone"), "AutoSetup.refresh": t("AutoSetup.refresh"), "AutoSetup.repairAnalysisConfig": t("AutoSetup.repairAnalysisConfig"),
     "AutoSetup.planStale": product("setupPlanStale"), "AutoSetup.taskStale": product("setupTaskStale"), "AutoSetup.setupInvalid": product("setupInvalid"), "AutoSetup.importPackageMismatch": product("setupImportMismatch"), "AutoSetup.downloadFailed": product("setupDownloadFailed"),
     "AutoSetup.setupTargetGone": product("setupTargetGone"), "AutoSetup.setupCommandFileMissing": product("setupCommandFileMissing"), "AutoSetup.setupCommandUnquotable": product("setupCommandUnquotable"), "AutoSetup.setupVersionUnknown": product("setupVersionUnknown"),

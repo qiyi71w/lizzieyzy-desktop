@@ -129,6 +129,15 @@ export function currentTarget(): ResourceEngineChoice | null {
   const installed = r.inventory.packages.find((p) => p.executable === s.executable);
   return { assetId: installed?.receipt.assetId ?? "local", executable: s.executable, config: s.config, backend: installed?.receipt.experimentalBackend ?? null, updateProfileId: null };
 }
+/** 使用此权重's last resort when nothing above can run a setup: the engine in use, a local KataGo
+ *  naming -model but no -config. Updating its profile changes only -model, so no config is needed;
+ *  without one a new profile cannot be generated, and the confirmation does not offer it. */
+export function weightOnlyTarget(): ResourceEngineChoice | null {
+  const r = resourceView(); if (!r) return null;
+  const s = r.currentSetup;
+  if (!s.executable || !r.setupTargets.some((p) => p.profileId === s.profileId)) return null;
+  return { assetId: "local", executable: s.executable, config: "", backend: null, updateProfileId: null };
+}
 
 /** The user chooses the weight and the profile to add or update before Rust captures the exact
  *  change. `scope` is what an update changes: 使用此权重 only the weights, 使用此配置… the engine. */
@@ -148,16 +157,24 @@ export async function planSetup(target: ResourceEngineChoice, scope: SetupScope,
   // Rust lists the profiles a setup may update: managed ones by ownership, and local KataGo
   // engines whose command names their weights.
   const profile = node("select"); profile.dataset.key = "setup.plan.profile";
-  const add = node("option", product("setupNewProfile")); add.value = ""; profile.append(add);
+  if (target.config) { const add = node("option", product("setupNewProfile")); add.value = ""; profile.append(add); }
   for (const p of r.setupTargets) {
     const option = node("option", product(p.kind === "Managed" ? "setupUpdateManagedNamed" : "setupUpdateLocalNamed", p.name)); option.value = p.profileId; profile.append(option);
   }
+  if (!target.config && r.currentSetup.profileId) profile.value = r.currentSetup.profileId;
   const weightLabel = node("label", product("setupPlanWeight")); weightLabel.append(weights);
   const profileLabel = node("label", product("setupTargetProfile")); profileLabel.append(profile);
   body.append(weightLabel, profileLabel);
   if (await ask(product("setupPlanTitle"), body, t("AutoSetup.autoSetup"), product("cancel"))) {
     await resourceCommand({ type: "PlanSetup", engine: { ...target, updateProfileId: profile.value || null }, weight: weights.value, scope });
   }
+}
+/** `text` appended to `host` with each hyphen run held to the character after it: a command line
+ *  breaks at its spaces, never inside -config; an argument too long for the line still breaks. */
+function commandText(host: HTMLElement, text: string): void {
+  let at = 0;
+  for (const m of text.matchAll(/-+\S/g)) { host.append(text.slice(at, m.index), node("span", m[0], "setup-command-joined")); at = m.index + m[0].length; }
+  host.append(text.slice(at));
 }
 /** A command line on the full width under its name; `other` marks the part that differs from it,
  *  widened to whole path parts and words. */
@@ -172,8 +189,9 @@ function commandRow(host: HTMLElement, label: string, command: string, key: stri
     let end = command.length - tail;
     while (start > 0 && !edge.test(command[start - 1])) start--;
     while (end < command.length && !edge.test(command[end])) end++;
-    value.append(command.slice(0, start), node("mark", command.slice(start, end)), command.slice(end));
-  } else value.textContent = command;
+    const mark = node("mark"); commandText(mark, command.slice(start, end));
+    commandText(value, command.slice(0, start)); value.append(mark); commandText(value, command.slice(end));
+  } else commandText(value, command);
   el.append(node("span", label), value); host.append(el);
 }
 async function confirmSetup(plan: ResourcePlanView): Promise<void> {

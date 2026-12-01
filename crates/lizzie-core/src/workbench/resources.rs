@@ -411,8 +411,10 @@ impl Workbench {
             .and_then(|done| done.validation.as_ref())
             .and_then(|(_, v)| v.diagnosis.clone());
         // A package install carries the check that followed it: installed either way, it says
-        // whether the engine started.
+        // whether the engine started. A package the engine in use runs is that engine already: a
+        // passed check does not point to 使用此配置….
         let installs_package = matches!(task.view.kind.as_str(), "download" | "import");
+        let program_in_use = self.setup_profile().and_then(|(p, _)| split_command(&p.command).into_iter().next());
         let (status, key, detail) = match result {
             Ok(done) => {
                 let terminal = done
@@ -427,6 +429,9 @@ impl Workbench {
                         r::ValidationStatus::StartFailed => ("failed", "AutoSetup.validationStartFailed"),
                     })
                     .map(|(status, key)| match (installs_package, status) {
+                        (true, "done") if done.validation.as_ref().map(|(exe, _)| exe) == program_in_use.as_ref() => {
+                            (status, "AutoSetup.packageInUseInstalledChecked")
+                        }
                         (true, "done") => (status, "AutoSetup.packageInstalledChecked"),
                         (true, _) => (status, "AutoSetup.packageInstalledCheckFailed"),
                         _ => (status, key),
@@ -748,15 +753,7 @@ impl Workbench {
         v.network = self.config.network.clone();
         v.startup_needs_repair = self.config.engine.startup != EngineStartup::Empty
             && !self.config.engine.engines.iter().any(|p| !p.command.trim().is_empty());
-        // A remote engine's files are on its SSH host (`inspectSavedEngine` skips `useJavaSSH`).
-        let foreground = self.engines.foreground().and_then(|i| self.engines.profile_of(i));
-        let p = foreground.or_else(|| {
-            self.config
-                .engine
-                .default_index()
-                .and_then(|i| self.config.engine.engines.get(i))
-        }).filter(|p| !p.is_remote());
-        if let Some(p) = p {
+        if let Some((p, foreground)) = self.setup_profile() {
             // Java `inspectSavedEngine`: aliases count; the first config and the last model win.
             let parts = crate::engine::tuning::split_option_values(&split_command(&p.command));
             let (mut weight, mut config) = (None, None);
@@ -794,7 +791,7 @@ impl Workbench {
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned()),
                 managed: r::is_managed(p),
-                discovery_source: if foreground.is_some() { "foreground" } else { "default" }.into(),
+                discovery_source: if foreground { "foreground" } else { "default" }.into(),
             };
         }
         v.model_presence = v
@@ -817,6 +814,19 @@ impl Workbench {
             .collect();
         v.verifications = self.resources.verified.clone();
         v
+    }
+    /// The profile 引擎设置 describes as the engine in use: the foreground engine's, else the default
+    /// one; and whether it is the foreground's. A remote engine's files are on its SSH host
+    /// (`inspectSavedEngine` skips `useJavaSSH`).
+    fn setup_profile(&self) -> Option<(&EngineProfile, bool)> {
+        let foreground = self.engines.foreground().and_then(|i| self.engines.profile_of(i));
+        foreground
+            .map(|p| (p, true))
+            .or_else(|| {
+                let default = self.config.engine.default_index().and_then(|i| self.config.engine.engines.get(i));
+                default.map(|p| (p, false))
+            })
+            .filter(|(p, _)| !p.is_remote())
     }
     /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
     /// recommendation cards' weights, each with its presence.

@@ -2573,7 +2573,8 @@ importing the matching LizzieYzy Next settings.
   lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
   click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
   recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
-  later resume).
+  later resume); a download that cannot reach its server says why (the network error, such as a
+  name that does not resolve or a refused connection).
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,
@@ -2589,7 +2590,9 @@ importing the matching LizzieYzy Next settings.
   catalog. A weight file (`.bin.gz`/`.txt.gz`) can be imported, and an existing KataGo can be
   chosen. Every downloaded or imported package is started right after installing for
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
-  inference probe); the window's foot reports the install with the check's result, and a package
+  inference probe); the window's foot reports the install with the check's result (a passed check
+  adds that 使用此配置… makes the package the engine, except for the package the engine in use
+  already runs), and a package
   that does not start stays installed with the failure on its row, which stays after other packages
   are checked. The version command has 8 s (20 s for NVIDIA packages). When it runs out of time,
   or fails without an answer that names a cause (an unrecognised exit or launch error; a wrong
@@ -2616,8 +2619,12 @@ importing the matching LizzieYzy Next settings.
   profile you wrote, replaces the program, `-model` and `-config` values, leaving every other
   argument as written (same quoting rules as 更换…). 使用此权重 is available for any weight on this
   computer whatever the engine in use is: the profile chosen in the dialog decides, by its own
-  KataGo version. The next step shows the name and the command
-  before and after, the changed part marked, and saves only after confirming; a value the command
+  KataGo version. When the engine in use names no `-config` and no installed package or chosen
+  KataGo can run a setup, 使用此权重 still opens the dialog with that engine's profile selected and
+  no 新增托管引擎配置 (a new profile needs a config). The next step shows the name and the command
+  before and after, the changed part marked, each line wrapping only at its spaces (an option such
+  as `-config` is never split after its hyphen; a path too long for the line still breaks), and
+  saves only after confirming; a value the command
   does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
   whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or a
   new profile (or 使用此配置…) with an engine not checked yet refuses the change with the reason and

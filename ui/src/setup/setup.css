@@ -590,7 +590,8 @@
   margin-top: 8px;
 }
 /* A command line takes the full width under its name (DESIGN.md Dialogs); the part a plan changes
-   is marked on both lines. */
+   is marked on both lines. It wraps at its spaces: a hyphen stays with what follows it (-config
+   never splits into "-" and "config"), and an argument longer than the line still breaks. */
 .setup-plan-command {
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
@@ -603,6 +604,9 @@
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   font-size: var(--ds-size-s);
   line-height: 1.5;
+}
+.setup-command-joined {
+  white-space: nowrap;
 }
 .setup-plan-command mark {
   border-radius: 2px;
