@@ -48,12 +48,20 @@ struct PageState {
     poller: Mutex<Option<(u64, u64)>>,
 }
 
+/// Linux: the window's bounds as each move or resize since the last [`settle`] left them, while
+/// the window still called itself normal.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct SeenBounds(Mutex<Vec<WindowPlacement>>);
+
 /// The inline `yike-page` plugin (build.rs `InlinedPlugin`) with its one command.
 pub fn plugin() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("yike-page")
         .invoke_handler(tauri::generate_handler![report])
         .setup(|app, _| {
             app.manage(PageState::default());
+            #[cfg(target_os = "linux")]
+            app.manage(SeenBounds::default());
             Ok(())
         })
         .build()
@@ -622,24 +630,48 @@ pub fn hides_on_close(label: &str) -> bool {
 /// The web window's placement is kept for its next opening (BF 468-473: `bowserX/Y/Width/
 /// Height`): its latest normal bounds and whether it is maximized; then the window hides.
 pub fn hide(window: &Window) {
-    track(window);
+    settle(window);
     let maximized = window.is_maximized().unwrap_or(false);
     window.app_handle().state::<State>().workbench.lock().unwrap().record_yike_browser(maximized);
     let _ = window.hide();
 }
 
 /// The window moved or was resized (its window events, on the main thread). On Linux the window
-/// manager's maximized state can follow the size change, so the bounds are read a moment later,
-/// once it has. The timer is the main thread's: set from an async command's thread, it left the
+/// manager's maximized state can follow the size change, so the bounds are settled a moment later,
+/// once it has; the bounds of this event are kept meanwhile, as the window can be maximized within
+/// that moment. The timer is the main thread's: set from an async command's thread, it left the
 /// window's later bar drags stopping short under X11.
 fn tracked(window: &Window) {
     #[cfg(not(target_os = "linux"))]
     track(window);
     #[cfg(target_os = "linux")]
     {
+        if window.is_visible().unwrap_or(false) && is_normal(window) {
+            if let Some(seen) = bounds(window) {
+                window.state::<SeenBounds>().0.lock().unwrap().push(seen);
+            }
+        }
         let window = window.clone();
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || track(&window));
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || settle(&window));
     }
+}
+
+/// Records the window's latest normal bounds. On Linux, a window that is no longer normal keeps
+/// the latest bounds seen since the last settling, except the bounds it now shows maximized: those
+/// are the maximize's own size change, seen before the window manager's maximized state.
+fn settle(window: &Window) {
+    #[cfg(target_os = "linux")]
+    {
+        let seen = std::mem::take(&mut *window.state::<SeenBounds>().0.lock().unwrap());
+        if !is_normal(window) {
+            let maximized = window.is_maximized().unwrap_or(false).then(|| bounds(window)).flatten();
+            if let Some(normal) = seen.into_iter().rev().find(|p| Some(*p) != maximized) {
+                window.app_handle().state::<State>().workbench.lock().unwrap().track_yike_browser(normal);
+            }
+            return;
+        }
+    }
+    track(window);
 }
 
 /// While shown and neither maximized nor minimized, the window's bounds (its outer position and
@@ -648,10 +680,15 @@ fn track(window: &Window) {
     if !window.is_visible().unwrap_or(false) || !is_normal(window) {
         return;
     }
-    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
-        let normal = WindowPlacement { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false };
+    if let Some(normal) = bounds(window) {
         window.app_handle().state::<State>().workbench.lock().unwrap().track_yike_browser(normal);
     }
+}
+
+/// The window's outer position and content size.
+fn bounds(window: &Window) -> Option<WindowPlacement> {
+    let (pos, size) = (window.outer_position().ok()?, window.inner_size().ok()?);
+    Some(WindowPlacement { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized: false })
 }
 
 /// Neither maximized nor minimized. Windows reads the window's own state: tao reports a maximize
