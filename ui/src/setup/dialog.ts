@@ -135,7 +135,7 @@ export function currentTarget(): ResourceEngineChoice | null {
 export function weightOnlyTarget(): ResourceEngineChoice | null {
   const r = resourceView(); if (!r) return null;
   const s = r.currentSetup;
-  if (!s.executable || !r.setupTargets.some((p) => p.profileId === s.profileId)) return null;
+  if (!s.executable || !s.weight || !r.setupTargets.some((p) => p.profileId === s.profileId)) return null;
   return { assetId: "local", executable: s.executable, config: "", backend: null, updateProfileId: null };
 }
 
