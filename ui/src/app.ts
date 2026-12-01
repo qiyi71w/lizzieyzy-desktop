@@ -4,12 +4,23 @@
 import { dispatch, nativeDialog } from "./contract/client";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
-import { product, t } from "./i18n";
+import { product, registerProduct, t } from "./i18n";
 import { tuningText } from "./engine/tuningText";
 import { contributionText } from "./contribution/text";
 import { errorText } from "./errorText";
 import { players, type PlayerWords } from "./workbench/wording";
 import "./ogskifu/text";
+
+/** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
+ *  says failedToOpenFile for this as for any failure. */
+registerProduct({
+  ZhCn: { fileNotFound: "找不到文件：\n{0}" },
+  ZhTw: { fileNotFound: "找不到檔案：\n{0}" },
+  EnUs: { fileNotFound: "File not found:\n{0}" },
+  JaJp: { fileNotFound: "ファイルが見つかりません：\n{0}" },
+  KoKr: { fileNotFound: "파일을 찾을 수 없습니다:\n{0}" },
+  ThTh: { fileNotFound: "ไม่พบไฟล์:\n{0}" },
+});
 
 export const APP_TITLE = "LizzieYzy Tauri";
 
@@ -73,6 +84,9 @@ export function apply(view: WorkbenchView): void {
     // failKifuLoad); OGS refusing requests for now has its own message.
     else if (outcome.message_key === "OgsKifuImport.failed") message(t("Message.title"), t("OgsKifuImport.failed"), "error");
     else if (outcome.message_key === "ogsRecordRateLimited") message(t("Message.title"), product("ogsRecordRateLimited"), "error");
+    // A file that is not there (moved, deleted, its drive not connected): its path, not the
+    // general failure.
+    else if (outcome.message_key === "fileNotFound") message(t("Message.title"), product("fileNotFound", outcome.detail), "error");
     else message(t("Message.title"), t("LizzieFrame.prompt.failedToOpenFile"), "error");
   }
   // SgfSaveCoordinator.showFailure: Utils.showMsg(saveFileFailed); a success shows nothing.

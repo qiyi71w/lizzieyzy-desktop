@@ -21,8 +21,11 @@ use crate::record::{GameRecord, NodeId, NodeKind, PlayRules, Point, Position, Re
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadError {
-    /// The file could not be read.
+    /// The file could not be read for a reason other than its absence.
     Io(String),
+    /// The file is not there: it, a folder on its path, or its drive or share does not exist
+    /// (`io::ErrorKind::NotFound`).
+    NotFound(String),
     /// The file was read but holds no usable record.
     Invalid(String),
 }
@@ -30,7 +33,7 @@ pub enum ReadError {
 impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ReadError::Io(m) => write!(f, "read failed: {m}"),
+            ReadError::Io(m) | ReadError::NotFound(m) => write!(f, "read failed: {m}"),
             ReadError::Invalid(m) => write!(f, "invalid record: {m}"),
         }
     }
@@ -106,7 +109,10 @@ pub fn parse(format: RecordFormat, text: &str, no_capture: bool) -> Result<GameR
 
 /// Reads a record file from disk into a candidate record (see [`parse`]).
 pub fn read_file(path: &std::path::Path, no_capture: bool) -> Result<(RecordFormat, GameRecord), ReadError> {
-    let bytes = std::fs::read(path).map_err(|e| ReadError::Io(e.to_string()))?;
+    let bytes = std::fs::read(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ReadError::NotFound(e.to_string()),
+        _ => ReadError::Io(e.to_string()),
+    })?;
     let format = format_for_path(&path.to_string_lossy());
     let record = parse(format, &decode(&bytes), no_capture)?;
     Ok((format, record))

@@ -9,7 +9,8 @@ use lizzie_core::formats::{sgf, ReadError};
 use lizzie_core::record::{BoardSize, GameRecord, NodeId, Point, Stone, ROOT};
 use lizzie_core::settings::{FramePlacement, Language, Onboarding, Storage, WindowPlacement};
 use lizzie_core::workbench::{
-    OpenOrigin, PasteDecision, Workbench, FAILED_TO_OPEN_FILE, KIFU_LOAD_FAILED, WINDOW_STATE_RESET_FAILED,
+    OpenOrigin, PasteDecision, Workbench, FAILED_TO_OPEN_FILE, FILE_NOT_FOUND, KIFU_LOAD_FAILED,
+    WINDOW_STATE_RESET_FAILED,
 };
 
 #[cfg(unix)]
@@ -196,6 +197,39 @@ fn a_failed_open_keeps_the_current_document_and_position() {
     assert_eq!(wb.config().recent_files, vec!["/a.sgf".to_string()]);
     // The outcome is reported once.
     assert!(wb.view(false).open_outcome.is_none());
+}
+
+#[test]
+fn a_missing_file_is_reported_with_its_path_and_stays_in_the_recent_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(NoEngines), Vec::new());
+    let gone = dir.path().join("moved away").join("game.sgf");
+    let gone = gone.to_string_lossy().into_owned();
+    let t = wb.begin_open(file_origin(&gone, OpenSource::Chooser));
+    wb.complete_open(t, read_ok(TREE));
+    let doc = wb.document().id;
+
+    let failure = |wb: &mut Workbench, path: &str| {
+        let t = wb.begin_open(file_origin(path, OpenSource::Recent));
+        assert!(wb.complete_open(t, lizzie_core::formats::read_file(std::path::Path::new(path), false)));
+        match wb.view(false).open_outcome {
+            Some(OpenOutcome::Failed { message_key, detail, .. }) => (message_key, detail),
+            other => panic!("expected a failed open, got {other:?}"),
+        }
+    };
+    assert_eq!(failure(&mut wb, &gone), (FILE_NOT_FOUND.to_string(), gone.clone()));
+    assert_eq!(wb.document().id, doc);
+    assert_eq!(wb.config().recent_files, vec![gone.clone()]);
+
+    // A relative path (a command line argument) is shown in full, from the working directory.
+    let relative = "no such folder/game.sgf";
+    let full = std::env::current_dir().unwrap().join(relative).to_string_lossy().into_owned();
+    assert_eq!(failure(&mut wb, relative), (FILE_NOT_FOUND.to_string(), full));
+    assert_eq!(wb.config().recent_files, vec![gone]);
+
+    // A path that is there but cannot be read as a file keeps the general message.
+    let folder = dir.path().to_string_lossy().into_owned();
+    assert_eq!(failure(&mut wb, &folder).0, FAILED_TO_OPEN_FILE);
 }
 
 #[test]

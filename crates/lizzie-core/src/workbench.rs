@@ -92,6 +92,10 @@ pub const DEFAULT_KOMI: f64 = 7.5;
 
 /// Java `LizzieFrame.prompt.failedToOpenFile`: file opens of either format.
 pub const FAILED_TO_OPEN_FILE: &str = "LizzieFrame.prompt.failedToOpenFile";
+/// A file open whose file is not there; the failure's detail is its full path (a relative one,
+/// as a command line may give, made absolute). Java reports this as [`FAILED_TO_OPEN_FILE`] like
+/// any other failure; naming the missing file tells the user why.
+pub const FILE_NOT_FOUND: &str = "fileNotFound";
 /// Java `KifuLoad.failed`: clipboard loads.
 pub const KIFU_LOAD_FAILED: &str = "KifuLoad.failed";
 /// Java `LizzieFrame.saveFileFailed`: any failed save.
@@ -684,21 +688,27 @@ impl Workbench {
     }
 
     /// Hands back a finished read. Returns `false` (and changes nothing) for a superseded ticket.
-    /// A failure keeps the current document and publishes the Java failure message.
+    /// A failure keeps the current document and publishes the failure message.
     pub fn complete_open(&mut self, ticket: u64, result: Result<(RecordFormat, GameRecord), ReadError>) -> bool {
         let Some(pending) = self.pending.take_if(|p| p.ticket == ticket) else {
             return false;
         };
         match result {
             Err(e) => {
-                let message_key = match pending.origin {
-                    OpenOrigin::File { .. } | OpenOrigin::Recovery { .. } => FAILED_TO_OPEN_FILE,
-                    OpenOrigin::Clipboard | OpenOrigin::Downloaded(_) | OpenOrigin::Online { .. } => KIFU_LOAD_FAILED,
+                let (message_key, detail) = match (&pending.origin, &e) {
+                    (OpenOrigin::File { path, .. }, ReadError::NotFound(_)) => {
+                        let full = std::path::absolute(path).map_or_else(|_| path.clone(), |p| p.to_string_lossy().into_owned());
+                        (FILE_NOT_FOUND, full)
+                    }
+                    (OpenOrigin::File { .. } | OpenOrigin::Recovery { .. }, _) => (FAILED_TO_OPEN_FILE, e.to_string()),
+                    (OpenOrigin::Clipboard | OpenOrigin::Downloaded(_) | OpenOrigin::Online { .. }, _) => {
+                        (KIFU_LOAD_FAILED, e.to_string())
+                    }
                 };
                 self.outcome = Some(OpenOutcome::Failed {
                     ticket,
                     message_key: message_key.to_string(),
-                    detail: e.to_string(),
+                    detail,
                 });
                 self.online_open_failed(ticket);
             }
