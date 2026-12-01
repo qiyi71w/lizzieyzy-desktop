@@ -2580,7 +2580,10 @@ importing the matching LizzieYzy Next settings.
   The 快速启动 switch and program list migrate too; a list whose commands carry credentials
   comes over only after ticking its own box, and importing never starts a program.
   Once this client has its own settings, every setting the import would change is
-  listed and replaced only after confirming. Importing writes this client's `config.json` and
+  listed and replaced only after confirming. Before that (the first-use guide), only workbench
+  state already chosen here needs confirming: a remembered folder, a panel arrangement, or panel
+  sizes, 自动落子, toolbar, layout slots, independent boards and engine-match settings changed from
+  their defaults. Importing writes this client's `config.json` and
   `persist.json` together (a failed write leaves both unchanged; an existing settings file that
   cannot be read is not replaced), restarts the engines with the imported choice, and shows the
   report; the language applies after a restart. Java's files are never written, so both programs
