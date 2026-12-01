@@ -1930,7 +1930,8 @@ function uiReport() {
     /** The 规则面板 while it is open (engine/rules.ts rulesPanelReport). */
     rulesPanel: rulesPanelReport(),
     graphPointCount: graphReport?.pointCount ?? 0,
-    graph: graphReport,
+    /** What the graph drew, with its canvas's client box (`client`). */
+    graph: graphReport && { ...graphReport, client: clientBox("graph") },
     statusLines: statusView().lines,
     /** The status lines as drawn (cut with "..." where they did not fit) and their client box. */
     statusDrawn: statusReport && { ...statusReport, box: clientBox("status") },
