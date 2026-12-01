@@ -80,18 +80,39 @@ pub fn classify_version(result: std::io::Result<ProbeOutput>, active: bool) -> E
     }
 }
 /// No process is launched for an already active engine. NVIDIA packages get Java's 20s budget.
+///
+/// A run classified [`ValidationStatus::StartFailed`] (no answer that names a cause, such as an
+/// unrecognised exit or a launch error) or [`ValidationStatus::TimedOut`] is followed, after
+/// Java's 250 ms pause, by one more run whose answer stands; a recognised wrong architecture or
+/// missing dependency is not repeated. Java (`validateEngineWithActiveSession`) repeats only
+/// START_FAILED; a timeout is repeated too because a newly installed KataGo's first run can
+/// spend 6–8 s in the system's first-launch check (macOS), which is not repeated for the second
+/// run. A cancelled check is not repeated, and a check cancelled before its second run keeps
+/// the first run's answer.
 pub fn verify_engine(probe: &dyn Probe, executable: &Path, nvidia_package: bool, active: bool) -> EngineValidation {
     if active {
         return classify_version(Ok(ProbeOutput::default()), true);
     }
-    classify_version(
+    let run = || {
         probe.run(
             &executable.to_string_lossy(),
             &["version".into()],
             Duration::from_secs(if nvidia_package { 20 } else { 8 }),
-        ),
-        false,
-    )
+        )
+    };
+    let cancelled = |r: &std::io::Result<ProbeOutput>| matches!(r, Err(e) if e.kind() == std::io::ErrorKind::Interrupted);
+    let first = run();
+    let first_cancelled = cancelled(&first);
+    let validation = classify_version(first, false);
+    if first_cancelled || !matches!(validation.status, ValidationStatus::StartFailed | ValidationStatus::TimedOut) {
+        return validation;
+    }
+    std::thread::sleep(Duration::from_millis(250));
+    let second = run();
+    if cancelled(&second) {
+        return validation;
+    }
+    classify_version(second, false)
 }
 pub fn cuda_probe_args(config: &Path, model: &Path) -> Vec<String> {
     vec![

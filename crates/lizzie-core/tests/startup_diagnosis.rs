@@ -225,6 +225,36 @@ fn the_explanation_needs_the_explicit_loader_error_206_of_a_dll_load_failure() {
     }
 }
 
+/// KataGo's ONNX backend asking a System32 ONNX Runtime for a newer API (Windows, observed).
+const OLD_ORT: [&str; 3] = [
+    "KataGo v1.18.1",
+    "Using TrompTaylor rules initially, unless GTP/GUI overrides this",
+    "The requested API version [24] is not available, only API versions [1, 17] are supported in this build. Current ORT Version is: 1.17.1",
+];
+
+#[test]
+fn an_onnx_runtime_older_than_the_engine_needs_is_explained_with_its_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    start(&mut wb, Path::new("/opt/katago"));
+    let id = world.last();
+    for line in OLD_ORT {
+        wb.engine_input(id, EngineInput::Stderr(line.into()));
+    }
+    wb.engine_input(id, EngineInput::Exited(Some(-1073741819)));
+    let f = failure(&mut wb);
+    assert!(f.during_startup);
+    assert_eq!(f.diagnosis, Some(StartupDiagnosis::OldOnnxRuntime { loaded: "1.17.1".into() }));
+    assert_eq!(f.output, OLD_ORT.map(String::from).to_vec());
+
+    // The message split over two lines is the same error.
+    let split = ["The requested API version [23] is not available, only API versions [1, 17] are supported in this build.", "Current ORT Version is: 1.17.1"];
+    assert_eq!(diagnose_output(&split), Some(StartupDiagnosis::OldOnnxRuntime { loaded: "1.17.1".into() }));
+    // Other ONNX backend failures are not this one.
+    assert_eq!(diagnose_output(&["ONNX backend: onnxProvider is not set in the config."]), None);
+}
+
 #[test]
 fn a_packaged_engine_is_refused_on_a_mac_older_than_its_minimum() {
     let dir = tempfile::tempdir().unwrap();

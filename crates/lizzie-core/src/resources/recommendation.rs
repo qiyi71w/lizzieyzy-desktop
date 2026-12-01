@@ -26,6 +26,8 @@ pub enum RecommendationReason {
     ExperimentalManualOnly,
     DependenciesMissing,
 }
+/// A dependency recommendation lists as missing: one machine detection reports absent or could not
+/// read (the Linux loader cache), or a separately downloaded NVIDIA or TensorRT runtime.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
 pub enum MissingDependency {
@@ -36,11 +38,17 @@ pub enum MissingDependency {
     WindowsNvidiaRuntime,
     TensorRtRuntime,
     OpenclIcd,
+    CpuFeature(String),
+    AppImageFuse,
+}
+/// What an experimental package needs that machine detection does not check: stated as needed,
+/// never as missing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+pub enum UncheckedRequirement {
     DirectX12,
     OpenVinoDevice,
     RocmFamily(String),
-    CpuFeature(String),
-    AppImageFuse,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +60,7 @@ pub struct PackageOption {
     pub recommended: bool,
     pub reasons: Vec<RecommendationReason>,
     pub missing_dependencies: Vec<MissingDependency>,
+    pub unchecked_requirements: Vec<UncheckedRequirement>,
     pub download_size: u64,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -82,6 +91,7 @@ pub fn recommend(facts: &MachineFacts, catalog: &Catalog) -> Recommendation {
                 recommended: false,
                 reasons: Vec::new(),
                 missing_dependencies: Vec::new(),
+                unchecked_requirements: Vec::new(),
                 download_size: asset.size_bytes,
             };
             match asset.backend.as_str() {
@@ -162,11 +172,11 @@ pub fn recommend(facts: &MachineFacts, catalog: &Catalog) -> Recommendation {
                 } else {
                     RecommendationReason::NativeMetal
                 }),
-                "directml" => option.missing_dependencies.push(MissingDependency::DirectX12),
-                "openvino" => option.missing_dependencies.push(MissingDependency::OpenVinoDevice),
+                "directml" => option.unchecked_requirements.push(UncheckedRequirement::DirectX12),
+                "openvino" => option.unchecked_requirements.push(UncheckedRequirement::OpenVinoDevice),
                 "rocm" => option
-                    .missing_dependencies
-                    .push(MissingDependency::RocmFamily(asset.gpu_family.clone())),
+                    .unchecked_requirements
+                    .push(UncheckedRequirement::RocmFamily(asset.gpu_family.clone())),
                 _ => option.eligible = false,
             }
             if facts.os == "linux" {

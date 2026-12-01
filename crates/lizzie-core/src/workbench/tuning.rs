@@ -87,13 +87,13 @@ fn error(key: &str) -> ApiError {
 }
 /// A refused start's explanation as display text in `language` (the Java text the interface shows
 /// for it), for a command error, which carries text only. Starts are refused for the system alone;
-/// a path error is read from a started engine's output and never refuses one.
+/// output diagnoses are read from a started engine and never refuse one.
 fn refusal_text(language: crate::settings::Language, refusal: &StartupDiagnosis) -> String {
     match refusal {
         StartupDiagnosis::MacOsTooOld { minimum, actual } => java_text(language, "KataGoSetup.macos.minimumVersion")
             .replace("{0}", minimum)
             .replace("{1}", actual),
-        StartupDiagnosis::PathTooLong => refusal.to_string(),
+        StartupDiagnosis::PathTooLong | StartupDiagnosis::OldOnnxRuntime { .. } => refusal.to_string(),
     }
 }
 impl Workbench {

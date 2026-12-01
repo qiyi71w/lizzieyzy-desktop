@@ -182,6 +182,29 @@ fn fallback_linux_dependencies_and_unknown_vram_are_explicit() {
     assert_eq!(recommended(&recommend(&f, &c)), Some("linux-nvidia-cu128"));
 }
 #[test]
+fn experimental_backends_state_their_requirements_without_reporting_them_missing() {
+    let c = catalog();
+    let mut f = facts("windows", Some("NVIDIA GeForce RTX 5070 Ti"), "580.88");
+    f.opencl_icd = Some(false);
+    let r = recommend(&f, &c);
+    let option = |id: &str| r.packages.iter().find(|p| p.asset_id == id).unwrap();
+    let directml = option("windows-directml");
+    assert_eq!(directml.unchecked_requirements, vec![UncheckedRequirement::DirectX12]);
+    assert!(directml.missing_dependencies.is_empty());
+    assert!(directml.eligible);
+    assert_eq!(option("windows-openvino").unchecked_requirements, vec![UncheckedRequirement::OpenVinoDevice]);
+    for p in r.packages.iter().filter(|p| c.assets[&p.asset_id].backend == "rocm") {
+        assert_eq!(
+            p.unchecked_requirements,
+            vec![UncheckedRequirement::RocmFamily(c.assets[&p.asset_id].gpu_family.clone())]
+        );
+        assert!(p.missing_dependencies.is_empty(), "{}", p.asset_id);
+    }
+    // A dependency detection found absent is still reported missing.
+    assert_eq!(option("windows-opencl").missing_dependencies, vec![MissingDependency::OpenclIcd]);
+    assert!(option("windows-opencl").unchecked_requirements.is_empty());
+}
+#[test]
 fn mac_arch_rosetta_and_model_default() {
     let c = catalog();
     for (arch, rosetta, expected) in [
@@ -792,6 +815,76 @@ fn verification_classifies_java_markers_and_uses_exact_probe_arguments() {
     );
     assert!(!result.passed);
     assert_eq!(p.calls.borrow().last().unwrap().2, Duration::from_secs(300));
+}
+/// Answers each `run` with the next scripted result, recording the budget it was given.
+struct ScriptedProbe {
+    replies: RefCell<VecDeque<io::Result<ProbeOutput>>>,
+    calls: RefCell<Vec<Duration>>,
+}
+impl ScriptedProbe {
+    fn new(replies: Vec<io::Result<ProbeOutput>>) -> Self {
+        Self {
+            replies: RefCell::new(replies.into()),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+}
+impl Probe for ScriptedProbe {
+    fn run(&self, _: &str, _: &[String], timeout: Duration) -> io::Result<ProbeOutput> {
+        self.calls.borrow_mut().push(timeout);
+        self.replies.borrow_mut().pop_front().expect("unexpected run")
+    }
+    fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn env_var(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+fn timed_out() -> io::Result<ProbeOutput> {
+    Ok(ProbeOutput {
+        timed_out: true,
+        ..Default::default()
+    })
+}
+/// A newly installed KataGo can spend its first run in the system's first-launch check (about
+/// 6–8 s on macOS) or fail to start once; the check answers from a second run, as Java's
+/// `validateEngineWithActiveSession` does for a start failure.
+#[test]
+fn a_version_check_that_times_out_or_fails_to_start_is_answered_by_one_more_run() {
+    let banner = || Ok(success("KataGo v1.18.2\nUsing Metal backend"));
+    let p = ScriptedProbe::new(vec![timed_out(), banner()]);
+    let v = verify_engine(&p, Path::new("katago"), false, false);
+    assert_eq!((v.status, v.version.as_deref()), (ValidationStatus::Valid, Some("1.18.2")));
+    assert_eq!(*p.calls.borrow(), [Duration::from_secs(8); 2]);
+
+    let p = ScriptedProbe::new(vec![Err(io::ErrorKind::PermissionDenied.into()), banner()]);
+    assert_eq!(verify_engine(&p, Path::new("katago"), true, false).status, ValidationStatus::Valid);
+    assert_eq!(*p.calls.borrow(), [Duration::from_secs(20); 2]);
+
+    // Only one more run: an engine that never answers is reported after the second.
+    let p = ScriptedProbe::new(vec![timed_out(), timed_out()]);
+    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).status, ValidationStatus::TimedOut);
+    assert_eq!(p.calls.borrow().len(), 2);
+
+    // A check stopped before the second run keeps the first run's answer.
+    let p = ScriptedProbe::new(vec![timed_out(), Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"))]);
+    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).status, ValidationStatus::TimedOut);
+
+    // Answers that another run would not change, and a cancelled check, are not repeated.
+    let missing = ProbeOutput {
+        exit_code: Some(1),
+        stderr: "error while loading shared libraries: libzip.so.5".into(),
+        ..Default::default()
+    };
+    for reply in [banner(), Ok(missing), Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"))] {
+        let p = ScriptedProbe::new(vec![reply]);
+        verify_engine(&p, Path::new("katago"), false, false);
+        assert_eq!(p.calls.borrow().len(), 1);
+    }
 }
 #[test]
 fn managed_setup_plan_roundtrips_paths_and_updates_only_setup_targets() {

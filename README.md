@@ -2400,7 +2400,7 @@ importing the matching LizzieYzy Next settings.
   that are still starting; once an engine is ready its traffic appears only while the console is
   shown. A failing
   engine shows Java's failure dialog with its output, copy and diagnostics export; engines that
-  fail together (a startup engine and a preloaded one, say) each get their own. Two causes of a
+  fail together (a startup engine and a preloaded one, say) each get their own. Three causes of a
   failed start get their own explanation in that dialog, in all six languages:
   - Windows error 206 while loading a DLL (a start-up output line such as `Could not load library
     cudnn64_9.dll. Error code 206`): the path is too long; move the engine's whole folder, DLLs
@@ -2417,6 +2417,17 @@ importing the matching LizzieYzy Next settings.
     analysis process that had answered a query, or a 跑谱贡献 launch that had started a game,
     gets the ordinary failure message without it. 整盘精析's own analysis session reports only its
     general error, without these explanations, as in Java.
+  - An ONNX Runtime older than the engine needs (a start-up output line such as `The requested API
+    version [24] is not available, only API versions [1, 17] are supported in this build. Current
+    ORT Version is: 1.17.1`, from KataGo's ONNX builds such as DirectML and OpenVINO). The output
+    names only the version that was loaded, and the explanation gives that version, then the
+    Windows cause observed with the DirectML package, worded as a possibility: a process started
+    with the "prefer system images" mitigation, which child processes inherit and the app cannot
+    turn off for the engine, makes KataGo load the older `onnxruntime.dll` in
+    `C:\Windows\System32` instead of its own (the same package started without it runs). That
+    happens when the app is opened by a program whose processes carry the mitigation, so it
+    suggests closing the app and opening it again from the Start menu or File Explorer. It comes
+    with the same failures as the error 206 explanation.
   - A downloaded macOS engine on a macOS older than the one it was built for: the start is
     refused before the engine runs, with the required and the running version and what to do
     (upgrade macOS, use 远程算力, or choose a local engine made for this system). See
@@ -2549,7 +2560,12 @@ importing the matching LizzieYzy Next settings.
   each named by the hardware it is for (for example "CPU (processors with AVX2)", "ROCm gfx110X
   (AMD RX 7000 series)", "DirectML (any DirectX 12 GPU)"), with its package id, KataGo version and
   size beneath; 详情 shows its source, license, runtime needs, capability, the recommendation's
-  reasons and, once installed, where it is and the result of its own last start-up check. A row's state is
+  reasons and, once installed, where it is and the result of its own last start-up check. Both
+  总览 and 详情 list under 缺少依赖 what detection reports absent or could not read (an NVIDIA GPU or
+  driver, the OpenCL driver, AVX2+FMA, Linux libraries or an unreadable library cache, FUSE) and the
+  NVIDIA runtimes Windows downloads separately; what an experimental package needs that detection
+  does not check (a DirectX 12 GPU, a matching Intel GPU or NPU, the AMD GPU family) is a separate
+  需要 row. A row's state is
   正在使用, 已安装 or 正在下载, and its one action follows from it: 下载 when it is not installed,
   使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
   OpenVINO row chooses between running on the Intel GPU or NPU. The window's foot shows the running
@@ -2575,7 +2591,17 @@ importing the matching LizzieYzy Next settings.
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
   inference probe); the window's foot reports the install with the check's result, and a package
   that does not start stays installed with the failure on its row, which stays after other packages
-  are checked. Reinstalling the package the running engine uses starts the newly installed files
+  are checked. The version command has 8 s (20 s for NVIDIA packages). When it runs out of time,
+  or fails without an answer that names a cause (an unrecognised exit or launch error; a wrong
+  architecture or missing library is reported at once), it is run once more after a quarter
+  second and that answer stands, because a newly installed KataGo's first run can take 6–8 s in
+  macOS's first-launch check, which the second run does not repeat (Java repeats only the start
+  failure). Stopping the check before the second run starts keeps the first run's answer and
+  starts no second run. Like Java's check, a pass means the version command succeeded (with the
+  CUDA probe where it applies), so it reads 版本检查通过 (version check passed); a backend failure
+  those commands do not exercise, such as a GPU runtime that fails to load, first shows when the engine
+  starts, in its loading card and failure dialog. Reinstalling the
+  package the running engine uses starts the newly installed files
   for the check (the running engine is not switched). There is no separate 验证
   button. "使用此配置…" checks an installed package first when it has not been checked since it was
   installed. It and 使用此权重 (权重管理) open 确认引擎配置, where 应用设置 is the main button
