@@ -1,6 +1,6 @@
 //! Explanations for an engine that cannot start: Windows loader error 206 in its output (Java
-//! `EngineOutputDiagnostic`) and a packaged engine built for a newer macOS than the running one
-//! (Java `MacOsEngineCompatibility`).
+//! `EngineOutputDiagnostic`), an ONNX Runtime older than the one KataGo was built against, and a
+//! packaged engine built for a newer macOS than the running one (Java `MacOsEngineCompatibility`).
 use crate::resources::{Catalog, Probe, ResourceReceipt};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -15,6 +15,9 @@ use ts_rs::TS;
 pub enum StartupDiagnosis {
     /// Windows reported error 206 loading a DLL: a file name or path is too long.
     PathTooLong,
+    /// KataGo loaded ONNX Runtime `loaded`, older than the API it was built for: Windows chose a
+    /// same-named DLL outside the package, such as the one in System32.
+    OldOnnxRuntime { loaded: String },
     /// The packaged engine needs macOS `minimum` or later; this Mac runs `actual`.
     MacOsTooOld { minimum: String, actual: String },
 }
@@ -26,6 +29,10 @@ impl fmt::Display for StartupDiagnosis {
             StartupDiagnosis::PathTooLong => {
                 f.write_str("Windows reported a file name or path that is too long (error 206)")
             }
+            StartupDiagnosis::OldOnnxRuntime { loaded } => write!(
+                f,
+                "KataGo loaded ONNX Runtime {loaded}, older than the one it needs (a same-named DLL outside its package)"
+            ),
             StartupDiagnosis::MacOsTooOld { minimum, actual } => write!(
                 f,
                 "This bundled KataGo requires macOS {minimum} or later; this Mac uses {actual}"
@@ -185,12 +192,22 @@ static SUCCESS_WORDS: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
 });
 static WINDOWS_PATH_LENGTH_ERROR: LazyLock<fancy_regex::Regex> =
     LazyLock::new(|| fancy_regex::Regex::new(r"\berror\s+code\s*[:=]?\s*206\b").expect("error 206 pattern"));
+/// ONNX Runtime's refusal of the API version KataGo asks for, naming the version it is.
+static OLD_ONNX_RUNTIME: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
+    fancy_regex::Regex::new(r"(?is)\brequested API version \[\d+\] is not available\b.*?\bCurrent ORT Version is:?\s*(\d+(?:\.\d+)*)")
+        .expect("onnx runtime version pattern")
+});
 
-/// `EngineOutputDiagnostic.parse` reduced to its path error: some `;`-separated clause of the
-/// engine's output names a DLL whose loading failed with Windows error code 206. A clause that
-/// reports success, negates the failure, or that an earlier rule (a missing DLL, an entry point,
-/// a bad image or a failed initialisation) claims is not this error.
+/// Why a start-up attempt failed, read from the engine's output: an ONNX Runtime too old for the
+/// engine, or (`EngineOutputDiagnostic.parse` reduced to its path error) some `;`-separated clause
+/// naming a DLL whose loading failed with Windows error code 206. A clause that reports success,
+/// negates the failure, or that an earlier rule (a missing DLL, an entry point, a bad image or a
+/// failed initialisation) claims is not this error.
 pub fn diagnose_output<S: AsRef<str>>(lines: &[S]) -> Option<StartupDiagnosis> {
+    let output = lines.iter().map(AsRef::as_ref).collect::<Vec<_>>().join("\n");
+    if let Ok(Some(found)) = OLD_ONNX_RUNTIME.captures(&output) {
+        return Some(StartupDiagnosis::OldOnnxRuntime { loaded: found[1].to_string() });
+    }
     let path_error = |clause: &str| {
         if !clause.to_lowercase().contains(".dll")
             || SUCCESS_WORDS.is_match(clause).unwrap_or(false)

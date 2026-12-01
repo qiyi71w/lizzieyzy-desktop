@@ -2400,7 +2400,7 @@ importing the matching LizzieYzy Next settings.
   that are still starting; once an engine is ready its traffic appears only while the console is
   shown. A failing
   engine shows Java's failure dialog with its output, copy and diagnostics export; engines that
-  fail together (a startup engine and a preloaded one, say) each get their own. Two causes of a
+  fail together (a startup engine and a preloaded one, say) each get their own. Three causes of a
   failed start get their own explanation in that dialog, in all six languages:
   - Windows error 206 while loading a DLL (a start-up output line such as `Could not load library
     cudnn64_9.dll. Error code 206`): the path is too long; move the engine's whole folder, DLLs
@@ -2417,6 +2417,15 @@ importing the matching LizzieYzy Next settings.
     analysis process that had answered a query, or a 跑谱贡献 launch that had started a game,
     gets the ordinary failure message without it. 整盘精析's own analysis session reports only its
     general error, without these explanations, as in Java.
+  - An ONNX Runtime older than the engine needs (a start-up output line such as `The requested API
+    version [24] is not available, only API versions [1, 17] are supported in this build. Current
+    ORT Version is: 1.17.1`, from KataGo's ONNX builds such as DirectML and OpenVINO): Windows
+    loaded a same-named `onnxruntime.dll` from outside the package, typically the one in
+    `C:\Windows\System32`. This happens when the app was opened by a program whose processes
+    prefer System32 DLLs (the "prefer system images" process mitigation, which child processes
+    inherit and cannot turn off), so the engine, started by the app, does too. The explanation
+    names the loaded version and asks to close the app and open it again from the Start menu or
+    File Explorer. It comes with the same failures as the error 206 explanation.
   - A downloaded macOS engine on a macOS older than the one it was built for: the start is
     refused before the engine runs, with the required and the running version and what to do
     (upgrade macOS, use 远程算力, or choose a local engine made for this system). See
@@ -2549,7 +2558,11 @@ importing the matching LizzieYzy Next settings.
   each named by the hardware it is for (for example "CPU (processors with AVX2)", "ROCm gfx110X
   (AMD RX 7000 series)", "DirectML (any DirectX 12 GPU)"), with its package id, KataGo version and
   size beneath; 详情 shows its source, license, runtime needs, capability, the recommendation's
-  reasons and, once installed, where it is and the result of its own last start-up check. A row's state is
+  reasons and, once installed, where it is and the result of its own last start-up check. Both
+  总览 and 详情 list as 缺少依赖 only what detection found absent (an NVIDIA GPU or driver, the
+  OpenCL driver, AVX2+FMA, Linux libraries, FUSE) and the NVIDIA runtimes Windows downloads
+  separately; what an experimental package needs that detection does not check (a DirectX 12 GPU,
+  a matching Intel GPU or NPU, the AMD GPU family) is a separate 需要 row. A row's state is
   正在使用, 已安装 or 正在下载, and its one action follows from it: 下载 when it is not installed,
   使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
   OpenVINO row chooses between running on the Intel GPU or NPU. The window's foot shows the running
@@ -2575,7 +2588,10 @@ importing the matching LizzieYzy Next settings.
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
   inference probe); the window's foot reports the install with the check's result, and a package
   that does not start stays installed with the failure on its row, which stays after other packages
-  are checked. Reinstalling the package the running engine uses starts the newly installed files
+  are checked. Like Java's check, this only shows that KataGo starts and reports its version, so a
+  pass reads 版本检查通过 (version check passed): a GPU backend whose runtime fails to load shows
+  that only when the engine starts, in its loading card and failure dialog. Reinstalling the
+  package the running engine uses starts the newly installed files
   for the check (the running engine is not switched). There is no separate 验证
   button. "使用此配置…" checks an installed package first when it has not been checked since it was
   installed. It and 使用此权重 (权重管理) open 确认引擎配置, where 应用设置 is the main button

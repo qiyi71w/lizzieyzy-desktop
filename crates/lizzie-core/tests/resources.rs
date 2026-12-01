@@ -182,6 +182,29 @@ fn fallback_linux_dependencies_and_unknown_vram_are_explicit() {
     assert_eq!(recommended(&recommend(&f, &c)), Some("linux-nvidia-cu128"));
 }
 #[test]
+fn experimental_backends_state_their_requirements_without_reporting_them_missing() {
+    let c = catalog();
+    let mut f = facts("windows", Some("NVIDIA GeForce RTX 5070 Ti"), "580.88");
+    f.opencl_icd = Some(false);
+    let r = recommend(&f, &c);
+    let option = |id: &str| r.packages.iter().find(|p| p.asset_id == id).unwrap();
+    let directml = option("windows-directml");
+    assert_eq!(directml.unchecked_requirements, vec![UncheckedRequirement::DirectX12]);
+    assert!(directml.missing_dependencies.is_empty());
+    assert!(directml.eligible);
+    assert_eq!(option("windows-openvino").unchecked_requirements, vec![UncheckedRequirement::OpenVinoDevice]);
+    for p in r.packages.iter().filter(|p| c.assets[&p.asset_id].backend == "rocm") {
+        assert_eq!(
+            p.unchecked_requirements,
+            vec![UncheckedRequirement::RocmFamily(c.assets[&p.asset_id].gpu_family.clone())]
+        );
+        assert!(p.missing_dependencies.is_empty(), "{}", p.asset_id);
+    }
+    // A dependency detection found absent is still reported missing.
+    assert_eq!(option("windows-opencl").missing_dependencies, vec![MissingDependency::OpenclIcd]);
+    assert!(option("windows-opencl").unchecked_requirements.is_empty());
+}
+#[test]
 fn mac_arch_rosetta_and_model_default() {
     let c = catalog();
     for (arch, rosetta, expected) in [
