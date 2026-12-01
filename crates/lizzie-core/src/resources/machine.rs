@@ -1,4 +1,5 @@
 //! Java `NvidiaGpuDetector` and `AppleSiliconHardwareProbe`: bounded, non-identifying probes.
+//! The any-vendor graphics names (`gpu_names`) are product-only: shown when no NVIDIA GPU is found.
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -52,6 +53,7 @@ pub struct NvidiaGpu {
 #[serde(rename_all = "camelCase")]
 pub struct AppleFacts {
     pub model: Option<String>,
+    /// The Apple silicon chip, which is the GPU too; None on an Intel Mac (its CPU is `cpu_name`).
     pub chip: Option<String>,
     pub build: Option<String>,
 }
@@ -71,6 +73,9 @@ pub struct MachineFacts {
     pub nvidia_status: NvidiaQueryStatus,
     pub cuda_compatibility: CudaCompatibility,
     pub apple: Option<AppleFacts>,
+    /// Graphics adapters the system lists, any vendor, looked up only when `nvidia_gpus` is empty
+    /// (and not on Apple silicon, whose chip is the GPU). Display only: recommendation never reads it.
+    pub gpu_names: Vec<String>,
     /// None means the cache/ICD probe failed, not that libraries are absent.
     pub loader_libraries: Option<Vec<String>>,
     pub opencl_icd: Option<bool>,
@@ -516,9 +521,10 @@ pub fn detect_machine(probe: &dyn Probe, os: &str, arch: &str) -> MachineFacts {
         if let Some(machine) = sysctl(probe, "hw.machine") {
             facts.arch = machine;
         }
+        let apple_silicon = facts.platform() == Some("macos-arm64");
         facts.apple = Some(AppleFacts {
             model,
-            chip,
+            chip: chip.filter(|_| apple_silicon),
             build: run_value(probe, "/usr/bin/sw_vers", &["-buildVersion"], 3),
         });
     } else if os == "linux" {
@@ -570,10 +576,123 @@ pub fn detect_machine(probe: &dyn Probe, os: &str, arch: &str) -> MachineFacts {
             }
         });
     }
+    if facts.nvidia_gpus.is_empty() {
+        facts.gpu_names = match os {
+            "windows" => windows_gpu_names(probe),
+            "linux" => linux_gpu_names(probe),
+            "macos" if facts.platform() == Some("macos-amd64") => mac_gpu_names(probe),
+            _ => Vec::new(),
+        };
+    }
     facts
 }
 pub fn detect_current_machine() -> MachineFacts {
     detect_machine(&StdProbe::default(), std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// `Win32_VideoController`, without software adapters (`ROOT\`, `SWD\`: virtual and remote displays).
+fn windows_gpu_names(probe: &dyn Probe) -> Vec<String> {
+    let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \
+        Get-CimInstance Win32_VideoController | ForEach-Object { \"$($_.PNPDeviceID)`t$($_.Name)\" }";
+    let args = ["-NoProfile", "-NonInteractive", "-Command", script].map(String::from);
+    let Some(output) = probe
+        .run("powershell.exe", &args, Duration::from_secs(5))
+        .ok()
+        .filter(ProbeOutput::success)
+    else {
+        return Vec::new();
+    };
+    output
+        .stdout
+        .lines()
+        .filter_map(|line| {
+            let (device, name) = line.split_once('\t')?;
+            let device = device.trim().to_ascii_uppercase();
+            if device.starts_with("ROOT\\") || device.starts_with("SWD\\") {
+                None
+            } else {
+                known(name)
+            }
+        })
+        .collect()
+}
+/// The DRM cards' PCI IDs, named from the pci.ids database as `lspci` names them (no program run).
+fn linux_gpu_names(probe: &dyn Probe) -> Vec<String> {
+    let Ok(entries) = probe.list_dir(Path::new("/sys/class/drm")) else {
+        return Vec::new();
+    };
+    let mut cards: Vec<(u32, PathBuf)> = entries
+        .into_iter()
+        .filter_map(|path| Some((path.file_name()?.to_str()?.strip_prefix("card")?.parse().ok()?, path)))
+        .collect();
+    cards.sort();
+    let id = |card: &Path, file: &str| {
+        let bytes = probe.read_file(&card.join("device").join(file)).ok()?;
+        u16::from_str_radix(String::from_utf8_lossy(&bytes).trim().trim_start_matches("0x"), 16).ok()
+    };
+    let ids: Vec<(u16, u16)> = cards
+        .iter()
+        .filter_map(|(_, card)| Some((id(card, "vendor")?, id(card, "device")?)))
+        .collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let paths = [
+        "/usr/share/hwdata/pci.ids",
+        "/usr/share/misc/pci.ids",
+        "/usr/share/pci.ids",
+    ];
+    let Some(database) = paths.iter().find_map(|path| probe.read_file(Path::new(path)).ok()) else {
+        return Vec::new();
+    };
+    let database = String::from_utf8_lossy(&database);
+    ids.into_iter()
+        .filter_map(|(vendor, device)| pci_name(&database, vendor, device))
+        .collect()
+}
+/// `Vendor Device` from pci.ids; `Vendor Device 7fff` (as `lspci` shows it) when the database
+/// predates the device.
+fn pci_name(database: &str, vendor: u16, device: u16) -> Option<String> {
+    fn entry(line: &str) -> Option<(u16, &str)> {
+        let (id, name) = line.split_once("  ")?;
+        Some((u16::from_str_radix(id, 16).ok()?, name.trim()))
+    }
+    let mut lines = database.lines();
+    let vendor_name = lines.find_map(|line| entry(line).filter(|(id, _)| *id == vendor))?.1;
+    for line in lines {
+        match line.strip_prefix('\t') {
+            // Subsystem lines (two tabs) belong to the device above.
+            Some(rest) if rest.starts_with('\t') => {}
+            Some(rest) => {
+                if let Some((_, name)) = entry(rest).filter(|(id, _)| *id == device) {
+                    return Some(format!("{vendor_name} {name}"));
+                }
+            }
+            None if line.is_empty() || line.starts_with('#') => {}
+            None => break,
+        }
+    }
+    Some(format!("{vendor_name} Device {device:04x}"))
+}
+/// `system_profiler`'s display adapters, for Intel Macs.
+fn mac_gpu_names(probe: &dyn Probe) -> Vec<String> {
+    let args = ["SPDisplaysDataType", "-json"].map(String::from);
+    let Some(output) = probe
+        .run("/usr/sbin/system_profiler", &args, Duration::from_secs(5))
+        .ok()
+        .filter(ProbeOutput::success)
+    else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&output.stdout) else {
+        return Vec::new();
+    };
+    json["SPDisplaysDataType"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|adapter| adapter["sppci_model"].as_str().and_then(known))
+        .collect()
 }
 
 fn detect_fuse(probe: &dyn Probe) -> Option<bool> {

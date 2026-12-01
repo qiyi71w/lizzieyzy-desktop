@@ -82,8 +82,8 @@ function machineRows(host: HTMLElement): void {
   row(host, product("obSystem"), "", m ? `${m.os} · ${m.arch}${m.rosetta ? " (Rosetta)" : ""}` : product("setupUnknown"));
   const gpu = m?.nvidiaGpus.length
     ? m.nvidiaGpus.map((g) => `${g.name}${g.memoryMib == null ? "" : ` · ${product("setupVram")} ${size(Number(g.memoryMib) * 1024 ** 2)}`}`).join("\n")
-    : m?.apple?.chip ?? product("setupUnknown");
-  row(host, product("setupGpu"), "", gpu);
+    : m?.gpuNames.length ? m.gpuNames.join("\n") : m?.apple?.chip ?? product("setupUnknown");
+  row(host, product("setupGpu"), "", el("span", "ds-row-unit ob-gpu", gpu));
 }
 
 export function engineStep(ctx: GuideContext): Step {

@@ -2598,6 +2598,11 @@ importing the matching LizzieYzy Next settings.
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and
   compute capability, Apple chip and Rosetta through `sysctl`, CUDA/cuDNN libraries and the OpenCL
   driver on Linux, `OpenCL.dll` on Windows); a value that cannot be read is shown as unknown.
+  Without an NVIDIA GPU the 显卡 row (on 总览 and the guide's 引擎 step) names the system's graphics
+  adapters instead, one per line, without VRAM: `Win32_VideoController` on Windows (software
+  adapters such as virtual or remote displays left out), the DRM cards' PCI IDs looked up in
+  `pci.ids` on Linux, `system_profiler` on Intel Macs; Apple silicon shows its chip. These names
+  are for display only: the recommendation still follows the NVIDIA, OpenCL, CPU and Apple checks.
   重新检查本机 (on 总览 and 引擎包) detects it again and rereads the installed engines, weights and
   configurations. 总览 shows the current setup, this computer and the recommended package with its
   reasons and missing dependencies; 在引擎包页查看 opens 引擎包 at that package's row. 引擎包 lists
