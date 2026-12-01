@@ -16,7 +16,8 @@
 
 use super::Workbench;
 use crate::api::{
-    ApiError, EngineScope, ErrorKind, ImportPreviewView, ImportReportView, ImportStatus, JavaImportView, RecoveryImport,
+    ApiError, EngineScope, ErrorKind, ImportPreviewView, ImportReportView, ImportStatus, ImportTarget, JavaImportView,
+    RecoveryImport,
 };
 use crate::java_import::{slots, Candidate, CONFIG_FILE};
 use crate::recovery::SlotWrite;
@@ -42,7 +43,7 @@ impl Workbench {
     }
 
     pub(super) fn java_import_view(&self) -> JavaImportView {
-        JavaImportView { candidates: self.java_candidates.clone() }
+        JavaImportView { candidates: self.java_candidates.clone(), rules_imported: self.java_rules_imported }
     }
 
     /// Keeps a read Java configuration as the preview the user is looking at (replacing any
@@ -277,6 +278,11 @@ impl Workbench {
 
         let engines = candidate.engines_after(copy_credentials);
         let items = candidate.items_after(copy_credentials, copy_contribution, copy_quick_links);
+        // The first-use guide's 规则 keeps imported startup rules from its language's choice.
+        self.java_rules_imported = Some(items.iter().any(|i| {
+            i.status == ImportStatus::Imported
+                && matches!(i.target, Some(ImportTarget::KataRules | ImportTarget::AutoLoadKataRules))
+        }));
         let recovery = slots::after(&candidate.slots, recovery.is_some());
         let count = |s: ImportStatus| items.iter().filter(|i| i.status == s).count();
         self.log(

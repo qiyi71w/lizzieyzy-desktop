@@ -349,6 +349,8 @@ pub struct Workbench {
     /// The Java import the user is looking at, by preview id.
     java_preview: Option<(u64, crate::java_import::Candidate)>,
     next_preview: u64,
+    /// Whether the Java import applied in this run brought KataGo's startup rules.
+    java_rules_imported: Option<bool>,
     /// Engine resources: detection, recommendation, acquisition tasks and setup plans.
     resources: resources::ResourceFlow,
     /// Engine performance: benchmark tasks and thread-policy changes.
@@ -530,6 +532,7 @@ impl Workbench {
             settings_file_fault,
             java_candidates: Vec::new(),
             java_preview: None,
+            java_rules_imported: None,
             next_preview: 0,
             resources,
             tuning: tuning::TuningFlow::default(),

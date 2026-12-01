@@ -1363,7 +1363,10 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     let product = tmp.path().join("product");
     let mut wb = workbench(&product, Recorder::default());
     wb.set_java_import_locations(vec![tmp.path().join("missing"), java.clone(), java.clone()]);
-    assert_eq!(wb.view(false).java_import, JavaImportView { candidates: vec![java.to_string_lossy().into_owned()] });
+    assert_eq!(
+        wb.view(false).java_import,
+        JavaImportView { candidates: vec![java.to_string_lossy().into_owned()], rules_imported: None }
+    );
     assert_eq!(wb.view(false).settings.onboarding, Onboarding::InProgress { step: OnboardingStep::Welcome, import: None });
     // 开始's 下一步 with 从 LizzieYzy Next 导入 writes the settings file with the guide's progress.
     let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) };
@@ -1381,6 +1384,29 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     // 开始使用, 跳过 or the close box end it: the next start opens no guide.
     assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
     assert_eq!(workbench(&product, Recorder::default()).view(false).settings.onboarding, Onboarding::Completed);
+}
+
+/// The guide's 规则 keeps imported startup rules from its language's choice only when the import
+/// brought them: either key counts, whatever its value (off and empty included).
+#[test]
+fn the_view_says_whether_the_applied_import_brought_the_startup_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    for (n, ui, brought) in [
+        (0, json!({ "play-sound": false }), false),
+        (1, json!({ "play-sound": false, "auto-load-kata-rules": false, "kata-rules": "" }), true),
+        (2, json!({ "auto-load-kata-rules": false }), true),
+        (3, json!({ "kata-rules": "japanese" }), true),
+        (4, json!({ "read-komi": false }), false),
+    ] {
+        let java = tmp.path().join(format!("java-{n}"));
+        std::fs::create_dir_all(&java).unwrap();
+        std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+        let p = preview(&mut wb, &java);
+        wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+        assert_eq!(wb.view(false).java_import.rules_imported, Some(brought), "{ui}");
+    }
 }
 
 #[test]

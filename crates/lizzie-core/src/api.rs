@@ -1841,6 +1841,9 @@ pub struct WorkbenchView {
 pub struct JavaImportView {
     /// Java configuration folders found in Java's conventional per-user / shared locations.
     pub candidates: Vec<String>,
+    /// Whether the Java import applied in this run brought KataGo's startup rules (`kata-rules`
+    /// or `auto-load-kata-rules` imported); null while none was applied in this run.
+    pub rules_imported: Option<bool>,
 }
 
 /// What happens to one Java setting.
