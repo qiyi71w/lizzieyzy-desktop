@@ -574,6 +574,15 @@ impl Workbench {
         }
     }
 
+    /// [`Self::start_engines`] at the program's start and after an import, except while the
+    /// first-use guide is in progress (its own import, a start after a language restart or a quit
+    /// midway): no engine starts then, and the guide's end starts them ([`Self::set_onboarding`]).
+    pub fn start_engines_outside_guide(&mut self) {
+        if !matches!(self.config.onboarding, crate::settings::Onboarding::InProgress { .. }) {
+            self.start_engines();
+        }
+    }
+
     /// Exit: every engine is ended (quit, then killed after the grace period) and the batch with
     /// them, so a read still in flight starts nothing. The platform adapter waits for the
     /// processes outside the workbench lock.
@@ -1473,19 +1482,7 @@ impl Workbench {
                     .ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, format!("not the rule set {id}")))?,
             ),
         };
-        let startup = rules.trim().to_string();
-        self.commit_config(|c| {
-            c.engine.auto_load_kata_rules = auto_load;
-            if !auto_load {
-                return;
-            }
-            c.engine.kata_rules = startup;
-            if let Some(set) = rule_set {
-                c.engine.rule_set = Some(set.id.to_string());
-                c.game.komi = set.komi;
-                c.matches.komi = set.komi;
-            }
-        })?;
+        self.commit_startup_rules(rules.trim(), rule_set, auto_load)?;
         if self.doc.record.info.handicap == 0 && komi != self.komi {
             self.komi_changed = true;
             self.start_komi = None;
@@ -1502,6 +1499,44 @@ impl Workbench {
         self.pending_prompt = None;
         self.sync_engine();
         Ok(CommandResult::RulesApplied { after: self.view_seq(), instance: fg })
+    }
+
+    /// 初始化设置's 规则 ([`Command::SaveStartupRules`]): the settings part of [`Self::set_kata_rules`]
+    /// for a rule set with 启动时自动应用 on, or 启动时自动应用 off for none, with no engine. The
+    /// next engine start applies them. Refused like the 规则面板 while 野狐 holds the board.
+    pub fn save_startup_rules(&mut self, rule_set: Option<&str>) -> Result<CommandResult, ApiError> {
+        if self.fox_owns_board() || self.fox_holds_engine() {
+            return Ok(CommandResult::Refused { message_key: "Fox.conflict".into() });
+        }
+        let before = (self.config.engine.clone(), self.config.game.komi, self.config.matches.komi);
+        match rule_set {
+            Some(id) => {
+                let set = RuleSet::by_id(id).ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, format!("not a rule set: {id}")))?;
+                self.commit_startup_rules(&set.rules().to_gtp_argument(), Some(set), true)?;
+            }
+            None => self.commit_startup_rules("", None, false)?,
+        }
+        let changed = before != (self.config.engine.clone(), self.config.game.komi, self.config.matches.komi);
+        Ok(if changed { CommandResult::Done } else { CommandResult::Unchanged })
+    }
+
+    /// Saves KataGo's startup rules as the 规则面板 does: `auto_load` (启动时自动应用), and when it is
+    /// on `rules` as the startup rules and a `rule_set` as the one chosen, its komi as the komi of
+    /// new games and engine games. A failed save changes nothing.
+    fn commit_startup_rules(&mut self, rules: &str, rule_set: Option<&'static RuleSet>, auto_load: bool) -> Result<(), ApiError> {
+        let startup = rules.to_string();
+        self.commit_config(|c| {
+            c.engine.auto_load_kata_rules = auto_load;
+            if !auto_load {
+                return;
+            }
+            c.engine.kata_rules = startup;
+            if let Some(set) = rule_set {
+                c.engine.rule_set = Some(set.id.to_string());
+                c.game.komi = set.komi;
+                c.matches.komi = set.komi;
+            }
+        })
     }
 
     /// The rule set `rules` (KataGo rules JSON or a preset name) and `komi` are, by its id, as the
@@ -2198,6 +2233,11 @@ impl Workbench {
             down: if fg.is_none() {
                 self.engines.foreground_failure_reason().map(|(reason, failure)| EngineDownView {
                     failure,
+                    index: self
+                        .engines
+                        .foreground_failure()
+                        .and_then(|p| self.config.engine.index_of(&p.id))
+                        .map(|i| i as u32),
                     reason: match reason.clone() {
                         DownReason::Output { text } => DownReason::Output { text: sanitize(&text) },
                         DownReason::Message { text } => DownReason::Message { text: sanitize(&text) },

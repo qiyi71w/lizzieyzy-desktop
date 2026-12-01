@@ -2,14 +2,26 @@
 // 3356): the rows in Java's order, edited as a draft and committed together with 保存设置
 // (ConfigDialog2.java:6667-6668, 6734-6750); 取消 discards them. 显示快速启动 is the 快速启动
 // setting, saved by this page; the other rows are panel settings. This product adds 语言 last,
-// the setting of the 语言 menu and 初始化设置, which applies from the next start.
+// the setting of the 语言 menu and of 初始化设置's 语言(Language) row, which applies from the next
+// start.
 import { run, state } from "../app";
+import type { Language } from "../contract/generated";
 import { groupTitle, row, switchRow } from "../engine/controls";
 import { SETTINGS_PAGES } from "../engine/settings";
 import { registerSettingTargets } from "../engine/settingsTargets";
 import { product, registerProduct, t } from "../i18n";
-import { LANGUAGES } from "../initSettings";
 import { panelDraft } from "./panelDraft";
+
+/** Java languageOptions with its combo texts: this row and 初始化设置's 语言(Language) row. */
+export const LANGUAGES: [Language, () => string][] = [
+  ["System", () => t("menu.language.default")],
+  ["ZhCn", () => "简体中文"],
+  ["ZhTw", () => "繁體中文"],
+  ["EnUs", () => "English"],
+  ["JaJp", () => "日本語"],
+  ["KoKr", () => "한국어"],
+  ["ThTh", () => "ไทย"],
+];
 
 registerProduct({
   ZhCn: { settingsLanguageSub: "重新启动后生效" },

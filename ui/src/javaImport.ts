@@ -1,9 +1,10 @@
 // Import of LizzieYzy Next (Java) settings: choose the Java settings folder, preview what is taken
 // over, left out or not usable, confirm credentials and replacements, then read the report.
 // Java has no counterpart; each step is grouped rows (engine/controls.ts) with the tables and
-// lists as full-width content, and a footer: 预览 or 导入 with 取消 (跳过 for the first-use offer),
-// then 关闭 under the report. The core reads and writes; this dialog only holds the user's choices
-// until "导入".
+// lists as full-width content, and a footer: 预览 or 导入 with 取消, then 关闭 under the report.
+// The preview's and the report's content (previewParts, reportParts) are also the guide's 导入设置
+// step (onboarding/importStep.ts). The core reads and writes; this dialog only holds the user's
+// choices until "导入".
 import { run, state } from "./app";
 import type {
   EngineProblem,
@@ -24,19 +25,16 @@ import "./javaImport.css";
 
 let opened = false;
 
-/** Help > 从 LizzieYzy Next 导入设置, and the first-use offer (`firstUse`). */
-export async function openJavaImport(firstUse = false): Promise<void> {
+/** Help > 从 LizzieYzy Next 导入设置. */
+export async function openJavaImport(): Promise<void> {
   if (opened || !state.view) return;
   opened = true;
   const body = document.createElement("div");
   body.className = "java-import";
   const dialog = formPanel(product("importTitle"), body);
-  let declined = firstUse;
   try {
-    showSource(body, firstUse, dialog.close, () => (declined = false));
+    showSource(body, dialog.close);
     await dialog.closed;
-    // Closing the first-use offer without importing declines it.
-    if (declined && state.view?.java_import.offer) await run({ type: "DismissJavaImportOffer" });
   } finally {
     opened = false;
   }
@@ -49,7 +47,7 @@ function text(tag: string, content: string, className = ""): HTMLElement {
   return el;
 }
 
-function failureText(f: ImportFailure): string {
+export function failureText(f: ImportFailure): string {
   switch (f.type) {
     case "NoConfig": return product("importNoConfig", f.path);
     case "Invalid": return product("importInvalid", f.path, f.detail);
@@ -79,9 +77,9 @@ function choice(host: HTMLElement, label: string, key: string): HTMLInputElement
 }
 
 /** Step 1: the Java settings folder. */
-function showSource(body: HTMLElement, firstUse: boolean, close: () => Promise<void>, started: () => void, folder = "", program: string | null = null): void {
+function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", program: string | null = null): void {
   body.replaceChildren();
-  body.append(text("p", firstUse ? product("importFirstUse") : product("importIntro")));
+  body.append(text("p", product("importIntro")));
   const path = input(folder || (state.view?.java_import.candidates[0] ?? ""));
   path.className = "java-import-path";
   path.dataset.key = "import-folder";
@@ -108,10 +106,10 @@ function showSource(body: HTMLElement, firstUse: boolean, close: () => Promise<v
     if (!path.value.trim()) return;
     const r = await run({ type: "PreviewJavaImport", config_dir: path.value.trim(), program_dir: program });
     if (r?.type === "JavaImportFailed") error.textContent = failureText(r.failure);
-    else if (r?.type === "JavaImportPreview") showPreview(body, r.preview, firstUse, close, started, path.value.trim());
+    else if (r?.type === "JavaImportPreview") showPreview(body, r.preview, close, path.value.trim());
   });
   preview.dataset.key = "import-preview";
-  footer(body, { primary: preview, cancel: button(firstUse ? product("importSkip") : product("cancel"), close) });
+  footer(body, { primary: preview, cancel: button(product("cancel"), close) });
   path.focus();
 }
 
@@ -208,7 +206,7 @@ const JAVA_TARGET_LABELS: Partial<Record<ImportTarget, () => string>> = {
   BigWinrate: () => t("Menu.bigWinrateWindow"),
 };
 
-function targetLabel(target: ImportTarget): string {
+export function targetLabel(target: ImportTarget): string {
   const java = JAVA_TARGET_LABELS[target];
   return java ? java() : product(`target${target}`);
 }
@@ -300,17 +298,45 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map
   host.append(wrap);
 }
 
-/** Step 2: what would be imported. */
-function showPreview(body: HTMLElement, p: ImportPreviewView, firstUse: boolean, close: () => Promise<void>, started: () => void, folder: string): void {
-  body.replaceChildren();
-  body.append(text("p", product("importSource", p.config_file)));
-  body.append(text("p", product("importCounts", count(p.items, "Imported"), count(p.items, "Incompatible"), count(p.items, "NotMigrated")), "java-import-counts"));
+/** A preview's content, added to `host`: its counts, the engines with their credential choices,
+ *  the other credentials, the program folder, the replacements to confirm, the item and slot lists.
+ *  `reshow` takes the preview again with another program folder. `changed` runs when whether it can
+ *  be imported changes; `ready()` says whether it can (a replacement not yet confirmed holds it);
+ *  `apply()` imports it with the choices made and resolves to the report, or null when refused or
+ *  failed (`run` says why). `guide` (初始化设置's 导入设置, after its own summary of what comes over)
+ *  asks its questions first, under 需要确认, as switch rows (a credential engine's each its own),
+ *  then folds the counts, the engine table and the lists into one closed 逐项明细. */
+export interface PreviewParts {
+  ready: () => boolean;
+  apply: () => Promise<ImportReportView | null>;
+}
+export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView) => void, changed: () => void, guide = false): PreviewParts {
+  const details = guide ? document.createElement("details") : null;
+  /** Where the counts, the engine table and the lists go. */
+  const lists = details ?? host;
+  const credentialEngines = p.engines.filter((e) => e.credential && e.status === "Imported");
+  const programNeeded = p.engines.some((e) => e.problems.some((x) => x.type === "ProgramNotFound" || x.type === "FileNotFound")) || !!p.program_dir;
+  const recoverable = p.recovery.some((s) => s.status === "Imported");
+  const asks = credentialEngines.length > 0 || !!p.commentary_credential || !!p.analysis_ssh_credential || !!p.cloud_credentials?.token || !!p.cloud_credentials?.password
+    || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded;
+  if (guide && asks) groupTitle(host, product("obImportConfirm"));
   const credentials = new Map<number, HTMLInputElement>();
-  engineTable(body, p.engines, credentials);
+  if (guide) {
+    for (const e of credentialEngines) {
+      const box = switchRow(host, product("obImportCopyEngine", e.name), product("obImportCopyEngineSub"), false).input;
+      box.dataset.key = `import-credential-${e.index}`;
+      credentials.set(e.index, box);
+    }
+  }
+  lists.append(text("p", product("importSource", p.config_file)));
+  lists.append(text("p", product("importCounts", count(p.items, "Imported"), count(p.items, "Incompatible"), count(p.items, "NotMigrated")), "java-import-counts"));
+  engineTable(lists, p.engines, guide ? null : credentials);
   // The credentials Java remembered: each comes over only when its switch is on.
-  const choices = document.createElement("div");
-  choices.className = "java-import-choices";
-  body.append(choices);
+  const choices = guide ? host : document.createElement("div");
+  if (!guide) {
+    choices.className = "java-import-choices";
+    host.append(choices);
+  }
   // The remembered AI 解说 API key (Java's secure-credentials).
   const commentaryKey = p.commentary_credential
     ? choice(choices, product("importCopyCommentaryKey", p.commentary_credential.base_url || p.commentary_credential.source), "import-commentary-key")
@@ -324,76 +350,102 @@ function showPreview(body: HTMLElement, p: ImportPreviewView, firstUse: boolean,
   const contribution = p.contribution_credential ? choice(choices, product("importCopyContribution", t("Menu.contributeMenu")), "import-contribution-credentials") : null;
   // 快速启动 commands carrying passwords or tokens: the program list comes over only when chosen.
   const quickLinks = p.quick_link_credential ? choice(choices, product("importCopyQuickLinks", t("Menu.quickLinks")), "import-quick-link-credentials") : null;
-  if (p.engines.some((e) => e.problems.some((x) => x.type === "ProgramNotFound" || x.type === "FileNotFound")) || p.program_dir) {
+  if (programNeeded) {
     const program = input(p.program_dir ?? "");
     program.className = "java-import-path";
     program.dataset.key = "import-program";
-    wideRow(body, product("importProgramFolder"), program, button(product("browse"), async () => {
+    wideRow(host, product("importProgramFolder"), program, button(product("browse"), async () => {
       const r = await run({ type: "ChooseJavaFolder", program: true });
       if (r?.type === "FolderChosen") program.value = r.path;
     }), button(product("importRepreview"), async () => {
       const r = await run({ type: "PreviewJavaImport", config_dir: folder, program_dir: program.value.trim() || null });
-      if (r?.type === "JavaImportPreview") showPreview(body, r.preview, firstUse, close, started, folder);
+      if (r?.type === "JavaImportPreview") reshow(r.preview);
       else if (r?.type === "JavaImportFailed") void message(product("importTitle"), failureText(r.failure), "warning");
     }));
   }
   let replace: HTMLInputElement | null = null;
   if (p.replaces.length) {
-    const box = document.createElement("div");
-    box.className = "java-import-replaces";
     // The replaced themes are named: each is a whole folder of this product's own.
     const label = (target: ImportTarget) => target === "Themes" ? `${targetLabel(target)}（${p.replaced_themes.join("、")}）` : targetLabel(target);
-    box.append(text("p", product("importReplaces", p.replaces.map(label).join("、"))));
-    const confirm = checkbox(product("importReplaceConfirm"), false);
-    confirm.input.dataset.key = "import-replace";
-    replace = confirm.input;
-    box.append(confirm.label);
-    body.append(box);
-  }
-  itemLists(body, p.items, false);
-  slotList(body, p.recovery);
-  // The Java slots come over only when chosen explicitly.
-  const recovery = p.recovery.some((s) => s.status === "Imported") ? choice(body, product("javaImportRecovery"), "import-recovery") : null;
-  const apply = primaryButton(product("importDo"), async () => {
-    const copy = [...credentials].filter(([, box]) => box.checked).map(([index]) => index);
-    const r = await run({
-      type: "ApplyJavaImport",
-      preview: p.id,
-      copy_credentials: copy,
-      copy_commentary_key: commentaryKey?.checked ?? false,
-      copy_analysis_ssh_password: analysisSsh?.checked ?? false,
-      copy_cloud_token: cloudToken?.checked ?? false,
-      copy_cloud_password: cloudPassword?.checked ?? false,
-      copy_contribution_credentials: contribution?.checked ?? false,
-      copy_quick_link_credentials: quickLinks?.checked ?? false,
-      replace: replace?.checked ?? false,
-      recovery: recovery?.checked ? { auto_slot_name: t("LizzieFrame.saveAndLoad.exitRecord") } : null,
-    });
-    if (r?.type === "JavaImported") {
-      started();
-      showReport(body, r.report, close);
+    const replaces = product("importReplaces", p.replaces.map(label).join("、"));
+    if (guide) replace = switchRow(host, product("importReplaceConfirm"), replaces, false).input;
+    else {
+      const box = document.createElement("div");
+      box.className = "java-import-replaces";
+      box.append(text("p", replaces));
+      const confirm = checkbox(product("importReplaceConfirm"), false);
+      replace = confirm.input;
+      box.append(confirm.label);
+      host.append(box);
     }
+    replace.dataset.key = "import-replace";
+    replace.addEventListener("change", changed);
+  }
+  itemLists(lists, p.items, false);
+  slotList(lists, p.recovery);
+  // The Java slots come over only when chosen explicitly.
+  const recovery = recoverable ? choice(host, product("javaImportRecovery"), "import-recovery") : null;
+  if (details) {
+    host.append(text("p", product("obImportFullList"), "ds-note"));
+    details.dataset.key = "import-details";
+    details.prepend(text("summary", product("obImportDetails")));
+    host.append(details);
+  }
+  return {
+    ready: () => !replace || replace.checked,
+    apply: async () => {
+      const copy = [...credentials].filter(([, box]) => box.checked).map(([index]) => index);
+      const r = await run({
+        type: "ApplyJavaImport",
+        preview: p.id,
+        copy_credentials: copy,
+        copy_commentary_key: commentaryKey?.checked ?? false,
+        copy_analysis_ssh_password: analysisSsh?.checked ?? false,
+        copy_cloud_token: cloudToken?.checked ?? false,
+        copy_cloud_password: cloudPassword?.checked ?? false,
+        copy_contribution_credentials: contribution?.checked ?? false,
+        copy_quick_link_credentials: quickLinks?.checked ?? false,
+        replace: replace?.checked ?? false,
+        recovery: recovery?.checked ? { auto_slot_name: t("LizzieFrame.saveAndLoad.exitRecord") } : null,
+      });
+      return r?.type === "JavaImported" ? r.report : null;
+    },
+  };
+}
+
+/** Step 2: what would be imported. */
+function showPreview(body: HTMLElement, p: ImportPreviewView, close: () => Promise<void>, folder: string): void {
+  body.replaceChildren();
+  const parts = previewParts(body, p, folder, (next) => showPreview(body, next, close, folder), () => updateApply());
+  const apply = primaryButton(product("importDo"), async () => {
+    const report = await parts.apply();
+    if (report) showReport(body, report, close);
   });
   apply.dataset.key = "import-apply";
-  const updateApply = () => { apply.disabled = !!replace && !replace.checked; };
-  replace?.addEventListener("change", updateApply);
+  const updateApply = () => { apply.disabled = !parts.ready(); };
   updateApply();
   // 返回 goes back a step without ending the dialog: it stands at the footer's start.
-  const back = button(product("importBack"), () => showSource(body, firstUse, close, started, folder, p.program_dir));
-  footer(body, { start: [back], primary: apply, cancel: button(firstUse ? product("importSkip") : product("cancel"), close) });
+  const back = button(product("importBack"), () => showSource(body, close, folder, p.program_dir));
+  footer(body, { start: [back], primary: apply, cancel: button(product("cancel"), close) });
+}
+
+/** A report's content, added to `host`: what was imported, the engines, what to fix later and
+ *  whether a restart is needed, the item and slot lists. */
+export function reportParts(host: HTMLElement, r: ImportReportView): void {
+  host.append(text("p", product("importDone"), "java-import-section"));
+  host.append(text("p", product("importSource", r.config_file)));
+  host.append(text("p", product("importReportCounts", count(r.items, "Imported"), count(r.items, "Incompatible"), count(r.items, "NotMigrated")), "java-import-counts"));
+  engineTable(host, r.engines, null);
+  if (r.engines.some((e) => e.problems.length)) host.append(text("p", product("importFixLater", t("Menu.engineSettings"))));
+  if (r.restart_required) host.append(text("p", t("Lizzie.hint.restart"), "java-import-restart"));
+  itemLists(host, r.items, true);
+  slotList(host, r.recovery);
 }
 
 /** Step 3: what was imported. */
 function showReport(body: HTMLElement, r: ImportReportView, close: () => Promise<void>): void {
   body.replaceChildren();
-  body.append(text("p", product("importDone"), "java-import-section"));
-  body.append(text("p", product("importSource", r.config_file)));
-  body.append(text("p", product("importReportCounts", count(r.items, "Imported"), count(r.items, "Incompatible"), count(r.items, "NotMigrated")), "java-import-counts"));
-  engineTable(body, r.engines, null);
-  if (r.engines.some((e) => e.problems.length)) body.append(text("p", product("importFixLater", t("Menu.engineSettings"))));
-  if (r.restart_required) body.append(text("p", t("Lizzie.hint.restart"), "java-import-restart"));
-  itemLists(body, r.items, true);
-  slotList(body, r.recovery);
+  reportParts(body, r);
   // The import is done: only 关闭 is left.
   const done = button(product("close"), close);
   done.dataset.key = "import-close";

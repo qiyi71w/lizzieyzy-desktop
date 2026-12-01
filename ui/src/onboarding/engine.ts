@@ -1,0 +1,275 @@
+// 引擎: with engines (imported, or the guide opened again) the default engine and the others with
+// whether they start, and the way to 引擎设置; without any, this computer and four ways to get one:
+// the recommended package and weight downloaded in the background (download.ts), an existing KataGo
+// (引擎设置's 选择已有 KataGo, then its 确认引擎配置), a downloaded package (引擎包's 导入引擎包…, then
+// 使用此配置…) or nothing for now.
+import { state } from "../app";
+import type { EngineProfile, InstalledPackage, WorkbenchView } from "../contract/generated";
+import { groupTitle, row } from "../engine/controls";
+import { product } from "../i18n";
+import { tagged } from "../setup/card";
+import { packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupVerified } from "../setup/dialog";
+import { importPackage, validationText } from "../setup/packages";
+import { size } from "../setup/setupText";
+import { downloadState, recommendedDownload, startRecommendedDownload } from "./download";
+import { choiceList, el, importedTag, pageHead, type GuideContext, type Step } from "./step";
+
+type Way = "download" | "local" | "package" | "later";
+
+/** 打开「引擎设置」 as a link inside a note; `closed` runs once the window is closed again. */
+function settingsLink(ctx: GuideContext, page: "overview" | "engines", closed: () => void): HTMLButtonElement {
+  const link = el("button", "ds-link", product("obOpenEngineSettings", product("engineSettingsTitle")));
+  link.type = "button";
+  link.dataset.key = "guide.engine.settings";
+  link.onclick = async () => {
+    await ctx.openEngineSettings(page);
+    closed();
+  };
+  return link;
+}
+
+/** Where to set the engine up later, as the menus name it. */
+export function engineSettingsPath(): string {
+  return `${product("obEngineMenu")} > ${product("engineSettingsTitle")}`;
+}
+
+/** The engine the core starts as the default (`EngineSettings::default_index`): the one marked
+ *  default, else the first; null without engines. 引擎 and 完成 both name this one. */
+export function defaultEngine(engines: readonly EngineProfile[]): number | null {
+  return engines.length ? Math.max(0, engines.findIndex((e) => e.isDefault)) : null;
+}
+
+/** Whether engine `index` starts, as far as this session knows: ready, starting, failed (the
+ *  foreground seat's last failure), or not checked (never started here; remote engines are not
+ *  started just to find out). */
+function engineStatus(view: WorkbenchView, index: number): HTMLElement {
+  const tag = (key: string, tone: "ready" | "failed" | "neutral") => tagged(el("span", "", product(key)), tone);
+  const fg = view.engine.foreground;
+  if (fg?.index === index) return fg.ready ? tag("obEngineReady", "ready") : tag("obEngineStarting", "neutral");
+  if (view.engine.down?.index === index) return tag("obEngineFailed", "failed");
+  const entry = view.engine.engines[index]?.state;
+  if (entry === "Ready") return tag("obEngineReady", "ready");
+  if (entry === "Loading") return tag("obEngineStarting", "neutral");
+  return tag("obEngineUnchecked", "neutral");
+}
+
+/** The engines there are: the default one with whether it starts, then the others. Commands are
+ *  shown as the core masks them (`EngineEntryView.command`), never with their credentials. */
+function engineList(host: HTMLElement, ctx: GuideContext, view: WorkbenchView, closed: () => void): void {
+  const engines = view.settings.engine.engines;
+  const line = (k: number) => {
+    const tags = el("span", "ob-tags");
+    if (ctx.importedTo("Engines")) tags.append(importedTag());
+    tags.append(engineStatus(view, k));
+    row(host, engines[k].name, view.engine.engines[k]?.command ?? "", tags).classList.add("ob-engine");
+  };
+  const first = defaultEngine(engines)!;
+  groupTitle(host, product("obEngineDefault"));
+  line(first);
+  if (engines.length > 1) {
+    groupTitle(host, product("obEngineOthers"));
+    engines.forEach((_, k) => { if (k !== first) line(k); });
+  }
+  const note = el("p", "ds-note", product("obEngineMore"));
+  note.append(" ", settingsLink(ctx, "engines", closed));
+  host.append(note);
+}
+
+/** This computer: its system and its graphics. */
+function machineRows(host: HTMLElement): void {
+  const m = resourceView()?.machine;
+  groupTitle(host, product("obComputer"));
+  row(host, product("obSystem"), "", m ? `${m.os} · ${m.arch}${m.rosetta ? " (Rosetta)" : ""}` : product("setupUnknown"));
+  const gpu = m?.nvidiaGpus.length
+    ? m.nvidiaGpus.map((g) => `${g.name}${g.memoryMib == null ? "" : ` · ${product("setupVram")} ${size(Number(g.memoryMib) * 1024 ** 2)}`}`).join("\n")
+    : m?.apple?.chip ?? product("setupUnknown");
+  row(host, product("setupGpu"), "", gpu);
+}
+
+export function engineStep(ctx: GuideContext): Step {
+  const element = el("section", "ob-page");
+  /** The way the user chose on this page; until then the page proposes one (`way`). */
+  let chosen: Way | null = null;
+  /** The local choice's or the package import's task, until its outcome. */
+  let pending: { way: Way; task: number } | null = null;
+  /** The package the import installed, once it has. */
+  let importedPackage: InstalledPackage | null = null;
+  let packagesBefore = new Set<string>();
+  let drawn = "";
+  /** The page lists the engines there are (no choices). */
+  let listing = false;
+
+  /** The chosen way, else the proposed one: the download while it runs or while there is a
+   *  recommendation, else an existing KataGo (also while this computer is still being detected:
+   *  the recommendation, once it comes, proposes the download instead). */
+  const way = (): Way => {
+    if (chosen) return chosen;
+    const chain = downloadState();
+    return (chain && chain.phase !== "failed") || !("reason" in recommendedDownload()) ? "download" : "local";
+  };
+  // 引擎设置 closed: engines added there from the page without engines are listed at once.
+  const settingsClosed = () => {
+    if (!pending && (state.view?.settings.engine.engines.length ?? 0) > 0) {
+      chosen = null;
+      importedPackage = null;
+    }
+    redraw();
+  };
+
+  const draw = (view: WorkbenchView) => {
+    const engines = view.settings.engine.engines;
+    const r = resourceView();
+    const offer = recommendedDownload();
+    const chain = downloadState();
+    const shape = JSON.stringify([engines.map((e) => [e.name, e.isDefault]), view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
+      "reason" in offer ? offer.reason : [offer.asset.id, offer.model.id, offer.size], chain?.phase, chain?.reason, r?.chosenEngine, r?.verification?.status, r?.verificationExecutable, pending?.task, importedPackage?.executable, setupBusy(), ctx.imported(), chosen]);
+    if (shape === drawn) return;
+    drawn = shape;
+    // The page is drawn again: the control that had the focus takes it back.
+    const focused = element.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+    element.replaceChildren();
+    // Engines set up before the guide's choice took effect are listed; a chain started here keeps
+    // its choices on the page while it runs (once it is done or stopped, engines added meanwhile
+    // in 引擎设置 are listed).
+    listing = engines.length > 0 && (!chain || chain.phase === "done" || chain.phase === "failed") && !pending && !importedPackage && chosen === null;
+    if (listing) {
+      pageHead(element, product("obEngineTitle"), product(ctx.imported() ? "obEngineImported" : "obEngineCount", engines.length));
+      engineList(element, ctx, view, settingsClosed);
+    } else {
+      choicesPage();
+    }
+    if (focused) element.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
+  };
+  const choicesPage = () => {
+    const r = resourceView();
+    const offer = recommendedDownload();
+    const chain = downloadState();
+    pageHead(element, product("obEngineTitle"), product("obEngineLead"));
+    machineRows(element);
+    groupTitle(element, product("obHow"));
+    const chooseProgram = el("button", "", product("obChooseProgram"));
+    chooseProgram.type = "button";
+    chooseProgram.dataset.key = "guide.engine.chooseProgram";
+    chooseProgram.disabled = setupBusy();
+    chooseProgram.onclick = async () => {
+      select("local");
+      const result = await resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } });
+      if (result?.type === "Started") pending = { way: "local", task: result.task };
+      redraw();
+    };
+    const chooseFile = el("button", "", product("obChooseFile"));
+    chooseFile.type = "button";
+    chooseFile.dataset.key = "guide.engine.chooseFile";
+    chooseFile.disabled = setupBusy() || !r;
+    chooseFile.onclick = async () => {
+      if (!r) return;
+      select("package");
+      packagesBefore = new Set(r.inventory.packages.map((p) => `${p.executable}:${p.receipt.archiveSha256}`));
+      importedPackage = null;
+      const result = await importPackage(r);
+      if (result?.type === "Started") pending = { way: "package", task: result.task };
+      redraw();
+    };
+    const choices = choiceList(element, product("obHow"), "engine", [
+      { key: "download", title: product("obDownload"), sub: "" },
+      { key: "local", title: product("obLocal"), sub: product("obLocalSub"), controls: [chooseProgram] },
+      { key: "package", title: product("obPackage"), sub: product("obPackageSub"), controls: [chooseFile] },
+      { key: "later", title: product("obLater"), sub: product("obLaterSub", engineSettingsPath()) },
+    ]);
+    const [download, local, pack] = choices;
+    // The download's line: what it fetches and its size, how far it is, or why it cannot.
+    if (chain && chain.phase !== "failed") download.sub.textContent = chain.phase === "done" ? product("obDownloadDone") : product("obDownloadRunning", chain.packageName, chain.modelName);
+    else if ("reason" in offer) { download.sub.textContent = offer.reason; download.radio.disabled = true; }
+    else download.sub.textContent = product("obDownloadSub", offer.packageName, offer.modelName, offer.size);
+    if (chain?.phase === "failed") download.sub.textContent = `${product("obDownloadFailed", chain.reason)}\n${download.sub.textContent}`;
+    // The existing KataGo chosen and its check.
+    if (r?.chosenEngine) {
+      const checked = r.verificationExecutable === r.chosenEngine.executable ? r.verification : null;
+      local.sub.textContent = `${r.chosenEngine.executable}\n${r.chosenWeight ?? ""}\n${pending?.way === "local" ? product("obChecking") : checked ? validationText(checked.status) : ""}`.replace(/\n+$/, "");
+    } else if (pending?.way === "local") local.sub.textContent = product("obChecking");
+    if (pending?.way === "package") pack.sub.textContent = product("obChecking");
+    else if (importedPackage) {
+      const checked = r?.verifications[importedPackage.executable];
+      pack.sub.textContent = `${importedPackage.directory}\n${checked ? validationText(checked.status) : ""}`.trim();
+    }
+    const now = way();
+    for (const choice of choices) {
+      choice.radio.checked = choice.radio.value === now;
+      choice.radio.addEventListener("change", () => { if (choice.radio.checked) select(choice.radio.value as Way); });
+    }
+    const note = el("p", "ds-note", product("obEngineNote"));
+    note.append(" ", settingsLink(ctx, "overview", settingsClosed));
+    element.append(note);
+  };
+  const redraw = () => {
+    drawn = "";
+    if (state.view) draw(state.view);
+    ctx.refresh();
+  };
+  const select = (next: Way) => {
+    chosen = next;
+    ctx.refresh();
+  };
+  /** Engine profiles as saved, to tell whether 确认引擎配置 added or changed one. */
+  const profiles = () => JSON.stringify(state.view?.settings.engine.engines ?? []);
+  /** 确认引擎配置 for `target`: whether it applied (a profile added or updated). Cancelling either
+   *  question, or a refused plan or application, changes no profile. The core publishes the
+   *  applied settings before its answer; a view still on its way is waited for briefly. */
+  const applySetup = async (target: Parameters<typeof planSetup>[0], weight?: string): Promise<boolean> => {
+    const before = profiles();
+    await planSetup(target, "Engine", weight);
+    if (profiles() !== before) return true;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    setTimeout(resolve, 300);
+    await promise;
+    return profiles() !== before;
+  };
+  if (state.view) draw(state.view);
+
+  return {
+    element,
+    update(view) {
+      const outcome = resourceView()?.lastOutcome;
+      if (pending && outcome?.task === pending.task) {
+        if (pending.way === "package" && outcome.status === "done") {
+          const r = resourceView();
+          importedPackage = r?.inventory.packages.find((p) => !packagesBefore.has(`${p.executable}:${p.receipt.archiveSha256}`)) ?? null;
+        }
+        pending = null;
+      }
+      draw(view);
+    },
+    shown: () => { if (state.view) draw(state.view); },
+    primary() {
+      const chain = downloadState();
+      const now = way();
+      if (listing || now === "later") return { label: product("obNext"), enabled: true };
+      if (now === "download") {
+        const running = !!chain && chain.phase !== "failed";
+        return { label: running ? product("obNext") : product("obDownloadContinue"), enabled: running || !("reason" in recommendedDownload()) };
+      }
+      const r = resourceView();
+      if (now === "local") return { label: product("obNext"), enabled: !pending && !!r?.chosenEngine && setupVerified(r.chosenEngine) };
+      const target = importedPackage && packageTarget(importedPackage);
+      return { label: product("obNext"), enabled: !pending && !!target && setupVerified(target) };
+    },
+    async commit() {
+      const r = resourceView();
+      const now = way();
+      if (listing || now === "later") return true;
+      if (now === "download") {
+        const chain = downloadState();
+        if (chain && chain.phase !== "failed") return true;
+        const offer = recommendedDownload();
+        if ("reason" in offer) return false;
+        startRecommendedDownload(offer.asset, offer.model, offer.packageName, offer.modelName);
+        return true;
+      }
+      // Only a profile actually applied goes on; 取消 or a refusal keeps the page.
+      if (now === "local" && r?.chosenEngine) return applySetup(r.chosenEngine, r.chosenWeight ?? undefined);
+      const target = importedPackage && packageTarget(importedPackage);
+      if (now === "package" && target) return applySetup(target);
+      return false;
+    },
+  };
+}

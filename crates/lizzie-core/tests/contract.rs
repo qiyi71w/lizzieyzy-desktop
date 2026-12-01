@@ -22,7 +22,7 @@ use lizzie_core::record::{
 use lizzie_core::display::{BoardOverlayView, MoveNumberLabel, MoveRank, NextMoveInfo, NextMoveVerdict, RankMark};
 use lizzie_core::settings::{
     AnalysisEngineSettings, CoordinateStyle, DisplaySettings, EditSettings, EstimateStyle, ExtraMode, FlashRange,
-    FramePlacement, KataEstimateState, Language, MoveRankMode, ProblemListSettings, ProblemSide, ProblemSort,
+    FramePlacement, KataEstimateState, Language, MoveRankMode, Onboarding, OnboardingStep, ProblemListSettings, ProblemSide, ProblemSort,
     PvVisitsMode, RecoverySettings, SubBoardMode, WindowPlacement,
     AutoAnalysisSettings, HawkeyeBranch, HawkeyePeriod, HawkeyePlacement, HawkeyeSettings,
 };
@@ -39,7 +39,7 @@ fn generate() -> String {
     // u64 values are serialised as JSON numbers.
     let cfg = Config::default().with_large_int("number");
     let mut decls = decls![&cfg;
-        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, RecordFormat, Language, WindowPlacement,
+        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
         Navigation, OpenSource, EngineProfile, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
         Command, CommandResult, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,

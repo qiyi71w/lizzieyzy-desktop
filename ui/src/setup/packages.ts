@@ -1,7 +1,7 @@
 // 引擎包: the engine packages for this platform, one row each, with offline import. Each row names
 // the hardware it is for, its state (正在使用, 已安装 or 正在下载) and the one next step; the rest
 // is behind 详情. A download or import ends with the engine check the core runs after installing.
-import type { Asset, CapabilityStatus, ExperimentalBackend, InstalledPackage, MissingDependency, PackageOption, RecommendationReason, ResourceOutcome, ResourcesView, ResourceTaskView, RuntimeRequirement, UncheckedRequirement } from "../contract/generated";
+import type { Asset, CapabilityStatus, ExperimentalBackend, InstalledPackage, MissingDependency, PackageOption, RecommendationReason, ResourceOutcome, ResourceResult, ResourcesView, ResourceTaskView, RuntimeRequirement, UncheckedRequirement } from "../contract/generated";
 import { icon } from "../design/icons";
 import { ask, confirm, message } from "../dialogs";
 import { segmented } from "../engine/controls";
@@ -244,9 +244,10 @@ function downloadingText(task: ResourceTaskView): string {
   return task.phase === "downloading" && task.total ? `${product("pkgDownloading")} ${size(task.bytes)} / ${size(task.total)}` : product("pkgDownloading");
 }
 
-/** 导入引擎包…: what it does first, then (on Windows) which kind of package the ZIP is, since an
- *  experimental backend installs per device; then the ZIP chooser. */
-async function importPackage(r: ResourcesView): Promise<void> {
+/** 导入引擎包… (also 初始化设置's 导入已下载的引擎包): what it does first, then (on Windows) which kind
+ *  of package the ZIP is, since an experimental backend installs per device; then the ZIP chooser.
+ *  Resolves to the import's result (its task once started), null when not started. */
+export async function importPackage(r: ResourcesView): Promise<ResourceResult | null> {
   const body = node("div", "", "setup-plan"); body.append(node("p", product("pkgImportIntro")));
   const windows = r.machine?.os === "windows";
   const variants: { backend: ExperimentalBackend | null; label: string }[] = [
@@ -256,10 +257,10 @@ async function importPackage(r: ResourcesView): Promise<void> {
   const selector = node("select"); selector.dataset.key = "setup.importPackage.backend";
   for (const v of variants) { const option = node("option", v.label); option.value = v.backend ?? ""; selector.append(option); }
   if (windows) { const label = node("label", product("pkgImportKind")); label.append(selector); body.append(label); }
-  if (!(await ask(product("setupImportPackage"), body, product("pkgChooseZip"), product("cancel"), true))) return;
-  const variant = windows ? variants.find((v) => (v.backend ?? "") === selector.value) : variants[0]; if (!variant) return;
-  if (variant.backend && !(await confirm(t("AutoSetup.experimentalBackends"), product("setupImportExperimental", variant.label)))) return;
-  await resourceCommand({ type: "ImportPackage", path: null, backend: variant.backend, confirmed: !!variant.backend });
+  if (!(await ask(product("setupImportPackage"), body, product("pkgChooseZip"), product("cancel"), true))) return null;
+  const variant = windows ? variants.find((v) => (v.backend ?? "") === selector.value) : variants[0]; if (!variant) return null;
+  if (variant.backend && !(await confirm(t("AutoSetup.experimentalBackends"), product("setupImportExperimental", variant.label)))) return null;
+  return resourceCommand({ type: "ImportPackage", path: null, backend: variant.backend, confirmed: !!variant.backend });
 }
 
 export function packagesCard(_ctx: SetupContext): SetupCard {

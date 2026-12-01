@@ -16,7 +16,8 @@
 
 use super::Workbench;
 use crate::api::{
-    ApiError, EngineScope, ErrorKind, ImportPreviewView, ImportReportView, ImportStatus, JavaImportView, RecoveryImport,
+    ApiError, EngineScope, ErrorKind, ImportPreviewView, ImportReportView, ImportStatus, ImportTarget, JavaImportView,
+    RecoveryImport,
 };
 use crate::java_import::{slots, Candidate, CONFIG_FILE};
 use crate::recovery::SlotWrite;
@@ -42,10 +43,7 @@ impl Workbench {
     }
 
     pub(super) fn java_import_view(&self) -> JavaImportView {
-        JavaImportView {
-            offer: self.new_profile,
-            candidates: self.java_candidates.clone(),
-        }
+        JavaImportView { candidates: self.java_candidates.clone(), rules_imported: self.java_rules_imported }
     }
 
     /// Keeps a read Java configuration as the preview the user is looking at (replacing any
@@ -267,20 +265,25 @@ impl Workbench {
         self.readboard_settings_changed();
         self.update_settings_replaced(previous_update);
         self.persisted = persisted;
-        self.new_profile = false;
         self.analysis_settings_changed(&previous_analysis);
         self.engines.set_pv_visits(self.config.display.pv_visits != PvVisitsMode::Off);
         if captures_changed && previous_analysis.limit_branch_length == self.config.engine.analysis.limit_branch_length {
             self.refresh_pv_captures();
         }
-        // The imported engine list, start-up choice and Kata形势 take over, as after a start.
+        // The imported engine list, start-up choice and Kata形势 take over, as after a start
+        // (none starts while the first-use guide is in progress: its end starts them).
         self.estimate = super::information::EstimateSession::starting(self.config.display.kata_estimate);
         self.apply_estimate();
         self.shutdown_engines(EngineScope::All);
-        self.start_engines();
+        self.start_engines_outside_guide();
 
         let engines = candidate.engines_after(copy_credentials);
         let items = candidate.items_after(copy_credentials, copy_contribution, copy_quick_links);
+        // The first-use guide's 规则 keeps imported startup rules from its language's choice.
+        self.java_rules_imported = Some(items.iter().any(|i| {
+            i.status == ImportStatus::Imported
+                && matches!(i.target, Some(ImportTarget::KataRules | ImportTarget::AutoLoadKataRules))
+        }));
         let recovery = slots::after(&candidate.slots, recovery.is_some());
         let count = |s: ImportStatus| items.iter().filter(|i| i.status == s).count();
         self.log(
@@ -309,9 +312,10 @@ impl Workbench {
 
     /// Settings of this product the candidate would change with the credentials in
     /// `copy_credentials` (see [`crate::java_import::Mapped::replaces`]), and this product's
-    /// themes its theme folders would replace.
+    /// themes its theme folders would replace. While the first-use guide has not passed its import
+    /// step, the settings written so far hold nothing of the user's to protect.
     fn java_import_replaces(&self, candidate: &Candidate, copy_credentials: &[u32]) -> Vec<crate::api::ImportTarget> {
-        let has_settings = self.storage.config_file.exists();
+        let has_settings = self.storage.config_file.exists() && !self.config.onboarding.before_engine();
         let mut out = candidate.mapped.replaces(&self.config, &self.persisted, has_settings, copy_credentials);
         if !crate::appearance::replaced_themes(&self.storage, &candidate.mapped.themes).is_empty() {
             out.push(crate::api::ImportTarget::Themes);
@@ -330,18 +334,5 @@ impl Workbench {
             }
         }
         out
-    }
-
-    /// The first-use offer was declined: this product's settings file is written (with the
-    /// current settings), so the next start is no longer a first use.
-    pub fn dismiss_java_import_offer(&mut self) -> Result<bool, ApiError> {
-        if !self.new_profile {
-            return Ok(false);
-        }
-        if !self.storage.config_file.exists() {
-            self.save_config()?;
-        }
-        self.new_profile = false;
-        Ok(true)
     }
 }

@@ -45,6 +45,9 @@ export interface GraphScene {
   /** A 胜率 panel is shown, reading the current move's values: the graph leaves the current
    *  move's readout to it. */
   panelShown: boolean;
+  /** false: the curves are named outside the canvas (初始化设置's 胜率图 page), so no legend is
+   *  drawn in the plot. */
+  legend?: false;
 }
 
 /** A rendered anchor (GraphPoint) with its node's move number. */
@@ -190,6 +193,13 @@ function graphTheme() {
 
 const DOT_RADIUS = 3;
 const ANCHOR_HALF = 2;
+/** The colours `paintGraph` draws the winrate and score curves in now (the theme's, else the
+ *  stage palette's), for a legend drawn outside the graph. */
+export function graphLineColors(): { winrate: string; score: string } {
+  const theme = graphTheme();
+  return { winrate: theme.line, score: theme.score };
+}
+
 const MARKER_RADIUS = 4;
 /** Clearance between the plot's edges and the scale labels and legend inside it, and between the
  *  readout and the move numbers beside it. */
@@ -1242,7 +1252,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
       if (under < covered) [chosen, covered] = [{ box, stacked }, under];
     }
   }
-  if (W0 >= 240 && legend.length && chosen) {
+  if (s.legend !== false && W0 >= 240 && legend.length && chosen) {
     const { box, stacked } = chosen;
     report.legend = legend.map(([label]) => label);
     legendLayer.push(() => {

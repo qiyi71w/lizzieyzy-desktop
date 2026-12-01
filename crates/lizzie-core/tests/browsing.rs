@@ -7,7 +7,7 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{sgf, ReadError};
 use lizzie_core::record::{BoardSize, GameRecord, NodeId, Point, Stone, ROOT};
-use lizzie_core::settings::{FramePlacement, Language, Storage, WindowPlacement};
+use lizzie_core::settings::{FramePlacement, Language, Onboarding, Storage, WindowPlacement};
 use lizzie_core::workbench::{
     OpenOrigin, PasteDecision, Workbench, FAILED_TO_OPEN_FILE, KIFU_LOAD_FAILED, WINDOW_STATE_RESET_FAILED,
 };
@@ -510,7 +510,7 @@ fn settings_that_cannot_be_read_at_start_are_not_replaced() {
     let mut wb = permissions::obeying_permissions(&start);
     set(0o600);
     assert!(wb.view(false).settings.read_komi, "the defaults are in use");
-    assert!(!wb.view(false).java_import.offer, "the settings exist: this is no first run");
+    assert_eq!(wb.view(false).settings.onboarding, Onboarding::Completed, "the settings exist: this is no first run");
     // A change is refused rather than written over the settings the user has.
     assert!(wb.set_language(Language::EnUs).is_err());
     assert_eq!(wb.view(false).settings.language, Language::System);
@@ -539,7 +539,7 @@ fn settings_linked_from_a_folder_that_is_away_at_start_are_not_a_first_run() {
     std::fs::rename(&elsewhere, &away).unwrap();
     let mut wb = start();
     std::fs::rename(&away, &elsewhere).unwrap();
-    assert!(!wb.view(false).java_import.offer, "the settings exist: this is no first run");
+    assert_eq!(wb.view(false).settings.onboarding, Onboarding::Completed, "the settings exist: this is no first run");
     assert!(wb.set_language(Language::EnUs).is_err());
     drop(wb);
     assert!(config_file.symlink_metadata().unwrap().file_type().is_symlink(), "the link is kept");
@@ -565,7 +565,7 @@ fn damaged_settings_that_cannot_be_kept_are_not_replaced() {
     set(0o555);
     let mut wb = permissions::obeying_permissions(&start);
     set(0o755);
-    assert!(!wb.view(false).java_import.offer, "the settings exist: this is no first run");
+    assert_eq!(wb.view(false).settings.onboarding, Onboarding::Completed, "the settings exist: this is no first run");
     assert!(wb.set_language(Language::EnUs).is_err());
     drop(wb);
     assert_eq!(std::fs::read(&config_file).unwrap(), damaged);

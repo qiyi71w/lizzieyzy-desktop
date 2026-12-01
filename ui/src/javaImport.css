@@ -85,6 +85,16 @@
   max-height: min(240px, 30vh);
   margin-top: 0;
 }
+/* The columns share the width by their content: a cell's text wraps (a path anywhere), a header
+   at its words (a CJK word stays whole), so no header is cut however narrow the dialog or the
+   guide's page is. */
+.java-import-engines .engine-table {
+  table-layout: auto;
+}
+.java-import-engines th {
+  white-space: normal;
+  word-break: keep-all;
+}
 .java-import-engines td {
   height: auto;
   padding-top: 4px;
@@ -97,6 +107,10 @@
   display: inline-flex;
   align-items: center;
   margin-top: 4px;
+}
+/* 状态 and 问题 take what the first three leave (the engine list's widths are for its own columns). */
+.java-import-engines .engine-table th:is(:nth-child(4), :nth-child(5)) {
+  width: auto;
 }
 .java-import-engines th:nth-child(1) {
   width: calc(var(--ds-size) * 3.5);

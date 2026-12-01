@@ -151,7 +151,7 @@ let watchSessionRules: ((view: WorkbenchView) => void) | null = null;
 registerViewHandler((view) => watchSessionRules?.(view));
 
 /** Whether rules JSON `json` holds exactly the fields and values of `rules`. */
-function sameRules(json: string, rules: Rules): boolean {
+export function sameRules(json: string, rules: Rules): boolean {
   const parsed = JSON.parse(json) as Rules;
   const keys = Object.keys(parsed);
   return keys.length === Object.keys(rules).length && keys.every((k) => parsed[k] === rules[k]);

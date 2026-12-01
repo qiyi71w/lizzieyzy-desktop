@@ -18,7 +18,7 @@ import type { AnalysisStatus, ArrangeablePanel, BoardOverlayView, FloatSceneView
 import { dialogOpen, message } from "./dialogs";
 import { errorText } from "./errorText";
 import { format, product, setLanguage, t } from "./i18n";
-import { openJavaImport } from "./javaImport";
+import { guideReport, openGuide } from "./onboarding/guide";
 import { boardGeom, CARD_INSET, cardLayout, doubleEngineLayout, floatBoardLayout, mainMarginRatio, selectRange, sideLayout, SUB_MARGIN_RATIO, workbenchLayout, type BoardGeom, type DualPanels, type PanelId, type Panels, type Rect, type SidePanels } from "./workbench/layout";
 import { arrangedLayout, type ArrangementFallback } from "./workbench/arrangement";
 import { bindEditLayout, dividerOwner, editArrangement, editing as layoutEditing, editReport, editUnavailable, handleEditLayoutKey, javaLayoutDividers, javaPreview, placeEdit } from "./workbench/editLayout";
@@ -30,7 +30,6 @@ import type { IndependentInput } from "./workbench/independentModel";
 import "./workbench/displayPage";
 import "./about";
 import "./update";
-import "./initSettings";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
 import { markTreeTooWide, onTreeTooWideCleared, treeFit } from "./display/variationTree";
@@ -1930,6 +1929,8 @@ function uiReport() {
     })(captionBox, state.view),
     /** The 规则面板 while it is open (engine/rules.ts rulesPanelReport). */
     rulesPanel: rulesPanelReport(),
+    /** 初始化设置 while it is open (onboarding/guide.ts guideReport). */
+    onboarding: guideReport(),
     graphPointCount: graphReport?.pointCount ?? 0,
     /** What the graph drew, with its canvas's client box (`client`). */
     graph: graphReport && { ...graphReport, client: clientBox("graph") },
@@ -2271,8 +2272,15 @@ async function boot() {
   await startBigWinrate();
   await getCurrentWindow().setFocus();
   schedule();
-  // First use (no settings of this product yet): offer the LizzieYzy Next import.
-  if (first.java_import.offer) void openJavaImport(true);
+  // A first use, or one left midway (the guide's progress in the settings): the guide opens over the
+  // shown workbench at the step reached. The reopened guide's language change brings it back once
+  // at the step it restarted from.
+  if (first.settings.onboarding.state === "InProgress") openGuide(false);
+  else if (first.settings.onboarding_reopen) {
+    const at = first.settings.onboarding_reopen;
+    await run({ type: "SetOnboardingReopen", step: null });
+    openGuide(true, at);
+  }
 }
 
 // A start-up failure must not leave the hidden window invisible forever.

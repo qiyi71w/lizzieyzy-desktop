@@ -1,0 +1,184 @@
+// 引擎's 下载推荐的引擎和权重: the recommended weight, then the recommended engine package, each a
+// background resource task. The weight comes first so that the package's check as it is installed
+// (and the CUDA probe a driver may need, which runs on a weight) already has it; a package checked
+// without it, or installed before, is checked with this weight before use. Once checked, the pair
+// is added as a new managed engine, made the default and started (no 确认引擎配置). The chain belongs
+// to the program, not to the guide: closing the guide leaves it running. A failure stops it, is
+// shown on 完成 and in 引擎设置's status line, and is not retried.
+import { registerViewHandler, run } from "../app";
+import type { Asset, Model, ResourceCommand, ResourceEngineChoice, ResourceResult } from "../contract/generated";
+import { diagnosisText } from "../engine/diagnosis";
+import { product } from "../i18n";
+import { currentPackage, packageTarget, resourceView, setupStatus, setupVerified } from "../setup/dialog";
+import { packageTitle, validationText } from "../setup/packages";
+import { javaFormat, resourceText, size } from "../setup/setupText";
+
+export type DownloadPhase = "package" | "model" | "check" | "apply" | "done" | "failed";
+
+export interface DownloadState {
+  phase: DownloadPhase;
+  /** The package as its row names it, and the weight's family. */
+  packageName: string;
+  modelName: string;
+  /** Why it stopped (phase "failed"). */
+  reason: string;
+  /** The running task's bytes, while one downloads. */
+  bytes: number;
+  total: number | null;
+}
+
+let chain: { asset: Asset; model: Model; task: number | null; state: DownloadState } | null = null;
+const listeners = new Set<() => void>();
+
+export function downloadState(): DownloadState | null {
+  return chain?.state ?? null;
+}
+
+/** Calls `listener` whenever the chain moves; returns its removal. */
+export function onDownloadChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function changed(): void {
+  for (const listener of listeners) listener();
+}
+
+function fail(reason: string): void {
+  if (!chain) return;
+  chain.task = null;
+  chain.state = { ...chain.state, phase: "failed", reason };
+  // 引擎设置 says it too (its status line), as for its own tasks.
+  setupStatus(product("obDownloadFailed", reason));
+  changed();
+}
+
+/** One resource command, its result or why it was refused. */
+async function resource(op: ResourceCommand): Promise<ResourceResult | string> {
+  const result = await run({ type: "Resource", op });
+  if (result?.type === "Refused") return resourceText(result.message_key);
+  if (result?.type !== "Resource") return resourceText("AutoSetup.failed");
+  return result.result.type === "Refused" ? resourceText(result.result.message_key) : result.result;
+}
+
+/** Starts the background task of `phase`; its completion arrives in a later view. */
+async function startTask(phase: DownloadPhase, op: ResourceCommand): Promise<void> {
+  if (!chain) return;
+  chain.state = { ...chain.state, phase, bytes: 0, total: null };
+  changed();
+  const result = await resource(op);
+  if (!chain) return;
+  if (typeof result === "string") fail(result);
+  else if (result.type === "Started") chain.task = result.task;
+  // A check answered at once.
+  else if (result.type === "Verified") void next(result.validation.status === "VALID" || result.validation.status === "ACTIVE");
+  else fail(resourceText("AutoSetup.failed"));
+}
+
+/** The engine choice and weight of the downloaded pair, once both are installed. */
+function target(): { engine: ResourceEngineChoice; weight: string } | null {
+  const r = resourceView();
+  if (!r || !chain) return null;
+  const installed = currentPackage(r, chain.asset.id);
+  const engine = installed && packageTarget(installed);
+  const weight = r.modelPresence[chain.model.id]?.path;
+  return engine && weight ? { engine, weight } : null;
+}
+
+/** The step after the current phase finished; `passed` is a check's answer when it came at once. */
+async function next(passed?: boolean): Promise<void> {
+  const r = resourceView();
+  if (!chain || !r) return;
+  const phase = chain.state.phase;
+  if (phase === "model") {
+    if (!currentPackage(r, chain.asset.id)) return startTask("package", { type: "Download", item: { type: "Package", asset: chain.asset.id, confirmed: true, backend: null } });
+    chain.state.phase = "package";
+    return next();
+  }
+  const pair = target();
+  if (!pair) return fail(resourceText("AutoSetup.failed"));
+  if (phase === "package") {
+    // The package was checked with the weight as it was installed, unless it still needs to be.
+    if (!setupVerified(pair.engine)) return startTask("check", { type: "Verify", target: pair.engine, weight: pair.weight });
+    chain.state.phase = "check";
+    return next(true);
+  }
+  if (phase !== "check") return;
+  if (!(passed ?? setupVerified(pair.engine))) {
+    const checked = r.verificationExecutable === pair.engine.executable ? r.verification : null;
+    return fail(checked?.diagnosis ? diagnosisText(checked.diagnosis) : validationText(checked?.status ?? "START_FAILED"));
+  }
+  chain.state = { ...chain.state, phase: "apply" };
+  changed();
+  // The plan and its application directly: the guide's choice is the confirmation.
+  const plan = await resource({ type: "PlanSetup", engine: { ...pair.engine, updateProfileId: null }, weight: pair.weight, scope: "Engine" });
+  if (!chain) return;
+  if (typeof plan === "string" || plan.type !== "Plan") return fail(typeof plan === "string" ? plan : resourceText("AutoSetup.failed"));
+  const applied = await resource({ type: "ApplySetup", plan: plan.plan.id, make_default: true, switch_now: true, name: null });
+  if (!chain) return;
+  if (typeof applied === "string" || applied.type !== "Done") return fail(typeof applied === "string" ? applied : resourceText("AutoSetup.failed"));
+  chain.state = { ...chain.state, phase: "done" };
+  setupStatus(product("obDownloadDone"));
+  changed();
+}
+
+registerViewHandler((view) => {
+  if (!chain || chain.task === null) return;
+  const r = view.resources;
+  const task = r?.task;
+  if (task?.id === chain.task) {
+    chain.state = { ...chain.state, bytes: Number(task.bytes), total: task.total === null ? null : Number(task.total) };
+    changed();
+  }
+  const outcome = r?.lastOutcome;
+  if (!outcome || outcome.task !== chain.task) return;
+  chain.task = null;
+  if (outcome.status === "done") void next();
+  else if (outcome.status === "cancelled") fail(product("obDownloadStopped"));
+  else {
+    const text = outcome.diagnosis ? diagnosisText(outcome.diagnosis) : resourceText(outcome.messageKey);
+    fail(outcome.diagnosis ? text : text.includes("%s") ? javaFormat(text, outcome.detail) : [text, outcome.detail].filter(Boolean).join("\n"));
+  }
+});
+
+/** The recommended package and weight for this computer, with their total size; null with why
+ *  there is none. */
+export function recommendedDownload(): { asset: Asset; model: Model; packageName: string; modelName: string; size: string } | { reason: string } {
+  const r = resourceView();
+  if (!r || r.detecting || !r.machine) return { reason: product("obDownloadDetecting") };
+  const option = r.recommendation?.packages.find((p) => p.recommended);
+  const asset = option && r.packages.find((a) => a.id === option.assetId);
+  if (!asset) return { reason: r.recommendation?.packages.length ? product("setupNoEligible") : product("obDownloadNoPackage") };
+  const card = r.recommendation?.models.find((m) => m.isDefault);
+  const model = card && r.models.find((m) => m.id === card.id);
+  if (!model) return { reason: product("obDownloadNoModel") };
+  const needed = (currentPackage(r, asset.id) ? 0 : asset.sizeBytes) + (r.modelPresence[model.id]?.path ? 0 : model.sizeBytes);
+  return { asset, model, packageName: packageTitle(asset, r.packages), modelName: model.displayFamily, size: size(needed) };
+}
+
+/** Starts the chain for the recommended pair; one that already runs is left as it is. */
+export function startRecommendedDownload(asset: Asset, model: Model, packageName: string, modelName: string): void {
+  if (chain && chain.state.phase !== "done" && chain.state.phase !== "failed") return;
+  chain = { asset, model, task: null, state: { phase: "model", packageName, modelName, reason: "", bytes: 0, total: null } };
+  const r = resourceView();
+  if (r?.modelPresence[model.id]?.path) void next();
+  else void startTask("model", { type: "Download", item: { type: "Model", model: model.id } });
+}
+
+/** The footer's line while the chain runs: what downloads or what is done, and its bytes. */
+export function downloadTask(): { text: string; bytes: number; total: number | null } | null {
+  const s = chain?.state;
+  if (!s) return null;
+  switch (s.phase) {
+    case "package": return { text: product("obTaskPackage", s.packageName), bytes: s.bytes, total: s.total };
+    case "model": return { text: product("obTaskModel", s.modelName), bytes: s.bytes, total: s.total };
+    case "check": return { text: product("obTaskCheck"), bytes: 0, total: null };
+    case "apply": return { text: product("obTaskApply"), bytes: 0, total: null };
+    default: return null;
+  }
+}
+
+/** Bytes as "412 / 1,086 MB". */
+export function byteProgress(bytes: number, total: number | null): string {
+  return total ? `${size(bytes)} / ${size(total)}` : size(bytes);
+}
