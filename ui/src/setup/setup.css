@@ -590,7 +590,8 @@
   margin-top: 8px;
 }
 /* A command line takes the full width under its name (DESIGN.md Dialogs); the part a plan changes
-   is marked on both lines. */
+   is marked on both lines. It wraps at its spaces only: a run without spaces (-config, a folder
+   name) that fits the line moves to the next one whole; one wider than the line breaks inside it. */
 .setup-plan-command {
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
@@ -604,10 +605,21 @@
   font-size: var(--ds-size-s);
   line-height: 1.5;
 }
+.setup-command-word {
+  display: inline-block;
+  max-width: 100%;
+}
 .setup-plan-command mark {
-  border-radius: 2px;
   background: var(--ds-accent-soft);
   color: var(--ds-accent-text);
+}
+.setup-plan-command mark.setup-mark-start {
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
+}
+.setup-plan-command mark.setup-mark-end {
+  border-top-right-radius: 2px;
+  border-bottom-right-radius: 2px;
 }
 /* Two long commands can make the dialog taller than a short window (520 x 400 with a large font):
    the body scrolls between the title and the buttons, which stay in view. It never scrolls
