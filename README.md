@@ -2619,12 +2619,13 @@ importing the matching LizzieYzy Next settings.
   profile you wrote, replaces the program, `-model` and `-config` values, leaving every other
   argument as written (same quoting rules as 更换…). 使用此权重 is available for any weight on this
   computer whatever the engine in use is: the profile chosen in the dialog decides, by its own
-  KataGo version. When the engine in use names no `-config` and no installed package or chosen
-  KataGo can run a setup, 使用此权重 still opens the dialog with that engine's profile selected and
-  no 新增托管引擎配置 (a new profile needs a config). The next step shows the name and the command
-  before and after, the changed part marked, each line wrapping only at its spaces (an option such
-  as `-config` is never split after its hyphen; a path too long for the line still breaks), and
-  saves only after confirming; a value the command
+  KataGo version. When the engine in use is a local KataGo whose command names `-model` but no
+  `-config` (so it is in that list), and no installed package or chosen KataGo can run a setup,
+  使用此权重 still opens the dialog with that profile selected and no 新增托管引擎配置 (a new
+  profile needs a config). The next step shows the name and the command before and after, the
+  changed part marked, each line wrapping only between its arguments (an option such as `-config`
+  or a path that fits the line moves to the next line whole; one longer than the line breaks
+  inside it), and saves only after confirming; a value the command
   does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
   whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or a
   new profile (or 使用此配置…) with an engine not checked yet refuses the change with the reason and

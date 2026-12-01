@@ -169,29 +169,35 @@ export async function planSetup(target: ResourceEngineChoice, scope: SetupScope,
     await resourceCommand({ type: "PlanSetup", engine: { ...target, updateProfileId: profile.value || null }, weight: weights.value, scope });
   }
 }
-/** `text` appended to `host` with each hyphen run held to the character after it: a command line
- *  breaks at its spaces, never inside -config; an argument too long for the line still breaks. */
-function commandText(host: HTMLElement, text: string): void {
-  let at = 0;
-  for (const m of text.matchAll(/-+\S/g)) { host.append(text.slice(at, m.index), node("span", m[0], "setup-command-joined")); at = m.index + m[0].length; }
-  host.append(text.slice(at));
-}
 /** A command line on the full width under its name; `other` marks the part that differs from it,
- *  widened to whole path parts and words. */
+ *  widened to whole path parts and words. The line wraps between its arguments only: each run of
+ *  non-space characters is one word, broken inside only when it is wider than the line. */
 function commandRow(host: HTMLElement, label: string, command: string, key: string, other?: string): void {
   const el = node("div", "", "setup-info-row setup-plan-command"), value = node("code", "", "setup-info-value");
   value.dataset.key = key;
+  let start = 0, end = 0;
   if (other !== undefined && other !== command) {
     const same = Math.min(command.length, other.length), edge = /[\s"'=/\\]/;
-    let start = 0, tail = 0;
+    let tail = 0;
     while (start < same && command[start] === other[start]) start++;
     while (tail < same - start && command[command.length - 1 - tail] === other[other.length - 1 - tail]) tail++;
-    let end = command.length - tail;
+    end = command.length - tail;
     while (start > 0 && !edge.test(command[start - 1])) start--;
     while (end < command.length && !edge.test(command[end])) end++;
-    const mark = node("mark"); commandText(mark, command.slice(start, end));
-    commandText(value, command.slice(0, start)); value.append(mark); commandText(value, command.slice(end));
-  } else commandText(value, command);
+  }
+  // The marked part spans words and spaces: each piece is marked, rounded only at its two ends.
+  const marks: HTMLElement[] = [];
+  const append = (to: HTMLElement, at: number, text: string) => {
+    const from = Math.max(start, at), until = Math.min(end, at + text.length);
+    if (from >= until) { to.append(text); return; }
+    const mark = node("mark", command.slice(from, until)); marks.push(mark);
+    to.append(command.slice(at, from), mark, command.slice(until, at + text.length));
+  };
+  for (const m of command.matchAll(/\s+|\S+/g)) {
+    if (/\s/.test(m[0])) append(value, m.index, m[0]);
+    else { const word = node("span", "", "setup-command-word"); append(word, m.index, m[0]); value.append(word); }
+  }
+  marks[0]?.classList.add("setup-mark-start"); marks.at(-1)?.classList.add("setup-mark-end");
   el.append(node("span", label), value); host.append(el);
 }
 async function confirmSetup(plan: ResourcePlanView): Promise<void> {
