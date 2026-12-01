@@ -166,7 +166,12 @@ importing the matching LizzieYzy Next settings.
   komi, when the row has room beside Black's AI总评分; otherwise the panel is as before (the dot
   before the rules caption) and the side to move is left out. The win-rate bar's two
   percentages follow their side's name (黑 34.7% / 白 65.3%; the percentages alone when the
-  section is too narrow for the names).
+  section is too narrow for the names). Narrower still (the left column of a window about
+  800 wide and taller than 700, or near the 520 minimum), Black's percentage stands above
+  White's where the section's height allows, or both get smaller (not under 9 px); where
+  neither fits they are left out and the bar alone shows the split. On the win-rate graph, a
+  row with no room for both scale labels keeps the win rate's and drops the score lead's.
+  A portrait window, where the board leaves the left column no width, shows no panels there.
   Differences from Java: Java draws the engine, its state and the keys (空格 暂停 / 空格 继续,
   then 按住 X 看快捷键 until the user has once held `X` for over two seconds) as one line on a dark
   translucent band at the bottom left of the window (Java `StatusOverlay.draw`); here they stay
@@ -175,7 +180,7 @@ importing the matching LizzieYzy Next settings.
   Java keeps the engine dot between the two stones and writes the side to move after it there
   (Java `InfoPanelText.drawStatusAndTurn`); here the pair moves to the 贴目 row or the side to
   move is left out, as above. Java writes both names on the win-rate bar however narrow the
-  section is; here a narrow section shows the percentages alone.
+  section is; here a narrow section fits or leaves them out as above.
 - A failed or cancelled open keeps the current record. Opening a 9x9 record after a 19x19 one (or
   back) replaces the board completely.
 - Save with File > 保存, the toolbar save button or `Ctrl+S`: a record that came from (or was

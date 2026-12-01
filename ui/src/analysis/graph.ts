@@ -142,6 +142,8 @@ export interface GraphReport {
   /** The move numbers drawn on the axis strip, and the ones left out under the readout. */
   xLabels: string[];
   xLabelsYielded: string[];
+  /** The scale labels drawn (win rate, score lead), in graph-canvas coordinates. */
+  scaleLabels: { text: string; x: number; y: number; w: number; h: number }[];
   /** The engine-game graph, null for the single-engine graph. */
   engineGame: EngineGraphReport | null;
 }
@@ -517,6 +519,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     legend: [],
     xLabels: [],
     xLabelsYielded: [],
+    scaleLabels: [],
     engineGame: eg
       ? { black: eg.black, white: eg.white, blackPieces: 0, whitePieces: 0, scoreSide: scoreRenderable ? engineScoreSide : null, blackText: null, whiteText: null, hoverBlackText: null, hoverWhiteText: null }
       : null,
@@ -556,7 +559,9 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   }
   /** The scale labels just above the lines at 75 / 50 / 25 % (the midline's alone where the
    *  quarters are closer than a line of Label text): the win rate at the left edge; the score
-   *  lead at ±maxScore / 2 and 0 at the right edge, at the left without the win-rate curve. */
+   *  lead at ±maxScore / 2 and 0 at the right edge, at the left without the win-rate curve. A
+   *  graph too narrow for a row's two labels side by side (2 × INSET apart) keeps the win rate's;
+   *  a label wider than the graph is left out. */
   const scaleLabels = (maxScore: number | null) => {
     const quarters = baselineY - quarterY(3) >= labelH + 2;
     const rows: { y: number; text: string; color: string; right: boolean }[] = [];
@@ -572,18 +577,23 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     // The labels' ink (digits, signs and "%" reach neither the line's ascent nor its descent), so
     // a legend in a top corner may stand in the space above a short graph's 75 % labels.
     g.font = labelFont;
-    for (const row of rows) {
-      const w = tabularWidth(g, row.text);
+    const fitting = rows
+      .map((row) => ({ ...row, w: tabularWidth(g, row.text) }))
+      .map((row) => ({ ...row, x: row.right ? W0 - INSET - row.w : posx + INSET }))
+      .filter((row) => row.w <= W0 - posx - 2 * INSET);
+    const shown = fitting.filter((row) => !row.right || !fitting.some((o) => !o.right && o.y === row.y && o.x + o.w + 2 * INSET > row.x));
+    for (const row of shown) {
       const ink = g.measureText(row.text);
       const baseline = row.y - 2 - lm.descent;
-      scaleBoxes.push({ x: row.right ? W0 - INSET - w : posx + INSET, y: baseline - ink.actualBoundingBoxAscent - 1, w, h: ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent + 2 });
+      scaleBoxes.push({ x: row.x, y: baseline - ink.actualBoundingBoxAscent - 1, w: row.w, h: ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent + 2 });
     }
     background.push(() => {
       g.font = labelFont;
-      rows.forEach((row, k) => {
+      shown.forEach((row, k) => {
         if (markerBoxes.some((box) => intersects(box, scaleBoxes[k]))) return;
         g.fillStyle = row.color;
-        fillTabular(g, row.text, row.right ? W0 - INSET - tabularWidth(g, row.text) : posx + INSET, row.y - 2 - lm.descent);
+        fillTabular(g, row.text, row.x, row.y - 2 - lm.descent);
+        report.scaleLabels.push({ text: row.text, ...scaleBoxes[k] });
       });
     });
   };
