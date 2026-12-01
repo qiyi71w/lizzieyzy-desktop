@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "gtp-console",
+  "description": "GTP 控制台 (GtpConsolePane): shows the engine console lines it reads and listens to, and reports the commands typed into it to the main window",
+  "windows": ["gtp-console"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-emit-to"]
+}

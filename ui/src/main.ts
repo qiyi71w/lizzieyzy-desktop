@@ -11,7 +11,7 @@ import { buildMenubar, menuOpen } from "./chrome/menubar";
 import { secondaryMenuTitle } from "./chrome/menuModel";
 import { installNativeMenu, menuModelReport, nativeMenuReport, refreshNativeMenu } from "./chrome/nativeMenu";
 import { os } from "./design/theme";
-import { mountWindowBar, onTitleRowChange, setWindowTitle, titleReport } from "./chrome/windowBar";
+import { mountWindowBar, setWindowTitle, titleReport } from "./chrome/windowBar";
 import { buildToolbar, renderToolbar, topToolbarReport } from "./chrome/toolbar";
 import { onUnavailable, onView, snapshot } from "./contract/client";
 import type { AnalysisStatus, ArrangeablePanel, BoardOverlayView, FloatSceneView, HistoryPoint, NodeAnalysisView, PanelArrangement, Point, SubBoardMode, WorkbenchView } from "./contract/generated";
@@ -41,6 +41,8 @@ import { bindClickReview, clickReviewReport, pointerAt, reviewScene } from "./di
 import { moveRect, rectPointer } from "./display/moveRect";
 import { paintingKey, paintingOpen, paintingReport } from "./display/painting";
 import { sameAnalysis, sameHistory } from "./workbench/viewEquality";
+import { consoleReport, startConsole } from "./engine/console";
+import { loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
 import { handleDisplayKey } from "./display/keys";
@@ -68,7 +70,6 @@ import { foxKifuReport, startFoxKifu } from "./foxkifu/commands";
 import { startTencentKifu, tencentKifuReport } from "./tencentkifu/commands";
 import { ogsKifuReport, startOgsKifu } from "./ogskifu/commands";
 import { handleOnlineKey, onlineReport, startOnline } from "./online/commands";
-import { onlineDialogReport } from "./online/dialog";
 import { bindCommentEditor, commentEditing } from "./editing/comment";
 import { contextMenuItems, contextMenuOpen } from "./editing/contextMenu";
 import { bindBoardInput, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
@@ -101,11 +102,11 @@ import {
   beginLiveStage,
   paintBackground,
   paintBoard,
-  paintEmptyBoardHint,
   paintCaptured,
   paintStat,
   paintPlayStat,
   paintStatus,
+  dualStripHeight,
   paintDualStrip,
   paintLiveStage,
   playouts,
@@ -120,7 +121,6 @@ import {
   SCROLLBAR,
   type BoardReport,
   type CapturedReport,
-  type EmptyHintReport,
   type OwnershipLayer,
   type BoardScene,
   type FrostRegions,
@@ -183,8 +183,6 @@ let presentationFor = "";
  *  node but changes them (Java rebuilds the board for SpinAndMirror). */
 let positionStones = "";
 let boardReport: BoardReport | null = null;
-/** The main board's first-use hint as drawn, null while it does not show. */
-let emptyHintReport: EmptyHintReport | null = null;
 let subReport: SubBoardReport | null = null;
 let statReport: StatReport | null = null;
 let capturedReport: CapturedReport | null = null;
@@ -193,6 +191,8 @@ let statusReport: StatusReport | null = null;
 let dual: DualPanels | null = null;
 let rightReport: BoardReport | null = null;
 let dualStatus: string[] = [];
+/** Where the main engine's strip of 双引擎模式 starts (its top, in the workbench). */
+let dualStripTop = 0;
 /** 思考模式 / 四方图模式's layout (the raw board or the four sub boards on the left). */
 let side: SidePanels | null = null;
 /** What 思考模式's raw board drew. */
@@ -229,7 +229,6 @@ function rulesCaption(key: string | null): string | null {
   if (!key) return null;
   const captions: Record<string, string> = {
     "LizzieFrame.currentRules.chinese2027": t("LizzieFrame.currentRules.chinese2027"),
-    "LizzieFrame.currentRules.chinese2027DrawToWhite": t("LizzieFrame.currentRules.chinese2027DrawToWhite"),
     "LizzieFrame.currentRules.chinese2027DrawToFirstPass": t("LizzieFrame.currentRules.chinese2027DrawToFirstPass"),
     "LizzieFrame.currentRules.chinese": t("LizzieFrame.currentRules.chinese"),
     "LizzieFrame.currentRules.chn-ancient": t("LizzieFrame.currentRules.chn-ancient"),
@@ -1185,14 +1184,15 @@ function whenIdle(f: () => void, timeout: number) {
 /** LizzieFrame.drawPonderingState: only ambient status depends on active pondering. An engine left
  *  unrestored after a borrow shows its cause and the way back instead (loadingStatusLines,
  *  java:7871-7890); a foreground engine still starting shows 引擎正在加载中 and one that failed
- *  引擎未成功加载 (loadingTextResourceKey, 7894-7915); a retrying quick analysis replaces the
- *  shortcut hint (drawCommandString). While 野狐 AI 直连 history is browsed, its two lines say so
- *  and how to get back (java:8253-8256). Otherwise the engine's name, the core's analysis state
+ *  引擎未成功加载 (loadingTextResourceKey, 7894-7915), with `details` for the card above the lines
+ *  (engine/loading.ts); a retrying quick analysis replaces the shortcut hint (drawCommandString).
+ *  While 野狐 AI 直连 history is browsed, its two lines say so and how to get back
+ *  (java:8253-8256). Otherwise the engine's name, the core's analysis state
  *  (Java `StatusOverlay.state`: 自动分析中 / 分析中 / 已暂停) and what Space does now, left out
  *  while the record is analysed automatically (`StatusOverlay.hint`). `live` is whether that
  *  state analyses while the lines are the engine's own status, null for the other messages;
  *  `speed` the analysing engine's measured speed beside its name, as the title shows it. */
-function statusView(): { lines: string[]; live: boolean | null; speed: string } {
+function statusView(): { lines: string[]; live: boolean | null; speed: string; details?: LoadingDetails } {
   const v = state.view;
   const hint = notice && notice.until > performance.now()
     ? notice.text
@@ -1211,9 +1211,9 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string } 
       speed: "",
     };
   }
-  if (v?.engine.down) return { lines: [t("LizzieFrame.display.down"), hint], live: null, speed: "" };
+  if (v?.engine.down) return { lines: [t("LizzieFrame.display.down"), hint], live: null, speed: "", details: { kind: "down", down: v.engine.down } };
   const fg = v?.engine.foreground;
-  if (fg && v?.engine.engines[fg.index]?.state === "Loading") return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "" };
+  if (fg?.startup) return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "", details: { kind: "loading", startup: fg.startup } };
   // LizzieFrame.statusEngineName: a cloud engine shows only its provider (compactDisplayNameForCommand).
   const cloud = fg ? v?.settings.engine.engines[fg.index]?.cloud?.provider : undefined;
   const status = v?.engine.status ?? "Paused";
@@ -1355,7 +1355,7 @@ function render() {
   renderToolbar();
   projectAnalysis(v);
   const title = workbenchTitle(v, version, historyByNode, state.nodes.get(v.position.node)?.parent ?? undefined);
-  if (changed("title", `${title.text}\n${title.game}\n${title.detail.join("\n")}`)) setWindowTitle(title);
+  if (changed("title", `${title.text}\n${JSON.stringify(title.game)}\n${title.detail.join("\n")}`)) setWindowTitle(title);
   const main = $("main");
   const W = main.clientWidth;
   const H = main.clientHeight;
@@ -1373,11 +1373,11 @@ function render() {
   const { width: cols, height: rows } = v.document.size;
   const mode = presentation(v).mode;
   const request = layoutRequest(v);
-  // 双引擎模式 shows the two boards and their status strips only (LizzieFrame.java:6640-6720);
-  // 四方图 / 思考模式 put the sub boards or the raw board in a square on the left (6395-6961);
-  // 浮动棋盘模式 keeps the panels only, the main board being in its window (6963-7153); 简洁模式
-  // is the in-frame layout outside isNormalMode (7176-7180).
-  dual = mode === "DoubleEngine" ? doubleEngineLayout(W, H, cols, rows) : null;
+  // 双引擎模式 shows the two boards and their status strips only; 四方图 / 思考模式 put the sub
+  // boards or the raw board in a square beside the main board (layout.ts); 浮动棋盘模式 keeps the
+  // panels only, the main board being in its window (6963-7153); 简洁模式 is the in-frame layout
+  // outside isNormalMode (7176-7180).
+  dual = mode === "DoubleEngine" ? doubleEngineLayout(W, H, cols, rows, dualStripHeight($<HTMLCanvasElement>("dualStatus").getContext("2d")!)) : null;
   side = mode === "FourSub" || mode === "Thinking" ? sideLayout(W, H, request) : null;
   const floating = mode === "FloatBoard";
   // A panel arrangement (a divider drag's draft while one is held, the edit session's draft in
@@ -1467,17 +1467,17 @@ function render() {
   // The board draws nothing of the stage: only its size and appearance (and the mode) repaint it.
   // The names' win rates and 棋盘坐标 are part of what it shows.
   const namesSig = `${scene.names}:${scene.nameWinrates?.black ?? ""}:${scene.labels.scale}:${scene.labels.bold}`;
-  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${v.empty_board_hint}:${JSON.stringify(scene.coach)}`)) {
+  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}`)) {
     const g = prepare($("board"), P.board);
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);
-    // The first-use hint over everything the main board drew (BoardRenderer.java:425-432).
-    emptyHintReport = v.empty_board_hint ? paintEmptyBoardHint(g, geo, P.board, t("BoardRenderer.emptyHint")) : null;
   }
-  if (floating) emptyHintReport = null;
-  if (dual) renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
   // The sub boards and panels follow the current position, never a review.
-  else renderPanels(v, covered ? { ...P, shown: { ...P.shown, stat: false, graph: false } } : P, H, size, docSig, ui, base);
+  if (dual) {
+    renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
+    // No status lines here: the section stands above the main engine's strip on the left board.
+    showLoadingDetails(statusView().details ?? null, { x: dual.left.x + 4, y: dualStripTop - 6, w: Math.min(dual.size - 8, 420), place: "board" });
+  } else renderPanels(v, covered ? { ...P, shown: { ...P.shown, stat: false, graph: false } } : P, H, size, docSig, ui, base);
   if (side && mode === "Thinking") renderRawBoard(v, side.aux, size, docSig, scene);
   if (side && mode === "FourSub") renderQuads(v, side, size, docSig, ui, base);
   relayIndependent(v, {
@@ -1511,7 +1511,7 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   if (P.shown.sub && changed("sub", `${at(P.sub)}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${subCandidate}:${sub.length}:${over}:${subFrozen?.revision}:${layerSignature("sub", sub.ownership)}`))
     subReport = paintSubBoard(prepare($("sub"), P.sub), boardGeom(P.sub, cols, rows, SUB_MARGIN_RATIO), P.sub, sub);
   const ai = v.statistics;
-  if (P.shown.captured && changed("captured", `${at(P.captured)}:${!!P.smallCaptured}:${docSig}:${v.komi}:${v.engine.analysing}:${v.engine.rules_key}:${v.match_rules_caption}:${ai.ai_score_black}:${ai.ai_score_white}`)) {
+  if (P.shown.captured && changed("captured", `${at(P.captured)}:${docSig}:${v.komi}:${v.engine.analysing}:${v.engine.rules_key}:${v.match_rules_caption}:${ai.ai_score_black}:${ai.ai_score_white}`)) {
     capturedReport = paintCaptured(prepare($("captured"), P.captured), P.captured, {
       toPlay: pos.to_play,
       blackCaptures: pos.black_captures,
@@ -1522,7 +1522,6 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
       rules: capturedCaption(v),
       aiScoreBlack: ai.ai_score_black,
       aiScoreWhite: ai.ai_score_white,
-      small: P.smallCaptured,
     });
   }
   // The click box is the caption on the canvas as it shows now: none while the panel is hidden;
@@ -1554,7 +1553,11 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
         }
       : null;
   const engineSig = engineGame ? `${engineGame.playing}:${engineGame.black}:${engineGame.white}:${engineGame.scoreSide}` : "";
-  if (P.shown.graph && changed("graph", `${at(P.graph)}:${docSig}:${pos.line_end}:${historyRevision}:${graphSettings}:${graphHover}:${playMode}:${engineSig}`)) {
+  // The 胜率 panel (统计条) as it shows: in whichever column and layout mode places it, not hidden
+  // and with room to draw (paintStat draws nothing narrower than 10 or lower than 5). While it
+  // shows, it reads the current move's values and the graph leaves them out.
+  const panelShown = P.shown.stat && P.stat.w >= 10 && P.stat.h >= 5;
+  if (P.shown.graph && changed("graph", `${at(P.graph)}:${docSig}:${pos.line_end}:${historyRevision}:${graphSettings}:${graphHover}:${playMode}:${engineSig}:${panelShown}`)) {
     // WinrateGraph suppressGraphContent: nothing plotted in play mode.
     const painted = paintGraph(prepare($("graph"), P.graph), P.graph, {
       nodes: state.nodes,
@@ -1564,6 +1567,7 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
       hover: playMode ? null : graphHover,
       suppressed: playMode,
       engineGame,
+      panelShown,
     });
     graphReport = painted.report;
     graphHits = painted.hits;
@@ -1572,6 +1576,7 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   const status = statusView();
   if (P.shown.status && changed("status", `${at(statusRect)}:${status.lines.join("|")}:${status.live}:${status.speed}`))
     statusReport = paintStatus(prepare($("status"), statusRect), statusRect, status.lines, status.live, status.speed);
+  showLoadingDetails(status.details ?? null, P.shown.status ? { ...statusRect, place: "card" } : null);
   if (treeScrollFor !== docSig) {
     treeScroll = null;
     treeScrollFor = docSig;
@@ -1812,12 +1817,15 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
   const result2 = result(s?.analysis);
   if (!changed("dualStatus", `${size}:${d.size}:${text1}:${text2}:${result1}:${result2}`)) return;
   const g = prepare($<HTMLCanvasElement>("dualStatus"), { x: 0, y: 0, w: W, h: H });
-  // Each board's boxes start 8 px inside its left edge, in line with the cards' inset, and stand
-  // 6 px apart (a box reaches 4 px beyond its text on either side).
-  const first = paintDualStrip(g, text1, 8, d.size, d.size, W, H);
-  const second = paintDualStrip(g, text2, d.size + 8, d.size, d.size, W, H);
-  const third = result1 === null ? null : paintDualStrip(g, result1, 8 + first.width + 14, d.size, d.size, W, H);
-  const fourth = result2 === null ? null : paintDualStrip(g, result2, d.size + 8 + second.width + 14, d.size, d.size, W, H);
+  // Each board's boxes start 8 px inside its left edge, in line with the cards' inset, stand 6 px
+  // apart (a box reaches 4 px beyond its text on either side) and stay within the board's width.
+  const bottom = d.left.y + d.size;
+  const [leftEnd, rightEnd] = [d.left.x + d.size, d.right.x + d.size];
+  const first = paintDualStrip(g, text1, d.left.x + 8, bottom, leftEnd);
+  dualStripTop = first.top;
+  const second = paintDualStrip(g, text2, d.right.x + 8, bottom, rightEnd);
+  const third = result1 === null ? null : paintDualStrip(g, result1, d.left.x + 8 + first.width + 14, bottom, leftEnd);
+  const fourth = result2 === null ? null : paintDualStrip(g, result2, d.right.x + 8 + second.width + 14, bottom, rightEnd);
   dualStatus = [first, second, third, fourth].filter((strip) => !!strip?.text).map((strip) => strip!.text);
 }
 
@@ -1865,7 +1873,8 @@ function uiReport() {
   const active = document.activeElement as HTMLElement | null;
   return {
     title: document.title,
-    /** The window bar's game part (players, result, file) as shown. */
+    /** The window bar's title: its game (players, result, file), whether it is cut, its tooltip
+     *  and the bar's height. */
     windowBar: titleReport(),
     // `selected`: the text selected in a focused text field or text area; never a password or
     // other secret field's (`data-secret` keeps one secret while it is shown as text).
@@ -1925,6 +1934,8 @@ function uiReport() {
     statusLines: statusView().lines,
     /** The status lines as drawn (cut with "..." where they did not fit) and their client box. */
     statusDrawn: statusReport && { ...statusReport, box: clientBox("status") },
+    /** The card above the status lines while the foreground engine starts or is down (engine/loading.ts). */
+    engineLoading: loadingDetailsReport(),
     candidates: state.view?.analysis?.candidates.map((c) => ({ order: c.order, point: c.point, visits: c.visits, pvLength: c.pv.length })) ?? [],
     /** Client-area geometry so automation points at real board / sub-board / graph / table spots. */
     geometry: panels && state.view && (() => {
@@ -1943,10 +1954,11 @@ function uiReport() {
       };
     })(),
     /** 界面 > 面板 / 工具栏 (T18): the panels shown, their rectangles, the separator zones (panel
-     *  coordinates), the X overlay and the toolbars' heights. */
+     *  coordinates), the X overlay and the toolbars' heights; the workbench's client box. */
     layout: panels && {
+      workbench: clientBox("main"),
       shown: panels.shown,
-      rects: { board: panels.board, captured: panels.captured, stat: panels.stat, graph: panels.graph, comment: panels.comment, tree: panels.tree, table: panels.table, sub: panels.sub },
+      rects: { board: panels.board, captured: panels.captured, stat: panels.stat, graph: panels.graph, comment: panels.comment, tree: panels.tree, table: panels.table, sub: panels.sub, status: panels.status ?? null },
       handles: panels.handles,
       controls: controlsShowing(),
       topToolbar: $("toolbar").offsetHeight,
@@ -2003,6 +2015,8 @@ function uiReport() {
     batch: batchReport(),
     /** 独立棋局控制面板: whether it is shown and its buttons as the window last drew them. */
     controlPanel: controlPanelReport(),
+    /** GTP 控制台: whether it is shown and what its window last reported. */
+    gtpConsole: consoleReport(),
     /** 黑白胜率大字: whether it is open, what it was last sent and how often, and what it drew. */
     bigWinrate: bigWinrateReport(),
     /** 棋力评估 (T25): the dashboard, 详细数据 and HumanSL 40 progress dialogs as shown. */
@@ -2019,14 +2033,14 @@ function uiReport() {
     /** 引擎设置's 引擎列表 while it shows: the catalog, the selection, its draft and whether it is
      *  unsaved, and the copy's name field after 复制. */
     engineList: engineListReport(),
-    /** 野狐棋谱 (T30): what its window last showed. */
+    /** 在线棋谱's 野狐 tab (T30): what it last showed. */
     foxKifu: foxKifuReport(),
-    /** 腾讯棋谱: what its window last showed. */
+    /** 在线棋谱's 腾讯 tab: what it last showed. */
     tencentKifu: tencentKifuReport(),
-    /** OGS 棋谱: what its window last showed. */
+    /** 在线棋谱's OGS tab: what it last showed. */
     ogsKifu: ogsKifuReport(),
-    /** 弈客直播 / 打开在线链接 (T32): the link dialog, 弈客直播中心 as drawn and the web window's title. */
-    online: { dialog: onlineDialogReport(), ...onlineReport() },
+    /** 在线棋谱 (the window, its 链接 and 弈客直播 tabs as drawn) and the 弈客 web window's title (T32). */
+    online: onlineReport(),
     /** Visible menu, toolbar, bottom-bar and dialog controls with client-area centres, so
      *  automation clicks the real controls. */
     targets: [...document.querySelectorAll<HTMLElement>("[data-key], [data-name], #moveInput, .modal-box button")]
@@ -2061,12 +2075,6 @@ function uiReport() {
       board: boardReport,
       /** The main board canvas's client box: `board`'s name and coordinate boxes are within it. */
       boardBox: clientBox("board"),
-      /** The main board's first-use hint: its text, lines, size and box (client coordinates). */
-      emptyHint: emptyHintReport && (() => {
-        const board = clientBox("board");
-        const { box } = emptyHintReport;
-        return { ...emptyHintReport, box: { ...box, x: board.x + box.x, y: board.y + box.y }, board };
-      })(),
       sub: subReport && { ...subReport, candidateIndex: subCandidate },
       /** Kata形势 / 统计 / AI总评分 / 终局点目 (T11) and the captured panel's rules caption: what
        *  the panels and overlays drew. */
@@ -2125,12 +2133,15 @@ function uiReport() {
       frames: framesReport(),
     },
     /** Layout modes (T18): the presented mode, the floating windows and 浮动小棋盘's cursor, 思考模式's
-     *  raw board and 四方图模式's sub boards as drawn, with client rectangles. */
+     *  raw board and 四方图模式's sub boards as drawn, with client rectangles and their grids'
+     *  client origin and spacing, and 双引擎模式's two boards. */
     modes: (() => {
       const v = state.view;
       if (!v) return null;
       const m = $("main").getBoundingClientRect();
       const client = (r: Rect) => ({ x: Math.round(m.left + r.x), y: Math.round(m.top + r.y), w: r.w, h: r.h });
+      const grid = (g: BoardGeom) => ({ x: m.left + g.x + g.margin, y: m.top + g.y + g.margin, square: g.square, stoneRadius: g.stoneRadius });
+      const { width: cols, height: rows } = v.document.size;
       const mode = presentation(v).mode;
       const s = side;
       return {
@@ -2138,9 +2149,14 @@ function uiReport() {
         independent: independentReport(),
         readboardFloat: floatBoardReport(),
         floatSub: { candidateIndex: floatSub.candidate, length: floatSub.length, over: floatSub.over },
-        rawBoard: s && mode === "Thinking" ? { rect: client(s.aux), drawn: rawReport } : null,
-        quads: s && mode === "FourSub" ? quads.map((q, k) => ({ rect: client(s.quadrants[k]), candidateIndex: q.candidate, length: q.length, drawn: q.report })) : null,
+        rawBoard: s && mode === "Thinking" ? { rect: client(s.aux), grid: grid(mainGeom(v, s.aux)), drawn: rawReport } : null,
+        quads: s && mode === "FourSub"
+          ? quads.map((q, k) => ({ rect: client(s.quadrants[k]), grid: grid(boardGeom(s.quadrants[k], cols, rows, SUB_MARGIN_RATIO)), candidateIndex: q.candidate, length: q.length, drawn: q.report }))
+          : null,
         board: panels && mode !== "FloatBoard" ? client(panels.board) : null,
+        boardGrid: panels && mode !== "FloatBoard" ? grid(mainGeom(v, panels.board)) : null,
+        subGrid: panels?.shown.sub ? grid(boardGeom(panels.sub, cols, rows, SUB_MARGIN_RATIO)) : null,
+        dual: dual && { left: client(dual.left), right: client(dual.right) },
       };
     })(),
   };
@@ -2179,8 +2195,6 @@ async function boot() {
   subscribe(schedule);
   bindScoreDialog(() => (panels ? $("board").getBoundingClientRect() : null));
   startTitleUpdates(schedule);
-  // The window bar's title row came or went: the workbench has another height.
-  onTitleRowChange(schedule);
   // F, holding Z, 延迟显示候选点 and T repaint both boards at once.
   onBoardUiChange(schedule);
   // 设置最大宽度 confirmed: the tree is laid out again even with the same width.
@@ -2247,7 +2261,10 @@ async function boot() {
   await startOgsKifu();
   await startOnline();
   await getCurrentWindow().show();
-  // Lizzie.java:1029: the control panel shown at the last exit opens over the shown workbench.
+  // Lizzie.java:1020-1029: the GTP console and the control panel shown at the last exit open over
+  // the shown workbench.
+  await startConsole();
+  startLoadingDetails();
   await startControlPanel();
   await startBigWinrate();
   await getCurrentWindow().setFocus();

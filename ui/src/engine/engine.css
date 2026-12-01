@@ -1,5 +1,5 @@
 /* 引擎 dialogs and 综合设置: the engine list and form, the engine parameter dialogs, the rules
-   editor, the GTP console and the engine notices. The dialog frame, the grouped rows and the
+   editor and the engine notices. The dialog frame, the grouped rows and the
    footer are design/dialog.css; this sheet states only what differs. A hint sits under what it
    describes in --ds-text-3 at --ds-size-s. */
 .engine-hint {
@@ -644,6 +644,17 @@
 .engine-param-options > label > input {
   margin: 0;
 }
+/* 激进度's 黑方／白方: its short name, then the two choices, on a line under the check boxes while the
+   激进度 is not 0. */
+.kata-params-pda-side {
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--ds-text-2);
+}
+.kata-params-pda-side[hidden] {
+  display: none;
+}
 .kata-params-pda-engine {
   color: var(--ds-text-3);
 }
@@ -754,10 +765,9 @@
   display: none;
 }
 
-/* ---- Notices and tool windows over the workbench: the dialog's ground, radius and shadow, no
-   scrim, above the bottom bar on the right. */
-.engine-limit-notice,
-.gtp-console {
+/* ---- Notices over the workbench: the dialog's ground, radius and shadow, no scrim, above the
+   bottom bar on the right. */
+.engine-limit-notice {
   position: fixed;
   right: 12px;
   bottom: 52px;
@@ -799,69 +809,4 @@ body:has(> #dialog:not([hidden])) .engine-limit-notice {
 .engine-ended-title > strong {
   font-size: var(--ds-size-l);
   font-weight: 600;
-}
-
-/* GTP 控制台 (GtpConsolePane): a non-modal tool window; the output is a dark console surface
-   (data-theme="dark") whatever the mode. */
-.gtp-console {
-  z-index: 45;
-  width: min(760px, 90vw);
-  height: min(420px, 70vh);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 12px;
-  overflow: hidden;
-  resize: both;
-}
-.gtp-console[hidden] {
-  display: none;
-}
-.gtp-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px 0 16px;
-  font-size: var(--ds-size-l);
-  font-weight: 600;
-}
-.gtp-output {
-  flex: 1;
-  min-height: 60px;
-  margin: 0 12px;
-  padding: 6px 8px;
-  overflow: auto;
-  border-radius: var(--ds-radius);
-  background: var(--ds-field);
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  font-size: var(--ds-size);
-  line-height: 1.4;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.gtp-line-sent { color: var(--ds-text); }
-.gtp-line-output { color: var(--ds-success-text); }
-.gtp-line-error { color: var(--ds-danger-text); }
-.gtp-console > .engine-actions {
-  flex-wrap: nowrap;
-  margin: 0;
-  padding: 0 12px;
-}
-.gtp-console > .engine-actions > label {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--ds-text-2);
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-}
-.gtp-console input {
-  flex: 1;
-  min-width: 60px;
-}
-.gtp-console select {
-  max-width: 180px;
 }

@@ -141,6 +141,28 @@ fn engine_settings_pages_are_found_by_their_names() {
     }
 }
 
+/// Each tab of the 在线棋谱 window is found, in every language, by the name its tab shows and by
+/// the window's name with it, and is a window destination (its entry opens the window there).
+#[test]
+fn online_kifu_tabs_are_found_by_their_names() {
+    let browse = function_search::search("", Language::EnUs);
+    let strings = java_strings();
+    for (id, tab) in [
+        ("files.url", "OnlineKifu.tab.link"), ("menu.yikeLive", "OnlineKifu.tab.live"), ("menu.foxKifu", "OnlineKifu.tab.fox"),
+        ("menu.tencentKifu", "OnlineKifu.tab.tencent"), ("menu.ogsKifu", "OnlineKifu.tab.ogs"),
+    ] {
+        assert_eq!(browse.iter().find(|m| m.id == id).expect(id).target, FunctionTarget::Window, "{id}");
+        for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
+            (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
+            let name = strings[table][tab].as_str().unwrap_or_else(|| panic!("{table} {tab}"));
+            let window = strings[table]["OnlineKifu.title"].as_str().unwrap_or_else(|| panic!("{table} title"));
+            for query in [name.to_string(), format!("{window} {name}")] {
+                assert!(function_search::search(&query, language).iter().any(|m| m.id == id), "{table}: {query} must find {id}");
+            }
+        }
+    }
+}
+
 /// 引擎列表, the 引擎设置 window's page that the engine menu's 引擎设置(Alt+X) opens, is found by
 /// its navigation name in every language and leads to that menu item.
 #[test]

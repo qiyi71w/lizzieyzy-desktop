@@ -21,6 +21,7 @@ pub mod command_line;
 pub mod diagnosis;
 pub mod gtp;
 pub mod gtp_config;
+mod gpu_tuning;
 pub mod kata_analysis;
 pub mod process;
 pub mod profile;

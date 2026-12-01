@@ -1,9 +1,10 @@
-// Ports of the fixed Java geometry (cb53acc):
+// The workbench geometry. Ports of the fixed Java geometry (cb53acc):
 //  - InFrameLayout.layout with every panel flag and the persisted shares (InFrameLayout.java:262-472)
-//  - the 放大小棋盘 / 放大胜率图 landscape layout of LizzieFrame.paintMianPanel (LizzieFrame.java:7255-7692)
+//  - the 放大胜率图 landscape layout of LizzieFrame.paintMianPanel (LizzieFrame.java:7255-7692)
 //  - InFrameLeftoverDragHandles' hot zones (InFrameLeftoverDragHandles.java:61-162)
 //  - BoardRenderer.calculatePixelMargins (BoardRenderer.java:3678-3746) and re-centering (:743)
 //  - SubBoardRenderer.calculatePixelMargins (SubBoardRenderer.java:1353-1422)
+// and this product's own layouts of 经典 (放大小棋盘), 思考, 四方图 and 双引擎模式 (DESIGN.md 布局模式).
 import type { Point } from "../contract/generated";
 import type { ArrangementDivider } from "./arrangement";
 
@@ -35,8 +36,6 @@ export interface Panels {
   handles: Handles | null;
   /** The status lines' rectangle when it is not the strip left of the board (浮动棋盘模式). */
   status?: Rect;
-  /** drawCaptured's isSmallCap: 四方图模式 and 思考模式 draw the captured panel in its small form. */
-  smallCaptured?: boolean;
   /** Set when a panel arrangement placed the panels (arrangement.ts): its in-column dividers.
    *  The sub board's rectangle is then already its section. */
   arranged?: { dividers: ArrangementDivider[] };
@@ -61,6 +60,9 @@ export interface LayoutRequest {
   leftoverLeftShare: number | null;
   commentHeightShare: number | null;
   variationGraphShare: number | null;
+  /** The width the 选点列表 needs to show its columns whole in the current language and faces
+   *  (table.ts mainTableLeastWidth); the mode layouts' panel column keeps room for it. */
+  listLeastWidth: number;
 }
 
 /** The drag zones and the values a drag maps the pointer through (InFrameLeftoverDragHandles.update). */
@@ -85,14 +87,13 @@ const NONE: Rect = { x: 0, y: 0, w: 0, h: 0 };
 const MIN_COMMENT_HEIGHT = 68;
 const MIN_CANDIDATE_TABLE_HEIGHT = 36;
 
-/** The Normal mode workbench: the locked in-frame layout unless 放大小棋盘 or 放大胜率图 shows
- *  (useLockedInFrameLayout, LizzieFrame.java:7176-7180); the drag zones exist in landscape only.
- *  `locked` is false outside Config.isNormalMode (简洁模式): the same geometry without the
- *  persisted drag shares or drag zones. */
+/** The Normal mode workbench: the locked in-frame layout unless 放大小棋盘 (经典模式's layout) or
+ *  放大胜率图 shows (useLockedInFrameLayout, LizzieFrame.java:7176-7180); the drag zones exist in
+ *  landscape only. `locked` is false outside Config.isNormalMode (简洁模式): the same geometry
+ *  without the persisted drag shares or drag zones. */
 export function workbenchLayout(width: number, height: number, r: LayoutRequest, locked = true): Panels {
-  const largeSub = r.showSubBoard && r.largeSubBoard;
-  const largeWinrate = r.showWinrateGraph && r.largeWinrateGraph;
-  if (largeSub || largeWinrate) return enlargedLayout(width, height, r, largeSub, largeWinrate);
+  if (r.showSubBoard && r.largeSubBoard) return classicLayout(width, height, r);
+  if (r.showWinrateGraph && r.largeWinrateGraph) return largeWinrateLayout(width, height, r);
   if (!locked) return inFrameLayout(width, height, { ...r, leftoverLeftShare: null, commentHeightShare: null, variationGraphShare: null }, false);
   return inFrameLayout(width, height, r, width >= height);
 }
@@ -313,140 +314,63 @@ function dragHandles(r: LayoutRequest, board: Rect, leftColumn: Rect, rightColum
   };
 }
 
-/** 放大小棋盘 / 放大胜率图 in landscape (LizzieFrame.java:7255-7300, 7313-7385, 7414-7449,
- *  7491-7692): the board moves to the right edge and the panels share the space on its left.
- *  The persisted shares belong to the locked layout only. */
-function enlargedLayout(width: number, height: number, r: LayoutRequest, largeSub: boolean, largeWinrate: boolean): Panels {
+/** 放大胜率图 in landscape (LizzieFrame.java:7255-7300, 7385-7414, 7491-7692): the board moves to
+ *  the right edge and the panels share the space on its left, the graph taking the most of it.
+ *  Laid out only while the graph shows; the persisted shares belong to the locked layout only. */
+function largeWinrateLayout(width: number, height: number, r: LayoutRequest): Panels {
   const maxBound = Math.max(width, height);
   const maxSize = Math.max(Math.min(width, height), Math.max(r.cols, r.rows) + 5);
   const boardY = i((height - maxSize) / 2);
   const panelMargin = i(maxSize * 0.02);
-  let boardX = i((width - maxSize) / 8) * r.boardPositionProportion;
-  const capx = 0;
-  let capy = 0;
-  let capw = boardX - panelMargin;
-  let caph = boardY + i(maxSize / 8);
-  const statx = capx;
-  let staty = capy + caph;
-  let statw = capw;
-  let stath = i(maxSize / 10);
-  const grx = statx;
-  let gry = staty + stath;
-  let grw = statw;
-  let grh = i(maxSize / 3);
-  let vx = boardX + maxSize + panelMargin;
-  const vy = capy;
-  let vw = width - vx;
-  let vh = height - vy;
+  const boardX = width - maxSize - panelMargin;
+  const spaceW = boardX - panelMargin;
+  const panelW = i(spaceW / 2);
+  const panelH = i(height / 4);
   let ponderingY = height;
   if (r.showStatus) ponderingY = ponderingY - i(maxSize * 0.023) - i(maxBound * 0.04);
-  let subBoardY = gry + grh;
-  let subBoardWidth = grw;
-  let subBoardHeight = ponderingY - subBoardY;
-  let subBoardLength = Math.min(subBoardWidth, subBoardHeight);
-  let subBoardX = statx + i((statw - subBoardLength) / 2);
-  const noVariation = !r.showVariationGraph && !r.showListPane;
-  const noComment = !r.showComment;
-  let isSmallCap = false;
-  if (largeSub) {
-    boardX = width - maxSize - panelMargin;
-    const spaceW = boardX - panelMargin;
-    const panelW = i(spaceW / 2);
-    let panelH = i((height * 2) / 7);
-    capw = noVariation && noComment ? spaceW : panelW;
-    caph = i(panelH * 0.2);
-    staty = capy + caph;
-    statw = capw;
-    stath = i(panelH * 0.33);
-    gry = staty + stath;
-    grw = spaceW;
-    grh = panelH - caph - stath;
-    vx = statx + statw;
-    vw = panelW;
-    vh = stath + caph;
-    subBoardY = gry + grh;
-    subBoardWidth = spaceW;
-    subBoardHeight = ponderingY - subBoardY;
-    subBoardLength = Math.min(subBoardWidth, subBoardHeight);
-    if (subBoardHeight > subBoardWidth) {
-      subBoardY = subBoardY + subBoardHeight - subBoardWidth;
-      panelH = i((height * 2) / 7) + (subBoardHeight - subBoardWidth);
-      caph = i(panelH * 0.2);
-      staty = capy + caph;
-      stath = i(panelH * 0.33);
-      gry = staty + stath;
-      grh = panelH - caph - stath;
-      vh = stath + caph;
-    }
-    subBoardX = statx + i((spaceW - subBoardLength) / 2);
-    isSmallCap = true;
-  } else if (largeWinrate) {
-    boardX = width - maxSize - panelMargin;
-    const spaceW = boardX - panelMargin;
-    const panelW = i(spaceW / 2);
-    const panelH = i(height / 4);
-    capy = panelH + 1;
-    capw = spaceW;
-    caph = i((ponderingY - panelH) * 0.15);
-    staty = capy + caph;
-    statw = capw;
-    stath = caph;
-    gry = staty + stath;
-    grw = statw;
-    grh = ponderingY - gry;
-    vx = panelW;
-    vw = panelW;
-    vh = panelH;
-    subBoardY = 0;
-    subBoardWidth = panelW;
-    subBoardHeight = panelH;
-    subBoardLength = Math.min(subBoardWidth, subBoardHeight);
-    subBoardX = statx + i((vw - subBoardLength) / 2);
-  }
-  const conth = stath + grh;
+  const capy = panelH + 1;
+  const caph = i((ponderingY - panelH) * 0.15);
+  const staty = capy + caph;
+  const stath = caph;
+  const gry = staty + stath;
+  const grh = ponderingY - gry;
+  const [vx, vy, vw, vh] = [panelW, 0, panelW, panelH];
+  let subBoardX = i((vw - Math.min(panelW, panelH)) / 2);
+  let subBoardY = 0;
+  let subBoardLength = Math.min(panelW, panelH);
+  const variations = r.showVariationGraph || r.showListPane;
   let treeh = vh;
-  let cx = vx;
-  let cy = vy;
-  let cw = vw;
-  let ch = vh;
+  let [cx, cy, cw, ch] = [vx, vy, vw, vh];
   if (r.showComment) {
-    if (r.showVariationGraph || r.showListPane) {
+    if (variations) {
       treeh = i(vh / 2);
       cy = vy + treeh;
       ch = treeh;
     }
-    if (!largeSub) {
-      const [tempx, tempy, tempw, temph] = [cx, cy, cw, ch];
-      cx = subBoardWidth > subBoardHeight ? subBoardX - i((subBoardWidth - subBoardHeight) / 2) : subBoardX;
-      cy = subBoardY;
-      cw = subBoardWidth;
-      ch = subBoardHeight;
-      subBoardX = tempx;
-      subBoardY = tempy;
-      subBoardLength = Math.min(tempw, temph);
-    }
+    // The comment takes the sub board's place; the sub board moves to the comment's.
+    const [tempx, tempy, tempw, temph] = [cx, cy, cw, ch];
+    cx = panelW > panelH ? subBoardX - i((panelW - panelH) / 2) : subBoardX;
+    cy = subBoardY;
+    cw = panelW;
+    ch = panelH;
+    subBoardX = tempx;
+    subBoardY = tempy;
+    subBoardLength = Math.min(tempw, temph);
   }
   // Background containers, in paint order (7491-7529).
-  const plainGraph = largeSub && noComment && noVariation && !r.showCaptured;
-  const glass: Rect[] = [];
-  if (r.showWinrateGraph) {
-    if (plainGraph) glass.push({ x: statx, y: 0, w: grw, h: conth + caph });
-    else glass.push({ x: statx, y: staty, w: isSmallCap ? grw : statw, h: conth });
-  }
-  if (r.showVariationGraph || r.showListPane) {
+  const glass: Rect[] = [{ x: 0, y: staty, w: spaceW, h: stath + grh }];
+  if (variations) {
     if (!r.showSubBoard && r.showComment) treeh = vh;
     glass.push({ x: vx, y: vy, w: vw, h: treeh });
   }
   if (r.showComment) glass.push({ x: cx, y: cy, w: cw, h: ch });
-  const captured = largeSub && r.showSubBoard && !r.showWinrateGraph ? { x: capx, y: capy, w: capw, h: treeh } : { x: capx, y: capy, w: capw, h: caph };
+  const captured = { x: 0, y: capy, w: spaceW, h: caph };
   if (r.showCaptured) glass.push(captured);
   // The variation tree and the list (7607-7625); 大胜率图 never shows the list (showListPane()).
-  const isLargeSubboard = largeSub && !r.largeWinrateGraph;
   let table: Rect | null = null;
   let tree = NONE;
-  if (r.showVariationGraph || r.showListPane) {
-    if (!r.showSubBoard && r.showComment) treeh = vh;
-    if (r.showListPane && !isLargeSubboard) {
+  if (variations) {
+    if (r.showListPane) {
       if (r.showVariationGraph) {
         treeh = i(treeh / 2);
         table = { x: vx, y: vy + treeh, w: vw, h: treeh };
@@ -454,36 +378,11 @@ function enlargedLayout(width: number, height: number, r: LayoutRequest, largeSu
     }
     if (r.showVariationGraph) tree = r.showCaptured ? { x: vx, y: vy, w: vw, h: treeh } : { x: vx - vw, y: vy, w: vw * 2, h: treeh };
   }
-  if (r.showComment && largeSub) {
-    if (!r.showVariationGraph && r.showListPane) cy = ch;
-    if (!r.showWinrateGraph) {
-      cx = cx - cw;
-      cw = cw * 2;
-    }
-  }
-  let stat = NONE;
-  let graph = NONE;
-  if (r.showWinrateGraph) {
-    stat = { x: statx, y: plainGraph ? staty - caph : staty, w: statw, h: stath };
-    if (r.showListPane && isLargeSubboard) {
-      if (!r.showVariationGraph) {
-        table = noComment ? { x: vx, y: vy, w: vw, h: vh } : { x: grx + i(grw / 2), y: 0, w: i(grw / 2), h: ch };
-      } else {
-        table = { x: grx + i(grw / 2), y: gry, w: i(grw / 2), h: grh };
-        grw = i(grw / 2);
-      }
-    }
-    if (plainGraph) {
-      gry -= caph;
-      grh += caph;
-    }
-    graph = { x: grx, y: gry, w: grw, h: grh };
-  } else if (isLargeSubboard && r.showListPane) table = { x: grx, y: gry, w: grw, h: grh };
   return {
     board: { x: boardX, y: boardY, w: maxSize, h: maxSize },
     captured,
-    stat,
-    graph,
+    stat: { x: 0, y: staty, w: spaceW, h: stath },
+    graph: { x: 0, y: gry, w: spaceW, h: grh },
     comment: r.showComment ? { x: cx, y: cy, w: cw, h: ch } : NONE,
     ponderingY,
     tree,
@@ -492,8 +391,8 @@ function enlargedLayout(width: number, height: number, r: LayoutRequest, largeSu
     glass,
     shown: {
       captured: r.showCaptured,
-      stat: r.showWinrateGraph,
-      graph: r.showWinrateGraph,
+      stat: true,
+      graph: true,
       comment: r.showComment,
       status: r.showStatus,
       tree: r.showVariationGraph,
@@ -504,6 +403,115 @@ function enlargedLayout(width: number, height: number, r: LayoutRequest, largeSu
   };
 }
 
+/** A panel in a column of the mode layouts below: a fixed height, or a share of what is left. */
+interface Slot {
+  id: PanelId;
+  h?: number;
+}
+
+/** The panels of a column, top to bottom: those with a height keep it and the others share the
+ *  rest equally (the last of them takes the rounding); with none to share it the last panel
+ *  takes the rest, so that the column is always filled. */
+function stack(x: number, y: number, w: number, h: number, slots: readonly Slot[]): Map<PanelId, Rect> {
+  const flexible = slots.filter((s) => s.h === undefined);
+  const shared = flexible.length ? flexible : slots.slice(-1);
+  const rest = Math.max(0, h - slots.filter((s) => !shared.includes(s)).reduce((sum, s) => sum + s.h!, 0));
+  const each = shared.length ? i(rest / shared.length) : 0;
+  const out = new Map<PanelId, Rect>();
+  let at = y;
+  for (const s of slots) {
+    const sh = !shared.includes(s) ? s.h! : s === shared[shared.length - 1] ? rest - each * (shared.length - 1) : each;
+    out.set(s.id, { x, y: at, w, h: sh });
+    at += sh;
+  }
+  return out;
+}
+
+/** The 对局信息 and 胜率 panels of the mode layouts take the default mode's heights at this panel
+ *  height (inFrame with a board as high as the panel), so their text is drawn at the same size. */
+const capturedHeight = (height: number) => i(height / 8);
+const statHeight = (height: number) => i(height / 10);
+
+/** The width a column of panels keeps beside the boards of the mode layouts: 0.4 of the panel's
+ *  height, 280 to 380 px, wide enough for the default mode's text of the 对局信息 and 胜率 panels;
+ *  with the 选点列表 shown at least its card around the list's whole columns too (a language that
+ *  needs more than 380 px scrolls the list sideways). The boards take the rest; what they leave
+ *  when the height limits them goes to the column too. */
+function panelColumnWidth(height: number, r: LayoutRequest): number {
+  const list = r.showListPane ? r.listLeastWidth + 2 * CARD_INSET : 0;
+  return Math.min(380, Math.max(280, list, i(height * 0.4)));
+}
+
+/** The least height of the win-rate graph laid across under or beside the boards. */
+function graphStripHeight(height: number): number {
+  return Math.max(120, i(height / 6));
+}
+
+/** A board's rectangle in its share of the panel: CARD_INSET in, in line with the cards. */
+function inset(r: Rect): Rect {
+  return { x: r.x + CARD_INSET, y: r.y + CARD_INSET, w: Math.max(0, r.w - 2 * CARD_INSET), h: Math.max(0, r.h - 2 * CARD_INSET) };
+}
+
+/** 经典模式's layout, shown whenever the sub board is shown large (放大小棋盘): the main board at the
+ *  panel's full height at the right; beside it the win-rate graph above the large sub board, and
+ *  on the far left one column of the other panels (对局信息, 胜率, the tree, 选点列表, the comment
+ *  and the status lines, as shown) at the default mode's heights. The column keeps a readable
+ *  width first, the main board takes the rest; the boards' edges line up with the cards. The
+ *  middle keeps 0.4 of the height while the main board is at least as wide; narrower, the middle
+ *  gives way first and the two share what the column leaves equally, as 思考模式's squares do,
+ *  the main board taking an odd pixel.
+ *  Without a panel in the column taking a share of its height, the graph goes into the column
+ *  under 胜率 and the sub board has the middle to itself. */
+function classicLayout(width: number, height: number, r: LayoutRequest): Panels {
+  const least = Math.max(r.cols, r.rows) + 5;
+  const column: Slot[] = [];
+  if (r.showCaptured) column.push({ id: "captured", h: capturedHeight(height) });
+  if (r.showWinrateGraph) column.push({ id: "stat", h: statHeight(height) });
+  if (r.showVariationGraph) column.push({ id: "tree" });
+  if (r.showListPane) column.push({ id: "table" });
+  if (r.showComment) column.push({ id: "comment" });
+  // The status lines' height of the in-frame layout (inFrame's ponderingY).
+  if (r.showStatus) column.push({ id: "status", h: i(Math.min(width, height) * 0.023) + i(Math.max(width, height) * 0.04) });
+  const graphInColumn = r.showWinrateGraph && column.every((s) => s.h !== undefined);
+  if (graphInColumn) column.splice(column.findIndex((s) => s.id === "stat") + 1, 0, { id: "graph" });
+  const columnW = column.length ? panelColumnWidth(height, r) : 0;
+  const graphMin = r.showWinrateGraph && !graphInColumn ? graphStripHeight(height) : 0;
+  const rest = width - columnW;
+  const board = Math.max(least, Math.min(height, Math.max(rest - i(height * 0.4), rest - i(rest / 2))));
+  const left = width - board;
+  // The middle: the sub board's square as wide as the column leaves it, under the graph.
+  const middleW = Math.max(0, column.length ? Math.min(left - columnW, height - graphMin) : left);
+  const columnRight = left - middleW;
+  const graphH = graphMin ? Math.max(graphMin, height - middleW) : 0;
+  const slots = stack(0, 0, columnRight, height, column);
+  const at = (id: PanelId) => slots.get(id) ?? NONE;
+  const status = at("status");
+  return {
+    board: inset({ x: left, y: i((height - board) / 2), w: board, h: board }),
+    captured: at("captured"),
+    stat: at("stat"),
+    graph: graphInColumn ? at("graph") : graphMin ? { x: columnRight, y: 0, w: middleW, h: graphH } : NONE,
+    comment: at("comment"),
+    ponderingY: r.showStatus ? status.y : height,
+    tree: at("tree"),
+    table: at("table"),
+    sub: { x: columnRight, y: graphH, w: middleW, h: height - graphH },
+    glass: [],
+    shown: {
+      captured: r.showCaptured,
+      stat: r.showWinrateGraph,
+      graph: r.showWinrateGraph,
+      comment: r.showComment,
+      status: r.showStatus,
+      tree: r.showVariationGraph,
+      table: r.showListPane,
+      sub: true,
+    },
+    handles: null,
+    status: r.showStatus ? status : undefined,
+  };
+}
+
 /** 双引擎模式's main panel: the board size and the two boards' rectangles. */
 export interface DualPanels {
   size: number;
@@ -511,11 +519,14 @@ export interface DualPanels {
   right: Rect;
 }
 
-/** 双引擎模式 (LizzieFrame.java:6640-6661): two square boards side by side from the panel's top
- *  left, the primary engine's on the left; nothing else but the status strips at y = size. */
-export function doubleEngineLayout(width: number, height: number, cols: number, rows: number): DualPanels {
-  const size = Math.max(Math.min(i(width / 2), height - 20), Math.max(cols, rows) + 5);
-  return { size, left: { x: 0, y: 0, w: size, h: size }, right: { x: size, y: 0, w: size, h: size } };
+/** 双引擎模式: the two largest square boards that fit side by side with their status strips
+ *  (`strip` high, painted right under each board), centred in the panel CARD_INSET from its
+ *  edges and from each other; the primary engine's on the left. */
+export function doubleEngineLayout(width: number, height: number, cols: number, rows: number, strip: number): DualPanels {
+  const size = Math.max(Math.min(i((width - 3 * CARD_INSET) / 2), height - strip - 2 * CARD_INSET), Math.max(cols, rows) + 5);
+  const x = Math.max(0, i((width - 2 * size - CARD_INSET) / 2));
+  const y = Math.max(0, i((height - size - strip) / 2));
+  return { size, left: { x, y, w: size, h: size }, right: { x: x + size + CARD_INSET, y, w: size, h: size } };
 }
 
 /** 思考模式 / 四方图模式's main panel: the in-frame panels plus the left square (`aux`): 思考模式's
@@ -525,143 +536,64 @@ export interface SidePanels extends Panels {
   quadrants: Rect[];
 }
 
-/** 四方图模式 (LizzieFrame.java:6395-6639) and 思考模式 (6721-6961) share one geometry: a square of the
- *  panel's shorter side on the left, the main board at the bottom right and the panels above it
- *  (or left of it when the space beside the square is wide). No status lines are drawn. */
+/** 四方图模式 and 思考模式 share one geometry: the left square (思考模式's raw board, 四方图模式's four
+ *  sub boards) and the main board side by side, equal and top-aligned; the win-rate graph across
+ *  under both; and one full-height column on the right of 对局信息 with 胜率, the tree and the list
+ *  (else the comment) at the default mode's heights. The column keeps a readable width first and
+ *  the squares take the rest; their edges line up with the cards. Without a panel in the column
+ *  taking a share of its height, the graph goes to the column's foot; without the column the
+ *  squares are centred across the panel, and without the graph down it. No status lines show. */
 export function sideLayout(width: number, height: number, r: LayoutRequest): SidePanels {
   const least = Math.max(r.cols, r.rows) + 5;
-  const subMax = Math.max(Math.min(width, height), least);
-  const half = i(subMax / 2);
-  const aux = { x: 0, y: 0, w: subMax, h: subMax };
+  // The list (setListScrollpane) or else the comment (drawComment) takes the slot under the tree.
+  const comment = r.showComment && !r.showListPane;
+  const column: Slot[] = [];
+  if (r.showCaptured) column.push({ id: "captured", h: capturedHeight(height) }, { id: "stat", h: statHeight(height) });
+  if (r.showVariationGraph) column.push({ id: "tree" });
+  if (r.showListPane) column.push({ id: "table" });
+  else if (comment) column.push({ id: "comment" });
+  const graphInColumn = r.showWinrateGraph && column.length > 0 && column.every((s) => s.h !== undefined);
+  if (graphInColumn) column.push({ id: "graph" });
+  const strip = r.showWinrateGraph && !graphInColumn;
+  const columnW = column.length ? panelColumnWidth(height, r) : 0;
+  const s = Math.max(least, Math.min(height - (strip ? graphStripHeight(height) : 0), i((width - columnW) / 2)));
+  const x = column.length ? 0 : Math.max(0, i((width - 2 * s) / 2));
+  const y = strip ? 0 : Math.max(0, i((height - s) / 2));
+  const slots = stack(2 * s, 0, width - 2 * s, height, column);
+  const at = (id: PanelId) => slots.get(id) ?? NONE;
+  const aux = inset({ x, y, w: s, h: s });
+  // The four sub boards CARD_INSET apart, filling the square.
+  const half = i((aux.w - CARD_INSET) / 2);
+  const far = aux.w - half;
   const quadrants = [
-    { x: 0, y: 0, w: half, h: half },
-    { x: half, y: 0, w: half, h: half },
-    { x: 0, y: half, w: half, h: half },
-    { x: half, y: half, w: half, h: half },
+    { x: aux.x, y: aux.y, w: half, h: half },
+    { x: aux.x + far, y: aux.y, w: half, h: half },
+    { x: aux.x, y: aux.y + far, w: half, h: half },
+    { x: aux.x + far, y: aux.y + far, w: half, h: half },
   ];
-  const noWinrate = !r.showWinrateGraph;
-  const noVariation = !r.showVariationGraph;
-  const noBasic = !r.showCaptured;
-  // noComment counts the list as covering the comment (`!showComment || showListPane()`).
-  const noComment = !r.showComment || r.showListPane;
-  const noListPane = !r.showListPane;
-  const noCommentAndList = noComment && noListPane;
-  const trueWidth = width - subMax;
-  const trueHeight = height;
-  let board: Rect;
-  let tree = NONE;
-  let side = NONE;
-  let graph = NONE;
-  let stat = NONE;
-  let captured = NONE;
-  const glass: Rect[] = [];
-  if (trueWidth * 0.72 > trueHeight) {
-    const maxSize = Math.max(Math.min(trueWidth, trueHeight), least);
-    board = { x: width - maxSize, y: trueHeight - maxSize, w: maxSize, h: maxSize };
-    const vh = trueHeight;
-    const vw = board.x - subMax;
-    const vx = subMax;
-    if (!noVariation) {
-      if (!noCommentAndList) {
-        if (noWinrate && noBasic) {
-          glass.push({ x: vx, y: 0, w: vw, h: vh });
-          // Java's own y = vy + vh puts the tree below the panel (createVarTreeImage, 6767).
-          tree = { x: vx, y: vh, w: vw, h: i(vh / 2) };
-          side = { x: vx, y: i(vh / 2), w: vw, h: i(vh / 2) };
-        } else {
-          glass.push({ x: vx, y: i(vh / 2), w: vw, h: i(vh / 2) });
-          tree = { x: vx, y: i(vh / 2), w: vw, h: i(vh / 4) };
-          side = { x: vx, y: i((vh * 3) / 4), w: vw, h: i(vh / 4) };
-        }
-      } else if (noWinrate && noBasic) {
-        glass.push({ x: vx, y: 0, w: vw, h: vh });
-        tree = { x: vx, y: 0, w: vw, h: vh };
-      } else {
-        glass.push({ x: vx, y: i(vh / 2), w: vw, h: i(vh / 2) });
-        tree = { x: vx, y: i(vh / 2), w: vw, h: i(vh / 2) };
-      }
-    } else if (!noCommentAndList) side = { x: vx, y: i(vh / 2), w: vw, h: i(vh / 2) };
-    if (!noWinrate) {
-      glass.push({ x: subMax, y: 0, w: vw, h: i(vh / 2) });
-      if (!noBasic) {
-        graph = { x: vx, y: i(vh / 4), w: vw, h: i(vh / 4) };
-        const stath = i(vh / 4);
-        stat = { x: vx, y: i(stath / 2), w: vw, h: i(stath / 2) };
-        captured = { x: vx, y: 0, w: vw, h: i(stath / 2) };
-      } else graph = { x: vx, y: 0, w: vw, h: i(vh / 2) };
-    } else if (!noBasic) {
-      glass.push({ x: subMax, y: 0, w: vw, h: i(vh / 2) });
-      const stath = i(vh / 2);
-      stat = { x: vx, y: i(stath / 2), w: vw, h: i(stath / 2) };
-      captured = { x: vx, y: 0, w: vw, h: i(stath / 2) };
-    }
-  } else {
-    const maxSize = Math.max(i(Math.min(trueWidth, 0.77 * trueHeight)), least);
-    board = { x: subMax, y: trueHeight - maxSize, w: maxSize, h: maxSize };
-    const vx = board.x;
-    const vw = trueWidth;
-    const vh = board.y;
-    const halfH = i(vh / 2);
-    if (!noVariation) {
-      if (noWinrate && noBasic) {
-        glass.push({ x: vx, y: 0, w: vw, h: vh });
-        if (!noCommentAndList) {
-          side = { x: vx, y: 0, w: i(vw / 2), h: vh };
-          tree = { x: vx + i(vw / 2), y: 0, w: i(vw / 2), h: vh };
-        } else tree = { x: vx, y: 0, w: vw, h: vh };
-      } else {
-        glass.push({ x: vx, y: halfH, w: vw, h: halfH });
-        if (!noCommentAndList) {
-          side = { x: vx, y: halfH, w: i(vw / 2), h: halfH };
-          tree = { x: vx + i(vw / 2), y: halfH, w: i(vw / 2), h: halfH };
-        } else tree = { x: vx, y: halfH, w: vw, h: halfH };
-      }
-    } else if (noWinrate && noBasic) {
-      glass.push({ x: vx, y: 0, w: vw, h: vh });
-      side = { x: vx, y: 0, w: vw, h: vh };
-    } else if (!noCommentAndList) {
-      glass.push({ x: vx, y: halfH, w: vw, h: halfH });
-      side = { x: vx, y: halfH, w: vw, h: halfH };
-    }
-    const whole = noCommentAndList && noVariation;
-    const top = whole ? vh : halfH;
-    if (!noWinrate || !noBasic) glass.push({ x: vx, y: 0, w: vw, h: top });
-    if (!noWinrate && !noBasic) {
-      graph = { x: vx + i(vw / 2), y: 0, w: i(vw / 2), h: top };
-      captured = { x: vx, y: 0, w: i(vw / 2), h: i(top / 2) };
-      stat = { x: vx, y: i(top / 2), w: i(vw / 2), h: i(top / 2) };
-    } else if (!noWinrate) graph = { x: vx, y: 0, w: vw, h: top };
-    else if (!noBasic) {
-      captured = { x: vx, y: 0, w: vw, h: i(top / 2) };
-      stat = { x: vx, y: i(top / 2), w: vw, h: i(top / 2) };
-    }
-  }
-  // The list (setListScrollpane) or else the comment (drawComment) takes the side slot.
-  const table = r.showListPane ? side : NONE;
-  const comment = !noComment ? side : NONE;
+  const table = at("table");
   return {
-    board,
-    captured,
-    stat,
-    graph,
-    comment,
+    board: inset({ x: x + s, y, w: s, h: s }),
+    captured: at("captured"),
+    stat: at("stat"),
+    graph: strip ? { x, y: s, w: 2 * s, h: height - s } : at("graph"),
+    comment: at("comment"),
     ponderingY: height,
-    tree,
+    tree: at("tree"),
     table,
     sub: NONE,
-    glass,
+    glass: [],
     shown: {
-      captured: !noBasic,
-      stat: !noBasic,
-      graph: !noWinrate,
-      comment: !noComment,
+      captured: r.showCaptured,
+      stat: r.showCaptured,
+      graph: r.showWinrateGraph,
+      comment,
       status: false,
-      tree: !noVariation,
+      tree: r.showVariationGraph,
       table: r.showListPane && table.w >= 10 && table.h >= 5,
       sub: false,
     },
     handles: null,
-    smallCaptured: true,
     aux,
     quadrants,
   };

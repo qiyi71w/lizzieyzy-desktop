@@ -12,12 +12,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use super::Workbench;
 use crate::api::{
     AnalysisScope, AnalysisStatus, ApiError, CandidateView, CommandResult, ConsoleLineKind, ConsoleLineView, EngineEntryView,
-    EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineState, EngineView, ErrorKind,
+    EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineStartupView, EngineState, EngineView, ErrorKind,
     ForegroundEngineView, HistoryPoint, NodeAnalysisView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView,
     SessionRulesView,
     ClickReviewView,
@@ -31,7 +31,7 @@ use crate::engine::cloud::CloudStartFailure;
 use crate::engine::diagnosis::diagnose_output;
 use crate::engine::ssh::RemoteFailure;
 use crate::engine::runtime::{
-    Bootstrap, CheckedLaunch, ConsoleKind, EngineFailure, EngineInput, InstanceId, LaunchCheck, LeaseAvailability,
+    Bootstrap, CheckedLaunch, ConsoleKind, DownReason, EngineFailure, EngineInput, InstanceId, LaunchCheck, LeaseAvailability,
     ModelIdentity, ModelLookup, Phase, RulesOutcome, RuntimeEvent, Target, UserCommandError,
 };
 use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, Point, Position, Stone, ROOT};
@@ -169,6 +169,22 @@ impl AnalysisStore {
     /// result and what it was made with stay as they are.
     pub(super) fn backfill_ownership(&mut self, node: NodeId, ownership: Vec<f64>) {
         if self.nodes.contains_key(&node) {
+            self.ownership.insert(node, ownership);
+        }
+    }
+
+    /// `AnalysisAdoption.OWNERSHIP_ONLY`: a live result the cache keeps out still brings its
+    /// ownership to the stored result when it searched less (or the two are not comparable) or
+    /// the stored result has none. KataGo restarts its search when ownership is first asked for,
+    /// so Kata形势 turned on gets the estimate before the new search passes the stored one.
+    pub(super) fn adopt_ownership(&mut self, rec: &GameRecord, node: NodeId, result: &NodeAnalysisView, ownership: Vec<f64>) {
+        let Some(old) = self.get(rec, node) else { return };
+        let less = match (result.root_visits, old.root_visits) {
+            (Some(n), Some(o)) => n < o,
+            (None, Some(_)) => true,
+            _ => result.visits < old.visits,
+        };
+        if less || !self.ownership.contains_key(&node) {
             self.ownership.insert(node, ownership);
         }
     }
@@ -797,10 +813,8 @@ impl Workbench {
         // `kata-genmove_analyze`), as does the engine's own pondering after a hand. Armed GMA
         // alone does not stop the analysis.
         let gma_holds = self.gma_holds_analysis();
-        let analyse = !hold
-            && !self.paused
+        let free = !hold
             && !self.benchmark_running()
-            && self.limit_stop.is_none()
             && self.side_hold.is_none()
             && !self.quick_holds_foreground()
             && !self.flash_holds_foreground()
@@ -808,6 +822,10 @@ impl Workbench {
             && !self.batch_holds_foreground()
             && !gma_holds
             && self.rules_permit_analysis();
+        let analyse = free && !self.paused && self.limit_stop.is_none();
+        // Turning Kata形势 on searches this position for its estimate even while the user's
+        // pause or a limit stops the analysis; the search stops again once it has arrived.
+        let fetch = self.estimate_fetch_here() && free && !self.engines.raw_net_active();
         let target = self.analysis_target();
         self.sync_search(analyse);
         if self.double_engine() {
@@ -816,7 +834,7 @@ impl Workbench {
         } else {
             self.engines.want_secondary(None, false);
         }
-        self.engines.want(Some(target), analyse);
+        self.engines.want(Some(target), analyse || fetch);
         self.check_rules_prompt();
     }
 
@@ -834,6 +852,7 @@ impl Workbench {
             rules,
             pda: p.auto_load_pda_value.filter(|_| p.auto_load_pda),
             wrn: p.auto_load_wrn_value.filter(|_| p.auto_load_wrn),
+            pda_side: Some(p.pda_side),
             leela_options: s.leela_options.auto_loaded(),
             custom_pda: s.custom_pda.clone(),
         }
@@ -970,7 +989,7 @@ impl Workbench {
                     i
                 }
                 Err(f) => {
-                    self.engines.foreground_launch_failed(&profile);
+                    self.engines.foreground_launch_failed(&profile, &f);
                     self.engine_failed(*f);
                     return Ok(true);
                 }
@@ -980,6 +999,8 @@ impl Workbench {
         self.limit_stop = None;
         self.limit_tip_shown = false;
         self.empty_board_resumed = None;
+        // A process kept running (fast engine change, preload) may hold an older 激进度 side.
+        self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
         self.engines.set_foreground(Some(instance), keep);
         if remember_selection && self.config.engine.startup == EngineStartup::Last {
             let id = profile.id.clone();
@@ -1448,7 +1469,7 @@ impl Workbench {
             None => None,
             Some(id) => Some(
                 RuleSet::by_id(id)
-                    .filter(|&set| RuleSet::of(&parsed, komi, Some(set)).is_some_and(|s| s.id == set.id))
+                    .filter(|&set| RuleSet::of(&parsed, komi).is_some_and(|s| s.id == set.id))
                     .ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, format!("not the rule set {id}")))?,
             ),
         };
@@ -1484,12 +1505,10 @@ impl Workbench {
     }
 
     /// The rule set `rules` (KataGo rules JSON or a preset name) and `komi` are, by its id, as the
-    /// 规则面板 shows it: rule sets with the same rules are told apart by komi, and `picked` (the
-    /// row picked last in the panel), else the rule set chosen in the settings, tells a draw rule
-    /// from the rule set it counts like. `None` for rules that are no rule set (自定义).
-    pub fn rule_set_of(&self, rules: &str, komi: f64, picked: Option<&str>) -> Option<&'static str> {
-        let chosen = picked.and_then(RuleSet::by_id).or_else(|| RuleSet::chosen(&self.config.engine));
-        RuleSet::of(&KataRules::parse(rules)?, komi, chosen).map(|s| s.id)
+    /// 规则面板 shows it: rule sets with the same rules are told apart by komi. `None` for rules
+    /// that are no rule set (自定义).
+    pub fn rule_set_of(&self, rules: &str, komi: f64) -> Option<&'static str> {
+        RuleSet::of(&KataRules::parse(rules)?, komi).map(|s| s.id)
     }
 
     /// The komi of a new game on the foreground engine (`Leelaz.orikomi`): the chosen rule set's
@@ -1928,12 +1947,15 @@ impl Workbench {
                         &mut self.store
                     };
                     let replace = automatic || in_game || tracked || store.takes_place(rec, node, &result, cache, pda);
+                    let owned = ownership.is_some();
                     if replace {
                         let mut result = result;
                         let limit = self.config.engine.analysis.limit_branch_length;
                         fill_pv_captures(&mut result, &rec.position(node), limit, !self.config.edit.no_capture);
                         store.update(node, stamp, result, ownership, shown, &tracked_points);
                         store.made_with(node, pda, wrn);
+                    } else if let Some(ownership) = ownership {
+                        store.adopt_ownership(rec, node, &result, ownership);
                     }
                     let running = node == self.cursor
                         && !self.paused
@@ -1949,6 +1971,9 @@ impl Workbench {
                         self.play_analysis(&result, elapsed);
                     }
                     if let Some(result) = matched { self.match_analysis(&result, elapsed); }
+                    if owned && !secondary {
+                        self.estimate_fetched((doc, node), instance);
+                    }
                 }
                 _ => {}
             }
@@ -1992,17 +2017,6 @@ impl Workbench {
     fn at_empty_board(&self) -> bool {
         let setup = &self.doc.record.node(ROOT).setup;
         self.cursor == ROOT && setup.add_black.is_empty() && setup.add_white.is_empty()
-    }
-
-    /// The main board's first-use hint (Java `EmptyBoardHint.shows`): nobody has opened a record yet
-    /// (the recent files are empty), the record is a fresh empty board (`isEmptyGame`: shown at
-    /// its root, without moves, branches or setup stones) and its empty position has no analysis
-    /// (`getPlayouts() <= 0`), so the hint never covers that analysis.
-    pub(super) fn empty_board_hint(&self) -> bool {
-        self.config.recent_files.is_empty()
-            && self.at_empty_board()
-            && !self.doc.record.has_children_of_root()
-            && self.store.get(&self.doc.record, ROOT).is_none_or(|a| a.visits == 0)
     }
 
     /// 空棋盘停止计算 (`Leelaz.java:7455-7468`): an ordinary analysis of the empty board stops at
@@ -2050,16 +2064,8 @@ impl Workbench {
     /// through the credential sanitizer like Java's failure dialog and copy (`redactSensitiveText`).
     pub(super) fn engine_failed(&mut self, f: EngineFailure) {
         self.log_engine_failure(&f);
-        let remote = f.remote.map(|r| match r {
-            RemoteFailure::Connect { detail } => RemoteFailure::Connect { detail: sanitize(&detail) },
-            RemoteFailure::Lost { detail } => RemoteFailure::Lost { detail: sanitize(&detail) },
-            other => other,
-        });
-        let cloud = f.cloud.map(|c| match c {
-            CloudStartFailure::Token { key } => CloudStartFailure::Token { key: sanitize(&key) },
-            CloudStartFailure::Refused { detail } => CloudStartFailure::Refused { detail: sanitize(&detail) },
-            other => other,
-        });
+        let remote = f.remote.map(masked_remote);
+        let cloud = f.cloud.map(masked_cloud);
         // Java diagnoses the output of a start-up attempt only (`EngineStartupDiagnostics`).
         let diagnosis = f
             .diagnosis
@@ -2090,11 +2096,10 @@ impl Workbench {
 
     // -------------------------------------------------------------------- projection
 
-    /// The foreground KataGo's confirmed rules recognised with the game's komi and the rule set
-    /// `chosen` last ([`Self::chosen_rule_set`]).
-    pub(super) fn foreground_rules(&self, chosen: Option<&RuleSet>) -> Option<Recognition> {
+    /// The foreground KataGo's confirmed rules recognised with the game's komi.
+    pub(super) fn foreground_rules(&self) -> Option<Recognition> {
         let fg = self.engines.foreground()?;
-        self.engines.confirmed_rules(fg).map(|r| Recognition::of(r, self.komi, chosen))
+        self.engines.confirmed_rules(fg).map(|r| Recognition::of(r, self.komi))
     }
 
     /// The engine part of the view; `recognised` is [`Self::foreground_rules`] for its caption.
@@ -2135,6 +2140,11 @@ impl Workbench {
                 ready: self.engines.foreground_complete(),
                 commands: self.engines.known_commands(f),
                 b11: self.engines.uses_b11(f),
+                startup: self.engines.startup(f).map(|s| EngineStartupView {
+                    started_ms: s.since.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+                    line: s.line.map(sanitize),
+                    tuning: s.tuning,
+                }),
             })
         });
         let rules = fg.and_then(|f| self.engines.confirmed_rules(f));
@@ -2185,7 +2195,20 @@ impl Workbench {
             console_seq: self.engines.console_seq(),
             lease,
             unrestored,
-            down: fg.is_none() && self.engines.foreground_failure().is_some(),
+            down: if fg.is_none() {
+                self.engines.foreground_failure_reason().map(|(reason, failure)| EngineDownView {
+                    failure,
+                    reason: match reason.clone() {
+                        DownReason::Output { text } => DownReason::Output { text: sanitize(&text) },
+                        DownReason::Message { text } => DownReason::Message { text: sanitize(&text) },
+                        DownReason::Remote { failure } => DownReason::Remote { failure: masked_remote(failure) },
+                        DownReason::Cloud { failure } => DownReason::Cloud { failure: masked_cloud(failure) },
+                        other => other,
+                    },
+                })
+            } else {
+                None
+            },
             kata_params: self.kata_params_view(),
             search_threads: self.search_threads_view(),
             search_threads_operation: self.search_threads_operation_view(),
@@ -2447,5 +2470,23 @@ impl Workbench {
             analysis: self.shown_analysis_at(&self.store, shown),
             ranks,
         })
+    }
+}
+
+/// A remote failure's free text with credentials masked, as the failure dialog shows it.
+fn masked_remote(failure: RemoteFailure) -> RemoteFailure {
+    match failure {
+        RemoteFailure::Connect { detail } => RemoteFailure::Connect { detail: sanitize(&detail) },
+        RemoteFailure::Lost { detail } => RemoteFailure::Lost { detail: sanitize(&detail) },
+        other => other,
+    }
+}
+
+/// A 智子 start failure's free text with credentials masked, as the failure dialog shows it.
+fn masked_cloud(failure: CloudStartFailure) -> CloudStartFailure {
+    match failure {
+        CloudStartFailure::Token { key } => CloudStartFailure::Token { key: sanitize(&key) },
+        CloudStartFailure::Refused { detail } => CloudStartFailure::Refused { detail: sanitize(&detail) },
+        other => other,
     }
 }

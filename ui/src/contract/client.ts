@@ -60,10 +60,10 @@ export function searchFunctions(query: string, language: Language): Promise<Func
   return invoke<FunctionMatch[]>("search_functions", { query, language });
 }
 
-/** 规则面板: the rule set `rules` (KataGo rules JSON) and `komi` are, by id; `picked` is the rule
- *  set picked last in the panel. Null: no rule set (自定义). */
-export function ruleSetOf(rules: string, komi: number, picked: string | null): Promise<string | null> {
-  return invoke<string | null>("rule_set_of", { rules, komi, picked });
+/** 规则面板: the rule set `rules` (KataGo rules JSON) and `komi` are, by id. Null: no rule set
+ *  (自定义). */
+export function ruleSetOf(rules: string, komi: number): Promise<string | null> {
+  return invoke<string | null>("rule_set_of", { rules, komi });
 }
 
 /** 引擎列表: the weights and config `profile` (an entry, possibly unsaved) names when it is a

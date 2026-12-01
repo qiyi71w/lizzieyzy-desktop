@@ -1,0 +1,152 @@
+/* The window bar's own parts (windowBar.ts), on every window that draws its title bar: the main
+   window's bar (styles.css #menubar), and .window-bar, the bar of a window without menus (在线棋谱,
+   online/window.css; the 弈客 web window's toolbar, online/bar.css). */
+.window-bar {
+  flex: none;
+  height: var(--ds-bar-h);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  background: var(--ds-chrome);
+}
+/* The system's window buttons sit over the bar's left end, except in full screen. */
+:root[data-os="mac"]:not([data-fullscreen]) .window-bar {
+  padding-left: 78px;
+}
+/* Windows' buttons run to the window's corner. */
+:root[data-os="windows"] .window-bar {
+  padding-right: 0;
+}
+.window-buttons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+.window-buttons.leading {
+  order: -1;
+  margin: 0 8px 0 0;
+}
+.window-buttons button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ds-radius);
+  background-color: transparent;
+  color: var(--ds-text-2);
+}
+.window-buttons button:hover {
+  background-color: var(--ds-hover);
+  color: var(--ds-text);
+}
+.window-buttons svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.window-buttons .close:hover {
+  background: var(--ds-danger);
+  color: var(--ds-on-accent);
+}
+/* Windows: full-height buttons to the corner, as the system's own. */
+:root[data-os="windows"] .window-buttons {
+  align-self: stretch;
+  gap: 0;
+}
+:root[data-os="windows"] .window-buttons button {
+  width: 46px;
+  height: 100%;
+  border-radius: 0;
+}
+/* A window that draws its own frame needs its own edge while it is not maximized, and shows the
+   resize direction there (windowBar.ts). */
+:root[data-frame="own"]:not([data-maximized]) body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  border: 1px solid var(--ds-line-strong);
+  pointer-events: none;
+}
+/* While the pointer is in that edge band: a transparent layer over every other layer, taking the
+   presses and carrying the resize direction's cursor (windowBar.ts). */
+.window-edge {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+}
+/* The window title in the bar's free space, always one line, so the bar keeps its height: the
+   game in the interface's text, which windowBar.ts places on the window's centre line when it
+   fits, and at the far end the analysis, smaller and quieter, left out part by part when it does
+   not fit. Presses on the game go to the title, the drag region; the analysis is a drag region of
+   its own, so the pointer finds its tooltip. */
+#windowTitle {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  white-space: nowrap;
+}
+#windowTitle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#windowTitle > .title-game {
+  pointer-events: none;
+}
+/* The game's parts give up room from the end (windowBar.ts): the file is cut short or left out,
+   then both players' names end in "…", each by its share, then the result is left out, and in
+   the end the whole game. The parts keep the spaces that join them. The file after the players
+   is quieter. */
+.title-game {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  color: var(--ds-text);
+}
+.title-game[hidden] {
+  display: none;
+}
+.title-game > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.title-result {
+  flex: none;
+  max-width: 100%;
+}
+.title-game > :not([hidden]) ~ .title-file {
+  color: var(--ds-text-2);
+}
+.title-detail {
+  flex: none;
+  margin-left: auto;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  font-variant-numeric: tabular-nums;
+}
+/* The mark: the application's icon. */
+.app-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  margin-right: 2px;
+}
+.app-mark img {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}

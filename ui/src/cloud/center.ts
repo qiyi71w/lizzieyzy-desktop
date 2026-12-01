@@ -434,7 +434,7 @@ function createCenter(initial: WorkbenchView): Center {
     const sameArgs = currentArgs() === saved.args;
     const current = foregroundProvider(view) === "zhizi";
     const loaded = current && !!view.engine.foreground?.ready;
-    const failed = current && view.engine.down;
+    const failed = current && view.engine.down !== null;
     if (!authenticated()) return { text: t("RemoteCompute.action.loginToEnable"), tip: t("RemoteCompute.action.loginToEnableTip"), enabled: false };
     if (usingZhizi && sameArgs && loaded) return { text: t("RemoteCompute.action.zhiziEnabled"), tip: t("RemoteCompute.action.alreadyEnabledTip"), enabled: false };
     if (usingZhizi && sameArgs && current && !failed) return { text: t("RemoteCompute.action.connectingZhizi"), tip: t("RemoteCompute.action.connectingTip"), enabled: false };

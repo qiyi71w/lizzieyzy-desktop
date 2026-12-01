@@ -21,7 +21,7 @@ import { matchPlaying } from "../match/state";
 import { aiCoachBlockedByGame } from "../humansl/state";
 import { renderToolbar, revealOverflowedControl } from "../chrome/toolbar";
 import type { KataParam } from "../contract/generated";
-import { kataGoPda, kataRevealed } from "../engine/kataParams";
+import { kataRevealed } from "../engine/kataParams";
 import { revealTopGroup, TOP_GROUP_OF } from "../chrome/topGroups";
 import { kataGoCustom } from "../engine/customPda";
 import { clearHighlight, highlight } from "./highlight";
@@ -112,12 +112,10 @@ const CONTEXT_ITEMS: Record<string, true> = {
 };
 
 /** The located control of a toolbar destination (`data-function` = Java action id), on a bar or
- *  in the top toolbar's 更多, or the 同步 button holding a popup item. `engine.pda` is the 激进度
- *  check box, except with a KataGoPda engine, whose 激进度 group is hidden: then its "..."
- *  (Menu.topFunctionTarget → more2). */
+ *  in the top toolbar's 更多, or the 同步 button holding a popup item. `engine.pda` is the 激进度's
+ *  "..." (Menu.topFunctionTarget → more2), which opens the window for the foreground engine. */
 function toolbarControl(id: string): HTMLElement | null {
-  const only = id === "engine.pda" ? (kataGoPda() ? ".pda-more" : ":not(.pda-more)") : "";
-  const selector = `[data-function="${CSS.escape(id)}"]${only}`;
+  const selector = `[data-function="${CSS.escape(id)}"]`;
   return document.querySelector<HTMLElement>(`#toolbar ${selector}, #toolbarOverflow ${selector}, #bottombar ${selector}`) ?? livePopupAnchor(id);
 }
 

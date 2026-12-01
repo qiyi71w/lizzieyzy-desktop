@@ -374,6 +374,33 @@ impl Workbench {
         Ok(())
     }
 
+    /// GTP 控制台 moved or resized while not maximized: its latest normal bounds, kept for
+    /// [`Self::record_gtp_console`] (a maximized window shows other bounds, Java `noneMax`).
+    pub fn track_gtp_console(&mut self, normal: WindowPlacement) {
+        self.gtp_console_normal = Some(WindowPlacement { maximized: false, ..normal });
+    }
+
+    /// GTP 控制台 hidden or at exit (Config.persist `gtp-console-position`, `gtp-console-opened`):
+    /// whether it is shown, so the next start reopens it, and for a console built this session
+    /// (`maximized` is whether it is maximized; `None` keeps the saved bounds as they are) its
+    /// latest normal bounds with that state, else the saved ones with it. Nothing is written after
+    /// 重置界面位置.
+    pub fn record_gtp_console(&mut self, maximized: Option<bool>, open: bool) -> Result<(), ApiError> {
+        if self.persist_reset.is_some() { return Ok(()); }
+        let placement = match maximized {
+            Some(maximized) => self.gtp_console_normal.or(self.persisted.gtp_console).map(|p| WindowPlacement { maximized, ..p }),
+            None => self.persisted.gtp_console,
+        };
+        if self.persisted.gtp_console == placement && self.persisted.gtp_console_open == open { return Ok(()); }
+        let previous = (self.persisted.gtp_console, self.persisted.gtp_console_open);
+        (self.persisted.gtp_console, self.persisted.gtp_console_open) = (placement, open);
+        if let Err(error) = self.save_persisted() {
+            (self.persisted.gtp_console, self.persisted.gtp_console_open) = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// 黑白胜率大字's right-click menu (Java `BigWinrateWindow.menu`): 简洁 / 数码管 and 窗口置顶, kept
     /// as soon as they are chosen.
     pub fn set_big_winrate(&mut self, style: BigWinrateStyle, on_top: bool) -> Result<bool, ApiError> {

@@ -2947,6 +2947,7 @@ dependencies = [
  "image",
  "libc",
  "lizzie-core",
+ "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "reqwest 0.12.28",

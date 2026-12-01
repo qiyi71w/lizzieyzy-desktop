@@ -1,7 +1,9 @@
-// The 弈客 web window's toolbar (BrowserFrame.java:286-445): 后退, the address field, 加载 and 停止同步
+// The 弈客 web window's toolbar webview (BrowserFrame.java:286-445): the window bar as the window's
+// title bar (as on the main window), then the strip of 后退, the address field, 加载 and 停止同步,
 // above the remote 弈客 page. The page lives in its own webview; this strip only reports the
 // requests to the main window, which loads the page and starts or stops the follow.
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { mountWindowBar, setWindowTitle } from "../chrome/windowBar";
 import { icon } from "../design/icons";
 import { setLanguage, t } from "../i18n";
 import { BAR_ADDRESS_EVENT, BAR_DATA_EVENT, BAR_INPUT_EVENT, type BarInput, type BarPayload } from "./model";
@@ -10,6 +12,11 @@ import "./bar.css";
 
 export function bootYikeBar(): void {
   const send = (input: BarInput) => void emitTo("main", BAR_INPUT_EVENT, input);
+
+  const windowBar = document.createElement("div");
+  windowBar.className = "window-bar";
+  const tools = document.createElement("div");
+  tools.className = "yb-tools";
 
   const back = document.createElement("button");
   back.type = "button";
@@ -57,16 +64,23 @@ export function bootYikeBar(): void {
     stop.textContent = t("LizzieFrame.stopSync");
   };
   labels();
-  document.body.append(back, address, load, stop);
+  tools.append(back, address, load, stop);
+  document.body.append(windowBar, tools);
   // A new window's initial focus owner (BrowserFrame: the address field is the first focusable).
   address.focus();
   document.addEventListener("contextmenu", (e) => {
     if (e.target !== address) e.preventDefault();
   });
 
+  // The window bar takes the interface language of the first payload (its buttons' names), then
+  // each payload's title: the base title, and the follow's status after it.
+  let mounted: Promise<void> | null = null;
   void listen<BarPayload>(BAR_DATA_EVENT, (e) => {
-    setLanguage(e.payload.language);
+    const { language, title } = e.payload;
+    setLanguage(language);
     labels();
+    mounted ??= mountWindowBar(windowBar, { toBottom: false });
+    void mounted.then(() => setWindowTitle({ text: title, game: { players: [title], result: "", file: "", fileLeftOut: false }, detail: [] }));
   });
   // onAddressChange: the field shows the page's address, hash routes included.
   void listen<{ url: string }>(BAR_ADDRESS_EVENT, (e) => {

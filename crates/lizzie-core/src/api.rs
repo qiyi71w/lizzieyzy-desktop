@@ -380,6 +380,12 @@ pub enum Command {
         enabled: bool,
         value: f64,
     },
+    /// Toolbar 激进度's 黑方／白方: the side the 激进度 favours is saved and the foreground ordinary
+    /// KataGo gets it at once (`playoutDoublingAdvantagePla`) and searches again; nothing changes
+    /// while the 激进度 is refused.
+    SetKataPdaSide {
+        side: Stone,
+    },
     /// 引擎参数 window (`SetKataEngines`) 确定: the settings are saved, then the foreground
     /// KataGo gets each parameter's value (0 when unchecked).
     SaveKataEngineParams {
@@ -1318,6 +1324,8 @@ pub struct SettingsView {
     pub language: Language,
     /// Language the UI is displaying in this session (resolved at start).
     pub active_language: Language,
+    /// The language 系统默认 (`System`) starts with: the system locale resolved as at start.
+    pub system_language: Language,
     /// Whether the saved language or frame font size differs from this session until restart.
     pub restart_required: bool,
     pub read_komi: bool,
@@ -1554,6 +1562,8 @@ pub struct KataParamEdit {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, TS)]
 pub struct KataEngineParamsEdit {
     pub pda: Option<KataParamEdit>,
+    /// The 激进度 row's 黑方／白方 when the user changed it in the window; `None` leaves the saved side.
+    pub pda_side: Option<Stone>,
     pub wrn: KataParamEdit,
     /// 在工具栏中控制 (`show-pda-in-menu`, `show-wrn-in-menu`).
     pub show_pda: bool,
@@ -1708,10 +1718,6 @@ pub struct WorkbenchView {
     pub problems: ProblemListView,
     /// Stored analysis of the current node (whether or not the engine is analysing it now).
     pub analysis: Option<NodeAnalysisView>,
-    /// The main board shows its first-use hint (Java `EmptyBoardHint.shows`): no record was ever
-    /// opened (the recent files are empty) and the record is a fresh empty board, shown at its
-    /// root, that no engine has analysed yet.
-    pub empty_board_hint: bool,
     /// Move numbers, 落子评价 and 下一手 详细 of the current position, as the display settings
     /// choose them.
     pub board: crate::display::BoardOverlayView,
@@ -2277,6 +2283,32 @@ pub struct ForegroundEngineView {
     /// This engine process loads an official B11 model (Java `Leelaz.usesB11ForSpeedNotice`):
     /// the title adds `B11SpeedNotice.title` after the speed. False until its model is known.
     pub b11: bool,
+    /// While the process is still starting (引擎正在加载中): what the loading hint shows of it.
+    pub startup: Option<EngineStartupView>,
+}
+
+/// How far a foreground engine that is still starting got. Engines report no percentage, so the
+/// loading hint shows the time since the start and the engine's own last line instead.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct EngineStartupView {
+    /// When the start was asked for, in milliseconds since the Unix epoch.
+    pub started_ms: u64,
+    /// The last line it printed on stderr (KataGo: loading the model, tuning), KataGo's log
+    /// time stamp removed and credentials masked; none before its first line.
+    pub line: Option<String>,
+    /// It tunes for this GPU before it can answer (KataGo OpenCL autotuning it announced, or a
+    /// TensorRT KataGo without a tuning cache): a first run does, and that can take several minutes.
+    pub tuning: bool,
+}
+
+/// Why the foreground engine is down (引擎未成功加载), and which failure that is.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct EngineDownView {
+    /// Every failure of the foreground seat has a new number: a dismissed one does not hide the
+    /// next, also with the same reason.
+    pub failure: u64,
+    /// Its text fields have credentials masked like the failure dialog's.
+    pub reason: crate::engine::runtime::DownReason,
 }
 
 /// The secondary engine (副引擎, Java `Lizzie.leelaz2`) of 双引擎模式: it analyses the same
@@ -2386,8 +2418,8 @@ pub struct EngineView {
     /// it is restarted (`LizzieFrame.display.foregroundUnrestored`).
     pub unrestored: Option<UnrestoredReason>,
     /// The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
-    /// Java `isDownWithError`).
-    pub down: bool,
+    /// Java `isDownWithError`), and why.
+    pub down: Option<EngineDownView>,
     /// The foreground KataGo's PDA and WRN (toolbar 激进度 / 广度).
     pub kata_params: KataParamsView,
     /// The foreground KataGo process's 搜索线程数, while one is ready.

@@ -33,6 +33,12 @@
    "Menu.engineSettings": "Engine settings (Alt+X)",
    "Menu.window": "Window",
    "NameWinrates.title": "Win rates beside names",
+   "OnlineKifu.tab.fox": "Fox",
+   "OnlineKifu.tab.link": "Link",
+   "OnlineKifu.tab.live": "Yike Live",
+   "OnlineKifu.tab.ogs": "OGS",
+   "OnlineKifu.tab.tencent": "Tencent",
+   "OnlineKifu.title": "Online kifu",
    "RightClickMenu.trackPoint.analysisPaused": "Analysis paused; cannot evaluate this point"
   },
   "JaJp": {
@@ -68,6 +74,12 @@
    "Menu.engineSettings": "エンジン設定 (Alt+X)",
    "Menu.window": "ウインドウ",
    "NameWinrates.title": "名前の横の勝率",
+   "OnlineKifu.tab.fox": "野狐",
+   "OnlineKifu.tab.link": "リンク",
+   "OnlineKifu.tab.live": "Yike ライブ",
+   "OnlineKifu.tab.ogs": "OGS",
+   "OnlineKifu.tab.tencent": "Tencent",
+   "OnlineKifu.title": "オンライン棋譜",
    "RightClickMenu.trackPoint.analysisPaused": "分析の一時停止中は、この点を評価できません"
   },
   "KoKr": {
@@ -103,6 +115,12 @@
    "Menu.engineSettings": "엔진 설정 (Alt+X)",
    "Menu.window": "윈도우",
    "NameWinrates.title": "이름 옆 승률",
+   "OnlineKifu.tab.fox": "Fox",
+   "OnlineKifu.tab.link": "링크",
+   "OnlineKifu.tab.live": "Yike 생중계",
+   "OnlineKifu.tab.ogs": "OGS",
+   "OnlineKifu.tab.tencent": "Tencent",
+   "OnlineKifu.title": "온라인 기보",
    "RightClickMenu.trackPoint.analysisPaused": "분석이 일시 중지되어 이 수를 평가할 수 없음"
   },
   "ThTh": {
@@ -138,6 +156,12 @@
    "Menu.engineSettings": "การตั้งค่าเอนจิน (Alt+X)",
    "Menu.window": "หน้าต่าง",
    "NameWinrates.title": "อัตราชนะข้างชื่อ",
+   "OnlineKifu.tab.fox": "Fox",
+   "OnlineKifu.tab.link": "ลิงก์",
+   "OnlineKifu.tab.live": "Yike ไลฟ์",
+   "OnlineKifu.tab.ogs": "OGS",
+   "OnlineKifu.tab.tencent": "Tencent",
+   "OnlineKifu.title": "บันทึกเกมออนไลน์",
    "RightClickMenu.trackPoint.analysisPaused": "หยุดการวิเคราะห์ชั่วคราว จึงประเมินจุดนี้ไม่ได้"
   },
   "ZhCn": {
@@ -173,6 +197,12 @@
    "Menu.engineSettings": "引擎设置(Alt+X)",
    "Menu.window": "窗口",
    "NameWinrates.title": "姓名旁胜率",
+   "OnlineKifu.tab.fox": "野狐",
+   "OnlineKifu.tab.link": "链接",
+   "OnlineKifu.tab.live": "弈客直播",
+   "OnlineKifu.tab.ogs": "OGS",
+   "OnlineKifu.tab.tencent": "腾讯",
+   "OnlineKifu.title": "在线棋谱",
    "RightClickMenu.trackPoint.analysisPaused": "分析已暂停，不能评估此点"
   },
   "ZhTw": {
@@ -208,6 +238,12 @@
    "Menu.engineSettings": "引擎設定(Alt+X)",
    "Menu.window": "視窗",
    "NameWinrates.title": "姓名旁勝率",
+   "OnlineKifu.tab.fox": "野狐",
+   "OnlineKifu.tab.link": "連結",
+   "OnlineKifu.tab.live": "弈客直播",
+   "OnlineKifu.tab.ogs": "OGS",
+   "OnlineKifu.tab.tencent": "騰訊",
+   "OnlineKifu.title": "線上棋譜",
    "RightClickMenu.trackPoint.analysisPaused": "分析已暫停，不能評估此點"
   }
  }

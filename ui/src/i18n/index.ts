@@ -4,8 +4,8 @@
 // productStrings.json; the product messages without a Java counterpart are registered with
 // registerProduct, in all six languages. The language is fixed for a session, like Java
 // (changing it needs a restart).
-import data from "./javaStrings.json";
-import productData from "./productStrings.json";
+import data from "./javaStrings.json" with { type: "json" };
+import productData from "./productStrings.json" with { type: "json" };
 import type { Language } from "../contract/generated";
 
 type Table = Record<string, string>;
@@ -681,6 +681,13 @@ export function t(key: string): string {
   return JAVA[lang]?.[key] ?? PRODUCT_KEYS[lang]?.[key] ?? JAVA.ZhCn?.[key] ?? key;
 }
 
+/** `t` in a given interface language, for a message about the language chosen for the next start
+ *  (Java `Menu.selectLanguage` loads that language's bundle); a key that language lacks is the
+ *  current language's text. */
+export function tIn(language: Language, key: string): string {
+  return JAVA[language]?.[key] ?? PRODUCT_KEYS[language]?.[key] ?? t(key);
+}
+
 /** MessageFormat-style `{0}` substitution; `{0,number,integer}` rounds and groups the digits like
  *  Java's integer NumberFormat (every UI locale groups with ","). */
 export function format(text: string, ...args: (string | number)[]): string {
@@ -703,4 +710,11 @@ export function registerProduct<K extends string>(tables: Record<Exclude<Languag
 export function product(key: string, ...args: (string | number)[]): string {
   const table = PRODUCT[lang] ?? PRODUCT.EnUs;
   return format(table[key] ?? PRODUCT.EnUs[key] ?? key, ...args);
+}
+
+/** `product` in a given interface language; a key that language lacks is the current language's
+ *  text. */
+export function productIn(language: Language, key: string, ...args: (string | number)[]): string {
+  const text = PRODUCT[language]?.[key];
+  return text === undefined ? product(key, ...args) : format(text, ...args);
 }

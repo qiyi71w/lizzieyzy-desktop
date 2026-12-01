@@ -1,6 +1,8 @@
 // The main window's side of function search's 打开棋谱后此窗口 for one 棋谱 window (野狐, 腾讯, OGS):
-// the window opens, the relay asks it to locate the choice, and the activation counts as done only
-// once the window says the choice has the focus for this request.
+// the window opens, the relay then asks it to locate the choice, and the activation counts as done
+// only once the window says the choice has the focus for this request. The window hears the
+// request only after the opening, so the opening's own focus (the tab's first field) comes first
+// and the choice takes the focus from it, not the other way round.
 import type { Reason } from "../commands";
 
 /** How long the window may take to come up and put the focus on the choice. */
@@ -8,7 +10,8 @@ const LOCATE_WAIT_MS = 10_000;
 const NOT_REACHED: Reason = { key: "FunctionSearch.unavailable.targetMissing" };
 
 export interface AfterGetRequest {
-  /** The relay's `locate`: the number of the request waiting for the window, if any. */
+  /** The relay's `locate`: the number of the request waiting for the window, once the window has
+   *  opened for it; null otherwise. */
   readonly request: number | null;
   /** Function search's activation: resolves null once the window located the choice for this
    *  request, and the reason once a newer request takes its place or the time is up, whether or
@@ -20,6 +23,8 @@ export interface AfterGetRequest {
 
 interface Pending {
   id: number;
+  /** The window has opened for this request: the relay carries it from now on. */
+  opened: boolean;
   timer: number;
   resolve: (reason: Reason | null) => void;
   reject: (error: unknown) => void;
@@ -40,17 +45,19 @@ export function afterGetRequest(open: () => Promise<void>, relay: () => void): A
   };
   return {
     get request() {
-      return pending?.id ?? null;
+      return pending?.opened ? pending.id : null;
     },
     locate() {
       end()?.resolve(NOT_REACHED);
       const { promise, resolve, reject } = Promise.withResolvers<Reason | null>();
       const id = ++lastId;
-      pending = { id, resolve, reject, timer: window.setTimeout(() => end()?.resolve(NOT_REACHED), LOCATE_WAIT_MS) };
+      pending = { id, opened: false, resolve, reject, timer: window.setTimeout(() => end()?.resolve(NOT_REACHED), LOCATE_WAIT_MS) };
       // Once ended, the request asks the window for nothing more, whatever its opening does.
       open().then(
         () => {
-          if (pending?.id === id) relay();
+          if (pending?.id !== id) return;
+          pending.opened = true;
+          relay();
         },
         (e: unknown) => {
           if (pending?.id === id) end()!.reject(e);

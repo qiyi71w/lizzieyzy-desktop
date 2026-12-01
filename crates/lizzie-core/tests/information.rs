@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use lizzie_core::api::{EditCommand, KataEstimateMode, OpenSource, ScoreCommand};
+use lizzie_core::api::{KataEstimateMode, ScoreCommand};
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
@@ -316,6 +316,260 @@ fn kata_estimate_menu_state_is_remembered_like_java() {
     assert!(!wb.view(false).kata_estimate.state.shown);
 }
 
+fn estimate_line(visits: u64) -> String {
+    let own = numbers(&[0.5; 25]);
+    format!("info move B2 visits {visits} winrate 0.6 scoreLead 2 prior 0.2 order 0 pv B2 ownership {own}")
+}
+
+fn analyses_with_ownership(sent: &[String]) -> usize {
+    sent.iter().filter(|c| c.starts_with("kata-analyze") && c.contains(" ownership true")).count()
+}
+
+/// Kata形势 turned on while the user paused the analysis: KataGo searches the position at once
+/// for the estimate, stops at its first output with ownership, and the pause stays. Turned off
+/// before it arrives, that search stops; another position drops it too.
+#[test]
+fn kata_estimate_turned_on_while_paused_fetches_the_estimate_and_stays_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+    answer_all(&mut wb, &world, id);
+    wb.toggle_analysis().unwrap();
+    assert!(answer_all(&mut wb, &world, id).iter().any(|c| c == "stop"));
+    assert!(wb.view(false).engine.paused);
+
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    assert!(wb.view(false).engine.analysing);
+    out(&mut wb, id, &estimate_line(4));
+    let v = wb.view(false);
+    assert_eq!(v.kata_estimate.ownership.as_ref().map(Vec::len), Some(25));
+    assert!(v.engine.paused && !v.engine.analysing, "the pause stays");
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(sent, ["stop"]);
+
+    // Off and on again where the estimate is already stored: nothing to search.
+    assert!(wb.toggle_kata_estimate());
+    assert!(wb.toggle_kata_estimate());
+    assert_eq!(analyses_with_ownership(&answer_all(&mut wb, &world, id)), 0);
+
+    // Turned off before the estimate arrives: the search stops.
+    wb.navigate(Navigation::Forward(1));
+    assert!(wb.toggle_kata_estimate());
+    answer_all(&mut wb, &world, id);
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    assert!(wb.toggle_kata_estimate());
+    assert!(answer_all(&mut wb, &world, id).iter().any(|c| c == "stop"));
+    assert!(!wb.view(false).engine.analysing);
+
+    // Browsing away before it arrives: the paused engine does not follow.
+    assert!(wb.toggle_kata_estimate());
+    answer_all(&mut wb, &world, id);
+    wb.navigate(Navigation::Back(1));
+    answer_all(&mut wb, &world, id);
+    let v = wb.view(false);
+    assert!(v.engine.paused && !v.engine.analysing);
+
+    // While the engine is held it does not search; given back, it fetches the estimate.
+    assert!(wb.toggle_kata_estimate());
+    assert!(wb.hold_analysis(true));
+    wb.navigate(Navigation::Forward(1));
+    assert!(wb.toggle_kata_estimate());
+    assert_eq!(analyses_with_ownership(&answer_all(&mut wb, &world, id)), 0);
+    assert!(wb.hold_analysis(false));
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    out(&mut wb, id, &estimate_line(2));
+    assert!(wb.view(false).kata_estimate.ownership.is_some());
+    assert_eq!(answer_all(&mut wb, &world, id), ["stop"]);
+}
+
+const LZ: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nlz-analyze\nstop";
+
+/// Answers every outstanding command of `id` as engine `name` listing `list`; analysis requests
+/// get only their header. Returns them.
+fn serve_as(wb: &mut Workbench, world: &World, id: InstanceId, name: &str, list: &str) -> Vec<String> {
+    let mut done = Vec::new();
+    loop {
+        let pending = world.take(id);
+        if pending.is_empty() {
+            return done;
+        }
+        for line in pending {
+            out(wb, id, "");
+            let (n, cmd) = line.split_once(' ').unwrap();
+            match cmd.split(' ').next().unwrap() {
+                "kata-analyze" | "lz-analyze" => out(wb, id, &format!("={n}")),
+                word => {
+                    let text = match word {
+                        "name" => name,
+                        "version" => "1.16.4",
+                        "list_commands" => list,
+                        "kata-get-rules" => r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#,
+                        _ => "",
+                    };
+                    out(wb, id, &format!("={n} {text}"));
+                    out(wb, id, "");
+                }
+            }
+            done.push(cmd.to_string());
+        }
+    }
+}
+
+/// Paused, Kata形势 turned on: the KataGo's fetch is under way when the user switches the
+/// foreground engine at the same position. The fetch asked that KataGo; the replacement — Leela
+/// Zero, which never reports ownership, or another KataGo — does not analyse for it while
+/// paused, and the pause holds: resuming analyses, pausing again stops.
+#[test]
+fn a_pending_estimate_fetch_does_not_make_a_replacement_engine_analyse_while_paused() {
+    for (name, command, list) in [("LeelaZero", "/opt/leelaz --gtp", LZ), ("KataGo", "/opt/katago2 gtp", KATA)] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+        wb.set_auto_quick_analyze(false).unwrap();
+        let profile = |name: &str, command: &str| EngineProfile { name: name.into(), command: command.into(), ..EngineProfile::default() };
+        wb.save_engine_settings(vec![profile("KataGo", "/opt/katago gtp"), profile(name, command)], EngineStartup::Default)
+            .unwrap();
+        wb.start_engines();
+        let k = world.0.lock().unwrap()[0].0;
+        serve_as(&mut wb, &world, k, "KataGo", KATA);
+        open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+        serve_as(&mut wb, &world, k, "KataGo", KATA);
+        wb.toggle_analysis().unwrap();
+        serve_as(&mut wb, &world, k, "KataGo", KATA);
+        assert!(wb.toggle_kata_estimate());
+        assert_eq!(analyses_with_ownership(&serve_as(&mut wb, &world, k, "KataGo", KATA)), 1);
+
+        assert!(wb.switch_engine(1).unwrap());
+        serve_as(&mut wb, &world, k, "KataGo", KATA);
+        let l = world.0.lock().unwrap().last().unwrap().0;
+        assert_ne!(l, k);
+        // Analysis of the position (not KataGo's start-up `kata-analyze … focus` probe).
+        let analyses = |sent: &[String]| sent.iter().filter(|c| c.contains("analyze B ") || c.contains("analyze W ")).count();
+        let sent = serve_as(&mut wb, &world, l, name, list);
+        assert_eq!(analyses(&sent), 0, "{name}: {sent:?}");
+        let v = wb.view(false);
+        assert!(v.engine.paused && !v.engine.analysing, "{name}: the pause holds");
+
+        wb.toggle_analysis().unwrap();
+        let sent = serve_as(&mut wb, &world, l, name, list);
+        assert_eq!(analyses(&sent), 1, "{name} resumes: {sent:?}");
+        wb.toggle_analysis().unwrap();
+        let sent = serve_as(&mut wb, &world, l, name, list);
+        assert!(sent.iter().any(|c| c == "stop" || c == "name"), "{name} pauses again: {sent:?}");
+        assert!(!wb.view(false).engine.analysing, "{name}");
+    }
+}
+
+fn ownership_line(value: f64) -> String {
+    let own = numbers(&[value; 25]);
+    format!("info move B2 visits 3 winrate 0.6 scoreLead 2 prior 0.2 order 0 pv B2 ownership {own}")
+}
+
+/// Paused, Kata形势 brought from 隐藏 onto a board (the menu's 主棋盘 / 两者, or `.` while
+/// hidden) at a position without ownership: KataGo searches it once for its own estimate, and
+/// meanwhile no other position's estimate stands in for it.
+#[test]
+fn kata_estimate_brought_from_hidden_onto_a_board_fetches_this_positions_estimate() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd];B[bb];W[ee])");
+    answer_all(&mut wb, &world, id);
+    wb.toggle_analysis().unwrap();
+    answer_all(&mut wb, &world, id);
+    assert!(wb.set_kata_estimate(KataEstimateMode::Hide).unwrap());
+    answer_all(&mut wb, &world, id);
+    out(&mut wb, id, &ownership_line(0.5));
+    answer_all(&mut wb, &world, id);
+
+    wb.navigate(Navigation::Forward(1));
+    answer_all(&mut wb, &world, id);
+    assert!(wb.set_kata_estimate(KataEstimateMode::Main).unwrap());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    assert_eq!(wb.view(false).kata_estimate.ownership, None, "not the previous position's");
+    out(&mut wb, id, &ownership_line(0.25));
+    let v = wb.view(false);
+    assert_eq!(v.kata_estimate.ownership.map(|o| o[0].abs()), Some(0.25), "this position's");
+    assert!(v.engine.paused && !v.engine.analysing);
+    assert_eq!(answer_all(&mut wb, &world, id), ["stop"]);
+    // 两者 next: it already has its estimate, nothing is searched.
+    assert!(wb.set_kata_estimate(KataEstimateMode::Both).unwrap());
+    assert_eq!(analyses_with_ownership(&answer_all(&mut wb, &world, id)), 0);
+
+    // `.` while hidden brings the boards back: the same at a position without ownership.
+    assert!(wb.set_kata_estimate(KataEstimateMode::Hide).unwrap());
+    wb.navigate(Navigation::Forward(1));
+    answer_all(&mut wb, &world, id);
+    assert!(wb.toggle_kata_estimate());
+    assert!(wb.view(false).kata_estimate.hidden);
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    assert_eq!(wb.view(false).kata_estimate.ownership, None);
+    out(&mut wb, id, &ownership_line(0.75));
+    assert_eq!(wb.view(false).kata_estimate.ownership.map(|o| o[0].abs()), Some(0.75));
+    assert_eq!(answer_all(&mut wb, &world, id), ["stop"]);
+}
+
+/// After a limit stopped the analysis, Kata形势 turned on searches again for the estimate.
+/// KataGo restarts its search when asked for ownership, so the new output has fewer visits
+/// than the stored result: like Java's `OWNERSHIP_ONLY` its ownership is shown at once and
+/// the stored candidates stay. The limit stop stays as well.
+#[test]
+fn kata_estimate_after_a_limit_stop_is_fetched_beside_the_deeper_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    let mut settings = wb.config().engine.analysis.clone();
+    settings.limit_playout = true;
+    settings.limit_playouts = 100;
+    wb.set_analysis_settings(settings).unwrap();
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+    answer_all(&mut wb, &world, id);
+    out(&mut wb, id, "info move B2 visits 101 winrate 0.6 scoreLead 2 prior 0.2 order 0 pv B2");
+    assert!(wb.view(false).engine.stopped_by_limit);
+    assert!(answer_all(&mut wb, &world, id).iter().any(|c| c == "stop"));
+
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    out(&mut wb, id, &estimate_line(3));
+    let v = wb.view(false);
+    assert_eq!(v.kata_estimate.ownership.as_ref().map(Vec::len), Some(25));
+    assert_eq!(v.analysis.unwrap().visits, 101, "the deeper result stays");
+    assert!(v.engine.stopped_by_limit && !v.engine.analysing);
+    assert_eq!(answer_all(&mut wb, &world, id), ["stop"]);
+}
+
+/// With the analysis running, Kata形势 turned on asks the running search for ownership; the
+/// first output brings the estimate although it has fewer visits than the stored result, and
+/// the analysis goes on.
+#[test]
+fn kata_estimate_turned_on_while_analysing_shows_the_next_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+    answer_all(&mut wb, &world, id);
+    out(&mut wb, id, "info move B2 visits 500 winrate 0.6 scoreLead 2 prior 0.2 order 0 pv B2");
+
+    assert!(wb.toggle_kata_estimate());
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    out(&mut wb, id, &estimate_line(20));
+    let v = wb.view(false);
+    assert_eq!(v.kata_estimate.ownership.as_ref().map(Vec::len), Some(25));
+    assert_eq!(v.analysis.unwrap().visits, 500);
+    assert!(v.engine.analysing);
+    assert!(answer_all(&mut wb, &world, id).is_empty(), "the analysis goes on");
+}
+
 /// `.` and the bottom-bar toggle need a KataGo foreground engine.
 #[test]
 fn kata_estimate_toggle_needs_katago() {
@@ -583,46 +837,4 @@ fn scoring_counts_marked_positions_and_returns_analysis() {
         v.score.is_none() && !v.engine.paused,
         "leaving scoring resumes analysis"
     );
-}
-
-/// The main board's first-use hint (Java `EmptyBoardHint.shows`): on the fresh empty board of
-/// someone who never opened a record from the chooser, until the engine has analysed that empty
-/// position; never at a board with a move or a setup stone, nor at the root with a move after it.
-#[test]
-fn the_empty_board_hint_shows_on_a_first_use_empty_board_until_it_is_analysed() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::default();
-    let (mut wb, id) = started(dir.path(), &world);
-    let hint = |wb: &mut Workbench| wb.view(false).empty_board_hint;
-    assert!(hint(&mut wb), "first start: the engine analyses the empty board, no result yet");
-    analyse(&mut wb, &world, id, "info move D4 visits 30 winrate 0.55 scoreLead 2 prior 0.2 order 0 pv D4");
-    assert!(wb.view(false).analysis.is_some());
-    assert!(!hint(&mut wb), "the empty board's analysis is never covered");
-
-    // A new empty board with analysis paused has no analysis of it.
-    wb.toggle_analysis().unwrap();
-    wb.edit(EditCommand::ClearBoard).unwrap();
-    assert!(hint(&mut wb));
-    wb.edit(EditCommand::Play { point: Point { x: 3, y: 3 }, color: None }).unwrap();
-    assert!(!hint(&mut wb), "a stone on the board");
-    wb.navigate(Navigation::First);
-    assert!(!hint(&mut wb), "the root with a move after it is no fresh board");
-
-    open(&mut wb, "(;SZ[19]AB[cc])");
-    assert!(!hint(&mut wb), "a setup stone");
-
-    // A record dropped on the window leaves the recent files alone (Java opens drops "from
-    // temp"); one opened from the chooser is remembered, and the hint is gone for good.
-    open(&mut wb, "(;SZ[19];B[pd])");
-    wb.edit(EditCommand::ClearBoard).unwrap();
-    assert!(hint(&mut wb));
-    let t = wb.begin_open(OpenOrigin::File { path: "/games/a.sgf".into(), source: OpenSource::Chooser });
-    assert!(wb.complete_open(t, Ok((RecordFormat::Sgf, sgf::read("(;SZ[19];B[pd])").unwrap()))));
-    assert!(!hint(&mut wb));
-    wb.edit(EditCommand::ClearBoard).unwrap();
-    assert!(!hint(&mut wb), "someone who opened a record knows the way");
-    drop(wb);
-    let world = World::default();
-    let (mut wb, _) = started(dir.path(), &world);
-    assert!(!hint(&mut wb), "the recent files are remembered across restarts");
 }

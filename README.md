@@ -125,18 +125,20 @@ importing the matching LizzieYzy Next settings.
   analysis and measured across a cleared analysis, a new search or an engine switch.
   The players read `[黑] X vs [白] Y`, with the result after them as `(结果:B+R)`; a missing
   name leaves its place empty (`[黑] X vs [白]`).
-  In the window bar, a game part (players, result, file name) too wide to fit beside the menus
-  takes a row of its own under them: the window's whole width, centred on the window's centre
-  line (on macOS too), at most two lines, while the window buttons stay in their corner of the
-  menus' row. Lines break at the spaces between the names first, and a hyphenated name or file
-  name that fits on a line is not broken at its hyphen; only a name or file name wider than the
-  whole row breaks inside itself (Chinese, Japanese and Korean between characters, a long word
-  with no break point of its own at any letter), so the title never reaches past the window. A
-  game that does not fit on two lines ends the second in "…", and hovering the row shows the
-  whole title; the system title shown by the taskbar or window list is always complete. A game
-  title of ordinary length is shown whole in all six interface languages. That row leaves out
-  the analysis figures, which stay in the system title. The bar grows by up to two lines and the
-  toolbars and workbench move down; where the game fits beside the menus, the bar is as before.
+  In the window bar the title is always one line beside the menus, and the bar keeps its height
+  however long the title is. The game (players, result, file name) is centred on the window, the
+  file name in a quieter color; a file name that only repeats both players besides digits,
+  punctuation and "vs" (the "[Black]vs[White]<number>.sgf" names of Fox records) is not shown
+  there. When the bar runs out of room it gives it up in this order: the analysis figures, from
+  the last; the file name, which ends in "…" and is left out once only a stub of it would show;
+  then the two players ("[黑] name", "vs [白] name"), which share the room the result leaves (a
+  side needing less than half keeps all of it) and end in "…"; the result, always whole when
+  shown, goes once a player would get less than five characters' room; with too little room
+  even then (as at the smallest window, 520 wide), the bar shows no game, the menus coming first.
+  Whenever the bar leaves part of the title out, hovering it shows the whole title (over the
+  figures, with their names on the next line), and the system title shown by the taskbar or
+  window list is always complete, its parts one space apart. Pressing the figures moves the
+  window like the rest of the title.
 - <a id="main-window-wording"></a>Main window wording follows the newer LizzieYzy Next release (next-2026-11-19.1) in five
   places; the reference commit wrote them differently:
   - the lead under the win-rate bar reads `黑领先 7.3 目` / `白领先 7.3 目`, and `均势` when the
@@ -162,12 +164,9 @@ importing the matching LizzieYzy Next settings.
   空格 继续; nothing while the quick analysis runs) above the existing hint line. In the 提子 panel
   the engine dot moves to the 贴目 row with the side to move after it (黑走 / 白走), left of the
   komi, when the row has room beside Black's AI总评分; otherwise the panel is as before (the dot
-  before the rules caption) and the side to move is left out, as it always is in the small strip
-  of 四方图 / 思考模式. The win-rate bar's two percentages follow their side's name
-  (黑 34.7% / 白 65.3%; the percentages alone when the section is too narrow for the names).
-  A first start's empty board, before any record has been opened and before the engine's first
-  result, shows in its centre how to begin (打开棋谱、把 SGF 拖进来，或新建对局), on a patch of the
-  board's own colour, broken over up to three lines on a small board.
+  before the rules caption) and the side to move is left out. The win-rate bar's two
+  percentages follow their side's name (黑 34.7% / 白 65.3%; the percentages alone when the
+  section is too narrow for the names).
   Differences from Java: Java draws the engine, its state and the keys (空格 暂停 / 空格 继续,
   then 按住 X 看快捷键 until the user has once held `X` for over two seconds) as one line on a dark
   translucent band at the bottom left of the window (Java `StatusOverlay.draw`); here they stay
@@ -176,9 +175,7 @@ importing the matching LizzieYzy Next settings.
   Java keeps the engine dot between the two stones and writes the side to move after it there
   (Java `InfoPanelText.drawStatusAndTurn`); here the pair moves to the 贴目 row or the side to
   move is left out, as above. Java writes both names on the win-rate bar however narrow the
-  section is; here a narrow section shows the percentages alone. Java's empty-board hint is one
-  line of light text on a dark rounded band (Java `EmptyBoardHint.paint`); here it is the board's
-  ink on a patch of the board's colour, kept inside the grid and wrapped over up to three lines.
+  section is; here a narrow section shows the percentages alone.
 - A failed or cancelled open keeps the current record. Opening a 9x9 record after a 19x19 one (or
   back) replaces the board completely.
 - Save with File > 保存, the toolbar save button or `Ctrl+S`: a record that came from (or was
@@ -209,7 +206,7 @@ importing the matching LizzieYzy Next settings.
   start uses the default centred size.
   File > 强制退出 skips both the pending-save wait and window-placement capture; use normal
   close or Quit when a save must finish. Both exit paths end the whole application, including
-  hidden tool windows such as 野狐棋谱 and 腾讯棋谱, and shut down the owned engines.
+  hidden tool windows such as 在线棋谱, and shut down the owned engines.
 - File > 更多保存 has the Java exports, each through the save chooser like 另存为 (same folder,
   default name, `.sgf` completion and replace prompt):
   - 保存纯净棋谱 (`Ctrl+Shift+S`): the whole tree without analysis (`LZ`, `LZ2`) and without move
@@ -246,11 +243,28 @@ importing the matching LizzieYzy Next settings.
   save runs), still writes the record, without a picture.
   With 启动时自动恢复 on, a start without a record to open resumes the automatic slot at the end
   of its main line. Slots live in this program's data folder (`save/`), never in Java's.
-- 野狐棋谱 (同步 menu, the toolbar's 野狐棋谱 button or the bottom bar's 同步 popup) opens Java's
-  search window; opening it also lets 启动Lizzie时预加载引擎 start the analysis process, as in Java.
+- 在线棋谱 is one window for getting records from the web, with the program's own title bar like
+  the main window's (drag to move, double-click or the button to maximize, minimize, close; on
+  macOS the system's buttons over the bar) and five tabs: 链接 (文件 > 打开在线链接, `Q`), 弈客直播
+  (同步 > 弈客直播, `Shift+O` or the bottom bar's 同步 popup), 野狐 (同步 > 野狐棋谱, the toolbar's
+  野狐棋谱 button or the bottom bar's 同步 popup), 腾讯 (同步 > 腾讯棋谱 or the toolbar's 腾讯棋谱
+  button) and OGS (同步 > OGS棋谱 or the toolbar's OGS button). Each of these entries, and function
+  search for the tab's name, opens the window at its tab, or brings the open window forward and
+  switches to that tab; the tab row is one `Tab` stop and `←` `→` `Home` `End` change tabs.
+  Switching to 野狐, 腾讯 or OGS in the row counts as opening it from its entry, so each time
+  启动Lizzie时预加载引擎 may start the analysis process. The first time, 野狐 and 腾讯 show the
+  saved account or query at page 1/1 (腾讯 takes 野狐棋谱's 打开棋谱后此窗口 then, see below) and
+  OGS an empty field with its 近期搜索 buttons. Closing the window or `Escape` hides it with every
+  tab as it was, except OGS, which starts empty next time (see below). 弈客网页版, 弈客大厅 and
+  野狐 AI 直连 keep their own windows.
+- 野狐棋谱 (同步 menu, the toolbar's 野狐棋谱 button or the bottom bar's 同步 popup) opens the 野狐 tab
+  of 在线棋谱 (Java's search window); opening it also lets 启动Lizzie时预加载引擎 start the
+  analysis process, as in Java.
   Search a Fox account by 昵称 or UID (搜索 or `Enter`); 当前野狐账号 and up to eight 近期搜索
   buttons (a saved UID searches by UID; 清空历史 asks first) show the account. The table lists 25
-  public games per page with Java's columns, the account's wins in red; `|<` `<` `>` `>|` page
+  public games per page with Java's columns, the result of a game the account won or lost in the
+  gain or loss colour, and after 结果 a 胜负 column: a green check for a win, a red cross for a
+  loss (named 胜 / 负 for screen readers), empty for a game without a winner; `|<` `<` `>` `>|` page
   through them, and on the last page (or the one before it, once there are four) the next Fox
   list is fetched, until 没有更多棋谱. 打开 or a double click downloads a game behind a progress
   overlay; it opens through the ordinary open path as a new unsaved record without a file of its
@@ -266,13 +280,15 @@ importing the matching LizzieYzy Next settings.
   imported from LizzieYzy Next; Help > 清除所有个人数据 also clears 近期搜索. Unlike Java, a failed
   list page does not end a game download that is running. Fox's list currently ignores its paging
   cursor, so the next list repeats the newest games (Java sends the same request).
-- 腾讯棋谱 (同步 menu or the toolbar's 腾讯棋谱 button) opens Java's Tencent Weiqi search window,
-  laid out like 野狐棋谱; opening it also lets 启动Lizzie时预加载引擎 start the analysis process.
+- 腾讯棋谱 (同步 menu or the toolbar's 腾讯棋谱 button) opens the 腾讯 tab of 在线棋谱 (Java's
+  Tencent Weiqi search window), laid out like 野狐棋谱; opening it also lets 启动Lizzie时预加载引擎
+  start the analysis process.
   Enter a Tencent Weiqi nickname or numeric UID (搜索 or `Enter`; an all-digit text is also sent
   as the UID); 当前腾讯查询 and up to eight 近期搜索 buttons (清空历史 asks first) show the query.
   The table lists 25 games per page with Java's columns (time, players with their UIDs, ranks,
-  result, moves), the searched player's wins in red, and the last pages fetch the next Tencent
-  list behind a 正在加载更多腾讯棋谱 card until 没有更多棋谱. 打开 or a double click downloads a
+  result, moves) and 野狐棋谱's 胜负 column and result colours for the searched player, and the
+  last pages fetch the next Tencent list behind a 正在加载更多腾讯棋谱 card until 没有更多棋谱. 打开
+  or a double click downloads a
   game; it opens through the ordinary open path as a new unsaved record without a file of its
   own, with every variation and comment the service sends. As in Java, the record's KM is not
   taken as the komi (Tencent writes komi × 100) unless the game starts from setup or handicap,
@@ -286,14 +302,21 @@ importing the matching LizzieYzy Next settings.
   replies. The last query, 打开棋谱后此窗口 and 近期搜索 are kept in the settings and imported from
   LizzieYzy Next; as in Java, 清除所有个人数据 does not clear them. The service currently answers
   nicknames (including a player's English name) but returns no games for a numeric UID, and
-  shows a resignation as a 0-point win (Java shows the same).
-- OGS棋谱 (同步 menu, the toolbar's OGS button beside 腾讯棋谱, or function search) opens the
-  online-go.com game browser, laid out like 野狐棋谱; opening it also lets 启动Lizzie时预加载引擎
+  shows a resignation as a 0-point win (Java shows the same). The searched player is found on a
+  game by the UID (an all-digit search) or by the searched text as any of the side's names
+  (nickname, English name, name); Java compared only the shown nickname, so a search by English
+  name marked every game lost. A game the player cannot be placed on shows neither win nor loss.
+- OGS棋谱 (同步 menu, the toolbar's OGS button beside 腾讯棋谱, or function search) opens the OGS tab
+  of 在线棋谱 (the online-go.com game browser), laid out like 野狐棋谱; opening it also lets
+  启动Lizzie时预加载引擎
   start the analysis process. Enter an OGS username or numeric player ID (搜索 or `Enter`); the
   line under the search shows the player found as `name (ID)`, and up to eight 近期搜索 buttons
   repeat earlier searches (清空历史 clears them). The table lists the player's completed public
   games, 20 per page and newest first: end time (in local time), Black, White, result (`B+R`,
-  `W+T`, `B+6.5 points`, `Void`, …) and board size; `|<` `<` `>` `>|` page through them. The table
+  `W+T`, `B+6.5 points`, `Void`, …; in the gain or loss colour when the searched player won or
+  lost, as in 野狐棋谱), 胜负 (the searched player's win or loss by player ID, as in
+  野狐棋谱; empty for a void game, a draw or a game without the player) and board size;
+  `|<` `<` `>` `>|` page through them. The table
   takes keyboard focus as one stop: `↑` `↓` `Home` `End` choose a game and `Enter` opens it, as a
   double click or 打开 does. The game is downloaded as SGF and opens through the ordinary open
   path as a new unsaved record (with its komi), so loading and analysis work as for 野狐棋谱 and
@@ -308,11 +331,13 @@ importing the matching LizzieYzy Next settings.
   requests each say so in the table area or under the
   page buttons; OGS limiting requests (HTTP 429) and an unknown player ID (HTTP 404) are told by
   the status alone, also when OGS sends no body or breaks it off. A failed download keeps the
-  current record. Closing the
-  window (or `Escape`) cancels its request and withdraws a downloaded game that is still waiting
+  current record. Closing the 在线棋谱
+  window (or `Escape`) cancels OGS's request and withdraws a downloaded game that is still waiting
   to open (for example while a borrowed engine is being given back); opening another record
-  meanwhile ends the window's download at once. A reply arriving later changes nothing, and the
-  next opening starts with an empty list.
+  meanwhile ends the window's download at once. A reply arriving later changes nothing. Closing
+  the window (close box, `Escape` or 打开棋谱后此窗口 关闭) leaves the OGS tab as Java's new window
+  starts: an empty field, no player, no list and no selection; 近期搜索 and 打开棋谱后此窗口 stay.
+  Minimizing the window or switching tabs keeps what was typed, the list and the selection.
   File > 打开在线链接 also accepts an OGS game address (`https://online-go.com/game/<id>`) or SGF
   download address (`https://online-go.com/api/v1/games/<id>/sgf`), recognized as Java does: the
   whole text must be a valid address, and the game ID may have any number of digits. The game is
@@ -398,7 +423,8 @@ importing the matching LizzieYzy Next settings.
     it is on are read the same way. Positions already placed keep their stones when it is
     switched; it is not a Gomoku rule set (no five-in-a-row detection).
 - Settings available now: reading komi from SGF records, stone sounds on/off, the UI language
-  (zh-CN, zh-TW, en, ja, ko, th; applied after a restart, like Java; the Thai texts this client
+  (zh-CN, zh-TW, en, ja, ko, th; applied after a restart, like Java, and the restart prompt is
+  already in the chosen language, for 系统默认 the one the system locale gives; the Thai texts this client
   adds to Java's are machine translations no Thai speaker has reviewed yet), and the editing toggles
   (启用双击找子, 启用拖动棋子, 启用点击棋子回看, 显示落子矩形, 显示清空棋盘提示对话框, 标记工具,
   五子棋无提子规则). A setting that cannot be saved is reported in the interface language, with
@@ -504,7 +530,22 @@ importing the matching LizzieYzy Next settings.
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
   nothing). While an engine starts the status area shows 引擎正在加载中; after a failure it shows
-  引擎未成功加载. As in Java, an engine that ended and was not started again is still the current
+  引擎未成功加载. Engines report no percentage, so a section of the left card just above those
+  lines (in 双引擎模式, a box above the main engine's strip on the left board) shows how long the
+  start has taken, the last line the engine printed on stderr (KataGo's log time stamp removed,
+  credentials masked) and 查看 GTP 控制台, which opens the GTP console window (also with Enter or
+  Space when it has the keyboard focus). When the start will tune for the GPU it adds that a first
+  run tunes and can take several minutes: KataGo OpenCL says so on stderr; a TensorRT KataGo
+  (the packaged one) writes it only to its log, so the section says so when its tuning cache
+  folder (`trtcache` under KataGo's `homeDataDir`) holds no cache yet — a cache made for another
+  GPU or network still counts as one, and that start tunes unannounced. It goes once the engine is
+  ready. After a failure it shows why: the engine's last stderr line when the process ended while
+  starting, else the failure itself (an exit code, a refused start — a thread policy without a
+  recommendation, or a packaged KataGo too new for this macOS, explained as in the failure dialog
+  with both versions — a launch error, a remote or 智子 connection failure, an answer the start
+  could not use), in the interface's language where the program words it and with credentials
+  masked. Its close box hides it; the next failure, also an immediate one with the same reason,
+  shows it again. As in Java, an engine that ended and was not started again is still the current
   engine: 重启当前引擎 starts it again. During an engine game the list's changes are refused with a
   message; the list keeps the saved engines and the page keeps the selection and any draft.
 - 自动检测引擎是否存活 (综合设置 > 高级 > 日志与分析刷新, on by default, Java's
@@ -526,7 +567,10 @@ importing the matching LizzieYzy Next settings.
   engine is restarted too (Java's check missed a local process that had ended).
 - 棋盘同步工具 (同步 menu and `Alt+O`, Windows only): starts the bundled ReadBoard helper
   (`readboard/readboard.exe` next to the program) with Java's arguments; opening it again closes
-  the running helper first. Boards the helper reads become the record's moves (a jump or a
+  the running helper first. The helper gets the program's environment without
+  `WEBVIEW2_USER_DATA_FOLDER` and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which configure only
+  the program's own WebView, so its WebView2 keeps its own default data folder even when a
+  launcher sets them. Boards the helper reads become the record's moves (a jump or a
   changed position becomes a snapshot of the synced board); with two-way sync a move played here
   is clicked on the target window, and the next move waits until the helper confirms it. The
   float board follows the helper's target rectangle and draws like Java's: candidates, the
@@ -635,6 +679,23 @@ importing the matching LizzieYzy Next settings.
     自动加载) was on before the game, else the engine keeps the last value sent. They
     are disabled while the engine is busy elsewhere (GMA, an unrestored engine, and for 广度
     野狐 AI 直连, whose session owns the 激进度 edits; its 激进度 stays shown while it runs).
+  - 激进度 黑方／白方 (`playoutDoublingAdvantagePla`, this product's; Java leaves it to KataGo, which
+    gives the 激进度 to the side to move, so its bias changes sides with every move): while the
+    toolbar's 激进度 is ticked with a nonzero value, two segments after its `...` choose the side
+    the 激进度 favours whichever side is to move (default 黑方). Choosing the other side sends
+    `kata-set-param playoutDoublingAdvantagePla BLACK|WHITE` at once, without a restart; with a
+    nonzero 激进度 the foreground engine's stored results give way (the 双引擎模式 secondary engine
+    keeps its side and its results). The choice is saved with the other KataGo
+    parameters and every ordinary KataGo gets it first when it starts, so it also decides which
+    side KataGo's own moves favour in a 人机对弈 game. An engine kept running (快速切换引擎, 预加载)
+    that takes the seat again gets the current side before it analyses when it holds another,
+    including after a GTP console write the engine accepted: another side, or an empty value (or
+    none), which returns KataGo to favouring the side to move. The program always sends ordinary
+    KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
+    While the 激进度 is unavailable (GMA, an engine match, another holder) the segments are
+    disabled. In GMA or while another holder has the engine, a side changed in the 引擎参数
+    window is refused with the same notice, saving nothing; during an engine match the window
+    locks the side with its rows (see below).
   - The engine menu's 引擎参数 (`Alt+D`) or the toolbar's 参数 opens 设置KataGo引擎高级参数 (without a loaded
     engine: Java's "no engine" hint). The rows start from the values the engine reports (as the
     toolbar shows them when they are the same value). 确定 applies only what was changed since
@@ -642,6 +703,10 @@ importing the matching LizzieYzy Next settings.
     自动加载 is saved, and an unchanged row never overwrites newer engine or saved values;
     自动加载 makes every KataGo that starts get that value before the read-back (the 激进度
     row is skipped for a `KataGoPda` engine); 在工具栏中控制 shows or hides the toolbar group.
+    The 激进度 row also holds the 黑方／白方 choice (shown while the row's 激进度 is nonzero; it follows
+    the toolbar's choice until changed here and is applied by 确定) and a note that dynamic PDA
+    (`dynamicPlayoutDoublingAdvantageCapPerOppLead`) only affects KataGo's own moves in games
+    against it and is set in the engine's configuration file, taking effect after a restart.
     While an engine match holds the parameters both rows are locked, with the line
     “引擎对局中请通过‘对局参数’修改。” under them, and 确定 saves only 自动加载 and 在工具栏中控制.
     Without 自动加载 a starting engine keeps its own configuration values. The eight Java keys of
@@ -677,14 +742,15 @@ importing the matching LizzieYzy Next settings.
   by the LizzieYzy Next import. Other engines never get `lz-setoption`: for an engine that is neither
   KataGo nor Leela Zero / Sai (Sayuri, Pachi, Leela 0.11, unknown engines) the entry shows Java's
   "not Leela or Sai" notice instead of the window, where Java would open it.
-- KataGoPda settings: the `...` button beside the toolbar's PDA controls opens the dedicated
-  dialog. During an engine game (playing or paused) with a `KataGoPda` participant the button
-  stays, whichever engine is in front, and the dialog's commands go to that participant.
+- 激进度's `...` button: with an ordinary KataGo it opens 设置KataGo引擎高级参数 located at the 激进度
+  row (scrolled to, outlined and focused, as function search locates a setting); function search's
+  打开 PDA 选项 presses the same button. With a `KataGoPda` engine in front it opens the dedicated
+  KataGoPda 激进度设置 dialog. The button is hidden while an engine match holds the parameters.
   Choose 不启用PDA, 动态PDA with a nonzero coefficient, or 固定PDA with a value (one of the three,
   as a segmented control).
   确定 saves the choice; 取消 leaves it unchanged. An empty value is saved without sending a
-  command. The dialog can also be used with standard KataGo, but only an engine whose GTP name
-  begins with `KataGoPda` receives `pda`, `dympdacap`, `getpda` or `getdympdacap`.
+  command. Only an engine whose GTP name begins with `KataGoPda` receives `pda`, `dympdacap`,
+  `getpda` or `getdympdacap`.
   自动加载 applies the saved choice after startup read-back and again on the first white move
   of a handicap game. These are the Java implementation's triggers, not every new game. Like
   Java's saved command, the automatic apply of 动态PDA sends only `dympdacap <coefficient>`, so
@@ -714,12 +780,15 @@ importing the matching LizzieYzy Next settings.
     The graph has a move axis along its foot, 25 / 50 / 75 % lines with their labels on the left
     and the score scale on the right, and a legend naming the curves in the plot corner the
     curves and 恶手损失条 cover least, its names on one row or stacked, whichever leaves them clear;
-    it never covers a readout, a marker or a scale label, and the curves draw over it.
+    it never covers a marker or a scale label, and the curves draw over it.
     Gaps without analysis are bridged by a dashed line that is never filled, an analysed move
     with no analysed neighbour shows as a dot, and a branch shows the main line dashed from the
-    fork. The current move carries its markers and a readout of its win rate and score lead;
-    hovering shows the hovered move's number and values. A graph without analysis, whether or
-    not analysis is running, shows its grid and scales with no caption, as in Java, and a large
+    fork. The current move carries a guide and its markers. One readout at a time sits on the
+    move axis, centred under its guide, the move numbers it covers giving way: hovering shows the
+    hovered move's number, Black's win rate and the score lead; without a hover, the current
+    move's readout shows only while the 胜率 panel (which reads the same values) is not shown.
+    A graph without analysis, whether or not analysis is running, shows its grid and scales with
+    no caption, as in Java, and a large
     graph sets its text a step up. Click or drag navigates (a click on a branch may jump to the
     main line through the fork), the wheel steps through moves, and a right click clears a
     selected table row or steps back.
@@ -728,7 +797,8 @@ importing the matching LizzieYzy Next settings.
     win rate as its own unfilled curve (Black's engine in the win-rate colour, White's in the
     theme's miss colour, drawn darker than the gap bridge while that colour is the default), one
     score curve from the KataGo side (the white engine when it is KataGo or Sai, else the black
-    one; none when neither is), a readout of both engines' values and the lead, and a legend
+    one; none when neither is), a readout of both engines' own win rates (as their curves plot
+    them) and the lead, and a legend
     naming the two engines. Every save of such a board writes the `DZ` tag (`KW`, `KB` or `Y`),
     so a reopened game is one again. As in Java it ends with a new board, another record,
     清除Lizzie缓存(全局), starting 自动分析, or a 闪电分析, 自动棋谱快析 or 整盘精析 pass of the
@@ -762,7 +832,15 @@ importing the matching LizzieYzy Next settings.
   - Kata形势 (显示 > Kata形势显示, the bottom-bar button, `.` with 使用快捷键): KataGo is asked for
     the ownership while it is shown, drawn on the main board, the sub board, both or hidden, in
     the five square styles; 按选点显示评估 shows a hovered candidate's own ownership, 记忆评估显示状态
-    remembers the boards for the next start.
+    remembers the boards for the next start. Turned on, it shows with KataGo's next analysis
+    output: KataGo restarts its search to report ownership, and that ownership is taken even
+    while the stored result has more visits (the candidates stay until the new search passes
+    them). When the analysis is paused or stopped by a limit, KataGo searches the position just
+    until the estimate arrives and stops again; the pause or limit stop stays. The same happens
+    when a hidden estimate is brought onto a board, and until that position's own estimate
+    arrives no other position's is shown in its place. While a quick analysis or another task
+    holds the engine, the estimate comes once it is given back; switching to another engine
+    before it arrives drops that search, and the new engine stays paused.
   - 终局点目 (棋局 menu, `Ctrl+Q`, bottom bar when added): analysis pauses, clicks mark dead
     groups and 不计入 points, the 点目结果 window counts by area or territory (切换规则), 重新计算
     starts over, 确定 writes the result into the game info, and leaving resumes analysis. The
@@ -872,7 +950,7 @@ importing the matching LizzieYzy Next settings.
   too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]` (窗口 > 主棋盘/界面位置) move the
   board one eighth of the free width; 面板 > 恢复默认面板尺寸 restores the default sizes. In a small
   window or at a large interface font the list keeps each column wide enough for its header and
-  figures and scrolls sideways, and the win-rate graph scales a readout down to fit its plot
+  figures and scrolls sideways, and the win-rate graph scales its readout down to fit its width
   instead of cutting it. Holding
   `X` shows Java's key list over the workbench until the key is released; moving over the board,
   the variation tree or the list returns the keyboard to the workbench unless a comment is being
@@ -1036,7 +1114,9 @@ importing the matching LizzieYzy Next settings.
     settings file from before 界面主题 existed starts with 银灰 under Java 经典, 莫兰迪 under Java
     柔和 and 现代 otherwise, so the interface looks as it did. Changing 外观模式 or 界面主题, from
     显示 > 外观主题 or on the page, leaves the theme's file as it is. Every window follows at once
-    and opens on the chosen colours' ground; the native title bars and system dialogs follow
+    and opens on the chosen colours' ground. The windows that draw their own title bar (the main
+    window, 在线棋谱 and the 弈客 web window) show it in the theme's colours on every platform,
+    including Windows 10; the native title bars of the other windows and system dialogs follow
     外观模式 (macOS title bars not yet checked on a Mac).
   - 日式榧木 (`kaya`), 胡桃木 (`walnut`) and 云子 (`yunzi`) are bundled themes of this program,
     not Java's: a pale straight-grained board with matte slate black stones and clam-shell white
@@ -1108,11 +1188,30 @@ importing the matching LizzieYzy Next settings.
   四方图 (`Alt+5`), 双引擎 (`Alt+6`) and 浮动双棋盘 (`Alt+7`). Their panel choices are remembered;
   selecting 默认 restores the standard panels, while enabling the graph, comment or candidate
   list in 精简 leaves that mode without restoring the other hidden panels. 经典 hides the status
-  display without discarding its normal-mode preference. Unmaximized windows take Java's mode
-  proportions; maximized windows keep their size.
-  思考 shows the plain position (stones, move numbers and marks, no candidates or variation) in
-  a square on the left; 四方图 shows four sub boards there with the 1st-4th candidates'
-  variations, the fourth switching to the heat maps or 仅棋盘棋子 when that sub-board mode is set.
+  display without discarding its normal-mode preference. Choosing 默认, 经典, 思考, 四方图 or 双引擎
+  keeps the window's size: these layouts fill any window. 精简 and 浮动双棋盘 still size an
+  unmaximized window: 精简 makes the workbench (between the window bar and toolbars and the
+  bottom bar) square so its board fills it, 浮动双棋盘 makes it 0.65 times as wide as it is high
+  but no narrower than the window's 520 px minimum width allows (a 900 px high window gives a
+  520×613 workbench); maximized windows keep their size.
+  Outside 默认 and 精简 the panels keep the size 默认 gives them (the same text size) and the
+  boards take the rest, every board and card lined up with the workbench's edges and with each
+  other. The width set aside for the panel column is 0.4 of the workbench's height (280 to
+  380 px) and, with 选点列表 shown, no narrower than the list's columns need in the interface
+  language and font size, so the list does not scroll sideways unless that exceeds 380 px. When
+  the workbench's height limits the boards, the width they leave goes to the panel column, so no
+  background strip is left over: a 1920×749 workbench gives 经典 a 546 px column and 思考 or
+  四方图 a 670 px one.
+  经典 (also 放大小棋盘 in 默认) puts one column of panels (提子, 胜率, 选点列表 and whichever
+  others are shown) at the far left, the win-rate graph above the enlarged sub board next to it,
+  and the main board at full height on the right. In a narrow workbench the middle gives way
+  first: the main board is never narrower than the graph and sub board beside it, and the panel
+  column keeps its width. 思考 shows the plain position (stones, move numbers and marks, no
+  candidates or variation) in a square left of the main board, the same size and level with it;
+  四方图 shows four sub boards in that square with the 1st-4th candidates' variations, the
+  fourth switching to the heat maps or 仅棋盘棋子 when that sub-board mode is set. In both the
+  win-rate graph runs under the two squares and a full-height column on the right holds 提子,
+  胜率, the variation tree and 选点列表 (or the comment).
   Each of the four takes its own clicks (next / previous candidate) and wheel (variation
   length). The floating boards paint with the current theme and pass presses, hover and the
   wheel to the workbench; a board popup opened from the floating main board appears in the
@@ -1174,10 +1273,10 @@ importing the matching LizzieYzy Next settings.
   and bounds are configuration values, so 重置界面位置 leaves them; Java configuration import
   reads the same three settings from LizzieYzy Next.
 - 双引擎模式 (窗口 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
-  position next to the foreground engine. The window takes Java's width for the mode (the board
-  height doubled, or 1.65 times it for 默认模式) unless it is maximized, and shows two equal
-  boards: the foreground engine's results on the left, the secondary engine's on the right, with
-  主引擎 / 副引擎 status strips. The secondary engine is chosen in its own menu (`[n]: name`, or
+  position next to the foreground engine. The window keeps its size, and the two equal boards
+  are the largest squares that fit side by side, centred in the workbench: the foreground
+  engine's results on the left, the secondary engine's on the right, each with its 主引擎 /
+  副引擎 status strip right under it. The secondary engine is chosen in its own menu (`[n]: name`, or
   未加载引擎) with restart and shut-down entries; the same engine cannot be both (第一引擎不能与
   第二引擎相同). Each result belongs to the engine and the node it was requested for, so results
   arriving after fast navigation are not shown on another move. Pausing (Space) and the
@@ -1699,19 +1798,19 @@ importing the matching LizzieYzy Next settings.
   left out, as the engine's rules caption is; `Shift+D` still opens the details. A saved engine
   game opened again shows no 本局规则 (Java does not read them back either).
   本局规则 choices (an addition: Java's dialog has a single Chinese entry, the 2002 rules): the
-  list starts with the 规则面板's four Chinese rule sets, worded as there with their komi
-  (中国规则 2027; 2027 with a draw going to White; 2027 with a draw going to whoever passed first;
-  中国规则 2002), followed by Java's 中国古棋, 日本／韩国规则, AGA／BGA, 新西兰, Tromp-Taylor, 应氏 and
-  自定义 entries. Picking an entry fills the dialog's 贴目 with the komi of its rule set (7, 7.5, 7
-  and 7.5 for the Chinese ones, 6.5 for 日本／韩国规则, 7.5 for 中国古棋, Tromp-Taylor and 应氏;
-  AGA／BGA and 新西兰 have none and leave it), which can still be edited; in a handicap game the
-  komi is left alone, and opening the dialog or changing the handicap never changes it. The
-  entry is saved when a game starts, so the three Chinese entries with the same KataGo rules
-  (2027, its draw-to-White variant and 2002) reopen as picked; saved rules without a readable
-  entry show as 2002. The engines get KataGo's `chinese` rules for three of them and the button
-  rules (`hasButton`) for the draw-to-first-pass one. The game's rules are named by the rules
-  alone, so in the caption, 本局规则详情, the consent question and the saved record the button rules
-  are 2027·平局先停胜 and the other three are 中国规则, also for a game set up another way.
+  list starts with the 规则面板's three Chinese rule sets, worded as there with their komi
+  (中国规则 2027; 2027 with a draw going to whoever passed first; 中国规则 2002), followed by Java's
+  中国古棋, 日本／韩国规则, AGA／BGA, 新西兰, Tromp-Taylor, 应氏 and 自定义 entries. Picking an entry
+  fills the dialog's 贴目 with the komi of its rule set (7, 7 and 7.5 for the Chinese ones, 6.5
+  for 日本／韩国规则, 7.5 for 中国古棋, Tromp-Taylor and 应氏; AGA／BGA and 新西兰 have none and
+  leave it), which can still be edited; in a handicap game the komi is left alone, and opening
+  the dialog or changing the handicap never changes it. The entry is saved when a game starts,
+  so the two Chinese entries with the same KataGo rules (2027 and 2002) reopen as picked; saved
+  rules without a readable entry show as 2002, and so does a saved 2027 draw-to-White entry
+  (below). The engines get KataGo's `chinese` rules for two of them and the button rules
+  (`hasButton`) for the draw-to-first-pass one. The game's rules are named by the rules alone,
+  so in the caption, 本局规则详情, the consent question and the saved record the button rules are
+  2027·平局先停胜 and the other two are 中国规则, also for a game set up another way.
   分析模式 opening parameters: the dialog's 开局广度 (0–2, `analysisWideRootNoise`) and 开局激进度
   (−3–3, `playoutDoublingAdvantage`) rows hold one value for 引擎 1 and one for 引擎 2 (default 0;
   they follow the engine, not the colour, when colours are exchanged) and are hidden in
@@ -2231,28 +2330,28 @@ importing the matching LizzieYzy Next settings.
   engine cannot confirm it, a dialog asks whether to continue with the engine's current rules
   (no pauses analysis). The rules caption names the rules KataGo reports together with the game
   komi. The core keeps one table of rule sets, each KataGo rules with the komi that belongs to
-  them, in this order: 中国规则 2027 (komi 7), its 平局时白方胜 variant (the same rules, komi 7.5),
-  its 平局时最先放弃着手一方胜 variant (Chinese rules with the button, komi 7), 中国规则 2002 (7.5),
-  日本规则 (6.5), 中国古棋 (7.5), Tromp-Taylor (7.5) and 应氏规则 (7.5). Rule sets with the same
-  rules are told apart by komi; one whose rules are its own is recognised whatever the komi. The
-  caption shows a short name for the three 2027 rule sets (中国规则2027, 2027·平局白胜,
-  2027·平局先停胜) and otherwise the rules' name; it changes with the komi as well as the rules,
-  so Chinese rules with komi 7.5 read 中国规则 and with a komi of no rule set (such as 6.5) still
-  中国规则. Because 平局时白方胜 counts exactly like 中国规则 2002, it is recognised only while it is
-  the chosen rule set (below). The same table gives the komi of an even game under the current
+  them, in this order: 中国规则 2027 (komi 7), its 平局时最先放弃着手一方胜 variant (Chinese rules
+  with the button, komi 7), 中国规则 2002 (7.5), 日本规则 (6.5), 中国古棋 (7.5), Tromp-Taylor (7.5)
+  and 应氏规则 (7.5). Rule sets with the same rules are told apart by komi; one whose rules are its
+  own is recognised whatever the komi. Java's 中国规则 2027·平局时白方胜 is not offered: it is the
+  same rules with komi 7.5 and scores exactly like 中国规则 2002, so settings that hold it (the
+  rule set chosen in the 规则面板, the 引擎对战 本局规则 entry, or a Java `rule-preset` brought
+  over by the Java import) read as 中国规则 2002. The caption shows a short name for the two 2027
+  rule sets (中国规则2027, 2027·平局先停胜) and otherwise the rules' name; it changes with the komi
+  as well as the rules, so Chinese rules with komi 7.5 read 中国规则 and with a komi of no rule set
+  (such as 6.5) still 中国规则. The same table gives the komi of an even game under the current
   rules: the recognised rule set's komi, otherwise the komi new games start with after a handicap
   game (the chosen rule set's, else 7.5), otherwise the current game komi. KataGo's Japanese and
   Korean presets have 未提净死子时允许停一手 off, as KataGo reports them; territory scoring does not
   use that field, so territory rules keep their name (日本规则) whichever way it is set. The same
   comparison names the engine game's 本局规则 and the 野狐 rules.
 - <a id="rules-panel"></a>规则面板 (KataGo规则设置; `Shift+D` without 本局规则 to show, and 引擎规则 in the menu), top down:
-  典型规则, a list of the eight rule sets (each with its komi in brackets) and 自定义, the current
+  典型规则, a list of the seven rule sets (each with its komi in brackets) and 自定义, the current
   one selected; 贴目, a stepper (0.5 steps) starting at the game komi; 启动时自动应用; then
   逐项设置, the seven rules. Picking a rule set fills in its rules and komi and turns 启动时自动应用
   on; 自定义 changes nothing. After any change of the komi or a rule the list selects the rule set
   the rules and komi now are (2027 at komi 7 changed to 7.5 becomes 中国规则 2002; a changed rule
-  matching no rule set becomes 自定义); 平局时白方胜 stays selected as long as it was the one
-  picked. In a handicap game the komi field keeps the game's komi and cannot be changed
+  matching no rule set becomes 自定义). In a handicap game the komi field keeps the game's komi and cannot be changed
   (让子棋：只换规则，贴目不变); picking a rule set there fills in only its rules. `Tab` walks the list,
   the komi, the switch, every rule and the buttons; `Up`/`Down` in the list pick a rule set as a
   click does. 确定 applies it
@@ -2279,8 +2378,21 @@ importing the matching LizzieYzy Next settings.
   here they are this panel's list, applied with 确定 and remembered only with 启动时自动应用 on, and
   a click on the caption does not open a menu. The panel's 贴目 stepper takes the place of Java's
   note that the komi differs from the rules' usual komi.
-- GTP console (`E`) shows the engine traffic and sends commands; its title's close box or `Esc`
-  (from any of its controls) hides it without stopping the engine. Like Java, `komi <v>` sets the
+- GTP console (`E`; also the engine menu's Gtp控制台, the function search, 跑谱贡献's 完整控制台 and 等待分析's
+  GTP控制台) shows the engine traffic and sends commands. It is a window of its own (system title
+  bar, resizable, owned by the main window, so it minimizes with it and closes with the program)
+  that can be moved off the main window and onto another screen. Its close box, `Esc` (from any
+  of its controls) or the same entries again hide it, keeping its text, without stopping the
+  engine. It opens again where it was and at the size it had, also after a restart, and a console
+  shown when the program closed opens again at the next start (重置界面位置 forgets both). A
+  console closed maximized opens maximized, and un-maximizing returns it to where it was last
+  moved or resized. On Windows with screens at different scaling it opens on the screen it was
+  on, at the same position and content size in that screen's pixels. The first opening places
+  it inside the main window's bottom right corner; saved bounds that no longer lie on any screen
+  go there too, keeping their size where the screen has room for it (otherwise cut to the
+  screen). While a modal dialog is open in the main window, commands typed
+  in the console are not sent; while 闪电分析's progress window disables the workbench, the
+  console stays usable. Like Java, `komi <v>` sets the
   game komi and `undo` steps back in the record; other commands that would change the engine's
   board (`play`, `clear_board`, `place_free_handicap`, …) are refused because the record owns the
   position. 完整日志 with the 引擎/GTP scope writes the GTP traffic to `logs/engine-trace.log`. With 控制台隐藏时仍记录
@@ -2582,11 +2694,11 @@ importing the matching LizzieYzy Next settings.
     game-room links read the `golive/dtl` detail from that host's `api.` server, while new live
     rooms and 对局室 used fixed 弈客 service addresses. Here the `golive/dtl` detail is always read
     from `https://api.yikeweiqi.com`.
-    中断 stops the follow, empties the link and closes the dialog; closing the dialog leaves the
-    follow running. 新建 / 清空棋盘 and anything else that starts an empty board (人机对弈, AI
+    中断 stops the follow, empties the link and puts the window aside; closing the window leaves
+    the follow running. 新建 / 清空棋盘 and anything else that starts an empty board (人机对弈, AI
     陪练, 跑谱贡献) also ends the follow, as in Java; an engine match keeps it. An unknown link
     shows 无效的链接.
-  - 弈客直播 (`Shift+O`) opens 弈客直播中心: the 推荐 / 地方 / 个人 lists with Java's columns,
+  - 弈客直播 (`Shift+O`) opens the 弈客直播 tab: the 推荐 / 地方 / 个人 lists with Java's columns,
     filtering, sorting (by clicking a header, or `Tab` to the header row, `←`/`→` and `Enter`),
     刷新 / 更多, and 同步 (or double-click / Enter) to follow a room. A window too narrow for
     every column scrolls sideways rather than cut 对局 and the players below four characters. The
@@ -2598,7 +2710,10 @@ importing the matching LizzieYzy Next settings.
     同步 > 有新的一手时总是跳转到最新一手. Java replaced the whole game on every update, losing
     variations and moving the cursor; this client does not. A finished game adds its result to
     the last move's comment.
-  - 打开网页 / 弈客网页版 open a 弈客-only web window with Java's toolbar (后退, address, 加载,
+  - 打开弈客网页版 (on the 弈客直播 tab, or 同步 > 弈客网页版) and 弈客大厅 open a 弈客-only web
+    window with the program's own title bar like the main window's (drag to move, double-click or
+    the button to maximize, minimize, close; on macOS the system's buttons over the bar) and Java's
+    toolbar under it (后退, address, 加载,
     停止同步). 加载 (or Enter) of a 弈客 room address follows it, and from then on a 弈客 room
     address the page moves to is followed automatically; any other address shows URL 无法识别.
     The 棋盘同步工具 helper's 弈客 signals act on this window as in Java: its start follows the
@@ -2853,11 +2968,11 @@ Two additions that are not part of the newer release's changes:
 - Engine games show the game's own rules in the rules caption and in 本局规则详情. Java has had
   them since the reference commit (Java `MatchRulesDetailsDialog`) and the newer release left them
   as they were; this client adds them. See [引擎对战](#engine-games).
-- An engine game's 本局规则 choices start with the 规则面板's four Chinese rule sets (2027, its two
-  draw variants, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
+- An engine game's 本局规则 choices start with the 规则面板's three Chinese rule sets (2027, its
+  draw-to-first-pass variant, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
   See [引擎对战](#engine-games).
 
-The main window's status line, side to move, win-rate bar names and empty-board hint differ from
+The main window's status line, side to move and win-rate bar names differ from
 Java as described [there](#main-window-status).
 
 ## Layout
@@ -2865,7 +2980,7 @@ Java as described [there](#main-window-status).
 | Path | Contents |
 | --- | --- |
 | `crates/lizzie-core` | Platform-independent core: game record model, SGF/GIB readers and SGF writer, browsing, settings, the LizzieYzy Next settings reader (`java_import`), the engine runtime (GTP framing, launch, analysis requests, rules, the foreground lease, KataGo analysis processes, thread policy and benchmark), automatic quick analysis, engine resources (`resources`: trusted package/model catalog, machine detection, recommendation, downloads, installs, verification), online sources (`online`: link classification, the 弈客 REST client and the sans-IO 弈客 Socket.IO and huanle sessions; the workbench's follow flow writes their main line), the credential sanitizer and the workbench command/view contract. No Tauri or DOM dependency. |
-| `src-tauri` | Desktop shell: window, file dialogs, drag and drop, engine and helper processes, HTTP downloads, logging, diagnostics export, the 抓取死活题 screen picture (`screen.rs`) and overlay, the Web 旁观 page and board-stream servers (`web_board.rs`, Java's viewer page in `src-tauri/web`), the online transports (`online.rs`: GETs and WebSockets for the follow flow), the 弈客 windows and the remote page's one-command bridge (`yike_browser.rs`, `capabilities/yike-page.json`), and the optional acceptance channel. |
+| `src-tauri` | Desktop shell: window, file dialogs, drag and drop, engine and helper processes, HTTP downloads, logging, diagnostics export, the 抓取死活题 screen picture (`screen.rs`) and overlay, the Web 旁观 page and board-stream servers (`web_board.rs`, Java's viewer page in `src-tauri/web`), the online transports (`online.rs`: GETs and WebSockets for the follow flow), the 在线棋谱 window (`online_kifu.rs`) and the 野狐 / 腾讯 / OGS request workers, the 弈客 web window and the remote page's one-command bridge (`yike_browser.rs`, `capabilities/yike-page.json`), and the optional acceptance channel. |
 | `ui` | Web UI: menus, toolbars, canvas painters, dialogs and the Java UI strings. |
 | `fixtures` | Sample records used by tests and manual checks. |
 | `tools` | Maintenance scripts. |
@@ -2926,7 +3041,11 @@ binary with its output and exits non-zero, like `cargo test --no-fail-fast`.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
-window or menu calls it makes); the main window keeps `core:default`, and `devtools.json` lets
+window or menu calls it makes); the main window keeps `core:default`. 在线棋谱 and the 弈客 web
+window's toolbar, which draw their own title bars, list besides `listen` and `emit-to` the window
+commands their bars use: the title, the maximized and fullscreen state, minimize, maximize and
+restore (also by double click), close, dragging and edge resizing, and for 在线棋谱 also show,
+unminimize and focus, which bring it forward at a tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. A child page that starts calling another `@tauri-apps/api` function (a window method,

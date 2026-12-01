@@ -14,6 +14,7 @@ mod control_panel;
 mod diagnostics;
 mod floatboard;
 mod fox_kifu;
+mod gtp_console;
 mod independent;
 mod kifu_web;
 mod logging;
@@ -21,6 +22,7 @@ mod matches;
 mod ogs_kifu;
 mod on_top;
 mod online;
+mod online_kifu;
 mod output;
 mod readboard;
 mod resources;
@@ -928,6 +930,11 @@ async fn run_command(
             publish(&app, &shared);
             Ok(refused.map_or(CommandResult::Done, |key| CommandResult::Refused { message_key: key.to_string() }))
         }
+        Command::SetKataPdaSide { side } => {
+            let refused = shared.workbench.lock().unwrap().set_kata_pda_side(side)?;
+            publish(&app, &shared);
+            Ok(refused.map_or(CommandResult::Done, |key| CommandResult::Refused { message_key: key.to_string() }))
+        }
         Command::SaveKataEngineParams { params } => {
             let refused = shared.workbench.lock().unwrap().save_kata_engine_params(params)?;
             publish(&app, &shared);
@@ -1628,11 +1635,10 @@ fn engine_console(state: tauri::State<'_, State>, since: u64) -> Vec<ConsoleLine
     state.workbench.lock().unwrap().console_since(since)
 }
 
-/// 规则面板: the rule set its rules and komi are (`Workbench::rule_set_of`); `picked` is the row
-/// picked last in the panel.
+/// 规则面板: the rule set its rules and komi are (`Workbench::rule_set_of`).
 #[tauri::command]
-fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64, picked: Option<String>) -> Option<String> {
-    state.workbench.lock().unwrap().rule_set_of(&rules, komi, picked.as_deref()).map(str::to_string)
+fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64) -> Option<String> {
+    state.workbench.lock().unwrap().rule_set_of(&rules, komi).map(str::to_string)
 }
 
 /// 引擎列表: the weights and config a (possibly unsaved) entry names when it is a local KataGo
@@ -1846,6 +1852,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     }
     if let Err(error) = independent::capture(app, &mut wb) { shared.log.warn(&error.message); }
     control_panel::capture(app, shared, &mut wb);
+    gtp_console::capture(app, shared, &mut wb);
     big_winrate::capture(app, shared, &mut wb);
     persist_ui(app, shared, &mut wb);
     wb.shutdown_strength();
@@ -2425,6 +2432,7 @@ pub fn run() {
             app.manage(fox_kifu::Adapter::default());
             app.manage(tencent_kifu::Adapter::default());
             app.manage(ogs_kifu::Adapter::default());
+            app.manage(online_kifu::Adapter::default());
             run_refresher(app.handle().clone(), shared.clone());
             shared.workbench.lock().unwrap().start_engines();
             update::setup(app.handle(), &shared);
@@ -2542,24 +2550,25 @@ pub fn run() {
             WindowEvent::CloseRequested { .. } if window.label() == BATCH_WINDOW => {}
             // AI 解说 is a modeless dialog (TeacherDialog DISPOSE_ON_CLOSE): it closes alone; its
             // request is cancelled on Destroyed above.
-            // 野狐棋谱's and 腾讯棋谱's close boxes hide them (a JFrame's HIDE_ON_CLOSE): their
-            // searches stay for the next opening.
-            WindowEvent::CloseRequested { api, .. }
-                if window.label() == fox_kifu::WINDOW || window.label() == tencent_kifu::WINDOW =>
-            {
+            // 在线棋谱's close box hides it (a JFrame's HIDE_ON_CLOSE): its tabs stay for the next
+            // opening, except OGS 棋谱, which starts empty (DISPOSE_ON_CLOSE).
+            WindowEvent::CloseRequested { api, .. } if window.label() == online_kifu::WINDOW => {
                 api.prevent_close();
-                let _ = window.hide();
-            }
-            // OGS 棋谱's close box (DISPOSE_ON_CLOSE): it hides, its request is cancelled and the
-            // next opening starts empty.
-            WindowEvent::CloseRequested { api, .. } if window.label() == ogs_kifu::WINDOW => {
-                api.prevent_close();
-                ogs_kifu::closing(window.app_handle());
+                online_kifu::closing(window.app_handle());
             }
             // 独立棋局控制面板's close box hides it (a JDialog's HIDE_ON_CLOSE).
             WindowEvent::CloseRequested { api, .. } if window.label() == control_panel::LABEL => {
                 api.prevent_close();
                 control_panel::closing(window.app_handle());
+            }
+            // GTP 控制台's close box hides it (GtpConsolePane windowClosing → toggleGtpConsole).
+            WindowEvent::CloseRequested { api, .. } if window.label() == gtp_console::LABEL => {
+                api.prevent_close();
+                gtp_console::closing(window.app_handle());
+            }
+            // GTP 控制台 moved or resized: its latest normal bounds, kept if it closes maximized.
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == gtp_console::LABEL => {
+                gtp_console::tracked(window.app_handle());
             }
             // 黑白胜率大字's close box closes it: its bounds are kept and its page ends.
             WindowEvent::CloseRequested { .. } if window.label() == big_winrate::LABEL => {
@@ -2575,8 +2584,8 @@ pub fn run() {
             // 棋盘同步工具's float board has no close of its own: the helper shows and hides it,
             // and Alt+F4 there must not take the main window's exit path.
             WindowEvent::CloseRequested { api, .. } if window.label() == floatboard::LABEL => api.prevent_close(),
-            // 弈客直播中心 and the 弈客 web window hide (HIDE_ON_CLOSE; BrowserFrame windowClosing
-            // keeps its bounds first).
+            // The 弈客 web window hides (HIDE_ON_CLOSE; BrowserFrame windowClosing keeps its
+            // bounds first).
             WindowEvent::CloseRequested { api, .. } if yike_browser::hides_on_close(window.label()) => {
                 api.prevent_close();
                 yike_browser::hide(window);
@@ -2589,7 +2598,7 @@ pub fn run() {
                 } else {
                     // Java exits with the main window; the tool windows must not keep the
                     // application running.
-                    for label in [SUGGESTIONS_WINDOW, SUGGESTIONS_SUB_WINDOW, HAWKEYE_WINDOW, HAWKEYE_SUB_WINDOW, BATCH_WINDOW, fox_kifu::WINDOW, tencent_kifu::WINDOW, ogs_kifu::WINDOW, independent::MAIN, independent::SUB, floatboard::LABEL, control_panel::LABEL, big_winrate::LABEL] {
+                    for label in [SUGGESTIONS_WINDOW, SUGGESTIONS_SUB_WINDOW, HAWKEYE_WINDOW, HAWKEYE_SUB_WINDOW, BATCH_WINDOW, online_kifu::WINDOW, independent::MAIN, independent::SUB, floatboard::LABEL, control_panel::LABEL, big_winrate::LABEL, gtp_console::LABEL] {
                         if let Some(frame) = app.get_webview_window(label) {
                             let _ = frame.destroy();
                         }
@@ -2710,19 +2719,14 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         write_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
-        yike_browser::open_yike_live,
+        online_kifu::open_online_kifu,
+        online_kifu::online_kifu_request,
+        online_kifu::online_kifu_opened,
         yike_browser::open_yike_browser,
         yike_browser::yike_browser_back,
         yike_browser::yike_browser_navigate,
-        yike_browser::yike_browser_set_title,
         open_hawkeye,
         open_commentary,
-        fox_kifu::open_fox_kifu,
-        fox_kifu::fox_kifu_opened,
-        tencent_kifu::open_tencent_kifu,
-        tencent_kifu::tencent_kifu_opened,
-        ogs_kifu::open_ogs_kifu,
-        ogs_kifu::ogs_kifu_opened,
         commentary::commentary_api_key_draft,
         close_hawkeye,
         close_hawkeye_sub,
@@ -2734,6 +2738,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_batch_table,
         control_panel::toggle_control_panel,
         control_panel::reopen_control_panel,
+        gtp_console::show_gtp_console,
+        gtp_console::hide_gtp_console,
+        gtp_console::reopen_gtp_console,
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,
@@ -2781,19 +2788,14 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         write_clipboard_text,
         window_button_layout,
         gtk_cancel_first,
-        yike_browser::open_yike_live,
+        online_kifu::open_online_kifu,
+        online_kifu::online_kifu_request,
+        online_kifu::online_kifu_opened,
         yike_browser::open_yike_browser,
         yike_browser::yike_browser_back,
         yike_browser::yike_browser_navigate,
-        yike_browser::yike_browser_set_title,
         open_hawkeye,
         open_commentary,
-        fox_kifu::open_fox_kifu,
-        fox_kifu::fox_kifu_opened,
-        tencent_kifu::open_tencent_kifu,
-        tencent_kifu::tencent_kifu_opened,
-        ogs_kifu::open_ogs_kifu,
-        ogs_kifu::ogs_kifu_opened,
         commentary::commentary_api_key_draft,
         close_hawkeye,
         close_hawkeye_sub,
@@ -2805,6 +2807,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_batch_table,
         control_panel::toggle_control_panel,
         control_panel::reopen_control_panel,
+        gtp_console::show_gtp_console,
+        gtp_console::hide_gtp_console,
+        gtp_console::reopen_gtp_console,
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,

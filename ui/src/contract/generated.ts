@@ -134,7 +134,7 @@ export type EngineScope = "Current" | "Others" | "All";
 
 export type AnalysisScope = "All" | "Current";
 
-export type Command = { "type": "CloudAccount", op: CloudCommand, owner: number, } | { "type": "CloudActivate", settings: CloudSettings, confirmed: boolean, } | { "type": "CloudLocal" } | { "type": "CloudCancel" } | { "type": "CloudCancelRequest", owner: number, } | { "type": "CloudImportQr" } | { "type": "OpenCloudLink", custom: boolean, } | { "type": "Fox", op: FoxCommand, } | { "type": "Online", op: OnlineCommand, } | { "type": "Strength", op: StrengthCommand, } | { "type": "Commentary", op: CommentaryCommand, } | { "type": "ReadBoard", op: ReadBoardCommand, } | { "type": "CommentaryConnection", op: ConnectionCommand, } | { "type": "FoxKifu", op: FoxKifuCommand, } | { "type": "TencentKifu", op: TencentKifuCommand, } | { "type": "OgsKifu", op: OgsKifuCommand, } | { "type": "WebBoard", op: WebBoardCommand, } | { "type": "Update", op: UpdateCommand, } | { "type": "SshCredential", op: SshCredentialCommand, } | { "type": "Contribution", op: ContributionCommand, } | { "type": "SetAppearanceSettings", settings: AppearanceSettings, theme: ThemeSettings, } | { "type": "SetFrameFontSize", size: number, } | { "type": "AddTheme", name: string, } | { "type": "DeleteTheme", name: string, } | { "type": "ChooseAndOpenRecord" } | { "type": "OpenRecord", path: string, source: OpenSource, } | { "type": "PasteRecord", confirmed: boolean, } | { "type": "SaveRecord", confirmed: number | null, suggested_name: string, } | { "type": "ChooseAndSaveRecord", suggested_name: string, } | { "type": "SaveRecordTo", path: string, } | { "type": "SetReplaceFileHint", enabled: boolean, } | { "type": "ExportRecord", kind: ExportKind, suggested_name: string, labels: CommentLabels, } | { "type": "ExportRecordTo", kind: ExportKind, path: string, labels: CommentLabels, } | { "type": "CopyRecord" } | { "type": "ExportImage", png: string, } | { "type": "ExportImageTo", path: string, png: string, } | { "type": "CopyImage", png: string, } | { "type": "Recovery", op: RecoveryCommand, } | { "type": "Navigate", nav: Navigation, } | { "type": "GotoNode", node: number, } | { "type": "GotoMoveNumber", number: number, } | { "type": "SetReadKomi", enabled: boolean, } | { "type": "SetAppendWinrateToComment", enabled: boolean, } | { "type": "SetLanguage", language: Language, } | { "type": "SetPlaySound", enabled: boolean, } | { "type": "ClearPersonalData" } | { "type": "ResetUiPosition" } | { "type": "OpenLogFolder" } | { "type": "ExportDiagnostics" } | { "type": "ToggleAnalysis" } | { "type": "HoldAnalysis", held: boolean, } | { "type": "ClearAnalysisCache", scope: AnalysisScope, } | { "type": "ClearAnalysisInfo", scope: AnalysisScope, } | { "type": "RefreshCurrentMove" } | { "type": "SwitchEngine", index: number, } | { "type": "RestartEngine" } | { "type": "ShutdownEngines", scope: EngineScope, } | { "type": "DisconnectZhizi" } | { "type": "SetExtraMode", mode: ExtraMode, } | { "type": "SetClassicMode" } | { "type": "ToggleIndependentBoard", board: IndependentBoard, } | { "type": "CloseIndependentBoard", board: IndependentBoard, } | { "type": "CommitLayout", mode: ExtraMode, panels: PanelSettings, board_position_proportion: number, save_slot: number | null, window: WindowPlacement | null, } | { "type": "ApplyCustomLayout", slot: number, } | { "type": "SwitchSecondaryEngine", index: number, } | { "type": "RestartSecondaryEngine" } | { "type": "ShutdownSecondaryEngine" } | { "type": "SaveEngineSettings", engines: Array<EngineProfile>, startup: EngineStartup, } | { "type": "SetAnalysisSettings", settings: AnalysisSettings, } | { "type": "SaveInitSettings", display: DisplaySettings, analysis: AnalysisSettings, language: Language, } | { "type": "SetKomi", komi: number, } | { "type": "SetKataRules", rules: string, komi: number, rule_set: string | null, auto_load: boolean, } | { "type": "SetKataParam", param: KataParam, enabled: boolean, value: number, } | { "type": "SaveKataEngineParams", params: KataEngineParamsEdit, } | { "type": "SetKataParamShown", param: KataParam, shown: boolean, } | { "type": "SearchThreads", op: SearchThreadsCommand, } | { "type": "SaveLeelaEngineOptions", options: LeelaOptionSettings, } | { "type": "SaveCustomPda", settings: CustomPdaSettings, } | { "type": "SetPriorityPoint", point: Point, } | { "type": "ClearPriorityPoints" } | { "type": "SendGtpCommand", command: string, } | { "type": "SetConsoleVisible", visible: boolean, } | { "type": "SetFullTrace", enabled: boolean, scopes?: Array<TraceScope>, } | { "type": "SetLogging", settings: LoggingSettings, } | { "type": "SetQuickLinks", settings: QuickLinkSettings, } | { "type": "LaunchQuickLink", index: number, } | { "type": "ChooseQuickLinkProgram", title: string, filter_name: string, } | { "type": "SetPonderLimitTips", enabled: boolean, } | { "type": "SetAnalyzeSides", black: boolean, white: boolean, } | { "type": "AnswerRulesPrompt", prompt: number, accept: boolean, } | { "type": "ChooseJavaFolder", program: boolean, } | { "type": "PreviewJavaImport", config_dir: string, program_dir: string | null, } | { "type": "ApplyJavaImport", preview: number, copy_credentials: Array<number>, 
+export type Command = { "type": "CloudAccount", op: CloudCommand, owner: number, } | { "type": "CloudActivate", settings: CloudSettings, confirmed: boolean, } | { "type": "CloudLocal" } | { "type": "CloudCancel" } | { "type": "CloudCancelRequest", owner: number, } | { "type": "CloudImportQr" } | { "type": "OpenCloudLink", custom: boolean, } | { "type": "Fox", op: FoxCommand, } | { "type": "Online", op: OnlineCommand, } | { "type": "Strength", op: StrengthCommand, } | { "type": "Commentary", op: CommentaryCommand, } | { "type": "ReadBoard", op: ReadBoardCommand, } | { "type": "CommentaryConnection", op: ConnectionCommand, } | { "type": "FoxKifu", op: FoxKifuCommand, } | { "type": "TencentKifu", op: TencentKifuCommand, } | { "type": "OgsKifu", op: OgsKifuCommand, } | { "type": "WebBoard", op: WebBoardCommand, } | { "type": "Update", op: UpdateCommand, } | { "type": "SshCredential", op: SshCredentialCommand, } | { "type": "Contribution", op: ContributionCommand, } | { "type": "SetAppearanceSettings", settings: AppearanceSettings, theme: ThemeSettings, } | { "type": "SetFrameFontSize", size: number, } | { "type": "AddTheme", name: string, } | { "type": "DeleteTheme", name: string, } | { "type": "ChooseAndOpenRecord" } | { "type": "OpenRecord", path: string, source: OpenSource, } | { "type": "PasteRecord", confirmed: boolean, } | { "type": "SaveRecord", confirmed: number | null, suggested_name: string, } | { "type": "ChooseAndSaveRecord", suggested_name: string, } | { "type": "SaveRecordTo", path: string, } | { "type": "SetReplaceFileHint", enabled: boolean, } | { "type": "ExportRecord", kind: ExportKind, suggested_name: string, labels: CommentLabels, } | { "type": "ExportRecordTo", kind: ExportKind, path: string, labels: CommentLabels, } | { "type": "CopyRecord" } | { "type": "ExportImage", png: string, } | { "type": "ExportImageTo", path: string, png: string, } | { "type": "CopyImage", png: string, } | { "type": "Recovery", op: RecoveryCommand, } | { "type": "Navigate", nav: Navigation, } | { "type": "GotoNode", node: number, } | { "type": "GotoMoveNumber", number: number, } | { "type": "SetReadKomi", enabled: boolean, } | { "type": "SetAppendWinrateToComment", enabled: boolean, } | { "type": "SetLanguage", language: Language, } | { "type": "SetPlaySound", enabled: boolean, } | { "type": "ClearPersonalData" } | { "type": "ResetUiPosition" } | { "type": "OpenLogFolder" } | { "type": "ExportDiagnostics" } | { "type": "ToggleAnalysis" } | { "type": "HoldAnalysis", held: boolean, } | { "type": "ClearAnalysisCache", scope: AnalysisScope, } | { "type": "ClearAnalysisInfo", scope: AnalysisScope, } | { "type": "RefreshCurrentMove" } | { "type": "SwitchEngine", index: number, } | { "type": "RestartEngine" } | { "type": "ShutdownEngines", scope: EngineScope, } | { "type": "DisconnectZhizi" } | { "type": "SetExtraMode", mode: ExtraMode, } | { "type": "SetClassicMode" } | { "type": "ToggleIndependentBoard", board: IndependentBoard, } | { "type": "CloseIndependentBoard", board: IndependentBoard, } | { "type": "CommitLayout", mode: ExtraMode, panels: PanelSettings, board_position_proportion: number, save_slot: number | null, window: WindowPlacement | null, } | { "type": "ApplyCustomLayout", slot: number, } | { "type": "SwitchSecondaryEngine", index: number, } | { "type": "RestartSecondaryEngine" } | { "type": "ShutdownSecondaryEngine" } | { "type": "SaveEngineSettings", engines: Array<EngineProfile>, startup: EngineStartup, } | { "type": "SetAnalysisSettings", settings: AnalysisSettings, } | { "type": "SaveInitSettings", display: DisplaySettings, analysis: AnalysisSettings, language: Language, } | { "type": "SetKomi", komi: number, } | { "type": "SetKataRules", rules: string, komi: number, rule_set: string | null, auto_load: boolean, } | { "type": "SetKataParam", param: KataParam, enabled: boolean, value: number, } | { "type": "SetKataPdaSide", side: Stone, } | { "type": "SaveKataEngineParams", params: KataEngineParamsEdit, } | { "type": "SetKataParamShown", param: KataParam, shown: boolean, } | { "type": "SearchThreads", op: SearchThreadsCommand, } | { "type": "SaveLeelaEngineOptions", options: LeelaOptionSettings, } | { "type": "SaveCustomPda", settings: CustomPdaSettings, } | { "type": "SetPriorityPoint", point: Point, } | { "type": "ClearPriorityPoints" } | { "type": "SendGtpCommand", command: string, } | { "type": "SetConsoleVisible", visible: boolean, } | { "type": "SetFullTrace", enabled: boolean, scopes?: Array<TraceScope>, } | { "type": "SetLogging", settings: LoggingSettings, } | { "type": "SetQuickLinks", settings: QuickLinkSettings, } | { "type": "LaunchQuickLink", index: number, } | { "type": "ChooseQuickLinkProgram", title: string, filter_name: string, } | { "type": "SetPonderLimitTips", enabled: boolean, } | { "type": "SetAnalyzeSides", black: boolean, white: boolean, } | { "type": "AnswerRulesPrompt", prompt: number, accept: boolean, } | { "type": "ChooseJavaFolder", program: boolean, } | { "type": "PreviewJavaImport", config_dir: string, program_dir: string | null, } | { "type": "ApplyJavaImport", preview: number, copy_credentials: Array<number>, 
 /**
  * Separate, unchecked-by-default consent for Java's commentary API key.
  */
@@ -272,6 +272,10 @@ export type SettingsView = { cloud: CloudSettings, language: Language,
  * Language the UI is displaying in this session (resolved at start).
  */
 active_language: Language, 
+/**
+ * The language 系统默认 (`System`) starts with: the system locale resolved as at start.
+ */
+system_language: Language, 
 /**
  * Whether the saved language or frame font size differs from this session until restart.
  */
@@ -426,7 +430,40 @@ commands: Array<string>,
  * This engine process loads an official B11 model (Java `Leelaz.usesB11ForSpeedNotice`):
  * the title adds `B11SpeedNotice.title` after the speed. False until its model is known.
  */
-b11: boolean, };
+b11: boolean, 
+/**
+ * While the process is still starting (引擎正在加载中): what the loading hint shows of it.
+ */
+startup: EngineStartupView | null, };
+
+export type EngineStartupView = { 
+/**
+ * When the start was asked for, in milliseconds since the Unix epoch.
+ */
+started_ms: number, 
+/**
+ * The last line it printed on stderr (KataGo: loading the model, tuning), KataGo's log
+ * time stamp removed and credentials masked; none before its first line.
+ */
+line: string | null, 
+/**
+ * It tunes for this GPU before it can answer (KataGo OpenCL autotuning it announced, or a
+ * TensorRT KataGo without a tuning cache): a first run does, and that can take several minutes.
+ */
+tuning: boolean, };
+
+export type EngineDownView = { 
+/**
+ * Every failure of the foreground seat has a new number: a dismissed one does not hide the
+ * next, also with the same reason.
+ */
+failure: number, 
+/**
+ * Its text fields have credentials masked like the failure dialog's.
+ */
+reason: DownReason, };
+
+export type DownReason = { "type": "Output", text: string, } | { "type": "Exited", code: number | null, } | { "type": "Refused", key: string, } | { "type": "Remote", failure: RemoteFailure, } | { "type": "Cloud", failure: CloudStartFailure, } | { "type": "Diagnosis", diagnosis: StartupDiagnosis, } | { "type": "Message", text: string, };
 
 export type EngineView = { engines: Array<EngineEntryView>, foreground: ForegroundEngineView | null, 
 /**
@@ -483,9 +520,9 @@ lease: LeaseAvailabilityView,
 unrestored: UnrestoredReason | null, 
 /**
  * The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
- * Java `isDownWithError`).
+ * Java `isDownWithError`), and why.
  */
-down: boolean, 
+down: EngineDownView | null, 
 /**
  * The foreground KataGo's PDA and WRN (toolbar 激进度 / 广度).
  */
@@ -741,12 +778,6 @@ problems: ProblemListView,
  * Stored analysis of the current node (whether or not the engine is analysing it now).
  */
 analysis: NodeAnalysisView | null, 
-/**
- * The main board shows its first-use hint (Java `EmptyBoardHint.shows`): no record was ever
- * opened (the recent files are empty) and the record is a fresh empty board, shown at its
- * root, that no engine has analysed yet.
- */
-empty_board_hint: boolean, 
 /**
  * Move numbers, 落子评价 and 下一手 详细 of the current position, as the display settings
  * choose them.
@@ -1054,7 +1085,13 @@ autoLoadWrn: boolean, autoLoadWrnValue: number | null,
  * 引擎参数 window's 在工具栏中控制 and the top toolbar's 自定义内容 set them; a stored value
  * that is not a boolean reads as shown.
  */
-showPda: boolean, showWrn: boolean, };
+showPda: boolean, showWrn: boolean, 
+/**
+ * `playoutDoublingAdvantagePla`: the side the 激进度 favours, whoever is to move (this
+ * product's; Java leaves it to KataGo, which favours the side to move). Every ordinary
+ * KataGo gets it when it starts and again when it changes; a `KataGoPda` engine never does.
+ */
+pdaSide: Stone, };
 
 export type KataParamEdit = { enabled: boolean, value: number | null, auto_load: boolean, 
 /**
@@ -1066,7 +1103,11 @@ edited: boolean,
  */
 auto_load_edited: boolean, };
 
-export type KataEngineParamsEdit = { pda: KataParamEdit | null, wrn: KataParamEdit, 
+export type KataEngineParamsEdit = { pda: KataParamEdit | null, 
+/**
+ * The 激进度 row's 黑方／白方 when the user changed it in the window; `None` leaves the saved side.
+ */
+pda_side: Stone | null, wrn: KataParamEdit, 
 /**
  * 在工具栏中控制 (`show-pda-in-menu`, `show-wrn-in-menu`).
  */
@@ -3293,9 +3334,14 @@ opened: number, };
 
 export type FoxKifuRow = { index: number, time: string, black_name: string | null, black_uid: string, black_rank: number, white_name: string | null, white_uid: string, white_rank: number, winner: number, point: number, rule: number, moves: number, 
 /**
- * The searched account won (red text).
+ * The account the list was searched for won (the result text in the gain colour).
  */
-won: boolean, chessid: string, };
+won: boolean, 
+/**
+ * That account lost (the loss colour). Neither for a game without a winner or one the
+ * account is not on. A later search leaves both as they were for the shown rows.
+ */
+lost: boolean, chessid: string, };
 
 export type FoxKifuBusy = { "type": "Searching", text: string, } | { "type": "Downloading" } | { "type": "Opening" };
 
@@ -3366,9 +3412,14 @@ export type TencentKifuRow = { index: number,
  */
 time: string, start_seconds: number, black_name: string | null, black_uid: string, black_rank: number, white_name: string | null, white_uid: string, white_rank: number, winner: number, point: number, rule: number, moves: number, 
 /**
- * The searched player won (red text).
+ * The searched player won (the result text in the gain colour).
  */
-won: boolean, chessid: string, };
+won: boolean, 
+/**
+ * The searched player lost (the loss colour). Neither when the game has no winner or the
+ * searched player is not found on exactly one side.
+ */
+lost: boolean, chessid: string, };
 
 export type TencentKifuBusy = { "type": "Searching", text: string, } | { "type": "LoadingMore" } | { "type": "Downloading" } | { "type": "Opening" };
 
@@ -3421,7 +3472,12 @@ export type OgsKifuRow = { id: number,
 /**
  * When the game ended, as OGS writes it (ISO-8601); shown in local time.
  */
-ended: string, black: string, white: string, result: string, size: string, };
+ended: string, black: string, white: string, result: string, size: string, 
+/**
+ * The searched player won (`true`) or lost (`false`); `None` when the game has no single
+ * winner (annulled, drawn) or the reply does not name the searched player on either side.
+ */
+won: boolean | null, };
 
 export type OgsKifuLabel = { "type": "Hint" } | { "type": "Searched", text: string, } | { "type": "Player", name: string, id: number, };
 
@@ -4986,7 +5042,7 @@ browser_status: OnlineText | null, live: LiveListView, always_goto_last: boolean
 export const KATA_RULE_PRESETS: Readonly<Record<string, Readonly<Record<string, string | boolean>>>> = {"aga":{"friendlyPassOk":true,"hasButton":false,"ko":"SITUATIONAL","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N-1"},"aga-button":{"friendlyPassOk":true,"hasButton":true,"ko":"SITUATIONAL","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N-1"},"ancient-territory":{"friendlyPassOk":false,"hasButton":false,"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"ALL","whiteHandicapBonus":"0"},"bga":{"friendlyPassOk":true,"hasButton":false,"ko":"SITUATIONAL","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N-1"},"chinese":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"},"chinese-kgs":{"friendlyPassOk":true,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"},"chinese-ogs":{"friendlyPassOk":true,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"},"goe":{"friendlyPassOk":true,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"},"japanese":{"friendlyPassOk":false,"hasButton":false,"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0"},"korean":{"friendlyPassOk":false,"hasButton":false,"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0"},"new-zealand":{"friendlyPassOk":true,"hasButton":false,"ko":"SITUATIONAL","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"},"stone-scoring":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"ALL","whiteHandicapBonus":"0"},"tromp-taylor":{"friendlyPassOk":false,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"}};
 
 /** The rule sets in their list order (`RulePreset`): id, label key, komi and rules. */
-export const RULE_SETS: ReadonlyArray<{ readonly id: string; readonly labelKey: string; readonly komi: number; readonly rules: Readonly<Record<string, string | boolean>> }> = [{"id":"CHINESE_2027","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}},{"id":"CHINESE_2027_DRAW_TO_WHITE","komi":7.5,"labelKey":"RulesQuickMenu.chinese2027DrawToWhite","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}},{"id":"CHINESE_2027_DRAW_TO_FIRST_PASS","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027DrawToFirstPass","rules":{"friendlyPassOk":true,"hasButton":true,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}},{"id":"CHINESE","komi":7.5,"labelKey":"RulesQuickMenu.chinese","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}},{"id":"JAPANESE","komi":6.5,"labelKey":"RulesQuickMenu.japanese","rules":{"friendlyPassOk":false,"hasButton":false,"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0"}},{"id":"CHINESE_ANCIENT","komi":7.5,"labelKey":"RulesQuickMenu.chnAncient","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"ALL","whiteHandicapBonus":"0"}},{"id":"TROMP_TAYLOR","komi":7.5,"labelKey":"RulesQuickMenu.trompTaylor","rules":{"friendlyPassOk":false,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"}},{"id":"GOE","komi":7.5,"labelKey":"RulesQuickMenu.goe","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"}}];
+export const RULE_SETS: ReadonlyArray<{ readonly id: string; readonly labelKey: string; readonly komi: number; readonly rules: Readonly<Record<string, string | boolean>> }> = [{"id":"CHINESE_2027","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}},{"id":"CHINESE_2027_DRAW_TO_FIRST_PASS","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027DrawToFirstPass","rules":{"friendlyPassOk":true,"hasButton":true,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}},{"id":"CHINESE","komi":7.5,"labelKey":"RulesQuickMenu.chinese","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}},{"id":"JAPANESE","komi":6.5,"labelKey":"RulesQuickMenu.japanese","rules":{"friendlyPassOk":false,"hasButton":false,"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0"}},{"id":"CHINESE_ANCIENT","komi":7.5,"labelKey":"RulesQuickMenu.chnAncient","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"ALL","whiteHandicapBonus":"0"}},{"id":"TROMP_TAYLOR","komi":7.5,"labelKey":"RulesQuickMenu.trompTaylor","rules":{"friendlyPassOk":false,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"}},{"id":"GOE","komi":7.5,"labelKey":"RulesQuickMenu.goe","rules":{"friendlyPassOk":true,"hasButton":false,"ko":"POSITIONAL","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"}}];
 
 /** The engine game's standard rules choices (`MatchRuleOption`): id, the rules sent, label key and komi. */
-export const MATCH_RULE_OPTIONS: ReadonlyArray<{ readonly id: string; readonly rules: string; readonly labelKey: string; readonly komi: number | null }> = [{"id":"CHINESE_2027","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027","rules":"chinese"},{"id":"CHINESE_2027_DRAW_TO_WHITE","komi":7.5,"labelKey":"RulesQuickMenu.chinese2027DrawToWhite","rules":"chinese"},{"id":"CHINESE_2027_DRAW_TO_FIRST_PASS","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027DrawToFirstPass","rules":"{\"ko\":\"SIMPLE\",\"scoring\":\"AREA\",\"tax\":\"NONE\",\"suicide\":false,\"hasButton\":true,\"whiteHandicapBonus\":\"N\",\"friendlyPassOk\":true}"},{"id":"CHINESE","komi":7.5,"labelKey":"RulesQuickMenu.chinese","rules":"chinese"},{"id":"CHINESE_ANCIENT","komi":7.5,"labelKey":"LizzieFrame.currentRules.chn-ancient","rules":"stone-scoring"},{"id":"JAPANESE_KOREAN","komi":6.5,"labelKey":"MatchRules.option.japaneseKorean","rules":"japanese"},{"id":"AGA_BGA","komi":null,"labelKey":"MatchRules.option.agaBga","rules":"aga"},{"id":"NEW_ZEALAND","komi":null,"labelKey":"MatchRules.option.newZealand","rules":"new-zealand"},{"id":"TROMP_TAYLOR","komi":7.5,"labelKey":"MatchRules.option.trompTaylor","rules":"tromp-taylor"},{"id":"GOE","komi":7.5,"labelKey":"LizzieFrame.currentRules.goe","rules":"goe"}];
+export const MATCH_RULE_OPTIONS: ReadonlyArray<{ readonly id: string; readonly rules: string; readonly labelKey: string; readonly komi: number | null }> = [{"id":"CHINESE_2027","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027","rules":"chinese"},{"id":"CHINESE_2027_DRAW_TO_FIRST_PASS","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027DrawToFirstPass","rules":"{\"ko\":\"SIMPLE\",\"scoring\":\"AREA\",\"tax\":\"NONE\",\"suicide\":false,\"hasButton\":true,\"whiteHandicapBonus\":\"N\",\"friendlyPassOk\":true}"},{"id":"CHINESE","komi":7.5,"labelKey":"RulesQuickMenu.chinese","rules":"chinese"},{"id":"CHINESE_ANCIENT","komi":7.5,"labelKey":"LizzieFrame.currentRules.chn-ancient","rules":"stone-scoring"},{"id":"JAPANESE_KOREAN","komi":6.5,"labelKey":"MatchRules.option.japaneseKorean","rules":"japanese"},{"id":"AGA_BGA","komi":null,"labelKey":"MatchRules.option.agaBga","rules":"aga"},{"id":"NEW_ZEALAND","komi":null,"labelKey":"MatchRules.option.newZealand","rules":"new-zealand"},{"id":"TROMP_TAYLOR","komi":7.5,"labelKey":"MatchRules.option.trompTaylor","rules":"tromp-taylor"},{"id":"GOE","komi":7.5,"labelKey":"LizzieFrame.currentRules.goe","rules":"goe"}];

@@ -1,16 +1,16 @@
-// 弈客直播中心 window (YikeLiveDialog.java): 分类 / 筛选 / 刷新 / 更多 / 同步 / 打开网页 in a left
-// FlowLayout row, the eight-column live table (sortable by its header, single selection) and the
-// status line. The core owns the list and its loading; this window keeps the interaction state the
-// Swing dialog keeps (filter, sort, selection, the room it asked to follow, the status line) and
-// reports every request to the main window.
+// 弈客直播 tab of the 在线棋谱 window (YikeLiveDialog.java): 分类 / 筛选, 刷新 / 更多 / 同步 and, at
+// the strip's end, 打开弈客网页版 / 弈客大厅, the eight-column live table (sortable by its header,
+// single selection) and the status line. The core owns the list and its loading; this page keeps
+// the interaction state the Swing dialog keeps (filter, sort, selection, the room it asked to
+// follow, the status line) and reports every request to the main window.
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { LiveCategory, LiveGameView, LiveWinrate } from "../contract/generated";
 import { icon } from "../design/icons";
 import { setLanguage, t } from "../i18n";
 import { LIVE_DATA_EVENT, LIVE_INPUT_EVENT, type LiveInput, type LivePayload, type LiveReport } from "./model";
+import type { OnlinePage, PageHost } from "./page";
 import { onlineText } from "./text";
-import "../design/window";
 import "./live.css";
 
 /** The combo's entries in Java order (推荐 official=1, 地方 0, 个人 4). */
@@ -72,7 +72,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, id = "", text = ""): 
   return e;
 }
 
-export function bootYikeLive(): void {
+export function mountYikeLive(host: PageHost): OnlinePage {
   const send = (input: LiveInput) => void emitTo("main", LIVE_INPUT_EVENT, input);
   const self = getCurrentWebviewWindow();
 
@@ -96,8 +96,21 @@ export function bootYikeLive(): void {
   const refresh = button("refresh");
   const more = button("more");
   const sync = button("sync");
+  sync.className = "primary";
   const web = button("openWeb");
-  top.append(categoryLabel, category, filterLabel, filter, refresh, more, sync, web);
+  const room = button("room");
+  const pair = (className: string, ...items: HTMLElement[]) => {
+    const span = document.createElement("span");
+    span.className = className;
+    span.append(...items);
+    return span;
+  };
+  top.append(
+    pair("yl-pair", categoryLabel, category),
+    pair("yl-pair", filterLabel, filter),
+    pair("yl-pair", refresh, more, sync),
+    pair("yl-pair yl-end", web, room),
+  );
 
   // ------------------------------------------------------------- table
   const scroll = el("div", "yl-scroll");
@@ -117,7 +130,9 @@ export function bootYikeLive(): void {
   status.dataset.key = "yikeLive.status";
   status.textContent = " ";
   bottom.append(status);
-  document.body.append(top, scroll, bottom);
+  const root = el("div", "yl-root");
+  root.append(top, scroll, bottom);
+  host.root.append(root);
 
   // ------------------------------------------------------------- state
   let payload: LivePayload | null = null;
@@ -151,7 +166,7 @@ export function bootYikeLive(): void {
 
   let lastReport = "";
   const report = () => {
-    const targets = [...document.querySelectorAll<HTMLElement>("[data-key]")].map((e) => {
+    const targets = [...root.querySelectorAll<HTMLElement>("[data-key]")].map((e) => {
       const r = e.getBoundingClientRect();
       return {
         key: e.dataset.key!,
@@ -337,29 +352,21 @@ export function bootYikeLive(): void {
     }
   });
 
-  // Escape closes (hides) the window, like installEscapeToClose with HIDE_ON_CLOSE.
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !e.defaultPrevented) {
-      e.preventDefault();
-      void self.close();
-    }
-  });
   window.addEventListener("resize", () => {
     if (natural.length) fitColumns();
   });
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
 
   const render = (p: LivePayload) => {
     const first = payload === null;
     payload = p;
     setLanguage(p.language);
-    document.title = t("YikeLiveDialog.title");
     categoryLabel.textContent = t("YikeLiveDialog.category");
     filterLabel.textContent = t("YikeLiveDialog.filter");
     refresh.textContent = t("YikeLiveDialog.refresh");
     more.textContent = t("YikeLiveDialog.more");
     sync.textContent = t("YikeLiveDialog.sync");
-    web.textContent = t("YikeLiveDialog.openWeb");
+    web.textContent = t("Menu.yikeLiveWeb");
+    room.textContent = t("BottomToolbar.yikeRoom");
     if (category.options.length === 0) {
       for (const [value, text] of CATEGORIES) category.append(new Option(text(), value));
     }
@@ -391,5 +398,19 @@ export function bootYikeLive(): void {
     drawRows();
   };
 
+  room.onclick = () => send({ type: "room" });
+
   void self.listen<LivePayload>(LIVE_DATA_EVENT, (e) => render(e.payload)).then(() => send({ type: "ready" }));
+
+  return {
+    shown(focus) {
+      // The columns have their widths only once the tab shows.
+      if (payload) measureColumns();
+      report();
+      if (focus) category.focus();
+      // Choosing the tab opens the live list as an entry does (refreshIfEmpty); an entry has
+      // asked for the list itself.
+      else if (payload && payload.live.games.length === 0 && !payload.live.loading) load(false);
+    },
+  };
 }

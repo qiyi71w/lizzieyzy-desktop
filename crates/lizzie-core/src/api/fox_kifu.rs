@@ -79,8 +79,11 @@ pub struct FoxKifuRow {
     pub point: i64,
     pub rule: i64,
     pub moves: i64,
-    /// The searched account won (red text).
+    /// The account the list was searched for won (the result text in the gain colour).
     pub won: bool,
+    /// That account lost (the loss colour). Neither for a game without a winner or one the
+    /// account is not on. A later search leaves both as they were for the shown rows.
+    pub lost: bool,
     pub chessid: String,
 }
 

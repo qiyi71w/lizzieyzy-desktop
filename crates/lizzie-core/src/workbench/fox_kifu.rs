@@ -490,6 +490,11 @@ impl FoxKifuFlow {
 }
 
 fn row(index: usize, g: &Game, uid: &str) -> FoxKifuRow {
+    let (winner, loser) = match g.winner {
+        1 => (Some(&g.black_uid), Some(&g.white_uid)),
+        2 => (Some(&g.white_uid), Some(&g.black_uid)),
+        _ => (None, None),
+    };
     FoxKifuRow {
         index: index as u32 + 1,
         time: g.start_time.clone(),
@@ -503,11 +508,8 @@ fn row(index: usize, g: &Game, uid: &str) -> FoxKifuRow {
         point: g.point,
         rule: g.rule,
         moves: g.moves,
-        won: match g.winner {
-            1 => g.black_uid == uid,
-            2 => g.white_uid == uid,
-            _ => false,
-        },
+        won: winner.is_some_and(|w| w == uid),
+        lost: !uid.is_empty() && loser.is_some_and(|l| l == uid),
         chessid: g.chessid.clone(),
     }
 }

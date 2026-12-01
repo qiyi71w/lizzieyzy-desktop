@@ -8,6 +8,7 @@ use crate::api::{
     ApiError, ErrorKind, KataEstimateMode, KataEstimateView, MoveChange, MoveEvaluation, ProblemListView,
     ProblemMoveView, ScoreCommand, ScoreView, StatisticsView, WinrateReading,
 };
+use crate::engine::runtime::InstanceId;
 use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, Stone, ROOT};
 use crate::scoring::Marks;
 use crate::settings::{KataEstimateState, ProblemListSettings, ProblemSort};
@@ -18,6 +19,12 @@ pub(super) struct EstimateSession {
     pub state: KataEstimateState,
     /// 隐藏: requested but drawn nowhere; `.` then toggles the boards instead.
     pub hidden: bool,
+    /// The position (document, node) Kata形势 shown on a board still awaits ownership for, and
+    /// the KataGo instance asked for it: that foreground engine searches it even while the
+    /// user's pause or a limit stops the analysis, until its first output with ownership (Java
+    /// ponders again, `LizzieFrame.java:13681`, and keeps pondering; here the pause or limit stop
+    /// stays). Another foreground engine or another position drops it.
+    pub fetch: Option<(u64, NodeId, InstanceId)>,
 }
 
 impl EstimateSession {
@@ -26,6 +33,7 @@ impl EstimateSession {
         EstimateSession {
             state: saved,
             hidden: saved.hidden(),
+            fetch: None,
         }
     }
 }
@@ -47,6 +55,56 @@ impl Workbench {
     pub(super) fn apply_estimate(&mut self) {
         self.engines
             .set_ownership(self.estimate.state.shown, self.config.display.use_moves_ownership);
+    }
+
+    /// Applies Kata形势 after it was `was` (Java `ponder()` after the menu choice or toggle):
+    /// turned on, or brought from 隐藏 onto a board, at a position without ownership, the
+    /// foreground KataGo searches it until the estimate arrives, also while the analysis is paused
+    /// or stopped by a limit; turned off, that search ends.
+    fn estimate_turned(&mut self, was: KataEstimateState) {
+        let now = self.estimate.state;
+        let drawn = |s: KataEstimateState| s.shown && !s.hidden();
+        let mut resync = false;
+        if !now.shown {
+            resync = self.estimate.fetch.take().is_some();
+        } else if !was.shown || (drawn(now) && !drawn(was)) {
+            let missing = self.store.ownership(&self.doc.record, self.cursor).is_none();
+            let engine = self.engines.foreground().filter(|&f| missing && self.engines.is_katago(f));
+            if let Some(engine) = engine {
+                self.estimate.fetch = Some((self.doc.id, self.cursor, engine));
+                resync = true;
+            }
+        }
+        // A search only for the estimate stops before its request changes; one starts with it.
+        if resync && !now.shown {
+            self.sync_engine();
+        }
+        self.apply_estimate();
+        if resync && now.shown {
+            self.sync_engine();
+        }
+    }
+
+    /// Engine `instance`'s output for `at` carried ownership: the estimate is fetched.
+    pub(super) fn estimate_fetched(&mut self, at: (u64, NodeId), instance: InstanceId) {
+        if self.estimate.fetch == Some((at.0, at.1, instance)) {
+            self.estimate.fetch = None;
+            self.sync_engine();
+        }
+    }
+
+    /// Whether Kata形势 still fetches the estimate of the current position with the current
+    /// foreground engine. Another position drops it (Java's paused engine does not follow
+    /// browsing), and so does another foreground engine: the fetch asked that KataGo, and a
+    /// replacement, which may never report ownership, does not analyse for it while paused. The
+    /// same engine lent and given back still fetches.
+    pub(super) fn estimate_fetch_here(&mut self) -> bool {
+        let here = (self.doc.id, self.cursor);
+        let foreground = self.engines.foreground();
+        if self.estimate.fetch.is_some_and(|(doc, node, engine)| (doc, node) != here || foreground != Some(engine)) {
+            self.estimate.fetch = None;
+        }
+        self.estimate.fetch.is_some()
     }
 
     /// Kata形势显示 menu (`Menu.java:2231-2348`). 关闭 always remembers it off; the board
@@ -77,8 +135,9 @@ impl Workbench {
         if remembered != saved {
             self.commit_config(|c| c.display.kata_estimate = remembered)?;
         }
-        self.estimate = EstimateSession { state: next, hidden };
-        self.apply_estimate();
+        self.estimate.state = next;
+        self.estimate.hidden = hidden;
+        self.estimate_turned(current);
         Ok(changed)
     }
 
@@ -88,6 +147,7 @@ impl Workbench {
         if !self.engines.foreground().is_some_and(|f| self.engines.is_katago(f)) {
             return false;
         }
+        let was = self.estimate.state;
         let s = &mut self.estimate.state;
         if self.estimate.hidden {
             s.on_main = !s.on_main;
@@ -99,7 +159,7 @@ impl Workbench {
             }
             s.on_main = true;
         }
-        self.apply_estimate();
+        self.estimate_turned(was);
         true
     }
 
@@ -132,11 +192,13 @@ impl Workbench {
 
     pub(super) fn kata_estimate_view(&self) -> KataEstimateView {
         let rec = &self.doc.record;
+        // While this position's own estimate is being fetched, nothing else stands in for it.
+        let fetching = self.estimate.fetch.is_some_and(|(doc, node, _)| (doc, node) == (self.doc.id, self.cursor));
         let ownership = self.estimate.state.shown.then(|| {
             // The previous position's estimate until this one has its own (`preEstimateArray`).
             self.store
                 .ownership(rec, self.cursor)
-                .or_else(|| rec.parent(self.cursor).and_then(|p| self.store.ownership(rec, p)))
+                .or_else(|| rec.parent(self.cursor).filter(|_| !fetching).and_then(|p| self.store.ownership(rec, p)))
                 .cloned()
         });
         KataEstimateView {

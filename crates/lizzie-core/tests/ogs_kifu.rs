@@ -1443,6 +1443,14 @@ fn recorded_replies_find_a_player_by_username_or_id_and_list_every_column() {
     );
     assert_eq!((v.page, v.pages, v.listed), (1, RECORDED_PAGES, true));
     assert_eq!(rows(&v), RECORDED_PAGE_1);
+    // The searched player (1244057) won or lost each game by the players' IDs; the annulled
+    // game (16th) has no winner.
+    let won: Vec<Option<bool>> = page_rows(&v).iter().map(|r| r.won).collect();
+    let (w, l) = (Some(true), Some(false));
+    assert_eq!(
+        won,
+        [w, l, w, w, w, w, w, w, w, l, w, w, w, w, l, None, w, w, w, l]
+    );
 
     // The numeric ID is looked up directly and lists the same page.
     op(&mut wb, OgsKifuCommand::Search { text: "1244057".into() });
@@ -1463,6 +1471,52 @@ fn recorded_replies_find_a_player_by_username_or_id_and_list_every_column() {
         assert_eq!(v.status, Some(OgsKifuStatus::NoPlayer), "{name}");
         assert_eq!((v.listed, page_rows(&v).len()), (false, 0), "{name}");
     }
+}
+
+#[test]
+fn rows_tell_whether_the_searched_player_won() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let between = |id: u64, black: u64, white: u64, black_lost: bool, white_lost: bool| {
+        json!({"id": id, "ended": "2026-01-01T12:00:00Z",
+               "players": {"black": {"id": black, "username": format!("p{black}")}, "white": {"id": white, "username": format!("p{white}")}},
+               "black_lost": black_lost, "white_lost": white_lost, "outcome": "Resignation", "width": 19, "height": 19})
+    };
+    op(&mut wb, OgsKifuCommand::Search { text: "alice".into() });
+    let games = vec![
+        // Black wins: alice as Black, then as White.
+        between(1, 12, 5, false, true),
+        between(2, 5, 12, false, true),
+        // White wins: alice as White, then as Black.
+        between(3, 5, 12, true, false),
+        between(4, 12, 5, true, false),
+        // A draw (neither lost) and a game alice is not on.
+        between(5, 12, 5, false, false),
+        between(6, 5, 6, false, true),
+    ];
+    let mut http = Script::default()
+        .reply(
+            format!("{BASE}players/?username=alice"),
+            200,
+            json!({"results": [{"id": 12, "username": "Alice"}]}).to_string(),
+        )
+        .reply(games_url(12, 1), 200, page(6, games));
+    serve(&mut wb, &mut http);
+    let v = view(&mut wb);
+    let won: Vec<Option<bool>> = page_rows(&v).iter().map(|r| r.won).collect();
+    assert_eq!(won, [Some(true), Some(false), Some(true), Some(false), None, None]);
+
+    // A reply that leaves out the players' IDs cannot tell.
+    op(&mut wb, OgsKifuCommand::Search { text: "alice".into() });
+    let mut http = Script::default()
+        .reply(
+            format!("{BASE}players/?username=alice"),
+            200,
+            json!({"results": [{"id": 12, "username": "Alice"}]}).to_string(),
+        )
+        .reply(games_url(12, 1), 200, page(1, vec![game(101, "White")]));
+    serve(&mut wb, &mut http);
+    assert_eq!(page_rows(&view(&mut wb))[0].won, None);
 }
 
 #[test]

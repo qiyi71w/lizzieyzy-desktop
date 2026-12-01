@@ -218,6 +218,34 @@ fn an_account_without_games_says_so_and_lists_nothing() {
 }
 
 #[test]
+fn kept_rows_stay_marked_for_the_account_they_were_listed_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    listed(&mut wb);
+    let marks = |v: &FoxKifuView| v.rows.iter().map(|r| (r.won, r.lost)).collect::<Vec<_>>();
+    // Account 100 plays Black: Black won games 0 and 2, White won game 1.
+    let listed_marks = marks(&view(&mut wb));
+    assert_eq!(listed_marks, vec![(true, false), (false, true), (true, false)]);
+    // A UID without games, then a nickname the service does not know: the previous search's
+    // rows stay, each marked for account 100, while the search runs and after it fails.
+    search(&mut wb, "300", true);
+    assert_eq!(marks(&view(&mut wb)), listed_marks);
+    let mut http = Script::default().reply("dstuid=300", Ok(json!({"result": 0, "chesslist": []}).to_string()));
+    serve(&mut wb, &mut http);
+    assert_eq!(marks(&view(&mut wb)), listed_marks);
+    search(&mut wb, "nobody", false);
+    assert_eq!(marks(&view(&mut wb)), listed_marks);
+    let mut http = Script::default().reply(
+        "QueryUserInfoPanel",
+        Ok(json!({"result": 101201, "uid": "0", "username": ""}).to_string()),
+    );
+    serve(&mut wb, &mut http);
+    let v = view(&mut wb);
+    assert_eq!(v.notice.as_ref().unwrap().message_key, "FoxKifuDownload.invalidUid");
+    assert_eq!(marks(&v), listed_marks);
+}
+
+#[test]
 fn a_replaced_search_never_reaches_the_window() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());

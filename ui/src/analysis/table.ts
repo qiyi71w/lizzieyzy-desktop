@@ -571,6 +571,32 @@ function mainLayout(preferred: number[], width: number, fit: number[], least: nu
   return least;
 }
 
+/** The i18n keys of the main list's five headers: 序号, 胜率, 计算量, 占比, 目数. */
+const MAIN_HEADS = ["AnalysisFrame.column1", "LizzieFrame.listColumn2", "AnalysisFrame.column5", "LizzieFrame.listColumn4", "AnalysisFrame.column8"];
+
+/** The main list's scroll bar down its side (styles.css #table: overflow-y scroll, 8 px bar). */
+const SCROLL_BAR = 8;
+let leastFor: { key: string; width: number } | null = null;
+
+/** The width the main 选点列表 needs to show all five columns without scrolling sideways: their
+ *  `least` content widths (contentWidths) and its scroll bar. The figures measured are fixed
+ *  samples, so it follows the language and the list's faces only, never the analysis; it is
+ *  measured once per language and face on a header row put in the list's host for the moment. */
+export function mainTableLeastWidth(): number {
+  const heads = MAIN_HEADS.map((k) => t(k));
+  const key = `${heads.join("\n")}\n${t("AnalysisFrame.actual")}\n${appearance()?.theme.uiFontName}\n${frameMetrics().type.size}`;
+  if (leastFor?.key === key) return leastFor.width;
+  const probe = document.createElement("table");
+  const row = probe.createTHead().insertRow();
+  for (const h of heads) row.append(Object.assign(document.createElement("th"), { textContent: h }));
+  document.getElementById("table")!.append(probe);
+  mainTableStyle(probe);
+  const width = contentWidths(probe, heads, heads.length - 1).least.reduce((s, w) => s + w, 0) + SCROLL_BAR;
+  probe.remove();
+  leastFor = { key, width };
+  return width;
+}
+
 /** The main 选点列表 (getRowCount / getValueAt, LizzieFrame.java:14725-14916): at most 20 rows;
  *  the coordinate column stays hidden and the 目数 column shows with score data only. */
 export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
@@ -579,7 +605,7 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
   const structure = `${host.clientWidth}:${columns}:${t("AnalysisFrame.column1")}:${appearance()?.theme.uiFontName}`;
   if (mainStructure !== structure) {
     mainStructure = structure;
-    const allHeads = [t("AnalysisFrame.column1"), t("LizzieFrame.listColumn2"), t("AnalysisFrame.column5"), t("LizzieFrame.listColumn4"), t("AnalysisFrame.column8")];
+    const allHeads = MAIN_HEADS.map((k) => t(k));
     const heads = allHeads.slice(0, columns);
     const table = document.createElement("table");
     const colgroup = document.createElement("colgroup");
@@ -799,13 +825,15 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
 
 /** What the acceptance probe reports of the tables. */
 export function tablesReport() {
+  const list = document.getElementById("table");
   return {
     suggestionClick,
     branchLength: branches.values().next().value ?? null,
     // rowMiddles: each body row's vertical middle in the window, where a probe's click lands on it.
     // actualLevel: the actual row's loss level (5 the best), null without one; actualOverflow:
-    // whether each of its cells is wider than its column.
-    main: { rows: mainCells, selectedRow: selection.main.selected, clickedRow: selection.main.click, columns: mainWidths, actualLevel: actualLevel.main, actualOverflow: [...document.querySelectorAll<HTMLTableCellElement>("#table tbody tr.actual td")].map((td) => td.scrollWidth > td.clientWidth), rowMiddles: [...document.querySelectorAll<HTMLTableRowElement>("#table tbody tr")].map((row) => { const box = row.getBoundingClientRect(); return Math.round(box.top + box.height / 2); }) },
+    // whether each of its cells is wider than its column. leastWidth: mainTableLeastWidth;
+    // sideways: whether the list is wider than its host and scrolls sideways.
+    main: { rows: mainCells, selectedRow: selection.main.selected, clickedRow: selection.main.click, columns: mainWidths, actualLevel: actualLevel.main, actualOverflow: [...document.querySelectorAll<HTMLTableCellElement>("#table tbody tr.actual td")].map((td) => td.scrollWidth > td.clientWidth), rowMiddles: [...document.querySelectorAll<HTMLTableRowElement>("#table tbody tr")].map((row) => { const box = row.getBoundingClientRect(); return Math.round(box.top + box.height / 2); }), leastWidth: leastFor?.width ?? null, sideways: !!list && list.scrollWidth > list.clientWidth },
     frame: { rows: frames.frame.cells, selectedRow: selection.frame.selected, clickedRow: selection.frame.click, sort: frames.frame.sort, actualLevel: actualLevel.frame },
     sub: { rows: frames.sub.cells, selectedRow: selection.sub.selected, clickedRow: selection.sub.click, sort: frames.sub.sort, actualLevel: actualLevel.sub },
   };

@@ -12,7 +12,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::engine::tuning::ThreadPolicy;
 use lizzie_core::formats::sgf;
-use lizzie_core::record::RecordFormat;
+use lizzie_core::record::{RecordFormat, Stone};
 use lizzie_core::settings::{ExtraMode, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
@@ -601,4 +601,79 @@ fn restoring_the_secondary_engines_measured_settings_keeps_it_the_secondary_engi
     answer_all(&mut wb, &world, a);
     let sent = answer_all(&mut wb, &world, new_b);
     assert!(analyses(&sent) >= 1, "the new secondary process analyses the new position: {sent:?}");
+}
+
+/// Answers every pending command of `id` as a KataGo whose 激进度 is 0.5; analyses stay open.
+fn serve_katago(wb: &mut Workbench, world: &World, id: InstanceId) -> Vec<String> {
+    const COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\nkata-analyze\nkata-set-rules\nkata-get-rules\nkata-set-param\nkata-get-param\nstop";
+    let mut done = Vec::new();
+    loop {
+        let pending = world.take(id);
+        if pending.is_empty() {
+            return done;
+        }
+        for line in pending {
+            // A blank line ends the analysis left open before this answer.
+            out(wb, id, "");
+            let (n, cmd) = line.split_once(' ').unwrap();
+            let reply = match cmd.split(' ').next().unwrap() {
+                "name" => Some("KataGo"),
+                "version" => Some("1.16.4"),
+                "list_commands" => Some(COMMANDS),
+                "kata-get-rules" => Some(CHINESE),
+                "kata-get-param" if cmd.ends_with("playoutDoublingAdvantage") => Some("0.5"),
+                "kata-get-param" => Some("0"),
+                "kata-analyze" => None,
+                _ => Some(""),
+            };
+            match reply {
+                Some(text) => {
+                    out(wb, id, &format!("={n} {text}"));
+                    out(wb, id, "");
+                }
+                None => out(wb, id, &format!("={n}")),
+            }
+            done.push(cmd.to_string());
+        }
+    }
+}
+
+/// 双引擎模式: a new 激进度 side reaches only the foreground engine, so only its stored results give
+/// way; the secondary engine's deeper result holds against its own shallower one.
+#[test]
+fn a_pda_side_change_leaves_the_secondary_engines_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb.save_engine_settings(vec![profile("A", "/opt/a"), profile("B", "/opt/b")], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let a = world.instance("/opt/a").unwrap();
+    serve_katago(&mut wb, &world, a);
+    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.switch_secondary_engine(1).unwrap());
+    let b = world.instance("/opt/b").unwrap();
+    serve_katago(&mut wb, &world, b);
+    serve_katago(&mut wb, &world, a);
+    open(&mut wb, "(;SZ[19];B[pd];W[dp])");
+    serve_katago(&mut wb, &world, a);
+    serve_katago(&mut wb, &world, b);
+    out(&mut wb, a, &info("Q16", 300));
+    out(&mut wb, b, &info("D4", 500));
+    wb.navigate(Navigation::Forward(1));
+    serve_katago(&mut wb, &world, a);
+    serve_katago(&mut wb, &world, b);
+    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    let sent_a = serve_katago(&mut wb, &world, a);
+    let sent_b = serve_katago(&mut wb, &world, b);
+    assert!(sent_a.iter().any(|c| c == "kata-set-param playoutDoublingAdvantagePla WHITE"), "{sent_a:?}");
+    assert!(!sent_b.iter().any(|c| c.contains("playoutDoublingAdvantagePla")), "{sent_b:?}");
+    wb.navigate(Navigation::Back(1));
+    serve_katago(&mut wb, &world, a);
+    serve_katago(&mut wb, &world, b);
+    out(&mut wb, a, &info("Q16", 20));
+    out(&mut wb, b, &info("C3", 20));
+    let v = wb.view(false);
+    assert_eq!(v.analysis.unwrap().visits, 20, "the foreground's result made with the other side gives way");
+    assert_eq!(v.secondary.unwrap().analysis.unwrap().visits, 500, "the secondary's deeper result holds");
 }

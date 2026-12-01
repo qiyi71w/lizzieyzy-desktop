@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use super::{SaveJob, Workbench};
 use crate::api::*;
 use crate::engine::profile::EngineProfile;
-use crate::engine::runtime::{GenmoveReply, InstanceId, LeaseFailure, LeelaOption, Phase, RuntimeEvent};
+use crate::engine::runtime::{Bootstrap, GenmoveReply, InstanceId, LeaseFailure, LeelaOption, Phase, RuntimeEvent};
 use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
 use crate::settings::{MatchIdentity, MatchSettings, MatchTimeMode};
 
@@ -312,6 +312,7 @@ impl Workbench {
             | Command::SaveEngineSettings { .. }
             | Command::SetKataRules { .. }
             | Command::SetKataParam { .. }
+            | Command::SetKataPdaSide { .. }
             | Command::SaveLeelaEngineOptions { .. }
             | Command::ToggleRawNet
             | Command::StopRawNet
@@ -417,7 +418,9 @@ impl Workbench {
                 for (n, profile) in profiles.iter().enumerate() {
                     let id = match self.engines.instance_of(&profile.id) {
                         Some(id) => id,
-                        None => match self.engines.start(profile, self.bootstrap(profile)) {
+                        // An engine started for the match plays with its own side for the 激进度
+                        // (the toolbar's 黑方／白方 belongs to analysis and 人机对弈).
+                        None => match self.engines.start(profile, Bootstrap { pda_side: None, ..self.bootstrap(profile) }) {
                             Ok(id) => id,
                             Err(_) => {
                                 for p in &seats {

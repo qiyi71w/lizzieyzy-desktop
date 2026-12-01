@@ -47,7 +47,8 @@ LOCALES = {
 # AI 陪练's 认输 button read as resigning from an office in Japanese and Korean (辞任, 사임); it
 # takes the words of the game's own resign button (Menu.resignBtn: 投了, 기권), as Thai already does.
 # AI 解说's address note adds that a system or manual 网络代理 receives HTTP requests and the key
-# unencrypted, which Java does not say.
+# unencrypted, which Java does not say. The Japanese restart hint (Lizzie.hint.restart) dropped
+# the 変 of 変更内容, reading 「Lizzieyzyを再起動すると更内容が反映されます。」.
 #
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
 # behaviour this product does not have yet; each goes when its feature follows the fixed commit.
@@ -89,6 +90,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
     "JaJp": {
         "ConfigDialog2.modern.proxy.subtitle": "アプリからのネットワーク リクエストでプロキシを使用する方法を選択します",
         "HumanSlGame.btn.resign": "投了",
+        "Lizzie.hint.restart": "Lizzieyzyを再起動すると変更内容が反映されます。",
         "LizzieChangeMove.txtMoveNumber.error": "無効な番号です!",
         "LizzieFrame.saveFileFailed": "保存に失敗しました!",
         "SetLeelaEngines.lblResign": "winRate を辞任 (%,default -1、範囲 -1 ～ 30):",
@@ -143,7 +145,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "Movelistframe.stdev": " 표준편차",
         "NewAnaGameDialog.noEngineHint": "엔진을 선택해주세요!",
         "ScoreResult.points": " 포인트",
-        "SetKataPDA.lblCurPDA": "현재 PDA:",
         "SetKataPDA.lblTip": "팁: 동적 비율이 변경된 후 PDA는 핸디캡에 의해 재설정됩니다.",
         "SetKataRules.lblHasButton": "HasButton:",
         "SetKataRules.lblMultiStoneSuicide": "MultiStoneSuicide:",
@@ -262,9 +263,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SetKataEngines.lblHint": "เคล็ดลับ: ต้องใช้ KataGo v1.4 หรือใหม่กว่า",
         "SetKataEngines.lblPDA": "playoutการได้เปรียบสองเท่า (ค่าเริ่มต้น 0.0, ช่วง -3.0 ถึง 3.0):",
         "SetKataEngines.lblWRN": "การวิเคราะห์WideRootNoise (ค่าเริ่มต้น 0.04, ช่วง 0.0 ถึง 2.0):",
-        "SetKataPDA.lblCurPDA": "พีดีเอปัจจุบัน:",
         "SetKataPDA.lblTip": "เคล็ดลับ: PDA จะถูกรีเซ็ตโดยแต้มต่อหลังจากการเปลี่ยนแปลงอัตราส่วนไดนามิก",
-        "SetKataPDA.lblpdakatagopdapda": "เคล็ดลับ: PDA เป็นพารามิเตอร์ที่ต้องการเล่นแบบรุกหรือตั้งรับ",
         "SetKataRules.lblClassicRules": "กฎคลาสสิก:",
         "SetKataRules.lblHasButton": "มีปุ่ม:",
         "SetKataRules.lblKoRule": "โครูลส์:",

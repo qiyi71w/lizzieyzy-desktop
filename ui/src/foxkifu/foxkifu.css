@@ -2,7 +2,7 @@
    strip (account, 搜索, 打开棋谱后此窗口, 当前账号, 近期搜索) on --ds-chrome, the game table on
    --ds-panel (or its empty state), the page buttons and the progress card. The base controls are
    design/base.css; a game's result is the searched account's gain or loss colour
-   (design/stage.css). */
+   (design/stage.css), which the 胜负 column repeats as a check or a cross. */
 html,
 body {
   overflow: hidden;
@@ -141,8 +141,8 @@ body {
   color: var(--ds-text-2);
   font-weight: 400;
 }
-/* 序号, 等级, 手数 and 打开 are short and centred. */
-.fk-table :is(th, td):is(:nth-child(1), :nth-child(4), :nth-child(6), :nth-child(8), :nth-child(9)) {
+/* 序号, 等级, 胜负, 手数 and 打开 are short and centred. */
+.fk-table :is(th, td):is(:nth-child(1), :nth-child(4), :nth-child(6), :nth-child(8), :nth-child(9), :nth-child(10)) {
   text-align: center;
 }
 .fk-table tbody tr:hover {
@@ -157,6 +157,16 @@ body {
 }
 .fk-table tr.lost .fk-result {
   color: var(--ws-loss);
+}
+/* 胜负 (野狐, 腾讯 and OGS 棋谱): the mark in the result's colour, also on a selected row. */
+.fk-table td.fk-player-result[data-result="won"] {
+  color: var(--ws-gain);
+}
+.fk-table td.fk-player-result[data-result="lost"] {
+  color: var(--ws-loss);
+}
+.fk-player-result > .icon {
+  margin: 0 auto;
 }
 .fk-table td.fk-open-cell {
   padding: 0 4px;

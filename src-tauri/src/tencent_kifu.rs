@@ -1,20 +1,16 @@
-//! 腾讯棋谱 (`TencentKifuDownload`, `GetTencentRequest`): the window and the HTTP worker. Each
-//! search has one serial worker (Java's single-thread executor, shut down by a new search); the
-//! core drops whatever an older search still delivers.
+//! 腾讯棋谱 (`TencentKifuDownload`, `GetTencentRequest`): the HTTP worker of the 在线棋谱 window's
+//! 腾讯 tab. Each search has one serial worker (Java's single-thread executor, shut down by a new
+//! search); the core drops whatever an older search still delivers.
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 
-use lizzie_core::api::ApiError;
 use lizzie_core::tencent_kifu;
 use lizzie_core::workbench::TencentKifuJob;
 use tauri::{AppHandle, Manager};
 
-use crate::kifu_web::{self, Transport};
+use crate::kifu_web::Transport;
 use crate::{publish, State};
-
-/// The window label (`tencent-kifu`, tencentkifu.html).
-pub const WINDOW: &str = "tencent-kifu";
 
 #[derive(Default)]
 pub struct Adapter {
@@ -86,16 +82,4 @@ fn start(app: AppHandle, session: u64) -> Worker {
         jobs: tx,
         cancelled,
     }
-}
-
-/// `openTencentKifu` → `presentWindow`.
-#[tauri::command]
-pub async fn open_tencent_kifu(app: AppHandle, title: String, on_top: bool) -> Result<(), ApiError> {
-    kifu_web::present(&app, WINDOW, "tencentkifu.html", title, on_top)
-}
-
-/// 打开棋谱后此窗口 after a record opened (`completeTencentKifuLoad`).
-#[tauri::command]
-pub fn tencent_kifu_opened(app: AppHandle, minimize: bool, close: bool) {
-    kifu_web::after_open(&app, WINDOW, minimize, close);
 }

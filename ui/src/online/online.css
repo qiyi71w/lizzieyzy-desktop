@@ -1,7 +1,10 @@
-/* 在线棋谱 (OnlineDialog): grouped rows (design/dialog.css). 链接's field takes the whole row under
-   its name and prompt; a rejected link is said under the prompt in the danger colour. */
-.online-form {
-  width: min(560px, 92vw);
+/* 链接 (OnlineDialog) on the 在线棋谱 window: a group title with its note, then grouped rows
+   (design/dialog.css) and the action row, one column centred on --ds-panel. 链接's field takes the
+   whole row under its name; a rejected link is said under the name in the danger colour. */
+.online-link {
+  width: min(640px, 100% - 40px);
+  margin: 20px auto 0;
+  padding-bottom: 20px;
 }
 .online-url {
   flex-wrap: wrap;
@@ -13,6 +16,13 @@
 .online-url > .ds-row-control > input {
   flex: 1 1 auto;
   min-width: 0;
+}
+.online-link .ds-row-control > input[inputmode="numeric"] {
+  width: calc(var(--ds-size) * 5);
+  text-align: right;
+}
+.online-link .ds-footer-end button {
+  min-width: 76px;
 }
 .online-error {
   color: var(--ds-danger-text);

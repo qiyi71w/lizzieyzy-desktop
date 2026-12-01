@@ -36,20 +36,6 @@ body {
 :root[data-os="windows"] #menubar {
   padding-right: 0;
 }
-/* The mark: the application's icon. */
-.app-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 24px;
-  margin-right: 2px;
-}
-.app-mark img {
-  width: 18px;
-  height: 18px;
-  pointer-events: none;
-}
 /* The menus' own box (role=menubar), spaced like the bar's items. */
 #menubar .menu-strip {
   flex: none;
@@ -81,150 +67,6 @@ body {
   place-items: center;
   width: 32px;
   color: var(--ds-text-2);
-}
-/* The window title in the bar's free space, one line: the game in the interface's text, which
-   windowBar.ts places on the window's centre line when it fits, and at the far end the analysis,
-   smaller and quieter, left out part by part when it does not fit. Presses go to the title, the
-   drag region. */
-#windowTitle {
-  flex: 1;
-  min-width: 0;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  padding: 0 20px;
-  white-space: nowrap;
-}
-#windowTitle > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-.title-game {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--ds-text);
-}
-.title-detail {
-  flex: none;
-  margin-left: auto;
-  color: var(--ds-text-3);
-  font-size: var(--ds-size-s);
-  font-variant-numeric: tabular-nums;
-}
-/* A game too wide for the bar's free space beside the menus takes a row of its own under them
-   (windowBar.ts): the whole width, centred, on two lines when one is too narrow, never wider than
-   the window; a game that does not fit even two lines ends the second in "…". The menus' row
-   keeps the bar's height and the window buttons at its end; Windows' buttons still fill it to the
-   corner. */
-#menubar[data-title-row] {
-  height: auto;
-  flex-wrap: wrap;
-}
-#menubar[data-title-row] > :not(#windowTitle, .window-buttons) {
-  margin-block: calc((var(--ds-bar-h) - 24px) / 2);
-}
-#menubar[data-title-row] #windowTitle {
-  order: 1;
-  flex: 1 0 100%;
-  justify-content: center;
-  padding: 0 20px 6px;
-  white-space: normal;
-  text-align: center;
-}
-#menubar[data-title-row] .title-game {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  text-wrap: balance;
-  /* Lines break at the spaces, between the names and the result (windowBar.ts keeps a hyphen or
-     an opening bracket from breaking a part); only a name or file wider than the whole row breaks
-     inside itself, Chinese, Japanese and Korean between characters and a word without a break
-     anywhere. */
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-/* A part the row holds on one line, where the engine would break it after an opening bracket
-   (windowBar.ts keepPartsWhole). */
-#menubar[data-title-row] .title-part {
-  white-space: nowrap;
-}
-/* The title row is the window's whole width on macOS too: the clearance for the system's window
-   buttons (the bar's 78 px start, 72 px more than elsewhere) belongs to the menus' row only. */
-:root[data-os="mac"]:not([data-fullscreen]) #menubar[data-title-row] #windowTitle {
-  margin-left: -72px;
-  flex-basis: calc(100% + 72px);
-}
-/* Without the title beside them the menus take the free space's place, so the window buttons
-   after them stay at the row's end. (The space is the menus' margin: menubar.ts counts the
-   other items' margins as taken when it decides how many menus fit.) */
-#menubar[data-title-row] .menu-strip {
-  margin-right: auto;
-}
-.window-buttons {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 6px;
-}
-.window-buttons.leading {
-  order: -1;
-  margin: 0 8px 0 0;
-}
-.window-buttons button {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--ds-radius);
-  background-color: transparent;
-  color: var(--ds-text-2);
-}
-.window-buttons button:hover {
-  background-color: var(--ds-hover);
-  color: var(--ds-text);
-}
-.window-buttons svg {
-  width: 10px;
-  height: 10px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.2;
-}
-.window-buttons .close:hover {
-  background: var(--ds-danger);
-  color: var(--ds-on-accent);
-}
-/* Windows: full-height buttons to the corner, as the system's own. */
-:root[data-os="windows"] .window-buttons {
-  align-self: stretch;
-  gap: 0;
-}
-:root[data-os="windows"] .window-buttons button {
-  width: 46px;
-  height: 100%;
-  border-radius: 0;
-}
-/* A window that draws its own frame needs its own edge while it is not maximized, and shows the
-   resize direction there (windowBar.ts). */
-:root[data-frame="own"]:not([data-maximized]) body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  border: 1px solid var(--ds-line-strong);
-  pointer-events: none;
-}
-/* While the pointer is in that edge band: a transparent layer over every other layer, taking the
-   presses and carrying the resize direction's cursor (windowBar.ts). */
-.window-edge {
-  position: fixed;
-  inset: 0;
-  z-index: 1001;
 }
 
 /* ---- toolbar: two rows of capsules, each row wrapping by capsule. The upper row holds the icon
@@ -561,6 +403,86 @@ body {
 #sub,
 #main > canvas.quad {
   box-shadow: var(--ws-board-shadow);
+}
+
+/* What 引擎正在加载中 / 引擎未成功加载 have no room for (engine/loading.ts). In the left column it
+   is one more section of the card, directly above the status lines: the card's own opaque
+   ground (it covers the pane above), a hairline over it like the card's other seams, the panes'
+   14 px inset, and the status lines' Label rows in --ds-text-3. In 双引擎模式 it stands over the
+   left board above the main engine's strip, in that strip's ground and corner. Its bottom edge is
+   the given y. */
+#engineLoading {
+  z-index: 2;
+  box-sizing: border-box;
+  padding: 7px 14px 6px;
+  border-top: 1px solid var(--ws-panel-line);
+  background-color: var(--ws-panel-solid);
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+  transform: translateY(-100%);
+}
+#engineLoading[data-place="board"] {
+  padding: 6px 10px 7px;
+  border-top: 0;
+  border-radius: var(--ds-radius-s);
+}
+#engineLoading:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.engine-loading-title {
+  color: var(--ds-text);
+  font-size: var(--ds-size);
+  font-weight: 600;
+}
+.engine-loading-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.engine-loading-elapsed {
+  color: var(--ds-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#engineLoading .ds-link {
+  flex: none;
+  font-size: inherit;
+  text-align: start;
+}
+.engine-loading-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+.engine-loading-tuning {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: var(--ds-radius-s);
+  background-color: var(--ds-warning-soft);
+  color: var(--ds-warning-text);
+}
+.engine-loading-reason {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-2);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  user-select: text;
+}
+#engineLoading .modal-close {
+  align-self: start;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: -1px -6px 0 0;
 }
 
 /* Comment and problem-move pane: a section of its card, on the card's own comment layer

@@ -40,9 +40,10 @@ pub struct Game {
     pub start_seconds: i64,
     pub black_uid: String,
     pub white_uid: String,
-    /// The first non-empty of the nickname, English name and name; `None` shows 未知昵称.
-    pub black_name: Option<String>,
-    pub white_name: Option<String>,
+    /// The non-empty of the nickname, English name and name, in that order: the first is shown
+    /// (none shows 未知昵称), and a search by any of them finds the player on its side.
+    pub black_names: Vec<String>,
+    pub white_names: Vec<String>,
     /// Tencent rank codes (`blackdan`, `whitedan`); 0 shows no rank.
     pub black_rank: i64,
     pub white_rank: i64,
@@ -173,10 +174,11 @@ fn game(o: &Map<String, Value>) -> Option<Game> {
             String::new()
         }
     };
-    let name = |keys: [&str; 3]| {
+    let names = |keys: [&str; 3]| {
         keys.iter()
             .map(|k| opt_string(o, k).trim().to_string())
-            .find(|s| !s.is_empty())
+            .filter(|s| !s.is_empty())
+            .collect()
     };
     Some(Game {
         chessid,
@@ -184,8 +186,8 @@ fn game(o: &Map<String, Value>) -> Option<Game> {
         start_seconds: opt_int(o, "gamestarttime", 0).max(0),
         black_uid: uid("blackuid"),
         white_uid: uid("whiteuid"),
-        black_name: name(["blacknick", "blackenname", "blackname"]),
-        white_name: name(["whitenick", "whiteenname", "whitename"]),
+        black_names: names(["blacknick", "blackenname", "blackname"]),
+        white_names: names(["whitenick", "whiteenname", "whitename"]),
         black_rank: opt_int(o, "blackdan", 0),
         white_rank: opt_int(o, "whitedan", 0),
         moves: opt_int(o, "movenum", 0),

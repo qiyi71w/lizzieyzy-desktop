@@ -9,7 +9,7 @@ import type { IconName } from "./design/icons";
 import { confirm, message } from "./dialogs";
 import { openDiagnostics } from "./diagnostics";
 import { openJavaImport } from "./javaImport";
-import { product, t } from "./i18n";
+import { product, productIn, t, tIn } from "./i18n";
 import { consoleVisible, toggleConsole } from "./engine/console";
 import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
@@ -54,12 +54,14 @@ export interface CommandEntry {
   locate?: () => Promise<Reason | null>;
 }
 
-/** Settings > 语言 (Menu.java:7025-7034): saved now, applied after a restart. */
+/** Settings > 语言 (Menu.java:7025-7034): saved now, applied after a restart. The restart prompt
+ *  is in the language the next start uses (Java loads that language's bundle for it). */
 function language(lang: Language): CommandEntry {
   return {
     run: async () => {
+      const next = lang === "System" ? state.view?.settings.system_language ?? lang : lang;
       const r = await run({ type: "SetLanguage", language: lang });
-      if (r) message("LizzieYzy Tauri", t("Lizzie.hint.restart"));
+      if (r) message("LizzieYzy Tauri", tIn(next, "Lizzie.hint.restart"), "info", productIn(next, "close"));
     },
     checked: () => state.view?.settings.language === lang,
   };

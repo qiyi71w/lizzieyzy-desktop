@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { OgsKifuRow, OgsKifuView } from "../src/contract/generated.ts";
 import { RelayedRows } from "../src/ogskifu/model.ts";
 
-const row = (id: number): OgsKifuRow => ({ id, ended: "2026-01-01T12:00:00Z", black: "黒", white: `w${id}`, result: "B+R", size: "19×19" });
+const row = (id: number): OgsKifuRow => ({ id, ended: "2026-01-01T12:00:00Z", black: "黒", white: `w${id}`, result: "B+R", size: "19×19", won: null });
 
 const view = (rows: OgsKifuRow[] | null, shown = 1): OgsKifuView => ({
   after_get: "Minimize",

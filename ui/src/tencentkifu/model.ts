@@ -1,10 +1,9 @@
-// The relay between the main window and the 腾讯棋谱 window (label `tencent-kifu`,
-// tencentkifu.html). The main window owns the only workbench subscription and sends the window
-// its part of every view; the window sends its commands itself (dispatch) and reports what it
-// shows.
+// The relay between the main window and the 腾讯棋谱 tab of the 在线棋谱 window (online.html). The
+// main window owns the only workbench subscription and sends the tab its part of every view; the
+// tab sends its commands itself (dispatch) and reports what it shows.
 import type { Language, TencentKifuView } from "../contract/generated";
+import type { PlayerResultMark } from "../foxkifu/model";
 
-export const TENCENT_KIFU_LABEL = "tencent-kifu";
 /** main → window: TencentKifuPayload. */
 export const TENCENT_KIFU_DATA_EVENT = "tencent-kifu-data";
 /** window → main: TencentKifuInput. */
@@ -26,8 +25,9 @@ export interface TencentKifuReport {
   currentUser: string;
   recent: string[];
   header: string[];
-  /** Shown rows, cell texts in column order (the 打开 column omitted), with their colour. */
-  rows: { cells: string[]; won: boolean; chessid: string }[];
+  /** Shown rows, cell texts in column order (the 胜负 and 打开 columns omitted), with their
+   *  colour and the 胜负 cell's mark (null when empty). */
+  rows: { cells: string[]; won: boolean; chessid: string; mark: PlayerResultMark | null }[];
   page: string;
   overlay: string | null;
   tableEnabled: boolean;
