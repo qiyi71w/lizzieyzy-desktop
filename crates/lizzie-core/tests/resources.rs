@@ -372,7 +372,11 @@ fn machine_probe_is_bounded_and_platform_paths_are_testable() {
     let f = detect_machine(&p, "macos", "x86_64");
     assert_eq!(f.platform(), Some("macos-arm64"));
     assert_eq!(f.logical_cpus, Some(12));
-    assert_eq!(f.apple.unwrap().build.as_deref(), Some("24G90"));
+    let apple = f.apple.unwrap();
+    assert_eq!(apple.build.as_deref(), Some("24G90"));
+    // Apple silicon (here under Rosetta): its chip is the GPU the 显卡 row shows.
+    assert_eq!(apple.chip.as_deref(), Some("Apple M2 Max"));
+    assert!(f.gpu_names.is_empty());
 }
 #[test]
 fn non_nvidia_gpus_are_named_for_display_without_changing_the_recommendation() {
@@ -397,7 +401,7 @@ fn non_nvidia_gpus_are_named_for_display_without_changing_the_recommendation() {
     assert_eq!(recommended(&recommend(&f, &c)), Some("windows-opencl"));
     assert_eq!(recommended(&recommend(&windows(false), &c)), Some("windows-cpu-avx2"));
 
-    // Linux: DRM cards named from pci.ids, the vendor alone for a device it does not list yet.
+    // Linux: DRM cards named from pci.ids; a device the database does not list yet as lspci shows it.
     let mut p = FixtureProbe::default();
     p.dirs.insert(
         "/sys/class/drm".into(),
@@ -418,24 +422,31 @@ fn non_nvidia_gpus_are_named_for_display_without_changing_the_recommendation() {
         success("libssl.so.3 (libc6,x86-64) => /lib/libssl.so.3\nlibcrypto.so.3 (libc6,x86-64) => /lib/libcrypto.so.3"),
     );
     let f = detect_machine(&p, "linux", "x86_64");
-    assert_eq!(f.gpu_names, ["VMware SVGA II Adapter", "Advanced Micro Devices, Inc. [AMD/ATI]"]);
+    assert_eq!(f.gpu_names, ["VMware SVGA II Adapter", "Advanced Micro Devices, Inc. [AMD/ATI] Device 7fff"]);
     assert_eq!(recommended(&recommend(&f, &c)), Some("linux-cpu-avx2"));
-    // An OpenCL loader and ICD (an AMD or Intel driver's) make it the OpenCL package.
+    // OpenCL needs both the loader and an ICD (an AMD or Intel driver's); either alone stays CPU.
+    p.dirs.insert("/etc/OpenCL/vendors".into(), vec!["/etc/OpenCL/vendors/amdocl64.icd".into()]);
+    assert_eq!(recommended(&recommend(&detect_machine(&p, "linux", "x86_64"), &c)), Some("linux-cpu-avx2"));
     p.outputs.insert(
         "/sbin/ldconfig -p".into(),
         success("libssl.so.3 (libc6,x86-64) => /lib/libssl.so.3\nlibcrypto.so.3 (libc6,x86-64) => /lib/libcrypto.so.3\nlibOpenCL.so.1 (libc6,x86-64) => /lib/libOpenCL.so.1"),
     );
-    p.dirs.insert("/etc/OpenCL/vendors".into(), vec!["/etc/OpenCL/vendors/amdocl64.icd".into()]);
     assert_eq!(recommended(&recommend(&detect_machine(&p, "linux", "x86_64"), &c)), Some("linux-opencl"));
+    p.dirs.remove(Path::new("/etc/OpenCL/vendors"));
+    assert_eq!(recommended(&recommend(&detect_machine(&p, "linux", "x86_64"), &c)), Some("linux-cpu-avx2"));
     // A found NVIDIA GPU keeps its own row: the same cards are not looked up.
     p.outputs.insert("nvidia-smi --query-gpu=name,compute_cap,driver_version,memory.total --format=csv,noheader,nounits".into(), success("RTX 4070, 8.9, 580.88, 12282"));
     assert!(detect_machine(&p, "linux", "x86_64").gpu_names.is_empty());
 
-    // Intel Mac: system_profiler's adapters; the recommendation stays the Intel Metal package.
+    // Intel Mac: system_profiler's adapters; the CPU is not shown as the GPU; the recommendation
+    // stays the Intel Metal package.
     let mut p = FixtureProbe::default();
     for (key, value) in [("machdep.cpu.brand_string", "Intel(R) Core(TM) i7-8559U"), ("hw.machine", "x86_64"), ("sysctl.proc_translated", "0")] {
         p.outputs.insert(format!("/usr/sbin/sysctl -n {key}"), success(value));
     }
+    let f = detect_machine(&p, "macos", "x86_64");
+    assert!(f.gpu_names.is_empty() && f.apple.as_ref().unwrap().chip.is_none(), "{f:?}");
+    assert_eq!(f.cpu_name.as_deref(), Some("Intel(R) Core(TM) i7-8559U"));
     p.outputs.insert(
         "/usr/sbin/system_profiler SPDisplaysDataType -json".into(),
         success(r#"{"SPDisplaysDataType":[{"_name":"kHW_IntelIrisPlusGraphics655Item","sppci_model":"Intel Iris Plus Graphics 655"}]}"#),

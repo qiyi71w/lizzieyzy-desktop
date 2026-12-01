@@ -53,6 +53,7 @@ pub struct NvidiaGpu {
 #[serde(rename_all = "camelCase")]
 pub struct AppleFacts {
     pub model: Option<String>,
+    /// The Apple silicon chip, which is the GPU too; None on an Intel Mac (its CPU is `cpu_name`).
     pub chip: Option<String>,
     pub build: Option<String>,
 }
@@ -520,9 +521,10 @@ pub fn detect_machine(probe: &dyn Probe, os: &str, arch: &str) -> MachineFacts {
         if let Some(machine) = sysctl(probe, "hw.machine") {
             facts.arch = machine;
         }
+        let apple_silicon = facts.platform() == Some("macos-arm64");
         facts.apple = Some(AppleFacts {
             model,
-            chip,
+            chip: chip.filter(|_| apple_silicon),
             build: run_value(probe, "/usr/bin/sw_vers", &["-buildVersion"], 3),
         });
     } else if os == "linux" {
@@ -648,7 +650,8 @@ fn linux_gpu_names(probe: &dyn Probe) -> Vec<String> {
         .filter_map(|(vendor, device)| pci_name(&database, vendor, device))
         .collect()
 }
-/// `Vendor Device` from pci.ids; the vendor alone when the database predates the device.
+/// `Vendor Device` from pci.ids; `Vendor Device 7fff` (as `lspci` shows it) when the database
+/// predates the device.
 fn pci_name(database: &str, vendor: u16, device: u16) -> Option<String> {
     fn entry(line: &str) -> Option<(u16, &str)> {
         let (id, name) = line.split_once("  ")?;
@@ -669,7 +672,7 @@ fn pci_name(database: &str, vendor: u16, device: u16) -> Option<String> {
             None => break,
         }
     }
-    Some(vendor_name.to_string())
+    Some(format!("{vendor_name} Device {device:04x}"))
 }
 /// `system_profiler`'s display adapters, for Intel Macs.
 fn mac_gpu_names(probe: &dyn Probe) -> Vec<String> {

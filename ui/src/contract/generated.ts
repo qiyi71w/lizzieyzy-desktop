@@ -4234,7 +4234,11 @@ export type ComputeCapability = { major: number, minor: number, inferred: boolea
 
 export type NvidiaGpu = { name: string, compute: ComputeCapability | null, driver: string | null, memoryMib: number | null, };
 
-export type AppleFacts = { model: string | null, chip: string | null, build: string | null, };
+export type AppleFacts = { model: string | null, 
+/**
+ * The Apple silicon chip, which is the GPU too; None on an Intel Mac (its CPU is `cpu_name`).
+ */
+chip: string | null, build: string | null, };
 
 export type MachineFacts = { os: string, arch: string, rosetta: boolean | null, logicalCpus: number | null, totalMemoryBytes: number | null, cpuName: string | null, cpuAvx2Fma: boolean | null, fuse: boolean | null, libraryVersions: { [key in string]: string }, nvidiaGpus: Array<NvidiaGpu>, nvidiaStatus: NvidiaQueryStatus, cudaCompatibility: CudaCompatibility, apple: AppleFacts | null, 
 /**
