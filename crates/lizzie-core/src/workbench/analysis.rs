@@ -574,6 +574,15 @@ impl Workbench {
         }
     }
 
+    /// [`Self::start_engines`] at the program's start and after an import, except while the
+    /// first-use guide is in progress (its own import, a start after a language restart or a quit
+    /// midway): no engine starts then, and the guide's end starts them ([`Self::set_onboarding`]).
+    pub fn start_engines_outside_guide(&mut self) {
+        if !matches!(self.config.onboarding, crate::settings::Onboarding::InProgress { .. }) {
+            self.start_engines();
+        }
+    }
+
     /// Exit: every engine is ended (quit, then killed after the grace period) and the batch with
     /// them, so a read still in flight starts nothing. The platform adapter waits for the
     /// processes outside the workbench lock.

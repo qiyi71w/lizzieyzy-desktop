@@ -1116,12 +1116,18 @@ impl Workbench {
     }
 
     /// The guide's (初始化设置) progress: the step it is at, or that it was finished, skipped or
-    /// closed. Saved at once, so a start after an exit midway goes on from that step.
+    /// closed. Saved at once, so a start after an exit midway goes on from that step. The guide's
+    /// end starts the engines its progress kept from starting ([`Self::start_engines_outside_guide`]),
+    /// unless one runs already (one the guide's 引擎 started on the user's choice).
     pub fn set_onboarding(&mut self, onboarding: settings::Onboarding) -> Result<bool, ApiError> {
         if self.config.onboarding == onboarding {
             return Ok(false);
         }
+        let ends = matches!(self.config.onboarding, settings::Onboarding::InProgress { .. }) && onboarding == settings::Onboarding::Completed;
         self.commit_config(|c| c.onboarding = onboarding)?;
+        if ends && self.engines.running_profiles().next().is_none() {
+            self.start_engines();
+        }
         Ok(true)
     }
 

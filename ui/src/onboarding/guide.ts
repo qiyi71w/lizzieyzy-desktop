@@ -58,7 +58,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   let importChoice: boolean | null = saved.state === "InProgress" ? saved.import : null;
   let importedNow = !reopen && importChoice === true && STEP_ORDER.indexOf(first) > STEP_ORDER.indexOf("Import");
   /** The targets this guide's import took over; null when its report is not known (imported
-   *  before a restart, or not at all). */
+   *  before a restart, or not at all): then nothing is marked 已导入. */
   let importedTargets: Set<ImportTarget> | null = null;
   const title = t("Menu.initSettings");
   const overlay = el("div", "modal ob-modal");
@@ -103,7 +103,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       drawNav();
     },
     imported: () => importedNow,
-    importedTo: (target) => importedNow && (!importedTargets || importedTargets.has(target)),
+    importedTo: (target) => importedTargets?.has(target) ?? false,
     markImported(report) {
       importedNow = true;
       importedTargets = new Set(report.items.flatMap((i) => i.status === "Imported" && i.target ? [i.target] : []));
@@ -207,7 +207,9 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     drawTask();
     back.hidden = ids.indexOf(current) <= 0;
     const main = page(current).primary();
-    primary.textContent = main.label;
+    // Written only when it changed: drawn on every view, setting the same text would replace the
+    // button's text node, and WebKit drops a click whose press landed on a node gone by its release.
+    if (primary.textContent !== main.label) primary.textContent = main.label;
     primary.disabled = busy || !main.enabled;
     place(end, [...(back.hidden ? [] : [back]), primary]);
     regainFocus();
@@ -341,7 +343,15 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       const at = e.target as HTMLElement;
       if (at instanceof HTMLButtonElement || at instanceof HTMLTextAreaElement || at.tagName === "SUMMARY") return;
       e.preventDefault();
-      if (!e.repeat && !primary.disabled) primary.click();
+      if (e.repeat || primary.disabled) return;
+      // A field that takes its value on `change` (a path, the shadow size) gets it first, as it
+      // would on leaving the field: the browser fires `change` on blur, which the prevented Enter
+      // and the page change after it never do. The focus stays on the field.
+      if (at instanceof HTMLInputElement) {
+        at.blur();
+        at.focus({ preventScroll: true });
+      }
+      primary.click();
       return;
     }
     if (e.key === "Tab") {

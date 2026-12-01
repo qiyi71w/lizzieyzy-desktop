@@ -83,14 +83,16 @@ export function rulesStep(ctx: GuideContext): Step {
     const engine = view.settings.engine;
     const untouched = !engine.auto_load_kata_rules && engine.kata_rules.trim() === "";
     // Only an import that brought KataGo's startup rules keeps them from the language's choice.
-    // An import of an earlier run (the guide went on after a restart) is not known: its rules stay.
-    const rulesImported = ctx.imported() && (view.java_import.rules_imported ?? true);
+    // An import of an earlier run (the guide went on after a restart) is not known: its rules stay,
+    // not marked 已导入.
+    const known = ctx.imported() ? view.java_import.rules_imported : false;
+    const rulesImported = known ?? true;
     const language = view.settings.language === "System" ? view.settings.system_language : view.settings.language;
     const chosen = !ctx.reopen && untouched && !rulesImported ? preselected(language) : saved;
     // Rules no rule set is (set in the 规则面板's 逐项设置) stay as they are when kept.
     if (chosen === CUSTOM) option(CUSTOM, product("obRulesCustom"));
     for (const radio of radios) radio.checked = radio.value === chosen;
-    if (rulesImported && chosen === saved) {
+    if (known === true && chosen === saved) {
       const mine = radios.find((r) => r.checked)?.closest("label");
       mine?.append(tagged(el("span", "ob-tag-end", product("obImported")), "neutral"));
     }

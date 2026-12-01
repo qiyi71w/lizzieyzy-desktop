@@ -191,6 +191,13 @@ function graphTheme() {
 
 const DOT_RADIUS = 3;
 const ANCHOR_HALF = 2;
+/** The colours `paintGraph` draws the winrate and score curves in now (the theme's, else the
+ *  stage palette's), for a legend drawn outside the graph. */
+export function graphLineColors(): { winrate: string; score: string } {
+  const theme = graphTheme();
+  return { winrate: theme.line, score: theme.score };
+}
+
 const MARKER_RADIUS = 4;
 /** Clearance between the plot's edges and the scale labels and legend inside it, and between the
  *  readout and the move numbers beside it. */

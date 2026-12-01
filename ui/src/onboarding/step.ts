@@ -14,8 +14,8 @@ export interface GuideContext {
   /** The LizzieYzy Next settings were imported in this guide (or before the restart it went on
    *  from): the pages after 导入设置 show and mark the imported values. */
   imported(): boolean;
-  /** Whether the import took over a setting of `target`: as its report says, or (the report gone
-   *  with a restart since) whenever the settings were imported. */
+  /** Whether this guide's import took over a setting of `target`, as its report says; false when
+   *  the report is not known (the import was before a restart the guide went on from). */
   importedTo(target: ImportTarget): boolean;
   /** 导入设置 imported (`report`): the pages after it are built again from the imported settings. */
   markImported(report: ImportReportView): void;

@@ -129,8 +129,9 @@ export function engineStep(ctx: GuideContext): Step {
     const focused = element.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
     element.replaceChildren();
     // Engines set up before the guide's choice took effect are listed; a chain started here keeps
-    // its choices on the page until it is done.
-    listing = engines.length > 0 && (!chain || chain.phase === "done") && !pending && !importedPackage && chosen === null;
+    // its choices on the page while it runs (once it is done or stopped, engines added meanwhile
+    // in 引擎设置 are listed).
+    listing = engines.length > 0 && (!chain || chain.phase === "done" || chain.phase === "failed") && !pending && !importedPackage && chosen === null;
     if (listing) {
       pageHead(element, product("obEngineTitle"), product(ctx.imported() ? "obEngineImported" : "obEngineCount", engines.length));
       engineList(element, ctx, view, settingsClosed);

@@ -2459,7 +2459,7 @@ pub fn run() {
             app.manage(ogs_kifu::Adapter::default());
             app.manage(online_kifu::Adapter::default());
             run_refresher(app.handle().clone(), shared.clone());
-            shared.workbench.lock().unwrap().start_engines();
+            shared.workbench.lock().unwrap().start_engines_outside_guide();
             update::setup(app.handle(), &shared);
             publish(app.handle(), &shared);
             resources::startup(app.handle().clone(), shared.clone());

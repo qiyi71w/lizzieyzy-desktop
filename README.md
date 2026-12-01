@@ -1052,7 +1052,8 @@ importing the matching LizzieYzy Next settings.
   live preview; Black's and White's own pictures each on its own row, 其他图片… showing them while
   chosen, as 设置 > 主题),
   胜率图 (the 胜率图设置 items and the 胜率(目数) perspective, with a sample graph and its legend;
-  已导入 marks the rows the import took over), 分析习惯 (the rows of Java's quick settings form
+  已导入 marks the rows the import took over — after a restart midway what it took over is no
+  longer known, so nothing is marked), 分析习惯 (the rows of Java's quick settings form
   other than the language) and 完成 (what each step left set and where to change it later; a
   stored time limit of 0 reads as 9999 minutes). Each other page saves with its main button,
   which Enter in a field also presses; 上一步 keeps the values entered. 引擎 goes on only once
@@ -1063,12 +1064,17 @@ importing the matching LizzieYzy Next settings.
   does not stop it): the weight, then the package, whose check as it is installed already has the
   weight for the CUDA probe a driver may need (a package not checked with it is checked again with
   the weight); the engine is then added, made the default and started, without 确认引擎配置. A
-  failure is shown on 完成 and in 引擎设置 and is not retried. 跳过引导, the close box and Escape ask
-  first and end the guide; what was saved stays. 规则 applies the rules as the 规则面板's 确定 when a
-  KataGo is ready and goes on once KataGo reads them back; a refusal, no answer within 10 seconds
-  or a replaced engine keeps the page with the reason, and 下一步 tries again. Without a ready
-  KataGo it saves them for the next start. Tab and Shift+Tab stay in the guide; the focus starts on
-  the page's first control.
+  failure is shown on 完成 and in 引擎设置 and is not retried; engines added in 引擎设置 after it
+  are listed on 引擎 with their state. While the guide is in progress no engine starts by itself:
+  not after its import (引擎 shows the imported engines as not checked) nor when the program starts
+  midway (a language restart, a quit); only the user's own choices on 引擎 start one (the finished
+  download, 确认引擎配置 with 立即切换). Finishing, skipping or closing the guide then starts the
+  startup engine once, as a program start does, unless one runs already. 跳过引导, the close box
+  and Escape ask first and end the guide; what was saved stays. 规则 applies the rules as the
+  规则面板's 确定 when a KataGo is ready and goes on once KataGo reads them back; a refusal, no
+  answer within 10 seconds or a replaced engine keeps the page with the reason, and 下一步 tries
+  again. Without a ready KataGo it saves them, and the engine takes them as it starts. Tab and
+  Shift+Tab stay in the guide; the focus starts on the page's first control.
 - 设置 > 初始化设置 opens the guide again from 引擎, every step free and showing the current
   settings, with the language at the top of 界面主题 (a language change there reopens the guide at
   界面主题 once after the restart, leaving it finished); 关闭 ends it at once. 分析习惯 keeps Java's

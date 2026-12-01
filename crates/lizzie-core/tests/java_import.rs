@@ -416,7 +416,10 @@ fn imports_basic_settings_and_reports_every_other_java_setting() {
     // The Java folder is exactly as it was.
     assert_eq!(snapshot(&java), before);
 
-    // The imported engine starts at once and after a restart, from the Java engine's files.
+    // This new profile's first-use guide is in progress: its import starts no engine. The guide's
+    // end starts the imported engine, and so does a restart, from the Java engine's files.
+    assert!(recorder.0.lock().unwrap().is_empty(), "nothing starts while the guide is in progress");
+    wb.set_onboarding(Onboarding::Completed).unwrap();
     let launched = recorder.0.lock().unwrap().clone();
     assert_eq!(
         launched.last().unwrap().program,
@@ -1384,6 +1387,63 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     // 开始使用, 跳过 or the close box end it: the next start opens no guide.
     assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
     assert_eq!(workbench(&product, Recorder::default()).view(false).settings.onboarding, Onboarding::Completed);
+}
+
+/// While the first-use guide is in progress no engine starts: not after its import, not at a
+/// program start (a language restart, a quit midway); its end (开始使用, 跳过, the close box)
+/// starts the startup engine once.
+#[test]
+fn the_guides_import_starts_no_engine_and_its_end_starts_the_startup_engine_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) }).unwrap();
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    assert!(!wb.config().engine.engines.is_empty(), "the engines came over");
+    assert!(recorder.0.lock().unwrap().is_empty(), "the guide's import starts no engine");
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Rules, import: Some(true) }).unwrap();
+    drop(wb);
+
+    // Started again midway: still none.
+    let mut wb = workbench(&product, recorder.clone());
+    wb.start_engines_outside_guide();
+    assert!(recorder.0.lock().unwrap().is_empty(), "a start with the guide in progress starts no engine");
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Done, import: Some(true) }).unwrap();
+    assert!(recorder.0.lock().unwrap().is_empty(), "moving on in the guide starts none");
+
+    // 开始使用: the startup engine (Java's last engine) starts, once.
+    assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
+    assert!(!wb.set_onboarding(Onboarding::Completed).unwrap());
+    let launched = recorder.0.lock().unwrap().clone();
+    assert_eq!(launched.len(), 1, "{launched:?}");
+    assert_eq!(launched[0].program, java.join("engines/fake-katago").to_string_lossy());
+
+    // With the guide finished, a program start starts it again as before.
+    drop(wb);
+    let mut wb = workbench(&product, recorder.clone());
+    wb.start_engines_outside_guide();
+    assert_eq!(recorder.0.lock().unwrap().len(), 2);
+}
+
+/// 帮助 > 从 LizzieYzy Next 导入设置 (the guide finished) starts the imported startup engine at
+/// once, as before the guide.
+#[test]
+fn an_import_with_the_guide_finished_starts_the_startup_engine() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    assert!(recorder.0.lock().unwrap().is_empty(), "no engines yet");
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let launched = recorder.0.lock().unwrap().clone();
+    assert_eq!(launched.len(), 1, "{launched:?}");
+    assert_eq!(launched[0].program, java.join("engines/fake-katago").to_string_lossy());
 }
 
 /// The guide's 规则 keeps imported startup rules from its language's choice only when the import

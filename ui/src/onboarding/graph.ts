@@ -5,7 +5,7 @@ import { run, state } from "../app";
 import type { DisplaySettings, HistoryPoint, ImportTarget, TreeNodeView } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { groupTitle, row, segmented, switchRow } from "../engine/controls";
-import { paintGraph } from "../analysis/graph";
+import { graphLineColors, paintGraph } from "../analysis/graph";
 import { product, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { el, fieldReason, focusRefused, importedTag, pageHead, type GuideContext, type Step } from "./step";
@@ -51,14 +51,16 @@ export function graphStep(ctx: GuideContext): Step {
   // The curves' names above the sample (the sample draws none of its own), as the shown lines are.
   const legend = el("div", "ob-graph-legend");
   legend.dataset.key = "guide.graph.legend";
-  const legendItem = (name: string, line: string) => {
+  // Each swatch takes its curve's colour as the sample paints it (graphLineColors).
+  const legendItem = (name: string) => {
     const item = el("span", "", name);
-    item.prepend(el("i", `ob-graph-swatch ${line}`));
+    const swatch = el("i", "ob-graph-swatch");
+    item.prepend(swatch);
     legend.append(item);
-    return item;
+    return { item, swatch };
   };
-  const winrateName = legendItem(t("WinrateGraph.legendWinrate"), "winrate");
-  const scoreName = legendItem(t("WinrateGraph.legendScoreLead"), "score");
+  const winrateName = legendItem(t("WinrateGraph.legendWinrate"));
+  const scoreName = legendItem(t("WinrateGraph.legendScoreLead"));
   const canvas = el("canvas");
   canvas.dataset.key = "guide.graph.sample";
   canvas.setAttribute("role", "img");
@@ -126,8 +128,11 @@ export function graphStep(ctx: GuideContext): Step {
     const g = canvas.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     paintGraph(g, { x: 0, y: 0, w, h }, { ...game, current: CURRENT, display, hover: null, suppressed: false, engineGame: null, panelShown: false, legend: false });
-    winrateName.hidden = !display.winrateLine;
-    scoreName.hidden = !display.scoreLeadLine;
+    const colors = graphLineColors();
+    winrateName.swatch.style.background = colors.winrate;
+    scoreName.swatch.style.background = colors.score;
+    winrateName.item.hidden = !display.winrateLine;
+    scoreName.item.hidden = !display.scoreLeadLine;
   };
   element.addEventListener("input", paint);
   element.addEventListener("change", paint);

@@ -274,16 +274,13 @@
 .ob-graph-legend > span[hidden] {
   display: none;
 }
+/* Its colour is set from the curve's as the sample paints it (graph.ts). */
 .ob-graph-swatch {
   display: inline-block;
   width: 14px;
   height: 2px;
   margin-right: 6px;
   vertical-align: middle;
-  background: var(--ws-winrate-line);
-}
-.ob-graph-swatch.score {
-  background: var(--ws-score-line);
 }
 
 /* 完成: a name, then what it is and where to change it. */

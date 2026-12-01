@@ -147,7 +147,9 @@ On first start the app opens its setup guide (*Settings > Initialization setting
 Its first page asks where the settings come from: choosing LizzieYzy Next (the Java program) imports
 them from its settings folder in the next step; *Help > Import settings from LizzieYzy Next…* runs
 the same import later. The guide then sets up an engine (it can download the recommended engine
-and weight in the background), the rules, the look, the win-rate graph and analysis habits. The preview lists every Java setting and
+and weight in the background), the rules, the look, the win-rate graph and analysis habits. No
+engine starts by itself while the guide is in progress (imported engines included); finishing,
+skipping or closing it starts the startup engine, and the Help import starts it at once. The preview lists every Java setting and
 what happens to it: imported, not compatible (for example Java window positions), not imported
 (with the reason: no longer used by LizzieYzy Next, LizzieYzy Next's own bookkeeping, or not yet
 available here), and which current settings it would replace. Making the preview reads the Java
