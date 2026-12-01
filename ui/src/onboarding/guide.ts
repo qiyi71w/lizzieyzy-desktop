@@ -131,7 +131,7 @@ export function openGuide(reopen: boolean): void {
         const b = el("button");
         b.type = "button";
         b.dataset.key = `guide.step.${id}`;
-        b.append(el("span", "ob-nav-name", product(PAGES[id].title)));
+        b.append(wordWrapped(product(PAGES[id].title)));
         const passed = !reopen && k < reached && id !== current;
         if (passed) {
           const tick = icon("check");
@@ -352,28 +352,42 @@ function widerThan(area: HTMLElement): string[] {
     .map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")} ${Math.round(node.getBoundingClientRect().right - right)}px: ${(node.textContent ?? "").slice(0, 40)}`);
 }
 
-/** The step names that wrap anywhere but at a space (or, in Thai, which has none, between words):
- *  each line's first character, by grapheme, must start a word. */
+/** A step's name whose lines may break only between its words: one text node a word, a `<wbr>`
+ *  between them, and (onboarding.css) no break between two CJK characters of a word. Chinese and
+ *  Japanese have no spaces, so without this a narrow step list breaks 設定のインポート or 棋盘与棋子
+ *  inside a word. */
+function wordWrapped(name: string): HTMLElement {
+  const span = el("span", "ob-nav-name");
+  const words = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: "word" });
+  for (const { segment, index } of words.segment(name)) {
+    if (index > 0) span.append(document.createElement("wbr"));
+    span.append(segment);
+  }
+  return span;
+}
+
+/** The step names broken inside a word: a line that starts other than at the start of one of the
+ *  name's words (`wordWrapped`), which happens only when a word alone is wider than the list. */
 function brokenNames(nav: HTMLElement): string[] {
   const broken: string[] = [];
-  const graphemes = new Intl.Segmenter("th", { granularity: "grapheme" });
-  const words = new Intl.Segmenter("th", { granularity: "word" });
+  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const range = document.createRange();
   for (const name of nav.querySelectorAll<HTMLElement>(".ob-nav-name")) {
-    const text = name.firstChild;
-    if (!(text instanceof Text) || name.getClientRects().length === 0) continue;
-    const starts = new Set([...words.segment(text.data)].map((s) => s.index));
-    const range = document.createRange();
+    if (name.getClientRects().length === 0) continue;
     let line: number | null = null;
-    for (const { index, segment } of graphemes.segment(text.data)) {
-      range.setStart(text, index);
-      range.setEnd(text, index + segment.length);
-      // A character at a line break may also report an empty box at the end of the line before.
-      const rect = [...range.getClientRects()].filter((r) => r.width > 0).at(-1);
-      if (!rect || /\s/.test(segment)) continue;
-      const middle = rect.top + rect.height / 2;
-      // A new line: the grapheme's middle below the line before it.
-      if (line !== null && middle > line + rect.height / 2 && !starts.has(index)) { broken.push(text.data); break; }
-      if (line === null || middle > line + rect.height / 2) line = middle;
+    names: for (const word of name.childNodes) {
+      if (!(word instanceof Text)) continue;
+      for (const { index, segment } of graphemes.segment(word.data)) {
+        range.setStart(word, index);
+        range.setEnd(word, index + segment.length);
+        // A character at a line break may also report an empty box at the end of the line before.
+        const rect = [...range.getClientRects()].filter((r) => r.width > 0).at(-1);
+        if (!rect || /\s/.test(segment)) continue;
+        const middle = rect.top + rect.height / 2;
+        const newLine = line !== null && middle > line + rect.height / 2;
+        if (newLine && index > 0) { broken.push(name.textContent ?? ""); break names; }
+        if (line === null || newLine) line = middle;
+      }
     }
   }
   return broken;

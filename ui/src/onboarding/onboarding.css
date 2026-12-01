@@ -24,8 +24,13 @@
   align-items: center;
   gap: 8px;
 }
+/* A name wraps only between its words (guide.ts `wordWrapped` puts a break chance between them);
+   a word alone wider than the list still breaks rather than leave it. */
 .ob-nav-name {
   flex: 1;
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .ob-window .setup-nav > button > .icon {
   flex: none;
