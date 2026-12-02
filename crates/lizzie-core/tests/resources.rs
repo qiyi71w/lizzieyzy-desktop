@@ -756,6 +756,12 @@ fn official_strongest_and_html_table_preserve_integrity_and_metadata() {
     let mut bad = json.clone();
     bad["model_file"] = "https://evil.example/model.bin.gz".into();
     assert!(parse_official_strongest(&bad.to_string()).is_err());
+    // A date written in other digits (Arabic-Indic, full-width) is no creation date.
+    for date in ["٢٠٢٦-٠٩-٢٥T00:00:00Z", "２０２６-０９-２５T00:00:00Z", "2026-9-25"] {
+        let mut bad = json.clone();
+        bad["created_at"] = date.into();
+        assert!(parse_official_strongest(&bad.to_string()).is_err(), "{date}");
+    }
     let mut bad = json;
     bad["model_file_sha256"] = "bad".into();
     assert!(parse_official_strongest(&bad.to_string()).is_err());
