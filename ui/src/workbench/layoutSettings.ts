@@ -590,7 +590,10 @@ function drawDiagram(host: HTMLElement, d: Dialog): void {
     b.type = "button";
     b.className = "layout-diagram-panel";
     b.dataset.name = `layout-diagram-${block.bar ? "WinrateBar" : block.owner}`;
-    b.textContent = name;
+    const label = document.createElement("span");
+    label.className = "layout-diagram-label";
+    label.textContent = name;
+    b.append(label);
     b.title = product("lsHide", ownerName(block.owner));
     b.setAttribute("aria-label", b.title);
     b.onclick = () => {

@@ -225,23 +225,35 @@
   border-radius: 2px;
   background: url("/assets/board.png") center / cover;
 }
-/* A panel's name stays on one line, cut short with an ellipsis when the block is small (its full
-   name is in the tooltip); never broken a character at a time. */
+/* A panel's name stays on one line, cut short with an ellipsis when the block is narrow (its full
+   name is in the tooltip), and left out of a block shorter than a line rather than cut in half. */
 .layout-diagram > button.layout-diagram-panel {
-  display: block;
+  container-type: size;
+  display: grid;
+  place-items: center;
   min-width: 0;
   height: auto;
   min-height: 0;
-  padding: 1px 3px;
+  padding: 0 3px;
   border: 1px solid var(--ds-line-strong);
   border-radius: var(--ds-radius-s);
   background: var(--ds-raised);
   color: var(--ds-text);
   font-size: var(--ds-size-s);
-  text-align: center;
-  white-space: nowrap;
+  overflow: hidden;
+}
+.layout-diagram-label {
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+@container (max-height: 1.2em) {
+  .layout-diagram-label {
+    display: none;
+  }
 }
 .layout-diagram > button.layout-diagram-panel:hover {
   background-image: linear-gradient(var(--ds-hover), var(--ds-hover));
