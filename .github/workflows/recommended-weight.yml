@@ -1,0 +1,65 @@
+name: Recommended weight update
+
+# Weekly (and on demand): when katagotraining's strongest network differs from the catalog's
+# recommended weight, verify it and open or update one pull request that changes only that
+# catalog entry (tools/recommended-weight). Nothing else is written; a failed check fails the run
+# with the reason in its summary and no pull request content.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: recommended-weight
+  cancel-in-progress: false
+
+env:
+  UPDATE_BRANCH: automation/recommended-weight
+  CATALOG: crates/lizzie-core/resources/catalog.json
+
+jobs:
+  update:
+    # The pull request targets the default branch, so only its workflow runs.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The update step handles downloaded data; it gets no credentials.
+          persist-credentials: false
+      - name: Check the strongest network
+        id: check
+        run: |
+          cargo run --locked -p recommended-weight -- \
+            --catalog "$CATALOG" \
+            --work-dir "$RUNNER_TEMP/recommended-weight" \
+            --body "$RUNNER_TEMP/recommended-weight-pr.md"
+      - name: Open or update the pull request
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          TITLE: ${{ steps.check.outputs.title }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/recommended-weight-pr.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$UPDATE_BRANCH"
+          git add -- "$CATALOG"
+          git commit --quiet --message "$TITLE"
+          gh auth setup-git --hostname github.com
+          git push --force origin "HEAD:refs/heads/$UPDATE_BRANCH"
+          number="$(gh pr list --head "$UPDATE_BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$TITLE" --body-file "$body"
+            echo "Updated pull request #$number." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh pr create --base "$BASE" --head "$UPDATE_BRANCH" --title "$TITLE" --body-file "$body"
+            echo "Opened a pull request from $UPDATE_BRANCH." >> "$GITHUB_STEP_SUMMARY"
+          fi

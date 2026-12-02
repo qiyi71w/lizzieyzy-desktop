@@ -984,10 +984,17 @@ fn current_setup_reads_java_option_spellings() {
 }
 
 const MODELS: &str = "https://media.katagotraining.org/uploaded/networks/models/kata1/";
-const LATEST: &str = "kata1-tf3-b11c768-s12502M-d6619M";
-const STRONGEST: &str = "kata1-tf3-b11c768-s12382M-d6533M";
-/// The catalog's 11B (`b11-flagship`), offered by a recommendation card.
-const CARD: &str = "kata1-tf3-b11c768-s12002M-d6304M";
+// The page's latest and strongest networks carry a `-fixture` suffix katagotraining never gives a
+// network, so neither is the catalog's recommended weight, whatever network the weekly update
+// makes that; the other rows are older networks.
+const LATEST: &str = "kata1-tf3-b11c768-s12502M-d6619M-fixture";
+const STRONGEST: &str = "kata1-tf3-b11c768-s12382M-d6533M-fixture";
+/// The catalog's recommended weight (`defaultModelId`, `b11-flagship`), offered by a
+/// recommendation card.
+fn card() -> String {
+    let catalog = r::Catalog::embedded().unwrap();
+    catalog.model(&catalog.default_model_id).unwrap().model_name().to_string()
+}
 /// A B11 network whose model header names only the architecture, as the feedback's weight.
 const FEEDBACK: &str = "kata1-tf3-b11c768-s11001M-d5973M";
 const B18: &str = "kata1-b18c384nbt-s9996604416-d4316597426";
@@ -1009,7 +1016,7 @@ impl Katago {
             <table class="table mt-3"><tr><th>Name</th></tr>{}{}{}{}{}{}<tr><td>kata1-random</td><td>2020-11-28</td><td>0.0</td><td></td></tr></table>"#,
             row(LATEST, "2026-11-19 05:39:56", "14635.9 &plusmn; 18.0 - (3,536 games)", "bin.gz"),
             row(STRONGEST, "2026-11-01 05:49:19", "14637.9 &plusmn; 16.2 - (4,277 games)", "bin.gz"),
-            row(CARD, "2026-09-25 00:00:00", "14597.5 &plusmn; 14.3 - (5,434 games)", "bin.gz"),
+            row(&card(), "2026-09-25 00:00:00", "14597.5 &plusmn; 14.3 - (5,434 games)", "bin.gz"),
             row(FEEDBACK, "2026-06-01 00:00:00", "14400.0 &plusmn; 15.0 - (5,000 games)", "bin.gz"),
             row(B18, "2024-05-01 00:00:00", "13600.0 &plusmn; 15.0 - (9,000 games)", "bin.gz"),
             row(B6, "2020-11-28 20:29:21", "482.2 &plusmn; 16.4 - (7,855 games)", "txt.gz"),
@@ -1142,10 +1149,10 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     assert!(!b18.in_use);
     assert_eq!(b18.path.as_deref(), Some(weights.join("my-b18.bin.gz").to_str().unwrap()));
     assert_eq!(row(&rows, LATEST).unwrap().presence, Default::default());
-    assert!(row(&rows, CARD).is_none(), "the card's weight is not a table row");
+    assert!(row(&rows, &card()).is_none(), "the card's weight is not a table row");
     assert_eq!(view.model_presence["b11-flagship"], Default::default());
     // An external copy of the card's 11B in use: the card's model is in use there.
-    let copy = d.path().join("copy").join(format!("{CARD}.bin.gz"));
+    let copy = d.path().join("copy").join(format!("{}.bin.gz", card()));
     weight_file(&copy, "b11c768h12nbt3tflrs-fson-silu");
     use_weight(&mut wb, &copy);
     let view = wb.resource_snapshot();
