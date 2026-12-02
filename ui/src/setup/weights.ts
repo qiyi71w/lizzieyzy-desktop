@@ -5,7 +5,7 @@ import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, officialWeightRows, openEngineSettings, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, weightOnlyTarget } from "./dialog";
+import { currentTarget, officialWeightRows, openEngineSettings, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setTaskSpot, setupStatus, starts, taskPlace, taskProgress, taskSpot, weightOnlyTarget } from "./dialog";
 import { action, actions, node, resourceText, section, size } from "./setupText";
 import { modelName, recommendationHint, recommendationTitle, WEIGHT_TEXT } from "./weightText";
 
@@ -146,8 +146,6 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
   let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last = "", lastOfficial: unknown = null;
   let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
-  /** The tab, and the row, a task of this page was started on: the way back to its 停止. */
-  const startedOn = new Map<number, { tab: "official" | "custom"; selected?: string }>();
   /** The weight whose model name was last asked for (as 总览 asks): the core reads weight headers
    *  off the UI thread on request, and another engine may have started since the window opened. */
   let headerAsked: string | null = null;
@@ -199,7 +197,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     const reload = action("setup.weight.reload", "", async () => {
       if (tab === "official") return resourceCommand({ type: "RefreshRemoteWeights" });
       const started = await resourceCommand({ type: "Inspect", refresh: true }, "setup.weight.reload");
-      if (started?.type === "Started") startedOn.set(started.task, { tab: "custom" });
+      if (started?.type === "Started") setTaskSpot(started.task, { tab: "custom" });
     }, tab !== "official" || r.remoteStatus !== "refreshing");
     // The official list loads beside a task; the custom tab's 刷新 is a check of this computer.
     if (tab === "custom") starts(reload);
@@ -261,7 +259,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       if (!chosen?.item) return;
       if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) {
         const started = await resourceCommand({ type: "Download", item: chosen.item }, "setup.weight.download");
-        if (started?.type === "Started") startedOn.set(started.task, { tab, selected: chosen.id });
+        if (started?.type === "Started") setTaskSpot(started.task, { tab, selected: chosen.id });
       }
     }, !!chosen?.item && !chosen.path));
     // The details follow the selected row: they stop only that row's download, and with no row
@@ -294,15 +292,13 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       const r = resourceView(), models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]);
       if (r && (resourceShape(r) !== last || officialWeightRows() !== lastOfficial) || models !== lastModels) { lastModels = models; render(); }
     },
-    // Coming back to the page while a task runs (the footer's line): the tab and row it was
-    // started on, or for an official weight's download started elsewhere its row, so its 停止 is
-    // in view. Switching tabs meanwhile is only looking.
+    // Coming back to the page while a task runs (the footer's line, also in a window opened again):
+    // the tab and row it was started on, or for an official weight's download started elsewhere
+    // its row, so its 停止 is in view. Switching tabs meanwhile is only looking.
     reveal() {
-      const task = resourceView()?.task;
-      for (const id of startedOn.keys()) if (id !== task?.id) startedOn.delete(id);
-      if (!task) return;
-      const at = startedOn.get(task.id) ?? (task.kind === "download" && officialWeightRows().some((w) => w.weight.name === task.item) ? { tab: "official" as const, selected: task.item } : null);
-      if (!at || at.tab === tab && (at.selected === undefined || at.selected === selected)) return;
+      const task = resourceView()?.task; if (!task) return;
+      const at = taskSpot(task.id) ?? (task.kind === "download" && officialWeightRows().some((w) => w.weight.name === task.item) ? { tab: "official" as const, selected: task.item } : null);
+      if (!at?.tab || at.tab === tab && (at.selected === undefined || at.selected === selected)) return;
       tab = at.tab; selected = at.selected ?? ""; reveal = true; render();
     },
   };

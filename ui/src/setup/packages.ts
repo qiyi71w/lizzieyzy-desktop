@@ -8,7 +8,7 @@ import { segmented } from "../engine/controls";
 import { product, registerProduct, t } from "../i18n";
 import { locateControl } from "../search/highlight";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { assetBackends, currentPackage, downloadPackage, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupHealthy, setupVerified, starts, taskPlace } from "./dialog";
+import { assetBackends, currentPackage, downloadPackage, packageTarget, planSetup, resourceCommand, resourceView, setTaskSpot, setupBusy, setupHealthy, setupVerified, starts, taskPlace, taskSpot } from "./dialog";
 import { action, node, resourceText, row, section, size } from "./setupText";
 
 registerProduct({
@@ -267,12 +267,11 @@ export async function importPackage(r: ResourcesView, from?: string): Promise<Re
 
 export function packagesCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-packages");
-  /** Rows whose 详情 is open, and OpenVINO's chosen device; both outlive a redraw. */
+  /** Rows whose 详情 is open, and OpenVINO's chosen device; both outlive a redraw. A reinstall
+   *  started in a row's 详情 keeps that 详情 open while it runs (its task's spot, which outlives
+   *  the window), so its 停止 stays in view whatever redraws or reopens the page. */
   const open = new Set<string>(), runsOn = new Map<string, ExperimentalBackend>();
   let drawn = "", disposed = false, progressTag: HTMLElement | null = null;
-  /** A reinstall started in a row's 详情: while it runs that 详情 stays open, so its 停止 stays in
-   *  view whatever redraws the page. */
-  let detailsTask: { task: number; row: string; seen?: boolean } | null = null;
   // 使用此配置… on an engine not checked since it was installed: the check runs first (a task
   // reported in the view), and the setup is planned once it passes.
   let pending: { task: ResourceOutcome["task"]; next: () => Promise<unknown> } | null = null;
@@ -297,15 +296,12 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
     if (await ask(product("pkgReinstall"), node("p", product("pkgReinstallConfirm", title, size(asset.sizeBytes))), product("pkgReinstall"), product("cancel"), true)) {
       const started = await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } }, `setup.package.${asset.id}.reinstall`);
       // Its view may come after this answer: the page holds 详情 once it shows the task running.
-      if (row && !disposed && started?.type === "Started") { detailsTask = { task: started.task, row }; drawn = ""; render(resourceView()!); }
+      if (row && started?.type === "Started") { setTaskSpot(started.task, { details: row }); if (!disposed) { drawn = ""; render(resourceView()!); } }
     }
   };
   const render = (r: ResourcesView) => {
     const focused = document.activeElement instanceof HTMLElement && element.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
     element.replaceChildren(); progressTag = null;
-    // Held while that task runs; let go once another task (or none, after it ran) is shown.
-    if (detailsTask && r.task?.id === detailsTask.task) detailsTask.seen = true;
-    else if (detailsTask && (r.task || detailsTask.seen)) detailsTask = null;
     const healthy = setupHealthy();
     const page = section(t("AutoSetup.navPackages"), product("pkgLead"), recheckButton("setup.packages.refresh"));
     const offline = node("article", "", "setup-package");
@@ -342,7 +338,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         if (downloading) controls.push(progressTag = tagged(node("span", downloadingText(downloading)), "neutral"));
         else if (installed) controls.push(tagged(node("span", product(inUse ? "pkgInUse" : "setupInstalled")), "ready"));
         const rowKey = `${asset.id}:${backend ?? ""}`, details = node("div", "", "setup-package-details");
-        const holding = detailsTask?.row === rowKey && r.task?.id === detailsTask.task;
+        const holding = !!r.task && taskSpot(r.task.id)?.details === rowKey;
         if (holding) open.add(rowKey);
         details.id = `setup-package-${asset.id}-details`; details.hidden = !open.has(rowKey);
         const more = action(`setup.package.${asset.id}.details`, product("pkgDetails"), () => {

@@ -30,11 +30,18 @@ const seenOutcomes = new Set<string>();
 
 /** A task's 停止 names what it stops: 停止下载, 停止检查, 停止导入, 停止修复 or 停止清理. */
 type StopWord = "download" | "check" | "import" | "repair" | "clean";
-/** What started a task in this window: the control pressed, the page it is on, its stop's word
- *  and, for a check, the package it checks. A task started elsewhere has none; the resource it
- *  works on places it instead. */
-interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord; resource?: string }
+/** What started a task in this window: the control pressed, the page it is on, its stop's word,
+ *  for a check the package it checks, and where on that page its 停止 is (`spot`). A task started
+ *  elsewhere has none; the resource it works on places it instead. Kept until the task's outcome,
+ *  whether the window stays open or not. */
+interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord; resource?: string; spot?: TaskSpot }
+/** Where on its page a task's 停止 is beyond the page itself: 权重管理's tab and official row, a
+ *  package row's 详情 held open. The page reads it as it is drawn or shown again. */
+export interface TaskSpot { tab?: "official" | "custom"; selected?: string; details?: string }
 const origins = new Map<number, TaskOrigin>();
+/** Records where `task`, started from this window, has its 停止 on its page (nothing once it ended). */
+export function setTaskSpot(task: number, spot: TaskSpot): void { const origin = origins.get(task); if (origin) origin.spot = spot; }
+export function taskSpot(task: number | undefined): TaskSpot | undefined { return task === undefined ? undefined : origins.get(task)?.spot; }
 /** A command sent from a control, until its task is known: a task numbered after `after` that
  *  shows up meanwhile is that command's. */
 let starting: (TaskOrigin & { after: number }) | null = null;
