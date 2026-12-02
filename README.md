@@ -1230,11 +1230,30 @@ importing the matching LizzieYzy Next settings.
     graph's unanalysed stretches and blunder bars now use the theme colours Java shows (dark blue
     and pink by default) instead of light grey and graded bar colours, and the comment panel
     background is Java's (0,0,0,200) instead of a slightly darker black.
-- Fixed Java layout modes: 默认 (`Alt+1`), 经典 (`Alt+2`), 精简 (`Alt+3`), 思考 (`Alt+4`),
-  四方图 (`Alt+5`), 双引擎 (`Alt+6`) and 浮动双棋盘 (`Alt+7`). Their panel choices are remembered;
-  selecting 默认 restores the standard panels, while enabling the graph, comment or candidate
-  list in 精简 leaves that mode without restoring the other hidden panels. 经典 hides the status
-  display without discarding its normal-mode preference. Choosing 默认, 经典, 思考, 四方图 or 双引擎
+- Layouts (布局): the workbench is always in exactly one layout, and what it shows is that
+  layout's definition: its format (版式), which panels show and how (放大小棋盘, 放大胜率图, 浮动小棋盘),
+  the panel arrangement and the panel sizes with the board position. There are seven built-in
+  layouts, one per format: 默认 (`Alt+1`), 经典 (`Alt+2`), 精简 (`Alt+3`), 思考 (`Alt+4`), 四方图
+  (`Alt+5`), 双引擎 (`Alt+6`) and 浮动双棋盘 (`Alt+7`), applied from those keys and 窗口 > 布局模式;
+  and the user's custom layouts, whose first two are `Alt+8` / `Alt+9` (nothing happens when there
+  is no such layout).
+  - Every change made on the workbench goes into the current layout's definition, and only there:
+    showing or hiding a panel, 放大小棋盘 / 放大胜率图, the board position (`[` / `]`), a divider
+    drag, 完成 in the panel layout edit mode, 恢复默认面板尺寸 and 浮动小棋盘 (`Alt+A`). Applying
+    another layout and coming back shows the layout as it was left. The settings that are not part
+    of a layout stay the same in every layout: the toolbars and the menu bar, 总在最前, the win rate
+    in the title, the other separate windows (浮动主棋盘(保留原棋盘), 超级鹰眼, 独立选点列表, the large
+    win rate) and the comment panel's control bar. A change that cannot be written keeps the
+    previous layout and says so.
+  - A built-in layout remembers its changes. Until it is changed it shows Java's entry values for
+    that mode (经典 hides the status lines; 思考 and 四方图 start without the comment, which can be
+    shown there like in any other layout); 双引擎 shows no comment and its comment item is
+    unavailable.
+  - 精简 keeps a panel shown there instead of leaving for 默认 as Java does.
+  - The layouts are stored in `config.json`; `persist.json` keeps no panel sizes or arrangement any
+    more. Applying a layout of another format starts or stops the second engine as entering
+    双引擎 always has.
+  Choosing 默认, 经典, 思考, 四方图 or 双引擎
   keeps the window's size: these layouts fill any window. 精简 and 浮动双棋盘 still size an
   unmaximized window: 精简 makes the workbench (between the window bar and toolbars and the
   bottom bar) square so its board fills it, 浮动双棋盘 makes it 0.65 times as wide as it is high
@@ -1265,17 +1284,26 @@ importing the matching LizzieYzy Next settings.
   浮动主棋盘 (`Alt+Q`) and 浮动小棋盘 (`Alt+A`) are independent board windows with remembered
   bounds. Their close, 置顶 and 锁定 buttons at the top left show on hover or when one of them
   has the keyboard focus (`Tab`), are named in the interface language, and are pressed with
-  `Enter` or `Space`. Closing the floating main board in 浮动双棋盘 restores 默认; closing the floating sub
-  board brings back the in-frame sub board. 自定义布局 1 / 2 (`Alt+8` / `Alt+9`) save and apply
-  Java's panel flags, board position, main-window bounds/maximization and floating-window
-  choices/bounds, and the panel arrangement (see [Panel arrangement](#panel-arrangement)),
-  independently of themes, toolbars and analysis settings. As in Java, applying
-  a saved layout chooses 浮动棋盘 when its main board is floating, otherwise 普通布局; it does
-  not restore a former 思考 / 四方图 / 双引擎 mode; a board position dragged by hand moves to the
-  saved position. Their 设置 dialog and 面板 > 可视化面板设置 preview each change at once; 确定
-  saves the panels, board position and (for a slot) the snapshot together, and a save that fails
-  keeps the dialog open with its choices. Java configuration import recognizes these modes, the
-  classic flag and both saved layouts.
+  `Enter` or `Space`. Closing the floating main board in 浮动双棋盘 applies 默认; closing the floating
+  sub board brings back the in-frame sub board. 浮动棋盘模式's items act as in Java on the layouts:
+  浮动主棋盘 applies 浮动双棋盘 with the sub board in the frame and the floating sub board closed;
+  浮动小棋盘 applies 默认, turns its in-frame sub board over, opens the floating sub board and
+  closes the floating main board (earlier versions of this client stayed in the current mode);
+  额外浮动棋盘 applies 默认, opens the floating sub board and opens 浮动主棋盘(保留原棋盘). What they
+  change goes into the layout they apply.
+  自定义布局 1 / 2 (`Alt+8` / `Alt+9`) apply the first and second custom layouts. A custom layout
+  can record the main window's and the floating boards' bounds; with 应用时恢复窗口位置 on it puts
+  the windows back there when applied, and moving a window does not change the record. The 设置
+  button beside 自定义布局 N opens the N-th custom layout (the current layout when there is none)
+  and previews each change at once; 确定 saves the panels, the board position and the floating
+  boards into it with the windows' current bounds and applies it (with none, a new custom layout
+  named 自定义布局 N is added at the end of the list, restoring its windows; it may then be the
+  list's first). 面板 > 可视化面板设置 saves into the current layout. A save that fails keeps the
+  dialog open with its choices. Java configuration import: Java's mode and classic flag choose the
+  current built-in layout, Java's panel flags and panel sizes go into it (panel sizes clear its
+  arrangement, as Java has none), and Java's two saved layouts become the first two custom layouts,
+  named 自定义布局 1 / 2 and restoring their windows (existing ones are overwritten after
+  confirmation).
 - 独立棋局控制面板 (窗口 > 面板, a check item; the top toolbar's control button; also found by
   function search): a separate, ordinary window (title bar, resizable, not always on top) with
   eight large buttons: `|<` / `>|` go to the first / last move, `<<` / `>>` back / forward five
@@ -2590,7 +2618,7 @@ importing the matching LizzieYzy Next settings.
   Once this client has its own settings, every setting the import would change is
   listed and replaced only after confirming. Before that (the first-use guide), only workbench
   state already chosen here needs confirming: a remembered folder, a panel arrangement, or panel
-  sizes, 自动落子, toolbar, layout slots, independent boards and engine-match settings changed from
+  sizes, 自动落子, toolbar, custom layouts, independent boards and engine-match settings changed from
   their defaults. Importing writes this client's `config.json` and
   `persist.json` together (a failed write leaves both unchanged; an existing settings file that
   cannot be read is not replaced), restarts the engines with the imported choice, and shows the
@@ -2936,17 +2964,17 @@ prompt, and full input-method coverage on Windows and macOS.
   order and height as Java draws it at that size, a hidden panel where Java would put it when
   shown.
 - Edit mode is available only where an arrangement can apply and fits the workbench left below
-  the row: 默认, 经典 or 精简 mode, neither 放大小棋盘 nor 放大胜率图 on, a landscape window, and
+  the row: the 默认 or 精简 format, neither 放大小棋盘 nor 放大胜率图 on, a landscape window, and
   every shown panel at least its minimum height. Otherwise the item is disabled; in the window's
   menus its tooltip, and in function search its result, says which of the four it is and what to
-  do (the macOS system menu only greys it). Switching the layout mode or turning on an enlarged
-  view, opening a dialog (function search included), or making the window too small for the
-  draft ends edit mode without saving, with a notice saying so for a few seconds; a resize that
-  still fits lays the draft out again and keeps editing.
-- Where an arrangement applies: 默认, 经典 and 精简 mode in a landscape window, without 放大小棋盘
-  or 放大胜率图 (经典 turns 放大小棋盘 on when it is entered, so the arrangement applies there once
-  that is off again). 四方图, 思考, 双引擎 and 浮动棋盘 mode, the enlarged views and a portrait
-  window show the Java layout and keep the arrangement for later; so does a window too small for
+  do (the macOS system menu only greys it). Applying another layout (the notice says so), turning
+  on an enlarged view, opening a dialog (function search included), or making the window too
+  small for the draft ends edit mode without saving, with a notice saying so for a few seconds; a
+  resize that still fits lays the draft out again and keeps editing. The arrangement edited is the
+  current layout's, and 完成 saves it there.
+- Where an arrangement applies: the 默认 and 精简 formats in a landscape window, without 放大小棋盘
+  or 放大胜率图. The other formats, the enlarged views and a portrait window show the Java layout
+  and keep the arrangement for later; so does a window too small for
   it (a shown panel would get less than its minimum height), until the window is large enough again,
   and a board moved so far to one side (`[` / `]` or its edge zone) that a column holding a shown
   panel has no width left, until the board moves back.
@@ -2979,36 +3007,46 @@ prompt, and full input-method coverage on Windows and macOS.
   longer trades places with the sub board; without one, the Java layout's other neighbouring
   panels have dividers too, and dragging one saves an arrangement; the window's menus explain a
   disabled 编辑面板布局… in its tooltip (Java's menus have no such reasons).
-- Known limitation: an older LizzieYzy Tauri without panel arrangements drops the arrangement the
-  next time it writes its window state, so after a downgrade the Java layout returns.
+- Known limitation: an older LizzieYzy Tauri without layouts does not read them (see
+  [Layouts, default sizes, reset and Java import](#layouts-default-sizes-reset-and-java-import)).
 
-#### Layout slots, default sizes, reset and Java import
+#### Layouts, default sizes, reset and Java import
 
 The arrangement (which side column each panel is in, the order and the height shares; without
-one, the Java layout) is stored with the panel sizes in the window state.
+one, the Java layout) is part of each layout's definition, with the panel sizes, in `config.json`.
 
-- 自定义布局 1 / 2 keep the arrangement too. 确定 in a slot's 设置 dialog saves the committed
-  arrangement (the one last saved) with the rest of the snapshot, also while the window shows the
-  Java layout in its place (another layout mode, an enlarged view, a portrait window or one too
-  small for it). Applying the slot (`Alt+8` / `Alt+9`) makes the slot's arrangement the current
-  one, in the same save as the rest. A slot holds no arrangement only when none was committed when
-  it was saved (or it was saved by a version without arrangements, or imported from LizzieYzy
-  Next); applying it shows the Java layout. The menu items and the dialog are the
-  same as before. A version without arrangements drops them from the slots the next time it
-  saves the settings.
-- 面板 > 恢复默认面板尺寸 restores the default panel sizes and gives every panel of the arrangement
-  its default weight, keeping the columns and the order. The default weights are the panels'
-  heights in the Java layout of a 1500×900 window with the default sizes: 信息 93, 胜率 323,
-  评论 256, 小棋盘 365, 分支 191 and 选点列表 191; each column shares its height among its shown
-  panels by these weights.
-- 重置界面位置 clears the arrangement with the other interface positions, and the Java layout shows
-  at once.
+- Each layout has its own arrangement: one edited in a custom layout does not show in 默认, and is
+  there again when the custom layout is applied; the same holds for the board position and the
+  divider shares.
+- 面板 > 恢复默认面板尺寸 restores the current layout's default panel sizes and gives every panel of
+  its arrangement its default weight, keeping the columns and the order. The default weights are
+  the panels' heights in the Java layout of a 1500×900 window with the default sizes: 信息 93,
+  胜率 323, 评论 256, 小棋盘 365, 分支 191 and 选点列表 191; each column shares its height among its
+  shown panels by these weights.
+- 重置界面位置 deletes the window state as before, and puts the seven built-in layouts' panel sizes
+  and arrangements back to their initial ones (no arrangement); their panels and the custom
+  layouts stay as they are.
 - A LizzieYzy Next settings import that brings Java panel sizes (the board position or the dragged
-  shares) clears the arrangement, so the imported Java layout shows; like other chosen settings, an
-  arrangement is replaced only after confirmation. An import without panel sizes leaves the
-  arrangement as it is.
-- Difference from Java: Java's layout slots have no arrangement; saving it in 自定义布局 1 / 2 is
-  an addition of this client.
+  shares) clears the arrangement of the built-in layout it imports into, so the imported Java
+  layout shows; like other chosen settings, it is replaced only after confirmation.
+- Upgrading from an earlier version of this client: the first start reads the old settings into
+  layouts and the next settings write stores them in the new form. The state shown before (the
+  mode, the classic flag, the panels and the window state's panel sizes) becomes the definition of
+  that mode's built-in layout, which is the current one; the one arrangement goes to 默认 and 精简;
+  the two layout slots become the first two custom layouts, 自定义布局 1 and 2, with their
+  arrangements (one this version cannot use reads as none) and 应用时恢复窗口位置 on. If that first
+  write fails, the old files stay as they were and the next start reads them again.
+- Known differences after the upgrade: a workbench left in 经典 with 放大小棋盘 off showed the
+  arrangement there; 经典 is now a format of its own and shows its Java layout, the arrangement
+  going to 默认 and 精简 only. Downgrading to an earlier version loses the layouts: it does not read
+  them, so the custom layouts and every layout's definition are gone and the Java layout returns.
+- Differences from Java: custom layouts are layouts the workbench stays in (it remembers the one it
+  is in and every change goes into it), there can be any number of them and they have names;
+  `Alt+8` / `Alt+9` apply the first two of the list. Built-in layouts remember their changes:
+  `Alt+1` and the other mode keys no longer put Java's panel flags back each time; a built-in
+  layout that was never changed behaves as in Java. 思考 and 四方图 limit the comment only in their
+  initial definitions: the comment can be shown there with the candidate list. 浮动棋盘模式 >
+  浮动小棋盘 now applies 默认 first, as in Java. Arrangements are an addition of this client.
 
 ## Differences from LizzieYzy Next
 

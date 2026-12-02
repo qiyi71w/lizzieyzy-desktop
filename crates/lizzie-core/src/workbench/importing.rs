@@ -169,7 +169,7 @@ impl Workbench {
             return Ok(Err(IMPORT_NEEDS_REPLACE));
         }
         let (mut config, persisted) =
-            candidate.mapped.apply(&self.config, &self.persisted, copy_credentials, copy_contribution, copy_quick_links);
+            candidate.mapped.apply(&self.config, &self.persisted, copy_credentials, copy_contribution, copy_quick_links, self.active_language);
         let images = match crate::appearance::capture_external_images(&self.storage, &mut config.appearance, Some(&mut config.appearance_defaults)) {
             Ok(images) => images,
             Err(e) => {

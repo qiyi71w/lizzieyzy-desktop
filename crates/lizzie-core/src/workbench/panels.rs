@@ -1,121 +1,245 @@
-//! Fixed Java workbench presentation; no DOM, window handles or drag drafts live here.
+//! The workbench's 布局 and window presentation: the current layout's definition is the only place a
+//! workbench change goes (ADR 0002); no DOM, window handles or drag drafts live here.
 use super::Workbench;
-use crate::api::{ApiError, ErrorKind};
-use crate::settings::{BigWinrateSettings, BigWinrateStyle, BottomToolbar, CustomLayout, ExtraMode, IndependentBoard, PanelArrangement, PanelSettings, PanelSizes, WindowPlacement, WorkbenchPanel};
+use crate::api::{ApiError, ErrorKind, FloatBoardModeItem};
+use crate::layout::{Format, LayoutDefinition, LayoutId, LayoutPanels, LayoutsDraft};
+use crate::settings::{BigWinrateSettings, BigWinrateStyle, BottomToolbar, Config, IndependentBoard, PanelArrangement, PanelSettings, PanelSizes, Persisted, WindowPlacement, WorkbenchPanel};
 
-impl PanelSettings {
-    /// Config.java:2538-2546: 大胜率图 hides, but does not forget, the list preference.
-    fn list_visible(&self, mode: ExtraMode) -> bool {
-        self.show_list_pane && match mode {
-            ExtraMode::FourSub | ExtraMode::Thinking | ExtraMode::FloatBoard => true,
-            ExtraMode::Normal | ExtraMode::Min => !self.large_winrate_graph,
-            ExtraMode::DoubleEngine => false,
+fn invalid(what: &str) -> ApiError {
+    ApiError::new(ErrorKind::InvalidArgument, what)
+}
+
+/// Makes `id` the current layout in `config`: 浮动棋盘's board is the floating main board's window,
+/// which opens; a custom layout that restores its windows has its floating boards open where it
+/// recorded them (`persisted`). The main window itself is placed by the shell.
+fn enter(config: &mut Config, persisted: &mut Persisted, id: LayoutId) {
+    let Some((float_main, float_sub)) = config.layouts.definition(id).map(|d| (d.format == Format::FloatBoard, d.panels.float_sub_board)) else { return };
+    if float_main {
+        config.panels.showing_independent_main = true;
+    }
+    if let Some(c) = config.layouts.custom_layout(id).filter(|c| c.restore_window) {
+        if let (true, Some(p)) = (float_main, c.float_main_window) {
+            persisted.independent_main_board = Some(p);
+        }
+        if let (true, Some(p)) = (float_sub, c.float_sub_window) {
+            persisted.independent_sub_board = Some(p);
         }
     }
-
-    /// Config.java:2567-2594. Leaving 大胜率图 restores only the sub board it hid.
-    fn toggle_large_winrate(&mut self) {
-        if !self.large_winrate_graph && self.large_sub_board {
-            // toggleLargeSubBoard first makes a hidden sub board visible; in that case its
-            // large flag remains set (Config.java:2599-2602).
-            if !self.show_sub_board {
-                self.show_sub_board = true;
-            } else {
-                self.large_sub_board = false;
-            }
-            self.large_winrate_graph = true;
-        } else {
-            self.large_winrate_graph = !self.large_winrate_graph;
-        }
-        if self.large_winrate_graph {
-            if self.show_variation_graph && self.show_sub_board {
-                self.show_sub_board = false;
-                self.hide_sub_board_from_large_winrate = true;
-            }
-        } else if self.hide_sub_board_from_large_winrate && !self.show_sub_board {
-            self.show_sub_board = true;
-            self.hide_sub_board_from_large_winrate = false;
-        }
-    }
+    config.layouts.current = id;
 }
 
 impl Workbench {
-    /// Config.java:2530-2667,3915-3931. A single committed operation owns the interplay between
-    /// large panels, list visibility and mode policy, irrespective of menu or shortcut entry.
-    pub fn toggle_panel(&mut self, panel: WorkbenchPanel) -> Result<bool, ApiError> {
-        let mut next = self.config.panels.clone();
-        let mut mode = self.config.ui.extra_mode;
-        match panel {
-            WorkbenchPanel::SubBoard => next.show_sub_board = !next.show_sub_board,
-            WorkbenchPanel::WinrateGraph => next.show_winrate_graph = !next.show_winrate_graph,
-            WorkbenchPanel::LargeWinrateGraph => next.toggle_large_winrate(),
-            WorkbenchPanel::Comment => next.show_comment = !next.show_comment,
-            WorkbenchPanel::VariationGraph => next.show_variation_graph = !next.show_variation_graph,
-            WorkbenchPanel::ListPane => {
-                next.show_list_pane = !next.list_visible(mode);
-                if next.show_list_pane && !matches!(mode, ExtraMode::FourSub | ExtraMode::Thinking | ExtraMode::FloatBoard) {
-                    if mode == ExtraMode::DoubleEngine {
-                        // LizzieFrame.defaultMode (3501-3530) restores its standard panels.
-                        mode = ExtraMode::Normal;
-                        next.classic_mode = false;
-                        next.show_sub_board = true;
-                        next.show_winrate_graph = true;
-                        next.show_comment = true;
-                        next.show_captured = true;
-                        next.show_variation_graph = true;
-                        next.large_sub_board = false;
-                    }
-                    // toggleShowListPane clears 大胜率图 directly, not its restoration policy.
-                    next.large_winrate_graph = false;
-                }
+    /// The current layout's format.
+    pub(crate) fn format(&self) -> Format {
+        self.config.layouts.current().format
+    }
+
+    /// Whether the layout command would enter or leave 双引擎 (start or stop the secondary
+    /// engine).
+    pub(super) fn layout_command_switches_double_engine(&self, command: &crate::api::Command) -> bool {
+        use crate::api::Command;
+        let target = match command {
+            Command::ApplyLayout { id } => self.config.layouts.definition(*id).map(|d| d.format),
+            Command::SaveLayouts { draft } => match draft.selected {
+                LayoutId::BuiltIn(format) => Some(format),
+                LayoutId::Custom(id) => draft.custom.iter().find(|c| c.id == id).map(|c| c.definition.format),
+            },
+            Command::SaveLayoutAs { definition, apply: true, .. } => Some(definition.format),
+            Command::ChooseFloatBoardMode { item } => {
+                Some(if *item == FloatBoardModeItem::MainBoard { Format::FloatBoard } else { Format::Default })
             }
-            WorkbenchPanel::Captured => next.show_captured = !next.show_captured,
-            WorkbenchPanel::Status => next.show_status = next.classic_mode || !next.show_status,
-            WorkbenchPanel::LargeSubBoard => {
-                if next.large_winrate_graph {
-                    next.toggle_large_winrate();
-                }
-                if !next.show_sub_board {
-                    next.show_sub_board = true;
-                    next.large_sub_board = true;
-                } else {
-                    next.large_sub_board = !next.large_sub_board;
-                }
-            }
-            WorkbenchPanel::AlwaysOnTop => next.always_on_top = !next.always_on_top,
+            _ => None,
+        };
+        target.is_some_and(|f| (f == Format::DoubleEngine) != (self.format() == Format::DoubleEngine))
+    }
+
+    /// The current layout's definition with `change` made, written as that layout's definition
+    /// (the settings file, one write): every workbench change goes here and only here. A
+    /// definition that breaks the rules is refused; a failed write keeps the previous one.
+    fn commit_definition(&mut self, change: impl FnOnce(&mut LayoutDefinition)) -> Result<bool, ApiError> {
+        let current = self.config.layouts.current();
+        let mut next = current.clone().into_owned();
+        change(&mut next);
+        if !next.is_valid() {
+            return Err(invalid("layout definition"));
         }
-        if mode == ExtraMode::Min && ((panel == WorkbenchPanel::WinrateGraph && next.show_winrate_graph)
-            || (panel == WorkbenchPanel::Comment && next.show_comment)
-            || (panel == WorkbenchPanel::ListPane && next.show_list_pane)
-            || (panel == WorkbenchPanel::VariationGraph && next.show_variation_graph)
-            || (panel == WorkbenchPanel::Captured && next.show_captured)
-            || (matches!(panel, WorkbenchPanel::SubBoard | WorkbenchPanel::LargeSubBoard) && next.show_sub_board)) {
-            // Config.toggleExtraMode(0), not defaultMode: do not restore unrelated flags.
-            mode = ExtraMode::Normal;
-        }
-        if panel == WorkbenchPanel::Status && next.show_status { next.classic_mode = false; }
-        if mode.hides_comment() {
-            next.show_comment = false;
-        }
-        if next == self.config.panels && mode == self.config.ui.extra_mode {
+        if next == *current {
             return Ok(false);
         }
-        let mode_changed = mode != self.config.ui.extra_mode;
-        self.commit_config(|c| {
-            c.panels = next;
-            c.ui.extra_mode = mode;
-        })?;
-        if mode_changed {
+        let id = self.config.layouts.current;
+        self.commit_config(|c| c.layouts.set(id, next))?;
+        Ok(true)
+    }
+
+    /// Commits a layout change that may change the current layout: the settings file and, when
+    /// the floating boards are to open elsewhere, the window state, as one change. A new format
+    /// starts or stops the secondary engine as switching modes always has.
+    fn commit_layouts(&mut self, next: Config, persisted: Persisted) -> Result<bool, ApiError> {
+        if next == self.config && persisted == self.persisted {
+            return Ok(false);
+        }
+        let format_changed = next.layouts.current().format != self.format();
+        if persisted == self.persisted {
+            self.write_config(&next)?;
+            self.config = next;
+        } else {
+            self.save_settings_files(&next, self.persist_reset.is_none().then_some(&persisted))?;
+            self.config = next;
+            self.persisted = persisted;
+        }
+        if format_changed {
             self.sync_engine();
         }
         Ok(true)
     }
 
-    /// ConfigDialog2 saves its uncommitted display-page draft only with 保存设置.
-    pub fn set_panel_settings(&mut self, mut settings: PanelSettings) -> Result<bool, ApiError> {
-        if self.config.ui.extra_mode.hides_comment() {
-            settings.show_comment = false;
+    /// Applies layout `id`: the workbench shows its definition (Alt+1 to Alt+9). Applying the
+    /// current layout again changes nothing here; the shell still places the windows of a custom
+    /// layout that restores them.
+    pub fn apply_layout(&mut self, id: LayoutId) -> Result<bool, ApiError> {
+        if self.config.layouts.definition(id).is_none() {
+            return Err(invalid("no such layout"));
         }
+        let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
+        enter(&mut next, &mut persisted, id);
+        self.commit_layouts(next, persisted)
+    }
+
+    /// 布局设置's 保存设置: the list, its order and every definition as one write, then the
+    /// selected layout applies. A draft that breaks the rules is refused and changes nothing.
+    pub fn save_layouts(&mut self, draft: LayoutsDraft) -> Result<bool, ApiError> {
+        let layouts = self.config.layouts.from_draft(draft).map_err(invalid)?;
+        let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
+        let selected = layouts.current;
+        next.layouts = layouts;
+        enter(&mut next, &mut persisted, selected);
+        self.commit_layouts(next, persisted)
+    }
+
+    /// 另存为新布局…: a new custom layout at the end of the list, applied when `apply`; otherwise
+    /// the current layout stays.
+    pub fn save_layout_as(&mut self, name: String, definition: LayoutDefinition, apply: bool) -> Result<bool, ApiError> {
+        if name.trim().is_empty() {
+            return Err(invalid("a custom layout needs a name"));
+        }
+        if !definition.is_valid() {
+            return Err(invalid("layout definition"));
+        }
+        let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
+        let id = next.layouts.add(name, definition);
+        if apply {
+            enter(&mut next, &mut persisted, id);
+        }
+        self.commit_layouts(next, persisted)
+    }
+
+    /// 恢复初始设置: the built-in layout's definition becomes its initial one.
+    pub fn restore_built_in_layout(&mut self, format: Format) -> Result<bool, ApiError> {
+        let mut next = self.config.clone();
+        next.layouts.set(LayoutId::BuiltIn(format), format.initial());
+        self.commit_layouts(next, self.persisted.clone())
+    }
+
+    /// 浮动棋盘模式's items (Menu.java:1912-1972) on the layouts: Java's 浮动小棋盘 and 额外浮动棋盘
+    /// first enter 默认模式 (`defaultMode`), here the built-in 默认 layout; what they then change in
+    /// the panels goes into the layout they are in. 浮动主棋盘(保留原棋盘) is window-wide.
+    pub fn choose_float_board_mode(&mut self, item: FloatBoardModeItem) -> Result<bool, ApiError> {
+        let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
+        let id = LayoutId::BuiltIn(if item == FloatBoardModeItem::MainBoard { Format::FloatBoard } else { Format::Default });
+        enter(&mut next, &mut persisted, id);
+        let mut definition = next.layouts.current().into_owned();
+        let p = &mut definition.panels;
+        match item {
+            // independentBoardMode(true): the panels stay with the sub board in the frame, and the
+            // floating sub board closes.
+            FloatBoardModeItem::MainBoard => {
+                p.winrate_graph = true;
+                p.comment = true;
+                p.captured = true;
+                p.variation_graph = true;
+                p.list = true;
+                p.sub_board = true;
+                p.float_sub_board = false;
+            }
+            FloatBoardModeItem::SubBoard => {
+                p.sub_board = !p.sub_board;
+                p.float_sub_board = true;
+                next.panels.showing_independent_main = false;
+            }
+            FloatBoardModeItem::ExtraBoard => {
+                p.float_sub_board = true;
+                next.panels.showing_independent_main = true;
+            }
+        }
+        next.layouts.set(id, definition);
+        self.commit_layouts(next, persisted)
+    }
+
+    /// Config.java:2530-2667,3915-3931. A single committed operation owns the interplay between
+    /// large panels and list visibility, irrespective of menu or shortcut entry; the result is the
+    /// current layout's. 总在最前 is window-wide.
+    pub fn toggle_panel(&mut self, panel: WorkbenchPanel) -> Result<bool, ApiError> {
+        if panel == WorkbenchPanel::AlwaysOnTop {
+            self.commit_config(|c| c.panels.always_on_top = !c.panels.always_on_top)?;
+            return Ok(true);
+        }
+        let format = self.format();
+        // 双引擎 shows no comment: its menu item is unavailable (Config.isCommentPanelAutoHiddenByMode).
+        if panel == WorkbenchPanel::Comment && format == Format::DoubleEngine {
+            return Ok(false);
+        }
+        let mut p = self.config.layouts.current().panels;
+        match panel {
+            WorkbenchPanel::SubBoard => p.sub_board = !p.sub_board,
+            WorkbenchPanel::WinrateGraph => p.winrate_graph = !p.winrate_graph,
+            WorkbenchPanel::LargeWinrateGraph => p.toggle_large_winrate(),
+            WorkbenchPanel::Comment => p.comment = !p.comment,
+            WorkbenchPanel::VariationGraph => p.variation_graph = !p.variation_graph,
+            WorkbenchPanel::ListPane => {
+                p.list = !p.list_visible(format);
+                if p.list && !matches!(format, Format::FourSub | Format::Thinking | Format::FloatBoard) {
+                    if format == Format::DoubleEngine {
+                        // LizzieFrame.defaultMode (3501-3530): 双引擎 has no list, so the list
+                        // shows in the built-in 默认 layout.
+                        return self.list_in_default_layout();
+                    }
+                    // toggleShowListPane clears 大胜率图 directly, not its restoration policy.
+                    p.large_winrate_graph = false;
+                }
+            }
+            WorkbenchPanel::Captured => p.captured = !p.captured,
+            WorkbenchPanel::Status => p.status = !p.status,
+            WorkbenchPanel::LargeSubBoard => {
+                if p.large_winrate_graph {
+                    p.toggle_large_winrate();
+                }
+                if !p.sub_board {
+                    p.sub_board = true;
+                    p.large_sub_board = true;
+                } else {
+                    p.large_sub_board = !p.large_sub_board;
+                }
+            }
+            WorkbenchPanel::AlwaysOnTop => unreachable!("window-wide, handled above"),
+        }
+        self.commit_definition(|d| d.panels = p)
+    }
+
+    /// 选点列表 shown from 双引擎: the built-in 默认 layout applies with its list shown and
+    /// 大胜率图 off.
+    fn list_in_default_layout(&mut self) -> Result<bool, ApiError> {
+        let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
+        let id = LayoutId::BuiltIn(Format::Default);
+        enter(&mut next, &mut persisted, id);
+        let mut definition = next.layouts.current().into_owned();
+        definition.panels.list = true;
+        definition.panels.large_winrate_graph = false;
+        next.layouts.set(id, definition);
+        self.commit_layouts(next, persisted)
+    }
+
+    /// The window-wide presentation (综合设置 > 显示, 工具栏, 浮动主棋盘's window and locks).
+    pub fn set_panel_settings(&mut self, settings: PanelSettings) -> Result<bool, ApiError> {
         if settings == self.config.panels {
             return Ok(false);
         }
@@ -123,31 +247,28 @@ impl Workbench {
         Ok(true)
     }
 
+    /// The current layout's panels as a whole (综合设置's draft of panel rows, 保存设置); 双引擎's
+    /// comment stays as it is, its row being unavailable there.
+    pub fn set_layout_panels(&mut self, mut panels: LayoutPanels) -> Result<bool, ApiError> {
+        if self.format() == Format::DoubleEngine {
+            panels.comment = self.config.layouts.current().panels.comment;
+        }
+        self.commit_definition(|d| d.panels = panels)
+    }
+
     /// LizzieFrame.java:7976-8019. A drag commits the complete size snapshot, not intermediate
-    /// motion. Restore the previous projection if writing fails, as commit_config does.
+    /// motion, into the current layout.
     pub fn set_panel_sizes(&mut self, sizes: PanelSizes) -> Result<bool, ApiError> {
-        if sizes.board_position_proportion > 8
-            || [sizes.leftover_left_share, sizes.comment_height_share, sizes.variation_graph_share]
-                .into_iter().flatten().any(|n| !n.is_finite() || !(0.0..=1.0).contains(&n))
-        {
-            return Err(ApiError::new(ErrorKind::InvalidArgument, "panel sizes"));
+        if !sizes.is_valid() {
+            return Err(invalid("panel sizes"));
         }
-        if self.persisted.panel_sizes == sizes {
-            return Ok(false);
-        }
-        let old = self.persisted.panel_sizes;
-        self.persisted.panel_sizes = sizes;
-        if let Err(error) = self.save_persisted() {
-            self.persisted.panel_sizes = old;
-            return Err(error);
-        }
-        Ok(true)
+        self.commit_definition(|d| d.sizes = sizes)
     }
 
     /// Input.java:785-794 / LizzieFrame.java:8025-8035: bracket keys preserve an existing fine
     /// share and otherwise nudge the discrete proportion, bounded to 0..8.
     pub fn nudge_board_position(&mut self, delta: i32) -> Result<bool, ApiError> {
-        let mut sizes = self.persisted.panel_sizes;
+        let mut sizes = self.config.layouts.current().sizes;
         if let Some(share) = sizes.leftover_left_share {
             let share = (share + f64::from(delta) / 8.0).clamp(0.0, 1.0);
             sizes.leftover_left_share = Some(share);
@@ -163,38 +284,21 @@ impl Workbench {
     }
 
     /// 恢复默认面板尺寸: the default sizes and, in the 排列, every panel's default weight with the
-    /// columns and order kept, as one `persist.json` write; a failed write keeps both.
+    /// columns and order kept, as one write into the current layout.
     pub fn restore_default_panel_sizes(&mut self) -> Result<bool, ApiError> {
-        let sizes = PanelSizes::default();
-        let arrangement = self.persisted.panel_arrangement.as_ref().map(PanelArrangement::with_default_weights);
-        if self.persisted.panel_sizes == sizes && self.persisted.panel_arrangement == arrangement {
-            return Ok(false);
-        }
-        let old_sizes = std::mem::replace(&mut self.persisted.panel_sizes, sizes);
-        let old_arrangement = std::mem::replace(&mut self.persisted.panel_arrangement, arrangement);
-        if let Err(error) = self.save_persisted() {
-            self.persisted.panel_sizes = old_sizes;
-            self.persisted.panel_arrangement = old_arrangement;
-            return Err(error);
-        }
-        Ok(true)
+        self.commit_definition(|d| {
+            d.sizes = PanelSizes::default();
+            d.arrangement = d.arrangement.as_ref().map(PanelArrangement::with_default_weights);
+        })
     }
 
-    /// Commits the panel 排列 (`None`: the Java layout) as one `persist.json` write. An invalid
-    /// arrangement is refused; a failed write keeps the previous one, as for the sizes.
+    /// The current layout's 排列 (`None`: its format as it is). One its format cannot use is
+    /// refused; a failed write keeps the previous one.
     pub fn set_panel_arrangement(&mut self, arrangement: Option<PanelArrangement>) -> Result<bool, ApiError> {
-        if arrangement.as_ref().is_some_and(|a| !a.is_valid()) {
-            return Err(ApiError::new(ErrorKind::InvalidArgument, "panel arrangement"));
+        if arrangement.as_ref().is_some_and(|a| !a.is_valid_for(self.format())) {
+            return Err(invalid("panel arrangement"));
         }
-        if self.persisted.panel_arrangement == arrangement {
-            return Ok(false);
-        }
-        let old = std::mem::replace(&mut self.persisted.panel_arrangement, arrangement);
-        if let Err(error) = self.save_persisted() {
-            self.persisted.panel_arrangement = old;
-            return Err(error);
-        }
-        Ok(true)
+        self.commit_definition(|d| d.arrangement = arrangement)
     }
 
     /// Menu.java:4532-4551: bottom visibility is remembered as window presentation
@@ -231,113 +335,48 @@ impl Workbench {
         Ok(true)
     }
 
-    /// LizzieFrame.java:3284-3535. Mode entry is a complete operation, also when reselected.
-    pub fn set_extra_mode(&mut self, mode: ExtraMode) -> Result<bool, ApiError> {
-        let mut p = self.config.panels.clone();
-        match mode {
-            ExtraMode::Normal => {
-                p.classic_mode = false;
-                p.show_sub_board = true;
-                p.show_list_pane = true;
-                p.show_winrate_graph = true;
-                p.show_comment = true;
-                p.show_captured = true;
-                p.show_variation_graph = true;
-                p.large_sub_board = false;
-                p.large_winrate_graph = false;
+    /// Alt+Q / Alt+A (`toggleShowIndependMainBoard` / `toggleIndependentSubBoard`). In 浮动棋盘 the
+    /// floating main board is the board: toggling it returns to the built-in 默认 layout with the
+    /// window kept. The floating sub board is the current layout's.
+    pub fn toggle_independent_board(&mut self, board: IndependentBoard) -> Result<bool, ApiError> {
+        let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
+        match board {
+            IndependentBoard::Main if next.panels.showing_independent_main && self.format() == Format::FloatBoard => {
+                enter(&mut next, &mut persisted, LayoutId::BuiltIn(Format::Default));
             }
-            ExtraMode::DoubleEngine | ExtraMode::Min => {
-                p.show_sub_board = false;
-                p.show_comment = false;
-                p.show_captured = false;
-                p.show_variation_graph = false;
-                p.show_winrate_graph = false;
-                if mode == ExtraMode::Min { p.show_list_pane = false; p.classic_mode = false; }
-            }
-            ExtraMode::FourSub | ExtraMode::Thinking => {
-                p.show_sub_board = true;
-                p.show_winrate_graph = true;
-                p.show_comment = false;
-                p.show_captured = true;
-                p.show_variation_graph = true;
-                p.show_list_pane = true;
-                if mode == ExtraMode::Thinking {
-                    p.large_winrate_graph = false;
-                    p.large_sub_board = true;
-                }
-            }
-            ExtraMode::FloatBoard => {
-                p.show_sub_board = false;
-                p.show_winrate_graph = true;
-                p.show_comment = true;
-                p.show_captured = true;
-                p.show_variation_graph = true;
-                p.show_list_pane = true;
-                p.showing_independent_main = true;
-                p.showing_independent_sub = true;
+            IndependentBoard::Main => next.panels.showing_independent_main = !next.panels.showing_independent_main,
+            IndependentBoard::Sub => {
+                let mut definition = next.layouts.current().into_owned();
+                definition.panels.float_sub_board = !definition.panels.float_sub_board;
+                next.layouts.set(next.layouts.current, definition);
             }
         }
-        if self.config.ui.extra_mode == mode && self.config.panels == p { return Ok(false); }
-        self.commit_config(|c| { c.ui.extra_mode = mode; c.panels = p; })?;
-        self.sync_engine();
-        Ok(true)
+        self.commit_layouts(next, persisted)
     }
 
-    pub fn set_classic_mode(&mut self) -> Result<bool, ApiError> {
-        let mut p = self.config.panels.clone();
-        p.classic_mode = true;
-        p.show_variation_graph = false;
-        p.show_sub_board = true;
-        p.show_winrate_graph = true;
-        p.large_winrate_graph = false;
-        p.large_sub_board = true;
-        p.show_comment = false;
-        p.show_captured = true;
-        if self.config.ui.extra_mode == ExtraMode::Normal && self.config.panels == p { return Ok(false); }
-        self.commit_config(|c| { c.ui.extra_mode = ExtraMode::Normal; c.panels = p; })?;
-        self.sync_engine();
-        Ok(true)
-    }
-
-    /// Alt+Q / Alt+A (`toggleShowIndependMainBoard` / `toggleIndependentSubBoard`).
-    pub fn toggle_independent_board(&mut self, board: IndependentBoard) -> Result<bool, ApiError> {
-        self.commit_config(|c| match board {
-            IndependentBoard::Main if c.panels.showing_independent_main && c.ui.extra_mode == ExtraMode::FloatBoard => {
-                c.ui.extra_mode = ExtraMode::Normal;
-            }
-            IndependentBoard::Main => c.panels.showing_independent_main = !c.panels.showing_independent_main,
-            IndependentBoard::Sub => c.panels.showing_independent_sub = !c.panels.showing_independent_sub,
-        })?;
-        self.sync_engine();
-        Ok(true)
-    }
-
-    /// Native close differs from the panel toggle (IndependentMainBoard.java:194-196).
+    /// Native close differs from the panel toggle (IndependentMainBoard.java:194-196): closing
+    /// 浮动棋盘's board returns to the built-in 默认 layout (`defaultMode`); closing the floating
+    /// sub board there shows the sub board in the frame.
     pub fn close_independent_board(&mut self, board: IndependentBoard) -> Result<bool, ApiError> {
-        let floating = self.config.ui.extra_mode == ExtraMode::FloatBoard;
-        self.commit_config(|c| match board {
+        let floating = self.format() == Format::FloatBoard;
+        let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
+        match board {
             IndependentBoard::Main => {
-                c.panels.showing_independent_main = false;
+                next.panels.showing_independent_main = false;
                 if floating {
-                    c.ui.extra_mode = ExtraMode::Normal;
-                    c.panels.classic_mode = false;
-                    c.panels.show_sub_board = true;
-                    c.panels.show_list_pane = true;
-                    c.panels.show_winrate_graph = true;
-                    c.panels.show_comment = true;
-                    c.panels.show_captured = true;
-                    c.panels.show_variation_graph = true;
-                    c.panels.large_sub_board = false;
-                    c.panels.large_winrate_graph = false;
+                    enter(&mut next, &mut persisted, LayoutId::BuiltIn(Format::Default));
                 }
             }
             IndependentBoard::Sub => {
-                c.panels.showing_independent_sub = false;
-                if floating { c.panels.show_sub_board = true; }
+                let mut definition = next.layouts.current().into_owned();
+                definition.panels.float_sub_board = false;
+                if floating {
+                    definition.panels.sub_board = true;
+                }
+                next.layouts.set(next.layouts.current, definition);
             }
-        })?;
-        if floating && board == IndependentBoard::Main { self.sync_engine(); }
-        Ok(true)
+        }
+        self.commit_layouts(next, persisted)
     }
 
     pub fn record_independent_board(&mut self, board: IndependentBoard, placement: Option<WindowPlacement>) -> Result<(), ApiError> {
@@ -423,100 +462,4 @@ impl Workbench {
             c.big_winrate.frame = Some(frame);
         })
     }
-
-    /// SetCustomMode 确定 (SetCustomMode.java; Config.savePanelConfig, then saveCustomMode for a
-    /// slot): the dialog's mode (published without the mode's entry defaults), panel flags and
-    /// board position, and for a 自定义布局 slot its snapshot with the committed 排列, saved as one
-    /// change. A failed write keeps every committed value and projection.
-    pub fn commit_layout(&mut self, mode: ExtraMode, mut panels: PanelSettings, board_position_proportion: u8, save: Option<(u8, Option<WindowPlacement>)>) -> Result<bool, ApiError> {
-        if board_position_proportion > 8 {
-            return Err(ApiError::new(ErrorKind::InvalidArgument, "board position proportion must be 0..8"));
-        }
-        let slot = save.map(|(slot, window)| custom_index(slot).map(|index| (index, window))).transpose()?;
-        if mode.hides_comment() {
-            panels.show_comment = false;
-        }
-        let mut next = self.config.clone();
-        let mut persisted = self.persisted.clone();
-        next.ui.extra_mode = mode;
-        next.panels = panels;
-        // The 主棋盘位置 slider (setBoardPositionProportion) acts only when it was moved.
-        if persisted.panel_sizes.board_position_proportion != board_position_proportion {
-            set_board_position(&mut persisted.panel_sizes, board_position_proportion);
-        }
-        if let Some((index, window)) = slot {
-            next.custom_layouts[index] = Some(CustomLayout {
-                panels: next.panels.clone(),
-                board_position_proportion,
-                window,
-                independent_main: persisted.independent_main_board,
-                independent_sub: persisted.independent_sub_board,
-                panel_arrangement: persisted.panel_arrangement.clone(),
-            });
-        }
-        if next == self.config && persisted == self.persisted {
-            return Ok(false);
-        }
-        let mode_changed = next.ui.extra_mode != self.config.ui.extra_mode;
-        self.commit_layout_files(next, persisted)?;
-        if mode_changed {
-            self.sync_engine();
-        }
-        Ok(true)
-    }
-
-    pub fn apply_custom_layout(&mut self, slot: u8) -> Result<bool, ApiError> {
-        let index = custom_index(slot)?;
-        let Some(layout) = self.config.custom_layouts[index].clone() else { return Ok(false); };
-        // Config.loadCustomLayout publishes Normal or Float_Board; mode-entry defaults are not run.
-        let mut next = self.config.clone();
-        let mut persisted = self.persisted.clone();
-        {
-            let p = &mut next.panels;
-            p.show_sub_board = layout.panels.show_sub_board;
-            p.show_winrate_graph = layout.panels.show_winrate_graph;
-            p.show_comment = layout.panels.show_comment;
-            p.show_status = layout.panels.show_status;
-            p.show_variation_graph = layout.panels.show_variation_graph;
-            p.show_captured = layout.panels.show_captured;
-            p.show_list_pane = layout.panels.show_list_pane;
-            p.large_sub_board = layout.panels.large_sub_board;
-            p.large_winrate_graph = layout.panels.large_winrate_graph;
-            next.ui.extra_mode = if layout.panels.showing_independent_main { ExtraMode::FloatBoard } else { ExtraMode::Normal };
-            // Java only opens windows requested by a snapshot; it does not close existing extras.
-            p.showing_independent_main |= layout.panels.showing_independent_main;
-            p.showing_independent_sub |= layout.panels.showing_independent_sub;
-        }
-        // Config.loadCustomLayout → setBoardPositionProportion.
-        set_board_position(&mut persisted.panel_sizes, layout.board_position_proportion);
-        if layout.panels.showing_independent_main { persisted.independent_main_board = layout.independent_main; }
-        if layout.panels.showing_independent_sub { persisted.independent_sub_board = layout.independent_sub; }
-        // The slot's 排列 is installed like a committed one; a slot without a usable one (saved
-        // before slots kept it, or invalid) applies the Java layout.
-        persisted.panel_arrangement = layout.panel_arrangement.filter(PanelArrangement::is_valid);
-        self.commit_layout_files(next, persisted)?;
-        self.sync_engine();
-        Ok(true)
-    }
-
-    /// Settings and window presentation as one write: the projection changes only once both files
-    /// are saved (`save_both` puts the settings file back when the second write fails).
-    fn commit_layout_files(&mut self, next: crate::settings::Config, persisted: crate::settings::Persisted) -> Result<(), ApiError> {
-        self.save_settings_files(&next, self.persist_reset.is_none().then_some(&persisted))?;
-        self.config = next;
-        self.persisted = persisted;
-        Ok(())
-    }
-}
-
-/// LizzieFrame.setBoardPositionProportion (LizzieFrame.java:8038-8042) with
-/// InFrameLayout.leftoverShareAfterAssignedProportion (InFrameLayout.java:15-20): a dragged fine
-/// share, if any, moves to the chosen position's own share, proportion / 8.
-fn set_board_position(sizes: &mut PanelSizes, proportion: u8) {
-    sizes.board_position_proportion = proportion;
-    sizes.leftover_left_share = sizes.leftover_left_share.map(|_| f64::from(proportion) / 8.0);
-}
-
-fn custom_index(slot: u8) -> Result<usize, ApiError> {
-    match slot { 1 | 2 => Ok(usize::from(slot - 1)), _ => Err(ApiError::new(ErrorKind::InvalidArgument, "custom layout slot must be 1 or 2")) }
 }

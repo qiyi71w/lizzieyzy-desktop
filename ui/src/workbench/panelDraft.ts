@@ -1,18 +1,39 @@
 // 综合设置's panel rows (ConfigDialog2.java:6745-6767): 显示胜率曲线 / 显示分支面板 (引擎与分析),
-// 显示评论面板 (对局与操作) and the 棋盘与显示 rows edit one draft of the panel settings that
-// 保存设置 commits once; 取消 discards it. One draft per opened dialog.
+// 显示评论面板 (对局与操作) and the 棋盘与显示 rows edit one draft that 保存设置 commits once; 取消
+// discards it. One draft per opened dialog. A panel row is the current layout's (its definition),
+// 总在最前 and 标题显示胜率 are window-wide.
 import { run, state } from "../app";
-import type { PanelSettings } from "../contract/generated";
+import type { LayoutPanels, PanelSettings, WorkbenchView } from "../contract/generated";
 import { switchRow } from "../engine/controls";
 
-type PanelFlag = { [K in keyof PanelSettings]: PanelSettings[K] extends boolean ? K : never }[keyof PanelSettings];
+type Flags<T> = { [K in keyof T]: T[K] extends boolean ? K : never }[keyof T];
+export type PanelField = Flags<PanelSettings> | Flags<LayoutPanels>;
+
+const LAYOUT_FLAGS: Record<Flags<LayoutPanels>, true> = {
+  sub_board: true,
+  winrate_graph: true,
+  comment: true,
+  variation_graph: true,
+  list: true,
+  captured: true,
+  status: true,
+  large_sub_board: true,
+  large_winrate_graph: true,
+  float_sub_board: true,
+  hide_sub_board_from_large_winrate: true,
+};
+const layoutField = (field: PanelField): field is Flags<LayoutPanels> => field in LAYOUT_FLAGS;
+
+function value(v: WorkbenchView, field: PanelField): boolean {
+  return layoutField(field) ? v.settings.layouts.definition.panels[field] : v.settings.panels[field];
+}
 
 export class PanelDraft {
-  private readonly rows = new Map<PanelFlag, HTMLInputElement>();
+  private readonly rows = new Map<PanelField, HTMLInputElement>();
 
   /** A switch row tagged with its setting target; `disabled` greys it out like Java. */
-  row(host: ParentNode, field: PanelFlag, target: string, title: string, sub: string, disabled = false): HTMLElement {
-    const r = switchRow(host, title, sub, state.view?.settings.panels[field] ?? false);
+  row(host: ParentNode, field: PanelField, target: string, title: string, sub: string, disabled = false): HTMLElement {
+    const r = switchRow(host, title, sub, state.view ? value(state.view, field) : false);
     r.row.dataset.settingTarget = target;
     r.input.dataset.key = target;
     r.input.disabled = disabled;
@@ -20,15 +41,27 @@ export class PanelDraft {
     return r.row;
   }
 
-  /** Commits the edited rows over the current panel settings; true when nothing was refused. */
+  /** Commits the edited rows over the current layout's panels and the window-wide settings; true
+   *  when nothing was refused. */
   async save(): Promise<boolean> {
-    const now = state.view?.settings.panels;
-    if (!now) return false;
-    const next: PanelSettings = { ...now };
-    for (const [field, input] of this.rows) next[field] = input.checked;
-    if ([...this.rows.keys()].every((field) => next[field] === now[field])) return true;
-    const result = await run({ type: "SetPanelSettings", settings: next });
-    return !!result && result.type !== "Refused";
+    const v = state.view;
+    if (!v) return false;
+    const panels: LayoutPanels = { ...v.settings.layouts.definition.panels };
+    const settings: PanelSettings = { ...v.settings.panels };
+    for (const [field, input] of this.rows) {
+      if (layoutField(field)) panels[field] = input.checked;
+      else settings[field] = input.checked;
+    }
+    const changed = [...this.rows.keys()].filter((field) => value(v, field) !== this.rows.get(field)!.checked);
+    for (const command of [
+      changed.some(layoutField) ? { type: "SetLayoutPanels" as const, panels } : null,
+      changed.some((f) => !layoutField(f)) ? { type: "SetPanelSettings" as const, settings } : null,
+    ]) {
+      if (!command) continue;
+      const result = await run(command);
+      if (!result || result.type === "Refused") return false;
+    }
+    return true;
   }
 }
 

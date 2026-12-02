@@ -11,8 +11,9 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::engine::ssh::{RemoteFailure, SshSettings};
 use lizzie_core::formats::sgf;
+use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::RecordFormat;
-use lizzie_core::settings::{AnalysisEngineSettings, ExtraMode, Storage};
+use lizzie_core::settings::{AnalysisEngineSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 struct Proc {
@@ -320,7 +321,7 @@ fn a_secondary_engines_failure_names_its_seat_so_a_retry_keeps_the_foreground_en
     wb.start_engines();
     let a = world.last();
     serve(&mut wb, &world, a);
-    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     let host_key_changed = RemoteFailure::HostKeyChanged {
         host: "b.example".into(),
         port: 2222,

@@ -19,12 +19,13 @@ import { dialogOpen, message } from "./dialogs";
 import { errorText } from "./errorText";
 import { format, product, setLanguage, t } from "./i18n";
 import { guideReport, openGuide } from "./onboarding/guide";
-import { boardGeom, CARD_INSET, cardLayout, doubleEngineLayout, floatBoardLayout, mainMarginRatio, selectRange, sideLayout, SUB_MARGIN_RATIO, workbenchLayout, type BoardGeom, type DualPanels, type PanelId, type Panels, type Rect, type SidePanels } from "./workbench/layout";
-import { arrangedLayout, type ArrangementFallback } from "./workbench/arrangement";
+import { boardGeom, CARD_INSET, cardLayout, mainMarginRatio, selectRange, SUB_MARGIN_RATIO, type BoardGeom, type DualPanels, type PanelId, type Panels, type Rect, type SidePanels } from "./workbench/layout";
+import { type ArrangementFallback } from "./workbench/arrangement";
+import { workbenchGeometry } from "./workbench/geometry";
 import { bindEditLayout, dividerOwner, editArrangement, editing as layoutEditing, editReport, editUnavailable, handleEditLayoutKey, javaLayoutDividers, javaPreview, placeEdit } from "./workbench/editLayout";
 import { handleLayoutKey } from "./workbench/extraMode";
 import { bindPanels, controlsShowing, dividerDraft, dragHeld, handlePanelKey, layoutRequest, placeHandles } from "./workbench/panels";
-import { onPresentationChange, presentation } from "./workbench/presentation";
+import { definition, onPresentationChange, presentation } from "./workbench/presentation";
 import { independentReport, relayIndependent, startIndependent } from "./workbench/independent";
 import type { IndependentInput } from "./workbench/independentModel";
 import "./workbench/displayPage";
@@ -968,7 +969,7 @@ function boardPointAt(clientX: number, clientY: number): Point | null {
   if (!panels || !v) return null;
   const rect = $("main").getBoundingClientRect();
   // 思考模式: the raw board first, then the main board (LizzieFrame.java:9611-9614).
-  const second = dual ? dual.right : v.settings.extra_mode === "Thinking" && side ? side.aux : null;
+  const second = dual ? dual.right : definition(v).format === "Thinking" && side ? side.aux : null;
   const onSecond = second && clientX - rect.left >= second.x && clientX - rect.left < second.x + second.w && clientY - rect.top < second.y + second.h;
   return gridPoint(v, mainGeom(v, second && (dual ? clientX - rect.left >= dual.right.x : onSecond) ? second : panels.board), clientX, clientY);
 }
@@ -1369,35 +1370,36 @@ function render() {
     return;
   }
   const pos = v.position;
-  const { width: cols, height: rows } = v.document.size;
-  const mode = presentation(v).mode;
+  const mode = presentation(v).format;
   const request = layoutRequest(v);
-  // 双引擎模式 shows the two boards and their status strips only; 四方图 / 思考模式 put the sub
-  // boards or the raw board in a square beside the main board (layout.ts); 浮动棋盘模式 keeps the
-  // panels only, the main board being in its window (6963-7153); 简洁模式 is the in-frame layout
-  // outside isNormalMode (7176-7180).
-  dual = mode === "DoubleEngine" ? doubleEngineLayout(W, H, cols, rows, dualStripHeight($<HTMLCanvasElement>("dualStatus").getContext("2d")!)) : null;
-  side = mode === "FourSub" || mode === "Thinking" ? sideLayout(W, H, request) : null;
   const floating = mode === "FloatBoard";
   // A panel arrangement (a divider drag's draft while one is held, the edit session's draft in
-  // 布局编辑模式) replaces the in-frame layout wherever it applies and fits; otherwise the Java
-  // layout shows and the reason is reported. An edit session the layout no longer allows ends
+  // 布局编辑模式) replaces the in-frame layout wherever it applies and fits; otherwise the format
+  // shows as it is and the reason is reported. An edit session the layout no longer allows ends
   // first, and the workbench is laid out again without its edit bar. One that has changed nothing
-  // without a committed arrangement shows the Java layout itself with its arrangement's dividers.
+  // without a committed arrangement shows the format itself with its arrangement's dividers.
   const edit = editArrangement(v, W, H, request, mode);
   if (edit.exited) return schedule();
   const held = dividerDraft();
   const shownArrangement = held ?? edit.arrangement;
-  const arranged = shownArrangement ? arrangedLayout(W, H, request, mode, shownArrangement) : null;
-  arrangement = { applied: arranged?.panels ? shownArrangement : null, fallback: arranged?.fallback ?? null };
-  const preview = edit.java && !held ? arranged?.panels ?? null : null;
-  const normal = side ?? (floating ? floatBoardLayout(W, H, request) : (!preview && arranged?.panels) || workbenchLayout(W, H, request, mode === "Normal"));
-  // The cards (DESIGN.md 工作台卡片): every panel rectangle below is clipped to its card. 双引擎模式
+  const geometry = workbenchGeometry({
+    width: W,
+    height: H,
+    request,
+    format: mode,
+    arrangement: shownArrangement,
+    dualStrip: dualStripHeight($<HTMLCanvasElement>("dualStatus").getContext("2d")!),
+  });
+  ({ dual, side } = geometry);
+  arrangement = { applied: geometry.applied, fallback: geometry.fallback };
+  const preview = edit.java && !held && geometry.applied ? geometry.layout : null;
+  const normal = preview ? geometry.own : geometry.layout;
+  // The cards (DESIGN.md 工作台卡片): every panel rectangle below is clipped to its card. 双引擎
   // has no side panels and no cards.
-  const carded = dual ? null : cardLayout(normal, H);
-  // Without an arrangement the Java layout gets its extra dividers where edit mode could start.
-  const extra = carded && !shownArrangement && !layoutEditing() && (mode === "Normal" || mode === "Min") ? javaLayoutDividers(v, W, H, request, mode, normal) : null;
-  const withDividers = carded ? (preview ? javaPreview(normal, carded.panels, preview) : extra ? { ...carded.panels, arranged: { dividers: extra.dividers } } : carded.panels) : { ...normal, board: dual!.left, glass: [], handles: null };
+  const carded = preview ? cardLayout(normal, H) : geometry.cards;
+  // Without an arrangement the format gets its extra dividers where edit mode could start.
+  const extra = carded && !shownArrangement && !layoutEditing() && (mode === "Default" || mode === "Min") ? javaLayoutDividers(v, W, H, request, mode, normal) : null;
+  const withDividers = carded ? (preview ? javaPreview(normal, carded.panels, preview) : extra ? { ...carded.panels, arranged: { dividers: extra.dividers } } : carded.panels) : geometry.panels;
   // 界面 > 面板 flags; holding X hides the tree, the list and the comment (Input.java:616-623), and
   // with them the dividers beside them (Java's own zones stay, as InFrameLeftoverDragHandles keeps
   // them while the key list shows).
@@ -1443,13 +1445,13 @@ function render() {
   // 布局编辑模式 leaves only the arrangement's dividers: the Java zones would commit panel sizes.
   // The Java layout's extra dividers sit beside its zones. A drag held on one of them (the draft
   // shown, nothing committed) ends once they no longer apply to the Java layout.
-  const extraGone = held && !edit.arrangement && !layoutEditing() && ((mode !== "Normal" && mode !== "Min") || editUnavailable() !== null);
+  const extraGone = held && !edit.arrangement && !layoutEditing() && ((mode !== "Default" && mode !== "Min") || editUnavailable() !== null);
   placeHandles(layoutEditing() ? null : P.handles, extraGone ? null : P.arranged?.dividers ?? null, shownArrangement && P.arranged ? dividerOwner(W, H, request, mode, shownArrangement) : extra?.owner ?? null);
   placeEdit(P, stage.cards, W, H, request, mode, P.arranged ? shownArrangement : null);
   // The system menu bar (macOS) holds whether 编辑面板布局… can start (its disabled reason); a resize
   // or a layout change alone publishes no view and takes no input, so the bar is brought up to date
   // whenever that availability changes.
-  if (os === "mac" && changed("editInputs", JSON.stringify([W, H, request, mode, v.settings.panel_arrangement, layoutEditing()]))
+  if (os === "mac" && changed("editInputs", JSON.stringify([W, H, request, mode, definition(v).arrangement, layoutEditing()]))
     && changed("editUnavailable", `${editUnavailable()}`)) refreshNativeMenu();
 
   // AI 陪练's 实战后复盘 (configureAnalysisVisuals): no candidates, winrate in the suggestions,
@@ -1480,7 +1482,7 @@ function render() {
   if (side && mode === "Thinking") renderRawBoard(v, side.aux, size, docSig, scene);
   if (side && mode === "FourSub") renderQuads(v, side, size, docSig, ui, base);
   relayIndependent(v, {
-    main: presentation(v).panels.showingIndependentMain ? { scene: { ...scene, unlimited: [...scene.unlimited], moveRect: scene.review ? null : moveRect(v, "independent") }, marginRatio: marginRatio(v) } : null,
+    main: presentation(v).floatMain ? { scene: { ...scene, unlimited: [...scene.unlimited], moveRect: scene.review ? null : moveRect(v, "independent") }, marginRatio: marginRatio(v) } : null,
     sub: floatSubScene(v, base),
   });
   relayFrame(v);
@@ -1672,7 +1674,7 @@ function renderQuads(v: WorkbenchView, side: SidePanels, size: string, docSig: s
 /** 浮动小棋盘's scene (IndependentSubBoard's own SubBoardRenderer) while its window is shown: the
  *  sub-board mode with its own cursor, frozen while the pointer rests in it with no-refresh-on-sub. */
 function floatSubScene(v: WorkbenchView, scene: BoardScene): SubBoardScene | null {
-  if (!presentation(v).panels.showingIndependentSub) return null;
+  if (!presentation(v).panels.float_sub_board) return null;
   const over = floatSub.over && v.settings.display.noRefreshOnSub;
   if (!over) floatSub.frozen = null;
   else if (!floatSub.frozen || floatSub.frozen.node !== v.position.node) floatSub.frozen = { node: v.position.node, analysis: v.analysis };
@@ -1956,6 +1958,16 @@ function uiReport() {
         comment: { x: ct.left, y: ct.top, w: ct.width, h: ct.height },
       };
     })(),
+    /** 布局: the current layout's id, its definition as shown (a dialog's draft while one is
+     *  previewed), and every layout with its name and whether a built-in one is modified. */
+    layouts: state.view && {
+      current: state.view.settings.layouts.current,
+      definition: presentation(state.view),
+      list: [
+        ...state.view.settings.layouts.built_in.map((b) => ({ id: { BuiltIn: b.format }, name: null, modified: b.modified })),
+        ...state.view.settings.layouts.custom.map((c) => ({ id: { Custom: c.id }, name: c.name, modified: false })),
+      ],
+    },
     /** 界面 > 面板 / 工具栏 (T18): the panels shown, their rectangles, the separator zones (panel
      *  coordinates), the X overlay and the toolbars' heights; the workbench's client box. */
     layout: panels && {
@@ -2115,10 +2127,11 @@ function uiReport() {
       /** 自由涂鸦: the open layer's pen, lines and place, or null. */
       painting: paintingReport(),
     },
-    /** 双引擎模式 (T12): the mode, the right board's drawing, both boards' client geometry, the
-     *  status strips as drawn, the secondary engine menu's title and the candidate windows. */
+    /** 双引擎 (T12): the current format, the right board's drawing, both boards' client
+     *  geometry, the status strips as drawn, the secondary engine menu's title and the candidate
+     *  windows. */
     dual: {
-      mode: state.view?.settings.extra_mode ?? null,
+      mode: state.view ? definition(state.view).format : null,
       rightBoard: dual ? rightReport : null,
       geometry: (() => {
         const d = dual;
@@ -2145,7 +2158,7 @@ function uiReport() {
       const client = (r: Rect) => ({ x: Math.round(m.left + r.x), y: Math.round(m.top + r.y), w: r.w, h: r.h });
       const grid = (g: BoardGeom) => ({ x: m.left + g.x + g.margin, y: m.top + g.y + g.margin, square: g.square, stoneRadius: g.stoneRadius });
       const { width: cols, height: rows } = v.document.size;
-      const mode = presentation(v).mode;
+      const mode = presentation(v).format;
       const s = side;
       return {
         mode,
@@ -2223,7 +2236,7 @@ async function boot() {
       const v = state.view;
       if (!point || !v) return hover(null);
       // In 双引擎模式 the point is shared: the right board shows the secondary engine's candidate.
-      const doubleEngine = v.settings.extra_mode === "DoubleEngine";
+      const doubleEngine = definition(v).format === "DoubleEngine";
       const at = (c: { point: Point | null }) => c.point?.x === point.x && c.point.y === point.y;
       if (v.analysis?.candidates.some(at) || (doubleEngine && v.secondary?.analysis?.candidates.some(at))) return hover(`${point.x},${point.y}`);
       const next = nextMoveTarget(v) ?? (doubleEngine ? nextMoveTarget(v, v.secondary?.board ?? null) : null);
@@ -2235,7 +2248,7 @@ async function boot() {
         const variation = v ? hoveredVariation(v, right) : null;
         return variation?.preview ? { ...variation.target, length: variation.preview.length } : null;
       };
-      return { left: shown(false), right: v?.settings.extra_mode === "DoubleEngine" ? shown(true) : null };
+      return { left: shown(false), right: v && definition(v).format === "DoubleEngine" ? shown(true) : null };
     },
     repaint: schedule,
   });

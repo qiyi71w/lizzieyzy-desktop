@@ -213,8 +213,8 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   const doubleClick = toggleRow(playRows, "config.play.double-click", "settings.edit.allowDoubleClick", t("ConfigDialog2.modern.play.doubleClick"), t("ConfigDialog2.modern.play.doubleClickSub"), edit.allowDoubleClick);
   const clickReview = toggleRow(playRows, "config.play.click-review", "settings.edit.clickReview", t("ConfigDialog2.modern.play.clickReview"), t("ConfigDialog2.modern.play.clickReviewSub"), edit.clickReview);
   const drag = toggleRow(playRows, "config.play.drag-stone", "settings.edit.allowDrag", t("ConfigDialog2.modern.play.drag"), t("ConfigDialog2.modern.play.dragSub"), edit.allowDrag);
-  // chkShowComment is disabled while the layout mode hides the panel (ConfigDialog2.java:4270-4283).
-  panels.row(playRows, "showComment", "config.play.comment-panel", t("ConfigDialog2.modern.play.commentPanel"), t("ConfigDialog2.modern.play.commentPanelSub"), state.view.settings.comment_panel_auto_hidden);
+  // chkShowComment is disabled while the format hides the panel (ConfigDialog2.java:4270-4283).
+  panels.row(playRows, "comment", "config.play.comment-panel", t("ConfigDialog2.modern.play.commentPanel"), t("ConfigDialog2.modern.play.commentPanelSub"), state.view.settings.comment_panel_auto_hidden);
   // Checked hides the control bar (chkHideCommentControlPane -> hide-blunder-table-control-pane).
   const hideControls = toggleRow(playRows, "config.play.hide-panel-controls", "settings.problems.hideControlPane", t("ConfigDialog2.modern.play.hidePanelControls"), t("ConfigDialog2.modern.play.hidePanelControlsSub"), problems.hideControlPane);
   const interaction = document.createDocumentFragment();

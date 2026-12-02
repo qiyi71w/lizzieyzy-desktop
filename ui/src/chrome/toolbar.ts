@@ -775,7 +775,7 @@ function clockLabel(): HTMLElement {
   label.dataset.key = "game.clock";
   updaters.push(() => {
     const v = state.view;
-    const text = v?.game?.clock && !v.settings.panels.showWinrateGraph ? `  ${clockText(v.game.clock)}` : "";
+    const text = v?.game?.clock && !v.settings.layouts.definition.panels.winrate_graph ? `  ${clockText(v.game.clock)}` : "";
     if (label.textContent !== text) label.textContent = text;
     label.style.display = text ? "" : "none";
   });

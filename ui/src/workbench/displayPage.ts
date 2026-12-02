@@ -32,13 +32,13 @@ registerProduct({
   ThTh: { settingsLanguageSub: "มีผลหลังเปิดโปรแกรมใหม่" },
 });
 
-type Field = "alwaysOnTop" | "showStatus" | "showSubBoard" | "showWinrateInTitle";
+type Field = "alwaysOnTop" | "status" | "sub_board" | "showWinrateInTitle";
 
 /** The setting targets of the rows shown (ConfigSettingTargets.java:56-60), in Java's order. */
 const TARGETS: Record<Field, string> = {
   alwaysOnTop: "config.display.always-on-top",
-  showStatus: "config.display.status",
-  showSubBoard: "config.display.sub-board",
+  status: "config.display.status",
+  sub_board: "config.display.sub-board",
   showWinrateInTitle: "config.display.title-winrate",
 };
 const QUICK_LINKS = "config.display.quick-links";
@@ -48,8 +48,8 @@ SETTINGS_PAGES.display = (host) => {
   groupTitle(host, t("ConfigDialog2.modern.display.title"), t("ConfigDialog2.modern.display.subtitle"));
   const rows: [Field, string, string][] = [
     ["alwaysOnTop", t("ConfigDialog2.modern.display.alwaysOnTop"), t("ConfigDialog2.modern.display.alwaysOnTopSub")],
-    ["showStatus", t("ConfigDialog2.modern.display.status"), t("ConfigDialog2.modern.display.statusSub")],
-    ["showSubBoard", t("ConfigDialog2.modern.display.subBoard"), t("ConfigDialog2.modern.display.subBoardSub")],
+    ["status", t("ConfigDialog2.modern.display.status"), t("ConfigDialog2.modern.display.statusSub")],
+    ["sub_board", t("ConfigDialog2.modern.display.subBoard"), t("ConfigDialog2.modern.display.subBoardSub")],
     ["showWinrateInTitle", t("ConfigDialog2.modern.display.titleWr"), t("ConfigDialog2.modern.display.titleWrSub")],
   ];
   const draft = panelDraft();

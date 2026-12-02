@@ -1,17 +1,19 @@
 // 显示 > 自定义布局1/2 (Alt+8 / Alt+9, Menu.java:1974-2128) and their 设置 buttons, and 面板 >
-// 可视化面板设置 (Menu.visualizedPanelSettings): LizzieFrame.switchToCustomMode applies a saved
-// snapshot (Config.loadCustomLayout, done by the core and src-tauri, which also places the
-// windows); SetCustomMode (SetCustomMode.java) edits the layout live as grouped rows
-// (engine/controls.ts), 确定 saves it and 取消 puts the saved one back.
+// 可视化面板设置 (Menu.visualizedPanelSettings) over the layouts (ADR 0002): 自定义布局 n is the
+// n-th custom layout of the list, applied by the core and src-tauri (which also places the windows
+// of one that restores them); SetCustomMode (SetCustomMode.java) edits a definition live as
+// grouped rows (engine/controls.ts), 确定 saves it into that layout (可视化面板设置: the current
+// one) and applies it, and 取消 shows the saved one again.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { run, state } from "../app";
-import type { WindowPlacement } from "../contract/generated";
+import type { CustomLayout, LayoutId, LayoutsDraft, WindowPlacement, WorkbenchView } from "../contract/generated";
 import { formPanel } from "../dialogs";
 import { button, footer, primaryButton, row, switchRow } from "../engine/controls";
 import { t } from "../i18n";
 import "../display/dialogs.css";
+import { applyLayout } from "./extraMode";
 import { holdIndependent } from "./independent";
-import { listShown, presentation, setPresentationDraft, statusShown, type Presentation } from "./presentation";
+import { listShown, presentation, setPresentationDraft, type Presentation } from "./presentation";
 
 /** The main window's outer bounds in physical pixels, as Config.saveCustomMode records the frame
  *  (`main-frame-position`, `main-frame-maxsize`). */
@@ -21,41 +23,26 @@ async function framePlacement(): Promise<WindowPlacement> {
   return { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized };
 }
 
-/** switchToCustomMode (LizzieFrame.java:21068-21072): an empty slot does nothing. */
-export function applyCustomLayout(slot: 1 | 2): void {
-  void holdIndependent(() => run({ type: "ApplyCustomLayout", slot }));
+/** The n-th custom layout of the list (Alt+8 / Alt+9), if there is one. */
+function customAt(v: WorkbenchView, slot: 1 | 2): CustomLayout | null {
+  return v.settings.layouts.custom[slot - 1] ?? null;
 }
 
-/** Config.loadCustomLayout over the shown presentation: the nine panel flags, the board position,
- *  浮动棋盘模式 exactly when the snapshot had the floating main board, and the floating windows it
- *  had opened (existing ones stay open). */
-function loadSnapshot(base: Presentation, slot: 1 | 2): Presentation {
-  const layout = state.view?.settings.custom_layouts[slot - 1];
-  if (!layout) return base;
-  const s = layout.panels;
-  return {
-    mode: s.showingIndependentMain ? "FloatBoard" : "Normal",
-    boardPositionProportion: layout.board_position_proportion,
-    panels: {
-      ...base.panels,
-      showSubBoard: s.showSubBoard,
-      showWinrateGraph: s.showWinrateGraph,
-      showComment: s.showComment,
-      showStatus: s.showStatus,
-      showVariationGraph: s.showVariationGraph,
-      showCaptured: s.showCaptured,
-      showListPane: s.showListPane,
-      largeSubBoard: s.largeSubBoard,
-      largeWinrateGraph: s.largeWinrateGraph,
-      showingIndependentMain: base.panels.showingIndependentMain || s.showingIndependentMain,
-      showingIndependentSub: base.panels.showingIndependentSub || s.showingIndependentSub,
-    },
-  };
+/** switchToCustomMode (LizzieFrame.java:21068-21072): no such layout does nothing. */
+export function applyCustomLayout(slot: 1 | 2): void {
+  const layout = state.view && customAt(state.view, slot);
+  if (layout) void applyLayout({ Custom: layout.id });
+}
+
+/** Every layout as it is saved, with `selected` to apply: the draft 保存设置 starts from. */
+export function savedLayouts(v: WorkbenchView, selected: LayoutId): LayoutsDraft {
+  const { built_in, custom } = v.settings.layouts;
+  return { built_in: built_in.map((b) => b.definition), custom: custom.map((c) => ({ ...c })), selected };
 }
 
 let openDialog = false;
 
-/** SetCustomMode(index, isSetCustom): `slot` null is 可视化面板设置, which saves the panels only. */
+/** SetCustomMode(index, isSetCustom): `slot` null is 可视化面板设置, which edits the current layout. */
 export function openSetCustomMode(slot: 1 | 2 | null): void {
   const v = state.view;
   if (!v || openDialog) return;
@@ -64,11 +51,13 @@ export function openSetCustomMode(slot: 1 | 2 | null): void {
   const pondering = v.engine.analysing;
   if (pondering) void run({ type: "ToggleAnalysis" });
   const committed = presentation(v);
-  // The draft owns its panels: the committed projection is never written (an empty slot loads it).
-  const loaded = slot === null ? committed : loadSnapshot(committed, slot);
-  const d: Presentation = { ...loaded, panels: { ...loaded.panels } };
+  const target = slot === null ? null : customAt(v, slot);
+  // The draft owns its panels: the committed projection is never written (no such layout yet
+  // starts from the current one).
+  const loaded: Presentation = target ? { ...target.definition, floatMain: committed.floatMain || target.definition.format === "FloatBoard" } : committed;
+  const d: Presentation = { ...loaded, panels: { ...loaded.panels }, sizes: { ...loaded.sizes } };
   const p = d.panels;
-  const show = () => setPresentationDraft({ ...d, panels: { ...p } });
+  const show = () => setPresentationDraft({ ...d, panels: { ...p }, sizes: { ...d.sizes } });
   show();
 
   // Three untitled groups of rows: the panels, their sizes and the board position, the floating
@@ -93,78 +82,78 @@ export function openSetCustomMode(slot: 1 | 2 | null): void {
     });
     return c;
   };
-  const autoHidden = () => d.mode === "FourSub" || d.mode === "DoubleEngine";
+  // 双引擎 shows no comment; 思考 and 四方图 only start without one (their initial definitions).
+  const autoHidden = () => d.format === "DoubleEngine";
   const commentTip = () => (autoHidden() ? t("LizzieConfig.title.showComment.autoHidden.tooltip") : t("SetCustomMode.commentPanel.tooltip"));
 
-  const subBoard = box(t("SetCustomMode.subBoard"), p.showSubBoard, (on) => {
-    p.showSubBoard = on;
+  const subBoard = box(t("SetCustomMode.subBoard"), p.sub_board, (on) => {
+    p.sub_board = on;
     if (!on) bigSubBoard.checked = false;
   });
-  const winrate = box(t("SetCustomMode.winratePanel"), p.showWinrateGraph, (on) => {
-    p.showWinrateGraph = on;
+  const winrate = box(t("SetCustomMode.winratePanel"), p.winrate_graph, (on) => {
+    p.winrate_graph = on;
     if (!on) {
       bigWinrate.checked = false;
       if (!bigSubBoard.checked) slider.disabled = false;
     }
   });
-  // setShowComment applies the mode policy; syncCommentPanelControl (SetCustomMode.java:436-445).
-  const comment = box(t("SetCustomMode.commentPanel"), p.showComment, (on) => {
-    p.showComment = on && !autoHidden();
+  // syncCommentPanelControl (SetCustomMode.java:436-445).
+  const comment = box(t("SetCustomMode.commentPanel"), p.comment, (on) => {
+    p.comment = on && !autoHidden();
     syncComment();
   }, commentTip());
   const syncComment = () => {
-    comment.checked = p.showComment;
+    comment.checked = p.comment;
     comment.disabled = autoHidden();
     (comment.closest(".ds-row") as HTMLElement).title = comment.title = commentTip();
   };
   syncComment();
-  box(t("SetCustomMode.variationPanel"), p.showVariationGraph, (on) => {
-    p.showVariationGraph = on;
+  box(t("SetCustomMode.variationPanel"), p.variation_graph, (on) => {
+    p.variation_graph = on;
   });
-  // Config.toggleShowListPane: showing the list leaves 大胜率图 (and 双引擎模式 for 默认模式).
-  const list = box(t("SetCustomMode.listPanel"), p.showListPane, (on) => {
-    if (listShown(d.mode, p) !== on) {
-      p.showListPane = on;
-      if (on && d.mode !== "FloatBoard" && d.mode !== "Thinking" && d.mode !== "FourSub") {
-        if (d.mode === "DoubleEngine") {
-          // LizzieFrame.defaultMode.
-          d.mode = "Normal";
-          Object.assign(p, { classicMode: false, showSubBoard: true, showWinrateGraph: true, showComment: true, showCaptured: true, showVariationGraph: true, largeSubBoard: false });
+  // Config.toggleShowListPane: showing the list leaves 大胜率图; from 双引擎 it shows in the
+  // built-in 默认 layout (LizzieFrame.defaultMode).
+  const list = box(t("SetCustomMode.listPanel"), p.list, (on) => {
+    if (listShown(d.format, p) !== on) {
+      p.list = on;
+      if (on && d.format !== "FloatBoard" && d.format !== "Thinking" && d.format !== "FourSub") {
+        if (d.format === "DoubleEngine") {
+          const base = v.settings.layouts.built_in.find((b) => b.format === "Default")!.definition;
+          Object.assign(d, { format: base.format, arrangement: base.arrangement, sizes: { ...base.sizes } });
+          Object.assign(p, base.panels, { list: true });
         }
-        p.largeWinrateGraph = false;
+        p.large_winrate_graph = false;
       }
     }
-    if (listShown(d.mode, p)) {
+    if (listShown(d.format, p)) {
       bigWinrate.checked = false;
       if (!bigSubBoard.checked) slider.disabled = false;
     }
   });
-  box(t("SetCustomMode.informationPanel"), p.showCaptured, (on) => {
-    p.showCaptured = on;
+  box(t("SetCustomMode.informationPanel"), p.captured, (on) => {
+    p.captured = on;
   });
-  // Config.showStatus is false in 经典模式 (it is not the saved preference).
-  box(t("SetCustomMode.statusPanel"), statusShown("Normal", p), (on) => {
-    p.showStatus = on;
-    if (on) p.classicMode = false;
+  box(t("SetCustomMode.statusPanel"), p.status, (on) => {
+    p.status = on;
   });
   group = groups[1];
-  const bigSubBoard = box(t("SetCustomMode.bigSubBoard"), p.showSubBoard && p.largeSubBoard, (on) => {
-    p.largeSubBoard = on;
+  const bigSubBoard = box(t("SetCustomMode.bigSubBoard"), p.sub_board && p.large_sub_board, (on) => {
+    p.large_sub_board = on;
     if (on) {
-      p.showSubBoard = true;
+      p.sub_board = true;
       bigWinrate.checked = false;
       subBoard.checked = true;
       slider.disabled = true;
     } else if (!bigWinrate.checked) slider.disabled = false;
   });
-  const bigWinrate = box(t("SetCustomMode.bigWinrate"), p.showWinrateGraph && p.largeWinrateGraph, (on) => {
-    p.largeWinrateGraph = on;
+  const bigWinrate = box(t("SetCustomMode.bigWinrate"), p.winrate_graph && p.large_winrate_graph, (on) => {
+    p.large_winrate_graph = on;
     if (on) {
-      p.largeSubBoard = false;
-      p.showWinrateGraph = true;
+      p.large_sub_board = false;
+      p.winrate_graph = true;
       bigSubBoard.checked = false;
       list.checked = false;
-      p.showListPane = false;
+      p.list = false;
       winrate.checked = true;
       slider.disabled = true;
     } else slider.disabled = false;
@@ -175,27 +164,31 @@ export function openSetCustomMode(slot: 1 | 2 | null): void {
   slider.min = "0";
   slider.max = "8";
   slider.step = "1";
-  slider.value = String(d.boardPositionProportion);
+  slider.value = String(d.sizes.boardPositionProportion);
   slider.addEventListener("input", () => {
-    d.boardPositionProportion = Number(slider.value);
+    d.sizes = { ...d.sizes, boardPositionProportion: Number(slider.value), leftoverLeftShare: null };
     show();
   });
   slider.id = slider.dataset.key = `custom-mode-${rows++}`;
   row(group, t("SetCustomMode.sldBoardPositionProportion"), "", slider);
   group = groups[2];
-  // EngineManager.publishExtraMode: the mode changes without the mode's panel defaults.
-  const floatMain = box(t("SetCustomMode.floatMainBoard"), d.mode === "FloatBoard", (on) => {
-    d.mode = on ? "FloatBoard" : "Normal";
-    p.showingIndependentMain = on;
+  // EngineManager.publishExtraMode: the format changes without its initial panels. Off keeps the
+  // format the dialog opened with unless that was 浮动棋盘, which becomes 默认; the arrangement goes
+  // where the new format cannot use it (默认, 精简 and 浮动棋盘 share theirs).
+  const twoColumns = (f: Presentation["format"]) => f === "Default" || f === "Min" || f === "FloatBoard";
+  const floatMain = box(t("SetCustomMode.floatMainBoard"), d.format === "FloatBoard", (on) => {
+    d.format = on ? "FloatBoard" : loaded.format === "FloatBoard" ? "Default" : loaded.format;
+    d.arrangement = d.format === loaded.format || (twoColumns(d.format) && twoColumns(loaded.format)) ? loaded.arrangement : null;
+    d.floatMain = on;
     for (const c of [bigWinrate, bigSubBoard]) {
       if (on) c.checked = false;
       c.disabled = on;
     }
     syncComment();
   });
-  const floatSub = box(t("SetCustomMode.floatSubBoard"), p.showingIndependentSub, (on) => {
-    p.showingIndependentSub = on;
-    p.showSubBoard = !on;
+  const floatSub = box(t("SetCustomMode.floatSubBoard"), p.float_sub_board, (on) => {
+    p.float_sub_board = on;
+    p.sub_board = !on;
     subBoard.checked = !on;
     subBoard.disabled = on;
   });
@@ -209,9 +202,9 @@ export function openSetCustomMode(slot: 1 | 2 | null): void {
     subBoard.checked = false;
     subBoard.disabled = true;
   }
-  if (listShown(d.mode, p)) bigWinrate.checked = false;
-  if (p.showWinrateGraph && p.largeWinrateGraph) list.checked = false;
-  if ((p.showSubBoard && p.largeSubBoard) || (p.showWinrateGraph && p.largeWinrateGraph)) slider.disabled = true;
+  if (listShown(d.format, p)) bigWinrate.checked = false;
+  if (p.winrate_graph && p.large_winrate_graph) list.checked = false;
+  if ((p.sub_board && p.large_sub_board) || (p.winrate_graph && p.large_winrate_graph)) slider.disabled = true;
 
   const ok = primaryButton(t("SetKataEngines.btnApply"), () => {});
   ok.dataset.key = "custom-mode.ok";
@@ -236,21 +229,38 @@ export function openSetCustomMode(slot: 1 | 2 | null): void {
     confirmed = true;
     void dialog.close();
   };
-  // 取消, Escape and the close box put the saved layout back (restoreTempConfig).
+  // 取消, Escape and the close box show the saved layout again (restoreTempConfig).
   cancel.onclick = () => void dialog.close();
 }
 
-/** 确定: Config.savePanelConfig, then Config.saveCustomMode for a slot, as one core operation
- *  (the mode is published without its entry defaults). Whether it was saved. */
+/** 确定: the definition saved into its layout and that layout applied, as one core operation.
+ *  可视化面板设置 saves into the current layout, a built-in one of another format into that
+ *  format's; 自定义布局 n into the n-th custom layout with the windows where they are now
+ *  (Config.saveCustomMode), a new one named 自定义布局 n that restores them. Whether it was saved. */
 async function commit(d: Presentation, slot: 1 | 2 | null): Promise<boolean> {
-  const window = slot === null ? null : await framePlacement();
-  const result = await holdIndependent(() => run({
-    type: "CommitLayout",
-    mode: d.mode,
-    panels: d.panels,
-    board_position_proportion: d.boardPositionProportion,
-    save_slot: slot,
-    window,
-  }));
+  const v = state.view;
+  if (!v) return false;
+  const { floatMain: _, ...definition } = d;
+  let draft: LayoutsDraft;
+  if (slot === null) {
+    const current = v.settings.layouts.current;
+    const id: LayoutId = "BuiltIn" in current ? { BuiltIn: definition.format } : current;
+    draft = savedLayouts(v, id);
+    if ("BuiltIn" in id) draft.built_in = draft.built_in.map((b) => (b.format === definition.format ? definition : b));
+    else draft.custom = draft.custom.map((c) => (c.id === id.Custom ? { ...c, definition } : c));
+  } else {
+    const windows = {
+      window: await framePlacement(),
+      float_main_window: v.settings.independent_main_board,
+      float_sub_window: v.settings.independent_sub_board,
+    };
+    const existing = customAt(v, slot);
+    const layout: CustomLayout = existing
+      ? { ...existing, definition, ...windows }
+      : { id: Math.max(1, v.settings.layouts.next_custom_id), name: `${t("Menu.customLayout")} ${slot}`, definition, restore_window: true, ...windows };
+    draft = savedLayouts(v, { Custom: layout.id });
+    draft.custom = existing ? draft.custom.map((c) => (c.id === layout.id ? layout : c)) : [...draft.custom, layout];
+  }
+  const result = await holdIndependent(() => run({ type: "SaveLayouts", draft }));
   return result?.type === "Done" || result?.type === "Unchanged";
 }

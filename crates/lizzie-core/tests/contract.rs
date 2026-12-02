@@ -21,7 +21,7 @@ use lizzie_core::record::{
 };
 use lizzie_core::display::{BoardOverlayView, MoveNumberLabel, MoveRank, NextMoveInfo, NextMoveVerdict, RankMark};
 use lizzie_core::settings::{
-    AnalysisEngineSettings, CoordinateStyle, DisplaySettings, EditSettings, EstimateStyle, ExtraMode, FlashRange,
+    AnalysisEngineSettings, CoordinateStyle, DisplaySettings, EditSettings, EstimateStyle, FlashRange,
     FramePlacement, KataEstimateState, Language, MoveRankMode, Onboarding, OnboardingStep, ProblemListSettings, ProblemSide, ProblemSort,
     PvVisitsMode, RecoverySettings, SubBoardMode, WindowPlacement,
     AutoAnalysisSettings, HawkeyeBranch, HawkeyePeriod, HawkeyePlacement, HawkeyeSettings,
@@ -84,7 +84,7 @@ fn generate() -> String {
         KataEstimateMode, KataEstimateState, KataEstimateView, ScoreCommand, ScorePoint, ScoreView, ScoreVerdict,
         MoveEvaluation, MoveChange, StatisticsView, lizzie_core::api::WinrateReading, FramePlacement,
         lizzie_core::settings::BigWinrateSettings, lizzie_core::settings::BigWinrateStyle,
-        ExtraMode, SecondaryEngineView, SecondaryView,
+        SecondaryEngineView, SecondaryView,
         AnalysisEngineSettings, QuickModelView, QuickModelStatus, QuickAnalysisView, ProblemListSettings,
         HumanSlSettingsView, HumanSlModelView, HumanSlModelStatus, CoachLevelView,
         lizzie_core::settings::HumanSlSettings, lizzie_core::settings::HumanSlTrainingSettings,
@@ -156,7 +156,10 @@ fn generate() -> String {
         lizzie_core::appearance::ThemeNodeColor,
         lizzie_core::appearance::ThemeEntry, lizzie_core::appearance::AppearanceCatalog,
         lizzie_core::appearance::ThemeImages, lizzie_core::appearance::ShippedBoard, lizzie_core::appearance::ShippedStones,
-        lizzie_core::settings::CustomLayout, lizzie_core::settings::IndependentBoard,
+        lizzie_core::settings::IndependentBoard, FloatBoardModeItem,
+        lizzie_core::layout::Format, lizzie_core::layout::LayoutId, lizzie_core::layout::LayoutPanels,
+        lizzie_core::layout::LayoutDefinition, lizzie_core::layout::CustomLayout, lizzie_core::layout::LayoutsDraft,
+        lizzie_core::layout::LayoutsView, lizzie_core::layout::BuiltInLayoutView,
         RegionCommand, TrackingCommand, RegionView, FocusView, TrackingUnavailable, TrackedPointView,
         lizzie_core::engine::runtime::FocusCapability, lizzie_core::settings::RegionSettings,
         lizzie_core::settings::TrackingSettings,

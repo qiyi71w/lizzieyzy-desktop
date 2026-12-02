@@ -81,11 +81,15 @@ impl Workbench {
             | Command::ExportRecordTo { .. } | Command::ExportImage { .. } | Command::ExportImageTo { .. }
             | Command::CopyImage { .. } | Command::SetLanguage { .. } | Command::SetOnboarding { .. } | Command::SetPlaySound { .. }
             | Command::SetDisplaySettings { .. } | Command::SetFrameFontSize { .. } | Command::SetBigWinrate { .. }
-            | Command::CommitLayout { .. } | Command::ApplyCustomLayout { .. }
+            | Command::RestoreBuiltInLayout { .. }
             | Command::ToggleIndependentBoard { .. } | Command::CloseIndependentBoard { .. }
             | Command::OpenLogFolder | Command::ExportDiagnostics | Command::SetReplaceFileHint { .. }
             | Command::SetConsoleVisible { .. } | Command::SetQuickLinks { .. } | Command::LaunchQuickLink { .. }
             | Command::ChooseQuickLinkProgram { .. } => None,
+            // Layouts apply while Fox holds the engine unless 双引擎 would start or stop the
+            // secondary engine.
+            Command::ApplyLayout { .. } | Command::SaveLayouts { .. } | Command::SaveLayoutAs { .. } | Command::ChooseFloatBoardMode { .. }
+                if !self.layout_command_switches_double_engine(command) => None,
             Command::Navigate { .. } | Command::GotoNode { .. } | Command::GotoMoveNumber { .. }
             | Command::JumpToProblemMove { .. } => if self.fox.live.is_some() && self.fox.mode != Mode::Restore && self.fox.mode != Mode::Releasing { None } else { Some(CommandResult::Unchanged) },
             Command::SendGtpCommand { command } if command.trim().starts_with("kata-set-param playoutDoublingAdvantage ") => None,

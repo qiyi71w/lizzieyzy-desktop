@@ -12,8 +12,9 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
 use lizzie_core::java_import::{self, JavaSource};
+use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::{NodeKind, Point, RecordFormat, ROOT};
-use lizzie_core::settings::{AutoAnalysisSettings, ExtraMode, Storage};
+use lizzie_core::settings::{AutoAnalysisSettings, Storage};
 use lizzie_core::web_board::{parse_client_message, ClientMessage, TRIAL_IDLE};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
@@ -139,7 +140,7 @@ fn sharing_with_two_engines(dir: &std::path::Path, text: &str) -> (Workbench, Wo
     wb.start_engines();
     let foreground = world.latest();
     serve(&mut wb, &world, foreground);
-    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     assert!(wb.switch_secondary_engine(1).unwrap());
     let secondary = world.latest();
     serve(&mut wb, &world, secondary);

@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CARD_INSET, boardGeom, cardLayout, doubleEngineLayout, mainMarginRatio, sideLayout, workbenchLayout, type LayoutRequest, type Rect } from "../src/workbench/layout.ts";
+import { workbenchGeometry } from "../src/workbench/geometry.ts";
+import type { PanelArrangement } from "../src/contract/generated.ts";
 
 /** Workbench sizes of a 1500x900 and a 1920x1080 window, and a narrower and a taller one. */
 const SIZES: [number, number][] = [[1500, 746], [1920, 926], [1240, 746], [1500, 1000]];
@@ -27,7 +29,7 @@ const BASE: LayoutRequest = {
   variationGraphShare: null,
   listLeastWidth: 0,
 };
-/** The panels each mode turns on (Rust set_extra_mode / set_classic_mode); 经典 hides the status. */
+/** The panels each format's initial definition turns on (Rust Format::initial); 经典 hides the status. */
 const SIDE: LayoutRequest = { ...BASE, showComment: false };
 const CLASSIC: LayoutRequest = { ...BASE, showVariationGraph: false, showComment: false, showStatus: false, largeSubBoard: true };
 
@@ -141,4 +143,45 @@ test("the panel column keeps room for the list's whole columns, up to 380 px", (
     const hidden = { ...CLASSIC, showListPane: false, listLeastWidth: 500 };
     assert.equal(workbenchLayout(W, H, hidden).captured.w, workbenchLayout(W, H, { ...hidden, listLeastWidth: 0 }).captured.w, `${W}x${H}: no list`);
   }
+});
+
+/** Every panel beside the board in two columns, as a user might arrange them. */
+const TWO_COLUMNS: PanelArrangement = {
+  left: [{ panel: "Winrate", weight: 1 }, { panel: "Captured", weight: 0.6 }, { panel: "CandidateList", weight: 1 }, { panel: "SubBoard", weight: 1.4 }],
+  right: [{ panel: "VariationGraph", weight: 1 }, { panel: "Comment", weight: 1 }],
+};
+const geometry = (format: Parameters<typeof workbenchGeometry>[0]["format"], request: LayoutRequest, arrangement: PanelArrangement | null) =>
+  workbenchGeometry({ width: 1500, height: 746, request, format, arrangement, dualStrip: 22 });
+
+test("the geometry entry lays a format out as it is without an arrangement", () => {
+  const g = geometry("Default", BASE, null);
+  assert.deepEqual(g.panels, cardLayout(workbenchLayout(1500, 746, BASE), 746).panels);
+  assert.deepEqual([g.applied, g.fallback], [null, null]);
+  const classic = geometry("Classic", CLASSIC, null);
+  assert.deepEqual(classic.panels, cardLayout(workbenchLayout(1500, 746, CLASSIC), 746).panels);
+  const side = geometry("Thinking", SIDE, null);
+  assert.deepEqual(side.panels, cardLayout(sideLayout(1500, 746, SIDE), 746).panels);
+  assert.deepEqual(side.side, sideLayout(1500, 746, SIDE));
+});
+
+test("the geometry entry applies an arrangement where it fits, and reports why it does not", () => {
+  const arranged = geometry("Default", BASE, TWO_COLUMNS);
+  assert.deepEqual([arranged.applied, arranged.fallback], [TWO_COLUMNS, null]);
+  assert.ok(arranged.panels.graph.x < arranged.panels.board.x && arranged.panels.comment.x > arranged.panels.board.x, "the graph left of the board, the comment right of it");
+  assert.notDeepEqual(arranged.panels, geometry("Default", BASE, null).panels);
+  // 放大小棋盘 shows the format as it is.
+  const enlarged = geometry("Default", { ...BASE, largeSubBoard: true }, TWO_COLUMNS);
+  assert.deepEqual([enlarged.applied, enlarged.fallback], [null, "enlarged"]);
+  assert.deepEqual(enlarged.panels, geometry("Default", { ...BASE, largeSubBoard: true }, null).panels);
+  // A format these arrangements are not laid out in here keeps its own rectangles.
+  const classic = geometry("Classic", CLASSIC, TWO_COLUMNS);
+  assert.deepEqual([classic.applied, classic.fallback], [null, "mode"]);
+  assert.deepEqual(classic.panels, geometry("Classic", CLASSIC, null).panels);
+});
+
+test("the geometry entry's 双引擎 is its two boards, without cards", () => {
+  const g = geometry("DoubleEngine", BASE, null);
+  const d = doubleEngineLayout(1500, 746, 19, 19, 22);
+  assert.equal(g.cards, null);
+  assert.deepEqual([g.dual, g.panels.board], [d, d.left]);
 });

@@ -16,15 +16,15 @@ import { registerViewHandler, run, state } from "../app";
 import { appearanceRevision, frameMetrics } from "../appearance/state";
 import { COMMANDS } from "../commands";
 import { onNativeDialog } from "../contract/client";
-import type { ArrangeablePanel, ArrangedPanel, ExtraMode, PanelArrangement, WorkbenchPanel, WorkbenchView } from "../contract/generated";
+import type { ArrangedPanel, Format, LayoutPanels, PanelArrangement, WorkbenchPanel, WorkbenchView } from "../contract/generated";
 import { icon } from "../design/icons";
 import { os } from "../design/theme";
 import { dialogOpen, timedMessage } from "../dialogs";
 import { language, product, registerProduct } from "../i18n";
-import { arrangedLayout, equalizeDivider, moveDivider, type ArrangementDivider, type ArrangementFallback } from "./arrangement";
+import { arrangedLayout, equalizeDivider, moveDivider, type ArrangementDivider, type ArrangementFallback, type BesidePanel } from "./arrangement";
 import { CARD_INSET, cardLayout, inFrame, SUB_CLEAR, workbenchLayout, type LayoutRequest, type PanelId, type Panels, type Rect } from "./layout";
 import { commitArrangement, layoutRequest, placeHandles, type DividerOwner } from "./panels";
-import { presentation } from "./presentation";
+import { definition, presentation } from "./presentation";
 import "./editLayout.css";
 
 registerProduct({
@@ -61,6 +61,7 @@ registerProduct({
     editExitDialog: "打开对话框时结束了面板布局编辑，改动没有保存。",
     editExitFit: "窗口放不下面板布局了，面板布局的改动没有保存。",
     editExitChanged: "面板布局已被其他操作更改，这次编辑的改动没有保存。",
+    editExitLayout: "已应用另一个布局，这次编辑的改动没有保存。",
     arrangedFromJava: "已保存面板布局。要恢复 Java 布局，打开 显示 > 面板 > 编辑面板布局…，选「恢复 Java 布局」，再按「完成」。",
   },
   ZhTw: {
@@ -96,6 +97,7 @@ registerProduct({
     editExitDialog: "開啟對話框時結束了面板佈局編輯，變更沒有儲存。",
     editExitFit: "視窗放不下面板佈局了，面板佈局的變更沒有儲存。",
     editExitChanged: "面板佈局已被其他操作變更，這次編輯的變更沒有儲存。",
+    editExitLayout: "已套用另一個佈局，這次編輯的變更沒有儲存。",
     arrangedFromJava: "已儲存面板佈局。要恢復 Java 佈局，開啟 顯示 > 面板 > 編輯面板佈局…，選「恢復 Java 佈局」，再按「完成」。",
   },
   EnUs: {
@@ -131,6 +133,7 @@ registerProduct({
     editExitDialog: "A dialog opened, so panel layout editing ended without saving the changes.",
     editExitFit: "The window no longer fits the panel layout, so the panel layout changes were not saved.",
     editExitChanged: "Another action changed the panel layout, so the changes from this edit were not saved.",
+    editExitLayout: "Another layout was applied, so the changes from this edit were not saved.",
     arrangedFromJava: "The panel layout is saved. To go back to the Java layout, open View > Panel > Edit panel layout…, choose Restore Java layout, then Done.",
   },
   JaJp: {
@@ -166,6 +169,7 @@ registerProduct({
     editExitDialog: "ダイアログが開いたため、パネルのレイアウトの編集を終了しました。変更は保存されていません。",
     editExitFit: "ウィンドウにパネルのレイアウトが収まらなくなったため、変更は保存されませんでした。",
     editExitChanged: "別の操作でパネルのレイアウトが変わったため、この編集の変更は保存されませんでした。",
+    editExitLayout: "別のレイアウトが適用されたため、この編集の変更は保存されませんでした。",
     arrangedFromJava: "パネルのレイアウトを保存しました。Java のレイアウトに戻すには、表示 > パネル > パネルのレイアウトを編集… を開き、「Java のレイアウトに戻す」を選んでから「完了」を押してください。",
   },
   KoKr: {
@@ -201,6 +205,7 @@ registerProduct({
     editExitDialog: "대화 상자가 열려 패널 레이아웃 편집을 끝냈습니다. 변경 사항은 저장하지 않았습니다.",
     editExitFit: "창에 패널 레이아웃이 더 이상 들어가지 않아 변경 사항을 저장하지 않았습니다.",
     editExitChanged: "다른 작업으로 패널 레이아웃이 바뀌어 이번 편집의 변경 사항을 저장하지 않았습니다.",
+    editExitLayout: "다른 레이아웃이 적용되어 이번 편집의 변경 사항을 저장하지 않았습니다.",
     arrangedFromJava: "패널 레이아웃을 저장했습니다. Java 레이아웃으로 되돌리려면 보기 > 패널 > 패널 레이아웃 편집…을 열고 'Java 레이아웃으로 복원'을 선택한 뒤 '완료'를 누르세요.",
   },
   ThTh: {
@@ -236,14 +241,17 @@ registerProduct({
     editExitDialog: "มีกล่องโต้ตอบเปิดขึ้น จึงจบการแก้ไขเค้าโครงแผงโดยไม่บันทึกการเปลี่ยนแปลง",
     editExitFit: "หน้าต่างไม่พอสำหรับเค้าโครงแผงแล้ว การเปลี่ยนแปลงเค้าโครงแผงจึงไม่ได้บันทึก",
     editExitChanged: "การทำงานอื่นเปลี่ยนเค้าโครงแผงไปแล้ว การเปลี่ยนแปลงจากการแก้ไขครั้งนี้จึงไม่ได้บันทึก",
+    editExitLayout: "มีการใช้เค้าโครงอื่นแล้ว การเปลี่ยนแปลงจากการแก้ไขครั้งนี้จึงไม่ได้บันทึก",
     arrangedFromJava: "บันทึกเค้าโครงแผงแล้ว หากต้องการกลับไปใช้เค้าโครง Java ให้เปิด ดู > แผง > แก้ไขเค้าโครงแผง… เลือก \"คืนค่าเค้าโครง Java\" แล้วกด \"เสร็จสิ้น\"",
   },
 });
 
 export type Side = "left" | "right";
 
-/** The six 可排列面板 in the order the Java layout lists them. */
-const PANELS: readonly ArrangeablePanel[] = ["Captured", "Winrate", "Comment", "SubBoard", "VariationGraph", "CandidateList"];
+/** The six panels 默认 and 精简 arrange, in the order the Java layout lists them (the 胜率条 moves
+ *  with the graph there). */
+const PANELS: readonly BesidePanel[] = ["Captured", "Winrate", "Comment", "SubBoard", "VariationGraph", "CandidateList"];
+type ArrangeablePanel = BesidePanel;
 
 /** The layout request's flag of each panel. */
 const FLAG = {
@@ -253,10 +261,24 @@ const FLAG = {
   SubBoard: "showSubBoard",
   VariationGraph: "showVariationGraph",
   CandidateList: "showListPane",
-} as const satisfies Record<ArrangeablePanel, keyof LayoutRequest>;
+} as const satisfies Record<BesidePanel, keyof LayoutRequest>;
+
+/** Whether the request shows the panel of an arrangement entry (never the 胜率条, which 默认 and
+ *  精简 do not place). */
+const requested = (r: LayoutRequest, e: ArrangedPanel) => e.panel !== "WinrateBar" && r[FLAG[e.panel]];
+
+/** The layout definition's flag of each panel (the saved 显示 > 面板 choice). */
+const SAVED = {
+  Captured: "captured",
+  Winrate: "winrate_graph",
+  Comment: "comment",
+  SubBoard: "sub_board",
+  VariationGraph: "variation_graph",
+  CandidateList: "list",
+} as const satisfies Record<BesidePanel, keyof LayoutPanels>;
 
 /** The 显示 > 面板 toggle (TogglePanel) of each panel. */
-const TOGGLE: Record<ArrangeablePanel, WorkbenchPanel> = {
+const TOGGLE: Record<BesidePanel, WorkbenchPanel> = {
   Captured: "Captured",
   Winrate: "WinrateGraph",
   Comment: "Comment",
@@ -266,7 +288,7 @@ const TOGGLE: Record<ArrangeablePanel, WorkbenchPanel> = {
 };
 
 /** The workbench panel that tells whether each one is drawn (Panels.shown). */
-const DRAWN: Record<ArrangeablePanel, PanelId> = {
+const DRAWN: Record<BesidePanel, PanelId> = {
   Captured: "captured",
   Winrate: "graph",
   Comment: "comment",
@@ -283,11 +305,11 @@ const UNAVAILABLE: Record<ArrangementFallback, string> = {
   fit: "editUnavailableFit",
 };
 
-/** Why a session ended by itself: its layout mode changed (or no longer arranges panels), an
- *  enlarged view took over, the committed arrangement changed outside it (a 自定义布局 slot,
- *  restoring the panel sizes, an import), a modal dialog opened, or the window no longer fits. */
-type ExitReason = "mode" | "enlarged" | "changed" | "dialog" | "fit";
-const EXIT: Record<ExitReason, string> = { mode: "editExitMode", enlarged: "editExitEnlarged", changed: "editExitChanged", dialog: "editExitDialog", fit: "editExitFit" };
+/** Why a session ended by itself: another layout applied, its format no longer arranges panels
+ *  (a dialog's draft), an enlarged view took over, the committed arrangement changed outside it
+ *  (restoring the panel sizes, an import), a modal dialog opened, or the window no longer fits. */
+type ExitReason = "layout" | "mode" | "enlarged" | "changed" | "dialog" | "fit";
+const EXIT: Record<ExitReason, string> = { layout: "editExitLayout", mode: "editExitMode", enlarged: "editExitEnlarged", changed: "editExitChanged", dialog: "editExitDialog", fit: "editExitFit" };
 /** How long the notice of an automatic exit shows. */
 const EXIT_NOTICE_SECONDS = 5;
 /** How long the notice shows after a divider drag in the Java layout saved a panel layout: its
@@ -328,8 +350,8 @@ const same = (a: PanelArrangement | null | undefined, b: PanelArrangement | null
  *  weights arrangedLayout puts every panel where the Java layout has it, as long as the Java
  *  layout leaves no gap in a column (a hidden 信息面板 or 胜率图 keeps its room in Java, and a sub
  *  board narrower than its section leaves the rest of the section empty). */
-export function initialArrangement(width: number, height: number, r: LayoutRequest, mode: ExtraMode): PanelArrangement {
-  const locked = mode === "Normal";
+export function initialArrangement(width: number, height: number, r: LayoutRequest, mode: Format): PanelArrangement {
+  const locked = mode === "Default";
   const now = workbenchLayout(width, height, r, locked);
   const placed = PANELS.map((panel, order) => {
     const p = r[FLAG[panel]] ? now : workbenchLayout(width, height, { ...r, [FLAG[panel]]: true }, locked);
@@ -355,8 +377,9 @@ export function initialArrangement(width: number, height: number, r: LayoutReque
 interface Session {
   /** The committed arrangement when the session began. */
   base: PanelArrangement | null;
-  /** The layout mode the session edits (经典 counted apart from 默认). */
-  mode: LayoutMode;
+  /** The layout the session edits and its format. */
+  layout: string;
+  mode: Format;
   /** The arrangement edited; null shows the Java layout (恢复 Java 布局). */
   draft: PanelArrangement | null;
   /** Nothing changed yet. Without a committed arrangement the workbench then shows the Java layout
@@ -370,22 +393,21 @@ let sent: { value: PanelArrangement | null } | null = null;
 
 /** The committed arrangement: 完成's until a published view carries it. */
 function committedArrangement(v: WorkbenchView): PanelArrangement | null {
-  return sent ? sent.value : v.settings.panel_arrangement;
+  return sent ? sent.value : definition(v).arrangement;
 }
 
-/** The layout mode laid out: 经典 is 默认 (Normal) with its classicMode flag on. */
-type LayoutMode = ExtraMode | "Classic";
-
-function layoutMode(v: WorkbenchView): LayoutMode {
-  const p = presentation(v);
-  return p.mode === "Normal" && p.panels.classicMode ? "Classic" : p.mode;
+/** The layout laid out: the current one, and the format shown (a dialog's draft's while open). */
+function layoutOf(v: WorkbenchView): { layout: string; mode: Format } {
+  return { layout: JSON.stringify(v.settings.layouts.current), mode: presentation(v).format };
 }
 
-/** Why the session `s` no longer edits what is laid out: another layout mode (经典 and 默认
- *  included), or a committed arrangement changed by something other than this session (only 完成
+/** Why the session `s` no longer edits what is laid out: another layout applied, another format
+ *  shown, or a committed arrangement changed by something other than this session (only 完成
  *  commits its draft). */
 function superseded(s: Session, v: WorkbenchView): ExitReason | null {
-  if (layoutMode(v) !== s.mode) return "mode";
+  const now = layoutOf(v);
+  if (now.layout !== s.layout) return "layout";
+  if (now.mode !== s.mode) return "mode";
   return same(committedArrangement(v), s.base) ? null : "changed";
 }
 
@@ -395,7 +417,7 @@ let repaint: () => void = () => {};
 let focusNext: ArrangeablePanel | "first" | null = null;
 
 registerViewHandler((v) => {
-  if (sent && same(v.settings.panel_arrangement, sent.value)) sent = null;
+  if (sent && same(definition(v).arrangement, sent.value)) sent = null;
 });
 
 /** Whether 布局编辑模式 is on. */
@@ -409,7 +431,7 @@ interface Frame {
   W: number;
   H: number;
   request: LayoutRequest;
-  mode: ExtraMode;
+  mode: Format;
   arrangement: PanelArrangement | null;
   panels: Panels;
   cards: Rect[];
@@ -434,8 +456,8 @@ export function editUnavailable(): ArrangementFallback | null {
   const r = layoutRequest(v);
   const W = main.clientWidth;
   const committed = committedArrangement(v);
-  const mode = presentation(v).mode;
-  const key = JSON.stringify([W, main.clientHeight, r, mode, committed, v.settings.panels, language(), frameMetrics().frameFontSize, appearanceRevision()]);
+  const mode = presentation(v).format;
+  const key = JSON.stringify([W, main.clientHeight, r, mode, committed, definition(v).panels, language(), frameMetrics().frameFontSize, appearanceRevision()]);
   if (unavailableFor?.key === key) return unavailableFor.value;
   const H = editRoom(main.clientHeight);
   const value = arrangedLayout(W, H, r, mode, committed ?? initialArrangement(W, H, r, mode)).fallback;
@@ -452,7 +474,7 @@ function editRoom(H: number): number {
  *  would leave (editUnavailable's fit), so a drag alone never makes 编辑面板布局… unavailable; a
  *  start `a` that does not fit there already is limited by the minimum heights only. The bar is
  *  measured once per drag. */
-function editable(W: number, H: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement, move: DividerOwner["move"]): DividerOwner["move"] {
+function editable(W: number, H: number, r: LayoutRequest, mode: Format, a: PanelArrangement, move: DividerOwner["move"]): DividerOwner["move"] {
   let room: number | null = null;
   const fits = (b: PanelArrangement, h: number) => arrangedLayout(W, h, r, mode, b).fallback === null;
   return (upper, y, from) => {
@@ -478,7 +500,7 @@ export function enterEdit(): void {
   const v = state.view;
   if (!v || session || editUnavailable()) return;
   const committed = committedArrangement(v);
-  session = { base: committed, mode: layoutMode(v), draft: committed, pristine: true };
+  session = { base: committed, ...layoutOf(v), draft: committed, pristine: true };
   focusNext = "first";
   syncTags();
   editBar().hidden = false;
@@ -557,7 +579,7 @@ function editBase(f: Frame): PanelArrangement {
 function moved(f: Frame, a: PanelArrangement, panel: ArrangeablePanel, side: Side, k: number): PanelArrangement | null {
   const entry = [...a.left, ...a.right].find((e) => e.panel === panel);
   if (!entry) return null;
-  const shown = (e: ArrangedPanel) => e.panel !== panel && f.request[FLAG[e.panel]];
+  const shown = (e: ArrangedPanel) => e.panel !== panel && requested(f.request, e);
   const list = a[side].filter((e) => e.panel !== panel);
   const others = list.filter(shown);
   const at = k < others.length ? list.indexOf(others[Math.max(0, k)]) : others.length ? list.indexOf(others[others.length - 1]) + 1 : list.length;
@@ -589,7 +611,7 @@ export function movePanel(panel: ArrangeablePanel, side: Side, k: number): boole
  *  Ends the session first when another layout mode, an enlarged view or another committed
  *  arrangement takes over or the draft no longer fits; `exited` then asks for another layout. A
  *  size change in edit mode cancels a held drag. */
-export function editArrangement(v: WorkbenchView, W: number, H: number, r: LayoutRequest, mode: ExtraMode): { arrangement: PanelArrangement | null; java: boolean; exited: boolean } {
+export function editArrangement(v: WorkbenchView, W: number, H: number, r: LayoutRequest, mode: Format): { arrangement: PanelArrangement | null; java: boolean; exited: boolean } {
   const committed = committedArrangement(v);
   const s = session;
   if (!s) return { arrangement: committed, java: false, exited: false };
@@ -633,7 +655,7 @@ export function javaPreview(java: Panels, drawn: Panels, arranged: Panels): Pane
  *  (moved sideways, or away and back: the divider is drawn at the Java edge, not where `a` has
  *  it) or while the move leaves the weights as they were (against a limit the divider already
  *  stands at), so the layout shown stays as it is. */
-function previewMove(W: number, H: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement): DividerOwner["move"] {
+function previewMove(W: number, H: number, r: LayoutRequest, mode: Format, a: PanelArrangement): DividerOwner["move"] {
   return (upper, y, from) => {
     if (Math.abs(y - from) < 0.5) return null;
     const next = moveDivider(W, H, r, mode, a, upper, y);
@@ -644,7 +666,7 @@ function previewMove(W: number, H: number, r: LayoutRequest, mode: ExtraMode, a:
 /** Who a divider drag of the arrangement `a` laid out at this size works for: in edit mode the
  *  release becomes the draft and a move is previewMove's; otherwise the release is committed (one
  *  SetPanelArrangement). */
-export function dividerOwner(W: number, H: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement): DividerOwner {
+export function dividerOwner(W: number, H: number, r: LayoutRequest, mode: Format, a: PanelArrangement): DividerOwner {
   if (!session) return { move: editable(W, H, r, mode, a, (upper, y) => moveDivider(W, H, r, mode, a, upper, y)), release: commitArrangement };
   return {
     move: previewMove(W, H, r, mode, a),
@@ -661,7 +683,7 @@ export function dividerOwner(W: number, H: number, r: LayoutRequest, mode: Extra
  *  the Java edges as in javaPreview; null when there is none. Their drag starts from that
  *  arrangement and changes nothing until a height does (previewMove); a changed release commits
  *  it (one SetPanelArrangement) and the notice says how to get the Java layout back. */
-export function javaLayoutDividers(v: WorkbenchView, W: number, H: number, r: LayoutRequest, mode: ExtraMode, java: Panels): { dividers: ArrangementDivider[]; owner: DividerOwner } | null {
+export function javaLayoutDividers(v: WorkbenchView, W: number, H: number, r: LayoutRequest, mode: Format, java: Panels): { dividers: ArrangementDivider[]; owner: DividerOwner } | null {
   if (session || committedArrangement(v) || editUnavailable() !== null) return null;
   const a = initialArrangement(W, H, r, mode);
   const laid = arrangedLayout(W, H, r, mode, a).panels;
@@ -705,7 +727,7 @@ let tagsFit = "";
 const showing = new Set<ArrangeablePanel>();
 
 registerViewHandler((v) => {
-  for (const panel of showing) if (v.settings.panels[FLAG[panel]]) showing.delete(panel);
+  for (const panel of showing) if (definition(v).panels[SAVED[panel]]) showing.delete(panel);
 });
 
 function pill(name: string, text: string, run: () => void): HTMLButtonElement {
@@ -778,9 +800,9 @@ function editBar(): HTMLElement {
  *  for the game has none): choosing it is choosing the panel in 显示 > 面板, which shows it. */
 function syncTags(): void {
   editBar();
-  const saved = state.view?.settings.panels;
+  const saved = state.view && definition(state.view).panels;
   if (!saved) return;
-  const hidden = PANELS.filter((p) => !saved[FLAG[p]]);
+  const hidden = PANELS.filter((p) => !saved[SAVED[p]]);
   const key = hidden.join(",");
   if (key === tagsFor) return;
   tagsFor = key;
@@ -789,7 +811,7 @@ function syncTags(): void {
     const b = pill(`edit-bar-show-${panel}`, "", () => {
       // Only ever shows it: a tag left from a view the panel was shown in, or one chosen again
       // before the view showing it arrives (a double click, Enter twice), does nothing.
-      if (showing.has(panel) || state.view?.settings.panels[FLAG[panel]] !== false) return;
+      if (showing.has(panel) || !state.view || definition(state.view).panels[SAVED[panel]]) return;
       showing.add(panel);
       if (document.activeElement === b) focusNext = panel;
       void run({ type: "TogglePanel", panel: TOGGLE[panel] }).then((r) => {
@@ -957,9 +979,9 @@ function shownPanels(P: Panels, cards: Rect[]): { panel: ArrangeablePanel; side:
 /** Puts the edit overlay over the layout just drawn: the pointer pane, each shown panel's outline
  *  and grip, a dashed drop zone on an empty 停靠栏, and the edit bar's tags. Outside edit mode
  *  nothing shows. A held panel drag ends when the layout under it changed. */
-export function placeEdit(P: Panels, cards: Rect[], W: number, H: number, r: LayoutRequest, mode: ExtraMode, arrangement: PanelArrangement | null): void {
+export function placeEdit(P: Panels, cards: Rect[], W: number, H: number, r: LayoutRequest, mode: Format, arrangement: PanelArrangement | null): void {
   if (!session) return;
-  const locked = mode === "Normal";
+  const locked = mode === "Default";
   const fi = inFrame(W, H, locked ? r : { ...r, leftoverLeftShare: null, commentHeightShare: null, variationGraphShare: null });
   const java = cardLayout(workbenchLayout(W, H, r, locked), H).panels;
   const next: Frame = {
@@ -1146,7 +1168,7 @@ function moveByKey(panel: ArrangeablePanel, step: Step): void {
   const f = frame;
   if (!f) return;
   const a = editBase(f);
-  const isShown = (e: ArrangedPanel) => f.request[FLAG[e.panel]];
+  const isShown = (e: ArrangedPanel) => requested(f.request, e);
   const side: Side = a.left.some((e) => e.panel === panel) ? "left" : "right";
   const column = a[side].filter(isShown);
   const i = column.findIndex((e) => e.panel === panel);
@@ -1238,7 +1260,7 @@ export function editReport() {
   return {
     active: session !== null,
     pristine: session?.pristine ?? null,
-    /** The layout mode the session edits. */
+    /** The format the session edits. */
     mode: session?.mode ?? null,
     /** The arrangement laid out (null: the Java layout). */
     draft: session ? frame?.arrangement ?? null : null,

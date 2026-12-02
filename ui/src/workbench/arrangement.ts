@@ -2,21 +2,28 @@
 // (layout.inFrame) with each 停靠栏's shown panels stacked by weight, or the one reason it cannot
 // apply. Pure functions of their arguments, so a draft or a hypothetical arrangement and any
 // workbench size are laid out the same way as the committed one.
-import type { ArrangeablePanel, ArrangedPanel, ExtraMode, PanelArrangement } from "../contract/generated";
-import { CARD_INSET, edgeZone, inFrame, type InFrame, type LayoutRequest, type Panels, type Rect } from "./layout";
+import type { ArrangeablePanel, ArrangedPanel, Format, PanelArrangement } from "../contract/generated";
+// Imported with its extension: Node runs this module directly in ui/tests.
+import { CARD_INSET, edgeZone, inFrame, type InFrame, type LayoutRequest, type Panels, type Rect } from "./layout.ts";
 
-/** Why an arrangement shows as the Java layout: the layout mode is not 默认 / 经典 / 精简, 放大小棋盘
- *  or 放大胜率图 is on, the window is portrait (no width beside the board), or a shown panel would
- *  get less than its minimum height or no width (its column has none, the board pushed against
- *  that side). */
+/** Why an arrangement shows as the format as it is (the Java layout): the format is not 默认 /
+ *  精简 (the others lay out their own way here), 放大小棋盘 or 放大胜率图 is on, the window is
+ *  portrait (no width beside the board), or a shown panel would get less than its minimum height
+ *  or no width (its column has none, the board pushed against that side). */
 export type ArrangementFallback = "mode" | "enlarged" | "portrait" | "fit";
+
+/** The panels an arrangement places in the 停靠栏 beside the board (默认, 精简), where the
+ *  statistics strip moves with the graph as 胜率. */
+export type BesidePanel = Exclude<ArrangeablePanel, "WinrateBar">;
+type BesideEntry = ArrangedPanel & { panel: BesidePanel };
+const beside = (p: ArrangedPanel): p is BesideEntry => p.panel !== "WinrateBar";
 
 /** The least height of each panel (CSS px of its slot before the card inset, not scaled with the
  *  interface font size). Comment and list are Java's MIN_COMMENT_HEIGHT and
  *  MIN_CANDIDATE_TABLE_HEIGHT; the others were measured where their content stays recognisable.
  *  Winrate's is the graph below the statistics strip, which keeps Java's height (a tenth of the
  *  board); the sub board's is its section, whose height never exceeds the column width. */
-export const MIN_HEIGHT: Readonly<Record<ArrangeablePanel, number>> = {
+export const MIN_HEIGHT: Readonly<Record<BesidePanel, number>> = {
   Captured: 40,
   Winrate: 60,
   Comment: 68,
@@ -31,8 +38,8 @@ export interface ArrangementDivider {
   /** Stable `data-name`. */
   name: string;
   column: "left" | "right";
-  upper: ArrangeablePanel;
-  lower: ArrangeablePanel;
+  upper: BesidePanel;
+  lower: BesidePanel;
   y: number;
   zone: Rect;
 }
@@ -42,7 +49,7 @@ export type ArrangedOutcome = { panels: Panels; fallback: null } | { panels: nul
 const NONE: Rect = { x: 0, y: 0, w: 0, h: 0 };
 const ZONE = 6;
 
-function panelShown(r: LayoutRequest, panel: ArrangeablePanel): boolean {
+function panelShown(r: LayoutRequest, panel: BesidePanel): boolean {
   switch (panel) {
     case "Captured": return r.showCaptured;
     case "Winrate": return r.showWinrateGraph;
@@ -57,7 +64,7 @@ function panelShown(r: LayoutRequest, panel: ArrangeablePanel): boolean {
 interface Column {
   side: "left" | "right";
   rect: Rect;
-  shown: ArrangedPanel[];
+  shown: BesideEntry[];
 }
 
 interface Frame {
@@ -66,16 +73,17 @@ interface Frame {
   locked: boolean;
 }
 
-/** The in-frame geometry an arrangement can use, or why it cannot: 精简模式 lays the board out
- *  without the dragged shares (useLockedInFrameLayout), as workbenchLayout does. */
-function frameFor(width: number, height: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement): Frame | ArrangementFallback {
-  if (mode !== "Normal" && mode !== "Min") return "mode";
+/** The in-frame geometry an arrangement can use, or why it cannot: 精简 lays the board out without
+ *  the dragged shares (useLockedInFrameLayout), as workbenchLayout does. */
+function frameFor(width: number, height: number, r: LayoutRequest, format: Format, a: PanelArrangement): Frame | ArrangementFallback {
+  const { left, right } = a;
+  if ((format !== "Default" && format !== "Min") || !left.every(beside) || !right.every(beside)) return "mode";
   if ((r.showSubBoard && r.largeSubBoard) || (r.showWinrateGraph && r.largeWinrateGraph)) return "enlarged";
-  const locked = mode === "Normal";
+  const locked = format === "Default";
   const frame = inFrame(width, height, locked ? r : { ...r, leftoverLeftShare: null, commentHeightShare: null, variationGraphShare: null });
   if (frame.leftoverWidth <= 0) return "portrait";
-  const column = (side: "left" | "right", rect: Rect, panels: ArrangedPanel[]): Column => ({ side, rect, shown: panels.filter((p) => panelShown(r, p.panel)) });
-  const columns: [Column, Column] = [column("left", frame.left, a.left), column("right", frame.right, a.right)];
+  const column = (side: "left" | "right", rect: Rect, panels: BesideEntry[]): Column => ({ side, rect, shown: panels.filter((p) => panelShown(r, p.panel)) });
+  const columns: [Column, Column] = [column("left", frame.left, left), column("right", frame.right, right)];
   if (columns.some((c) => c.shown.length > 0 && c.rect.w <= 0)) return "fit";
   return { frame, locked, columns };
 }
@@ -106,13 +114,13 @@ function stack(c: Column): { y: number; h: number; exact: number }[] {
   });
 }
 
-function minHeight(panel: ArrangeablePanel, statH: number): number {
+function minHeight(panel: BesidePanel, statH: number): number {
   return panel === "Winrate" ? statH + MIN_HEIGHT.Winrate : MIN_HEIGHT[panel];
 }
 
-/** The workbench with `a` applied at this size, or the reason it shows the Java layout. */
-export function arrangedLayout(width: number, height: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement): ArrangedOutcome {
-  const f = frameFor(width, height, r, mode, a);
+/** The workbench with `a` applied at this size, or the reason it shows the format as it is. */
+export function arrangedLayout(width: number, height: number, r: LayoutRequest, format: Format, a: PanelArrangement): ArrangedOutcome {
+  const f = frameFor(width, height, r, format, a);
   if (typeof f === "string") return { panels: null, fallback: f };
   const { frame, columns } = f;
   const rects = new Map<ArrangeablePanel, Rect>();
@@ -222,8 +230,8 @@ interface DividerShares {
 /** The divider below `upper` of `a` at this size as upper's share t of the two panels' weight
  *  (their sum stays), or null when the arrangement does not apply or `upper` has no divider below
  *  it. */
-function dividerShares(width: number, height: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement, upper: ArrangeablePanel): DividerShares | null {
-  const f = frameFor(width, height, r, mode, a);
+function dividerShares(width: number, height: number, r: LayoutRequest, format: Format, a: PanelArrangement, upper: ArrangeablePanel): DividerShares | null {
+  const f = frameFor(width, height, r, format, a);
   if (typeof f === "string") return null;
   const c = f.columns.find((col) => col.shown.some((p) => p.panel === upper));
   const k = c ? c.shown.findIndex((p) => p.panel === upper) : -1;
@@ -266,8 +274,8 @@ function dividerShares(width: number, height: number, r: LayoutRequest, mode: Ex
  *  its column would go below its minimum height and where the sub board would grow past the
  *  column width. Unchanged when the divider cannot go towards `y` at all, the arrangement does
  *  not apply or `upper` has no divider below it. */
-export function moveDivider(width: number, height: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement, upper: ArrangeablePanel, y: number): PanelArrangement {
-  const d = dividerShares(width, height, r, mode, a, upper);
+export function moveDivider(width: number, height: number, r: LayoutRequest, format: Format, a: PanelArrangement, upper: ArrangeablePanel, y: number): PanelArrangement {
+  const d = dividerShares(width, height, r, format, a, upper);
   if (!d?.range) return a;
   const [lo, hi] = d.range;
   const t = Math.max(lo, Math.min(hi, first((s) => d.at(s).divider >= y)));
@@ -279,8 +287,8 @@ export function moveDivider(width: number, height: number, r: LayoutRequest, mod
 /** `a` with the two panels beside the divider below `upper` as near the same height as that
  *  divider can bring them at this size (moveDivider's limits), so the result always fits and is
  *  never further from even than `a`: 布局编辑模式's double-click. */
-export function equalizeDivider(width: number, height: number, r: LayoutRequest, mode: ExtraMode, a: PanelArrangement, upper: ArrangeablePanel): PanelArrangement {
-  const d = dividerShares(width, height, r, mode, a, upper);
+export function equalizeDivider(width: number, height: number, r: LayoutRequest, format: Format, a: PanelArrangement, upper: ArrangeablePanel): PanelArrangement {
+  const d = dividerShares(width, height, r, format, a, upper);
   if (!d?.range) return a;
   const [lo, hi] = d.range;
   // Upper's height less lower's grows with t, so the share nearest to even is its zero clamped.

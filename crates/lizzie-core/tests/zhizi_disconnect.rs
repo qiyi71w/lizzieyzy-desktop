@@ -19,7 +19,8 @@ use lizzie_core::engine::cloud::{CloudConnector, CloudLaunch, CloudProvider, Soc
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
-use lizzie_core::settings::{ExtraMode, MatchSettings, Storage};
+use lizzie_core::layout::{Format, LayoutId};
+use lizzie_core::settings::{MatchSettings, Storage};
 use lizzie_core::workbench::{Workbench, ZHIZI_ACTIVATION_RETIRED};
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::{accept, Message};
@@ -342,7 +343,7 @@ fn disconnecting_the_foreground_zhizi_engine_empties_its_seat_and_keeps_the_loca
 #[test]
 fn foreground_secondary_and_kept_zhizi_engines_all_close() {
     let mut b = Bench::new(vec![zhizi_profile("a"), zhizi_profile("b"), zhizi_profile("c"), local_profile("local")]);
-    assert!(b.wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(b.wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     b.wb.switch_engine(2).unwrap();
     assert!(b.ready(2));
     b.wb.switch_engine(0).unwrap();
@@ -383,7 +384,7 @@ fn a_selected_zhizi_entry_removed_from_the_list_leaves_no_connection() {
 #[test]
 fn local_and_custom_engines_keep_running_and_their_seats() {
     let mut b = Bench::new(vec![zhizi_profile("z"), local_profile("local"), custom_profile("custom")]);
-    assert!(b.wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(b.wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     b.wb.switch_engine(0).unwrap();
     assert!(b.ready(0));
     b.wb.switch_engine(1).unwrap();

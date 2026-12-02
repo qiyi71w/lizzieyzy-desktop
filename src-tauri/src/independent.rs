@@ -1,5 +1,6 @@
 //! Native floating board lifetime and Java outer-window placement.
 use lizzie_core::api::{ApiError, ErrorKind};
+use lizzie_core::layout::Format;
 use lizzie_core::settings::{IndependentBoard, WindowPlacement};
 use lizzie_core::workbench::Workbench;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -32,7 +33,7 @@ pub(super) fn close(app: &AppHandle, shared: &Shared, board: IndependentBoard) -
     let (done, restore, toolbar) = {
         let mut wb = shared.workbench.lock().unwrap();
         capture(app, &mut wb)?;
-        let restore = board == IndependentBoard::Main && wb.config().ui.extra_mode == lizzie_core::settings::ExtraMode::FloatBoard;
+        let restore = board == IndependentBoard::Main && wb.config().layouts.current().format == Format::FloatBoard;
         let toolbar = wb.persisted().bottom_toolbar;
         (wb.close_independent_board(board)?, restore, toolbar)
     };
@@ -110,16 +111,21 @@ pub(super) fn close_independent_board_window(app: AppHandle, state: tauri::State
     Ok(())
 }
 
-/// Apply saved native bounds after the core has committed the snapshot's flags. The core also
-/// stored the snapshot's floating-board bounds, so a board that is not open yet opens there from
-/// the workbench (with its title); an open one moves.
-pub(super) fn apply(app: &AppHandle, shared: &Shared, slot: u8) -> Result<(), ApiError> {
-    let layout = shared.workbench.lock().unwrap().config().custom_layouts[usize::from(slot - 1)].clone();
+/// Puts the windows where the current layout recorded them, when it is a custom layout with
+/// 应用时恢复窗口位置 on: the main window and the floating boards it shows. The core has stored the
+/// floating boards' bounds too, so a board that is not open yet opens there from the workbench
+/// (with its title); an open one moves.
+pub(super) fn restore(app: &AppHandle, shared: &Shared) -> Result<(), ApiError> {
+    let layout = {
+        let wb = shared.workbench.lock().unwrap();
+        let layouts = &wb.config().layouts;
+        layouts.custom_layout(layouts.current).filter(|c| c.restore_window).cloned()
+    };
     let Some(layout) = layout else { return Ok(()); };
     if let (Some(window), Some(bounds)) = (app.get_webview_window("main"), layout.window) { set_outer(&window, bounds)?; }
     for (board, shown, bounds) in [
-        (IndependentBoard::Main, layout.panels.showing_independent_main, layout.independent_main),
-        (IndependentBoard::Sub, layout.panels.showing_independent_sub, layout.independent_sub),
+        (IndependentBoard::Main, layout.definition.format == Format::FloatBoard, layout.float_main_window),
+        (IndependentBoard::Sub, layout.definition.panels.float_sub_board, layout.float_sub_window),
     ] {
         if let (true, Some(window), Some(bounds)) = (shown, app.get_webview_window(label(board)), bounds) { set_outer(&window, bounds)?; }
     }

@@ -1,18 +1,19 @@
 // 显示 > 布局模式 (Menu.java:1839-1910), 浮动棋盘模式 (1912-1972), 面板 > 浮动主棋盘 / 浮动小棋盘
-// (1367-1401), 自定义布局 (1974-2128) and their Alt shortcuts (Input.java:717-731, 784-829): the
-// core switches the mode and its panels (SetExtraMode, SetClassicMode, ToggleIndependentBoard,
-// SetPanelSettings for Java's raw flag changes); this module sizes the window for 简洁模式 and
-// 浮动棋盘模式, the layouts of the other modes filling any window (LizzieFrame.java:3284-3535 set
-// a width for every entry), and asks for 双引擎模式 after opening a record with secondary
-// analysis (SGFParser.java:127-140).
+// (1367-1401), 自定义布局 (1974-2128) and their Alt shortcuts (Input.java:717-731, 784-829) over the
+// layouts (ADR 0002): the core applies a layout and writes every panel change into the current one
+// (ApplyLayout, ChooseFloatBoardMode, ToggleIndependentBoard, SetPanelSettings for the window-wide
+// flags); this module sizes the window for the built-in 精简 and 浮动棋盘, the other formats
+// filling any window (LizzieFrame.java:3284-3535 set a width for every entry), and asks for 双引擎
+// after opening a record with secondary analysis (SGFParser.java:127-140).
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
-import type { ExtraMode, PanelSettings } from "../contract/generated";
+import type { FloatBoardModeItem, Format, LayoutId, PanelSettings } from "../contract/generated";
 import { confirm } from "../dialogs";
 import { t } from "../i18n";
 import { applyCustomLayout, openSetCustomMode } from "./customLayout";
 import { holdIndependent } from "./independent";
+import { definition } from "./presentation";
 
 type Fit = "Min" | "FloatBoard";
 
@@ -57,74 +58,39 @@ async function laidOut(main: HTMLElement, w: number, h: number): Promise<boolean
   return true;
 }
 
-/** A user's layout choice. 简洁模式 and 浮动棋盘模式 size the window even when the mode was already
- *  chosen, as Java's mode entries always set the bounds. */
-export async function setExtraMode(mode: ExtraMode): Promise<void> {
-  const result = await holdIndependent(() => run({ type: "SetExtraMode", mode }));
-  if ((mode === "Min" || mode === "FloatBoard") && (result?.type === "Done" || result?.type === "Unchanged")) await fitWindow(mode);
+/** Applies layout `id` (Alt+1..9, the menus). The built-in 精简 and 浮动棋盘 size the window even
+ *  when already current, as Java's mode entries always set the bounds. */
+export async function applyLayout(id: LayoutId): Promise<void> {
+  const result = await holdIndependent(() => run({ type: "ApplyLayout", id }));
+  if ("BuiltIn" in id && (id.BuiltIn === "Min" || id.BuiltIn === "FloatBoard") && (result?.type === "Done" || result?.type === "Unchanged")) await fitWindow(id.BuiltIn);
 }
+
+const builtIn = (format: Format) => applyLayout({ BuiltIn: format });
 
 function panels(): PanelSettings | undefined {
   return state.view?.settings.panels;
 }
 
-/** 浮动棋盘模式 > 浮动主棋盘: independentBoardMode(true) (SetExtraMode(FloatBoard)'s panels with the
- *  in-frame sub board kept), then the floating sub board closes. */
-async function floatMainOnly(): Promise<void> {
-  const p = panels();
-  if (!p) return;
-  await holdIndependent(async () => {
-    await run({ type: "SetExtraMode", mode: "FloatBoard" });
-    await run({
-      type: "SetPanelSettings",
-      settings: { ...p, showWinrateGraph: true, showComment: true, showCaptured: true, showVariationGraph: true, showListPane: true, showSubBoard: true, showingIndependentMain: true, showingIndependentSub: false },
-    });
-  });
-  await fitWindow("FloatBoard");
-}
-
-/** 浮动棋盘模式 > 浮动小棋盘: the in-frame sub board toggles, the floating sub board opens and the
- *  floating main board closes; the mode is unchanged. */
-function floatSubOnly(): void {
-  const p = panels();
-  if (p) void run({ type: "SetPanelSettings", settings: { ...p, showSubBoard: !p.showSubBoard, showingIndependentSub: true, showingIndependentMain: false } });
-}
-
-/** 浮动棋盘模式 > 额外浮动棋盘: defaultMode, then both floating boards open. */
-async function extraFloatBoards(): Promise<void> {
-  const p = panels();
-  if (!p) return;
-  await holdIndependent(async () => {
-    await run({ type: "SetExtraMode", mode: "Normal" });
-    await run({
-      type: "SetPanelSettings",
-      settings: { ...p, classicMode: false, showSubBoard: true, showListPane: true, showWinrateGraph: true, showComment: true, showCaptured: true, showVariationGraph: true, largeSubBoard: false, largeWinrateGraph: false, showingIndependentMain: true, showingIndependentSub: true },
-    });
-  });
+/** 浮动棋盘模式's three items (Menu.java:1912-1972): 浮动主棋盘 applies 浮动棋盘 with the sub board
+ *  in the frame and the floating sub board closed; 浮动小棋盘 and 额外浮动棋盘 apply 默认 first
+ *  (`defaultMode`). */
+async function chooseFloatBoardMode(item: FloatBoardModeItem): Promise<void> {
+  const result = await holdIndependent(() => run({ type: "ChooseFloatBoardMode", item }));
+  if (item === "MainBoard" && (result?.type === "Done" || result?.type === "Unchanged")) await fitWindow("FloatBoard");
 }
 
 /** 面板 > 浮动主棋盘(Alt+Q) (toggleOnlyIndependMainBoard, LizzieFrame.java:3415-3421, 3435-3440):
- *  in 浮动棋盘模式 back to the raw Normal mode with the floating board toggled; otherwise the raw
- *  浮动棋盘模式 with the floating board shown and the other panels as they are. */
+ *  in 浮动棋盘 back to the built-in 默认 with the floating board toggled; otherwise the built-in
+ *  浮动棋盘, whose board is that window. */
 async function toggleOnlyFloatMain(): Promise<void> {
   const v = state.view;
   if (!v) return;
-  const p = v.settings.panels;
+  const shown = v.settings.panels.showingIndependentMain;
   await holdIndependent(async () => {
-    if (v.settings.extra_mode === "FloatBoard") {
-      // ToggleIndependentBoard leaves 浮动棋盘模式 for Normal with the window kept open.
-      if (p.showingIndependentMain) {
-        await run({ type: "ToggleIndependentBoard", board: "Main" });
-        const after = state.view?.settings.panels ?? p;
-        await run({ type: "SetPanelSettings", settings: { ...after, showingIndependentMain: false } });
-      } else {
-        await run({ type: "ToggleIndependentBoard", board: "Main" });
-        await run({ type: "ToggleIndependentBoard", board: "Main" });
-      }
-    } else {
-      await run({ type: "SetExtraMode", mode: "FloatBoard" });
-      await run({ type: "SetPanelSettings", settings: { ...p, showingIndependentMain: true } });
-    }
+    if (definition(v).format !== "FloatBoard") return void (await run({ type: "ApplyLayout", id: { BuiltIn: "FloatBoard" } }));
+    await run({ type: "ApplyLayout", id: { BuiltIn: "Default" } });
+    const after = state.view?.settings.panels;
+    if (after) await run({ type: "SetPanelSettings", settings: { ...after, showingIndependentMain: !shown } });
   });
 }
 
@@ -134,35 +100,36 @@ function toggleFloatMainWindow(): void {
   if (p) void run({ type: "SetPanelSettings", settings: { ...p, showingIndependentMain: !p.showingIndependentMain } });
 }
 
-const mode = () => state.view?.settings.extra_mode;
+const format = () => state.view && definition(state.view).format;
 
 Object.assign(COMMANDS, {
-  "Menu.defaultView": { run: () => void setExtraMode("Normal") },
-  // LizzieFrame.classicMode.
-  "Menu.classicView": { run: () => void run({ type: "SetClassicMode" }) },
-  "Menu.minView": { run: () => void setExtraMode("Min") },
-  "Menu.extraMode3": { run: () => void setExtraMode("Thinking"), checked: () => mode() === "Thinking" },
-  "Menu.extraMode1": { run: () => void setExtraMode("FourSub"), checked: () => mode() === "FourSub" },
-  "Menu.extraMode2": { run: () => void setExtraMode("DoubleEngine"), checked: () => mode() === "DoubleEngine" },
-  "Menu.indepBothBoard": { run: () => void setExtraMode("FloatBoard") },
-  "Menu.indepMainBoard": { run: () => void floatMainOnly() },
-  "Menu.indepSubBoard": { run: floatSubOnly },
-  "Menu.indepExtraBoard": { run: () => void extraFloatBoards() },
+  "Menu.defaultView": { run: () => void builtIn("Default") },
+  "Menu.classicView": { run: () => void builtIn("Classic") },
+  "Menu.minView": { run: () => void builtIn("Min") },
+  "Menu.extraMode3": { run: () => void builtIn("Thinking"), checked: () => format() === "Thinking" },
+  "Menu.extraMode1": { run: () => void builtIn("FourSub"), checked: () => format() === "FourSub" },
+  "Menu.extraMode2": { run: () => void builtIn("DoubleEngine"), checked: () => format() === "DoubleEngine" },
+  "Menu.indepBothBoard": { run: () => void builtIn("FloatBoard") },
+  "Menu.indepMainBoard": { run: () => void chooseFloatBoardMode("MainBoard") },
+  "Menu.indepSubBoard": { run: () => void chooseFloatBoardMode("SubBoard") },
+  "Menu.indepExtraBoard": { run: () => void chooseFloatBoardMode("ExtraBoard") },
   // Checked as the menu listener marks them (Menu.java:2811-2824).
-  "menu.independentMainBoard": { run: () => void toggleOnlyFloatMain(), checked: () => !!panels()?.showingIndependentMain && mode() === "FloatBoard" },
+  "menu.independentMainBoard": { run: () => void toggleOnlyFloatMain(), checked: () => !!panels()?.showingIndependentMain && format() === "FloatBoard" },
   "menu.independentMainBoard2": {
     run: () => void holdIndependent(() => run({ type: "ToggleIndependentBoard", board: "Main" })),
-    checked: () => !!panels()?.showingIndependentMain && mode() !== "FloatBoard",
+    checked: () => !!panels()?.showingIndependentMain && format() !== "FloatBoard",
   },
-  "menu.independentSubBoard": { run: () => void run({ type: "ToggleIndependentBoard", board: "Sub" }), checked: () => !!panels()?.showingIndependentSub },
+  "menu.independentSubBoard": { run: () => void run({ type: "ToggleIndependentBoard", board: "Sub" }), checked: () => !!state.view && definition(state.view).panels.float_sub_board },
   // As an item of its own (the macOS menu bar), 设置 is named by the dialog it opens and the slot.
   "menu.custom-layout-1": { run: () => applyCustomLayout(1), button: { label: () => t("Menu.customLayoutSet"), run: () => openSetCustomMode(1), item: () => `${t("SetCustomMode.title")} 1` } },
   "menu.custom-layout-2": { run: () => applyCustomLayout(2), button: { label: () => t("Menu.customLayoutSet"), run: () => openSetCustomMode(2), item: () => `${t("SetCustomMode.title")} 2` } },
   "menu.visualizedPanelSettings": { run: () => openSetCustomMode(null) },
 } satisfies Record<string, CommandEntry>);
 
-/** Alt+1..9, Alt+Q and Alt+A (Input.java:717-731, 784-829). Ctrl+9 switches engines and Ctrl+Q /
- *  Ctrl+A belong to other features; Alt+A does nothing while syncing a board (not in this product). */
+/** Alt+1..9, Alt+Q and Alt+A (Input.java:717-731, 784-829): Alt+1..7 apply the built-in layouts,
+ *  Alt+8 / Alt+9 the first two custom layouts of the list (nothing when there is none). Ctrl+9
+ *  switches engines and Ctrl+Q / Ctrl+A belong to other features; Alt+A does nothing while syncing
+ *  a board (not in this product). */
 export function handleLayoutKey(e: KeyboardEvent): boolean {
   if (!e.altKey || e.metaKey) return false;
   const ctrl = e.ctrlKey;
@@ -184,11 +151,11 @@ export function handleLayoutKey(e: KeyboardEvent): boolean {
   return true;
 }
 
-// SGFParser.loadFile / loadFromString: JOptionPane OK_CANCEL; OK switches to 双引擎模式.
+// SGFParser.loadFile / loadFromString: JOptionPane OK_CANCEL; OK applies the built-in 双引擎.
 registerViewHandler((view) => {
   const outcome = view.open_outcome;
   if (outcome?.type !== "Adopted" || !outcome.double_engine_hint) return;
   void confirm(t("SGFParse.doubleEngineHintTitle"), t("SGFParse.doubleEngineHint")).then((ok) => {
-    if (ok) void setExtraMode("DoubleEngine");
+    if (ok) void builtIn("DoubleEngine");
   });
 });

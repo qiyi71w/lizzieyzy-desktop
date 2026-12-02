@@ -7,6 +7,7 @@ use lizzie_core::api::{AnalysisScope, OpenSource, SaveOutcome};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, sgf, sgf_write};
+use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::{DocumentEdit, GameRecord, Mark, NodeId, RecordFormat, ROOT};
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::{OpenOrigin, SavePlan, Workbench, SAVE_FILE_FAILED};
@@ -711,8 +712,7 @@ fn changing_komi_drops_imported_analysis_without_resurrecting_read_in_tags() {
     // Outside 双引擎模式 Java's `clearBestMovesAfter` leaves the secondary engine's results.
     assert!(text.contains("LZ2[b6 42.0 90"), "{text}");
 
-    wb.set_extra_mode(lizzie_core::settings::ExtraMode::DoubleEngine)
-        .unwrap();
+    wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
     open(&mut wb);
     wb.set_komi(5.5).unwrap();
     let text = wb.begin_save("dual-komi.sgf", AP).text;
@@ -963,9 +963,7 @@ fn copying_keeps_breadths_and_clearing_the_analysis_clears_them() {
         [(Some(Some(0.5)), Some(Some(0.0))), (Some(Some(0.0)), None)]
     );
 
-    pasted
-        .set_extra_mode(lizzie_core::settings::ExtraMode::DoubleEngine)
-        .unwrap();
+    pasted.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
     pasted.navigate(lizzie_core::browse::Navigation::Forward(1));
     pasted.clear_analysis_info(AnalysisScope::Current);
     let cleared = pasted.begin_save("cleared.sgf", AP).text;

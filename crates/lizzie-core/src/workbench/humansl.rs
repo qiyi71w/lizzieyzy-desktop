@@ -1294,8 +1294,10 @@ impl Workbench {
             | Command::SaveAnalysisEngineSettings { .. }
             | Command::SetEditSettings { .. }
             | Command::SetDisplaySettings { .. }
-            | Command::SetExtraMode { .. }
-            | Command::SetClassicMode
+            | Command::ApplyLayout { .. }
+            | Command::SaveLayouts { .. }
+            | Command::SaveLayoutAs { apply: true, .. }
+            | Command::ChooseFloatBoardMode { .. }
             | Command::Score { .. }
             | Command::ToggleAnalysis
             | Command::StartFlashAnalysis { .. }

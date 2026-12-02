@@ -40,8 +40,9 @@ use crate::engine::runtime::LeelaOption;
 use crate::engine::ssh::SshSettings;
 use crate::engine::tuning::{GtpConfiguration, ThreadPolicy};
 use crate::sanitize::sanitize;
+use crate::layout::{Format, LayoutId, LegacyPanels, LegacySlot};
 use crate::settings::{
-    Config, DisplaySettings, ExtraMode, HawkeyeSettings, Language, NetworkSettings, Persisted, ProblemSide, ProblemSort,
+    Config, DisplaySettings, HawkeyeSettings, Language, NetworkSettings, Persisted, ProblemSide, ProblemSort,
     ProxyMode, DEFAULT_ANALYSIS_COMMAND, RECENT_LIMIT,
 };
 
@@ -175,8 +176,9 @@ pub struct Mapped {
     pub update_auto_download: Option<bool>,
     pub update_channel: Option<crate::update::UpdateChannel>,
     pub update_source: Option<crate::update::UpdateSource>,
-    /// 布局模式 (`ui.extra-mode`).
-    pub extra_mode: Option<ExtraMode>,
+    /// 布局模式 (`ui.extra-mode`); 默认 also stands for 经典, which `ui.is-classic-mode` (one of
+    /// `panels`) marks.
+    pub extra_mode: Option<Format>,
     pub recent_files: Option<Vec<String>>,
     pub last_folder: Option<String>,
     /// 野狐棋谱: `ui.last-fox-name`, `last-fox-query-by-uid`, `fox-after-get`,
@@ -271,7 +273,7 @@ pub struct Mapped {
     pub panels: Vec<DisplayValue>,
     pub panel_sizes: Vec<DisplayValue>,
     pub bottom_toolbar: Option<crate::settings::BottomToolbar>,
-    pub custom_layouts: [Option<crate::settings::CustomLayout>; 2],
+    pub(crate) custom_layouts: [Option<LegacySlot>; 2],
     pub independent_main_board: Option<crate::settings::WindowPlacement>,
     pub independent_sub_board: Option<crate::settings::WindowPlacement>,
     /// `ui.auto-quick-analyze-on-load`.
@@ -3688,10 +3690,87 @@ impl Mapped {
         Some(next)
     }
 
+    /// Java's panel keys (in this product's names) that stay window-wide instead of going into a
+    /// layout.
+    const WINDOW_WIDE: [&'static str; 9] = [
+        "showingIndependentMain", "independentMainLocked", "independentSubLocked", "independentMainTop",
+        "independentSubTop", "showTopToolbar", "showDoubleMenu", "alwaysOnTop", "showWinrateInTitle",
+    ];
+
+    /// The built-in layout the import makes current: Java's layout mode with its classic flag
+    /// (`Config.readExtraMode`, `isClassicMode`), Java's 默认模式 where only panel flags or sizes
+    /// came over; none when nothing of the layout did.
+    fn layout_format(&self) -> Option<Format> {
+        let classic = self.panels.iter().find(|v| v.field == "classicMode").and_then(|v| v.value.as_bool());
+        let layout_values = self.panels.iter().any(|v| !Self::WINDOW_WIDE.contains(&v.field)) || !self.panel_sizes.is_empty();
+        if self.extra_mode.is_none() && !layout_values {
+            return None;
+        }
+        Some(match self.extra_mode.unwrap_or_default() {
+            Format::Default if classic == Some(true) => Format::Classic,
+            format => format,
+        })
+    }
+
+    /// The panel flags in the names Java's values come with: the window-wide presentation of
+    /// `config` and the panels of its built-in layout `format`.
+    fn panel_state(config: &Config, format: Format) -> Value {
+        let panels = config.layouts.definition(LayoutId::BuiltIn(format)).map_or_else(|| format.initial().panels, |d| d.panels);
+        let mut values = serde_json::to_value(LegacyPanels::of(&panels, format, config.panels.showing_independent_main)).expect("panel flags serialize");
+        if let (Value::Object(all), Value::Object(window)) = (&mut values, serde_json::to_value(&config.panels).expect("panel settings serialize")) {
+            all.extend(window);
+        }
+        values
+    }
+
+    /// The layouts after the import: Java's panel flags and sizes go into the built-in layout of
+    /// its mode, which becomes current (Java sizes clear its 排列: Java has none); the window-wide
+    /// flags into the presentation; Java's two 自定义布局 replace the first two custom layouts or
+    /// are added, named [`crate::layout::slot_name`] with 应用时恢复窗口位置 on.
+    fn apply_layouts(&self, c: &mut Config, language: Language) {
+        let format = self.layout_format();
+        let mut values = Self::panel_state(c, format.unwrap_or(c.layouts.current().format));
+        for value in &self.panels {
+            value.set(&mut values);
+        }
+        if let Ok(window) = serde_json::from_value(values.clone()) {
+            c.panels = window;
+        }
+        if let Some(format) = format {
+            let id = LayoutId::BuiltIn(format);
+            let mut definition = c.layouts.definition(id).map_or_else(|| format.initial(), std::borrow::Cow::into_owned);
+            let legacy: LegacyPanels = serde_json::from_value(values).unwrap_or_default();
+            definition.panels = legacy.layout_panels(format);
+            if !self.panel_sizes.is_empty() {
+                let mut sizes = serde_json::to_value(definition.sizes).expect("panel sizes serialize");
+                for value in &self.panel_sizes {
+                    value.set(&mut sizes);
+                }
+                definition.sizes = serde_json::from_value(sizes).unwrap_or(definition.sizes);
+                definition.arrangement = None;
+            }
+            c.layouts.set(id, definition);
+            c.layouts.current = id;
+        }
+        for (i, slot) in self.custom_layouts.iter().enumerate() {
+            let Some(slot) = slot else { continue };
+            let name = crate::layout::slot_name(language, i + 1);
+            match c.layouts.custom.get_mut(i) {
+                Some(existing) => *existing = slot.clone().custom(existing.id, name),
+                None => {
+                    let id = c.layouts.next_custom_id.max(1);
+                    c.layouts.next_custom_id = id + 1;
+                    c.layouts.custom.push(slot.clone().custom(id, name));
+                }
+            }
+        }
+    }
+
     /// This product's settings after the import. Engines with credentials are included only when
     /// their Java index is in `copy_credentials`; the 跑谱贡献 account only with `contribution`;
-    /// 快速启动 commands with credentials only with `quick_links`.
-    pub fn apply(&self, config: &Config, persisted: &Persisted, copy_credentials: &[u32], contribution: bool, quick_links: bool) -> (Config, Persisted) {
+    /// 快速启动 commands with credentials only with `quick_links`. Java's two 自定义布局 are named
+    /// in `language`.
+    pub fn apply(&self, config: &Config, persisted: &Persisted, copy_credentials: &[u32], contribution: bool, quick_links: bool, language: Language) -> (Config, Persisted) {
         let mut c = config.clone();
         macro_rules! set {
             ($field:expr, $value:expr) => {
@@ -3718,16 +3797,7 @@ impl Mapped {
         set!(c.logging, self.logging_after(&c.logging));
         set!(c.quick_links, self.quick_links_after(&c.quick_links, quick_links));
         set!(c.update, self.update_after(&c.update));
-        set!(c.ui.extra_mode, self.extra_mode);
-        if let Ok(mut values) = serde_json::to_value(&c.panels) {
-            for value in &self.panels { value.set(&mut values); }
-            c.panels = serde_json::from_value(values).unwrap_or(c.panels);
-        }
-        // Config.loadPanelModeSettings (3907-3912) applies this after loading the flags.
-        if c.ui.extra_mode.hides_comment() { c.panels.show_comment = false; }
-        for (index, layout) in self.custom_layouts.iter().enumerate() {
-            if let Some(layout) = layout { c.custom_layouts[index] = Some(layout.clone()); }
-        }
+        self.apply_layouts(&mut c, language);
         let mut game = serde_json::to_value(&c.game).expect("settings serialize");
         for value in &self.game { value.set(&mut game); }
         c.game = serde_json::from_value(game).expect("typed imported game values");
@@ -3930,14 +4000,6 @@ impl Mapped {
         if let Some(board) = self.independent_sub_board {
             p.independent_sub_board = Some(board);
         }
-        if let Ok(mut values) = serde_json::to_value(p.panel_sizes) {
-            for value in &self.panel_sizes { value.set(&mut values); }
-            p.panel_sizes = serde_json::from_value(values).unwrap_or(p.panel_sizes);
-        }
-        // Java has no 排列: Java panel sizes come with its layout, which then shows.
-        if !self.panel_sizes.is_empty() {
-            p.panel_arrangement = None;
-        }
         if let Some(toolbar) = self.bottom_toolbar {
             p.bottom_toolbar = toolbar;
         }
@@ -3983,12 +4045,15 @@ impl Mapped {
         }
         let defaults = Persisted::default();
         let chosen = |changed: bool| has_settings || changed;
-        // The Java panel sizes also take the place of the 排列.
-        if let Ok(current) = serde_json::to_value(persisted.panel_sizes) {
-            if (chosen(persisted.panel_sizes != defaults.panel_sizes)
-                && self.panel_sizes.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)))
-                || (!self.panel_sizes.is_empty() && persisted.panel_arrangement.is_some()) {
-                out.push(ImportTarget::PanelSizes);
+        // The Java panel sizes go into the built-in layout of Java's mode and take the place of
+        // its 排列.
+        if let Some(definition) = self.layout_format().and_then(|f| config.layouts.definition(LayoutId::BuiltIn(f))) {
+            if let Ok(current) = serde_json::to_value(definition.sizes) {
+                if (chosen(definition.sizes != crate::settings::PanelSizes::default())
+                    && self.panel_sizes.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)))
+                    || (!self.panel_sizes.is_empty() && definition.arrangement.is_some()) {
+                    out.push(ImportTarget::PanelSizes);
+                }
             }
         }
         if chosen(persisted.bottom_toolbar != defaults.bottom_toolbar) && self.bottom_toolbar.is_some_and(|v| v != persisted.bottom_toolbar) {
@@ -3999,7 +4064,11 @@ impl Mapped {
                 out.push(ImportTarget::AutoPlay);
             }
         }
-        if self.custom_layouts.iter().enumerate().any(|(i, layout)| layout.is_some() && chosen(config.custom_layouts[i].is_some()) && layout != &config.custom_layouts[i])
+        let slot_differs = |i: usize, slot: &LegacySlot| match config.layouts.custom.get(i) {
+            Some(existing) => slot.clone().custom(existing.id, existing.name.clone()) != *existing,
+            None => false,
+        };
+        if self.custom_layouts.iter().enumerate().any(|(i, slot)| slot.as_ref().is_some_and(|s| chosen(config.layouts.custom.get(i).is_some()) && slot_differs(i, s)))
             || self.independent_main_board.is_some_and(|v| chosen(persisted.independent_main_board.is_some()) && Some(v) != persisted.independent_main_board)
             || self.independent_sub_board.is_some_and(|v| chosen(persisted.independent_sub_board.is_some()) && Some(v) != persisted.independent_sub_board) {
             out.push(ImportTarget::WorkbenchPanels);
@@ -4086,10 +4155,9 @@ impl Mapped {
                 }
             }
         }
-        if let Ok(current) = serde_json::to_value(&config.panels) {
-            if self.panels.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)) {
-                out.push(ImportTarget::WorkbenchPanels);
-            }
+        let current = Self::panel_state(config, self.layout_format().unwrap_or(config.layouts.current().format));
+        if self.panels.iter().any(|v| v.current(&current).is_none_or(|c| c != v.value)) {
+            out.push(ImportTarget::WorkbenchPanels);
         }
         let r = &config.recovery;
         cmp!(
@@ -4137,7 +4205,9 @@ impl Mapped {
         cmp!(ImportTarget::Diagnostics, config.logging, self.logging_after(&config.logging));
         cmp!(ImportTarget::QuickLinks, config.quick_links, self.quick_links_after(&config.quick_links, true));
         cmp!(ImportTarget::Update, config.update, self.update_after(&config.update));
-        cmp!(ImportTarget::ExtraMode, config.ui.extra_mode, self.extra_mode);
+        if self.extra_mode.is_some() && self.layout_format().is_some_and(|f| LayoutId::BuiltIn(f) != config.layouts.current) {
+            out.push(ImportTarget::ExtraMode);
+        }
         cmp!(ImportTarget::RecentFiles, config.recent_files, self.recent_files);
         let fox = &config.fox_kifu;
         if self.fox_last_name.as_ref().is_some_and(|v| *v != fox.last_name)
@@ -4406,16 +4476,16 @@ impl Mapped {
     }
 }
 
-fn read_extra_mode(value: &Value) -> ExtraMode {
+fn read_extra_mode(value: &Value) -> Format {
     let text = value.as_str().map(str::trim);
     let number = as_i64(value).or_else(|| text.and_then(|t| t.parse().ok()));
     match (number, text) {
-        (Some(1), _) | (None, Some("Four_Sub")) => ExtraMode::FourSub,
-        (Some(2), _) | (None, Some("Double_Engine")) => ExtraMode::DoubleEngine,
-        (Some(3), _) | (None, Some("Thinking")) => ExtraMode::Thinking,
-        (Some(7), _) | (None, Some("Min")) => ExtraMode::Min,
-        (Some(8), _) | (None, Some("Float_Board")) => ExtraMode::FloatBoard,
-        _ => ExtraMode::Normal,
+        (Some(1), _) | (None, Some("Four_Sub")) => Format::FourSub,
+        (Some(2), _) | (None, Some("Double_Engine")) => Format::DoubleEngine,
+        (Some(3), _) | (None, Some("Thinking")) => Format::Thinking,
+        (Some(7), _) | (None, Some("Min")) => Format::Min,
+        (Some(8), _) | (None, Some("Float_Board")) => Format::FloatBoard,
+        _ => Format::Default,
     }
 }
 
@@ -4430,11 +4500,12 @@ fn java_window(value: &Value) -> Option<crate::settings::WindowPlacement> {
     })
 }
 
-fn custom_layout(value: &Value) -> Option<crate::settings::CustomLayout> {
+fn custom_layout(value: &Value) -> Option<LegacySlot> {
     let o = value.as_object()?;
     // JSONObject.optBoolean/optInt use false/0 when absent, not the new-profile defaults.
     let flag = |key: &str| o.get(key).and_then(as_bool).unwrap_or(false);
-    let panels = crate::settings::PanelSettings {
+    let panels = LegacyPanels {
+        classic_mode: false,
         show_sub_board: flag("show-subboard"),
         show_winrate_graph: flag("show-winrate-graph"),
         show_comment: flag("show-comment"),
@@ -4446,20 +4517,20 @@ fn custom_layout(value: &Value) -> Option<crate::settings::CustomLayout> {
         large_winrate_graph: flag("large-winrate-graph"),
         showing_independent_main: flag("independent-main-board"),
         showing_independent_sub: flag("independent-sub-board"),
-        ..Default::default()
+        hide_sub_board_from_large_winrate: false,
     };
     let window = o.get("main-frame-position").and_then(java_window).map(|mut p| {
         p.maximized = flag("main-frame-maxsize"); p
     }).or_else(|| flag("main-frame-maxsize").then_some(crate::settings::WindowPlacement {
         x: 0, y: 0, width: 0, height: 0, maximized: true,
     }));
-    Some(crate::settings::CustomLayout {
+    Some(LegacySlot {
         panels,
         board_position_proportion: o.get("board-position-proportion").and_then(as_i64).unwrap_or(0).clamp(0, 8) as u8,
         window,
         independent_main: o.get("independent-main-board-position").and_then(java_window),
         independent_sub: o.get("independent-sub-board-position").and_then(java_window),
-        // Java slots have no 排列: applying one shows the Java layout.
+        // Java slots have no 排列: the layout shows its format as it is.
         panel_arrangement: None,
     })
 }

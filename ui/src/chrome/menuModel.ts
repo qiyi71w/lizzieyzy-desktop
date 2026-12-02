@@ -60,7 +60,7 @@ function visible(when: string | undefined): boolean {
       return state.view?.settings.quick_links.show ?? false;
     // Menu.setEngineMenuone2status: the secondary engine menu shows in 双引擎模式 only.
     case "doubleEngine":
-      return state.view?.settings.extra_mode === "DoubleEngine";
+      return state.view?.settings.layouts.definition.format === "DoubleEngine";
     default:
       return false;
   }

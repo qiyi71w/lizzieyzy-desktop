@@ -76,7 +76,7 @@ function independentPicture(board: IndependentBoard): Promise<SlotThumbnail | nu
  *  the floating main board's window (saveMainBoardPicture, saveMainBoardToImageOri,
  *  copyMainBoard: getIndependMainBoardToClipboard). */
 export async function captureMainBoard(): Promise<string | null> {
-  if (state.view?.settings.extra_mode === "FloatBoard") return (await independentPicture("Main"))?.png ?? null;
+  if (state.view?.settings.layouts.definition.format === "FloatBoard") return (await independentPicture("Main"))?.png ?? null;
   return capture((s) => s.panels.board);
 }
 
@@ -90,7 +90,7 @@ export async function slotThumbnail(): Promise<SlotThumbnail | null> {
     const v = state.view;
     if (!v) return null;
     const shown: ScenePosition = { document: v.document.id, revision: v.document.revision, node: v.position.node };
-    if (v.settings.extra_mode === "FloatBoard") {
+    if (v.settings.layouts.definition.format === "FloatBoard") {
       shot = await independentPicture("Main");
     } else {
       const png = await capture((s) => s.panels.board);

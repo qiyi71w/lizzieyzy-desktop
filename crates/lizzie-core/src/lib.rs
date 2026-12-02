@@ -6,6 +6,8 @@
 //! - [`workbench`]: application flow: open document, browsing position, open and save requests,
 //!   engines, settings, Java import.
 //! - [`settings`]: committed settings and application data files.
+//! - [`layout`]: 布局: built-in and custom layouts, their definitions and the upgrade of earlier
+//!   layout settings.
 //! - [`java_import`]: reading the fixed Java program's configuration for an explicit import.
 //! - [`recovery`]: 存档与读档 slots and the automatic saves.
 //! - [`viewpoint`]: whose win rate and score lead the displays and exports show.
@@ -33,6 +35,7 @@ pub mod function_search;
 pub mod humansl;
 pub mod java_import;
 pub mod kifu_web;
+pub mod layout;
 pub mod ogs_kifu;
 pub mod online;
 pub mod play;

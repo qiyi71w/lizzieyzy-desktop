@@ -12,8 +12,9 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::engine::tuning::ThreadPolicy;
 use lizzie_core::formats::sgf;
+use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::{RecordFormat, Stone};
-use lizzie_core::settings::{ExtraMode, Storage};
+use lizzie_core::settings::Storage;
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 /// Per instance: its program and the commands it was sent and not yet answered.
@@ -160,7 +161,7 @@ fn dual(dir: &std::path::Path, world: &World) -> (Workbench, InstanceId, Instanc
     wb.start_engines();
     let a = world.instance("/opt/a").unwrap();
     answer_all(&mut wb, world, a);
-    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     assert!(wb.switch_secondary_engine(1).unwrap());
     let b = world.instance("/opt/b").unwrap();
     answer_all(&mut wb, world, b);
@@ -257,7 +258,7 @@ fn no_secondary_engine_is_chosen_during_setup_mode() {
     );
     let engines = vec![profile("A", "/opt/a"), profile("B", "/opt/b")];
     wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
-    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     wb.edit(EditCommand::SetSetupMode {
         enabled: true,
         confirmed: None,
@@ -387,10 +388,10 @@ fn leaving_the_mode_keeps_the_secondary_engine_running_without_analysis() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let (mut wb, a, b) = dual(dir.path(), &world);
-    assert!(wb.set_extra_mode(ExtraMode::Normal).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::Default)).unwrap());
     assert_eq!(stops(&answer_all(&mut wb, &world, b)), 1);
     let v = wb.view(false);
-    assert!(v.secondary.is_none() && v.settings.extra_mode == ExtraMode::Normal);
+    assert!(v.secondary.is_none() && v.settings.layouts.definition.format == Format::Default);
     assert!(!v.engine.secondary.as_ref().unwrap().analysing && !world.terminated(b));
     // Browsing moves the foreground engine only.
     open(&mut wb, "(;SZ[19];B[pd])");
@@ -400,7 +401,7 @@ fn leaving_the_mode_keeps_the_secondary_engine_running_without_analysis() {
     assert_eq!(analyses(&sent_b), 0, "{sent_b:?}");
     // Back in 双引擎模式 the same process catches up with the position and analyses it.
     let launches = world.launches();
-    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     let sent_b = answer_all(&mut wb, &world, b);
     assert!(
         sent_b.iter().any(|c| c.starts_with("play B")) && analyses(&sent_b) == 1,
@@ -414,7 +415,7 @@ fn leaving_the_mode_keeps_the_secondary_engine_running_without_analysis() {
         Box::new(FakeLauncher(World::default())),
         Vec::new(),
     );
-    assert_eq!(reopened.config().ui.extra_mode, ExtraMode::DoubleEngine);
+    assert_eq!(reopened.config().layouts.current().format, Format::DoubleEngine);
 }
 
 #[test]
@@ -518,7 +519,7 @@ fn secondary_analysis_in_records_is_read_offered_and_saved_as_its_own() {
         wb.view(false).secondary.is_none(),
         "the right board belongs to 双引擎模式"
     );
-    wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap();
+    wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
     wb.navigate(Navigation::Forward(1));
     let v = wb.view(false);
     assert!(v.analysis.is_none());
@@ -544,7 +545,7 @@ fn secondary_analysis_in_records_is_read_offered_and_saved_as_its_own() {
         second.contains("(b6 / 200") && second.contains("(-15.0%)") && second.contains("(+1.0)"),
         "{second}"
     );
-    wb.set_extra_mode(ExtraMode::Normal).unwrap();
+    wb.apply_layout(LayoutId::BuiltIn(Format::Default)).unwrap();
     let saved = wb.record_text("test");
     assert!(saved.split(";W[dd]").nth(1).unwrap().contains("(kata / 300"), "{saved}");
     assert_eq!(
@@ -554,7 +555,7 @@ fn secondary_analysis_in_records_is_read_offered_and_saved_as_its_own() {
     );
 
     // Opening again in 双引擎模式 does not ask.
-    wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap();
+    wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
     match open(&mut wb, text) {
         Some(OpenOutcome::Adopted { double_engine_hint, .. }) => assert!(!double_engine_hint),
         other => panic!("{other:?}"),
@@ -580,7 +581,7 @@ fn restoring_the_secondary_engines_measured_settings_keeps_it_the_secondary_engi
     answer_all(&mut wb, &world, a);
     open(&mut wb, "(;SZ[19];B[pd];W[dd];B[pp])");
     answer_all(&mut wb, &world, a);
-    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     assert!(wb.switch_secondary_engine(1).unwrap());
     let old_b = world.instance("/opt/b").unwrap();
     answer_all(&mut wb, &world, old_b);
@@ -650,7 +651,7 @@ fn a_pda_side_change_leaves_the_secondary_engines_results() {
     wb.start_engines();
     let a = world.instance("/opt/a").unwrap();
     serve_katago(&mut wb, &world, a);
-    assert!(wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap());
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
     assert!(wb.switch_secondary_engine(1).unwrap());
     let b = world.instance("/opt/b").unwrap();
     serve_katago(&mut wb, &world, b);

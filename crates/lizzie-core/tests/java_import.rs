@@ -15,8 +15,9 @@ use lizzie_core::engine::gtp::{split_command, LaunchSpec};
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
+use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::settings::{
-    BigWinrateSettings, BigWinrateStyle, Config, DisplaySettings, EstimateStyle, ExtraMode, FramePlacement, HawkeyeBranch,
+    BigWinrateSettings, BigWinrateStyle, Config, DisplaySettings, EstimateStyle, FramePlacement, HawkeyeBranch,
     HawkeyePeriod, Language, MoveRankMode, Onboarding, OnboardingStep, Persisted, ProblemSide, ProblemSort, ProxyMode, Storage,
     SubBoardMode, WindowPlacement,
 };
@@ -1461,7 +1462,7 @@ fn a_first_use_import_replaces_no_workbench_state_still_at_its_defaults() {
     }
     assert!(p.replaces.is_empty(), "{:?}", p.replaces);
     wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
-    assert_eq!(wb.persisted().panel_sizes.board_position_proportion, 2);
+    assert_eq!(wb.config().layouts.current().sizes.board_position_proportion, 2);
     assert_eq!(&*wb.config().matches.first.name, "First");
 }
 
@@ -1857,25 +1858,25 @@ fn imported_kata_estimate_applies_to_the_running_session() {
 }
 
 #[test]
-fn the_java_layout_modes_import_numbers_and_names_and_unknown_values_use_normal() {
-    // `Config.readExtraMode`: numbers or names; anything unknown is 默认模式.
+fn the_java_layout_modes_import_numbers_and_names_and_unknown_values_use_default() {
+    // `Config.readExtraMode`: numbers or names; anything unknown is 默认模式, here the built-in 默认.
     let tmp = tempfile::tempdir().unwrap();
     let java = tmp.path().join("java");
     std::fs::create_dir_all(&java).unwrap();
     let product = tmp.path().join("product");
     let mut wb = workbench(&product, Recorder::default());
-    for (value, status, mode) in [
-        (json!(2), ImportStatus::Imported, ExtraMode::DoubleEngine),
-        (json!(3), ImportStatus::Imported, ExtraMode::Thinking),
-        (json!("0"), ImportStatus::Imported, ExtraMode::Normal),
-        (json!("Four_Sub"), ImportStatus::Imported, ExtraMode::FourSub),
-        (json!("Double_Engine"), ImportStatus::Imported, ExtraMode::DoubleEngine),
-        (json!(7), ImportStatus::Imported, ExtraMode::Min),
-        (json!(8), ImportStatus::Imported, ExtraMode::FloatBoard),
-        (json!("Thinking"), ImportStatus::Imported, ExtraMode::Thinking),
-        (json!("Min"), ImportStatus::Imported, ExtraMode::Min),
-        (json!("Float_Board"), ImportStatus::Imported, ExtraMode::FloatBoard),
-        (json!(99), ImportStatus::Imported, ExtraMode::Normal),
+    for (value, status, format) in [
+        (json!(2), ImportStatus::Imported, Format::DoubleEngine),
+        (json!(3), ImportStatus::Imported, Format::Thinking),
+        (json!("0"), ImportStatus::Imported, Format::Default),
+        (json!("Four_Sub"), ImportStatus::Imported, Format::FourSub),
+        (json!("Double_Engine"), ImportStatus::Imported, Format::DoubleEngine),
+        (json!(7), ImportStatus::Imported, Format::Min),
+        (json!(8), ImportStatus::Imported, Format::FloatBoard),
+        (json!("Thinking"), ImportStatus::Imported, Format::Thinking),
+        (json!("Min"), ImportStatus::Imported, Format::Min),
+        (json!("Float_Board"), ImportStatus::Imported, Format::FloatBoard),
+        (json!(99), ImportStatus::Imported, Format::Default),
     ] {
         std::fs::write(
             java.join("config.txt"),
@@ -1885,8 +1886,8 @@ fn the_java_layout_modes_import_numbers_and_names_and_unknown_values_use_normal(
         let p = preview(&mut wb, &java);
         assert_eq!(item(&p.items, "ui.extra-mode").status, status, "{value}");
         wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
-        assert_eq!(wb.view(false).settings.extra_mode, mode, "{value}");
-        assert_eq!(saved_config(&product).ui.extra_mode, mode, "{value}");
+        assert_eq!(wb.view(false).settings.layouts.current, LayoutId::BuiltIn(format), "{value}");
+        assert_eq!(saved_config(&product).layouts.current, LayoutId::BuiltIn(format), "{value}");
     }
 }
 
@@ -2589,6 +2590,8 @@ fn an_unmatched_hawkeye_range_selects_custom_with_javas_custom_moves() {
     }
 }
 
+/// Java's panel flags and shares go into the current layout (Java's 默认模式 here); the
+/// window-wide flags stay window-wide.
 #[test]
 fn workbench_panels_and_persisted_shares_are_imported_and_consumed_after_restart() {
     use lizzie_core::settings::{BottomToolbar, PanelSizes};
@@ -2622,12 +2625,14 @@ fn workbench_panels_and_persisted_shares_are_imported_and_consumed_after_restart
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     drop(wb);
     let s = workbench(&product, Recorder::default()).view(false).settings;
-    assert!(!s.panels.show_sub_board && !s.panels.show_winrate_graph && !s.panels.show_comment);
-    assert!(!s.panels.show_variation_graph && !s.panels.show_list_pane && !s.panels.show_captured);
-    assert!(!s.panels.show_status && !s.panels.show_top_toolbar && !s.panels.show_double_menu);
-    assert!(s.panels.large_winrate_graph && s.panels.large_sub_board && s.panels.always_on_top);
-    assert!(!s.panels.show_winrate_in_title && s.panels.hide_sub_board_from_large_winrate);
-    assert_eq!(s.panel_sizes, PanelSizes { leftover_left_share: Some(0.25), board_position_proportion: 2,
+    assert_eq!(s.layouts.current, LayoutId::BuiltIn(Format::Default));
+    let p = s.layouts.definition.panels;
+    assert!(!p.sub_board && !p.winrate_graph && !p.comment);
+    assert!(!p.variation_graph && !p.list && !p.captured);
+    assert!(!p.status && !s.panels.show_top_toolbar && !s.panels.show_double_menu);
+    assert!(p.large_winrate_graph && p.large_sub_board && s.panels.always_on_top);
+    assert!(!s.panels.show_winrate_in_title && p.hide_sub_board_from_large_winrate);
+    assert_eq!(s.layouts.definition.sizes, PanelSizes { leftover_left_share: Some(0.25), board_position_proportion: 2,
         comment_height_share: Some(0.6), variation_graph_share: Some(0.75) });
     // Java's 70 px 详细工具栏 arrives as the shown toolbar (LizzieFrame.java:974 does the same
     // outside the Chinese interface).
@@ -2655,11 +2660,13 @@ fn imported_double_engine_comment_policy_and_invalid_layout_values_do_not_leak()
     assert_eq!(item(&p.items, "persist:ui-persist.comment-height-share").status, ImportStatus::Incompatible);
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let s = wb.view(false).settings;
-    assert!(s.comment_panel_auto_hidden && !s.panels.show_comment && s.panels.show_status);
-    assert_eq!(s.panel_sizes.leftover_left_share, Some(1.0));
-    assert_eq!(s.panel_sizes.board_position_proportion, 0);
-    assert_eq!(s.panel_sizes.comment_height_share, None);
-    assert_eq!(s.panel_sizes.variation_graph_share, Some(0.0));
+    let d = &s.layouts.definition;
+    assert_eq!(d.format, Format::DoubleEngine);
+    assert!(s.comment_panel_auto_hidden && !d.panels.comment && d.panels.status);
+    assert_eq!(d.sizes.leftover_left_share, Some(1.0));
+    assert_eq!(d.sizes.board_position_proportion, 0);
+    assert_eq!(d.sizes.comment_height_share, None);
+    assert_eq!(d.sizes.variation_graph_share, Some(0.0));
 }
 
 #[test]
@@ -3381,24 +3388,37 @@ fn imported_custom_layouts_restore_java_snapshot_fields_and_independent_bounds()
     }
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let s = wb.view(false).settings;
-    assert!(s.panels.classic_mode && !s.panels.show_comment && s.comment_panel_auto_hidden);
+    // Java's 四方图 (its classic flag applies to 默认模式 only) hid the comment.
+    assert_eq!(s.layouts.current, LayoutId::BuiltIn(Format::FourSub));
+    assert!(!s.layouts.definition.panels.comment);
     assert_eq!(s.independent_main_board.unwrap().x, 1);
-    wb.apply_custom_layout(1).unwrap();
+    // The slots are the first two custom layouts, named as Java's menu, restoring their windows.
+    let custom = &s.layouts.custom;
+    assert_eq!(custom.iter().map(|c| (c.name.as_str(), c.restore_window)).collect::<Vec<_>>(), [("自定义布局 1", true), ("自定义布局 2", true)]);
+    let (first, second) = (custom[0].id, custom[1].id);
+    wb.apply_layout(LayoutId::Custom(first)).unwrap();
     let s = wb.view(false).settings;
-    assert_eq!(s.extra_mode, ExtraMode::FloatBoard);
-    assert!(s.panels.show_comment && s.panels.showing_independent_main && s.panels.showing_independent_sub);
-    assert!(!s.panels.show_sub_board && !s.panels.show_status && !s.panels.show_captured);
-    assert_eq!(s.panel_sizes.board_position_proportion, 6);
+    let d = &s.layouts.definition;
+    assert_eq!(d.format, Format::FloatBoard);
+    assert!(d.panels.comment && s.panels.showing_independent_main && d.panels.float_sub_board);
+    assert!(!d.panels.sub_board && !d.panels.status && !d.panels.captured);
+    assert_eq!(d.sizes.board_position_proportion, 6);
     assert_eq!(s.independent_main_board.unwrap().x, 30);
     assert_eq!(s.independent_sub_board.unwrap().height, 400);
     drop(wb);
     let mut wb = workbench(&product, Recorder::default());
-    assert_eq!(wb.view(false).settings.extra_mode, ExtraMode::FloatBoard);
-    wb.apply_custom_layout(2).unwrap();
+    assert_eq!(wb.view(false).settings.layouts.current, LayoutId::Custom(first));
+    wb.apply_layout(LayoutId::Custom(second)).unwrap();
     let s = wb.view(false).settings;
-    assert_eq!(s.extra_mode, ExtraMode::Normal);
-    assert!(s.custom_layouts[1].as_ref().unwrap().window.unwrap().maximized);
-    assert!(s.panels.show_sub_board && !s.panels.show_comment);
+    assert_eq!(s.layouts.definition.format, Format::Default);
+    assert!(s.layouts.custom[1].window.unwrap().maximized);
+    assert!(s.layouts.definition.panels.sub_board && !s.layouts.definition.panels.comment);
+
+    // Importing again overwrites the two layouts in place, keeping their ids and order.
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let s = wb.view(false).settings.layouts;
+    assert_eq!(s.custom.iter().map(|c| c.id).collect::<Vec<_>>(), [first, second]);
 }
 
 #[test]
@@ -4379,7 +4399,7 @@ fn native_cloud_availability_does_not_select_the_other_secret_and_defaults_are_j
     assert_eq!(candidate.items.iter().filter(|item| item.key == "credential:cloud-password").count(), 1);
     assert!(!candidate.cloud_credentials.as_ref().unwrap().token);
     assert!(candidate.cloud_credentials.as_ref().unwrap().password);
-    let (config, _) = candidate.mapped.apply(&Config::default(), &Persisted::default(), &[], false, false);
+    let (config, _) = candidate.mapped.apply(&Config::default(), &Persisted::default(), &[], false, false, Language::ZhCn);
     assert_eq!(config.cloud.provider, lizzie_core::cloud::Provider::Local);
     assert_eq!(config.cloud.args, lizzie_core::cloud::VIP_ARGS);
     assert_eq!(config.cloud.catalog_updated_at, 0);
@@ -4446,7 +4466,7 @@ fn cloud_marker_without_remote_settings_uses_fixed_java_defaults() {
     let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
     assert!(candidate.engines[0].problems.is_empty());
     assert!(!candidate.cloud_credentials.as_ref().unwrap().token);
-    let (config, _) = candidate.mapped.apply(&Config::default(), &Persisted::default(), &[], false, false);
+    let (config, _) = candidate.mapped.apply(&Config::default(), &Persisted::default(), &[], false, false, Language::ZhCn);
     assert_eq!(config.cloud, lizzie_core::cloud::CloudSettings::default());
     assert_eq!(config.engine.startup, EngineStartup::Last);
     assert_eq!(config.engine.last_engine.as_deref(), Some("cloud-only"));
