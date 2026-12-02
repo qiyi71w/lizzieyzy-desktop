@@ -916,10 +916,10 @@ export function previewPicture(own: HTMLImageElement | undefined, others: HTMLIm
 /** One preview stone of `radius` at (`sx`, `sy`) as pnlBoardPreview draws it: the Java shadow, then
  *  the picture `img`, or a plain stone for 纯色 or a picture that does not read (drawStoneSimple,
  *  5264-5273). With 立体棋子 `lit` is the stone's grid point: its shadow is painted under all stones
- *  first and the stone is lit with that point's look, as on the board. */
+ *  first, and a picture or 纯色 stone is lit with that point's look, as on the board. */
 export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: number, radius: number, black: boolean, img: HTMLImageElement | undefined, v: ThemeSettings, lit: [number, number] | null): void {
-  if (lit) {
-    drawLitStone(g, v.usePureStone ? null : img ?? null, black, sx, sy, radius, lit[0], lit[1]);
+  if (lit && (v.usePureStone || img)) {
+    drawLitStone(g, v.usePureStone ? null : img!, black, sx, sy, radius, lit[0], lit[1]);
     return;
   }
   const size = radius * 2 + 1;
@@ -931,7 +931,7 @@ export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: nu
     g.ellipse(cx + 0.5, cy + 0.5, rr + 0.5, rr + 0.5, 0, 0, Math.PI * 2);
     g.fill();
   };
-  if (v.showStoneShadow) {
+  if (v.showStoneShadow && !lit) {
     const top = g.createRadialGradient(sx, sy, 0, sx, sy, radius + shadow);
     top.addColorStop(0.3, "rgba(50,50,50,0.588)");
     top.addColorStop(1, "rgba(0,0,0,0)");

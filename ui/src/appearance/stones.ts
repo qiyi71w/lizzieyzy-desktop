@@ -17,7 +17,7 @@ export function stonePicture(count: number, x: number, y: number): number {
 }
 
 /** How many looks a lit stone has. Each point shows one, fixed by the point and independent of the
- *  picture it shows, so neighbouring stones of one picture differ while a repaint changes none. */
+ *  picture it shows, and no two touching points share one (see `stoneLook`). */
 const LOOKS = 16;
 
 /** One look: the picture turned by `turn` (radians) so its grain runs another way while its own
@@ -32,10 +32,44 @@ interface Look {
   dy: number;
 }
 
-const LOOK_TABLE: Look[] = Array.from({ length: LOOKS }, (_, k) => {
-  const unit = (n: number) => pointHash(k, 101 + n) / 0x100000000 - 0.5;
-  return { turn: (unit(0) * 50 * Math.PI) / 180, highlight: 1 + unit(1) * 0.4, size: 1 + unit(2) * 0.3, shade: 1 + unit(3) * 0.4, dx: unit(4) * 0.1, dy: unit(5) * 0.1 };
-});
+/** The looks' turns are spread evenly over ±25°, in an order fixed by a hash, so two looks never turn
+ *  the picture alike; the rest varies by hash. */
+const LOOK_TABLE: Look[] = (() => {
+  const order = Array.from({ length: LOOKS }, (_, k) => k).sort((a, b) => pointHash(a, 97) - pointHash(b, 97));
+  return order.map((step, k) => {
+    const unit = (n: number) => pointHash(k, 101 + n) / 0x100000000 - 0.5;
+    return { turn: ((step / (LOOKS - 1) - 0.5) * 50 * Math.PI) / 180, highlight: 1 + unit(1) * 0.4, size: 1 + unit(2) * 0.3, shade: 1 + unit(3) * 0.4, dx: unit(4) * 0.1, dy: unit(5) * 0.1 };
+  });
+})();
+
+/** The points whose look is laid out so that touching points differ: every board this program
+ *  opens fits; a point beyond falls back to its hash alone. */
+const LOOK_SPAN = 64;
+
+/** Looks laid out row by row: each point takes the first look, in an order fixed by its hash, that
+ *  none of the points before it that touch it (left, upper left, above, upper right) has. */
+const LOOK_GRID = (() => {
+  const grid = new Uint8Array(LOOK_SPAN * LOOK_SPAN);
+  for (let y = 0; y < LOOK_SPAN; y++) {
+    for (let x = 0; x < LOOK_SPAN; x++) {
+      const taken = new Set<number>();
+      if (x > 0) taken.add(grid[y * LOOK_SPAN + x - 1]);
+      if (y > 0) for (let dx = Math.max(0, x - 1); dx <= Math.min(LOOK_SPAN - 1, x + 1); dx++) taken.add(grid[(y - 1) * LOOK_SPAN + dx]);
+      let look = pointHash(x ^ 0x5bd1, y ^ 0x3c6e) % LOOKS;
+      // 7 is coprime with LOOKS, so the steps visit every look before repeating.
+      while (taken.has(look)) look = (look + 7) % LOOKS;
+      grid[y * LOOK_SPAN + x] = look;
+    }
+  }
+  return grid;
+})();
+
+/** The look a lit stone on point (x, y) shows: the same for the same point, different from the
+ *  eight points around it. */
+export function stoneLook(x: number, y: number): number {
+  if (x >= 0 && y >= 0 && x < LOOK_SPAN && y < LOOK_SPAN) return LOOK_GRID[y * LOOK_SPAN + x];
+  return pointHash(x ^ 0x5bd1, y ^ 0x3c6e) % LOOKS;
+}
 
 /** A stone colour's light, at the strengths of a look factor 1: the highlight up left, the shade down
  *  right (in `shadeRgb`) and the edge, lit up left (`rim`) and darkened down right (`edge`). */
@@ -44,21 +78,29 @@ const GLAZE = {
   white: { highlight: 0.55, shade: 0.26, shadeRgb: "70,55,30", rim: 0.5, edge: 0.24 },
 };
 
+/** On Windows the WebView2 traces showed the board canvases painted in software and a GPU-backed
+ *  canvas drawn onto them read back at every repaint of the board (about ten a second while an
+ *  engine analyses). There the canvases the board copies at every repaint (立体棋子's shadow layer and
+ *  lit stones) ask for memory-backed contexts (`willReadFrequently`), which those traces showed
+ *  composited without a readback; other platforms keep the default. */
+export const BOARD_COPY_CONTEXT: CanvasRenderingContext2DSettings = navigator.userAgent.includes("Windows") ? { willReadFrequently: true } : {};
+
 /** The painted looks of each picture (or of the plain stone, keyed by `PLAIN`), by colour, size,
  *  device size and look. A theme's pictures are new images, so the old ones' looks go with them. */
 const PLAIN = {};
 const looks = new WeakMap<object, Map<string, HTMLCanvasElement>>();
 
-/** A lit stone at point (x, y) over the square from (cx - r, cy - r) of side 2r + 1, where the board
- *  draws a stone picture: `img` turned by the point's look, or with no picture the plain stone (a
- *  black or white disc, the white one outlined max(r / 16, 1)), then lit from the upper left. Each
- *  look is painted once per picture, colour, size and device scale and copied after that, so a
- *  repaint costs one image per stone, as an unlit picture does. */
+/** A lit stone at point (x, y) where the board draws a stone picture, over the square from
+ *  (cx - r, cy - r) of side 2r + 1: `img` turned by the point's look, or with no picture the plain
+ *  stone (a black or white disc, the white one outlined max(r / 16, 1)), then lit from the upper
+ *  left where the stone is opaque. Each look is painted once per picture, colour, size and device
+ *  scale and copied after that, so a repaint costs one image per stone, as an unlit picture does. */
 export function drawLitStone(g: CanvasRenderingContext2D, img: HTMLImageElement | null, black: boolean, cx: number, cy: number, r: number, x: number, y: number): void {
-  const side = r * 2 + 1;
+  // One unit of margin round the square holds the white outline, which reaches half its width past it.
+  const side = r * 2 + 3;
   const t = g.getTransform();
   const device = Math.max(1, Math.round(side * Math.hypot(t.a, t.b)));
-  const look = pointHash(x ^ 0x5bd1, y ^ 0x3c6e) % LOOKS;
+  const look = stoneLook(x, y);
   const key = `${black ? "b" : "w"}${side}@${device}#${look}`;
   let painted = looks.get(img ?? PLAIN);
   if (!painted) looks.set(img ?? PLAIN, (painted = new Map()));
@@ -69,43 +111,45 @@ export function drawLitStone(g: CanvasRenderingContext2D, img: HTMLImageElement 
     canvas = paintLitStone(img, black, r, device, LOOK_TABLE[look]);
     painted.set(key, canvas);
   }
-  g.drawImage(canvas, cx - r, cy - r, side, side);
+  g.drawImage(canvas, cx - r - 1, cy - r - 1, side, side);
 }
 
 function paintLitStone(img: HTMLImageElement | null, black: boolean, r: number, device: number, look: Look): HTMLCanvasElement {
-  const side = r * 2 + 1;
+  const side = r * 2 + 3;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = device;
-  const g = canvas.getContext("2d")!;
+  const g = canvas.getContext("2d", BOARD_COPY_CONTEXT)!;
   const scale = device / side;
   g.setTransform(scale, 0, 0, scale, 0, 0);
-  // The picture's square and the plain disc are centred on (r + 0.5, r + 0.5); the white outline,
-  // as the board strokes it, on (r, r).
-  const m = r + 0.5;
+  // Inside the margin, the picture's square and the plain disc are centred on (r + 1.5, r + 1.5);
+  // the white outline, as the board strokes it, on (r + 1, r + 1).
+  const m = r + 1.5;
   if (img) {
     g.translate(m, m);
     g.rotate(look.turn);
-    g.drawImage(img, -m, -m, side, side);
+    g.drawImage(img, -r - 0.5, -r - 0.5, r * 2 + 1, r * 2 + 1);
     g.setTransform(scale, 0, 0, scale, 0, 0);
   } else {
     g.fillStyle = black ? "#000" : "#fff";
     g.beginPath();
-    g.arc(m, m, m, 0, Math.PI * 2);
+    g.arc(m, m, r + 0.5, 0, Math.PI * 2);
     g.fill();
     if (!black) {
       g.strokeStyle = "#000";
       g.lineWidth = Math.max(r / 16, 1);
       g.beginPath();
-      g.arc(r, r, r, 0, Math.PI * 2);
+      g.arc(r + 1, r + 1, r, 0, Math.PI * 2);
       g.stroke();
     }
   }
+  // The light lands only where the stone is: a picture's transparent margin stays clear.
+  g.globalCompositeOperation = "source-atop";
   const glaze = black ? GLAZE.black : GLAZE.white;
   g.beginPath();
   g.arc(m, m, r, 0, Math.PI * 2);
   g.clip();
   const shade = g.createRadialGradient(m - r * 0.3, m - r * 0.35, r * 0.35, m - r * 0.1, m - r * 0.12, r * 1.2);
-  shade.addColorStop(0, `rgba(${glaze.shadeRgb},0)`);
+  shade.addColorStop(0, "rgba(0,0,0,0)");
   shade.addColorStop(1, `rgba(${glaze.shadeRgb},${glaze.shade * look.shade})`);
   g.fillStyle = shade;
   g.fillRect(0, 0, side, side);
