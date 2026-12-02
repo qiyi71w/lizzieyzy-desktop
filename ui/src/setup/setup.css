@@ -599,6 +599,14 @@
     justify-content: flex-start;
     margin-top: 8px;
   }
+  /* A button longer than the page's column (a long import label in a large font) wraps its label,
+     as the navigation does, rather than push the page sideways. */
+  .setup-weights button:not(.ds-link, .setup-recommendation-select, .setup-icon-button) {
+    max-width: 100%;
+    height: auto;
+    min-height: max(var(--ds-control-h-l), calc(var(--ds-size) * 1.4 + 6px));
+    white-space: normal;
+  }
   .setup-weight-table,
   .setup-weight-table tbody {
     display: block;
