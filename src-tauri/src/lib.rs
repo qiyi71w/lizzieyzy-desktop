@@ -1666,13 +1666,14 @@ fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64) -> Opti
     state.workbench.lock().unwrap().rule_set_of(&rules, komi).map(str::to_string)
 }
 
-/// 引擎列表: the program, weights and config a (possibly unsaved) entry names when it is a local KataGo
-/// engine (`command_line::local_katago_files`). Reads nothing else.
+/// 引擎列表: whether a (possibly unsaved) entry runs on another host, and the program, weights and
+/// config it names when it is a local KataGo engine (`command_line::read_command`). Reads nothing
+/// else.
 #[tauri::command]
-fn engine_command_files(
+fn read_engine_command(
     profile: lizzie_core::engine::profile::EngineProfile,
-) -> Option<lizzie_core::engine::command_line::KataGoFiles> {
-    lizzie_core::engine::command_line::local_katago_files(&profile)
+) -> lizzie_core::engine::command_line::CommandReading {
+    lizzie_core::engine::command_line::read_command(&profile)
 }
 
 /// 引擎列表's 程序 / 权重 / 配置 lists: `command` with only the value of `file` replaced by `path`
@@ -2746,7 +2747,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
-        engine_command_files,
+        read_engine_command,
         replace_command_file,
         resources::engine_from_resources,
         open_katago_releases,
@@ -2817,7 +2818,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
-        engine_command_files,
+        read_engine_command,
         replace_command_file,
         resources::engine_from_resources,
         open_katago_releases,

@@ -6,8 +6,8 @@
 // is an entry 从已下载资源新建 adds until it is saved. Choosing another entry, a catalog operation and
 // closing the window ask about an unsaved draft first; the window's other pages keep it.
 import { registerViewHandler, run, state } from "../app";
-import type { EngineProfile, EngineStartup, InstalledPackage, KataGoFiles, NamedFile, ResourcesView, WorkbenchView } from "../contract/generated";
-import { engineCommandFiles, engineFromResources, replaceCommandFile } from "../contract/client";
+import type { CommandReading, EngineProfile, EngineStartup, InstalledPackage, KataGoFiles, NamedFile, ResourcesView, WorkbenchView } from "../contract/generated";
+import { engineFromResources, readEngineCommand, replaceCommandFile } from "../contract/client";
 import { chooseSave, confirm, formPanel, message, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { activateFirst, bindMenuRows, menuKey } from "../chrome/menuKeys";
@@ -119,21 +119,24 @@ registerProduct({
   },
 });
 
-/** A command that runs elsewhere: over `ssh`, or at an address (远程算力). */
-function remoteCommand(command: string): boolean {
-  return /(?:^|\s)ssh\s|:\/\//i.test(command);
+/** Writes `text` only when it differs. Views arrive about ten times a second while an engine
+ *  analyses, and WebKitGTK drops the click whose pressed text node was replaced before the release. */
+function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
 }
 
-/** An entry's tags: 默认, 预加载, 远程. */
-function tags(entry: EngineProfile): HTMLElement[] {
-  return ([[entry.isDefault, t("MoreEngines.column7"), "default"], [entry.preload, t("MoreEngines.column3"), ""], [!!entry.ssh || remoteCommand(entry.command), product("engineRemote"), ""]] as const)
-    .filter(([on]) => on)
-    .map(([, text, tone]) => {
-      const tag = document.createElement("span");
-      tag.className = `setup-tag ${tone}`.trim();
-      tag.textContent = text;
-      return tag;
-    });
+/** Shows an entry's tags in `at` (默认, 预加载, 远程: `remote` as the core reads the entry),
+ *  replacing them only when they change, as `setText` writes. */
+function showTags(at: HTMLElement, entry: EngineProfile, remote: boolean): void {
+  const want = ([[entry.isDefault, t("MoreEngines.column7"), "default"], [entry.preload, t("MoreEngines.column3"), ""], [remote, product("engineRemote"), ""]] as const)
+    .filter(([on]) => on);
+  if (want.length === at.children.length && want.every(([, text], i) => at.children[i].textContent === text)) return;
+  at.replaceChildren(...want.map(([, text, tone]) => {
+    const tag = document.createElement("span");
+    tag.className = `setup-tag ${tone}`.trim();
+    tag.textContent = text;
+    return tag;
+  }));
 }
 
 /** A weight file as the list names it: its network and training steps
@@ -169,7 +172,7 @@ function fileName(path: string): string {
 /** An entry's summary line: for a KataGo engine on this computer (`files`, as the core reads its
  *  command) the engine package that holds its program, or the program's folder and name, then its
  *  weights; for any other engine its command line. */
-function summary(entry: EngineProfile, files: KataGoFiles | null | undefined): { text: string; command: boolean } {
+function summary(entry: EngineProfile, files: KataGoFiles | undefined): { text: string; command: boolean } {
   if (!files) return { text: entry.command, command: true };
   const program = files.program.path;
   const r = resourceView();
@@ -230,7 +233,8 @@ export function engineListCard(): SetupCard {
   add.append(icon("chevron-down"));
   add.setAttribute("aria-haspopup", "menu"); add.setAttribute("aria-expanded", "false");
   add.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown" && addMenu.hidden) { event.preventDefault(); openAddMenu(); }
+    // Its own key: the menu's keys (on 新增's wrapper) must not move the row it activates.
+    if (event.key === "ArrowDown" && addMenu.hidden) { event.preventDefault(); event.stopPropagation(); openAddMenu(); }
   });
   const addMenu = document.createElement("div");
   addMenu.className = "dropdown engine-add-menu"; addMenu.hidden = true;
@@ -418,12 +422,18 @@ export function engineListCard(): SetupCard {
    *  line that comes back replaces the line it was chosen for. */
   let choosing = false;
   let filesAsked = 0;
-  /** The rows follow the draft's command and its 远程 switch (the core answers; the latest ask wins). */
+  /** The core's reading of the draft (远程, and a local KataGo's files): the selected entry's as the
+   *  list read it until the draft's own answer comes. */
+  let draftReading: CommandReading | null = null;
+  /** The rows, the 远程 tag and the thread note follow the draft's command and its 远程 switch (the
+   *  core answers; the latest ask wins). */
   const refreshFiles = async () => {
     const asked = ++filesAsked;
     const entry = engines[selected];
-    const files = entry ? await engineCommandFiles({ ...entry, command: command.value, ssh: remoteEngine.checked ? remote.read() : undefined }).catch(() => null) : null;
+    const reading = entry ? await readEngineCommand({ ...entry, command: command.value, ssh: remoteEngine.checked ? remote.read() : undefined }).catch(() => null) : null;
     if (asked !== filesAsked) return;
+    draftReading = reading;
+    const files = reading?.files;
     for (const item of fileRows) {
       item.named = (files?.model && files[item.key]) ?? null;
       item.row.hidden = !item.named;
@@ -431,6 +441,8 @@ export function engineListCard(): SetupCard {
       fillChoice(item);
       item.choice.disabled = choosing;
     }
+    updatePolicy();
+    showHead();
   };
   /** Runs `work` on the draft command with the lists and the command held; the line it gives back
    *  becomes the draft's command if the same entry is still selected. */
@@ -535,19 +547,19 @@ export function engineListCard(): SetupCard {
     const profile = tuningView()?.profiles.find((item) => item.engineId === entry?.id);
     const policy = profile?.policy;
     const recommendation = policy?.["katago-benchmark-threads"] ?? 0;
-    const local = !!entry && /^(?:"[^"\n]*katago[^"\n]*"|'[^'\n]*katago[^'\n]*'|\S*katago\S*)(?:\s|$)/i.test(command.value.trim()) && !command.value.includes("://");
-    const remoteManaged = remoteEngine.checked || remoteCommand(command.value);
+    const local = !!entry && !!draftReading?.files;
+    const remoteManaged = !!entry && !!draftReading?.remote;
     policyRow.hidden = !entry || (!local && !remoteManaged && !!command.value.trim() && !/katago/i.test(command.value));
     threadSource.hidden = benchmarkButton.hidden = remoteManaged;
     cfg.checked = !local || policy?.source !== "BENCHMARK"; benchmark.checked = local && policy?.source === "BENCHMARK";
     cfg.disabled = !local;
     benchmark.disabled = !local || (recommendation <= 0 && policy?.source !== "BENCHMARK");
-    benchmarkText.textContent = recommendation > 0 ? t("EngineThreadPolicy.benchmarkWithThreads").replace("%d", String(recommendation)) : t("EngineThreadPolicy.benchmarkNotDetected");
-    benchmarkButton.textContent = recommendation > 0 ? t("EngineThreadPolicy.rerunBenchmark") : t("EngineThreadPolicy.startBenchmark");
+    benchmarkText.data = recommendation > 0 ? t("EngineThreadPolicy.benchmarkWithThreads").replace("%d", String(recommendation)) : t("EngineThreadPolicy.benchmarkNotDetected");
+    setText(benchmarkButton, recommendation > 0 ? t("EngineThreadPolicy.rerunBenchmark") : t("EngineThreadPolicy.startBenchmark"));
     // A benchmark is a setup task: while another one runs it waits, as the window's navigation does.
     benchmarkButton.disabled = !entry || !local || setupBusy();
     benchmarkButton.title = setupBusy() ? t("AutoSetup.taskAlreadyRunning") : "";
-    policyStatus.textContent = remoteManaged ? t("EngineThreadPolicy.remoteManaged") : local ? [policy?.source === "BENCHMARK" && recommendation <= 0 ? t("EngineThreadPolicy.invalidRecommendation") : policy?.source === "BENCHMARK" ? t("EngineThreadPolicy.benchmarkDescription") : t("EngineThreadPolicy.cfgDescription"), profile?.environmentStatus ? tuningText(profile.environmentStatus) : "", /(?:numSearchThreads\s*=\s*[1-9]|--?threads\s+[1-9])/i.test(command.value) ? t("EngineThreadPolicy.explicitOverride") : ""].filter(Boolean).join(" · ") : "";
+    setText(policyStatus, remoteManaged ? t("EngineThreadPolicy.remoteManaged") : local ? [policy?.source === "BENCHMARK" && recommendation <= 0 ? t("EngineThreadPolicy.invalidRecommendation") : policy?.source === "BENCHMARK" ? t("EngineThreadPolicy.benchmarkDescription") : t("EngineThreadPolicy.cfgDescription"), profile?.environmentStatus ? tuningText(profile.environmentStatus) : "", /(?:numSearchThreads\s*=\s*[1-9]|--?threads\s+[1-9])/i.test(command.value) ? t("EngineThreadPolicy.explicitOverride") : ""].filter(Boolean).join(" · ") : "");
     scan.disabled = !entry || scanBusy; gtp.disabled = !entry || gtpBusy;
   };
   command.addEventListener("input", updatePolicy);
@@ -600,12 +612,17 @@ export function engineListCard(): SetupCard {
       case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
     }
   };
-  /** The draft's state shows in the detail's head (its name and tags), the footer and its buttons;
-   *  a mark goes once its field holds the saved value. */
+  /** The detail's head: the draft's name and tags. */
+  const showHead = () => {
+    const draft = read();
+    setText(headName, !draft ? product("engineSelectedNone") : name.value || engines[selected].name);
+    if (draft) showTags(headTags, draft, !!draftReading?.remote); else headTags.replaceChildren();
+  };
+  /** The draft's state shows in the detail's head, the footer and its buttons; a mark goes once its
+   *  field holds the saved value. */
   const changed = () => {
     const draft = read();
-    headName.textContent = !draft ? product("engineSelectedNone") : name.value || engines[selected].name;
-    headTags.replaceChildren(...(draft ? tags(draft) : []));
+    showHead();
     const entry = engines[selected];
     for (const field of elsewhere) if (!draft || !entry || same(draft[field], entry[field])) elsewhere.delete(field);
     for (const [at, mark] of marks) mark.hidden = !FIELDS.some(([field, shown]) => shown === at && elsewhere.has(field));
@@ -616,23 +633,28 @@ export function engineListCard(): SetupCard {
   element.addEventListener("input", changed);
   element.addEventListener("change", changed);
 
-  /** What each entry's summary line says, by entry; filled in as the core reads the commands. */
-  const commandFiles = new Map<string, KataGoFiles | null>();
-  const filesKey = (entry: EngineProfile) => JSON.stringify([entry.command, entry.ssh ?? null]);
-  let summaryLines: { entry: EngineProfile; line: HTMLElement }[] = [];
+  /** The core's reading of each entry (its summary line and 远程 tag), by what it reads; filled in as
+   *  the core answers. */
+  const readings = new Map<string, CommandReading | null>();
+  const readingKey = (entry: EngineProfile) => JSON.stringify([entry.command, entry.ssh ?? null, entry.cloud ?? null]);
+  let summaryLines: { entry: EngineProfile; line: HTMLElement; marks: HTMLElement }[] = [];
+  /** The entries' summaries and tags, written only where they change (`setText`): this runs on every
+   *  view, and an entry is chosen by a click on its text. */
   const showSummaries = () => {
-    for (const { entry, line } of summaryLines) {
-      const { text, command: raw } = summary(entry, commandFiles.get(filesKey(entry)));
-      line.textContent = text; line.classList.toggle("engine-list-command", raw);
+    for (const { entry, line, marks } of summaryLines) {
+      const reading = readings.get(readingKey(entry));
+      const { text, command: raw } = summary(entry, reading?.files);
+      setText(line, text); line.classList.toggle("engine-list-command", raw);
+      showTags(marks, entry, !!reading?.remote);
     }
   };
-  /** Asks the core for the files of the entries it has not read yet, then shows their summaries. */
+  /** Asks the core to read the entries it has not read yet, then shows their summaries and tags. */
   const readCommands = () => {
-    const missing = engines.filter((entry) => !commandFiles.has(filesKey(entry)));
+    const missing = engines.filter((entry) => !readings.has(readingKey(entry)));
     if (!missing.length) return;
-    for (const entry of missing) commandFiles.set(filesKey(entry), null);
+    for (const entry of missing) readings.set(readingKey(entry), null);
     void Promise.all(missing.map(async (entry) => {
-      commandFiles.set(filesKey(entry), await engineCommandFiles(entry).catch(() => null));
+      readings.set(readingKey(entry), await readEngineCommand(entry).catch(() => null));
     })).then(showSummaries);
   };
 
@@ -712,10 +734,10 @@ export function engineListCard(): SetupCard {
       const top = document.createElement("span"); top.className = "engine-list-item-line";
       const label = document.createElement("span"); label.className = "engine-list-item-name";
       label.textContent = label.title = engine.name;
-      const marks = document.createElement("span"); marks.className = "engine-list-tags"; marks.append(...tags(engine));
+      const marks = document.createElement("span"); marks.className = "engine-list-tags";
       top.append(label, marks);
       const line = document.createElement("span"); line.className = "engine-list-item-sum"; line.title = engine.command;
-      summaryLines.push({ entry: engine, line });
+      summaryLines.push({ entry: engine, line, marks });
       text.append(top, line);
       item.append(gripFor(item, index), text);
       item.onclick = () => { if (!dropped) void select(index); };
@@ -732,6 +754,8 @@ export function engineListCard(): SetupCard {
     for (const control of [copy, remove]) control.disabled = !entry;
     for (const [field] of FIELDS) fill(field, entry);
     elsewhere.clear();
+    // The entry as the list read it, until the core reads the draft.
+    draftReading = entry ? readings.get(readingKey(entry)) ?? null : null;
     updatePolicy();
     void refreshFiles();
     renderTable();
@@ -901,7 +925,9 @@ export function engineListCard(): SetupCard {
   /** 复制: the saved entry once more right below it, all but its identity, its name and the
    *  default mark; the copy's name is then ready to edit. */
   const copyEngine = async () => {
-    if (selected < 0 || !(await settled())) return;
+    const count = engines.length;
+    // Dropping an unsaved new entry selects another: copying that one is not what was asked.
+    if (selected < 0 || !(await settled()) || engines.length !== count) return;
     const at = selected;
     const copied = await edit((list) => {
       list.splice(at + 1, 0, { ...structuredClone(list[at]), id: "", name: product("engineCopyName", list[at].name), isDefault: false });
@@ -910,9 +936,11 @@ export function engineListCard(): SetupCard {
     if (copied) { name.focus(); name.select(); }
   };
   // 删除 removes the entry from the catalog: the danger button, after the draft is settled as for
-  // every catalog operation, then its confirmation.
+  // every catalog operation, then its confirmation. Dropping an unsaved new entry ends it there: the
+  // entry asked about is gone, and another is selected.
   const removeEngine = async () => {
-    if (selected < 0 || !(await settled()) || !(await confirm(t("MoreEngines.deleteHint6"), t("MoreEngines.deleteHint5")))) return;
+    const count = engines.length;
+    if (selected < 0 || !(await settled()) || engines.length !== count || !(await confirm(t("MoreEngines.deleteHint6"), t("MoreEngines.deleteHint5")))) return;
     const at = selected;
     await edit((list) => { list.splice(at, 1); return Math.min(at, list.length - 1); });
   };
@@ -1007,17 +1035,27 @@ export function engineListCard(): SetupCard {
       // The detail's controls that reach past its right edge (tag, class, key, left-right).
       past: [...fields.querySelectorAll<HTMLElement>("*")].filter((el) => el.getBoundingClientRect().right > fields.getBoundingClientRect().right + 1 && el.getClientRects().length)
         .map((el) => `${el.tagName}.${el.className}[${el.dataset.key ?? ""}] ${Math.round(el.getBoundingClientRect().left)}-${Math.round(el.getBoundingClientRect().right)}`).slice(0, 12),
-      // The entries as listed: name (cut short?), tags, summary (a command line?) and its tooltip.
+      // The entries as listed: name (cut short?), tags, summary (a command line?) and its tooltip;
+      // where the name's and the summary's text show (client coordinates).
       items: [...list.querySelectorAll<HTMLElement>(".engine-list-item")].map((item) => {
         const label = item.querySelector<HTMLElement>(".engine-list-item-name")!, line = item.querySelector<HTMLElement>(".engine-list-item-sum")!;
+        const textBox = (el: HTMLElement) => {
+          const range = document.createRange(); range.selectNodeContents(el);
+          const text = range.getBoundingClientRect(), shown = el.getBoundingClientRect();
+          const x = Math.max(text.left, shown.left), right = Math.min(text.right, shown.right);
+          return { x, y: shown.top, w: Math.max(0, right - x), h: shown.height };
+        };
         return {
           name: label.textContent, nameTitle: label.title, nameCut: label.scrollWidth > label.clientWidth + 1,
           tags: [...item.querySelectorAll(".setup-tag")].map((tag) => tag.textContent),
           summary: line.textContent, command: line.classList.contains("engine-list-command"), summaryTitle: line.title,
           gripTitle: item.querySelector<HTMLElement>(".engine-list-grip")!.title,
+          nameBox: textBox(label), sumBox: textBox(line),
         };
       }),
       headTags: [...headTags.children].map((tag) => tag.textContent),
+      // 按引擎设置线程: what the note under it says, and whether CFG / the benchmark can be chosen.
+      thread: { note: policyStatus.textContent, choice: !threadSource.hidden },
       drag: drag && { from: drag.from, to: drag.to, line: !dropLine.hidden },
       // 启动方式's choices as shown, and the detail's group titles in order.
       startupChoices: startupChoice.inputs.map((radio) => radio.parentElement!.textContent),

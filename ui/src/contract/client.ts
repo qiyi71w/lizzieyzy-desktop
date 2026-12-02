@@ -3,7 +3,7 @@
 // query only reads it.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, KataGoFiles, Language, LogsStatus, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, Language, LogsStatus, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -66,10 +66,11 @@ export function ruleSetOf(rules: string, komi: number): Promise<string | null> {
   return invoke<string | null>("rule_set_of", { rules, komi });
 }
 
-/** 引擎列表: the program, weights and config `profile` (an entry, possibly unsaved) names when it is a
- *  local KataGo engine; null otherwise. The core reads the command line; the UI keeps no parser. */
-export function engineCommandFiles(profile: EngineProfile): Promise<KataGoFiles | null> {
-  return invoke<KataGoFiles | null>("engine_command_files", { profile });
+/** 引擎列表: whether `profile` (an entry, possibly unsaved) runs on another host, and the program,
+ *  weights and config it names when it is a local KataGo engine. The core reads the command line;
+ *  the UI keeps no parser. */
+export function readEngineCommand(profile: EngineProfile): Promise<CommandReading> {
+  return invoke<CommandReading>("read_engine_command", { profile });
 }
 
 /** 引擎列表's 程序 / 权重 / 配置 lists: `command` with only `file`'s value replaced by `path`. Rejects

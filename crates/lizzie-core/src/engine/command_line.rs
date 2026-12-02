@@ -202,3 +202,24 @@ pub fn local_katago_files(profile: &EngineProfile) -> Option<KataGoFiles> {
         config: named_file(&profile.command, CommandFile::Config),
     })
 }
+
+/// How the engine list shows an entry (saved or a draft): whether its process runs on another host
+/// ([`EngineProfile::is_remote_managed`]: its 远程 tag and thread note), and the files of a local
+/// KataGo engine ([`local_katago_files`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct CommandReading {
+    /// Its process runs on another host ([`EngineProfile::is_remote_managed`]).
+    pub remote: bool,
+    /// Its program, weights and config when it is a local KataGo engine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub files: Option<KataGoFiles>,
+}
+
+/// [`CommandReading`] of `profile`.
+pub fn read_command(profile: &EngineProfile) -> CommandReading {
+    CommandReading {
+        remote: profile.is_remote_managed(),
+        files: local_katago_files(profile),
+    }
+}
