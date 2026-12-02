@@ -4863,7 +4863,7 @@ export type KataGoFiles = {
  */
 program: NamedFile, model?: NamedFile, config?: NamedFile, };
 
-export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "ImportMeasured", engine_id: string, path: string | null, } | { "type": "ConfirmMeasured", engine_id: string, review_id: number, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, text: ScanChooserText, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, text: ScanChooserText, } | { "type": "ReplaceCommandFile", command: string, file: CommandFile, text: ScanChooserText, };
+export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, text: ScanChooserText, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, text: ScanChooserText, } | { "type": "ReplaceCommandFile", command: string, file: CommandFile, text: ScanChooserText, };
 
 export type ScanChooserText = { 
 /**
@@ -4887,7 +4887,7 @@ weight: string,
  */
 config: string, };
 
-export type TuningResult = { "type": "Done" } | { "type": "Started", task_id: number, } | { "type": "Cancelled" } | { "type": "GtpSchema", engine_id: string, schema: Record<string, unknown> | null, } | { "type": "Scanned", command: string, } | { "type": "MeasuredReview", engine_id: string, review_id: number, report: Record<string, unknown>, };
+export type TuningResult = { "type": "Done" } | { "type": "Started", task_id: number, } | { "type": "Cancelled" } | { "type": "GtpSchema", engine_id: string, schema: Record<string, unknown> | null, } | { "type": "Scanned", command: string, };
 
 export type TuningProfileView = { 
 /**

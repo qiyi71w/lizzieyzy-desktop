@@ -2745,11 +2745,15 @@ importing the matching LizzieYzy Next settings.
   keeps the last 5,000 and says how many earlier ones were not kept; the window's footer shows only
   the latest line. Its recommended search threads stay in use until the policy is changed or
   measured again; the measured server threads and batch size apply only while the engine, model
-  and config are unchanged, and the page then marks the result as historical. Measured tuning
-  reports can be reviewed, applied and restored (a running engine, the 双引擎模式 secondary one
-  included, starts again with the result and keeps its seat); they and Apple Silicon tuning apply only while
-  the content of the engine, model and config still matches, which is checked before the engine
-  starts without blocking the window. Apple Silicon deep tuning is experimental and asks first.
+  and config are unchanged, and the page then marks the result as historical. Measured analysis
+  settings saved with an engine (for example in a configuration imported from Java) still apply;
+  this product does not import measured reports. When the inspected engine has them, the page
+  names the scenes (实时分析, 整盘分析) and shows 恢复原配置 beside 重新运行官方快速优化, which
+  removes them after a confirmation (a running engine, the 双引擎模式 secondary one included,
+  starts again with the restored settings and keeps its seat). They and Apple Silicon tuning apply
+  only while the content of the engine, model and config still matches, which is checked before
+  the engine starts without blocking the window. Apple Silicon deep tuning is experimental and
+  asks first.
 - 跑谱贡献 (KataGo distributed training, the engine menu's 跑谱贡献 submenu; Settings > 显示跑谱贡献菜单 hides it):
   KataGo跑谱贡献设置 keeps Java's fields (engine path, optional config, custom command with the
   Java SSH remote, user name, password, simultaneous games, ownership, no rating games, auto save)

@@ -355,73 +355,6 @@ pub async fn dispatch(
             crate::publish(&app, &shared);
             result(TuningResult::Done)
         }
-        TuningCommand::ImportMeasured { engine_id, path } => tauri::async_runtime::spawn_blocking(move || {
-            let path = path.or_else(|| picked(chooser(&app, owner.as_ref()).add_filter("*.json", &["json"])));
-            let Some(path) = path else {
-                return result(TuningResult::Cancelled);
-            };
-            if std::fs::metadata(&path).map_err(|e| api_error(e.to_string()))?.len() > 1024 * 1024 {
-                return Err(api_error("Report exceeds 1 MiB"));
-            }
-            let report: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| api_error(e.to_string()))?)
-                    .map_err(|e| api_error(e.to_string()))?;
-            tuning::validate_measured_report(&report).map_err(api_error)?;
-            let target = shared.workbench.lock().unwrap().measured_target(&engine_id)?;
-            let (gpu, driver, memory) = gpu_identity().map_err(api_error)?;
-            shared
-                .workbench
-                .lock()
-                .unwrap()
-                .set_measured_hardware(Some((gpu.clone(), driver.clone(), memory)));
-            let fingerprint = tuning::measured_fingerprint(&target, &gpu, &driver, memory).map_err(api_error)?;
-            if fingerprint != report["fingerprint"] {
-                return Err(api_error(
-                    "Engine, weights, config, GPU, driver or command no longer matches this report",
-                ));
-            }
-            let review_id =
-                shared
-                    .workbench
-                    .lock()
-                    .unwrap()
-                    .review_measured_tuning(&engine_id, &target.command, report.clone())?;
-            result(TuningResult::MeasuredReview {
-                engine_id,
-                review_id,
-                report,
-            })
-        })
-        .await
-        .map_err(|e| api_error(e.to_string()))?,
-        TuningCommand::ConfirmMeasured { engine_id, review_id } => tauri::async_runtime::spawn_blocking(move || {
-            let (target, report) = shared
-                .workbench
-                .lock()
-                .unwrap()
-                .measured_review(&engine_id, review_id)?;
-            let (gpu, driver, memory) = gpu_identity().map_err(api_error)?;
-            if tuning::measured_fingerprint(&target, &gpu, &driver, memory).map_err(api_error)? != report["fingerprint"]
-            {
-                return Err(api_error(
-                    "Engine, weights, config, GPU, driver or command no longer matches this report",
-                ));
-            }
-            shared
-                .workbench
-                .lock()
-                .unwrap()
-                .set_measured_hardware(Some((gpu, driver, memory)));
-            shared
-                .workbench
-                .lock()
-                .unwrap()
-                .confirm_measured_tuning(&engine_id, review_id)?;
-            crate::publish(&app, &shared);
-            result(TuningResult::Done)
-        })
-        .await
-        .map_err(|e| api_error(e.to_string()))?,
         TuningCommand::InspectGtpConfiguration { engine_id } => tauri::async_runtime::spawn_blocking(move || {
             let (_, spec) = selected(&shared, &engine_id)?;
             let mut session = GtpSession::open(&spec).map_err(api_error)?;
@@ -640,31 +573,6 @@ impl Drop for GtpSession {
         let _ = self.stdin.flush();
         let _ = &self.process;
     }
-}
-fn gpu_identity() -> Result<(String, String, u64), String> {
-    let spec = LaunchSpec {
-        program: "nvidia-smi".into(),
-        args: vec![
-            "--query-gpu=name,driver_version,memory.total".into(),
-            "--format=csv,noheader,nounits".into(),
-        ],
-        ..LaunchSpec::default()
-    };
-    let output = collect(&spec, &AtomicBool::new(false), Duration::from_secs(8), |_| {})?;
-    let mut rows = output.lines().filter(|s| !s.trim().is_empty());
-    let row = rows.next().ok_or("A single measured NVIDIA GPU is required")?;
-    if rows.next().is_some() {
-        return Err("A single measured NVIDIA GPU is required".into());
-    }
-    let columns: Vec<_> = row.split(',').map(str::trim).collect();
-    if columns.len() != 3 {
-        return Err("Incomplete GPU identity".into());
-    }
-    Ok((
-        columns[0].into(),
-        columns[1].into(),
-        columns[2].parse().map_err(|_| "Incomplete GPU memory identity")?,
-    ))
 }
 fn run_experimental(app: &AppHandle, shared: &State, job: &BenchmarkJob) -> Result<Observation, String> {
     let hardware = apple_identity(&job.cancel)?;

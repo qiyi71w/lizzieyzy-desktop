@@ -40,7 +40,7 @@ function chooses(command: Command): boolean {
     case "Contribution":
       return command.op.type === "ChooseFile";
     case "Tuning":
-      return command.op.type === "Scan" || command.op.type === "ScanIkatago" || command.op.type === "ReplaceCommandFile" || (command.op.type === "ImportMeasured" && command.op.path === null);
+      return command.op.type === "Scan" || command.op.type === "ScanIkatago" || command.op.type === "ReplaceCommandFile";
     case "Resource": {
       const op = command.op;
       if (op.type === "ChooseLocalEngine") return op.choice.executable === null || op.choice.config === null || op.choice.weight === null;
