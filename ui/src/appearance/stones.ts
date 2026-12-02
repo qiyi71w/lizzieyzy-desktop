@@ -96,8 +96,8 @@ const looks = new WeakMap<object, Map<string, HTMLCanvasElement>>();
  *  left where the stone is opaque. Each look is painted once per picture, colour, size and device
  *  scale and copied after that, so a repaint costs one image per stone, as an unlit picture does. */
 export function drawLitStone(g: CanvasRenderingContext2D, img: HTMLImageElement | null, black: boolean, cx: number, cy: number, r: number, x: number, y: number): void {
-  // One unit of margin round the square holds the white outline, which reaches half its width past it.
-  const side = r * 2 + 3;
+  const pad = litMargin(r);
+  const side = r * 2 + 1 + pad * 2;
   const t = g.getTransform();
   const device = Math.max(1, Math.round(side * Math.hypot(t.a, t.b)));
   const look = stoneLook(x, y);
@@ -108,22 +108,28 @@ export function drawLitStone(g: CanvasRenderingContext2D, img: HTMLImageElement 
   if (!canvas) {
     // Window resizes leave sizes no board uses any more.
     if (painted.size >= 256) painted.clear();
-    canvas = paintLitStone(img, black, r, device, LOOK_TABLE[look]);
+    canvas = paintLitStone(img, black, r, pad, device, LOOK_TABLE[look]);
     painted.set(key, canvas);
   }
-  g.drawImage(canvas, cx - r - 1, cy - r - 1, side, side);
+  g.drawImage(canvas, cx - r - pad, cy - r - pad, side, side);
 }
 
-function paintLitStone(img: HTMLImageElement | null, black: boolean, r: number, device: number, look: Look): HTMLCanvasElement {
-  const side = r * 2 + 3;
+/** The margin round a lit stone's square that holds the white outline, which reaches half its
+ *  width, max(r / 16, 1) / 2, past the square's top and left. */
+function litMargin(r: number): number {
+  return Math.ceil(Math.max(r / 16, 1) / 2);
+}
+
+function paintLitStone(img: HTMLImageElement | null, black: boolean, r: number, pad: number, device: number, look: Look): HTMLCanvasElement {
+  const side = r * 2 + 1 + pad * 2;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = device;
   const g = canvas.getContext("2d", BOARD_COPY_CONTEXT)!;
   const scale = device / side;
   g.setTransform(scale, 0, 0, scale, 0, 0);
-  // Inside the margin, the picture's square and the plain disc are centred on (r + 1.5, r + 1.5);
-  // the white outline, as the board strokes it, on (r + 1, r + 1).
-  const m = r + 1.5;
+  // Inside the margin, the picture's square and the plain disc are centred on (m, m); the white
+  // outline, as the board strokes it, on (r + pad, r + pad).
+  const m = r + 0.5 + pad;
   if (img) {
     g.translate(m, m);
     g.rotate(look.turn);
@@ -138,7 +144,7 @@ function paintLitStone(img: HTMLImageElement | null, black: boolean, r: number, 
       g.strokeStyle = "#000";
       g.lineWidth = Math.max(r / 16, 1);
       g.beginPath();
-      g.arc(r + 1, r + 1, r, 0, Math.PI * 2);
+      g.arc(r + pad, r + pad, r, 0, Math.PI * 2);
       g.stroke();
     }
   }
