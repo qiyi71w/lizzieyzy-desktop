@@ -2634,8 +2634,16 @@ importing the matching LizzieYzy Next settings.
   lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
   click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
   recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
-  later resume); a download that cannot reach its server says why (the network error, such as a
-  name that does not resolve or a refused connection).
+  later resume). Each request of these tasks (the files, and the NVIDIA manifests before the
+  runtime's archives) whose connection cannot be made (refused, or a name that does not resolve)
+  or whose HTTPS connection is answered with data that is not TLS is made again after half a
+  second, at most twice, a file resuming from its partial file; a timeout, a certificate the
+  program does not trust and a failure after the request was sent are not retried. A download
+  that still cannot reach its server says why (the network error). One whose HTTPS connection was
+  intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
+  blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
+  program from that filtering, otherwise to check the network and proxy settings; the log keeps
+  the TLS error. The official weight list and 检查更新 make each request once.
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,
