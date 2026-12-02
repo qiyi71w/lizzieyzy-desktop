@@ -614,7 +614,8 @@ export function sideFrame(width: number, height: number, r: LayoutRequest): { pa
 /** 浮动棋盘模式's main window (LizzieFrame.java:6963-7153): the main board is in its own window;
  *  the frame keeps the captured / statistics panel, the graph and the comment on the left
  *  (`BoardPositionProportion` eighths wide) and the sub board, tree and list on the right, one
- *  frosted container behind them all and the status lines across the bottom. */
+ *  frosted container behind them all and the status lines across the bottom, under the left
+ *  column and as wide as it while that shows a panel. */
 export function floatBoardLayout(width: number, height: number, r: LayoutRequest): Panels {
   const noBasic = !r.showCaptured;
   const noWinrate = !r.showWinrateGraph;
@@ -687,7 +688,7 @@ export function floatBoardLayout(width: number, height: number, r: LayoutRequest
       sub: !noSubBoard,
     },
     handles: null,
-    status: { x: 0, y: ponderingY, w: width, h: height - ponderingY },
+    status: { x: 0, y: ponderingY, w: noBasic && noWinrate && noComment ? width : vw, h: height - ponderingY },
   };
 }
 
@@ -725,8 +726,9 @@ function intersect(a: Rect, b: Rect): Rect {
  *  CARD_INSET from their bounds; every panel is clipped to its card. Before grouping, the status
  *  strip takes the width of the panel it continues, and the sub board's section spans the panels
  *  it continues and reaches down to the next panel below it, wherever that overlaps no other
- *  panel. An arrangement places the sub board's section itself, so it is left as it is. The
- *  layout functions above stay Java's geometry; this is the one place the inset applies. */
+ *  panel. An arrangement places the sub board's section and the status strip itself, so they are
+ *  left as they are, and a background container it keeps bounds its card whatever its docks hold.
+ *  The layout functions above stay Java's geometry; this is the one place the inset applies. */
 export function cardLayout(p: Panels, height: number): CardLayout {
   const raw = (id: PanelId): Rect =>
     id === "status" ? p.status ?? { x: 0, y: p.ponderingY, w: p.board.x, h: height - p.ponderingY } : p[id];
@@ -753,7 +755,7 @@ export function cardLayout(p: Panels, height: number): CardLayout {
     if (below.length && free(tall)) Object.assign(sub, tall);
   }
   const status = slots.get("status");
-  if (status) {
+  if (status && !p.arranged) {
     const column = others("status").find((q) => near(q.y + q.h, status.y) && near(q.x, status.x) && q.w < status.w);
     if (column) [status.x, status.w] = [column.x, column.w];
   }
@@ -770,20 +772,23 @@ export function cardLayout(p: Panels, height: number): CardLayout {
       const ra = slots.get(a)!, rb = slots.get(b)!;
       if (a !== b && near(ra.x, rb.x) && near(ra.w, rb.w) && near(ra.y + ra.h, rb.y)) join(a, b);
     }
-  for (const container of p.glass) {
-    const inside = ids.filter((id) => {
+  const held = p.glass.map((container) =>
+    ids.filter((id) => {
       const r = slots.get(id)!;
       const common = intersect(r, container);
       return common.w * common.h * 2 >= r.w * r.h;
-    });
-    for (const id of inside.slice(1)) join(inside[0], id);
-  }
+    }),
+  );
+  for (const inside of held) for (const id of inside.slice(1)) join(inside[0], id);
   const groups = new Map<PanelId, PanelId[]>();
   for (const id of ids) groups.set(find(id), [...(groups.get(find(id)) ?? []), id]);
+  // 浮动棋盘's container behind the whole window stays one card when a dock is left empty.
+  const spans = new Map<PanelId, Rect[]>();
+  if (p.arranged) for (const [k, inside] of held.entries()) if (inside.length) spans.set(find(inside[0]), [...(spans.get(find(inside[0])) ?? []), p.glass[k]]);
   const cards: Rect[] = [];
   const cardOf = new Map<PanelId, Rect>();
-  for (const members of groups.values()) {
-    const rs = members.map((id) => slots.get(id)!);
+  for (const [root, members] of groups) {
+    const rs = [...members.map((id) => slots.get(id)!), ...(spans.get(root) ?? [])];
     const x = Math.min(...rs.map((r) => r.x));
     const y = Math.min(...rs.map((r) => r.y));
     const w = Math.max(...rs.map((r) => r.x + r.w)) - x - 2 * CARD_INSET;

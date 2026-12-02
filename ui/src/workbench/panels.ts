@@ -354,18 +354,30 @@ interface Drag {
   el: HTMLElement;
   pointer: number;
   divider: boolean;
+  /** The layout the drag was pressed in: it works for that layout only (ADR 0002). */
+  layout: string;
   /** Shows the draft for the pointer (workbench coordinates). */
   move(p: { x: number; y: number }): void;
   release(): Promise<void>;
   cancel(): void;
 }
+/** What a press starts; the handle adds the element, the pointer and the layout pressed in. */
+type Press = Omit<Drag, "el" | "pointer" | "layout">;
 let drag: Drag | null = null;
 /** A released drag is handing its draft over: no new press until it is done. */
 let releasing = false;
 
+const layoutOf = (v: WorkbenchView | null): string => JSON.stringify(v?.settings.layouts.current ?? null);
+
 /** Whether a separator or divider drag is held (the workbench paints its stage live meanwhile). */
 export function dragHeld(): boolean {
   return drag !== null;
+}
+
+/** A layout switch asked for while a drag is held ends the drag uncommitted, its draft dropped:
+ *  releasing it later must not write the pressed layout's sizes into the next one. */
+export function endHeldDrag(): void {
+  if (drag) cancelDrag();
 }
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -380,7 +392,7 @@ async function finishDrag(commit: boolean): Promise<void> {
   const d = drag;
   drag = null;
   if (d.el.hasPointerCapture(d.pointer)) d.el.releasePointerCapture(d.pointer);
-  if (commit) {
+  if (commit && d.layout === layoutOf(state.view)) {
     releasing = true;
     try {
       await d.release();
@@ -396,7 +408,7 @@ function cancelDrag(): void {
 }
 
 /** A zone element; `press` starts its drag or returns null to ignore the press. */
-function createHandle(name: string, kind: "edge" | "seam" | "divider", press: (e: PointerEvent) => Omit<Drag, "el" | "pointer"> | null): HTMLElement {
+function createHandle(name: string, kind: "edge" | "seam" | "divider", press: (e: PointerEvent) => Press | null): HTMLElement {
   const el = document.createElement("div");
   el.className = `panel-handle ${kind}`;
   el.dataset.name = name;
@@ -406,7 +418,7 @@ function createHandle(name: string, kind: "edge" | "seam" | "divider", press: (e
     if (!d) return;
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
-    drag = { ...d, el, pointer: e.pointerId };
+    drag = { ...d, el, pointer: e.pointerId, layout: layoutOf(state.view) };
   });
   el.addEventListener("pointermove", (e) => {
     if (drag?.el !== el || drag.pointer !== e.pointerId) return;
@@ -431,6 +443,10 @@ document.addEventListener("keydown", (e) => {
   }
 }, true);
 window.addEventListener("blur", cancelDrag);
+// A layout switch the core made (or one whose request did not pass endHeldDrag) ends a held drag.
+registerViewHandler((v) => {
+  if (drag && drag.layout !== layoutOf(v)) cancelDrag();
+});
 
 /** Puts the zone `name` at `r`, creating it on first use; hides it when `r` is null or empty (an
  *  empty one would keep its last size in the style and still take the pointer). */
@@ -457,7 +473,7 @@ let lastHandles: Handles | null = null;
  *  (LizzieFrame.java:7969-7998), shown at once and not yet saved; mouseReleased commits the
  *  drag's sizes (commitLeftoverShare and its siblings). A saved drag stays drawn until the
  *  published view carries it (see the view handler below). */
-function pressSeam(seam: Seam, e: PointerEvent): Omit<Drag, "el" | "pointer"> | null {
+function pressSeam(seam: Seam, e: PointerEvent): Press | null {
   const at = lastHandles;
   if (!at) return null;
   const p = pointerIn(e);
@@ -530,7 +546,7 @@ export async function commitArrangement(next: PanelArrangement): Promise<boolean
 
 let lastDividers: { dividers: ArrangementDivider[]; owner: DividerOwner } | null = null;
 
-function pressDivider(name: string, e: PointerEvent): Omit<Drag, "el" | "pointer"> | null {
+function pressDivider(name: string, e: PointerEvent): Press | null {
   const placed = lastDividers;
   const divider = placed?.dividers.find((d) => d.name === name);
   if (!placed || !divider) return null;
