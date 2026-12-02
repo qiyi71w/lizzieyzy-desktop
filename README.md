@@ -3047,6 +3047,8 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
   layout that was never changed behaves as in Java. 思考 and 四方图 limit the comment only in their
   initial definitions: the comment can be shown there with the candidate list. 浮动棋盘模式 >
   浮动小棋盘 now applies 默认 first, as in Java. Arrangements are an addition of this client.
+  Every panel change goes into the current layout, so showing a panel in 精简 keeps the workbench
+  in 精简 (Java left 精简), and showing the status lines in 经典 keeps it in 经典 (Java left 经典).
 
 ## Differences from LizzieYzy Next
 
