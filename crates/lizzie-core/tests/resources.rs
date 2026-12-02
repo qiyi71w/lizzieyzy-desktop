@@ -345,8 +345,16 @@ fn machine_probe_is_bounded_and_platform_paths_are_testable() {
     let mut p = FixtureProbe::default();
     p.env.insert("SystemRoot".into(), "C:\\Windows".into());
     p.files.insert("C:\\Windows\\System32\\OpenCL.dll".into(), vec![1]);
+    let identifier = "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD";
+    p.env.insert("PROCESSOR_IDENTIFIER".into(), identifier.into());
+    let cpu_query = "reg.exe query HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0 /v ProcessorNameString";
+    p.outputs.insert(
+        cpu_query.into(),
+        success("\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\r\n    ProcessorNameString    REG_SZ    AMD Ryzen 9 9955HX3D 16-Core Processor   \r\n\r\n"),
+    );
     let f = detect_machine(&p, "windows", "x86_64");
     assert_eq!(f.opencl_icd, Some(true));
+    assert_eq!(f.cpu_name.as_deref(), Some("AMD Ryzen 9 9955HX3D 16-Core Processor"));
     assert_eq!(
         p.calls
             .borrow()
@@ -356,6 +364,17 @@ fn machine_probe_is_bounded_and_platform_paths_are_testable() {
             .0,
         "C:\\Windows\\System32\\nvidia-smi.exe"
     );
+    // Without the model name, the CPUID description is still true.
+    p.outputs.remove(cpu_query);
+    assert_eq!(detect_machine(&p, "windows", "x86_64").cpu_name.as_deref(), Some(identifier));
+    p.outputs.insert(
+        cpu_query.into(),
+        ProbeOutput {
+            exit_code: Some(1),
+            ..Default::default()
+        },
+    );
+    assert_eq!(detect_machine(&p, "windows", "x86_64").cpu_name.as_deref(), Some(identifier));
     let mut p = FixtureProbe::default();
     for (key, value) in [
         ("hw.model", "Mac14,6"),
