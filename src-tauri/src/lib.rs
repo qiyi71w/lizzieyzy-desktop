@@ -1666,7 +1666,7 @@ fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64) -> Opti
     state.workbench.lock().unwrap().rule_set_of(&rules, komi).map(str::to_string)
 }
 
-/// 引擎列表: the weights and config a (possibly unsaved) entry names when it is a local KataGo
+/// 引擎列表: the program, weights and config a (possibly unsaved) entry names when it is a local KataGo
 /// engine (`command_line::local_katago_files`). Reads nothing else.
 #[tauri::command]
 fn engine_command_files(

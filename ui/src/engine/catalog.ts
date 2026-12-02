@@ -1,86 +1,147 @@
-// 引擎设置 › 引擎列表 (MoreEngines.java:151-169, 621-877): the catalog's operations, the catalog
-// table, then the selected entry's fields in groups (所选引擎, 棋盘, 远程) and 自动加载. Catalog
-// operations and 自动加载 apply at once, as Java saves them; the selected entry's fields are a
-// draft that the window's footer saves or discards. Choosing another entry, a catalog operation
-// and closing the window ask about an unsaved draft first; the window's other pages keep it.
+// 引擎设置 › 引擎列表 (MoreEngines.java:151-169, 621-877): 程序启动时自动加载 over the page, then the
+// catalog (新增, 复制, 删除 over its entries) on the left and the selected entry's fields in groups
+// (程序与命令行, 棋盘, 加载, 远程) on the right, each side scrolling on its own; a narrow window stacks
+// them. Catalog operations, moves (a grip's drag, Alt+↑/↓) and 自动加载 apply at once, as Java saves
+// them; the selected entry's fields are a draft that the window's footer saves or discards.
+// Choosing another entry, a catalog operation and closing the window ask about an unsaved draft
+// first; the window's other pages keep it.
 import { registerViewHandler, run, state } from "../app";
-import type { CommandFile, EngineProfile, EngineStartup, NamedFile, WorkbenchView } from "../contract/generated";
+import type { CommandFile, EngineProfile, EngineStartup, KataGoFiles, NamedFile, WorkbenchView } from "../contract/generated";
 import { engineCommandFiles } from "../contract/client";
 import { chooseSave, confirm, formPanel, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import type { SetupCard, SetupContext } from "../setup/card";
-import { openEngineSettings, refreshEngineSettings, setupBusy } from "../setup/dialog";
+import { openEngineSettings, refreshEngineSettings, resourceView, setupBusy } from "../setup/dialog";
+import { backendLabel, packageTitle } from "../setup/packages";
 import { onTuningChange, tuningView } from "../setup/performance";
 import { configureGtp } from "./gtpConfig";
 import { scanChooserText, scanEngine } from "./scan";
 import { tuningText } from "./tuningText";
 import { stepper } from "../design/stepper";
 import { icon } from "../design/icons";
+import { os } from "../design/theme";
 import { button, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./controls";
 import { aboutRemoteButton, namedField, RemoteFields } from "./remote";
 
 registerProduct({
   ZhCn: {
-    engineCopy: "复制", engineCopyName: "{0} 副本", engineSelected: "所选引擎：{0}", engineSelectedNone: "所选引擎",
+    engineCopy: "复制", engineCopyName: "{0} 副本", engineSelectedNone: "所选引擎",
     engineListEmpty: "还没有引擎，点「{0}」添加。", engineBoard: "棋盘", engineBoardSize: "棋盘大小", enginePreloadSub: "程序启动时在后台一起启动这个引擎",
     engineRemote: "远程", engineSsh: "远程引擎（SSH）", engineSshSub: "通过 SSH 在另一台电脑上运行引擎",
-    engineStartup: "程序启动时", engineStartupSub: "选择后立即保存，不受「{0}」影响",
+    engineStartup: "程序启动时自动加载", engineStartupSub: "选择后立即保存，不受「{0}」影响",
+    engineStartupDefault: "默认引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不加载", engineStartupManual: "手动",
+    engineGroupCommand: "程序与命令行", engineGroupLoad: "加载", engineGripHint: "拖动调整顺序；也可按 {0}+↑／{0}+↓ 移动所选引擎",
     engineListUnsaved: "「{0}」有未保存的修改", engineListDiscard: "放弃修改", engineListSave: "保存修改", engineListClosePrompt: "「{0}」有未保存的修改。关闭窗口前要保存吗？",
     engineListElsewhere: "已在别处修改", engineListUnsavedElsewhere: "「{0}」有未保存的修改。别处也改了：{1}。保存修改会用这里的值，放弃修改则用别处的值。",
     engineModelRow: "权重（{0}）", engineConfigRow: "配置（{0}）", engineChangeFile: "更换…",
     commandFileMissing: "命令行里找不到这个参数，没有更换。", commandFileUnquotable: "所选路径同时含有单引号和双引号，命令行写不进去，没有更换。请换一个文件夹里的文件。",
   },
   ZhTw: {
-    engineCopy: "複製", engineCopyName: "{0} 副本", engineSelected: "所選引擎：{0}", engineSelectedNone: "所選引擎",
+    engineCopy: "複製", engineCopyName: "{0} 副本", engineSelectedNone: "所選引擎",
     engineListEmpty: "還沒有引擎，按「{0}」加入。", engineBoard: "棋盤", engineBoardSize: "棋盤大小", enginePreloadSub: "程式啟動時在背景一併啟動這個引擎",
     engineRemote: "遠端", engineSsh: "遠端引擎（SSH）", engineSshSub: "透過 SSH 在另一台電腦上執行引擎",
-    engineStartup: "程式啟動時", engineStartupSub: "選擇後立即儲存，不受「{0}」影響",
+    engineStartup: "程式啟動時自動載入", engineStartupSub: "選擇後立即儲存，不受「{0}」影響",
+    engineStartupDefault: "預設引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不載入", engineStartupManual: "手動",
+    engineGroupCommand: "程式與命令列", engineGroupLoad: "載入", engineGripHint: "拖曳調整順序；也可按 {0}+↑／{0}+↓ 移動所選引擎",
     engineListUnsaved: "「{0}」有未儲存的修改", engineListDiscard: "放棄修改", engineListSave: "儲存修改", engineListClosePrompt: "「{0}」有未儲存的修改。關閉視窗前要儲存嗎？",
     engineListElsewhere: "已在別處修改", engineListUnsavedElsewhere: "「{0}」有未儲存的修改。別處也改了：{1}。儲存修改會用這裡的值，放棄修改則用別處的值。",
     engineModelRow: "權重（{0}）", engineConfigRow: "設定檔（{0}）", engineChangeFile: "更換…",
     commandFileMissing: "命令列裡找不到這個參數，沒有更換。", commandFileUnquotable: "所選路徑同時含有單引號和雙引號，命令列寫不進去，沒有更換。請改選其他資料夾裡的檔案。",
   },
   EnUs: {
-    engineCopy: "Duplicate", engineCopyName: "{0} copy", engineSelected: "Selected engine: {0}", engineSelectedNone: "Selected engine",
+    engineCopy: "Duplicate", engineCopyName: "{0} copy", engineSelectedNone: "Selected engine",
     engineListEmpty: "No engines yet. Click {0} to add one.", engineBoard: "Board", engineBoardSize: "Board size", enginePreloadSub: "Starts this engine in the background when the app starts",
     engineRemote: "Remote", engineSsh: "Remote engine (SSH)", engineSshSub: "Runs the engine on another computer over SSH",
-    engineStartup: "When the app starts", engineStartupSub: "Saved as soon as you choose, without {0}",
+    engineStartup: "Load at startup", engineStartupSub: "Saved as soon as you choose, without {0}",
+    engineStartupDefault: "Default engine", engineStartupLast: "Last engine", engineStartupEmpty: "Don't load", engineStartupManual: "Manual",
+    engineGroupCommand: "Program and command", engineGroupLoad: "Loading", engineGripHint: "Drag to reorder, or press {0}+↑ / {0}+↓ to move the selected engine",
     engineListUnsaved: "“{0}” has unsaved changes", engineListDiscard: "Discard changes", engineListSave: "Save changes", engineListClosePrompt: "“{0}” has unsaved changes. Save them before closing?",
     engineListElsewhere: "Changed elsewhere", engineListUnsavedElsewhere: "“{0}” has unsaved changes. Also changed elsewhere: {1}. Save changes keeps the values here; Discard changes takes the other ones.",
     engineModelRow: "Weights ({0})", engineConfigRow: "Config ({0})", engineChangeFile: "Change…",
     commandFileMissing: "The command doesn't have this option anymore. Nothing was changed.", commandFileUnquotable: "The chosen path has both single and double quotes, which the command can't hold. Nothing was changed; choose a file in another folder.",
   },
   JaJp: {
-    engineCopy: "複製", engineCopyName: "{0} のコピー", engineSelected: "選択中のエンジン：{0}", engineSelectedNone: "選択中のエンジン",
+    engineCopy: "複製", engineCopyName: "{0} のコピー", engineSelectedNone: "選択中のエンジン",
     engineListEmpty: "エンジンはまだありません。「{0}」で追加します。", engineBoard: "碁盤", engineBoardSize: "碁盤のサイズ", enginePreloadSub: "アプリの起動時にこのエンジンもバックグラウンドで起動します",
     engineRemote: "リモート", engineSsh: "リモートエンジン（SSH）", engineSshSub: "SSH で別のコンピューター上のエンジンを動かします",
-    engineStartup: "アプリの起動時", engineStartupSub: "選ぶとすぐに保存されます（「{0}」は不要）",
+    engineStartup: "起動時に読み込むエンジン", engineStartupSub: "選ぶとすぐに保存されます（「{0}」は不要）",
+    engineStartupDefault: "デフォルトエンジン", engineStartupLast: "前回のエンジン", engineStartupEmpty: "読み込まない", engineStartupManual: "手動",
+    engineGroupCommand: "プログラムとコマンド", engineGroupLoad: "読み込み", engineGripHint: "ドラッグで並べ替えます。{0}+↑／{0}+↓ でも選択中のエンジンを移動できます",
     engineListUnsaved: "「{0}」に未保存の変更があります", engineListDiscard: "変更を破棄", engineListSave: "変更を保存", engineListClosePrompt: "「{0}」に未保存の変更があります。閉じる前に保存しますか？",
     engineListElsewhere: "ほかの場所で変更済み", engineListUnsavedElsewhere: "「{0}」に未保存の変更があります。ほかの場所でも変更されています：{1}。「変更を保存」ではここの値を、「変更を破棄」ではほかの場所の値を使います。",
     engineModelRow: "ウェイト（{0}）", engineConfigRow: "設定ファイル（{0}）", engineChangeFile: "変更…",
     commandFileMissing: "コマンドにこのオプションが見つからないため、変更していません。", commandFileUnquotable: "選んだパスにシングルクォートとダブルクォートの両方が含まれていて、コマンドに書き込めません。変更していません。別のフォルダーのファイルを選んでください。",
   },
   KoKr: {
-    engineCopy: "복제", engineCopyName: "{0} 사본", engineSelected: "선택한 엔진: {0}", engineSelectedNone: "선택한 엔진",
+    engineCopy: "복제", engineCopyName: "{0} 사본", engineSelectedNone: "선택한 엔진",
     engineListEmpty: "아직 엔진이 없습니다. 「{0}」을(를) 눌러 추가하세요.", engineBoard: "바둑판", engineBoardSize: "바둑판 크기", enginePreloadSub: "앱을 시작할 때 이 엔진도 백그라운드에서 시작합니다",
     engineRemote: "원격", engineSsh: "원격 엔진(SSH)", engineSshSub: "SSH로 다른 컴퓨터에서 엔진을 실행합니다",
-    engineStartup: "앱을 시작할 때", engineStartupSub: "선택하면 바로 저장됩니다(「{0}」 불필요)",
+    engineStartup: "앱 시작 시 자동 로드", engineStartupSub: "선택하면 바로 저장됩니다(「{0}」 불필요)",
+    engineStartupDefault: "기본 엔진", engineStartupLast: "지난번 엔진", engineStartupEmpty: "로드 안 함", engineStartupManual: "수동",
+    engineGroupCommand: "프로그램과 명령어", engineGroupLoad: "로드", engineGripHint: "끌어서 순서를 바꿉니다. {0}+↑/{0}+↓로 선택한 엔진을 옮길 수도 있습니다",
     engineListUnsaved: "「{0}」에 저장하지 않은 변경 사항이 있습니다", engineListDiscard: "변경 취소", engineListSave: "변경 사항 저장", engineListClosePrompt: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 닫기 전에 저장할까요?",
     engineListElsewhere: "다른 곳에서 변경됨", engineListUnsavedElsewhere: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 다른 곳에서도 변경됨: {1}. 「변경 사항 저장」은 여기 값을, 「변경 취소」는 다른 곳의 값을 사용합니다.",
     engineModelRow: "가중치({0})", engineConfigRow: "설정 파일({0})", engineChangeFile: "변경…",
     commandFileMissing: "명령어에서 이 옵션을 찾을 수 없어 변경하지 않았습니다.", commandFileUnquotable: "선택한 경로에 작은따옴표와 큰따옴표가 모두 있어 명령어에 넣을 수 없습니다. 변경하지 않았습니다. 다른 폴더의 파일을 선택하세요.",
   },
   ThTh: {
-    engineCopy: "ทำสำเนา", engineCopyName: "{0} (สำเนา)", engineSelected: "เอนจินที่เลือก: {0}", engineSelectedNone: "เอนจินที่เลือก",
+    engineCopy: "ทำสำเนา", engineCopyName: "{0} (สำเนา)", engineSelectedNone: "เอนจินที่เลือก",
     engineListEmpty: "ยังไม่มีเอนจิน คลิก “{0}” เพื่อเพิ่ม", engineBoard: "กระดาน", engineBoardSize: "ขนาดกระดาน", enginePreloadSub: "เริ่มเอนจินนี้เบื้องหลังเมื่อเปิดโปรแกรม",
     engineRemote: "ระยะไกล", engineSsh: "เอนจินระยะไกล (SSH)", engineSshSub: "เรียกใช้เอนจินบนคอมพิวเตอร์อีกเครื่องผ่าน SSH",
-    engineStartup: "เมื่อเปิดโปรแกรม", engineStartupSub: "บันทึกทันทีที่เลือก ไม่ต้องกด “{0}”",
+    engineStartup: "โหลดอัตโนมัติเมื่อเปิดโปรแกรม", engineStartupSub: "บันทึกทันทีที่เลือก ไม่ต้องกด “{0}”",
+    engineStartupDefault: "เอนจินเริ่มต้น", engineStartupLast: "เอนจินครั้งล่าสุด", engineStartupEmpty: "ไม่โหลด", engineStartupManual: "เลือกเอง",
+    engineGroupCommand: "โปรแกรมและคำสั่ง", engineGroupLoad: "การโหลด", engineGripHint: "ลากเพื่อจัดลำดับ หรือกด {0}+↑ / {0}+↓ เพื่อย้ายเอนจินที่เลือก",
     engineListUnsaved: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก", engineListDiscard: "ละทิ้งการเปลี่ยนแปลง", engineListSave: "บันทึกการเปลี่ยนแปลง", engineListClosePrompt: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก บันทึกก่อนปิดหรือไม่",
     engineListElsewhere: "มีการแก้ไขจากที่อื่นแล้ว", engineListUnsavedElsewhere: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก และมีการแก้ไขจากที่อื่นด้วย: {1} “บันทึกการเปลี่ยนแปลง” จะใช้ค่าที่นี่ ส่วน “ละทิ้งการเปลี่ยนแปลง” จะใช้ค่าจากที่อื่น",
     engineModelRow: "โมเดล ({0})", engineConfigRow: "ไฟล์กำหนดค่า ({0})", engineChangeFile: "เปลี่ยน…",
     commandFileMissing: "ไม่พบตัวเลือกนี้ในคำสั่ง จึงไม่ได้เปลี่ยนแปลง", commandFileUnquotable: "พาธที่เลือกมีทั้งอัญประกาศเดี่ยวและอัญประกาศคู่ ซึ่งใส่ในคำสั่งไม่ได้ จึงไม่ได้เปลี่ยนแปลง โปรดเลือกไฟล์จากโฟลเดอร์อื่น",
   },
 });
+
+/** A command that runs elsewhere: over `ssh`, or at an address (远程算力). */
+function remoteCommand(command: string): boolean {
+  return /(?:^|\s)ssh\s|:\/\//i.test(command);
+}
+
+/** An entry's tags: 默认, 预加载, 远程. */
+function tags(entry: EngineProfile): HTMLElement[] {
+  return ([[entry.isDefault, t("MoreEngines.column7"), "default"], [entry.preload, t("MoreEngines.column3"), ""], [!!entry.ssh || remoteCommand(entry.command), product("engineRemote"), ""]] as const)
+    .filter(([on]) => on)
+    .map(([, text, tone]) => {
+      const tag = document.createElement("span");
+      tag.className = `setup-tag ${tone}`.trim();
+      tag.textContent = text;
+      return tag;
+    });
+}
+
+/** A weight file as the list names it: its network and training steps
+ *  (kata1-b18c384nbt-s9996604416-d4316597426.bin.gz → b18c384nbt s9997M; g170 networks keep
+ *  g170), or the file's name without its extension when it names no network. */
+function weightShort(path: string): string {
+  const stem = path.split(/[\\/]/).at(-1)!.replace(/\.(?:bin|txt)\.gz$|\.gz$|\.bin$/i, "");
+  const parts = stem.split("-");
+  const net = parts.find((part) => /^b\d+c\d+/i.test(part));
+  if (!net) return stem;
+  const steps = parts.find((part) => /^s\d+M?$/.test(part));
+  const millions = !steps ? "" : steps.endsWith("M") ? steps : `s${Math.round(Number(steps.slice(1)) / 1e6)}M`;
+  return [parts[0] === "g170" ? "g170" : "", net, millions].filter(Boolean).join(" ");
+}
+
+/** An entry's summary line: for a KataGo engine on this computer (`files`, as the core reads its
+ *  command) the engine package that holds its program, or the program's folder and name, then its
+ *  weights; for any other engine its command line. */
+function summary(entry: EngineProfile, files: KataGoFiles | null | undefined): { text: string; command: boolean } {
+  if (!files) return { text: entry.command, command: true };
+  const program = files.program.path;
+  const r = resourceView();
+  const installed = r?.inventory.packages.find((p) => p.executable === program);
+  const asset = installed && r?.packages.find((a) => a.id === installed.receipt.assetId);
+  const name = installed?.receipt.experimentalBackend ? backendLabel(installed.receipt.experimentalBackend) : asset ? packageTitle(asset, r!.packages) : null;
+  const parts = program.split(/([\\/])/);
+  const where = name ?? parts.slice(-3).join("");
+  return { text: files.model ? `${where} · ${weightShort(files.model.path)}` : where, command: false };
+}
 
 /** The 引擎列表 page while the window holds it, for the acceptance report. */
 let current: { element: HTMLElement; report(): object } | null = null;
@@ -105,52 +166,66 @@ export function engineListCard(): SetupCard {
   let running: Promise<boolean> | null = null;
 
   const title = document.createElement("h2");
+  title.id = "engine-list-title";
   title.textContent = t("AutoSetup.navEngineList");
 
-  // ---- 新增, 复制, 删除 | 置顶, 上移5, 上移 | 下移, 下移5, 置底
+  // ---- 程序启动时自动加载: which entry the app loads as it starts. A setting of the whole catalog,
+  // over the list; saved once chosen, apart from the selected entry's draft.
+  const startupChoice = segmented<EngineStartup>("engine-startup", [
+    ["Default", product("engineStartupDefault")], ["Last", product("engineStartupLast")], ["Empty", product("engineStartupEmpty")], ["Manual", product("engineStartupManual")],
+  ], startup);
+  for (const radio of startupChoice.inputs) {
+    radio.dataset.key = `engine.startup.${radio.value}`;
+    radio.addEventListener("change", (event) => { event.stopPropagation(); if (radio.checked) void chooseStartup(radio.value as EngineStartup); });
+  }
+  const startupRow = row(element, product("engineStartup"), product("engineStartupSub", product("engineListSave")), startupChoice.el);
+  startupRow.classList.add("engine-list-startup");
+
+  // ---- the catalog beside the selected entry: 新增, 复制, 删除 over the entries
   const add = button(t("MoreEngines.add"), () => void addEngine());
   const copy = button(product("engineCopy"), () => void copyEngine());
   const remove = button(t("MoreEngines.delete"), () => void removeEngine());
   remove.classList.add("danger");
-  const move = (key: string, text: string, to: (from: number) => number) => {
-    const b = button(text, () => void reorder(to));
-    b.dataset.key = `engine.${key}`;
-    return b;
-  };
-  const moves = [
-    move("moveFirst", t("MoreEngines.moveFirst"), () => 0), move("moveUp5", t("MoreEngines.moveUp5"), (from) => from - 5), move("moveUp", t("MoreEngines.moveUp"), (from) => from - 1),
-    move("moveDown", t("MoreEngines.moveDown"), (from) => from + 1), move("moveDown5", t("MoreEngines.moveDown5"), (from) => from + 5), move("moveLast", t("MoreEngines.moveLast"), () => engines.length - 1),
-  ];
   add.dataset.key = "engine.add"; copy.dataset.key = "engine.copy"; remove.dataset.key = "engine.delete";
   const toolbar = document.createElement("div");
   toolbar.className = "engine-list-toolbar";
-  const joined = (...buttons: HTMLButtonElement[]) => {
-    const group = document.createElement("span"); group.className = "engine-list-joined"; group.append(...buttons); return group;
-  };
-  const edits = document.createElement("span"); edits.className = "engine-list-edits"; edits.append(add, copy, remove);
-  const order = document.createElement("span"); order.className = "engine-list-order"; order.append(joined(...moves.slice(0, 3)), joined(...moves.slice(3)));
-  toolbar.append(edits, order);
+  toolbar.append(add, copy, remove);
 
-  // ---- the catalog: one Tab stop, the selected row (DESIGN.md Tables)
-  const tableWrap = document.createElement("div"); tableWrap.className = "engine-table-wrap";
-  const table = document.createElement("table"); table.className = "engine-table";
-  tableWrap.append(table);
-  const headers = [t("MoreEngines.column0"), t("MoreEngines.column1"), t("MoreEngines.column2"), t("MoreEngines.column3"), t("MoreEngines.column4"), t("MoreEngines.column5"), t("MoreEngines.column6"), t("MoreEngines.column7"), t("MoreEngines.column8")];
-  const header = table.createTHead().insertRow();
-  for (const text of headers) { const th = document.createElement("th"); th.textContent = text; header.append(th); }
-  const rows = table.createTBody();
-  rows.addEventListener("keydown", (event) => {
+  // The entries: one Tab stop, the selected entry (DESIGN.md Tables). ↑/↓, Home/End choose an
+  // entry; Alt+↑/↓ (Option on macOS) move the chosen one, as dragging its grip does.
+  const list = document.createElement("div");
+  list.className = "engine-list-items"; list.dataset.key = "engine.items";
+  list.setAttribute("role", "listbox"); list.setAttribute("aria-labelledby", title.id);
+  list.addEventListener("keydown", (event) => {
     const last = engines.length - 1;
+    if (last < 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.altKey) {
+      const by = ({ ArrowUp: -1, ArrowDown: 1 } as Record<string, number>)[event.key];
+      if (by !== undefined && selected >= 0) { event.preventDefault(); void moveEntry(selected, selected + by); }
+      return;
+    }
     const target = ({ ArrowUp: Math.max(0, selected - 1), ArrowDown: Math.min(last, selected + 1), Home: 0, End: last } as Record<string, number>)[event.key];
-    if (target !== undefined && last >= 0) { event.preventDefault(); void select(target); }
-    else if ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLTableRowElement) { event.preventDefault(); void select(event.target.sectionRowIndex); }
+    if (target !== undefined) { event.preventDefault(); void select(target); }
+    else if ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLElement && event.target.dataset.index) { event.preventDefault(); void select(Number(event.target.dataset.index)); }
   });
+  const side = document.createElement("div");
+  side.className = "engine-list-side";
+  side.append(toolbar, list);
 
-  // ---- 所选引擎: 名称, 命令行, 初始命令, 按引擎设置线程
+  // ---- the selected entry: its name and tags, then 程序与命令行 (名称, 命令行, 权重, 配置, 初始命令,
+  // 按引擎设置线程), 棋盘, 加载 and 远程
   const fields = document.createElement("div");
-  const selection = groupTitle(fields, "");
+  fields.className = "engine-list-detail"; fields.dataset.key = "engine.detail";
+  const head = document.createElement("div"); head.className = "engine-list-head";
+  const headName = document.createElement("h3"); headName.dataset.key = "engine.selectedName";
+  const headTags = document.createElement("span"); headTags.className = "engine-list-tags";
+  head.append(headName, headTags);
+  fields.append(head);
+  groupTitle(fields, product("engineGroupCommand"));
   const name = input(""); name.dataset.key = "engine.name";
+  // 名称 on the line under the row's name, the whole width, as 初始命令.
   const nameRow = row(fields, caption(t("MoreEngines.lblName")), "", name);
+  nameRow.classList.add("engine-list-wide");
   const command = document.createElement("textarea");
   command.rows = 3; command.dataset.key = "engine.command";
   command.setAttribute("aria-label", caption(t("MoreEngines.lblCommand")));
@@ -251,7 +326,7 @@ export function engineListCard(): SetupCard {
   cfg.onchange = () => { if (cfg.checked) void selectSource("CFG"); };
   benchmark.onchange = () => { if (benchmark.checked) void selectSource("BENCHMARK"); };
 
-  // ---- 棋盘: 棋盘大小, 贴目, 预加载, 默认引擎
+  // ---- 棋盘: 棋盘大小 (its name and both fields on one line), 贴目
   groupTitle(fields, product("engineBoard"));
   const width = input(19, "number"); width.min = "2"; width.max = "52";
   const height = input(19, "number"); height.min = "2"; height.max = "52";
@@ -260,7 +335,11 @@ export function engineListCard(): SetupCard {
   height.setAttribute("aria-label", `${product("engineBoardSize")} ${t("MoreEngines.lblHeight")}`);
   width.dataset.key = "engine.width"; height.dataset.key = "engine.height"; komi.dataset.key = "engine.komi";
   const boardRow = row(fields, product("engineBoardSize"), "", namedField(t("MoreEngines.lblWidth"), stepper(width)), namedField(t("MoreEngines.lblHeight"), stepper(height)));
+  boardRow.classList.add("engine-list-board"); boardRow.dataset.key = "engine.boardSize";
   const komiRow = row(fields, t("MoreEngines.lblKomi"), "", stepper(komi));
+
+  // ---- 加载: 预加载, 默认引擎
+  groupTitle(fields, product("engineGroupLoad"));
   const preload = switchRow(fields, t("MoreEngines.column3"), product("enginePreloadSub"), false);
   const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), "", false);
   preload.input.dataset.key = "engine.preload"; defaultEngine.input.dataset.key = "engine.default";
@@ -273,17 +352,10 @@ export function engineListCard(): SetupCard {
   const remote = new RemoteFields(fields, "engine.remote");
   remoteEngine.addEventListener("change", () => { remote.setShown(remoteEngine.checked); updatePolicy(); void refreshFiles(); });
 
-  // ---- 程序启动时: 自动加载, saved once chosen
-  groupTitle(fields, product("engineStartup"));
-  const startupChoice = segmented<EngineStartup>("engine-startup", [
-    ["Default", t("MoreEngines.lblrdoDefault")], ["Last", t("ChooseMoreEngine.lblrdoLast")], ["Empty", t("ChooseMoreEngine.lblrdoNone")], ["Manual", t("ChooseMoreEngine.lblrdoMannul")],
-  ], startup);
-  for (const radio of startupChoice.inputs) {
-    radio.dataset.key = `engine.startup.${radio.value}`;
-    radio.addEventListener("change", (event) => { event.stopPropagation(); if (radio.checked) void chooseStartup(radio.value as EngineStartup); });
-  }
-  row(fields, caption(t("ChooseMoreEngine.lblchooseStart")), product("engineStartupSub", product("engineListSave")), startupChoice.el);
-  element.append(title, toolbar, tableWrap, fields);
+  const split = document.createElement("div");
+  split.className = "engine-list-split";
+  split.append(side, fields);
+  element.append(title, startupRow, split);
 
   // ---- the footer's part: the draft's state, 放弃修改, 保存修改
   const discard = button(product("engineListDiscard"), () => load());
@@ -297,7 +369,7 @@ export function engineListCard(): SetupCard {
     const policy = profile?.policy;
     const recommendation = policy?.["katago-benchmark-threads"] ?? 0;
     const local = !!entry && /^(?:"[^"\n]*katago[^"\n]*"|'[^'\n]*katago[^'\n]*'|\S*katago\S*)(?:\s|$)/i.test(command.value.trim()) && !command.value.includes("://");
-    const remoteManaged = remoteEngine.checked || /(?:^|\s)ssh\s|:\/\//i.test(command.value);
+    const remoteManaged = remoteEngine.checked || remoteCommand(command.value);
     policyRow.hidden = !entry || (!local && !remoteManaged && !!command.value.trim() && !/katago/i.test(command.value));
     threadSource.hidden = benchmarkButton.hidden = remoteManaged;
     cfg.checked = !local || policy?.source !== "BENCHMARK"; benchmark.checked = local && policy?.source === "BENCHMARK";
@@ -360,11 +432,13 @@ export function engineListCard(): SetupCard {
       case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
     }
   };
-  /** The draft's state shows in the selected group's title, the footer and its buttons; a mark
-   *  goes once its field holds the saved value. */
+  /** The draft's state shows in the detail's head (its name and tags), the footer and its buttons;
+   *  a mark goes once its field holds the saved value. */
   const changed = () => {
-    selection.textContent = selected < 0 ? product("engineSelectedNone") : product("engineSelected", name.value || engines[selected].name);
-    const draft = read(), entry = engines[selected];
+    const draft = read();
+    headName.textContent = !draft ? product("engineSelectedNone") : name.value || engines[selected].name;
+    headTags.replaceChildren(...(draft ? tags(draft) : []));
+    const entry = engines[selected];
     for (const field of elsewhere) if (!draft || !entry || same(draft[field], entry[field])) elsewhere.delete(field);
     for (const [at, mark] of marks) mark.hidden = !FIELDS.some(([field, shown]) => shown === at && elsewhere.has(field));
     const unsaved = dirty();
@@ -374,38 +448,120 @@ export function engineListCard(): SetupCard {
   element.addEventListener("input", changed);
   element.addEventListener("change", changed);
 
+  /** What each entry's summary line says, by entry; filled in as the core reads the commands. */
+  const commandFiles = new Map<string, KataGoFiles | null>();
+  const filesKey = (entry: EngineProfile) => JSON.stringify([entry.command, entry.ssh ?? null]);
+  let summaryLines: { entry: EngineProfile; line: HTMLElement }[] = [];
+  const showSummaries = () => {
+    for (const { entry, line } of summaryLines) {
+      const { text, command: raw } = summary(entry, commandFiles.get(filesKey(entry)));
+      line.textContent = text; line.classList.toggle("engine-list-command", raw);
+    }
+  };
+  /** Asks the core for the files of the entries it has not read yet, then shows their summaries. */
+  const readCommands = () => {
+    const missing = engines.filter((entry) => !commandFiles.has(filesKey(entry)));
+    if (!missing.length) return;
+    for (const entry of missing) commandFiles.set(filesKey(entry), null);
+    void Promise.all(missing.map(async (entry) => {
+      commandFiles.set(filesKey(entry), await engineCommandFiles(entry).catch(() => null));
+    })).then(showSummaries);
+  };
+
+  // 拖动排序: pressing an entry's grip and moving the pointer drags the entry at once; a line marks
+  // where it lands, and letting go moves it as Alt+↑/↓ does. A press that does not move selects
+  // the entry.
+  const dropLine = document.createElement("div");
+  dropLine.className = "engine-list-drop"; dropLine.dataset.key = "engine.dropLine"; dropLine.hidden = true;
+  let drag: { from: number; to: number; item: HTMLElement; y: number; moved: boolean } | null = null;
+  const dragTo = (y: number) => {
+    if (!drag) return;
+    if (Math.abs(y - drag.y) > 3) drag.moved = true;
+    // Near the list's ends it scrolls, so an entry can go where the list does not show.
+    const box = list.getBoundingClientRect();
+    if (y < box.top + 12) list.scrollTop -= 12; else if (y > box.bottom - 12) list.scrollTop += 12;
+    const others = [...list.querySelectorAll<HTMLElement>(".engine-list-item")].filter((item) => item !== drag!.item);
+    const to = others.filter((item) => { const r = item.getBoundingClientRect(); return r.top + r.height / 2 < y; }).length;
+    drag.to = to;
+    const edge = to < others.length ? others[to].offsetTop : others.length ? others[others.length - 1].offsetTop + others[others.length - 1].offsetHeight : 0;
+    // At the list's ends the line stays inside its frame, dots and all.
+    dropLine.style.top = `${Math.min(Math.max(edge, 4), list.scrollHeight - 4)}px`;
+    dropLine.hidden = !drag.moved || to === drag.from;
+  };
+  const endDrag = () => {
+    if (!drag) return null;
+    const done = drag;
+    drag = null;
+    done.item.classList.remove("dragging"); element.classList.remove("engine-list-dragging");
+    dropLine.hidden = true;
+    return done;
+  };
+  /** Set after a drag ends on its entry, so the click the release makes there does not select it. */
+  let dropped = false;
+  const gripFor = (item: HTMLElement, index: number) => {
+    const grip = document.createElement("span");
+    grip.className = "engine-list-grip";
+    grip.title = product("engineGripHint", os === "mac" ? "Option" : "Alt");
+    grip.append(icon("grip"));
+    grip.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || running) return;
+      event.preventDefault();
+      grip.setPointerCapture(event.pointerId);
+      drag = { from: index, to: index, item, y: event.clientY, moved: false };
+      item.classList.add("dragging"); element.classList.add("engine-list-dragging");
+    });
+    grip.addEventListener("pointermove", (event) => dragTo(event.clientY));
+    grip.addEventListener("pointerup", () => {
+      const done = endDrag();
+      if (!done?.moved) return;
+      dropped = true; setTimeout(() => { dropped = false; });
+      if (done.to !== done.from) void moveEntry(done.from, done.to);
+    });
+    grip.addEventListener("pointercancel", endDrag);
+    return grip;
+  };
+
+  /** The entries: each its grip, its name (cut short with … , the whole of it in the tooltip) and
+   *  tags, and under them what it runs. */
   const renderTable = () => {
-    rows.replaceChildren();
+    summaryLines = [];
     if (!engines.length) {
-      const cell = rows.insertRow().insertCell();
-      cell.colSpan = headers.length; cell.className = "engine-list-empty";
-      cell.textContent = product("engineListEmpty", t("MoreEngines.add"));
+      const empty = document.createElement("p");
+      empty.className = "engine-list-empty";
+      empty.textContent = product("engineListEmpty", t("MoreEngines.add"));
+      list.replaceChildren(empty);
       return;
     }
-    engines.forEach((engine, index) => {
-      const tr = rows.insertRow();
-      tr.dataset.key = `engine.row.${index}`;
-      tr.tabIndex = index === Math.max(0, selected) ? 0 : -1;
-      tr.classList.toggle("selected", index === selected);
-      if (index === selected) tr.setAttribute("aria-selected", "true");
-      // 预加载 / 默认 / SSH: a check for yes, named by its column for assistive technology; empty for no.
-      [index + 1, engine.name, engine.command, engine.preload, engine.width, engine.height, engine.komi, engine.isDefault, !!engine.ssh].forEach((value, column) => {
-        const cell = tr.insertCell();
-        if (typeof value !== "boolean") { cell.textContent = String(value); if (column === 1 || column === 2) cell.title = String(value); }
-        else if (value) {
-          const mark = icon("check");
-          mark.removeAttribute("aria-hidden"); mark.setAttribute("role", "img"); mark.setAttribute("aria-label", headers[column]);
-          cell.append(mark);
-        }
-      });
-      tr.onclick = () => void select(index);
+    const items = engines.map((engine, index) => {
+      const item = document.createElement("div");
+      item.className = "engine-list-item";
+      item.dataset.key = `engine.row.${index}`; item.dataset.index = String(index);
+      item.setAttribute("role", "option");
+      item.tabIndex = index === Math.max(0, selected) ? 0 : -1;
+      item.classList.toggle("selected", index === selected);
+      item.setAttribute("aria-selected", String(index === selected));
+      const text = document.createElement("span"); text.className = "engine-list-item-text";
+      const top = document.createElement("span"); top.className = "engine-list-item-line";
+      const label = document.createElement("span"); label.className = "engine-list-item-name";
+      label.textContent = label.title = engine.name;
+      const marks = document.createElement("span"); marks.className = "engine-list-tags"; marks.append(...tags(engine));
+      top.append(label, marks);
+      const line = document.createElement("span"); line.className = "engine-list-item-sum"; line.title = engine.command;
+      summaryLines.push({ entry: engine, line });
+      text.append(top, line);
+      item.append(gripFor(item, index), text);
+      item.onclick = () => { if (!dropped) void select(index); };
+      return item;
     });
+    list.replaceChildren(...items, dropLine);
+    showSummaries();
+    readCommands();
   };
   /** Fills the fields from the selected entry (or empties and disables them), discarding the draft. */
   const load = () => {
     const entry = engines[selected];
     for (const control of [name, command, initial, width, height, komi, preload.input, defaultEngine.input, remoteEngine]) control.disabled = !entry;
-    for (const control of [copy, remove, ...moves]) control.disabled = !entry;
+    for (const control of [copy, remove]) control.disabled = !entry;
     for (const [field] of FIELDS) fill(field, entry);
     elsewhere.clear();
     updatePolicy();
@@ -512,7 +668,8 @@ export function engineListCard(): SetupCard {
       selected = index;
       load();
     }
-    (rows.rows[selected] as HTMLElement | undefined)?.focus();
+    const item = list.children[selected] as HTMLElement | undefined;
+    item?.focus(); item?.scrollIntoView({ block: "nearest" });
   };
   const addEngine = async () => {
     if (!(await settled())) return;
@@ -539,10 +696,20 @@ export function engineListCard(): SetupCard {
     const at = selected;
     await edit((list) => { list.splice(at, 1); return Math.min(at, list.length - 1); });
   };
-  const reorder = async (to: (from: number) => number) => {
-    if (selected < 0 || !(await settled())) return;
-    const from = selected, target = Math.max(0, Math.min(engines.length - 1, to(from)));
-    if (target !== from) await edit((list) => { list.splice(target, 0, list.splice(from, 1)[0]); return target; });
+  /** Moves entry `from` to `to` (Alt+↑/↓, a drag), as Java's 上移 / 下移 did: the selected entry's
+   *  draft is settled first, as for every catalog operation, then the new order is saved at once.
+   *  The selection and the default mark stay with their entries. */
+  const moveEntry = async (from: number, to: number) => {
+    if (from < 0 || !(await settled())) return;
+    const target = Math.max(0, Math.min(engines.length - 1, to));
+    if (target === from || from >= engines.length) return;
+    const keep = selected;
+    const moved = await edit((next) => {
+      const chosen = next[keep];
+      next.splice(target, 0, next.splice(from, 1)[0]);
+      return next.indexOf(chosen);
+    });
+    if (moved) (list.children[selected] as HTMLElement | undefined)?.focus();
   };
   const chooseStartup = (value: EngineStartup) => exclusive(async () => {
     const saved = await persist(engines, value);
@@ -576,7 +743,7 @@ export function engineListCard(): SetupCard {
     element,
     report: () => ({
       selected,
-      title: selection.textContent,
+      title: headName.textContent,
       dirty: dirty(),
       // The fields marked 已在别处修改.
       elsewhere: [...elsewhere],
@@ -594,9 +761,30 @@ export function engineListCard(): SetupCard {
       choosing,
       nameFocused: document.activeElement === name,
       nameSelected: document.activeElement === name ? name.value.slice(name.selectionStart ?? 0, name.selectionEnd ?? 0) : null,
-      // The window's page area (client coordinates) and whether it scrolls sideways.
-      area: (({ x, y, width, height }) => ({ x, y, w: width, h: height }))(element.parentElement!.getBoundingClientRect()),
-      sideways: element.parentElement!.scrollWidth > element.parentElement!.clientWidth + 1,
+      // The selected entry's scrolling area (client coordinates): the detail beside the list, or
+      // the whole page area when stacked; and whether any part scrolls sideways.
+      layout: getComputedStyle(split).display === "grid" ? "split" : "stacked",
+      area: (({ x, y, width, height }) => ({ x, y, w: width, h: height }))((getComputedStyle(split).display === "grid" ? fields : element.parentElement!).getBoundingClientRect()),
+      // Which parts scroll sideways or hold content wider than themselves (by class); none should.
+      sideways: [element.parentElement!, split, side, list, fields].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className} ${el.scrollWidth}>${el.clientWidth}`),
+      // The detail's controls that reach past its right edge (tag, class, key, left-right).
+      past: [...fields.querySelectorAll<HTMLElement>("*")].filter((el) => el.getBoundingClientRect().right > fields.getBoundingClientRect().right + 1 && el.getClientRects().length)
+        .map((el) => `${el.tagName}.${el.className}[${el.dataset.key ?? ""}] ${Math.round(el.getBoundingClientRect().left)}-${Math.round(el.getBoundingClientRect().right)}`).slice(0, 12),
+      // The entries as listed: name (cut short?), tags, summary (a command line?) and its tooltip.
+      items: [...list.querySelectorAll<HTMLElement>(".engine-list-item")].map((item) => {
+        const label = item.querySelector<HTMLElement>(".engine-list-item-name")!, line = item.querySelector<HTMLElement>(".engine-list-item-sum")!;
+        return {
+          name: label.textContent, nameTitle: label.title, nameCut: label.scrollWidth > label.clientWidth + 1,
+          tags: [...item.querySelectorAll(".setup-tag")].map((tag) => tag.textContent),
+          summary: line.textContent, command: line.classList.contains("engine-list-command"), summaryTitle: line.title,
+          gripTitle: item.querySelector<HTMLElement>(".engine-list-grip")!.title,
+        };
+      }),
+      headTags: [...headTags.children].map((tag) => tag.textContent),
+      drag: drag && { from: drag.from, to: drag.to, line: !dropLine.hidden },
+      // 启动方式's choices as shown, and the detail's group titles in order.
+      startupChoices: startupChoice.inputs.map((radio) => radio.parentElement!.textContent),
+      groups: [...fields.querySelectorAll(".ds-group-title")].map((group) => group.textContent),
     }),
   };
   /** The draft with fields changed elsewhere too: names them and what each answer keeps. */
@@ -604,7 +792,8 @@ export function engineListCard(): SetupCard {
     .format([...new Set(FIELDS.filter(([field]) => elsewhere.has(field)).map(([, , label]) => label))]));
   return {
     element,
-    update: (view) => { sync(view); updatePolicy(); },
+    // An installed package's name in the summaries comes with the resources the view carries.
+    update: (view) => { sync(view); updatePolicy(); showSummaries(); },
     footer: {
       status: () => !dirty() ? "" : elsewhere.size ? conflictNote() : product("engineListUnsaved", engines[selected].name),
       primary: saveButton, others: [discard],

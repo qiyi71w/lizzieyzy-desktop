@@ -4857,7 +4857,11 @@ option: string,
  */
 path: string, };
 
-export type KataGoFiles = { model?: NamedFile, config?: NamedFile, };
+export type KataGoFiles = { 
+/**
+ * The program: the line's first token.
+ */
+program: NamedFile, model?: NamedFile, config?: NamedFile, };
 
 export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "ImportMeasured", engine_id: string, path: string | null, } | { "type": "ConfirmMeasured", engine_id: string, review_id: number, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, text: ScanChooserText, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, text: ScanChooserText, } | { "type": "ReplaceCommandFile", command: string, file: CommandFile, text: ScanChooserText, };
 

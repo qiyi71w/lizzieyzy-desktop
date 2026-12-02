@@ -214,6 +214,7 @@ fn only_local_katago_engines_have_katago_files() {
     assert_eq!(
         local_katago_files(&profile(SPACED)),
         Some(KataGoFiles {
+            program: named("", r"C:\Program Files\KataGo\katago.exe").unwrap(),
             model: named("-model", r"D:\My Weights\b18 c384.bin.gz"),
             config: named("-config", r"D:\KataGo configs\gtp.cfg"),
         })
@@ -222,6 +223,7 @@ fn only_local_katago_engines_have_katago_files() {
     assert_eq!(
         local_katago_files(&profile("/opt/katago/katago gtp -model w.bin.gz")),
         Some(KataGoFiles {
+            program: named("", "/opt/katago/katago").unwrap(),
             model: named("-model", "w.bin.gz"),
             config: None
         })
