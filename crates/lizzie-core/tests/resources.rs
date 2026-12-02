@@ -228,6 +228,16 @@ fn mac_arch_rosetta_and_model_default() {
     }
 }
 #[test]
+fn the_recommended_card_follows_the_catalog_default_model() {
+    // The recommended-weight update may point the default at another tier's entry.
+    let mut c = catalog();
+    c.default_model_id = "b10-balanced".into();
+    let r = recommend(&MachineFacts::default(), &c);
+    let defaults: Vec<&str> = r.models.iter().filter(|m| m.is_default).map(|m| m.id.as_str()).collect();
+    assert_eq!(defaults, ["b10-balanced"]);
+    assert_eq!(r.models.iter().find(|m| m.id == "b10-balanced").unwrap().tier, "balanced");
+}
+#[test]
 fn nvidia_csv_fallback_best_gpu_and_driver_boundaries() {
     let gpus = parse_nvidia_smi(
         "\"NVIDIA, RTX 3060\", 8.6, 580.88, 12288\nRTX 4070, N/A, 580.88, N/A\nMystery, N/A, N/A, N/A",

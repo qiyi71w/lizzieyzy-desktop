@@ -11,7 +11,8 @@ import { messageText } from "../errorText";
 import type { SetupCard, SetupContext } from "./card";
 import { overviewCard } from "./overview";
 import { backendLabel, packagesCard, packageTitle } from "./packages";
-import { modelName, weightsCard } from "./weights";
+import { weightsCard } from "./weights";
+import { modelName } from "./weightText";
 import { accelerationCard } from "./acceleration";
 import { benchmarkOutput, onTuningChange, performanceCard } from "./performance";
 import { action, javaFormat, node, resourceText, row, size } from "./setupText";
@@ -420,7 +421,7 @@ function taskLine(): TaskLine | null {
     // A package by the hardware it is for, as its row names it; a weight by its model.
     const asset = r.packages.find((a) => a.id === task.item), model = r.models.find((m) => m.id === task.item);
     const nvidia: Record<string, string> = { cuda: "CUDA／cuDNN", tensorrt: "TensorRT" };
-    const object = task.kind === "download" ? asset ? packageTitle(asset, r.packages) : model ? modelName(model) : nvidia[task.item] ?? weightShort(task.item)
+    const object = task.kind === "download" ? asset ? packageTitle(asset, r.packages) : model ? modelName(product, model) : nvidia[task.item] ?? weightShort(task.item)
       : task.kind === "repair" ? "TensorRT" : "";
     const counting = task.phase === "downloading";
     const fraction = counting && task.total ? Math.min(1, Number(task.bytes) / Number(task.total)) : null;

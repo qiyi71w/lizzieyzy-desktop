@@ -4263,7 +4263,7 @@ export type PackageOption = { assetId: string, tier: SupportTier,
  */
 eligible: boolean, recommended: boolean, reasons: Array<RecommendationReason>, missingDependencies: Array<MissingDependency>, uncheckedRequirements: Array<UncheckedRequirement>, downloadSize: number, };
 
-export type ModelCard = { id: string, tier: string, isDefault: boolean, hintKey: string, };
+export type ModelCard = { id: string, tier: string, isDefault: boolean, };
 
 export type Recommendation = { platform: string | null, packages: Array<PackageOption>, models: Array<ModelCard>, };
 
@@ -4686,7 +4686,11 @@ switch_now: boolean,
  * An added profile's name; None or blank keeps the plan's default name. An update keeps
  * the profile's own name.
  */
-name: string | null, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "CleanNvidiaCache", 
+name: string | null, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "OpenWeightSource", 
+/**
+ * The network's name as the official list gives it.
+ */
+name: string, } | { "type": "CleanNvidiaCache", 
 /**
  * False inspects; true confirms deletion.
  */

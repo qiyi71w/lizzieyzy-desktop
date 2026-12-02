@@ -151,6 +151,15 @@ pub fn is_same_weight(
             .and_then(|f| f.to_str())
             .is_some_and(|f| weight_stem(f).eq_ignore_ascii_case(name))
 }
+/// Whether `url` is the download address of the katagotraining network `name`: exactly its file
+/// (`.bin.gz`, or `.txt.gz` for the oldest networks) under the official model folder, the file
+/// name being a safe catalog file name.
+pub fn is_official_model_url(name: &str, url: &str) -> bool {
+    [".bin.gz", ".txt.gz"].iter().any(|ext| {
+        let file_name = format!("{name}{ext}");
+        matches_pattern(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.(bin|txt)\.gz$", &file_name) && url == format!("{OFFICIAL_MODEL_PREFIX}{file_name}")
+    })
+}
 /// Exact media origin/name binding and integrity metadata, as in `parseOfficialStrongest`.
 pub fn parse_official_strongest(body: &str) -> ResourceResult<RemoteWeight> {
     let json: serde_json::Value = serde_json::from_str(body)?;

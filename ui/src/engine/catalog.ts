@@ -15,7 +15,7 @@ import type { SetupCard, SetupContext } from "../setup/card";
 import { openEngineSettings, refreshEngineSettings, resourceView, setupBusy } from "../setup/dialog";
 import { backendLabel, packageTitle } from "../setup/packages";
 import { resourceText } from "../setup/setupText";
-import { modelName } from "../setup/weights";
+import { modelName } from "../setup/weightText";
 import { onTuningChange, tuningView } from "../setup/performance";
 import { configureGtp } from "./gtpConfig";
 import { scanChooserText, scanEngine } from "./scan";
@@ -390,7 +390,7 @@ export function engineListCard(): SetupCard {
       group = product("engineDownloadedWeights");
       for (const w of r?.inventory.weights ?? []) {
         const model = w.catalogModelId ? r!.models.find((m) => m.id === w.catalogModelId) : undefined;
-        known.push([w.path, model ? product("engineFileNote", weightShort(w.path), modelName(model)) : weightShort(w.path)]);
+        known.push([w.path, model ? product("engineFileNote", weightShort(w.path), modelName(product, model)) : weightShort(w.path)]);
       }
     } else {
       group = product("engineKnownConfigs");
