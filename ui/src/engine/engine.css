@@ -536,9 +536,12 @@
   flex: 1 1 calc(var(--ds-size) * 14);
   justify-content: flex-end;
 }
+/* A file name longer than the list ends in an ellipsis inside it; unclipped, WebKit's menu-list text
+   runs on past the box and the detail scrolls sideways. */
 .engine-list-choice {
   width: min(calc(var(--ds-size) * 24), 100%);
   min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 /* 已在别处修改: a warning status label under the row's name (DESIGN.md 状态标签). */
