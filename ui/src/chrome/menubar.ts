@@ -14,7 +14,7 @@ import { paintingOpen } from "../display/painting";
 import { contextMenuOpen } from "../editing/contextMenu";
 import { onAppearanceChange } from "../appearance/state";
 import { activateFirst, bindMenuRows, menuKey, OPEN_SUB, reveal, setActiveRow, subOpeners } from "./menuKeys";
-import { entries, functionPath, menuItemState, topShown, topTitle, type Row } from "./menuModel";
+import { customLayoutRow, entries, functionPath, menuItemState, topShown, topTitle, type Row } from "./menuModel";
 
 /** 更多菜单: the button at the menu bar's end that holds the menus a narrow window has no room for. */
 registerProduct({
@@ -162,7 +162,8 @@ function dropdown(items: MenuNode[]): HTMLElement {
 }
 
 /** The row of `entry` in the dropdown `list`: its check mark (an engine's state mark while not the
- *  checked one), its text, a text field or a button its item holds, and a submenu row's submenu. */
+ *  checked one), its text (a custom layout's name cut short where it is long, its shortcut whole),
+ *  a text field or a button its item holds, and a submenu row's submenu. */
 function menuRow(entry: Row, list: HTMLElement): HTMLElement {
   const row = document.createElement("div");
   row.className = "mi";
@@ -176,6 +177,13 @@ function menuRow(entry: Row, list: HTMLElement): HTMLElement {
   text.className = "label";
   text.textContent = entry.text;
   row.append(mark, text);
+  if (entry.suffix !== undefined) {
+    row.classList.add("named");
+    const suffix = document.createElement("span");
+    suffix.className = "suffix";
+    suffix.textContent = entry.suffix;
+    row.append(suffix);
+  }
   if (entry.title !== undefined) row.title = entry.title;
   if (entry.node.key === "Menu.rankMenu.lblCustomMove") row.append(rankCustomField());
   const itemField = entry.node.id ? itemFields.get(entry.node.id) : undefined;
@@ -513,6 +521,9 @@ export function locateMenuItem(id: string): boolean {
     } else if (node.t === "dynamic" && node.key === "quickLinks.programs") {
       // The 快速启动 menu itself (Menu.java:6843): its first item, 设置 when there is no program.
       row = rows[0] ?? [...list.children].find((child): child is HTMLElement => (child as HTMLElement).dataset.key === "Menu.editProgram");
+    } else if (node.t === "dynamic" && node.key === "layouts.custom") {
+      // Alt+8's or Alt+9's layout: the first or second row of the list.
+      row = rows[customLayoutRow(id)];
     } else row = rows[0];
     if (!row) return false;
     if (depth < path.nodes.length - 1) {

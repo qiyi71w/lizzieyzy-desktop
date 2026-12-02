@@ -327,3 +327,30 @@
     width: 100%;
   }
 }
+
+/* 另存为新布局's name dialog (layoutMenu.ts): one 名称 row whose note says what the new layout takes
+   and where the workbench is afterwards, 保存 / 取消 below. As narrow as a short form dialog, growing
+   with the interface font; where the field no longer fits beside the text it goes under it at the
+   row's width. */
+.engine-dialog:has(> .layout-save-as) {
+  width: min(calc(var(--ds-size) * 36), 94vw);
+}
+.layout-save-as {
+  container: layout-save-as / inline-size;
+}
+.layout-save-as input[data-name="layout-save-as-name"] {
+  width: calc(var(--ds-size) * 14);
+  max-width: 100%;
+}
+@container layout-save-as (max-width: 30em) {
+  .layout-save-as .ds-row {
+    flex-wrap: wrap;
+  }
+  .layout-save-as .ds-row-control {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .layout-save-as input[data-name="layout-save-as-name"] {
+    width: 100%;
+  }
+}

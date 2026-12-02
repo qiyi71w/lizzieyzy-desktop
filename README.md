@@ -70,7 +70,7 @@ importing the matching LizzieYzy Next settings.
   engines, 重启当前引擎 and 关闭引擎, then 引擎规则(KataGo) (`Shift+D`), 引擎参数 (`Alt+D`) and
   Gtp控制台 (`E`), then 引擎设置 (`Alt+X`, Java's 引擎), 引擎一键设置 and 远程算力, and last the
   跑谱贡献 submenu, shown while 设置 > 显示跑谱贡献菜单 is ticked. 窗口, after 显示, holds 面板,
-  工具栏, 布局模式, 浮动棋盘模式, 自定义布局 1 / 2, 放大小棋盘, 放大胜率图,
+  工具栏, 布局, 浮动棋盘模式, 放大小棋盘, 放大胜率图,
   显示评论/问题手面板顶部控制条, 主棋盘/界面位置, 黑白胜率大字, 总在最前 and 重置界面位置; 显示
   keeps what the board and the graphs show, with 棋盘下方显示黑白名字 and 记录选点信息到评论中.
   显示清空棋盘提示对话框 and 显示覆盖文件提示对话框 are in 设置, 起始局面设置 is in 编辑, and
@@ -87,8 +87,8 @@ importing the matching LizzieYzy Next settings.
   the program: the system's, or the one chosen for the program in System Settings.
   The window bar keeps the mark and the title. A system menu has no red items, tooltips or
   controls inside an item: 落子评价标记's 显示最后多手 asks for its count in a dialog, as on
-  Windows; 自定义布局 1 and 2's 设置 and 人机对局(分析模式)'s `?` are items of their own after
-  their item; an engine's state (● ready, ◐ loading, ○ otherwise) follows its name. Item names
+  Windows; 人机对局(分析模式)'s `?` is an item of its own after its item; an engine's state
+  (● ready, ◐ loading, ○ otherwise) follows its name. Item names
   keep Java's key hints, such as 保存(Ctrl+S), but the system menu registers no shortcut for
   Java's items: the keys work as everywhere else. Java's items, 关于 and 退出 first close a menu
   or toolbar popup open in the window, and do nothing while a dialog is open; the text editing
@@ -1234,7 +1234,7 @@ importing the matching LizzieYzy Next settings.
   layout's definition: its format (版式), which panels show and how (放大小棋盘, 放大胜率图, 浮动小棋盘),
   the panel arrangement and the panel sizes with the board position. There are seven built-in
   layouts, one per format: 默认 (`Alt+1`), 经典 (`Alt+2`), 精简 (`Alt+3`), 思考 (`Alt+4`), 四方图
-  (`Alt+5`), 双引擎 (`Alt+6`) and 浮动双棋盘 (`Alt+7`), applied from those keys and 窗口 > 布局模式;
+  (`Alt+5`), 双引擎 (`Alt+6`) and 浮动双棋盘 (`Alt+7`), applied from those keys and 窗口 > 布局;
   and the user's custom layouts, whose first two are `Alt+8` / `Alt+9` (nothing happens when there
   is no such layout).
   - Every change made on the workbench goes into the current layout's definition, and only there:
@@ -1291,12 +1291,26 @@ importing the matching LizzieYzy Next settings.
   closes the floating main board (earlier versions of this client stayed in the current mode);
   额外浮动棋盘 applies 默认, opens the floating sub board and opens 浮动主棋盘(保留原棋盘). What they
   change goes into the layout they apply.
-  自定义布局 1 / 2 (`Alt+8` / `Alt+9`) apply the first and second custom layouts. A custom layout
+  窗口 > 布局 lists the seven built-in layouts with Java's item texts (默认模式(Alt+1) to
+  浮动双棋盘(Alt+7)), then the custom layouts in their order, the first two marked `(Alt+8)` /
+  `(Alt+9)` (a long name is cut short with an ellipsis, its tooltip has it whole), with a check
+  mark at the current layout; the list follows every change of the layouts, in the macOS system
+  menu bar too. After them come:
+  - 恢复<layout>的初始设置 (for example 恢复默认模式的初始设置): puts the current built-in layout
+    back to its initial definition, saved at once, and a notice says so. It is available only
+    while the current layout is a built-in one that was changed; otherwise its tooltip says why.
+  - 另存为新布局…: asks for a name (filled with "<current layout> 副本"; an empty name cannot be
+    saved), saves the current layout's definition as a new custom layout at the end of the list,
+    with 应用时恢复窗口位置 off and no recorded windows, and applies it; a notice names it.
+  - 编辑面板布局…, the same item as 面板 > 编辑面板布局… (see
+    [Editing the panel layout](#editing-the-panel-layout)).
+  - 布局设置…: opens [布局设置](#layout-settings) with the current layout selected.
+  `Alt+8` / `Alt+9` apply the first and second custom layouts of the list (they follow its order;
+  nothing happens when there is no such layout). A custom layout
   can record the main window's and the floating boards' bounds; with 应用时恢复窗口位置 on it puts
   the windows back there when applied, and moving a window does not change the record (see
-  [Layout settings](#layout-settings)). The 设置 button beside 自定义布局 N opens 布局设置 with the
-  N-th custom layout selected (the current layout when there is none), and 面板 > 可视化面板设置
-  opens it with the current layout selected. Java configuration import: Java's mode and classic
+  [Layout settings](#layout-settings)). 面板 > 可视化面板设置 also opens 布局设置 with the current
+  layout selected. Java configuration import: Java's mode and classic
   flag choose the current built-in layout, Java's panel flags and panel sizes go into it (panel
   sizes clear its arrangement, as Java has none), and Java's two saved layouts become the first two
   custom layouts, named 自定义布局 1 / 2 and restoring their windows (existing ones are overwritten
@@ -1345,7 +1359,7 @@ importing the matching LizzieYzy Next settings.
   (主题外观) shows in it at once, without waiting for the next analysis update. Its style, 窗口置顶
   and bounds are configuration values, so 重置界面位置 leaves them; Java configuration import
   reads the same three settings from LizzieYzy Next.
-- 双引擎模式 (窗口 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
+- 双引擎模式 (窗口 > 布局, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
   position next to the foreground engine. The window keeps its size, and the two equal boards
   are the largest squares that fit side by side, centred in the workbench: the foreground
   engine's results on the left, the secondary engine's on the right, each with its 主引擎 /
@@ -2928,9 +2942,10 @@ prompt, and full input-method coverage on Windows and macOS.
 
 #### Editing the panel layout
 
-- 窗口 > 面板 > 编辑面板布局… (also found by function search; no default shortcut; on macOS in the
-  system menu bar too) starts the panel layout edit mode. A row above the workbench says what to
-  do and holds 恢复初始排列, 取消 and 完成; the workbench gives it the room, so nothing is covered.
+- 窗口 > 面板 > 编辑面板布局… and 窗口 > 布局 > 编辑面板布局… (the same item; also found by function
+  search; no default shortcut; on macOS in the system menu bar too) start the panel layout edit
+  mode. A row above the workbench says what to do and holds 恢复初始排列, 另存为新布局…, 取消 and 完成;
+  the workbench gives it the room, so nothing is covered.
   Every shown panel gets an outline and a grip with its name, and the board and the panels take no
   pointer input meanwhile (no move is played, the tree does not scroll, no list row or comment
   text is picked); keyboard shortcuts work as usual.
@@ -2957,7 +2972,9 @@ prompt, and full input-method coverage on Windows and macOS.
   the one exception and is saved at once, as above. 完成 saves the arrangement (nothing when it did
   not change; 完成 right after entering, without an arrangement, leaves the format's own layout), 取消
   drops every change to the arrangement, and 恢复初始排列 shows the format's own layout at once and,
-  with 完成, removes the arrangement.
+  with 完成, removes the arrangement. 另存为新布局… asks for a name and saves the current layout's
+  definition with the arrangement being edited (as it is, even unchanged) as a new custom layout;
+  the workbench stays in the current layout and editing goes on, the draft unchanged.
 - Without an arrangement, editing starts from the format's own placement: each panel's column,
   order and height as the format draws it at that size, a hidden panel where it would go when
   shown. In 思考 and 四方图, which show the comment only in an arrangement, editing starts from an
@@ -3062,14 +3079,16 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
   layout that was never changed behaves as in Java. 思考 and 四方图 limit the comment only in their
   initial definitions: the comment can be shown there with the candidate list. 浮动棋盘模式 >
   浮动小棋盘 now applies 默认 first, as in Java. Arrangements are an addition of this client.
+  The menu: 布局模式 is renamed 布局 and also holds 浮动双棋盘 (from 浮动棋盘模式) and the custom
+  layouts; 自定义布局 1 / 2 and their 设置 buttons are gone, and 可视化面板设置 opens 布局设置.
   Every panel change goes into the current layout, so showing a panel in 精简 keeps the workbench
   in 精简 (Java left 精简), and showing the status lines in 经典 keeps it in 经典 (Java left 经典).
 
 #### Layout settings
 
 布局设置 is where layouts are created, copied, renamed, deleted, ordered and edited in full. It
-opens from the 设置 button beside 自定义布局 N (with that custom layout selected, or the current
-layout when there is none) and from 面板 > 可视化面板设置 (with the current layout selected). It is
+opens from 窗口 > 布局 > 布局设置… and from 面板 > 可视化面板设置, both with the current layout
+selected. It is
 built like 综合设置: a modal dialog with the list on the left, the selected layout on the right
 and 恢复初始设置, 保存设置 and 取消 at the foot (保存设置 and 取消 in the platform's order).
 

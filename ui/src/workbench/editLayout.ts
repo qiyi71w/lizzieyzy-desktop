@@ -4,12 +4,15 @@
 // 浮动棋盘, one in 经典, 思考 and 四方图; 双引擎 has none), dragging a divider changes two heights and
 // double-clicking it shares them evenly; all of it changes only this session's draft. 完成 commits
 // the draft with one SetPanelArrangement (none when it equals the arrangement the session began
-// with), 取消 drops it, 恢复初始排列 makes it "no arrangement" (the format as it is).
+// with), 取消 drops it, 恢复初始排列 makes it "no arrangement" (the format as it is), 另存为新布局…
+// saves the current layout's definition with the draft as a new custom layout and leaves the
+// session and the current layout as they are (layoutMenu.ts asks for its name).
 // Another layout or format, an enlarged view, 经典's large sub board turned off or another
-// committed arrangement taking over, a modal dialog (the page's or a native chooser), or a window
-// too small for the draft ends the session unsaved, with a timed notice, and lets go of a held
-// drag. Geometry and fit are arrangement.ts's (arrangedLayout), at the workbench height the edit bar
-// leaves; until the first change without a committed arrangement the format itself shows. The
+// committed arrangement taking over, a modal dialog (the page's other than that name's, or a native
+// chooser), or a window too small for the draft ends the session unsaved, with a timed notice, and
+// lets go of a held drag. Geometry and fit are arrangement.ts's (arrangedLayout), at the workbench
+// height the edit bar leaves; until the first change without a committed arrangement the format
+// itself shows. The
 // session is a UI draft and never reaches the core.
 // By keyboard: the first grip takes the focus, Tab goes round the grips and the bar, Alt+arrows on a
 // grip move its panel (a live region says where to, or why not), Enter there is 完成, Esc is 取消.
@@ -21,13 +24,14 @@ import type { ArrangeablePanel, ArrangedPanel, Format, LayoutPanels, PanelArrang
 import { icon } from "../design/icons";
 import { os } from "../design/theme";
 import { dialogOpen, timedMessage } from "../dialogs";
-import { language, product, registerProduct } from "../i18n";
+import { language, product, registerProduct, t } from "../i18n";
 import { arrangedLayout, arrangedShown, dockRects, equalizeDivider, formatDocks, moveDivider, type ArrangementDivider, type ArrangementFallback, type Side } from "./arrangement";
 import { workbenchGeometry } from "./geometry";
 import { CARD_INSET, cardLayout, SUB_CLEAR, type LayoutRequest, type PanelId, type Panels, type Rect } from "./layout";
 import { commitArrangement, layoutRequest, placeHandles, type DividerOwner } from "./panels";
 import { definition, presentation } from "./presentation";
 import "./editLayout.css";
+import { saveLayoutAs } from "./layoutMenu";
 
 registerProduct({
   ZhCn: {
@@ -643,6 +647,25 @@ export function restoreInitial(): void {
   repaint();
 }
 
+/** The edit bar's 另存为新布局… is asking for a name: that dialog does not end the session. */
+let savingAs = false;
+
+/** 另存为新布局…: the current layout's definition with the draft's arrangement (the format as it is
+ *  while nothing changed without a committed one) becomes a new custom layout; the current layout
+ *  and the session stay, a draft with no change too. */
+async function saveDraftAs(): Promise<void> {
+  if (!session || savingAs) return;
+  savingAs = true;
+  try {
+    await saveLayoutAs(false, () => {
+      const v = state.view;
+      return session && v ? { ...v.settings.layouts.definition, arrangement: session.draft } : null;
+    });
+  } finally {
+    savingAs = false;
+  }
+}
+
 function exitEdit(reason: ExitReason): void {
   if (!session) return;
   returnTo = null;
@@ -850,8 +873,8 @@ function capsule(...items: HTMLElement[]): HTMLElement {
   return cap;
 }
 
-/** The row above the workbench: what to do, a tag per hidden panel, then 恢复初始排列, 取消 and
- *  完成. Built hidden on first use. */
+/** The row above the workbench: what to do, a tag per hidden panel, then 恢复初始排列,
+ *  另存为新布局…, 取消 and 完成. Built hidden on first use. */
 function editBar(): HTMLElement {
   if (bar) return bar;
   bar = document.createElement("div");
@@ -870,6 +893,7 @@ function editBar(): HTMLElement {
   actions.className = "edit-bar-actions";
   actions.append(
     capsule(pill("edit-bar-restore-initial", product("editRestoreInitial"), restoreInitial)),
+    capsule(pill("edit-bar-save-as", t("Menu.saveLayoutAs"), () => void saveDraftAs())),
     capsule(pill("edit-bar-cancel", product("cancel"), cancelEdit), pill("edit-bar-done", product("editDone"), () => void finishEdit())),
   );
   // The grips' description (worded for the format on entering), and the live region that says
@@ -1302,7 +1326,7 @@ function moveByKey(panel: ArrangeablePanel, step: Step): void {
  *  and the edit bar's controls, whose buttons keep their own Enter and Space (editBar). Whether
  *  the key was taken. */
 export function handleEditLayoutKey(e: KeyboardEvent): boolean {
-  if (!session || panelDrag || e.ctrlKey || e.metaKey) return false;
+  if (!session || savingAs || panelDrag || e.ctrlKey || e.metaKey) return false;
   if (e.key === "Escape") {
     cancelEdit();
     return true;
@@ -1343,13 +1367,14 @@ Object.assign(COMMANDS, {
 });
 
 /** Connects edit mode to the workbench: `schedule` lays it out again. A modal dialog ends the
- *  session before it shows: one of the page's (function search included), or a native chooser
- *  (client.ts onNativeDialog). The window merely losing the focus does not. */
+ *  session before it shows: one of the page's (function search included) other than the edit bar's
+ *  另存为新布局… asking for a name, or a native chooser (client.ts onNativeDialog). The window
+ *  merely losing the focus does not. */
 export function bindEditLayout(schedule: () => void): void {
   repaint = schedule;
   const host = $("dialog");
   new MutationObserver(() => {
-    if (session && dialogOpen()) exitEdit("dialog");
+    if (session && dialogOpen() && !savingAs) exitEdit("dialog");
   }).observe(host, { childList: true, attributes: true, attributeFilter: ["hidden"] });
   onNativeDialog(() => exitEdit("dialog"));
   $("main").addEventListener("dblclick", (e) => {

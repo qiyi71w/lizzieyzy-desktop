@@ -29,6 +29,14 @@
 //! 起始局面设置 is under 编辑 and 编辑棋局信息 / 设置棋盘大小 under 棋局; Java's 引擎(Alt+X) is titled
 //! by this product's `Menu.engineSettings`. Those three keys are in every bundle with the text of
 //! `ui/src/i18n/productStrings.json`.
+//! 窗口 > 布局 replaces Java's 布局模式 and its two 自定义布局 items: `menu.layoutModeMenu` is titled
+//! `Menu.layouts` and found by every built-in layout's menu text, `menu.custom-layout-1` / `-2`
+//! became the first and second custom layout of its list (Alt+8 / Alt+9), and its
+//! 恢复初始设置 (`menu.restoreLayout`), 另存为新布局… (`menu.saveLayoutAs`) and 布局设置…
+//! (`menu.layoutSettings`) are added; 浮动棋盘模式 is no longer found by 浮动双棋盘. Their keys are
+//! this product's and their text is only in `productStrings.json`: every bundle takes the keys it
+//! lacks from the table of its language there (the root and English bundles English, zh_HK
+//! traditional Chinese).
 //! Resource keys are returned unchanged; presentation and activation belong to the caller.
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -101,11 +109,36 @@ struct Catalog {
 /// search) and 界面外观, which only switches the Swing Look&Feel.
 const WITHDRAWN: [&str; 3] = ["share.private-history", "share.public-history", "menu.frameLooks"];
 
+/// This product's resource keys in each interface language (`ui/src/i18n/productStrings.json`).
+#[derive(Deserialize)]
+struct ProductStrings {
+    strings: HashMap<String, HashMap<String, String>>,
+}
+
+/// The table of `productStrings.json` a bundle locale reads.
+fn product_language(locale: &str) -> &'static str {
+    match locale {
+        "zh_CN" => "ZhCn",
+        "zh_TW" | "zh_HK" => "ZhTw",
+        "ja_JP" => "JaJp",
+        "ko" => "KoKr",
+        "th_TH" => "ThTh",
+        _ => "EnUs",
+    }
+}
+
 struct Production { categories: Vec<String>, index: FunctionIndex }
 static PRODUCTION: LazyLock<Production> = LazyLock::new(|| {
     let mut catalog: Catalog = serde_json::from_str(include_str!("catalog.json"))
         .expect("committed Java function catalog");
     catalog.entries.retain(|e| !WITHDRAWN.contains(&e.id.as_str()));
+    let product: ProductStrings = serde_json::from_str(include_str!("../../../../ui/src/i18n/productStrings.json"))
+        .expect("committed product strings");
+    for bundle in &mut catalog.bundles {
+        for (key, text) in &product.strings[product_language(&bundle.locale)] {
+            bundle.strings.entry(key.clone()).or_insert_with(|| text.clone());
+        }
+    }
     Production { categories: catalog.categories, index: FunctionIndex::new(catalog.entries, catalog.bundles) }
 });
 static CATEGORIES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {

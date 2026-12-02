@@ -8,7 +8,7 @@ import { apply, copyRecord, exportRecord, navigate, pasteRecord, run, saveRecord
 import { COMMANDS } from "./commands";
 import { buildBottomBar, layoutBottomBar } from "./chrome/bottombar";
 import { buildMenubar, menuOpen } from "./chrome/menubar";
-import { secondaryMenuTitle } from "./chrome/menuModel";
+import { bindCustomLayouts, secondaryMenuTitle } from "./chrome/menuModel";
 import { installNativeMenu, menuModelReport, nativeMenuReport, refreshNativeMenu } from "./chrome/nativeMenu";
 import { os } from "./design/theme";
 import { mountWindowBar, setWindowTitle, titleReport } from "./chrome/windowBar";
@@ -23,10 +23,11 @@ import { boardGeom, CARD_INSET, cardLayout, mainMarginRatio, selectRange, SUB_MA
 import { type ArrangementFallback } from "./workbench/arrangement";
 import { workbenchGeometry } from "./workbench/geometry";
 import { bindEditLayout, dividerOwner, editArrangement, editing as layoutEditing, editReport, editUnavailable, handleEditLayoutKey, javaLayoutDividers, javaPreview, placeEdit } from "./workbench/editLayout";
-import { handleLayoutKey } from "./workbench/extraMode";
+import { applyLayout, handleLayoutKey } from "./workbench/extraMode";
 import { bindPanels, controlsShowing, dividerDraft, dragHeld, handlePanelKey, layoutRequest, placeHandles } from "./workbench/panels";
 import { definition, onPresentationChange, presentation } from "./workbench/presentation";
 import { layoutSettingsReport } from "./workbench/layoutSettings";
+import { saveAsReport } from "./workbench/layoutMenu";
 import { independentReport, relayIndependent, startIndependent } from "./workbench/independent";
 import type { IndependentInput } from "./workbench/independentModel";
 import "./workbench/displayPage";
@@ -632,6 +633,8 @@ document.addEventListener("keydown", (e) => {
 // (their own editing and the input method keep the key), menus, the context menu and progress windows.
 // 自由涂鸦's layer holds the keys like Java's dialog, so the shortcut alone waits for it to close.
 bindFunctionSearch((target) => textTarget(target) || dialogOpen() || flashWindowOpen() || menuOpen() || contextMenuOpen(), paintingOpen);
+// 窗口 > 布局's custom layouts apply as the layout keys do.
+bindCustomLayouts((id) => void applyLayout({ Custom: id }));
 
 // ------------------------------------------------------------------ pointer
 
@@ -1972,6 +1975,8 @@ function uiReport() {
         ...state.view.settings.layouts.custom.map((c) => ({ id: { Custom: c.id }, name: c.name, modified: false })),
       ],
       dialog: layoutSettingsReport(),
+      /** 另存为新布局's name dialog: whether it asks, the name, whether 保存 takes a press. */
+      saveAs: saveAsReport(),
     },
     /** 界面 > 面板 / 工具栏 (T18): the panels shown, their rectangles, the separator zones (panel
      *  coordinates), the X overlay and the toolbars' heights; the workbench's client box. */

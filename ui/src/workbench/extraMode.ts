@@ -1,11 +1,13 @@
-// 显示 > 布局模式 (Menu.java:1839-1910), 浮动棋盘模式 (1912-1972), 面板 > 浮动主棋盘 / 浮动小棋盘
-// (1367-1401), 自定义布局 (1974-2128) and their Alt shortcuts (Input.java:717-731, 784-829) over the
-// layouts (ADR 0002): the core applies a layout and writes every panel change into the current one
-// (ApplyLayout, ChooseFloatBoardMode, ToggleIndependentBoard, SetPanelSettings for the window-wide
-// flags); this module sizes the window for the built-in 精简 and 浮动棋盘, the other formats
-// filling any window (LizzieFrame.java:3284-3535 set a width for every entry), and asks for 双引擎
-// after opening a record with secondary analysis (SGFParser.java:127-140). 自定义布局 n is the n-th
-// custom layout of the list; its 设置 and 可视化面板设置 open 布局设置 (layoutSettings.ts).
+// 窗口 > 布局's built-in layouts (Java's 布局模式, Menu.java:1839-1910, with 浮动双棋盘 from
+// 浮动棋盘模式), 浮动棋盘模式's other three items (1912-1972), 面板 > 浮动主棋盘 / 浮动小棋盘
+// (1367-1401) and the Alt shortcuts (Input.java:717-731, 784-829) over the layouts (ADR 0002): the
+// core applies a layout and writes every panel change into the current one (ApplyLayout,
+// ChooseFloatBoardMode, ToggleIndependentBoard, SetPanelSettings for the window-wide flags); this
+// module sizes the window for the built-in 精简 and 浮动棋盘, the other formats filling any window
+// (LizzieFrame.java:3284-3535 set a width for every entry), and asks for 双引擎 after opening a
+// record with secondary analysis (SGFParser.java:127-140). Alt+8 / Alt+9 apply the first and second
+// custom layout of the list (Java's 自定义布局 1 / 2); 可视化面板设置 opens 布局设置
+// (layoutSettings.ts) on the current layout.
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
@@ -72,20 +74,22 @@ export async function fitLayoutWindow(id: LayoutId): Promise<void> {
   if ("BuiltIn" in id && (id.BuiltIn === "Min" || id.BuiltIn === "FloatBoard")) await fitWindow(id.BuiltIn);
 }
 
-const builtIn = (format: Format) => applyLayout({ BuiltIn: format });
-
-/** switchToCustomMode (LizzieFrame.java:21068-21072): the n-th custom layout of the list; none
- *  does nothing. */
-function applyCustomLayout(slot: 1 | 2): void {
-  const layout = state.view?.settings.layouts.custom[slot - 1];
-  if (layout) void applyLayout({ Custom: layout.id });
+/** A built-in layout's radio item: applies it, checked while it is current. */
+function builtIn(format: Format): CommandEntry {
+  return {
+    run: () => void applyLayout({ BuiltIn: format }),
+    checked: () => {
+      const current = state.view?.settings.layouts.current;
+      return !!current && "BuiltIn" in current && current.BuiltIn === format;
+    },
+  };
 }
 
-/** 自定义布局 n's 设置: 布局设置 with the n-th custom layout selected, or the current layout when
- *  there is none. */
-function customLayoutSettings(slot: 1 | 2): void {
-  const layout = state.view?.settings.layouts.custom[slot - 1];
-  openLayoutSettings(layout ? { Custom: layout.id } : undefined);
+/** switchToCustomMode (LizzieFrame.java:21068-21072): Alt+8 / Alt+9 apply the n-th custom layout
+ *  of the list as it is ordered now; without one they do nothing. */
+function applyCustomLayout(n: 1 | 2): void {
+  const layout = state.view?.settings.layouts.custom[n - 1];
+  if (layout) void applyLayout({ Custom: layout.id });
 }
 
 function panels(): PanelSettings | undefined {
@@ -124,13 +128,13 @@ function toggleFloatMainWindow(): void {
 const format = () => state.view && definition(state.view).format;
 
 Object.assign(COMMANDS, {
-  "Menu.defaultView": { run: () => void builtIn("Default") },
-  "Menu.classicView": { run: () => void builtIn("Classic") },
-  "Menu.minView": { run: () => void builtIn("Min") },
-  "Menu.extraMode3": { run: () => void builtIn("Thinking"), checked: () => format() === "Thinking" },
-  "Menu.extraMode1": { run: () => void builtIn("FourSub"), checked: () => format() === "FourSub" },
-  "Menu.extraMode2": { run: () => void builtIn("DoubleEngine"), checked: () => format() === "DoubleEngine" },
-  "Menu.indepBothBoard": { run: () => void builtIn("FloatBoard") },
+  "Menu.defaultView": builtIn("Default"),
+  "Menu.classicView": builtIn("Classic"),
+  "Menu.minView": builtIn("Min"),
+  "Menu.extraMode3": builtIn("Thinking"),
+  "Menu.extraMode1": builtIn("FourSub"),
+  "Menu.extraMode2": builtIn("DoubleEngine"),
+  "Menu.indepBothBoard": builtIn("FloatBoard"),
   "Menu.indepMainBoard": { run: () => void chooseFloatBoardMode("MainBoard") },
   "Menu.indepSubBoard": { run: () => void chooseFloatBoardMode("SubBoard") },
   "Menu.indepExtraBoard": { run: () => void chooseFloatBoardMode("ExtraBoard") },
@@ -141,16 +145,13 @@ Object.assign(COMMANDS, {
     checked: () => !!panels()?.showingIndependentMain && format() !== "FloatBoard",
   },
   "menu.independentSubBoard": { run: () => void run({ type: "ToggleIndependentBoard", board: "Sub" }), checked: () => !!state.view && definition(state.view).panels.float_sub_board },
-  // As an item of its own (the macOS menu bar), 设置 is named by the slot it sets.
-  "menu.custom-layout-1": { run: () => applyCustomLayout(1), button: { label: () => t("Menu.customLayoutSet"), run: () => customLayoutSettings(1), item: () => `${t("SetCustomMode.title")} 1` } },
-  "menu.custom-layout-2": { run: () => applyCustomLayout(2), button: { label: () => t("Menu.customLayoutSet"), run: () => customLayoutSettings(2), item: () => `${t("SetCustomMode.title")} 2` } },
   "menu.visualizedPanelSettings": { run: () => openLayoutSettings() },
 } satisfies Record<string, CommandEntry>);
 
 /** Alt+1..9, Alt+Q and Alt+A (Input.java:717-731, 784-829): Alt+1..7 apply the built-in layouts,
- *  Alt+8 / Alt+9 the first two custom layouts of the list (nothing when there is none). Ctrl+9
- *  switches engines and Ctrl+Q / Ctrl+A belong to other features; Alt+A does nothing while syncing
- *  a board (not in this product). */
+ *  Alt+8 / Alt+9 the first two custom layouts of the list (nothing without them). Ctrl+9 switches
+ *  engines and Ctrl+Q / Ctrl+A belong to other features; Alt+A does nothing while syncing a board
+ *  (not in this product). */
 export function handleLayoutKey(e: KeyboardEvent): boolean {
   if (!e.altKey || e.metaKey) return false;
   const ctrl = e.ctrlKey;
@@ -162,9 +163,9 @@ export function handleLayoutKey(e: KeyboardEvent): boolean {
     Digit5: "Menu.extraMode1",
     Digit6: "Menu.extraMode2",
     Digit7: "Menu.indepBothBoard",
-    Digit8: "menu.custom-layout-1",
   };
-  if (e.code === "Digit9" && !ctrl) applyCustomLayout(2);
+  if (e.code === "Digit8") applyCustomLayout(1);
+  else if (e.code === "Digit9" && !ctrl) applyCustomLayout(2);
   else if (e.code === "KeyQ" && !ctrl) toggleFloatMainWindow();
   else if (e.code === "KeyA" && !ctrl) void run({ type: "ToggleIndependentBoard", board: "Sub" });
   else if (ids[e.code]) COMMANDS[ids[e.code]].run();
@@ -177,6 +178,6 @@ registerViewHandler((view) => {
   const outcome = view.open_outcome;
   if (outcome?.type !== "Adopted" || !outcome.double_engine_hint) return;
   void confirm(t("SGFParse.doubleEngineHintTitle"), t("SGFParse.doubleEngineHint")).then((ok) => {
-    if (ok) void builtIn("DoubleEngine");
+    if (ok) void applyLayout({ BuiltIn: "DoubleEngine" });
   });
 });

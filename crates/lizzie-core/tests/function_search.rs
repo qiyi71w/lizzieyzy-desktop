@@ -39,9 +39,10 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
     // the newer Java's three 自定义内容 items, the later upstream's 棋盘坐标 row, the newer Java
-    // commit's OGS棋谱, this product's eight settings found inside their dialogs and windows, and
-    // the 引擎设置 window's 引擎包 and 性能优化 pages.
-    assert_eq!(browse.len(), 367);
+    // commit's OGS棋谱, this product's eight settings found inside their dialogs and windows, the
+    // 引擎设置 window's 引擎包 and 性能优化 pages, and 窗口 > 布局's 恢复初始设置, 另存为新布局… and
+    // 布局设置….
+    assert_eq!(browse.len(), 370);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -226,6 +227,53 @@ fn later_top_toolbar_items_lead_to_custom_items() {
         ("工具列激進度", Language::ZhTw, "menu.showPDAInMenu"),
     ] {
         assert!(function_search::search(query, language).iter().any(|m| m.id == id), "{query} must find {id}");
+    }
+}
+
+/// 窗口 > 布局 (Java's 布局模式 renamed, with the custom layouts in it): the menu is found by every
+/// built-in layout's menu text, 浮动双棋盘 leads there and no longer to 浮动棋盘模式; the first and
+/// second custom layout carry Alt+8 / Alt+9; 恢复初始设置, 另存为新布局… and 布局设置… are found by
+/// their titles in every language, all under 窗口 > 布局.
+#[test]
+fn layout_menu_items_are_found_under_layouts() {
+    use FunctionTarget::*;
+    let browse = function_search::search("", Language::EnUs);
+    let layouts = ["Menu.window", "Menu.layouts"];
+    for (id, target, shortcut, title) in [
+        ("menu.layoutModeMenu", Setting, "", "Menu.layouts"),
+        ("menu.custom-layout-1", Setting, "Alt+8", "FunctionSearch.title.customLayoutFirst"),
+        ("menu.custom-layout-2", Setting, "Alt+9", "FunctionSearch.title.customLayoutSecond"),
+        ("menu.restoreLayout", Navigation, "", "Menu.restoreLayout"),
+        ("menu.saveLayoutAs", Window, "", "Menu.saveLayoutAs"),
+        ("menu.layoutSettings", Window, "", "Menu.layoutSettings"),
+    ] {
+        let found = browse.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id}"));
+        let mut path = layouts.to_vec();
+        if title != "Menu.layouts" { path.push(title); }
+        assert_eq!((found.target, found.shortcut.as_str(), found.title.as_str(), found.path.iter().map(String::as_str).collect::<Vec<_>>()),
+            (target, shortcut, title, path), "{id}");
+    }
+    let strings = java_strings();
+    for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
+        (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
+        for key in ["Menu.defaultView", "Menu.classicView", "Menu.minView", "Menu.extraMode3", "Menu.extraMode1",
+            "Menu.extraMode2", "Menu.indepBothBoard"] {
+            let name = strings[table][key].as_str().unwrap_or_else(|| panic!("{table} {key}"));
+            let found = function_search::search(name, language);
+            assert!(found.iter().any(|m| m.id == "menu.layoutModeMenu"), "{table}: {name} must find 布局");
+            if key == "Menu.indepBothBoard" {
+                assert!(found.iter().all(|m| m.id != "menu.independentBoardMode"), "{table}: {name} must not find 浮动棋盘模式");
+            }
+        }
+    }
+    for (query, language, id) in [
+        ("布局设置", Language::ZhCn, "menu.layoutSettings"), ("另存为新布局", Language::ZhCn, "menu.saveLayoutAs"),
+        ("恢复初始设置", Language::ZhCn, "menu.restoreLayout"), ("自定义布局 1", Language::ZhCn, "menu.custom-layout-1"),
+        ("Layout settings", Language::EnUs, "menu.layoutSettings"), ("Save as new layout", Language::EnUs, "menu.saveLayoutAs"),
+        ("佈局設定", Language::ZhTw, "menu.layoutSettings"), ("新しいレイアウトとして保存", Language::JaJp, "menu.saveLayoutAs"),
+        ("布局模式", Language::ZhCn, "menu.layoutModeMenu"),
+    ] {
+        assert_eq!(function_search::search(query, language).first().map(|m| m.id.as_str()), Some(id), "{query}");
     }
 }
 
