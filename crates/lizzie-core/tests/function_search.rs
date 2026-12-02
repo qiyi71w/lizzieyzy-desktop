@@ -65,7 +65,7 @@ fn representative_functions_lead_to_their_java_destinations() {
     }
     let cases: [(&str, FunctionTarget, Option<SettingsSection>, Vec<&str>); 8] = [
         ("weights.download", Window, None,
-            vec!["FunctionSearch.path.engineMenu", "Menu.autoSetup", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
+            vec!["FunctionSearch.path.engineMenu", "Menu.engineSettings", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
         ("game.komi", Setting, None, vec!["Menu.game", "Menu.setInfo", "GameInfoDialog.komi"]),
         ("sync.board", Window, None, vec!["Menu.sync", "Menu.readBoard"]),
         ("menu.webBoardToggle", Action, None, vec!["Menu.sync", "Menu.webBoard", "Menu.webBoardStart"]),
@@ -109,7 +109,7 @@ fn disconnecting_zhizi_is_found_as_an_action() {
     let found = browse.iter().find(|m| m.id == id).expect(id);
     assert_eq!(
         (found.target, found.section, found.path.iter().map(String::as_str).collect::<Vec<_>>(), found.title.as_str()),
-        (FunctionTarget::Action, None, vec!["FunctionSearch.path.engineMenu", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
+        (FunctionTarget::Action, None, vec!["FunctionSearch.path.engineMenu", "Menu.engineSettings", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
     );
     for (query, language) in [
         ("断开智子引擎", Language::ZhCn), ("中斷智子引擎連線", Language::ZhTw), ("Disconnect Zhizi engines", Language::EnUs),
@@ -121,7 +121,8 @@ fn disconnecting_zhizi_is_found_as_an_action() {
 }
 
 /// Each page of the 引擎设置 window is found by the name its navigation shows, in every language,
-/// and leads there through the engine menu's 引擎一键设置.
+/// and leads there through the engine menu's 引擎设置 and that page's name (the menu has no item of
+/// its own for 总览 or 远程算力).
 #[test]
 fn engine_settings_pages_are_found_by_their_names() {
     let browse = function_search::search("", Language::EnUs);
@@ -129,10 +130,10 @@ fn engine_settings_pages_are_found_by_their_names() {
     for (id, nav) in [
         ("engine.setup", "AutoSetup.navOverview"), ("engine.packages", "AutoSetup.navPackages"),
         ("weights.download", "AutoSetup.navWeights"), ("engine.acceleration", "AutoSetup.navAcceleration"),
-        ("engine.performance", "AutoSetup.navBenchmark"),
+        ("engine.performance", "AutoSetup.navBenchmark"), ("engine.remote", "Menu.remoteCompute"),
     ] {
         let found = browse.iter().find(|m| m.id == id).expect(id);
-        assert_eq!((found.target, &found.path[..2]), (FunctionTarget::Window, &["FunctionSearch.path.engineMenu".to_string(), "Menu.autoSetup".to_string()][..]), "{id}");
+        assert_eq!((found.target, &found.path[..3]), (FunctionTarget::Window, &["FunctionSearch.path.engineMenu".to_string(), "Menu.engineSettings".to_string(), nav.to_string()][..]), "{id}");
         for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
             (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
             let name = strings[table][nav].as_str().unwrap_or_else(|| panic!("{table} {nav}"));

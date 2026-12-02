@@ -66,7 +66,7 @@ export function ruleSetOf(rules: string, komi: number): Promise<string | null> {
   return invoke<string | null>("rule_set_of", { rules, komi });
 }
 
-/** 引擎列表: the weights and config `profile` (an entry, possibly unsaved) names when it is a
+/** 引擎列表: the program, weights and config `profile` (an entry, possibly unsaved) names when it is a
  *  local KataGo engine; null otherwise. The core reads the command line; the UI keeps no parser. */
 export function engineCommandFiles(profile: EngineProfile): Promise<KataGoFiles | null> {
   return invoke<KataGoFiles | null>("engine_command_files", { profile });

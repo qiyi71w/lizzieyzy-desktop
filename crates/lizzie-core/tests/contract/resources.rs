@@ -21,7 +21,7 @@ pub fn decls(cfg: &Config) -> Vec<String> {
         ValidationStatus, EngineValidation, CudaProbeResult,
         NetworkSettings, ProxyMode,
         ResourceItem, LocalEngineChoice, ResourceEngineChoice, SetupScope, ResourcePlanView, ResourceTaskView,
-        ResourceOutcome, ResourceSetupView, SetupTargetKind, SetupTargetView, ResourceAccelerationView, ResourceRepairView,
+        ResourceOutcome, ResourceSetupView, EngineStatusView, SetupTargetKind, SetupTargetView, ResourceAccelerationView, ResourceRepairView,
         WeightPresence, OfficialWeightView,
         ResourceCommand, ResourceResult, ResourcesView]
 }

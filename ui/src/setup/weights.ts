@@ -6,7 +6,7 @@ import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
 import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, weightOnlyTarget } from "./dialog";
-import { action, actions, node, notice, resourceText, section, size } from "./setupText";
+import { action, actions, node, resourceText, section, size } from "./setupText";
 
 /** The catalog's purpose tiers, after the model family in a row's name, so two models of one
  *  family (10B balanced and 10B lightweight) read apart; the words of the recommendation cards.
@@ -99,7 +99,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     const current = node("div", "", "setup-current-weight");
     current.append(node("span", t("AutoSetup.currentWeight")), node("strong", r.currentSetup.modelName ?? t("AutoSetup.notFound")),
       tagged(node("span", r.currentSetup.weight ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.notReady")), r.currentSetup.weight ? "ready" : "missing"));
-    element.append(current, notice());
+    element.append(current);
     const target = currentTarget() ?? r.inventory.packages.filter((p) => p.usable).map(packageTarget).find((p) => p !== null) ?? weightOnlyTarget();
     const installed = target && r.inventory.packages.find((p) => p.executable === target.executable);
     const version = installed?.receipt.version ?? (target?.executable === r.currentSetup.executable ? r.currentSetup.engineVersion : r.verification?.version);

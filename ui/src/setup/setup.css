@@ -172,17 +172,35 @@
   padding-top: 0;
   border-top: 0;
 }
-/* The default-weight notice: a titled note, no box. */
-.setup-b11:not(:first-child) {
-  margin-top: 12px;
+/* 总览's status: the one line under its title (启动时使用：… or what to do without an engine). */
+.setup-content p.setup-lead {
+  margin-top: 8px;
 }
-.setup-b11 strong {
-  font-weight: 600;
+.setup-lead-label {
+  color: var(--ds-text-2);
 }
-.setup-b11 p {
-  margin-top: 2px;
-  color: var(--ds-text-3);
-  font-size: var(--ds-size-s);
+.setup-lead > .setup-tag {
+  vertical-align: 1px;
+}
+/* 技术详情: a disclosure button, its chevron turned up while the section is open. */
+.setup-disclose {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.setup-disclose > .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--ds-text-2);
+}
+.setup-disclose:disabled > .icon {
+  color: var(--ds-text-off);
+}
+.setup-disclose[aria-expanded="true"] > .icon {
+  transform: rotate(180deg);
+}
+.setup-technical .setup-actions {
+  margin-top: 10px;
 }
 
 /* A label and its value. */
