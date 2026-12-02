@@ -512,11 +512,12 @@ importing the matching LizzieYzy Next settings.
   (默认引擎, 上次的引擎, 不加载, 手动); below it the engines are listed on the left under 新增 ▾, 复制
   and 删除, and the selected engine's fields are on the right, each side scrolling on its own (a
   window 600 px wide or narrower stacks them, the list about four entries high). 新增 ▾ opens a
-  menu: 从已下载资源新建 (the default item) adds a KataGo entry built from an installed engine
-  package, a downloaded weight and the shared GTP config, with the command 确认引擎配置 writes for
-  them and the name `KataGo (<model>)`; 空白引擎 adds an empty entry. The new entry goes right below
-  the selected one and is not saved until 保存修改. 从已下载资源新建 is unavailable while a package,
-  a weight or the config is missing; its tooltip names what is missing and the page to get it.
+  menu: 从已下载资源新建 (the default item) adds, right below the selected entry, a KataGo entry
+  built from an installed engine package, a downloaded weight and the shared GTP config, with the
+  command 确认引擎配置 writes for them and the name `KataGo (<model>)`; it is not saved until
+  保存修改. 空白引擎 adds an empty entry at the top of the list and saves it at once.
+  从已下载资源新建 is unavailable while a package, a weight or the config is missing; its tooltip
+  names what is missing and the page to get it.
   Each entry shows its name (cut short with the whole name in the tooltip) with the tags 默认,
   预加载 and 远程, and a
   summary: for a KataGo engine on this computer the engine package that holds its program (or the
@@ -2725,8 +2726,9 @@ importing the matching LizzieYzy Next settings.
   update keeps the profile's name and other fields and changes its command only: 使用此权重
   replaces the `-model` value; 使用此配置… regenerates a managed profile's command and, in a
   profile you wrote, replaces the program, `-model` and `-config` values, leaving every other
-  argument as written (same quoting rules as 更换…). 使用此权重 is available for any weight on this
-  computer whatever the engine in use is: the profile chosen in the dialog decides, by its own
+  argument as written (the same quoting rules as the engine list's 程序, 权重 and 配置 lists).
+  使用此权重 is available for any weight on this computer whatever the engine in use is: the
+  profile chosen in the dialog decides, by its own
   KataGo version. When the engine in use is a local KataGo whose command names `-model` but no
   `-config` (so it is in that list), and no installed package or chosen KataGo can run a setup,
   使用此权重 still opens the dialog with that profile selected and no 新增托管引擎配置 (a new
