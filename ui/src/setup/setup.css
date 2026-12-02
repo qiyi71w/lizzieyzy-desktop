@@ -429,6 +429,11 @@
   width: 26px;
   padding: 0;
 }
+/* An icon button that is a task's 停止 meanwhile (刷新 on 自定义权重) shows its label in full. */
+.setup-icon-button[data-task-stop] {
+  width: auto;
+  padding: 0 12px;
+}
 /* The weight catalog: header on --ds-sunken, a line between rows, the selected row in accent. */
 .setup-weight-table-wrap {
   max-height: 240px;

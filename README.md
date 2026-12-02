@@ -2669,15 +2669,18 @@ importing the matching LizzieYzy Next settings.
   使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
   OpenVINO row chooses between running on the Intel GPU or NPU. A task (download, check, import,
   repair, cleanup) stops where it started: the button that started it becomes 停止下载, 停止检查,
-  停止导入, 停止修复 or 停止清理 while it runs (unavailable, with 正在停止… in its tooltip, while it
-  stops) and turns back when it ends. A task started outside this window (the first-use guide,
-  AI 陪练, the detection when the window opens) stops at the resource it works on: the weight's
-  card, table row or 快速曲线 / HumanSL block, the package's row, the heading of 这台电脑 on 总览,
-  or 选择已有 KataGo. Meanwhile the other buttons that would start a task or change a resource are
+  停止导入, 停止修复 or 停止清理 while it runs, its accessible name too (unavailable, with 正在停止…
+  in its tooltip and accessible description, while it stops) and turns back when it ends. A
+  reinstall started in a package's 详情 keeps that 详情 open until it ends. A task started outside
+  this window (the first-use guide, AI 陪练, the detection when the window opens) stops at the
+  resource it works on: the weight's card, table row or 快速曲线 / HumanSL block, the package's row
+  (also for the guide's check of an installed package), the heading of 这台电脑 on 总览, or 选择已有
+  KataGo. Meanwhile the other buttons that would start a task or change a resource are
   unavailable (their tooltip says why), read-only ones still work, and the window's navigation is
   held. The window's footer shows the task's name, its object, done / total and percentage over a
   thin bar, without a stop button; on another page it is a button back to the task's page, the
-  one way past the held navigation. The performance page's benchmark stops with its own 停止优化.
+  one way past the held navigation, and back on 权重管理 it shows the tab (and the official row)
+  the task belongs to. The performance page's benchmark stops with its own 停止优化.
   The model choices (balanced, strongest (default),
   lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
   click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
@@ -2752,7 +2755,8 @@ importing the matching LizzieYzy Next settings.
   (architecture, family and purpose tier, such as Transformer 11B 棋力优先), and the card of the
   catalog's default model ends in 「（推荐）」, so the cards follow an update of the recommended
   weight. The page head shows the running engine's weight (当前使用 … 使用中, 运行中的引擎：<name>),
-  else the default engine's (默认引擎「<name>」使用的权重 …, 引擎未启动). The table's 架构 column
+  else the default engine's (默认引擎「<name>」使用的权重 …, 引擎未启动), and without any engine
+  总览's 还没有引擎 with where to get one. The table's 架构 column
   reads TF or CNN; a selected network's details give 架构, Elo, size, date and markers, and
   「来源：katagotraining.org」, a link that opens the network's file address (its tooltip) only
   for a network of the loaded list at its own official address. A Transformer weight with an

@@ -270,6 +270,9 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
   /** Rows whose 详情 is open, and OpenVINO's chosen device; both outlive a redraw. */
   const open = new Set<string>(), runsOn = new Map<string, ExperimentalBackend>();
   let drawn = "", disposed = false, progressTag: HTMLElement | null = null;
+  /** A reinstall started in a row's 详情: while it runs that 详情 stays open, so its 停止 stays in
+   *  view whatever redraws the page. */
+  let detailsTask: { task: number; row: string; seen?: boolean } | null = null;
   // 使用此配置… on an engine not checked since it was installed: the check runs first (a task
   // reported in the view), and the setup is planned once it passes.
   let pending: { task: ResourceOutcome["task"]; next: () => Promise<unknown> } | null = null;
@@ -289,15 +292,20 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
     if (result?.type === "Started") { pending = { task: result.task, next: () => planSetup(target, "Engine") }; complete(); }
     else if (result?.type === "Verified" && (result.validation.status === "ACTIVE" || result.validation.status === "VALID")) await planSetup(target, "Engine");
   };
-  const reinstall = async (asset: Asset, title: string, backend: ExperimentalBackend | null) => {
+  const reinstall = async (asset: Asset, title: string, backend: ExperimentalBackend | null, row?: string) => {
     if (setupBusy()) return;
     if (await ask(product("pkgReinstall"), node("p", product("pkgReinstallConfirm", title, size(asset.sizeBytes))), product("pkgReinstall"), product("cancel"), true)) {
-      await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } }, `setup.package.${asset.id}.reinstall`);
+      const started = await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } }, `setup.package.${asset.id}.reinstall`);
+      // Its view may come after this answer: the page holds 详情 once it shows the task running.
+      if (row && !disposed && started?.type === "Started") { detailsTask = { task: started.task, row }; drawn = ""; render(resourceView()!); }
     }
   };
   const render = (r: ResourcesView) => {
     const focused = document.activeElement instanceof HTMLElement && element.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
     element.replaceChildren(); progressTag = null;
+    // Held while that task runs; let go once another task (or none, after it ran) is shown.
+    if (detailsTask && r.task?.id === detailsTask.task) detailsTask.seen = true;
+    else if (detailsTask && (r.task || detailsTask.seen)) detailsTask = null;
     const healthy = setupHealthy();
     const page = section(t("AutoSetup.navPackages"), product("pkgLead"), recheckButton("setup.packages.refresh"));
     const offline = node("article", "", "setup-package");
@@ -334,11 +342,13 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         if (downloading) controls.push(progressTag = tagged(node("span", downloadingText(downloading)), "neutral"));
         else if (installed) controls.push(tagged(node("span", product(inUse ? "pkgInUse" : "setupInstalled")), "ready"));
         const rowKey = `${asset.id}:${backend ?? ""}`, details = node("div", "", "setup-package-details");
+        const holding = detailsTask?.row === rowKey && r.task?.id === detailsTask.task;
+        if (holding) open.add(rowKey);
         details.id = `setup-package-${asset.id}-details`; details.hidden = !open.has(rowKey);
         const more = action(`setup.package.${asset.id}.details`, product("pkgDetails"), () => {
           details.hidden = !details.hidden; if (details.hidden) open.delete(rowKey); else open.add(rowKey);
           more.setAttribute("aria-expanded", String(!details.hidden));
-        });
+        }, !holding);
         more.setAttribute("aria-expanded", String(!details.hidden)); more.setAttribute("aria-controls", details.id);
         controls.push(more);
         const target = installed && packageTarget(installed);
@@ -347,7 +357,10 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         const step = inUse ? action(`setup.package.${asset.id}.reinstall`, product("pkgReinstall"), () => reinstall(asset, name, backend))
           : installed ? next = action(`setup.package.${asset.id}.use`, product("setupUse"), () => use(installed), !!target)
           : next = action(`setup.package.${asset.id}.download`, t("AutoSetup.downloadShort"), () => downloadPackage(asset, backend, `setup.package.${asset.id}.download`));
-        controls.push(taskPlace(starts(step), "download", asset.id));
+        // The row's place for a download of its package, and for a check of the installed one
+        // started elsewhere (初始化设置's).
+        taskPlace(starts(step), "download", asset.id); if (installed) taskPlace(step, "verify", asset.id);
+        controls.push(step);
         // Without a working setup, the recommended package's next step leads the page.
         if (!healthy && !lead && option?.recommended && next && !next.disabled) lead = next;
         const sub = [asset.id, `KataGo ${asset.version}`, size(asset.sizeBytes), previous ? product("pkgPrevious") : ""].filter(Boolean).join(" · ");
@@ -372,7 +385,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         if (installed) {
           row(details, product("pkgLocation"), installed.directory);
           if (checked) row(details, t("AutoSetup.engineValidation"), validationText(checked.status));
-          if (!inUse) { const actionsRow = node("div", "", "setup-actions"); actionsRow.append(starts(action(`setup.package.${asset.id}.reinstall`, product("pkgReinstall"), () => reinstall(asset, name, backend)))); details.append(actionsRow); }
+          if (!inUse) { const actionsRow = node("div", "", "setup-actions"); actionsRow.append(starts(action(`setup.package.${asset.id}.reinstall`, product("pkgReinstall"), () => reinstall(asset, name, backend, rowKey)))); details.append(actionsRow); }
         }
         item.append(details);
         list.append(item);
