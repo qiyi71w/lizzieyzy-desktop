@@ -68,8 +68,10 @@ importing the matching LizzieYzy Next settings.
 - The menu bar groups Java's items by purpose, a change from Java's order; every item keeps its
   name, check mark, dialog and key. The engine menu (titled with the foreground engine) lists the
   engines, 重启当前引擎 and 关闭引擎, then 引擎规则(KataGo) (`Shift+D`), 引擎参数 (`Alt+D`) and
-  Gtp控制台 (`E`), then 引擎设置 (`Alt+X`, Java's 引擎), 引擎一键设置 and 远程算力, and last the
-  跑谱贡献 submenu, shown while 设置 > 显示跑谱贡献菜单 is ticked. 窗口, after 显示, holds 面板,
+  Gtp控制台 (`E`), then 引擎设置 (`Alt+X`, Java's 引擎), and last the 跑谱贡献 submenu, shown while
+  设置 > 显示跑谱贡献菜单 is ticked. Java's 引擎一键设置 and 远程算力 items are not in it: the toolbar's
+  一键设置, the bottom bar's 远程算力 and function search open those pages of the 引擎设置 window,
+  and function search shows them under 引擎设置. 窗口, after 显示, holds 面板,
   工具栏, 布局模式, 浮动棋盘模式, 自定义布局 1 / 2, 放大小棋盘, 放大胜率图,
   显示评论/问题手面板顶部控制条, 主棋盘/界面位置, 黑白胜率大字, 总在最前 and 重置界面位置; 显示
   keeps what the board and the graphs show, with 棋盘下方显示黑白名字 and 记录选点信息到评论中.
@@ -1443,8 +1445,8 @@ importing the matching LizzieYzy Next settings.
   command still running 3 s later (also one that has stopped reading its input) is sent `KILL`
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (自动检测引擎是否存活, above).
-- Cloud engines: 远程算力 is the last page of the 引擎设置 window (below). The engine menu's
-  远程算力, the bottom toolbar's 远程算力 button and function search open that window at this page,
+- Cloud engines: 远程算力 is the last page of the 引擎设置 window (below). The bottom toolbar's
+  远程算力 button and function search open that window at this page,
   or show it in the open window; the window's navigation switches to it in place. While a download,
   check or benchmark runs, the navigation is held (each entry says why) but these entries still
   show 远程算力 and the page stays usable. Its drafts (typed fields, model and plan choice) and
@@ -2098,7 +2100,7 @@ importing the matching LizzieYzy Next settings.
   in Java a batch outlives the coach's new board. A move, an AI 陪练 answer or an AI 解说 reply that
   arrives after its mode or its record has ended is dropped and never reaches the record that
   follows. Back in review, analysis stays paused after a game and resumes after 实战后复盘.
-- HumanSL model (引擎一键设置 > 权重管理, or 下载并开始 in the AI 陪练 dialog): the official
+- HumanSL model (引擎设置 > 权重管理, or 下载并开始 in the AI 陪练 dialog): the official
   `b18c384nbt-humanv0.bin.gz` (99,066,230 bytes) is downloaded from katagotraining.org on demand
   and accepted only with the catalog's size and SHA-256; a file with the official name but another
   digest is reported as missing and never used. 导入 copies another `.bin.gz` / `.txt.gz` HumanSL
@@ -2303,7 +2305,7 @@ importing the matching LizzieYzy Next settings.
   试下 while Fox only listened). 停止 Web 旁观 or quitting closes both ports and disconnects
   every viewer; messages of a stopped share never reach a later one. A firewall between viewer and
   this machine must allow both ports.
-- 快速曲线轻量模型 (引擎一键设置 > 权重管理): the official lightweight b10 model is downloaded on demand
+- 快速曲线轻量模型 (引擎设置 > 权重管理): the official lightweight b10 model is downloaded on demand
   (size and SHA-256 checked), which turns 自动使用 on. A model file is used only while its SHA-256
   matches the catalog (checked again when the file changes); with 自动使用 and a KataGo of 1.17 or
   later in the foreground, quick analysis runs it in an analysis process of that KataGo.
@@ -2601,10 +2603,10 @@ importing the matching LizzieYzy Next settings.
   (Java stopped the analysis at once when 0 was typed into the toolbar, but read the same 0 as 9999
   minutes after a restart).
 - Engine resources (the 引擎设置 window, non-modal, with the pages 总览, 引擎列表 | 引擎包, 权重管理,
-  英伟达显卡提速组件, 性能优化 | 远程算力: the engine menu's 引擎一键设置, the toolbar 一键设置
-  button and the "AI 未就绪 - 点击修复" banner shown while no engine has a command open it at 总览,
-  the bottom bar 更新官方权重 button at the weights page; function search reaches each page by its
-  name): this client does not bundle an engine.
+  英伟达显卡提速组件, 性能优化 | 远程算力: the toolbar 一键设置 button and the "AI 未就绪 - 点击修复"
+  banner shown while no engine has a command open it at 总览, the engine menu's 引擎设置 (`Alt+X`)
+  at 引擎列表, the bottom bar 更新官方权重 button at the weights page and its 远程算力 button at
+  远程算力; function search reaches each page by its name): this client does not bundle an engine.
   Opening the window detects the computer (OS,
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and
   compute capability, Apple chip and Rosetta through `sysctl`, CUDA/cuDNN libraries and the OpenCL
@@ -2615,8 +2617,19 @@ importing the matching LizzieYzy Next settings.
   `pci.ids` on Linux, `system_profiler` on Intel Macs; Apple silicon shows its chip. These names
   are for display only: the recommendation still follows the NVIDIA, OpenCL, CPU and Apple checks.
   重新检查本机 (on 总览 and 引擎包) detects it again and rereads the installed engines, weights and
-  configurations. 总览 shows the current setup, this computer and the recommended package with its
-  reasons and missing dependencies; 在引擎包页查看 opens 引擎包 at that package's row. 引擎包 lists
+  configurations. 总览 starts with the engine status: the running engine (the foreground engine
+  once it is ready) with its name, program (the engine package and its version, or 外部 KataGo),
+  weight and 运行中, plus 默认引擎 when the running engine is another entry; with no engine running
+  (also while a non-default engine is still loading), 引擎未启动 with the default engine (the one
+  marked default, else the first) and its weight, and 启动, which switches to the default engine
+  (引擎正在加载中 shows while it starts); with no engine entry, 还没有引擎 and 去引擎包页. A remote or
+  non-KataGo engine shows its program instead of a weight. Next to it are 选择已有 KataGo (the
+  chosen engine and weight then appear below with 使用此配置…) and 技术详情, which opens the engine,
+  weight, GTP config and analysis config paths (未找到 when missing) with 复制路径, 打开程序目录
+  (the application's resource folder) and 修复分析配置 (available once a GTP config is installed);
+  it stays open while the repair it started runs. Then come this computer and the recommended
+  package with its reasons and missing dependencies, marked 正在使用 while the running engine is
+  that package and 已安装 otherwise; 在引擎包页查看 opens 引擎包 at that package's row. 引擎包 lists
   every KataGo package for this platform in three groups (stable, optional, experimental), one row
   each named by the hardware it is for (for example "CPU (processors with AVX2)", "ROCm gfx110X
   (AMD RX 7000 series)", "DirectML (any DirectX 12 GPU)"), with its package id, KataGo version and

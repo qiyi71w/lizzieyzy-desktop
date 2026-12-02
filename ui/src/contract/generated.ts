@@ -4497,6 +4497,50 @@ managed: boolean,
  */
 discoverySource: string, };
 
+export type EngineStatusView = { 
+/**
+ * Position in the engine list.
+ */
+index: number, 
+/**
+ * The entry's name; the running engine's GTP name when the entry has none.
+ */
+name: string, 
+/**
+ * It is the running engine; otherwise it is the default engine and does not run.
+ */
+running: boolean, 
+/**
+ * The default engine's position and name: another entry than this one while a non-default
+ * engine runs.
+ */
+defaultIndex: number, defaultName: string, 
+/**
+ * It runs on another computer (an SSH or 远程算力 engine, or an `ssh …` command): its files
+ * are not on this one, and the next fields are empty.
+ */
+remote: boolean, 
+/**
+ * A KataGo: as the running engine identified itself, else by its program's name.
+ */
+katago: boolean, 
+/**
+ * Its program on this computer.
+ */
+executable: string | null, 
+/**
+ * The weight file it opens (a KataGo's last `-model`), as a path on this computer.
+ */
+weight: string | null, 
+/**
+ * The model name read from that weight's header, once read.
+ */
+modelName: string | null, 
+/**
+ * Its GTP config (the first `-config`).
+ */
+config: string | null, };
+
 export type SetupTargetKind = "Managed" | "LocalKataGo";
 
 export type SetupTargetView = { 
@@ -4741,6 +4785,10 @@ modelPresence: { [key in string]: WeightPresence },
  * Current foreground/default setup.
  */
 currentSetup: ResourceSetupView, 
+/**
+ * The running engine, else the default engine; none without engine entries.
+ */
+engineStatus: EngineStatusView | null, 
 /**
  * CUDA, TensorRT and experimental status rows.
  */

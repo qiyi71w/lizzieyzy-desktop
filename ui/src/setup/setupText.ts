@@ -353,9 +353,6 @@ export function section(title: string, subtitle = "", aside?: HTMLElement): HTML
   if (subtitle) el.append(node("p", subtitle, "setup-hint"));
   return el;
 }
-export function notice(): HTMLElement {
-  const el = node("section", "", "setup-b11"); el.append(node("strong", t("AutoSetup.b11DefaultNoticeTitle")), node("p", t("AutoSetup.b11DefaultNoticeBody"))); return el;
-}
 export function row(host: HTMLElement, label: string, value: string, chip = false): HTMLElement {
   const el = node("div", "", "setup-info-row"); const content = node("span", value || product("setupUnknown"), chip ? "setup-chip" : "setup-info-value"); content.title = value; el.append(node("span", label), content); host.append(el); return content;
 }
