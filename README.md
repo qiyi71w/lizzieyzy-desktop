@@ -1178,14 +1178,17 @@ importing the matching LizzieYzy Next settings.
     several pictures (`black0.png` to `black3.png`, `white0.png` to `white7.png`), which 立体棋子
     spreads over the board. Their other values are Java 经典's.
   - 立体棋子 on 主题外观 (not in Java; on by default) applies to every theme and is not stored with
-    one. With the stone shadow on, each stone casts a dark contact shadow and a soft shadow to the
-    lower right instead of Java's shadow; all shadows go under all stones, and the shadow size
-    scales both. A stone picture named `<name>0.<ext>` with `<name>1.<ext>`, `<name>2.<ext>` ... beside
-    it (in a theme folder, or a bundled theme's) has those as other pictures, read up to the
-    first missing one and at most 16 in all; each point keeps the same picture as moves are
-    played. A theme with one picture per stone only changes its shadow. Off, stones and shadows
-    are drawn as in Java. The preview on the page follows the switch; the small board, which
-    draws plain stones as in Java, does not change.
+    one. Each stone, a picture or 纯色, is lit from the upper left: a highlight up left, a shade down
+    right and a rounded edge. Each point also shows one of sixteen fixed looks: the picture turned
+    by up to 25° and the highlight and shade a little stronger or weaker, so stones of one picture
+    differ from point to point while a repaint or a move elsewhere changes none of them. With the
+    stone shadow on, each stone casts a dark contact shadow and a soft shadow to the lower right
+    instead of Java's shadow; all shadows go under all stones, and the shadow size scales both. A
+    stone picture named `<name>0.<ext>` with `<name>1.<ext>`, `<name>2.<ext>` ... beside it (in a
+    theme folder, or a bundled theme's) has those as other pictures, read up to the first missing
+    one and at most 16 in all; each point keeps the same picture as moves are played. Off, stones
+    and shadows are drawn as in Java. The preview on the page and the sample in 初始化设置 follow
+    the switch; the small board, which draws plain stones as in Java, does not change.
   - 棋盘 and 棋子 on 主题外观 are chosen from thumbnails: every board and stone set the program
     ships (默认, sabaki, yasnaya, Megapack, Custom, Fast, 日式榧木, 胡桃木 and 云子; a picture two bundled themes share
     shows once), 纯色, and 其他图片…, which opens the file chooser; the paths stay editable for
