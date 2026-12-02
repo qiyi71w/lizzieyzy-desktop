@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { CARD_INSET, boardGeom, cardLayout, doubleEngineLayout, mainMarginRatio, sideLayout, workbenchLayout, type LayoutRequest, type Rect } from "../src/workbench/layout.ts";
 import { workbenchGeometry } from "../src/workbench/geometry.ts";
 import type { PanelArrangement } from "../src/contract/generated.ts";
+import { MIN_HEIGHT, moveDivider } from "../src/workbench/arrangement.ts";
 
 /** Workbench sizes of a 1500x900 and a 1920x1080 window, and a narrower and a taller one. */
 const SIZES: [number, number][] = [[1500, 746], [1920, 926], [1240, 746], [1500, 1000]];
@@ -173,7 +174,7 @@ test("the geometry entry applies an arrangement where it fits, and reports why i
   const enlarged = geometry("Default", { ...BASE, largeSubBoard: true }, TWO_COLUMNS);
   assert.deepEqual([enlarged.applied, enlarged.fallback], [null, "enlarged"]);
   assert.deepEqual(enlarged.panels, geometry("Default", { ...BASE, largeSubBoard: true }, null).panels);
-  // A format these arrangements are not laid out in here keeps its own rectangles.
+  // An arrangement of another format's panels keeps the format's own rectangles.
   const classic = geometry("Classic", CLASSIC, TWO_COLUMNS);
   assert.deepEqual([classic.applied, classic.fallback], [null, "mode"]);
   assert.deepEqual(classic.panels, geometry("Classic", CLASSIC, null).panels);
@@ -184,4 +185,130 @@ test("the geometry entry's 双引擎 is its two boards, without cards", () => {
   const d = doubleEngineLayout(1500, 746, 19, 19, 22);
   assert.equal(g.cards, null);
   assert.deepEqual([g.dual, g.panels.board], [d, d.left]);
+});
+
+// ---- arrangements of 经典, 思考, 四方图 and 浮动棋盘
+
+const entry = (panel: string, weight: number) => ({ panel, weight }) as PanelArrangement["left"][number];
+const ARRANGED = ["captured", "stat", "comment", "tree", "table"] as const;
+/** The rectangle of each panel an arrangement of 经典 / 思考 / 四方图 places (the 胜率条 is `stat`). */
+const placed = (p: { [K in (typeof ARRANGED)[number]]: Rect }, shown: Record<string, boolean>) =>
+  ARRANGED.filter((id) => shown[id]).map((id) => [id, p[id]] as const);
+const inside = (r: Rect, dock: Rect) => r.x >= dock.x && r.y >= dock.y && right(r) <= right(dock) && bottom(r) <= bottom(dock);
+/** What an arrangement keeps where the format has it. */
+const fixed = (p: { board: Rect; graph: Rect; sub: Rect; status?: Rect }) => ({ board: p.board, graph: p.graph, sub: p.sub, status: p.status ?? null });
+
+test("经典: an arrangement of the left column moves only its panels; the middle and the main board stay", () => {
+  const request = { ...CLASSIC, showComment: true, showVariationGraph: true, showStatus: true };
+  const a: PanelArrangement = { left: [entry("Comment", 1.5), entry("WinrateBar", 0.6), entry("CandidateList", 2), entry("Captured", 1), entry("VariationGraph", 1)], right: [] };
+  for (const [W, H] of SIZES) {
+    const own = workbenchGeometry({ width: W, height: H, request, format: "Classic", arrangement: null, dualStrip: 22 });
+    const g = workbenchGeometry({ width: W, height: H, request, format: "Classic", arrangement: a, dualStrip: 22 });
+    assert.deepEqual([g.applied, g.fallback], [a, null], `${W}x${H}: applies`);
+    // The 停靠栏: the panel column left of the middle, above the status lines.
+    const dock = { x: 0, y: 0, w: own.layout.sub.x, h: own.layout.status!.y };
+    const rects = placed(g.layout, g.layout.shown);
+    assert.equal(rects.length, 5, `${W}x${H}: every panel shown`);
+    for (const [id, r] of rects) assert.ok(inside(r, dock), `${W}x${H}: ${id} ${JSON.stringify(r)} in the column ${JSON.stringify(dock)}`);
+    for (const [id, r] of placed(g.panels, g.panels.shown)) assert.ok(inside(r, dock), `${W}x${H}: ${id} as drawn in the column`);
+    // In the arrangement's order, top to bottom.
+    assert.deepEqual([...rects].sort((p, q) => p[1].y - q[1].y).map(([id]) => id), ["comment", "stat", "table", "captured", "tree"], `${W}x${H}: order`);
+    assert.deepEqual(fixed(g.layout), fixed(own.layout), `${W}x${H}: middle, board and status lines`);
+    assert.deepEqual(fixed(g.panels), fixed(own.panels), `${W}x${H}: as drawn`);
+  }
+  // Without its large sub board 经典 shows as Java lays it out, the arrangement kept for later.
+  const small = { ...request, largeSubBoard: false };
+  const off = geometry("Classic", small, a);
+  assert.deepEqual([off.applied, off.fallback], [null, "mode"]);
+  assert.deepEqual(off.panels, geometry("Classic", small, null).panels);
+  // 放大胜率图 does not stop it while the large sub board shows; a portrait window does.
+  assert.equal(geometry("Classic", { ...request, largeWinrateGraph: true }, a).fallback, null);
+  assert.equal(workbenchGeometry({ width: 700, height: 900, request, format: "Classic", arrangement: a, dualStrip: 22 }).fallback, "portrait");
+});
+
+for (const format of ["Thinking", "FourSub"] as const) {
+  test(`${format}: an arrangement of the right column shows the comment with the list; the squares and the graph stay`, () => {
+    const request = { ...SIDE, showComment: true };
+    const a: PanelArrangement = { left: [], right: [entry("CandidateList", 1), entry("WinrateBar", 0.4), entry("Comment", 1), entry("VariationGraph", 0.8), entry("Captured", 0.5)] };
+    for (const [W, H] of SIZES) {
+      const own = workbenchGeometry({ width: W, height: H, request, format, arrangement: null, dualStrip: 22 });
+      const g = workbenchGeometry({ width: W, height: H, request, format, arrangement: a, dualStrip: 22 });
+      assert.deepEqual([g.applied, g.fallback], [a, null], `${W}x${H}: applies`);
+      // The format alone hides the comment beside the list; the arrangement shows both.
+      assert.deepEqual([own.panels.shown.comment, g.panels.shown.comment, g.panels.shown.table], [false, true, true], `${W}x${H}: comment and list`);
+      // The 停靠栏: the column right of the squares, the whole height.
+      const column = own.layout.table;
+      const dock = { x: column.x, y: 0, w: W - column.x, h: H };
+      const rects = placed(g.layout, g.layout.shown);
+      assert.equal(rects.length, 5, `${W}x${H}: every panel shown`);
+      for (const [id, r] of rects) assert.ok(inside(r, dock), `${W}x${H}: ${id} in the column`);
+      for (const [id, r] of placed(g.panels, g.panels.shown)) assert.ok(inside(r, dock), `${W}x${H}: ${id} as drawn in the column`);
+      assert.deepEqual([...rects].sort((p, q) => p[1].y - q[1].y).map(([id]) => id), ["table", "stat", "comment", "tree", "captured"], `${W}x${H}: order`);
+      assert.deepEqual(fixed(g.panels), fixed(own.panels), `${W}x${H}: board and graph strip`);
+      assert.deepEqual(g.side, own.side, `${W}x${H}: the left square`);
+    }
+    // 放大胜率图 shows the format as it is; 放大小棋盘 (思考's own) changes nothing here.
+    const enlarged = geometry(format, { ...request, largeWinrateGraph: true }, a);
+    assert.deepEqual([enlarged.applied, enlarged.fallback], [null, "enlarged"]);
+    assert.deepEqual(enlarged.panels, geometry(format, { ...request, largeWinrateGraph: true }, null).panels);
+    assert.equal(geometry(format, { ...request, largeSubBoard: !request.largeSubBoard }, a).fallback, null);
+    assert.equal(workbenchGeometry({ width: 700, height: 900, request, format, arrangement: a, dualStrip: 22 }).fallback, "portrait");
+  });
+}
+
+test("浮动棋盘: two columns as wide as 主棋盘/界面位置偏移 says, above the status strip; a column may be empty", () => {
+  const request = { ...BASE, showSubBoard: true };
+  const a: PanelArrangement = {
+    left: [entry("SubBoard", 1), entry("Comment", 1), entry("CandidateList", 1)],
+    right: [entry("Captured", 0.5), entry("Winrate", 1.5), entry("VariationGraph", 1)],
+  };
+  // 浮动棋盘's window is portrait: its main window has no board, so that does not stop it.
+  for (const [W, H] of [[520, 613], [900, 700], [1500, 746]] as const) {
+    for (const position of [3, 4, 5]) {
+      const r = { ...request, boardPositionProportion: position };
+      const own = workbenchGeometry({ width: W, height: H, request: r, format: "FloatBoard", arrangement: null, dualStrip: 22 });
+      const g = workbenchGeometry({ width: W, height: H, request: r, format: "FloatBoard", arrangement: a, dualStrip: 22 });
+      assert.deepEqual([g.applied, g.fallback], [a, null], `${W}x${H} at ${position}: applies`);
+      const split = Math.trunc(W / 8) * position;
+      const top = own.layout.ponderingY;
+      const docks = { left: { x: 0, y: 0, w: split, h: top }, right: { x: split, y: 0, w: W - split, h: H } };
+      const L = g.layout;
+      for (const [id, side] of [["sub", "left"], ["comment", "left"], ["table", "left"], ["captured", "right"], ["stat", "right"], ["graph", "right"], ["tree", "right"]] as const) {
+        assert.ok(inside(L[id], docks[side]), `${W}x${H} at ${position}: ${id} ${JSON.stringify(L[id])} in the ${side} column`);
+        assert.ok(inside(g.panels[id], docks[side]), `${W}x${H} at ${position}: ${id} as drawn in the ${side} column`);
+      }
+      assert.deepEqual(L.status, own.layout.status, `${W}x${H} at ${position}: the status strip stays`);
+      // As in Java the left column ends at the status strip and the right one at the foot.
+      assert.deepEqual([bottom(L.table), bottom(L.tree)], [top, H], `${W}x${H} at ${position}: the columns' feet`);
+    }
+  }
+  // A column dragged empty stays, its width kept.
+  const empty: PanelArrangement = { left: [], right: [...a.right, ...a.left] };
+  const g = workbenchGeometry({ width: 1500, height: 900, request: { ...request, boardPositionProportion: 4 }, format: "FloatBoard", arrangement: empty, dualStrip: 22 });
+  assert.deepEqual([g.applied, g.fallback], [empty, null]);
+  assert.ok(g.layout.captured.x === 748 && right(g.layout.captured) === 1500, "the right column keeps its half");
+  // 放大小棋盘 shows the format as it is.
+  assert.equal(workbenchGeometry({ width: 520, height: 613, request: { ...request, largeSubBoard: true }, format: "FloatBoard", arrangement: a, dualStrip: 22 }).fallback, "enlarged");
+});
+
+test("双引擎 takes no arrangement", () => {
+  const a: PanelArrangement = { left: [], right: [] };
+  for (const arrangement of [a, TWO_COLUMNS]) {
+    const g = geometry("DoubleEngine", BASE, arrangement);
+    assert.deepEqual([g.applied, g.fallback], [null, "mode"]);
+    assert.deepEqual(g.panels, geometry("DoubleEngine", BASE, null).panels);
+  }
+});
+
+test("a divider stopped at a panel's minimum leaves the column's other dividers free", () => {
+  // The comment is hidden (SIDE): the column shows four panels.
+  const a: PanelArrangement = { left: [], right: [entry("Captured", 88), entry("VariationGraph", 275), entry("CandidateList", 275), entry("WinrateBar", 70), entry("Comment", 275)] };
+  assert.deepEqual(geometry("Thinking", SIDE, a).applied, a);
+  const [W, H] = [1500, 746];
+  const low = moveDivider(W, H, SIDE, "Thinking", a, "CandidateList", 10_000);
+  const bar = geometry("Thinking", SIDE, low).layout.stat;
+  assert.equal(bar.h, MIN_HEIGHT.WinrateBar, "the 胜率条 at its minimum");
+  const up = moveDivider(W, H, SIDE, "Thinking", low, "VariationGraph", 0);
+  assert.notDeepEqual(up, low, "the divider above still moves");
+  assert.equal(geometry("Thinking", SIDE, up).layout.tree.h, MIN_HEIGHT.VariationGraph);
 });

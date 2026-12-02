@@ -92,7 +92,7 @@ const MIN_CANDIDATE_TABLE_HEIGHT = 36;
  *  landscape only. `locked` is false outside Config.isNormalMode (简洁模式): the same geometry
  *  without the persisted drag shares or drag zones. */
 export function workbenchLayout(width: number, height: number, r: LayoutRequest, locked = true): Panels {
-  if (r.showSubBoard && r.largeSubBoard) return classicLayout(width, height, r);
+  if (r.showSubBoard && r.largeSubBoard) return classicFrame(width, height, r).panels;
   if (r.showWinrateGraph && r.largeWinrateGraph) return largeWinrateLayout(width, height, r);
   if (!locked) return inFrameLayout(width, height, { ...r, leftoverLeftShare: null, commentHeightShare: null, variationGraphShare: null }, false);
   return inFrameLayout(width, height, r, width >= height);
@@ -461,8 +461,10 @@ function inset(r: Rect): Rect {
  *  gives way first and the two share what the column leaves equally, as 思考模式's squares do,
  *  the main board taking an odd pixel.
  *  Without a panel in the column taking a share of its height, the graph goes into the column
- *  under 胜率 and the sub board has the middle to itself. */
-function classicLayout(width: number, height: number, r: LayoutRequest): Panels {
+ *  under 胜率 and the sub board has the middle to itself. The 停靠栏 an arrangement uses is the
+ *  panel column above the status lines, or above the graph where it goes into the column; empty
+ *  (no width) without the column. */
+export function classicFrame(width: number, height: number, r: LayoutRequest): { panels: Panels; dock: Rect } {
   const least = Math.max(r.cols, r.rows) + 5;
   const column: Slot[] = [];
   if (r.showCaptured) column.push({ id: "captured", h: capturedHeight(height) });
@@ -486,7 +488,8 @@ function classicLayout(width: number, height: number, r: LayoutRequest): Panels 
   const slots = stack(0, 0, columnRight, height, column);
   const at = (id: PanelId) => slots.get(id) ?? NONE;
   const status = at("status");
-  return {
+  const dockBottom = graphInColumn ? at("graph").y : r.showStatus ? status.y : height;
+  const panels: Panels = {
     board: inset({ x: left, y: i((height - board) / 2), w: board, h: board }),
     captured: at("captured"),
     stat: at("stat"),
@@ -510,6 +513,7 @@ function classicLayout(width: number, height: number, r: LayoutRequest): Panels 
     handles: null,
     status: r.showStatus ? status : undefined,
   };
+  return { panels, dock: { x: 0, y: 0, w: columnRight, h: dockBottom } };
 }
 
 /** 双引擎模式's main panel: the board size and the two boards' rectangles. */
@@ -544,6 +548,12 @@ export interface SidePanels extends Panels {
  *  taking a share of its height, the graph goes to the column's foot; without the column the
  *  squares are centred across the panel, and without the graph down it. No status lines show. */
 export function sideLayout(width: number, height: number, r: LayoutRequest): SidePanels {
+  return sideFrame(width, height, r).panels;
+}
+
+/** sideLayout and the 停靠栏 an arrangement uses: the column right of the squares, above the
+ *  graph where it goes to the column's foot; empty (no width) without the column. */
+export function sideFrame(width: number, height: number, r: LayoutRequest): { panels: SidePanels; dock: Rect } {
   const least = Math.max(r.cols, r.rows) + 5;
   // The list (setListScrollpane) or else the comment (drawComment) takes the slot under the tree.
   const comment = r.showComment && !r.showListPane;
@@ -572,7 +582,7 @@ export function sideLayout(width: number, height: number, r: LayoutRequest): Sid
     { x: aux.x + far, y: aux.y + far, w: half, h: half },
   ];
   const table = at("table");
-  return {
+  const panels: SidePanels = {
     board: inset({ x: x + s, y, w: s, h: s }),
     captured: at("captured"),
     stat: at("stat"),
@@ -597,6 +607,8 @@ export function sideLayout(width: number, height: number, r: LayoutRequest): Sid
     aux,
     quadrants,
   };
+  const dock = { x: 2 * s, y: 0, w: column.length ? width - 2 * s : 0, h: graphInColumn ? at("graph").y : height };
+  return { panels, dock };
 }
 
 /** 浮动棋盘模式's main window (LizzieFrame.java:6963-7153): the main board is in its own window;
@@ -787,10 +799,11 @@ export function cardLayout(p: Panels, height: number): CardLayout {
     clipped.set(id, card ? intersect(r, card) : r);
   }
   // Under an arrangement the statistics strip keeps its height wherever 胜率 is in its column: an
-  // inset at the card's top comes out of the graph below it.
+  // inset at the card's top comes out of the graph right below it in the same card. (The 胜率条 of
+  // 经典, 思考 and 四方图 is a panel of its own, mostly away from the graph.)
   const stat = clipped.get("stat");
   const graph = clipped.get("graph");
-  if (p.arranged && stat && graph && stat.h < p.stat.h) {
+  if (p.arranged && stat && graph && cardOf.get("stat") === cardOf.get("graph") && near(p.stat.y + p.stat.h, p.graph.y) && stat.h < p.stat.h) {
     const bottom = graph.y + graph.h;
     const h = Math.min(p.stat.h, bottom - stat.y);
     clipped.set("stat", { ...stat, h });

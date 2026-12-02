@@ -945,7 +945,7 @@ importing the matching LizzieYzy Next settings.
     (Java read the KataGo-estimate setting there); 设置自动播放's 落子最佳选点 shows its own setting
     (Java filled it from the other check box).
 - Workbench panels (窗口 > 面板, Java shortcuts): 小棋盘 (`Alt+Z`), 胜率图 (`Alt+W`), 评论/问题手面板
-  (`Alt+T`; disabled in 四方图 and 双引擎模式), 分支面板 (`Shift+G`), 选点列表面板 (`Alt+G`), 信息面板 and 状态面板
+  (`Alt+T`; disabled in 双引擎模式; 思考 and 四方图 show it only in a panel arrangement), 分支面板 (`Shift+G`), 选点列表面板 (`Alt+G`), 信息面板 and 状态面板
   show or hide their panels and are remembered; 放大小棋盘 (`Ctrl+F`) and 放大胜率图 (`Ctrl+W`) use
   Java's enlarged layouts (the large win-rate graph hides the list and, with the variation tree
   shown, the sub board until it is left again), 总在最前 (`Ctrl+Z`) keeps the main window on top.
@@ -2933,13 +2933,13 @@ prompt, and full input-method coverage on Windows and macOS.
 
 - 窗口 > 面板 > 编辑面板布局… (also found by function search; no default shortcut; on macOS in the
   system menu bar too) starts the panel layout edit mode. A row above the workbench says what to
-  do and holds 恢复 Java 布局, 取消 and 完成; the workbench gives it the room, so nothing is covered.
+  do and holds 恢复初始排列, 取消 and 完成; the workbench gives it the room, so nothing is covered.
   Every shown panel gets an outline and a grip with its name, and the board and the panels take no
   pointer input meanwhile (no move is played, the tree does not scroll, no list row or comment
   text is picked); keyboard shortcuts work as usual.
-- Dragging a grip moves its panel to the top, the bottom or between two panels of either column
-  beside the board; an accent line shows where it goes, and an empty column shows a dashed drop
-  zone. A place where the panels would not fit at the current window size shows no line, and
+- Dragging a grip moves its panel to the top, the bottom or between two panels of a panel column
+  (see the formats below); an accent line shows where it goes, and an empty column shows a dashed
+  drop zone. A place where the panels would not fit at the current window size shows no line, and
   dropping there leaves the panel where it was. `Esc` during a drag cancels that drag only.
   Dragging the line between two panels of a column changes their heights (down to each panel's
   minimum); double-clicking it shares their heights evenly.
@@ -2947,7 +2947,8 @@ prompt, and full input-method coverage on Windows and macOS.
   column). `Tab` / `Shift+Tab` go round the grips (the left column top to bottom, then the right
   one) and the row's tags and buttons. On a grip, `Alt+↑` / `Alt+↓` move its panel one place up or
   down in its column, and `Alt+←` / `Alt+→` move it into the left or right column at the same
-  place where there is one (else at its end); the focus stays on the grip and a screen reader
+  place where there is one (else at its end); in a format with one panel column they move
+  nothing, and a screen reader hears why. The focus stays on the grip and a screen reader
   hears the panel's new column and place. A move that would not fit the window is not made, and a
   screen reader hears why. `Enter` on a grip is 完成 and `Esc` (outside a pointer drag) is 取消;
   the row's buttons keep their own `Enter` and `Space`. On macOS `Alt` is `Option`. Heights are
@@ -2957,23 +2958,38 @@ prompt, and full input-method coverage on Windows and macOS.
   at its place in the arrangement (a tag chosen by keyboard hands the focus to that panel's grip).
 - Changes to the arrangement are not saved while editing; showing a hidden panel from its tag is
   the one exception and is saved at once, as above. 完成 saves the arrangement (nothing when it did
-  not change; 完成 right after entering, without an arrangement, leaves the Java layout), 取消
-  drops every change to the arrangement, and 恢复 Java 布局 shows the Java layout at once and, with
-  完成, removes the arrangement.
-- Without an arrangement, editing starts from the Java layout's own placement: each panel's column,
-  order and height as Java draws it at that size, a hidden panel where Java would put it when
-  shown.
+  not change; 完成 right after entering, without an arrangement, leaves the format's own layout), 取消
+  drops every change to the arrangement, and 恢复初始排列 shows the format's own layout at once and,
+  with 完成, removes the arrangement.
+- Without an arrangement, editing starts from the format's own placement: each panel's column,
+  order and height as the format draws it at that size, a hidden panel where it would go when
+  shown. In 思考 and 四方图, which show the comment only in an arrangement, editing starts from an
+  arrangement of that placement, so the comment's tag shows it below the list and 完成 keeps it.
+- The formats and what they arrange:
+  - 默认, 精简: two columns, left and right of the board, with every panel but the status panel.
+  - 经典: one column left of the middle column (the middle column, the board, the win-rate graph
+    and the status panel stay fixed): 信息面板, 胜率条 (the win-rate strip, placed apart from the graph), 选点列表面板,
+    分支面板 and 评论/问题手面板. The arrangement applies only with 放大小棋盘 on.
+  - 思考, 四方图: one column at the right, above the graph strip (the two boards or the four sub
+    boards and the graph stay fixed): 信息面板, 胜率条, 分支面板, 选点列表面板 and 评论/问题手面板. The 胜率条
+    shows with 信息面板 (as in Java, where both come with the information panel).
+  - 浮动棋盘: two columns side by side in the main window, the board being in its own window; the
+    status strip stays at the bottom. `[` / `]` (主棋盘/界面位置偏移) set where the columns meet, an
+    eighth of the width per step.
+  - 双引擎模式 has no panels and no arrangement.
+  The 胜率条 is at least 36 px high: below that its percentages shrink under 12 px.
 - Edit mode is available only where an arrangement can apply and fits the workbench left below
-  the row: the 默认 or 精简 format, neither 放大小棋盘 nor 放大胜率图 on, a landscape window, and
-  every shown panel at least its minimum height. Otherwise the item is disabled; in the window's
-  menus its tooltip, and in function search its result, says which of the four it is and what to
+  the row: a format with panels (not 双引擎模式), a landscape window (浮动棋盘 in any shape), 经典
+  with 放大小棋盘, 思考 and 四方图 without 放大胜率图, the other formats with neither enlarged view,
+  and every shown panel at least its minimum height. Otherwise the item is disabled; in the window's
+  menus its tooltip, and in function search its result, says which it is and what to
   do (the macOS system menu only greys it). Applying another layout (the notice says so), turning
-  on an enlarged view, opening a dialog (function search included), or making the window too
+  on an enlarged view (or turning 放大小棋盘 off in 经典), opening a dialog (function search included), or making the window too
   small for the draft ends edit mode without saving, with a notice saying so for a few seconds; a
   resize that still fits lays the draft out again and keeps editing. The arrangement edited is the
   current layout's, and 完成 saves it there.
-- Where an arrangement applies: the 默认 and 精简 formats in a landscape window, without 放大小棋盘
-  or 放大胜率图. The other formats, the enlarged views and a portrait window show the Java layout
+- Where an arrangement applies: as for edit mode above. 经典 without 放大小棋盘, the enlarged views
+  that the format does not take, double engine and a portrait window show the format's own layout
   and keep the arrangement for later; so does a window too small for
   it (a shown panel would get less than its minimum height), until the window is large enough again,
   and a board moved so far to one side (`[` / `]` or its edge zone) that a column holding a shown
@@ -2991,22 +3007,24 @@ prompt, and full input-method coverage on Windows and macOS.
   and, for the Java layout's extra dividers below, when they no longer apply. No divider is placed
   beside the variation tree, the list or the comment while `X` hides them, nor in a column too
   narrow for its drag strip.
-- Without an arrangement, where edit mode could start, the Java layout has a divider between
-  every two neighbouring panels of a column that Java's zones leave fixed, for example 信息面板 /
-  胜率图, 胜率图 / 小棋盘 with the comment hidden, and the variation tree or the list / 小棋盘 with
-  it shown; in 精简 mode, which has no Java zones, between every two neighbouring panels. Java's
+- Without an arrangement, where edit mode could start, the format's own layout has a divider
+  between every two neighbouring panels of a column that Java's zones leave fixed, for example
+  信息面板 / 胜率图, 胜率图 / 小棋盘 with the comment hidden, and the variation tree or the list /
+  小棋盘 with it shown; in 精简 and the other formats, which have no Java zones, between every two
+  neighbouring panels. Java's
   four zones stay and work as before. Pressing or moving sideways changes nothing; once a drag
-  really changes a height the workbench switches to the arrangement the Java layout gives (with
+  really changes a height the workbench switches to the arrangement the format's layout gives (with
   the room Java leaves around a hidden panel given to the others, so other panels may move), and
   releasing saves it, with a notice for 8 seconds on how to return. `Esc`, the window losing the
-  focus, a lost pointer capture or a release with no change saves nothing. To return to the Java layout:
-  窗口 > 面板 > 编辑面板布局…, 恢复 Java 布局, then 完成.
+  focus, a lost pointer capture or a release with no change saves nothing. To return to the format's own layout:
+  窗口 > 面板 > 编辑面板布局…, 恢复初始排列, then 完成.
 - Differences from LizzieYzy Next: the 编辑面板布局… item and the edit mode are new; with an
   arrangement the panels' columns and order follow it, each column has a divider between every
   two neighbouring panels instead of Java's comment-top and tree/list zones, and the comment no
-  longer trades places with the sub board; without one, the Java layout's other neighbouring
-  panels have dividers too, and dragging one saves an arrangement; the window's menus explain a
-  disabled 编辑面板布局… in its tooltip (Java's menus have no such reasons).
+  longer trades places with the sub board; 经典, 思考 and 四方图 place the 胜率条 apart from the graph,
+  and 思考 and 四方图 can show the comment together with the list; without one, the format's other
+  neighbouring panels have dividers too, and dragging one saves an arrangement; the window's menus
+  explain a disabled 编辑面板布局… in its tooltip (Java's menus have no such reasons).
 - Known limitation: an older LizzieYzy Tauri without layouts does not read them (see
   [Layouts, default sizes, reset and Java import](#layouts-default-sizes-reset-and-java-import)).
 

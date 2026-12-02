@@ -1,28 +1,30 @@
-// 布局编辑模式 (GLOSSARY.md): 显示 > 面板 > 编辑面板布局… opens an edit bar above
-// the workbench and puts a named grip on every shown panel; the panels' content takes no pointer
-// meanwhile. Dragging a grip moves the panel to any place in either 停靠栏, dragging a divider
-// changes two heights and double-clicking it shares them evenly; all of it changes only this
-// session's draft. 完成 commits the draft with one SetPanelArrangement (none when it equals the
-// arrangement the session began with), 取消 drops it, 恢复 Java 布局 makes it "no arrangement".
-// Another layout mode, an enlarged view or another committed arrangement taking over, a modal
-// dialog (the page's or a native chooser), or a window too small for the draft ends the session
-// unsaved, with a timed notice, and lets go of a held drag. Geometry and fit are arrangement.ts's
-// (arrangedLayout), at the workbench height the edit bar leaves; until the first change without a
-// committed arrangement the Java layout itself shows. The session is a UI draft and never reaches
-// the core.
+// 布局编辑模式 (GLOSSARY.md): 窗口 > 面板 > 编辑面板布局… opens an edit bar above the workbench
+// and puts a named grip on every shown panel; the panels' content takes no pointer meanwhile.
+// Dragging a grip moves the panel to any place in the format's 停靠栏 (two in 默认, 精简 and
+// 浮动棋盘, one in 经典, 思考 and 四方图; 双引擎 has none), dragging a divider changes two heights and
+// double-clicking it shares them evenly; all of it changes only this session's draft. 完成 commits
+// the draft with one SetPanelArrangement (none when it equals the arrangement the session began
+// with), 取消 drops it, 恢复初始排列 makes it "no arrangement" (the format as it is).
+// Another layout or format, an enlarged view, 经典's large sub board turned off or another
+// committed arrangement taking over, a modal dialog (the page's or a native chooser), or a window
+// too small for the draft ends the session unsaved, with a timed notice, and lets go of a held
+// drag. Geometry and fit are arrangement.ts's (arrangedLayout), at the workbench height the edit bar
+// leaves; until the first change without a committed arrangement the format itself shows. The
+// session is a UI draft and never reaches the core.
 // By keyboard: the first grip takes the focus, Tab goes round the grips and the bar, Alt+arrows on a
 // grip move its panel (a live region says where to, or why not), Enter there is 完成, Esc is 取消.
 import { registerViewHandler, run, state } from "../app";
 import { appearanceRevision, frameMetrics } from "../appearance/state";
 import { COMMANDS } from "../commands";
 import { onNativeDialog } from "../contract/client";
-import type { ArrangedPanel, Format, LayoutPanels, PanelArrangement, WorkbenchPanel, WorkbenchView } from "../contract/generated";
+import type { ArrangeablePanel, ArrangedPanel, Format, LayoutPanels, PanelArrangement, WorkbenchPanel, WorkbenchView } from "../contract/generated";
 import { icon } from "../design/icons";
 import { os } from "../design/theme";
 import { dialogOpen, timedMessage } from "../dialogs";
 import { language, product, registerProduct } from "../i18n";
-import { arrangedLayout, equalizeDivider, moveDivider, type ArrangementDivider, type ArrangementFallback, type BesidePanel } from "./arrangement";
-import { CARD_INSET, cardLayout, inFrame, SUB_CLEAR, workbenchLayout, type LayoutRequest, type PanelId, type Panels, type Rect } from "./layout";
+import { arrangedLayout, arrangedShown, dockRects, equalizeDivider, formatDocks, moveDivider, type ArrangementDivider, type ArrangementFallback, type Side } from "./arrangement";
+import { workbenchGeometry } from "./geometry";
+import { CARD_INSET, cardLayout, SUB_CLEAR, type LayoutRequest, type PanelId, type Panels, type Rect } from "./layout";
 import { commitArrangement, layoutRequest, placeHandles, type DividerOwner } from "./panels";
 import { definition, presentation } from "./presentation";
 import "./editLayout.css";
@@ -31,285 +33,320 @@ registerProduct({
   ZhCn: {
     editLayout: "编辑面板布局",
     editHint: "拖动面板标题换位置，拖动面板之间的分隔线调高度。",
-    editRestoreJava: "恢复 Java 布局",
+    editRestoreInitial: "恢复初始排列",
     editDone: "完成",
     editShowPanel: "显示{0}",
     editGripRole: "可移动的面板",
     editGripHelp: "用 Alt+上下方向键在这一栏里移动这个面板，用 Alt+左右方向键把它移到另一栏。按 Enter 完成，按 Esc 取消。",
     editGripHelpMac: "用 Option+上下方向键在这一栏里移动这个面板，用 Option+左右方向键把它移到另一栏。按 Enter 完成，按 Esc 取消。",
+    editGripHelpOneColumn: "用 Alt+上下方向键在这一栏里移动这个面板。按 Enter 完成，按 Esc 取消。",
+    editGripHelpOneColumnMac: "用 Option+上下方向键在这一栏里移动这个面板。按 Enter 完成，按 Esc 取消。",
     editMovedLeft: "{0}现在在左栏第 {1} 个，共 {2} 个。",
     editMovedRight: "{0}现在在右栏第 {1} 个，共 {2} 个。",
     editAtTop: "{0}已经在这一栏最上面。",
     editAtBottom: "{0}已经在这一栏最下面。",
     editAlreadyLeft: "{0}已经在左栏。",
     editAlreadyRight: "{0}已经在右栏。",
+    editOneColumn: "这个版式只有一栏面板，{0}不能移到另一栏。",
     editNoFitLeft: "左栏放不下{0}，面板没有移动。放大窗口后再试。",
     editNoFitRight: "右栏放不下{0}，面板没有移动。放大窗口后再试。",
     editNoFitHere: "{0}放到这个位置后放不下，面板没有移动。放大窗口后再试。",
     "panel.Captured": "信息面板",
     "panel.Winrate": "胜率图",
+    "panel.WinrateBar": "胜率条",
     "panel.Comment": "评论/问题手面板",
     "panel.SubBoard": "小棋盘",
     "panel.VariationGraph": "分支面板",
     "panel.CandidateList": "选点列表面板",
-    editUnavailableMode: "切换到默认、经典或精简模式后才能编辑面板布局。",
+    editUnavailableNoPanels: "双引擎模式没有面板，不能编辑面板布局。",
+    editUnavailableClassic: "打开放大小棋盘后才能编辑经典模式的面板布局。",
     editUnavailableEnlarged: "关闭放大小棋盘和放大胜率图后才能编辑面板布局。",
+    editUnavailableEnlargedGraph: "关闭放大胜率图后才能编辑面板布局。",
     editUnavailablePortrait: "窗口是竖向的，棋盘两侧放不下面板。把窗口调宽后再试。",
     editUnavailableFit: "窗口太小，放不下面板布局。放大窗口后再试。",
     editExitMode: "布局模式已切换，面板布局的改动没有保存。",
     editExitEnlarged: "已打开放大小棋盘或放大胜率图，面板布局的改动没有保存。",
+    editExitClassic: "已关闭放大小棋盘，面板布局的改动没有保存。",
     editExitDialog: "打开对话框时结束了面板布局编辑，改动没有保存。",
     editExitFit: "窗口放不下面板布局了，面板布局的改动没有保存。",
     editExitChanged: "面板布局已被其他操作更改，这次编辑的改动没有保存。",
     editExitLayout: "已应用另一个布局，这次编辑的改动没有保存。",
-    arrangedFromJava: "已保存面板布局。要恢复 Java 布局，打开 显示 > 面板 > 编辑面板布局…，选「恢复 Java 布局」，再按「完成」。",
+    arrangedFromJava: "已保存面板布局。要恢复初始排列，打开 窗口 > 面板 > 编辑面板布局…，选「恢复初始排列」，再按「完成」。",
   },
   ZhTw: {
     editLayout: "編輯面板佈局",
     editHint: "拖動面板標題換位置，拖動面板之間的分隔線調高度。",
-    editRestoreJava: "恢復 Java 佈局",
+    editRestoreInitial: "恢復初始排列",
     editDone: "完成",
     editShowPanel: "顯示{0}",
     editGripRole: "可移動的面板",
     editGripHelp: "用 Alt+上下方向鍵在這一欄裡移動這個面板，用 Alt+左右方向鍵把它移到另一欄。按 Enter 完成，按 Esc 取消。",
     editGripHelpMac: "用 Option+上下方向鍵在這一欄裡移動這個面板，用 Option+左右方向鍵把它移到另一欄。按 Enter 完成，按 Esc 取消。",
+    editGripHelpOneColumn: "用 Alt+上下方向鍵在這一欄裡移動這個面板。按 Enter 完成，按 Esc 取消。",
+    editGripHelpOneColumnMac: "用 Option+上下方向鍵在這一欄裡移動這個面板。按 Enter 完成，按 Esc 取消。",
     editMovedLeft: "{0}現在在左欄第 {1} 個，共 {2} 個。",
     editMovedRight: "{0}現在在右欄第 {1} 個，共 {2} 個。",
     editAtTop: "{0}已經在這一欄最上面。",
     editAtBottom: "{0}已經在這一欄最下面。",
     editAlreadyLeft: "{0}已經在左欄。",
     editAlreadyRight: "{0}已經在右欄。",
+    editOneColumn: "這個版式只有一欄面板，{0}不能移到另一欄。",
     editNoFitLeft: "左欄放不下{0}，面板沒有移動。放大視窗後再試。",
     editNoFitRight: "右欄放不下{0}，面板沒有移動。放大視窗後再試。",
     editNoFitHere: "{0}放到這個位置後放不下，面板沒有移動。放大視窗後再試。",
     "panel.Captured": "資訊面板",
     "panel.Winrate": "勝率圖",
+    "panel.WinrateBar": "勝率條",
     "panel.Comment": "評論/問題手面板",
     "panel.SubBoard": "小棋盤",
     "panel.VariationGraph": "分支面板",
     "panel.CandidateList": "選點列表面板",
-    editUnavailableMode: "切換到預設、經典或精簡模式後才能編輯面板佈局。",
+    editUnavailableNoPanels: "雙引擎模式沒有面板，不能編輯面板佈局。",
+    editUnavailableClassic: "開啟放大小棋盤後才能編輯經典模式的面板佈局。",
     editUnavailableEnlarged: "關閉放大小棋盤和放大勝率圖後才能編輯面板佈局。",
+    editUnavailableEnlargedGraph: "關閉放大勝率圖後才能編輯面板佈局。",
     editUnavailablePortrait: "視窗是直向的，棋盤兩側放不下面板。把視窗調寬後再試。",
     editUnavailableFit: "視窗太小，放不下面板佈局。放大視窗後再試。",
     editExitMode: "佈局模式已切換，面板佈局的變更沒有儲存。",
     editExitEnlarged: "已開啟放大小棋盤或放大勝率圖，面板佈局的變更沒有儲存。",
+    editExitClassic: "已關閉放大小棋盤，面板佈局的變更沒有儲存。",
     editExitDialog: "開啟對話框時結束了面板佈局編輯，變更沒有儲存。",
     editExitFit: "視窗放不下面板佈局了，面板佈局的變更沒有儲存。",
     editExitChanged: "面板佈局已被其他操作變更，這次編輯的變更沒有儲存。",
     editExitLayout: "已套用另一個佈局，這次編輯的變更沒有儲存。",
-    arrangedFromJava: "已儲存面板佈局。要恢復 Java 佈局，開啟 顯示 > 面板 > 編輯面板佈局…，選「恢復 Java 佈局」，再按「完成」。",
+    arrangedFromJava: "已儲存面板佈局。要恢復初始排列，開啟 視窗 > 面板 > 編輯面板佈局…，選「恢復初始排列」，再按「完成」。",
   },
   EnUs: {
     editLayout: "Edit panel layout",
     editHint: "Drag a panel's title to move it. Drag the line between two panels to change their heights.",
-    editRestoreJava: "Restore Java layout",
+    editRestoreInitial: "Restore initial arrangement",
     editDone: "Done",
     editShowPanel: "Show {0}",
     editGripRole: "movable panel",
     editGripHelp: "Press Alt+Up or Alt+Down to move this panel within its column, and Alt+Left or Alt+Right to move it to the other column. Press Enter to finish, or Esc to cancel.",
     editGripHelpMac: "Press Option+Up or Option+Down to move this panel within its column, and Option+Left or Option+Right to move it to the other column. Press Enter to finish, or Esc to cancel.",
+    editGripHelpOneColumn: "Press Alt+Up or Alt+Down to move this panel within its column. Press Enter to finish, or Esc to cancel.",
+    editGripHelpOneColumnMac: "Press Option+Up or Option+Down to move this panel within its column. Press Enter to finish, or Esc to cancel.",
     editMovedLeft: "{0} is now number {1} of {2} in the left column.",
     editMovedRight: "{0} is now number {1} of {2} in the right column.",
     editAtTop: "{0} is already at the top of its column.",
     editAtBottom: "{0} is already at the bottom of its column.",
     editAlreadyLeft: "{0} is already in the left column.",
     editAlreadyRight: "{0} is already in the right column.",
+    editOneColumn: "This mode has only one column of panels, so {0} cannot move to another column.",
     editNoFitLeft: "The left column has no room for {0} at this window size, so the panel did not move. Make the window larger and try again.",
     editNoFitRight: "The right column has no room for {0} at this window size, so the panel did not move. Make the window larger and try again.",
     editNoFitHere: "{0} does not fit in that position at this window size, so the panel did not move. Make the window larger and try again.",
     "panel.Captured": "Information panel",
     "panel.Winrate": "WinRate graph",
+    "panel.WinrateBar": "Win rate bar",
     "panel.Comment": "Comment/blunder panel",
     "panel.SubBoard": "Sub board",
     "panel.VariationGraph": "Variation panel",
     "panel.CandidateList": "Candidates list panel",
-    editUnavailableMode: "Switch to Default, Classic or Simple mode to edit the panel layout.",
+    editUnavailableNoPanels: "DoubleEngine mode has no panels, so there is no panel layout to edit.",
+    editUnavailableClassic: "Turn on Large sub board to edit the panel layout of Classic mode.",
     editUnavailableEnlarged: "Turn off Large sub board and Large winRate graph to edit the panel layout.",
+    editUnavailableEnlargedGraph: "Turn off Large winRate graph to edit the panel layout.",
     editUnavailablePortrait: "The window is taller than it is wide, so there is no room for panels beside the board. Make the window wider and try again.",
     editUnavailableFit: "The window is too small for the panel layout. Make the window larger and try again.",
     editExitMode: "The layout mode changed, so the panel layout changes were not saved.",
     editExitEnlarged: "Large sub board or Large winRate graph was turned on, so the panel layout changes were not saved.",
+    editExitClassic: "Large sub board was turned off, so the panel layout changes were not saved.",
     editExitDialog: "A dialog opened, so panel layout editing ended without saving the changes.",
     editExitFit: "The window no longer fits the panel layout, so the panel layout changes were not saved.",
     editExitChanged: "Another action changed the panel layout, so the changes from this edit were not saved.",
     editExitLayout: "Another layout was applied, so the changes from this edit were not saved.",
-    arrangedFromJava: "The panel layout is saved. To go back to the Java layout, open View > Panel > Edit panel layout…, choose Restore Java layout, then Done.",
+    arrangedFromJava: "The panel layout is saved. To go back to the initial arrangement, open Window > Panel > Edit panel layout…, choose Restore initial arrangement, then Done.",
   },
   JaJp: {
     editLayout: "パネルのレイアウトを編集",
     editHint: "パネルのタイトルをドラッグすると移動し、パネル間の境界線をドラッグすると高さを変えられます。",
-    editRestoreJava: "Java のレイアウトに戻す",
+    editRestoreInitial: "初期の配置に戻す",
     editDone: "完了",
     editShowPanel: "{0}を表示",
     editGripRole: "移動できるパネル",
     editGripHelp: "Alt+上下の矢印キーでこのパネルを列の中で移動し、Alt+左右の矢印キーでもう一方の列へ移動します。Enter で完了、Esc でキャンセルします。",
     editGripHelpMac: "Option+上下の矢印キーでこのパネルを列の中で移動し、Option+左右の矢印キーでもう一方の列へ移動します。Enter で完了、Esc でキャンセルします。",
+    editGripHelpOneColumn: "Alt+上下の矢印キーでこのパネルを列の中で移動します。Enter で完了、Esc でキャンセルします。",
+    editGripHelpOneColumnMac: "Option+上下の矢印キーでこのパネルを列の中で移動します。Enter で完了、Esc でキャンセルします。",
     editMovedLeft: "{0}は左の列の {1} 番目になりました（全 {2} 個）。",
     editMovedRight: "{0}は右の列の {1} 番目になりました（全 {2} 個）。",
     editAtTop: "{0}はすでに列のいちばん上にあります。",
     editAtBottom: "{0}はすでに列のいちばん下にあります。",
     editAlreadyLeft: "{0}はすでに左の列にあります。",
     editAlreadyRight: "{0}はすでに右の列にあります。",
+    editOneColumn: "このモードにはパネルの列が一つしかないため、{0}を別の列へ移動できません。",
     editNoFitLeft: "左の列に{0}を入れる余裕がないため、パネルは移動しませんでした。ウィンドウを大きくしてからもう一度お試しください。",
     editNoFitRight: "右の列に{0}を入れる余裕がないため、パネルは移動しませんでした。ウィンドウを大きくしてからもう一度お試しください。",
     editNoFitHere: "{0}はその位置に収まらないため、パネルは移動しませんでした。ウィンドウを大きくしてからもう一度お試しください。",
     "panel.Captured": "情報パネル",
     "panel.Winrate": "勝率グラフ",
+    "panel.WinrateBar": "勝率バー",
     "panel.Comment": "コメント/問題手パネル",
     "panel.SubBoard": "サブ碁盤",
     "panel.VariationGraph": "バリエーションパネル",
     "panel.CandidateList": "候補手リストパネル",
-    editUnavailableMode: "パネルのレイアウトは、デフォルト・クラシック・シンプルモードに切り替えると編集できます。",
+    editUnavailableNoPanels: "ダブルエンジンモードにはパネルがないため、パネルのレイアウトを編集できません。",
+    editUnavailableClassic: "大きいサブ碁盤をオンにすると、クラシックモードのパネルのレイアウトを編集できます。",
     editUnavailableEnlarged: "大きいサブ碁盤と大きい勝率グラフをオフにすると、パネルのレイアウトを編集できます。",
+    editUnavailableEnlargedGraph: "大きい勝率グラフをオフにすると、パネルのレイアウトを編集できます。",
     editUnavailablePortrait: "ウィンドウが縦長のため、碁盤の横にパネルを置けません。ウィンドウを横に広げてからもう一度お試しください。",
     editUnavailableFit: "ウィンドウが小さすぎてパネルのレイアウトが収まりません。ウィンドウを大きくしてからもう一度お試しください。",
     editExitMode: "レイアウトモードが切り替わったため、パネルのレイアウトの変更は保存されませんでした。",
     editExitEnlarged: "大きいサブ碁盤または大きい勝率グラフがオンになったため、パネルのレイアウトの変更は保存されませんでした。",
+    editExitClassic: "大きいサブ碁盤がオフになったため、パネルのレイアウトの変更は保存されませんでした。",
     editExitDialog: "ダイアログが開いたため、パネルのレイアウトの編集を終了しました。変更は保存されていません。",
     editExitFit: "ウィンドウにパネルのレイアウトが収まらなくなったため、変更は保存されませんでした。",
     editExitChanged: "別の操作でパネルのレイアウトが変わったため、この編集の変更は保存されませんでした。",
     editExitLayout: "別のレイアウトが適用されたため、この編集の変更は保存されませんでした。",
-    arrangedFromJava: "パネルのレイアウトを保存しました。Java のレイアウトに戻すには、表示 > パネル > パネルのレイアウトを編集… を開き、「Java のレイアウトに戻す」を選んでから「完了」を押してください。",
+    arrangedFromJava: "パネルのレイアウトを保存しました。初期の配置に戻すには、ウインドウ > パネル > パネルのレイアウトを編集… を開き、「初期の配置に戻す」を選んでから「完了」を押してください。",
   },
   KoKr: {
     editLayout: "패널 레이아웃 편집",
     editHint: "패널 제목을 끌어 위치를 바꾸고, 패널 사이의 구분선을 끌어 높이를 조정합니다.",
-    editRestoreJava: "Java 레이아웃으로 복원",
+    editRestoreInitial: "초기 배치로 복원",
     editDone: "완료",
     editShowPanel: "{0} 표시",
     editGripRole: "이동할 수 있는 패널",
     editGripHelp: "Alt+위/아래 화살표로 이 패널을 같은 열 안에서 옮기고, Alt+왼쪽/오른쪽 화살표로 다른 열로 옮깁니다. Enter를 누르면 완료하고 Esc를 누르면 취소합니다.",
     editGripHelpMac: "Option+위/아래 화살표로 이 패널을 같은 열 안에서 옮기고, Option+왼쪽/오른쪽 화살표로 다른 열로 옮깁니다. Enter를 누르면 완료하고 Esc를 누르면 취소합니다.",
+    editGripHelpOneColumn: "Alt+위/아래 화살표로 이 패널을 같은 열 안에서 옮깁니다. Enter를 누르면 완료하고 Esc를 누르면 취소합니다.",
+    editGripHelpOneColumnMac: "Option+위/아래 화살표로 이 패널을 같은 열 안에서 옮깁니다. Enter를 누르면 완료하고 Esc를 누르면 취소합니다.",
     editMovedLeft: "{0} 위치는 이제 왼쪽 열의 {2}개 중 {1}번째입니다.",
     editMovedRight: "{0} 위치는 이제 오른쪽 열의 {2}개 중 {1}번째입니다.",
     editAtTop: "{0} 위치가 이미 이 열의 맨 위입니다.",
     editAtBottom: "{0} 위치가 이미 이 열의 맨 아래입니다.",
     editAlreadyLeft: "{0} 위치가 이미 왼쪽 열입니다.",
     editAlreadyRight: "{0} 위치가 이미 오른쪽 열입니다.",
+    editOneColumn: "이 모드는 패널 열이 하나뿐이라 {0}을(를) 다른 열로 옮길 수 없습니다.",
     editNoFitLeft: "왼쪽 열에 공간이 부족해 {0}을(를) 옮기지 않았습니다. 창을 키운 뒤 다시 시도하세요.",
     editNoFitRight: "오른쪽 열에 공간이 부족해 {0}을(를) 옮기지 않았습니다. 창을 키운 뒤 다시 시도하세요.",
     editNoFitHere: "그 위치에는 {0}이(가) 들어가지 않아 옮기지 않았습니다. 창을 키운 뒤 다시 시도하세요.",
     "panel.Captured": "정보 영역",
     "panel.Winrate": "승률 그래프",
+    "panel.WinrateBar": "승률 막대",
     "panel.Comment": "주석/문제수 패널",
     "panel.SubBoard": "보조바둑판",
     "panel.VariationGraph": "변화도 영역",
     "panel.CandidateList": "후보수 목록창",
-    editUnavailableMode: "기본, 클래식 또는 단순 모드로 전환해야 패널 레이아웃을 편집할 수 있습니다.",
+    editUnavailableNoPanels: "듀얼엔진모드에는 패널이 없어 패널 레이아웃을 편집할 수 없습니다.",
+    editUnavailableClassic: "보조바둑판 크게를 켜야 클래식모드의 패널 레이아웃을 편집할 수 있습니다.",
     editUnavailableEnlarged: "보조바둑판 크게와 승률그래프 크게를 꺼야 패널 레이아웃을 편집할 수 있습니다.",
+    editUnavailableEnlargedGraph: "승률그래프 크게를 꺼야 패널 레이아웃을 편집할 수 있습니다.",
     editUnavailablePortrait: "창이 세로로 길어 바둑판 옆에 패널을 둘 수 없습니다. 창을 넓힌 뒤 다시 시도하세요.",
     editUnavailableFit: "창이 너무 작아 패널 레이아웃이 들어가지 않습니다. 창을 키운 뒤 다시 시도하세요.",
     editExitMode: "레이아웃 모드가 바뀌어 패널 레이아웃 변경 사항을 저장하지 않았습니다.",
     editExitEnlarged: "보조바둑판 크게 또는 승률그래프 크게가 켜져 패널 레이아웃 변경 사항을 저장하지 않았습니다.",
+    editExitClassic: "보조바둑판 크게가 꺼져 패널 레이아웃 변경 사항을 저장하지 않았습니다.",
     editExitDialog: "대화 상자가 열려 패널 레이아웃 편집을 끝냈습니다. 변경 사항은 저장하지 않았습니다.",
     editExitFit: "창에 패널 레이아웃이 더 이상 들어가지 않아 변경 사항을 저장하지 않았습니다.",
     editExitChanged: "다른 작업으로 패널 레이아웃이 바뀌어 이번 편집의 변경 사항을 저장하지 않았습니다.",
     editExitLayout: "다른 레이아웃이 적용되어 이번 편집의 변경 사항을 저장하지 않았습니다.",
-    arrangedFromJava: "패널 레이아웃을 저장했습니다. Java 레이아웃으로 되돌리려면 보기 > 패널 > 패널 레이아웃 편집…을 열고 'Java 레이아웃으로 복원'을 선택한 뒤 '완료'를 누르세요.",
+    arrangedFromJava: "패널 레이아웃을 저장했습니다. 초기 배치로 되돌리려면 윈도우 > 패널 > 패널 레이아웃 편집…을 열고 '초기 배치로 복원'을 선택한 뒤 '완료'를 누르세요.",
   },
   ThTh: {
     editLayout: "แก้ไขเค้าโครงแผง",
     editHint: "ลากชื่อแผงเพื่อย้ายตำแหน่ง ลากเส้นแบ่งระหว่างแผงเพื่อปรับความสูง",
-    editRestoreJava: "คืนค่าเค้าโครง Java",
+    editRestoreInitial: "คืนค่าการจัดวางเริ่มต้น",
     editDone: "เสร็จสิ้น",
     editShowPanel: "แสดง{0}",
     editGripRole: "แผงที่ย้ายได้",
     editGripHelp: "กด Alt+ลูกศรขึ้นหรือลงเพื่อย้ายแผงนี้ภายในคอลัมน์ กด Alt+ลูกศรซ้ายหรือขวาเพื่อย้ายไปอีกคอลัมน์ กด Enter เพื่อเสร็จสิ้น หรือกด Esc เพื่อยกเลิก",
     editGripHelpMac: "กด Option+ลูกศรขึ้นหรือลงเพื่อย้ายแผงนี้ภายในคอลัมน์ กด Option+ลูกศรซ้ายหรือขวาเพื่อย้ายไปอีกคอลัมน์ กด Enter เพื่อเสร็จสิ้น หรือกด Esc เพื่อยกเลิก",
+    editGripHelpOneColumn: "กด Alt+ลูกศรขึ้นหรือลงเพื่อย้ายแผงนี้ภายในคอลัมน์ กด Enter เพื่อเสร็จสิ้น หรือกด Esc เพื่อยกเลิก",
+    editGripHelpOneColumnMac: "กด Option+ลูกศรขึ้นหรือลงเพื่อย้ายแผงนี้ภายในคอลัมน์ กด Enter เพื่อเสร็จสิ้น หรือกด Esc เพื่อยกเลิก",
     editMovedLeft: "ตอนนี้{0}อยู่ลำดับที่ {1} จาก {2} ในคอลัมน์ซ้าย",
     editMovedRight: "ตอนนี้{0}อยู่ลำดับที่ {1} จาก {2} ในคอลัมน์ขวา",
     editAtTop: "{0}อยู่บนสุดของคอลัมน์นี้แล้ว",
     editAtBottom: "{0}อยู่ล่างสุดของคอลัมน์นี้แล้ว",
     editAlreadyLeft: "{0}อยู่ในคอลัมน์ซ้ายแล้ว",
     editAlreadyRight: "{0}อยู่ในคอลัมน์ขวาแล้ว",
+    editOneColumn: "โหมดนี้มีแผงเพียงคอลัมน์เดียว จึงย้าย{0}ไปคอลัมน์อื่นไม่ได้",
     editNoFitLeft: "คอลัมน์ซ้ายไม่มีที่พอสำหรับ{0} จึงไม่ได้ย้ายแผง ขยายหน้าต่างแล้วลองอีกครั้ง",
     editNoFitRight: "คอลัมน์ขวาไม่มีที่พอสำหรับ{0} จึงไม่ได้ย้ายแผง ขยายหน้าต่างแล้วลองอีกครั้ง",
     editNoFitHere: "{0}ไม่พอดีกับตำแหน่งนั้น จึงไม่ได้ย้ายแผง ขยายหน้าต่างแล้วลองอีกครั้ง",
     "panel.Captured": "แผงข้อมูล",
     "panel.Winrate": "กราฟ WinRate",
+    "panel.WinrateBar": "แถบ WinRate",
     "panel.Comment": "แผงความคิดเห็น/ข้อผิดพลาด",
     "panel.SubBoard": "บอร์ดย่อย",
     "panel.VariationGraph": "แผงรูปแบบ",
     "panel.CandidateList": "แผงรายชื่อผู้สมัคร",
-    editUnavailableMode: "สลับไปที่โหมดเริ่มต้น คลาสสิก หรือธรรมดาก่อน จึงจะแก้ไขเค้าโครงแผงได้",
+    editUnavailableNoPanels: "โหมด DoubleEngine ไม่มีแผง จึงไม่มีเค้าโครงแผงให้แก้ไข",
+    editUnavailableClassic: "เปิดบอร์ดย่อยขนาดใหญ่ก่อน จึงจะแก้ไขเค้าโครงแผงของโหมดคลาสสิกได้",
     editUnavailableEnlarged: "ปิดบอร์ดย่อยขนาดใหญ่และกราฟ winRate ขนาดใหญ่ก่อน จึงจะแก้ไขเค้าโครงแผงได้",
+    editUnavailableEnlargedGraph: "ปิดกราฟ winRate ขนาดใหญ่ก่อน จึงจะแก้ไขเค้าโครงแผงได้",
     editUnavailablePortrait: "หน้าต่างสูงกว่ากว้าง จึงไม่มีที่วางแผงข้างกระดาน ขยายหน้าต่างให้กว้างขึ้นแล้วลองอีกครั้ง",
     editUnavailableFit: "หน้าต่างเล็กเกินไปสำหรับเค้าโครงแผง ขยายหน้าต่างแล้วลองอีกครั้ง",
     editExitMode: "โหมดเค้าโครงเปลี่ยนไปแล้ว การเปลี่ยนแปลงเค้าโครงแผงจึงไม่ได้บันทึก",
     editExitEnlarged: "เปิดบอร์ดย่อยขนาดใหญ่หรือกราฟ winRate ขนาดใหญ่แล้ว การเปลี่ยนแปลงเค้าโครงแผงจึงไม่ได้บันทึก",
+    editExitClassic: "ปิดบอร์ดย่อยขนาดใหญ่แล้ว การเปลี่ยนแปลงเค้าโครงแผงจึงไม่ได้บันทึก",
     editExitDialog: "มีกล่องโต้ตอบเปิดขึ้น จึงจบการแก้ไขเค้าโครงแผงโดยไม่บันทึกการเปลี่ยนแปลง",
     editExitFit: "หน้าต่างไม่พอสำหรับเค้าโครงแผงแล้ว การเปลี่ยนแปลงเค้าโครงแผงจึงไม่ได้บันทึก",
     editExitChanged: "การทำงานอื่นเปลี่ยนเค้าโครงแผงไปแล้ว การเปลี่ยนแปลงจากการแก้ไขครั้งนี้จึงไม่ได้บันทึก",
     editExitLayout: "มีการใช้เค้าโครงอื่นแล้ว การเปลี่ยนแปลงจากการแก้ไขครั้งนี้จึงไม่ได้บันทึก",
-    arrangedFromJava: "บันทึกเค้าโครงแผงแล้ว หากต้องการกลับไปใช้เค้าโครง Java ให้เปิด ดู > แผง > แก้ไขเค้าโครงแผง… เลือก \"คืนค่าเค้าโครง Java\" แล้วกด \"เสร็จสิ้น\"",
+    arrangedFromJava: "บันทึกเค้าโครงแผงแล้ว หากต้องการกลับไปใช้การจัดวางเริ่มต้น ให้เปิด หน้าต่าง > แผง > แก้ไขเค้าโครงแผง… เลือก \"คืนค่าการจัดวางเริ่มต้น\" แล้วกด \"เสร็จสิ้น\"",
   },
 });
 
-export type Side = "left" | "right";
+/** The panels `format` arranges, in the order its own layout lists them (none in 双引擎). */
+const panelsOf = (format: Format): readonly ArrangeablePanel[] => formatDocks(format)?.panels ?? [];
 
-/** The six panels 默认 and 精简 arrange, in the order the Java layout lists them (the 胜率条 moves
- *  with the graph there). */
-const PANELS: readonly BesidePanel[] = ["Captured", "Winrate", "Comment", "SubBoard", "VariationGraph", "CandidateList"];
-type ArrangeablePanel = BesidePanel;
+/** The panels with a 窗口 > 面板 switch of their own; the 胜率条 has the graph's in 经典 and 对局信息's
+ *  in 思考 / 四方图. */
+type Switched = Exclude<ArrangeablePanel, "WinrateBar">;
+const switched = (format: Format, panel: ArrangeablePanel): Switched =>
+  panel !== "WinrateBar" ? panel : format === "Classic" ? "Winrate" : "Captured";
 
-/** The layout request's flag of each panel. */
-const FLAG = {
-  Captured: "showCaptured",
-  Winrate: "showWinrateGraph",
-  Comment: "showComment",
-  SubBoard: "showSubBoard",
-  VariationGraph: "showVariationGraph",
-  CandidateList: "showListPane",
-} as const satisfies Record<BesidePanel, keyof LayoutRequest>;
-
-/** Whether the request shows the panel of an arrangement entry (never the 胜率条, which 默认 and
- *  精简 do not place). */
-const requested = (r: LayoutRequest, e: ArrangedPanel) => e.panel !== "WinrateBar" && r[FLAG[e.panel]];
-
-/** The layout definition's flag of each panel (the saved 显示 > 面板 choice). */
-const SAVED = {
-  Captured: "captured",
-  Winrate: "winrate_graph",
-  Comment: "comment",
-  SubBoard: "sub_board",
-  VariationGraph: "variation_graph",
-  CandidateList: "list",
-} as const satisfies Record<BesidePanel, keyof LayoutPanels>;
-
-/** The 显示 > 面板 toggle (TogglePanel) of each panel. */
-const TOGGLE: Record<BesidePanel, WorkbenchPanel> = {
-  Captured: "Captured",
-  Winrate: "WinrateGraph",
-  Comment: "Comment",
-  SubBoard: "SubBoard",
-  VariationGraph: "VariationGraph",
-  CandidateList: "ListPane",
+/** Each switch's flag in the layout request, in the layout definition (the saved 窗口 > 面板
+ *  choice) and its 窗口 > 面板 toggle (TogglePanel). */
+const SWITCH: Record<Switched, { flag: keyof LayoutRequest; saved: keyof LayoutPanels; toggle: WorkbenchPanel }> = {
+  Captured: { flag: "showCaptured", saved: "captured", toggle: "Captured" },
+  Winrate: { flag: "showWinrateGraph", saved: "winrate_graph", toggle: "WinrateGraph" },
+  Comment: { flag: "showComment", saved: "comment", toggle: "Comment" },
+  SubBoard: { flag: "showSubBoard", saved: "sub_board", toggle: "SubBoard" },
+  VariationGraph: { flag: "showVariationGraph", saved: "variation_graph", toggle: "VariationGraph" },
+  CandidateList: { flag: "showListPane", saved: "list", toggle: "ListPane" },
 };
 
 /** The workbench panel that tells whether each one is drawn (Panels.shown). */
-const DRAWN: Record<BesidePanel, PanelId> = {
+const DRAWN: Record<ArrangeablePanel, PanelId> = {
   Captured: "captured",
   Winrate: "graph",
+  WinrateBar: "stat",
   Comment: "comment",
   SubBoard: "sub",
   VariationGraph: "tree",
   CandidateList: "table",
 };
 
-/** The menu item's reason when edit mode cannot start, one per fallback. */
-const UNAVAILABLE: Record<ArrangementFallback, string> = {
-  mode: "editUnavailableMode",
-  enlarged: "editUnavailableEnlarged",
-  portrait: "editUnavailablePortrait",
-  fit: "editUnavailableFit",
-};
+/** The menu item's reason when edit mode cannot start: one per fallback, worded for the format
+ *  (双引擎 has no panels, 经典 arranges only with its large sub board, 思考 and 四方图 fall back for
+ *  放大胜率图 only). */
+function unavailableKey(format: Format, why: ArrangementFallback): string {
+  switch (why) {
+    case "mode": return format === "Classic" ? "editUnavailableClassic" : "editUnavailableNoPanels";
+    case "enlarged": return format === "Thinking" || format === "FourSub" ? "editUnavailableEnlargedGraph" : "editUnavailableEnlarged";
+    case "portrait": return "editUnavailablePortrait";
+    case "fit": return "editUnavailableFit";
+  }
+}
 
 /** Why a session ended by itself: another layout applied, its format no longer arranges panels
- *  (a dialog's draft), an enlarged view took over, the committed arrangement changed outside it
- *  (restoring the panel sizes, an import), a modal dialog opened, or the window no longer fits. */
-type ExitReason = "layout" | "mode" | "enlarged" | "changed" | "dialog" | "fit";
-const EXIT: Record<ExitReason, string> = { layout: "editExitLayout", mode: "editExitMode", enlarged: "editExitEnlarged", changed: "editExitChanged", dialog: "editExitDialog", fit: "editExitFit" };
+ *  (a dialog's draft), an enlarged view took over, 经典's large sub board was turned off, the
+ *  committed arrangement changed outside it (restoring the panel sizes, an import), a modal dialog
+ *  opened, or the window no longer fits. */
+type ExitReason = "layout" | "mode" | "enlarged" | "classic" | "changed" | "dialog" | "fit";
+const EXIT: Record<ExitReason, string> = {
+  layout: "editExitLayout",
+  mode: "editExitMode",
+  enlarged: "editExitEnlarged",
+  classic: "editExitClassic",
+  changed: "editExitChanged",
+  dialog: "editExitDialog",
+  fit: "editExitFit",
+};
 /** How long the notice of an automatic exit shows. */
 const EXIT_NOTICE_SECONDS = 5;
 /** How long the notice shows after a divider drag in the Java layout saved a panel layout: its
@@ -333,6 +370,7 @@ function slot(p: Panels, panel: ArrangeablePanel): Rect {
   switch (panel) {
     case "Captured": return p.captured;
     case "Winrate": return union(p.stat, p.graph);
+    case "WinrateBar": return p.stat;
     case "Comment": return p.comment;
     case "SubBoard": return p.sub;
     case "VariationGraph": return p.tree;
@@ -344,28 +382,54 @@ const same = (a: PanelArrangement | null | undefined, b: PanelArrangement | null
 
 // ------------------------------------------------------------------ the arrangement from Java
 
-/** The arrangement the Java layout shows at this size: each panel's 停靠栏 and order where it is,
- *  a hidden one where Java would put it once shown, and each weight its height in pixels, the sub
+/** The format laid out as it is: the Java layout of 默认 and 精简, the format's own elsewhere. */
+const ownLayout = (width: number, height: number, r: LayoutRequest, format: Format): Panels =>
+  workbenchGeometry({ width, height, request: r, format, arrangement: null, dualStrip: 0 }).own;
+
+/** The request with `panel` shown where the format's own layout draws it: its switch on, and in
+ *  思考 / 四方图 the comment in the list's place (those layouts show it only without the list). */
+function withShown(format: Format, r: LayoutRequest, panel: ArrangeablePanel): LayoutRequest {
+  const shown = { ...r, [SWITCH[switched(format, panel)].flag]: true };
+  return panel === "Comment" && (format === "Thinking" || format === "FourSub") ? { ...shown, showListPane: false } : shown;
+}
+
+/** The 停靠栏 a panel of the format's own layout `p` is in: 默认 and 精简 by the board's side, the
+ *  浮动棋盘 by Java's two groups (the right one takes the whole width without the left one). */
+function sideIn(format: Format, p: Panels, panel: ArrangeablePanel, rect: Rect): Side {
+  const { sides } = formatDocks(format)!;
+  if (sides.length === 1) return sides[0];
+  if (format === "FloatBoard") return panel === "Captured" || panel === "Winrate" || panel === "Comment" ? "left" : "right";
+  return rect.x < p.board.x ? "left" : "right";
+}
+
+/** Whether the format's own layout `own` draws every panel an arrangement would show: not 思考 /
+ *  四方图's comment beside the list, which only an arrangement shows. */
+function drawsAll(own: Panels, r: LayoutRequest, format: Format): boolean {
+  return panelsOf(format).every((p) => !arrangedShown(format, r, p) || own.shown[DRAWN[p]]);
+}
+
+/** The arrangement the format's own layout shows at this size: each panel's 停靠栏 and order where
+ *  it is, a hidden one where it would go once shown, and each weight its height in pixels, the sub
  *  board's being its section (down to the next panel below it, or its column's foot). With these
- *  weights arrangedLayout puts every panel where the Java layout has it, as long as the Java
+ *  weights arrangedLayout puts every panel where the format's own layout has it, as long as that
  *  layout leaves no gap in a column (a hidden 信息面板 or 胜率图 keeps its room in Java, and a sub
- *  board narrower than its section leaves the rest of the section empty). */
+ *  board narrower than its section leaves the rest of the section empty). 双引擎 has none. */
 export function initialArrangement(width: number, height: number, r: LayoutRequest, mode: Format): PanelArrangement {
-  const locked = mode === "Default";
-  const now = workbenchLayout(width, height, r, locked);
-  const placed = PANELS.map((panel, order) => {
-    const p = r[FLAG[panel]] ? now : workbenchLayout(width, height, { ...r, [FLAG[panel]]: true }, locked);
+  const panels = panelsOf(mode);
+  const now = ownLayout(width, height, r, mode);
+  const placed = panels.map((panel, order) => {
+    const p = now.shown[DRAWN[panel]] ? now : ownLayout(width, height, withShown(mode, r, panel), mode);
     const rect = slot(p, panel);
-    const left = rect.x < p.board.x;
+    const side = sideIn(mode, p, panel, rect);
     let h = rect.h;
     if (panel === "SubBoard") {
-      const below = PANELS.filter((q) => q !== panel && p.shown[DRAWN[q]])
-        .map((q) => slot(p, q))
-        .filter((q) => q.h > 0 && q.x < p.board.x === left && q.y >= rect.y + rect.h)
-        .map((q) => q.y);
-      h = Math.min(left ? p.ponderingY : height, ...below) - rect.y;
+      const below = panels.filter((q) => q !== panel && p.shown[DRAWN[q]])
+        .map((q) => ({ q, at: slot(p, q) }))
+        .filter(({ q, at }) => at.h > 0 && sideIn(mode, p, q, at) === side && at.y >= rect.y + rect.h)
+        .map(({ at }) => at.y);
+      h = Math.min(side === "left" ? p.ponderingY : height, ...below) - rect.y;
     }
-    return { side: left ? "left" : "right", y: rect.y, order, entry: { panel, weight: Math.max(1, h) } };
+    return { side, y: rect.y, order, entry: { panel, weight: Math.max(1, h) } };
   });
   const column = (side: Side): ArrangedPanel[] =>
     placed.filter((p) => p.side === side).sort((a, b) => a.y - b.y || a.order - b.order).map((p) => p.entry);
@@ -380,10 +444,10 @@ interface Session {
   /** The layout the session edits and its format. */
   layout: string;
   mode: Format;
-  /** The arrangement edited; null shows the Java layout (恢复 Java 布局). */
+  /** The arrangement edited; null shows the format as it is (恢复初始排列). */
   draft: PanelArrangement | null;
-  /** Nothing changed yet. Without a committed arrangement the workbench then shows the Java layout
-   *  itself, and the draft is the arrangement it gives at the current size (initialArrangement),
+  /** Nothing changed yet. Without a committed arrangement the workbench then shows the format as
+   *  it is, and the draft is the arrangement it gives at the current size (initialArrangement),
    *  so it follows a resize or a panel shown from the edit bar, and 完成 commits nothing. */
   pristine: boolean;
 }
@@ -426,7 +490,7 @@ export function editing(): boolean {
 }
 
 /** What the last layout in edit mode was made of: the size, the request, the arrangement laid out
- *  (null: the Java layout) and the drawn panels, cards and columns. */
+ *  (null: the format as it is) and the drawn panels, cards and 停靠栏. */
 interface Frame {
   W: number;
   H: number;
@@ -435,8 +499,8 @@ interface Frame {
   arrangement: PanelArrangement | null;
   panels: Panels;
   cards: Rect[];
-  columns: Record<Side, Rect>;
-  /** The Java layout's panel rectangles at this size (as drawn, in their cards). */
+  columns: Partial<Record<Side, Rect>>;
+  /** The format's own panel rectangles at this size (as drawn, in their cards). */
   java: Record<"captured" | "stat" | "graph" | "comment" | "tree" | "table" | "sub", Rect>;
 }
 let frame: Frame | null = null;
@@ -495,7 +559,7 @@ function editable(W: number, H: number, r: LayoutRequest, mode: Format, a: Panel
   };
 }
 
-/** 显示 > 面板 > 编辑面板布局…: opens the session with the committed arrangement as its draft. */
+/** 窗口 > 面板 > 编辑面板布局…: opens the session with the committed arrangement as its draft. */
 export function enterEdit(): void {
   const v = state.view;
   if (!v || session || editUnavailable()) return;
@@ -503,6 +567,9 @@ export function enterEdit(): void {
   session = { base: committed, ...layoutOf(v), draft: committed, pristine: true };
   focusNext = "first";
   syncTags();
+  // The grips' description names Alt+←/→ only where there is another 停靠栏 to move to.
+  const oneColumn = formatDocks(session.mode)!.sides.length === 1;
+  $(GRIP_HELP_ID).textContent = product(`${oneColumn ? "editGripHelpOneColumn" : "editGripHelp"}${os === "mac" ? "Mac" : ""}`);
   editBar().hidden = false;
   repaint();
 }
@@ -545,8 +612,9 @@ export function cancelEdit(): void {
   if (session) end();
 }
 
-/** 恢复 Java 布局: the draft becomes "no arrangement", previewed at once; 完成 then commits that. */
-export function restoreJavaLayout(): void {
+/** 恢复初始排列: the draft becomes "no arrangement" (the format as it is), previewed at once; 完成
+ *  then commits that. */
+export function restoreInitial(): void {
   if (!session) return;
   session.draft = null;
   session.pristine = false;
@@ -567,7 +635,7 @@ function setDraft(next: PanelArrangement): void {
   repaint();
 }
 
-/** The arrangement edit moves start from: the draft, or for the Java layout the arrangement it
+/** The arrangement edit moves start from: the draft, or for the format as it is the arrangement it
  *  gives at the size laid out. */
 function editBase(f: Frame): PanelArrangement {
   return f.arrangement ?? initialArrangement(f.W, f.H, f.request, f.mode);
@@ -579,7 +647,7 @@ function editBase(f: Frame): PanelArrangement {
 function moved(f: Frame, a: PanelArrangement, panel: ArrangeablePanel, side: Side, k: number): PanelArrangement | null {
   const entry = [...a.left, ...a.right].find((e) => e.panel === panel);
   if (!entry) return null;
-  const shown = (e: ArrangedPanel) => e.panel !== panel && requested(f.request, e);
+  const shown = (e: ArrangedPanel) => e.panel !== panel && arrangedShown(f.mode, f.request, e.panel);
   const list = a[side].filter((e) => e.panel !== panel);
   const others = list.filter(shown);
   const at = k < others.length ? list.indexOf(others[Math.max(0, k)]) : others.length ? list.indexOf(others[others.length - 1]) + 1 : list.length;
@@ -604,22 +672,30 @@ export function movePanel(panel: ArrangeablePanel, side: Side, k: number): boole
 
 // ------------------------------------------------------------------ layout hooks
 
-/** The arrangement the workbench lays out: in edit mode the draft (the Java layout's arrangement
- *  while nothing changed without a committed one; null for the Java layout), else the committed one
- *  or 完成's until the view carries it. `java`: the workbench shows the Java layout itself with
- *  that arrangement's dividers (javaPreview), as nothing changed yet without a committed one.
- *  Ends the session first when another layout mode, an enlarged view or another committed
- *  arrangement takes over or the draft no longer fits; `exited` then asks for another layout. A
- *  size change in edit mode cancels a held drag. */
+/** The arrangement the workbench lays out: in edit mode the draft (the arrangement of the format
+ *  as it is while nothing changed without a committed one; null for the format as it is), else the
+ *  committed one or 完成's until the view carries it. `java`: the workbench shows the format as it
+ *  is with that arrangement's dividers (javaPreview), as nothing changed yet without a committed
+ *  one. Ends the session first when another layout or format, an enlarged view, 经典 without its
+ *  large sub board or another committed arrangement takes over or the draft no longer fits;
+ *  `exited` then asks for another layout. A size change in edit mode cancels a held drag. */
 export function editArrangement(v: WorkbenchView, W: number, H: number, r: LayoutRequest, mode: Format): { arrangement: PanelArrangement | null; java: boolean; exited: boolean } {
   const committed = committedArrangement(v);
   const s = session;
   if (!s) return { arrangement: committed, java: false, exited: false };
+  // A panel the format itself leaves out (思考 / 四方图's comment beside the list) shows in the
+  // arrangement, so the session then edits that arrangement from the start and 完成 keeps it.
+  if (s.pristine && !s.base && !drawsAll(ownLayout(W, H, r, mode), r, mode)) {
+    s.draft = initialArrangement(W, H, r, mode);
+    s.pristine = false;
+  }
   const java = s.pristine && !s.base;
   const draft = java ? initialArrangement(W, H, r, mode) : s.draft;
   const fallback = arrangedLayout(W, H, r, mode, draft ?? initialArrangement(W, H, r, mode)).fallback;
   const reason: ExitReason | null = superseded(s, v)
-    ?? (fallback === "mode" || fallback === "enlarged" ? fallback : fallback === "portrait" || (fallback === "fit" && draft) ? "fit" : null);
+    ?? (fallback === "mode" ? (mode === "Classic" ? "classic" : "mode")
+      : fallback === "enlarged" ? "enlarged"
+      : fallback === "portrait" || (fallback === "fit" && draft) ? "fit" : null);
   if (reason) {
     exitEdit(reason);
     return { arrangement: committed, java: false, exited: true };
@@ -631,10 +707,10 @@ export function editArrangement(v: WorkbenchView, W: number, H: number, r: Layou
   return { arrangement: draft, java, exited: false };
 }
 
-/** The dividers of the arrangement the Java layout gives (laid out as `arranged`) on the Java
+/** The dividers of the arrangement the format's own layout gives (laid out as `arranged`) on that
  *  layout `java`: each at its lower panel's top there, which is the hairline between the two
- *  panels, or where Java leaves room between them (a hidden 信息面板 or 胜率图, a sub board
- *  narrower than its section) the lower panel's Java top. */
+ *  panels, or where the format leaves room between them (a hidden 信息面板 or 胜率图, a sub board
+ *  narrower than its section) the lower panel's own top. */
 function javaEdges(java: Panels, arranged: Panels): ArrangementDivider[] {
   return (arranged.arranged?.dividers ?? []).map((d) => {
     const y = slot(java, d.lower).y;
@@ -642,19 +718,19 @@ function javaEdges(java: Panels, arranged: Panels): ArrangementDivider[] {
   });
 }
 
-/** The Java layout `java` drawn as `drawn` (in its cards) while edit mode has changed nothing
- *  without a committed arrangement: every panel where Java has it, a hidden 信息面板 or 胜率图
- *  keeping its room, with the dividers of the arrangement it gives (laid out as `arranged`) on the
- *  Java panels' edges. The first drag of one lays the arrangement out. */
+/** The format's own layout `java` drawn as `drawn` (in its cards) while edit mode has changed
+ *  nothing without a committed arrangement: every panel where the format has it, a hidden 信息面板
+ *  or 胜率图 keeping its room, with the dividers of the arrangement it gives (laid out as
+ *  `arranged`) on its panels' edges. The first drag of one lays the arrangement out. */
 export function javaPreview(java: Panels, drawn: Panels, arranged: Panels): Panels {
   return { ...drawn, arranged: { dividers: javaEdges(java, arranged) } };
 }
 
-/** A divider drag's move from the arrangement `a` laid out at this size while the Java layout may
- *  still show: no change (null) while the pointer is at the height it pressed the divider at
- *  (moved sideways, or away and back: the divider is drawn at the Java edge, not where `a` has
- *  it) or while the move leaves the weights as they were (against a limit the divider already
- *  stands at), so the layout shown stays as it is. */
+/** A divider drag's move from the arrangement `a` laid out at this size while the format's own
+ *  layout may still show: no change (null) while the pointer is at the height it pressed the
+ *  divider at (moved sideways, or away and back: the divider is drawn at the own layout's edge,
+ *  not where `a` has it) or while the move leaves the weights as they were (against a limit the
+ *  divider already stands at), so the layout shown stays as it is. */
 function previewMove(W: number, H: number, r: LayoutRequest, mode: Format, a: PanelArrangement): DividerOwner["move"] {
   return (upper, y, from) => {
     if (Math.abs(y - from) < 0.5) return null;
@@ -677,14 +753,14 @@ export function dividerOwner(W: number, H: number, r: LayoutRequest, mode: Forma
   };
 }
 
-/** Java 布局下补齐的分隔线: outside edit mode, without a committed arrangement and while edit mode
- *  could start, the dividers of the arrangement the Java layout `java` gives at this size, but for
- *  the edges a Java zone works (above the comment, between the variation tree and the list), on
- *  the Java edges as in javaPreview; null when there is none. Their drag starts from that
- *  arrangement and changes nothing until a height does (previewMove); a changed release commits
- *  it (one SetPanelArrangement) and the notice says how to get the Java layout back. */
+/** 版式原样下补齐的分隔线: outside edit mode, without a committed arrangement and while edit mode
+ *  could start, the dividers of the arrangement the format's own layout `java` gives at this size,
+ *  but for the edges a Java zone works (默认's above the comment and between the variation tree
+ *  and the list), on its edges as in javaPreview; null when there is none. Their drag starts from
+ *  that arrangement and changes nothing until a height does (previewMove); a changed release
+ *  commits it (one SetPanelArrangement) and the notice says how to get the format as it is back. */
 export function javaLayoutDividers(v: WorkbenchView, W: number, H: number, r: LayoutRequest, mode: Format, java: Panels): { dividers: ArrangementDivider[]; owner: DividerOwner } | null {
-  if (session || committedArrangement(v) || editUnavailable() !== null) return null;
+  if (session || committedArrangement(v) || editUnavailable() !== null || !drawsAll(java, r, mode)) return null;
   const a = initialArrangement(W, H, r, mode);
   const laid = arrangedLayout(W, H, r, mode, a).panels;
   if (!laid) return null;
@@ -722,12 +798,13 @@ let bar: HTMLElement | null = null;
 let tags: HTMLElement | null = null;
 let tagsFor = "";
 let tagsFit = "";
-/** The panels a tag has asked to show until a published view shows them (or the request fails):
- *  TogglePanel flips, so a second activation in between would hide the panel again. */
-const showing = new Set<ArrangeablePanel>();
+/** The panels a tag has asked to show, with their saved switch, until a published view shows them
+ *  (or the request fails): TogglePanel flips, so a second activation in between would hide the
+ *  panel again. */
+const showing = new Map<ArrangeablePanel, keyof LayoutPanels>();
 
 registerViewHandler((v) => {
-  for (const panel of showing) if (definition(v).panels[SAVED[panel]]) showing.delete(panel);
+  for (const [panel, saved] of showing) if (definition(v).panels[saved]) showing.delete(panel);
 });
 
 function pill(name: string, text: string, run: () => void): HTMLButtonElement {
@@ -750,7 +827,7 @@ function capsule(...items: HTMLElement[]): HTMLElement {
   return cap;
 }
 
-/** The row above the workbench: what to do, a tag per hidden panel, then 恢复 Java 布局, 取消 and
+/** The row above the workbench: what to do, a tag per hidden panel, then 恢复初始排列, 取消 and
  *  完成. Built hidden on first use. */
 function editBar(): HTMLElement {
   if (bar) return bar;
@@ -769,15 +846,14 @@ function editBar(): HTMLElement {
   const actions = document.createElement("span");
   actions.className = "edit-bar-actions";
   actions.append(
-    capsule(pill("edit-bar-restore-java", product("editRestoreJava"), restoreJavaLayout)),
+    capsule(pill("edit-bar-restore-initial", product("editRestoreInitial"), restoreInitial)),
     capsule(pill("edit-bar-cancel", product("cancel"), cancelEdit), pill("edit-bar-done", product("editDone"), () => void finishEdit())),
   );
-  // The grips' description, and the live region that says where a keyboard move put a panel or
-  // why it did not move.
+  // The grips' description (worded for the format on entering), and the live region that says
+  // where a keyboard move put a panel or why it did not move.
   const help = document.createElement("span");
   help.id = GRIP_HELP_ID;
   help.hidden = true;
-  help.textContent = product(os === "mac" ? "editGripHelpMac" : "editGripHelp");
   live = document.createElement("div");
   live.className = "edit-bar-live";
   live.dataset.name = "edit-bar-live";
@@ -796,32 +872,38 @@ function editBar(): HTMLElement {
   return bar;
 }
 
-/** One tag per panel the user has hidden (its saved 显示 > 面板 flag off; one an AI 陪练 game hides
- *  for the game has none): choosing it is choosing the panel in 显示 > 面板, which shows it. */
+/** One tag per 窗口 > 面板 switch of the format's panels the user has turned off (its saved flag
+ *  off; a panel an AI 陪练 game hides for the game has none), named as that menu item's panel:
+ *  choosing it is choosing the panel in 窗口 > 面板, which shows it. */
 function syncTags(): void {
   editBar();
-  const saved = state.view && definition(state.view).panels;
-  if (!saved) return;
-  const hidden = PANELS.filter((p) => !saved[SAVED[p]]);
-  const key = hidden.join(",");
+  const v = state.view;
+  if (!v) return;
+  const saved = definition(v).panels;
+  const format = presentation(v).format;
+  const panels = panelsOf(format);
+  const hidden = [...new Set(panels.map((p) => switched(format, p)))].filter((s) => !saved[SWITCH[s].saved]);
+  const key = `${format}:${hidden.join(",")}`;
   if (key === tagsFor) return;
   tagsFor = key;
   tagsFit = "";
-  tags!.replaceChildren(capsule(...hidden.map((panel) => {
-    const b = pill(`edit-bar-show-${panel}`, "", () => {
+  tags!.replaceChildren(capsule(...hidden.map((s) => {
+    // The grip the keyboard goes to once the panel shows.
+    const panel = panels.find((p) => switched(format, p) === s)!;
+    const b = pill(`edit-bar-show-${s}`, "", () => {
       // Only ever shows it: a tag left from a view the panel was shown in, or one chosen again
       // before the view showing it arrives (a double click, Enter twice), does nothing.
-      if (showing.has(panel) || !state.view || definition(state.view).panels[SAVED[panel]]) return;
-      showing.add(panel);
+      if (showing.has(panel) || !state.view || definition(state.view).panels[SWITCH[s].saved]) return;
+      showing.set(panel, SWITCH[s].saved);
       if (document.activeElement === b) focusNext = panel;
-      void run({ type: "TogglePanel", panel: TOGGLE[panel] }).then((r) => {
+      void run({ type: "TogglePanel", panel: SWITCH[s].toggle }).then((r) => {
         if (!r || r.type === "Refused") showing.delete(panel);
       });
     });
     const name = document.createElement("span");
-    name.textContent = panelName(panel);
+    name.textContent = panelName(s);
     b.append(icon("plus"), name);
-    b.setAttribute("aria-label", product("editShowPanel", panelName(panel)));
+    b.setAttribute("aria-label", product("editShowPanel", panelName(s)));
     b.title = b.getAttribute("aria-label")!;
     return b;
   })));
@@ -956,10 +1038,13 @@ function hideOverlay(): void {
   show(ghost, false);
 }
 
-/** Each shown panel's rectangle as drawn (the sub board's section in its card), left column first,
- *  each top to bottom: the grips' order. */
-function shownPanels(P: Panels, cards: Rect[]): { panel: ArrangeablePanel; side: Side; rect: Rect }[] {
-  const out = PANELS.flatMap((panel) => {
+/** Each shown panel of the layout `f` drew, with its rectangle as drawn (the sub board's section in
+ *  its card) and the 停靠栏 the edited arrangement has it in, left column first, each top to
+ *  bottom: the grips' order. */
+function shownPanels(f: Frame): { panel: ArrangeablePanel; side: Side; rect: Rect }[] {
+  const { panels: P, cards } = f;
+  const left = new Set(editBase(f).left.map((e) => e.panel));
+  const out = panelsOf(f.mode).flatMap((panel) => {
     let rect = slot(P, panel);
     if (!P.shown[DRAWN[panel]] || rect.w <= 0 || rect.h <= 0) return [];
     if (panel === "SubBoard") {
@@ -971,7 +1056,7 @@ function shownPanels(P: Panels, cards: Rect[]): { panel: ArrangeablePanel; side:
         rect = { x: card.x, y: top, w: card.w, h: Math.min(card.y + card.h, rect.y + rect.h + SUB_CLEAR) - top };
       }
     }
-    return [{ panel, side: (rect.x < P.board.x ? "left" : "right") as Side, rect }];
+    return [{ panel, side: (left.has(panel) ? "left" : "right") as Side, rect }];
   });
   return out.sort((a, b) => (a.side === b.side ? a.rect.y - b.rect.y : a.side === "left" ? -1 : 1));
 }
@@ -981,9 +1066,7 @@ function shownPanels(P: Panels, cards: Rect[]): { panel: ArrangeablePanel; side:
  *  nothing shows. A held panel drag ends when the layout under it changed. */
 export function placeEdit(P: Panels, cards: Rect[], W: number, H: number, r: LayoutRequest, mode: Format, arrangement: PanelArrangement | null): void {
   if (!session) return;
-  const locked = mode === "Default";
-  const fi = inFrame(W, H, locked ? r : { ...r, leftoverLeftShare: null, commentHeightShare: null, variationGraphShare: null });
-  const java = cardLayout(workbenchLayout(W, H, r, locked), H).panels;
+  const java = cardLayout(ownLayout(W, H, r, mode), H).panels;
   const next: Frame = {
     W,
     H,
@@ -992,7 +1075,7 @@ export function placeEdit(P: Panels, cards: Rect[], W: number, H: number, r: Lay
     arrangement,
     panels: P,
     cards,
-    columns: { left: fi.left, right: fi.right },
+    columns: dockRects(W, H, r, mode) ?? {},
     java: { captured: java.captured, stat: java.stat, graph: java.graph, comment: java.comment, tree: java.tree, table: java.table, sub: java.sub },
   };
   if (panelDrag && frame && JSON.stringify([frame.W, frame.H, frame.arrangement, frame.request]) !== JSON.stringify([W, H, arrangement, r])) cancelPanelDrag();
@@ -1000,13 +1083,10 @@ export function placeEdit(P: Panels, cards: Rect[], W: number, H: number, r: Lay
   syncTags();
   fitTags();
   show(editLayer(), true);
-  const shown = shownPanels(P, cards);
+  const shown = shownPanels(next);
   const visible = new Set(shown.map((s) => s.panel));
-  for (const panel of PANELS) {
-    if (visible.has(panel)) continue;
-    show(outlines.get(panel), false);
-    show(grips.get(panel), false);
-  }
+  for (const [panel, outline] of outlines) if (!visible.has(panel)) show(outline, false);
+  for (const [panel, g] of grips) if (!visible.has(panel)) show(g, false);
   const focused = document.activeElement;
   let previous: Element | null = null;
   // A grip taller than its panel (a narrow column, a large interface font) pushes the next one in
@@ -1035,12 +1115,12 @@ export function placeEdit(P: Panels, cards: Rect[], W: number, H: number, r: Lay
     if (document.activeElement !== g) g.focus({ preventScroll: true });
   }
   for (const side of ["left", "right"] as const) {
-    const empty = !shown.some((s) => s.side === side);
+    const c = next.columns[side];
+    const empty = !!c && c.w > 2 * CARD_INSET && !shown.some((s) => s.side === side);
     let zone = drops.get(side);
     if (!zone && !empty) continue;
     if (!zone) drops.set(side, (zone = overlayElement("panel-drop", `panel-drop-${side}`)));
-    const c = next.columns[side];
-    place(zone, { x: c.x + CARD_INSET, y: c.y + CARD_INSET, w: c.w - 2 * CARD_INSET, h: c.h - 2 * CARD_INSET });
+    if (c) place(zone, { x: c.x + CARD_INSET, y: c.y + CARD_INSET, w: c.w - 2 * CARD_INSET, h: c.h - 2 * CARD_INSET });
     show(zone, empty);
   }
 }
@@ -1073,7 +1153,7 @@ function pointerIn(e: PointerEvent): { x: number; y: number } {
 function pressGrip(panel: ArrangeablePanel, b: HTMLButtonElement, e: PointerEvent): void {
   const f = frame;
   if (!session || !f || panelDrag || e.button !== 0) return;
-  const at = shownPanels(f.panels, f.cards).find((s) => s.panel === panel);
+  const at = shownPanels(f).find((s) => s.panel === panel);
   if (!at) return;
   e.preventDefault();
   b.setPointerCapture(e.pointerId);
@@ -1087,9 +1167,9 @@ function pressGrip(panel: ArrangeablePanel, b: HTMLButtonElement, e: PointerEven
  *  toolbars, outside the window), where it already is, or where it would not fit. */
 function targetAt(f: Frame, panel: ArrangeablePanel, p: { x: number; y: number }): Target | null {
   const inside = (c: Rect) => p.x >= c.x && p.x < c.x + c.w && p.y >= c.y && p.y < c.y + c.h;
-  const side = (["left", "right"] as const).find((s) => inside(f.columns[s]));
+  const side = (["left", "right"] as const).find((s) => { const c = f.columns[s]; return !!c && inside(c); });
   if (!side) return null;
-  const others = shownPanels(f.panels, f.cards).filter((s) => s.side === side && s.panel !== panel);
+  const others = shownPanels(f).filter((s) => s.side === side && s.panel !== panel);
   const k = others.filter((s) => s.rect.y + s.rect.h / 2 < p.y).length;
   const arrangement = moved(f, editBase(f), panel, side, k);
   if (!arrangement) return null;
@@ -1163,12 +1243,12 @@ const STEPS: Record<string, Step> = { ArrowUp: "up", ArrowDown: "down", ArrowLef
 
 /** Alt+arrow on a grip: the panel one place up or down in its 停靠栏, or into the other one at the
  *  same place where there is one (else at its end); then the live region says where it is now, or
- *  why it did not move. */
+ *  why it did not move (a format with one 停靠栏 has no other one to move to). */
 function moveByKey(panel: ArrangeablePanel, step: Step): void {
   const f = frame;
   if (!f) return;
   const a = editBase(f);
-  const isShown = (e: ArrangedPanel) => requested(f.request, e);
+  const isShown = (e: ArrangedPanel) => arrangedShown(f.mode, f.request, e.panel);
   const side: Side = a.left.some((e) => e.panel === panel) ? "left" : "right";
   const column = a[side].filter(isShown);
   const i = column.findIndex((e) => e.panel === panel);
@@ -1183,6 +1263,7 @@ function moveByKey(panel: ArrangeablePanel, step: Step): void {
     if (i === column.length - 1) return announce(product("editAtBottom", name));
     k = i + 1;
   } else {
+    if (formatDocks(f.mode)!.sides.length === 1) return announce(product("editOneColumn", name));
     if (step === side) return announce(product(side === "left" ? "editAlreadyLeft" : "editAlreadyRight", name));
     to = step;
     k = Math.min(i, a[to].filter(isShown).length);
@@ -1233,7 +1314,7 @@ Object.assign(COMMANDS, {
     run: enterEdit,
     disabledReason: () => {
       const why = editUnavailable();
-      return why ? { key: UNAVAILABLE[why], product: true } : null;
+      return why && state.view ? { key: unavailableKey(presentation(state.view).format, why), product: true } : null;
     },
   },
 });

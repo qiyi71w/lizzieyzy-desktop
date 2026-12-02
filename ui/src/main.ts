@@ -1397,8 +1397,9 @@ function render() {
   // The cards (DESIGN.md 工作台卡片): every panel rectangle below is clipped to its card. 双引擎
   // has no side panels and no cards.
   const carded = preview ? cardLayout(normal, H) : geometry.cards;
-  // Without an arrangement the format gets its extra dividers where edit mode could start.
-  const extra = carded && !shownArrangement && !layoutEditing() && (mode === "Default" || mode === "Min") ? javaLayoutDividers(v, W, H, request, mode, normal) : null;
+  // Without an arrangement the format gets its extra dividers where edit mode could start (双引擎
+  // has no panels, so never).
+  const extra = carded && !shownArrangement && !layoutEditing() ? javaLayoutDividers(v, W, H, request, mode, normal) : null;
   const withDividers = carded ? (preview ? javaPreview(normal, carded.panels, preview) : extra ? { ...carded.panels, arranged: { dividers: extra.dividers } } : carded.panels) : geometry.panels;
   // 界面 > 面板 flags; holding X hides the tree, the list and the comment (Input.java:616-623), and
   // with them the dividers beside them (Java's own zones stay, as InFrameLeftoverDragHandles keeps
@@ -1443,9 +1444,9 @@ function render() {
     delete lastSig.raw;
   }
   // 布局编辑模式 leaves only the arrangement's dividers: the Java zones would commit panel sizes.
-  // The Java layout's extra dividers sit beside its zones. A drag held on one of them (the draft
-  // shown, nothing committed) ends once they no longer apply to the Java layout.
-  const extraGone = held && !edit.arrangement && !layoutEditing() && ((mode !== "Default" && mode !== "Min") || editUnavailable() !== null);
+  // The extra dividers of the format as it is sit beside 默认's zones. A drag held on one of them
+  // (the draft shown, nothing committed) ends once they no longer apply to the format as it is.
+  const extraGone = held && !edit.arrangement && !layoutEditing() && editUnavailable() !== null;
   placeHandles(layoutEditing() ? null : P.handles, extraGone ? null : P.arranged?.dividers ?? null, shownArrangement && P.arranged ? dividerOwner(W, H, request, mode, shownArrangement) : extra?.owner ?? null);
   placeEdit(P, stage.cards, W, H, request, mode, P.arranged ? shownArrangement : null);
   // The system menu bar (macOS) holds whether 编辑面板布局… can start (its disabled reason); a resize

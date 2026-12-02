@@ -53,7 +53,8 @@ export interface WorkbenchGeometry {
  *  the raw board in a square beside the main board; 浮动棋盘 keeps the panels only, the main board
  *  being in its own window (LizzieFrame.java:6963-7153); 默认 and 经典 are the locked in-frame
  *  layout (经典 with its large sub board), 精简 the in-frame layout outside isNormalMode
- *  (7176-7180). An arrangement replaces the in-frame layout wherever it applies and fits. */
+ *  (7176-7180). An arrangement replaces the panels of the format's 停靠栏 wherever it applies and
+ *  fits (arrangement.ts); every other part stays where the format has it. */
 export function workbenchGeometry(input: GeometryInput): WorkbenchGeometry {
   const { width, height, request, format, arrangement } = input;
   const dual = format === "DoubleEngine" ? doubleEngineLayout(width, height, request.cols, request.rows, input.dualStrip) : null;
