@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::settings::{ArrangeablePanel, Language, PanelArrangement, PanelSizes, WindowPlacement};
+use crate::settings::{ArrangeablePanel, Config, Language, PanelArrangement, PanelSizes, Persisted, WindowPlacement};
 
 /// 版式 (GLOSSARY.md): how many boards, the shape of the panel area and the engine behaviour
 /// that comes with them.
@@ -431,6 +431,25 @@ impl Layouts {
     }
 }
 
+/// Makes `id` the current layout in `config`, as applying it does: 浮动棋盘's board is the floating
+/// main board's window, which opens; a custom layout that restores its windows has its floating
+/// boards open where it recorded them (`persisted`). The main window itself is placed by the shell.
+pub(crate) fn enter(config: &mut Config, persisted: &mut Persisted, id: LayoutId) {
+    let Some((float_main, float_sub)) = config.layouts.definition(id).map(|d| (d.format == Format::FloatBoard, d.panels.float_sub_board)) else { return };
+    if float_main {
+        config.panels.showing_independent_main = true;
+    }
+    if let Some(c) = config.layouts.custom_layout(id).filter(|c| c.restore_window) {
+        if let (true, Some(p)) = (float_main, c.float_main_window) {
+            persisted.independent_main_board = Some(p);
+        }
+        if let (true, Some(p)) = (float_sub, c.float_sub_window) {
+            persisted.independent_sub_board = Some(p);
+        }
+    }
+    config.layouts.current = id;
+}
+
 /// The name a 自定义布局 slot (1 or 2) of earlier versions or of Java gets as a custom layout, in
 /// the interface language: Java's 自定义布局 menu text and the slot number.
 pub(crate) fn slot_name(language: Language, slot: usize) -> String {
@@ -502,8 +521,9 @@ impl Default for LegacyPanels {
 }
 
 impl LegacyPanels {
-    /// The flags as a layout of `format` shows them: 经典 hid the status lines and 四方图 / 双引擎
-    /// the comment without changing the stored flags (Config.java:1609, 3907-3912).
+    /// The flags as a layout of `format` shows them: the classic flag hid the status lines in every
+    /// mode (`showStatus && !classicMode`), 四方图 / 双引擎 the comment, without changing the stored
+    /// flags (Config.java:1609, 3907-3912).
     pub(crate) fn layout_panels(&self, format: Format) -> LayoutPanels {
         LayoutPanels {
             sub_board: self.show_sub_board,
@@ -512,7 +532,7 @@ impl LegacyPanels {
             variation_graph: self.show_variation_graph,
             list: self.show_list_pane,
             captured: self.show_captured,
-            status: self.show_status && !(self.classic_mode && format == Format::Classic),
+            status: self.show_status && !self.classic_mode,
             large_sub_board: self.large_sub_board,
             large_winrate_graph: self.large_winrate_graph,
             float_sub_board: self.showing_independent_sub,
@@ -613,6 +633,18 @@ pub(crate) struct LegacyPersist {
     pub panel_sizes: PanelSizes,
     #[serde(deserialize_with = "readable_arrangement")]
     pub panel_arrangement: Option<PanelArrangement>,
+}
+
+impl LegacyPersist {
+    /// The persist file at `path` when an earlier version wrote its layout state there (this
+    /// version's never holds it), read leniently as [`crate::settings::load_json`] reads.
+    pub(crate) fn load(path: &std::path::Path) -> Option<Self> {
+        let raw: Value = crate::settings::load_json(path);
+        if raw.get("panelSizes").is_none() && raw.get("panelArrangement").is_none() {
+            return None;
+        }
+        Some(serde_json::from_value(raw).unwrap_or_default())
+    }
 }
 
 /// The layouts of an earlier version's settings: its state at the time goes into the built-in

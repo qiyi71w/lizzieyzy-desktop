@@ -2,30 +2,11 @@
 //! workbench change goes (ADR 0002); no DOM, window handles or drag drafts live here.
 use super::Workbench;
 use crate::api::{ApiError, ErrorKind, FloatBoardModeItem};
-use crate::layout::{Format, LayoutDefinition, LayoutId, LayoutPanels, LayoutsDraft};
+use crate::layout::{enter, Format, LayoutDefinition, LayoutId, LayoutPanels, LayoutsDraft};
 use crate::settings::{BigWinrateSettings, BigWinrateStyle, BottomToolbar, Config, IndependentBoard, PanelArrangement, PanelSettings, PanelSizes, Persisted, WindowPlacement, WorkbenchPanel};
 
 fn invalid(what: &str) -> ApiError {
     ApiError::new(ErrorKind::InvalidArgument, what)
-}
-
-/// Makes `id` the current layout in `config`: 浮动棋盘's board is the floating main board's window,
-/// which opens; a custom layout that restores its windows has its floating boards open where it
-/// recorded them (`persisted`). The main window itself is placed by the shell.
-fn enter(config: &mut Config, persisted: &mut Persisted, id: LayoutId) {
-    let Some((float_main, float_sub)) = config.layouts.definition(id).map(|d| (d.format == Format::FloatBoard, d.panels.float_sub_board)) else { return };
-    if float_main {
-        config.panels.showing_independent_main = true;
-    }
-    if let Some(c) = config.layouts.custom_layout(id).filter(|c| c.restore_window) {
-        if let (true, Some(p)) = (float_main, c.float_main_window) {
-            persisted.independent_main_board = Some(p);
-        }
-        if let (true, Some(p)) = (float_sub, c.float_sub_window) {
-            persisted.independent_sub_board = Some(p);
-        }
-    }
-    config.layouts.current = id;
 }
 
 impl Workbench {

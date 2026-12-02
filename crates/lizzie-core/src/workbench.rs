@@ -451,9 +451,14 @@ impl Workbench {
         let active_language = config.ui.language.resolve(system_language);
         // An earlier version's layout state (its mode and panels, `persist.json`'s sizes and 排列,
         // its two slots) becomes the layouts; the files keep the old form until the next write.
-        let upgraded = loaded.legacy.is_some();
-        if let Some(legacy) = loaded.legacy {
-            let old: crate::layout::LegacyPersist = settings::load_json(&storage.persist_file);
+        // Without a settings file, an earlier version's persist file alone is that state.
+        let legacy = match loaded.legacy {
+            Some(legacy) => Some((legacy, settings::load_json(&storage.persist_file))),
+            None if first_use => crate::layout::LegacyPersist::load(&storage.persist_file).map(|old| (Default::default(), old)),
+            None => None,
+        };
+        let upgraded = legacy.is_some();
+        if let Some((legacy, old)) = legacy {
             config.layouts = crate::layout::migrate(legacy, old, active_language);
         }
         config.layouts = std::mem::take(&mut config.layouts).normalized();
@@ -1238,29 +1243,39 @@ impl Workbench {
     /// custom layouts stay: Java keeps the sizes in the persist file and its slots in the
     /// settings), and turns the prompts a user switched off back on.
     pub fn reset_ui_position(&mut self) -> Result<(), ApiError> {
+        let mut next = self.config.clone();
+        for format in Format::ALL {
+            let id = LayoutId::BuiltIn(format);
+            let mut definition = next.layouts.definition(id).map(std::borrow::Cow::into_owned).unwrap_or_else(|| format.initial());
+            definition.sizes = crate::settings::PanelSizes::default();
+            definition.arrangement = None;
+            next.layouts.set(id, definition);
+        }
+        next.record.show_replace_file_hint = true;
+        // The settings are written first: when they cannot be, the persist file, the view and the
+        // later window-state writes stay as they were.
+        let write = next != self.config;
+        if write {
+            self.write_config(&next)?;
+        }
         match std::fs::remove_file(&self.storage.persist_file) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(settings_error(WINDOW_STATE_RESET_FAILED, e)),
+            Err(e) => {
+                // The settings written above go back, so that the failed reset changes nothing.
+                if write {
+                    let _ = self.write_config(&self.config);
+                }
+                return Err(settings_error(WINDOW_STATE_RESET_FAILED, e));
+            }
         }
+        self.config = next;
         self.persist_reset = Some(Persisted::default());
-        let mut layouts = self.config.layouts.clone();
-        for format in Format::ALL {
-            let id = LayoutId::BuiltIn(format);
-            let mut definition = layouts.definition(id).map(std::borrow::Cow::into_owned).unwrap_or_else(|| format.initial());
-            definition.sizes = crate::settings::PanelSizes::default();
-            definition.arrangement = None;
-            layouts.set(id, definition);
-        }
-        if layouts != self.config.layouts {
-            self.commit_config(|c| c.layouts = layouts)?;
-        }
         self.persisted.bottom_toolbar = crate::settings::BottomToolbar::default();
         self.persisted.independent_main_board = None;
         self.persisted.independent_sub_board = None;
         self.persisted.control_panel = None;
         self.persisted.gtp_console = None;
-        self.set_replace_file_hint(true)?;
         Ok(())
     }
 

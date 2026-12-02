@@ -40,7 +40,7 @@ use crate::engine::runtime::LeelaOption;
 use crate::engine::ssh::SshSettings;
 use crate::engine::tuning::{GtpConfiguration, ThreadPolicy};
 use crate::sanitize::sanitize;
-use crate::layout::{Format, LayoutId, LegacyPanels, LegacySlot};
+use crate::layout::{Format, LayoutId, LayoutPanels, LegacyPanels, LegacySlot};
 use crate::settings::{
     Config, DisplaySettings, HawkeyeSettings, Language, NetworkSettings, Persisted, ProblemSide, ProblemSort,
     ProxyMode, DEFAULT_ANALYSIS_COMMAND, RECENT_LIMIT,
@@ -3723,11 +3723,40 @@ impl Mapped {
         values
     }
 
+    /// The layout panels of built-in layout `format` after the import: where Java's values `java`
+    /// (in the names Java's values come with) include a source of a flag, the flag as Java showed
+    /// it ([`LegacyPanels::layout_panels`]); the layout's own flag `kept` elsewhere.
+    fn imported_panels(&self, java: &LegacyPanels, format: Format, kept: LayoutPanels) -> LayoutPanels {
+        let shown = java.layout_panels(format);
+        let pick = |fields: &[&str], shown: bool, kept: bool| {
+            if self.panels.iter().any(|v| fields.contains(&v.field)) { shown } else { kept }
+        };
+        LayoutPanels {
+            sub_board: pick(&["showSubBoard"], shown.sub_board, kept.sub_board),
+            winrate_graph: pick(&["showWinrateGraph"], shown.winrate_graph, kept.winrate_graph),
+            comment: pick(&["showComment"], shown.comment, kept.comment),
+            variation_graph: pick(&["showVariationGraph"], shown.variation_graph, kept.variation_graph),
+            list: pick(&["showListPane"], shown.list, kept.list),
+            captured: pick(&["showCaptured"], shown.captured, kept.captured),
+            status: pick(&["showStatus", "classicMode"], shown.status, kept.status),
+            large_sub_board: pick(&["largeSubBoard"], shown.large_sub_board, kept.large_sub_board),
+            large_winrate_graph: pick(&["largeWinrateGraph"], shown.large_winrate_graph, kept.large_winrate_graph),
+            float_sub_board: pick(&["showingIndependentSub"], shown.float_sub_board, kept.float_sub_board),
+            hide_sub_board_from_large_winrate: pick(
+                &["hideSubBoardFromLargeWinrate"],
+                shown.hide_sub_board_from_large_winrate,
+                kept.hide_sub_board_from_large_winrate,
+            ),
+        }
+    }
+
     /// The layouts after the import: Java's panel flags and sizes go into the built-in layout of
-    /// its mode, which becomes current (Java sizes clear its 排列: Java has none); the window-wide
-    /// flags into the presentation; Java's two 自定义布局 replace the first two custom layouts or
-    /// are added, named [`crate::layout::slot_name`] with 应用时恢复窗口位置 on.
-    fn apply_layouts(&self, c: &mut Config, language: Language) {
+    /// its mode (the flags Java does not bring stay as that layout has them; Java sizes clear its
+    /// 排列: Java has none), which becomes current as applying it makes it
+    /// ([`crate::layout::enter`]); the window-wide flags into the presentation; Java's two
+    /// 自定义布局 replace the first two custom layouts or are added, named
+    /// [`crate::layout::slot_name`] with 应用时恢复窗口位置 on.
+    fn apply_layouts(&self, c: &mut Config, p: &mut Persisted, language: Language) {
         let format = self.layout_format();
         let mut values = Self::panel_state(c, format.unwrap_or(c.layouts.current().format));
         for value in &self.panels {
@@ -3739,8 +3768,8 @@ impl Mapped {
         if let Some(format) = format {
             let id = LayoutId::BuiltIn(format);
             let mut definition = c.layouts.definition(id).map_or_else(|| format.initial(), std::borrow::Cow::into_owned);
-            let legacy: LegacyPanels = serde_json::from_value(values).unwrap_or_default();
-            definition.panels = legacy.layout_panels(format);
+            let java: LegacyPanels = serde_json::from_value(values).unwrap_or_default();
+            definition.panels = self.imported_panels(&java, format, definition.panels);
             if !self.panel_sizes.is_empty() {
                 let mut sizes = serde_json::to_value(definition.sizes).expect("panel sizes serialize");
                 for value in &self.panel_sizes {
@@ -3750,7 +3779,7 @@ impl Mapped {
                 definition.arrangement = None;
             }
             c.layouts.set(id, definition);
-            c.layouts.current = id;
+            crate::layout::enter(c, p, id);
         }
         for (i, slot) in self.custom_layouts.iter().enumerate() {
             let Some(slot) = slot else { continue };
@@ -3797,7 +3826,8 @@ impl Mapped {
         set!(c.logging, self.logging_after(&c.logging));
         set!(c.quick_links, self.quick_links_after(&c.quick_links, quick_links));
         set!(c.update, self.update_after(&c.update));
-        self.apply_layouts(&mut c, language);
+        let mut p = self.persisted_after(persisted);
+        self.apply_layouts(&mut c, &mut p, language);
         let mut game = serde_json::to_value(&c.game).expect("settings serialize");
         for value in &self.game { value.set(&mut game); }
         c.game = serde_json::from_value(game).expect("typed imported game values");
@@ -3988,7 +4018,7 @@ impl Mapped {
                 .map(|m| m.profile.id.clone());
             set!(c.engine.startup, self.startup);
         }
-        (c, self.persisted_after(persisted))
+        (c, p)
     }
 
     /// `persisted` (this product's `persist.json` values) with the imported ones.
@@ -4030,8 +4060,9 @@ impl Mapped {
     /// nothing to protect). Any of them may have been chosen, even at its default value. An
     /// empty engine list and a missing last folder hold no choice. The workbench state (folders,
     /// panels, 自动落子, engine match) outlives the settings file, so on first use it is protected
-    /// only where it holds a choice: stored, or changed from its default.
-    pub fn replaces(&self, config: &Config, persisted: &Persisted, has_settings: bool, copy_credentials: &[u32]) -> Vec<ImportTarget> {
+    /// only where it holds a choice: stored, or changed from its default. Java's 自定义布局 are
+    /// compared as the import writes them, named in `language`.
+    pub fn replaces(&self, config: &Config, persisted: &Persisted, has_settings: bool, copy_credentials: &[u32], language: Language) -> Vec<ImportTarget> {
         let mut out = Vec::new();
         if let Some(folder) = &self.last_folder {
             if persisted.last_folder.as_ref().is_some_and(|f| f != folder) {
@@ -4065,7 +4096,7 @@ impl Mapped {
             }
         }
         let slot_differs = |i: usize, slot: &LegacySlot| match config.layouts.custom.get(i) {
-            Some(existing) => slot.clone().custom(existing.id, existing.name.clone()) != *existing,
+            Some(existing) => slot.clone().custom(existing.id, crate::layout::slot_name(language, i + 1)) != *existing,
             None => false,
         };
         if self.custom_layouts.iter().enumerate().any(|(i, slot)| slot.as_ref().is_some_and(|s| chosen(config.layouts.custom.get(i).is_some()) && slot_differs(i, s)))
@@ -4205,7 +4236,8 @@ impl Mapped {
         cmp!(ImportTarget::Diagnostics, config.logging, self.logging_after(&config.logging));
         cmp!(ImportTarget::QuickLinks, config.quick_links, self.quick_links_after(&config.quick_links, true));
         cmp!(ImportTarget::Update, config.update, self.update_after(&config.update));
-        if self.extra_mode.is_some() && self.layout_format().is_some_and(|f| LayoutId::BuiltIn(f) != config.layouts.current) {
+        // Any import of layout values makes a built-in layout current, with or without Java's mode.
+        if self.layout_format().is_some_and(|f| LayoutId::BuiltIn(f) != config.layouts.current) {
             out.push(ImportTarget::ExtraMode);
         }
         cmp!(ImportTarget::RecentFiles, config.recent_files, self.recent_files);

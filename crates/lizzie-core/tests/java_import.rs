@@ -4473,3 +4473,204 @@ fn cloud_marker_without_remote_settings_uses_fixed_java_defaults() {
     assert!(config.engine.engines[0].is_default);
     assert_eq!(config.engine.engines[0].cloud.as_ref().unwrap().args, lizzie_core::cloud::VIP_ARGS);
 }
+
+// ---------------------------------------------------------------- layouts brought over
+
+/// A Java folder holding only `config.txt`'s `ui` values `ui` (and `persist`'s `ui-persist`
+/// values `persist`, when given).
+fn layout_java(root: &Path, ui: serde_json::Value, persist: Option<serde_json::Value>) -> PathBuf {
+    let java = root.join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+    match persist {
+        Some(p) => std::fs::write(java.join("persist"), json!({ "ui-persist": p }).to_string()).unwrap(),
+        None => {
+            let _ = std::fs::remove_file(java.join("persist"));
+        }
+    }
+    java
+}
+
+/// A workbench whose settings are the user's own (the first-use guide finished).
+fn settled(product: &Path) -> Workbench {
+    let mut wb = workbench(product, Recorder::default());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    wb
+}
+
+/// The settings and window state files, to show a refusal leaves them as they were.
+fn product_files(product: &Path) -> (Vec<u8>, Option<Vec<u8>>) {
+    let s = storage(product);
+    (std::fs::read(&s.config_file).unwrap(), std::fs::read(&s.persist_file).ok())
+}
+
+/// 胜率 on top of the left column with 选点列表 beside it: an 排列 默认 can use.
+fn arrangement() -> lizzie_core::settings::PanelArrangement {
+    use lizzie_core::settings::{ArrangeablePanel as P, ArrangedPanel, PanelArrangement};
+    let column = |panels: &[(P, f64)]| panels.iter().map(|&(panel, weight)| ArrangedPanel { panel, weight }).collect();
+    PanelArrangement {
+        left: column(&[(P::Winrate, 2.0), (P::Captured, 1.0), (P::CandidateList, 1.5), (P::SubBoard, 3.0)]),
+        right: column(&[(P::VariationGraph, 1.0), (P::Comment, 0.75)]),
+    }
+}
+
+/// Java's 自定义布局 1 written over a custom layout the user renamed: the preview offers the
+/// replacement (the import writes Java's name), a refusal keeps the name, the files and the
+/// current layout; a confirmed import writes what the preview said, keeping the layout's id.
+#[test]
+fn a_renamed_custom_layout_the_import_would_rename_needs_confirmation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let slot = json!({ "show-subboard": true, "show-comment": true, "board-position-proportion": 5 });
+    let java = layout_java(tmp.path(), json!({ "custom-layout-1": slot }), None);
+    let product = tmp.path().join("product");
+    let mut wb = settled(&product);
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let s = wb.view(false).settings.layouts;
+    let id = s.custom[0].id;
+    let mut draft = lizzie_core::layout::LayoutsDraft {
+        built_in: s.built_in.into_iter().map(|b| b.definition).collect(),
+        custom: s.custom,
+        selected: s.current,
+    };
+    draft.custom[0].name = "我的布局".into();
+    wb.save_layouts(draft).unwrap();
+    let files = product_files(&product);
+    let before = wb.view(false).settings.layouts;
+
+    let p = preview(&mut wb, &java);
+    assert_eq!(p.replaces, [ImportTarget::WorkbenchPanels]);
+    assert_eq!(wb.apply_java_import(p.id, &[], false, false, false, None).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert_eq!(product_files(&product), files);
+    assert_eq!(wb.view(false).settings.layouts, before);
+
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let s = wb.view(false).settings.layouts;
+    assert_eq!((s.custom.len(), s.custom[0].id, s.custom[0].name.as_str()), (1, id, "自定义布局 1"));
+    assert_eq!(s.current, before.current);
+}
+
+/// Java panel flags alone make Java's 默认模式 the current layout: the preview offers that switch
+/// (ExtraMode) as it does for a Java mode; a refusal keeps the current layout and the files.
+#[test]
+fn an_import_switching_the_current_layout_without_a_mode_needs_confirmation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = layout_java(tmp.path(), json!({ "show-comment": true }), None);
+    let product = tmp.path().join("product");
+    let mut wb = settled(&product);
+    wb.apply_layout(LayoutId::BuiltIn(Format::Thinking)).unwrap();
+    let files = product_files(&product);
+    let before = wb.view(false).settings.layouts;
+
+    let p = preview(&mut wb, &java);
+    assert!(p.replaces.contains(&ImportTarget::ExtraMode), "{:?}", p.replaces);
+    assert_eq!(wb.apply_java_import(p.id, &[], false, false, false, None).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert_eq!(product_files(&product), files);
+    assert_eq!(wb.view(false).settings.layouts, before);
+
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    assert_eq!(wb.view(false).settings.layouts.current, LayoutId::BuiltIn(Format::Default));
+    assert_eq!(saved_config(&product).layouts.current, LayoutId::BuiltIn(Format::Default));
+}
+
+/// Java's 浮动棋盘 made current by the import shows its board as applying 浮动棋盘 does: the
+/// floating main board opens even though Java's file does not say it was showing.
+#[test]
+fn an_imported_float_board_mode_opens_the_floating_main_board() {
+    for mode in [json!(8), json!("Float_Board")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = layout_java(tmp.path(), json!({ "extra-mode": mode }), None);
+        let product = tmp.path().join("product");
+        let mut wb = workbench(&product, Recorder::default());
+        assert!(!wb.view(false).settings.panels.showing_independent_main);
+        let p = preview(&mut wb, &java);
+        wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+        let s = wb.view(false).settings;
+        assert_eq!(s.layouts.current, LayoutId::BuiltIn(Format::FloatBoard), "{mode}");
+        assert!(s.panels.showing_independent_main, "{mode}");
+        drop(wb);
+        let s = workbench(&product, Recorder::default()).view(false).settings;
+        assert!(s.panels.showing_independent_main, "{mode}");
+    }
+}
+
+/// An import bringing only Java's mode keeps the panels the user gave that built-in layout; panel
+/// flags Java does bring map as Java showed them (四方图 hides the comment, the classic flag the
+/// status lines in any mode).
+#[test]
+fn an_imported_mode_keeps_the_panels_java_did_not_bring() {
+    use lizzie_core::settings::WorkbenchPanel;
+    let tmp = tempfile::tempdir().unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = settled(&product);
+    wb.apply_layout(LayoutId::BuiltIn(Format::FourSub)).unwrap();
+    wb.toggle_panel(WorkbenchPanel::Comment).unwrap();
+    wb.toggle_panel(WorkbenchPanel::Status).unwrap();
+    let mine = wb.view(false).settings.layouts.definition.panels;
+    assert!(mine.comment && !mine.status);
+    wb.apply_layout(LayoutId::BuiltIn(Format::Default)).unwrap();
+
+    let java = layout_java(tmp.path(), json!({ "extra-mode": "Four_Sub" }), None);
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let s = wb.view(false).settings.layouts;
+    assert_eq!((s.current, s.definition.panels), (LayoutId::BuiltIn(Format::FourSub), mine));
+
+    let java = layout_java(tmp.path(), json!({ "extra-mode": "Four_Sub", "show-comment": true, "show-status": true }), None);
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let d = wb.view(false).settings.layouts.definition;
+    assert!(!d.panels.comment && d.panels.status);
+
+    let java = layout_java(tmp.path(), json!({ "extra-mode": 8, "is-classic-mode": true, "show-status": true }), None);
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let d = wb.view(false).settings.layouts.definition;
+    assert_eq!(d.format, Format::FloatBoard);
+    assert!(!d.panels.status);
+}
+
+/// Java's panel sizes take the place of the target layout's 排列 (Java has none): with an 排列
+/// that is a replacement to confirm even when the sizes are equal; a refusal keeps the 排列; a
+/// confirmed import clears it, also after a restart.
+#[test]
+fn imported_sizes_clear_an_arrangement_only_after_confirmation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = settled(&product);
+    wb.set_panel_arrangement(Some(arrangement())).unwrap();
+    let sizes = wb.view(false).settings.layouts.definition.sizes;
+    let java = layout_java(tmp.path(), json!({}), Some(json!({ "board-postion-propotion": sizes.board_position_proportion })));
+    let files = product_files(&product);
+
+    let p = preview(&mut wb, &java);
+    assert_eq!(p.replaces, [ImportTarget::PanelSizes]);
+    assert_eq!(wb.apply_java_import(p.id, &[], false, false, false, None).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert_eq!(product_files(&product), files);
+    assert_eq!(wb.view(false).settings.layouts.definition.arrangement, Some(arrangement()));
+
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let d = wb.view(false).settings.layouts.definition;
+    assert_eq!((d.arrangement, d.sizes), (None, sizes));
+    drop(wb);
+    let s = workbench(&product, Recorder::default()).view(false).settings.layouts;
+    assert_eq!((s.current, s.definition.arrangement, s.definition.sizes), (LayoutId::BuiltIn(Format::Default), None, sizes));
+}
+
+/// Without Java panel sizes the target layout's 排列 stays, also after a restart.
+#[test]
+fn an_import_without_sizes_keeps_the_arrangement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = settled(&product);
+    wb.set_panel_arrangement(Some(arrangement())).unwrap();
+    let java = layout_java(tmp.path(), json!({ "extra-mode": 0, "show-status": false }), None);
+    let p = preview(&mut wb, &java);
+    assert!(!p.replaces.contains(&ImportTarget::PanelSizes), "{:?}", p.replaces);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let d = wb.view(false).settings.layouts.definition;
+    assert_eq!((d.arrangement.clone(), d.panels.status), (Some(arrangement()), false));
+    drop(wb);
+    let d = workbench(&product, Recorder::default()).view(false).settings.layouts.definition;
+    assert_eq!((d.arrangement, d.panels.status), (Some(arrangement()), false));
+}

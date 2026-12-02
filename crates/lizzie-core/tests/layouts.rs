@@ -349,6 +349,35 @@ fn resetting_the_interface_position_resets_only_the_built_in_sizes_and_arrangeme
     assert_eq!((d.sizes, d.arrangement, d.panels.comment), (PanelSizes::default(), None, false));
 }
 
+/// 重置界面位置 whose settings write fails changes nothing: both files, the view and the later
+/// window-state writes of the session stay as they were.
+#[test]
+fn a_failed_settings_write_during_a_reset_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    wb.set_panel_sizes(PanelSizes { board_position_proportion: 2, ..PanelSizes::default() }).unwrap();
+    wb.set_panel_arrangement(Some(beside())).unwrap();
+    wb.set_bottom_toolbar(BottomToolbar::Hidden).unwrap();
+    wb.set_replace_file_hint(false).unwrap();
+    let files = storage(dir.path());
+    let (config, persist) = (std::fs::read(&files.config_file).unwrap(), std::fs::read(&files.persist_file).unwrap());
+    let before = wb.view(false).settings;
+    let saved = block(&files.config_file);
+    assert!(wb.reset_ui_position().is_err());
+    unblock(&files.config_file, saved);
+    assert_eq!(std::fs::read(&files.config_file).unwrap(), config);
+    assert_eq!(std::fs::read(&files.persist_file).unwrap(), persist);
+    assert_eq!(wb.view(false).settings, before);
+    // The window state is still written as before the attempt.
+    wb.set_bottom_toolbar(BottomToolbar::Simple).unwrap();
+    assert_eq!(json(&files.persist_file)["bottomToolbar"], serde_json::json!("Simple"));
+    wb.persist_ui(Some(placement(5, 6)), None, None).unwrap();
+    assert_eq!(json(&files.persist_file)["window"]["x"], serde_json::json!(5));
+    drop(wb);
+    let s = workbench(dir.path()).view(false).settings;
+    assert_eq!((s.layouts, s.bottom_toolbar), (before.layouts, BottomToolbar::Simple));
+}
+
 // ---------------------------------------------------------------- custom layouts
 
 /// 另存为新布局 adds a layout at the end with restoring windows off, applied when asked; a name is
@@ -640,6 +669,64 @@ fn an_upgraded_mode_that_hid_the_comment_keeps_it_hidden() {
     let s = workbench(dir.path()).view(false).settings;
     assert_eq!(s.layouts.current, built_in(Format::FourSub));
     assert!(!s.layouts.definition.panels.comment);
+}
+
+/// The status lines of an earlier version showed only without its classic flag, in any mode
+/// (`showStatus && !classicMode`): such a state upgrades without them; turning them on afterwards
+/// works as in any layout.
+#[test]
+fn an_upgraded_classic_flag_hides_the_status_in_every_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    old_files(dir.path(), serde_json::json!({ "ui": { "extraMode": "FloatBoard" }, "panels": old_panels(true, false) }), None);
+    let mut wb = workbench(dir.path());
+    assert_eq!(current(&mut wb), built_in(Format::FloatBoard));
+    assert!(!definition(&mut wb).panels.status);
+    wb.toggle_panel(WorkbenchPanel::Status).unwrap();
+    assert!(definition(&mut wb).panels.status);
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(current(&mut wb), built_in(Format::FloatBoard));
+    assert!(definition(&mut wb).panels.status);
+}
+
+/// An earlier version that left only its window state (no settings file): its sizes go to the
+/// current 默认, its 排列 to 默认 and 精简; the first write keeps them and a restart shows the same
+/// layouts. Once the settings file holds the layouts, the old persist file is not read again.
+#[test]
+fn a_legacy_persist_file_without_settings_is_upgraded() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = storage(dir.path());
+    std::fs::create_dir_all(files.persist_file.parent().unwrap()).unwrap();
+    std::fs::write(&files.persist_file, serde_json::json!({ "panelSizes": old_sizes(), "panelArrangement": beside(), "bottomToolbar": "Hidden" }).to_string()).unwrap();
+    let mut wb = workbench(dir.path());
+    let s = wb.view(false).settings;
+    assert_eq!(s.layouts.current, built_in(Format::Default));
+    let d = &s.layouts.definition;
+    assert_eq!((d.sizes.board_position_proportion, d.sizes.leftover_left_share, d.arrangement.clone()), (2, Some(0.3), Some(beside())));
+    let min = s.layouts.built_in.iter().find(|b| b.format == Format::Min).unwrap();
+    assert_eq!(min.definition.arrangement, Some(beside()));
+    assert_eq!(s.bottom_toolbar, BottomToolbar::Hidden);
+    // The first write is the settings file alone: the persist file keeps its old keys.
+    wb.toggle_panel(WorkbenchPanel::Comment).unwrap();
+    assert!(json(&files.config_file).get("layouts").is_some());
+    assert!(json(&files.persist_file).get("panelSizes").is_some());
+    let layouts = wb.view(false).settings.layouts;
+    assert_eq!(layouts.definition.sizes.board_position_proportion, 2);
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.view(false).settings.layouts, layouts);
+    // Changed in the new form, the layouts are not replaced by the old persist file again.
+    wb.set_panel_sizes(PanelSizes::default()).unwrap();
+    wb.set_panel_arrangement(None).unwrap();
+    let layouts = wb.view(false).settings.layouts;
+    drop(wb);
+    assert_eq!(workbench(dir.path()).view(false).settings.layouts, layouts);
+    // A window state write drops the old keys.
+    let mut wb = workbench(dir.path());
+    wb.set_bottom_toolbar(BottomToolbar::Simple).unwrap();
+    assert!(json(&files.persist_file).get("panelSizes").is_none());
+    drop(wb);
+    assert_eq!(workbench(dir.path()).view(false).settings.layouts, layouts);
 }
 
 /// The first write after an upgrade fails: the old files stay as they were and so does the view;

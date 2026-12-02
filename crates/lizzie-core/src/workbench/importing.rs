@@ -340,7 +340,7 @@ impl Workbench {
     /// step, the settings written so far hold nothing of the user's to protect.
     fn java_import_replaces(&self, candidate: &Candidate, copy_credentials: &[u32]) -> Vec<crate::api::ImportTarget> {
         let has_settings = self.storage.config_file.exists() && !self.config.onboarding.before_engine();
-        let mut out = candidate.mapped.replaces(&self.config, &self.persisted, has_settings, copy_credentials);
+        let mut out = candidate.mapped.replaces(&self.config, &self.persisted, has_settings, copy_credentials, self.active_language);
         if !crate::appearance::replaced_themes(&self.storage, &candidate.mapped.themes).is_empty() {
             out.push(crate::api::ImportTarget::Themes);
         }
