@@ -33,6 +33,7 @@ import { icon, type IconName } from "../design/icons";
 import { stepper } from "../design/stepper";
 import { buildAiCoachButton } from "../humansl/commands";
 import { buildCommentaryButton } from "../commentary/commands";
+import { onlineKifuTarget } from "../online/kifuEntry";
 
 const updaters: (() => void)[] = [];
 
@@ -210,6 +211,13 @@ function capsule(shown: (() => boolean) | null, ...items: HTMLElement[]): HTMLEl
   cap.append(...items);
   if (shown) showWhile(shown, cap);
   return cap;
+}
+
+/** A capsule that shows only while one of its controls does (and `shown`, when given, holds), so
+ *  hiding all of them leaves no empty capsule. Its updater follows the ones its controls made, so it
+ *  sees what they showed. */
+function filledCapsule(shown: (() => boolean) | null, ...items: HTMLElement[]): HTMLElement {
+  return capsule(() => (shown?.() ?? true) && items.some((item) => item.style.display !== "none"), ...items);
 }
 
 /** One row of the toolbar; it takes no room while nothing in it shows. */
@@ -782,25 +790,19 @@ function clockLabel(): HTMLElement {
   return label;
 }
 
-/** btnFoxKifu (Menu.java:8353-8367): primary style, 野狐棋谱 as its tip. */
-function foxKifuButton(): HTMLElement {
-  const b = pill(t("Menu.foxKifuButton"), "", "menu.foxKifu");
-  b.title = t("Menu.foxKifu");
-  return b;
-}
-
-/** btnTencentKifu (Menu.java:8369-8384): primary style, 腾讯棋谱 as its tip. */
-function tencentKifuButton(): HTMLElement {
-  const b = pill(t("Menu.tencentKifuButton"), "", "menu.tencentKifu");
-  b.title = t("Menu.tencentKifu");
-  return b;
-}
-
-/** btnOgsKifu (Java `KifuBrowseControls.button(…, "ogs", …)`): beside 腾讯棋谱, primary style,
- *  OGS棋谱 as its tip. */
-function ogsKifuButton(): HTMLElement {
-  const b = pill(t("Menu.ogsKifuButton"), "", "menu.ogsKifu");
-  b.title = t("Menu.ogsKifu");
+/** 在线棋谱: one entry for Java's btnFoxKifu / btnTencentKifu (Menu.java:8353-8384) and OGS
+ *  (`KifuBrowseControls.button(…, "ogs", …)`), opening the 在线棋谱 window at the platform it last
+ *  showed; the tip names that platform. 同步 > 野狐棋谱 / 腾讯棋谱 / OGS棋谱 stay as they were. */
+function onlineKifuButton(): HTMLElement {
+  const b = pill(t("OnlineKifu.title"), "", "toolbar.online-kifu");
+  const tip = () => {
+    const text = onlineKifuTarget();
+    if (b.title !== text) b.title = text;
+  };
+  tip();
+  // The window changes the platform: the tip is read again whenever the pointer or focus arrives.
+  b.addEventListener("pointerenter", tip);
+  b.addEventListener("focus", tip);
   return b;
 }
 
@@ -1044,12 +1046,30 @@ export function buildToolbar(host: HTMLElement): void {
     ),
     row(
       capsule(shownGroup("showGameControls"), ...gameControls()),
-      capsule(null, buildAiCoachButton(), buildCommentaryButton()),
-      capsule(null, group("komi", label(t("Menu.komi")), komiField()), kataGroup("Pda"), customPdaGroup(), pdaMoreButton(), ...pdaSideButtons(), kataGroup("Wrn")),
+      filledCapsule(
+        null,
+        ...showWhile(shownGroup("showAiCoach"), buildAiCoachButton()),
+        ...showWhile(shownGroup("showCommentary"), buildCommentaryButton()),
+      ),
+      filledCapsule(
+        null,
+        ...showWhile(shownGroup("showKomi"), group("komi", label(t("Menu.komi")), komiField())),
+        kataGroup("Pda"),
+        customPdaGroup(),
+        pdaMoreButton(),
+        ...pdaSideButtons(),
+        kataGroup("Wrn"),
+      ),
       limitCapsule(),
       capsule(shownGroup("showAnalyzeSides"), group("choices", label(t("Menu.lblShowAnalyze")), analyzeCheck(true), analyzeCheck(false))),
       candidateCapsule(),
-      capsule(basic, foxKifuButton(), tencentKifuButton(), ogsKifuButton(), strengthButton(), setup),
+      // 基本按钮 holds these too: each shows while that and its own 自定义内容 choice are on.
+      filledCapsule(
+        basic,
+        ...showWhile(shownGroup("showOnlineKifu"), onlineKifuButton()),
+        ...showWhile(shownGroup("showStrength"), strengthButton()),
+        ...showWhile(shownGroup("showAutoSetup"), setup),
+      ),
       spacer(),
       capsule(
         () => rules() || parameters() || boardSize() || saveLoad() || tsumego(),

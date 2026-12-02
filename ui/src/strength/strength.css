@@ -1034,19 +1034,7 @@
   text-align: right;
 }
 
-/* ---- HumanSL 40 progress (HumanSlStrengthDialog): status, bar, 取消 at the right */
-.ps-progress-dialog {
-  width: min(500px, calc(100vw - 40px));
-}
-.ps-progress-dialog .ps-window-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 20px 16px;
-}
-.ps-progress-status {
-  overflow-wrap: anywhere;
-}
+/* ---- Progress bars of the HumanSL preparation and the analysis (StrengthEmptyState) */
 .ps-progress-bar {
   position: relative;
   height: 8px;
@@ -1069,13 +1057,6 @@
   0% { left: 0; }
   50% { left: 80%; }
   100% { left: 0; }
-}
-.ps-progress-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-.ps-progress-actions button {
-  min-width: 76px;
 }
 
 /* 分阶段's 详细数据 (StrengthPhaseTable): a row per figure, Black's and White's value in each

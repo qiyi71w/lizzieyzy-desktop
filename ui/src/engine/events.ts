@@ -1,6 +1,6 @@
 import { registerViewHandler, run, state } from "../app";
 import type { EngineFailureView, RulesPromptView, WorkbenchView } from "../contract/generated";
-import { chooseSave, closeBox, formPanel, message, panel } from "../dialogs";
+import { chooseSave, closeBox, formPanel, message } from "../dialogs";
 import { format, product, t } from "../i18n";
 import { chooseEngine } from "./catalog";
 import { actions, button, checkbox, footer, row } from "./controls";
@@ -34,19 +34,20 @@ function errorText(failure: EngineFailureView, text: string): string {
   return `${failure.engine_name}: ${text}\n${t("EngineFailedMessage.engineCmd")} ${failure.command}\n${failure.output.join("\n")}`;
 }
 
-/** 详细信息: the engine output with 复制错误 / 导出诊断包 (EngineFailedMessage.java:261-468). */
-function details(failure: EngineFailureView, error: string): void {
-  const box = document.createElement("div"); box.className = "engine-failure";
-  const pre = document.createElement("pre"); pre.className = "engine-failure-details"; pre.textContent = failure.output.join("\n");
+/** 复制错误 / 导出诊断包 (EngineFailedMessage.java:261-468), at the start of the failure window's
+ *  footer, with what 复制错误 did beside them. Java put them in a 详细信息 window whose text was
+ *  the engine's output; this window shows that output itself. */
+function diagnosticActions(error: string): HTMLElement[] {
   const status = document.createElement("span");
-  box.append(pre);
-  actions(box,
-    button(t("EngineFailedMessage.copyError"), async () => {
-      try { await navigator.clipboard.writeText(error); status.textContent = t("EngineFailedMessage.copied"); } catch { status.textContent = t("EngineFailedMessage.copyFailed"); }
-    }),
-    button(t("EngineFailedMessage.exportDiagnostics"), () => void run({ type: "ExportDiagnostics" })));
-  box.append(status);
-  void panel(t("EngineFailedMessage.details"), box);
+  status.className = "engine-failure-status";
+  status.setAttribute("role", "status");
+  const copy = button(t("EngineFailedMessage.copyError"), async () => {
+    try { await navigator.clipboard.writeText(error); status.textContent = t("EngineFailedMessage.copied"); } catch { status.textContent = t("EngineFailedMessage.copyFailed"); }
+  });
+  copy.dataset.key = "engine.failure.copyError";
+  const exportPackage = button(t("EngineFailedMessage.exportDiagnostics"), () => void run({ type: "ExportDiagnostics" }));
+  exportPackage.dataset.key = "engine.failure.exportDiagnostics";
+  return [copy, exportPackage, status];
 }
 
 /** A configured engine that ended after it was ready (Leelaz.finishTerminatedReaderIncarnation):
@@ -64,7 +65,7 @@ function endedWindow(failure: EngineFailureView, text: string): void {
     if (e.key === "Escape") { e.preventDefault(); box.remove(); }
   });
   // The title row ends in the close box (its own key: a modal dialog's close box may be open at
-  // the same time); 详细信息 opens more and stays at the footer's start.
+  // the same time); 复制错误 and 导出诊断包 stay at the footer's start.
   const head = document.createElement("div"); head.className = "engine-ended-title";
   const title = document.createElement("strong"); title.textContent = t("Leelaz.engineFailed");
   const x = closeBox(() => box.remove()); x.dataset.key = "engine.failure.ended.closeBox";
@@ -75,24 +76,28 @@ function endedWindow(failure: EngineFailureView, text: string): void {
   const command = document.createElement("pre"); command.textContent = failure.command;
   box.append(head, summary, label, command);
   const close = button(product("close"), () => box.remove()); close.dataset.key = "engine.failure.ended.close";
-  footer(box, { start: [button(t("EngineFailedMessage.details"), () => details(failure, errorText(failure, text)))], cancel: close });
+  footer(box, { start: diagnosticActions(errorText(failure, text)), cancel: close });
   document.body.append(box);
 }
 
-/** EngineFailedMessage: the failure text, then the launch command as a row whose text takes a line
- *  of its own, and 详细信息. A remote engine's failure takes SSHController's wording; a configured
- *  engine whose login or connection failed opens 更多引擎 afterwards (SSHController.java:38-54).
- *  The 跑谱贡献 engine's failure also offers 重启引擎 (restartContribute,
- *  EngineFailedMessage.java:331-340). */
+/** EngineFailedMessage: the failure text, the engine's output when it wrote any, then the launch
+ *  command as a row whose text takes a line of its own, with 复制错误 and 导出诊断包. A remote
+ *  engine's failure takes SSHController's wording; a configured engine whose login or connection
+ *  failed opens 更多引擎 afterwards (SSHController.java:38-54). The 跑谱贡献 engine's failure also
+ *  offers 重启引擎 (restartContribute, EngineFailedMessage.java:331-340). */
 async function failureDialog(failure: EngineFailureView, text: string, restartContribution = false): Promise<void> {
   const body = document.createElement("div"); body.className = "engine-failure";
   const summary = document.createElement("pre"); summary.className = "engine-failure-summary"; summary.textContent = `${failure.engine_name}: ${text}`;
   const command = document.createElement("pre"); command.textContent = failure.command;
   body.append(summary);
+  if (failure.output.length > 0) {
+    const output = document.createElement("pre"); output.className = "engine-failure-output"; output.textContent = failure.output.join("\n");
+    body.append(output);
+  }
   row(body, t("EngineFailedMessage.engineCmd").replace(/[:：]\s*$/, ""), "").append(command);
   const error = errorText(failure, text);
   const dialog = formPanel(t("Leelaz.engineFailed"), body);
-  // Buttons that end the dialog another way sit with 关闭; 详细信息 opens more and stays at the start.
+  // Buttons that end the dialog another way sit with 关闭; 复制错误 and 导出诊断包 stay at the start.
   const others: HTMLElement[] = [];
   if (failure.repair) {
     const repair = button(t("EngineFailedMessage.openTensorRtRepair"), async () => { await dialog.close(); await openEngineSettings("acceleration", { engineId: failure.repair!.profileId }); });
@@ -125,7 +130,7 @@ async function failureDialog(failure: EngineFailureView, text: string, restartCo
     restart.dataset.key = "engine.failure.restartContribution";
     others.push(restart);
   }
-  footer(body, { start: [button(t("EngineFailedMessage.details"), () => details(failure, error))], others, cancel: button(product("close"), () => dialog.close()) });
+  footer(body, { start: diagnosticActions(error), others, cancel: button(product("close"), () => dialog.close()) });
   await dialog.closed;
   // SSHController.java:21-30 opens 更多引擎; here the engine list with the failed entry selected.
   if (index >= 0 && (remote?.type === "Authentication" || remote?.type === "Connect" || remote?.type === "PasswordMissing")) await openEngineSettings("engines", { engineId: failure.profile_id });
