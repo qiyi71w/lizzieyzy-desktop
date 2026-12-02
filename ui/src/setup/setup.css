@@ -685,6 +685,12 @@
   background: transparent;
   cursor: default;
 }
+/* The line is pressed as one target, the button: its text is written again on every repaint (the
+   amount moves while a download runs, a draft's change repaints the window), and WebKitGTK drops
+   the click when the node pressed is replaced before the release. */
+.setup-footer .setup-progress > * {
+  pointer-events: none;
+}
 /* The object gives way (ellipsis) before the name and the amount. */
 .setup-progress-text {
   display: flex;
