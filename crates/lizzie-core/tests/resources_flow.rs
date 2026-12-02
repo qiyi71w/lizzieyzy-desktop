@@ -1108,6 +1108,38 @@ fn the_official_list_loads_once_at_a_time_beside_tasks_with_katagotraining_marke
 }
 
 #[test]
+fn a_weight_source_opens_only_a_listed_network_at_its_own_official_address() {
+    let (_d, mut wb) = fixture();
+    assert_eq!(wb.official_weight_source(STRONGEST), None, "nothing before the list loads");
+    load_list(&mut wb, &Katago::new());
+    assert_eq!(wb.official_weight_source(STRONGEST).as_deref(), Some(format!("{MODELS}{STRONGEST}.bin.gz").as_str()));
+    assert_eq!(wb.official_weight_source(B6).as_deref(), Some(format!("{MODELS}{B6}.txt.gz").as_str()), "the oldest networks are .txt.gz");
+    assert_eq!(wb.official_weight_source("kata1-b40c256-not-listed"), None, "a network not in the list");
+    // Rows the HTML parser would not give, as the list could hold them: each is refused.
+    let listed = |name: &str, url: &str| r::RemoteWeight {
+        name: name.into(),
+        download_url: url.into(),
+        published_at: "2026-01-01".into(),
+        elo: String::new(),
+        sha256: None,
+        size_bytes: None,
+        transformer: false,
+        recommended: false,
+        latest: false,
+    };
+    let id = wb.begin_remote_weights().unwrap();
+    assert!(wb.complete_remote_weights(id, Ok(vec![
+        listed("bad name", &format!("{MODELS}bad name.bin.gz")),
+        listed("kata1-elsewhere", "https://katagotraining.org/networks/kata1-elsewhere.bin.gz"),
+        listed("kata1-other", &format!("{MODELS}kata1-different.bin.gz")),
+    ])));
+    assert_eq!(wb.official_weight_source("bad name"), None, "a name that is no catalog file name");
+    assert_eq!(wb.official_weight_source("kata1-elsewhere"), None, "an address outside the model folder");
+    assert_eq!(wb.official_weight_source("kata1-other"), None, "an address of another file");
+    assert_eq!(wb.official_weight_source(STRONGEST), None, "the list now loaded no longer has it");
+}
+
+#[test]
 fn a_failed_list_load_says_why_and_keeps_the_last_list() {
     let (_d, mut wb) = fixture();
     load_list(&mut wb, &Offline);

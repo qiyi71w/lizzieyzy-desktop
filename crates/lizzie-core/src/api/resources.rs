@@ -140,6 +140,12 @@ pub enum ResourceCommand {
     RepairAnalysisConfig,
     /// Open the per-user resource directory.
     OpenResourceFolder,
+    /// Open the download address of the official network `name` (权重管理's 来源 link) in the
+    /// system browser; only a network of the loaded list at its one official address.
+    OpenWeightSource {
+        /// The network's name as the official list gives it.
+        name: String,
+    },
     /// Return cache size, or delete only after confirmation.
     CleanNvidiaCache {
         /// False inspects; true confirms deletion.

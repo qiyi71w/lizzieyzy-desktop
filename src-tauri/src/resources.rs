@@ -477,6 +477,16 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             app.opener().open_path(path, None::<&str>).map_err(error)?;
             return Ok(response(ResourceResult::Done));
         }
+        ResourceCommand::OpenWeightSource { ref name } => {
+            // The address comes from the loaded list, bound to the name; none is taken from the caller.
+            let Some(url) = shared.workbench.lock().unwrap().official_weight_source(name) else {
+                return Ok(response(refused("AutoSetup.downloadFailed")));
+            };
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "AutoSetup.openBrowserUnsupported"))?;
+            return Ok(response(ResourceResult::Done));
+        }
         ResourceCommand::CleanNvidiaCache { confirmed: false } => {
             let store = shared.workbench.lock().unwrap().resource_store();
             let bytes = tauri::async_runtime::spawn_blocking(move || store.runtime_cache_size())

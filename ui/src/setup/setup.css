@@ -357,8 +357,9 @@
 }
 .setup-recommendation {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 6px 12px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--ds-line);
 }
@@ -366,8 +367,9 @@
   background: var(--ds-accent-soft);
   box-shadow: inset 0 0 0 1px var(--ds-accent-soft-line);
 }
+/* The card's words take the line; where they would be too narrow its action goes under them. */
 .setup-recommendation-select {
-  flex: 1;
+  flex: 1 1 calc(var(--ds-size) * 14);
   min-width: 0;
   height: auto;
   padding: 0;
@@ -375,6 +377,7 @@
   background-color: transparent;
   text-align: left;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .setup-recommendation-select:hover:enabled {
   background-image: none;
@@ -396,6 +399,7 @@
 /* 官方权重 / 自定义权重: two text segments, the shown one on the well. */
 .setup-weight-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   margin-bottom: 8px;
@@ -446,14 +450,13 @@
   text-align: left;
   white-space: nowrap;
 }
-/* A long header (Transformer 新架构 over a TF/CNN tag) wraps rather than taking the names' width. */
+/* The header is one line (架构 over a TF/CNN tag). */
 .setup-weight-table th {
   position: sticky;
   top: 0;
   background: var(--ds-sunken);
   color: var(--ds-text-2);
   font-weight: 400;
-  white-space: normal;
   vertical-align: bottom;
 }
 .setup-weight-table tbody tr:hover {
@@ -522,12 +525,103 @@
   overflow-wrap: anywhere;
 }
 .setup-weight-details .setup-actions {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-top: 0;
 }
+/* A fact in the details line wraps only between facts. */
+.setup-fact {
+  white-space: nowrap;
+}
+/* A KataGo 1.17 requirement, and beside it the way to the engine packages when the version is
+   known to be older. */
+.setup-version-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+.setup-content .setup-version-note > p {
+  margin: 0;
+}
+/* 快速曲线轻量模型 and HumanSL: the title with its state and actions at the end of its line, the
+   description under it, a note under that. */
+.setup-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  grid-template-areas: "title controls" "text text" "note note";
+  align-items: center;
+  column-gap: 12px;
+}
+.setup-model > h3 {
+  grid-area: title;
+}
+.setup-model > p {
+  grid-area: text;
+}
+.setup-model > .setup-model-controls {
+  grid-area: controls;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 8px;
+}
+.setup-model > .setup-version-note {
+  grid-area: note;
+}
+.setup-model-controls .setup-tag {
+  white-space: nowrap;
+}
+/* 自动使用 and its switch: the whole label toggles it. */
 .setup-quick-use {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+  color: var(--ds-text-2);
+  cursor: pointer;
+}
+.setup-quick-use.disabled {
+  color: var(--ds-text-off);
+  cursor: default;
+}
+/* A narrow window: the two blocks read title, description, then their controls. The table has no
+   room for five columns: each row is the name, then its architecture, Elo, date and state on
+   the lines below, wrapping as they need (the values say what the column names would), so the
+   table keeps to the page's width. */
+@container setup-window (max-width: 600px) {
+  .setup-model {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "text" "controls" "note";
+  }
+  .setup-model > .setup-model-controls {
+    justify-content: flex-start;
+    margin-top: 8px;
+  }
+  .setup-weight-table,
+  .setup-weight-table tbody {
+    display: block;
+  }
+  .setup-weight-table thead {
+    display: none;
+  }
+  .setup-weight-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 3px 8px;
+    border-bottom: 1px solid var(--ds-line);
+  }
+  .setup-weight-table :is(th, td) {
+    height: auto;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .setup-weight-table td:first-child {
+    flex: 0 0 100%;
+  }
 }
 
 /* ---- the window's footer band: the task in progress and the status line at the start, the

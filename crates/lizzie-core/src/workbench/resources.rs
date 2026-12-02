@@ -407,6 +407,15 @@ impl Workbench {
         self.resources.revision += 1;
         true
     }
+    /// 权重管理's 来源 link: the download address of the network `name` in the last loaded official
+    /// list, only when it is that name's one official address (`OpenWeightSource`).
+    pub fn official_weight_source(&self, name: &str) -> Option<String> {
+        self.resources
+            .online
+            .iter()
+            .find(|w| w.name == name && r::is_official_model_url(name, &w.download_url))
+            .map(|w| w.download_url.clone())
+    }
     /// A stale result is discarded, including its inventory and hardware identity.
     pub fn complete_resource_task(&mut self, id: u64, result: r::ResourceResult<ResourceCompletion>) -> bool {
         if !self.resources.active.as_ref().is_some_and(|t| t.id == id) {

@@ -2116,7 +2116,8 @@ importing the matching LizzieYzy Next settings.
   and accepted only with the catalog's size and SHA-256; a file with the official name but another
   digest is reported as missing and never used. 导入 copies another `.bin.gz` / `.txt.gz` HumanSL
   model (larger than 1 MB) into `human-sl-models/` of the resource directory. The model is not an
-  analysis weight and is not offered as one.
+  analysis weight and is not offered as one. Its block on 权重管理 has no switch (a HumanSL feature
+  loads the model when it needs it): 未下载 with 按需下载 and 导入 HumanSL 模型, or 已下载 with 导入.
 - <a id="strength"></a>棋力评估 (分析 > 棋力评估, the top toolbar's 棋力评估 button, function search): estimates each
   side's playing strength from the analysis already stored on the main line. The dashboard has
   four tabs, in this client's order: 测评 (rank, confidence and per-side metrics), 吻合度 (overall
@@ -2319,7 +2320,10 @@ importing the matching LizzieYzy Next settings.
 - 快速曲线轻量模型 (引擎设置 > 权重管理): the official lightweight b10 model is downloaded on demand
   (size and SHA-256 checked), which turns 自动使用 on. A model file is used only while its SHA-256
   matches the catalog (checked again when the file changes); with 自动使用 and a KataGo of 1.17 or
-  later in the foreground, quick analysis runs it in an analysis process of that KataGo.
+  later in the foreground, quick analysis runs it in an analysis process of that KataGo. On
+  权重管理 the block shows 未下载 with 按需下载, or once downloaded the 自动使用 switch; with a
+  foreground KataGo known to be older than 1.17 the switch cannot be turned on (one that is on can
+  still be turned off) and the requirement with 去引擎包页 shows under the description.
 - <a id="problem-list"></a>问题手 (the 评论/问题手 panel): moves from move 2 on the main trunk whose player lost at least 10
   win-rate points against the analysis of the position before, best moves excepted, for black or
   white, sorted by loss or move number, with Java's empty states and the 评估中 / 已评估 / 评估完成
@@ -2723,7 +2727,16 @@ importing the matching LizzieYzy Next settings.
   digest and size from its API); a window open or 刷新 starts one load, and none while one is
   running. The official table is that list in katagotraining's order, with Elo, release date and
   the 「官网最强」「最新」 markers; the recommendation cards stay as quick choices and their weights
-  are not repeated as table rows. A failed load shows the
+  are not repeated as table rows. A card's title and note come from its catalog entry
+  (architecture, family and purpose tier, such as Transformer 11B 棋力优先), and the card of the
+  catalog's default model ends in 「（推荐）」, so the cards follow an update of the recommended
+  weight. The page head shows the running engine's weight (当前使用 … 使用中, 运行中的引擎：<name>),
+  else the default engine's (默认引擎「<name>」使用的权重 …, 引擎未启动). The table's 架构 column
+  reads TF or CNN; a selected network's details give 架构, Elo, size, date and markers, and
+  「来源：katagotraining.org」, a link that opens the network's file address (its tooltip) only
+  for a network of the loaded list at its own official address. A Transformer weight with an
+  engine older than KataGo 1.17, or of a version not known yet, reads 「该 Transformer 权重需要
+  KataGo 1.17 或更高版本。」, with 去引擎包页 when the version is known to be older. A failed load shows the
   reason above the table (the cards and a previously loaded list stay). 「已下载」 and 「使用中」
   follow the model's identity: a digest when both sides have one, else a model header naming one
   katagotraining network, else the file name (Transformer headers name only the architecture), so
