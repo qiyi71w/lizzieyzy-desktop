@@ -1,18 +1,21 @@
 // 引擎设置 › 引擎列表 (MoreEngines.java:151-169, 621-877): 程序启动时自动加载 over the page, then the
-// catalog (新增, 复制, 删除 over its entries) on the left and the selected entry's fields in groups
+// catalog (新增 ▾, 复制, 删除 over its entries) on the left and the selected entry's fields in groups
 // (程序与命令行, 棋盘, 加载, 远程) on the right, each side scrolling on its own; a narrow window stacks
 // them. Catalog operations, moves (a grip's drag, Alt+↑/↓) and 自动加载 apply at once, as Java saves
-// them; the selected entry's fields are a draft that the window's footer saves or discards.
-// Choosing another entry, a catalog operation and closing the window ask about an unsaved draft
-// first; the window's other pages keep it.
+// them; the selected entry's fields are a draft that the window's footer saves or discards, and so
+// is an entry 从已下载资源新建 adds until it is saved. Choosing another entry, a catalog operation and
+// closing the window ask about an unsaved draft first; the window's other pages keep it.
 import { registerViewHandler, run, state } from "../app";
-import type { CommandFile, EngineProfile, EngineStartup, KataGoFiles, NamedFile, WorkbenchView } from "../contract/generated";
-import { engineCommandFiles } from "../contract/client";
-import { chooseSave, confirm, formPanel, options } from "../dialogs";
+import type { EngineProfile, EngineStartup, InstalledPackage, KataGoFiles, NamedFile, ResourcesView, WorkbenchView } from "../contract/generated";
+import { engineCommandFiles, engineFromResources, replaceCommandFile } from "../contract/client";
+import { chooseSave, confirm, formPanel, message, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
+import { activateFirst, bindMenuRows, menuKey } from "../chrome/menuKeys";
 import type { SetupCard, SetupContext } from "../setup/card";
 import { openEngineSettings, refreshEngineSettings, resourceView, setupBusy } from "../setup/dialog";
 import { backendLabel, packageTitle } from "../setup/packages";
+import { resourceText } from "../setup/setupText";
+import { modelName } from "../setup/weights";
 import { onTuningChange, tuningView } from "../setup/performance";
 import { configureGtp } from "./gtpConfig";
 import { scanChooserText, scanEngine } from "./scan";
@@ -33,7 +36,10 @@ registerProduct({
     engineGroupCommand: "程序与命令行", engineGroupLoad: "加载", engineGripHint: "拖动调整顺序；也可按 {0}+↑／{0}+↓ 移动所选引擎",
     engineListUnsaved: "「{0}」有未保存的修改", engineListDiscard: "放弃修改", engineListSave: "保存修改", engineListClosePrompt: "「{0}」有未保存的修改。关闭窗口前要保存吗？",
     engineListElsewhere: "已在别处修改", engineListUnsavedElsewhere: "「{0}」有未保存的修改。别处也改了：{1}。保存修改会用这里的值，放弃修改则用别处的值。",
-    engineModelRow: "权重（{0}）", engineConfigRow: "配置（{0}）", engineChangeFile: "更换…",
+    engineModelRow: "权重（{0}）", engineConfigRow: "配置（{0}）", engineProgramRow: "程序",
+    engineOtherFile: "其他文件…", engineDownloadedWeights: "已下载的权重", engineKnownConfigs: "已有配置", engineOtherPlace: "其他位置", engineFileNote: "{0}（{1}）",
+    engineAddFromResources: "从已下载资源新建", engineAddBlank: "空白引擎",
+    engineNeedsPackage: "没有已安装的引擎包，到「{0}」页下载或离线安装。", engineNeedsWeight: "没有已下载的权重，到「{0}」页下载或导入。", engineNeedsConfig: "缺少 GTP 配置（configs/gtp.cfg），到「{0}」页重新安装引擎包会补上。",
     commandFileMissing: "命令行里找不到这个参数，没有更换。", commandFileUnquotable: "所选路径同时含有单引号和双引号，命令行写不进去，没有更换。请换一个文件夹里的文件。",
   },
   ZhTw: {
@@ -45,7 +51,10 @@ registerProduct({
     engineGroupCommand: "程式與命令列", engineGroupLoad: "載入", engineGripHint: "拖曳調整順序；也可按 {0}+↑／{0}+↓ 移動所選引擎",
     engineListUnsaved: "「{0}」有未儲存的修改", engineListDiscard: "放棄修改", engineListSave: "儲存修改", engineListClosePrompt: "「{0}」有未儲存的修改。關閉視窗前要儲存嗎？",
     engineListElsewhere: "已在別處修改", engineListUnsavedElsewhere: "「{0}」有未儲存的修改。別處也改了：{1}。儲存修改會用這裡的值，放棄修改則用別處的值。",
-    engineModelRow: "權重（{0}）", engineConfigRow: "設定檔（{0}）", engineChangeFile: "更換…",
+    engineModelRow: "權重（{0}）", engineConfigRow: "設定檔（{0}）", engineProgramRow: "程式",
+    engineOtherFile: "其他檔案…", engineDownloadedWeights: "已下載的權重", engineKnownConfigs: "現有設定檔", engineOtherPlace: "其他位置", engineFileNote: "{0}（{1}）",
+    engineAddFromResources: "從已下載資源建立", engineAddBlank: "空白引擎",
+    engineNeedsPackage: "沒有已安裝的引擎套件，到「{0}」頁下載或離線安裝。", engineNeedsWeight: "沒有已下載的權重，到「{0}」頁下載或匯入。", engineNeedsConfig: "缺少 GTP 設定（configs/gtp.cfg），到「{0}」頁重新安裝引擎套件會補上。",
     commandFileMissing: "命令列裡找不到這個參數，沒有更換。", commandFileUnquotable: "所選路徑同時含有單引號和雙引號，命令列寫不進去，沒有更換。請改選其他資料夾裡的檔案。",
   },
   EnUs: {
@@ -57,7 +66,10 @@ registerProduct({
     engineGroupCommand: "Program and command", engineGroupLoad: "Loading", engineGripHint: "Drag to reorder, or press {0}+↑ / {0}+↓ to move the selected engine",
     engineListUnsaved: "“{0}” has unsaved changes", engineListDiscard: "Discard changes", engineListSave: "Save changes", engineListClosePrompt: "“{0}” has unsaved changes. Save them before closing?",
     engineListElsewhere: "Changed elsewhere", engineListUnsavedElsewhere: "“{0}” has unsaved changes. Also changed elsewhere: {1}. Save changes keeps the values here; Discard changes takes the other ones.",
-    engineModelRow: "Weights ({0})", engineConfigRow: "Config ({0})", engineChangeFile: "Change…",
+    engineModelRow: "Weights ({0})", engineConfigRow: "Config ({0})", engineProgramRow: "Program",
+    engineOtherFile: "Other file…", engineDownloadedWeights: "Downloaded weights", engineKnownConfigs: "Existing configs", engineOtherPlace: "Elsewhere", engineFileNote: "{0} ({1})",
+    engineAddFromResources: "New from downloaded files", engineAddBlank: "Blank engine",
+    engineNeedsPackage: "No engine package is installed. Download one or install it offline in {0}.", engineNeedsWeight: "No weights are downloaded. Download or import some in {0}.", engineNeedsConfig: "The GTP config (configs/gtp.cfg) is missing. Reinstalling an engine package in {0} restores it.",
     commandFileMissing: "The command doesn't have this option anymore. Nothing was changed.", commandFileUnquotable: "The chosen path has both single and double quotes, which the command can't hold. Nothing was changed; choose a file in another folder.",
   },
   JaJp: {
@@ -69,7 +81,10 @@ registerProduct({
     engineGroupCommand: "プログラムとコマンド", engineGroupLoad: "読み込み", engineGripHint: "ドラッグで並べ替えます。{0}+↑／{0}+↓ でも選択中のエンジンを移動できます",
     engineListUnsaved: "「{0}」に未保存の変更があります", engineListDiscard: "変更を破棄", engineListSave: "変更を保存", engineListClosePrompt: "「{0}」に未保存の変更があります。閉じる前に保存しますか？",
     engineListElsewhere: "ほかの場所で変更済み", engineListUnsavedElsewhere: "「{0}」に未保存の変更があります。ほかの場所でも変更されています：{1}。「変更を保存」ではここの値を、「変更を破棄」ではほかの場所の値を使います。",
-    engineModelRow: "ウェイト（{0}）", engineConfigRow: "設定ファイル（{0}）", engineChangeFile: "変更…",
+    engineModelRow: "ウェイト（{0}）", engineConfigRow: "設定ファイル（{0}）", engineProgramRow: "プログラム",
+    engineOtherFile: "その他のファイル…", engineDownloadedWeights: "ダウンロード済みのウェイト", engineKnownConfigs: "既存の設定ファイル", engineOtherPlace: "その他の場所", engineFileNote: "{0}（{1}）",
+    engineAddFromResources: "ダウンロード済みのファイルから作成", engineAddBlank: "空のエンジン",
+    engineNeedsPackage: "インストール済みのエンジンパッケージがありません。「{0}」でダウンロードするか、オフラインでインストールしてください。", engineNeedsWeight: "ダウンロード済みのウェイトがありません。「{0}」でダウンロードまたはインポートしてください。", engineNeedsConfig: "GTP 設定（configs/gtp.cfg）がありません。「{0}」でエンジンパッケージを再インストールすると復元されます。",
     commandFileMissing: "コマンドにこのオプションが見つからないため、変更していません。", commandFileUnquotable: "選んだパスにシングルクォートとダブルクォートの両方が含まれていて、コマンドに書き込めません。変更していません。別のフォルダーのファイルを選んでください。",
   },
   KoKr: {
@@ -81,7 +96,10 @@ registerProduct({
     engineGroupCommand: "프로그램과 명령어", engineGroupLoad: "로드", engineGripHint: "끌어서 순서를 바꿉니다. {0}+↑/{0}+↓로 선택한 엔진을 옮길 수도 있습니다",
     engineListUnsaved: "「{0}」에 저장하지 않은 변경 사항이 있습니다", engineListDiscard: "변경 취소", engineListSave: "변경 사항 저장", engineListClosePrompt: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 닫기 전에 저장할까요?",
     engineListElsewhere: "다른 곳에서 변경됨", engineListUnsavedElsewhere: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 다른 곳에서도 변경됨: {1}. 「변경 사항 저장」은 여기 값을, 「변경 취소」는 다른 곳의 값을 사용합니다.",
-    engineModelRow: "가중치({0})", engineConfigRow: "설정 파일({0})", engineChangeFile: "변경…",
+    engineModelRow: "가중치({0})", engineConfigRow: "설정 파일({0})", engineProgramRow: "프로그램",
+    engineOtherFile: "다른 파일…", engineDownloadedWeights: "다운로드한 가중치", engineKnownConfigs: "기존 설정 파일", engineOtherPlace: "다른 위치", engineFileNote: "{0}({1})",
+    engineAddFromResources: "다운로드한 파일로 만들기", engineAddBlank: "빈 엔진",
+    engineNeedsPackage: "설치된 엔진 패키지가 없습니다. 「{0}」에서 다운로드하거나 오프라인으로 설치하세요.", engineNeedsWeight: "다운로드한 가중치가 없습니다. 「{0}」에서 다운로드하거나 가져오세요.", engineNeedsConfig: "GTP 설정(configs/gtp.cfg)이 없습니다. 「{0}」에서 엔진 패키지를 다시 설치하면 복구됩니다.",
     commandFileMissing: "명령어에서 이 옵션을 찾을 수 없어 변경하지 않았습니다.", commandFileUnquotable: "선택한 경로에 작은따옴표와 큰따옴표가 모두 있어 명령어에 넣을 수 없습니다. 변경하지 않았습니다. 다른 폴더의 파일을 선택하세요.",
   },
   ThTh: {
@@ -93,7 +111,10 @@ registerProduct({
     engineGroupCommand: "โปรแกรมและคำสั่ง", engineGroupLoad: "การโหลด", engineGripHint: "ลากเพื่อจัดลำดับ หรือกด {0}+↑ / {0}+↓ เพื่อย้ายเอนจินที่เลือก",
     engineListUnsaved: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก", engineListDiscard: "ละทิ้งการเปลี่ยนแปลง", engineListSave: "บันทึกการเปลี่ยนแปลง", engineListClosePrompt: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก บันทึกก่อนปิดหรือไม่",
     engineListElsewhere: "มีการแก้ไขจากที่อื่นแล้ว", engineListUnsavedElsewhere: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก และมีการแก้ไขจากที่อื่นด้วย: {1} “บันทึกการเปลี่ยนแปลง” จะใช้ค่าที่นี่ ส่วน “ละทิ้งการเปลี่ยนแปลง” จะใช้ค่าจากที่อื่น",
-    engineModelRow: "โมเดล ({0})", engineConfigRow: "ไฟล์กำหนดค่า ({0})", engineChangeFile: "เปลี่ยน…",
+    engineModelRow: "โมเดล ({0})", engineConfigRow: "ไฟล์กำหนดค่า ({0})", engineProgramRow: "โปรแกรม",
+    engineOtherFile: "ไฟล์อื่น…", engineDownloadedWeights: "โมเดลที่ดาวน์โหลดแล้ว", engineKnownConfigs: "ไฟล์กำหนดค่าที่มีอยู่", engineOtherPlace: "ตำแหน่งอื่น", engineFileNote: "{0} ({1})",
+    engineAddFromResources: "สร้างจากไฟล์ที่ดาวน์โหลดแล้ว", engineAddBlank: "เอนจินเปล่า",
+    engineNeedsPackage: "ยังไม่ได้ติดตั้งแพ็กเกจเอนจิน ดาวน์โหลดหรือติดตั้งแบบออฟไลน์ได้ที่ “{0}”", engineNeedsWeight: "ยังไม่ได้ดาวน์โหลดโมเดล ดาวน์โหลดหรือนำเข้าได้ที่ “{0}”", engineNeedsConfig: "ไม่มีการตั้งค่า GTP (configs/gtp.cfg) ติดตั้งแพ็กเกจเอนจินใหม่ที่ “{0}” เพื่อกู้คืน",
     commandFileMissing: "ไม่พบตัวเลือกนี้ในคำสั่ง จึงไม่ได้เปลี่ยนแปลง", commandFileUnquotable: "พาธที่เลือกมีทั้งอัญประกาศเดี่ยวและอัญประกาศคู่ ซึ่งใส่ในคำสั่งไม่ได้ จึงไม่ได้เปลี่ยนแปลง โปรดเลือกไฟล์จากโฟลเดอร์อื่น",
   },
 });
@@ -128,6 +149,23 @@ function weightShort(path: string): string {
   return [parts[0] === "g170" ? "g170" : "", net, millions].filter(Boolean).join(" ");
 }
 
+/** An installed engine package as the list names it: the hardware it is for (the experimental
+ *  backend it was installed for), or null for a package the catalog does not describe. */
+function packageName(r: ResourcesView, installed: InstalledPackage): string | null {
+  if (installed.receipt.experimentalBackend) return backendLabel(installed.receipt.experimentalBackend);
+  const asset = r.packages.find((a) => a.id === installed.receipt.assetId);
+  return asset ? packageTitle(asset, r.packages) : null;
+}
+
+/** A program as the list names one that is no engine package: its folder and file name. */
+function programPlace(program: string): string {
+  return program.split(/([\\/])/).slice(-3).join("");
+}
+
+function fileName(path: string): string {
+  return path.split(/[\\/]/).at(-1)!;
+}
+
 /** An entry's summary line: for a KataGo engine on this computer (`files`, as the core reads its
  *  command) the engine package that holds its program, or the program's folder and name, then its
  *  weights; for any other engine its command line. */
@@ -136,12 +174,12 @@ function summary(entry: EngineProfile, files: KataGoFiles | null | undefined): {
   const program = files.program.path;
   const r = resourceView();
   const installed = r?.inventory.packages.find((p) => p.executable === program);
-  const asset = installed && r?.packages.find((a) => a.id === installed.receipt.assetId);
-  const name = installed?.receipt.experimentalBackend ? backendLabel(installed.receipt.experimentalBackend) : asset ? packageTitle(asset, r!.packages) : null;
-  const parts = program.split(/([\\/])/);
-  const where = name ?? parts.slice(-3).join("");
+  const where = (installed && packageName(r!, installed)) ?? programPlace(program);
   return { text: files.model ? `${where} · ${weightShort(files.model.path)}` : where, command: false };
 }
+
+/** The value of a list's last choice, 其他文件…: no file path is this. */
+const OTHER_FILE = "\0other";
 
 /** The 引擎列表 page while the window holds it, for the acceptance report. */
 let current: { element: HTMLElement; report(): object } | null = null;
@@ -156,11 +194,15 @@ export function engineListCard(): SetupCard {
   element.dataset.key = "engine.list";
   // Java's labels end in a colon; a row's name does not.
   const caption = (text: string) => text.replace(/[:：]\s*$/, "");
-  /** The saved catalog as last published, the selected entry's index in it, 自动加载. */
+  /** The catalog as the list shows it: the saved one as last published, with `fresh` where it was
+   *  added; the selected entry's index in it; 自动加载. */
   let engines: EngineProfile[] = [];
   let published = "";
   let selected = -1;
   let startup: EngineStartup = "Default";
+  /** The entry 从已下载资源新建 added, not saved yet, and the saved entry it stands under (null: the
+   *  top). It is selected until it is saved or dropped, as the selected entry's draft is. */
+  let fresh: { entry: EngineProfile; after: string | null } | null = null;
   /** The save or catalog operation under way (the page is inert meanwhile); the views published
    *  meanwhile are taken up when it ends. */
   let running: Promise<boolean> | null = null;
@@ -181,15 +223,77 @@ export function engineListCard(): SetupCard {
   const startupRow = row(element, product("engineStartup"), product("engineStartupSub", product("engineListSave")), startupChoice.el);
   startupRow.classList.add("engine-list-startup");
 
-  // ---- the catalog beside the selected entry: 新增, 复制, 删除 over the entries
-  const add = button(t("MoreEngines.add"), () => void addEngine());
+  // ---- the catalog beside the selected entry: 新增 ▾ (从已下载资源新建, 空白引擎), 复制, 删除 over
+  // the entries. 新增's menu is a dropdown under it (DESIGN.md Menus) whose first item, the default
+  // one, is active as it opens; an item that cannot be used says why in its tooltip.
+  const add = button(t("MoreEngines.add"), () => { if (addMenu.hidden) openAddMenu(); else closeAddMenu(true); });
+  add.append(icon("chevron-down"));
+  add.setAttribute("aria-haspopup", "menu"); add.setAttribute("aria-expanded", "false");
+  add.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" && addMenu.hidden) { event.preventDefault(); openAddMenu(); }
+  });
+  const addMenu = document.createElement("div");
+  addMenu.className = "dropdown engine-add-menu"; addMenu.hidden = true;
+  const menuItem = (key: string, text: string, action: () => void) => {
+    const item = document.createElement("div");
+    item.className = "mi"; item.dataset.key = key;
+    const mark = document.createElement("span"); mark.className = "mark";
+    item.append(mark, text);
+    item.onclick = () => { if (!item.classList.contains("disabled")) { closeAddMenu(true); action(); } };
+    return item;
+  };
+  const addFromFiles = menuItem("engine.add.resources", product("engineAddFromResources"), () => void addFromResources());
+  const addBlank = menuItem("engine.add.blank", product("engineAddBlank"), () => void addEngine());
+  addMenu.append(addFromFiles, addBlank);
+  bindMenuRows(addMenu);
+  const addWrap = document.createElement("span");
+  addWrap.className = "engine-add";
+  addWrap.append(add, addMenu);
+  addWrap.addEventListener("keydown", (event) => {
+    if (addMenu.hidden) return;
+    if (event.key === "Tab") closeAddMenu(false);
+    else if (menuKey(event, addMenu, () => closeAddMenu(true))) { event.preventDefault(); event.stopPropagation(); }
+  });
+  // A press or the focus anywhere else closes it.
+  addWrap.addEventListener("focusout", (event) => {
+    if (!(event.relatedTarget instanceof Node && addWrap.contains(event.relatedTarget))) closeAddMenu(false);
+  });
+  /** Why 从已下载资源新建 cannot make an entry now (each line names what is missing and the page to
+   *  get it on); empty when it can. */
+  const missingFiles = (): string[] => {
+    const r = resourceView();
+    if (!r?.machine) return [product("setupPhaseDetecting")];
+    return [
+      !r.inventory.packages.some((p) => p.usable) && product("engineNeedsPackage", t("AutoSetup.navPackages")),
+      !r.inventory.weights.length && product("engineNeedsWeight", t("AutoSetup.navWeights")),
+      !r.inventory.gtpConfig && product("engineNeedsConfig", t("AutoSetup.navPackages")),
+    ].filter((why): why is string => !!why);
+  };
+  const refreshAddMenu = () => {
+    const why = missingFiles();
+    addFromFiles.classList.toggle("disabled", why.length > 0);
+    addFromFiles.setAttribute("aria-disabled", String(why.length > 0));
+    addFromFiles.title = why.join("\n");
+  };
+  const openAddMenu = () => {
+    refreshAddMenu();
+    addMenu.hidden = false; add.setAttribute("aria-expanded", "true");
+    activateFirst(addMenu);
+  };
+  /** Closes 新增's menu; `refocus` puts the focus back on 新增 (Escape, a second press). */
+  const closeAddMenu = (refocus: boolean) => {
+    if (addMenu.hidden) return;
+    addMenu.hidden = true; add.setAttribute("aria-expanded", "false");
+    addMenu.querySelectorAll(".mi.active").forEach((item) => item.classList.remove("active"));
+    if (refocus) add.focus();
+  };
   const copy = button(product("engineCopy"), () => void copyEngine());
   const remove = button(t("MoreEngines.delete"), () => void removeEngine());
   remove.classList.add("danger");
   add.dataset.key = "engine.add"; copy.dataset.key = "engine.copy"; remove.dataset.key = "engine.delete";
   const toolbar = document.createElement("div");
   toolbar.className = "engine-list-toolbar";
-  toolbar.append(add, copy, remove);
+  toolbar.append(addWrap, copy, remove);
 
   // The entries: one Tab stop, the selected entry (DESIGN.md Tables). ↑/↓, Home/End choose an
   // entry; Alt+↑/↓ (Option on macOS) move the chosen one, as dragging its grip does.
@@ -212,8 +316,8 @@ export function engineListCard(): SetupCard {
   side.className = "engine-list-side";
   side.append(toolbar, list);
 
-  // ---- the selected entry: its name and tags, then 程序与命令行 (名称, 命令行, 权重, 配置, 初始命令,
-  // 按引擎设置线程), 棋盘, 加载 and 远程
+  // ---- the selected entry: its name and tags, then 程序与命令行 (名称, 程序, 权重, 配置, 命令行,
+  // 初始命令, 按引擎设置线程), 棋盘, 加载 and 远程
   const fields = document.createElement("div");
   fields.className = "engine-list-detail"; fields.dataset.key = "engine.detail";
   const head = document.createElement("div"); head.className = "engine-list-head";
@@ -251,23 +355,67 @@ export function engineListCard(): SetupCard {
   const commandActions = document.createElement("span"); commandActions.className = "engine-list-command-actions"; commandActions.append(scan, gtp);
   commandRow.classList.add("engine-list-wide");
   commandRow.append(command, commandActions);
-  // 权重 and 配置: a local KataGo entry's -model and -config as the core reads the command, each
-  // with 更换…, whose file replaces only that option's value. A row shows while the command names
-  // its file once; a remote or other engine shows neither.
-  const fileRows = ([["Model", "model", "engineModelRow"], ["Config", "config", "engineConfigRow"]] as const).map(([file, key, label]) => {
+  // 程序, 权重 and 配置: a local KataGo entry's program, -model and -config as the core reads the
+  // command, each a list of what is installed or downloaded here, the file the command names when
+  // it is none of them (外部 KataGo / 其他位置), and 其他文件… (the file chooser). A choice replaces
+  // only that value of the draft command. The rows show while the command names one -model; 配置
+  // also needs one -config; a remote or other engine shows none. They stand above the command.
+  const fileRows = ([["Program", "program", "engineProgramRow"], ["Model", "model", "engineModelRow"], ["Config", "config", "engineConfigRow"]] as const).map(([file, key, label]) => {
     const title = document.createElement("span");
-    const path = document.createElement("span"); path.className = "engine-list-file"; path.dataset.key = `engine.${key}.path`;
-    const change = button(product("engineChangeFile"), () => void replaceFile(file));
-    change.dataset.key = `engine.${key}.change`;
-    const fileRow = row(fields, title, "", path, change);
+    const choice = document.createElement("select");
+    choice.className = "engine-list-choice"; choice.dataset.key = `engine.${key}.choice`;
+    const fileRow = row(fields, title, "", choice);
     fileRow.dataset.key = `engine.${key}`; fileRow.hidden = true;
-    // Both buttons read 更换…: each also takes its row's name.
-    change.id = `engine-${key}-change`;
-    change.setAttribute("aria-labelledby", `${change.id} ${fileRow.querySelector(".ds-row-title")!.id}`);
-    return { file, key, label, row: fileRow, title, path, change, named: null as NamedFile | null };
+    const item = { file, key, label, row: fileRow, title, choice, named: null as NamedFile | null, shown: "" };
+    choice.addEventListener("change", (event) => { event.stopPropagation(); void pick(item); });
+    return item;
   });
-  /** Whether a 更换… chooser is open: the command is read-only meanwhile, so the line that comes
-   *  back replaces the line it was chosen for. */
+  nameRow.after(...fileRows.map((item) => item.row));
+  type FileRow = (typeof fileRows)[number];
+  /** `item`'s list: the installed engine packages (their names and versions), the downloaded
+   *  weights (short name and, for a catalog weight, what it is) or the shared GTP config; the file
+   *  the command names in a group of its own when it is none of these; 其他文件… last. Rebuilt only
+   *  when it changes, so an open list stays open as views arrive. */
+  const fillChoice = (item: FileRow) => {
+    const r = resourceView();
+    const current = item.named?.path ?? "";
+    const known: [string, string][] = [];
+    let group: string;
+    if (item.file === "Program") {
+      group = t("AutoSetup.navPackages");
+      for (const p of r?.inventory.packages ?? []) {
+        if (p.usable || p.executable === current) known.push([p.executable, `${packageName(r!, p) ?? p.receipt.assetId} ${p.receipt.version}`]);
+      }
+    } else if (item.file === "Model") {
+      group = product("engineDownloadedWeights");
+      for (const w of r?.inventory.weights ?? []) {
+        const model = w.catalogModelId ? r!.models.find((m) => m.id === w.catalogModelId) : undefined;
+        known.push([w.path, model ? product("engineFileNote", weightShort(w.path), modelName(model)) : weightShort(w.path)]);
+      }
+    } else {
+      group = product("engineKnownConfigs");
+      if (r?.inventory.gtpConfig) known.push([r.inventory.gtpConfig, fileName(r.inventory.gtpConfig)]);
+    }
+    // Two files that would read the same also show their file names.
+    for (const option of known) if (known.filter(([, text]) => text === option[1]).length > 1) option[1] = product("engineFileNote", option[1], fileName(option[0]));
+    const groups: [string, [string, string][]][] = known.length ? [[group, known]] : [];
+    if (current && !known.some(([path]) => path === current)) {
+      groups.push(item.file === "Program" ? [t("AutoSetup.packageExternal"), [[current, programPlace(current)]]] : [product("engineOtherPlace"), [[current, fileName(current)]]]);
+    }
+    const shown = JSON.stringify([groups, current]);
+    if (shown === item.shown) return;
+    item.shown = shown;
+    item.choice.replaceChildren(...groups.map(([label, choices]) => {
+      const optgroup = document.createElement("optgroup");
+      optgroup.label = label;
+      optgroup.append(...choices.map(([value, text]) => new Option(text, value)));
+      return optgroup;
+    }), new Option(product("engineOtherFile"), OTHER_FILE));
+    item.choice.value = current;
+    item.choice.title = current;
+  };
+  /** Whether a file is being chosen (其他文件…) or put in: the command is read-only meanwhile, so the
+   *  line that comes back replaces the line it was chosen for. */
   let choosing = false;
   let filesAsked = 0;
   /** The rows follow the draft's command and its 远程 switch (the core answers; the latest ask wins). */
@@ -277,26 +425,45 @@ export function engineListCard(): SetupCard {
     const files = entry ? await engineCommandFiles({ ...entry, command: command.value, ssh: remoteEngine.checked ? remote.read() : undefined }).catch(() => null) : null;
     if (asked !== filesAsked) return;
     for (const item of fileRows) {
-      item.named = (item.file === "Model" ? files?.model : files?.config) ?? null;
+      item.named = (files?.model && files[item.key]) ?? null;
       item.row.hidden = !item.named;
-      item.title.textContent = item.named ? product(item.label, item.named.option) : "";
-      item.path.textContent = item.path.title = item.named?.path ?? "";
-      item.change.disabled = choosing;
+      item.title.textContent = !item.named ? "" : item.file === "Program" ? product(item.label) : product(item.label, item.named.option);
+      fillChoice(item);
+      item.choice.disabled = choosing;
     }
   };
-  /** 更换…: the chooser for the draft command's `file`; the line it gives back is the draft's. */
-  const replaceFile = async (file: CommandFile) => {
+  /** Runs `work` on the draft command with the lists and the command held; the line it gives back
+   *  becomes the draft's command if the same entry is still selected. */
+  const putFile = async (work: () => Promise<string | null>) => {
     const entryId = engines[selected]?.id;
     if (entryId === undefined || choosing) return;
     choosing = true; command.readOnly = true;
-    for (const item of fileRows) item.change.disabled = true;
+    for (const item of fileRows) item.choice.disabled = true;
     try {
-      const result = await run({ type: "Tuning", op: { type: "ReplaceCommandFile", command: command.value, file, text: scanChooserText() } });
-      if (result?.type === "Tuning" && result.result.type === "Scanned" && engines[selected]?.id === entryId) { command.value = result.result.command; updatePolicy(); changed(); }
+      const next = await work();
+      if (next !== null && engines[selected]?.id === entryId) { command.value = next; updatePolicy(); changed(); }
     } finally {
       choosing = false; command.readOnly = false;
       void refreshFiles();
     }
+  };
+  /** A choice in `item`'s list: a listed file goes into the command in place of the current one;
+   *  其他文件… opens the file chooser for it (the weights' and the config's in the current file's
+   *  folder, the program's as 自动生成's). The list shows the current file until the command changes. */
+  const pick = (item: FileRow) => {
+    const value = item.choice.value;
+    item.choice.value = item.named?.path ?? "";
+    if (value === OTHER_FILE) {
+      return putFile(async () => {
+        const result = await run({ type: "Tuning", op: { type: "ReplaceCommandFile", command: command.value, file: item.file, text: scanChooserText() } });
+        return result?.type === "Tuning" && result.result.type === "Scanned" ? result.result.command : null;
+      });
+    }
+    if (!item.named || value === item.named.path) return;
+    return putFile(() => replaceCommandFile(command.value, item.file, value).catch(async (key: string) => {
+      await message(t("Message.title"), product(key), "error");
+      return null;
+    }));
   };
   const initial = input("");
   initial.placeholder = t("MoreEngines.initialCommandHint"); initial.dataset.key = "engine.initialCommand";
@@ -358,7 +525,7 @@ export function engineListCard(): SetupCard {
   element.append(title, startupRow, split);
 
   // ---- the footer's part: the draft's state, 放弃修改, 保存修改
-  const discard = button(product("engineListDiscard"), () => load());
+  const discard = button(product("engineListDiscard"), () => discardDraft());
   discard.dataset.key = "engine.discard";
   const saveButton = primaryButton(product("engineListSave"), () => void save());
   saveButton.dataset.key = "engine.save";
@@ -394,7 +561,8 @@ export function engineListCard(): SetupCard {
     width: Number(width.value), height: Number(height.value), komi: Number(komi.value),
     ssh: remoteEngine.checked ? remote.read() : undefined,
   });
-  const dirty = (): boolean => selected >= 0 && (JSON.stringify(read()) !== JSON.stringify(engines[selected]) || remote.typedPassword() !== null);
+  /** An entry 从已下载资源新建 added is unsaved until it is saved, whatever its fields hold. */
+  const dirty = (): boolean => selected >= 0 && (engines[selected] === fresh?.entry || JSON.stringify(read()) !== JSON.stringify(engines[selected]) || remote.typedPassword() !== null);
 
   // The draft's fields, each with the row that shows it and the name the footer gives it. A field
   // that the draft and another part of the program (another page of this window, another window)
@@ -569,15 +737,31 @@ export function engineListCard(): SetupCard {
     renderTable();
     changed();
   };
+  /** 放弃修改 (and dropping a draft when asked): the selected entry's fields back to its saved
+   *  values; an entry 从已下载资源新建 added goes, and the entry it stood under is selected. */
+  const discardDraft = () => {
+    if (fresh) {
+      const at = engines.indexOf(fresh.entry);
+      engines.splice(at, 1);
+      fresh = null;
+      selected = Math.min(Math.max(at - 1, 0), engines.length - 1);
+    }
+    load();
+  };
   /** 自动加载 as the core keeps it. */
   const takeStartup = (value: EngineStartup) => {
     startup = value;
     for (const radio of startupChoice.inputs) radio.checked = radio.value === startup;
   };
-  /** Takes up the catalog the core keeps now (after an operation, or as another window changed it). */
+  /** Takes up the catalog the core keeps now (after an operation, or as another window changed it);
+   *  an entry not saved yet stays under the entry it was added under (at the top once that is gone). */
   const adopt = (view: WorkbenchView | null) => {
     if (!view) return;
     engines = view.settings.engine.engines.map((entry) => ({ ...entry }));
+    if (fresh) {
+      const after = fresh.after;
+      engines.splice(after === null ? 0 : engines.findIndex((entry) => entry.id === after) + 1, 0, fresh.entry);
+    }
     published = JSON.stringify(view.settings.engine.engines);
     takeStartup(view.settings.engine.startup);
     selected = Math.min(selected, engines.length - 1);
@@ -627,7 +811,8 @@ export function engineListCard(): SetupCard {
     })();
     return running;
   };
-  /** 保存修改: the draft into the catalog. A refused or failed save keeps the draft. */
+  /** 保存修改: the draft into the catalog (an entry 从已下载资源新建 added where it stands). A refused
+   *  or failed save keeps the draft. */
   const save = () => exclusive(async () => {
     const draft = read();
     if (!draft || ![width, height, komi].every((el) => el.reportValidity())) return false;
@@ -637,7 +822,7 @@ export function engineListCard(): SetupCard {
     const settle = draft.ssh ? await remote.stagePassword() : null;
     const saved = (!draft.ssh || settle !== null) && await persist(next, startup);
     await settle?.(saved);
-    if (saved) { adopt(state.view); load(); }
+    if (saved) { fresh = null; adopt(state.view); load(); }
     return saved;
   });
   /** A catalog operation on the saved catalog; `change` edits the copy and returns the entry to
@@ -659,13 +844,17 @@ export function engineListCard(): SetupCard {
   const settled = async (): Promise<boolean> => {
     if (!dirty()) return true;
     if (await chooseSave(t("AutoSetup.navEngineList"), t("MoreEngines.saveHint3"), t("MoreEngines.saveHint"), t("MoreEngines.saveHint2"))) return save();
-    load();
+    discardDraft();
     return true;
   };
+  /** Selects entry `index`, the same entry after the draft is settled (dropping an unsaved new
+   *  entry moves the ones under it). */
   const select = async (index: number) => {
     if (index !== selected) {
+      const id = engines[index]?.id;
       if (!(await settled())) return;
-      selected = index;
+      const at = engines.findIndex((entry) => entry.id === id && entry !== fresh?.entry);
+      selected = at >= 0 ? at : Math.min(index, engines.length - 1);
       load();
     }
     const item = list.children[selected] as HTMLElement | undefined;
@@ -677,6 +866,37 @@ export function engineListCard(): SetupCard {
       list.unshift({ id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", preload: false, isDefault: list.length === 0, width: 19, height: 19, komi: 7.5 });
       return 0;
     });
+  };
+  /** 从已下载资源新建: an entry for an installed engine package (the one this computer is
+   *  recommended, else the first usable one), a downloaded weight (the recommended one, else the
+   *  first) and the shared GTP config, made as 确认引擎配置 adds one (the core composes it). It stands
+   *  under the selected entry (first in an empty list), selected and unsaved, its name ready to edit;
+   *  保存修改 saves it and 放弃修改 drops it, as any draft. */
+  const addFromResources = async () => {
+    if (!(await settled())) return;
+    const r = resourceView();
+    if (!r || missingFiles().length) return;
+    const usable = r.inventory.packages.filter((p) => p.usable);
+    const recommended = r.recommendation?.packages.find((p) => p.recommended)?.assetId;
+    const pkg = usable.find((p) => p.receipt.assetId === recommended) ?? usable[0];
+    const model = r.recommendation?.models.find((m) => m.isDefault)?.id;
+    const weight = r.inventory.weights.find((w) => !!model && w.catalogModelId === model) ?? r.inventory.weights[0];
+    let entry: EngineProfile;
+    try {
+      entry = await engineFromResources({ assetId: pkg.receipt.assetId, executable: pkg.executable, config: r.inventory.gtpConfig!, backend: pkg.receipt.experimentalBackend, updateProfileId: null }, weight.path);
+    } catch (key) {
+      await message(t("Message.title"), resourceText(String(key)), "error");
+      return;
+    }
+    // Something else began meanwhile (a draft typed, an operation): it is not overwritten.
+    if (running || dirty()) return;
+    const at = selected + 1;
+    fresh = { entry, after: engines[selected]?.id ?? null };
+    engines.splice(at, 0, entry);
+    selected = at;
+    load();
+    (list.children[selected] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
+    name.focus(); name.select();
   };
   /** 复制: the saved entry once more right below it, all but its identity, its name and the
    *  default mark; the copy's name is then ready to edit. */
@@ -700,7 +920,9 @@ export function engineListCard(): SetupCard {
    *  draft is settled first, as for every catalog operation, then the new order is saved at once.
    *  The selection and the default mark stay with their entries. */
   const moveEntry = async (from: number, to: number) => {
-    if (from < 0 || !(await settled())) return;
+    const count = engines.length;
+    // Dropping an unsaved new entry moves the others: the move is then not the one asked for.
+    if (from < 0 || !(await settled()) || engines.length !== count) return;
     const target = Math.max(0, Math.min(engines.length - 1, to));
     if (target === from || from >= engines.length) return;
     const keep = selected;
@@ -712,7 +934,7 @@ export function engineListCard(): SetupCard {
     if (moved) (list.children[selected] as HTMLElement | undefined)?.focus();
   };
   const chooseStartup = (value: EngineStartup) => exclusive(async () => {
-    const saved = await persist(engines, value);
+    const saved = await persist(engines.filter((entry) => entry !== fresh?.entry), value);
     // A refusal puts the choice back to the one the core keeps; a saved one comes with the view.
     if (!saved) takeStartup(startup);
     return saved;
@@ -756,8 +978,23 @@ export function engineListCard(): SetupCard {
         width: entry.width, height: entry.height, komi: entry.komi, isDefault: entry.isDefault, ssh: entry.ssh ?? null,
       })),
       draft: { name: name.value, command: command.value },
-      // 权重 / 配置 rows: what each shows, null while hidden.
-      files: Object.fromEntries(fileRows.map((item) => [item.key, item.row.hidden ? null : { title: item.title.textContent, path: item.path.textContent, enabled: !item.change.disabled }])),
+      // The entry 从已下载资源新建 added and not saved yet: its index, or null.
+      fresh: fresh && engines.indexOf(fresh.entry),
+      // 程序 / 权重 / 配置 rows: what each shows (its name, the file the command names, its list's
+      // groups and choices), null while hidden.
+      files: Object.fromEntries(fileRows.map((item) => [item.key, item.row.hidden ? null : {
+        title: item.title.textContent, path: item.named?.path ?? "", value: item.choice.value, enabled: !item.choice.disabled,
+        groups: [...item.choice.querySelectorAll("optgroup")].map((group) => ({ label: group.label, options: [...group.querySelectorAll("option")].map((option) => ({ text: option.text, value: option.value })) })),
+        last: item.choice.options[item.choice.options.length - 1]?.text ?? null,
+      }])),
+      // 新增's menu: open or not, its items (text, usable, the tooltip of one that is not, active).
+      addMenu: {
+        open: !addMenu.hidden, expanded: add.getAttribute("aria-expanded") === "true",
+        items: [...addMenu.querySelectorAll<HTMLElement>(".mi")].map((item) => ({
+          key: item.dataset.key, text: item.textContent, enabled: !item.classList.contains("disabled"), title: item.title, active: item.classList.contains("active"),
+        })),
+        box: addMenu.hidden ? null : (({ x, y, width, height }) => ({ x, y, w: width, h: height }))(addMenu.getBoundingClientRect()),
+      },
       choosing,
       nameFocused: document.activeElement === name,
       nameSelected: document.activeElement === name ? name.value.slice(name.selectionStart ?? 0, name.selectionEnd ?? 0) : null,
@@ -792,8 +1029,13 @@ export function engineListCard(): SetupCard {
     .format([...new Set(FIELDS.filter(([field]) => elsewhere.has(field)).map(([, , label]) => label))]));
   return {
     element,
-    // An installed package's name in the summaries comes with the resources the view carries.
-    update: (view) => { sync(view); updatePolicy(); showSummaries(); },
+    // An installed package's name in the summaries, and the 程序 / 权重 / 配置 lists, come with the
+    // resources the view carries.
+    update: (view) => {
+      sync(view); updatePolicy(); showSummaries();
+      for (const item of fileRows) if (!item.row.hidden) fillChoice(item);
+      if (!addMenu.hidden) refreshAddMenu();
+    },
     footer: {
       status: () => !dirty() ? "" : elsewhere.size ? conflictNote() : product("engineListUnsaved", engines[selected].name),
       primary: saveButton, others: [discard],
@@ -809,7 +1051,7 @@ export function engineListCard(): SetupCard {
         [product("engineListSave"), "engine.closing.save"], [product("engineListDiscard"), "engine.closing.discard"], [product("cancel"), "engine.closing.cancel"],
       ], 0);
       if (choice === 0) return save();
-      if (choice === 1) { load(); return true; }
+      if (choice === 1) { discardDraft(); return true; }
       return false;
     },
     /** Opened for an entry (a remote engine that failed to connect): that entry is selected. */

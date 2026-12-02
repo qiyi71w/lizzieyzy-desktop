@@ -1675,6 +1675,20 @@ fn engine_command_files(
     lizzie_core::engine::command_line::local_katago_files(&profile)
 }
 
+/// 引擎列表's 程序 / 权重 / 配置 lists: `command` with only the value of `file` replaced by `path`
+/// (`command_line::replace_file`). An error is the product text key of why it stays as it was.
+#[tauri::command]
+fn replace_command_file(command: String, file: lizzie_core::engine::command_line::CommandFile, path: String) -> Result<String, String> {
+    use lizzie_core::engine::command_line::{replace_file, ReplaceError};
+    replace_file(&command, file, &path).map_err(|e| {
+        match e {
+            ReplaceError::NotFound => "commandFileMissing",
+            ReplaceError::Unrepresentable => "commandFileUnquotable",
+        }
+        .to_string()
+    })
+}
+
 /// The system engines start on, for the packaged engines' minimum macOS. Acceptance builds can
 /// stand in another one with `LIZZIEYZY_TAURI_HOST_SYSTEM` (`macos 12.7.6`): the refusal on too
 /// old a Mac cannot be reached on the machines acceptance runs on.
@@ -2733,6 +2747,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         engine_console,
         rule_set_of,
         engine_command_files,
+        replace_command_file,
+        resources::engine_from_resources,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,
@@ -2802,6 +2818,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         engine_console,
         rule_set_of,
         engine_command_files,
+        replace_command_file,
+        resources::engine_from_resources,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,

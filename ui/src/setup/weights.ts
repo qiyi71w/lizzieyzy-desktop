@@ -21,9 +21,9 @@ registerProduct({
   ThTh: { setupTierStrongest: "เน้นความแข็งแกร่ง", setupTierBalanced: "สมดุลความเร็ว", setupTierLightweight: "เบาและเร็ว", setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง" },
 });
 
-/** A catalog model as the list, its details and the download question name it: its family and,
- *  for a tiered model, its tier. */
-function modelName(model: Model): string {
+/** A catalog model as the list, its details, the download question and 引擎列表's 权重 list name
+ *  it: its family and, for a tiered model, its tier. */
+export function modelName(model: Model): string {
   const tiers: Record<string, string> = { strongest: product("setupTierStrongest"), balanced: product("setupTierBalanced"), lightweight: product("setupTierLightweight") };
   return tiers[model.tier] ? `${model.displayFamily} · ${tiers[model.tier]}` : model.displayFamily;
 }

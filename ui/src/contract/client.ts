@@ -3,7 +3,7 @@
 // query only reads it.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, KataGoFiles, Language, LogsStatus, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, KataGoFiles, Language, LogsStatus, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -70,6 +70,20 @@ export function ruleSetOf(rules: string, komi: number): Promise<string | null> {
  *  local KataGo engine; null otherwise. The core reads the command line; the UI keeps no parser. */
 export function engineCommandFiles(profile: EngineProfile): Promise<KataGoFiles | null> {
   return invoke<KataGoFiles | null>("engine_command_files", { profile });
+}
+
+/** 引擎列表's 程序 / 权重 / 配置 lists: `command` with only `file`'s value replaced by `path`. Rejects
+ *  with the product text key of why the line stays as it was (commandFileMissing,
+ *  commandFileUnquotable). */
+export function replaceCommandFile(command: string, file: CommandFile, path: string): Promise<string> {
+  return invoke<string>("replace_command_file", { command, file, path });
+}
+
+/** 从已下载资源新建: the entry 确认引擎配置 would add for an installed package (`engine`), a downloaded
+ *  weight and the shared GTP config, without an identity and unsaved. Rejects with the message key
+ *  of why the files cannot make one. */
+export function engineFromResources(engine: ResourceEngineChoice, weight: string): Promise<EngineProfile> {
+  return invoke<EngineProfile>("engine_from_resources", { engine, weight });
 }
 
 export function snapshot(): Promise<WorkbenchView> {

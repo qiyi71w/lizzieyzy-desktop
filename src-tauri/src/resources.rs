@@ -409,6 +409,26 @@ pub fn startup(app: AppHandle, shared: State) {
     }
 }
 
+/// 引擎列表 › 从已下载资源新建: the profile 确认引擎配置 would add for an installed package, a
+/// downloaded weight and the shared GTP config (`resources::new_profile`), for the list to hold as an
+/// unsaved entry. Nothing is saved and the engine is not checked; an error is the message key of
+/// why the files cannot make one.
+#[tauri::command]
+pub async fn engine_from_resources(
+    state: tauri::State<'_, State>,
+    engine: ResourceEngineChoice,
+    weight: String,
+) -> Result<lizzie_core::engine::profile::EngineProfile, String> {
+    let store = state.workbench.lock().unwrap().resource_store();
+    let invalid = || r::SetupRefusal::Invalid.message_key().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let choice = prepare_resource_setup(engine, weight, None, r::SetupScope::Engine).map_err(|_| invalid())?;
+        r::new_profile(&choice, store.root()).map_err(|refusal| refusal.message_key().to_string())
+    })
+    .await
+    .map_err(|_| invalid())?
+}
+
 pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) -> Result<CommandResult, ApiError> {
     match op {
         ResourceCommand::CancelTask { task } => {

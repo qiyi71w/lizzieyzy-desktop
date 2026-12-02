@@ -230,6 +230,40 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  /* 新增's menu is no wider than the column (100cqi): the column would scroll sideways. */
+  container-type: inline-size;
+}
+/* 新增 ▾: the button with its chevron; its menu opens under it (DESIGN.md Menus). */
+.engine-add {
+  position: relative;
+  display: inline-flex;
+}
+.engine-add > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+}
+.engine-add > button > .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--ds-text-2);
+}
+/* 新增 is the toolbar's first button, so its menu starts at the column's edge; a label longer than
+   the column wraps. */
+.engine-add-menu {
+  top: calc(100% + 4px);
+  min-width: min(168px, 100cqi);
+  max-width: 100cqi;
+  white-space: normal;
+}
+.engine-add-menu .mi {
+  height: auto;
+  min-height: 25px;
+  padding-block: 4px;
+}
+.engine-add-menu[hidden] {
+  display: none;
 }
 /* The entries: one group surface; the selected one in accent (DESIGN.md Tables). */
 .engine-list-items {
@@ -452,14 +486,15 @@
   flex-wrap: wrap;
   row-gap: 8px;
 }
-/* 权重 / 配置 hidden between 名称 and 命令行 still leave the rows around them one group. */
+/* 程序 / 权重 / 配置 hidden between 名称 and 命令行 still leave the rows around them one group. */
 .engine-list .ds-row:not([hidden]) + .ds-row[hidden] + .ds-row,
-.engine-list .ds-row:not([hidden]) + .ds-row[hidden] + .ds-row[hidden] + .ds-row {
+.engine-list .ds-row:not([hidden]) + .ds-row[hidden] + .ds-row[hidden] + .ds-row,
+.engine-list .ds-row:not([hidden]) + .ds-row[hidden] + .ds-row[hidden] + .ds-row[hidden] + .ds-row {
   border-top-width: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
-.engine-list .ds-row:is(:has(+ .ds-row[hidden] + .ds-row:not([hidden])), :has(+ .ds-row[hidden] + .ds-row[hidden] + .ds-row:not([hidden]))) {
+.engine-list .ds-row:is(:has(+ .ds-row[hidden] + .ds-row:not([hidden])), :has(+ .ds-row[hidden] + .ds-row[hidden] + .ds-row:not([hidden])), :has(+ .ds-row[hidden] + .ds-row[hidden] + .ds-row[hidden] + .ds-row:not([hidden]))) {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
@@ -495,23 +530,16 @@
   justify-content: flex-end;
   gap: 8px;
 }
-/* 权重 / 配置: the path, then 更换… at the row's end, as the row's other values. A path too long
-   for the row's end takes the line under the name (DESIGN.md: long content takes the whole line)
-   and wraps there, whole; where even that leaves it under 14 characters (a small window), 更换…
-   goes under it, at the end. */
-.engine-list .ds-row-control:has(> .engine-list-file) {
-  flex: 1 1 calc(var(--ds-size) * 20);
-}
-.engine-list-file {
+/* 程序 / 权重 / 配置: the list at the row's end, as wide as the row lets it be; in a narrow detail
+   it goes under the name and takes the line (DESIGN.md 框不越过行). */
+.engine-list .ds-row-control:has(> .engine-list-choice) {
   flex: 1 1 calc(var(--ds-size) * 14);
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: end;
-  user-select: text;
+  justify-content: flex-end;
 }
-.engine-list-file + button {
-  flex: none;
+.engine-list-choice {
+  width: min(calc(var(--ds-size) * 24), 100%);
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 /* 已在别处修改: a warning status label under the row's name (DESIGN.md 状态标签). */
 .engine-list-elsewhere {
