@@ -5,7 +5,7 @@ import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, officialWeightRows, openEngineSettings, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setTaskSpot, setupStatus, starts, taskPlace, taskProgress, taskSpot, weightOnlyTarget } from "./dialog";
+import { currentTarget, officialWeightRows, openEngineSettings, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, taskSpot, weightOnlyTarget } from "./dialog";
 import { action, actions, node, resourceText, section, size } from "./setupText";
 import { modelName, recommendationHint, recommendationTitle, WEIGHT_TEXT } from "./weightText";
 
@@ -194,11 +194,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       button.classList.add("setup-segment"); button.classList.toggle("selected", id === tab); button.setAttribute("aria-pressed", String(id === tab)); tabs.append(button);
     }
     // 刷新 as its icon; its name and tooltip are the refresh's full name. One list load at a time.
-    const reload = action("setup.weight.reload", "", async () => {
-      if (tab === "official") return resourceCommand({ type: "RefreshRemoteWeights" });
-      const started = await resourceCommand({ type: "Inspect", refresh: true }, "setup.weight.reload");
-      if (started?.type === "Started") setTaskSpot(started.task, { tab: "custom" });
-    }, tab !== "official" || r.remoteStatus !== "refreshing");
+    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }, "setup.weight.reload", { tab: "custom" }), tab !== "official" || r.remoteStatus !== "refreshing");
     // The official list loads beside a task; the custom tab's 刷新 is a check of this computer.
     if (tab === "custom") starts(reload);
     reload.className = "setup-icon-button"; reload.append(icon("refresh"));
@@ -257,10 +253,9 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     if (chosen?.transformer && !supportsTransformer) info.append(versionNote("setup.weight.version", product("wtTransformer117"), known));
     const download = starts(action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
       if (!chosen?.item) return;
-      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) {
-        const started = await resourceCommand({ type: "Download", item: chosen.item }, "setup.weight.download");
-        if (started?.type === "Started") setTaskSpot(started.task, { tab, selected: chosen.id });
-      }
+      // The tab and row as pressed, whatever is shown by the time the task is known.
+      const spot = { tab, selected: chosen.id };
+      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item }, "setup.weight.download", spot);
     }, !!chosen?.item && !chosen.path));
     // The details follow the selected row: they stop only that row's download, and with no row
     // (an empty 自定义 tab) none.

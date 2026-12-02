@@ -35,24 +35,31 @@ type StopWord = "download" | "check" | "import" | "repair" | "clean";
  *  elsewhere has none; the resource it works on places it instead. Kept until the task's outcome,
  *  whether the window stays open or not. */
 interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord; resource?: string; spot?: TaskSpot }
-/** Where on its page a task's 停止 is beyond the page itself: 权重管理's tab and official row, a
- *  package row's 详情 held open. The page reads it as it is drawn or shown again. */
-export interface TaskSpot { tab?: "official" | "custom"; selected?: string; details?: string }
+/** Where on its page a task's 停止 is beyond the page itself: 权重管理's tab and official row; an
+ *  engine package's row shown for the device it works on (`backend`), with 详情 held open when it
+ *  was started there. Given with the command, so it is known before the task's first view. The
+ *  page reads it as it is drawn or shown again. */
+export interface TaskSpot { tab?: "official" | "custom"; selected?: string; package?: { asset: string; backend: ResourceEngineChoice["backend"]; details: boolean } }
 const origins = new Map<number, TaskOrigin>();
-/** Records where `task`, started from this window, has its 停止 on its page (nothing once it ended). */
-export function setTaskSpot(task: number, spot: TaskSpot): void { const origin = origins.get(task); if (origin) origin.spot = spot; }
-export function taskSpot(task: number | undefined): TaskSpot | undefined { return task === undefined ? undefined : origins.get(task)?.spot; }
 /** A command sent from a control, until its task is known: a task numbered after `after` that
  *  shows up meanwhile is that command's. */
 let starting: (TaskOrigin & { after: number }) | null = null;
 let lastTask = 0;
+/** Where `task`'s 停止 is on its page, from the command that started it (also while its answer is
+ *  on the way); nothing once it ended. */
+export function taskSpot(task: number | undefined): TaskSpot | undefined {
+  return task === undefined ? undefined : (origins.get(task) ?? (starting && task > starting.after && task > lastEnded ? starting : undefined))?.spot;
+}
+/** The latest task whose outcome arrived. One resource task runs at a time and ids grow, so a
+ *  task numbered up to it is over, also when its outcome came before the answer that started it. */
+let lastEnded = 0;
 /** The resource a task works on where its view does not name it (a check's item is "engine"),
  *  as its sender registered it; dropped with the task's outcome. */
 const taskResources = new Map<number, string>();
 /** Registers the resource `task` works on (an engine package's asset id for a check): that
  *  resource's place in the window shows the task's 停止. Task ids are not reused, so an entry of
  *  a task that ended first is never matched. */
-export function taskResource(task: number, item: string): void { taskResources.set(task, item); refreshWindow?.(); }
+export function taskResource(task: number, item: string): void { if (task > lastEnded) taskResources.set(task, item); refreshWindow?.(); }
 /** The page the open window shows (null while it is closed). */
 let shownPage: EngineSettingsPage | null = null;
 /** The 停止 this window showed, latest last (the acceptance probe's witness of short tasks). */
@@ -94,7 +101,7 @@ registerViewHandler((view) => {
   if (view.resources?.task) lastTask = Math.max(lastTask, view.resources.task.id);
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
-    origins.delete(outcome.task); taskResources.delete(outcome.task);
+    origins.delete(outcome.task); taskResources.delete(outcome.task); lastEnded = Math.max(lastEnded, outcome.task);
     const id = `resource:${outcome.task}:${outcome.status}`;
     if (!seenOutcomes.has(id)) {
       seenOutcomes.add(id);
@@ -154,14 +161,15 @@ async function cancelTask(): Promise<void> {
 
 /** Also handles immediate refusals and profile previews; background completions arrive in the
  *  view. `from` is the data-key of the window's control that sends it: the task it starts shows
- *  its 停止 there. */
-export async function resourceCommand(op: ResourceCommand, from?: string): Promise<ResourceResult | null> {
+ *  its 停止 there, at `spot` on its page. */
+export async function resourceCommand(op: ResourceCommand, from?: string, spot?: TaskSpot): Promise<ResourceResult | null> {
   if (!from || !shownPage) return send(op);
-  const origin: TaskOrigin = { key: from, page: shownPage, stop: stopWord(op), resource: op.type === "Verify" ? op.target.assetId : undefined };
+  const origin: TaskOrigin = { key: from, page: shownPage, stop: stopWord(op), resource: op.type === "Verify" ? op.target.assetId : undefined, spot };
   starting = { ...origin, after: lastTask };
   try {
     const result = await send(op);
-    if (result?.type === "Started") origins.set(result.task, origin);
+    // Not for a task already over (its outcome came first): nothing would remove it.
+    if (result?.type === "Started" && result.task > lastEnded) origins.set(result.task, origin);
     return result;
   } finally { starting = null; refreshWindow?.(); }
 }
@@ -326,7 +334,7 @@ export async function downloadPackage(asset: Asset, backend: ResourceEngineChoic
     : product("setupDownloadConfirm", name, size(asset.sizeBytes));
   const body = node("p", text);
   if (await ask(t("AutoSetup.title"), body, t("AutoSetup.downloadShort"), product("cancel"), true)) {
-    await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } }, from);
+    await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } }, from, { package: { asset: asset.id, backend, details: false } });
   }
 }
 
