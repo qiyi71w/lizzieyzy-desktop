@@ -454,10 +454,13 @@ interface Session {
 let session: Session | null = null;
 /** 完成's arrangement, laid out until a published view carries it. */
 let sent: { value: PanelArrangement | null } | null = null;
+/** What 完成 or 取消 goes back to (布局设置's 在工作台上编辑); a session that ends by itself drops it. */
+let returnTo: (() => void) | null = null;
 
-/** The committed arrangement: 完成's until a published view carries it. */
+/** The arrangement laid out outside a session: 完成's until a published view carries it, else the
+ *  current layout's (布局设置's draft of the selected layout while that dialog previews it). */
 function committedArrangement(v: WorkbenchView): PanelArrangement | null {
-  return sent ? sent.value : definition(v).arrangement;
+  return sent ? sent.value : presentation(v).arrangement;
 }
 
 /** The layout laid out: the current one, and the format shown (a dialog's draft's while open). */
@@ -480,8 +483,14 @@ let repaint: () => void = () => {};
  *  panel's own once the edit bar's tag chosen by keyboard has shown it. */
 let focusNext: ArrangeablePanel | "first" | null = null;
 
+/** What runs once a published view carries 完成's arrangement (布局设置 opened again on it). */
+let afterSent: (() => void) | null = null;
 registerViewHandler((v) => {
-  if (sent && same(definition(v).arrangement, sent.value)) sent = null;
+  if (!sent || !same(definition(v).arrangement, sent.value)) return;
+  sent = null;
+  const then = afterSent;
+  afterSent = null;
+  then?.();
 });
 
 /** Whether 布局编辑模式 is on. */
@@ -559,12 +568,15 @@ function editable(W: number, H: number, r: LayoutRequest, mode: Format, a: Panel
   };
 }
 
-/** 窗口 > 面板 > 编辑面板布局…: opens the session with the committed arrangement as its draft. */
-export function enterEdit(): void {
+/** 窗口 > 面板 > 编辑面板布局…: opens the session with the committed arrangement as its draft.
+ *  `then` runs once 完成 has committed or 取消 has dropped the session; it does not run when the
+ *  session ends by itself or does not start. Whether the session started. */
+export function enterEdit(then: (() => void) | null = null): boolean {
   const v = state.view;
-  if (!v || session || editUnavailable()) return;
+  if (!v || session || editUnavailable()) return false;
   const committed = committedArrangement(v);
   session = { base: committed, ...layoutOf(v), draft: committed, pristine: true };
+  returnTo = then;
   focusNext = "first";
   syncTags();
   // The grips' description names Alt+←/→ only where there is another 停靠栏 to move to.
@@ -572,6 +584,7 @@ export function enterEdit(): void {
   $(GRIP_HELP_ID).textContent = product(`${oneColumn ? "editGripHelpOneColumn" : "editGripHelp"}${os === "mac" ? "Mac" : ""}`);
   editBar().hidden = false;
   repaint();
+  return true;
 }
 
 /** Ends the session, its held panel or divider drag included, without committing anything. */
@@ -599,17 +612,26 @@ export async function finishEdit(): Promise<void> {
   const why = superseded(s, v);
   if (why) return exitEdit(why);
   const next = s.draft;
+  const back = returnTo;
+  returnTo = null;
   end();
-  if (same(next, s.base)) return;
-  sent = { value: next };
-  const result = await run({ type: "SetPanelArrangement", arrangement: next });
-  if (!result || result.type === "Refused") sent = null;
-  repaint();
+  if (!same(next, s.base)) {
+    sent = { value: next };
+    const result = await run({ type: "SetPanelArrangement", arrangement: next });
+    if (!result || result.type === "Refused") sent = null;
+    repaint();
+  }
+  if (sent && back) afterSent = back;
+  else back?.();
 }
 
 /** 取消: drops every change of the session. */
 export function cancelEdit(): void {
-  if (session) end();
+  if (!session) return;
+  const back = returnTo;
+  returnTo = null;
+  end();
+  back?.();
 }
 
 /** 恢复初始排列: the draft becomes "no arrangement" (the format as it is), previewed at once; 完成
@@ -623,6 +645,7 @@ export function restoreInitial(): void {
 
 function exitEdit(reason: ExitReason): void {
   if (!session) return;
+  returnTo = null;
   end();
   timedMessage(product(EXIT[reason]), EXIT_NOTICE_SECONDS);
 }
@@ -1311,7 +1334,7 @@ export function handleEditLayoutKey(e: KeyboardEvent): boolean {
 
 Object.assign(COMMANDS, {
   "menu.editPanelLayout": {
-    run: enterEdit,
+    run: () => void enterEdit(),
     disabledReason: () => {
       const why = editUnavailable();
       return why && state.view ? { key: unavailableKey(presentation(state.view).format, why), product: true } : null;

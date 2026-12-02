@@ -16,7 +16,7 @@ import { t } from "../i18n";
 import type { ArrangementDivider } from "./arrangement";
 import type { Handles, LayoutRequest, Rect } from "./layout";
 import { GRAPH_FONT, prepare } from "./paint";
-import { definition, format, listShown, presentation, statusShown } from "./presentation";
+import { definition, format, listShown, presentation, statusShown, type Presentation } from "./presentation";
 import { humanSlDisplay } from "../humansl/state";
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -33,9 +33,13 @@ function toggle(panel: WorkbenchPanel): void {
 let draft: PanelSizes | null = null;
 
 /** What the in-frame layout is computed from (LizzieFrame.java:7199-7228): the current layout,
- *  or the open SetCustomMode dialog's draft when there is one. */
+ *  or the open 布局设置 dialog's draft when there is one. */
 export function layoutRequest(v: WorkbenchView): LayoutRequest {
-  const shown = presentation(v);
+  return requestFor(v, presentation(v));
+}
+
+/** The layout request of `shown` (a definition as laid out) in view `v`'s record and language. */
+export function requestFor(v: WorkbenchView, shown: Presentation): LayoutRequest {
   const p = shown.panels;
   const sizes = draft ?? shown.sizes;
   return {
