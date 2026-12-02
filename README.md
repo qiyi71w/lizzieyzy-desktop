@@ -516,11 +516,11 @@ importing the matching LizzieYzy Next settings.
   engines the command line. To reorder, drag an entry by its grip (a line shows where it lands) or
   press `Alt+↑` / `Alt+↓` (`Option` on macOS) on the selected entry; `↑` / `↓`, `Home` / `End`
   choose an entry. The selected engine's fields come under its name and tags in the groups
-  程序与命令行 (名称, the weights and config rows, 命令行 with 自动生成… and 棋力设置…, 初始命令, the
+  程序与命令行 (名称, 命令行 with 自动生成… and 棋力设置…, the weights and config rows, 初始命令, the
   thread setting), 棋盘 (棋盘大小 on one line, 贴目), 加载 (预加载, 默认引擎) and 远程. 复制 puts an
   identical entry right below the selected one, named "<name> 副本" (in the interface language)
   with the name ready to edit; it does not take the default mark. For a KataGo engine that runs
-  on this computer, two rows above the
+  on this computer, two rows under the
   command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
   config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
   whose file chooser opens in the current file's folder when the command names it by an absolute

@@ -212,7 +212,7 @@ export function engineListCard(): SetupCard {
   side.className = "engine-list-side";
   side.append(toolbar, list);
 
-  // ---- the selected entry: its name and tags, then 程序与命令行 (名称, 权重, 配置, 命令行, 初始命令,
+  // ---- the selected entry: its name and tags, then 程序与命令行 (名称, 命令行, 权重, 配置, 初始命令,
   // 按引擎设置线程), 棋盘, 加载 and 远程
   const fields = document.createElement("div");
   fields.className = "engine-list-detail"; fields.dataset.key = "engine.detail";
@@ -266,7 +266,6 @@ export function engineListCard(): SetupCard {
     change.setAttribute("aria-labelledby", `${change.id} ${fileRow.querySelector(".ds-row-title")!.id}`);
     return { file, key, label, row: fileRow, title, path, change, named: null as NamedFile | null };
   });
-  commandRow.before(...fileRows.map((item) => item.row));
   /** Whether a 更换… chooser is open: the command is read-only meanwhile, so the line that comes
    *  back replaces the line it was chosen for. */
   let choosing = false;

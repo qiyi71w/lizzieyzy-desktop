@@ -411,8 +411,10 @@
 .engine-list-board .engine-pair {
   gap: 4px;
 }
+/* The board size fields as wide as their two digits need, so the row fits a narrow detail at any
+   font size. */
 .engine-list-board .engine-pair > .ds-stepper {
-  width: calc(var(--ds-size) * 5.5);
+  width: calc(var(--ds-size) * 2 + 22px);
 }
 /* A window 600px or narrower: the entries (about four, then they scroll) over the selected
    entry's groups, and the page scrolls as one, 程序启动时自动加载 with it, so a short window (a
@@ -433,10 +435,6 @@
   }
   .engine-list-items {
     max-height: calc((22px + var(--ds-size-s) * 1.45 + 14px) * 4);
-  }
-  /* Narrow, the board size fields are as wide as two digits need. */
-  .engine-list-board .engine-pair > .ds-stepper {
-    width: calc(var(--ds-size) * 1.6 + 30px);
   }
   .engine-list-detail {
     overflow: visible;
