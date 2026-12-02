@@ -1293,17 +1293,14 @@ importing the matching LizzieYzy Next settings.
   change goes into the layout they apply.
   自定义布局 1 / 2 (`Alt+8` / `Alt+9`) apply the first and second custom layouts. A custom layout
   can record the main window's and the floating boards' bounds; with 应用时恢复窗口位置 on it puts
-  the windows back there when applied, and moving a window does not change the record. The 设置
-  button beside 自定义布局 N opens the N-th custom layout (the current layout when there is none)
-  and previews each change at once; 确定 saves the panels, the board position and the floating
-  boards into it with the windows' current bounds and applies it (with none, a new custom layout
-  named 自定义布局 N is added at the end of the list, restoring its windows; it may then be the
-  list's first). 面板 > 可视化面板设置 saves into the current layout. A save that fails keeps the
-  dialog open with its choices. Java configuration import: Java's mode and classic flag choose the
-  current built-in layout, Java's panel flags and panel sizes go into it (panel sizes clear its
-  arrangement, as Java has none), and Java's two saved layouts become the first two custom layouts,
-  named 自定义布局 1 / 2 and restoring their windows (existing ones are overwritten after
-  confirmation).
+  the windows back there when applied, and moving a window does not change the record (see
+  [Layout settings](#layout-settings)). The 设置 button beside 自定义布局 N opens 布局设置 with the
+  N-th custom layout selected (the current layout when there is none), and 面板 > 可视化面板设置
+  opens it with the current layout selected. Java configuration import: Java's mode and classic
+  flag choose the current built-in layout, Java's panel flags and panel sizes go into it (panel
+  sizes clear its arrangement, as Java has none), and Java's two saved layouts become the first two
+  custom layouts, named 自定义布局 1 / 2 and restoring their windows (existing ones are overwritten
+  after confirmation).
 - 独立棋局控制面板 (窗口 > 面板, a check item; the top toolbar's control button; also found by
   function search): a separate, ordinary window (title bar, resizable, not always on top) with
   eight large buttons: `|<` / `>|` go to the first / last move, `<<` / `>>` back / forward five
@@ -3049,6 +3046,49 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
   浮动小棋盘 now applies 默认 first, as in Java. Arrangements are an addition of this client.
   Every panel change goes into the current layout, so showing a panel in 精简 keeps the workbench
   in 精简 (Java left 精简), and showing the status lines in 经典 keeps it in 经典 (Java left 经典).
+
+#### Layout settings
+
+布局设置 is where layouts are created, copied, renamed, deleted, ordered and edited in full. It
+opens from the 设置 button beside 自定义布局 N (with that custom layout selected, or the current
+layout when there is none) and from 面板 > 可视化面板设置 (with the current layout selected). It is
+built like 综合设置: a modal dialog with the list on the left, the selected layout on the right
+and 恢复初始设置, 保存设置 and 取消 at the foot (保存设置 and 取消 in the platform's order).
+
+- The list has two groups, 内置布局 (the seven built-in layouts with `Alt+1`–`Alt+7`) and 自定义布局
+  (the custom layouts in their order, the first two marked `Alt+8` / `Alt+9`). A check mark shows
+  the layout the workbench is in, and a built-in layout whose definition is not its initial one
+  is marked 已修改. Under the list, 新建布局, 复制所选布局 and 删除所选布局 form one group and 上移 /
+  下移 another; built-in layouts cannot be deleted or moved, and the buttons' tooltips say so.
+- The right side shows, for a custom layout, its 名称 and 版式 (changing the format resets the
+  arrangement to the format's initial one, none); then a diagram of the layout at the workbench's
+  size, drawn by the same geometry as the workbench: clicking a panel there hides it, and the
+  hidden panels are listed under the diagram to be added back (双引擎 has no panels). Then
+  浮动小棋盘; 棋盘 with 放大小棋盘, 放大胜率图 and 主棋盘/界面位置偏移 (in 浮动双棋盘 the offset sets
+  the width of the two columns); 排列 with a summary of the arrangement, 恢复初始排列 and 在工作台上编辑;
+  and, for a custom layout, 窗口 (below).
+- Everything changed in the dialog is a draft, list changes and 恢复初始设置 included. While it is
+  open the workbench previews the selected layout's draft, and nothing is saved: the saved layouts
+  and the current layout stay as they were. 取消, `Esc` and the close box drop every change and the
+  workbench shows what it showed before, so deleting does not ask first. After deleting a layout
+  the selection moves to the built-in 默认.
+- 保存设置 saves the whole list and every definition at once and then applies the selected
+  layout. When the custom layout the workbench was in was deleted, a notice says which layout the
+  workbench switched to (默认 unless another one was selected). If saving fails, the dialog stays
+  open with its draft, nothing is applied and a message gives the reason.
+- 在工作台上编辑 saves the dialog's changes first (a failed save stays in the dialog), applies the
+  selected layout, closes the dialog and starts the panel layout edit mode on it; 完成 or 取消 opens
+  布局设置 again on the same layout. It is unavailable, with the edit mode's reason, where the edit
+  mode cannot start.
+- Window positions (custom layouts): 使用当前窗口位置 records the main window's bounds (or that it
+  is maximized) and those of the floating main board and the floating sub board that are open;
+  记录的位置 shows them, or 还没有记录. With 应用时恢复窗口位置 on, applying the layout puts the main
+  window and the floating boards it shows back there; with it off the windows stay where they are.
+  Moving a window never changes the record; only 使用当前窗口位置 does, and only once saved.
+  Both are part of the draft.
+- Known limitation: in a native Wayland session on Linux the compositor places windows itself, so
+  the recorded positions may not be restored there.
+- Difference from Java: 布局设置 replaces Java's 自定义布局 设置 dialog and 可视化面板设置 dialog.
 
 ## Differences from LizzieYzy Next
 

@@ -1,8 +1,8 @@
 // What the workbench lays out: the current layout's definition (布局定义, committed in the core),
-// or while 自定义布局 > 设置 / 可视化面板设置 (SetCustomMode) is open, its uncommitted draft. Java's
-// dialog writes the Config fields directly so the frame and the floating boards follow each
-// checkbox at once, and 取消 puts the saved values back (SetCustomMode.restoreTempConfig); here the
-// draft is a UI layer over the core projection and only 确定 commits it.
+// or while 布局设置 (layoutSettings.ts) is open, the selected layout's uncommitted draft, so the
+// frame and the floating boards preview it (as Java's SetCustomMode showed each checkbox at once).
+// The draft is a UI layer over the core projection; only 保存设置 commits it, and 取消 shows the
+// committed definition again.
 import type { Format, LayoutDefinition, LayoutPanels, WorkbenchView } from "../contract/generated";
 
 /** A definition as laid out, with whether the floating main board's window shows. */

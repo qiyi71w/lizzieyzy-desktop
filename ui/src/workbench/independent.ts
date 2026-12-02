@@ -86,7 +86,7 @@ export interface IndependentScenes {
   sub: SubBoardScene | null;
 }
 
-/** Opens, closes and feeds the windows for the view (and an open SetCustomMode draft); called
+/** Opens, closes and feeds the windows for the view (and an open 布局设置 draft); called
  *  with every main-window render. */
 export function relayIndependent(v: WorkbenchView, scenes: IndependentScenes): void {
   if (held > 0) return;

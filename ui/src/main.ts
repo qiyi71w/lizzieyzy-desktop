@@ -26,6 +26,7 @@ import { bindEditLayout, dividerOwner, editArrangement, editing as layoutEditing
 import { handleLayoutKey } from "./workbench/extraMode";
 import { bindPanels, controlsShowing, dividerDraft, dragHeld, handlePanelKey, layoutRequest, placeHandles } from "./workbench/panels";
 import { definition, onPresentationChange, presentation } from "./workbench/presentation";
+import { layoutSettingsReport } from "./workbench/layoutSettings";
 import { independentReport, relayIndependent, startIndependent } from "./workbench/independent";
 import type { IndependentInput } from "./workbench/independentModel";
 import "./workbench/displayPage";
@@ -1958,8 +1959,10 @@ function uiReport() {
         comment: { x: ct.left, y: ct.top, w: ct.width, h: ct.height },
       };
     })(),
-    /** 布局: the current layout's id, its definition as shown (a dialog's draft while one is
-     *  previewed), and every layout with its name and whether a built-in one is modified. */
+    /** 布局: the current layout's id, its definition as shown (布局设置's draft of the selected
+     *  layout while that dialog previews it), every layout with its name and whether a built-in
+     *  one is modified, and 布局设置 itself (whether it is open, the selected layout, whether its
+     *  draft differs from what it opened with, its list and the selected layout's draft). */
     layouts: state.view && {
       current: state.view.settings.layouts.current,
       definition: presentation(state.view),
@@ -1967,6 +1970,7 @@ function uiReport() {
         ...state.view.settings.layouts.built_in.map((b) => ({ id: { BuiltIn: b.format }, name: null, modified: b.modified })),
         ...state.view.settings.layouts.custom.map((c) => ({ id: { Custom: c.id }, name: c.name, modified: false })),
       ],
+      dialog: layoutSettingsReport(),
     },
     /** 界面 > 面板 / 工具栏 (T18): the panels shown, their rectangles, the separator zones (panel
      *  coordinates), the X overlay and the toolbars' heights; the workbench's client box. */
@@ -2215,7 +2219,7 @@ async function boot() {
   onBoardUiChange(schedule);
   // 设置最大宽度 confirmed: the tree is laid out again even with the same width.
   onTreeTooWideCleared(schedule);
-  // An open 自定义布局 设置 dialog's draft relays out the workbench and the floating boards.
+  // An open 布局设置 dialog's draft relays out the workbench and the floating boards.
   onPresentationChange(schedule);
   // A region selection being dragged, and the lit region buttons.
   onRegionUiChange(schedule);

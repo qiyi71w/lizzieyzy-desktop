@@ -4,15 +4,16 @@
 // (ApplyLayout, ChooseFloatBoardMode, ToggleIndependentBoard, SetPanelSettings for the window-wide
 // flags); this module sizes the window for the built-in 精简 and 浮动棋盘, the other formats
 // filling any window (LizzieFrame.java:3284-3535 set a width for every entry), and asks for 双引擎
-// after opening a record with secondary analysis (SGFParser.java:127-140).
+// after opening a record with secondary analysis (SGFParser.java:127-140). 自定义布局 n is the n-th
+// custom layout of the list; its 设置 and 可视化面板设置 open 布局设置 (layoutSettings.ts).
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { FloatBoardModeItem, Format, LayoutId, PanelSettings } from "../contract/generated";
 import { confirm } from "../dialogs";
 import { t } from "../i18n";
-import { applyCustomLayout, openSetCustomMode } from "./customLayout";
 import { holdIndependent } from "./independent";
+import { openLayoutSettings } from "./layoutSettings";
 import { definition } from "./presentation";
 
 type Fit = "Min" | "FloatBoard";
@@ -62,10 +63,30 @@ async function laidOut(main: HTMLElement, w: number, h: number): Promise<boolean
  *  when already current, as Java's mode entries always set the bounds. */
 export async function applyLayout(id: LayoutId): Promise<void> {
   const result = await holdIndependent(() => run({ type: "ApplyLayout", id }));
-  if ("BuiltIn" in id && (id.BuiltIn === "Min" || id.BuiltIn === "FloatBoard") && (result?.type === "Done" || result?.type === "Unchanged")) await fitWindow(id.BuiltIn);
+  if (result?.type === "Done" || result?.type === "Unchanged") await fitLayoutWindow(id);
+}
+
+/** Sizes the window for the built-in 精简 and 浮动棋盘 once layout `id` applied; other layouts
+ *  fill any window. */
+export async function fitLayoutWindow(id: LayoutId): Promise<void> {
+  if ("BuiltIn" in id && (id.BuiltIn === "Min" || id.BuiltIn === "FloatBoard")) await fitWindow(id.BuiltIn);
 }
 
 const builtIn = (format: Format) => applyLayout({ BuiltIn: format });
+
+/** switchToCustomMode (LizzieFrame.java:21068-21072): the n-th custom layout of the list; none
+ *  does nothing. */
+function applyCustomLayout(slot: 1 | 2): void {
+  const layout = state.view?.settings.layouts.custom[slot - 1];
+  if (layout) void applyLayout({ Custom: layout.id });
+}
+
+/** 自定义布局 n's 设置: 布局设置 with the n-th custom layout selected, or the current layout when
+ *  there is none. */
+function customLayoutSettings(slot: 1 | 2): void {
+  const layout = state.view?.settings.layouts.custom[slot - 1];
+  openLayoutSettings(layout ? { Custom: layout.id } : undefined);
+}
 
 function panels(): PanelSettings | undefined {
   return state.view?.settings.panels;
@@ -120,10 +141,10 @@ Object.assign(COMMANDS, {
     checked: () => !!panels()?.showingIndependentMain && format() !== "FloatBoard",
   },
   "menu.independentSubBoard": { run: () => void run({ type: "ToggleIndependentBoard", board: "Sub" }), checked: () => !!state.view && definition(state.view).panels.float_sub_board },
-  // As an item of its own (the macOS menu bar), 设置 is named by the dialog it opens and the slot.
-  "menu.custom-layout-1": { run: () => applyCustomLayout(1), button: { label: () => t("Menu.customLayoutSet"), run: () => openSetCustomMode(1), item: () => `${t("SetCustomMode.title")} 1` } },
-  "menu.custom-layout-2": { run: () => applyCustomLayout(2), button: { label: () => t("Menu.customLayoutSet"), run: () => openSetCustomMode(2), item: () => `${t("SetCustomMode.title")} 2` } },
-  "menu.visualizedPanelSettings": { run: () => openSetCustomMode(null) },
+  // As an item of its own (the macOS menu bar), 设置 is named by the slot it sets.
+  "menu.custom-layout-1": { run: () => applyCustomLayout(1), button: { label: () => t("Menu.customLayoutSet"), run: () => customLayoutSettings(1), item: () => `${t("SetCustomMode.title")} 1` } },
+  "menu.custom-layout-2": { run: () => applyCustomLayout(2), button: { label: () => t("Menu.customLayoutSet"), run: () => customLayoutSettings(2), item: () => `${t("SetCustomMode.title")} 2` } },
+  "menu.visualizedPanelSettings": { run: () => openLayoutSettings() },
 } satisfies Record<string, CommandEntry>);
 
 /** Alt+1..9, Alt+Q and Alt+A (Input.java:717-731, 784-829): Alt+1..7 apply the built-in layouts,
