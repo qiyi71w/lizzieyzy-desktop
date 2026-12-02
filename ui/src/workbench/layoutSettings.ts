@@ -53,6 +53,7 @@ registerProduct({
     lsDiagram: "所选布局的示意图",
     lsDiagramTip: "点击图上的面板把它隐藏；面板的位置在「排列」里改。",
     lsDoubleEngine: "双引擎模式只有两块棋盘，没有面板。",
+    lsDiagramLarger: "工作台现在较小，图按较大的尺寸画出；有的面板在工作台上可能放不下。",
     lsHidden: "已隐藏：",
     lsHide: "点击隐藏{0}",
     lsWinrateBar: "胜率条",
@@ -106,6 +107,7 @@ registerProduct({
     lsDiagram: "所選佈局的示意圖",
     lsDiagramTip: "點擊圖上的面板把它隱藏；面板的位置在「排列」裡改。",
     lsDoubleEngine: "雙引擎模式只有兩塊棋盤，沒有面板。",
+    lsDiagramLarger: "工作台現在較小，圖按較大的尺寸繪製；有的面板在工作台上可能放不下。",
     lsHidden: "已隱藏：",
     lsHide: "點擊隱藏{0}",
     lsWinrateBar: "勝率條",
@@ -159,6 +161,7 @@ registerProduct({
     lsDiagram: "Diagram of the selected layout",
     lsDiagramTip: "Click a panel in the diagram to hide it. Change where panels go under Arrangement.",
     lsDoubleEngine: "Double engine mode has two boards and no panels.",
+    lsDiagramLarger: "The workbench is small right now, so the diagram is drawn larger; some panels may not fit on the workbench.",
     lsHidden: "Hidden:",
     lsHide: "Click to hide {0}",
     lsWinrateBar: "Win-rate bar",
@@ -212,6 +215,7 @@ registerProduct({
     lsDiagram: "選択したレイアウトの図",
     lsDiagramTip: "図のパネルをクリックすると非表示になります。パネルの位置は「並び」で変更します。",
     lsDoubleEngine: "ダブルエンジンモードには碁盤が 2 つだけあり、パネルはありません。",
+    lsDiagramLarger: "ワークベンチが小さいため、図は大きめのサイズで描いています。ワークベンチには収まらないパネルがあるかもしれません。",
     lsHidden: "非表示：",
     lsHide: "クリックして{0}を非表示",
     lsWinrateBar: "勝率バー",
@@ -265,6 +269,7 @@ registerProduct({
     lsDiagram: "선택한 레이아웃의 그림",
     lsDiagramTip: "그림의 패널을 클릭하면 숨겨집니다. 패널 위치는 '배치'에서 바꿉니다.",
     lsDoubleEngine: "더블 엔진 모드에는 바둑판 두 개만 있고 패널이 없습니다.",
+    lsDiagramLarger: "작업대가 지금 작아서 그림을 더 큰 크기로 그렸습니다. 작업대에는 일부 패널이 들어가지 않을 수 있습니다.",
     lsHidden: "숨김:",
     lsHide: "클릭해서 {0} 숨기기",
     lsWinrateBar: "승률 막대",
@@ -318,6 +323,7 @@ registerProduct({
     lsDiagram: "ภาพของเค้าโครงที่เลือก",
     lsDiagramTip: "คลิกแผงในภาพเพื่อซ่อน เปลี่ยนตำแหน่งแผงได้ใน \"การจัดเรียง\"",
     lsDoubleEngine: "โหมดเอนจินคู่มีเพียงกระดานสองกระดานและไม่มีแผง",
+    lsDiagramLarger: "พื้นที่ทำงานตอนนี้เล็ก จึงวาดภาพในขนาดที่ใหญ่กว่า แผงบางแผงอาจไม่พอดีบนพื้นที่ทำงาน",
     lsHidden: "ซ่อนอยู่:",
     lsHide: "คลิกเพื่อซ่อน{0}",
     lsWinrateBar: "แถบอัตราชนะ",
@@ -462,10 +468,14 @@ function preview(d: Dialog): void {
 
 // ------------------------------------------------------------------ the diagram
 
-/** The workbench's size, which the diagram is drawn at. */
-function workbenchSize(): { W: number; H: number } {
+/** The size the diagram lays the layout out at: the workbench's, but never below DIAGRAM_FLOOR, so
+ *  a small window still shows every panel to hide or move (`larger`: the floor was used). */
+const DIAGRAM_FLOOR = { W: 1000, H: 600 };
+function diagramSize(): { W: number; H: number; larger: boolean } {
   const main = document.getElementById("main");
-  return { W: Math.max(main?.clientWidth ?? 0, 1), H: Math.max(main?.clientHeight ?? 0, 1) };
+  const w = main?.clientWidth ?? 0;
+  const h = main?.clientHeight ?? 0;
+  return { W: Math.max(w, DIAGRAM_FLOOR.W), H: Math.max(h, DIAGRAM_FLOOR.H), larger: w < DIAGRAM_FLOOR.W || h < DIAGRAM_FLOOR.H };
 }
 
 function geometryOf(v: WorkbenchView, def: LayoutDefinition, W: number, H: number): WorkbenchGeometry {
@@ -552,7 +562,7 @@ function drawDiagram(host: HTMLElement, d: Dialog): void {
   host.replaceChildren();
   if (!v) return;
   const def = definitionOf(d, d.selected);
-  const { W, H } = workbenchSize();
+  const { W, H, larger } = diagramSize();
   const g = geometryOf(v, def, W, H);
   const sketch = document.createElement("div");
   sketch.className = "layout-diagram";
@@ -616,6 +626,7 @@ function drawDiagram(host: HTMLElement, d: Dialog): void {
     }
     host.append(chips);
   }
+  if (larger) host.append(note(product("lsDiagramLarger")));
   host.append(note(product("lsDiagramTip")));
 }
 
