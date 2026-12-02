@@ -519,7 +519,8 @@ importing the matching LizzieYzy Next settings.
   从已下载资源新建 is unavailable while a package, a weight or the config is missing; its tooltip
   names what is missing and the page to get it.
   Each entry shows its name (cut short with the whole name in the tooltip) with the tags 默认,
-  预加载 and 远程, and a
+  预加载 and 远程 (an SSH or 远程算力 engine, or a command that starts `ssh` or `plink` by any path:
+  the engines whose threads the host manages), and a
   summary: for a KataGo engine on this computer the engine package that holds its program (or the
   program's folder and name) and its weights' short name (network and training steps), for other
   engines the command line. To reorder, drag an entry by its grip (a line shows where it lands) or
@@ -528,7 +529,9 @@ importing the matching LizzieYzy Next settings.
   程序与命令行 (名称, the 程序, 权重 and 配置 rows, 命令行 with 自动生成… and 棋力设置…, 初始命令, the
   thread setting), 棋盘 (棋盘大小 on one line, 贴目), 加载 (预加载, 默认引擎) and 远程. 复制 puts an
   identical entry right below the selected one, named "<name> 副本" (in the interface language)
-  with the name ready to edit; it does not take the default mark. For a KataGo engine that runs
+  with the name ready to edit; it does not take the default mark. 复制 or 删除 on an entry from
+  从已下载资源新建 that is not saved yet first asks to save it: saving it copies or deletes that
+  entry, not saving drops it and ends there. For a KataGo engine that runs
   on this computer and whose command names its weights (`-model`, also written `--model`,
   `-weights`, `--weights`) exactly once, read with Java's quoting, three lists above the command
   show its program, weights and config (`-config`, `--config`; this row only when the command

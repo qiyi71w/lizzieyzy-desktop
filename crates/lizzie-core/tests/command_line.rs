@@ -1,8 +1,11 @@
 //! The files a command line names (引擎列表 更换…, the setup confirmation's engine choice): read
 //! and replaced through `engine::command_line`, everything else of the line kept byte for byte.
+//! The engine list's reading of an entry also says whether it runs on another host.
 
+use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
 use lizzie_core::engine::command_line::{
-    local_katago_files, named_file, replace_file, CommandFile, KataGoFiles, NamedFile, ReplaceError,
+    local_katago_files, named_file, read_command, replace_file, CommandFile, CommandReading, KataGoFiles, NamedFile,
+    ReplaceError,
 };
 use lizzie_core::engine::gtp::split_command;
 use lizzie_core::engine::profile::EngineProfile;
@@ -282,5 +285,49 @@ fn only_local_katago_engines_have_katago_files() {
         profile("https://example.com/katago gtp -model w.bin.gz"),
     ] {
         assert_eq!(local_katago_files(&p), None, "{}", p.command);
+    }
+}
+
+/// The engine list tags an entry 远程 (and leaves its threads to the host) exactly when the core
+/// runs it on another host: an SSH or 远程算力 entry, or a command that starts ssh / plink by any
+/// path; a local KataGo with a URL among its arguments is local and keeps its files.
+#[test]
+fn the_engine_list_reads_remote_entries_as_the_core_runs_them() {
+    let ssh = EngineProfile {
+        ssh: Some(SshSettings {
+            host: "10.0.0.2".into(),
+            user: "go".into(),
+            ..SshSettings::default()
+        }),
+        ..profile("katago gtp -model w.bin.gz -config c.cfg")
+    };
+    let cloud = EngineProfile {
+        cloud: Some(CloudLaunch {
+            provider: CloudProvider::Custom,
+            identifier: String::new(),
+            args: String::new(),
+            url: "wss://example.com/engine".into(),
+        }),
+        ..profile("custom")
+    };
+    for p in [
+        ssh,
+        cloud,
+        profile("plink.exe -batch go@10.0.0.2 katago gtp"),
+        profile(r#""C:\Program Files\PuTTY\plink.exe" -batch go@10.0.0.2 katago gtp"#),
+        profile("/usr/bin/ssh go@10.0.0.2 katago gtp -model w.bin.gz"),
+        profile("ssh go@10.0.0.2 katago gtp"),
+    ] {
+        let read = read_command(&p);
+        assert!(read.remote && read.files.is_none(), "{} {read:?}", p.command);
+    }
+    let url = r#"/opt/katago/katago gtp -model w.bin.gz -override-config "url=https://example.com/x""#;
+    let read = read_command(&profile(url));
+    assert!(!read.remote, "{read:?}");
+    assert_eq!(read.files, local_katago_files(&profile(url)));
+    assert_eq!(read.files.unwrap().model, named("-model", "w.bin.gz"));
+    let local = CommandReading { remote: false, files: None };
+    for command in ["python3 engine.py --url http://example.com", "leelaz -g --weights w.gz", ""] {
+        assert_eq!(read_command(&profile(command)), local, "{command}");
     }
 }

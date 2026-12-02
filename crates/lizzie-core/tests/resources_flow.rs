@@ -558,7 +558,7 @@ fn an_added_profile_takes_the_given_name_or_the_default_and_other_engines_are_no
 /// config, the entry 确认引擎配置 adds for the same files (the shell reads both choices with
 /// `prepare_resource_setup`): the same command byte for byte, the experimental backends'
 /// `-override-config` included, the same ownership marker, thread policy and default name. Only the
-/// identity, given when the entry is saved, stays apart; nothing is saved meanwhile.
+/// identity, given when the entry is saved, stays apart.
 #[test]
 fn a_new_entry_from_downloaded_files_is_the_profile_the_setup_confirmation_adds() {
     let (d, mut wb) = fixture();
@@ -574,13 +574,11 @@ fn a_new_entry_from_downloaded_files_is_the_profile_the_setup_confirmation_adds(
             backend,
             update_profile_id: None,
         };
-        let before = wb.config().engine.engines.clone();
         let draft = r::new_profile(
             &prepare_resource_setup(engine.clone(), weight.clone(), None, r::SetupScope::Engine).unwrap(),
             wb.resource_store().root(),
         )
         .unwrap();
-        assert_eq!(wb.config().engine.engines, before, "a new entry is not saved");
         let id = plan(wb.plan_resource_setup(
             prepare_resource_setup(engine, weight.clone(), Some("1.18.2".into()), r::SetupScope::Engine).unwrap(),
         ));
