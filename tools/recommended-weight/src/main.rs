@@ -10,9 +10,10 @@
 //! the strongest-network API, `networks.html` for the networks page (optional) and the network
 //! file under its own name for its official download URL.
 //!
-//! `recommended-weight select-pr --prs <file> --branch <name> --base <name> --owner <login>
-//! --head-oid <sha>` prints the number of the pull request the workflow updates (see
-//! [`select_pull_request`]) or nothing when it should open one; exits 1 when the choice is unsafe.
+//! `recommended-weight select-pr --prs <file> --branch <name> --base <name> --repository
+//! <owner/name> [--head-oid <sha>]` prints the number of the pull request the workflow updates
+//! (see [`select_pull_request`]) or nothing when it should open one; exits 1 when the choice is
+//! unsafe. `tools/recommended-weight/publish.sh` runs it.
 use lizzie_core::resources as r;
 use recommended_weight::{check, markdown_text, select_pull_request, Outcome};
 use std::{
@@ -54,14 +55,14 @@ fn main() -> ExitCode {
 }
 
 fn select_pr(mut args: impl Iterator<Item = String>) -> ExitCode {
-    let usage = "usage: recommended-weight select-pr --prs <file> --branch <name> --base <name> --owner <login> --head-oid <sha>";
-    let (mut prs, mut branch, mut base, mut owner, mut head) = (None, None, None, None, None);
+    let usage = "usage: recommended-weight select-pr --prs <file> --branch <name> --base <name> --repository <owner/name> [--head-oid <sha>]";
+    let (mut prs, mut branch, mut base, mut repository, mut head) = (None, None, None, None, None);
     while let Some(flag) = args.next() {
         let slot = match flag.as_str() {
             "--prs" => &mut prs,
             "--branch" => &mut branch,
             "--base" => &mut base,
-            "--owner" => &mut owner,
+            "--repository" => &mut repository,
             "--head-oid" => &mut head,
             _ => {
                 eprintln!("{usage}");
@@ -74,13 +75,13 @@ fn select_pr(mut args: impl Iterator<Item = String>) -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    let (Some(prs), Some(branch), Some(base), Some(owner), Some(head)) = (prs, branch, base, owner, head) else {
+    let (Some(prs), Some(branch), Some(base), Some(repository)) = (prs, branch, base, repository) else {
         eprintln!("{usage}");
         return ExitCode::from(2);
     };
     let chosen = fs::read_to_string(&prs)
         .map_err(|e| format!("读取 PR 列表失败：{e}"))
-        .and_then(|json| select_pull_request(&json, &branch, &base, &owner, &head));
+        .and_then(|json| select_pull_request(&json, &branch, &base, &repository, head.as_deref()));
     match chosen {
         Ok(number) => {
             if let Some(number) = number {

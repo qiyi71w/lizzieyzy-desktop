@@ -3419,7 +3419,8 @@ packages do not need the `licenses/` folder or `source-package.json` that Lizzie
 The recommended weight is the model the catalog's `defaultModelId` names; first-run setup and the
 recommendation cards read it from the catalog, and the app never asks katagotraining for it at run
 time. `.github/workflows/recommended-weight.yml` runs weekly and on demand (`workflow_dispatch`)
-on the default branch, with only `contents: write` and `pull-requests: write` and no secrets
+on the default branch only (its first step compares the exact ref, case included, before any
+repository code runs), with only `contents: write` and `pull-requests: write` and no secrets
 besides the workflow's own token. It runs `tools/recommended-weight`, which reads
 katagotraining's strongest-network API with the app's own rules: the download URL must be the
 network's file name under `https://media.katagotraining.org/uploaded/networks/models/kata1/` and
@@ -3429,15 +3430,20 @@ the API's Transformer mark (`kata1-tf<n>-`) agrees with the app's Transformer cl
 downloads the file, checks its size and SHA-256 against the API, checks that the model header names
 the same network, and checks the KataGo version a Transformer network needs (1.17.0) against the
 oldest engine package in the catalog. It then changes only that model's file name, download URL,
-release date, size, SHA-256, architecture, display family and minimum KataGo version, and pushes
-the change to the fixed branch `automation/recommended-weight`. It updates the open pull request
-from that branch of this repository to the default branch only when its head is the commit just
-pushed (a fork's pull request from a branch of the same name is never touched), and otherwise
-opens one. The body lists the old and new model, their Elo from katagotraining's networks list
-(only a plain rating such as `14637.2 ± 16.0 - (4,338 games)`; 未知 otherwise or when the list has
-no entry), the sources and the digests; text from katagotraining is escaped before it reaches the
-body, and a body of 60000 bytes or more fails the check. Any failed check fails the run with the
-reason in its summary, before anything is pushed.
+release date, size, SHA-256, architecture, display family and minimum KataGo version. The body
+lists the old and new model, their Elo from katagotraining's networks list (only a plain rating
+such as `14637.2 ± 16.0 - (4,338 games)`; 未知 otherwise or when the list has no entry), the
+sources and the digests; text from katagotraining is escaped before it reaches the body, and a
+body of 60000 bytes or more fails the check. Any failed check fails the run with the reason in its
+summary, before anything is pushed.
+
+`tools/recommended-weight/publish.sh` then publishes the change. Before pushing it asks GitHub for
+this repository's open pull request from `automation/recommended-weight` to the default branch
+(the REST pull request list filtered by `owner:branch`, so a fork's pull request from a branch of
+the same name is never touched); a failed query stops the run with nothing pushed. It
+force-pushes the fixed branch, then edits that pull request once GitHub reports the pushed commit
+as its head, or opens one when there was none. A failure after the push says in the run summary
+that the branch head may have changed while the pull request body did not.
 
 A pull request the workflow's token creates or updates runs its `pull_request` workflows only after
 a maintainer with write access approves them, and the repository has no pull request check for the
@@ -3449,10 +3455,11 @@ General → Workflow permissions).
 The tool runs offline on recorded responses: `cargo run -p recommended-weight -- --catalog <file>
 --work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `strongest.json` (the
 API answer), optionally `networks.html` (the networks page) and the network file under its own
-name. Without `--recorded` it reads katagotraining. The workflow chooses the pull request to update
-with `recommended-weight select-pr` on the JSON of `gh pr list`. `cargo test -p recommended-weight`
-covers the unchanged case, the update, each refusal and the pull request choice with recorded
-responses, recorded `gh` lists and small stand-in network files.
+name. Without `--recorded` it reads katagotraining. `publish.sh` chooses the pull request with
+`recommended-weight select-pr` on GitHub's answer. `cargo test -p recommended-weight` covers the
+unchanged case, the update, each refusal, the pull request choice and `publish.sh` (on Unix, with
+recorded GitHub answers and stand-in `gh` and `git`) with recorded responses and small stand-in
+network files.
 
 ## License
 

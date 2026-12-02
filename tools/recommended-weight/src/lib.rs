@@ -207,28 +207,31 @@ pub fn check_body_size(body: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The open pull request the workflow updates, from `gh pr list --json
-/// number,headRefName,baseRefName,headRepositoryOwner,isCrossRepository,headRefOid`: the one whose
-/// head is the branch `branch` of this repository (owned by `owner`, not a fork) and whose base is
-/// `base`. Its head must be `head_oid`, the commit just pushed. `None` when there is none, so a new
-/// pull request is opened; a fork's pull request of the same branch name is never chosen.
+/// The open pull request the workflow updates, from the REST list `GET
+/// /repos/{repository}/pulls?state=open&head={owner}:{branch}&base={base}`: the one whose head is
+/// the branch `branch` of `repository` itself (never a fork's branch of the same name) and whose
+/// base is `base` in `repository`. With `head_oid`, its head must be that commit, the one just
+/// pushed. `None` when there is none, so a new pull request is opened.
 pub fn select_pull_request(
     prs_json: &str,
     branch: &str,
     base: &str,
-    owner: &str,
-    head_oid: &str,
+    repository: &str,
+    head_oid: Option<&str>,
 ) -> Result<Option<u64>, String> {
     let prs: Vec<Value> = serde_json::from_str(prs_json).map_err(|e| format!("无法读取 PR 列表：{e}"))?;
+    let in_repository = |side: &Value| {
+        side["repo"]["full_name"]
+            .as_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(repository))
+    };
     let own: Vec<&Value> = prs
         .iter()
         .filter(|pr| {
-            pr["isCrossRepository"] == false
-                && pr["headRepositoryOwner"]["login"]
-                    .as_str()
-                    .is_some_and(|login| login.eq_ignore_ascii_case(owner))
-                && pr["headRefName"] == branch
-                && pr["baseRefName"] == base
+            in_repository(&pr["head"])
+                && pr["head"]["ref"] == branch
+                && in_repository(&pr["base"])
+                && pr["base"]["ref"] == base
         })
         .collect();
     let pr = match own[..] {
@@ -237,7 +240,7 @@ pub fn select_pull_request(
         _ => return Err(format!("本仓库有 {} 个 {branch} → {base} 的 PR", own.len())),
     };
     let number = pr["number"].as_u64().ok_or("PR 列表缺少编号")?;
-    if pr["headRefOid"] != head_oid {
+    if let Some(head_oid) = head_oid.filter(|oid| pr["head"]["sha"] != *oid) {
         return Err(format!("PR #{number} 的 head 不是刚推送的提交 {head_oid}"));
     }
     Ok(Some(number))
