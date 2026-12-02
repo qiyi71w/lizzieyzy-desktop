@@ -236,22 +236,54 @@ fn elo_is_unknown_without_the_networks_list() {
 }
 
 #[test]
-fn listing_text_reaches_the_body_only_as_literal_text() {
-    let (run, _) = run_with(catalog(), NEW, NEW);
+fn listing_text_other_than_a_plain_rating_is_unknown() {
     // The page's own markup is dropped by the list parser; text written with entities is not.
-    let networks = NETWORKS.replace(
-        "14637.2 ± 16.0 - (4,338 games)",
-        "&lt;img src=x onerror=alert(1)&gt; [x](https://evil.example) @maintainer | `cmd` ![i](x)\n# head",
-    );
-    fs::write(run.recorded("networks.html"), networks).unwrap();
-    let result = run.run();
-    assert!(result.success, "{}", result.stderr);
-    let body = result.body.unwrap();
-    let elo = body.lines().find(|l| l.starts_with("| Elo |")).unwrap();
-    assert_eq!(
-        elo,
-        "| Elo | 14596\\.7 ± 14\\.3 \\- \\(5\\,450 games\\) | \\<img src\\=x onerror\\=alert\\(1\\)\\> \\[x\\]\\(https\\:\\/\\/evil\\.example\\) \\@maintainer \\| \\`cmd\\` \\!\\[i\\]\\(x\\) \\# head |"
-    );
+    for elo in [
+        "&lt;img src=x onerror=alert(1)&gt; [x](https://evil.example) @maintainer | `cmd` ![i](x)\n# head".to_string(),
+        format!("14637.2 ± 16.0 - (4,338 games) {}", "x".repeat(200_000)),
+        "1".repeat(80_000),
+    ] {
+        let (run, _) = run_with(catalog(), NEW, NEW);
+        fs::write(
+            run.recorded("networks.html"),
+            NETWORKS.replace("14637.2 ± 16.0 - (4,338 games)", &elo),
+        )
+        .unwrap();
+        let result = run.run();
+        assert!(result.success, "{}", result.stderr);
+        let body = result.body.unwrap();
+        let row = body.lines().find(|l| l.starts_with("| Elo |")).unwrap();
+        assert_eq!(row, "| Elo | 14596\\.7 ± 14\\.3 \\- \\(5\\,450 games\\) | 未知 |");
+        assert!(body.len() < 8_000, "{}", body.len());
+    }
+}
+
+#[test]
+fn a_creation_date_that_is_no_calendar_date_is_refused() {
+    for (date, reason) in [
+        ("2026-13-45T00:00:00Z", "不是有效日期"),
+        ("2026-02-29T00:00:00Z", "不是有效日期"),
+        ("٢٠٢٦-١١-٠١T00:00:00Z", "lacks creation date"),
+    ] {
+        let (run, data) = run_with(catalog(), NEW, NEW);
+        let mut answer = strongest(NEW, &data);
+        answer["created_at"] = date.into();
+        fs::write(run.recorded("strongest.json"), answer.to_string()).unwrap();
+        run.run().assert_refused(catalog(), reason);
+    }
+}
+
+#[test]
+fn a_network_whose_transformer_marks_disagree_is_refused() {
+    // The API name marks a Transformer generation the app's classifier does not know, and a
+    // `tflrs` network without the mark.
+    for name in [
+        "kata1-tf4-b11c768-s12382M-d6533M",
+        "kata1-b10c384nbttflrs-s1000M-d1000M",
+    ] {
+        let (run, _) = run_with(catalog(), name, name);
+        run.run().assert_refused(catalog(), "名称标记与 Transformer 判断不一致");
+    }
 }
 
 #[test]
@@ -360,4 +392,95 @@ fn a_failed_api_or_download_is_refused() {
     let run = Run::new(catalog(), &strongest(NEW, &data));
     fs::write(run.recorded("strongest.json"), "<html>maintenance</html>").unwrap();
     run.run().assert_refused(catalog(), "最强网络接口");
+}
+
+const BRANCH: &str = "automation/recommended-weight";
+const PUSHED: &str = "1111111111111111111111111111111111111111";
+/// One open pull request as `gh pr list --json
+/// number,headRefName,baseRefName,headRepositoryOwner,isCrossRepository,headRefOid` lists it.
+fn pr(number: u64, owner: &str, cross: bool, head: &str, base: &str, oid: &str) -> Value {
+    serde_json::json!({
+        "number": number, "headRefName": head, "baseRefName": base, "headRefOid": oid,
+        "headRepositoryOwner": {"id": "MDQ6VXNlcjE=", "login": owner}, "isCrossRepository": cross,
+    })
+}
+/// The workflow's `select-pr` on `prs`: whether it succeeded, what it printed and its errors.
+fn select(prs: &[Value]) -> (bool, String, String) {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("prs.json");
+    fs::write(&file, Value::from(prs.to_vec()).to_string()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_recommended-weight"))
+        .arg("select-pr")
+        .arg("--prs")
+        .arg(&file)
+        .args([
+            "--branch",
+            BRANCH,
+            "--base",
+            "main",
+            "--owner",
+            "qiyi71w",
+            "--head-oid",
+            PUSHED,
+        ])
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        String::from_utf8_lossy(&out.stderr).into(),
+    )
+}
+
+#[test]
+fn only_this_repositorys_pull_request_from_the_branch_is_updated() {
+    let own = pr(7, "qiyi71w", false, BRANCH, "main", PUSHED);
+    let fork = pr(
+        8,
+        "someone",
+        true,
+        BRANCH,
+        "main",
+        "2222222222222222222222222222222222222222",
+    );
+    // A fork's pull request of the same branch name is never chosen: without ours, one is opened.
+    assert_eq!(select(std::slice::from_ref(&fork)), (true, String::new(), String::new()));
+    assert_eq!(select(&[fork.clone(), own]).1, "7");
+    assert_eq!(select(&[]), (true, String::new(), String::new()));
+    // Ours to another base, a cross-repository head under our login, a branch that only starts
+    // with ours and a head whose owner is gone are not it either.
+    for other in [
+        pr(9, "qiyi71w", false, BRANCH, "release", PUSHED),
+        pr(10, "qiyi71w", true, BRANCH, "main", PUSHED),
+        pr(11, "qiyi71w", false, &format!("{BRANCH}-x"), "main", PUSHED),
+        serde_json::json!({"number": 12, "headRefName": BRANCH, "baseRefName": "main", "headRefOid": PUSHED,
+            "headRepositoryOwner": null, "isCrossRepository": false}),
+    ] {
+        assert_eq!(
+            select(&[other.clone(), fork.clone()]),
+            (true, String::new(), String::new()),
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn an_unsafe_pull_request_choice_fails() {
+    // Our pull request's head is not the commit just pushed.
+    let stale = pr(
+        7,
+        "qiyi71w",
+        false,
+        BRANCH,
+        "main",
+        "3333333333333333333333333333333333333333",
+    );
+    let (ok, out, err) = select(&[stale]);
+    assert!(!ok && out.is_empty(), "{out}");
+    assert!(err.contains("不是刚推送的提交"), "{err}");
+    // Two of ours: which one is meant is unclear.
+    let own = pr(7, "qiyi71w", false, BRANCH, "main", PUSHED);
+    let (ok, out, err) = select(&[own, pr(9, "qiyi71w", false, BRANCH, "main", PUSHED)]);
+    assert!(!ok && out.is_empty(), "{out}");
+    assert!(err.contains("2 个"), "{err}");
 }

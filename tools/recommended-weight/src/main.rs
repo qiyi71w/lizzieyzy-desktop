@@ -9,8 +9,12 @@
 //! `--recorded <dir>` answers from recorded files instead of the network: `strongest.json` for
 //! the strongest-network API, `networks.html` for the networks page (optional) and the network
 //! file under its own name for its official download URL.
+//!
+//! `recommended-weight select-pr --prs <file> --branch <name> --base <name> --owner <login>
+//! --head-oid <sha>` prints the number of the pull request the workflow updates (see
+//! [`select_pull_request`]) or nothing when it should open one; exits 1 when the choice is unsafe.
 use lizzie_core::resources as r;
-use recommended_weight::{check, markdown_text, Outcome};
+use recommended_weight::{check, markdown_text, select_pull_request, Outcome};
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -20,7 +24,12 @@ use std::{
 };
 
 fn main() -> ExitCode {
-    let args = match Args::parse(std::env::args().skip(1)) {
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) == Some("select-pr") {
+        args.next();
+        return select_pr(args);
+    }
+    let args = match Args::parse(args) {
         Ok(args) => args,
         Err(message) => {
             eprintln!("{message}");
@@ -39,6 +48,48 @@ fn main() -> ExitCode {
                 "GITHUB_STEP_SUMMARY",
                 &format!("推荐权重更新失败：{}\n\n未生成 PR 内容。\n", markdown_text(&reason)),
             );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn select_pr(mut args: impl Iterator<Item = String>) -> ExitCode {
+    let usage = "usage: recommended-weight select-pr --prs <file> --branch <name> --base <name> --owner <login> --head-oid <sha>";
+    let (mut prs, mut branch, mut base, mut owner, mut head) = (None, None, None, None, None);
+    while let Some(flag) = args.next() {
+        let slot = match flag.as_str() {
+            "--prs" => &mut prs,
+            "--branch" => &mut branch,
+            "--base" => &mut base,
+            "--owner" => &mut owner,
+            "--head-oid" => &mut head,
+            _ => {
+                eprintln!("{usage}");
+                return ExitCode::from(2);
+            }
+        };
+        *slot = args.next();
+        if slot.is_none() {
+            eprintln!("{usage}");
+            return ExitCode::from(2);
+        }
+    }
+    let (Some(prs), Some(branch), Some(base), Some(owner), Some(head)) = (prs, branch, base, owner, head) else {
+        eprintln!("{usage}");
+        return ExitCode::from(2);
+    };
+    let chosen = fs::read_to_string(&prs)
+        .map_err(|e| format!("读取 PR 列表失败：{e}"))
+        .and_then(|json| select_pull_request(&json, &branch, &base, &owner, &head));
+    match chosen {
+        Ok(number) => {
+            if let Some(number) = number {
+                println!("{number}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(reason) => {
+            eprintln!("{reason}");
             ExitCode::FAILURE
         }
     }

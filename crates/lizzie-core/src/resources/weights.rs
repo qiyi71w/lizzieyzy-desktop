@@ -171,7 +171,9 @@ pub fn parse_official_strongest(body: &str) -> ResourceResult<RemoteWeight> {
         .filter(|n| *n > 0)
         .ok_or_else(|| invalid("Official strongest network lacks size"))?;
     let date = text("created_at");
-    if !matches_pattern(r"^\d{4}-\d{2}-\d{2}(?:T.*)?$", &date) {
+    // ASCII digits only: Unicode digits are wider than one byte, so the date's first ten bytes
+    // would not be the date.
+    if !matches_pattern(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T.*)?$", &date) {
         return Err(invalid("Official strongest network lacks creation date"));
     }
     let transformer = name.strip_prefix("kata1-").is_some_and(|s| s.starts_with("tf"));

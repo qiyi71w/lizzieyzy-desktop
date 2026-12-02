@@ -3424,15 +3424,20 @@ besides the workflow's own token. It runs `tools/recommended-weight`, which read
 katagotraining's strongest-network API with the app's own rules: the download URL must be the
 network's file name under `https://media.katagotraining.org/uploaded/networks/models/kata1/` and
 the name must pass the catalog's name check. When that network is already the recommended weight
-the run changes nothing. Otherwise it downloads the file, checks its size and SHA-256 against the
-API, checks that the model header names the same network, and checks the KataGo version a
-Transformer network needs (1.17.0) against the oldest engine package in the catalog. It then
-changes only that model's file name, download URL, release date, size, SHA-256, architecture,
-display family and minimum KataGo version, and pushes the change to the fixed branch
-`automation/recommended-weight`, opening a pull request or updating the open one. The body lists
-the old and new model, their Elo from katagotraining's networks list (未知 when the list has no
-entry), the sources and the digests; text from katagotraining is escaped before it reaches the
-body. Any failed check fails the run with the reason in its summary and writes nothing.
+the run changes nothing. Otherwise it checks that the API's creation date is a real date and that
+the API's Transformer mark (`kata1-tf<n>-`) agrees with the app's Transformer classifier, then
+downloads the file, checks its size and SHA-256 against the API, checks that the model header names
+the same network, and checks the KataGo version a Transformer network needs (1.17.0) against the
+oldest engine package in the catalog. It then changes only that model's file name, download URL,
+release date, size, SHA-256, architecture, display family and minimum KataGo version, and pushes
+the change to the fixed branch `automation/recommended-weight`. It updates the open pull request
+from that branch of this repository to the default branch only when its head is the commit just
+pushed (a fork's pull request from a branch of the same name is never touched), and otherwise
+opens one. The body lists the old and new model, their Elo from katagotraining's networks list
+(only a plain rating such as `14637.2 ± 16.0 - (4,338 games)`; 未知 otherwise or when the list has
+no entry), the sources and the digests; text from katagotraining is escaped before it reaches the
+body, and a body of 60000 bytes or more fails the check. Any failed check fails the run with the
+reason in its summary, before anything is pushed.
 
 A pull request the workflow's token creates or updates runs its `pull_request` workflows only after
 a maintainer with write access approves them, and the repository has no pull request check for the
@@ -3444,9 +3449,10 @@ General → Workflow permissions).
 The tool runs offline on recorded responses: `cargo run -p recommended-weight -- --catalog <file>
 --work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `strongest.json` (the
 API answer), optionally `networks.html` (the networks page) and the network file under its own
-name. Without `--recorded` it reads katagotraining. `cargo test -p recommended-weight` covers the
-unchanged case, the update and each refusal with recorded responses and small stand-in network
-files.
+name. Without `--recorded` it reads katagotraining. The workflow chooses the pull request to update
+with `recommended-weight select-pr` on the JSON of `gh pr list`. `cargo test -p recommended-weight`
+covers the unchanged case, the update, each refusal and the pull request choice with recorded
+responses, recorded `gh` lists and small stand-in network files.
 
 ## License
 

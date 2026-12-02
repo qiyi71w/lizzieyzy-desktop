@@ -19,6 +19,8 @@ const METADATA_LIMIT: u64 = 4 * 1024 * 1024;
 pub const MODEL_SIZE_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 /// What a pull request body shows when the networks list has no Elo for a network.
 const UNKNOWN: &str = "未知";
+/// The largest pull request body written, in bytes; GitHub refuses a body over 65536 characters.
+pub const PR_BODY_LIMIT: usize = 60_000;
 
 #[derive(Debug)]
 pub enum Outcome {
@@ -64,6 +66,19 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         return Ok(Outcome::Unchanged { model: name });
     }
 
+    // The API's Transformer mark (`kata1-tf<n>-`) and the app's classifier must agree, or the
+    // catalog would record the wrong architecture and KataGo version.
+    let transformer = r::is_transformer_weight(&file_name);
+    if strongest.transformer != transformer {
+        return Err(format!("{name} 的架构无法确定：名称标记与 Transformer 判断不一致"));
+    }
+    if !is_calendar_date(&strongest.published_at) {
+        return Err(format!(
+            "最强网络接口的创建日期 {} 不是有效日期",
+            strongest.published_at
+        ));
+    }
+
     // Transformer networks need KataGo 1.17.0; every catalog package must run the new network.
     let lowest = lowest_package_version(&catalog)?;
     let compatibility = r::weight_compatibility(&file_name, Some(&lowest.1));
@@ -93,7 +108,6 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         None => return Err(format!("读不出 {file_name} 的文件头模型名")),
     }
 
-    let transformer = r::is_transformer_weight(&file_name);
     let values: [Value; 8] = [
         file_name.clone().into(),
         strongest.download_url.clone().into(),
@@ -112,9 +126,10 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
     let list = fetch_text(fetch, r::NETWORKS_URL)
         .and_then(|html| r::parse_official_weight_table(&html))
         .unwrap_or_default();
+    // Only a plain rating (`14637.2 ± 16.0 - (4,338 games)`) is shown; other text is 未知.
     let elo = |model: &str| {
         list.iter()
-            .find(|w| w.name == model && !w.elo.is_empty())
+            .find(|w| w.name == model && is_plain_elo(&w.elo))
             .map_or(UNKNOWN, |w| w.elo.as_str())
             .to_string()
     };
@@ -125,6 +140,7 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         &[elo(old.model_name()), elo(&name)],
         &lowest,
     );
+    check_body_size(&body)?;
     Ok(Outcome::Updated(Update {
         old_model: old.model_name().into(),
         new_model: name.clone(),
@@ -146,6 +162,85 @@ fn fetch_text(fetch: &dyn r::Fetch, url: &str) -> r::ResourceResult<String> {
         return Err(r::ResourceError::Invalid("Remote metadata too large".into()));
     }
     Ok(body)
+}
+
+/// Whether `date` is a real `YYYY-MM-DD` calendar date.
+fn is_calendar_date(date: &str) -> bool {
+    let parts: Vec<&str> = date.split('-').collect();
+    let [year, month, day] = parts[..] else { return false };
+    let number = |text: &str, len: usize| {
+        (text.len() == len && text.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| text.parse::<u32>().ok())
+            .flatten()
+    };
+    let (Some(year), Some(month), Some(day)) = (number(year, 4), number(month, 2), number(day, 2)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+/// Whether `elo` is a short plain rating as the networks list writes it: a number, optionally its
+/// uncertainty and game count (`14637.2 ± 16.0 - (4,338 games)`).
+fn is_plain_elo(elo: &str) -> bool {
+    static PLAIN: std::sync::LazyLock<fancy_regex::Regex> = std::sync::LazyLock::new(|| {
+        fancy_regex::Regex::new(
+            r"^[+-]?[0-9]{1,6}(?:\.[0-9]{1,3})?(?: ± [0-9]{1,5}(?:\.[0-9]{1,3})?)?(?: - \([0-9][0-9,]{0,12} games\))?$",
+        )
+        .expect("Elo pattern")
+    });
+    PLAIN.is_match(elo).unwrap_or(false)
+}
+
+/// Refuses a pull request body of [`PR_BODY_LIMIT`] bytes or more.
+pub fn check_body_size(body: &str) -> Result<(), String> {
+    if body.len() >= PR_BODY_LIMIT {
+        return Err(format!("PR 正文 {} 字节，超过 {PR_BODY_LIMIT} 字节上限", body.len()));
+    }
+    Ok(())
+}
+
+/// The open pull request the workflow updates, from `gh pr list --json
+/// number,headRefName,baseRefName,headRepositoryOwner,isCrossRepository,headRefOid`: the one whose
+/// head is the branch `branch` of this repository (owned by `owner`, not a fork) and whose base is
+/// `base`. Its head must be `head_oid`, the commit just pushed. `None` when there is none, so a new
+/// pull request is opened; a fork's pull request of the same branch name is never chosen.
+pub fn select_pull_request(
+    prs_json: &str,
+    branch: &str,
+    base: &str,
+    owner: &str,
+    head_oid: &str,
+) -> Result<Option<u64>, String> {
+    let prs: Vec<Value> = serde_json::from_str(prs_json).map_err(|e| format!("无法读取 PR 列表：{e}"))?;
+    let own: Vec<&Value> = prs
+        .iter()
+        .filter(|pr| {
+            pr["isCrossRepository"] == false
+                && pr["headRepositoryOwner"]["login"]
+                    .as_str()
+                    .is_some_and(|login| login.eq_ignore_ascii_case(owner))
+                && pr["headRefName"] == branch
+                && pr["baseRefName"] == base
+        })
+        .collect();
+    let pr = match own[..] {
+        [] => return Ok(None),
+        [pr] => pr,
+        _ => return Err(format!("本仓库有 {} 个 {branch} → {base} 的 PR", own.len())),
+    };
+    let number = pr["number"].as_u64().ok_or("PR 列表缺少编号")?;
+    if pr["headRefOid"] != head_oid {
+        return Err(format!("PR #{number} 的 head 不是刚推送的提交 {head_oid}"));
+    }
+    Ok(Some(number))
 }
 
 /// The catalog package with the lowest KataGo version: its id and version.
@@ -390,4 +485,48 @@ fn pr_body(model_id: &str, old: &r::Model, new: &r::Model, elo: &[String; 2], lo
         markdown_text(&lowest.0),
     ));
     body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The body is the only output whose size external data could grow; a body at the limit fails
+    /// the check step, before the workflow pushes anything.
+    #[test]
+    fn a_body_at_the_size_limit_is_refused() {
+        assert!(check_body_size(&"a".repeat(PR_BODY_LIMIT - 1)).is_ok());
+        let error = check_body_size(&"a".repeat(PR_BODY_LIMIT)).unwrap_err();
+        assert!(error.contains("超过 60000 字节上限"), "{error}");
+    }
+
+    #[test]
+    fn only_real_dates_and_plain_ratings_pass() {
+        for date in ["2026-11-01", "2024-02-29", "2000-02-29"] {
+            assert!(is_calendar_date(date), "{date}");
+        }
+        for date in [
+            "2026-13-45",
+            "2026-02-29",
+            "1900-02-29",
+            "2026-04-31",
+            "2026-00-10",
+            "26-11-01",
+            "2026-11-01x",
+        ] {
+            assert!(!is_calendar_date(date), "{date}");
+        }
+        for elo in ["14637.2 ± 16.0 - (4,338 games)", "+1234 ± 5", "0.0", "-12"] {
+            assert!(is_plain_elo(elo), "{elo}");
+        }
+        for elo in [
+            "",
+            "[x](https://e.example)",
+            "14637.2 ± 16.0 - (4,338 games) <b>",
+            &"1".repeat(70),
+            "1e9",
+        ] {
+            assert!(!is_plain_elo(elo), "{elo}");
+        }
+    }
 }

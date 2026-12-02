@@ -23,8 +23,9 @@ env:
 
 jobs:
   update:
-    # The pull request targets the default branch, so only its workflow runs.
-    if: github.ref_name == github.event.repository.default_branch
+    # The pull request targets the default branch, so only its workflow runs (a tag of the same
+    # name does not count).
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -44,6 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.repository.default_branch }}
+          OWNER: ${{ github.repository_owner }}
           TITLE: ${{ steps.check.outputs.title }}
         run: |
           set -euo pipefail
@@ -55,11 +57,30 @@ jobs:
           git commit --quiet --message "$TITLE"
           gh auth setup-git --hostname github.com
           git push --force origin "HEAD:refs/heads/$UPDATE_BRANCH"
-          number="$(gh pr list --head "$UPDATE_BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')"
+          head="$(git rev-parse HEAD)"
+          # Only this repository's pull request from the branch to the base, whose head is the
+          # commit just pushed (the list can lag the push); a fork's branch of the same name is
+          # never chosen. No such pull request: open one.
+          selected=""
+          for attempt in 1 2 3 4 5 6; do
+            gh pr list --repo "$GITHUB_REPOSITORY" --head "$UPDATE_BRANCH" --base "$BASE" --state open \
+              --json number,headRefName,baseRefName,headRepositoryOwner,isCrossRepository,headRefOid \
+              > "$RUNNER_TEMP/recommended-weight-prs.json"
+            if number="$(target/debug/recommended-weight select-pr --prs "$RUNNER_TEMP/recommended-weight-prs.json" \
+              --branch "$UPDATE_BRANCH" --base "$BASE" --owner "$OWNER" --head-oid "$head")"; then
+              selected=yes
+              break
+            fi
+            sleep 5
+          done
+          if [ -z "$selected" ]; then
+            echo "No safe pull request to update; the branch was pushed but no pull request changed." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           if [ -n "$number" ]; then
-            gh pr edit "$number" --title "$TITLE" --body-file "$body"
+            gh pr edit "$number" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$body"
             echo "Updated pull request #$number." >> "$GITHUB_STEP_SUMMARY"
           else
-            gh pr create --base "$BASE" --head "$UPDATE_BRANCH" --title "$TITLE" --body-file "$body"
+            gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$UPDATE_BRANCH" --title "$TITLE" --body-file "$body"
             echo "Opened a pull request from $UPDATE_BRANCH." >> "$GITHUB_STEP_SUMMARY"
           fi
