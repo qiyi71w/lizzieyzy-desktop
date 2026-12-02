@@ -1631,6 +1631,10 @@ pub struct DisplaySettings {
     /// 棋盘同步工具 float board draws no rank marks (`FloatBoardRenderer.java:152-157`); the main
     /// board is unaffected.
     pub disable_move_rank_in_origin: bool,
+    /// 落子评价标记: centre dots in the rank colours (Java's) or corner symbols (this product's).
+    /// A value this version cannot read is the dots.
+    #[serde(deserialize_with = "lenient")]
+    pub move_rank_style: MoveRankStyle,
     /// Win rate loss of rank levels 1–5 (`win-loss-threshold-1..5`), percentage points.
     pub win_loss_thresholds: [f64; 5],
     /// Score loss of rank levels 1–5 (`score-loss-threshold-1..5`), points.
@@ -1756,6 +1760,7 @@ impl Default for DisplaySettings {
             move_rank_custom: 3,
             move_rank_mode: MoveRankMode::Auto,
             disable_move_rank_in_origin: false,
+            move_rank_style: MoveRankStyle::Dots,
             win_loss_thresholds: [-1.0, -3.0, -6.0, -12.0, -24.0],
             score_loss_thresholds: [-0.5, -1.5, -3.0, -6.0, -12.0],
             suggestion_winrate: true,
@@ -1887,6 +1892,17 @@ pub enum MoveRankMode {
     Winrate,
     /// 综合: whichever reaches the level.
     Combined,
+}
+
+/// 落子评价标记's look. The marks, their range and their ranks are the same in both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum MoveRankStyle {
+    /// A disc in the rank's colour on the stone (`drawMoveRankMark`).
+    #[default]
+    Dots,
+    /// A badge on the stone's upper right: ★ ✓ ~ ?! ? ?? by rank, ! and !! for the best moves
+    /// [`crate::display::BestNote`] singles out.
+    Glyphs,
 }
 
 /// 小棋盘设置: what the sub board shows.

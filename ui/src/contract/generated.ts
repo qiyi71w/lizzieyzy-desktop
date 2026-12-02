@@ -1512,6 +1512,11 @@ moveRankMode: MoveRankMode,
  */
 disableMoveRankInOrigin: boolean, 
 /**
+ * 落子评价标记: centre dots in the rank colours (Java's) or corner symbols (this product's).
+ * A value this version cannot read is the dots.
+ */
+moveRankStyle: MoveRankStyle, 
+/**
  * Win rate loss of rank levels 1–5 (`win-loss-threshold-1..5`), percentage points.
  */
 winLossThresholds: [number, number, number, number, number], 
@@ -1698,6 +1703,8 @@ side_to_move: ShownValues, };
 
 export type MoveRankMode = "Auto" | "Score" | "Winrate" | "Combined";
 
+export type MoveRankStyle = "Dots" | "Glyphs";
+
 export type SubBoardMode = "Variation" | "Raw" | "Policy" | "Visits";
 
 export type BoardOverlayView = { 
@@ -1735,11 +1742,17 @@ last: boolean, };
 
 export type MoveRank = "Best" | "Good" | "Normal" | "Inaccuracy" | "Mistake" | "Blunder";
 
+export type BestNote = "OnlyMove" | "Brilliant";
+
 export type RankMark = { point: Point, rank: MoveRank, 
 /**
  * The current position's move: the mark fills the last-move ring.
  */
-last: boolean, };
+last: boolean, 
+/**
+ * `!` or `!!` of a `Best` move under 落子评价标记 符号; always `None` under 色点.
+ */
+note: BestNote | null, };
 
 export type NextMoveVerdict = "Bad" | "Questionable" | "Good";
 

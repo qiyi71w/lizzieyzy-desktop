@@ -19,10 +19,10 @@ use lizzie_core::function_search::{FunctionMatch, FunctionTarget, MatchLevel, Se
 use lizzie_core::record::{
     BoardSize, GameInfo, Mark, MarkKind, MarkTool, Point, RecordFormat, Stone, StoneChange, Transform,
 };
-use lizzie_core::display::{BoardOverlayView, MoveNumberLabel, MoveRank, NextMoveInfo, NextMoveVerdict, RankMark};
+use lizzie_core::display::{BestNote, BoardOverlayView, MoveNumberLabel, MoveRank, NextMoveInfo, NextMoveVerdict, RankMark};
 use lizzie_core::settings::{
     AnalysisEngineSettings, CoordinateStyle, DisplaySettings, EditSettings, EstimateStyle, ExtraMode, FlashRange,
-    FramePlacement, KataEstimateState, Language, MoveRankMode, Onboarding, OnboardingStep, ProblemListSettings, ProblemSide, ProblemSort,
+    FramePlacement, KataEstimateState, Language, MoveRankMode, MoveRankStyle, Onboarding, OnboardingStep, ProblemListSettings, ProblemSide, ProblemSort,
     PvVisitsMode, RecoverySettings, SubBoardMode, WindowPlacement,
     AutoAnalysisSettings, HawkeyeBranch, HawkeyePeriod, HawkeyePlacement, HawkeyeSettings,
 };
@@ -77,7 +77,7 @@ fn generate() -> String {
         MarkTool, StoneChange, Transform,
         ExportKind, CommentLabels, SlotRef, SlotThumbnail, RecoveryCommand, SlotView, RecoveryView, RecoverySettings,
         ImportSlotView, RecoveryImport, DisplaySettings, ShownValues, AsCandidate,
-        MoveRankMode, SubBoardMode, BoardOverlayView, MoveNumberLabel, MoveRank, RankMark, NextMoveVerdict,
+        MoveRankMode, MoveRankStyle, SubBoardMode, BoardOverlayView, MoveNumberLabel, MoveRank, BestNote, RankMark, NextMoveVerdict,
         NextMoveInfo,
         RawNetMode, RawNetView,
         EstimateStyle, CoordinateStyle, PvVisitsMode,

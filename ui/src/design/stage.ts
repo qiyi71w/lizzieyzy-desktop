@@ -5,10 +5,13 @@
 // panels drawn with the dark theme's colours. The Java skins (银灰, 莫兰迪 and 石墨) are Java's own
 // stage: its grey metal wallpaper (the theme's background, Java's default image) under dark glass, in
 // Java's colours.
-import type { MoveRank } from "../contract/generated";
+import type { BestNote, MoveRank } from "../contract/generated";
 import { appearance, onAppearanceChange } from "../appearance/state";
 import { javaStage, onThemeChange, resolvedTheme, skin, type ResolvedTheme, type Skin } from "./theme";
 import "./stage.css";
+
+/** What a 落子评价标记 符号 badge shows: the rank, or the note of a best move. */
+export type GlyphKind = MoveRank | BestNote;
 
 /** The bundled wallpaper the core resolves to without a theme or custom background image. */
 const DEFAULT_WALLPAPER = "/assets/background.jpg";
@@ -110,6 +113,8 @@ export interface StagePalette {
   moveUnranked: string;
   regionAllow: string;
   regionAvoid: string;
+  /** 落子评价标记 符号: each badge's fill and the colour of its symbol (stage.css --ws-glyph-*). */
+  moveGlyph: Record<GlyphKind, { fill: string; ink: string }>;
 }
 
 let cached: StagePalette | null = null;
@@ -194,6 +199,20 @@ export function stagePalette(): StagePalette {
     moveUnranked: token("--ws-move-unranked"),
     regionAllow: token("--ws-region-allow"),
     regionAvoid: token("--ws-region-avoid"),
+    moveGlyph: (() => {
+      const light = token("--ws-glyph-ink-light"), dark = token("--ws-glyph-ink-dark");
+      const glyph = (name: string, ink: string) => ({ fill: token(`--ws-glyph-${name}`), ink });
+      return {
+        Brilliant: glyph("brilliant", light),
+        OnlyMove: glyph("only", light),
+        Best: glyph("best", light),
+        Good: glyph("good", dark),
+        Normal: glyph("normal", dark),
+        Inaccuracy: glyph("inaccuracy", dark),
+        Mistake: glyph("mistake", light),
+        Blunder: glyph("blunder", light),
+      };
+    })(),
   };
   return cached;
 }

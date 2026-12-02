@@ -1,6 +1,7 @@
 // Canvas painters reproducing the fixed Java drawing (wimi321/lizzieyzy-next cb53acc).
 // Analysis presentation consumes node-persisted projections, independent of engine pondering.
 import type {
+  BestNote,
   BoardOverlayView,
   CandidateView,
   CoachMarks,
@@ -11,6 +12,7 @@ import type {
   LastAction,
   Mark,
   MoveRank,
+  MoveRankStyle,
   NodeAnalysisView,
   Point,
   RawNetView,
@@ -27,7 +29,7 @@ import { format, language, t } from "../i18n";
 import { appearance, frameMetrics, onAppearanceChange } from "../appearance/state";
 import { softStoneShadow, stonePicture } from "../appearance/stones";
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
-import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
+import { stagePalette, stageWallpaper, type GlyphKind, type StagePalette } from "../design/stage";
 import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
 import { komiText, lead as leadOf, previousMove } from "./wording";
 import { RecentCache } from "./recentCache";
@@ -320,7 +322,8 @@ export interface BoardReport {
   rawNetInfo: string | null;
   moveNumbers: { x: number; y: number; text: string; red: boolean }[];
   lastMoveMarker: Point | null;
-  ranks: { x: number; y: number; rank: MoveRank; last: boolean }[];
+  /** `badge`: drawn as a 落子评价标记 符号 badge, else as a disc. */
+  ranks: { x: number; y: number; rank: MoveRank; last: boolean; note: BestNote | null; badge: boolean }[];
   rankCorner: boolean;
   candidateMode: "stats" | "policy" | "rawNet" | "hidden";
   candidates: { x: number; y: number; texts: string[]; badge: string | null }[];
@@ -1182,6 +1185,93 @@ function scoreDiff(diff: number): string {
 
 /** MoveRankDefinition boardMarkRadiusFactor; the colours are the stage palette's `moveRank`. */
 const RANK_RADIUS: Record<MoveRank, number> = { Best: 0.1, Good: 0.1, Normal: 0.1225, Inaccuracy: 0.145, Mistake: 0.1675, Blunder: 0.19 };
+
+/** 落子评价标记 符号 draws badges from this square width (CSS px) on; on smaller boards the symbols
+ *  would not read, so the marks stay 色点 discs in the badge colours. */
+const GLYPH_MIN_SQUARE = 26;
+
+/** A 落子评价 mark other than the last move's on the stone whose (Java integer) centre is x, y on
+ *  a board of `square`: the rank's disc (色点), or the badge (符号), or below GLYPH_MIN_SQUARE the
+ *  disc in the badge colour. The main board, the float board and 初始化设置's preview draw with it. */
+export function drawRankMark(g: CanvasRenderingContext2D, mark: { rank: MoveRank; note: BestNote | null }, x: number, y: number, square: number, style: MoveRankStyle): void {
+  if (style === "Glyphs" && square >= GLYPH_MIN_SQUARE) {
+    drawRankBadge(g, mark.note ?? mark.rank, x, y, square);
+    return;
+  }
+  const palette = stagePalette();
+  g.fillStyle = style === "Glyphs" ? palette.moveGlyph[mark.note ?? mark.rank].fill : palette.moveRank[mark.rank];
+  fillCircle(g, x, y, Math.round(square * RANK_RADIUS[mark.rank]));
+}
+
+/** A 落子评价标记 符号 badge for the stone whose (Java integer) centre is x, y on a board of
+ *  `square`: a disc of 0.2 squares, 0.38 squares up and right of the centre, so it clears the
+ *  neighbouring stones and the lines, with its symbol centred on the ink. ★ ✓ ~ are paths; the
+ *  question and exclamation marks are text in the interface font. */
+function drawRankBadge(g: CanvasRenderingContext2D, kind: GlyphKind, x: number, y: number, square: number): void {
+  const R = Math.round(square * 0.2), offset = Math.round(square * 0.38);
+  const cx = x + 0.5 + offset, cy = y + 0.5 - offset;
+  const { fill, ink } = stagePalette().moveGlyph[kind];
+  g.save();
+  g.fillStyle = fill;
+  g.beginPath();
+  g.arc(cx, cy, R, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = ink;
+  g.strokeStyle = ink;
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  if (kind === "Best") {
+    g.beginPath();
+    for (let n = 0; n < 10; n++) {
+      const a = -Math.PI / 2 + (n * Math.PI) / 5, reach = n % 2 ? R * 0.27 : R * 0.66;
+      g.lineTo(cx + reach * Math.cos(a), cy + R * 0.05 + reach * Math.sin(a));
+    }
+    g.closePath();
+    g.fill();
+  } else if (kind === "Good") {
+    g.lineWidth = Math.max(1.3, R * 0.24);
+    g.beginPath();
+    g.moveTo(cx - R * 0.42, cy + R * 0.02);
+    g.lineTo(cx - R * 0.12, cy + R * 0.34);
+    g.lineTo(cx + R * 0.44, cy - R * 0.34);
+    g.stroke();
+  } else if (kind === "Normal") {
+    g.lineWidth = Math.max(1.3, R * 0.22);
+    g.beginPath();
+    g.moveTo(cx - R * 0.48, cy + R * 0.12);
+    g.bezierCurveTo(cx - R * 0.3, cy - R * 0.34, cx - R * 0.08, cy - R * 0.26, cx, cy);
+    g.bezierCurveTo(cx + R * 0.08, cy + R * 0.26, cx + R * 0.3, cy + R * 0.34, cx + R * 0.48, cy - R * 0.12);
+    g.stroke();
+  } else {
+    // Laid out and centred on each character's drawn bounds, not its advance, so ?! and the
+    // doubled marks sit in the middle of the disc whatever the font.
+    const chars = [...BADGE_TEXT[kind]];
+    const size = Math.round(R * (chars.length > 1 ? 1.2 : 1.4));
+    g.font = `800 ${size}px ${stagePalette().font}`;
+    g.textAlign = "left";
+    g.textBaseline = "alphabetic";
+    const boxes = chars.map((c) => g.measureText(c));
+    const gap = size * 0.06;
+    const width = boxes.reduce((sum, m) => sum + m.actualBoundingBoxLeft + m.actualBoundingBoxRight, 0) + gap * (chars.length - 1);
+    const ascent = Math.max(...boxes.map((m) => m.actualBoundingBoxAscent));
+    const descent = Math.max(...boxes.map((m) => m.actualBoundingBoxDescent));
+    let left = cx - width / 2;
+    chars.forEach((c, k) => {
+      g.fillText(c, left + boxes[k].actualBoundingBoxLeft, cy + (ascent - descent) / 2);
+      left += boxes[k].actualBoundingBoxLeft + boxes[k].actualBoundingBoxRight + gap;
+    });
+  }
+  g.restore();
+}
+
+/** The badges written as text: the chess annotation marks. */
+const BADGE_TEXT: Record<Exclude<GlyphKind, "Best" | "Good" | "Normal">, string> = {
+  Brilliant: "!!",
+  OnlyMove: "!",
+  Inaccuracy: "?!",
+  Mistake: "?",
+  Blunder: "??",
+};
 
 /** drawAllSelectedRectByCoords and the dragged drawSelectedRect: a square of the square width
  *  centred on each point, the dragged rectangle over the points it covers, allowed and avoided in
@@ -2221,20 +2311,30 @@ function indicatorTriangle(g: CanvasRenderingContext2D, x: number, y: number, r:
 /** drawMoveRankMark's marks (BoardRenderer.java:539-658, FloatBoardRenderer.java:926-1042): the
  *  rank discs of the moves a shown variation leaves visible, then the last move's outline in the
  *  opposite colour: with stone-indicator-type 0 the triangle stroked `triangleWidth` wide, else the
- *  ring of round(squareWidth * 0.22) stroked a fifth of it and the red corner. */
+ *  ring of round(squareWidth * 0.22) stroked a fifth of it and the red corner. Under 落子评价标记
+ *  符号 each mark is a badge on its stone's upper right instead, drawn after the outline so a
+ *  neighbour's red corner never cuts into a badge, or below GLYPH_MIN_SQUARE the disc in the badge
+ *  colour. */
 function drawRankMarks(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardGeom, X: (x: number) => number, Y: (y: number) => number, preview: Preview | null, triangleWidth: number, report: BoardReport): void {
   const r = geo.stoneRadius, cols = s.cols;
   const last = s.lastAction;
   const ring = Math.round(geo.square * 0.22);
+  const style = s.display.moveRankStyle, badge = style === "Glyphs" && geo.square >= GLYPH_MIN_SQUARE;
+  const palette = stagePalette();
   const hiddenByBranch = (p: number) => !!preview && (!preview.stones[p] || preview.numbers.has(p));
-  for (const m of s.overlay.ranks) {
-    if (hiddenByBranch(m.point.y * cols + m.point.x)) continue;
-    g.fillStyle = stagePalette().moveRank[m.rank];
-    // drawMoveRankMarkCircle (BoardRenderer.java:644-657): the last move's mark is the triangle
-    // with stone-indicator-type 0.
-    if (m.last && look.indicator === 0) indicatorTriangle(g, X(m.point.x), Y(m.point.y), r, true);
-    else fillCircle(g, X(m.point.x), Y(m.point.y), m.last ? ring : Math.round(geo.square * RANK_RADIUS[m.rank]));
-    report.ranks.push({ x: m.point.x, y: m.point.y, rank: m.rank, last: m.last });
+  const shown = s.overlay.ranks.filter((m) => !hiddenByBranch(m.point.y * cols + m.point.x));
+  for (const m of shown) {
+    report.ranks.push({ x: m.point.x, y: m.point.y, rank: m.rank, last: m.last, note: m.note, badge });
+    if (badge) continue;
+    if (!m.last) {
+      drawRankMark(g, m, X(m.point.x), Y(m.point.y), geo.square, style);
+      continue;
+    }
+    // drawMoveRankMarkCircle (BoardRenderer.java:644-657): the last move's disc fills the ring, or
+    // is the triangle with stone-indicator-type 0.
+    g.fillStyle = style === "Glyphs" ? palette.moveGlyph[m.note ?? m.rank].fill : palette.moveRank[m.rank];
+    if (look.indicator === 0) indicatorTriangle(g, X(m.point.x), Y(m.point.y), r, true);
+    else fillCircle(g, X(m.point.x), Y(m.point.y), ring);
   }
   if (last?.point && !s.snapshot && !hiddenByBranch(last.point.y * cols + last.point.x)) {
     g.strokeStyle = last.color === "White" ? "#000" : "#fff";
@@ -2251,6 +2351,7 @@ function drawRankMarks(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardGeo
     }
     report.lastMoveMarker = last.point;
   }
+  if (badge) for (const m of shown) drawRankMark(g, m, X(m.point.x), Y(m.point.y), geo.square, style);
 }
 
 /** The float board's move overlay (FloatBoardRenderer.java:152-157): 落子评价 only while move

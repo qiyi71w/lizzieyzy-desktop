@@ -25,7 +25,7 @@ use ts_rs::TS;
 
 use crate::api::NodeAnalysisView;
 use crate::record::{GameRecord, NodeId, NodeKind, Point, Position, Stone};
-use crate::settings::{DisplaySettings, MoveRankMode};
+use crate::settings::{DisplaySettings, MoveRankMode, MoveRankStyle};
 use crate::viewpoint::{ShownValues, Viewpoint};
 
 /// Java `moveNumberList` at the end of a path: the number each point shows (0: none), and
@@ -144,12 +144,31 @@ pub enum MoveRank {
     Blunder,
 }
 
+/// The best moves 落子评价标记 符号 singles out (this product's; Java has no such marks).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum BestNote {
+    /// `!`: the first candidate, and the second one, searched enough to be trusted, loses as much
+    /// as a 恶手 (rank level 4 under the 判定依据 and its thresholds).
+    OnlyMove,
+    /// `!!`: an only move the network rated below [`BRILLIANT_PRIOR`] before searching.
+    Brilliant,
+}
+
+/// The second candidate needs this share of the most visits, in percent, to judge an only move.
+pub const ONLY_MOVE_MIN_VISITS: f64 = 20.0;
+/// An only move whose policy prior is below this, in percent, is brilliant. A prior of 0 is one
+/// the analysis does not carry (engines that report none, records saved without them) and never
+/// counts.
+pub const BRILLIANT_PRIOR: f64 = 5.0;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct RankMark {
     pub point: Point,
     pub rank: MoveRank,
     /// The current position's move: the mark fills the last-move ring.
     pub last: bool,
+    /// `!` or `!!` of a `Best` move under 落子评价标记 符号; always `None` under 色点.
+    pub note: Option<BestNote>,
 }
 
 /// 下一手 详细: how the next move of the record compares with the best candidate.
@@ -349,6 +368,24 @@ fn matched_best(before: &NodeAnalysisView, point: Point) -> bool {
         && before.candidates[0].visits as f64 / max as f64 * 100.0 >= 20.0
 }
 
+/// [`BestNote`] of `point`, played in the position `before`.
+fn best_note(s: &DisplaySettings, before: &NodeAnalysisView, point: Point) -> Option<BestNote> {
+    let [first, second, ..] = before.candidates.as_slice() else { return None };
+    if first.point != Some(point) {
+        return None;
+    }
+    let most = before.candidates.iter().map(|c| c.visits).max().unwrap_or(0);
+    if most == 0 || (second.visits as f64) < most as f64 * ONLY_MOVE_MIN_VISITS / 100.0 {
+        return None;
+    }
+    // Both from the side to move, so the second's change against the first is its loss.
+    let score = first.score_lead.zip(second.score_lead).map(|(a, b)| b - a);
+    if !reaches(s, second.winrate - first.winrate, score, 4) {
+        return None;
+    }
+    Some(if first.prior > 0.0 && first.prior < BRILLIANT_PRIOR { BestNote::Brilliant } else { BestNote::OnlyMove })
+}
+
 /// `drawMoveRankMark` along `path` back from its end.
 pub fn rank_marks<'a>(
     rec: &GameRecord,
@@ -390,10 +427,14 @@ pub fn rank_marks<'a>(
             classify(s, winrate, after.score_lead.and(score))
         };
         drawn[index] = true;
+        let note = (rank == MoveRank::Best && s.move_rank_style == MoveRankStyle::Glyphs)
+            .then(|| best_note(s, before, point))
+            .flatten();
         out.push(RankMark {
             point,
             rank,
             last: k == last,
+            note,
         });
     }
     out

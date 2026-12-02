@@ -2,16 +2,18 @@
 // each), as 显示 > 外观主题 does. 界面主题 is 外观模式 and the light and dark interface themes;
 // 棋盘与棋子 the board and stone pictures, 纯色 and 其他图片… of the current theme (written into it as
 // 设置 > 主题 writes it, a bundled theme included), 立体棋子 and the theme's 棋子阴影大小, over a
-// preview drawn like the board.
+// preview drawn like the board, and 落子评价标记 (色点 or 符号, a display setting), its marks on
+// the preview's stones.
 import { run, state } from "../app";
 import { appearanceCatalog, chooseAppearanceImage } from "../contract/client";
-import type { AppearanceCatalog, AppearanceSettings, ThemeSettings, WorkbenchView } from "../contract/generated";
+import type { AppearanceCatalog, AppearanceSettings, BestNote, MoveRank, MoveRankStyle, ThemeSettings, WorkbenchView } from "../contract/generated";
+import { drawRankMark } from "../workbench/paint";
 import { stepper } from "../design/stepper";
 import { onThemeChange, resolvedTheme } from "../design/theme";
 import { groupTitle, row, segmented, switchRow } from "../engine/controls";
 import { product, t } from "../i18n";
 import { cssColor, DARK_INTERFACE_SKINS, LIGHT_INTERFACE_SKINS, opaque } from "../appearance/model";
-import { DARK_INTERFACES, DEFAULT_PATHS, drawPreviewStone, interfaceList, LIGHT_INTERFACES, loadPreviewImages, MODES, pathControl, pictureAddress, pictureValue, previewPicture, themeName, tilePicture, tiles } from "../appearance/page";
+import { DARK_INTERFACES, DEFAULT_PATHS, drawPreviewStone, interfaceList, LIGHT_INTERFACES, loadPreviewImages, MODES, pathControl, pictureAddress, pictureValue, previewPicture, rankStyleChoices, themeName, tilePicture, tiles } from "../appearance/page";
 import { icon } from "../design/icons";
 import type { LoadedImages } from "../appearance/state";
 import { softStoneShadow } from "../appearance/stones";
@@ -78,10 +80,16 @@ export function interfaceStep(ctx: GuideContext): Step {
 /** The preview's stones on the lower left corner of a board: column, row from the bottom, black. */
 const SAMPLE: [number, number, boolean][] = [[3, 3, true], [2, 5, false], [5, 2, false], [5, 3, true], [4, 4, false], [6, 3, false], [15, 3, true], [13, 2, false], [16, 5, false], [9, 3, true], [10, 4, false], [16, 2, true], [8, 5, true], [2, 2, false], [17, 3, false]];
 
+/** 落子评价 marks on some of SAMPLE's stones, one of each kind. */
+const SAMPLE_MARKS: [number, number, MoveRank, BestNote | null][] = [
+  [3, 3, "Best", null], [5, 2, "Good", null], [4, 4, "Normal", null], [9, 3, "Best", "Brilliant"],
+  [10, 4, "Inaccuracy", null], [15, 3, "Best", "OnlyMove"], [13, 2, "Mistake", null], [16, 5, "Blunder", null],
+];
+
 /** The preview: the board picture over the whole canvas (or its pure colour), the lines of a 19×19
  *  board's lower left corner every 30 px, its star points and SAMPLE's stones as the board draws
- *  them (立体棋子's shadows first, under every stone). */
-function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: LoadedImages, enhanced: boolean): void {
+ *  them (立体棋子's shadows first, under every stone), and SAMPLE_MARKS in `style`. */
+function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: LoadedImages, enhanced: boolean, style: MoveRankStyle): void {
   const w = canvas.clientWidth || 580, h = 200;
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(w * dpr);
@@ -111,6 +119,10 @@ function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loaded
     const [x, y] = at(i, j);
     const img = black ? previewPicture(images.black, images.blackVariants, i, j, enhanced) : previewPicture(images.white, images.whiteVariants, i, j, enhanced);
     drawPreviewStone(g, x, y, radius, black, img, v, enhanced);
+  }
+  for (const [i, j, rank, note] of SAMPLE_MARKS) {
+    const [x, y] = at(i, j);
+    drawRankMark(g, { rank, note }, x, y, square, style);
   }
 }
 
@@ -185,6 +197,18 @@ export function boardStep(_ctx: GuideContext): Step {
     else void applyLooks({}, { shadowSize: n });
   });
 
+  // 落子评价标记 applies to every theme, unlike the rest of the page.
+  groupTitle(element, product("obMarksGroup"), product("obMarksNote"));
+  const rankStyle = segmented("guide-rank-style", rankStyleChoices(), state.view!.settings.display.moveRankStyle);
+  for (const input of rankStyle.inputs) {
+    input.dataset.key = `guide.moveRankStyle.${input.value}`;
+    input.addEventListener("change", () => {
+      const display = state.view?.settings.display;
+      if (display) void run({ type: "SetDisplaySettings", settings: { ...display, moveRankStyle: rankStyle.value() } });
+    });
+  }
+  row(element, product("rankStyle"), product("rankStyleSub"), rankStyle.el);
+
   async function pickBoard(id: string) {
     if (id === "pure") return applyLooks({}, { usePureBoard: true });
     if (id === "other") {
@@ -235,16 +259,16 @@ export function boardStep(_ctx: GuideContext): Step {
       if (mine !== generation) return;
       images = loaded.images;
       otherPictures();
-      paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance.enhancedStones);
+      paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance.enhancedStones, state.view!.settings.display.moveRankStyle);
       const more = await loaded.variants;
       if (mine !== generation) return;
       images = { ...images, ...more };
     }
-    paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance.enhancedStones);
+    paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance.enhancedStones, state.view!.settings.display.moveRankStyle);
   };
   /** The controls and the preview as the settings are. */
   const show = (view: WorkbenchView) => {
-    const sig = JSON.stringify([view.settings.theme, view.settings.appearance, view.settings.theme_files_revision, !!catalog, resolvedTheme()]);
+    const sig = JSON.stringify([view.settings.theme, view.settings.appearance, view.settings.display.moveRankStyle, view.settings.theme_files_revision, !!catalog, resolvedTheme()]);
     if (sig === showing) return;
     showing = sig;
     const v = view.settings.theme;
@@ -256,6 +280,7 @@ export function boardStep(_ctx: GuideContext): Step {
     shadow.input.checked = v.showStoneShadow;
     if (document.activeElement !== size) size.value = String(v.shadowSize);
     size.disabled = !v.showStoneShadow;
+    for (const input of rankStyle.inputs) input.checked = input.value === view.settings.display.moveRankStyle;
     // The paths as saved (one being typed stays), off while the stones are 纯色 (as 设置 > 主题).
     for (const [path, value] of [[blackPath, v.blackStoneImage], [whitePath, v.whiteStoneImage]] as const) {
       if (document.activeElement !== path.input) path.input.value = value;

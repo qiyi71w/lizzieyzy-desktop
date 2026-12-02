@@ -908,6 +908,15 @@ importing the matching LizzieYzy Next settings.
     moves, judged by score, win rate, both or automatically, from the analysis of the positions
     before and after each move; a move without that analysis gets no mark. They show while move
     numbers are off. 原棋盘不显示评价标记(棋盘同步时) hides them on the 棋盘同步工具 float board only.
+    落子评价标记 (综合设置 > 主题外观 > 颜色与标记, and 初始化设置 > 棋盘与棋子; not in Java) chooses
+    their look for every theme: 色点 (the default, Java's coloured discs) or 符号, a badge on the
+    upper right of the stone with the chess annotation marks: ★ ✓ ~ for 最佳 / 好 / 一般 and ?! ? ??
+    for the three weaker ranks. Among the best moves, `!` marks the first candidate when the second,
+    searched at least 20% as far as the most searched candidate, would lose as much as a 恶手 under
+    the same 判定依据 and thresholds; `!!` marks such a move whose policy prior was under 5% (analysis
+    without priors, from an engine that reports none or a record saved without them, never gives
+    `!!`). Below 26 px a square the badges become discs in the badge colours. The 分支树 and the
+    选点列表 keep their colours.
   - 推荐点: win rate / visits / score rows and their order (自定义信息顺序, with Java's preview),
     score as difference, order badges, red maxima, white text for White, no refresh under the
     mouse, the variation on hover (`Shift+F`), delayed candidates, replay interval (`R` replays

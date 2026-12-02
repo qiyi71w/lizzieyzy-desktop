@@ -9,9 +9,9 @@
 // including 默认 (Java fixes the default theme's images, 6313-6324).
 import { run, state } from "../app";
 import { appearanceCatalog, appearanceImages, chooseAppearanceImage } from "../contract/client";
-import type { AppearanceCatalog, AppearanceMode, AppearanceSettings, DarkInterface, LightInterface, ShippedBoard, ShippedStones, ThemeSettings } from "../contract/generated";
+import type { AppearanceCatalog, AppearanceMode, AppearanceSettings, DarkInterface, LightInterface, MoveRankStyle, ShippedBoard, ShippedStones, ThemeSettings } from "../contract/generated";
 import { ask, confirm, message } from "../dialogs";
-import { groupTitle, row as groupRow, switchRow } from "../engine/controls";
+import { groupTitle, row as groupRow, segmented, switchRow } from "../engine/controls";
 import { SETTINGS_PAGES, type SettingsDialog, type SettingsPage } from "../engine/settings";
 import { registerSettingTargets } from "../engine/settingsTargets";
 import { isChinese, product, registerProduct, t } from "../i18n";
@@ -52,6 +52,7 @@ const TARGETS = [
   "config.theme.best-move-color",
   "config.theme.comment-font-size",
   "config.theme.stone-indicator",
+  "config.theme.move-rank-style",
   "config.theme.comment-node-color",
   "config.tracking.outline",
   "config.tracking.outline-opacity",
@@ -68,6 +69,21 @@ registerProduct({
   KoKr: { settingsFrameFont: "화면 글꼴 크기", settingsFrameFontSub: "메뉴, 패널, 대화 상자의 글자 크기(12–20). 다시 시작하면 적용됩니다" },
   ThTh: { settingsFrameFont: "ขนาดตัวอักษรของหน้าจอ", settingsFrameFontSub: "ขนาดตัวอักษรของเมนู แผง และกล่องโต้ตอบ (12–20) มีผลหลังเปิดโปรแกรมใหม่" },
 });
+
+/** 落子评价标记 (this product's), here and in 初始化设置 > 棋盘与棋子. */
+registerProduct({
+  ZhCn: { rankStyle: "落子评价标记", rankStyleDots: "色点", rankStyleGlyphs: "符号", rankStyleSub: "符号：★ ✓ ~ 由好到一般，?! ? ?? 为问题手，! 唯一好手，!! 妙手；棋盘较小时仍画色点" },
+  ZhTw: { rankStyle: "落子評價標記", rankStyleDots: "色點", rankStyleGlyphs: "符號", rankStyleSub: "符號：★ ✓ ~ 由好到一般，?! ? ?? 為問題手，! 唯一好手，!! 妙手；棋盤較小時仍畫色點" },
+  EnUs: { rankStyle: "Move rank mark", rankStyleDots: "Dots", rankStyleGlyphs: "Symbols", rankStyleSub: "Symbols: ★ ✓ ~ best to fair, ?! ? ?? weaker moves, ! the only good move, !! a brilliant one; small boards keep the dots" },
+  JaJp: { rankStyle: "着手ランクマーク", rankStyleDots: "色の点", rankStyleGlyphs: "記号", rankStyleSub: "記号：★ ✓ ~ は最善から普通、?! ? ?? は疑問手、! は唯一の好手、!! は妙手。盤が小さいときは点のまま" },
+  KoKr: { rankStyle: "수순 등급 표시", rankStyleDots: "색 점", rankStyleGlyphs: "기호", rankStyleSub: "기호: ★ ✓ ~ 최선에서 보통, ?! ? ?? 문제 수, ! 유일한 좋은 수, !! 묘수. 바둑판이 작으면 점으로 표시" },
+  ThTh: { rankStyle: "เครื่องหมายอันดับการเดิน", rankStyleDots: "จุดสี", rankStyleGlyphs: "สัญลักษณ์", rankStyleSub: "สัญลักษณ์: ★ ✓ ~ ดีที่สุดถึงพอใช้, ?! ? ?? ตาที่มีปัญหา, ! ตาดีเพียงตาเดียว, !! ตายอดเยี่ยม กระดานเล็กยังแสดงเป็นจุด" },
+});
+
+/** 落子评价标记's two looks with their names. */
+export function rankStyleChoices(): [MoveRankStyle, string][] {
+  return [["Dots", product("rankStyleDots")], ["Glyphs", product("rankStyleGlyphs")]];
+}
 
 /** Accessible names of fields that share a row: a colour and its alpha. */
 registerProduct({
@@ -1267,6 +1283,10 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   indicatorChoices.setAttribute("role", "radiogroup");
   indicatorChoices.append(...indicatorInputs);
   row(colors, "config.theme.stone-indicator", t("ConfigDialog2.modern.theme.indicator"), t("ConfigDialog2.modern.theme.indicatorSub"), indicatorChoices);
+  // 落子评价标记 (this product's): a display setting, saved with the page like 选点评估关注外框.
+  const rankStyle = segmented(`appearance-rank-style-${Math.random().toString(36).slice(2)}`, rankStyleChoices(), view.settings.display.moveRankStyle);
+  for (const input of rankStyle.inputs) input.dataset.key = `settings.display.moveRankStyle.${input.value}`;
+  row(colors, "config.theme.move-rank-style", product("rankStyle"), product("rankStyleSub"), rankStyle.el);
   const commentNodeTitle = t("ConfigDialog2.modern.theme.commentNode");
   const commentNodeColor = colorControl("settings.theme.commentNodeColor", true, false, product("themeFieldColor", commentNodeTitle), commentNodeTitle);
   const showCommentNode = switchLine(colors, "config.theme.comment-node-color", commentNodeTitle, t("ConfigDialog2.modern.theme.commentNodeSub"), "settings.theme.showCommentNodeColor", commentNodeColor.root);
@@ -1632,6 +1652,11 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
       const nowTracking = state.view?.settings.tracking ?? tracking;
       if (outline.checked !== nowTracking.showOutline || Number(opacity.value) !== nowTracking.outlineOpacity) {
         const result = await run({ type: "SetTrackingSettings", settings: { ...nowTracking, showOutline: outline.checked, outlineOpacity: Number(opacity.value) } });
+        if (!result || result.type === "Refused") return false;
+      }
+      const nowDisplay = state.view?.settings.display;
+      if (nowDisplay && rankStyle.value() !== nowDisplay.moveRankStyle) {
+        const result = await run({ type: "SetDisplaySettings", settings: { ...nowDisplay, moveRankStyle: rankStyle.value() } });
         if (!result || result.type === "Refused") return false;
       }
       const values = edited();

@@ -486,6 +486,22 @@
   --ws-region-avoid: rgba(176, 112, 112, 0.1765);
 }
 
+/* 落子评价标记 符号 (this product's): the badge fills, best to worst a walk round the colour wheel
+   from indigo through green to purple, and the text on each, dark on the light fills. One set for
+   every theme; under 色点 the colours above stay. */
+:root {
+  --ws-glyph-brilliant: #3b3db8;
+  --ws-glyph-only: #2687d4;
+  --ws-glyph-best: #11923c;
+  --ws-glyph-good: #8cc63a;
+  --ws-glyph-normal: #d9bf2b;
+  --ws-glyph-inaccuracy: #e8892a;
+  --ws-glyph-mistake: #d0262a;
+  --ws-glyph-blunder: #8e2a9e;
+  --ws-glyph-ink-light: #ffffff;
+  --ws-glyph-ink-dark: #1c1c1c;
+}
+
 /* Over a wallpaper the user chose, on the workbench and the palette probe (stage.ts): the cards
    are translucent black, grounds that must hide what runs under them a near-opaque black, and the
    胜率图's two current markers keep a light ring so they show on any wallpaper. */

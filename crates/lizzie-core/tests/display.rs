@@ -4,12 +4,12 @@
 
 use lizzie_core::api::{CandidateView, EditCommand, NodeAnalysisView};
 use lizzie_core::browse::Navigation;
-use lizzie_core::display::{self, MoveRank, NextMoveVerdict};
+use lizzie_core::display::{self, BestNote, MoveRank, NextMoveVerdict};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, sgf};
 use lizzie_core::record::{GameRecord, NodeId, Point, RecordFormat, Stone, ROOT};
-use lizzie_core::settings::{DisplaySettings, MoveRankMode, Storage};
+use lizzie_core::settings::{DisplaySettings, MoveRankMode, MoveRankStyle, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 struct NoEngines;
@@ -104,6 +104,24 @@ fn name_winrates_are_hidden_by_default_and_kept_across_a_restart() {
     std::fs::write(&file, serde_json::to_vec(&raw).unwrap()).unwrap();
     let d = workbench(dir.path()).view(true).settings.display;
     assert_eq!((d.name_winrates, d.names_on_board), (false, false));
+}
+
+/// 落子评价标记: 色点 by default, 符号 kept across a restart; a stored value that does not read is
+/// 色点, and the other settings still load.
+#[test]
+fn move_rank_style_defaults_to_dots_and_is_kept_across_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.view(true).settings.display.move_rank_style, MoveRankStyle::Dots);
+    display(&mut wb, |d| d.move_rank_style = MoveRankStyle::Glyphs);
+    assert_eq!(workbench(dir.path()).view(true).settings.display.move_rank_style, MoveRankStyle::Glyphs);
+    let file = storage(dir.path()).config_file;
+    let mut raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    raw["display"]["moveRankStyle"] = serde_json::json!("Emoji");
+    raw["display"]["moveRank"] = serde_json::json!(0);
+    std::fs::write(&file, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let d = workbench(dir.path()).view(true).settings.display;
+    assert_eq!((d.move_rank_style, d.move_rank), (MoveRankStyle::Dots, 0));
 }
 
 #[test]
@@ -391,6 +409,52 @@ fn move_rank_modes_choose_which_loss_counts() {
     assert_eq!(display::classify(&with(MoveRankMode::Score), -30.0, Some(-0.2)), MoveRank::Best);
     assert_eq!(display::classify(&with(MoveRankMode::Winrate), -0.5, Some(-7.0)), MoveRank::Best);
     assert_eq!(display::classify(&with(MoveRankMode::Combined), -0.5, Some(-7.0)), MoveRank::Mistake);
+}
+
+/// 落子评价标记 符号: a best move is `!` when the second candidate, searched at least 20% as far
+/// as the most searched one, loses as much as a 恶手 under the 判定依据; `!!` when the move's prior
+/// was also under 5%. Anything else, and every mark under 色点, carries no note.
+#[test]
+fn only_and_brilliant_moves_are_singled_out_among_best_moves_under_symbols() {
+    let rec = sgf::read("(;SZ[9];B[ee])").unwrap();
+    let ee = child(&rec, &[0]);
+    let glyphs = DisplaySettings { move_rank_style: MoveRankStyle::Glyphs, ..DisplaySettings::default() };
+    // Black plays the first candidate ee; dd is the second. Scores and win rates are Black's.
+    let note = |s: &DisplaySettings, prior: f64, second: CandidateView| {
+        let first = CandidateView { prior, ..candidate("ee", 0, 100, 60.0, Some(5.0)) };
+        let stored = [
+            analysis(ROOT, Stone::Black, vec![first, second]),
+            analysis(ee, Stone::White, vec![candidate("cc", 0, 100, 40.0, Some(-5.0))]),
+        ];
+        let path = rec.path_to(ee);
+        let marks = display::rank_marks(&rec, &path, &display::numbering(&rec, &path), s, |n| stored.iter().find(|a| a.node == n));
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].rank, MoveRank::Best);
+        marks[0].note
+    };
+    let loses_7 = || candidate("dd", 1, 40, 52.0, Some(-2.0));
+    assert_eq!(note(&glyphs, 30.0, loses_7()), Some(BestNote::OnlyMove));
+    assert_eq!(note(&glyphs, 3.0, loses_7()), Some(BestNote::Brilliant));
+    assert_eq!(note(&glyphs, 0.0, loses_7()), Some(BestNote::OnlyMove), "a prior of 0 is not carried, not low");
+    assert_eq!(note(&glyphs, 3.0, candidate("dd", 1, 19, 52.0, Some(-2.0))), None, "second searched under 20%");
+    assert_eq!(note(&glyphs, 3.0, candidate("dd", 1, 20, 52.0, Some(-2.0))), Some(BestNote::Brilliant));
+    assert_eq!(note(&glyphs, 3.0, candidate("dd", 1, 40, 58.0, Some(1.0))), None, "second loses 4 points: Best only");
+    // Auto counts the win rate from 恶手 on: 12% lost is enough even with a small score loss.
+    assert_eq!(note(&glyphs, 30.0, candidate("dd", 1, 40, 48.0, Some(4.0))), Some(BestNote::OnlyMove));
+    let by_score = DisplaySettings { move_rank_mode: MoveRankMode::Score, ..glyphs.clone() };
+    assert_eq!(note(&by_score, 30.0, candidate("dd", 1, 40, 48.0, Some(4.0))), None);
+    // Without scores (Leela) the win rate decides.
+    assert_eq!(note(&glyphs, 30.0, candidate("dd", 1, 40, 47.0, None)), Some(BestNote::OnlyMove));
+    assert_eq!(note(&DisplaySettings::default(), 3.0, loses_7()), None, "色点 carries no notes");
+
+    // A best move that is not the first candidate (within half a point of it) gets no note.
+    let stored = [
+        analysis(ROOT, Stone::Black, vec![candidate("dd", 0, 100, 60.0, Some(5.0)), candidate("ee", 1, 100, 59.8, Some(4.8))]),
+        analysis(ee, Stone::White, vec![candidate("cc", 0, 100, 40.2, Some(-4.8))]),
+    ];
+    let path = rec.path_to(ee);
+    let marks = display::rank_marks(&rec, &path, &display::numbering(&rec, &path), &glyphs, |n| stored.iter().find(|a| a.node == n));
+    assert_eq!((marks[0].rank, marks[0].note), (MoveRank::Best, None));
 }
 
 #[test]
