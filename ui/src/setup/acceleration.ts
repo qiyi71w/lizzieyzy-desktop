@@ -1,16 +1,16 @@
 // Java KataGoAutoSetupDialog.createAccelerationSection + KataGoAccelerationLayout: NVIDIA only. The
 // experimental backends are packages and live on the packages page.
 import { state } from "../app";
-import type { ResourceCommand, ResourceOutcome, ResourcesView } from "../contract/generated";
+import type { ResourceCommand, ResourceOutcome } from "../contract/generated";
 import { confirm } from "../dialogs";
 import { product, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentPackage, packageTarget, resourceCommand, resourceView, setupStatus } from "./dialog";
+import { currentPackage, packageTarget, resourceCommand, resourceShape, resourceView, setupStatus, starts } from "./dialog";
 import { action, actions, javaFormat, node, row, section, size } from "./setupText";
 
 export function accelerationCard(ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-acceleration");
-  let last: ResourcesView | null = null, disposed = false;
+  let last = "", disposed = false;
   let pending: { task: ResourceOutcome["task"]; next: () => Promise<unknown> } | null = null;
   const complete = () => {
     const outcome = resourceView()?.lastOutcome;
@@ -18,19 +18,19 @@ export function accelerationCard(ctx: SetupContext): SetupCard {
     const next = pending.next; pending = null;
     if (outcome.status === "done" && !disposed) queueMicrotask(() => { if (!disposed) void next(); });
   };
-  const afterTask = async (op: ResourceCommand, next: () => Promise<unknown>) => {
-    const result = await resourceCommand(op);
+  const afterTask = async (op: ResourceCommand, from: string, next: () => Promise<unknown>) => {
+    const result = await resourceCommand(op, from);
     if (disposed) return;
     if (result?.type === "Started") { pending = { task: result.task, next }; complete(); }
     else if (result?.type === "Verified" && (result.validation.status === "ACTIVE" || result.validation.status === "VALID")) await next();
   };
-  const activate = async (asset: string, command: "EnableTensorRt" | "SwitchBackToCuda") => {
+  const activate = async (asset: string, command: "EnableTensorRt" | "SwitchBackToCuda", from: string) => {
     const r = resourceView(), installed = r && currentPackage(r, asset);
     const target = installed && packageTarget(installed); if (!target || !r?.currentSetup.weight) return;
-    await afterTask({ type: "Verify", target, weight: r.currentSetup.weight }, () => resourceCommand({ type: command }));
+    await afterTask({ type: "Verify", target, weight: r.currentSetup.weight }, from, () => resourceCommand({ type: command }));
   };
   const render = () => {
-    const r = resourceView(); if (!r) return; last = r; element.replaceChildren();
+    const r = resourceView(); if (!r) return; last = resourceShape(r); element.replaceChildren();
     const card = section(t("AutoSetup.accelerationTitle"), t("AutoSetup.accelerationSubtitle"));
     const windows = r.machine?.os === "windows", cuda = r.acceleration.find((a) => a.backend === "cuda"), trt = r.acceleration.find((a) => a.backend === "tensorrt");
     const companion = currentPackage(r, "windows-nvidia"), engine = currentPackage(r, "windows-tensorrt");
@@ -58,25 +58,25 @@ export function accelerationCard(ctx: SetupContext): SetupCard {
     const ready = !!windows && !missingActivation.length;
     const active = !!engine && r.currentSetup.executable === engine.executable;
     tagged(row(card, t("AutoSetup.tensorRtActivationStatus"), !windows ? notApplicable : active ? t("AutoSetup.tensorRtProfileActive") : ready ? t("AutoSetup.tensorRtProfileInactive") : `${t("AutoSetup.tensorRtProfileNotReady")} · ${missingActivation.join(", ")}`), !windows || ready && !active ? "neutral" : active ? "ready" : "missing");
-    const repair = action("setup.acceleration.repair", t("AutoSetup.repairTensorRt"), async () => {
-      if (await confirm(t("AutoSetup.tensorRtRepairConfirmTitle"), javaFormat(t("AutoSetup.tensorRtRepairConfirmMessage"), "3.7 GB", t("AutoSetup.tensorRtGpuHint")))) await resourceCommand({ type: "RepairTensorRt", confirmed: true });
-    }, !!windows); repair.title = t("AutoSetup.repairTensorRtTooltip"); repair.setAttribute("aria-label", t("AutoSetup.repairTensorRtAccessibleName")); repair.setAttribute("aria-description", t("AutoSetup.repairTensorRtAccessibleDescription"));
-    const enable = action("setup.acceleration.enable", t("AutoSetup.enableTensorRt"), () => activate("windows-tensorrt", "EnableTensorRt"), ready && !active); enable.title = t("AutoSetup.enableTensorRtTooltip"); enable.setAttribute("aria-label", t("AutoSetup.enableTensorRtAccessibleName")); enable.setAttribute("aria-description", t("AutoSetup.enableTensorRtAccessibleDescription"));
+    const repair = starts(action("setup.acceleration.repair", t("AutoSetup.repairTensorRt"), async () => {
+      if (await confirm(t("AutoSetup.tensorRtRepairConfirmTitle"), javaFormat(t("AutoSetup.tensorRtRepairConfirmMessage"), "3.7 GB", t("AutoSetup.tensorRtGpuHint")))) await resourceCommand({ type: "RepairTensorRt", confirmed: true }, "setup.acceleration.repair");
+    }, !!windows)); repair.title = t("AutoSetup.repairTensorRtTooltip"); repair.setAttribute("aria-label", t("AutoSetup.repairTensorRtAccessibleName")); repair.setAttribute("aria-description", t("AutoSetup.repairTensorRtAccessibleDescription"));
+    const enable = starts(action("setup.acceleration.enable", t("AutoSetup.enableTensorRt"), () => activate("windows-tensorrt", "EnableTensorRt", "setup.acceleration.enable"), ready && !active)); enable.title = t("AutoSetup.enableTensorRtTooltip"); enable.setAttribute("aria-label", t("AutoSetup.enableTensorRtAccessibleName")); enable.setAttribute("aria-description", t("AutoSetup.enableTensorRtAccessibleDescription"));
     // TensorRT's next step on Windows: switch to it once every piece is here, else install them.
     if (windows && !active) (ready ? enable : repair).classList.add("primary");
     card.append(node("h4", t("AutoSetup.installTensorRt")), node("p", t("AutoSetup.accelerationTensorRtHint"), "setup-hint")); actions(card, repair, enable);
     card.append(node("p", product("pkgRepairHint"), "setup-hint"));
     card.append(node("h4", t("AutoSetup.maintenanceActions")));
     actions(card,
-      action("setup.acceleration.checkNvidia", product("pkgCheckNvidia"), async () => { if (await confirm(product("pkgCheckNvidia"), product("setupNvidiaConfirm"))) await resourceCommand({ type: "Download", item: { type: "NvidiaRuntime", backend: "cuda", confirmed: true } }); }, !!windows && !!cuda?.missing.length),
-      action("setup.acceleration.cuda", t("AutoSetup.switchBackCuda"), () => activate("windows-nvidia", "SwitchBackToCuda"), !!windows && !!companion && !!r.currentSetup.weight && !!r.inventory.gtpConfig && r.currentSetup.executable !== companion.executable),
-      action("setup.acceleration.cleanCache", t("AutoSetup.cleanTensorRtCache"), async () => {
+      starts(action("setup.acceleration.checkNvidia", product("pkgCheckNvidia"), async () => { if (await confirm(product("pkgCheckNvidia"), product("setupNvidiaConfirm"))) await resourceCommand({ type: "Download", item: { type: "NvidiaRuntime", backend: "cuda", confirmed: true } }, "setup.acceleration.checkNvidia"); }, !!windows && !!cuda?.missing.length)),
+      starts(action("setup.acceleration.cuda", t("AutoSetup.switchBackCuda"), () => activate("windows-nvidia", "SwitchBackToCuda", "setup.acceleration.cuda"), !!windows && !!companion && !!r.currentSetup.weight && !!r.inventory.gtpConfig && r.currentSetup.executable !== companion.executable)),
+      starts(action("setup.acceleration.cleanCache", t("AutoSetup.cleanTensorRtCache"), async () => {
         const result = await resourceCommand({ type: "CleanNvidiaCache", confirmed: false }); if (result?.type !== "CacheSize") return;
         if (!Number(result.bytes)) { setupStatus(t("AutoSetup.cleanTensorRtCacheEmpty")); return; }
-        if (await confirm(t("AutoSetup.cleanTensorRtCache"), javaFormat(t("AutoSetup.cleanTensorRtCacheConfirm"), size(result.bytes)))) await resourceCommand({ type: "CleanNvidiaCache", confirmed: true });
-      }, !!windows && Number(trt?.cacheBytes ?? 0) > 0));
+        if (await confirm(t("AutoSetup.cleanTensorRtCache"), javaFormat(t("AutoSetup.cleanTensorRtCacheConfirm"), size(result.bytes)))) await resourceCommand({ type: "CleanNvidiaCache", confirmed: true }, "setup.acceleration.cleanCache");
+      }, !!windows && Number(trt?.cacheBytes ?? 0) > 0)));
     card.append(node("p", product("pkgCheckNvidiaHint"), "setup-hint"));
     element.append(card);
   };
-  return { element, update() { complete(); if (resourceView() !== last) render(); }, dispose() { disposed = true; pending = null; } };
+  return { element, update() { complete(); const r = resourceView(); if (r && resourceShape(r) !== last) render(); }, dispose() { disposed = true; pending = null; } };
 }

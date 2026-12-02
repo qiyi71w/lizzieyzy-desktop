@@ -9,7 +9,7 @@ import { plainJava, tuningText } from "../engine/tuningText";
 import { messageText } from "../errorText";
 import { tagged, type SetupCard, type SetupContext } from "./card";
 import { OutputLog } from "./benchmarkOutput";
-import { resourceView, setupStatus } from "./dialog";
+import { resourceView, setupBusy, setupStatus } from "./dialog";
 import "./performance.css";
 
 registerProduct({
@@ -262,7 +262,8 @@ export function performanceCard(ctx: SetupContext): SetupCard {
     progress.value = task?.permille ?? 0; stop.disabled = task?.cancelling ?? true;
     copy.disabled = !output.lines.length;
     renderOutput();
-    const busy = pending || !!task;
+    // Any setup task (a download started elsewhere too) holds the benchmark and its settings.
+    const busy = pending || !!task || setupBusy();
     optimize.disabled = !profile?.eligible || !profile.engine || !profile.config || !profile.model || busy;
     optimize.textContent = threads > 0 ? t("AutoSetup.optimizePerformanceAgain") : t("AutoSetup.optimizePerformance");
     experimental.hidden = !latest?.appleSilicon; experimental.disabled = optimize.disabled;

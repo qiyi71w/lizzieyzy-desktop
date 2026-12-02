@@ -1,8 +1,9 @@
-/* KataGo 一键设置 (KataGoAutoSetupDialog): a non-modal tool window over the workbench with the
-   dialog's ground, radius and shadow and no scrim, no larger than 综合设置 (860 x 800). The title
-   row ends in the close box; the page list on the left is the settings dialog's navigation; each
-   page is titled sections divided by hairlines; the footer band (task progress, status, 停止,
-   关闭) sits below both and only the page scrolls. */
+/* 引擎设置 (KataGoAutoSetupDialog and what joins it): a non-modal tool window over the workbench
+   with the dialog's ground, radius and shadow and no scrim, 1120 x 800 at most (the engine list's
+   list and details side by side). The title row ends in the close box; the page list on the left
+   is the settings dialog's navigation; each page is titled sections divided by hairlines; the
+   footer band (the task in progress, status, the page's buttons) sits below both and only the
+   page scrolls. */
 .auto-setup-window {
   container: setup-window / inline-size;
   --setup-label: calc(var(--ds-size) * 10);
@@ -10,7 +11,7 @@
   z-index: 25;
   inset: 0;
   margin: auto;
-  width: min(860px, 96vw);
+  width: min(1120px, 96vw);
   height: min(800px, 94vh);
   display: flex;
   flex-direction: column;
@@ -90,13 +91,15 @@
     white-space: normal;
   }
   /* The footer's buttons (引擎列表's 放弃修改 / 保存修改 / 关闭) take a line of their own under the
-     status, at the end, and wrap there rather than leave the window. */
+     status, at the end, and wrap there rather than leave the window. The status line is a button
+     high, as the task's line is, so the footer keeps its height while a task runs. */
   .setup-footer > .ds-footer {
     flex-wrap: wrap;
     row-gap: 8px;
   }
   .setup-footer .ds-footer-start {
     flex-basis: 100%;
+    min-height: var(--ds-control-h-l);
   }
   .setup-footer .ds-footer-end {
     flex: 1 1 auto;
@@ -509,8 +512,8 @@
   align-items: center;
 }
 
-/* ---- the window's footer band: the task in progress, then 停止 and the status line at the start
-   and 关闭 at the end (controls.ts footer) */
+/* ---- the window's footer band: the task in progress and the status line at the start, the
+   buttons at the end (controls.ts footer) */
 .setup-footer {
   flex: none;
   padding: 12px 20px;
@@ -533,33 +536,93 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.setup-progress {
+/* The task in progress: one line of Label text over a 4px bar, no taller than a button, so the
+   footer keeps its height. On another page than the task's it is a link back there. */
+.setup-footer .setup-progress {
+  flex: 0 1 360px;
+  min-width: 0;
+  height: auto;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 4px 12px;
-  margin-bottom: 12px;
+  gap: 5px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: var(--ds-radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ds-text-2);
+  font: inherit;
+  font-size: var(--ds-size-s);
+  text-align: left;
 }
-.setup-progress[hidden] {
+.setup-footer .setup-progress[hidden] {
   display: none;
 }
-.setup-progress strong {
+.setup-footer .setup-progress:not([aria-disabled="true"]):hover {
+  background: var(--ds-hover);
+}
+.setup-footer .setup-progress[aria-disabled="true"] {
+  background: transparent;
+  cursor: default;
+}
+/* The object gives way (ellipsis) before the name and the amount. */
+.setup-progress-text {
+  display: flex;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.setup-progress-text strong {
+  flex: none;
+  margin-right: 6px;
+  color: var(--ds-text);
   font-weight: 600;
 }
-.setup-progress progress {
-  grid-column: 1 / -1;
-  width: 100%;
-}
-/* One line (the whole of it in the tooltip): the footer keeps its height while a task runs. */
 .setup-progress-status {
   min-width: 0;
   overflow: hidden;
-  color: var(--ds-text-2);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
   text-overflow: ellipsis;
 }
-
+.setup-progress-amount {
+  flex: none;
+  white-space: pre;
+}
+.setup-progress-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ds-line);
+}
+.setup-progress-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ds-accent);
+}
+/* Nothing to measure: a segment runs along the bar. */
+.setup-progress.indeterminate .setup-progress-bar > span {
+  position: absolute;
+  width: 30%;
+  animation: setup-indeterminate 1.4s linear infinite;
+}
+@keyframes setup-indeterminate {
+  from {
+    left: -30%;
+  }
+  to {
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-progress.indeterminate .setup-progress-bar > span {
+    left: 0;
+    width: 100%;
+    opacity: 0.4;
+    animation: none;
+  }
+}
 /* ---- 确认引擎配置 / 导入引擎包 (modal dialogs): label and control per row. */
 .setup-plan {
   --setup-label: calc(var(--ds-size) * 8);

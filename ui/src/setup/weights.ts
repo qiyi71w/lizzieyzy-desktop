@@ -5,7 +5,7 @@ import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus, weightOnlyTarget } from "./dialog";
+import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, weightOnlyTarget } from "./dialog";
 import { action, actions, node, notice, resourceText, section, size } from "./setupText";
 
 /** The catalog's purpose tiers, after the model family in a row's name, so two models of one
@@ -21,9 +21,12 @@ registerProduct({
   ThTh: { setupTierStrongest: "เน้นความแข็งแกร่ง", setupTierBalanced: "สมดุลความเร็ว", setupTierLightweight: "เบาและเร็ว", setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง" },
 });
 
-/** A catalog model as the list, its details and the download question name it: its family and,
- *  for a tiered model, its tier. */
-function modelName(model: Model): string {
+/** The catalog ids the core's 快速曲线轻量模型 and HumanSL downloads run under (their task's item). */
+const QUICK_MODEL = "b10-lightweight", HUMAN_SL_MODEL = "humansl-b18c384nbt-v0";
+
+/** A catalog model as the list, its details, the download question and the window's footer name
+ *  it: its family and, for a tiered model, its tier. */
+export function modelName(model: Model): string {
   const tiers: Record<string, string> = { strongest: product("setupTierStrongest"), balanced: product("setupTierBalanced"), lightweight: product("setupTierLightweight") };
   return tiers[model.tier] ? `${model.displayFamily} · ${tiers[model.tier]}` : model.displayFamily;
 }
@@ -75,7 +78,9 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
     const elo = node("td", w.elo.replace(/\s*-\s*\([^)]*\)\s*$/, "") || "—"); elo.dataset.key = `setup.weight.elo.${w.id}`; elo.title = w.elo;
     const status = w.inUse ? tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready") : w.path ? tagged(node("span", t("AutoSetup.downloaded")), "neutral") : node("span", t("AutoSetup.notDownloaded"));
     status.dataset.key = `setup.weight.status.${w.id}`;
-    const statusCell = node("td"); statusCell.append(status);
+    // While it downloads the state reads 下载中 N%; a download started elsewhere stops here.
+    const statusCell = node("td"); statusCell.append(w.item ? taskProgress(status, w.id) : status);
+    if (w.item) taskPlace(statusCell, "download", w.id);
     tr.append(model, badge, elo, node("td", w.date.slice(0, 10)), statusCell); tbody.append(tr);
   }
   table.append(tbody); wrap.append(table);
@@ -83,11 +88,11 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
 }
 export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
-  let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last: ResourcesView | null = null;
+  let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last = "", lastOfficial: unknown = null;
   let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
   const render = () => {
     const r = resourceView(); if (!r) return;
-    last = r;
+    last = resourceShape(r); lastOfficial = officialWeightRows();
     const scrollTop = element.querySelector<HTMLElement>(".setup-weight-table-wrap")?.scrollTop ?? 0;
     element.replaceChildren();
     element.append(node("h2", t("AutoSetup.weightsTitle")), node("p", t("AutoSetup.weightsSubtitle"), "setup-hint"));
@@ -112,10 +117,11 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       const incompatible = model.architecture === "transformer" && !supportsTransformer;
       // The profile to update is chosen in the confirmation; the core judges that profile's
       // engine and says why when it cannot take this weight.
-      const use = action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
+      const use = starts(action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
         if (weight && target) await planSetup(target, "Weight", weight);
-        else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } });
-      }, !inUse && (!weight || !!target));
+        else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } }, `setup.weight.recommend.${model.id}.action`);
+      }, !inUse && (!weight || !!target)));
+      taskPlace(use, "download", model.id);
       if (weight && incompatible && !inUse) use.title = t("AutoSetup.transformerRequires117");
       card.append(button, use); card.classList.toggle("selected", pickedCard === model.id); recommendations.append(card);
     }
@@ -126,7 +132,9 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       button.classList.add("setup-segment"); button.classList.toggle("selected", id === tab); button.setAttribute("aria-pressed", String(id === tab)); tabs.append(button);
     }
     // 刷新 as its icon; its name and tooltip are the refresh's full name. One list load at a time.
-    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }), tab !== "official" || r.remoteStatus !== "refreshing");
+    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }, "setup.weight.reload"), tab !== "official" || r.remoteStatus !== "refreshing");
+    // The official list loads beside a task; the custom tab's 刷新 is a check of this computer.
+    if (tab === "custom") starts(reload);
     reload.className = "setup-icon-button"; reload.append(icon("refresh"));
     reload.title = t("AutoSetup.refreshOfficialWeights"); reload.setAttribute("aria-label", t("AutoSetup.refreshOfficialWeights")); tabs.append(reload); catalog.append(tabs);
     const rows: WeightRow[] = [], official = officialWeightRows();
@@ -170,12 +178,14 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     details.append(info);
     // Shown for the engine in use; the confirmation may update another profile, which the core judges.
     if (chosen?.transformer && !supportsTransformer) info.append(node("p", t("AutoSetup.transformerRequires117"), "setup-warning"));
-    const download = action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
+    const download = starts(action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
       if (!chosen?.item) return;
-      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item });
-    }, !!chosen?.item && !chosen.path);
-    const use = action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse);
-    const importWeight = action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }));
+      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item }, "setup.weight.download");
+    }, !!chosen?.item && !chosen.path));
+    // The details follow the selected row: they stop only that row's download.
+    if (chosen) taskPlace(download, "download", chosen.id);
+    const use = starts(action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse));
+    const importWeight = starts(action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }, "setup.weight.import")));
     importWeight.title = t("AutoSetup.importWeightFilter");
     // The selected weight's next step: download it, or use it once it is here.
     (!download.disabled ? download : !use.disabled ? use : null)?.classList.add("primary");
@@ -195,7 +205,10 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
   // Opening the page loads katagotraining's list (Rust starts nothing while a load runs).
   void resourceCommand({ type: "RefreshRemoteWeights" });
   let lastModels = "";
-  return { element, update(view) { const models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]); if (resourceView() !== last || models !== lastModels) { lastModels = models; render(); } } };
+  return { element, update(view) {
+    const r = resourceView(), models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]);
+    if (r && (resourceShape(r) !== last || officialWeightRows() !== lastOfficial) || models !== lastModels) { lastModels = models; render(); }
+  } };
 }
 
 /** HumanSL 人类权重 (KataGoAutoSetupDialog.createHumanSlModelBlock / renderHumanSlModel,
@@ -208,10 +221,11 @@ function humanSlModelCard(): HTMLElement {
   card.querySelector("p")!.title = installed && model.path ? model.path : t("AutoSetup.humanSlModelMissing");
   const tag = tagged(node("span", installed ? t("AutoSetup.humanSlModelDownloaded") : t("AutoSetup.notDownloaded")), installed ? "ready" : "missing");
   tag.dataset.key = "setup.humansl.status";
-  const importButton = action("setup.humansl.import", t("AutoSetup.importHumanSlModel"), () => resourceCommand({ type: "ImportHumanSlModel", path: null }), !setupBusy());
+  const importButton = starts(action("setup.humansl.import", t("AutoSetup.importHumanSlModel"), () => resourceCommand({ type: "ImportHumanSlModel", path: null }, "setup.humansl.import")));
   importButton.title = t("AutoSetup.importHumanSlModel");
   if (installed) actions(card, tag, importButton);
-  else actions(card, tag, action("setup.humansl.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "HumanSlModel" } }), !setupBusy()), importButton);
+  // A download started by AI 陪练 or 棋力评估 stops here too.
+  else actions(card, tag, taskPlace(starts(action("setup.humansl.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "HumanSlModel" } }, "setup.humansl.download"))), "download", HUMAN_SL_MODEL), importButton);
   return card;
 }
 
@@ -227,7 +241,7 @@ function quickModelCard(): HTMLElement {
     : [t("AutoSetup.quickAnalysisModelInstalled"), "neutral"] as const;
   const tag = tagged(node("span", text), tone); tag.dataset.key = "setup.quick.status";
   if (quick.status === "Missing") {
-    actions(card, tag, action("setup.quick.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "QuickModel" } })));
+    actions(card, tag, taskPlace(starts(action("setup.quick.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "QuickModel" } }, "setup.quick.download"))), "download", QUICK_MODEL));
     return card;
   }
   const use = node("label", "", "setup-quick-use"), box = node("input");

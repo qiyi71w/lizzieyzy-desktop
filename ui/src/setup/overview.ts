@@ -1,23 +1,23 @@
 // Java KataGoAutoSetupDialog.createOverviewSection, with the approved separate-delivery inventory:
 // the current setup, this computer and the recommended package, whose row is on the packages page.
 import { invoke } from "@tauri-apps/api/core";
-import type { ResourcesView } from "../contract/generated";
 import { message } from "../dialogs";
 import { diagnosisText } from "../engine/diagnosis";
 import { errorText } from "../errorText";
 import { product, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentPackage, openEngineSettings, planSetup, resourceCommand, resourceView, setupHealthy, setupStatus, setupVerified } from "./dialog";
+import { currentPackage, openEngineSettings, planSetup, resourceCommand, resourceShape, resourceView, setupHealthy, setupStatus, setupVerified, starts, taskPlace } from "./dialog";
 import { dependencyRows, packageLine, packageTitle, reasonText, recheckButton, validationText } from "./packages";
 import { action, actions, node, notice, row, section, size } from "./setupText";
 
 export function overviewCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-overview");
-  let last: ResourcesView | null = null, lastEngine = "", detailsOpen = false;
+  let last = "", detailsOpen = false;
   return { element, update(view) {
     const r = resourceView(), foreground = view.engine.foreground;
     const engineState = `${foreground?.index}:${foreground?.ready}:${foreground?.version}`;
-    if (!r || r === last && engineState === lastEngine) return; last = r; lastEngine = engineState;
+    const shape = r ? `${engineState}\n${resourceShape(r)}` : "";
+    if (!r || shape === last) return; last = shape;
     element.replaceChildren(notice());
     const summary = section(t("AutoSetup.overviewTitle"), t("AutoSetup.overviewSubtitle"), recheckButton("setup.refresh")), s = r.currentSetup;
     const model = row(summary, t("AutoSetup.localWeightModel"), s.modelName ?? t("AutoSetup.notFound"));
@@ -45,21 +45,24 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
       catch { setupStatus(product("setupCopyFailed")); }
     }));
     summary.append(details);
-    const chooseLocal = action("setup.chooseLocal", t("AutoSetup.chooseExistingKataGo"), () => resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } }));
+    // 选择已有 KataGo is also where 初始化设置's choice of a local KataGo stops.
+    const chooseLocal = taskPlace(starts(action("setup.chooseLocal", t("AutoSetup.chooseExistingKataGo"), () => resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } }, "setup.chooseLocal"))), "choose", "local");
     actions(summary,
       chooseLocal,
-      action("setup.repairAnalysis", t("AutoSetup.repairAnalysisConfig"), () => resourceCommand({ type: "RepairAnalysisConfig" }), !!r.inventory.gtpConfig),
+      starts(action("setup.repairAnalysis", t("AutoSetup.repairAnalysisConfig"), () => resourceCommand({ type: "RepairAnalysisConfig" }, "setup.repairAnalysis"), !!r.inventory.gtpConfig)),
       action("setup.openFolder", t("AutoSetup.openAppFolder"), () => resourceCommand({ type: "OpenResourceFolder" })),
       action("setup.fullDownloads", t("AutoSetup.viewFullDownloads"), async () => { try { await invoke("open_katago_releases"); } catch (error) { await message(t("AutoSetup.title"), errorText(error), "error"); } }));
     if (r.chosenEngine) {
       const chosen = section(t("AutoSetup.sourceManualSelection"));
       row(chosen, t("AutoSetup.localEngine"), r.chosenEngine.executable); row(chosen, t("AutoSetup.localWeight"), r.chosenWeight ?? t("AutoSetup.notFound"));
-      const useLocal = action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, "Engine", r.chosenWeight ?? undefined), setupVerified(r.chosenEngine));
+      const useLocal = starts(action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, "Engine", r.chosenWeight ?? undefined), setupVerified(r.chosenEngine)));
       if (!healthy && !useLocal.disabled) next = useLocal;
       actions(chosen, useLocal); summary.append(chosen);
     }
     element.append(summary);
-    const machine = section(product("setupComputer"), product("setupSeparate")), m = r.machine;
+    // The detection run when the window opens (or started elsewhere) stops at this section's title.
+    const machinePlace = taskPlace(node("span", "", "setup-task-place"), "inspect", "machine");
+    const machine = section(product("setupComputer"), product("setupSeparate"), machinePlace), m = r.machine;
     row(machine, product("setupOsArch"), m ? `${m.os} / ${m.arch}${m.rosetta ? " (Rosetta)" : ""}` : product("setupUnknown"));
     row(machine, product("setupCpu"), m ? `${m.cpuName ?? product("setupUnknown")}${m.logicalCpus ? ` · ${m.logicalCpus}` : ""}` : product("setupUnknown"));
     row(machine, product("setupMemory"), size(m?.totalMemoryBytes));
@@ -71,7 +74,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
     const recommendation = section(product("setupRecommended"));
     if (recommended && asset) {
       const installed = currentPackage(r, asset.id), inUse = !!installed && s.executable === installed.executable;
-      const view = action("setup.recommended.view", product("pkgViewInPage"), () => openEngineSettings("packages", { packageId: asset.id }));
+      const view = starts(action("setup.recommended.view", product("pkgViewInPage"), () => openEngineSettings("packages", { packageId: asset.id })));
       const controls: HTMLElement[] = installed ? [tagged(node("span", product(inUse ? "pkgInUse" : "setupInstalled")), "ready"), view] : [view];
       const item = node("article", "", "setup-package");
       item.append(packageLine(packageTitle(asset, r.packages), recommended.reasons.map(reasonText).join(" · "), ...controls));
@@ -80,7 +83,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
       if (!healthy && !next && !inUse) next = view;
     } else {
       recommendation.append(node("p", r.recommendation?.packages.length ? product("setupNoEligible") : product("setupUnknown")));
-      if (r.recommendation?.packages.length) actions(recommendation, action("setup.recommended.view", product("pkgViewInPage"), () => openEngineSettings("packages")));
+      if (r.recommendation?.packages.length) actions(recommendation, starts(action("setup.recommended.view", product("pkgViewInPage"), () => openEngineSettings("packages"))));
     }
     element.append(recommendation);
     // No recommendation to follow: pointing at an existing KataGo is the way forward.

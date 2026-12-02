@@ -161,6 +161,7 @@ fn download_url(url: &str) -> String {
         // Preserve filenames for local fault/slow-download fixtures; never changes pinned digests.
         if (url.starts_with("https://github.com/") && url.contains("/releases/download/"))
             || url.starts_with(r::OFFICIAL_MODEL_PREFIX)
+            || url.starts_with("https://media.katagotraining.org/uploaded/networks/models_extra/")
         {
             if let Some(name) = url.rsplit('/').next() {
                 return format!("{}/{name}", base.trim_end_matches('/'));
