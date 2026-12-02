@@ -65,8 +65,18 @@ impl Run {
         self.dir.path().join("recorded").join(file)
     }
     fn run(&self) -> Ran {
+        self.run_with_output(true)
+    }
+    /// A run with `GITHUB_OUTPUT` set to `output` in the run's directory, or unset as in a local run.
+    fn run_with_output(&self, output: bool) -> Ran {
         let path = |name: &str| self.dir.path().join(name);
-        let out = Command::new(env!("CARGO_BIN_EXE_recommended-weight"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_recommended-weight"));
+        if output {
+            command.env("GITHUB_OUTPUT", path("output"));
+        } else {
+            command.env_remove("GITHUB_OUTPUT");
+        }
+        let out = command
             .arg("--catalog")
             .arg(path("catalog.json"))
             .arg("--work-dir")
@@ -75,7 +85,6 @@ impl Run {
             .arg(path("body.md"))
             .arg("--recorded")
             .arg(path("recorded"))
-            .env("GITHUB_OUTPUT", path("output"))
             .env("GITHUB_STEP_SUMMARY", path("summary"))
             .output()
             .unwrap();
@@ -223,6 +232,24 @@ fn a_new_network_updates_only_the_recommended_weight_and_writes_the_pull_request
         format!("changed=true\nmodel={NEW}\ntitle=chore(catalog): 推荐权重更新为 {NEW}\n")
     );
     assert!(result.summary.contains("已生成"), "{}", result.summary);
+}
+
+#[test]
+fn an_update_whose_outputs_cannot_be_written_fails_without_writing_anything() {
+    let (run, _) = run_with(catalog(), NEW, NEW);
+    // A directory where the output file goes: the workflow would never see `changed=true`.
+    fs::create_dir(run.dir.path().join("output")).unwrap();
+    run.run().assert_refused(catalog(), "写入 GITHUB_OUTPUT 失败");
+}
+
+#[test]
+fn a_local_run_without_github_output_writes_the_update() {
+    let (run, _) = run_with(catalog(), NEW, NEW);
+    let result = run.run_with_output(false);
+    assert!(result.success, "{}", result.stderr);
+    assert_ne!(result.catalog, catalog());
+    assert!(result.body.is_some());
+    assert_eq!(result.output, "");
 }
 
 #[test]
