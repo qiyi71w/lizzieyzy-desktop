@@ -25,7 +25,7 @@ import type {
 } from "../contract/generated";
 import { format, language, t } from "../i18n";
 import { appearance, frameMetrics, onAppearanceChange } from "../appearance/state";
-import { softStoneShadow, stonePicture } from "../appearance/stones";
+import { drawLitStone, softStoneShadow, stonePicture } from "../appearance/stones";
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
 import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
 import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
@@ -898,15 +898,16 @@ function ghostShadow(g: CanvasRenderingContext2D, cx: number, cy: number, r: num
 
 /** BoardRenderer.drawStone with the theme stone images, or drawStoneSimple with use-pure-stone:
  *  a black or white disc, the white one outlined max(r / 16, 1) (BoardRenderer.java:3901-3916).
- *  At point (x, y), 立体棋子 shows the picture it picks there among the stone's own and its others;
- *  `shadow` false leaves the shadow to a pass before all stones. */
+ *  At point (x, y), 立体棋子 shows the picture it picks there among the stone's own and its others,
+ *  lit with that point's look; `shadow` false leaves the shadow to a pass before all stones. */
 function drawStone(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, black: boolean, x: number, y: number, shadow = true) {
   if (shadow) stoneShadow(g, cx, cy, r);
   const own = black ? look.black : look.white;
   const others = black ? look.blackVariants : look.whiteVariants;
   const pick = look.enhanced && others.length > 0 ? stonePicture(others.length + 1, x, y) : 0;
   const img = pick === 0 ? own : others[pick - 1];
-  if (look.pureStone) {
+  if (look.enhanced && (look.pureStone || img?.naturalWidth)) drawLitStone(g, look.pureStone ? null : img!, black, cx, cy, r, x, y);
+  else if (look.pureStone) {
     g.fillStyle = black ? "#000" : "#fff";
     fillCircle(g, cx, cy, r);
     if (!black) {
