@@ -77,6 +77,45 @@ fn the_rest_of_the_line_keeps_its_spacing_quotes_and_surrounding_whitespace() {
     );
 }
 
+/// 引擎列表's 程序 / 权重 / 配置 lists replace one value after another in the same draft line, the
+/// same value again included: each step changes only its own value, every other byte stays.
+#[test]
+fn replacements_one_after_another_change_only_their_own_values() {
+    let steps = [
+        (CommandFile::Program, "/opt/Kata Go 2/katago"),
+        (CommandFile::Model, "/w/new b28.bin.gz"),
+        (CommandFile::Config, "/cfg/gtp.cfg"),
+        (CommandFile::Model, "/w/it's b40.bin.gz"),
+        (CommandFile::Program, r"C:\Program Files\KataGo\katago.exe"),
+        (CommandFile::Config, r"D:\KataGo configs\gtp.cfg"),
+        (CommandFile::Model, r"D:\My Weights\b18 c384.bin.gz"),
+    ];
+    let files = [CommandFile::Program, CommandFile::Model, CommandFile::Config];
+    let mut line = SPACED.to_string();
+    for (file, path) in steps {
+        let before = files.map(|f| named_file(&line, f));
+        line = replaced(&line, file, path);
+        for (f, was) in files.into_iter().zip(before) {
+            let now = named_file(&line, f);
+            if f == file {
+                assert_eq!(now.unwrap().path, path, "{line}");
+            } else {
+                assert_eq!(now, was, "{line}");
+            }
+        }
+    }
+    // Back to the first values, the line is the one it started from, byte for byte.
+    assert_eq!(line, SPACED);
+    let line = replaced(&replaced(SPACED, CommandFile::Model, "/w/a.bin.gz"), CommandFile::Model, "/w/b c.bin.gz");
+    assert_eq!(line, SPACED.replace(r#""D:\My Weights\b18 c384.bin.gz""#, r#""/w/b c.bin.gz""#));
+    // The `=` form keeps its spelling through several replacements.
+    let mut line = "katago gtp --weights=/w/a.bin.gz --config=c.cfg".to_string();
+    for path in ["/w/b b.bin.gz", "/w/c.bin.gz", "/w/it's.bin.gz"] {
+        line = replaced(&line, CommandFile::Model, path);
+    }
+    assert_eq!(line, r#"katago gtp --weights="/w/it's.bin.gz" --config=c.cfg"#);
+}
+
 #[test]
 fn quotes_follow_join_command_and_a_path_with_both_kinds_is_refused() {
     let command = "katago gtp -model a.bin.gz -config c.cfg";

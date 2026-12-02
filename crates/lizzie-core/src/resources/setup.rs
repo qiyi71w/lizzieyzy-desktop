@@ -181,6 +181,38 @@ pub struct SetupPlan {
 pub fn default_profile_name(model_display_name: &str) -> String {
     format!("KataGo ({model_display_name})")
 }
+/// The command a setup generates for `choice` and the ownership marker that names it.
+fn generated(choice: &SetupChoice, resources_dir: &Path) -> Result<(String, ManagedProfile), SetupRefusal> {
+    let command = build_gtp_command(
+        &choice.executable,
+        &choice.weight,
+        &choice.config,
+        choice.experimental_backend,
+        resources_dir,
+    )
+    .map_err(|_| SetupRefusal::Invalid)?;
+    let marker = ManagedProfile {
+        command: command.clone(),
+        asset_id: choice.asset_id.clone(),
+        weight_path: choice.weight.to_string_lossy().into_owned(),
+        config_path: choice.config.to_string_lossy().into_owned(),
+    };
+    Ok((command, marker))
+}
+/// The profile a setup adds for `choice`, as 确认引擎配置 commits it (its generated command, the
+/// marker that makes it managed, the initial thread policy, the default name), without an identity:
+/// the engine list's 从已下载资源新建 holds it as an unsaved entry, whose save gives it one. Nothing
+/// is checked or committed here.
+pub fn new_profile(choice: &SetupChoice, resources_dir: &Path) -> Result<EngineProfile, SetupRefusal> {
+    let (command, marker) = generated(choice, resources_dir)?;
+    Ok(EngineProfile {
+        name: default_profile_name(&choice.model_display_name),
+        command,
+        managed: Some(marker),
+        thread_policy: Some(ThreadPolicy::initial_setup()),
+        ..Default::default()
+    })
+}
 /// Returns one complete profile for the workbench's single writer to commit after confirmation.
 /// An update keeps the profile's name and every other field; only its command (and a managed
 /// profile's marker) changes, as [`SetupScope`] says. A value that cannot be replaced refuses the
@@ -200,30 +232,16 @@ pub fn plan_setup(profiles: &[EngineProfile], choice: &SetupChoice, resources_di
             });
         }
     }
-    let generated = || {
-        let command = build_gtp_command(
-            &choice.executable,
-            &choice.weight,
-            &choice.config,
-            choice.experimental_backend,
-            resources_dir,
-        )
-        .map_err(|_| SetupRefusal::Invalid)?;
-        let marker = ManagedProfile {
-            command: command.clone(),
-            asset_id: choice.asset_id.clone(),
-            weight_path: choice.weight.to_string_lossy().into_owned(),
-            config_path: choice.config.to_string_lossy().into_owned(),
-        };
-        Ok((command, Some(marker)))
-    };
     let (mut profile, previous_command) = if let Some(id) = &choice.update_profile_id {
         let current = profiles.iter().find(|p| &p.id == id).ok_or(SetupRefusal::NotATarget)?;
         let kind = setup_target(current).ok_or(SetupRefusal::NotATarget)?;
         let mut profile = current.clone();
         let weight = choice.weight.to_string_lossy();
         match (choice.scope, kind) {
-            (SetupScope::Engine, SetupTargetKind::Managed) => (profile.command, profile.managed) = generated()?,
+            (SetupScope::Engine, SetupTargetKind::Managed) => {
+                let (command, marker) = generated(choice, resources_dir)?;
+                (profile.command, profile.managed) = (command, Some(marker));
+            }
             (SetupScope::Engine, SetupTargetKind::LocalKataGo) => {
                 profile.command = replaced(
                     &current.command,
@@ -247,14 +265,9 @@ pub fn plan_setup(profiles: &[EngineProfile], choice: &SetupChoice, resources_di
         }
         (profile, Some(current.command.clone()))
     } else {
-        let (command, managed) = generated()?;
         let profile = EngineProfile {
             id: new_profile_id(profiles),
-            name: default_profile_name(&choice.model_display_name),
-            command,
-            managed,
-            thread_policy: Some(ThreadPolicy::initial_setup()),
-            ..Default::default()
+            ..new_profile(choice, resources_dir)?
         };
         (profile, None)
     };

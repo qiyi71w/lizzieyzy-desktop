@@ -554,6 +554,45 @@ fn an_added_profile_takes_the_given_name_or_the_default_and_other_engines_are_no
     wb.apply_resource_setup(named, false, false, Some(" My KataGo ")).unwrap();
     assert_eq!(wb.config().engine.engines[2].name, "My KataGo");
 }
+/// 引擎列表's 从已下载资源新建 makes, from an installed package, a downloaded weight and the shared
+/// config, the entry 确认引擎配置 adds for the same files (the shell reads both choices with
+/// `prepare_resource_setup`): the same command byte for byte, the experimental backends'
+/// `-override-config` included, the same ownership marker, thread policy and default name. Only the
+/// identity, given when the entry is saved, stays apart; nothing is saved meanwhile.
+#[test]
+fn a_new_entry_from_downloaded_files_is_the_profile_the_setup_confirmation_adds() {
+    let (d, mut wb) = fixture();
+    let dir = d.path().join("Kata Go");
+    std::fs::create_dir(&dir).unwrap();
+    let files = choice_for(&dir, "b18 c384.bin.gz", None, r::SetupScope::Engine);
+    let weight = files.weight.display().to_string();
+    for backend in [None, Some(r::ExperimentalBackend::DirectMl), Some(r::ExperimentalBackend::OpenVinoNpu)] {
+        let engine = lizzie_core::api::ResourceEngineChoice {
+            asset_id: "linux-cpu".into(),
+            executable: files.executable.display().to_string(),
+            config: files.config.display().to_string(),
+            backend,
+            update_profile_id: None,
+        };
+        let before = wb.config().engine.engines.clone();
+        let draft = r::new_profile(
+            &prepare_resource_setup(engine.clone(), weight.clone(), None, r::SetupScope::Engine).unwrap(),
+            wb.resource_store().root(),
+        )
+        .unwrap();
+        assert_eq!(wb.config().engine.engines, before, "a new entry is not saved");
+        let id = plan(wb.plan_resource_setup(
+            prepare_resource_setup(engine, weight.clone(), Some("1.18.2".into()), r::SetupScope::Engine).unwrap(),
+        ));
+        wb.apply_resource_setup(id, false, false, None).unwrap();
+        let added = wb.config().engine.engines.last().unwrap().clone();
+        assert!(draft.id.is_empty() && !added.id.is_empty());
+        assert_eq!(EngineProfile { id: added.id.clone(), ..draft.clone() }, added, "{backend:?}");
+        assert_eq!(draft.name, "KataGo (b18 c384.bin.gz)");
+        assert!(r::is_managed(&draft));
+        assert_eq!(draft.command.contains(" -override-config "), backend.is_some(), "{}", draft.command);
+    }
+}
 /// Two managed profiles (the second's weights changed outside the setup, so its command no longer
 /// equals the marker's), a KataGo written by hand, and engines a setup never updates.
 fn targets(d: &Path, wb: &mut Workbench) -> (String, String) {

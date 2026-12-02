@@ -24,7 +24,7 @@ registerProduct({
 /** The catalog ids the core's 快速曲线轻量模型 and HumanSL downloads run under (their task's item). */
 const QUICK_MODEL = "b10-lightweight", HUMAN_SL_MODEL = "humansl-b18c384nbt-v0";
 
-/** A catalog model as the list, its details, the download question and the window's footer name
+/** A catalog model as the list, its details, the download question, the window's footer and 引擎列表's 权重 list name
  *  it: its family and, for a tiered model, its tier. */
 export function modelName(model: Model): string {
   const tiers: Record<string, string> = { strongest: product("setupTierStrongest"), balanced: product("setupTierBalanced"), lightweight: product("setupTierLightweight") };
