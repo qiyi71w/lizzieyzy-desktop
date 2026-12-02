@@ -509,32 +509,41 @@ importing the matching LizzieYzy Next settings.
   runs; the window's navigation stays held meanwhile) adds, duplicates, edits, orders and removes
   engine profiles with Java's fields (name, command with Java quoting, initial commands, board
   size, komi, default engine, preload, SSH connection). Under the page title is 程序启动时自动加载
-  (默认引擎, 上次的引擎, 不加载, 手动); below it the engines are listed on the left under 新增, 复制
+  (默认引擎, 上次的引擎, 不加载, 手动); below it the engines are listed on the left under 新增 ▾, 复制
   and 删除, and the selected engine's fields are on the right, each side scrolling on its own (a
-  window 600 px wide or narrower stacks them, the list about four entries high). Each entry shows
-  its name (cut short with the whole name in the tooltip) with the tags 默认, 预加载 and 远程, and a
+  window 600 px wide or narrower stacks them, the list about four entries high). 新增 ▾ opens a
+  menu: 从已下载资源新建 (the default item) adds a KataGo entry built from an installed engine
+  package, a downloaded weight and the shared GTP config, with the command 确认引擎配置 writes for
+  them and the name `KataGo (<model>)`; 空白引擎 adds an empty entry. The new entry goes right below
+  the selected one and is not saved until 保存修改. 从已下载资源新建 is unavailable while a package,
+  a weight or the config is missing; its tooltip names what is missing and the page to get it.
+  Each entry shows its name (cut short with the whole name in the tooltip) with the tags 默认,
+  预加载 and 远程, and a
   summary: for a KataGo engine on this computer the engine package that holds its program (or the
   program's folder and name) and its weights' short name (network and training steps), for other
   engines the command line. To reorder, drag an entry by its grip (a line shows where it lands) or
   press `Alt+↑` / `Alt+↓` (`Option` on macOS) on the selected entry; `↑` / `↓`, `Home` / `End`
   choose an entry. The selected engine's fields come under its name and tags in the groups
-  程序与命令行 (名称, 命令行 with 自动生成… and 棋力设置…, the weights and config rows, 初始命令, the
+  程序与命令行 (名称, the 程序, 权重 and 配置 rows, 命令行 with 自动生成… and 棋力设置…, 初始命令, the
   thread setting), 棋盘 (棋盘大小 on one line, 贴目), 加载 (预加载, 默认引擎) and 远程. 复制 puts an
   identical entry right below the selected one, named "<name> 副本" (in the interface language)
   with the name ready to edit; it does not take the default mark. For a KataGo engine that runs
-  on this computer, two rows under the
-  command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
-  config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
-  whose file chooser opens in the current file's folder when the command names it by an absolute
-  path whose folder exists (otherwise in the chooser's default starting folder), and replaces only
-  that option's value in the command (quoted when the path needs it; spelling, form and every
-  other part of the command stay as written: in the `-option=value` form only what follows the `=`
-  changes, unless that `=` is inside quotes, when the whole token is written again). A row is
-  absent when the command does not name its file exactly once (an option followed directly by
-  another option names none and still counts), and both are absent for remote, 远程算力 and
-  non-KataGo engines. A path holding
-  both `'` and `"` cannot be written in a command and is refused; the change is part of the
-  draft below. The catalog operations, moves and the start-up choice are saved at once (a move,
+  on this computer and whose command names its weights (`-model`, also written `--model`,
+  `-weights`, `--weights`) exactly once, read with Java's quoting, three lists above the command
+  show its program, weights and config (`-config`, `--config`; this row only when the command
+  names one exactly once, and an option followed directly by another option names none and still
+  counts); none show for remote, 远程算力 and non-KataGo engines. 程序 lists the installed engine
+  packages, 权重 the downloaded weights (a catalog weight with what it is), 配置 the shared GTP
+  config; a file the command names that is none of these gets a group of its own (外部 KataGo,
+  其他位置). Choosing an item replaces only that value in the command (quoted when the path needs
+  it; spelling, form and every other part of the command stay as written: in the `-option=value`
+  form only what follows the `=` changes, unless that `=` is inside quotes, when the whole token
+  is written again), and editing the command reads the rows again. The last item, 其他文件…, opens
+  a file chooser: for the weights and config in the current file's folder when the command names
+  it by an absolute path whose folder exists (otherwise in the chooser's default starting folder),
+  for the program the usual program chooser. A path holding both `'` and `"` cannot be written in
+  a command and is refused; the change is part of the draft below. The other catalog operations,
+  moves and the start-up choice are saved at once (a move,
   like any catalog operation, first asks about an unsaved draft; the default mark stays with its
   engine); the selected engine's fields are a
   draft: the window's footer says it has unsaved changes and offers 放弃修改 and 保存修改. Choosing
@@ -2657,8 +2666,18 @@ importing the matching LizzieYzy Next settings.
   需要 row. A row's state is
   正在使用, 已安装 or 正在下载, and its one action follows from it: 下载 when it is not installed,
   使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
-  OpenVINO row chooses between running on the Intel GPU or NPU. The window's foot shows the running
-  download and its progress, with 停止下载. The model choices (balanced, strongest (default),
+  OpenVINO row chooses between running on the Intel GPU or NPU. A task (download, check, import,
+  repair, cleanup) stops where it started: the button that started it becomes 停止下载, 停止检查,
+  停止导入, 停止修复 or 停止清理 while it runs (unavailable, with 正在停止… in its tooltip, while it
+  stops) and turns back when it ends. A task started outside this window (the first-use guide,
+  AI 陪练, the detection when the window opens) stops at the resource it works on: the weight's
+  card, table row or 快速曲线 / HumanSL block, the package's row, the heading of 这台电脑 on 总览,
+  or 选择已有 KataGo. Meanwhile the other buttons that would start a task or change a resource are
+  unavailable (their tooltip says why), read-only ones still work, and the window's navigation is
+  held. The window's footer shows the task's name, its object, done / total and percentage over a
+  thin bar, without a stop button; on another page it is a button back to the task's page, the
+  one way past the held navigation. The performance page's benchmark stops with its own 停止优化.
+  The model choices (balanced, strongest (default),
   lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
   click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
   recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
