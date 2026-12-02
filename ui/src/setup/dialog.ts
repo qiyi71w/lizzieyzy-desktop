@@ -30,14 +30,22 @@ const seenOutcomes = new Set<string>();
 
 /** A task's 停止 names what it stops: 停止下载, 停止检查, 停止导入, 停止修复 or 停止清理. */
 type StopWord = "download" | "check" | "import" | "repair" | "clean";
-/** What started a task in this window: the control pressed, the page it is on and its stop's
- *  word. A task started elsewhere has none; the resource it works on places it instead. */
-interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord }
+/** What started a task in this window: the control pressed, the page it is on, its stop's word
+ *  and, for a check, the package it checks. A task started elsewhere has none; the resource it
+ *  works on places it instead. */
+interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord; resource?: string }
 const origins = new Map<number, TaskOrigin>();
 /** A command sent from a control, until its task is known: a task numbered after `after` that
  *  shows up meanwhile is that command's. */
 let starting: (TaskOrigin & { after: number }) | null = null;
 let lastTask = 0;
+/** The resource a task works on where its view does not name it (a check's item is "engine"),
+ *  as its sender registered it; dropped with the task's outcome. */
+const taskResources = new Map<number, string>();
+/** Registers the resource `task` works on (an engine package's asset id for a check): that
+ *  resource's place in the window shows the task's 停止. Task ids are not reused, so an entry of
+ *  a task that ended first is never matched. */
+export function taskResource(task: number, item: string): void { taskResources.set(task, item); refreshWindow?.(); }
 /** The page the open window shows (null while it is closed). */
 let shownPage: EngineSettingsPage | null = null;
 /** The 停止 this window showed, latest last (the acceptance probe's witness of short tasks). */
@@ -79,7 +87,7 @@ registerViewHandler((view) => {
   if (view.resources?.task) lastTask = Math.max(lastTask, view.resources.task.id);
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
-    origins.delete(outcome.task);
+    origins.delete(outcome.task); taskResources.delete(outcome.task);
     const id = `resource:${outcome.task}:${outcome.status}`;
     if (!seenOutcomes.has(id)) {
       seenOutcomes.add(id);
@@ -142,7 +150,7 @@ async function cancelTask(): Promise<void> {
  *  its 停止 there. */
 export async function resourceCommand(op: ResourceCommand, from?: string): Promise<ResourceResult | null> {
   if (!from || !shownPage) return send(op);
-  const origin: TaskOrigin = { key: from, page: shownPage, stop: stopWord(op) };
+  const origin: TaskOrigin = { key: from, page: shownPage, stop: stopWord(op), resource: op.type === "Verify" ? op.target.assetId : undefined };
   starting = { ...origin, after: lastTask };
   try {
     const result = await send(op);
@@ -447,8 +455,11 @@ function weightShort(name: string): string {
  *  task runs (the window says why), except as that task's 停止. */
 export function starts<T extends HTMLElement>(el: T): T { el.dataset.starts = ""; return el; }
 /** Marks `el` as the place of a task this window did not start, working on `kind`:`item` (the
- *  task view's kind and item): a button becomes its 停止, another element takes one at its end. */
-export function taskPlace<T extends HTMLElement>(el: T, kind: string, item: string): T { el.dataset.taskPlace = `${kind}:${item}`; return el; }
+ *  task view's kind and item, or the resource registered for it): a button becomes its 停止,
+ *  another element takes one at its end. A control can be the place of several. */
+export function taskPlace<T extends HTMLElement>(el: T, kind: string, item: string): T {
+  el.dataset.taskPlace = el.dataset.taskPlace ? `${el.dataset.taskPlace}\n${kind}:${item}` : `${kind}:${item}`; return el;
+}
 /** Marks a resource row's state that reads 下载中 N% while `item` downloads. */
 export function taskProgress<T extends HTMLElement>(el: T, item: string): T { el.dataset.taskProgress = item; return el; }
 
@@ -552,17 +563,25 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   // The running task's place on the page shown: the control that started it (or, for a task
   // started elsewhere, its resource's place) is its 停止; the other controls that start tasks wait.
   // Pages draw themselves again at any time, so this follows each change of the page.
-  /** The controls turned into 停止 and what they showed, null for a 停止 added to a place. */
-  const stops = new Map<HTMLButtonElement, { nodes: Node[]; title: string; disabled: boolean; onclick: HTMLButtonElement["onclick"]; primary: boolean } | null>();
+  /** The controls turned into 停止 and what they showed (their accessible name and description
+   *  among it), null for a 停止 added to a place. */
+  const stops = new Map<HTMLButtonElement, { nodes: Node[]; title: string; name: string | null; description: string | null; disabled: boolean; onclick: HTMLButtonElement["onclick"]; primary: boolean } | null>();
   /** The controls held while a task runs, with their own tooltips; row states and their text. */
   const held = new Map<HTMLButtonElement | HTMLInputElement, string>(), rows = new Map<HTMLElement, string>();
+  /** Sets an attribute, or removes it for null. */
+  const attribute = (el: HTMLElement, name: string, value: string | null) => { if (value === null) el.removeAttribute(name); else el.setAttribute(name, value); };
   function placeTask() {
-    const task = resourceView()?.task ?? null, origin = task ? taskOrigin(task) : undefined, place = task ? `${task.kind}:${task.item}` : "";
-    // The control that started it, unless it now stands for another resource of the same kind
-    // (the weight details follow the selected row); else the resource's own place.
+    const task = resourceView()?.task ?? null, origin = task ? taskOrigin(task) : undefined;
+    const place = task ? `${task.kind}:${taskResources.get(task.id) ?? origin?.resource ?? task.item}` : "";
+    // The control that started it: one that starts tasks (a control of the same key that does
+    // not, such as the official tab's 刷新, never stands for it), unless it now stands for another
+    // resource of the same kind (the weight details follow the selected row); else the resource's
+    // own place.
     let at = origin ? content.querySelector<HTMLElement>(`[data-key="${CSS.escape(origin.key)}"]`) : null;
-    if (task && at?.dataset.taskPlace?.startsWith(`${task.kind}:`) && at.dataset.taskPlace !== place) at = null;
-    if (task && !at) at = content.querySelector<HTMLElement>(`[data-task-place="${CSS.escape(place)}"]`);
+    if (at && !("starts" in at.dataset)) at = null;
+    const places = at?.dataset.taskPlace?.split("\n") ?? [];
+    if (task && places.some((p) => p.startsWith(`${task.kind}:`)) && !places.includes(place)) at = null;
+    if (task && !at) at = [...content.querySelectorAll<HTMLElement>("[data-task-place]")].find((el) => el.dataset.taskPlace!.split("\n").includes(place)) ?? null;
     let stop: HTMLButtonElement | null = null;
     if (at instanceof HTMLButtonElement) stop = at;
     else if (at) {
@@ -573,20 +592,26 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
       if (el === stop && el.isConnected) continue;
       stops.delete(el);
       if (!own) el.remove();
-      else if (el.isConnected) { el.replaceChildren(...own.nodes); el.title = own.title; el.disabled = own.disabled; el.onclick = own.onclick; el.classList.toggle("primary", own.primary); }
+      else if (el.isConnected) {
+        el.replaceChildren(...own.nodes); el.title = own.title; el.disabled = own.disabled; el.onclick = own.onclick; el.classList.toggle("primary", own.primary);
+        attribute(el, "aria-label", own.name); attribute(el, "aria-description", own.description); delete el.dataset.taskStop;
+      }
     }
     if (stop && task) {
       const heldTitle = held.get(stop);
       if (heldTitle !== undefined) { held.delete(stop); stop.disabled = false; stop.title = heldTitle; }
-      if (!stops.has(stop)) stops.set(stop, { nodes: [...stop.childNodes], title: stop.title, disabled: stop.disabled, onclick: stop.onclick, primary: stop.classList.contains("primary") });
+      if (!stops.has(stop)) stops.set(stop, { nodes: [...stop.childNodes], title: stop.title, name: stop.getAttribute("aria-label"), description: stop.getAttribute("aria-description"), disabled: stop.disabled, onclick: stop.onclick, primary: stop.classList.contains("primary") });
       const label = stopLabel(origin?.stop ?? kindWord(task.kind));
       if (stop.textContent !== label) {
         stop.replaceChildren(label);
         placedStops.push({ task: task.id, key: stop.dataset.key ?? "", label, page: active }); placedStops.splice(0, placedStops.length - 50);
       }
-      stop.classList.remove("primary"); stop.onclick = () => { void cancelTask(); };
-      // Not stoppable while it stops already; the tooltip says so.
+      // Marked as a 停止 (an icon button takes its label's width, setup.css).
+      stop.classList.remove("primary"); stop.onclick = () => { void cancelTask(); }; stop.dataset.taskStop = "";
+      // Not stoppable while it stops already; the tooltip says so. A reader hears the 停止 shown
+      // and, while it is not available, why.
       stop.disabled = !task.cancellable; stop.title = task.cancellable ? "" : stoppingText(task.kind);
+      attribute(stop, "aria-label", label); attribute(stop, "aria-description", stop.title || null);
     }
     // A download's row reads 下载中 N% while the share is known.
     const downloading = task?.kind === "download" ? task : null;

@@ -57,7 +57,8 @@ registerProduct({
 const QUICK_MODEL = "b10-lightweight", HUMAN_SL_MODEL = "humansl-b18c384nbt-v0";
 
 /** The page head (GLOSSARY 运行中的引擎, 默认引擎): the running engine's weight, 使用中, and that
- *  engine; else the default engine's weight and 引擎未启动, also while another engine loads. */
+ *  engine; else the default engine's weight and 引擎未启动, also while another engine loads;
+ *  without any engine, 总览's words for that. */
 function currentWeight(s: EngineStatusView | null): HTMLElement[] {
   const line = node("div", "", "setup-current-weight"), lead = node("p", "", "setup-hint");
   line.dataset.key = "setup.weight.current"; lead.dataset.key = "setup.weight.engine";
@@ -70,8 +71,8 @@ function currentWeight(s: EngineStatusView | null): HTMLElement[] {
     line.append(node("span", product("wtDefaultWeight", s.name)), node("strong", weight));
     lead.textContent = product("ovStopped");
   } else {
-    line.append(node("span", t("AutoSetup.currentWeight")), node("strong", t("AutoSetup.notFound")));
-    lead.textContent = product("ovNone");
+    line.append(node("strong", product("ovNone")));
+    lead.textContent = product("ovNoneLead");
   }
   return [line, lead];
 }
@@ -145,6 +146,8 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
   let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last = "", lastOfficial: unknown = null;
   let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
+  /** The tab, and the row, a task of this page was started on: the way back to its 停止. */
+  const startedOn = new Map<number, { tab: "official" | "custom"; selected?: string }>();
   /** The weight whose model name was last asked for (as 总览 asks): the core reads weight headers
    *  off the UI thread on request, and another engine may have started since the window opened. */
   let headerAsked: string | null = null;
@@ -193,7 +196,11 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       button.classList.add("setup-segment"); button.classList.toggle("selected", id === tab); button.setAttribute("aria-pressed", String(id === tab)); tabs.append(button);
     }
     // 刷新 as its icon; its name and tooltip are the refresh's full name. One list load at a time.
-    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }, "setup.weight.reload"), tab !== "official" || r.remoteStatus !== "refreshing");
+    const reload = action("setup.weight.reload", "", async () => {
+      if (tab === "official") return resourceCommand({ type: "RefreshRemoteWeights" });
+      const started = await resourceCommand({ type: "Inspect", refresh: true }, "setup.weight.reload");
+      if (started?.type === "Started") startedOn.set(started.task, { tab: "custom" });
+    }, tab !== "official" || r.remoteStatus !== "refreshing");
     // The official list loads beside a task; the custom tab's 刷新 is a check of this computer.
     if (tab === "custom") starts(reload);
     reload.className = "setup-icon-button"; reload.append(icon("refresh"));
@@ -252,10 +259,14 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     if (chosen?.transformer && !supportsTransformer) info.append(versionNote("setup.weight.version", product("wtTransformer117"), known));
     const download = starts(action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
       if (!chosen?.item) return;
-      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item }, "setup.weight.download");
+      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) {
+        const started = await resourceCommand({ type: "Download", item: chosen.item }, "setup.weight.download");
+        if (started?.type === "Started") startedOn.set(started.task, { tab, selected: chosen.id });
+      }
     }, !!chosen?.item && !chosen.path));
-    // The details follow the selected row: they stop only that row's download.
-    if (chosen) taskPlace(download, "download", chosen.id);
+    // The details follow the selected row: they stop only that row's download, and with no row
+    // (an empty 自定义 tab) none.
+    taskPlace(download, "download", chosen?.id ?? "");
     const use = starts(action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse));
     const importWeight = starts(action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }, "setup.weight.import")));
     importWeight.title = t("AutoSetup.importWeightFilter");
@@ -277,10 +288,24 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
   // Opening the page loads katagotraining's list (Rust starts nothing while a load runs).
   void resourceCommand({ type: "RefreshRemoteWeights" });
   let lastModels = "";
-  return { element, update(view) {
-    const r = resourceView(), models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]);
-    if (r && (resourceShape(r) !== last || officialWeightRows() !== lastOfficial) || models !== lastModels) { lastModels = models; render(); }
-  } };
+  return {
+    element,
+    update(view) {
+      const r = resourceView(), models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]);
+      if (r && (resourceShape(r) !== last || officialWeightRows() !== lastOfficial) || models !== lastModels) { lastModels = models; render(); }
+    },
+    // Coming back to the page while a task runs (the footer's line): the tab and row it was
+    // started on, or for an official weight's download started elsewhere its row, so its 停止 is
+    // in view. Switching tabs meanwhile is only looking.
+    reveal() {
+      const task = resourceView()?.task;
+      for (const id of startedOn.keys()) if (id !== task?.id) startedOn.delete(id);
+      if (!task) return;
+      const at = startedOn.get(task.id) ?? (task.kind === "download" && officialWeightRows().some((w) => w.weight.name === task.item) ? { tab: "official" as const, selected: task.item } : null);
+      if (!at || at.tab === tab && (at.selected === undefined || at.selected === selected)) return;
+      tab = at.tab; selected = at.selected ?? ""; reveal = true; render();
+    },
+  };
 }
 
 /** 快速曲线轻量模型 and HumanSL: the title with the state and actions at its end, the description
