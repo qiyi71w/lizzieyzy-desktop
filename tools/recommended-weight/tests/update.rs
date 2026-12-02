@@ -286,6 +286,39 @@ fn a_network_whose_transformer_marks_disagree_is_refused() {
     }
 }
 
+/// A network name that makes the pull request title `length` characters long.
+fn name_for_title(length: usize) -> String {
+    let name = format!(
+        "{NEW}-{}",
+        "x".repeat(length - "chore(catalog): 推荐权重更新为 ".chars().count() - NEW.len() - 1)
+    );
+    assert_eq!(format!("chore(catalog): 推荐权重更新为 {name}").chars().count(), length);
+    name
+}
+
+#[test]
+fn a_title_of_up_to_256_characters_is_written() {
+    let name = name_for_title(256);
+    let (run, _) = run_with(catalog(), &name, &name);
+    let result = run.run();
+    assert!(result.success, "{}", result.stderr);
+    assert!(
+        result
+            .output
+            .contains(&format!("\ntitle=chore(catalog): 推荐权重更新为 {name}\n")),
+        "{}",
+        result.output
+    );
+}
+
+#[test]
+fn a_title_over_256_characters_is_refused_before_anything_is_written() {
+    let name = name_for_title(257);
+    let (run, _) = run_with(catalog(), &name, &name);
+    run.run()
+        .assert_refused(catalog(), "PR 标题 257 个字符，超过 256 个字符上限");
+}
+
 #[test]
 fn a_residual_network_needs_no_katago_version() {
     let catalog = catalog_with_packages_at("1.16.4");

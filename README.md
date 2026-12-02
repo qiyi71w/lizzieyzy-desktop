@@ -3433,9 +3433,9 @@ oldest engine package in the catalog. It then changes only that model's file nam
 release date, size, SHA-256, architecture, display family and minimum KataGo version. The body
 lists the old and new model, their Elo from katagotraining's networks list (only a plain rating
 such as `14637.2 ± 16.0 - (4,338 games)`; 未知 otherwise or when the list has no entry), the
-sources and the digests; text from katagotraining is escaped before it reaches the body, and a
-body of 60000 bytes or more fails the check. Any failed check fails the run with the reason in its
-summary, before anything is pushed.
+sources and the digests; text from katagotraining is escaped before it reaches the body. A body of
+60000 bytes or more, or a title (also the commit message) over GitHub's 256 characters, fails the
+check. Any failed check fails the run with the reason in its summary, before anything is pushed.
 
 `tools/recommended-weight/publish.sh` then publishes the change. Before pushing it asks GitHub for
 this repository's open pull request from `automation/recommended-weight` to the default branch

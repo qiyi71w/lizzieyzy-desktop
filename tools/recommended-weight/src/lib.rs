@@ -21,6 +21,9 @@ pub const MODEL_SIZE_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const UNKNOWN: &str = "未知";
 /// The largest pull request body written, in bytes; GitHub refuses a body over 65536 characters.
 pub const PR_BODY_LIMIT: usize = 60_000;
+/// The longest pull request title GitHub accepts, in characters. The title is also the commit
+/// message, so it is checked here, before the workflow pushes.
+pub const PR_TITLE_LIMIT: usize = 256;
 
 #[derive(Debug)]
 pub enum Outcome {
@@ -141,11 +144,16 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         &lowest,
     );
     check_body_size(&body)?;
+    let title = format!("chore(catalog): 推荐权重更新为 {name}");
+    let length = title.chars().count();
+    if length > PR_TITLE_LIMIT {
+        return Err(format!("PR 标题 {length} 个字符，超过 {PR_TITLE_LIMIT} 个字符上限"));
+    }
     Ok(Outcome::Updated(Update {
         old_model: old.model_name().into(),
         new_model: name.clone(),
         catalog_json: catalog_text,
-        title: format!("chore(catalog): 推荐权重更新为 {name}"),
+        title,
         body,
     }))
 }
