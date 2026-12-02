@@ -1,10 +1,12 @@
 //! `recommended-weight --catalog <file> --work-dir <dir> --body <file> [--recorded <dir>]`
 //!
 //! Checks katagotraining's strongest network against the catalog's recommended weight. Unchanged:
-//! exits 0 and writes nothing. Changed and every check passed: writes the pull request body to
-//! `--body`, then the updated catalog over `--catalog`, then `changed=true`, `model` and `title`
-//! to `$GITHUB_OUTPUT`. Any failure exits 1 without writing the body or the catalog. The outcome
-//! or the failure reason goes to `$GITHUB_STEP_SUMMARY` when it is set.
+//! exits 0 and writes nothing. Changed and every check passed: writes `changed=true`, `model` and
+//! `title` to `$GITHUB_OUTPUT` when it is set, then the pull request body to `--body`, then the
+//! updated catalog over `--catalog`. Any failure exits 1 without writing the body or the catalog,
+//! including a failure to write `$GITHUB_OUTPUT`: the workflow publishes only on `changed=true`.
+//! The outcome or the failure reason goes to `$GITHUB_STEP_SUMMARY` when it is set; a failure to
+//! write it is reported on stderr and leaves the exit status as it is.
 //!
 //! `--recorded <dir>` answers from recorded files instead of the network: `strongest.json` for
 //! the strongest-network API, `networks.html` for the networks page (optional) and the network
@@ -40,15 +42,15 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(summary) => {
             println!("{summary}");
-            append_env_file("GITHUB_STEP_SUMMARY", &format!("{summary}\n"));
+            write_summary(&format!("{summary}\n"));
             ExitCode::SUCCESS
         }
         Err(reason) => {
             eprintln!("推荐权重更新失败：{reason}");
-            append_env_file(
-                "GITHUB_STEP_SUMMARY",
-                &format!("推荐权重更新失败：{}\n\n未生成 PR 内容。\n", markdown_text(&reason)),
-            );
+            write_summary(&format!(
+                "推荐权重更新失败：{}\n\n未生成 PR 内容。\n",
+                markdown_text(&reason)
+            ));
             ExitCode::FAILURE
         }
     }
@@ -141,13 +143,16 @@ fn run(args: &Args) -> Result<String, String> {
         }
         Outcome::Updated(update) => update,
     };
-    fs::write(&args.body, &update.body).map_err(|e| format!("写入 PR 正文失败：{e}"))?;
-    fs::write(&args.catalog, &update.catalog_json).map_err(|e| format!("写入 catalog 失败：{e}"))?;
-    // The names passed the strongest-network name pattern, so they are single-line.
+    // The outputs come first: the workflow publishes only on `changed=true`, so failing to hand
+    // them over fails the run before any content is written. The names passed the
+    // strongest-network name pattern, so they are single-line.
     append_env_file(
         "GITHUB_OUTPUT",
         &format!("changed=true\nmodel={}\ntitle={}\n", update.new_model, update.title),
-    );
+    )
+    .map_err(|e| format!("写入 GITHUB_OUTPUT 失败：{e}"))?;
+    fs::write(&args.body, &update.body).map_err(|e| format!("写入 PR 正文失败：{e}"))?;
+    fs::write(&args.catalog, &update.catalog_json).map_err(|e| format!("写入 catalog 失败：{e}"))?;
     Ok(format!(
         "推荐权重：{} → {}，已生成 catalog 更新与 PR 正文。",
         markdown_text(&update.old_model),
@@ -155,15 +160,23 @@ fn run(args: &Args) -> Result<String, String> {
     ))
 }
 
-fn append_env_file(variable: &str, text: &str) {
-    let Some(path) = std::env::var_os(variable) else { return };
-    let written = OpenOptions::new()
+/// Appends `text` to the file the environment variable `variable` names; nothing when it is unset.
+fn append_env_file(variable: &str, text: &str) -> std::io::Result<()> {
+    let Some(path) = std::env::var_os(variable) else {
+        return Ok(());
+    };
+    OpenOptions::new()
         .create(true)
         .append(true)
-        .open(path)
-        .and_then(|mut file| file.write_all(text.as_bytes()));
-    if let Err(e) = written {
-        eprintln!("写入 {variable} 失败：{e}");
+        .open(path)?
+        .write_all(text.as_bytes())
+}
+
+/// The step summary only shows the outcome the exit status and stderr already give, so failing to
+/// write it is reported and does not change the exit status.
+fn write_summary(text: &str) {
+    if let Err(e) = append_env_file("GITHUB_STEP_SUMMARY", text) {
+        eprintln!("写入 GITHUB_STEP_SUMMARY 失败：{e}");
     }
 }
 
