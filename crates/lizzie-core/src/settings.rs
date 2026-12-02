@@ -1203,7 +1203,8 @@ impl Default for PanelSettings {
 
 /// 显示 > 工具栏 > 顶部工具栏 > 自定义内容 (`Menu.customTopToolBar`, Menu.java:4639-4846): which
 /// groups the top toolbar shows, and its 自动换行 (Menu.java:4457-4467). Each check writes at
-/// once; Java defaults in brackets.
+/// once; Java defaults in brackets. The six choices without a Java key are this product's own,
+/// with no Java counterpart, and default to shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TopToolbarSettings {
@@ -1217,6 +1218,13 @@ pub struct TopToolbarSettings {
     pub show_force: bool,
     /// 对局控制 新对局 / 暂停 / 认输 (`ui.show-double-menu-game-control` [true]).
     pub show_game_controls: bool,
+    /// AI 陪练 (this product's own, no Java counterpart [true]).
+    pub show_ai_coach: bool,
+    /// AI 解说 (this product's own, no Java counterpart [true]).
+    pub show_commentary: bool,
+    /// 贴目, the field alone; 激进度 / 广度 have their own switches (this product's own, no Java
+    /// counterpart [true]).
+    pub show_komi: bool,
     /// 限制: 时间 (`ui.show-time-control-in-menu` [false]).
     pub show_time_limit: bool,
     /// 限制: 计算 (`ui.show-playout-control-in-menu` [false]).
@@ -1231,6 +1239,12 @@ pub struct TopToolbarSettings {
     pub show_candidate_sides: bool,
     /// 选点 胜率 / 计算量 / 目数 (`ui.show-double-menu-moveinfo` [false]).
     pub show_candidate_info: bool,
+    /// 在线棋谱, shown while 基本按钮 is on as well (this product's own, no Java counterpart [true]).
+    pub show_online_kifu: bool,
+    /// 棋力评估, shown while 基本按钮 is on as well (this product's own, no Java counterpart [true]).
+    pub show_strength: bool,
+    /// 一键设置, shown while 基本按钮 is on as well (this product's own, no Java counterpart [true]).
+    pub show_auto_setup: bool,
     /// 规则 (`ui.show-rule-menu` [true]).
     pub show_rules: bool,
     /// 参数 (`ui.show-param-menu` [true]).
@@ -1252,12 +1266,18 @@ impl Default for TopToolbarSettings {
             show_edit_bar: true,
             show_force: true,
             show_game_controls: true,
+            show_ai_coach: true,
+            show_commentary: true,
+            show_komi: true,
             show_time_limit: false,
             show_visit_limit: false,
             show_suggestion_limit: false,
             show_analyze_sides: false,
             show_candidate_sides: true,
             show_candidate_info: false,
+            show_online_kifu: true,
+            show_strength: true,
+            show_auto_setup: true,
             show_rules: true,
             show_parameters: true,
             show_board_size: true,
@@ -1269,7 +1289,8 @@ impl Default for TopToolbarSettings {
 
 /// 显示 > 工具栏 > 底部工具栏 > 自定义内容 (`Menu.customToolbarItem`, Menu.java:4896-5156): which
 /// buttons the bottom toolbar shows (`BottomToolbar.setButtonVisiable`, 4659-4705). Each check
-/// writes at once; Java defaults (Config.java:1909-1936) in brackets.
+/// writes at once; Java defaults (Config.java:1909-1936) in brackets. 远程算力 and 更新官方权重 are
+/// this product's own choices, with no Java counterpart, and default to shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BottomButtonSettings {
@@ -1279,6 +1300,10 @@ pub struct BottomButtonSettings {
     pub kata_estimate: bool,
     /// 批量分析 (`ui.batchOpen` [true]).
     pub batch_open: bool,
+    /// 远程算力 (this product's own, no Java counterpart [true]).
+    pub remote_compute: bool,
+    /// 更新官方权重 (this product's own, no Java counterpart [true]).
+    pub download_weight: bool,
     /// 打开 (`ui.openfile` [false]).
     pub open_file: bool,
     /// 保存 (`ui.savefile` [false]).
@@ -1322,6 +1347,8 @@ impl Default for BottomButtonSettings {
             live: true,
             kata_estimate: true,
             batch_open: true,
+            remote_compute: true,
+            download_weight: true,
             open_file: false,
             save_file: false,
             final_score: false,

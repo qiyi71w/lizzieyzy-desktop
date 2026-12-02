@@ -32,6 +32,8 @@ Object.assign(COMMANDS, {
   "menu.customToolbar.liveButton": item("live"),
   "menu.customToolbar.kataEstimate": item("kataEstimate"),
   "menu.customToolbar.batchOpen": item("batchOpen"),
+  "menu.customToolbar.remoteCompute": item("remoteCompute"),
+  "menu.customToolbar.downloadWeight": item("downloadWeight"),
   "menu.customToolbar.openfile": item("openFile"),
   "menu.customToolbar.savefile": item("saveFile"),
   "menu.customToolbar.finalScore": item("finalScore"),

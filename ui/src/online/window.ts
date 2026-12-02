@@ -15,6 +15,7 @@ import { mountTencentKifu } from "../tencentkifu/window";
 import { mountLink } from "./linkPage";
 import { mountYikeLive } from "./liveWindow";
 import { ONLINE_REPORT_EVENT, ONLINE_TAB_EVENT, ONLINE_TABS, type OnlineRequest, type OnlineTab, type OnlineWindowReport, type ReportTarget } from "./model";
+import { rememberKifuTab } from "./lastKifu";
 import type { OnlinePage, PageHost } from "./page";
 import "../design/window";
 import "../design/stage.css";
@@ -67,6 +68,7 @@ export async function bootOnlineWindow(): Promise<void> {
    *  otherwise a tab chosen from the row keeps it. */
   const select = (tab: OnlineTab, focus: boolean) => {
     current = tab;
+    rememberKifuTab(tab);
     for (const [key, { button, panel }] of tabs) {
       const on = key === tab;
       button.classList.toggle("selected", on);

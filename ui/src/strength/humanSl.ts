@@ -1,17 +1,18 @@
-// 开始计算 (HumanSlStrengthDialog.prepare): the game, the engine, the model download prompt,
-// then the modal "HumanSL 40" progress dialog with its status, bar and 取消. The model
-// download is the resource job AI 陪练 uses; the preparation itself is the core's manual task.
+// 开始计算 (HumanSlStrengthDialog.prepare): the game, the engine, the model download prompt, then
+// the run itself. Java shows the run in a modal "HumanSL 40" progress dialog; here the 棋力评估
+// dashboard that started it shows its status, bar and 取消 in place (manualRun / cancelManualRun).
+// The model download is the resource job AI 陪练 uses; the preparation itself is the core's
+// manual task.
 import { registerViewHandler, run, state } from "../app";
 import { dispatch } from "../contract/client";
 import { errorText } from "../errorText";
 import { diagnosisText } from "../engine/diagnosis";
 import type { StrengthManualOutcome } from "../contract/generated";
 import { chooseSave, message } from "../dialogs";
-import { format, product, registerProduct, t } from "../i18n";
+import { product, registerProduct, t } from "../i18n";
 import { resourceCommand, resourceView } from "../setup/dialog";
 import { size } from "../setup/setupText";
 import { humanSlText } from "./format";
-import { openWindow } from "./window";
 
 const TITLE = "HumanSL 40";
 
@@ -26,24 +27,57 @@ registerProduct({
   ThTh: { strengthHumanStyleDownloadPrompt: "การประเมินนี้ต้องใช้โมเดลเพิ่มเติม (ประมาณ {0}) ดาวน์โหลดเลยไหม?" },
 });
 
-interface Progress {
-  update(): void;
-  report(): ProgressReport;
-}
-
-/** Acceptance probe of the progress dialog: its status text, the bar (value in percent, null
- *  while indeterminate) and 取消's client-area centre. */
-export interface ProgressReport {
+/** 开始计算's run while it lasts. */
+export interface ManualRun {
+  /** download: the model job; starting: RunHumanSl sent after it; running: the core's task, whose
+   *  status and progress are the strength view's. */
+  phase: "download" | "starting" | "running";
+  /** What the download and the start say (HumanSL40.downloading with its percentage,
+   *  HumanSL40.preparing); empty while running. */
   status: string;
-  determinate: boolean;
-  value: number | null;
-  cancel: { x: number; y: number } | null;
 }
 
-let current: Progress | null = null;
+interface Active extends ManualRun {
+  /** The manual run before this one; its outcome (still in the view until the new run is
+   *  admitted) is not this run's result. */
+  previousRun: number;
+  downloadTask: number | null;
+  ended: boolean;
+  done: () => void;
+}
 
-export function progressReport(): ProgressReport | null {
-  return current?.report() ?? null;
+let active: Active | null = null;
+/** 开始计算 was pressed and its first answer is awaited: a second press waits for nothing. */
+let requested = false;
+let changed: () => void = () => {};
+
+export function manualRun(): ManualRun | null {
+  return active;
+}
+
+/** The dashboard's way to show each change of the run (its start, the download's progress, its end). */
+export function onManualRunChange(listener: () => void): void {
+  changed = listener;
+}
+
+/** 取消 (and closing the dashboard, as closing Java's dialog did): the download is cancelled, a
+ *  running task too. */
+export function cancelManualRun(): void {
+  const a = active;
+  if (!a) return;
+  const was = a.phase;
+  end(a);
+  if (a.downloadTask !== null) void resourceCommand({ type: "CancelTask", task: a.downloadTask });
+  else if (was === "running" || was === "starting") void run({ type: "Strength", op: { type: "CancelHumanSl" } });
+}
+
+function end(a: Active): void {
+  if (a.ended) return;
+  a.ended = true;
+  a.downloadTask = null;
+  if (active === a) active = null;
+  changed();
+  a.done();
 }
 
 /** errorText: a HumanSL40.* key as its text, any other error after HumanSL40.failed; a policy
@@ -88,145 +122,105 @@ async function downloadPrompt(): Promise<string> {
   return product("strengthHumanStyleDownloadPrompt", size(bytes));
 }
 
-/** Resolves once the dialog (or the prompt that ended the run) is gone. */
+/** Resolves once the run (or the prompt that ended it) is over. */
 export async function prepareHumanSl(): Promise<void> {
-  const previousRun = state.view?.strength.manual?.run ?? 0;
-  const started = await startRun(false);
-  if (started === true) return progressDialog(false, previousRun);
-  // JOptionPane.YES_NO_OPTION titled "HumanSL 40".
-  if (started === "download" && (await chooseSave(TITLE, await downloadPrompt(), product("yes"), product("no")))) {
-    await progressDialog(true, previousRun);
+  if (active || requested) return;
+  requested = true;
+  try {
+    const previousRun = state.view?.strength.manual?.run ?? 0;
+    const started = await startRun(false);
+    if (started === true) return await track(false, previousRun);
+    // JOptionPane.YES_NO_OPTION titled "HumanSL 40".
+    if (started === "download" && (await chooseSave(TITLE, await downloadPrompt(), product("yes"), product("no")))) {
+      await track(true, previousRun);
+    }
+  } finally {
+    requested = false;
   }
 }
 
-/** `previousRun`: the manual run before this dialog's; its outcome (still in the view until the
- *  new run is admitted) is not this dialog's result. Without `download` the run has started. */
-function progressDialog(download: boolean, previousRun: number): Promise<void> {
+/** Follows the run until it ends. Without `download` the run has started. */
+function track(download: boolean, previousRun: number): Promise<void> {
   const done = Promise.withResolvers<void>();
-  /** download: the model job; starting: RunHumanSl sent; running: the manual task's status. */
-  let phase: "download" | "starting" | "running" | "ended" = download ? "download" : "running";
-  let downloadTask: number | null = null;
-  /** Read through a call: closures (the window's close) change `phase` while a command awaits. */
-  const ended = () => phase === "ended";
-
-  const status = document.createElement("div");
-  status.className = "ps-progress-status";
-  status.setAttribute("role", "status");
-  status.textContent = t("HumanSL40.preparing");
-  const bar = document.createElement("div");
-  bar.className = "ps-progress-bar";
-  bar.setAttribute("role", "progressbar");
-  const fill = document.createElement("div");
-  fill.className = "ps-progress-fill";
-  bar.append(fill);
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = t("HumanSL40.cancel");
-  const actions = document.createElement("div");
-  actions.className = "ps-progress-actions";
-  actions.append(cancel);
-
-  let barValue: number | null = 0;
-  const setBar = (value: number | null, max = 100) => {
-    barValue = value === null ? null : max > 0 ? Math.min(100, (value * 100) / max) : 0;
-    bar.classList.toggle("indeterminate", barValue === null);
-    fill.style.width = barValue === null ? "" : `${barValue}%`;
+  const a: Active = {
+    phase: download ? "download" : "running",
+    status: download ? t("HumanSL40.downloading") : "",
+    previousRun,
+    downloadTask: null,
+    ended: false,
+    done: done.resolve,
   };
-  setBar(0);
-
-  /** windowClosed: the download is cancelled, a running task too. */
-  const win = openWindow(TITLE, "ps-progress-dialog", () => {
-    const was = phase;
-    phase = "ended";
-    current = null;
-    if (downloadTask !== null) void resourceCommand({ type: "CancelTask", task: downloadTask });
-    else if (was === "running" || was === "starting") void run({ type: "Strength", op: { type: "CancelHumanSl" } });
-    done.resolve();
-  });
-  win.body.append(status, bar, actions);
-  cancel.onclick = () => win.close();
-  cancel.focus();
-
-  /** The task ended by itself: nothing left to cancel. */
-  const finish = () => {
-    phase = "ended";
-    downloadTask = null;
-    win.close();
-  };
-
-  async function startManual(): Promise<void> {
-    phase = "starting";
-    previousRun = state.view?.strength.manual?.run ?? 0;
-    const started = await startRun(true);
-    if (ended()) return;
-    if (started !== true) {
-      finish();
-      return;
-    }
-    phase = "running";
-    progress.update();
-  }
-
-  async function settle(outcome: StrengthManualOutcome): Promise<void> {
-    phase = "ended";
-    if (outcome.type === "Failed") await message(TITLE, failureText(outcome), "error");
-    finish();
-  }
-
-  const progress: Progress = {
-    update() {
-      const view = state.view;
-      if (!view) return;
-      if (phase === "download") {
-        const outcome = view.resources?.lastOutcome;
-        if (downloadTask !== null && outcome?.task === downloadTask) {
-          downloadTask = null;
-          // A failed download is reported by the resource job's own error dialog.
-          if (outcome.status === "done") void startManual();
-          else finish();
-          return;
-        }
-        const task = resourceView()?.task;
-        if (task && task.id === downloadTask) {
-          const bytes = Number(task.bytes);
-          const total = task.total === null ? 0 : Number(task.total);
-          status.textContent = t("HumanSL40.downloading") + (total > 0 ? ` ${Math.floor((bytes * 100) / total)}%` : "");
-          setBar(null);
-        }
-      } else if (phase === "running") {
-        const s = view.strength.status;
-        status.textContent = format(humanSlText(s.key), s.completed, s.total);
-        setBar(s.completed, s.total);
-        const manual = view.strength.manual;
-        if (manual && manual.run !== previousRun && !manual.running && manual.outcome) void settle(manual.outcome);
-      }
-    },
-    report() {
-      const r = cancel.getBoundingClientRect();
-      return {
-        status: status.textContent ?? "",
-        determinate: barValue !== null,
-        value: barValue,
-        cancel: r.width > 0 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null,
-      };
-    },
-  };
-  current = progress;
-
+  active = a;
+  requested = false;
+  changed();
   if (download) {
     void (async () => {
       const result = await resourceCommand({ type: "Download", item: { type: "HumanSlModel" } });
-      if (ended()) {
-        // Closed before the job's receipt: DownloadSession.cancel covers a job not yet seen.
+      if (a.ended) {
+        // Cancelled before the job's receipt: DownloadSession.cancel covers a job not yet seen.
         if (result?.type === "Started") void resourceCommand({ type: "CancelTask", task: result.task });
         return;
       }
-      if (result?.type === "Started") downloadTask = result.task;
-      else if (result?.type === "Done") void startManual();
-      else finish();
+      if (result?.type === "Started") {
+        a.downloadTask = result.task;
+        update(a);
+      } else if (result?.type === "Done") void startManual(a);
+      else end(a);
     })();
-  } else progress.update();
+  } else update(a);
   return done.promise;
 }
 
-registerViewHandler(() => current?.update());
+async function startManual(a: Active): Promise<void> {
+  a.phase = "starting";
+  a.status = t("HumanSL40.preparing");
+  a.previousRun = state.view?.strength.manual?.run ?? 0;
+  changed();
+  const started = await startRun(true);
+  if (a.ended) return;
+  if (started !== true) {
+    end(a);
+    return;
+  }
+  a.phase = "running";
+  a.status = "";
+  changed();
+  update(a);
+}
+
+/** The run's next step from the view: the download's progress and end, the task's outcome. */
+function update(a: Active): void {
+  const view = state.view;
+  if (!view || a.ended) return;
+  if (a.phase === "download") {
+    const outcome = view.resources?.lastOutcome;
+    if (a.downloadTask !== null && outcome?.task === a.downloadTask) {
+      a.downloadTask = null;
+      // A failed download is reported by the resource job's own error dialog.
+      if (outcome.status === "done") void startManual(a);
+      else end(a);
+      return;
+    }
+    const task = resourceView()?.task;
+    if (task && task.id === a.downloadTask) {
+      const bytes = Number(task.bytes);
+      const total = task.total === null ? 0 : Number(task.total);
+      const status = t("HumanSL40.downloading") + (total > 0 ? ` ${Math.floor((bytes * 100) / total)}%` : "");
+      if (status !== a.status) {
+        a.status = status;
+        changed();
+      }
+    }
+  } else if (a.phase === "running") {
+    const manual = view.strength.manual;
+    if (manual && manual.run !== a.previousRun && !manual.running && manual.outcome) {
+      const outcome = manual.outcome;
+      end(a);
+      if (outcome.type === "Failed") void message(TITLE, failureText(outcome), "error");
+    }
+  }
+}
+
+registerViewHandler(() => {
+  if (active) update(active);
+});
