@@ -82,8 +82,13 @@ pub(super) async fn open_independent_board(app: AppHandle, state: tauri::State<'
             IndependentBoard::Sub => (wb.persisted().independent_sub_board, wb.config().panels.independent_sub_top),
         }
     };
-    let monitor = app.primary_monitor().map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
-        .ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "no primary monitor is available for the floating board"))?;
+    // GNOME Wayland reports no primary monitor: default to the main window's screen, then any screen.
+    let monitor = match app.primary_monitor().map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))? {
+        Some(monitor) => monitor,
+        None => app.get_webview_window("main").and_then(|main| main.current_monitor().ok().flatten())
+            .or_else(|| app.available_monitors().ok().and_then(|monitors| monitors.into_iter().next()))
+            .ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "no monitor is available for the floating board"))?,
+    };
     let (screen_width, screen_height, scale) = (monitor.size().width, monitor.size().height, monitor.scale_factor());
     let size = if board == IndependentBoard::Main { 600.0 } else { 300.0 };
     let bounds = saved.unwrap_or(WindowPlacement {
