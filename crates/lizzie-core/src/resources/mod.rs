@@ -54,6 +54,17 @@ pub enum ResourceError {
     Http(u16),
     /// Import did not match a trusted asset; no installed resource was changed.
     ImportMismatch,
+    /// No response came: the connection could not be made (refused, reset, name not resolved).
+    Unreachable(String),
+    /// An HTTPS connection was answered with data that is not TLS: software on this computer that
+    /// filters HTTPS (an ad blocker, security software) or the network intercepted it.
+    Intercepted(String),
+}
+impl ResourceError {
+    /// A request that failed before any response, which another attempt may not meet.
+    pub fn before_response(&self) -> bool {
+        matches!(self, Self::Unreachable(_) | Self::Intercepted(_))
+    }
 }
 
 impl fmt::Display for ResourceError {
@@ -69,6 +80,8 @@ impl fmt::Display for ResourceError {
             Self::ImportMismatch => {
                 f.write_str("Archive does not match a catalog package for this platform; nothing changed")
             }
+            Self::Unreachable(s) => f.write_str(s),
+            Self::Intercepted(s) => write!(f, "HTTPS connection intercepted: {s}"),
         }
     }
 }

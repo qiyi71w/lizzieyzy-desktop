@@ -415,6 +415,8 @@ impl Workbench {
         // passed check does not point to 使用此配置….
         let installs_package = matches!(task.view.kind.as_str(), "download" | "import");
         let program_in_use = self.setup_profile().and_then(|(p, _)| split_command(&p.command).into_iter().next());
+        // The failure the log keeps when the message shown is the whole explanation.
+        let mut logged = None;
         let (status, key, detail) = match result {
             Ok(done) => {
                 let terminal = done
@@ -506,9 +508,16 @@ impl Workbench {
                         if task.integrity_key == "AutoSetup.humanSlModelChecksumFailed" && expected.ends_with(" bytes") =>
                         "AutoSetup.humanSlModelIncomplete",
                     r::ResourceError::Integrity { .. } => task.integrity_key,
+                    r::ResourceError::Intercepted(_) => "AutoSetup.httpsIntercepted",
                     _ => "AutoSetup.failed",
                 };
-                ("failed", key, safe_detail(&e.to_string(), &self.resources.store))
+                let text = safe_detail(&e.to_string(), &self.resources.store);
+                if matches!(e, r::ResourceError::Intercepted(_)) {
+                    logged = Some(text);
+                    ("failed", key, String::new())
+                } else {
+                    ("failed", key, text)
+                }
             }
         };
         self.resources.view.last_outcome = Some(ResourceOutcome {
@@ -520,7 +529,7 @@ impl Workbench {
         });
         self.log(
             status == "failed",
-            format!("resource task {id} {status}: {key} {detail}"),
+            format!("resource task {id} {status}: {key} {}", logged.as_deref().unwrap_or(&detail)),
         );
         self.resources.revision += 1;
         true
@@ -1014,6 +1023,7 @@ pub fn fetch_remote_weights(fetch: &dyn r::Fetch) -> r::ResourceResult<Vec<r::Re
     Ok(rows)
 }
 /// Executes the real acquisition/verification seam with either native or deterministic adapters.
+/// Every request of the task (files and the NVIDIA manifests) is made through [`r::RetryingFetch`].
 pub fn run_resource_job(
     job: &ResourceJob,
     fetch: &dyn r::Fetch,
@@ -1023,6 +1033,8 @@ pub fn run_resource_job(
     if job.cancel.load(Ordering::Acquire) {
         return Err(r::ResourceError::Cancelled);
     }
+    let retrying = r::RetryingFetch::new(fetch, &job.cancel);
+    let fetch: &dyn r::Fetch = &retrying;
     let mut out = ResourceCompletion::default();
     let mut quick_model = None;
     let mut human_sl_model = None;

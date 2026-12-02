@@ -2956,6 +2956,7 @@ dependencies = [
  "rqrr",
  "russh",
  "rust_decimal",
+ "rustls",
  "security-framework",
  "semver",
  "serde",

@@ -98,6 +98,41 @@ fn valid_existing(path: &Path, spec: &DownloadSpec) -> Option<Downloaded> {
             })
         })
 }
+/// How often [`RetryingFetch`] makes a request again after it failed before any response, each
+/// time after [`RETRY_DELAY`].
+pub const CONNECT_RETRIES: u32 = 2;
+pub const RETRY_DELAY: Duration = Duration::from_millis(500);
+/// A fetch that makes a request again when it failed before any response (the connection could
+/// not be made, or an HTTPS connection was answered without TLS), up to [`CONNECT_RETRIES`]
+/// times; cancellation ends the wait between attempts. Engine resource tasks fetch through it.
+pub struct RetryingFetch<'a> {
+    fetch: &'a dyn Fetch,
+    cancel: &'a AtomicBool,
+}
+impl<'a> RetryingFetch<'a> {
+    pub fn new(fetch: &'a dyn Fetch, cancel: &'a AtomicBool) -> Self {
+        Self { fetch, cancel }
+    }
+}
+impl Fetch for RetryingFetch<'_> {
+    fn get(&self, url: &str, start: Option<u64>) -> ResourceResult<FetchResponse> {
+        let mut retries = 0;
+        loop {
+            match self.fetch.get(url, start) {
+                Err(e) if e.before_response() && retries < CONNECT_RETRIES => {
+                    retries += 1;
+                    let until = Instant::now() + RETRY_DELAY;
+                    while let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
+                        check_cancel(self.cancel)?;
+                        std::thread::sleep(left.min(Duration::from_millis(50)));
+                    }
+                    check_cancel(self.cancel)?;
+                }
+                result => return result,
+            }
+        }
+    }
+}
 /// Never removes an old target before its replacement is fully downloaded and verified.
 /// Cancellation retains `.part`; integrity failures discard it. Other I/O errors retain it.
 pub fn download(
