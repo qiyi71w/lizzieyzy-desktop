@@ -506,11 +506,21 @@ importing the matching LizzieYzy Next settings.
   engine menu's 引擎设置(Alt+X) and function search, also while a setup task such as a download
   runs; the window's navigation stays held meanwhile) adds, duplicates, edits, orders and removes
   engine profiles with Java's fields (name, command with Java quoting, initial commands, board
-  size, komi, default engine, preload, SSH connection). Above the table are 新增, 复制 and 删除,
-  then 置顶, 上移5, 上移 and 下移, 下移5, 置底; below it the selected engine's fields in the groups
-  所选引擎, 棋盘 and 远程, then 程序启动时. 复制 puts an identical entry right below the selected
-  one, named "<name> 副本" (in the interface language) with the name ready to edit; it does not
-  take the default mark. For a KataGo engine that runs on this computer, two rows under the
+  size, komi, default engine, preload, SSH connection). Under the page title is 程序启动时自动加载
+  (默认引擎, 上次的引擎, 不加载, 手动); below it the engines are listed on the left under 新增, 复制
+  and 删除, and the selected engine's fields are on the right, each side scrolling on its own (a
+  window 600 px wide or narrower stacks them, the list about four entries high). Each entry shows
+  its name (cut short with the whole name in the tooltip) with the tags 默认, 预加载 and 远程, and a
+  summary: for a KataGo engine on this computer the engine package that holds its program (or the
+  program's folder and name) and its weights' short name (network and training steps), for other
+  engines the command line. To reorder, drag an entry by its grip (a line shows where it lands) or
+  press `Alt+↑` / `Alt+↓` (`Option` on macOS) on the selected entry; `↑` / `↓`, `Home` / `End`
+  choose an entry. The selected engine's fields come under its name and tags in the groups
+  程序与命令行 (名称, the weights and config rows, 命令行 with 自动生成… and 棋力设置…, 初始命令, the
+  thread setting), 棋盘 (棋盘大小 on one line, 贴目), 加载 (预加载, 默认引擎) and 远程. 复制 puts an
+  identical entry right below the selected one, named "<name> 副本" (in the interface language)
+  with the name ready to edit; it does not take the default mark. For a KataGo engine that runs
+  on this computer, two rows above the
   command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
   config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
   whose file chooser opens in the current file's folder when the command names it by an absolute
@@ -522,8 +532,9 @@ importing the matching LizzieYzy Next settings.
   another option names none and still counts), and both are absent for remote, 远程算力 and
   non-KataGo engines. A path holding
   both `'` and `"` cannot be written in a command and is refused; the change is part of the
-  draft below. The catalog operations and the start-up choice (the default engine, the
-  last one, none, or chosen from the list) are saved at once; the selected engine's fields are a
+  draft below. The catalog operations, moves and the start-up choice are saved at once (a move,
+  like any catalog operation, first asks about an unsaved draft; the default mark stays with its
+  engine); the selected engine's fields are a
   draft: the window's footer says it has unsaved changes and offers 放弃修改 and 保存修改. Choosing
   another engine or a catalog operation (删除 included, before its confirmation) asks to save or
   drop the draft first, as Java does; closing the window asks to save, drop or keep it open (Java

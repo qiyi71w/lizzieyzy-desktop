@@ -39,10 +39,12 @@ pub struct NamedFile {
     pub path: String,
 }
 
-/// The weights and config a local KataGo engine's command line names; each is absent when the
-/// line names it not at all or more than once.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+/// The program, weights and config a local KataGo engine's command line names; the weights and
+/// config are each absent when the line names them not at all or more than once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct KataGoFiles {
+    /// The program: the line's first token.
+    pub program: NamedFile,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub model: Option<NamedFile>,
@@ -187,13 +189,15 @@ pub fn replace_file(command: &str, file: CommandFile, path: &str) -> Result<Stri
     Ok(out)
 }
 
-/// The weights and config of `profile` when it is a KataGo engine that runs on this computer
-/// (its program's name holds `katago`; not an SSH, 远程算力 or `ssh …` engine); `None` otherwise.
+/// The program, weights and config of `profile` when it is a KataGo engine that runs on this
+/// computer (its program's name holds `katago`; not an SSH, 远程算力 or `ssh …` engine); `None`
+/// otherwise.
 pub fn local_katago_files(profile: &EngineProfile) -> Option<KataGoFiles> {
     if profile.is_remote_managed() || !super::tuning::is_local_katago(&profile.command) {
         return None;
     }
     Some(KataGoFiles {
+        program: named_file(&profile.command, CommandFile::Program)?,
         model: named_file(&profile.command, CommandFile::Model),
         config: named_file(&profile.command, CommandFile::Config),
     })
