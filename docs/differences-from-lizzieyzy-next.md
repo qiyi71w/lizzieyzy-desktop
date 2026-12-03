@@ -7,56 +7,63 @@ described in the feature pages linked from the [README](../README.md).
 
 Changes of the newer release that are not followed:
 
-- The bottom bar's 同步 button is still shown by default; the newer release hides it (Java
-  `Config.liveButton` defaults to `false` there). See [the bottom bar](interface.md#bottom-bar).
-- A 评估此点 item that cannot be used still shows only the reason, also for the new 分析已暂停
-  case; the newer release keeps the item's name and adds the reason in brackets (Java
-  `RightClickMenu.trackingUnavailableKey`). See [评估此点](analysis.md#track-point).
+- The bottom bar's **Sync** (同步) button is still shown by default; the newer release hides it
+  (Java `Config.liveButton` defaults to `false` there). See [the bottom bar](interface.md#bottom-bar).
+- An **Evaluate this point** (评估此点) item that cannot be used still shows only the reason, also
+  for the new analysis-paused case; the newer release keeps the item's name and adds the reason in
+  brackets (Java `RightClickMenu.trackingUnavailableKey`). See
+  [Evaluate this point](analysis.md#track-point).
 - Remote engine host keys stay in `ssh-known-hosts.json`, and a changed key is trusted with
-  信任新密钥并重试 in the failure dialog; the newer release keeps an OpenSSH-format `ssh/known_hosts`
-  file that is edited by hand (Java `SshKnownHosts`). See [remote engines](engines.md#remote-engines).
+  **Trust new key and retry** (信任新密钥并重试) in the failure dialog; the newer release keeps an
+  OpenSSH-format `ssh/known_hosts` file that is edited by hand (Java `SshKnownHosts`). See
+  [remote engines](engines.md#remote-engines).
 - The macOS Metal packages are built from KataGo's official source without the newer release's
   fixed-batch patch (`metal-fixed-batch.patch`), and the rules that come with the patch are not
-  taken either: its later change to pad only when `nnMaxBatchSize` is not set, and AI 陪练
-  starting the Apple Silicon engine with `nnMaxBatchSize=4` and `metalPadBatch=true` (Java
-  `HumanSlLaunchProfile.apply`). See [Engine resource sources](engines.md#engine-resource-sources).
+  taken either: its later change to pad only when `nnMaxBatchSize` is not set, and **AI Coach**
+  (AI 陪练) starting the Apple Silicon engine with `nnMaxBatchSize=4` and `metalPadBatch=true`
+  (Java `HumanSlLaunchProfile.apply`). See
+  [Engine resource sources](engines.md#engine-resource-sources).
 - The engine resource catalog keeps this project's packages and folders; it does not follow the
   newer release's catalog changes, which concern that project's own macOS builds. See
   [Engine resource sources](engines.md#engine-resource-sources).
 - A click on the rules caption does not open a menu of rule sets (Java `RulesQuickMenu`); the
-  rule sets are in the reworked 规则面板. See [规则面板](analysis.md#rules-panel).
+  rule sets are in the reworked rules panel. See [rules panel](analysis.md#rules-panel).
 
 Layout and visual changes of the newer release that are not taken. New information and functions
 they carry are placed in the existing interface instead:
 
-- AI 陪练 has no coach side panel (Java `CoachPanel`) and no one-page setup sheet (Java
-  `CoachSetupForm`): the coach's information is on the training bar and in the 胜率 panel's place,
-  and the setup keeps the dialog's rows. See [AI 陪练](play-and-training.md#coach).
-- 棋力评估 keeps its dashboard instead of the black-left, white-right match report (Java
-  `StrengthDashboard`). See [棋力评估](play-and-training.md#strength).
+- **AI Coach** has no coach side panel (Java `CoachPanel`) and no one-page setup sheet (Java
+  `CoachSetupForm`): the coach's information is on the training bar and in the **WinRate graph**
+  (胜率图) panel's place, and the setup keeps the dialog's rows. See
+  [AI Coach](play-and-training.md#coach).
+- **Strength estimate** (棋力评估) keeps its dashboard instead of the black-left, white-right
+  match report (Java `StrengthDashboard`). See [Strength estimate](play-and-training.md#strength).
 - The top toolbar keeps this client's icons instead of the newer release's vector glyphs (Java
   `ToolbarGlyph`), and the menus and the board's context menu keep their drawing instead of the
   restyled Swing menus (Java `TopMenuItemUI`, `BoardMenuStyle`).
 - The win-rate graph's legend stays in a corner of the plot instead of a band above it (Java
   `WinrateGraphFrame.drawLegend`). See [analysis information](analysis.md#analysis-information).
-- A 问题手 row keeps the move and its details on two lines; the newer release puts them on one
-  line with larger type when they fit (Java `BlunderListPanel`). Moving the 黑棋 / 白棋 switch to
-  the list's toolbar is taken. See [问题手](analysis.md#problem-list).
+- A row of the **Problem moves** (问题手) list keeps the move and its details on two lines; the
+  newer release puts them on one line with larger type when they fit (Java `BlunderListPanel`).
+  Moving the **Black** (黑棋) / **White** (白棋) switch to the list's toolbar is taken. See
+  [Problem moves](analysis.md#problem-list).
 - The previous move's change under the win-rate bar keeps the panel's text size; the newer release
   draws it up to 1.5 times larger (Java `MoveStatusLine`). See
   [main window wording](interface.md#main-window-wording).
-- The bottom bar keeps its order, with the move number field and 跳转 between the back and forward
-  buttons; the newer release puts back one and forward one together and the move field after the
-  step buttons (Java `BottomToolbarNavigation.visibleComponents`). See [the bottom bar](interface.md#bottom-bar).
+- The bottom bar keeps its order, with the move number field and **Go to** (跳转) between the back
+  and forward buttons; the newer release puts back one and forward one together and the move field
+  after the step buttons (Java `BottomToolbarNavigation.visibleComponents`). See
+  [the bottom bar](interface.md#bottom-bar).
 
 Two additions that are not part of the newer release's changes:
 
-- Engine games show the game's own rules in the rules caption and in 本局规则详情. Java has had
-  them since the reference commit (Java `MatchRulesDetailsDialog`) and the newer release left them
-  as they were; this client adds them. See [引擎对战](play-and-training.md#engine-games).
-- An engine game's 本局规则 choices start with the 规则面板's three Chinese rule sets (2027, its
-  draw-to-first-pass variant, and 2002); Java's list has a single Chinese entry (Java `MatchRuleOption.CHINESE`).
-  See [引擎对战](play-and-training.md#engine-games).
+- Engine games show the game's own rules in the rules caption and in **Match rules**
+  (本局规则详情). Java has had them since the reference commit (Java `MatchRulesDetailsDialog`) and
+  the newer release left them as they were; this client adds them. See
+  [Engine games](play-and-training.md#engine-games).
+- An engine game's **Match rules** (本局规则) choices start with the rules panel's three Chinese
+  rule sets (2027, its draw-to-first-pass variant, and 2002); Java's list has a single Chinese
+  entry (Java `MatchRuleOption.CHINESE`). See [Engine games](play-and-training.md#engine-games).
 
 The main window's status line, side to move and win-rate bar names differ from
 Java as described [there](interface.md#main-window-status).

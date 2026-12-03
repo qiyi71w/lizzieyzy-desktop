@@ -30,11 +30,11 @@ matches the manifests.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
-window or menu calls it makes); the main window keeps `core:default`. 在线棋谱 and the 弈客 web
-window's toolbar, which draw their own title bars, list besides `listen` and `emit-to` the window
-commands their bars use: the title, the maximized and fullscreen state, minimize, maximize and
-restore (also by double click), close, dragging and edge resizing, and for 在线棋谱 also show,
-unminimize and focus, which bring it forward at a tab. `devtools.json` lets
+window or menu calls it makes); the main window keeps `core:default`. **Online kifu** (在线棋谱)
+and the Yike web window's toolbar, which draw their own title bars, list besides `listen` and
+`emit-to` the window commands their bars use: the title, the maximized and fullscreen state,
+minimize, maximize and restore (also by double click), close, dragging and edge resizing, and for
+**Online kifu** also show, unminimize and focus, which bring it forward at a tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. A child page that starts calling another `@tauri-apps/api` function (a window method,
@@ -58,14 +58,16 @@ a menu, `listen`) needs that command added to its capability, or the call is ref
   commit deleted keeps its text from the earlier reference commit until the feature using it
   follows the newer Java; the script lists these keys. `CORRECTIONS` in the script replaces the
   Java entries this product corrects (wrong score-lead wording, slang, a request phrased as a
-  button, the `Shif+X` typo, the Thai 恶手 move rating, which Java's Thai bundle names with the
-  same word as 差手 and which reads `ตาพลาด` here, the Japanese and Korean AI 陪练 认输 button, which
-  Java words as resigning from an office (`辞任`, `사임`) and which uses the usual Go terms for
+  button, the `Shif+X` typo, the Thai **Blunder** (恶手) move rating, which Java's Thai bundle names
+  with the same word as **Mistake** (差手) and which reads `ตาพลาด` here, the Japanese and Korean
+  **AI Coach** (AI 陪练) **Resign** (认输) button, which Java words as resigning from an office
+  (`辞任`, `사임`) and which uses the usual Go terms for
   resigning a game here (`投了`, `기권`, as the game's own resign button does), and the Thai,
   Korean, Japanese and Chinese entries that Java's bundles
   escape twice, so that Java shows a stray backslash before `:`, `=`, `!`, `"`, a leading space or a
   `\uXXXX` sequence), and holds the earlier wording of entries the newer Java rewrote for behaviour
-  this product does not have yet (the unavailable 评估此点 labels and tooltip).
+  this product does not have yet (the unavailable **Evaluate this point** (评估此点) labels and
+  tooltip).
   The function catalog keeps the same texts
   (`tools/function_catalog/README.md`). Strings this product adds to Java's menus and catalog are kept by hand, in all six
   languages, in `ui/src/i18n/productStrings.json`; the script does not touch that file.
@@ -87,21 +89,22 @@ them where its control lives:
 - Toolbar controls: `data-function="<Java action id>"` on the control (`at()` in
   `chrome/toolbar.ts`, `located` in `chrome/bottombar.ts`). A control marked `unavailable` or
   disabled does not count. Search clicks a WINDOW control and locates the others; a bottom-bar
-  button not on the bar is located in its 更多 popup (`locateHiddenButton`).
+  button not on the bar is located in its **More** (更多) popup (`locateHiddenButton`).
 - Settings rows: the section page (`SETTINGS_PAGES` in `ui/src/engine/settings.ts`) builds the
   row with `data-setting-target="<Java setting id>"`, and its module registers the ids with
   `registerSettingTargets(section, ids)` (`ui/src/engine/settingsTargets.ts`) when it loads, so
-  they are searchable before 综合设置 is ever opened.
+  they are searchable before **Config** (综合设置) is ever opened.
 
 Three Java catalog entries are not offered and never listed (`WITHDRAWN` in
 `crates/lizzie-core/src/function_search/mod.rs`): the two lizzieyzy.cn kifu-history search windows,
-whose service is offline and which Java reaches only through search, and 设置 > 界面外观, which only
-switches the Swing look and feel.
+whose service is offline and which Java reaches only through search, and **Settings > Frame
+looks** (设置 > 界面外观), which only switches the Swing look and feel.
 
-`catalog.json` is the Java extraction edited in place: Java's two interface-style switches (Apple
-风格 UI, 经典配色) become this product's three 外观模式 entries, whose text the UI shows from
-`ui/src/i18n/productStrings.json`; entries of this product and of the later upstream are added;
-and the entries of the 详细工具栏, which this product leaves out, are removed.
+`catalog.json` is the Java extraction edited in place: Java's two interface-style switches
+(`Apple 风格 UI`, `经典配色`) become this product's three **Appearance** (外观模式) entries, whose
+text the UI shows from `ui/src/i18n/productStrings.json`; entries of this product and of the
+later upstream are added; and the entries of the detailed toolbar, which this product leaves out,
+are removed.
 `tools/function_catalog/README.md` lists every one of these edits and the entry count they give.
 Re-extracting the catalog from Java drops them, so they have to be applied again from that list.
 
@@ -133,20 +136,21 @@ channel when `LIZZIEYZY_TAURI_ACCEPTANCE_PORT` is set. It takes newline-delimite
 current view without consuming anything the UI receives, and `{"query": "ui"}` returns what the
 window shows (title, focus, open dialogs, status lines, tree scroll, last stone sound and the
 positions of visible controls). The `ui` report never carries what is typed or selected in a
-password field or a field marked `data-secret` (远程算力's 验证码 and 自建算力 link fields among
-them), also while 显示密码 shows a password as text. With the
+password field or a field marked `data-secret` (**Remote Compute** (远程算力)'s **Verification
+code** (验证码) and **Custom Compute** (自建算力) link fields among them), also while **Show
+password** (显示密码) shows a password as text. With the
 feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
 `<url>/<file name>` instead of the trusted source (digests and
 sizes stay pinned), for isolated download tests, and `LIZZIEYZY_TAURI_ZHIZI_BASE=<url>` sends
-every 智子 account, payment and socket-token request, and the model catalog's metadata, to `<url>`
+every Zhizi account, payment and socket-token request, and the model catalog's metadata, to `<url>`
 instead of the live service. `node tools/fake-zhizi.mjs` is such a service on the loopback
 interface: sign-in with any phone and `fixture-password` (or code `123456`), account and details
 (`--account vip|expired|none|rich|empty`), membership and top-up orders whose QR code is a fake
 that never charges (`--pay-after N` marks an order paid), and the engine socket (`--engine
 "<KataGo GTP command>"`, or a minimal built-in responder), with `--scenario ok|not-ready|refused|
 disconnect|token-error` for the start failures. A client closing its engine socket ends that
-session and its engine at once, and its log says so. It does not serve the catalog's SSH query, so 刷新
-模型 fails against it. The feature is off by default; builds made
+session and its engine at once, and its log says so. It does not serve the catalog's SSH query, so
+**Refresh available models** (刷新可用模型) fails against it. The feature is off by default; builds made
 without `--features acceptance` contain none of these, whatever the profile.
 
 These source builds, and the Rust-only rebuild below, keep the normal application identifier

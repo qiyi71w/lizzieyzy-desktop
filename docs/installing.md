@@ -53,8 +53,9 @@ then click *Run anyway*. Do not turn SmartScreen off.
 names a DLL that could not be loaded with `Error code 206`, the failure window explains that the
 path is too long. Move the engine's whole folder, with the DLLs in it, to a shorter path (for
 example `C:\katago`), then change the engine's command in the engine settings to the new path.
-Never move single DLLs. Engines installed through 引擎一键设置 and the NVIDIA runtime are kept in
-the data folder below (`resources`), so a very long user-profile path also lengthens theirs.
+Never move single DLLs. Engines installed through **KataGo auto setup** (引擎一键设置) and the
+NVIDIA runtime are kept in the data folder below (`resources`), so a very long user-profile path
+also lengthens theirs.
 
 **A download says its encrypted connection was intercepted.** Something between the program and
 the download server answered the HTTPS connection with data that is not encrypted, and kept
@@ -83,11 +84,11 @@ The app then starts, and later starts open it without asking. This allows only t
 app; do not turn Gatekeeper off. These steps were checked on macOS 27 on Apple Silicon; they have
 not yet been checked on macOS 15 or on an Intel Mac.
 
-The KataGo packages 引擎一键设置 downloads for macOS are built for macOS 15 or later. On an older
-macOS the program does not start them: the failure window (and 引擎一键设置's engine check) says
-which macOS the engine needs and which one this Mac runs. Upgrade macOS, use 远程算力 (remote
-compute), or configure a local engine built for your macOS; downloading the package again or
-adding DLL files does not help. Engines you configure yourself are not checked.
+The KataGo packages **KataGo auto setup** downloads for macOS are built for macOS 15 or later. On
+an older macOS the program does not start them: the failure window (and **KataGo auto setup**'s
+engine check) says which macOS the engine needs and which one this Mac runs. Upgrade macOS, use
+**Remote Compute** (远程算力), or configure a local engine built for your macOS; downloading the
+package again or adding DLL files does not help. Engines you configure yourself are not checked.
 
 ## Linux
 
@@ -106,13 +107,13 @@ Packages are built on Ubuntu 24.04 and need at least its system libraries (glibc
 
 ## Updating
 
-*Help > 检查更新* updates every installation from within the program; a portable folder stays
-portable, and a deb is installed by the system package manager after the system's authorization
-prompt. This needs packages built with the project's update key; the current packages have none
-yet, so 检查更新 says that this version has no update signing key and does not go online. Until
-then, install a newer package by hand: run the newer installer, replace the portable folder's
-files, the app in *Applications* or the AppImage file, or install the newer `.deb` with `apt`.
-Your settings are kept either way. See [Updates](updates.md).
+**Help > Check update** (帮助 > 检查更新) updates every installation from within the program; a
+portable folder stays portable, and a deb is installed by the system package manager after the
+system's authorization prompt. This needs packages built with the project's update key; the
+current packages have none yet, so **Check update** says that this version has no update signing
+key and does not go online. Until then, install a newer package by hand: run the newer installer,
+replace the portable folder's files, the app in *Applications* or the AppImage file, or install
+the newer `.deb` with `apt`. Your settings are kept either way. See [Updates](updates.md).
 
 ## Where your data is
 
@@ -125,12 +126,14 @@ user, in folders named after the application identifier `io.github.qiyi71w.lizzi
 | macOS | `~/Library/Application Support/io.github.qiyi71w.lizzieyzy-tauri` | same folder, `logs` |
 | Linux | `~/.config/io.github.qiyi71w.lizzieyzy-tauri` | `~/.local/share/io.github.qiyi71w.lizzieyzy-tauri/logs` |
 
-The 存档与读档 slots (`save/save.json` with `game<N>.sgf`/`.png` and the automatic slot
-`autoGame1`/`autoGame2`) are kept in the folder that holds `logs`. Saved games of LizzieYzy Next
-come in only through the Java import, as copies; Java's own `save` folder is never written.
+The **Save and load** (存档与读档) slots (`save/save.json` with `game<N>.sgf`/`.png` and the
+automatic slot `autoGame1`/`autoGame2`) are kept in the folder that holds `logs`. Saved games of
+LizzieYzy Next come in only through the Java import, as copies; Java's own `save` folder is never
+written.
 
 The installer and the portable zip use the same folders. Uninstalling or deleting the program
-does not delete them. Help > 诊断与日志 shows the log files of the running program.
+does not delete them. **Help > Diagnostics and Logs** (帮助 > 诊断与日志) shows the log files of
+the running program.
 
 If `config.json` is damaged (its content is not settings), the program keeps it in the same
 folder as `config.json.unreadable-backup` (`.1`, `.2`, … when that name is taken) and starts with
@@ -168,10 +171,10 @@ Confirming reads the Java side again for the files the import copies: the streng
 Java folder's `strength-models` folder and the board, background and stone pictures Java's
 settings point to.
 
-Passwords and keys (analysis SSH, cloud engine, AI explanation, 跑谱贡献 account and command) are
-copied only when you tick them; they go to the system credential store, never into
-`config.json`, the report or the logs. The cloud engine's token and password are read from where
-Java kept them (the system credential store or Java's own files) only when you confirm with
+Passwords and keys (analysis SSH, cloud engine, AI explanation, **Contribute** (跑谱贡献) account
+and command) are copied only when you tick them; they go to the system credential store, never
+into `config.json`, the report or the logs. The cloud engine's token and password are read from
+where Java kept them (the system credential store or Java's own files) only when you confirm with
 their box ticked. For the AI explanation key the preview only checks that Java kept one; the key
 is read and copied when you confirm with its box ticked. Without a credential store they are
 kept until you quit.
