@@ -38,7 +38,8 @@ jobs:
       # tsc, then the frontend bundle that src-tauri embeds when it compiles (frontendDist).
       - run: npm run build
       - run: npm test
-      - run: node tools/cargo-test.mjs
+      # --locked: a Cargo.lock that no longer matches the manifests fails instead of being updated.
+      - run: node tools/cargo-test.mjs --locked
 
   workflows:
     name: Workflow lint
