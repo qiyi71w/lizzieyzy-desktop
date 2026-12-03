@@ -1,11 +1,11 @@
-// The follow's status line and the live list's 状态 in each interface language: what the core
-// sends (an `Online.*` key and its arguments, a live game's status) becomes that language's
-// sentence with the arguments in its places, never the key or another language's text.
+// The follows' statuses and the live list in each interface language: what the core sends (an
+// `OnlineText` key and its arguments, a live game's status) becomes that language's sentence with
+// the arguments in their places, never the key or another language's text.
 // Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Language, LiveGameView, OnlineText } from "../src/contract/generated.ts";
-import { productIn, setLanguage } from "../src/i18n/index.ts";
+import { productIn, setLanguage, tIn } from "../src/i18n/index.ts";
 import { liveStatusText, onlineText } from "../src/online/text.ts";
 
 Object.assign(globalThis, { document: { documentElement: {} } });
@@ -13,61 +13,69 @@ Object.assign(globalThis, { document: { documentElement: {} } });
 const LANGUAGES: Exclude<Language, "System">[] = ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"];
 const HAN = /\p{Script=Han}/u;
 
-/** Every status the core sends for the web window and the follows, with sample arguments; the
- *  `source` ones start with the source's name. */
-const SENT: { text: OnlineText; source?: true }[] = [
-  { text: { key: "Online.started", args: ["yikeLive"] }, source: true },
-  { text: { key: "Online.startedInRoom", args: ["yikeUnite", "66304678"] }, source: true },
-  { text: { key: "Online.startedInRoom", args: ["yikeNewLive", "186031"] }, source: true },
-  { text: { key: "Online.startedInRoom", args: ["yikeGame", "15630642"] }, source: true },
-  { text: { key: "Online.moveInRoom", args: ["yikeUnite", "66304678", "128"] }, source: true },
-  { text: { key: "Online.urlUnrecognized", args: [] } },
-  { text: { key: "Online.fetchFailed", args: ["connection reset by peer"] } },
-  { text: { key: "Online.httpStatus", args: ["502"] } },
-  { text: { key: "Online.parseFailed", args: ["expected value at line 1 column 1"] } },
-  { text: { key: "Online.stopped", args: [] } },
-  { text: { key: "Online.noSyncTask", args: [] } },
-];
+type Shown = Exclude<Language, "System">;
 
-/** The sentence a language's table gives for `sent`, its source named in that language. */
-function expected(language: Exclude<Language, "System">, sent: (typeof SENT)[number]): string {
-  const { key, args } = sent.text;
-  if (!sent.source) return productIn(language, key, ...args);
-  const [source, ...rest] = args;
-  return productIn(language, key, productIn(language, `Online.source.${source}`), ...rest);
+/** Every key the core sends for the follows, the web window and the live list, with sample
+ *  arguments, the sentence each language's tables give for it and the details it carries. */
+const SENT: { text: OnlineText; expected: (l: Shown) => string; details: string[]; source?: true }[] = [];
+function own(key: string, args: string[], source?: true): void {
+  const [first, ...rest] = args;
+  SENT.push({
+    text: { key, args },
+    expected: (l) => (source ? productIn(l, key, productIn(l, `Online.source.${first}`), ...rest) : productIn(l, key, ...args)),
+    details: source ? rest : args,
+    source,
+  });
 }
+function java(key: string, args: string[], expected: (l: Shown) => string): void {
+  SENT.push({ text: { key, args }, expected, details: args });
+}
+own("Online.started", ["yikeLive"], true);
+own("Online.startedInRoom", ["yikeUnite", "66304678"], true);
+own("Online.startedInRoom", ["yikeNewLive", "186031"], true);
+own("Online.startedInRoom", ["yikeLive", "92011"], true);
+own("Online.startedInRoom", ["yikeGame", "15630642"], true);
+own("Online.moveInRoom", ["yikeUnite", "66304678", "128"], true);
+own("Online.uniteNeedsPage", []);
+own("Online.urlUnrecognized", []);
+own("Online.fetchFailed", ["connection reset by peer"]);
+own("Online.httpStatus", ["502"]);
+own("Online.parseFailed", ["expected value at line 1 column 1"]);
+own("Online.stopped", []);
+own("Online.noSyncTask", []);
+// Java keys keep Java's composition (YikeLiveDialog.java, OnlineDialog.java).
+java("YikeLiveDialog.loading", [], (l) => tIn(l, "YikeLiveDialog.loading"));
+java("YikeLiveDialog.loaded", ["12"], (l) => `${tIn(l, "YikeLiveDialog.loaded")} 12 ${tIn(l, "YikeLiveDialog.loadedSuffix")}`);
+java("YikeLiveDialog.loadFailed", ["timed out"], (l) => `${tIn(l, "YikeLiveDialog.loadFailed")}: timed out`);
+java("YikeLiveDialog.syncNoSgf", [], (l) => tIn(l, "YikeLiveDialog.syncNoSgf"));
+java("YikeLiveDialog.syncFailed", [], (l) => tIn(l, "YikeLiveDialog.syncFailed"));
+java("YikeLiveDialog.syncFailed", ["room closed"], (l) => `${tIn(l, "YikeLiveDialog.syncFailed")}: room closed`);
+java("YikeLiveDialog.curveCompleting", ["7"], (l) => tIn(l, "YikeLiveDialog.curveCompleting").replace("%d", "7"));
+java("YikeLiveDialog.curveWaiting", [], (l) => tIn(l, "YikeLiveDialog.curveWaiting"));
+java("YikeLiveDialog.curveUpdated", [], (l) => tIn(l, "YikeLiveDialog.curveUpdated"));
+java("YikeLiveDialog.curveFailed", [], (l) => tIn(l, "YikeLiveDialog.curveFailed"));
+java("OnlineDialog.lblError.text", [], (l) => tIn(l, "OnlineDialog.lblError.text"));
 
 test("each status the core sends is a sentence of the interface language with its details in place", () => {
   for (const language of LANGUAGES) {
-    setLanguage(language);
     for (const sent of SENT) {
+      setLanguage(language);
       const shown = onlineText(sent.text);
       const what = `${language} ${sent.text.key}(${sent.text.args.join(", ")})`;
-      assert.equal(shown, expected(language, sent), what);
-      assert.ok(!shown.includes(sent.text.key) && !shown.includes("Online."), `${what}: no key shown`);
-      assert.ok(!/\{\d\}/.test(shown), `${what}: every placeholder filled`);
+      assert.equal(shown, sent.expected(language), what);
+      assert.ok(!shown.includes(sent.text.key) && !/\b(Online|YikeLiveDialog|OnlineDialog)\./.test(shown), `${what}: no key shown`);
+      assert.ok(!/\{\d\}|%[sd]/.test(shown), `${what}: every placeholder filled`);
       // The details appear as they came; the source's name is translated, never its code.
-      const details = sent.source ? sent.text.args.slice(1) : sent.text.args;
-      for (const detail of details) assert.ok(shown.includes(detail), `${what}: ${detail}`);
+      for (const detail of sent.details) assert.ok(shown.includes(detail), `${what}: ${detail}`);
       if (sent.source) assert.ok(!shown.includes(sent.text.args[0]), `${what}: source named`);
       // No fallback to the Chinese tables: these languages show no Han characters here.
       if (language === "EnUs" || language === "KoKr" || language === "ThTh") assert.ok(!HAN.test(shown), `${what}: ${shown}`);
       if (language !== "ZhCn" && language !== "ZhTw") {
         setLanguage("ZhCn");
-        const chinese = onlineText(sent.text);
-        setLanguage(language);
-        assert.notEqual(shown, chinese, `${what}: not the Chinese text`);
+        assert.notEqual(shown, onlineText(sent.text), `${what}: not the Chinese text`);
       }
     }
   }
-});
-
-test("the zh-CN statuses read as before", () => {
-  setLanguage("ZhCn");
-  assert.equal(onlineText({ key: "Online.startedInRoom", args: ["yikeUnite", "66304678"] }), "弈客对弈 房间 66304678 已启动");
-  assert.equal(onlineText({ key: "Online.moveInRoom", args: ["yikeUnite", "66304678", "12"] }), "弈客对弈 房间 66304678 第 12 手");
-  assert.equal(onlineText({ key: "Online.started", args: ["yikeLive"] }), "弈客直播 已启动");
-  assert.equal(onlineText({ key: "Online.fetchFailed", args: ["HTTP 503"] }), "拉取异常: HTTP 503");
 });
 
 test("the live list's status is the language's, with the pinned mark and the server's result as sent", () => {

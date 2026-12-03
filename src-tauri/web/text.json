@@ -1,5 +1,6 @@
 {
   "zh-CN": {
+    "title": "LizzieYzy Web 旁观",
     "trialEnter": "进入试下",
     "trialBack": "← 后退",
     "trialForward": "→ 前进",
@@ -42,6 +43,7 @@
     "trialDenied": "另一位用户正在试下中，稍后再试"
   },
   "zh-TW": {
+    "title": "LizzieYzy Web 旁觀",
     "trialEnter": "進入試下",
     "trialBack": "← 後退",
     "trialForward": "→ 前進",
@@ -84,12 +86,13 @@
     "trialDenied": "另一位使用者正在試下中，請稍後再試"
   },
   "en": {
+    "title": "LizzieYzy Web Viewer",
     "trialEnter": "Start trial",
     "trialBack": "← Back",
     "trialForward": "→ Forward",
     "trialReset": "↩ Back to trial start",
     "trialExit": "✕ Exit trial",
-    "heatmap": "Kata position",
+    "heatmap": "Kata Position",
     "viewAsWhite": "Switch to White's view",
     "viewAsBlack": "Switch to Black's view",
     "coordOff": "Coordinates: off",
@@ -126,6 +129,7 @@
     "trialDenied": "Another viewer is in a trial. Try again later."
   },
   "ja": {
+    "title": "LizzieYzy Web ビューア",
     "trialEnter": "検討を開始",
     "trialBack": "← 戻る",
     "trialForward": "→ 進む",
@@ -168,6 +172,7 @@
     "trialDenied": "他の閲覧者が検討中です。しばらくしてからもう一度お試しください。"
   },
   "ko": {
+    "title": "LizzieYzy Web 뷰어",
     "trialEnter": "놓아보기 시작",
     "trialBack": "← 뒤로",
     "trialForward": "→ 앞으로",
@@ -210,6 +215,7 @@
     "trialDenied": "다른 시청자가 놓아보기 중입니다. 잠시 후 다시 시도하세요."
   },
   "th": {
+    "title": "LizzieYzy การชมเว็บ",
     "trialEnter": "เริ่มทดลองเดิน",
     "trialBack": "← ย้อนกลับ",
     "trialForward": "→ ไปข้างหน้า",
@@ -222,7 +228,7 @@
     "coordStandard": "มาตรฐาน (ข้าม I)",
     "coordWithI": "รวม I",
     "coordFox": "สไตล์ Fox",
-    "candidateInfo": "ข้อมูลจุดแนะนำ:",
+    "candidateInfo": "ข้อมูลตาเดินแนะนำ:",
     "winrate": "อัตราชนะ",
     "visits": "วิสิต",
     "scoreLead": "คะแนนนำ",

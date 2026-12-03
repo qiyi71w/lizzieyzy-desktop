@@ -146,5 +146,5 @@ them. It holds:
   - `typos`: known misspellings, each with its `replacement`.
 
 A `pattern` is a JavaScript regular expression, used with the `u` flag and matched case-sensitively
-against every string of that language in all four sources above, function search aliases included.
+against every string of that language in all five sources above, function search aliases included.
 An `exceptKeys` list names the string keys where a match is correct and stays.

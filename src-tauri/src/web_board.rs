@@ -648,7 +648,7 @@ async fn broadcast(shared: State, session: u64, hub: Arc<Hub>, wake: Arc<Notify>
 
 #[cfg(test)]
 mod tests {
-    use super::{first_lan_ipv4, index_page, interface_addresses, page, page_language, InterfaceAddress, Language, TEXT_JSON};
+    use super::{first_lan_ipv4, index_page, interface_addresses, page, InterfaceAddress, Language, TEXT_JSON};
     use std::net::{IpAddr, Ipv4Addr, UdpSocket};
     use std::time::Duration;
 
@@ -731,25 +731,36 @@ mod tests {
         assert_eq!(page("POST", "/", &index).0, 405);
     }
 
-    /// Every interface language has the whole page: its `lang`, each text in place and the same
+    /// Every interface language serves the whole page: its `lang`, each text in place and the same
     /// texts for the script; none falls back to a key or another language's table.
     #[test]
     fn the_page_is_in_the_shared_interface_language() {
         let tables: serde_json::Map<String, serde_json::Value> = serde_json::from_str(TEXT_JSON).unwrap();
         let keys = |tag: &str| tables[tag].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-        let languages = [Language::ZhCn, Language::ZhTw, Language::EnUs, Language::JaJp, Language::KoKr, Language::ThTh];
-        assert_eq!(tables.len(), languages.len());
-        for language in languages {
-            let tag = page_language(language);
+        let languages = [
+            (Language::ZhCn, "zh-CN"),
+            (Language::ZhTw, "zh-TW"),
+            (Language::EnUs, "en"),
+            (Language::JaJp, "ja"),
+            (Language::KoKr, "ko"),
+            (Language::ThTh, "th"),
+            // An unresolved 系统默认 reads as the interface does.
+            (Language::System, "zh-CN"),
+        ];
+        assert_eq!(tables.len(), 6);
+        for (language, tag) in languages {
             assert_eq!(keys(tag), keys("zh-CN"), "{tag} has every text");
-            let html = index_page(language, 10001);
-            assert!(html.contains(&format!("<html lang=\"{tag}\">")), "{tag}");
+            let (status, _, html) = page("GET", "/", &index_page(language, 10001));
+            assert_eq!(status, 200);
+            assert!(html.contains(&format!("<html lang=\"{tag}\">")), "{language:?}: {tag}");
             assert!(!html.contains("{{") && !html.contains("__"), "{tag}: every placeholder is filled");
-            let enter = tables[tag]["trialEnter"].as_str().unwrap();
-            assert!(html.contains(&format!(">{enter}</button>")), "{tag}: static text");
-            let script = html.split("window.TEXT = ").nth(1).and_then(|s| s.split(";</script>").next()).unwrap();
-            assert_eq!(serde_json::from_str::<serde_json::Value>(script).unwrap(), tables[tag], "{tag}: script texts");
+            for key in ["title", "trialEnter"] {
+                let text = tables[tag][key].as_str().unwrap();
+                assert!(html.contains(&format!(">{text}<")), "{tag}: static text {key}");
+            }
+            let after = html.split_once("window.TEXT").and_then(|(_, s)| s.trim_start().strip_prefix('=')).unwrap();
+            let script = serde_json::Deserializer::from_str(after).into_iter::<serde_json::Value>().next().unwrap().unwrap();
+            assert_eq!(script, tables[tag], "{tag}: script texts");
         }
-        assert_eq!(page_language(Language::System), "zh-CN", "an unresolved 系统默认 reads as the interface does");
     }
 }

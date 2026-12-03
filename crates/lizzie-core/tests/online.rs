@@ -872,7 +872,16 @@ fn the_web_window_statuses_are_keys_with_their_details() {
     wb.online(OnlineCommand::BrowserStopSync).unwrap();
     assert_eq!(shown(&mut wb), text("Online.noSyncTask", &[]));
 
-    // A live board whose id is no number is shown without a room.
+    // The other 弈客 links name their source and room; a live board whose id is no number is
+    // shown without a room.
+    for (url, args) in [
+        ("https://home.yikeweiqi.com/#/live/room/18328/1/15630642", ["yikeLive", "15630642"]),
+        ("https://home.yikeweiqi.com/#/live/room/4903/0/0", ["yikeLive", "4903"]),
+        ("https://home.yikeweiqi.com/#/game/play/1/15630642", ["yikeGame", "15630642"]),
+    ] {
+        wb.online(OnlineCommand::Open { url: url.into(), refresh_seconds: 5 }).unwrap();
+        assert_eq!(shown(&mut wb), text("Online.startedInRoom", &args), "{url}");
+    }
     wb.online(OnlineCommand::Open { url: "https://home.yikeweiqi.com/#/live/room/abc".into(), refresh_seconds: 5 }).unwrap();
     assert_eq!(shown(&mut wb), text("Online.started", &["yikeLive"]));
 }
