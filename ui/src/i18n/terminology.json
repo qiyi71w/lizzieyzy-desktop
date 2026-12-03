@@ -1,0 +1,787 @@
+{
+ "version": 1,
+ "terms": [
+  {
+   "id": "engine"
+  },
+  {
+   "id": "visits"
+  },
+  {
+   "id": "flash-analysis"
+  },
+  {
+   "id": "hawk-eye",
+   "properName": true
+  },
+  {
+   "id": "byoyomi"
+  },
+  {
+   "id": "previous-move"
+  },
+  {
+   "id": "index"
+  },
+  {
+   "id": "gtp-console"
+  },
+  {
+   "id": "floating-sub-board"
+  },
+  {
+   "id": "sub-board",
+   "supplementary": true
+  },
+  {
+   "id": "engine-settings"
+  },
+  {
+   "id": "auto-setup"
+  },
+  {
+   "id": "winrate-graph"
+  },
+  {
+   "id": "winrate-bar"
+  },
+  {
+   "id": "winrate",
+   "supplementary": true
+  },
+  {
+   "id": "pda"
+  },
+  {
+   "id": "wrn"
+  },
+  {
+   "id": "batch-analysis"
+  },
+  {
+   "id": "all-branches"
+  },
+  {
+   "id": "quick-links"
+  },
+  {
+   "id": "interface-font"
+  },
+  {
+   "id": "game-parameters"
+  },
+  {
+   "id": "yike-live"
+  },
+  {
+   "id": "auto-load"
+  },
+  {
+   "id": "remote-engine"
+  },
+  {
+   "id": "ponder"
+  },
+  {
+   "id": "top-toolbar"
+  },
+  {
+   "id": "bottom-toolbar"
+  },
+  {
+   "id": "tsumego"
+  },
+  {
+   "id": "resign"
+  },
+  {
+   "id": "board",
+   "supplementary": true
+  },
+  {
+   "id": "lead"
+  },
+  {
+   "id": "black-lead"
+  },
+  {
+   "id": "board-lead"
+  },
+  {
+   "id": "black",
+   "supplementary": true
+  },
+  {
+   "id": "white",
+   "supplementary": true
+  },
+  {
+   "id": "candidate",
+   "supplementary": true
+  }
+ ],
+ "languages": {
+  "ZhCn": {
+   "terms": {
+    "engine": "引擎",
+    "visits": "计算量",
+    "flash-analysis": "闪电分析",
+    "hawk-eye": "超级鹰眼",
+    "byoyomi": "读秒",
+    "previous-move": "上一手",
+    "index": "序号",
+    "gtp-console": "GTP 控制台",
+    "floating-sub-board": "浮动小棋盘",
+    "sub-board": "小棋盘",
+    "engine-settings": "引擎设置",
+    "auto-setup": "引擎一键设置",
+    "winrate-graph": "胜率图",
+    "winrate-bar": "胜率条",
+    "winrate": "胜率",
+    "pda": "激进度",
+    "wrn": "广度",
+    "batch-analysis": "批量分析",
+    "all-branches": "分析所有分支",
+    "quick-links": "快速启动",
+    "interface-font": "界面字体",
+    "game-parameters": "对局参数",
+    "yike-live": "弈客直播",
+    "auto-load": "自动加载",
+    "remote-engine": "远程引擎",
+    "ponder": "AI后台思考",
+    "top-toolbar": "顶部工具栏",
+    "bottom-toolbar": "底部工具栏",
+    "tsumego": "死活题",
+    "resign": "认输",
+    "board": "棋盘",
+    "lead": "领先",
+    "black-lead": "黑领先",
+    "board-lead": "盘面",
+    "black": "黑",
+    "white": "白",
+    "candidate": "选点"
+   },
+   "forbidden": [],
+   "typos": [
+    {
+     "pattern": "Crtl",
+     "replacement": "Ctrl"
+    },
+    {
+     "pattern": "\\bGtp(?![A-Za-z_])",
+     "replacement": "GTP",
+     "note": "GTP is an acronym"
+    }
+   ]
+  },
+  "ZhTw": {
+   "terms": {
+    "engine": "引擎",
+    "visits": "計算量",
+    "flash-analysis": "閃電分析",
+    "hawk-eye": "超級鷹眼",
+    "byoyomi": "讀秒",
+    "previous-move": "上一手",
+    "index": "序號",
+    "gtp-console": "GTP 控制檯",
+    "floating-sub-board": "浮動小棋盤",
+    "sub-board": "小棋盤",
+    "engine-settings": "引擎設定",
+    "auto-setup": "KataGo 自動設定",
+    "winrate-graph": "勝率圖",
+    "winrate-bar": "勝率條",
+    "winrate": "勝率",
+    "pda": "激進度",
+    "wrn": "廣度",
+    "batch-analysis": "批次分析",
+    "all-branches": "分析所有分支",
+    "quick-links": "快速啟動",
+    "interface-font": "介面字型",
+    "game-parameters": "對局參數",
+    "yike-live": "弈客直播",
+    "auto-load": "自動載入",
+    "remote-engine": "遠端引擎",
+    "ponder": "AI後臺思考",
+    "top-toolbar": "頂端工具列",
+    "bottom-toolbar": "底部工具列",
+    "tsumego": "死活題",
+    "resign": "認輸",
+    "board": "棋盤",
+    "lead": "領先",
+    "black-lead": "黑領先",
+    "board-lead": "盤面",
+    "black": "黑",
+    "white": "白",
+    "candidate": "選點"
+   },
+   "forbidden": [
+    {
+     "pattern": "Gtp控制檯|GTP控制檯",
+     "replacement": "GTP 控制檯",
+     "term": "gtp-console"
+    },
+    {
+     "pattern": "工具欄",
+     "replacement": "工具列",
+     "term": "top-toolbar"
+    },
+    {
+     "pattern": "坐標",
+     "replacement": "座標"
+    },
+    {
+     "pattern": "占(?![卜星])",
+     "replacement": "佔",
+     "note": "占卜 and 占星 keep 占"
+    }
+   ],
+   "typos": [
+    {
+     "pattern": "Crtl",
+     "replacement": "Ctrl"
+    },
+    {
+     "pattern": "\\bGtp(?![A-Za-z_])",
+     "replacement": "GTP",
+     "note": "GTP is an acronym"
+    },
+    {
+     "pattern": "[一易]客(?=直播)",
+     "replacement": "弈客"
+    }
+   ]
+  },
+  "EnUs": {
+   "terms": {
+    "engine": "engine",
+    "visits": "visits",
+    "flash-analysis": "flash analysis",
+    "hawk-eye": "Hawk Eye",
+    "byoyomi": "byoyomi",
+    "previous-move": "previous move",
+    "index": "index",
+    "gtp-console": "GTP console",
+    "floating-sub-board": "independent sub board",
+    "sub-board": "sub board",
+    "engine-settings": "engine settings",
+    "auto-setup": "KataGo auto setup",
+    "winrate-graph": "winrate graph",
+    "winrate-bar": "winrate bar",
+    "winrate": "winrate",
+    "pda": "PDA",
+    "wrn": "breadth",
+    "batch-analysis": "batch analysis",
+    "all-branches": "analyze all branches",
+    "quick-links": "quick links",
+    "interface-font": "interface font",
+    "game-parameters": "game parameters",
+    "yike-live": "Yike live",
+    "auto-load": "auto load",
+    "remote-engine": "remote engine",
+    "ponder": "AI ponder",
+    "top-toolbar": "top toolbar",
+    "bottom-toolbar": "bottom toolbar",
+    "tsumego": "tsumego",
+    "resign": "resign",
+    "board": "board",
+    "lead": "lead",
+    "black-lead": "Black lead",
+    "board-lead": "board lead",
+    "black": "Black",
+    "white": "White",
+    "candidate": "candidate"
+   },
+   "forbidden": [
+    {
+     "pattern": "Flash_Analyze",
+     "replacement": "Flash analysis",
+     "term": "flash-analysis"
+    },
+    {
+     "pattern": "HawkEye|[Hh]awk eye|[Hh]awk-eye",
+     "replacement": "Hawk Eye",
+     "term": "hawk-eye"
+    },
+    {
+     "pattern": "\\b[Pp]rev\\. move",
+     "replacement": "previous move",
+     "term": "previous-move"
+    },
+    {
+     "pattern": "GTP Console|[Gg]tp panel",
+     "replacement": "GTP console",
+     "term": "gtp-console"
+    },
+    {
+     "pattern": "\\b[Ss]ubBoard\\b|Sub Board",
+     "replacement": "sub board",
+     "term": "sub-board"
+    },
+    {
+     "pattern": "Engine Settings",
+     "replacement": "Engine settings",
+     "term": "engine-settings"
+    },
+    {
+     "pattern": "KataGo Auto Setup",
+     "replacement": "KataGo auto setup",
+     "term": "auto-setup"
+    },
+    {
+     "pattern": "Win-rate graph|WinRate graph",
+     "replacement": "Winrate graph",
+     "term": "winrate-graph"
+    },
+    {
+     "pattern": "Win rate bar|Win-rate bar",
+     "replacement": "Winrate bar",
+     "term": "winrate-bar"
+    },
+    {
+     "pattern": "[Aa]ll branch\\b",
+     "replacement": "all branches",
+     "term": "all-branches"
+    },
+    {
+     "pattern": "QuickLinks|FastLink",
+     "replacement": "Quick links",
+     "term": "quick-links"
+    },
+    {
+     "pattern": "[Ff]rame font",
+     "replacement": "Interface font",
+     "term": "interface-font",
+     "note": "Frame is a Java window term"
+    },
+    {
+     "pattern": "Game Parameters",
+     "replacement": "Game parameters",
+     "term": "game-parameters"
+    },
+    {
+     "pattern": "\\byike\\b|Yike Live",
+     "replacement": "Yike live",
+     "term": "yike-live"
+    },
+    {
+     "pattern": "Auto Load",
+     "replacement": "Auto load",
+     "term": "auto-load"
+    },
+    {
+     "pattern": "AI Ponder",
+     "replacement": "AI ponder",
+     "term": "ponder"
+    },
+    {
+     "pattern": "[Tt]ool bar",
+     "replacement": "toolbar",
+     "term": "top-toolbar"
+    },
+    {
+     "pattern": "\\b[Ww]inRate\\b",
+     "replacement": "winrate",
+     "term": "winrate",
+     "note": "code-style compound"
+    }
+   ],
+   "typos": [
+    {
+     "pattern": "Crtl",
+     "replacement": "Ctrl"
+    },
+    {
+     "pattern": "\\bGtp(?![A-Za-z_])",
+     "replacement": "GTP",
+     "note": "GTP is an acronym"
+    },
+    {
+     "pattern": "Suggetion",
+     "replacement": "Suggestion"
+    },
+    {
+     "pattern": "\\bVists\\b",
+     "replacement": "Visits"
+    },
+    {
+     "pattern": "\\bverion\\b",
+     "replacement": "version"
+    },
+    {
+     "pattern": "\\bafrer\\b",
+     "replacement": "after"
+    },
+    {
+     "pattern": "\\bboyoyomi\\b",
+     "replacement": "byoyomi"
+    },
+    {
+     "pattern": "\\bConfrim\\b",
+     "replacement": "Confirm"
+    },
+    {
+     "pattern": "\\bOhter\\b",
+     "replacement": "Other"
+    },
+    {
+     "pattern": "\\bPasuse\\b",
+     "replacement": "Pause"
+    }
+   ]
+  },
+  "JaJp": {
+   "terms": {
+    "engine": "エンジン",
+    "visits": "訪問数",
+    "flash-analysis": "フラッシュ分析",
+    "hawk-eye": "ホークアイ",
+    "byoyomi": "秒読み",
+    "previous-move": "直前の手",
+    "index": "番号",
+    "gtp-console": "GTP コンソール",
+    "floating-sub-board": "サブ碁盤の独立表示",
+    "sub-board": "サブ碁盤",
+    "engine-settings": "エンジン設定",
+    "auto-setup": "KataGo 自動セットアップ",
+    "winrate-graph": "勝率グラフ",
+    "winrate-bar": "勝率バー",
+    "winrate": "勝率",
+    "pda": "PDA",
+    "wrn": "幅",
+    "batch-analysis": "一括解析",
+    "all-branches": "すべての分岐を分析",
+    "quick-links": "クイックリンク",
+    "interface-font": "画面の文字",
+    "game-parameters": "対局パラメータ",
+    "yike-live": "Yike (弈客) ライブ",
+    "auto-load": "自動ロード",
+    "remote-engine": "リモートエンジン",
+    "ponder": "AIの熟考",
+    "top-toolbar": "上部ツールバー",
+    "bottom-toolbar": "下部ツールバー",
+    "tsumego": "詰碁",
+    "resign": "投了",
+    "board": "碁盤",
+    "lead": "目差",
+    "black-lead": "黒の目差",
+    "board-lead": "盤面",
+    "black": "黒",
+    "white": "白",
+    "candidate": "候補手"
+   },
+   "forbidden": [
+    {
+     "pattern": "一括分析",
+     "replacement": "一括解析",
+     "term": "batch-analysis"
+    },
+    {
+     "pattern": "フレームの文字",
+     "replacement": "画面の文字",
+     "term": "interface-font"
+    },
+    {
+     "pattern": "辞任",
+     "replacement": "投了",
+     "term": "resign",
+     "note": "means resigning from an office"
+    }
+   ],
+   "typos": [
+    {
+     "pattern": "Crtl",
+     "replacement": "Ctrl"
+    },
+    {
+     "pattern": "\\bGtp(?![A-Za-z_])",
+     "replacement": "GTP",
+     "note": "GTP is an acronym"
+    },
+    {
+     "pattern": "クリックリンク",
+     "replacement": "クイックリンク"
+    }
+   ]
+  },
+  "KoKr": {
+   "terms": {
+    "engine": "엔진",
+    "visits": "방문 수",
+    "flash-analysis": "플래시 분석",
+    "hawk-eye": "호크아이",
+    "byoyomi": "초읽기",
+    "previous-move": "직전 수",
+    "index": "순번",
+    "gtp-console": "GTP 콘솔",
+    "floating-sub-board": "보조바둑판 분리",
+    "sub-board": "보조바둑판",
+    "engine-settings": "엔진 설정",
+    "auto-setup": "KataGo 자동 설정",
+    "winrate-graph": "승률 그래프",
+    "winrate-bar": "승률 막대",
+    "winrate": "승률",
+    "pda": "PDA",
+    "wrn": "폭",
+    "batch-analysis": "일괄 분석",
+    "all-branches": "모든 변화도 분석",
+    "quick-links": "빠른 실행",
+    "interface-font": "화면 글꼴",
+    "game-parameters": "대국 매개변수",
+    "yike-live": "Yike 생중계",
+    "auto-load": "자동 로드",
+    "remote-engine": "원격 엔진",
+    "ponder": "AI 생각",
+    "top-toolbar": "상단 도구 모음",
+    "bottom-toolbar": "하단 도구 모음",
+    "tsumego": "사활",
+    "resign": "기권",
+    "board": "바둑판",
+    "lead": "리드",
+    "black-lead": "흑 리드",
+    "board-lead": "반면",
+    "black": "흑",
+    "white": "백",
+    "candidate": "후보 수"
+   },
+   "forbidden": [
+    {
+     "pattern": "비짓",
+     "replacement": "방문 수",
+     "term": "visits"
+    },
+    {
+     "pattern": "플래시_분석",
+     "replacement": "플래시 분석",
+     "term": "flash-analysis"
+    },
+    {
+     "pattern": "호크-eye",
+     "replacement": "호크아이",
+     "term": "hawk-eye"
+    },
+    {
+     "pattern": "뵤요미|보요요미",
+     "replacement": "초읽기",
+     "term": "byoyomi"
+    },
+    {
+     "pattern": "서브 ?보드|하위 ?보드",
+     "replacement": "보조바둑판",
+     "term": "sub-board"
+    },
+    {
+     "pattern": "FastLink",
+     "replacement": "빠른 실행",
+     "term": "quick-links"
+    },
+    {
+     "pattern": "(?<![가-힣])이커",
+     "replacement": "Yike",
+     "term": "yike-live",
+     "note": "Yike is kept as written"
+    },
+    {
+     "pattern": "툴바",
+     "replacement": "도구 모음",
+     "term": "top-toolbar"
+    },
+    {
+     "pattern": "사임",
+     "replacement": "기권",
+     "term": "resign",
+     "note": "means resigning from an office"
+    },
+    {
+     "pattern": "Black lead",
+     "replacement": "흑 리드",
+     "term": "black-lead"
+    },
+    {
+     "pattern": "\\b[Ww]in[Rr]ate\\b",
+     "replacement": "승률",
+     "term": "winrate",
+     "note": "English left in Korean text"
+    }
+   ],
+   "typos": [
+    {
+     "pattern": "Crtl",
+     "replacement": "Ctrl"
+    },
+    {
+     "pattern": "\\bGtp(?![A-Za-z_])",
+     "replacement": "GTP",
+     "note": "GTP is an acronym"
+    }
+   ]
+  },
+  "ThTh": {
+   "terms": {
+    "engine": "เอนจิน",
+    "visits": "วิสิต",
+    "flash-analysis": "วิเคราะห์แฟลช",
+    "hawk-eye": "ตาเหยี่ยว",
+    "byoyomi": "เบียโยมิ",
+    "previous-move": "ตาก่อนหน้า",
+    "index": "ดัชนี",
+    "gtp-console": "คอนโซล GTP",
+    "floating-sub-board": "บอร์ดย่อยอิสระ",
+    "sub-board": "บอร์ดย่อย",
+    "engine-settings": "การตั้งค่าเอนจิน",
+    "auto-setup": "KataGo การตั้งค่าอัตโนมัติ",
+    "winrate-graph": "กราฟอัตราชนะ",
+    "winrate-bar": "แถบอัตราชนะ",
+    "winrate": "อัตราชนะ",
+    "pda": "PDA",
+    "wrn": "ความกว้าง",
+    "batch-analysis": "วิเคราะห์เป็นชุด",
+    "all-branches": "วิเคราะห์ทุกสาขา",
+    "quick-links": "ลิงก์ด่วน",
+    "interface-font": "ตัวอักษรของหน้าจอ",
+    "game-parameters": "พารามิเตอร์การแข่งขัน",
+    "yike-live": "Yike ไลฟ์",
+    "auto-load": "โหลดอัตโนมัติ",
+    "remote-engine": "เอนจินระยะไกล",
+    "ponder": "AI ไตร่ตรอง",
+    "top-toolbar": "แถบเครื่องมือด้านบน",
+    "bottom-toolbar": "แถบเครื่องมือด้านล่าง",
+    "tsumego": "สึเมโกะ",
+    "resign": "ยอมแพ้",
+    "board": "กระดาน",
+    "lead": "คะแนนนำ",
+    "black-lead": "ดำนำ",
+    "board-lead": "คะแนนนำบนกระดาน",
+    "black": "ดำ",
+    "white": "ขาว",
+    "candidate": "ตาเดินแนะนำ"
+   },
+   "forbidden": [
+    {
+     "pattern": "เครื่องยนต์",
+     "replacement": "เอนจิน",
+     "term": "engine",
+     "note": "means a motor or car engine"
+    },
+    {
+     "pattern": "เอ็นจิ้น",
+     "replacement": "เอนจิน",
+     "term": "engine",
+     "note": "another spelling of the same loanword"
+    },
+    {
+     "pattern": "การเข้าชม",
+     "replacement": "วิสิต",
+     "term": "visits",
+     "note": "means page views"
+    },
+    {
+     "pattern": "การเยี่ยม",
+     "replacement": "วิสิต",
+     "term": "visits",
+     "note": "means paying a visit"
+    },
+    {
+     "pattern": "Flash_วิเคราะห์",
+     "replacement": "วิเคราะห์แฟลช",
+     "term": "flash-analysis"
+    },
+    {
+     "pattern": "เหยี่ยว-eye",
+     "replacement": "ตาเหยี่ยว",
+     "term": "hawk-eye"
+    },
+    {
+     "pattern": "คณะกรรมการ",
+     "replacement": "กระดาน",
+     "term": "board",
+     "note": "means a committee"
+    },
+    {
+     "pattern": "การตั้งค่าเครื่องยนต์",
+     "replacement": "การตั้งค่าเอนจิน",
+     "term": "engine-settings"
+    },
+    {
+     "pattern": "พีดีเอ",
+     "replacement": "PDA",
+     "term": "pda",
+     "note": "spells the abbreviation out in Thai letters"
+    },
+    {
+     "pattern": "ลิงค์ด่วน",
+     "replacement": "ลิงก์ด่วน",
+     "term": "quick-links",
+     "note": "ลิงก์ is the Royal Institute spelling"
+    },
+    {
+     "pattern": "ตัวอักษรของเฟรม",
+     "replacement": "ตัวอักษรของหน้าจอ",
+     "term": "interface-font"
+    },
+    {
+     "pattern": "เย้ ?ไลฟ์",
+     "replacement": "Yike ไลฟ์",
+     "term": "yike-live",
+     "note": "an exclamation, not the name"
+    },
+    {
+     "pattern": "สึเมะโกะ",
+     "replacement": "สึเมโกะ",
+     "term": "tsumego"
+    },
+    {
+     "pattern": "ลาออก",
+     "replacement": "ยอมแพ้",
+     "term": "resign",
+     "note": "means resigning from a job"
+    },
+    {
+     "pattern": "โอกาสในการขาย",
+     "replacement": "คะแนนนำ",
+     "term": "lead",
+     "note": "means a sales lead"
+    },
+    {
+     "pattern": "\\b[Ww]in[Rr]ate\\b",
+     "replacement": "อัตราชนะ",
+     "term": "winrate",
+     "note": "English left in Thai text"
+    },
+    {
+     "pattern": "ผิวดำ|แบล็ค",
+     "replacement": "ดำ",
+     "term": "black",
+     "note": "skin colour; transliteration of English"
+    },
+    {
+     "pattern": "ผิวขาว|ไวท์",
+     "replacement": "ขาว",
+     "term": "white",
+     "note": "skin colour; transliteration of English"
+    },
+    {
+     "pattern": "ผู้สมัคร",
+     "replacement": "ตาเดินแนะนำ",
+     "term": "candidate",
+     "note": "an election candidate or job applicant"
+    },
+    {
+     "pattern": "FastLink",
+     "replacement": "ลิงก์ด่วน",
+     "term": "quick-links"
+    }
+   ],
+   "typos": [
+    {
+     "pattern": "Crtl",
+     "replacement": "Ctrl"
+    },
+    {
+     "pattern": "\\bGtp(?![A-Za-z_])",
+     "replacement": "GTP",
+     "note": "GTP is an acronym"
+    }
+   ]
+  }
+ }
+}

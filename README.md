@@ -42,6 +42,7 @@ LizzieYzy Tauri 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)�
 - [更新](docs/updates.md)：程序内更新和发布版本。
 - [架构](docs/architecture.md)：源码结构、核心与 UI 的契约、保存与编辑。
 - [开发](docs/development.md)：构建、测试、生成文件、验收通道和打包。
+- [本地化](docs/localization.md)：六种界面语言的统一译名、英文大小写规则和修改界面文案的流程。
 
 ## 许可证
 
