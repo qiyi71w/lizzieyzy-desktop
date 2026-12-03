@@ -201,7 +201,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   engine parameters** (`Alt+D`) or the toolbar's **Params** opens **Set Leela/Sai engine
   parameters** (设置Leela(Sai)引擎高级参数) with Java's four rows (**Max RAM limit**
   (最大允许使用的内存), **Max visits limit** (最大计算量), **GTP lagbuffer** (GTP延迟时间), **Resign
-  winrate** (放弃胜利率); the labels give Java's ranges, which are not checked). **Confirm** saves
+  winrate** (认输胜率); the labels give Java's ranges, which are not checked). **Confirm** saves
   the rows and sends `lz-setoption name <option> value <value>` for each row whose switch is on,
   then the analysis searches again; an empty value sends nothing. A row with its switch and
   **Auto load** on is sent to every Leela Zero / Sai that starts. In an analysis-mode
@@ -420,7 +420,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## GTP console and logs
 
-- GTP console (`E`; also the engine menu's **GTP console** (Gtp控制台), the function search,
+- GTP console (`E`; also the engine menu's **GTP console** (GTP 控制台), the function search,
   **Contribute**'s **Full Console** (完整控制台) and the analysis progress window's **GTP console**)
   shows the engine traffic and sends commands. It is a window of its own (system title
   bar, resizable, owned by the main window, so it minimizes with it and closes with the program)

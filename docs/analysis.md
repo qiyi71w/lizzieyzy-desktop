@@ -290,7 +290,7 @@ and rules.
   progress window (`Progress: n/m`) blocks the workbench: **Hide** (隐藏界面) hides it while the
   run continues, **Cancel** (取消分析) ends the run and keeps the answers so far (an analysis process
   ends and the foreground engine it stopped stays paused until resumed; a borrowed engine is given
-  back), and **GTP console** (GTP控制台) stays usable. Completion shows `Analyze Complete!`
+  back), and **GTP console** (GTP 控制台) stays usable. Completion shows `Analyze Complete!`
   for a second, steps from the root to the first move and lets the foreground engine analyse again
   unless it was paused. A rejected request ends the run with Java's failure message; a failed
   analysis process shows the engine failure and then **Deep analysis settings** with **Reanalyze**

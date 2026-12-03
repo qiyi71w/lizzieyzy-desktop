@@ -83,8 +83,8 @@ registerProduct({
     settingsTreeWidthSub: "스크롤바를 쓸 때 이 너비를 넘는 트리는 전체 보기로 바뀝니다. 느려지면 낮추세요",
     settingsScoreScale: "집 차이 곡선 초기 범위",
     settingsScoreScaleSub: "승률 그래프에서 집 차이 곡선 세로축의 초기 범위이며, 집 차이가 더 크면 자동으로 넓어집니다",
-    settingsNextMoveVisits: "다음수 표시 낮은 비짓 기준",
-    settingsNextMoveVisitsSub: "승률/점수 차이 원 표시에서 비짓이 이 값보다 적은 후보수를 낮은 비짓으로 봅니다",
+    settingsNextMoveVisits: "다음수 표시 낮은 방문 수 기준",
+    settingsNextMoveVisitsSub: "승률/점수 차이 원 표시에서 방문 수가 이 값보다 적은 후보수를 낮은 방문 수로 봅니다",
     settingsReplayInterval: "변화도 재생 간격",
     settingsReplayIntervalSub: "R로 후보수 변화도를 재생하거나 자동 재생으로 변화도를 재생할 때 수 사이 간격",
     settingsScoreDisplaySub: "후보수, 상태 표시줄 등의 집 차이가 모두 이 방식으로 표시됩니다",
@@ -98,8 +98,8 @@ registerProduct({
     settingsTreeWidthSub: "เมื่อใช้แถบเลื่อน แผนผังที่กว้างเกินค่านี้จะแสดงทั้งหมดแทน ลดค่าลงหากรู้สึกช้า",
     settingsScoreScale: "ช่วงเริ่มต้นของเส้นแต้มนำ",
     settingsScoreScaleSub: "ช่วงแกนตั้งเริ่มต้นของเส้นแต้มนำบนกราฟอัตราชนะ จะขยายเองเมื่อแต้มนำมากกว่านี้",
-    settingsNextMoveVisits: "เกณฑ์การเข้าชมต่ำของคำใบ้ตาถัดไป",
-    settingsNextMoveVisitsSub: "ในคำใบ้วงกลมพร้อมอัตราชนะ ตัวเลือกที่เข้าชมน้อยกว่าค่านี้ถือว่าเข้าชมต่ำ",
+    settingsNextMoveVisits: "เกณฑ์วิสิตต่ำของคำใบ้ตาถัดไป",
+    settingsNextMoveVisitsSub: "ในคำใบ้วงกลมพร้อมอัตราชนะ ตัวเลือกที่วิสิตน้อยกว่าค่านี้ถือว่าวิสิตต่ำ",
     settingsReplayInterval: "ช่วงเวลาเล่นรูปแบบซ้ำ",
     settingsReplayIntervalSub: "ระยะห่างระหว่างแต่ละตาเมื่อกด R เล่นรูปแบบของตัวเลือก หรือเมื่อเล่นรูปแบบอัตโนมัติ",
     settingsScoreDisplaySub: "แต้มนำบนตัวเลือก แถบสถานะ และส่วนอื่น จะแสดงตามนี้ทั้งหมด",
@@ -139,7 +139,7 @@ registerProduct({
   ThTh: {
     settingsDelayCandidates: "หน่วงการแสดงตัวเลือก",
     settingsDelayCandidatesSub: "ทุกตำแหน่งใหม่จะซ่อนตัวเลือกไว้ตามจำนวนวินาทีนี้ ถ้าเป็น 0 หรือติดลบจะซ่อนไว้จนกว่าจะกด F",
-    settingsInfoOrderSub: "เลือกว่าวงกลมตัวเลือกจะแสดงอัตราชนะ จำนวนการเข้าชม หรือแต้มนำ และเรียงจากบนลงล่างอย่างไร",
+    settingsInfoOrderSub: "เลือกว่าวงกลมตัวเลือกจะแสดงอัตราชนะ จำนวนวิสิต หรือแต้มนำ และเรียงจากบนลงล่างอย่างไร",
   },
 });
 

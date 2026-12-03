@@ -57,7 +57,7 @@ registerProduct({
   ThTh: {
     engineLoadingElapsed: "ผ่านไป {0}",
     engineLoadingTuning: "การรันครั้งแรกต้องปรับจูนให้เข้ากับ GPU ซึ่งอาจใช้เวลาหลายนาที",
-    engineLoadingConsole: "ดู GTP คอนโซล",
+    engineLoadingConsole: "ดูคอนโซล GTP",
     engineExitedCode: "เอนจินปิดตัวลงแล้ว (รหัสออก {0})",
     engineTerminated: "กระบวนการเอนจินถูกยุติ",
   },

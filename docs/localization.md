@@ -126,9 +126,9 @@ each language uses the following wording, which tells the two apart:
 | Where | Key | zh-CN | zh-TW | en | ja | ko | th |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Analysis information, lead including komi | `SGFParse.leadJustScore` | `领先:` | `領先:` | `Lead:` | `目差:` | `리드:` | `คะแนนนำ:` |
-| Analysis information, board difference | `SGFParse.leadWithKomi` | `盘面:` | `盤面:` | `Board lead:` | `盤面:` | `반면:` | `คะแนนนำบนกระดาน:` |
+| Analysis information, board difference | `SGFParse.leadWithKomi` | `盘面:` | `盤面:` | `Board lead:` | `盤面:` | `반면:` | `กระดาน:` |
 | Status bar, lead including komi | `LizzieFrame.scoreLeadJustScore` | `黑领先:` | `黑領先:` | `Black lead:` | `黒の目差:` | `흑 리드:` | `ดำนำ:` |
-| Status bar, board difference | `LizzieFrame.scoreLeadWithKomi` | `盘面:` | `盤面:` | `Board lead:` | `盤面:` | `반면:` | `คะแนนนำบนกระดาน:` |
+| Status bar, board difference | `LizzieFrame.scoreLeadWithKomi` | `盘面:` | `盤面:` | `Board lead:` | `盤面:` | `반면:` | `กระดาน:` |
 
 ## Terminology data
 
