@@ -40,6 +40,8 @@ Still open:
 
 ## Documentation
 
+- [Product](PRODUCT.md) and [Design system](DESIGN.md): who the program is for, the interface
+  constraints every change keeps, and the visual rules, tokens and components.
 - [Installing](docs/installing.md): packages, first start on each system, where data is kept.
 - [Updates](docs/updates.md): in-program update and publishing a release.
 - [Architecture](docs/architecture.md): source layout, the core and UI contract, saving and edits.

@@ -5,3 +5,15 @@
 /.scratch/
 .codegraph/
 .code-review-graph/
+# Impeccable: the design sidecar, surface briefs and shared config are tracked; review
+# screenshots, critique snapshots, question rolls and per-machine config are local output.
+/.impeccable/*
+!/.impeccable/config.json
+!/.impeccable/design.json
+!/.impeccable/surfaces/
+!/.impeccable/live/
+/.impeccable/live/*
+!/.impeccable/live/config.json
+!/.impeccable/critique/
+/.impeccable/critique/*
+!/.impeccable/critique/ignore.md
