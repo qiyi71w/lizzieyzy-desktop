@@ -410,7 +410,51 @@ const NOTICE_SECONDS = 5;
 /** Applying a layout that restores its windows could not place them (lib.rs, independent.rs);
  *  the payload is the layout's name. The layout itself was applied and saved. */
 const PLACEMENT_FAILED_EVENT = "layout-placement-failed";
-void listen<string>(PLACEMENT_FAILED_EVENT, (e) => timedMessage(product("lsPlacementFailed", e.payload), NOTICE_SECONDS));
+/** How many such notices arrived, and who waits for the next one (restoredWindow). */
+let placementFailures = 0;
+let onPlacementFailed: (() => void) | null = null;
+void listen<string>(PLACEMENT_FAILED_EVENT, (e) => {
+  placementFailures++;
+  onPlacementFailed?.();
+  timedMessage(product("lsPlacementFailed", e.payload), NOTICE_SECONDS);
+});
+/** The longest restoredWindow waits for a window manager that keeps the window at another size. */
+const RESTORE_WAIT_CAP_MS = 3000;
+
+/** Resolves once the workbench is laid out at the main window size that applying `id` restores:
+ *  at once when it restores none (a built-in layout, 应用时恢复窗口位置 off, nothing recorded);
+ *  otherwise when the window has the recorded size (or is maximized) and the page has taken its
+ *  inner size, or when placing it failed after `failuresBefore` notices (the window stays). The
+ *  native placement comes before the save's result, but the page sees the new size only later. */
+async function restoredWindow(id: LayoutId, failuresBefore: number): Promise<void> {
+  const c = "Custom" in id ? state.view?.settings.layouts.custom.find((l) => l.id === id.Custom) : null;
+  const want = c?.restore_window ? c.window : null;
+  if (!want) return;
+  const main = getCurrentWindow();
+  const there = async () => {
+    if (placementFailures !== failuresBefore) return true;
+    if (want.maximized) {
+      if (!(await main.isMaximized())) return false;
+    } else {
+      const outer = await main.outerSize();
+      if (Math.abs(outer.width - want.width) > 2 || Math.abs(outer.height - want.height) > 2) return false;
+    }
+    const [inner, scale] = await Promise.all([main.innerSize(), main.scaleFactor()]);
+    return Math.abs(window.innerWidth - inner.width / scale) <= 1 && Math.abs(window.innerHeight - inner.height / scale) <= 1;
+  };
+  const done = Promise.withResolvers<void>();
+  const check = () => void there().then((ok) => ok && done.resolve(), () => done.resolve());
+  const stopNative = await main.onResized(check);
+  window.addEventListener("resize", check);
+  onPlacementFailed = check;
+  const cap = window.setTimeout(done.resolve, RESTORE_WAIT_CAP_MS);
+  check();
+  await done.promise;
+  window.clearTimeout(cap);
+  onPlacementFailed = null;
+  window.removeEventListener("resize", check);
+  stopNative();
+}
 
 /** A built-in layout's name and a format's: the Java menu item without its "(Alt+n)". */
 export function formatName(format: Format): string {
@@ -1211,11 +1255,13 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
    *  on it; 完成 or 取消 opens 布局设置 again on the same layout. The session starts once a
    *  published view has the layout current with the saved format and arrangement (the save's view
    *  comes after its result), else it would end at once as another layout applied or another
-   *  arrangement committed. When the applied layout leaves edit mode unavailable (its restored
-   *  window too small, say), 布局设置 opens again on it saying why. */
+   *  arrangement committed. Edit mode is tried once the window the layout restores has reached
+   *  the page (restoredWindow); when the applied layout leaves it unavailable (its restored window
+   *  too small, say), 布局设置 opens again on it saying why. */
   const editOnWorkbench = async () => {
     const selected = d.selected;
     const want = structuredClone(definitionOf(d, selected));
+    const failures = placementFailures;
     const committed = await whileSaving(async () => {
       if (!(await commit(selected))) return false;
       const published = Promise.withResolvers<void>();
@@ -1233,6 +1279,7 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
     if (!committed) return;
     await dialog.close();
     await fitLayoutWindow(selected);
+    await restoredWindow(selected, failures);
     if (enterEdit(() => openLayoutSettings(selected))) return;
     const why = COMMANDS["menu.editPanelLayout"]?.disabledReason?.() ?? null;
     openLayoutSettings(selected, product("lsEditNotStarted", why ? (why.product ? product(why.key) : t(why.key)) : "").trim());
