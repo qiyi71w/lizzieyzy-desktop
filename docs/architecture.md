@@ -1,0 +1,40 @@
+# Architecture
+
+| Path | Contents |
+| --- | --- |
+| `crates/lizzie-core` | Platform-independent core: game record model, SGF/GIB readers and SGF writer, browsing, settings, the LizzieYzy Next settings reader (`java_import`), the engine runtime (GTP framing, launch, analysis requests, rules, the foreground lease, KataGo analysis processes, thread policy and benchmark), automatic quick analysis, engine resources (`resources`: trusted package/model catalog, machine detection, recommendation, downloads, installs, verification), online sources (`online`: link classification, the 弈客 REST client and the sans-IO 弈客 Socket.IO and huanle sessions; the workbench's follow flow writes their main line), the credential sanitizer and the workbench command/view contract. No Tauri or DOM dependency. |
+| `src-tauri` | Desktop shell: window, file dialogs, drag and drop, engine and helper processes, HTTP downloads, logging, diagnostics export, the 抓取死活题 screen picture (`screen.rs`) and overlay, the Web 旁观 page and board-stream servers (`web_board.rs`, Java's viewer page in `src-tauri/web`), the online transports (`online.rs`: GETs and WebSockets for the follow flow), the 在线棋谱 window (`online_kifu.rs`) and the 野狐 / 腾讯 / OGS request workers, the 弈客 web window and the remote page's one-command bridge (`yike_browser.rs`, `capabilities/yike-page.json`), and the optional acceptance channel. |
+| `ui` | Web UI: menus, toolbars, canvas painters, dialogs and the Java UI strings. |
+| `fixtures` | Sample records used by tests and manual checks. |
+| `tools` | Maintenance scripts. |
+
+The core owns the open record. The UI only renders `WorkbenchView` projections and sends
+`Command` values through one Tauri command (`dispatch_command`); menus, toolbar buttons,
+shortcuts and automated acceptance all use the same commands. Views carry an increasing `seq`,
+and an open runs in the background under a ticket so a late result from an older open is
+dropped. Engine results carry the record, position and komi they were requested for; the core
+drops any that no longer match and sends the engine only the moves that changed.
+
+The desktop shell sends view updates in order: on Windows as WebView2 web messages carrying the
+view's JSON, elsewhere through a Tauri IPC channel. Engine-driven
+updates are coalesced at 50 ms; user commands publish immediately. Startup subscribes before
+taking a full snapshot, then discards older queued views by sequence number. Analysis and
+history panels compare their fields to decide whether to repaint, including changes to a
+variation or its captures when the visit count stays the same.
+
+Record content changes only through the core's document edit operation, which raises the
+document `revision`. A save captures the text, document and revision when it starts and is
+written by one background writer in order; its receipt (`save_outcome`) confirms only that
+revision of that document. `DocumentView` reports `revision`, `saved_revision` (the revision that
+is the content of the document's file) and `unsaved`, so edits made while a save runs, or a
+record opened meanwhile, stay unsaved. Every node carries a stamp that changes whenever its
+position changes (or it is removed); stored analysis and the engine's synced position are keyed
+by node and stamp, so an edit drops exactly the analysis of the positions it changed.
+
+Edits that ask first (delete with following moves, new board, setup mode, starting-position
+conversion) answer `NeedsEditConfirmation` with an `EditTarget` (document, revision, current
+node); the confirmed command carries that target back and does nothing once any of them has
+changed. Menus, toolbars, keys, context menus and automation all send the same `Edit` command.
+Record readers take the no-capture setting when a read starts (`formats::read_file` /
+`formats::parse`) and place each move as Java does while reading; each node keeps the rule it
+was placed with, so switching the setting never changes existing positions.
