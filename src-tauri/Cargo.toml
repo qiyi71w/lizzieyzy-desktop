@@ -30,6 +30,8 @@ serde_json.workspace = true
 sys-locale = "0.3"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "system-proxy"] }
+# reqwest's TLS library, to recognise an HTTPS connection answered with data that is not TLS.
+rustls = { version = "0.23", default-features = false }
 dirs = "7"
 base64 = "0.22"
 sha2 = "0.10"

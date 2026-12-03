@@ -3,6 +3,7 @@ import { format, product, registerProduct, t } from "../i18n";
 registerProduct({
   EnUs: {
     setupPlanStale: "The setup preview is no longer current. Review the setup again before applying it.", setupTaskStale: "That resource task is no longer active.", setupInvalid: "This engine, weight, or configuration cannot be used together. Verify the engine and check its supporting files.", setupImportMismatch: "This archive does not match a trusted engine package for this platform. Check the package and its SHA-256 checksum.", setupDownloadFailed: "The requested resource is not in the trusted catalog.",
+    setupHttpsIntercepted: "The download's encrypted connection was intercepted. If this computer runs an ad blocker or security software that filters HTTPS (such as AdGuard, or an antivirus scanning encrypted connections), exclude this program from its HTTPS filtering and download again; otherwise check the network and proxy settings.",
     setupStandardPackage: "Stable or optional package", setupImportExperimental: "Import {0}? This is an experimental backend. Confirm that the selected hardware family matches this computer. Only the trusted catalog archive will be accepted; no profile will change.",
     setupTargetProfile: "Engine profile",
     setupPackageChecksumFailed: "The engine package did not match its pinned size or SHA-256 and was deleted. Download it again.",
@@ -29,6 +30,7 @@ registerProduct({
   },
   ZhCn: {
     setupPlanStale: "配置预览已失效，请重新检查后再应用。", setupTaskStale: "该资源任务已结束。", setupInvalid: "此引擎、权重或配置无法配合使用，请验证引擎并检查所需文件。", setupImportMismatch: "此压缩包与本平台的可信引擎包不匹配，请检查引擎包及 SHA-256 校验值。", setupDownloadFailed: "请求的资源不在可信目录中。",
+    setupHttpsIntercepted: "下载的加密连接被拦截了。如果本机装有过滤 HTTPS 的广告拦截或安全软件（如 AdGuard、杀毒软件的加密连接扫描），请在该软件中把本程序排除在 HTTPS 过滤之外，再重新下载；否则请检查网络和代理设置。",
     setupStandardPackage: "稳定或可选引擎包", setupImportExperimental: "导入 {0}？这是实验性后端，请确认所选硬件系列与本机匹配。仅接受可信目录中的压缩包，不会改变引擎配置。",
     setupTargetProfile: "引擎配置",
     setupPackageChecksumFailed: "引擎包未通过大小或 SHA-256 校验，损坏文件已删除，请重新下载。",
@@ -48,6 +50,7 @@ registerProduct({
   },
   ZhTw: {
     setupPlanStale: "設定預覽已失效，請重新檢查後再套用。", setupTaskStale: "該資源工作已結束。", setupInvalid: "此引擎、權重或設定無法配合使用，請驗證引擎並檢查所需檔案。", setupImportMismatch: "此壓縮套件與本平台的可信引擎套件不符，請檢查套件及 SHA-256 校驗值。", setupDownloadFailed: "要求的資源不在可信目錄中。",
+    setupHttpsIntercepted: "下載的加密連線遭到攔截。如果本機裝有會過濾 HTTPS 的廣告攔截或安全軟體（如 AdGuard、防毒軟體的加密連線掃描），請在該軟體中將本程式排除在 HTTPS 過濾之外，再重新下載；否則請檢查網路和代理伺服器設定。",
     setupStandardPackage: "穩定或可選引擎套件", setupImportExperimental: "匯入 {0}？這是實驗性後端，請確認所選硬體系列與本機相符。僅接受可信目錄中的壓縮套件，不會改變引擎設定。", 
     setupTargetProfile: "引擎設定",
     setupPackageChecksumFailed: "引擎套件未通過大小或 SHA-256 校驗，損壞檔案已刪除，請重新下載。",
@@ -71,6 +74,7 @@ registerProduct({
     setupInvalid: "このエンジン、ウェイト、設定は組み合わせて使用できません。エンジンを検証し、必要なファイルを確認してください。",
     setupImportMismatch: "このアーカイブは、このプラットフォーム用の信頼できるエンジンパッケージと一致しません。パッケージと SHA-256 チェックサムを確認してください。",
     setupDownloadFailed: "要求されたリソースは信頼できるカタログにありません。",
+    setupHttpsIntercepted: "ダウンロードの暗号化接続が傍受されました。このコンピューターで HTTPS をフィルタリングする広告ブロッカーやセキュリティソフト（AdGuard、ウイルス対策ソフトの暗号化通信スキャンなど）を使っている場合は、そのソフトでこのプログラムを HTTPS フィルタリングの対象外にしてから、もう一度ダウンロードしてください。それ以外の場合は、ネットワークとプロキシの設定を確認してください。",
     setupStandardPackage: "安定版・オプションのパッケージ",
     setupImportExperimental: "{0} をインポートしますか？これは実験的なバックエンドです。選択したハードウェアの系統がこのコンピューターと一致することを確認してください。信頼できるカタログにあるアーカイブのみ受け付け、エンジンプロファイルは変更しません。",
     setupTargetProfile: "エンジンプロファイル",
@@ -162,6 +166,7 @@ registerProduct({
     setupInvalid: "이 엔진, 가중치, 설정은 함께 사용할 수 없습니다. 엔진을 검증하고 필요한 파일을 확인하세요.",
     setupImportMismatch: "이 압축 파일은 이 플랫폼의 신뢰할 수 있는 엔진 패키지와 일치하지 않습니다. 엔진 패키지와 SHA-256 체크섬을 확인하세요.",
     setupDownloadFailed: "요청한 리소스가 신뢰할 수 있는 목록에 없습니다.",
+    setupHttpsIntercepted: "다운로드의 암호화 연결이 가로채졌습니다. 이 컴퓨터에서 HTTPS를 필터링하는 광고 차단 프로그램이나 보안 소프트웨어(예: AdGuard, 백신의 암호화 연결 검사)를 사용 중이면 해당 소프트웨어에서 이 프로그램을 HTTPS 필터링 대상에서 제외한 뒤 다시 다운로드하세요. 그렇지 않으면 네트워크와 프록시 설정을 확인하세요.",
     setupStandardPackage: "안정 또는 선택 엔진 패키지",
     setupImportExperimental: "{0}을(를) 가져올까요? 실험용 백엔드이므로 선택한 하드웨어 계열이 이 컴퓨터와 맞는지 확인하세요. 신뢰할 수 있는 목록의 압축 파일만 받아들이며 엔진 프로필은 바뀌지 않습니다.",
     setupTargetProfile: "엔진 프로필",
@@ -253,6 +258,7 @@ registerProduct({
     setupInvalid: "เอนจิน โมเดล หรือการกำหนดค่านี้ใช้ร่วมกันไม่ได้ โปรดตรวจสอบเอนจินและไฟล์ที่จำเป็น",
     setupImportMismatch: "ไฟล์บีบอัดนี้ไม่ตรงกับแพ็กเกจเอนจินที่เชื่อถือได้ของแพลตฟอร์มนี้ โปรดตรวจสอบแพ็กเกจเอนจินและค่าตรวจสอบ SHA-256",
     setupDownloadFailed: "ทรัพยากรที่ขอไม่อยู่ในแค็ตตาล็อกที่เชื่อถือได้",
+    setupHttpsIntercepted: "การเชื่อมต่อที่เข้ารหัสของการดาวน์โหลดถูกดักไว้ หากคอมพิวเตอร์เครื่องนี้ใช้โปรแกรมบล็อกโฆษณาหรือซอฟต์แวร์ความปลอดภัยที่กรอง HTTPS (เช่น AdGuard หรือการสแกนการเชื่อมต่อที่เข้ารหัสของโปรแกรมป้องกันไวรัส) โปรดยกเว้นโปรแกรมนี้จากการกรอง HTTPS ในซอฟต์แวร์นั้น แล้วดาวน์โหลดอีกครั้ง หากไม่ใช่ โปรดตรวจสอบการตั้งค่าเครือข่ายและพร็อกซี",
     setupStandardPackage: "แพ็กเกจเสถียรหรือเสริม",
     setupImportExperimental: "นำเข้า {0} หรือไม่ นี่คือแบ็กเอนด์ทดลอง โปรดยืนยันว่าตระกูลฮาร์ดแวร์ที่เลือกตรงกับเครื่องนี้ รับเฉพาะไฟล์บีบอัดจากแค็ตตาล็อกที่เชื่อถือได้ และจะไม่เปลี่ยนโปรไฟล์เอนจินใดๆ",
     setupTargetProfile: "โปรไฟล์เอนจิน",
@@ -372,6 +378,7 @@ export function resourceText(key: string): string {
     "AutoSetup.setupEngineUnchecked": product("setupEngineUnchecked"),
     "EngineThreadPolicy.benchmarkBusy": t("EngineThreadPolicy.benchmarkBusy"), "AutoSetup.nvidiaRuntimeNotApplicable": t("AutoSetup.nvidiaRuntimeNotApplicable"), "AutoSetup.tensorRtEngineMissing": t("AutoSetup.tensorRtEngineMissing"), "AutoSetup.tensorRtMissingWeight": t("AutoSetup.tensorRtMissingWeight"),
     "AutoSetup.downloadCancelled": t("AutoSetup.downloadCancelled"), "AutoSetup.downloadDone": t("AutoSetup.downloadDone"), "AutoSetup.failed": t("AutoSetup.failed"),
+    "AutoSetup.httpsIntercepted": product("setupHttpsIntercepted"),
     "AutoSetup.weightChecksumFailed": t("AutoSetup.weightChecksumFailed"), "AutoSetup.experimentalBackendChecksumFailed": t("AutoSetup.experimentalBackendChecksumFailed"), "AutoSetup.packageChecksumFailed": product("setupPackageChecksumFailed"),
     "AutoSetup.remoteRefreshFailedCached": t("AutoSetup.remoteRefreshFailedCached"), "AutoSetup.remoteUnavailable": t("AutoSetup.remoteUnavailable"), "AutoSetup.importWeightDone": t("AutoSetup.importWeightDone"), "AutoSetup.importWeightInvalid": t("AutoSetup.importWeightInvalid"),
     "AutoSetup.importHumanSlModelDoneMessage": t("AutoSetup.importHumanSlModelDoneMessage"), "AutoSetup.importHumanSlModelInvalid": t("AutoSetup.importHumanSlModelInvalid"), "AutoSetup.humanSlModelDownloadDoneMessage": t("AutoSetup.humanSlModelDownloadDoneMessage"),

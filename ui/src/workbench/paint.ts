@@ -25,7 +25,7 @@ import type {
 } from "../contract/generated";
 import { format, language, t } from "../i18n";
 import { appearance, frameMetrics, onAppearanceChange } from "../appearance/state";
-import { softStoneShadow, stonePicture } from "../appearance/stones";
+import { BOARD_COPY_CONTEXT, drawLitStone, softStoneShadow, stonePicture } from "../appearance/stones";
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
 import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
 import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
@@ -845,12 +845,6 @@ function stoneShadow(g: CanvasRenderingContext2D, cx: number, cy: number, r: num
  *  painted onto it one by one. */
 const shadowLayers = new WeakMap<HTMLCanvasElement | OffscreenCanvas, { key: string; layer: HTMLCanvasElement }>();
 
-/** On Windows the WebView2 traces showed the board canvases painted in software and a GPU-backed
- *  shadow layer read back at every repaint of the board (about ten a second while an engine
- *  analyses). There the layer asks for a memory-backed canvas (`willReadFrequently`), which those
- *  traces showed composited without a readback; other platforms keep the default. */
-const SHADOW_LAYER: CanvasRenderingContext2DSettings = navigator.userAgent.includes("Windows") ? { willReadFrequently: true } : {};
-
 function enhancedShadows(g: CanvasRenderingContext2D, points: number[], geometry: string, px: (p: number) => number, py: (p: number) => number, r: number) {
   const canvas = g.canvas;
   const t = g.getTransform();
@@ -862,7 +856,7 @@ function enhancedShadows(g: CanvasRenderingContext2D, points: number[], geometry
       layer.width = canvas.width;
       layer.height = canvas.height;
     }
-    const lg = layer.getContext("2d", SHADOW_LAYER)!;
+    const lg = layer.getContext("2d", BOARD_COPY_CONTEXT)!;
     lg.setTransform(1, 0, 0, 1, 0, 0);
     lg.clearRect(0, 0, layer.width, layer.height);
     lg.setTransform(t);
@@ -898,15 +892,16 @@ function ghostShadow(g: CanvasRenderingContext2D, cx: number, cy: number, r: num
 
 /** BoardRenderer.drawStone with the theme stone images, or drawStoneSimple with use-pure-stone:
  *  a black or white disc, the white one outlined max(r / 16, 1) (BoardRenderer.java:3901-3916).
- *  At point (x, y), 立体棋子 shows the picture it picks there among the stone's own and its others;
- *  `shadow` false leaves the shadow to a pass before all stones. */
+ *  At point (x, y), 立体棋子 shows the picture it picks there among the stone's own and its others,
+ *  lit with that point's look; `shadow` false leaves the shadow to a pass before all stones. */
 function drawStone(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, black: boolean, x: number, y: number, shadow = true) {
   if (shadow) stoneShadow(g, cx, cy, r);
   const own = black ? look.black : look.white;
   const others = black ? look.blackVariants : look.whiteVariants;
   const pick = look.enhanced && others.length > 0 ? stonePicture(others.length + 1, x, y) : 0;
   const img = pick === 0 ? own : others[pick - 1];
-  if (look.pureStone) {
+  if (look.enhanced && (look.pureStone || img?.naturalWidth)) drawLitStone(g, look.pureStone ? null : img!, black, cx, cy, r, x, y);
+  else if (look.pureStone) {
     g.fillStyle = black ? "#000" : "#fff";
     fillCircle(g, cx, cy, r);
     if (!black) {

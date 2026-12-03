@@ -210,8 +210,8 @@ const GROUPS: Record<"leftPrimary" | "leftOptional" | "center" | "rightPrimary" 
     // openFile / saveOriFile: 保存 overwrites the record's own file, else saves as (1473-1486).
     { name: "openfile", key: "BottomToolbar.openfile", cap: "file", setting: "openFile", run: () => COMMANDS["files.open"].run() },
     { name: "savefile", key: "BottomToolbar.savefile", cap: "file", setting: "saveFile", run: () => COMMANDS["files.save"].run() },
-    { name: "remoteComputeButton", key: "Menu.remoteCompute", cap: "services", run: () => openEngineSettings("remote") },
-    { name: "downloadWeightButton", key: "BottomToolbar.downloadWeight", cap: "services", run: () => openEngineSettings("weights") },
+    { name: "remoteComputeButton", key: "Menu.remoteCompute", cap: "services", setting: "remoteCompute", run: () => openEngineSettings("remote") },
+    { name: "downloadWeightButton", key: "BottomToolbar.downloadWeight", cap: "services", setting: "downloadWeight", run: () => openEngineSettings("weights") },
     // toggleShowKataEstimate, shown only for a KataGo engine (BottomToolbar.java:1519-1524, 5192-5196)
     { name: "kataEstimate", key: "BottomToolbar.kataEstimate", cap: "views", setting: "kataEstimate", run: toggleKataEstimate, shown: () => !!state.view?.engine.foreground?.katago, lit: () => state.view?.kata_estimate.state.shown ?? false },
     // activeEngine.toggleHeatmap(false), as H (BottomToolbar.java:1365-1373)

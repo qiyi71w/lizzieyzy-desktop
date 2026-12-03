@@ -978,8 +978,14 @@
   margin-top: 8px;
   color: var(--ds-text-2);
 }
-.engine-failure > span:empty {
-  display: none;
+/* The engine's output under the message, in a box of its own like the command. */
+.engine-failure pre.engine-failure-output {
+  margin-top: 10px;
+}
+/* What 复制错误 did, after the footer's 复制错误 and 导出诊断包. */
+.engine-failure-status {
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
 }
 
 /* ---- Notices over the workbench: the dialog's ground, radius and shadow, no scrim, above the

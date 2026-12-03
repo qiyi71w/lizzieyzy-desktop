@@ -10,8 +10,14 @@
 //! matches `ui/src/i18n/productStrings.json` and the Java resource bundles. The three later 顶部工具栏 > 自定义内容
 //! items 激进度, 广度 and 候选点上限 (`menu.showPDAInMenu`, `menu.showWRNInMenu`,
 //! `menu.showSuggestionLimit`) are added the same way, titled by the newer Java resource text with
-//! this product's aliases and descriptions. OGS棋谱 (`menu.ogsKifu`, after `menu.tencentKifu`) is
-//! added from the newer Java commit the UI text comes from, with that commit's title, description
+//! this product's aliases and descriptions, and so are this product's own 自定义内容 items for the
+//! controls Java gave no switch: 顶部工具栏's AI 陪练, AI 解说, 贴目, 在线棋谱, 棋力评估 and 一键设置
+//! (`menu.showAiCoachButton`, `menu.showCommentaryButton`, `menu.showKomi`,
+//! `menu.showOnlineKifuButton`, `menu.showStrengthButton`, `menu.showAutoSetupButton`) and
+//! 底部工具栏's 远程算力 and 更新官方权重 (`menu.customToolbar.remoteCompute`,
+//! `menu.customToolbar.downloadWeight`), each titled by its control's text. OGS棋谱
+//! (`menu.ogsKifu`, after `menu.tencentKifu`) is added from the newer Java commit the UI text
+//! comes from, with that commit's title, description
 //! and aliases in every bundle. Eight functions this product keeps inside a dialog or a child
 //! window are added after their owners' entries with this product's aliases and descriptions:
 //! 姓名旁胜率 (`board.name-winrates`, an action), 开局广度 / 开局激进度 (`match.opening-wrn`,

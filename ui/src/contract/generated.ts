@@ -3546,6 +3546,19 @@ showForce: boolean,
  */
 showGameControls: boolean, 
 /**
+ * AI 陪练 (this product's own, no Java counterpart [true]).
+ */
+showAiCoach: boolean, 
+/**
+ * AI 解说 (this product's own, no Java counterpart [true]).
+ */
+showCommentary: boolean, 
+/**
+ * 贴目, the field alone; 激进度 / 广度 have their own switches (this product's own, no Java
+ * counterpart [true]).
+ */
+showKomi: boolean, 
+/**
  * 限制: 时间 (`ui.show-time-control-in-menu` [false]).
  */
 showTimeLimit: boolean, 
@@ -3570,6 +3583,18 @@ showCandidateSides: boolean,
  * 选点 胜率 / 计算量 / 目数 (`ui.show-double-menu-moveinfo` [false]).
  */
 showCandidateInfo: boolean, 
+/**
+ * 在线棋谱, shown while 基本按钮 is on as well (this product's own, no Java counterpart [true]).
+ */
+showOnlineKifu: boolean, 
+/**
+ * 棋力评估, shown while 基本按钮 is on as well (this product's own, no Java counterpart [true]).
+ */
+showStrength: boolean, 
+/**
+ * 一键设置, shown while 基本按钮 is on as well (this product's own, no Java counterpart [true]).
+ */
+showAutoSetup: boolean, 
 /**
  * 规则 (`ui.show-rule-menu` [true]).
  */
@@ -3605,6 +3630,14 @@ kataEstimate: boolean,
  * 批量分析 (`ui.batchOpen` [true]).
  */
 batchOpen: boolean, 
+/**
+ * 远程算力 (this product's own, no Java counterpart [true]).
+ */
+remoteCompute: boolean, 
+/**
+ * 更新官方权重 (this product's own, no Java counterpart [true]).
+ */
+downloadWeight: boolean, 
 /**
  * 打开 (`ui.openfile` [false]).
  */

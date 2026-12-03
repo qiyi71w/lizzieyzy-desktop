@@ -355,8 +355,16 @@ fn machine_probe_is_bounded_and_platform_paths_are_testable() {
     let mut p = FixtureProbe::default();
     p.env.insert("SystemRoot".into(), "C:\\Windows".into());
     p.files.insert("C:\\Windows\\System32\\OpenCL.dll".into(), vec![1]);
+    let identifier = "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD";
+    p.env.insert("PROCESSOR_IDENTIFIER".into(), identifier.into());
+    let cpu_query = "reg.exe query HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0 /v ProcessorNameString";
+    p.outputs.insert(
+        cpu_query.into(),
+        success("\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\r\n    ProcessorNameString    REG_SZ    AMD Ryzen 9 9955HX3D 16-Core Processor   \r\n\r\n"),
+    );
     let f = detect_machine(&p, "windows", "x86_64");
     assert_eq!(f.opencl_icd, Some(true));
+    assert_eq!(f.cpu_name.as_deref(), Some("AMD Ryzen 9 9955HX3D 16-Core Processor"));
     assert_eq!(
         p.calls
             .borrow()
@@ -366,6 +374,17 @@ fn machine_probe_is_bounded_and_platform_paths_are_testable() {
             .0,
         "C:\\Windows\\System32\\nvidia-smi.exe"
     );
+    // Without the model name, the CPUID description is still true.
+    p.outputs.remove(cpu_query);
+    assert_eq!(detect_machine(&p, "windows", "x86_64").cpu_name.as_deref(), Some(identifier));
+    p.outputs.insert(
+        cpu_query.into(),
+        ProbeOutput {
+            exit_code: Some(1),
+            ..Default::default()
+        },
+    );
+    assert_eq!(detect_machine(&p, "windows", "x86_64").cpu_name.as_deref(), Some(identifier));
     let mut p = FixtureProbe::default();
     for (key, value) in [
         ("hw.model", "Mac14,6"),
@@ -470,20 +489,30 @@ fn non_nvidia_gpus_are_named_for_display_without_changing_the_recommendation() {
 type Response = (u16, Option<u64>, Vec<u8>);
 
 struct MemoryFetch {
+    /// Failures returned, in order, before any queued response.
+    errors: RefCell<VecDeque<ResourceError>>,
     responses: RefCell<VecDeque<Response>>,
     offsets: RefCell<Vec<Option<u64>>>,
 }
 impl MemoryFetch {
     fn new(responses: Vec<Response>) -> Self {
         Self {
+            errors: RefCell::new(VecDeque::new()),
             responses: RefCell::new(responses.into()),
             offsets: RefCell::new(Vec::new()),
         }
+    }
+    fn failing_first(self, errors: Vec<ResourceError>) -> Self {
+        *self.errors.borrow_mut() = errors.into();
+        self
     }
 }
 impl Fetch for MemoryFetch {
     fn get(&self, _: &str, offset: Option<u64>) -> ResourceResult<FetchResponse> {
         self.offsets.borrow_mut().push(offset);
+        if let Some(error) = self.errors.borrow_mut().pop_front() {
+            return Err(error);
+        }
         let (status, total_length, data) = self.responses.borrow_mut().pop_front().expect("unexpected GET");
         Ok(FetchResponse {
             status,
@@ -570,6 +599,54 @@ fn download_cancel_keeps_partial_and_remote_unhashed_weights_need_over_one_mib()
         download(&fetch, dir.path(), &nohash, &cancelled(false), |_| {}),
         Err(ResourceError::Integrity { .. })
     ));
+}
+/// Through [`RetryingFetch`], a request that got no response (refused, or an HTTPS filter
+/// answering without TLS) is made again from the partial file, three requests at most;
+/// cancelling stops the wait. A plain download makes it once.
+#[test]
+fn retrying_fetch_tries_again_after_no_response_from_the_partial_three_requests_at_most() {
+    let dir = TempDir::new().unwrap();
+    let data = b"a verified package";
+    let token = cancelled(false);
+    fs::write(dir.path().join("resource.zip.part"), &data[..5]).unwrap();
+    let fetch = MemoryFetch::new(vec![(206, Some(data.len() as u64), data[5..].to_vec())]).failing_first(vec![
+        ResourceError::Unreachable("tcp connect error: Connection refused".into()),
+        ResourceError::Intercepted("received corrupt message of type InvalidContentType".into()),
+    ]);
+    let result = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}).unwrap();
+    assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(5); 3]);
+    assert_eq!(fs::read(&result.path).unwrap(), data);
+
+    // Every request intercepted: the third failure is the download's, the partial kept.
+    fs::remove_file(&result.path).unwrap();
+    fs::write(dir.path().join("resource.zip.part"), &data[..5]).unwrap();
+    let intercepted = || ResourceError::Intercepted("InvalidContentType".into());
+    let fetch = MemoryFetch::new(vec![]).failing_first((0..10).map(|_| intercepted()).collect());
+    let error = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}).unwrap_err();
+    assert!(matches!(error, ResourceError::Intercepted(_)), "{error:?}");
+    assert_eq!(fetch.offsets.borrow().len(), 3);
+    assert_eq!(fs::read(dir.path().join("resource.zip.part")).unwrap(), &data[..5]);
+
+    // Without the wrapper (程序更新 moves on to its next source) the first failure is final.
+    let fetch = MemoryFetch::new(vec![]).failing_first(vec![intercepted()]);
+    let error = download(&fetch, dir.path(), &spec(data), &token, |_| {}).unwrap_err();
+    assert!(matches!(error, ResourceError::Intercepted(_)), "{error:?}");
+    assert_eq!(fetch.offsets.borrow().len(), 1);
+
+    // Cancelled while it waits to try again: no further request.
+    struct CancelOnFailure<'a>(&'a AtomicBool, RefCell<u32>);
+    impl Fetch for CancelOnFailure<'_> {
+        fn get(&self, _: &str, _: Option<u64>) -> ResourceResult<FetchResponse> {
+            *self.1.borrow_mut() += 1;
+            self.0.store(true, Ordering::Relaxed);
+            Err(ResourceError::Unreachable("tcp connect error: Connection refused".into()))
+        }
+    }
+    let token = cancelled(false);
+    let fetch = CancelOnFailure(&token, RefCell::new(0));
+    let error = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}).unwrap_err();
+    assert!(matches!(error, ResourceError::Cancelled), "{error:?}");
+    assert_eq!(*fetch.1.borrow(), 1);
 }
 
 fn archive(path: &Path, entries: &[(&str, &[u8])]) {

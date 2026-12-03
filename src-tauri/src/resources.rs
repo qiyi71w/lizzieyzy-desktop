@@ -97,17 +97,39 @@ impl HttpFetch {
         })
     }
 }
-/// The error with its causes (a connection failure says why), without the URL.
+/// The error with its causes (a connection failure says why), without the URL: a connection that
+/// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
+/// failure of an answering server (such as its certificate) and a timeout are neither: another
+/// attempt would meet the same answer or wait as long again.
 fn http_error(e: reqwest::Error) -> r::ResourceError {
     let e = e.without_url();
     let mut text = e.to_string();
+    let mut tls = None;
     let mut cause = std::error::Error::source(&e);
     while let Some(c) = cause {
         text.push_str(": ");
         text.push_str(&c.to_string());
+        tls = tls.or_else(|| rustls_error(c));
         cause = c.source();
     }
-    r::ResourceError::Invalid(text)
+    match tls {
+        Some(rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)) => {
+            r::ResourceError::Intercepted(text)
+        }
+        None if e.is_connect() && !e.is_timeout() => r::ResourceError::Unreachable(text),
+        _ => r::ResourceError::Invalid(text),
+    }
+}
+/// The rustls error a cause is or wraps. The connector wraps it in `io::Error`s, which hide what
+/// they wrap from `source`.
+fn rustls_error<'a>(cause: &'a (dyn std::error::Error + 'static)) -> Option<&'a rustls::Error> {
+    let mut error = cause;
+    loop {
+        if let Some(tls) = error.downcast_ref::<rustls::Error>() {
+            return Some(tls);
+        }
+        error = error.downcast_ref::<io::Error>().and_then(io::Error::get_ref)?;
+    }
 }
 impl r::Fetch for HttpFetch {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
@@ -617,5 +639,44 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             launch(app, shared, job, network);
             Ok(response(ResourceResult::Started { task }))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::Write, net::TcpListener};
+
+    fn failure(url: &str) -> r::ResourceError {
+        let fetch = HttpFetch::new(&NetworkSettings::default()).unwrap();
+        match r::Fetch::get(&fetch, url, None) {
+            Ok(response) => panic!("HTTP {}", response.status),
+            Err(e) => e,
+        }
+    }
+
+    /// An HTTPS filter that intercepts the connection answers the TLS hello with a plain HTTP page.
+    #[test]
+    fn https_answered_without_tls_is_intercepted() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let filter = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut hello = [0; 2048];
+            let _ = stream.read(&mut hello).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 400 Bad request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+        });
+        let error = failure(&format!("https://127.0.0.1:{port}/katago.zip"));
+        filter.join().unwrap();
+        assert!(matches!(error, r::ResourceError::Intercepted(_)), "{error:?}");
+    }
+
+    #[test]
+    fn refused_connection_is_unreachable() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let error = failure(&format!("http://127.0.0.1:{port}/katago.zip"));
+        assert!(matches!(error, r::ResourceError::Unreachable(_)), "{error:?}");
     }
 }

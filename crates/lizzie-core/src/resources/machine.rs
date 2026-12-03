@@ -435,6 +435,28 @@ fn sysctl(probe: &dyn Probe, key: &str) -> Option<String> {
 fn positive<T: std::str::FromStr + PartialOrd + Default>(value: Option<String>) -> Option<T> {
     value?.parse::<T>().ok().filter(|n| *n > T::default())
 }
+/// The processor model name as Windows records it; `reg.exe` starts far faster than another PowerShell.
+fn windows_cpu_name(probe: &dyn Probe) -> Option<String> {
+    let args = [
+        "query",
+        r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        "/v",
+        "ProcessorNameString",
+    ]
+    .map(String::from);
+    let output = probe
+        .run("reg.exe", &args, Duration::from_secs(3))
+        .ok()
+        .filter(ProbeOutput::success)?;
+    output.stdout.lines().find_map(|line| {
+        known(
+            line.trim_start()
+                .strip_prefix("ProcessorNameString")?
+                .trim_start()
+                .strip_prefix("REG_SZ")?,
+        )
+    })
+}
 /// `os` and `arch` are explicit to make every platform path testable on any host.
 pub fn detect_machine(probe: &dyn Probe, os: &str, arch: &str) -> MachineFacts {
     let mut facts = MachineFacts {
@@ -454,7 +476,9 @@ pub fn detect_machine(probe: &dyn Probe, os: &str, arch: &str) -> MachineFacts {
                 root.trim_end_matches(['/', '\\'])
             ));
         }
-        facts.cpu_name = probe.env_var("PROCESSOR_IDENTIFIER").and_then(|v| known(&v));
+        // PROCESSOR_IDENTIFIER only describes the CPUID family and stepping; it stands in when the model name is unknown.
+        facts.cpu_name = windows_cpu_name(probe)
+            .or_else(|| probe.env_var("PROCESSOR_IDENTIFIER").and_then(|v| known(&v)));
         // Available on supported Windows releases; failure is unknown, not zero.
         facts.total_memory_bytes = positive(run_value(
             probe,

@@ -258,18 +258,19 @@ importing the matching LizzieYzy Next settings.
 - 在线棋谱 is one window for getting records from the web, with the program's own title bar like
   the main window's (drag to move, double-click or the button to maximize, minimize, close; on
   macOS the system's buttons over the bar) and five tabs: 链接 (文件 > 打开在线链接, `Q`), 弈客直播
-  (同步 > 弈客直播, `Shift+O` or the bottom bar's 同步 popup), 野狐 (同步 > 野狐棋谱, the toolbar's
-  野狐棋谱 button or the bottom bar's 同步 popup), 腾讯 (同步 > 腾讯棋谱 or the toolbar's 腾讯棋谱
-  button) and OGS (同步 > OGS棋谱 or the toolbar's OGS button). Each of these entries, and function
-  search for the tab's name, opens the window at its tab, or brings the open window forward and
-  switches to that tab; the tab row is one `Tab` stop and `←` `→` `Home` `End` change tabs.
-  Switching to 野狐, 腾讯 or OGS in the row counts as opening it from its entry, so each time
+  (同步 > 弈客直播, `Shift+O` or the bottom bar's 同步 popup), 野狐 (同步 > 野狐棋谱 or the bottom
+  bar's 同步 popup), 腾讯 (同步 > 腾讯棋谱) and OGS (同步 > OGS棋谱). The toolbar's single 在线棋谱
+  button opens whichever of 野狐, 腾讯 and OGS the window showed last (remembered across restarts;
+  野狐 before any was shown), and its tooltip names that platform. Each of these entries, and
+  function search for the tab's name, opens the window at its tab, or brings the open window
+  forward and switches to that tab; the tab row is one `Tab` stop and `←` `→` `Home` `End` change
+  tabs. Switching to 野狐, 腾讯 or OGS in the row counts as opening it from its entry, so each time
   启动Lizzie时预加载引擎 may start the analysis process. The first time, 野狐 and 腾讯 show the
   saved account or query at page 1/1 (腾讯 takes 野狐棋谱's 打开棋谱后此窗口 then, see below) and
   OGS an empty field with its 近期搜索 buttons. Closing the window or `Escape` hides it with every
   tab as it was, except OGS, which starts empty next time (see below). 弈客网页版, 弈客大厅 and
   野狐 AI 直连 keep their own windows.
-- 野狐棋谱 (同步 menu, the toolbar's 野狐棋谱 button or the bottom bar's 同步 popup) opens the 野狐 tab
+- 野狐棋谱 (同步 menu, the toolbar's 在线棋谱 button or the bottom bar's 同步 popup) opens the 野狐 tab
   of 在线棋谱 (Java's search window); opening it also lets 启动Lizzie时预加载引擎 start the
   analysis process, as in Java.
   Search a Fox account by 昵称 or UID (搜索 or `Enter`); 当前野狐账号 and up to eight 近期搜索
@@ -292,7 +293,7 @@ importing the matching LizzieYzy Next settings.
   imported from LizzieYzy Next; Help > 清除所有个人数据 also clears 近期搜索. Unlike Java, a failed
   list page does not end a game download that is running. Fox's list currently ignores its paging
   cursor, so the next list repeats the newest games (Java sends the same request).
-- 腾讯棋谱 (同步 menu or the toolbar's 腾讯棋谱 button) opens the 腾讯 tab of 在线棋谱 (Java's
+- 腾讯棋谱 (同步 menu or the toolbar's 在线棋谱 button) opens the 腾讯 tab of 在线棋谱 (Java's
   Tencent Weiqi search window), laid out like 野狐棋谱; opening it also lets 启动Lizzie时预加载引擎
   start the analysis process.
   Enter a Tencent Weiqi nickname or numeric UID (搜索 or `Enter`; an all-digit text is also sent
@@ -318,7 +319,7 @@ importing the matching LizzieYzy Next settings.
   game by the UID (an all-digit search) or by the searched text as any of the side's names
   (nickname, English name, name); Java compared only the shown nickname, so a search by English
   name marked every game lost. A game the player cannot be placed on shows neither win nor loss.
-- OGS棋谱 (同步 menu, the toolbar's OGS button beside 腾讯棋谱, or function search) opens the OGS tab
+- OGS棋谱 (同步 menu, the toolbar's 在线棋谱 button, or function search) opens the OGS tab
   of 在线棋谱 (the online-go.com game browser), laid out like 野狐棋谱; opening it also lets
   启动Lizzie时预加载引擎
   start the analysis process. Enter an OGS username or numeric player ID (搜索 or `Enter`); the
@@ -421,7 +422,7 @@ importing the matching LizzieYzy Next settings.
     for, also past setup snapshots within the record (Java counted nodes and landed a move short
     there). 将当前盘面设为起始局面 converts the current position.
   - 编辑棋局信息 (`I`: names, komi; a komi that is not a number keeps the dialog open with the
-    field marked and 无效的数字 under it until the field is edited), 设置棋盘大小 (`Ctrl+I`; 其他 sizes are remembered), 新建 and
+    field marked and 无效的数字 under it until the field is edited), 设置棋盘大小 (`Ctrl+I`; 其他's width and height fields show, on one line, only while 其他 is chosen; 其他 sizes are remembered), 新建 and
     the bottom bar 清空棋盘 (Java's "新的棋盘?" prompt with 不再提示, Cancel by default),
     清空棋盘 `Ctrl+Home` without asking, 交换黑白 and the rotations / mirrors
     (`Ctrl+Shift+Alt+Right`, `Ctrl+Alt+arrows`; rotation needs a square board), 交换落子顺序
@@ -457,7 +458,8 @@ importing the matching LizzieYzy Next settings.
   prompt back on. Folders a Java settings import brings over afterwards, in one import or
   several, are kept for the next start; the reset placement does not come back.
 - 搜索功能 (the top toolbar button, or `Ctrl+K`, `⌘K` on macOS, with no other modifier) opens a
-  search bar centred over the window; it is refused while a text field has the focus (the key
+  search bar centred across the window, a fifth of the way down (Java centres it vertically, which
+  left the results only the lower half); it is refused while a text field has the focus (the key
   stays with the field and its input method) and while a dialog, menu or context menu is open.
   The bar stays in place and the results unfold below it: typing searches the Java function
   catalog in every interface language, pinyin and aliases included; 浏览功能, `Up` or `Down` with
@@ -997,7 +999,10 @@ importing the matching LizzieYzy Next settings.
   选点分析控制 and 选点信息控制 (off by default). Each choice is saved at once and taken over by the
   LizzieYzy Next import. 激进度 and 广度 are the same choices as the 引擎参数 window's 在工具栏中控制,
   need no engine to change and only show their group beside a KataGo engine in front. 对局控制
-  still follows the game state while shown, and 死活 has its own item. 独立/合并工具栏按钮
+  still follows the game state while shown, and 死活 has its own item. This product adds items,
+  on by default and not part of the import, for the row's controls Java gave no switch: AI 陪练,
+  AI 解说, 贴目 (the field alone), and 在线棋谱, 棋力评估 and 一键设置, which also need 基本按钮 on;
+  a capsule whose controls are all hidden takes no room. 独立/合并工具栏按钮
   puts a ▲ button first in the row that switches it to 合并 (the same setting as the menu).
   自动换行(仅独立显示时), on by default, lets the row wrap as long as the workbench keeps at least
   half the window's height. When wrapping would leave it less, or with 自动换行 off, the row stays
@@ -1027,7 +1032,8 @@ importing the matching LizzieYzy Next settings.
   hide each bottom-bar button, as in Java: 同步, Kata形势 (with a KataGo engine), 自动分析, 纯网络,
   分析, 设为主分支, 清空棋盘, 删除, 手数, 坐标 and 自动播放 (on by default), 打开, 保存, 终局点目,
   选点列表, 刷新, 试下, 返回主分支 and 落子评价 (off by default), and 超级鹰眼 (off by default only when
-  the top toolbar and its second row were both shown at start). Each choice is saved at once and
+  the top toolbar and its second row were both shown at start), and this product's own 远程算力 and
+  更新官方权重 (on by default, not part of the import). Each choice is saved at once and
   taken over by the LizzieYzy Next import. The buttons keep Java's places, except that the
   navigation reads |<, <<, <, the move number field, 跳转, >, >>, >| (see
   [the differences from LizzieYzy Next](#differences-from-lizzieyzy-next)); those that do not fit
@@ -1198,14 +1204,17 @@ importing the matching LizzieYzy Next settings.
     several pictures (`black0.png` to `black3.png`, `white0.png` to `white7.png`), which 立体棋子
     spreads over the board. Their other values are Java 经典's.
   - 立体棋子 on 主题外观 (not in Java; on by default) applies to every theme and is not stored with
-    one. With the stone shadow on, each stone casts a dark contact shadow and a soft shadow to the
-    lower right instead of Java's shadow; all shadows go under all stones, and the shadow size
-    scales both. A stone picture named `<name>0.<ext>` with `<name>1.<ext>`, `<name>2.<ext>` ... beside
-    it (in a theme folder, or a bundled theme's) has those as other pictures, read up to the
-    first missing one and at most 16 in all; each point keeps the same picture as moves are
-    played. A theme with one picture per stone only changes its shadow. Off, stones and shadows
-    are drawn as in Java. The preview on the page follows the switch; the small board, which
-    draws plain stones as in Java, does not change.
+    one. Each stone, a picture or 纯色, is lit from the upper left: a highlight up left, a shade down
+    right and a rounded edge. Each point also shows one of sixteen fixed looks: the picture turned
+    by up to 25° and the highlight and shade a little stronger or weaker, so stones of one picture
+    differ from point to point while a repaint or a move elsewhere changes none of them. With the
+    stone shadow on, each stone casts a dark contact shadow and a soft shadow to the lower right
+    instead of Java's shadow; all shadows go under all stones, and the shadow size scales both. A
+    stone picture named `<name>0.<ext>` with `<name>1.<ext>`, `<name>2.<ext>` ... beside it (in a
+    theme folder, or a bundled theme's) has those as other pictures, read up to the first missing
+    one and at most 16 in all; each point keeps the same picture as moves are played. Off, stones
+    and shadows are drawn as in Java. The preview on the page and the sample in 初始化设置 follow
+    the switch; the small board, which draws plain stones as in Java, does not change.
   - 棋盘 and 棋子 on 主题外观 are chosen from thumbnails: every board and stone set the program
     ships (默认, sabaki, yasnaya, Megapack, Custom, Fast, 日式榧木, 胡桃木 and 云子; a picture two bundled themes share
     shows once), 纯色, and 其他图片…, which opens the file chooser; the paths stay editable for
@@ -2183,8 +2192,10 @@ importing the matching LizzieYzy Next settings.
   HumanSL network is not on this computer, the size of its first download as listed in the
   resource catalogue; 开始计算 asks before that download with the same size. 开始计算 runs a separate policy-only
   `katago analysis` process on the official HumanSL network (download offered if missing) for
-  the first 210 moves of a 19×19 game without setup stones, with a progress dialog that 取消
-  stops. Policies are cached per query under `strength-humansl40-policy-cache/`, so the same
+  the first 210 moves of a 19×19 game without setup stones. The dashboard shows the run in place
+  (Java opens a modal progress dialog): the status line and bar follow the download, then the
+  moves prepared, and 取消 takes 开始计算's place until the run ends; 取消, or closing the
+  dashboard, stops it. Policies are cached per query under `strength-humansl40-policy-cache/`, so the same
   game is not queried again. 分析棋局时自动准备 (off by default, saved) prepares the same data while
   the foreground engine analyses, and stops when analysis is paused or a game, engine match or
   AI 陪练 needs the engine. Its HumanSL policies come from network sampling, so its ranks can
@@ -2477,7 +2488,8 @@ importing the matching LizzieYzy Next settings.
   GTP (综合设置 > 高级 > 日志与分析刷新, on by default) turned off, a hidden console records only engines
   that are still starting; once an engine is ready its traffic appears only while the console is
   shown. A failing
-  engine shows Java's failure dialog with its output, copy and diagnostics export; engines that
+  engine shows Java's failure dialog with its output, and 复制错误 and 导出诊断包 at the start of its
+  footer (Java keeps those two in a separate 详细信息 window); engines that
   fail together (a startup engine and a preloaded one, say) each get their own. Three causes of a
   failed start get their own explanation in that dialog, in all six languages:
   - Windows error 206 while loading a DLL (a start-up output line such as `Could not load library
@@ -2485,7 +2497,7 @@ importing the matching LizzieYzy Next settings.
     included, to a shorter path such as `C:\katago` and change the engine's command in the engine list
     to the new path, without moving DLLs on their own. The explanation is added under the failure
     message; Java lists it with the DLL, source and detail of each finding, which this client
-    shows in 详细信息 as the engine's output. Path lengths and other numbers in the output, other
+    shows in the failure dialog as the engine's output. Path lengths and other numbers in the output, other
     loader errors (a missing DLL, a bad image, an entry point) and success messages do not count.
     The explanation comes with the failure of an engine that ends while starting, such as the
     foreground or comparison engine; of a 闪电分析 analysis process (整盘速览, 局部精析 or
@@ -2688,8 +2700,16 @@ importing the matching LizzieYzy Next settings.
   lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
   click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
   recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
-  later resume); a download that cannot reach its server says why (the network error, such as a
-  name that does not resolve or a refused connection).
+  later resume). Each request of these tasks (the files, and the NVIDIA manifests before the
+  runtime's archives) whose connection cannot be made (refused, or a name that does not resolve)
+  or whose HTTPS connection is answered with data that is not TLS is made again after half a
+  second, at most twice, a file resuming from its partial file; a timeout, a certificate the
+  program does not trust and a failure after the request was sent are not retried. A download
+  that still cannot reach its server says why (the network error). One whose HTTPS connection was
+  intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
+  blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
+  program from that filtering, otherwise to check the network and proxy settings; the log keeps
+  the TLS error. The official weight list and 检查更新 make each request once.
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,

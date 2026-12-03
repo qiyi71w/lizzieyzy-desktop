@@ -172,6 +172,41 @@ fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
     assert_ne!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.config().engine.engines.is_empty());
 }
+/// Answers the first `.1` requests as an HTTPS filter that intercepts the connection does, then
+/// serves the package.
+struct Intercepting(Vec<u8>, std::cell::Cell<u32>);
+impl r::Fetch for Intercepting {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        if self.1.get() > 0 {
+            self.1.set(self.1.get() - 1);
+            return Err(r::ResourceError::Intercepted(
+                "client error (Connect): received corrupt message of type InvalidContentType".into(),
+            ));
+        }
+        Fetch(self.0.clone()).get(url, start)
+    }
+}
+/// Intercepted connections are made again; when every one is, the message explains it and the
+/// log keeps the error.
+#[test]
+fn intercepted_download_is_tried_again_and_then_explained() {
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Intercepting(bytes.clone(), 2.into()));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("done", "AutoSetup.packageInstalledChecked"));
+
+    let (_d, mut wb) = fixture();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Intercepting(bytes, 3.into()));
+    let view = wb.resource_snapshot();
+    assert!(view.inventory.packages.is_empty());
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()), ("failed", "AutoSetup.httpsIntercepted", ""));
+    let logs = wb.take_logs();
+    assert!(logs.iter().any(|l| l.warn && l.text.contains("AutoSetup.httpsIntercepted") && l.text.contains("InvalidContentType")), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+}
 /// A GTP engine process this test answers: what each instance was sent, and whether it ended.
 #[derive(Clone, Default)]
 struct Gtp(Arc<Mutex<Vec<(InstanceId, Vec<String>, bool)>>>);
@@ -1078,11 +1113,11 @@ impl r::Fetch for Katago {
         })
     }
 }
-/// Every request fails as without a network.
+/// Every request fails as without a network: the connection is refused.
 struct Offline;
 impl r::Fetch for Offline {
     fn get(&self, _: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        Err(r::ResourceError::Invalid("error sending request: tcp connect error: Connection refused".into()))
+        Err(r::ResourceError::Unreachable("error sending request: client error (Connect): tcp connect error: Connection refused".into()))
     }
 }
 fn load_list(wb: &mut Workbench, fetch: &dyn r::Fetch) {
@@ -1314,16 +1349,23 @@ fn import_and_cache_cleanup_have_specific_completion_messages() {
 }
 
 /// A local stand-in for NVIDIA's download server: the two redistrib manifests, and `archive` for
-/// any package. It records what was asked for.
+/// any package. It records what was asked for; the next request for a URL in `intercepted` is
+/// intercepted.
 struct NvidiaSource {
     cuda: String,
     cudnn: String,
     archive: Vec<u8>,
     asked: std::sync::Mutex<Vec<String>>,
+    intercepted: std::sync::Mutex<Vec<&'static str>>,
 }
 impl r::Fetch for NvidiaSource {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
         self.asked.lock().unwrap().push(url.into());
+        let mut intercepted = self.intercepted.lock().unwrap();
+        if let Some(i) = intercepted.iter().position(|u| *u == url) {
+            intercepted.remove(i);
+            return Err(r::ResourceError::Intercepted("received corrupt message of type InvalidContentType".into()));
+        }
         let body = match url {
             r::CUDA_MANIFEST_URL => self.cuda.as_bytes(),
             r::CUDNN_MANIFEST_URL => self.cudnn.as_bytes(),
@@ -1366,6 +1408,7 @@ impl NvidiaSource {
             cudnn: cudnn.to_string(),
             archive,
             asked: Default::default(),
+            intercepted: Default::default(),
         }
     }
     fn archives_asked(&self) -> Vec<String> {
@@ -1474,6 +1517,21 @@ fn nvidia_runtime_trusts_only_the_built_in_versions_and_digests() {
         Vec::<PathBuf>::new(),
         "nothing installed and no refused archive kept"
     );
+}
+/// The manifests are requests of the download too: an intercepted one is made again, and the
+/// runtime goes on to its archives.
+#[test]
+fn nvidia_runtime_manifests_are_requested_again_when_intercepted() {
+    let (_d, mut wb) = fixture();
+    let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
+    *source.intercepted.lock().unwrap() = vec![r::CUDA_MANIFEST_URL, r::CUDNN_MANIFEST_URL];
+    let outcome = install_nvidia_runtime(&mut wb, &source);
+    // Past the manifests: the first archive is downloaded and refused for its content.
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageChecksumFailed"));
+    let asked = source.asked.lock().unwrap().clone();
+    for manifest in [r::CUDA_MANIFEST_URL, r::CUDNN_MANIFEST_URL] {
+        assert_eq!(asked.iter().filter(|u| *u == manifest).count(), 2, "{asked:?}");
+    }
 }
 
 struct NoFetch;

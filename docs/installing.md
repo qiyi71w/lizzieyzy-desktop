@@ -56,6 +56,14 @@ example `C:\katago`), then change the engine's command in the engine settings to
 Never move single DLLs. Engines installed through 引擎一键设置 and the NVIDIA runtime are kept in
 the data folder below (`resources`), so a very long user-profile path also lengthens theirs.
 
+**A download says its encrypted connection was intercepted.** Something between the program and
+the download server answered the HTTPS connection with data that is not encrypted, and kept
+doing so after the program's automatic retries. This is usually software on the computer that
+filters HTTPS, such as an ad blocker (AdGuard) or an antivirus scanning encrypted connections:
+exclude `lizzieyzy-tauri.exe` from its HTTPS filtering (or turn filtering off for it), then start
+the download again. Without such software, check the network and proxy settings. `logs/app.log`
+(see below) keeps the TLS error.
+
 ## macOS
 
 Open the `.dmg` for your Mac's processor (Apple menu > *About This Mac*: "Apple M…" is Apple
