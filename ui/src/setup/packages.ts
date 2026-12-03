@@ -317,8 +317,10 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
       const list = section(title, tier === "experimental" ? product("pkgExperimentalNote") : "");
       for (const asset of group) {
         const backends = assetBackends(asset);
-        // The device a running task of this package works on holds the row; else the one chosen.
+        // The device a running task of this package works on holds the row, and stays the row's
+        // choice once the task ends (its 重新安装 back where its 停止 was); else the one chosen.
         const held = r.task ? taskSpot(r.task.id)?.package : undefined, holds = held?.asset === asset.id;
+        if (holds && asset.backend === "openvino" && held.backend) runsOn.set(asset.id, held.backend);
         const backend = holds ? held.backend : asset.backend === "openvino" ? runsOn.get(asset.id) ?? (currentPackage(r, asset.id, "open-vino-npu") && !currentPackage(r, asset.id, "open-vino-gpu") ? "open-vino-npu" : "open-vino-gpu") : backends[0] ?? null;
         const installed = currentPackage(r, asset.id, backend ?? undefined);
         const inUse = !!installed && r.currentSetup.executable === installed.executable;
