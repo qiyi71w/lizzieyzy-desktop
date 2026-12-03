@@ -108,14 +108,14 @@ takes a capital letter (`Engine settings`). The Id column is the term's id in th
 | `white` | `白` | `白` | `White` | `白` | `백` | `ขาว` |
 | `candidate` | `选点` | `選點` | `candidate` | `候補手` | `후보 수` | `ตาเดินแนะนำ` |
 
-A toolbar button may keep a shorter name for the same feature than the full term: the KataGo auto
-setup button reads `Setup` in English (`一鍵設定` in zh-TW).
+A toolbar button may keep a shorter name than the full term: the top toolbar's **Setup** (一键设置)
+button opens KataGo auto setup.
 
 ### Score lead labels
 
 The analysis information and the status bar show either the lead including komi or the board
-difference without komi, as chosen in the score display setting. Each language names the two
-differently:
+difference without komi, as chosen in the score display setting. When these labels are edited,
+each language uses the following wording, which tells the two apart:
 
 | Where | Key | zh-CN | zh-TW | en | ja | ko | th |
 | --- | --- | --- | --- | --- | --- | --- | --- |

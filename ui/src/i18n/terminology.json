@@ -359,7 +359,13 @@
      "term": "game-parameters"
     },
     {
-     "pattern": "\\byike\\b|Yike Live",
+     "pattern": "\\byike\\b",
+     "replacement": "Yike",
+     "term": "yike-live",
+     "note": "Yike is a proper name"
+    },
+    {
+     "pattern": "Yike Live",
      "replacement": "Yike live",
      "term": "yike-live"
     },
@@ -594,7 +600,8 @@
     {
      "pattern": "Black lead",
      "replacement": "흑 리드",
-     "term": "black-lead"
+     "term": "black-lead",
+     "note": "English left in Korean text; LizzieFrame.scoreLeadWithKomi, the board difference, takes 반면 instead"
     },
     {
      "pattern": "\\b[Ww]in[Rr]ate\\b",
@@ -669,13 +676,13 @@
      "note": "another spelling of the same loanword"
     },
     {
-     "pattern": "การเข้าชม",
+     "pattern": "(?:การ)?เข้าชม",
      "replacement": "วิสิต",
      "term": "visits",
      "note": "means page views"
     },
     {
-     "pattern": "การเยี่ยม",
+     "pattern": "การเยี่ยม(?:ชม)?",
      "replacement": "วิสิต",
      "term": "visits",
      "note": "means paying a visit"
@@ -691,7 +698,13 @@
      "term": "hawk-eye"
     },
     {
-     "pattern": "คณะกรรมการ",
+     "pattern": "คณะกรรมการย่อย",
+     "replacement": "บอร์ดย่อย",
+     "term": "sub-board",
+     "note": "means a subcommittee"
+    },
+    {
+     "pattern": "คณะกรรมการ(?!ย่อย)",
      "replacement": "กระดาน",
      "term": "board",
      "note": "means a committee"
@@ -736,7 +749,7 @@
      "note": "means resigning from a job"
     },
     {
-     "pattern": "โอกาสในการขาย",
+     "pattern": "โอกาสในการขาย(?:คะแนน)?",
      "replacement": "คะแนนนำ",
      "term": "lead",
      "note": "means a sales lead"
