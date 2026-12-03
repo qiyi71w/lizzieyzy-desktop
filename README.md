@@ -955,7 +955,8 @@ importing the matching LizzieYzy Next settings.
   [Panel arrangement](#panel-arrangement)). Dragging the board's left or right edge moves the board, dragging the
   comment's top edge changes its height (at least 68 px) and dragging the line between the
   variation tree and the list shares that column (the list keeps at least 36 px); a drag is
-  saved when the button is released and `Esc` cancels it. Without an arrangement, where 编辑面板布局…
+  saved when the button is released and `Esc` cancels it. A drag belongs to the layout it started
+  in: switching layouts while the button is held (`Alt+1`–`Alt+9`, for example) ends it unsaved. Without an arrangement, where 编辑面板布局…
   is available, the line between any other two neighbouring panels of a column can be dragged
   too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]` (窗口 > 主棋盘/界面位置) move the
   board one eighth of the free width; 面板 > 恢复默认面板尺寸 restores the default sizes. In a small
@@ -1290,7 +1291,9 @@ importing the matching LizzieYzy Next settings.
   浮动小棋盘 applies 默认, turns its in-frame sub board over, opens the floating sub board and
   closes the floating main board (earlier versions of this client stayed in the current mode);
   额外浮动棋盘 applies 默认, opens the floating sub board and opens 浮动主棋盘(保留原棋盘). What they
-  change goes into the layout they apply.
+  change goes into the layout they apply. 面板 > 浮动主棋盘 in 浮动双棋盘 applies 默认 and toggles the
+  floating main board there; when 默认 cannot be applied now (during AI 陪练) nothing changes and
+  the floating main board stays.
   窗口 > 布局 lists the seven built-in layouts with Java's item texts (默认模式(Alt+1) to
   浮动双棋盘(Alt+7)), then the custom layouts in their order, the first two marked `(Alt+8)` /
   `(Alt+9)` (a long name is cut short with an ellipsis, its tooltip has it whole), with a check
@@ -1306,7 +1309,8 @@ importing the matching LizzieYzy Next settings.
     [Editing the panel layout](#editing-the-panel-layout)).
   - 布局设置…: opens [布局设置](#layout-settings) with the current layout selected.
   `Alt+8` / `Alt+9` apply the first and second custom layouts of the list (they follow its order;
-  nothing happens when there is no such layout). A custom layout
+  nothing happens when there is no such layout). Function search finds each custom layout by its
+  name and opens 窗口 > 布局 at its row without applying it. A custom layout
   can record the main window's and the floating boards' bounds; with 应用时恢复窗口位置 on it puts
   the windows back there when applied, and moving a window does not change the record (see
   [Layout settings](#layout-settings)). 面板 > 可视化面板设置 also opens 布局设置 with the current
@@ -2988,7 +2992,9 @@ prompt, and full input-method coverage on Windows and macOS.
     boards and the graph stay fixed): 信息面板, 胜率条, 分支面板, 选点列表面板 and 评论/问题手面板. The 胜率条
     shows with 信息面板 (as in Java, where both come with the information panel).
   - 浮动棋盘: two columns side by side in the main window, the board being in its own window; the
-    status strip stays at the bottom. `[` / `]` (主棋盘/界面位置偏移) set where the columns meet, an
+    status strip stays at the bottom where the format puts it (under the left column, or across
+    the window when the format shows nothing on one side, the right column then ending above it),
+    also when the left column is empty. `[` / `]` (主棋盘/界面位置偏移) set where the columns meet, an
     eighth of the width per step.
   - 双引擎模式 has no panels and no arrangement.
   The 胜率条 is at least 36 px high: below that its percentages shrink under 12 px.
