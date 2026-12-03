@@ -1,0 +1,54 @@
+name: Checks
+
+# Pull requests and the default branch: TypeScript, the UI tests, the Rust tests (including the
+# contract test that fails while ui/src/contract/generated.ts is out of date), and the workflows.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: TypeScript, UI and Rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install the Tauri system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      # tsc, then the frontend bundle that src-tauri embeds when it compiles (frontendDist).
+      - run: npm run build
+      - run: npm test
+      - run: node tools/cargo-test.mjs
+
+  workflows:
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # actionlint with shellcheck for the run scripts.
+      - uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
