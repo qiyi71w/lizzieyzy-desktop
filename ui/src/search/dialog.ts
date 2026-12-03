@@ -7,7 +7,7 @@ import { customLayoutTarget } from "../chrome/menuModel";
 import { reasonText } from "../commands";
 import { searchFunctions } from "../contract/client";
 import { errorText } from "../errorText";
-import type { FunctionMatch, FunctionTarget } from "../contract/generated";
+import type { FunctionMatch, FunctionTarget, MatchLevel } from "../contract/generated";
 import { openModalLayer } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { icon } from "../design/icons";
@@ -40,6 +40,9 @@ function words(m: FunctionMatch): { title: string; description: string; path: st
 
 /** How a query and a layout name compare: NFKC, case-folded, white space collapsed. */
 const folded = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
+
+/** The search's match levels, best first (function_search `MatchLevel`, the order it sorts by). */
+const LEVEL_RANK: Record<MatchLevel, number> = { Exact: 0, Phrase: 1, Words: 2, WeakAlias: 3, Typo: 4 };
 
 /** 窗口 > 布局's custom layouts whose user name holds the query, in the list's order: each locates
  *  its own row (the catalog's 自定义布局 1 / 2 stand for positions only). */
@@ -364,8 +367,12 @@ export function openSearchDialog(): SearchDialog {
     const previous = current()?.id;
     const shown: FunctionMatch[] = [];
     let total = 0;
-    // A typed query also finds custom layouts by their names (the catalog has only their positions).
-    for (const m of browsing ? matches : [...customLayoutMatches(query), ...matches]) {
+    // A typed query also finds custom layouts by their names (the catalog has only their
+    // positions). They rank with the catalog's results by level, a name ahead of the catalog's
+    // results of its level (a whole title or a title holding the query is the best of it), before
+    // the 50 are taken; the sort keeps each side's own order.
+    const ranked = browsing ? matches : [...customLayoutMatches(query), ...matches].sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level]);
+    for (const m of ranked) {
       if (category && m.category !== category) continue;
       total++;
       if (browsing || shown.length < QUERY_CAP) shown.push(m);

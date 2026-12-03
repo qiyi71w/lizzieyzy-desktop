@@ -1311,8 +1311,11 @@ importing the matching LizzieYzy Next settings.
   `Alt+8` / `Alt+9` apply the first and second custom layouts of the list (they follow its order;
   nothing happens when there is no such layout). Function search finds each custom layout by its
   name and opens 窗口 > 布局 at its row without applying it. A custom layout
-  can record the main window's and the floating boards' bounds; with 应用时恢复窗口位置 on it puts
-  the windows back there when applied, and moving a window does not change the record (see
+  can record the bounds of the main window and of its own floating boards (the floating sub board,
+  and in a 浮动双棋盘 layout the floating main board that is its board); with 应用时恢复窗口位置 on
+  it puts those windows back there when applied, and moving a window does not change the record.
+  The window-wide 浮动主棋盘(保留原棋盘) beside another format's board is not part of a layout:
+  it is neither recorded nor restored (see
   [Layout settings](#layout-settings)). 面板 > 可视化面板设置 also opens 布局设置 with the current
   layout selected. Java configuration import: Java's mode and classic
   flag choose the current built-in layout, Java's panel flags and panel sizes go into it (panel
@@ -3082,8 +3085,10 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
   is in and every change goes into it), there can be any number of them and they have names;
   `Alt+8` / `Alt+9` apply the first two of the list. Built-in layouts remember their changes:
   `Alt+1` and the other mode keys no longer put Java's panel flags back each time; a built-in
-  layout that was never changed behaves as in Java. 思考 and 四方图 limit the comment only in their
-  initial definitions: the comment can be shown there with the candidate list. 浮动棋盘模式 >
+  layout that was never changed behaves as in Java. Without an arrangement, 思考 and 四方图 still
+  limit the comment as Java does (思考 hides it while the candidate list shows, 四方图 always);
+  turned on in the layout, the comment shows beside the candidate list once the layout has an
+  arrangement that places both (布局设置 > 排列). 浮动棋盘模式 >
   浮动小棋盘 now applies 默认 first, as in Java. Arrangements are an addition of this client.
   The menu: 布局模式 is renamed 布局 and also holds 浮动双棋盘 (from 浮动棋盘模式) and the custom
   layouts; 自定义布局 1 / 2 and their 设置 buttons are gone, and 可视化面板设置 opens 布局设置.
@@ -3124,10 +3129,12 @@ and 恢复初始设置, 保存设置 and 取消 at the foot (保存设置 and �
   布局设置 again on the same layout. It is unavailable, with the edit mode's reason, where the edit
   mode cannot start.
 - Window positions (custom layouts): 使用当前窗口位置 records the main window's bounds (or that it
-  is maximized) and those of the floating main board and the floating sub board that are open;
+  is maximized) and those of the layout's own floating boards that are open: the floating sub
+  board, and in a 浮动双棋盘 layout the floating main board that is its board. The window-wide
+  浮动主棋盘(保留原棋盘) beside another format's board is not part of a layout and is not recorded.
   记录的位置 shows them, or 还没有记录. With 应用时恢复窗口位置 on, applying the layout puts the main
-  window and the floating boards it shows back there; with it off the windows stay where they are.
-  Moving a window never changes the record; only 使用当前窗口位置 does, and only once saved.
+  window and the layout's floating boards it shows back there; with it off the windows stay where
+  they are. Moving a window never changes the record; only 使用当前窗口位置 does, and only once saved.
   Both are part of the draft.
 - Known limitation: in a native Wayland session on Linux the compositor places windows itself, so
   the recorded positions may not be restored there.

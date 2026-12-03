@@ -688,7 +688,7 @@ function drawDiagram(host: HTMLElement, d: Dialog): void {
     label.className = "layout-diagram-label";
     label.textContent = name;
     b.append(label);
-    b.title = product("lsHide", ownerName(block.owner));
+    b.title = product("lsHide", name);
     b.setAttribute("aria-label", b.title);
     b.onclick = () => {
       setDefinition(d, d.selected, withPanel(def, block.owner, false));
@@ -749,6 +749,13 @@ async function bounds(w: { outerPosition(): Promise<{ x: number; y: number }>; o
   return { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized };
 }
 
+/** The acceptance channel's `window_capture` fault (acceptance.rs): while on, 使用当前窗口位置
+ *  answers this late, as a slow window system would. Only acceptance builds send the event. */
+let captureDelayMs = 0;
+void listen<boolean>("acceptance-window-capture", (e) => {
+  captureDelayMs = e.payload ? 3000 : 0;
+});
+
 /** 使用当前窗口位置 (Config.saveCustomMode) for a layout of `format`: the main window, and each
  *  floating board window that is open; a closed one is not recorded. The floating main board is
  *  the layout's only in 浮动棋盘; beside the main window's board it is the window-wide setting's. */
@@ -763,6 +770,11 @@ async function currentWindows(format: Format): Promise<Pick<CustomLayout, "windo
     format === "FloatBoard" ? floating("Main") : null,
     floating("Sub"),
   ]);
+  if (captureDelayMs) {
+    const late = Promise.withResolvers<void>();
+    setTimeout(late.resolve, captureDelayMs);
+    await late.promise;
+  }
   return { window, float_main_window, float_sub_window };
 }
 
@@ -1212,28 +1224,31 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
     }
   };
 
-  /** The result notices of a committed save, one sentence each (spec 文案): the current layout
-   *  deleted (user decision D1), other custom layouts deleted, built-in layouts restored to their
-   *  initial settings. `layouts`: what was committed before it. */
+  /** The result notice of a committed save, one sentence per line in one message so that none
+   *  covers another (spec 文案): the current layout deleted (user decision D1), other custom
+   *  layouts deleted, built-in layouts restored to their initial settings. `layouts`: what was
+   *  committed before it. */
   const announce = (layouts: LayoutsView, draft: LayoutsDraft) => {
     const before = layouts.current;
-    if ("Custom" in before && !draft.custom.some((c) => c.id === before.Custom)) timedMessage(product("lsCurrentDeleted", nameOf(d, draft.selected)), NOTICE_SECONDS);
+    const lines: string[] = [];
+    if ("Custom" in before && !draft.custom.some((c) => c.id === before.Custom)) lines.push(product("lsCurrentDeleted", nameOf(d, draft.selected)));
     const list = (names: string[]) => names.join(product("lsListSeparator"));
     const deleted = layouts.custom.filter((c) => !draft.custom.some((n) => n.id === c.id) && !same({ Custom: c.id }, before)).map((c) => c.name);
-    if (deleted.length === 1) timedMessage(product("lsDeletedOne", deleted[0]), NOTICE_SECONDS);
-    else if (deleted.length) timedMessage(product("lsDeletedMany", deleted.length, list(deleted)), NOTICE_SECONDS);
+    if (deleted.length === 1) lines.push(product("lsDeletedOne", deleted[0]));
+    else if (deleted.length) lines.push(product("lsDeletedMany", deleted.length, list(deleted)));
     const restored = layouts.built_in
       .filter((b) => b.modified && same(draft.built_in.find((def) => def.format === b.format), b.initial))
       .map((b) => formatName(b.format));
-    if (restored.length === 1) timedMessage(product("lmRestored", restored[0]), NOTICE_SECONDS);
-    else if (restored.length) timedMessage(product("lsRestoredMany", list(restored)), NOTICE_SECONDS);
+    if (restored.length === 1) lines.push(product("lmRestored", restored[0]));
+    else if (restored.length) lines.push(product("lsRestoredMany", list(restored)));
+    if (lines.length) timedMessage(lines.join("\n"), NOTICE_SECONDS);
   };
 
-  /** The whole draft as one SaveLayouts, applying `selected`: "Done", "Unchanged", or null when a
-   *  refused or failed save keeps the dialog, its draft and the workbench as they are (the reason
-   *  shows in a message). A 使用当前窗口位置 still reading goes into it; what is sent is a copy of
-   *  the draft taken then. */
-  const commit = async (selected: LayoutId): Promise<"Done" | "Unchanged" | null> => {
+  /** The whole draft as one SaveLayouts, applying `selected`: the draft sent (the save done or
+   *  nothing to change), or null when a refused or failed save keeps the dialog, its draft and the
+   *  workbench as they are (the reason shows in a message). A 使用当前窗口位置 still reading goes
+   *  into it; what is sent is a copy of the draft taken then. */
+  const commit = async (selected: LayoutId): Promise<LayoutsDraft | null> => {
     await d.capturing;
     const layouts = state.view?.settings.layouts;
     if (open !== d || !layouts || !valid()) return null;
@@ -1241,7 +1256,7 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
     const result = await holdIndependent(() => run({ type: "SaveLayouts", draft }));
     if (result?.type !== "Done" && result?.type !== "Unchanged") return null;
     if (result.type === "Done") announce(layouts, draft);
-    return result.type;
+    return draft;
   };
 
   const saveAndClose = async () => {
@@ -1253,21 +1268,30 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
 
   /** 在工作台上编辑: the dialog's changes saved with the selected layout applied, then 布局编辑模式
    *  on it; 完成 or 取消 opens 布局设置 again on the same layout. The session starts once a
-   *  published view has the layout current with the saved format and arrangement (the save's view
-   *  comes after its result), else it would end at once as another layout applied or another
+   *  published view has the layout current with the format and arrangement the save sent (the
+   *  save's view comes after its result; a format changed while a 使用当前窗口位置 was still
+   *  reading is in what is sent), else it would end at once as another layout applied or another
    *  arrangement committed. Edit mode is tried once the window the layout restores has reached
-   *  the page (restoredWindow); when the applied layout leaves it unavailable (its restored window
-   *  too small, say), 布局设置 opens again on it saying why. */
+   *  the page (restoredWindow), unless another layout or arrangement took over meanwhile (then
+   *  neither edit mode nor 布局设置 follows); when the applied layout leaves it unavailable (its
+   *  restored window too small, say), 布局设置 opens again on it saying why. */
   const editOnWorkbench = async () => {
     const selected = d.selected;
-    const want = structuredClone(definitionOf(d, selected));
     const failures = placementFailures;
+    let want: LayoutDefinition | null = null;
+    const holds = (v: WorkbenchView) => {
+      const now = v.settings.layouts;
+      return want !== null && same(now.current, selected) && now.definition.format === want.format && same(now.definition.arrangement, want.arrangement);
+    };
     const committed = await whileSaving(async () => {
-      if (!(await commit(selected))) return false;
+      const draft = await commit(selected);
+      if (!draft) return false;
+      want = "BuiltIn" in selected
+        ? draft.built_in.find((def) => def.format === selected.BuiltIn)!
+        : draft.custom.find((c) => c.id === selected.Custom)!.definition;
       const published = Promise.withResolvers<void>();
       const check = (v: WorkbenchView) => {
-        const now = v.settings.layouts;
-        if (!same(now.current, selected) || now.definition.format !== want.format || !same(now.definition.arrangement, want.arrangement)) return;
+        if (!holds(v)) return;
         end();
         published.resolve();
       };
@@ -1280,6 +1304,7 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
     await dialog.close();
     await fitLayoutWindow(selected);
     await restoredWindow(selected, failures);
+    if (!state.view || !holds(state.view)) return;
     if (enterEdit(() => openLayoutSettings(selected))) return;
     const why = COMMANDS["menu.editPanelLayout"]?.disabledReason?.() ?? null;
     openLayoutSettings(selected, product("lsEditNotStarted", why ? (why.product ? product(why.key) : t(why.key)) : "").trim());
