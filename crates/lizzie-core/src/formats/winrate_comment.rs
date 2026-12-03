@@ -272,6 +272,19 @@ mod tests {
         );
     }
 
+    /// Under 盘面 the summary names the board difference with `SGFParse.leadWithKomi`, not the
+    /// lead's label (the root case above shows the lead's label under the default display).
+    #[test]
+    fn the_board_display_names_the_board_difference() {
+        let board = Viewpoint {
+            always_black: false,
+            lead_with_komi: true,
+        };
+        let text = format(&labels(), board, &eval(32.8, Some(-0.876249), Stone::Black), None, "");
+        assert!(text.contains("\n盘面: "), "{text}");
+        assert!(!text.contains("领先"), "{text}");
+    }
+
     #[test]
     fn a_move_summary_shows_the_change_and_replaces_an_earlier_one() {
         let prev = eval(32.8, Some(-0.9), Stone::Black);
