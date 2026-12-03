@@ -1253,21 +1253,30 @@ impl Workbench {
         }
         next.record.show_replace_file_hint = true;
         // The settings are written first: when they cannot be, the persist file, the view and the
-        // later window-state writes stay as they were.
-        let write = next != self.config;
-        if write {
-            self.write_config(&next)?;
-        }
+        // later window-state writes stay as they were. When the persist file then cannot be
+        // deleted, the settings file is put back as it was (or removed if there was none), so
+        // that the failed reset changes nothing, upgraded layouts not yet saved included.
+        let previous = if next != self.config {
+            self.settings_file_writable()?;
+            let previous = settings::read_previous(&self.storage.config_file).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+            settings::save_json(&self.storage.config_file, &next).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+            Some(previous)
+        } else {
+            None
+        };
         match std::fs::remove_file(&self.storage.persist_file) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                // The settings written above go back, so that the failed reset changes nothing.
-                if write {
-                    let _ = self.write_config(&self.config);
-                }
+                let e = match &previous {
+                    Some(previous) => settings::put_back(&self.storage.config_file, previous.as_deref(), e),
+                    None => e,
+                };
                 return Err(settings_error(WINDOW_STATE_RESET_FAILED, e));
             }
+        }
+        if previous.is_some() {
+            self.layouts_unsaved.set(false);
         }
         self.config = next;
         self.persist_reset = Some(Persisted::default());

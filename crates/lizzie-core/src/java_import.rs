@@ -4236,8 +4236,12 @@ impl Mapped {
         cmp!(ImportTarget::Diagnostics, config.logging, self.logging_after(&config.logging));
         cmp!(ImportTarget::QuickLinks, config.quick_links, self.quick_links_after(&config.quick_links, true));
         cmp!(ImportTarget::Update, config.update, self.update_after(&config.update));
-        // Any import of layout values makes a built-in layout current, with or without Java's mode.
-        if self.layout_format().is_some_and(|f| LayoutId::BuiltIn(f) != config.layouts.current) {
+        // Any import of layout values makes a built-in layout current, with or without Java's mode,
+        // as applying it does ([`crate::layout::enter`]): 浮动棋盘 opens its floating main board
+        // even when it is current already.
+        if self.layout_format().is_some_and(|f| {
+            LayoutId::BuiltIn(f) != config.layouts.current || (f == Format::FloatBoard && !config.panels.showing_independent_main)
+        }) {
             out.push(ImportTarget::ExtraMode);
         }
         cmp!(ImportTarget::RecentFiles, config.recent_files, self.recent_files);

@@ -2522,29 +2522,40 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::formats::write_file_atomic(path, bytes)
 }
 
-/// Writes `config` and, if given, `persisted` as one change: when the second write fails, the
-/// first file is put back as it was (or removed if it did not exist). An existing settings file
-/// that cannot be read (and so could not be put back) is not replaced at all.
-pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
-    let previous = match std::fs::read(&storage.config_file) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+/// What `path` holds before a change that may have to be undone ([`put_back`]): its bytes, or
+/// `None` when it does not exist. A file that exists but cannot be read is an error: it could not
+/// be put back, so it must not be replaced.
+pub fn read_previous(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Undoes a write of `path` after the change it belonged to failed with `failure`: `path` gets
+/// its [`read_previous`] content back (or is removed if it did not exist). Returns `failure`,
+/// naming the file when putting it back failed too.
+pub fn put_back(path: &Path, previous: Option<&[u8]>, failure: std::io::Error) -> std::io::Error {
+    let restored = match previous {
+        Some(bytes) => write_atomic(path, bytes),
+        None => std::fs::remove_file(path),
     };
+    match restored {
+        Ok(()) => failure,
+        Err(r) => std::io::Error::new(failure.kind(), format!("{failure}; putting {} back failed: {r}", path.display())),
+    }
+}
+
+/// Writes `config` and, if given, `persisted` as one change: when the second write fails, the
+/// first file is put back as it was ([`put_back`]). An existing settings file that cannot be read
+/// (and so could not be put back) is not replaced at all.
+pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
+    let previous = read_previous(&storage.config_file)?;
     save_json(&storage.config_file, config)?;
     if let Some(p) = persisted {
         if let Err(e) = save_json(&storage.persist_file, p) {
-            let restored = match previous {
-                Some(bytes) => write_atomic(&storage.config_file, &bytes),
-                None => std::fs::remove_file(&storage.config_file),
-            };
-            return Err(match restored {
-                Ok(()) => e,
-                Err(r) => std::io::Error::new(
-                    e.kind(),
-                    format!("{e}; putting {} back failed: {r}", storage.config_file.display()),
-                ),
-            });
+            return Err(put_back(&storage.config_file, previous.as_deref(), e));
         }
     }
     Ok(())

@@ -762,6 +762,44 @@ fn a_failed_first_write_after_an_upgrade_keeps_the_old_files() {
     assert!(json(&files.config_file).get("layouts").is_some());
 }
 
+/// 重置界面位置 right after an upgrade, its settings written but the window state file not
+/// deleted: the old files stay as they were (an absent settings file stays absent), the view too,
+/// and the first write once the fault is gone still upgrades both files as one change.
+#[test]
+fn a_reset_that_cannot_delete_the_window_state_after_an_upgrade_keeps_the_old_files() {
+    let old_persist = serde_json::json!({ "panelSizes": old_sizes(), "panelArrangement": beside(), "bottomToolbar": "Hidden" });
+    for with_settings in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let files = storage(dir.path());
+        if with_settings {
+            old_files(dir.path(), serde_json::json!({ "ui": { "extraMode": "Normal" }, "panels": old_panels(false, false), "customLayouts": [old_slot(None, false, 6)] }),
+                Some(old_persist.clone()));
+        } else {
+            std::fs::create_dir_all(files.persist_file.parent().unwrap()).unwrap();
+            std::fs::write(&files.persist_file, old_persist.to_string()).unwrap();
+        }
+        let config = std::fs::read(&files.config_file).ok();
+        let persist = std::fs::read(&files.persist_file).unwrap();
+        let mut wb = workbench(dir.path());
+        let before = wb.view(false).settings;
+        let saved = block(&files.persist_file);
+        let e = wb.reset_ui_position().unwrap_err();
+        unblock(&files.persist_file, saved);
+        assert!(e.message.starts_with("product.windowStateResetFailed\n"), "{}", e.message);
+        assert_eq!(std::fs::read(&files.config_file).ok(), config, "settings file put back (with settings: {with_settings})");
+        assert_eq!(std::fs::read(&files.persist_file).unwrap(), persist);
+        assert_eq!(wb.view(false).settings, before);
+        // The next write is still the upgrade's first: both files in the new form, as one change.
+        wb.set_bottom_toolbar(BottomToolbar::Simple).unwrap();
+        assert!(json(&files.config_file).get("layouts").is_some());
+        let written = json(&files.persist_file);
+        assert!(written.get("panelSizes").is_none() && written.get("panelArrangement").is_none(), "{written}");
+        assert_eq!(written["bottomToolbar"], serde_json::json!("Simple"));
+        drop(wb);
+        assert_eq!(workbench(dir.path()).view(false).settings.layouts, before.layouts);
+    }
+}
+
 /// A file already in the new form is read as it is, never upgraded again, even beside an old
 /// persist file.
 #[test]

@@ -4594,6 +4594,38 @@ fn an_imported_float_board_mode_opens_the_floating_main_board() {
     }
 }
 
+/// 浮动棋盘 already current with its floating main board closed: importing Java's 浮动棋盘 mode
+/// alone opens that board, so the preview offers it (ExtraMode); a refusal keeps the board closed
+/// and the files, a confirmation opens it, and a restart shows the same.
+#[test]
+fn an_imported_float_board_mode_over_a_closed_float_board_needs_confirmation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = settled(&product);
+    wb.apply_layout(LayoutId::BuiltIn(Format::FloatBoard)).unwrap();
+    drop(wb);
+    let mut config = saved_config(&product);
+    config.panels.showing_independent_main = false;
+    lizzie_core::settings::save_json(&storage(&product).config_file, &config).unwrap();
+    let mut wb = workbench(&product, Recorder::default());
+    let s = wb.view(false).settings;
+    assert!(s.layouts.current == LayoutId::BuiltIn(Format::FloatBoard) && !s.panels.showing_independent_main);
+    let files = product_files(&product);
+
+    let java = layout_java(tmp.path(), json!({ "extra-mode": 8 }), None);
+    let p = preview(&mut wb, &java);
+    assert!(p.replaces.contains(&ImportTarget::ExtraMode), "{:?}", p.replaces);
+    assert_eq!(wb.apply_java_import(p.id, &[], false, false, false, None).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert_eq!(product_files(&product), files);
+    assert!(!wb.view(false).settings.panels.showing_independent_main);
+
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    let s = wb.view(false).settings;
+    assert!(s.layouts.current == LayoutId::BuiltIn(Format::FloatBoard) && s.panels.showing_independent_main);
+    drop(wb);
+    assert!(workbench(&product, Recorder::default()).view(false).settings.panels.showing_independent_main);
+}
+
 /// An import bringing only Java's mode keeps the panels the user gave that built-in layout; panel
 /// flags Java does bring map as Java showed them (四方图 hides the comment, the classic flag the
 /// status lines in any mode).
