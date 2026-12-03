@@ -1,0 +1,156 @@
+# Settings, data and LizzieYzy Next import
+
+Importing LizzieYzy Next settings and where the program keeps its data.
+
+## Importing LizzieYzy Next settings
+
+- Importing LizzieYzy Next settings: the guide's 导入设置 step at the first start (no settings of
+  this client yet) and Help > 从 LizzieYzy Next 导入设置…. Choose the Java settings folder (the one with
+  `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
+  `LizzieYzyNext` folders are suggested when they exist). The preview shows how many settings come
+  over and the engine list, and under 需要留意 only what may need the user: Java files that cannot
+  be read, invalid values, engines left out, settings this client does not support yet, saved
+  games that cannot be read and, after the import, credentials that were not copied. Java window
+  positions, settings Java no longer uses (including keys earlier Java versions left in
+  `config.txt`, such as the Zen 形势判断's), Java's own bookkeeping and what was not chosen are
+  not listed; what happened to each Java setting, engine and saved game is written to `app.log`
+  (Help > 诊断与日志 > 打开日志文件夹). Imported: record settings
+  (load komi, go to last move, replace prompt), language, stone sounds, 棋盘同步工具选项,
+  同步时不播放落子声 and the 不再提示 of the 自建算力 pondering notice, the editing settings
+  (double click, drag, right-click menu or back, new-board prompt, markup tools, 其他 board
+  size, no-capture), recent records, last
+  folder, the engine list with its default and start-up choice, each engine's thread policy and
+  benchmark results and its GTP configuration profile, analysis limits and interval, fast engine
+  change, limit notice, 自动检测引擎是否存活, KataGo rules, the start-up benchmark choice, the network proxy and the
+  board display settings (coordinates and 棋盘坐标's size and 加粗, also those in themes, move
+  numbers including the older `show-move-number` keys, 姓名旁胜率 `show-name-winrates`,
+  move-rank marks and judgement, candidate rows and options, next-move hints, sub-board mode,
+  pure-network ownership style), 黑白胜率大字's style, 窗口置顶 and bounds (`big-winrate-*`;
+  unlike Java's other window positions, these bounds are imported), the analysis-information
+  settings above (graph, Kata形势,
+  scoring rules, AI match, 独立选点列表 options, 记录选点信息到评论中; Java's window and column
+  positions are reported as not usable), 自动棋谱快析, 精析设置 (with its 远程引擎 and
+  `analyze-update-interval-centisecssh`), 局部精析's range, the
+  lightweight model choice, 整盘精析 depth (`ui.whole-game-analysis-deep-visits`) and the 问题手
+  settings, the 人机对弈 dialog values, AI time, random start and 后台思考 (`new-game-handicap` is
+  Java's list position), the 引擎对战 dialog and 引擎对局设置 values (`engine-pk-*`,
+  `new-engine-game-*`, `engine-game-match-rules`, per-side time modes and resignation thresholds,
+  the 开局广度 / 开局激进度 values `engine-game-first-wrn`, `engine-game-second-wrn`,
+  `engine-game-first-pda`, `engine-game-second-pda`, each read only within its range)
+  and the 自动落子 and 引擎对战 toolbar values in `toolbar-parameter`, and the AI 陪练 settings
+  (`human-sl-training-last-settings`: the opponent `level` and AI 思考时间 `pace` the newer Java
+  saves, or an older Java's rank, preset and move time read as described under AI 陪练; Java's
+  `LIVE_FEEDBACK` is 边下边提醒 and its retired `LIVE_CORRECTION` becomes 边下边分析),
+  HumanSL model path (`katago-human-sl-model-path`), 棋力评估's 分析棋局时自动准备
+  (`strength-humansl-background-enabled`; the models in Java's `strength-models/` folder are
+  copied into this client's, once, keeping their names) and 分阶段 boundaries
+  (`strength-phase-bounds`, imported only when usable as described under 棋力评估), the 死活题 choices (`tsume-go-to-play`,
+  `tsume-go-attaker`, `tsume-go-ko-threat`, `tsume-go-wall-distance`; an unknown choice acts like
+  Java's 继承 / 自动检测 / 无), the 死活 toolbar button (`show-tsume-go-menu`) and the 抓取死活题
+  thresholds (`capture-*`, the gray offset under Java's `capture-gray-percent`) — only values Java
+  itself accepts.
+  Java's own themes also come over: every folder of Java's `theme/` (in the Java folder, else the
+  Java program folder) that holds a `theme.txt` becomes a theme of this client with the same
+  name, together with the board, background and stone images it shows, found as Java finds them
+  (relative to that theme's folder, or absolute) and copied into the theme. A TIFF picture, which
+  Java reads but this client's window cannot show, is converted to a PNG of the same name
+  (`board.tif` becomes `board.png`; a different picture already using that name in the theme gets
+  the next free name, such as `board-2.png`). An image the theme
+  itself lacks follows Java's fallback: the default theme's image setting (the theme keeps
+  following it), else the file of that name in `theme/`, else the built-in picture. The theme
+  Java had selected stays selected (a bundled theme deleted here is listed again), and Java's
+  translated 默认 / Default entry selects the default
+  theme. An untouched copy of a bundled theme is skipped; a changed one (its folder named in any
+  letter case) becomes the user's copy of that bundled theme, whose own files are not changed.
+  A user theme folder replaces only the theme of exactly its name, so folders such as `Mine`
+  and `mine`, where the file system allows both, come over as two themes. A theme folder that cannot be read,
+  whose TIFF picture cannot be decoded, or whose `theme.txt` holds values no theme can use (such
+  as a colour channel above 255), is listed as not usable with those keys or that picture and is
+  not imported; the other themes and settings still come over. `default` is
+  this client's default theme and `java-soft` the theme Java's Morandi palette is here, so a Java
+  theme folder named `default` or `java-soft` comes over as "default (LizzieYzy Next)" or
+  "java-soft (LizzieYzy Next)" (and stays selected if Java used it). Replacing
+  a theme of this client with the same name is listed with the theme names and needs the same
+  confirmation as other settings; the folders are written in the same change as the settings,
+  so a refused or failed import leaves this client's themes as they were.
+  Automatic-analysis conditions (`analyze-all-branch`, all ten `auto-ana-diff-*` keys,
+  `exit-auto-analyze-by-pause`, `exit-auto-analyze-tip`) and `toolbar-parameter` slots 0–8,
+  47 and 48 also migrate with Java's restore rules: an empty start becomes 1, empty time 2
+  seconds, other empty limits stay empty, 按时间 is on as Java always shows it, and the visit
+  limits, auto-save and sides follow their saved choices.
+  Java's marker for its own bundled KataGo package is reported as not
+  applicable. Engines keep using the Java engine and
+  model files: relative paths are resolved as Java launches them (a bare program name is looked
+  up on `PATH`; relative files, including a Java engine's `-jar` file, in the Java folder or an
+  optional Java program folder), and missing programs or `-model`/`-config` files are listed
+  without starting anything. Remote (SSH) engines keep their command as written (their files
+  are on the host) and need a key file that exists when they log in with a key; a default or
+  last engine choice that points to a left-out engine is left out too. An engine whose command
+  holds a credential, or a remote engine with a saved password, is imported only after ticking
+  "复制凭据"; 精析设置's remote password has its own box. Java's encrypted passwords go to the
+  credential store as above, and credential values never appear in the preview, report or logs.
+  Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
+  Remembered cloud token and password each have a separate, initially unchecked consent box;
+  source credentials are read only for a consented apply, not preview. Credential-bearing custom
+  links/arguments follow the engine's credential consent. A failed destination settings write
+  rolls back staged credentials; an unavailable credential store keeps approved secrets only
+  for this session and reports that limitation. The source Java credential store is never changed.
+  The 快速启动 switch and program list migrate too; a list whose commands carry credentials
+  comes over only after ticking its own box, and importing never starts a program.
+  Once this client has its own settings, every setting the import would change is
+  listed and replaced only after confirming. Before that (the first-use guide), only workbench
+  state already chosen here needs confirming: a remembered folder, a panel arrangement, or panel
+  sizes, 自动落子, toolbar, layout slots, independent boards and engine-match settings changed from
+  their defaults. Importing writes this client's `config.json` and
+  `persist.json` together (a failed write leaves both unchanged; an existing settings file that
+  cannot be read is not replaced), restarts the engines with the imported choice, and shows the
+  report; the language applies after a restart. Java's files are never written, so both programs
+  can be used side by side.
+
+## Data folders
+
+Settings (`config.json`, `persist.json`) live in the platform configuration directory for the
+identifier `io.github.qiyi71w.lizzieyzy-tauri`; logs (`logs/app.log`, `logs/crash.log`) live in
+the platform data directory for the same identifier. On Linux these are
+`~/.config/io.github.qiyi71w.lizzieyzy-tauri/` and
+`~/.local/share/io.github.qiyi71w.lizzieyzy-tauri/logs/`; on Windows both are under
+`%APPDATA%\io.github.qiyi71w.lizzieyzy-tauri\`. A failure before the window opens (for example
+a missing WebView2 Runtime) is also written to `crash.log` and, on Windows, shown in a message
+box. Downloaded and imported engine resources
+live under `resources/` in the same data directory (`engines/<package>/` with a receipt,
+`weights/`, `configs/gtp.cfg` and `configs/analysis.cfg` (created once from the package's example
+files and never overwritten), `quick-analysis-models/` for the lightweight model, `runtime/nvidia/`
+on Windows, `downloads/` for package archives; an
+interrupted download stays next to its target as `<name>.part` and resumes from there); "打开程序目录"
+opens it. Strength models imported for 棋力评估 live in `strength-models/` and HumanSL 40 policy
+caches in `strength-humansl40-policy-cache/`, next to `resources/`. AI 解说 keeps its ChatGPT
+account list (no tokens) in `chatgpt/accounts.json` in the data directory; on Windows the keys it
+remembers are DPAPI-encrypted under `secure-credentials/` in the configuration directory, while
+macOS and Linux use the Keychain and Secret Service. LizzieYzy Next keeps its own
+`config.txt` and `persist` elsewhere (for example `~/.lizzieyzy-next/`); this client never writes
+there. The first start is detected by the missing `config.json`; the guide's progress is kept in
+it (a `config.json` without it counts as finished). A `config.json` that is there but cannot be used is not a first start. Content that
+is not settings is kept beside it as `config.json.unreadable-backup` (then `.1`, `.2`, …; an
+earlier backup is never replaced), as Java does with `config.txt`, and the file is rebuilt from
+the defaults. Some values of the wrong kind fall back on their own instead, keeping the rest of
+the file and making no backup: `engine.ruleSet` (then no rule set is chosen), OGS棋谱's
+打开棋谱后此窗口 (then 野狐棋谱's choice applies) and the entries of its 近期搜索 that are not text.
+A file that cannot be read (a link whose file is away included), or whose content
+cannot be kept as that backup, is left untouched: that run uses the defaults and refuses each
+settings change with the reason; what it notes on the side in `config.json`, such as recent
+files, lasts for that run only, and what is kept only in `persist.json`, such as the window
+placement, is still saved. At the next start a file that was only out of reach is read as
+usual, and a damaged one is kept as that backup once that is possible. Java differs here: a
+`config.txt` for which `File.canRead()` is false it tries to replace with its defaults, and a
+damaged one it tries to rebuild even when the backup could not be made; when that write fails,
+Java does not start. Both cases are noted in `logs/app.log`. On Linux and macOS the settings
+files the program creates (`config.json`, `persist.json`, `ssh-known-hosts.json`) and that
+backup are readable and writable by their owner only, as Java's `config.txt` is: a saved custom
+link or command can carry a credential. A file that is already there keeps its permission bits
+when it is saved again (Java makes it owner-only on every save).
+跑谱贡献 runs KataGo in `contribution/` of the data directory (its downloaded models
+and finished-game SGFs stay there) and 保存所有棋谱 writes to `ContributeGames/<yyyy-MM-dd-HH>/`
+next to it. The training password is kept in the system credential storage like the keys above
+(for the current run only where none is available) and never in `config.json`; a `password=` value
+typed into the custom command is kept there too and saved as `password=******`, which the next start
+fills back in.
