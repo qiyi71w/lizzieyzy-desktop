@@ -4,15 +4,17 @@
 // (SetCustomMode) and 可视化面板设置. Everything done here is a draft the dialog owns, taken from
 // SettingsView.layouts when it opens: the list (new, copy, rename, delete, order) and the
 // definitions. The workbench previews the selected layout's draft (presentation.ts) and the core is
-// not written until 保存设置 sends the whole draft as one SaveLayouts, which then applies the
-// selected layout; 取消, Esc and the close box drop the draft and the workbench shows the committed
-// layout again. The diagram is the workbench geometry (geometry.ts) of the selected draft at the
-// workbench's size: clicking a panel hides it, the hidden ones come back from the list under it.
+// not written until 保存设置 sends a copy of the whole draft as one SaveLayouts, which then applies
+// the selected layout; 取消, Esc and the close box drop the draft and the workbench shows the
+// committed layout again (while a save is on its way they wait for it). The diagram is the
+// workbench geometry (geometry.ts) of the selected draft at the workbench's size: clicking a panel
+// hides it, the hidden ones come back from the list under it.
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS } from "../commands";
-import type { ArrangeablePanel, CustomLayout, Format, IndependentBoard, LayoutDefinition, LayoutId, LayoutPanels, LayoutsDraft, WindowPlacement, WorkbenchView } from "../contract/generated";
+import type { ArrangeablePanel, CustomLayout, Format, IndependentBoard, LayoutDefinition, LayoutId, LayoutPanels, LayoutsDraft, LayoutsView, WindowPlacement, WorkbenchView } from "../contract/generated";
 import { icon, type IconName } from "../design/icons";
 import { formPanel, timedMessage } from "../dialogs";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "../engine/controls";
@@ -82,6 +84,12 @@ registerProduct({
     lsRestoreInitial: "恢复初始设置",
     lsSave: "保存设置",
     lsCurrentDeleted: "当前所在的自定义布局已删除，工作台已切到{0}。",
+    lsDeletedOne: "已删除自定义布局「{0}」。",
+    lsDeletedMany: "已删除 {0} 个自定义布局：{1}。",
+    lsRestoredMany: "{0}已恢复初始设置。",
+    lsPlacementFailed: "已切换到「{0}」，但窗口没能放回它记录的位置。",
+    lsEditNotStarted: "改动已保存，但没能在工作台上开始编辑。{0}",
+    lsCommentNeedsArrangement: "「{0}」要和「{1}」同时显示，需要在「{2}」里编辑。",
   },
   ZhTw: {
     lsTitle: "佈局設定",
@@ -136,6 +144,12 @@ registerProduct({
     lsRestoreInitial: "恢復初始設定",
     lsSave: "儲存設定",
     lsCurrentDeleted: "目前所在的自訂佈局已刪除，工作台已切到{0}。",
+    lsDeletedOne: "已刪除自訂佈局「{0}」。",
+    lsDeletedMany: "已刪除 {0} 個自訂佈局：{1}。",
+    lsRestoredMany: "{0}已恢復初始設定。",
+    lsPlacementFailed: "已切換到「{0}」，但視窗沒能放回它記錄的位置。",
+    lsEditNotStarted: "變更已儲存，但沒能在工作台上開始編輯。{0}",
+    lsCommentNeedsArrangement: "「{0}」要和「{1}」同時顯示，需要在「{2}」裡編輯。",
   },
   EnUs: {
     lsTitle: "Layout settings",
@@ -190,6 +204,12 @@ registerProduct({
     lsRestoreInitial: "Restore initial settings",
     lsSave: "Save settings",
     lsCurrentDeleted: "The custom layout you were in was deleted. The workbench switched to {0}.",
+    lsDeletedOne: "Deleted the custom layout “{0}”.",
+    lsDeletedMany: "Deleted {0} custom layouts: {1}.",
+    lsRestoredMany: "{0} are back to their initial settings.",
+    lsPlacementFailed: "Switched to “{0}”, but the windows could not be moved back to its recorded positions.",
+    lsEditNotStarted: "Your changes were saved, but editing on the workbench could not start. {0}",
+    lsCommentNeedsArrangement: "To show {0} together with {1}, edit it under {2}.",
   },
   JaJp: {
     lsTitle: "レイアウト設定",
@@ -244,6 +264,12 @@ registerProduct({
     lsRestoreInitial: "初期設定に戻す",
     lsSave: "設定を保存",
     lsCurrentDeleted: "使用中だったカスタムレイアウトを削除しました。ワークベンチは{0}に切り替わりました。",
+    lsDeletedOne: "カスタムレイアウト「{0}」を削除しました。",
+    lsDeletedMany: "カスタムレイアウトを {0} 個削除しました：{1}。",
+    lsRestoredMany: "{0}を初期設定に戻しました。",
+    lsPlacementFailed: "「{0}」に切り替えましたが、ウィンドウを記録された位置に戻せませんでした。",
+    lsEditNotStarted: "変更は保存しましたが、ワークベンチで編集を開始できませんでした。{0}",
+    lsCommentNeedsArrangement: "「{0}」を「{1}」と同時に表示するには、「{2}」で編集してください。",
   },
   KoKr: {
     lsTitle: "레이아웃 설정",
@@ -298,6 +324,12 @@ registerProduct({
     lsRestoreInitial: "초기 설정으로 복원",
     lsSave: "설정 저장",
     lsCurrentDeleted: "사용 중이던 사용자 레이아웃을 삭제했습니다. 작업대를 {0}(으)로 바꿨습니다.",
+    lsDeletedOne: "사용자 레이아웃 '{0}'을(를) 삭제했습니다.",
+    lsDeletedMany: "사용자 레이아웃 {0}개를 삭제했습니다: {1}.",
+    lsRestoredMany: "{0}을(를) 초기 설정으로 복원했습니다.",
+    lsPlacementFailed: "'{0}'(으)로 바꿨지만 창을 기록된 위치로 옮기지 못했습니다.",
+    lsEditNotStarted: "변경 내용은 저장했지만 작업대에서 편집을 시작하지 못했습니다. {0}",
+    lsCommentNeedsArrangement: "'{0}'을(를) '{1}'과(와) 함께 표시하려면 '{2}'에서 편집하세요.",
   },
   ThTh: {
     lsTitle: "การตั้งค่าเค้าโครง",
@@ -352,6 +384,12 @@ registerProduct({
     lsRestoreInitial: "คืนค่าการตั้งค่าเริ่มต้น",
     lsSave: "บันทึกการตั้งค่า",
     lsCurrentDeleted: "ลบเค้าโครงกำหนดเองที่ใช้อยู่แล้ว พื้นที่ทำงานสลับไปที่{0}แล้ว",
+    lsDeletedOne: "ลบเค้าโครงกำหนดเอง \"{0}\" แล้ว",
+    lsDeletedMany: "ลบเค้าโครงกำหนดเอง {0} รายการแล้ว: {1}",
+    lsRestoredMany: "คืนค่าการตั้งค่าเริ่มต้นของ{0}แล้ว",
+    lsPlacementFailed: "สลับไปที่ \"{0}\" แล้ว แต่ย้ายหน้าต่างกลับไปยังตำแหน่งที่บันทึกไว้ไม่ได้",
+    lsEditNotStarted: "บันทึกการเปลี่ยนแปลงแล้ว แต่เริ่มแก้ไขบนพื้นที่ทำงานไม่ได้ {0}",
+    lsCommentNeedsArrangement: "หากต้องการแสดง \"{0}\" พร้อมกับ \"{1}\" ให้แก้ไขใน \"{2}\"",
   },
 });
 
@@ -367,8 +405,12 @@ const MENU_ITEM: Record<Format, string> = {
   DoubleEngine: "Menu.extraMode2",
   FloatBoard: "Menu.indepBothBoard",
 };
-/** How long the notice after deleting the current layout shows. */
+/** How long a result notice (a deleted or restored layout, windows not placed) shows. */
 const NOTICE_SECONDS = 5;
+/** Applying a layout that restores its windows could not place them (lib.rs, independent.rs);
+ *  the payload is the layout's name. The layout itself was applied and saved. */
+const PLACEMENT_FAILED_EVENT = "layout-placement-failed";
+void listen<string>(PLACEMENT_FAILED_EVENT, (e) => timedMessage(product("lsPlacementFailed", e.payload), NOTICE_SECONDS));
 
 /** A built-in layout's name and a format's: the Java menu item without its "(Alt+n)". */
 export function formatName(format: Format): string {
@@ -421,6 +463,12 @@ interface Dialog {
   saved: string;
   /** The custom layout whose empty name 保存设置 refused, until the name changes. */
   nameError: number | null;
+  /** 在工作台上编辑 saved and applied this layout but edit mode could not start: why, shown on it. */
+  editNotice: { id: LayoutId; text: string } | null;
+  /** 使用当前窗口位置 reads still under way; 保存设置 waits for them. */
+  capturing: Promise<unknown>;
+  /** A SaveLayouts is on its way: 保存设置, 取消, Esc and the close box wait for it. */
+  saving: boolean;
   /** Lays the dialog out again for the draft. */
   render: () => void;
 }
@@ -510,12 +558,14 @@ function withPanel(def: LayoutDefinition, owner: Owner, on: boolean): LayoutDefi
 interface Block {
   owner: Owner;
   rect: Rect;
-  /** The 胜率条 drawn apart from the graph. */
+  /** The 胜率条 drawn apart from the panel it goes with: a block of its own, still hidden by that
+   *  panel's flag. */
   bar: boolean;
 }
 
 /** The panels of `def` as drawn, one block per flag where its parts touch (the statistics strip
- *  over the graph is one 胜率 block); the strip apart from what it goes with is the 胜率条. */
+ *  over the graph is one 胜率 block, under 对局信息 one 信息 block); the strip apart from what it
+ *  goes with is the 胜率条. */
 function blocks(v: WorkbenchView, def: LayoutDefinition, g: WorkbenchGeometry, W: number, H: number): Block[] {
   if (def.format === "DoubleEngine") return [];
   const out: Block[] = [];
@@ -539,7 +589,7 @@ function blocks(v: WorkbenchView, def: LayoutDefinition, g: WorkbenchGeometry, W
     // The strip goes with the graph where hiding the graph hides it, otherwise with 对局信息.
     const withoutGraph = geometryOf(v, withPanel(def, "Winrate", false), W, H);
     const owner: Owner = drawnRect(withoutGraph, "stat") ? "Captured" : "Winrate";
-    add(owner, stat, owner === "Winrate");
+    add(owner, stat, true);
   }
   return out;
 }
@@ -629,6 +679,13 @@ function drawDiagram(host: HTMLElement, d: Dialog): void {
     }
     host.append(chips);
   }
+  // 思考 and 四方图 as Java draws them (no arrangement) give 评论 no place beside the list.
+  const p = def.panels;
+  if ((def.format === "Thinking" || def.format === "FourSub") && !def.arrangement && p.list && p.comment) {
+    const n = note(product("lsCommentNeedsArrangement", panelName("Comment"), panelName("CandidateList"), product("lsArrangement")));
+    n.dataset.name = "layout-comment-note";
+    host.append(n);
+  }
   if (larger) host.append(note(product("lsDiagramLarger")));
   host.append(note(product("lsDiagramTip")));
 }
@@ -648,25 +705,32 @@ async function bounds(w: { outerPosition(): Promise<{ x: number; y: number }>; o
   return { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized };
 }
 
-/** 使用当前窗口位置 (Config.saveCustomMode): the main window, and each floating board window that
- *  is open; a closed one is not recorded. */
-async function currentWindows(): Promise<Pick<CustomLayout, "window" | "float_main_window" | "float_sub_window">> {
+/** 使用当前窗口位置 (Config.saveCustomMode) for a layout of `format`: the main window, and each
+ *  floating board window that is open; a closed one is not recorded. The floating main board is
+ *  the layout's only in 浮动棋盘; beside the main window's board it is the window-wide setting's. */
+async function currentWindows(format: Format): Promise<Pick<CustomLayout, "window" | "float_main_window" | "float_sub_window">> {
   const main = getCurrentWindow();
   const floating = async (board: IndependentBoard) => {
     const w = independentShown(board) ? await WebviewWindow.getByLabel(INDEPENDENT_LABELS[board]) : null;
     return w ? bounds(w, false) : null;
   };
-  const [window, float_main_window, float_sub_window] = await Promise.all([bounds(main, await main.isMaximized()), floating("Main"), floating("Sub")]);
+  const [window, float_main_window, float_sub_window] = await Promise.all([
+    bounds(main, await main.isMaximized()),
+    format === "FloatBoard" ? floating("Main") : null,
+    floating("Sub"),
+  ]);
   return { window, float_main_window, float_sub_window };
 }
 
-/** What a custom layout recorded, one line per window. */
+/** What a custom layout recorded, one line per window (the floating main board only in 浮动棋盘,
+ *  the one format that restores it). */
 function recorded(c: CustomLayout): string {
   const at = (key: string, p: WindowPlacement) => product(key, p.width, p.height, p.x, p.y);
-  if (!c.window && !c.float_main_window && !c.float_sub_window) return product("lsNotRecorded");
+  const floatMain = c.definition.format === "FloatBoard" ? c.float_main_window : null;
+  if (!c.window && !floatMain && !c.float_sub_window) return product("lsNotRecorded");
   return [
     c.window && (c.window.maximized ? product("lsMainMaximized") : at("lsMainAt", c.window)),
-    c.float_main_window && at("lsFloatMainAt", c.float_main_window),
+    floatMain && at("lsFloatMainAt", floatMain),
     c.float_sub_window && at("lsFloatSubAt", c.float_sub_window),
   ].filter(Boolean).join("\n");
 }
@@ -686,8 +750,9 @@ function iconButton(glyph: IconName, name: string, label: string, enabled: boole
 }
 
 /** 布局设置, with `select` selected (the current layout when it is not given or not there). The
- *  workbench's analysis holds while it is open, as in 综合设置. */
-export function openLayoutSettings(select?: LayoutId): void {
+ *  workbench's analysis holds while it is open, as in 综合设置. `editNotice`: why 在工作台上编辑 on
+ *  `select` saved and applied it without starting edit mode, shown under its 排列. */
+export function openLayoutSettings(select?: LayoutId, editNotice?: string): void {
   const v = state.view;
   if (!v || open) return;
   const layouts = v.settings.layouts;
@@ -699,9 +764,13 @@ export function openLayoutSettings(select?: LayoutId): void {
     nextId: Math.max(1, layouts.next_custom_id),
     saved: "",
     nameError: null,
+    editNotice: null,
+    capturing: Promise.resolve(),
+    saving: false,
     render: () => {},
   };
   if (select && ("BuiltIn" in select || customOf(d, select))) d.selected = select;
+  if (select && editNotice && same(d.selected, select)) d.editNotice = { id: select, text: editNotice };
   d.saved = snapshot(d);
   open = d;
   void run({ type: "HoldAnalysis", held: true });
@@ -720,6 +789,7 @@ export function openLayoutSettings(select?: LayoutId): void {
   body.append(nav, pane);
 
   const choose = (id: LayoutId) => {
+    if (!same(id, d.selected)) d.editNotice = null;
     d.selected = id;
     pane.scrollTop = 0;
     d.render();
@@ -918,10 +988,14 @@ export function openLayoutSettings(select?: LayoutId): void {
     });
 
     const p = def.panels;
-    if (def.format === "Default" || def.format === "Classic" || def.format === "Min" || def.format === "FloatBoard") {
+    // Every 棋盘 switch that changes how the selected format lays out: an enlarged view stands in
+    // for an arrangement where it applies (arrangement.ts), so one a layout kept from another
+    // format can be turned off here. 思考 and 四方图 are enlarged by 放大胜率图 only and have no
+    // board position to set.
+    const side = def.format === "Thinking" || def.format === "FourSub";
+    if (def.format !== "DoubleEngine") {
       groupTitle(pane, product("lsBoard"));
-      const enlarged = (p.sub_board && p.large_sub_board) || (p.winrate_graph && p.large_winrate_graph);
-      if (def.format !== "FloatBoard") {
+      if (!side) {
         // SetCustomMode: 放大小棋盘 shows the sub board and leaves 放大胜率图, and the other way round.
         const bigSub = switchRow(pane, t("SetCustomMode.bigSubBoard"), "", p.sub_board && p.large_sub_board);
         bigSub.input.dataset.name = "layout-large-sub";
@@ -929,29 +1003,32 @@ export function openLayoutSettings(select?: LayoutId): void {
           next.panels.large_sub_board = bigSub.input.checked;
           if (bigSub.input.checked) Object.assign(next.panels, { sub_board: true, large_winrate_graph: false });
         });
-        const bigWinrate = switchRow(pane, t("SetCustomMode.bigWinrate"), "", p.winrate_graph && p.large_winrate_graph);
-        bigWinrate.input.dataset.name = "layout-large-winrate";
-        bigWinrate.input.onchange = () => update((next) => {
-          next.panels.large_winrate_graph = bigWinrate.input.checked;
-          if (bigWinrate.input.checked) Object.assign(next.panels, { winrate_graph: true, large_sub_board: false });
-        });
       }
-      // The board position's JSlider (0 to 8 eighths); an enlarged view has no position to set.
-      const slider = document.createElement("input");
-      slider.type = "range";
-      slider.min = "0";
-      slider.max = "8";
-      slider.step = "1";
-      slider.value = String(def.sizes.boardPositionProportion);
-      slider.dataset.name = "layout-board-position";
-      slider.disabled = def.format !== "FloatBoard" && enlarged;
-      slider.oninput = () => {
-        const next = definitionOf(d, id);
-        next.sizes = { ...next.sizes, boardPositionProportion: Number(slider.value), leftoverLeftShare: null };
-        refresh();
-      };
-      slider.onchange = () => d.render();
-      row(pane, t("SetCustomMode.sldBoardPositionProportion"), def.format === "FloatBoard" ? product("lsFloatPosition") : "", slider);
+      const bigWinrate = switchRow(pane, t("SetCustomMode.bigWinrate"), "", p.winrate_graph && p.large_winrate_graph);
+      bigWinrate.input.dataset.name = "layout-large-winrate";
+      bigWinrate.input.onchange = () => update((next) => {
+        next.panels.large_winrate_graph = bigWinrate.input.checked;
+        if (bigWinrate.input.checked) Object.assign(next.panels, { winrate_graph: true, large_sub_board: false });
+      });
+      if (!side) {
+        // The board position's JSlider (0 to 8 eighths); an enlarged view has no position to set.
+        const enlarged = (p.sub_board && p.large_sub_board) || (p.winrate_graph && p.large_winrate_graph);
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.min = "0";
+        slider.max = "8";
+        slider.step = "1";
+        slider.value = String(def.sizes.boardPositionProportion);
+        slider.dataset.name = "layout-board-position";
+        slider.disabled = def.format !== "FloatBoard" && enlarged;
+        slider.oninput = () => {
+          const next = definitionOf(d, id);
+          next.sizes = { ...next.sizes, boardPositionProportion: Number(slider.value), leftoverLeftShare: null };
+          refresh();
+        };
+        slider.onchange = () => d.render();
+        row(pane, t("SetCustomMode.sldBoardPositionProportion"), def.format === "FloatBoard" ? product("lsFloatPosition") : "", slider);
+      }
     }
 
     if (def.format !== "DoubleEngine") {
@@ -976,7 +1053,14 @@ export function openLayoutSettings(select?: LayoutId): void {
       edit.title = reason || product("lsEditOnWorkbenchTip");
       const r = row(pane, product("lsArrangementRow"), summary, restore, edit);
       r.classList.add("layout-settings-lines");
-      if (reason) pane.append(note(reason));
+      const notice = d.editNotice && same(d.editNotice.id, id) ? d.editNotice.text : "";
+      if (notice) {
+        // Says the reason too (a whole sentence after 改动已保存…), so it stands for the note.
+        const n = note(notice);
+        n.dataset.name = "layout-edit-notice";
+        n.setAttribute("role", "status");
+        pane.append(n);
+      } else if (reason) pane.append(note(reason));
     }
 
     if (custom) {
@@ -987,10 +1071,16 @@ export function openLayoutSettings(select?: LayoutId): void {
         custom.restore_window = restore.input.checked;
         refresh();
       };
-      const use = button(product("lsUseWindow"), () => void currentWindows().then((windows) => {
-        Object.assign(custom, windows);
-        d.render();
-      }));
+      // A late answer belongs to this dialog only: once it is closed (or another one opened) it
+      // changes nothing. 保存设置 waits for it, so a capture just before saving is in the save.
+      const use = button(product("lsUseWindow"), () => {
+        const capture = currentWindows(custom.definition.format).then((windows) => {
+          if (open !== d) return;
+          Object.assign(custom, windows);
+          d.render();
+        });
+        d.capturing = Promise.allSettled([d.capturing, capture]);
+      });
       use.dataset.name = "layout-use-window";
       const r = row(pane, product("lsRecorded"), recorded(custom), use);
       r.classList.add("layout-settings-lines");
@@ -1037,13 +1127,15 @@ export function openLayoutSettings(select?: LayoutId): void {
   };
   d.render();
 
-  const dialog = formPanel(product("lsTitle"), body);
+  // While a save is on its way it is the dialog's outcome: 取消, Escape and the close box wait.
+  const dialog = formPanel(product("lsTitle"), body, async () => !d.saving);
   // 取消, Escape and the close box drop the draft; the workbench shows the committed layout again.
   void dialog.closed.then(() => {
     setPresentationDraft(null);
     open = null;
     void run({ type: "HoldAnalysis", held: false });
   });
+  if (d.editNotice) body.querySelector('[data-name="layout-edit-notice"]')?.scrollIntoView({ block: "nearest" });
 
   /** 保存设置's checks: every custom layout has a name. The first without one is selected with
    *  the reason under its field. */
@@ -1056,22 +1148,61 @@ export function openLayoutSettings(select?: LayoutId): void {
     return false;
   };
 
+  /** Runs `step`, a save and what must follow it before the dialog may close, as the save under
+   *  way: 保存设置, 取消 and the close box are unavailable and Escape does nothing until it ends.
+   *  Undefined when a save is already on its way. */
+  const whileSaving = async <T>(step: () => Promise<T>): Promise<T | undefined> => {
+    if (d.saving) return undefined;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.name;
+    const busy = (on: boolean) => {
+      d.saving = on;
+      for (const b of [save, cancel, dialog.closeButton]) b.disabled = on;
+      body.setAttribute("aria-busy", String(on));
+    };
+    busy(true);
+    try {
+      return await step();
+    } finally {
+      busy(false);
+      if (open === d) keepFocus(focused);
+    }
+  };
+
+  /** The result notices of a committed save, one sentence each (spec 文案): the current layout
+   *  deleted (user decision D1), other custom layouts deleted, built-in layouts restored to their
+   *  initial settings. `layouts`: what was committed before it. */
+  const announce = (layouts: LayoutsView, draft: LayoutsDraft) => {
+    const before = layouts.current;
+    if ("Custom" in before && !draft.custom.some((c) => c.id === before.Custom)) timedMessage(product("lsCurrentDeleted", nameOf(d, draft.selected)), NOTICE_SECONDS);
+    const list = (names: string[]) => names.join(product("lsListSeparator"));
+    const deleted = layouts.custom.filter((c) => !draft.custom.some((n) => n.id === c.id) && !same({ Custom: c.id }, before)).map((c) => c.name);
+    if (deleted.length === 1) timedMessage(product("lsDeletedOne", deleted[0]), NOTICE_SECONDS);
+    else if (deleted.length) timedMessage(product("lsDeletedMany", deleted.length, list(deleted)), NOTICE_SECONDS);
+    const restored = layouts.built_in
+      .filter((b) => b.modified && same(draft.built_in.find((def) => def.format === b.format), b.initial))
+      .map((b) => formatName(b.format));
+    if (restored.length === 1) timedMessage(product("lmRestored", restored[0]), NOTICE_SECONDS);
+    else if (restored.length) timedMessage(product("lsRestoredMany", list(restored)), NOTICE_SECONDS);
+  };
+
   /** The whole draft as one SaveLayouts, applying `selected`: "Done", "Unchanged", or null when a
    *  refused or failed save keeps the dialog, its draft and the workbench as they are (the reason
-   *  shows in a message). */
+   *  shows in a message). A 使用当前窗口位置 still reading goes into it; what is sent is a copy of
+   *  the draft taken then. */
   const commit = async (selected: LayoutId): Promise<"Done" | "Unchanged" | null> => {
-    const before = state.view?.settings.layouts.current;
-    if (!before || !valid()) return null;
-    const draft: LayoutsDraft = { built_in: FORMATS.map((f) => d.builtIn.get(f)!), custom: d.custom, selected };
+    await d.capturing;
+    const layouts = state.view?.settings.layouts;
+    if (open !== d || !layouts || !valid()) return null;
+    const draft: LayoutsDraft = structuredClone({ built_in: FORMATS.map((f) => d.builtIn.get(f)!), custom: d.custom, selected });
     const result = await holdIndependent(() => run({ type: "SaveLayouts", draft }));
     if (result?.type !== "Done" && result?.type !== "Unchanged") return null;
-    if ("Custom" in before && !d.custom.some((c) => c.id === before.Custom)) timedMessage(product("lsCurrentDeleted", nameOf(d, selected)), NOTICE_SECONDS);
+    if (result.type === "Done") announce(layouts, draft);
     return result.type;
   };
 
   const saveAndClose = async () => {
     const selected = d.selected;
-    if (!(await commit(selected))) return;
+    if (!(await whileSaving(() => commit(selected)))) return;
     await dialog.close();
     await fitLayoutWindow(selected);
   };
@@ -1080,25 +1211,31 @@ export function openLayoutSettings(select?: LayoutId): void {
    *  on it; 完成 or 取消 opens 布局设置 again on the same layout. The session starts once a
    *  published view has the layout current with the saved format and arrangement (the save's view
    *  comes after its result), else it would end at once as another layout applied or another
-   *  arrangement committed. */
+   *  arrangement committed. When the applied layout leaves edit mode unavailable (its restored
+   *  window too small, say), 布局设置 opens again on it saying why. */
   const editOnWorkbench = async () => {
     const selected = d.selected;
-    const want = definitionOf(d, selected);
-    if (!(await commit(selected))) return;
-    const published = Promise.withResolvers<void>();
-    const check = (v: WorkbenchView) => {
-      const now = v.settings.layouts;
-      if (!same(now.current, selected) || now.definition.format !== want.format || !same(now.definition.arrangement, want.arrangement)) return;
-      end();
-      published.resolve();
-    };
-    const end = registerViewHandler(check);
-    if (state.view) check(state.view);
-    await published.promise;
+    const want = structuredClone(definitionOf(d, selected));
+    const committed = await whileSaving(async () => {
+      if (!(await commit(selected))) return false;
+      const published = Promise.withResolvers<void>();
+      const check = (v: WorkbenchView) => {
+        const now = v.settings.layouts;
+        if (!same(now.current, selected) || now.definition.format !== want.format || !same(now.definition.arrangement, want.arrangement)) return;
+        end();
+        published.resolve();
+      };
+      const end = registerViewHandler(check);
+      if (state.view) check(state.view);
+      await published.promise;
+      return true;
+    });
+    if (!committed) return;
     await dialog.close();
     await fitLayoutWindow(selected);
-    const back = () => openLayoutSettings(selected);
-    if (!enterEdit(back)) back();
+    if (enterEdit(() => openLayoutSettings(selected))) return;
+    const why = COMMANDS["menu.editPanelLayout"]?.disabledReason?.() ?? null;
+    openLayoutSettings(selected, product("lsEditNotStarted", why ? (why.product ? product(why.key) : t(why.key)) : "").trim());
   };
 }
 
