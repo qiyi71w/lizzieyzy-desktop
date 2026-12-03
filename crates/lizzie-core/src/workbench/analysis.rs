@@ -36,7 +36,7 @@ use crate::engine::runtime::{
 };
 use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, Point, Position, Stone, ROOT};
 use crate::sanitize::sanitize;
-use crate::settings::ExtraMode;
+use crate::layout::Format;
 use crate::viewpoint::{ShownValues, Viewpoint};
 
 /// What a rules decision is about: the session rules revision, the foreground engine and the
@@ -640,7 +640,7 @@ impl Workbench {
 
     /// 双引擎模式 is shown: the secondary engine analyses with the foreground engine.
     pub(super) fn double_engine(&self) -> bool {
-        self.config.ui.extra_mode == ExtraMode::DoubleEngine
+        self.format() == Format::DoubleEngine
     }
 
     /// The secondary engine whose rules take part: 双引擎模式 with a secondary engine that has

@@ -220,9 +220,9 @@ export function buildDisplaySettings(engine: HTMLElement, play: HTMLElement, sha
   // 分析与胜率曲线 (ConfigDialog2.java:2994-3062, 6534-6553, 6739, 6780, 6829); the 胜率曲线 and
   // 分支面板 visibility rows edit the dialog's panel draft (panelDraft.ts).
   card(engine, t("ConfigDialog2.modern.analysis.title"), t("ConfigDialog2.modern.analysis.subtitle"));
-  panelDraft().row(engine, "showWinrateGraph", "config.analysis.winrate", t("ConfigDialog2.modern.analysis.winrate"), t("ConfigDialog2.modern.analysis.winrateSub"));
+  panelDraft().row(engine, "winrate_graph", "config.analysis.winrate", t("ConfigDialog2.modern.analysis.winrate"), t("ConfigDialog2.modern.analysis.winrateSub"));
   const blackWinrate = check(engine, "settings.black-winrate", "winrateAlwaysBlack", t("Menu.alwaysShowBlackWinrate"), t("FunctionSearch.description.blackWinrate"), s.winrateAlwaysBlack);
-  panelDraft().row(engine, "showVariationGraph", "config.analysis.variation", t("ConfigDialog2.modern.analysis.variation"), t("ConfigDialog2.modern.analysis.variationSub"));
+  panelDraft().row(engine, "variation_graph", "config.analysis.variation", t("ConfigDialog2.modern.analysis.variation"), t("ConfigDialog2.modern.analysis.variationSub"));
   // 设置最大宽度 (Menu.java:1223-1277): Java enables its menu item only while the tree scrolls.
   const treeWidth = text(engine, "menu.maxTreeWidth", "maxTreeWidth", product("settingsTreeWidth"), product("settingsTreeWidthSub"), String(s.maxTreeWidth), product("unitPixels"), /[^0-9]+/g);
   treeWidth.disabled = !s.scrollVariation;

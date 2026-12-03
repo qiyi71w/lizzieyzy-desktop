@@ -84,6 +84,8 @@ const ICONS = {
   /** A yes in a table cell (更多引擎's 预加载 / 默认 / SSH); a won game in the 棋谱 tables' 胜负,
    *  where `close` marks a lost one. */
   check: '<path d="m3.25 8.5 3 3 6.5-7"/>',
+  /** 复制 (布局设置's list): a sheet in front of the one it was copied from. */
+  duplicate: '<rect x="5.5" y="5.5" width="8.25" height="8.25" rx="1.25"/><path d="M10.5 5.5V3.5a1.25 1.25 0 0 0-1.25-1.25h-5.5A1.25 1.25 0 0 0 2.5 3.5v5.75A1.25 1.25 0 0 0 3.75 10.5H5.5"/>',
   /** An engine of the engine menu (Java's ● ◐ ○): ready, loading, not running. */
   "engine-ready": '<circle class="ic-fill" cx="8" cy="8" r="4.5"/>',
   "engine-loading": '<circle cx="8" cy="8" r="3.75"/><path class="ic-fill" d="M8 4.25a3.75 3.75 0 0 0 0 7.5z"/>',

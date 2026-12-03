@@ -3,9 +3,9 @@
 // shows every program's, built from the same catalog and model as the window's menu bar
 // (menuModel.ts) and kept current as the view and the page change. A system menu has no danger ink,
 // tooltips, or text field or button inside an item: 落子评价's count is asked for in a dialog, a
-// button is an item of its own and an engine's state mark joins its name. Java's items register no
-// key equivalents, so the page keeps their keys. F10 and function search open the window's menu
-// panel (menubar.ts).
+// button is an item of its own, and an engine's state mark and a custom layout's shortcut join
+// their names. Java's items register no key equivalents, so the page keeps their keys. F10 and
+// function search open the window's menu panel (menubar.ts).
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu, type CheckMenuItemOptions, type IconMenuItem, type MenuItemOptions, type PredefinedMenuItemOptions, type SubmenuOptions } from "@tauri-apps/api/menu";
 import { subscribe } from "../app";
 import { COMMANDS } from "../commands";
@@ -82,7 +82,7 @@ function specs(list: Entry[]): Spec[] {
     }
     // An engine's state mark joins its name: a system menu has no column for it.
     const mark = entry.engine?.state ? ENGINE_MARK[entry.engine.state] : "○";
-    const text = entry.engine && !entry.checked ? `${entry.text} ${mark}` : entry.text;
+    const text = entry.engine && !entry.checked ? `${entry.text} ${mark}` : entry.text + (entry.suffix ?? "");
     return { uid: entry.uid, kind: entry.t === "item" ? "item" : "check", text, checked: entry.checked, enabled: entry.enabled, run: entry.command?.run };
   });
 }

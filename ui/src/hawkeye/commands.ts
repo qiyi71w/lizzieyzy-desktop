@@ -50,7 +50,7 @@ let layouts = 0;
 
 /** setTopTitle (MoveListFrame.java:254-263, 7079-7083). */
 function title(id: Id, v: WorkbenchView): string {
-  const engine = v.settings.extra_mode !== "DoubleEngine" ? "" : id === "primary" ? t("Movelistframe.titleMain") : t("Movelistframe.titleSub");
+  const engine = v.settings.layouts.definition.format !== "DoubleEngine" ? "" : id === "primary" ? t("Movelistframe.titleMain") : t("Movelistframe.titleSub");
   const base = t("Movelistframe.title") + engine + t("Movelistframe.titleHint");
   return (v.settings.hawkeye.alwaysOnTop ? t("Lizzie.alwaysOnTopTitle") : "") + base;
 }

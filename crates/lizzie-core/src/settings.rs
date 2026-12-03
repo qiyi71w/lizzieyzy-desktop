@@ -1101,102 +1101,42 @@ impl Default for ProblemListSettings {
     }
 }
 
-/// Fixed Java workbench layouts (`ui.extra-mode`); classic is a separate persisted flag.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub enum ExtraMode {
-    /// 默认模式 (`Normal`, Java value 0).
-    #[default]
-    Normal,
-    /// 双引擎模式 (`Double_Engine`, Java value 2): two boards, the primary engine's on the left and
-    /// the secondary engine's on the right.
-    DoubleEngine,
-    FourSub,
-    Thinking,
-    Min,
-    FloatBoard,
-}
-
-impl ExtraMode {
-    pub fn hides_comment(self) -> bool {
-        matches!(self, Self::FourSub | Self::DoubleEngine)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum IndependentBoard {
     Main,
     Sub,
 }
 
-/// Config.saveCustomMode's snapshot. Toolbar, theme and domain settings are not restored.
-/// All snapshot placements use physical outer-window bounds, matching Java's setBounds.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
-pub struct CustomLayout {
-    pub panels: PanelSettings,
-    pub board_position_proportion: u8,
-    pub window: Option<WindowPlacement>,
-    pub independent_main: Option<WindowPlacement>,
-    pub independent_sub: Option<WindowPlacement>,
-    /// The 排列 committed when the slot was saved; none (also in a slot saved before this field
-    /// existed) applies the Java layout. This product's addition to Java's snapshot. An entry this
-    /// version cannot use reads as none, as in `persist.json`.
-    #[serde(default, deserialize_with = "stored_arrangement")]
-    pub panel_arrangement: Option<PanelArrangement>,
-}
-
-/// Workbench presentation (`Config.java:1609-1613,1677-1683,1828,1939,1981`).
-/// `extra_mode` remains in `UiSettings`; these flags also serve later fixed Java layouts.
+/// The window-wide workbench presentation (`Config.java:1677-1683,1828,1939,1981`): the toolbars,
+/// 总在最前, the title's win rate and the floating boards' windows. What the panels show belongs to
+/// the current layout's definition (`crate::layout`). `showing_independent_main` is 浮动主棋盘's
+/// window: the board itself in 浮动棋盘, 浮动主棋盘(保留原棋盘) in the other formats.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PanelSettings {
-    pub classic_mode: bool,
     pub showing_independent_main: bool,
-    pub showing_independent_sub: bool,
     pub independent_main_locked: bool,
     pub independent_sub_locked: bool,
     pub independent_main_top: bool,
     pub independent_sub_top: bool,
-    pub show_sub_board: bool,
-    pub show_winrate_graph: bool,
-    pub large_winrate_graph: bool,
-    pub show_comment: bool,
-    pub show_variation_graph: bool,
-    pub show_list_pane: bool,
-    pub show_captured: bool,
-    pub show_status: bool,
-    pub large_sub_board: bool,
     pub show_top_toolbar: bool,
     pub show_double_menu: bool,
     pub always_on_top: bool,
     pub show_winrate_in_title: bool,
-    /// Java remembers a sub board hidden by 大胜率图 and restores it when leaving that mode.
-    pub hide_sub_board_from_large_winrate: bool,
 }
 
 impl Default for PanelSettings {
     fn default() -> Self {
         Self {
-            classic_mode: false,
             showing_independent_main: false,
-            showing_independent_sub: false,
             independent_main_locked: false,
             independent_sub_locked: false,
             independent_main_top: false,
             independent_sub_top: false,
-            show_sub_board: true,
-            show_winrate_graph: true,
-            large_winrate_graph: false,
-            show_comment: true,
-            show_variation_graph: true,
-            show_list_pane: true,
-            show_captured: true,
-            show_status: true,
-            large_sub_board: false,
             show_top_toolbar: true,
             show_double_menu: true,
             always_on_top: false,
             show_winrate_in_title: true,
-            hide_sub_board_from_large_winrate: false,
         }
     }
 }
@@ -1370,7 +1310,8 @@ impl Default for BottomButtonSettings {
     }
 }
 
-/// Java's in-frame shares (`LizzieFrame.java:7976-8035`), independent of panel visibility.
+/// Java's in-frame shares (`LizzieFrame.java:7976-8035`), independent of panel visibility; part
+/// of each layout's definition.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PanelSizes {
@@ -1391,12 +1332,26 @@ impl Default for PanelSizes {
     }
 }
 
-/// 可排列面板 (GLOSSARY.md): the panels an arrangement places beside the board. The statistics
-/// strip and the win-rate graph share one switch and move together as `Winrate`.
+impl PanelSizes {
+    /// The board position within 0..8 and every share a finite number within 0..1.
+    pub fn is_valid(&self) -> bool {
+        self.board_position_proportion <= 8
+            && [self.leftover_left_share, self.comment_height_share, self.variation_graph_share]
+                .into_iter()
+                .flatten()
+                .all(|n| n.is_finite() && (0.0..=1.0).contains(&n))
+    }
+}
+
+/// 可排列面板 (GLOSSARY.md): the panels an arrangement places in its 停靠栏. Where the board has a
+/// column on each side (默认, 精简, 浮动棋盘) the statistics strip and the win-rate graph share one
+/// switch and move together as `Winrate`; 经典, 思考 and 四方图 place the strip alone as
+/// `WinrateBar` (胜率条) and keep the graph where their format puts it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum ArrangeablePanel {
     Captured,
     Winrate,
+    WinrateBar,
     Comment,
     SubBoard,
     VariationGraph,
@@ -1404,17 +1359,17 @@ pub enum ArrangeablePanel {
 }
 
 impl ArrangeablePanel {
-    pub const ALL: [ArrangeablePanel; 6] = [Self::Captured, Self::Winrate, Self::Comment, Self::SubBoard, Self::VariationGraph, Self::CandidateList];
-
     /// The weight 恢复默认面板尺寸 gives the panel: its height in CSS px in the Java layout of a
     /// 1500×900 window (a 1500×749 workbench) with the default panel sizes and every panel
-    /// shown. 提子 is a board side / 8, 胜率 the statistics strip (side / 10) and graph (side / 3),
-    /// 评论 the rest of the left column above the status row, 变化图 and 选点列表 half each of the
-    /// right column above the sub board, and 小棋盘 its square, as wide as the right column.
+    /// shown. 提子 is a board side / 8, 胜率条 the statistics strip (side / 10), 胜率 that strip and
+    /// the graph (side / 3), 评论 the rest of the left column above the status row, 变化图 and
+    /// 选点列表 half each of the right column above the sub board, and 小棋盘 its square, as wide
+    /// as the right column.
     const fn default_weight(self) -> f64 {
         match self {
             Self::Captured => 93.0,
             Self::Winrate => 323.0,
+            Self::WinrateBar => 74.0,
             Self::Comment => 256.0,
             Self::SubBoard => 365.0,
             Self::VariationGraph => 191.0,
@@ -1430,8 +1385,9 @@ pub struct ArrangedPanel {
     pub weight: f64,
 }
 
-/// 排列 (GLOSSARY.md): the left and right 停靠栏, each from top to bottom. Window presentation
-/// like [`PanelSizes`]; without one the workbench uses the Java layout.
+/// 排列 (GLOSSARY.md): the left and right 停靠栏, each from top to bottom; a format with one
+/// 停靠栏 leaves the other empty. Which panels go where is the format's rule
+/// ([`PanelArrangement::is_valid_for`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct PanelArrangement {
     pub left: Vec<ArrangedPanel>,
@@ -1439,29 +1395,12 @@ pub struct PanelArrangement {
 }
 
 impl PanelArrangement {
-    /// The one rule every write of an arrangement goes through: each arrangeable panel exactly
-    /// once over both columns (hidden ones keep their place too), every weight finite and above
-    /// zero; a column may be empty.
-    pub fn is_valid(&self) -> bool {
-        let placed = || self.left.iter().chain(&self.right);
-        placed().count() == ArrangeablePanel::ALL.len()
-            && ArrangeablePanel::ALL.iter().all(|p| placed().any(|a| a.panel == *p))
-            && placed().all(|a| a.weight.is_finite() && a.weight > 0.0)
-    }
-
     /// Every panel at its [default weight](ArrangeablePanel::default_weight); the columns and
     /// their order stay.
     pub(crate) fn with_default_weights(&self) -> Self {
         let reset = |column: &[ArrangedPanel]| column.iter().map(|a| ArrangedPanel { panel: a.panel, weight: a.panel.default_weight() }).collect();
         Self { left: reset(&self.left), right: reset(&self.right) }
     }
-}
-
-/// `persist.json`'s arrangement: an entry this version cannot use (unknown panel, invalid
-/// arrangement) reads as none instead of discarding the rest of the file.
-fn stored_arrangement<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PanelArrangement>, D::Error> {
-    let value = serde_json::Value::deserialize(d)?;
-    Ok(serde_json::from_value::<PanelArrangement>(value).ok().filter(PanelArrangement::is_valid))
 }
 
 /// `main-window-other[0]`: Java toolbar heights 0 and 26 (`Menu.java:4532-4551`). This product
@@ -1495,8 +1434,6 @@ pub struct UiSettings {
     pub language: Language,
     /// Java `ui.play-sound`, default true.
     pub play_sound: bool,
-    /// Java `ui.extra-mode`, default `Normal`.
-    pub extra_mode: ExtraMode,
     /// 独立棋局控制面板 was shown when the application last closed and opens again at start (Java
     /// `ui.is-ctrl-opened`, off; not imported). A configuration value as in Java, so 重置界面位置
     /// forgets the panel's bounds but not this.
@@ -1508,7 +1445,6 @@ impl Default for UiSettings {
         UiSettings {
             language: Language::default(),
             play_sound: true,
-            extra_mode: ExtraMode::Normal,
             control_panel_open: false,
         }
     }
@@ -2021,7 +1957,7 @@ pub struct Config {
     pub whole_game: WholeGameSettings,
     /// 超级鹰眼.
     pub hawkeye: HawkeyeSettings,
-    /// Fixed Java workbench panel and toolbar presentation.
+    /// Window-wide workbench presentation: toolbars, 总在最前, floating board windows.
     pub panels: PanelSettings,
     /// The top toolbar's groups (自定义内容) and 自动换行.
     pub top_toolbar: TopToolbarSettings,
@@ -2031,7 +1967,10 @@ pub struct Config {
     pub appearance: crate::appearance::AppearanceSettings,
     /// Default theme edits live in config; named themes have their own theme.txt.
     pub appearance_defaults: crate::appearance::ThemeSettings,
-    pub custom_layouts: [Option<CustomLayout>; 2],
+    /// 布局: every layout's definition and the one the workbench is in. Settings of earlier
+    /// versions, which had none, are upgraded on loading (`LoadedConfig::legacy`).
+    #[serde(deserialize_with = "lenient")]
+    pub layouts: crate::layout::Layouts,
     /// 强制计算区域's depth choices.
     pub region: RegionSettings,
     /// 选点重点研究.
@@ -2432,10 +2371,6 @@ pub struct Persisted {
     pub main_list_columns: Option<Vec<u32>>,
     /// 超级鹰眼's last placement (primary window only, like Java).
     pub hawkeye: Option<HawkeyePlacement>,
-    pub panel_sizes: PanelSizes,
-    /// The committed 排列; none (absent from the file) is the Java layout.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "stored_arrangement")]
-    pub panel_arrangement: Option<PanelArrangement>,
     pub bottom_toolbar: BottomToolbar,
     /// Independent boards use physical outer-window bounds (Java's four-element arrays).
     pub independent_main_board: Option<WindowPlacement>,
@@ -2488,6 +2423,9 @@ pub struct LoadedConfig {
     pub file: SettingsFile,
     /// What became of a file that could not be used, for the log.
     pub notice: Option<String>,
+    /// The layout state of a settings file written by an earlier version (no `layouts`), which
+    /// the workbench upgrades: written in the new form with the next write of the settings.
+    pub(crate) legacy: Option<crate::layout::LegacyConfig>,
 }
 
 /// What start-up found where the settings are kept.
@@ -2515,13 +2453,14 @@ pub fn load_config(path: &Path) -> LoadedConfig {
         config: Config::default(),
         notice: Some(format!("the settings file is left unchanged and settings are not saved: {cause}")),
         file: SettingsFile::LeftAsItIs(cause),
+        legacy: None,
     };
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == NotFound => {
             return match path.symlink_metadata() {
                 Err(e) if e.kind() == NotFound => {
-                    LoadedConfig { config: Config::default(), file: SettingsFile::Missing, notice: None }
+                    LoadedConfig { config: Config::default(), file: SettingsFile::Missing, notice: None, legacy: None }
                 }
                 _ => left("it is a link to a file that was not there when the program started".into()),
             };
@@ -2529,7 +2468,8 @@ pub fn load_config(path: &Path) -> LoadedConfig {
         Err(e) => return left(format!("it could not be read when the program started ({})", e.kind())),
     };
     if let Ok(config) = serde_json::from_slice(&bytes) {
-        return LoadedConfig { config, file: SettingsFile::Usable, notice: None };
+        let legacy = serde_json::from_slice(&bytes).ok().and_then(|raw| crate::layout::LegacyConfig::read(&raw));
+        return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy };
     }
     match keep_unusable(path, &bytes) {
         Ok(backup) => {
@@ -2539,7 +2479,7 @@ pub fn load_config(path: &Path) -> LoadedConfig {
             let _ = save_json(path, &config);
             let name = backup.file_name().unwrap_or_default().to_string_lossy();
             let notice = format!("the settings file did not hold settings; it was kept as {name} and the defaults are in use");
-            LoadedConfig { config, file: SettingsFile::Usable, notice: Some(notice) }
+            LoadedConfig { config, file: SettingsFile::Usable, notice: Some(notice), legacy: None }
         }
         Err(e) => left(format!(
             "it did not hold settings and could not be kept as a backup when the program started ({})",
@@ -2609,29 +2549,40 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::formats::write_file_atomic(path, bytes)
 }
 
-/// Writes `config` and, if given, `persisted` as one change: when the second write fails, the
-/// first file is put back as it was (or removed if it did not exist). An existing settings file
-/// that cannot be read (and so could not be put back) is not replaced at all.
-pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
-    let previous = match std::fs::read(&storage.config_file) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+/// What `path` holds before a change that may have to be undone ([`put_back`]): its bytes, or
+/// `None` when it does not exist. A file that exists but cannot be read is an error: it could not
+/// be put back, so it must not be replaced.
+pub fn read_previous(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Undoes a write of `path` after the change it belonged to failed with `failure`: `path` gets
+/// its [`read_previous`] content back (or is removed if it did not exist). Returns `failure`,
+/// naming the file when putting it back failed too.
+pub fn put_back(path: &Path, previous: Option<&[u8]>, failure: std::io::Error) -> std::io::Error {
+    let restored = match previous {
+        Some(bytes) => write_atomic(path, bytes),
+        None => std::fs::remove_file(path),
     };
+    match restored {
+        Ok(()) => failure,
+        Err(r) => std::io::Error::new(failure.kind(), format!("{failure}; putting {} back failed: {r}", path.display())),
+    }
+}
+
+/// Writes `config` and, if given, `persisted` as one change: when the second write fails, the
+/// first file is put back as it was ([`put_back`]). An existing settings file that cannot be read
+/// (and so could not be put back) is not replaced at all.
+pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
+    let previous = read_previous(&storage.config_file)?;
     save_json(&storage.config_file, config)?;
     if let Some(p) = persisted {
         if let Err(e) = save_json(&storage.persist_file, p) {
-            let restored = match previous {
-                Some(bytes) => write_atomic(&storage.config_file, &bytes),
-                None => std::fs::remove_file(&storage.config_file),
-            };
-            return Err(match restored {
-                Ok(()) => e,
-                Err(r) => std::io::Error::new(
-                    e.kind(),
-                    format!("{e}; putting {} back failed: {r}", storage.config_file.display()),
-                ),
-            });
+            return Err(put_back(&storage.config_file, previous.as_deref(), e));
         }
     }
     Ok(())

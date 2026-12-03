@@ -480,7 +480,7 @@ impl Workbench {
         if !state.on_main && !state.on_sub {
             state.on_main = true;
             state.on_sub = true;
-        } else if !state.on_main && !self.config.panels.show_sub_board {
+        } else if !state.on_main && !self.config.layouts.current().panels.sub_board {
             state.on_main = true;
         }
         self.estimate.state = state;

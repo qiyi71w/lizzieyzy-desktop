@@ -83,9 +83,10 @@ use crate::browse::{self, Navigation};
 use crate::engine::profile::AnalysisSettings;
 use crate::engine::runtime::{Engines, InstanceId, Launcher};
 use crate::formats::{self, saved_analysis, ReadError};
+use crate::layout::{Format, LayoutId};
 use crate::record::{BoardSize, GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
 use crate::settings::{
-    self, Config, DisplaySettings, ExtraMode, FramePlacement, Language, Persisted, PvVisitsMode, Storage,
+    self, Config, DisplaySettings, FramePlacement, Language, Persisted, PvVisitsMode, Storage,
     WindowPlacement,
 };
 
@@ -246,6 +247,10 @@ pub struct Workbench {
     /// Set by "重置界面位置": the persist file stays deleted until the next start, except for
     /// what Java imports write over the defaults meanwhile; this is the file's content.
     persist_reset: Option<Persisted>,
+    /// The layouts were upgraded from an earlier version's settings at start and the settings
+    /// file does not hold them yet: until it does, a write of the persist file (which no longer
+    /// keeps the old sizes and 排列) writes both files as one change.
+    layouts_unsaved: std::cell::Cell<bool>,
     /// GTP 控制台's latest normal (not maximized) bounds this session, written when it is hidden
     /// or at exit ([`Workbench::record_gtp_console`]).
     gtp_console_normal: Option<crate::settings::WindowPlacement>,
@@ -443,13 +448,22 @@ impl Workbench {
         config.commentary.preferences = config.commentary.preferences.normalized();
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
-        // Config.java:3907-3912: mode policy also applies when opening an older config.
-        if config.ui.extra_mode.hides_comment() {
-            config.panels.show_comment = false;
-        }
         let persisted: Persisted = settings::load_json(&storage.persist_file);
         let system_language = Language::from_system_locale(system_locale);
         let active_language = config.ui.language.resolve(system_language);
+        // An earlier version's layout state (its mode and panels, `persist.json`'s sizes and 排列,
+        // its two slots) becomes the layouts; the files keep the old form until the next write.
+        // Without a settings file, an earlier version's persist file alone is that state.
+        let legacy = match loaded.legacy {
+            Some(legacy) => Some((legacy, settings::load_json(&storage.persist_file))),
+            None if first_use => crate::layout::LegacyPersist::load(&storage.persist_file).map(|old| (Default::default(), old)),
+            None => None,
+        };
+        let upgraded = legacy.is_some();
+        if let Some((legacy, old)) = legacy {
+            config.layouts = crate::layout::migrate(legacy, old, active_language);
+        }
+        config.layouts = std::mem::take(&mut config.layouts).normalized();
         let active_frame_font_size = config.appearance.frame_font_size;
         let appearance_theme = crate::appearance::load_theme(&storage, &config.appearance.theme, &config.appearance_defaults);
         let mut engines = Engines::new(launcher, engine_roots);
@@ -474,6 +488,7 @@ impl Workbench {
             config,
             persisted,
             persist_reset: None,
+            layouts_unsaved: std::cell::Cell::new(upgraded),
             gtp_console_normal: None,
             active_language,
             active_frame_font_size,
@@ -606,13 +621,17 @@ impl Workbench {
 
     fn write_config(&self, config: &Config) -> Result<(), ApiError> {
         self.settings_file_writable()?;
-        settings::save_json(&self.storage.config_file, config).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))
+        settings::save_json(&self.storage.config_file, config).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        self.layouts_unsaved.set(false);
+        Ok(())
     }
 
     /// Settings and window state as one write ([`settings::save_both`]).
     fn save_settings_files(&self, config: &Config, persisted: Option<&Persisted>) -> Result<(), ApiError> {
         self.settings_file_writable()?;
-        settings::save_both(&self.storage, config, persisted).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))
+        settings::save_both(&self.storage, config, persisted).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        self.layouts_unsaved.set(false);
+        Ok(())
     }
 
     /// Refuses to write over a settings file that was there at start-up but could not be loaded
@@ -634,9 +653,14 @@ impl Workbench {
         Ok(())
     }
 
+    /// Writes the window state. Before the settings file holds upgraded layouts it is written with
+    /// them, as one change: the persist file no longer keeps the old sizes and 排列 they came from.
     fn save_persisted(&self) -> Result<(), ApiError> {
         if self.persist_reset.is_some() {
             return Ok(());
+        }
+        if self.layouts_unsaved.get() {
+            return self.save_settings_files(&self.config, Some(&self.persisted));
         }
         settings::save_json(&self.storage.persist_file, &self.persisted)
             .map_err(|e| settings_error(WINDOW_STATE_SAVE_FAILED, e))
@@ -802,7 +826,7 @@ impl Workbench {
                 // Secondary-engine data offers 双引擎模式 (`SGFParse.doubleEngineHint`); the data is
                 // kept whatever the answer.
                 let double_engine_hint =
-                    !self.secondary_store.is_empty() && self.config.ui.extra_mode != ExtraMode::DoubleEngine;
+                    !self.secondary_store.is_empty() && self.format() != Format::DoubleEngine;
                 self.outcome = Some(OpenOutcome::Adopted {
                     ticket,
                     document: id,
@@ -1216,24 +1240,53 @@ impl Workbench {
     }
 
     /// View > "重置界面位置" (`Config.deletePersist(true)` + `Lizzie.resetAllHints`): deletes the
-    /// persist file, so window placement and last folder return to defaults at the next start, the
-    /// panel sizes and 排列 at once (the Java layout), and turns the prompts a user switched off
-    /// back on.
+    /// persist file, so window placement and last folder return to defaults at the next start,
+    /// gives the seven built-in layouts their initial sizes and no 排列 (their panels and the
+    /// custom layouts stay: Java keeps the sizes in the persist file and its slots in the
+    /// settings), and turns the prompts a user switched off back on.
     pub fn reset_ui_position(&mut self) -> Result<(), ApiError> {
+        let mut next = self.config.clone();
+        for format in Format::ALL {
+            let id = LayoutId::BuiltIn(format);
+            let mut definition = next.layouts.definition(id).map(std::borrow::Cow::into_owned).unwrap_or_else(|| format.initial());
+            definition.sizes = crate::settings::PanelSizes::default();
+            definition.arrangement = None;
+            next.layouts.set(id, definition);
+        }
+        next.record.show_replace_file_hint = true;
+        // The settings are written first: when they cannot be, the persist file, the view and the
+        // later window-state writes stay as they were. When the persist file then cannot be
+        // deleted, the settings file is put back as it was (or removed if there was none), so
+        // that the failed reset changes nothing, upgraded layouts not yet saved included.
+        let previous = if next != self.config {
+            self.settings_file_writable()?;
+            let previous = settings::read_previous(&self.storage.config_file).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+            settings::save_json(&self.storage.config_file, &next).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+            Some(previous)
+        } else {
+            None
+        };
         match std::fs::remove_file(&self.storage.persist_file) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(settings_error(WINDOW_STATE_RESET_FAILED, e)),
+            Err(e) => {
+                let e = match &previous {
+                    Some(previous) => settings::put_back(&self.storage.config_file, previous.as_deref(), e),
+                    None => e,
+                };
+                return Err(settings_error(WINDOW_STATE_RESET_FAILED, e));
+            }
         }
+        if previous.is_some() {
+            self.layouts_unsaved.set(false);
+        }
+        self.config = next;
         self.persist_reset = Some(Persisted::default());
-        self.persisted.panel_sizes = crate::settings::PanelSizes::default();
-        self.persisted.panel_arrangement = None;
         self.persisted.bottom_toolbar = crate::settings::BottomToolbar::default();
         self.persisted.independent_main_board = None;
         self.persisted.independent_sub_board = None;
         self.persisted.control_panel = None;
         self.persisted.gtp_console = None;
-        self.set_replace_file_hint(true)?;
         Ok(())
     }
 
@@ -1382,15 +1435,12 @@ impl Workbench {
                 append_winrate_to_comment: self.config.record.append_winrate_to_comment,
                 play_sound: self.config.ui.play_sound,
                 replace_file_hint: self.config.record.show_replace_file_hint,
-                extra_mode: self.config.ui.extra_mode,
+                layouts: self.config.layouts.view(),
                 panels: self.config.panels.clone(),
                 top_toolbar: self.config.top_toolbar,
-                panel_sizes: self.persisted.panel_sizes,
-                panel_arrangement: self.persisted.panel_arrangement.clone(),
                 bottom_toolbar: self.persisted.bottom_toolbar,
                 bottom_buttons: self.config.bottom_buttons,
-                comment_panel_auto_hidden: self.config.ui.extra_mode.hides_comment(),
-                custom_layouts: self.config.custom_layouts.clone(),
+                comment_panel_auto_hidden: self.format() == Format::DoubleEngine,
                 independent_main_board: self.persisted.independent_main_board,
                 independent_sub_board: self.persisted.independent_sub_board,
                 engine: self.engine_settings_view(),

@@ -138,7 +138,7 @@ export type EngineScope = "Current" | "Others" | "All";
 
 export type AnalysisScope = "All" | "Current";
 
-export type Command = { "type": "CloudAccount", op: CloudCommand, owner: number, } | { "type": "CloudActivate", settings: CloudSettings, confirmed: boolean, } | { "type": "CloudLocal" } | { "type": "CloudCancel" } | { "type": "CloudCancelRequest", owner: number, } | { "type": "CloudImportQr" } | { "type": "OpenCloudLink", custom: boolean, } | { "type": "Fox", op: FoxCommand, } | { "type": "Online", op: OnlineCommand, } | { "type": "Strength", op: StrengthCommand, } | { "type": "Commentary", op: CommentaryCommand, } | { "type": "ReadBoard", op: ReadBoardCommand, } | { "type": "CommentaryConnection", op: ConnectionCommand, } | { "type": "FoxKifu", op: FoxKifuCommand, } | { "type": "TencentKifu", op: TencentKifuCommand, } | { "type": "OgsKifu", op: OgsKifuCommand, } | { "type": "WebBoard", op: WebBoardCommand, } | { "type": "Update", op: UpdateCommand, } | { "type": "SshCredential", op: SshCredentialCommand, } | { "type": "Contribution", op: ContributionCommand, } | { "type": "SetAppearanceSettings", settings: AppearanceSettings, theme: ThemeSettings, } | { "type": "SetFrameFontSize", size: number, } | { "type": "AddTheme", name: string, } | { "type": "DeleteTheme", name: string, } | { "type": "ChooseAndOpenRecord" } | { "type": "OpenRecord", path: string, source: OpenSource, } | { "type": "PasteRecord", confirmed: boolean, } | { "type": "SaveRecord", confirmed: number | null, suggested_name: string, } | { "type": "ChooseAndSaveRecord", suggested_name: string, } | { "type": "SaveRecordTo", path: string, } | { "type": "SetReplaceFileHint", enabled: boolean, } | { "type": "ExportRecord", kind: ExportKind, suggested_name: string, labels: CommentLabels, } | { "type": "ExportRecordTo", kind: ExportKind, path: string, labels: CommentLabels, } | { "type": "CopyRecord" } | { "type": "ExportImage", png: string, } | { "type": "ExportImageTo", path: string, png: string, } | { "type": "CopyImage", png: string, } | { "type": "Recovery", op: RecoveryCommand, } | { "type": "Navigate", nav: Navigation, } | { "type": "GotoNode", node: number, } | { "type": "GotoMoveNumber", number: number, } | { "type": "SetReadKomi", enabled: boolean, } | { "type": "SetAppendWinrateToComment", enabled: boolean, } | { "type": "SetLanguage", language: Language, } | { "type": "Restart" } | { "type": "SetOnboarding", onboarding: Onboarding, } | { "type": "SetOnboardingReopen", step: OnboardingStep | null, } | { "type": "SetPlaySound", enabled: boolean, } | { "type": "ClearPersonalData" } | { "type": "ResetUiPosition" } | { "type": "OpenLogFolder" } | { "type": "ExportDiagnostics" } | { "type": "ToggleAnalysis" } | { "type": "HoldAnalysis", held: boolean, } | { "type": "ClearAnalysisCache", scope: AnalysisScope, } | { "type": "ClearAnalysisInfo", scope: AnalysisScope, } | { "type": "RefreshCurrentMove" } | { "type": "SwitchEngine", index: number, } | { "type": "RestartEngine" } | { "type": "ShutdownEngines", scope: EngineScope, } | { "type": "DisconnectZhizi" } | { "type": "SetExtraMode", mode: ExtraMode, } | { "type": "SetClassicMode" } | { "type": "ToggleIndependentBoard", board: IndependentBoard, } | { "type": "CloseIndependentBoard", board: IndependentBoard, } | { "type": "CommitLayout", mode: ExtraMode, panels: PanelSettings, board_position_proportion: number, save_slot: number | null, window: WindowPlacement | null, } | { "type": "ApplyCustomLayout", slot: number, } | { "type": "SwitchSecondaryEngine", index: number, } | { "type": "RestartSecondaryEngine" } | { "type": "ShutdownSecondaryEngine" } | { "type": "SaveEngineSettings", engines: Array<EngineProfile>, startup: EngineStartup, } | { "type": "SetAnalysisSettings", settings: AnalysisSettings, } | { "type": "SaveInitSettings", display: DisplaySettings, analysis: AnalysisSettings, } | { "type": "SetKomi", komi: number, } | { "type": "SetKataRules", rules: string, komi: number, rule_set: string | null, auto_load: boolean, } | { "type": "SaveStartupRules", rule_set: string | null, } | { "type": "SetKataParam", param: KataParam, enabled: boolean, value: number, } | { "type": "SetKataPdaSide", side: Stone, } | { "type": "SaveKataEngineParams", params: KataEngineParamsEdit, } | { "type": "SetKataParamShown", param: KataParam, shown: boolean, } | { "type": "SearchThreads", op: SearchThreadsCommand, } | { "type": "SaveLeelaEngineOptions", options: LeelaOptionSettings, } | { "type": "SaveCustomPda", settings: CustomPdaSettings, } | { "type": "SetPriorityPoint", point: Point, } | { "type": "ClearPriorityPoints" } | { "type": "SendGtpCommand", command: string, } | { "type": "SetConsoleVisible", visible: boolean, } | { "type": "SetFullTrace", enabled: boolean, scopes?: Array<TraceScope>, } | { "type": "SetLogging", settings: LoggingSettings, } | { "type": "SetQuickLinks", settings: QuickLinkSettings, } | { "type": "LaunchQuickLink", index: number, } | { "type": "ChooseQuickLinkProgram", title: string, filter_name: string, } | { "type": "SetPonderLimitTips", enabled: boolean, } | { "type": "SetAnalyzeSides", black: boolean, white: boolean, } | { "type": "AnswerRulesPrompt", prompt: number, accept: boolean, } | { "type": "ChooseJavaFolder", program: boolean, } | { "type": "PreviewJavaImport", config_dir: string, program_dir: string | null, } | { "type": "ApplyJavaImport", preview: number, copy_credentials: Array<number>, 
+export type Command = { "type": "CloudAccount", op: CloudCommand, owner: number, } | { "type": "CloudActivate", settings: CloudSettings, confirmed: boolean, } | { "type": "CloudLocal" } | { "type": "CloudCancel" } | { "type": "CloudCancelRequest", owner: number, } | { "type": "CloudImportQr" } | { "type": "OpenCloudLink", custom: boolean, } | { "type": "Fox", op: FoxCommand, } | { "type": "Online", op: OnlineCommand, } | { "type": "Strength", op: StrengthCommand, } | { "type": "Commentary", op: CommentaryCommand, } | { "type": "ReadBoard", op: ReadBoardCommand, } | { "type": "CommentaryConnection", op: ConnectionCommand, } | { "type": "FoxKifu", op: FoxKifuCommand, } | { "type": "TencentKifu", op: TencentKifuCommand, } | { "type": "OgsKifu", op: OgsKifuCommand, } | { "type": "WebBoard", op: WebBoardCommand, } | { "type": "Update", op: UpdateCommand, } | { "type": "SshCredential", op: SshCredentialCommand, } | { "type": "Contribution", op: ContributionCommand, } | { "type": "SetAppearanceSettings", settings: AppearanceSettings, theme: ThemeSettings, } | { "type": "SetFrameFontSize", size: number, } | { "type": "AddTheme", name: string, } | { "type": "DeleteTheme", name: string, } | { "type": "ChooseAndOpenRecord" } | { "type": "OpenRecord", path: string, source: OpenSource, } | { "type": "PasteRecord", confirmed: boolean, } | { "type": "SaveRecord", confirmed: number | null, suggested_name: string, } | { "type": "ChooseAndSaveRecord", suggested_name: string, } | { "type": "SaveRecordTo", path: string, } | { "type": "SetReplaceFileHint", enabled: boolean, } | { "type": "ExportRecord", kind: ExportKind, suggested_name: string, labels: CommentLabels, } | { "type": "ExportRecordTo", kind: ExportKind, path: string, labels: CommentLabels, } | { "type": "CopyRecord" } | { "type": "ExportImage", png: string, } | { "type": "ExportImageTo", path: string, png: string, } | { "type": "CopyImage", png: string, } | { "type": "Recovery", op: RecoveryCommand, } | { "type": "Navigate", nav: Navigation, } | { "type": "GotoNode", node: number, } | { "type": "GotoMoveNumber", number: number, } | { "type": "SetReadKomi", enabled: boolean, } | { "type": "SetAppendWinrateToComment", enabled: boolean, } | { "type": "SetLanguage", language: Language, } | { "type": "Restart" } | { "type": "SetOnboarding", onboarding: Onboarding, } | { "type": "SetOnboardingReopen", step: OnboardingStep | null, } | { "type": "SetPlaySound", enabled: boolean, } | { "type": "ClearPersonalData" } | { "type": "ResetUiPosition" } | { "type": "OpenLogFolder" } | { "type": "ExportDiagnostics" } | { "type": "ToggleAnalysis" } | { "type": "HoldAnalysis", held: boolean, } | { "type": "ClearAnalysisCache", scope: AnalysisScope, } | { "type": "ClearAnalysisInfo", scope: AnalysisScope, } | { "type": "RefreshCurrentMove" } | { "type": "SwitchEngine", index: number, } | { "type": "RestartEngine" } | { "type": "ShutdownEngines", scope: EngineScope, } | { "type": "DisconnectZhizi" } | { "type": "ApplyLayout", id: LayoutId, } | { "type": "SaveLayouts", draft: LayoutsDraft, } | { "type": "SaveLayoutAs", name: string, definition: LayoutDefinition, apply: boolean, } | { "type": "RestoreBuiltInLayout", format: Format, } | { "type": "ChooseFloatBoardMode", item: FloatBoardModeItem, } | { "type": "ToggleIndependentBoard", board: IndependentBoard, } | { "type": "CloseIndependentBoard", board: IndependentBoard, } | { "type": "SwitchSecondaryEngine", index: number, } | { "type": "RestartSecondaryEngine" } | { "type": "ShutdownSecondaryEngine" } | { "type": "SaveEngineSettings", engines: Array<EngineProfile>, startup: EngineStartup, } | { "type": "SetAnalysisSettings", settings: AnalysisSettings, } | { "type": "SaveInitSettings", display: DisplaySettings, analysis: AnalysisSettings, } | { "type": "SetKomi", komi: number, } | { "type": "SetKataRules", rules: string, komi: number, rule_set: string | null, auto_load: boolean, } | { "type": "SaveStartupRules", rule_set: string | null, } | { "type": "SetKataParam", param: KataParam, enabled: boolean, value: number, } | { "type": "SetKataPdaSide", side: Stone, } | { "type": "SaveKataEngineParams", params: KataEngineParamsEdit, } | { "type": "SetKataParamShown", param: KataParam, shown: boolean, } | { "type": "SearchThreads", op: SearchThreadsCommand, } | { "type": "SaveLeelaEngineOptions", options: LeelaOptionSettings, } | { "type": "SaveCustomPda", settings: CustomPdaSettings, } | { "type": "SetPriorityPoint", point: Point, } | { "type": "ClearPriorityPoints" } | { "type": "SendGtpCommand", command: string, } | { "type": "SetConsoleVisible", visible: boolean, } | { "type": "SetFullTrace", enabled: boolean, scopes?: Array<TraceScope>, } | { "type": "SetLogging", settings: LoggingSettings, } | { "type": "SetQuickLinks", settings: QuickLinkSettings, } | { "type": "LaunchQuickLink", index: number, } | { "type": "ChooseQuickLinkProgram", title: string, filter_name: string, } | { "type": "SetPonderLimitTips", enabled: boolean, } | { "type": "SetAnalyzeSides", black: boolean, white: boolean, } | { "type": "AnswerRulesPrompt", prompt: number, accept: boolean, } | { "type": "ChooseJavaFolder", program: boolean, } | { "type": "PreviewJavaImport", config_dir: string, program_dir: string | null, } | { "type": "ApplyJavaImport", preview: number, copy_credentials: Array<number>, 
 /**
  * Separate, unchecked-by-default consent for Java's commentary API key.
  */
@@ -159,7 +159,7 @@ copy_contribution_credentials: boolean,
 /**
  * Separate, unchecked-by-default consent for 快速启动 commands that carry credentials.
  */
-copy_quick_link_credentials: boolean, replace: boolean, recovery: RecoveryImport | null, } | { "type": "Resource", op: ResourceCommand, } | { "type": "Tuning", op: TuningCommand, } | { "type": "Edit", op: EditCommand, } | { "type": "SetEditSettings", settings: EditSettings, } | { "type": "ClickReview", point: Point, } | { "type": "SetDisplaySettings", settings: DisplaySettings, } | { "type": "TogglePanel", panel: WorkbenchPanel, } | { "type": "SetPanelSettings", settings: PanelSettings, } | { "type": "SetBigWinrate", style: BigWinrateStyle, on_top: boolean, } | { "type": "SetPanelSizes", sizes: PanelSizes, } | { "type": "NudgeBoardPosition", delta: number, } | { "type": "RestoreDefaultPanelSizes" } | { "type": "SetPanelArrangement", arrangement: PanelArrangement | null, } | { "type": "SetBottomToolbar", mode: BottomToolbar, } | { "type": "ToggleRawNet" } | { "type": "StopRawNet" } | { "type": "SetKataEstimate", mode: KataEstimateMode, } | { "type": "ToggleKataEstimate" } | { "type": "Score", op: ScoreCommand, } | { "type": "SetAutoQuickAnalyze", enabled: boolean, } | { "type": "SetLoadSgfLast", enabled: boolean, } | { "type": "SaveAnalysisEngineSettings", settings: AnalysisEngineSettings, shown_command: string, edited: boolean, } | { "type": "GenerateAnalysisCommand", index: number | null, } | { "type": "SetQuickModelEnabled", enabled: boolean, } | { "type": "SetProblemList", settings: ProblemListSettings, } | { "type": "JumpToProblemMove", node: number, } | { "type": "StartFlashAnalysis", target: FlashTarget, } | { "type": "CancelFlashAnalysis" } | { "type": "RedoFlashAnalysis" } | { "type": "Region", op: RegionCommand, } | { "type": "SetRegionSettings", settings: RegionSettings, } | { "type": "Tracking", op: TrackingCommand, } | { "type": "SetTrackingSettings", settings: TrackingSettings, } | { "type": "StartAutoAnalysis", settings: AutoAnalysisSettings, } | { "type": "StopAutoAnalysis" } | { "type": "AnswerAutoAnalysisDiff", accept: boolean, } | { "type": "SaveAutoAnalysisSettings", settings: AutoAnalysisSettings, } | { "type": "DismissAutoAnalysisTip", never_again: boolean, } | { "type": "StartWholeGameAnalysis", visits: number, } | { "type": "PauseWholeGameAnalysis" } | { "type": "ResumeWholeGameAnalysis" } | { "type": "StopWholeGameAnalysis" } | { "type": "EstimateWholeGameAnalysis", visits: number, } | { "type": "Hawkeye", op: HawkeyeCommand, } | { "type": "SetHawkeyeSettings", settings: HawkeyeSettings, } | { "type": "ExportTable", rows: Array<Array<string>>, } | { "type": "Batch", op: BatchCommand, } | { "type": "Game", op: GameCommand, } | { "type": "Match", op: MatchCommand, } | { "type": "InspectMatchRules" } | { "type": "HumanSl", op: HumanSlCommand, } | { "type": "SetCaptureSettings", settings: CaptureSettings, } | { "type": "SetTsumegoButtonShown", shown: boolean, } | { "type": "SetTopToolbarSettings", settings: TopToolbarSettings, } | { "type": "SetBottomButtons", settings: BottomButtonSettings, };
+copy_quick_link_credentials: boolean, replace: boolean, recovery: RecoveryImport | null, } | { "type": "Resource", op: ResourceCommand, } | { "type": "Tuning", op: TuningCommand, } | { "type": "Edit", op: EditCommand, } | { "type": "SetEditSettings", settings: EditSettings, } | { "type": "ClickReview", point: Point, } | { "type": "SetDisplaySettings", settings: DisplaySettings, } | { "type": "TogglePanel", panel: WorkbenchPanel, } | { "type": "SetPanelSettings", settings: PanelSettings, } | { "type": "SetLayoutPanels", panels: LayoutPanels, } | { "type": "SetBigWinrate", style: BigWinrateStyle, on_top: boolean, } | { "type": "SetPanelSizes", sizes: PanelSizes, } | { "type": "NudgeBoardPosition", delta: number, } | { "type": "RestoreDefaultPanelSizes" } | { "type": "SetPanelArrangement", arrangement: PanelArrangement | null, } | { "type": "SetBottomToolbar", mode: BottomToolbar, } | { "type": "ToggleRawNet" } | { "type": "StopRawNet" } | { "type": "SetKataEstimate", mode: KataEstimateMode, } | { "type": "ToggleKataEstimate" } | { "type": "Score", op: ScoreCommand, } | { "type": "SetAutoQuickAnalyze", enabled: boolean, } | { "type": "SetLoadSgfLast", enabled: boolean, } | { "type": "SaveAnalysisEngineSettings", settings: AnalysisEngineSettings, shown_command: string, edited: boolean, } | { "type": "GenerateAnalysisCommand", index: number | null, } | { "type": "SetQuickModelEnabled", enabled: boolean, } | { "type": "SetProblemList", settings: ProblemListSettings, } | { "type": "JumpToProblemMove", node: number, } | { "type": "StartFlashAnalysis", target: FlashTarget, } | { "type": "CancelFlashAnalysis" } | { "type": "RedoFlashAnalysis" } | { "type": "Region", op: RegionCommand, } | { "type": "SetRegionSettings", settings: RegionSettings, } | { "type": "Tracking", op: TrackingCommand, } | { "type": "SetTrackingSettings", settings: TrackingSettings, } | { "type": "StartAutoAnalysis", settings: AutoAnalysisSettings, } | { "type": "StopAutoAnalysis" } | { "type": "AnswerAutoAnalysisDiff", accept: boolean, } | { "type": "SaveAutoAnalysisSettings", settings: AutoAnalysisSettings, } | { "type": "DismissAutoAnalysisTip", never_again: boolean, } | { "type": "StartWholeGameAnalysis", visits: number, } | { "type": "PauseWholeGameAnalysis" } | { "type": "ResumeWholeGameAnalysis" } | { "type": "StopWholeGameAnalysis" } | { "type": "EstimateWholeGameAnalysis", visits: number, } | { "type": "Hawkeye", op: HawkeyeCommand, } | { "type": "SetHawkeyeSettings", settings: HawkeyeSettings, } | { "type": "ExportTable", rows: Array<Array<string>>, } | { "type": "Batch", op: BatchCommand, } | { "type": "Game", op: GameCommand, } | { "type": "Match", op: MatchCommand, } | { "type": "InspectMatchRules" } | { "type": "HumanSl", op: HumanSlCommand, } | { "type": "SetCaptureSettings", settings: CaptureSettings, } | { "type": "SetTsumegoButtonShown", shown: boolean, } | { "type": "SetTopToolbarSettings", settings: TopToolbarSettings, } | { "type": "SetBottomButtons", settings: BottomButtonSettings, };
 
 export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: CloudReply, } | { "type": "CloudError", failure: CloudFailure, } | { "type": "CloudUrl", url: string, } | { "type": "CloudSwitch", profile: string, after: number, } | { "type": "ParametersRevised", after: number, } | { "type": "RulesApplied", after: number, instance: number, } | { "type": "Strength", report: StrengthReport, context: StrengthContext, phases: StrengthPhases, } | { "type": "StrengthPhases", phases: StrengthPhases, } | { "type": "CommentaryModels", models: Array<string>, } | { "type": "SshPassword", state: SshPasswordState, } | { "type": "ContributionPassword", state: SshPasswordState, } | { "type": "ContributionSavedEngines", candidates: Array<SavedEngineCandidate>, } | { "type": "ContributionQualification", qualification: ContributionQualification, } | { "type": "StrengthImportFailed", detail: string, } | { "type": "WholeGameEstimate", millis: number | null, } | { "type": "Unchanged" } | { "type": "OpenStarted", ticket: number, } | { "type": "NeedsConfirmation" } | { "type": "NeedsEditConfirmation", target: EditTarget, } | { "type": "NeedsBatchStop" } | { "type": "Exported", path: string, } | { "type": "ExportFailed", path: string, detail: string, } | { "type": "Refused", message_key: string, } | { "type": "SaveStarted", ticket: number, } | { "type": "SearchThreads", ticket: number, } | { "type": "NeedsReplaceConfirmation", document: number, file_name: string, } | { "type": "NeedsOverwriteConfirmation", path: string, } | { "type": "NeedsExportOverwriteConfirmation", kind: ExportKind, path: string, } | { "type": "NeedsImageOverwriteConfirmation", path: string, } | { "type": "FolderChosen", path: string, } | { "type": "FileChosen", path: string, } | { "type": "QuickLinkProgramChosen", program: QuickLinkProgram, } | { "type": "JavaImportPreview", preview: ImportPreviewView, } | { "type": "JavaImportFailed", failure: ImportFailure, } | { "type": "JavaImported", report: ImportReportView, } | { "type": "Resource", result: ResourceResult, } | { "type": "Tuning", result: TuningResult, } | { "type": "AnalysisCommand", command: string, generated_config: string | null, } | { "type": "TsumegoFramed", no_room: Array<Stone>, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
 
@@ -237,7 +237,7 @@ next_color: Stone | null, };
 export type OpenOutcome = { "type": "Adopted", ticket: number, document: number, 
 /**
  * The record holds secondary-engine analysis (`LZ2`/`LZOP2`) and 双引擎模式 is off: ask
- * whether to switch to it (`SGFParse.doubleEngineHint`), then send `SetExtraMode`.
+ * whether to switch to it (`SGFParse.doubleEngineHint`), then apply the built-in layout.
  */
 double_engine_hint: boolean, } | { "type": "Failed", ticket: number, message_key: string, detail: string, };
 
@@ -309,21 +309,25 @@ play_sound: boolean,
  */
 replace_file_hint: boolean, 
 /**
- * 布局模式 (Java `ui.extra-mode`).
+ * 布局: every layout, its definition and the current one.
  */
-extra_mode: ExtraMode, panels: PanelSettings, 
+layouts: LayoutsView, 
+/**
+ * The window-wide presentation; what the panels show is the current definition's.
+ */
+panels: PanelSettings, 
 /**
  * The top toolbar's groups (自定义内容) and 自动换行.
  */
-top_toolbar: TopToolbarSettings, panel_sizes: PanelSizes, 
-/**
- * The committed 排列, or none for the Java layout.
- */
-panel_arrangement: PanelArrangement | null, bottom_toolbar: BottomToolbar, 
+top_toolbar: TopToolbarSettings, bottom_toolbar: BottomToolbar, 
 /**
  * The bottom toolbar's buttons (自定义内容).
  */
-bottom_buttons: BottomButtonSettings, comment_panel_auto_hidden: boolean, custom_layouts: [CustomLayout | null, CustomLayout | null], independent_main_board: WindowPlacement | null, independent_sub_board: WindowPlacement | null, engine: EngineSettingsView, 
+bottom_buttons: BottomButtonSettings, 
+/**
+ * 双引擎 shows no comment: its menu item is unavailable.
+ */
+comment_panel_auto_hidden: boolean, independent_main_board: WindowPlacement | null, independent_sub_board: WindowPlacement | null, engine: EngineSettingsView, 
 /**
  * 诊断与日志's saved switches and 完整日志 scope preference.
  */
@@ -1981,8 +1985,6 @@ frame: [number, number] | null, };
 
 export type BigWinrateStyle = "Plain" | "Led";
 
-export type ExtraMode = "Normal" | "DoubleEngine" | "FourSub" | "Thinking" | "Min" | "FloatBoard";
-
 export type SecondaryEngineView = { 
 /**
  * Position in the engine list.
@@ -3510,11 +3512,7 @@ export type MatchLevel = "Exact" | "Phrase" | "Words" | "WeakAlias" | "Typo";
 
 export type SettingsSection = "display" | "kifu" | "engine" | "play" | "advanced" | "theme";
 
-export type PanelSettings = { classicMode: boolean, showingIndependentMain: boolean, showingIndependentSub: boolean, independentMainLocked: boolean, independentSubLocked: boolean, independentMainTop: boolean, independentSubTop: boolean, showSubBoard: boolean, showWinrateGraph: boolean, largeWinrateGraph: boolean, showComment: boolean, showVariationGraph: boolean, showListPane: boolean, showCaptured: boolean, showStatus: boolean, largeSubBoard: boolean, showTopToolbar: boolean, showDoubleMenu: boolean, alwaysOnTop: boolean, showWinrateInTitle: boolean, 
-/**
- * Java remembers a sub board hidden by 大胜率图 and restores it when leaving that mode.
- */
-hideSubBoardFromLargeWinrate: boolean, };
+export type PanelSettings = { showingIndependentMain: boolean, independentMainLocked: boolean, independentSubLocked: boolean, independentMainTop: boolean, independentSubTop: boolean, showTopToolbar: boolean, showDoubleMenu: boolean, alwaysOnTop: boolean, showWinrateInTitle: boolean, };
 
 export type PanelSizes = { leftoverLeftShare: number | null, boardPositionProportion: number, commentHeightShare: number | null, variationGraphShare: number | null, };
 
@@ -3522,7 +3520,7 @@ export type PanelArrangement = { left: Array<ArrangedPanel>, right: Array<Arrang
 
 export type ArrangedPanel = { panel: ArrangeablePanel, weight: number, };
 
-export type ArrangeablePanel = "Captured" | "Winrate" | "Comment" | "SubBoard" | "VariationGraph" | "CandidateList";
+export type ArrangeablePanel = "Captured" | "Winrate" | "WinrateBar" | "Comment" | "SubBoard" | "VariationGraph" | "CandidateList";
 
 export type TopToolbarSettings = { 
 /**
@@ -3762,15 +3760,66 @@ export type ShippedBoard = { theme: string, addresses: Array<string>, };
 
 export type ShippedStones = { theme: string, pairs: Array<[string, string]>, };
 
-export type CustomLayout = { panels: PanelSettings, board_position_proportion: number, window: WindowPlacement | null, independent_main: WindowPlacement | null, independent_sub: WindowPlacement | null, 
-/**
- * The 排列 committed when the slot was saved; none (also in a slot saved before this field
- * existed) applies the Java layout. This product's addition to Java's snapshot. An entry this
- * version cannot use reads as none, as in `persist.json`.
- */
-panel_arrangement: PanelArrangement | null, };
-
 export type IndependentBoard = "Main" | "Sub";
+
+export type FloatBoardModeItem = "MainBoard" | "SubBoard" | "ExtraBoard";
+
+export type Format = "Default" | "Classic" | "Min" | "Thinking" | "FourSub" | "DoubleEngine" | "FloatBoard";
+
+export type LayoutId = { "BuiltIn": Format } | { "Custom": number };
+
+export type LayoutPanels = { sub_board: boolean, winrate_graph: boolean, comment: boolean, variation_graph: boolean, 
+/**
+ * 选点列表 as chosen; [`Self::list_visible`] is whether it shows.
+ */
+list: boolean, 
+/**
+ * 提子 / 对局信息.
+ */
+captured: boolean, status: boolean, large_sub_board: boolean, large_winrate_graph: boolean, 
+/**
+ * 浮动小棋盘's window.
+ */
+float_sub_board: boolean, 
+/**
+ * Java remembers a sub board hidden by 大胜率图 and shows it again when leaving that view.
+ */
+hide_sub_board_from_large_winrate: boolean, };
+
+export type LayoutDefinition = { format: Format, panels: LayoutPanels, 
+/**
+ * The 排列 for this format; none lays the format out as it is. A stored one this version
+ * cannot read reads as none.
+ */
+arrangement: PanelArrangement | null, 
+/**
+ * The board position and Java's shares.
+ */
+sizes: PanelSizes, };
+
+export type CustomLayout = { id: number, name: string, definition: LayoutDefinition, 
+/**
+ * 应用时恢复窗口位置: applying the layout puts the windows back where they were recorded.
+ */
+restore_window: boolean, window: WindowPlacement | null, float_main_window: WindowPlacement | null, float_sub_window: WindowPlacement | null, };
+
+export type LayoutsDraft = { built_in: Array<LayoutDefinition>, custom: Array<CustomLayout>, selected: LayoutId, };
+
+export type LayoutsView = { current: LayoutId, 
+/**
+ * The current layout's definition.
+ */
+definition: LayoutDefinition, 
+/**
+ * In the order of [`Format::ALL`].
+ */
+built_in: Array<BuiltInLayoutView>, custom: Array<CustomLayout>, next_custom_id: number, };
+
+export type BuiltInLayoutView = { format: Format, definition: LayoutDefinition, initial: LayoutDefinition, 
+/**
+ * 已修改: the definition is not the initial one.
+ */
+modified: boolean, };
 
 export type RegionCommand = { "type": "Select", allow: boolean, from: Point, to: Point, } | { "type": "Keep" } | { "type": "AllowPoint", point: Point, } | { "type": "AddAllowPoint", point: Point, } | { "type": "RemoveAllowPoint", point: Point, } | { "type": "AvoidPoint", point: Point, } | { "type": "ToggleKeepForcing" } | { "type": "ClearForcing" } | { "type": "Clear" };
 

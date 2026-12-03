@@ -162,7 +162,7 @@ Candidates, analysis information, the analysis modes, 问题手, 超级鹰眼 an
 
 ## Dual-engine mode and automatic analysis
 
-- 双引擎模式 (窗口 > 布局模式, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
+- 双引擎模式 (窗口 > 布局, `Alt+6`; 默认模式 `Alt+1`): a second engine analyses the same
   position next to the foreground engine. The window keeps its size, and the two equal boards
   are the largest squares that fit side by side, centred in the workbench: the foreground
   engine's results on the left, the secondary engine's on the right, each with its 主引擎 /

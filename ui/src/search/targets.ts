@@ -246,7 +246,7 @@ function entryReason(id: string): Reason | null {
       if (wholeGameActive()) return null;
       return noMainlineMove() ? { key: "WholeGameAnalysis.noGame" } : null;
     case "engine.select-secondary":
-      return view.settings.extra_mode === "DoubleEngine" ? null : { key: "FunctionSearch.unavailable.secondary" };
+      return view.settings.layouts.definition.format === "DoubleEngine" ? null : { key: "FunctionSearch.unavailable.secondary" };
     case "menu.stopFullTrace":
       return view.full_trace.length ? null : { key: "FunctionSearch.unavailable.fullTrace" };
     case "menu.undoDelete":
@@ -255,7 +255,7 @@ function entryReason(id: string): Reason | null {
       return view.editing.can_redo ? null : { key: "FunctionSearch.unavailable.redoEdit" };
     case "menu.commitPane":
       // Config.isCommentPanelAutoHiddenByMode: Four_Sub or Double_Engine.
-      return view.settings.extra_mode === "DoubleEngine" ? CONTEXT : null;
+      return view.settings.layouts.definition.format === "DoubleEngine" ? CONTEXT : null;
     case "menu.moveNumberAlwaysFromOne":
     case "menu.showAllMoveNumberInBranch":
       return view.settings.display.moveNumbers === -1 ? { key: "FunctionSearch.unavailable.allMoveNumbers" } : null;
@@ -270,7 +270,7 @@ function dependencyReason(id: string): Reason | null {
     case "config.proxy.manual-address":
       return (resourceView()?.network.proxyMode ?? "Direct") === "Manual" ? null : { key: "FunctionSearch.dependency.manualProxy" };
     case "config.play.comment-panel":
-      return state.view?.settings.extra_mode === "DoubleEngine" ? { key: "FunctionSearch.dependency.commentPanel" } : null;
+      return state.view?.settings.layouts.definition.format === "DoubleEngine" ? { key: "FunctionSearch.dependency.commentPanel" } : null;
     case "config.theme.background-image":
     case "config.theme.board-image":
     case "config.theme.black-stone-image":

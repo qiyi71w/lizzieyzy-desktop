@@ -100,7 +100,7 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   Once this client has its own settings, every setting the import would change is
   listed and replaced only after confirming. Before that (the first-use guide), only workbench
   state already chosen here needs confirming: a remembered folder, a panel arrangement, or panel
-  sizes, 自动落子, toolbar, layout slots, independent boards and engine-match settings changed from
+  sizes, 自动落子, toolbar, custom layouts, independent boards and engine-match settings changed from
   their defaults. Importing writes this client's `config.json` and
   `persist.json` together (a failed write leaves both unchanged; an existing settings file that
   cannot be read is not replaced), restarts the engines with the imported choice, and shows the

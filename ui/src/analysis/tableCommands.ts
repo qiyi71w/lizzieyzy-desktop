@@ -10,7 +10,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { navigate, run, state } from "../app";
 import { toggleHawkeye } from "../hawkeye/commands";
 import { COMMANDS, setDisplay, type CommandEntry } from "../commands";
-import type { DisplaySettings, WorkbenchView } from "../contract/generated";
+import type { DisplaySettings, Format, WorkbenchView } from "../contract/generated";
 import { t } from "../i18n";
 import { FRAME_DATA_EVENT, FRAME_INPUT_EVENT, FRAME_LABEL, SUB_FRAME_INPUT_EVENT, SUB_FRAME_LABEL, type FrameInput, type FramePayload } from "./suggestionsFrame";
 import { FRAME_WIDTHS, frameClick, frameHover, frameLeave, frameNine, framePayload, frameSortBy, frameWheel, resetFrame, type FrameId } from "./table";
@@ -34,13 +34,13 @@ const windows: Record<FrameId, OpenFrame | null> = { frame: null, sub: null };
 const LABELS: Record<FrameId, string> = { frame: FRAME_LABEL, sub: SUB_FRAME_LABEL };
 let opening = false;
 let layouts = 0;
-/** The layout mode the windows were last arranged for. */
-let arrangedFor: WorkbenchView["settings"]["extra_mode"] | null = null;
+/** The format the windows were last arranged for. */
+let arrangedFor: Format | null = null;
 
 /** AnalysisFrame title (oriTitle, AnalysisFrame.java:64-67), fixed when the window is built:
  *  in 双引擎模式 主引擎 / 副引擎, otherwise the plain one. */
 function baseTitle(id: FrameId, v: WorkbenchView): string {
-  if (v.settings.extra_mode !== "DoubleEngine") return t("AnalysisFrame.title");
+  if (v.settings.layouts.definition.format !== "DoubleEngine") return t("AnalysisFrame.title");
   return id === "frame" ? t("AnalysisFrame.titleMain") : t("AnalysisFrame.titleSub");
 }
 
@@ -71,7 +71,7 @@ async function openFrames(): Promise<void> {
   opening = true;
   try {
     await createWindow("frame", v);
-    if (v.settings.extra_mode === "DoubleEngine" && !windows.sub) await createWindow("sub", v);
+    if (v.settings.layouts.definition.format === "DoubleEngine" && !windows.sub) await createWindow("sub", v);
     if (!v.settings.display.suggestionsFrame) setDisplay({ suggestionsFrame: true });
   } finally {
     opening = false;
@@ -196,7 +196,7 @@ function frameInput(id: FrameId, input: FrameInput): void {
  *  it as the 主引擎 window and opens the 副引擎 one (toggleBestMoves twice, 3340-3347); leaving
  *  closes the secondary window (3292-3294). */
 function arrange(v: WorkbenchView): void {
-  const mode = v.settings.extra_mode;
+  const mode = v.settings.layouts.definition.format;
   const before = arrangedFor;
   arrangedFor = mode;
   if (before === null || before === mode || opening) return;
@@ -240,7 +240,7 @@ export function handleTableKey(e: KeyboardEvent): boolean {
 /** Listens to the windows and reopens them when they were open at the last exit
  *  (EngineManager.java:758). */
 export async function startFrame(repaint: () => void): Promise<void> {
-  arrangedFor = state.view?.settings.extra_mode ?? null;
+  arrangedFor = state.view?.settings.layouts.definition.format ?? null;
   await listen<FrameInput>(FRAME_INPUT_EVENT, (e) => {
     frameInput("frame", e.payload);
     repaint();

@@ -12,7 +12,7 @@ import type { IndependentBoard, PanelSettings, SlotThumbnail, WorkbenchView } fr
 import { language, t } from "../i18n";
 import { INDEPENDENT_DATA_EVENT, INDEPENDENT_INPUT_EVENT, INDEPENDENT_LABELS, INDEPENDENT_PICTURE_EVENT, type IndependentInput, type IndependentPayload, type WireBoardScene } from "./independentModel";
 import type { NamesReport, SubBoardScene } from "./paint";
-import { presentation } from "./presentation";
+import { presentation, type Presentation } from "./presentation";
 
 interface FloatingWindow {
   open: boolean;
@@ -40,10 +40,12 @@ const PICTURE_TIMEOUT_MS = 3000;
 /** The floating window whose key is being handled, null for the main window's own keys. */
 let keySource: IndependentBoard | null = null;
 
-function flags(board: IndependentBoard, p: PanelSettings) {
+/** Each window's flags: the floating main board's are window-wide (its window shows in 浮动棋盘
+ *  and with 浮动主棋盘(保留原棋盘)), the floating sub board's shown flag is the layout's. */
+function flags(board: IndependentBoard, p: PanelSettings, shown: Presentation) {
   return board === "Main"
-    ? { shown: p.showingIndependentMain, locked: p.independentMainLocked, onTop: p.independentMainTop }
-    : { shown: p.showingIndependentSub, locked: p.independentSubLocked, onTop: p.independentSubTop };
+    ? { shown: shown.floatMain, locked: p.independentMainLocked, onTop: p.independentMainTop }
+    : { shown: shown.panels.float_sub_board, locked: p.independentSubLocked, onTop: p.independentSubTop };
 }
 
 /** Runs several commands as one layout change: the floating windows are not opened or closed
@@ -84,14 +86,14 @@ export interface IndependentScenes {
   sub: SubBoardScene | null;
 }
 
-/** Opens, closes and feeds the windows for the view (and an open SetCustomMode draft); called
+/** Opens, closes and feeds the windows for the view (and an open 布局设置 draft); called
  *  with every main-window render. */
 export function relayIndependent(v: WorkbenchView, scenes: IndependentScenes): void {
   if (held > 0) return;
-  const p = presentation(v).panels;
+  const shown = presentation(v);
   for (const board of ["Main", "Sub"] as const) {
     const w = windows[board];
-    const f = flags(board, p);
+    const f = flags(board, v.settings.panels, shown);
     if (!f.shown) {
       if (w.open) {
         w.open = false;

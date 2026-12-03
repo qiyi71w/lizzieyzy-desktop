@@ -1,14 +1,14 @@
 // 界面 > 面板 / 工具栏 and their Java shortcuts (Menu.java:1162-1435, 4407-4591; Input.java:599-
 // 646, 708-716, 767-775, 844-850), the in-frame separators (InFrameLeftoverDragHandles) and a
 // panel arrangement's dividers, the X controls overlay (LizzieFrame.drawControls /
-// stopShowingControl) and the window's 总在最前. The core owns the committed flags, sizes and
-// arrangement (TogglePanel, SetPanelSettings, SetPanelSizes, NudgeBoardPosition,
-// RestoreDefaultPanelSizes, SetPanelArrangement, SetBottomToolbar); a separator drag is a UI
-// draft until the pointer is released.
+// stopShowingControl) and the window's 总在最前. The core owns the current layout's committed
+// panels, sizes and arrangement and the window-wide presentation (TogglePanel, SetPanelSettings,
+// SetPanelSizes, NudgeBoardPosition, RestoreDefaultPanelSizes, SetPanelArrangement,
+// SetBottomToolbar); a separator drag is a UI draft until the pointer is released.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
-import type { ArrangeablePanel, BottomToolbar, PanelArrangement, PanelSettings, PanelSizes, WorkbenchPanel, WorkbenchView } from "../contract/generated";
+import type { ArrangeablePanel, BottomToolbar, LayoutPanels, PanelArrangement, PanelSettings, PanelSizes, WorkbenchPanel, WorkbenchView } from "../contract/generated";
 import { commentEditing } from "../editing/comment";
 import { mainTableLeastWidth } from "../analysis/table";
 import { openAnalysisSettings } from "../engine/settings";
@@ -16,7 +16,7 @@ import { t } from "../i18n";
 import type { ArrangementDivider } from "./arrangement";
 import type { Handles, LayoutRequest, Rect } from "./layout";
 import { GRAPH_FONT, prepare } from "./paint";
-import { listShown, presentation, statusShown } from "./presentation";
+import { definition, format, listShown, presentation, statusShown, type Presentation } from "./presentation";
 import { humanSlDisplay } from "../humansl/state";
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -32,32 +32,30 @@ function toggle(panel: WorkbenchPanel): void {
 /** The sizes shown: a separator drag's draft while the pointer is held, else the committed ones. */
 let draft: PanelSizes | null = null;
 
-/** What the in-frame layout is computed from (LizzieFrame.java:7199-7228), with the open
- *  SetCustomMode dialog's draft when there is one. */
+/** What the in-frame layout is computed from (LizzieFrame.java:7199-7228): the current layout,
+ *  or the open 布局设置 dialog's draft when there is one. */
 export function layoutRequest(v: WorkbenchView): LayoutRequest {
-  const shown = presentation(v);
+  return requestFor(v, presentation(v));
+}
+
+/** The layout request of `shown` (a definition as laid out) in view `v`'s record and language. */
+export function requestFor(v: WorkbenchView, shown: Presentation): LayoutRequest {
   const p = shown.panels;
-  const committed = draft ?? v.settings.panel_sizes;
-  // The dialog's 主棋盘位置 slider sets the proportion (setBoardPositionProportion); a dragged fine
-  // share moves to that position's own share, proportion / 8 (leftoverShareAfterAssignedProportion).
-  const moved = shown.boardPositionProportion;
-  const sizes = moved === committed.boardPositionProportion
-    ? committed
-    : { ...committed, boardPositionProportion: moved, leftoverLeftShare: committed.leftoverLeftShare === null ? null : moved / 8 };
+  const sizes = draft ?? shown.sizes;
   return {
     cols: v.document.size.width,
     rows: v.document.size.height,
-    showComment: p.showComment,
-    showSubBoard: p.showSubBoard,
-    showVariationGraph: p.showVariationGraph,
-    showListPane: listShown(shown.mode, p),
-    showStatus: statusShown(shown.mode, p),
-    showCaptured: p.showCaptured,
+    showComment: p.comment,
+    showSubBoard: p.sub_board,
+    showVariationGraph: p.variation_graph,
+    showListPane: listShown(shown.format, p),
+    showStatus: statusShown(shown.format, p),
+    showCaptured: p.captured,
     // An AI 陪练 game in 实战后复盘 hides the win-rate graph for the game only
     // (HumanSlGameController.configureAnalysisVisuals: showWinrateGraph = false).
-    showWinrateGraph: p.showWinrateGraph && humanSlDisplay(v) !== "Suppress",
-    largeSubBoard: p.largeSubBoard,
-    largeWinrateGraph: p.largeWinrateGraph,
+    showWinrateGraph: p.winrate_graph && humanSlDisplay(v) !== "Suppress",
+    largeSubBoard: p.large_sub_board,
+    largeWinrateGraph: p.large_winrate_graph,
     boardPositionProportion: sizes.boardPositionProportion,
     leftoverLeftShare: sizes.leftoverLeftShare,
     commentHeightShare: sizes.commentHeightShare,
@@ -145,30 +143,29 @@ registerViewHandler((v) => {
 
 // ------------------------------------------------------------------ menus
 
-function flag(panel: WorkbenchPanel, checked: (p: PanelSettings, v: WorkbenchView) => boolean): CommandEntry {
-  return { run: () => toggle(panel), checked: () => (state.view ? checked(state.view.settings.panels, state.view) : false) };
+function flag(panel: WorkbenchPanel, checked: (p: LayoutPanels, v: WorkbenchView) => boolean): CommandEntry {
+  return { run: () => toggle(panel), checked: () => (state.view ? checked(definition(state.view).panels, state.view) : false) };
 }
 
 Object.assign(COMMANDS, {
-  // 界面 > 面板, checked as the menu listener sets them (Menu.java:2785-2799).
-  "menu.subboard": flag("SubBoard", (p) => p.showSubBoard),
-  "menu.winrateGraph": flag("WinrateGraph", (p) => p.showWinrateGraph),
+  // 界面 > 面板, checked as the menu listener sets them (Menu.java:2785-2799), for the current layout.
+  "menu.subboard": flag("SubBoard", (p) => p.sub_board),
+  "menu.winrateGraph": flag("WinrateGraph", (p) => p.winrate_graph),
   "menu.commitPane": {
     run: () => toggle("Comment"),
     // isCommentPanelAutoHiddenByMode: disabled and unchecked in 双引擎模式.
     enabled: () => !state.view?.settings.comment_panel_auto_hidden,
-    checked: () => !!state.view && !state.view.settings.comment_panel_auto_hidden && state.view.settings.panels.showComment,
+    checked: () => !!state.view && !state.view.settings.comment_panel_auto_hidden && definition(state.view).panels.comment,
   },
-  "menu.variationPane": flag("VariationGraph", (p) => p.showVariationGraph),
-  "menu.listPane": flag("ListPane", (p, v) => listShown(v.settings.extra_mode, p)),
-  "menu.informationPane": flag("Captured", (p) => p.showCaptured),
-  // 经典模式 turns the status off for the session only (Config.showStatus, Menu.java:2797).
-  "menu.statusPanel": flag("Status", (p) => p.showStatus && !p.classicMode),
+  "menu.variationPane": flag("VariationGraph", (p) => p.variation_graph),
+  "menu.listPane": flag("ListPane", (p, v) => listShown(format(v), p)),
+  "menu.informationPane": flag("Captured", (p) => p.captured),
+  "menu.statusPanel": flag("Status", (p) => p.status),
   "menu.restoreDefaultPanelSizes": { run: () => void run({ type: "RestoreDefaultPanelSizes" }) },
   // 界面 > 放大小棋盘 / 放大胜率图 / 总在最前 (Menu.java:966-986, 1027-1036, 2768-2782).
-  "menu.largeSubBoard": flag("LargeSubBoard", (p) => p.showSubBoard && p.largeSubBoard),
-  "menu.largeWinrateGraph": flag("LargeWinrateGraph", (p) => p.showWinrateGraph && p.largeWinrateGraph),
-  "menu.alwaysOnTop": flag("AlwaysOnTop", (p) => p.alwaysOnTop),
+  "menu.largeSubBoard": flag("LargeSubBoard", (p) => p.sub_board && p.large_sub_board),
+  "menu.largeWinrateGraph": flag("LargeWinrateGraph", (p) => p.winrate_graph && p.large_winrate_graph),
+  "menu.alwaysOnTop": { run: () => toggle("AlwaysOnTop"), checked: () => !!panels()?.alwaysOnTop },
   // 界面 > 主棋盘位置 (Menu.java:555-581).
   "Menu.leftMove": { run: () => void run({ type: "NudgeBoardPosition", delta: -1 }) },
   "Menu.rightMove": { run: () => void run({ type: "NudgeBoardPosition", delta: 1 }) },
@@ -357,18 +354,30 @@ interface Drag {
   el: HTMLElement;
   pointer: number;
   divider: boolean;
+  /** The layout the drag was pressed in: it works for that layout only (ADR 0002). */
+  layout: string;
   /** Shows the draft for the pointer (workbench coordinates). */
   move(p: { x: number; y: number }): void;
   release(): Promise<void>;
   cancel(): void;
 }
+/** What a press starts; the handle adds the element, the pointer and the layout pressed in. */
+type Press = Omit<Drag, "el" | "pointer" | "layout">;
 let drag: Drag | null = null;
 /** A released drag is handing its draft over: no new press until it is done. */
 let releasing = false;
 
+const layoutOf = (v: WorkbenchView | null): string => JSON.stringify(v?.settings.layouts.current ?? null);
+
 /** Whether a separator or divider drag is held (the workbench paints its stage live meanwhile). */
 export function dragHeld(): boolean {
   return drag !== null;
+}
+
+/** A layout switch asked for while a drag is held ends the drag uncommitted, its draft dropped:
+ *  releasing it later must not write the pressed layout's sizes into the next one. */
+export function endHeldDrag(): void {
+  if (drag) cancelDrag();
 }
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -383,7 +392,7 @@ async function finishDrag(commit: boolean): Promise<void> {
   const d = drag;
   drag = null;
   if (d.el.hasPointerCapture(d.pointer)) d.el.releasePointerCapture(d.pointer);
-  if (commit) {
+  if (commit && d.layout === layoutOf(state.view)) {
     releasing = true;
     try {
       await d.release();
@@ -399,7 +408,7 @@ function cancelDrag(): void {
 }
 
 /** A zone element; `press` starts its drag or returns null to ignore the press. */
-function createHandle(name: string, kind: "edge" | "seam" | "divider", press: (e: PointerEvent) => Omit<Drag, "el" | "pointer"> | null): HTMLElement {
+function createHandle(name: string, kind: "edge" | "seam" | "divider", press: (e: PointerEvent) => Press | null): HTMLElement {
   const el = document.createElement("div");
   el.className = `panel-handle ${kind}`;
   el.dataset.name = name;
@@ -409,7 +418,7 @@ function createHandle(name: string, kind: "edge" | "seam" | "divider", press: (e
     if (!d) return;
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
-    drag = { ...d, el, pointer: e.pointerId };
+    drag = { ...d, el, pointer: e.pointerId, layout: layoutOf(state.view) };
   });
   el.addEventListener("pointermove", (e) => {
     if (drag?.el !== el || drag.pointer !== e.pointerId) return;
@@ -434,6 +443,10 @@ document.addEventListener("keydown", (e) => {
   }
 }, true);
 window.addEventListener("blur", cancelDrag);
+// A layout switch the core made (or one whose request did not pass endHeldDrag) ends a held drag.
+registerViewHandler((v) => {
+  if (drag && drag.layout !== layoutOf(v)) cancelDrag();
+});
 
 /** Puts the zone `name` at `r`, creating it on first use; hides it when `r` is null or empty (an
  *  empty one would keep its last size in the style and still take the pointer). */
@@ -460,7 +473,7 @@ let lastHandles: Handles | null = null;
  *  (LizzieFrame.java:7969-7998), shown at once and not yet saved; mouseReleased commits the
  *  drag's sizes (commitLeftoverShare and its siblings). A saved drag stays drawn until the
  *  published view carries it (see the view handler below). */
-function pressSeam(seam: Seam, e: PointerEvent): Omit<Drag, "el" | "pointer"> | null {
+function pressSeam(seam: Seam, e: PointerEvent): Press | null {
   const at = lastHandles;
   if (!at) return null;
   const p = pointerIn(e);
@@ -472,7 +485,7 @@ function pressSeam(seam: Seam, e: PointerEvent): Omit<Drag, "el" | "pointer"> | 
     if (seam === "commentTop" ? at.commentSplitH <= 0 : at.variationContainerH <= 0) return null;
     grab = p.y - (seam === "commentTop" ? at.commentSeamY : at.variationSeamY);
   }
-  const base = { ...state.view!.settings.panel_sizes };
+  const base = { ...definition(state.view!).sizes };
   return {
     divider: false,
     move(p) {
@@ -490,7 +503,7 @@ function pressSeam(seam: Seam, e: PointerEvent): Omit<Drag, "el" | "pointer"> | 
       const sizes = draft;
       if (sizes) {
         const result = await run({ type: "SetPanelSizes", sizes });
-        if (result && result.type !== "Refused" && draft === sizes && JSON.stringify(state.view?.settings.panel_sizes) !== JSON.stringify(sizes)) return;
+        if (result && result.type !== "Refused" && draft === sizes && (!state.view || JSON.stringify(definition(state.view).sizes) !== JSON.stringify(sizes))) return;
       }
       if (!drag) draft = null;
     },
@@ -501,7 +514,7 @@ function pressSeam(seam: Seam, e: PointerEvent): Omit<Drag, "el" | "pointer"> | 
 }
 
 registerViewHandler((v) => {
-  if (!drag && draft && JSON.stringify(v.settings.panel_sizes) === JSON.stringify(draft)) draft = null;
+  if (!drag && draft && JSON.stringify(definition(v).sizes) === JSON.stringify(draft)) draft = null;
 });
 
 // ---- the arrangement's dividers
@@ -533,7 +546,7 @@ export async function commitArrangement(next: PanelArrangement): Promise<boolean
 
 let lastDividers: { dividers: ArrangementDivider[]; owner: DividerOwner } | null = null;
 
-function pressDivider(name: string, e: PointerEvent): Omit<Drag, "el" | "pointer"> | null {
+function pressDivider(name: string, e: PointerEvent): Press | null {
   const placed = lastDividers;
   const divider = placed?.dividers.find((d) => d.name === name);
   if (!placed || !divider) return null;
@@ -549,7 +562,7 @@ function pressDivider(name: string, e: PointerEvent): Omit<Drag, "el" | "pointer
     },
     async release() {
       const next = mine;
-      if (next && (await owner.release(next)) && arrangementDraft === next && !sameArrangement(state.view?.settings.panel_arrangement, next)) return;
+      if (next && (await owner.release(next)) && arrangementDraft === next && !sameArrangement(state.view && definition(state.view).arrangement, next)) return;
       if (!drag && arrangementDraft === next) arrangementDraft = null;
     },
     cancel() {
@@ -559,7 +572,7 @@ function pressDivider(name: string, e: PointerEvent): Omit<Drag, "el" | "pointer
 }
 
 registerViewHandler((v) => {
-  if (!drag && arrangementDraft && sameArrangement(v.settings.panel_arrangement, arrangementDraft)) arrangementDraft = null;
+  if (!drag && arrangementDraft && sameArrangement(definition(v).arrangement, arrangementDraft)) arrangementDraft = null;
 });
 
 /** Places the zones for the layout just drawn: the Java zones `h` (none outside the locked

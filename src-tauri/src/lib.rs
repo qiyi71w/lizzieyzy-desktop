@@ -874,12 +874,28 @@ async fn run_command(
             }
             Ok(changed(&app, &shared, true))
         }
-        Command::SetExtraMode { mode } => {
-            let done = shared.workbench.lock().unwrap().set_extra_mode(mode)?;
+        Command::ApplyLayout { id } => {
+            let done = shared.workbench.lock().unwrap().apply_layout(id)?;
+            // Applying a custom layout that restores its windows places them again, also when
+            // it was already current; windows that cannot be placed leave it applied (a notice).
+            independent::restore(&app, &shared);
             Ok(changed(&app, &shared, done))
         }
-        Command::SetClassicMode => {
-            let done = shared.workbench.lock().unwrap().set_classic_mode()?;
+        Command::SaveLayouts { draft } => {
+            let done = shared.workbench.lock().unwrap().save_layouts(draft)?;
+            independent::restore(&app, &shared);
+            Ok(changed(&app, &shared, done))
+        }
+        Command::SaveLayoutAs { name, definition, apply } => {
+            let done = shared.workbench.lock().unwrap().save_layout_as(name, definition, apply)?;
+            Ok(changed(&app, &shared, done))
+        }
+        Command::RestoreBuiltInLayout { format } => {
+            let done = shared.workbench.lock().unwrap().restore_built_in_layout(format)?;
+            Ok(changed(&app, &shared, done))
+        }
+        Command::ChooseFloatBoardMode { item } => {
+            let done = shared.workbench.lock().unwrap().choose_float_board_mode(item)?;
             Ok(changed(&app, &shared, done))
         }
         Command::ToggleIndependentBoard { board } => {
@@ -890,23 +906,9 @@ async fn run_command(
             let done = independent::close(&app, &shared, board)?;
             Ok(changed(&app, &shared, done))
         }
-        Command::CommitLayout { mode, panels, board_position_proportion, save_slot, window } => {
-            let done = {
-                let mut wb = shared.workbench.lock().unwrap();
-                // A slot snapshot records the floating boards where they are now.
-                if save_slot.is_some() {
-                    independent::capture(&app, &mut wb)?;
-                }
-                wb.commit_layout(mode, panels, board_position_proportion, save_slot.map(|slot| (slot, window)))?
-            };
+        Command::SetLayoutPanels { panels } => {
+            let done = shared.workbench.lock().unwrap().set_layout_panels(panels)?;
             Ok(changed(&app, &shared, done))
-        }
-        Command::ApplyCustomLayout { slot } => {
-            let done = shared.workbench.lock().unwrap().apply_custom_layout(slot)?;
-            let placed = if done { independent::apply(&app, &shared, slot) } else { Ok(()) };
-            let result = changed(&app, &shared, done);
-            placed?;
-            Ok(result)
         }
         Command::SwitchSecondaryEngine { index } => {
             let done = shared.workbench.lock().unwrap().switch_secondary_engine(index)?;

@@ -1,13 +1,17 @@
 //! Native floating board lifetime and Java outer-window placement.
 use lizzie_core::api::{ApiError, ErrorKind};
+use lizzie_core::layout::{CustomLayout, Format};
 use lizzie_core::settings::{IndependentBoard, WindowPlacement};
 use lizzie_core::workbench::Workbench;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use crate::appearance::Grounded;
 use super::{Shared, State};
 
 pub(super) const MAIN: &str = "independent-main";
 pub(super) const SUB: &str = "independent-sub";
+/// The main window's notice that applying a layout could not place its windows; the payload is
+/// the layout's name (layoutSettings.ts).
+const PLACEMENT_FAILED_EVENT: &str = "layout-placement-failed";
 
 pub(super) fn board(label: &str) -> Option<IndependentBoard> {
     match label { MAIN => Some(IndependentBoard::Main), SUB => Some(IndependentBoard::Sub), _ => None }
@@ -32,7 +36,7 @@ pub(super) fn close(app: &AppHandle, shared: &Shared, board: IndependentBoard) -
     let (done, restore, toolbar) = {
         let mut wb = shared.workbench.lock().unwrap();
         capture(app, &mut wb)?;
-        let restore = board == IndependentBoard::Main && wb.config().ui.extra_mode == lizzie_core::settings::ExtraMode::FloatBoard;
+        let restore = board == IndependentBoard::Main && wb.config().layouts.current().format == Format::FloatBoard;
         let toolbar = wb.persisted().bottom_toolbar;
         (wb.close_independent_board(board)?, restore, toolbar)
     };
@@ -43,7 +47,7 @@ pub(super) fn close(app: &AppHandle, shared: &Shared, board: IndependentBoard) -
                     let bar = match toolbar { lizzie_core::settings::BottomToolbar::Hidden => 0.0,
                         lizzie_core::settings::BottomToolbar::Simple => 26.0 };
                     p.width = ((f64::from(p.height) - bar * scale) * 1.65).max(1.0) as u32;
-                    if let Err(error) = set_outer(&window, p) { shared.log.warn(&error.message); }
+                    if let Err(error) = set_outer(&window, p, true) { shared.log.warn(&error.message); }
                 }
             }
         }
@@ -55,14 +59,24 @@ pub(super) fn closing(shared: &Shared, window: &WebviewWindow, board: Independen
     if let Err(error) = close(window.app_handle(), shared, board) { shared.log.warn(&error.message); }
 }
 
-fn set_outer(window: &WebviewWindow, p: WindowPlacement) -> Result<(), ApiError> {
+/// Whether a floating board's outer size can differ from its size. On Linux (GTK) the board is
+/// undecorated and first shown so (`open_independent_board`): it has no frame, and tao's outer
+/// size there is GDK's frame extents, which hold no measurement before GTK's first configure.
+const BOARD_FRAMED: bool = cfg!(not(target_os = "linux"));
+
+/// Puts the window's outer bounds at `p`; tao sizes the content, so a `framed` window's size is
+/// `p`'s less its frame.
+fn set_outer(window: &WebviewWindow, p: WindowPlacement, framed: bool) -> Result<(), ApiError> {
     let fail = |e: tauri::Error| ApiError::new(ErrorKind::Unavailable, format!("placing a layout window failed: {e}"));
     if p.maximized { return window.maximize().map_err(fail); }
     window.unmaximize().map_err(fail)?;
-    let outer = window.outer_size().map_err(fail)?;
-    let inner = window.inner_size().map_err(fail)?;
-    let width = p.width.saturating_sub(outer.width.saturating_sub(inner.width)).max(1);
-    let height = p.height.saturating_sub(outer.height.saturating_sub(inner.height)).max(1);
+    let (mut width, mut height) = (p.width, p.height);
+    if framed {
+        let outer = window.outer_size().map_err(fail)?;
+        let inner = window.inner_size().map_err(fail)?;
+        width = width.saturating_sub(outer.width.saturating_sub(inner.width)).max(1);
+        height = height.saturating_sub(outer.height.saturating_sub(inner.height)).max(1);
+    }
     window.set_size(PhysicalSize::new(width, height)).map_err(fail)?;
     window.set_position(PhysicalPosition::new(p.x, p.y)).map_err(fail)
 }
@@ -81,8 +95,13 @@ pub(super) async fn open_independent_board(app: AppHandle, state: tauri::State<'
             IndependentBoard::Sub => (wb.persisted().independent_sub_board, wb.config().panels.independent_sub_top),
         }
     };
-    let monitor = app.primary_monitor().map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
-        .ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "no primary monitor is available for the floating board"))?;
+    // GNOME Wayland reports no primary monitor: default to the main window's screen, then any screen.
+    let monitor = match app.primary_monitor().map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))? {
+        Some(monitor) => monitor,
+        None => app.get_webview_window("main").and_then(|main| main.current_monitor().ok().flatten())
+            .or_else(|| app.available_monitors().ok().and_then(|monitors| monitors.into_iter().next()))
+            .ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "no monitor is available for the floating board"))?,
+    };
     let (screen_width, screen_height, scale) = (monitor.size().width, monitor.size().height, monitor.scale_factor());
     let size = if board == IndependentBoard::Main { 600.0 } else { 300.0 };
     let bounds = saved.unwrap_or(WindowPlacement {
@@ -90,14 +109,21 @@ pub(super) async fn open_independent_board(app: AppHandle, state: tauri::State<'
         y: screen_height as i32 / 2 - (size * scale / 2.0) as i32,
         width: (size * scale) as u32, height: (size * scale) as u32, maximized: false,
     });
+    // GTK: built shown, the board is mapped decorated before tao takes its decorations off, so
+    // the desktop frames it first (Mutter on X11: a 37 px title bar whose height the board keeps or
+    // loses; GNOME Wayland: GTK's own title bar and shadow) and it comes up at another size.
+    // Built hidden, it is first shown undecorated, at its bounds.
     let window = WebviewWindowBuilder::new(&app, label(board), WebviewUrl::App("board.html".into()))
         .grounded(&app)
-        .title(title).decorations(false).resizable(true).always_on_top(top)
+        .title(title).decorations(false).resizable(true).always_on_top(top).visible(cfg!(not(target_os = "linux")))
         .inner_size(f64::from(bounds.width) / scale, f64::from(bounds.height) / scale)
         .position(f64::from(bounds.x) / scale, f64::from(bounds.y) / scale)
         .disable_drag_drop_handler().build()
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the floating board failed: {e}")))?;
-    set_outer(&window, bounds)
+    let placed = set_outer(&window, bounds, BOARD_FRAMED);
+    #[cfg(target_os = "linux")]
+    window.show().map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
+    placed
 }
 
 /// Closing from a panel flag records placement but does not invoke the native-close mode policy.
@@ -110,18 +136,36 @@ pub(super) fn close_independent_board_window(app: AppHandle, state: tauri::State
     Ok(())
 }
 
-/// Apply saved native bounds after the core has committed the snapshot's flags. The core also
-/// stored the snapshot's floating-board bounds, so a board that is not open yet opens there from
-/// the workbench (with its title); an open one moves.
-pub(super) fn apply(app: &AppHandle, shared: &Shared, slot: u8) -> Result<(), ApiError> {
-    let layout = shared.workbench.lock().unwrap().config().custom_layouts[usize::from(slot - 1)].clone();
-    let Some(layout) = layout else { return Ok(()); };
-    if let (Some(window), Some(bounds)) = (app.get_webview_window("main"), layout.window) { set_outer(&window, bounds)?; }
+/// Puts the windows where the current layout recorded them, when it is a custom layout with
+/// 应用时恢复窗口位置 on: the main window and the floating boards it shows. The core has stored the
+/// floating boards' bounds too, so a board that is not open yet opens there from the workbench
+/// (with its title); an open one moves. The layout is applied and saved before this: a window the
+/// system does not let move or resize (a Wayland compositor may refuse positioning) leaves it so,
+/// and the main window says so in a notice naming the layout.
+pub(super) fn restore(app: &AppHandle, shared: &Shared) {
+    let layout = {
+        let wb = shared.workbench.lock().unwrap();
+        let layouts = &wb.config().layouts;
+        layouts.custom_layout(layouts.current).filter(|c| c.restore_window).cloned()
+    };
+    let Some(layout) = layout else { return; };
+    if let Err(error) = place(app, &layout) {
+        shared.log.warn(&error.message);
+        let _ = app.emit_to("main", PLACEMENT_FAILED_EVENT, &layout.name);
+    }
+}
+
+fn place(app: &AppHandle, layout: &CustomLayout) -> Result<(), ApiError> {
+    #[cfg(feature = "acceptance")]
+    if crate::acceptance::layout_place_fails() {
+        return Err(ApiError::new(ErrorKind::Unavailable, "placing a layout window failed: injected placement fault"));
+    }
+    if let (Some(window), Some(bounds)) = (app.get_webview_window("main"), layout.window) { set_outer(&window, bounds, true)?; }
     for (board, shown, bounds) in [
-        (IndependentBoard::Main, layout.panels.showing_independent_main, layout.independent_main),
-        (IndependentBoard::Sub, layout.panels.showing_independent_sub, layout.independent_sub),
+        (IndependentBoard::Main, layout.definition.format == Format::FloatBoard, layout.float_main_window),
+        (IndependentBoard::Sub, layout.definition.panels.float_sub_board, layout.float_sub_window),
     ] {
-        if let (true, Some(window), Some(bounds)) = (shown, app.get_webview_window(label(board)), bounds) { set_outer(&window, bounds)?; }
+        if let (true, Some(window), Some(bounds)) = (shown, app.get_webview_window(label(board)), bounds) { set_outer(&window, bounds, BOARD_FRAMED)?; }
     }
     Ok(())
 }

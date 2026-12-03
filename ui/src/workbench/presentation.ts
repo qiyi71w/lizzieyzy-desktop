@@ -1,15 +1,13 @@
-// What the workbench lays out: the committed layout mode and panel flags, or while 自定义布局 >
-// 设置 / 可视化面板设置 (SetCustomMode) is open, its uncommitted draft. Java's dialog writes the
-// Config fields directly so the frame and the floating boards follow each checkbox at once, and
-// 取消 puts the saved values back (SetCustomMode.restoreTempConfig); here the draft is a UI layer
-// over the core projection and only 确定 commits it.
-import type { ExtraMode, PanelSettings, WorkbenchView } from "../contract/generated";
+// What the workbench lays out: the current layout's definition (布局定义, committed in the core),
+// or while 布局设置 (layoutSettings.ts) is open, the selected layout's uncommitted draft, so the
+// frame and the floating boards preview it (as Java's SetCustomMode showed each checkbox at once).
+// The draft is a UI layer over the core projection; only 保存设置 commits it, and 取消 shows the
+// committed definition again.
+import type { Format, LayoutDefinition, LayoutPanels, WorkbenchView } from "../contract/generated";
 
-export interface Presentation {
-  mode: ExtraMode;
-  panels: PanelSettings;
-  /** The 主棋盘位置 slider (BoardPositionProportion, 0..8). */
-  boardPositionProportion: number;
+/** A definition as laid out, with whether the floating main board's window shows. */
+export interface Presentation extends LayoutDefinition {
+  floatMain: boolean;
 }
 
 let draft: Presentation | null = null;
@@ -30,21 +28,30 @@ export function onPresentationChange(repaint: () => void): void {
   changed = repaint;
 }
 
+/** The current layout's committed definition. */
+export function definition(v: WorkbenchView): LayoutDefinition {
+  return v.settings.layouts.definition;
+}
+
+/** The current layout's committed format (engine behaviour follows it, not a dialog's draft). */
+export function format(v: WorkbenchView): Format {
+  return v.settings.layouts.definition.format;
+}
+
 export function presentation(v: WorkbenchView): Presentation {
-  return draft ?? { mode: v.settings.extra_mode, panels: v.settings.panels, boardPositionProportion: v.settings.panel_sizes.boardPositionProportion };
+  return draft ?? { ...definition(v), floatMain: v.settings.panels.showingIndependentMain };
 }
 
 /** Config.showListPane() (Config.java:2538-2546): the list is kept in 四方图 / 思考 / 浮动棋盘;
- *  in 默认 / 简洁 大胜率图 hides it without forgetting it; 双引擎模式 has none. */
-export function listShown(mode: ExtraMode, p: PanelSettings): boolean {
-  if (!p.showListPane) return false;
-  if (mode === "FourSub" || mode === "Thinking" || mode === "FloatBoard") return true;
-  return (mode === "Normal" || mode === "Min") && !p.largeWinrateGraph;
+ *  beside the board 大胜率图 hides it without forgetting it; 双引擎 has none. */
+export function listShown(format: Format, p: LayoutPanels): boolean {
+  if (!p.list) return false;
+  if (format === "FourSub" || format === "Thinking" || format === "FloatBoard") return true;
+  return format !== "DoubleEngine" && !p.large_winrate_graph;
 }
 
-/** Whether the status lines are drawn: 经典模式 sets showStatus false for the session without
- *  writing the preference (LizzieFrame.classicMode, Config.java:1609), and 简洁模式 never draws
- *  them (`!isMinMode()`, LizzieFrame.java:7459-7532). */
-export function statusShown(mode: ExtraMode, p: PanelSettings): boolean {
-  return p.showStatus && !p.classicMode && mode !== "Min";
+/** Whether the status lines are drawn: 简洁模式 never draws them (`!isMinMode()`,
+ *  LizzieFrame.java:7459-7532); 经典 starts with them off (its initial definition). */
+export function statusShown(format: Format, p: LayoutPanels): boolean {
+  return p.status && format !== "Min";
 }

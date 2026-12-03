@@ -6,8 +6,9 @@
 use lizzie_core::api::{HawkeyeCommand, HawkeyePane, HawkeyeView, MoveEvaluation};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
+use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::{NodeId, ROOT};
-use lizzie_core::settings::{ExtraMode, HawkeyeBranch, HawkeyePeriod, HawkeyeSettings, Storage};
+use lizzie_core::settings::{HawkeyeBranch, HawkeyePeriod, HawkeyeSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 /// Nothing is analysed live here; the records carry their analysis.
@@ -302,7 +303,7 @@ fn the_secondary_engine_has_its_own_window() {
     );
     wb.hawkeye(HawkeyeCommand::Toggle).unwrap();
     assert_eq!(view(&mut wb).secondary, None, "outside 双引擎模式");
-    wb.set_extra_mode(ExtraMode::DoubleEngine).unwrap();
+    wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
     let v = view(&mut wb);
     let secondary = v.secondary.expect("双引擎模式");
     assert_eq!(v.primary.moves.len(), 2);

@@ -19,9 +19,14 @@ export interface Row {
   node: CatalogNode;
   /** Unique within its menu: the menu's path and the item's id or key. */
   uid: string;
-  /** The automation key (`data-key`): the node's key, a quick link's own; none on an engine. */
+  /** The automation key (`data-key`): the node's key, a quick link's or a custom layout's own;
+   *  none on an engine. */
   key?: string;
   text: string;
+  /** A custom layout's name is the user's (`text`, cut short where it is long) and its shortcut
+   *  follows it whole: "(Alt+8)", "(Alt+9)", empty after the second. The system menu bar shows
+   *  them as one text. */
+  suffix?: string;
   checked: boolean;
   enabled: boolean;
   /** No catalog command: disabled and marked as not yet available. */
@@ -60,7 +65,7 @@ function visible(when: string | undefined): boolean {
       return state.view?.settings.quick_links.show ?? false;
     // Menu.setEngineMenuone2status: the secondary engine menu shows in 双引擎模式 only.
     case "doubleEngine":
-      return state.view?.settings.extra_mode === "DoubleEngine";
+      return state.view?.settings.layouts.definition.format === "DoubleEngine";
     default:
       return false;
   }
@@ -159,6 +164,51 @@ function quickLinkRows(node: CatalogNode, uid: (name: string) => string): Row[] 
   });
 }
 
+/** Applies the custom layout chosen in 窗口 > 布局. main.ts binds the workbench's applyLayout here:
+ *  the workbench's modules reach the menus, so the menus do not import them. */
+let applyCustom: (id: number) => void = () => {};
+export function bindCustomLayouts(apply: (id: number) => void): void {
+  applyCustom = apply;
+}
+
+/** 窗口 > 布局's custom layouts (GLOSSARY.md 自定义布局), in the list's order, checked while
+ *  current: the first two followed by Alt+8 and Alt+9 as Java's items carry their keys. Choosing
+ *  one applies it. */
+function customLayoutRows(node: CatalogNode, uid: (name: string) => string): Row[] {
+  const layouts = state.view?.settings.layouts;
+  const current = layouts?.current;
+  const sp = isChinese() ? "" : " ";
+  return (layouts?.custom ?? []).map((layout, k) => {
+    const key = customLayoutTarget(layout.id);
+    return listed(node, uid(key), layout.name, { run: () => applyCustom(layout.id) }, {
+      t: "radio",
+      key,
+      suffix: k < 2 ? `${sp}(Alt+${k + 8})` : "",
+      checked: !!current && "Custom" in current && current.Custom === layout.id,
+      title: layout.name,
+    });
+  });
+}
+
+/** A custom layout's own row of 布局's list: its automation key and function search target. */
+export function customLayoutTarget(id: number): string {
+  return `layouts.custom.${id}`;
+}
+
+/** Function search's entries for the first and second custom layout (Java's 自定义布局 1 / 2,
+ *  Alt+8 / Alt+9): those rows of 布局's custom layout list, by index. */
+const CUSTOM_LAYOUT_ROWS: Readonly<Record<string, number>> = { "menu.custom-layout-1": 0, "menu.custom-layout-2": 1 };
+const CUSTOM_LAYOUTS = "menu.customLayouts";
+
+/** The row of 布局's custom layout list a function search entry stands for now: Alt+8's / Alt+9's
+ *  by position, a layout's own (`customLayoutTarget`) wherever the list holds it, -1 when it holds
+ *  no such layout; null for an entry that is not a custom layout's. */
+export function customLayoutRow(id: string): number | null {
+  if (id in CUSTOM_LAYOUT_ROWS) return CUSTOM_LAYOUT_ROWS[id];
+  if (!id.startsWith("layouts.custom.")) return null;
+  return (state.view?.settings.layouts.custom ?? []).findIndex((layout) => customLayoutTarget(layout.id) === id);
+}
+
 /** A catalog item or submenu as it shows now; null while its command hides it (a menu-open
  *  listener's setVisible(false)). */
 function catalogRow(node: CatalogNode, uid: string): Row | null {
@@ -212,6 +262,7 @@ export function entries(items: MenuNode[], at = "", controls = true): Entry[] {
     const node = !controls && item.key === "Menu.rankMenu.lblCustomMove" ? RANK_DIALOG : item;
     if (node.t === "dynamic" && node.key === "engine.list") out.push(...engineRows(node, uid));
     else if (node.t === "dynamic" && node.key === "quickLinks.programs") out.push(...quickLinkRows(node, uid));
+    else if (node.t === "dynamic" && node.key === "layouts.custom") out.push(...customLayoutRows(node, uid));
     else if (node.t !== "dynamic" || node.key === "Menu.openRecent") {
       const row = catalogRow(node, uid(node.id ?? node.key));
       if (!row) continue;
@@ -254,12 +305,13 @@ export function secondaryMenuTitle(): string | null {
 }
 
 /** Menu.functionPath: the first item with this Java action id, depth first in menu order, with the
- *  submenus leading to it. */
+ *  submenus leading to it. The custom layout entries lead to 布局's custom layout list. */
 export function functionPath(id: string): { menu: TopMenu; nodes: MenuNode[] } | null {
+  const want = customLayoutRow(id) === null ? id : CUSTOM_LAYOUTS;
   const find = (items: MenuNode[]): MenuNode[] | null => {
     for (const node of items) {
       if (node.t === "sep") continue;
-      if (node.id === id) return [node];
+      if (node.id === want) return [node];
       const below = node.items && find(node.items);
       if (below) return [node, ...below];
     }
@@ -285,13 +337,17 @@ export function menuItemState(id: string): "ok" | "hidden" | "missing" | "disabl
   if (!path) return null;
   const leaf = path.nodes[path.nodes.length - 1];
   if (leaf.t === "sep") return null;
-  if (leaf.t === "dynamic" && leaf.key !== "engine.list" && leaf.key !== "Menu.openRecent" && leaf.key !== "quickLinks.programs") return "missing";
+  if (leaf.t === "dynamic" && !["engine.list", "Menu.openRecent", "quickLinks.programs", "layouts.custom"].includes(leaf.key)) return "missing";
   if (leaf.t === "submenu" && !implemented(leaf.items ?? [])) return "missing";
   const entry = leaf.t === "item" || leaf.t === "check" || leaf.t === "radio" ? (COMMANDS[leaf.id ?? ""] ?? COMMANDS[leaf.key]) : null;
   if (entry === undefined) return "missing";
   const shown = topShown(path.menu) && path.nodes.every((node) => node.t === "sep" || visible(node.when));
   if (!shown || (entry?.visible && !entry.visible())) return "hidden";
   if (leaf.t === "dynamic" && leaf.key === "engine.list" && (state.view?.engine.engines.length ?? 0) === 0) return "hidden";
+  // A custom layout's entry while the list has no such item (Alt+8 / Alt+9 with fewer layouts, a
+  // layout deleted since).
+  const row = customLayoutRow(id) ?? 0;
+  if (leaf.t === "dynamic" && leaf.key === "layouts.custom" && (row < 0 || (state.view?.settings.layouts.custom.length ?? 0) <= row)) return "hidden";
   // It takes no press now, so search may not open it either.
   if (path.nodes.some(matchLocked)) return "disabled";
   return "ok";

@@ -130,6 +130,20 @@ pub enum OpenSource {
     CommandLine,
 }
 
+/// 浮动棋盘模式's items (Menu.java:1912-1972), as Java runs them on the layouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+pub enum FloatBoardModeItem {
+    /// 浮动主棋盘: the built-in 浮动棋盘 layout with the sub board kept in the frame and no floating
+    /// sub board.
+    MainBoard,
+    /// 浮动小棋盘: the built-in 默认 layout with its in-frame sub board switched and the floating
+    /// sub board on; the floating main board's window closes.
+    SubBoard,
+    /// 额外浮动棋盘: the built-in 默认 layout with the floating sub board on, and the floating main
+    /// board's window (浮动主棋盘(保留原棋盘)) open.
+    ExtraBoard,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
 #[serde(tag = "type")]
 pub enum Command {
@@ -324,23 +338,34 @@ pub enum Command {
     /// Answers `Refused` with `RemoteCompute.zhiziSession.blocked` while one is busy
     /// ([`ZhiziConnection::Busy`]); nothing is ended then.
     DisconnectZhizi,
-    /// Fixed Java layout entry; leaving DoubleEngine stops secondary analysis, not its process.
-    SetExtraMode {
-        mode: crate::settings::ExtraMode,
+    /// Applies a layout (Alt+1 to Alt+9, 布局 menus): the workbench shows its definition. A format
+    /// other than the current one starts or stops the secondary engine as 双引擎 needs; a custom
+    /// layout with 应用时恢复窗口位置 puts the windows where it recorded them.
+    ApplyLayout {
+        id: crate::layout::LayoutId,
     },
-    SetClassicMode,
+    /// 布局设置's 保存设置: the whole list and every definition as one write, then the selected
+    /// layout is applied.
+    SaveLayouts {
+        draft: crate::layout::LayoutsDraft,
+    },
+    /// 另存为新布局…: a new custom layout `name` with `definition` at the end of the list, without
+    /// recorded windows; applied when `apply`.
+    SaveLayoutAs {
+        name: String,
+        definition: crate::layout::LayoutDefinition,
+        apply: bool,
+    },
+    /// 恢复初始设置 of a built-in layout.
+    RestoreBuiltInLayout {
+        format: crate::layout::Format,
+    },
+    /// 浮动棋盘模式 > 浮动主棋盘 / 浮动小棋盘 / 额外浮动棋盘 (Java's menu actions on layouts).
+    ChooseFloatBoardMode {
+        item: FloatBoardModeItem,
+    },
     ToggleIndependentBoard { board: crate::settings::IndependentBoard },
     CloseIndependentBoard { board: crate::settings::IndependentBoard },
-    /// SetCustomMode / 可视化面板设置 确定: mode, panel flags and board position, plus the
-    /// 自定义布局 `save_slot` snapshot with the main `window` bounds, as one change.
-    CommitLayout {
-        mode: crate::settings::ExtraMode,
-        panels: crate::settings::PanelSettings,
-        board_position_proportion: u8,
-        save_slot: Option<u8>,
-        window: Option<crate::settings::WindowPlacement>,
-    },
-    ApplyCustomLayout { slot: u8 },
     /// Secondary engine menu `[n] name` (`EngineManager.switchEngine(index, false)`), in 双引擎模式
     /// only: engine `index` becomes the secondary engine. The foreground engine is refused
     /// (`EngineManager.sameEngineHint`).
@@ -562,17 +587,21 @@ pub enum Command {
     SetDisplaySettings {
         settings: crate::settings::DisplaySettings,
     },
-    /// 界面 > 面板 and its Java keyboard shortcuts.
+    /// 界面 > 面板 and its Java keyboard shortcuts: into the current layout (总在最前 is
+    /// window-wide).
     TogglePanel { panel: crate::settings::WorkbenchPanel },
-    /// 综合设置 > 显示; drafts become committed together on 保存设置.
+    /// The window-wide presentation (toolbars, 总在最前, title win rate, floating board windows).
     SetPanelSettings { settings: crate::settings::PanelSettings },
+    /// The current layout's panels as a whole (综合设置's panel rows, 保存设置).
+    SetLayoutPanels { panels: crate::layout::LayoutPanels },
     /// 黑白胜率大字's right-click menu: 简洁 / 数码管 and 窗口置顶, kept at once.
     SetBigWinrate { style: crate::settings::BigWinrateStyle, on_top: bool },
-    /// A finished in-frame separator drag; motion drafts never enter the core.
+    /// A finished in-frame separator drag, into the current layout; motion drafts never enter
+    /// the core.
     SetPanelSizes { sizes: crate::settings::PanelSizes },
     NudgeBoardPosition { delta: i32 },
     RestoreDefaultPanelSizes,
-    /// The panel 排列 to show beside the board, `None` for the Java layout. A divider drag or an
+    /// The current layout's 排列, `None` to lay its format out as it is. A divider drag or an
     /// edit session commits its finished draft once.
     SetPanelArrangement { arrangement: Option<crate::settings::PanelArrangement> },
     SetBottomToolbar { mode: crate::settings::BottomToolbar },
@@ -1290,7 +1319,7 @@ pub enum OpenOutcome {
         ticket: u64,
         document: u64,
         /// The record holds secondary-engine analysis (`LZ2`/`LZOP2`) and 双引擎模式 is off: ask
-        /// whether to switch to it (`SGFParse.doubleEngineHint`), then send `SetExtraMode`.
+        /// whether to switch to it (`SGFParse.doubleEngineHint`), then apply the built-in layout.
         double_engine_hint: bool,
     },
     /// Reading failed; the previous document is unchanged. `message_key` is the Java resource
@@ -1357,19 +1386,17 @@ pub struct SettingsView {
     pub play_sound: bool,
     /// Ask before "保存" overwrites the record's own file (Java `ui.show-replace-file-hint`).
     pub replace_file_hint: bool,
-    /// 布局模式 (Java `ui.extra-mode`).
-    pub extra_mode: crate::settings::ExtraMode,
+    /// 布局: every layout, its definition and the current one.
+    pub layouts: crate::layout::LayoutsView,
+    /// The window-wide presentation; what the panels show is the current definition's.
     pub panels: crate::settings::PanelSettings,
     /// The top toolbar's groups (自定义内容) and 自动换行.
     pub top_toolbar: crate::settings::TopToolbarSettings,
-    pub panel_sizes: crate::settings::PanelSizes,
-    /// The committed 排列, or none for the Java layout.
-    pub panel_arrangement: Option<crate::settings::PanelArrangement>,
     pub bottom_toolbar: crate::settings::BottomToolbar,
     /// The bottom toolbar's buttons (自定义内容).
     pub bottom_buttons: crate::settings::BottomButtonSettings,
+    /// 双引擎 shows no comment: its menu item is unavailable.
     pub comment_panel_auto_hidden: bool,
-    pub custom_layouts: [Option<crate::settings::CustomLayout>; 2],
     pub independent_main_board: Option<crate::settings::WindowPlacement>,
     pub independent_sub_board: Option<crate::settings::WindowPlacement>,
     pub engine: EngineSettingsView,
@@ -2052,7 +2079,8 @@ pub enum ImportTarget {
     /// `show-bestmoves-list`, `show-bestmoves-graph`, `anaframe-show-next`,
     /// `anaframe-use-mousemove`.
     SuggestionsFrame,
-    /// Fixed Java layout selection (`ui.extra-mode`: 0, 1, 2, 3, 7, 8).
+    /// Java layout selection (`ui.extra-mode`: 0, 1, 2, 3, 7, 8, with `ui.is-classic-mode`): the
+    /// built-in layout the import makes current.
     ExtraMode,
     /// Workbench panel/toolbar flags, floating board bounds and custom layout snapshots.
     WorkbenchPanels,

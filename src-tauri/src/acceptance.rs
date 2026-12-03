@@ -6,8 +6,12 @@
 //! - `{"query": "view"}` → `{"view": <WorkbenchView>}` (full view).
 //! - `{"query": "ui"}` → `{"ui": <object>}`: the page's own report of focus, title, dialogs and
 //!   visible text, collected through the `acceptance-probe` event.
-//! - `{"fault": "float_hide", "enabled": <bool>}` → `{"fault": "float_hide", "enabled": <bool>}`:
-//!   while enabled, hiding the 棋盘同步工具 float board fails as a native hide error would.
+//! - `{"fault": "float_hide" | "layout_place", "enabled": <bool>}` → the same object: while
+//!   enabled, hiding the 棋盘同步工具 float board fails as a native hide error would, or placing
+//!   the windows of a layout that restores them fails as a refused native placement would.
+//! - `{"fault": "window_capture", "enabled": <bool>}` → the same object: while enabled, 布局设置's
+//!   使用当前窗口位置 answers 3 s late, as a slow window system would (the page is told through
+//!   the `acceptance-window-capture` event).
 //!
 //! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every 棋盘同步工具 line in and out (and each
 //! launch, stop, end and exit) is appended to it as `<ms since epoch>\t<helper>\t<kind>\t<text>`.
@@ -75,10 +79,16 @@ impl<H: HelperHost> HelperHost for WireHost<H> {
 static UI_REPLY: Mutex<Option<mpsc::Sender<Value>>> = Mutex::new(None);
 
 static FAIL_FLOAT_HIDE: AtomicBool = AtomicBool::new(false);
+static FAIL_LAYOUT_PLACE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the `float_hide` fault is enabled.
 pub fn float_hide_fails() -> bool {
     FAIL_FLOAT_HIDE.load(Ordering::Relaxed)
+}
+
+/// Whether the `layout_place` fault is enabled.
+pub fn layout_place_fails() -> bool {
+    FAIL_LAYOUT_PLACE.load(Ordering::Relaxed)
 }
 
 #[derive(Deserialize)]
@@ -109,9 +119,14 @@ fn handle(app: &AppHandle, line: &str) -> Value {
             Err(e) => json!({ "error": e }),
         };
     }
-    if let (Some("float_hide"), Some(enabled)) = (req.fault.as_deref(), req.enabled) {
-        FAIL_FLOAT_HIDE.store(enabled, Ordering::Relaxed);
-        return json!({ "fault": "float_hide", "enabled": enabled });
+    if let (Some(fault @ ("float_hide" | "layout_place")), Some(enabled)) = (req.fault.as_deref(), req.enabled) {
+        let flag = if fault == "float_hide" { &FAIL_FLOAT_HIDE } else { &FAIL_LAYOUT_PLACE };
+        flag.store(enabled, Ordering::Relaxed);
+        return json!({ "fault": fault, "enabled": enabled });
+    }
+    if let (Some(fault @ "window_capture"), Some(enabled)) = (req.fault.as_deref(), req.enabled) {
+        let _ = app.emit_to("main", "acceptance-window-capture", enabled);
+        return json!({ "fault": fault, "enabled": enabled });
     }
     match req.query.as_deref() {
         Some("view") => json!({ "view": shared.workbench.lock().unwrap().inspect() }),

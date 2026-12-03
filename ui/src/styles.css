@@ -862,6 +862,19 @@ body {
   width: 16px;
   height: 16px;
 }
+/* A custom layout's row (窗口 > 布局): a long name ends in an ellipsis (the tooltip has it whole),
+   its shortcut stays whole after it. */
+.mi.named .label {
+  min-width: 0;
+  max-width: calc(var(--ds-size) * 22);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mi.named .suffix {
+  flex: none;
+  white-space: pre;
+}
 
 /* A JOptionPane input: the message, then the field. */
 .display-input input {

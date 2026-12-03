@@ -1,0 +1,356 @@
+/* 布局设置 (layoutSettings.ts), framed like 综合设置 (engine/engine.css): the list of layouts on the
+   bar colour at the left with its two joined groups of icon buttons at its foot, the selected
+   layout on the right, 恢复初始设置 / 保存设置 / 取消 in the band below both; only the list and the
+   right side scroll. The grouped rows are design/dialog.css's. */
+.engine-dialog:has(> .layout-settings) {
+  container: layout-settings / inline-size;
+  display: flex;
+  flex-direction: column;
+  width: min(860px, 94vw);
+  height: min(800px, 92vh);
+  overflow: hidden;
+}
+.engine-dialog:has(> .layout-settings) > .modal-title {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ds-line);
+}
+.engine-dialog > .layout-settings {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "nav pane" "actions actions";
+  padding: 0;
+}
+.engine-dialog > .layout-settings > .engine-actions:last-child {
+  grid-area: actions;
+  margin: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--ds-line);
+  background: var(--ds-chrome);
+}
+
+/* ---- the list */
+.layout-settings-nav {
+  grid-area: nav;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: calc(var(--ds-size) * 15);
+  border-right: 1px solid var(--ds-line);
+  background: var(--ds-chrome);
+}
+.layout-settings-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px 8px;
+}
+.layout-settings-list > h4 {
+  margin: 14px 8px 4px;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  font-weight: 400;
+}
+.layout-settings-empty {
+  margin: 2px 8px;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+}
+.layout-settings-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 28px;
+  min-width: 0;
+  padding: 0 8px 0 4px;
+  border-color: transparent;
+  background-color: transparent;
+  text-align: left;
+}
+.layout-settings-item:hover {
+  background-color: var(--ds-hover);
+}
+.layout-settings-item[aria-current] {
+  background-color: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+  font-weight: 600;
+}
+.layout-settings-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  color: var(--ds-text-2);
+}
+.layout-settings-item[aria-current] .layout-settings-check {
+  color: currentColor;
+}
+.layout-settings-check .icon {
+  width: 14px;
+  height: 14px;
+}
+.layout-settings-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layout-settings-mark,
+.layout-settings-key {
+  flex: none;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  font-weight: 400;
+}
+.layout-settings-key {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.layout-settings-item[aria-current] :is(.layout-settings-mark, .layout-settings-key) {
+  color: currentColor;
+}
+/* The list's actions: two joined groups of icon buttons, named by their tooltips, on one line in
+   every language. */
+.layout-settings-tools {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--ds-line);
+}
+.layout-settings-group {
+  display: inline-flex;
+}
+.layout-settings-group > button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-width: 0;
+  padding: 0;
+  color: var(--ds-text-2);
+}
+.layout-settings-group > button:not(:disabled):hover {
+  color: var(--ds-text);
+}
+.layout-settings-group > button + button {
+  margin-left: -1px;
+}
+.layout-settings-group > button:not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.layout-settings-group > button:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.layout-settings-group > button:is(:hover, :focus-visible) {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- the selected layout */
+.engine-dialog > .layout-settings > .layout-settings-pane {
+  grid-area: pane;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 28px 24px;
+}
+/* The layout's name is a Title (the dialog's own title is the one Headline), its kind beside it. */
+.layout-settings-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 20px 4px 12px;
+  font-size: var(--ds-size-l);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.layout-settings-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+  font-weight: 400;
+}
+.layout-settings-pane input[data-name="layout-name"] {
+  width: calc(var(--ds-size) * 14);
+  max-width: 100%;
+}
+.layout-settings-pane input[type="range"] {
+  width: calc(var(--ds-size) * 13);
+  max-width: 100%;
+  margin: 0;
+}
+.layout-settings-error {
+  color: var(--ds-danger-text);
+}
+/* The arrangement's columns and the recorded windows read one per line. */
+.layout-settings-lines .ds-row-sub {
+  white-space: pre-line;
+}
+
+/* ---- the diagram: the workbench geometry of the draft, scaled to the pane's width */
+.layout-diagram {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  overflow: hidden;
+  border-radius: var(--ds-radius-menu);
+  background: var(--ds-sunken);
+  border: 1px solid var(--ds-line);
+}
+.layout-diagram > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+.layout-diagram-card {
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-panel);
+}
+.layout-diagram-board {
+  border: 1px solid var(--ds-line-strong);
+  border-radius: 2px;
+  background: url("/assets/board.png") center / cover;
+}
+/* A panel's name stays on one line, cut short with an ellipsis when the block is narrow (its full
+   name is in the tooltip), and left out of a block shorter than a line rather than cut in half. */
+.layout-diagram > button.layout-diagram-panel {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  padding: 0 3px;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-raised);
+  color: var(--ds-text);
+  font-size: var(--ds-size-s);
+  overflow: hidden;
+}
+.layout-diagram-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+@container (max-height: 1.2em) {
+  .layout-diagram-label {
+    display: none;
+  }
+}
+.layout-diagram > button.layout-diagram-panel:hover {
+  background-image: linear-gradient(var(--ds-hover), var(--ds-hover));
+}
+.layout-diagram-hidden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 4px 0;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+}
+.layout-diagram-hidden > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--ds-size-s);
+}
+.layout-diagram-hidden > button .icon {
+  width: 12px;
+  height: 12px;
+}
+.layout-diagram-host + .ds-row,
+.layout-diagram-host + label.ds-row {
+  margin-top: 12px;
+}
+
+/* A narrow dialog (a small window, or a large 界面字体大小): as in 综合设置, the right side keeps
+   most of the width — the list narrows and drops the shortcut keys (the menus still show them),
+   the right side's margins come in, and a row's controls go under its text once both no longer
+   fit on one line. */
+@container layout-settings (max-width: calc(34em + 73px)) {
+  .layout-settings-nav {
+    width: calc(var(--ds-size) * 10);
+  }
+  .layout-settings-list {
+    padding: 0 6px 6px;
+  }
+  .layout-settings-key {
+    display: none;
+  }
+  .layout-settings-tools {
+    flex-wrap: wrap;
+    padding: 6px;
+  }
+  .engine-dialog > .layout-settings > .layout-settings-pane {
+    padding: 0 14px 16px;
+  }
+  .layout-settings-pane .ds-row {
+    flex-wrap: wrap;
+  }
+  /* Under the text the controls may take the row's width: long labels wrap inside their buttons
+     and the slider spans the row, so nothing reaches past the dialog. */
+  .layout-settings-pane .ds-row-control {
+    margin-left: auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .layout-settings-pane .ds-row-control > button {
+    height: auto;
+    min-height: var(--ds-control-h-l);
+    max-width: 100%;
+    white-space: normal;
+  }
+  .layout-settings-pane .ds-row-control:has(> input[type="range"]) {
+    flex: 1 1 100%;
+  }
+  .layout-settings-pane input[type="range"] {
+    width: 100%;
+  }
+}
+
+/* 另存为新布局's name dialog (layoutMenu.ts): one 名称 row whose note says what the new layout takes
+   and where the workbench is afterwards, 保存 / 取消 below. As narrow as a short form dialog, growing
+   with the interface font; where the field no longer fits beside the text it goes under it at the
+   row's width. */
+.engine-dialog:has(> .layout-save-as) {
+  width: min(calc(var(--ds-size) * 36), 94vw);
+}
+.layout-save-as {
+  container: layout-save-as / inline-size;
+}
+.layout-save-as input[data-name="layout-save-as-name"] {
+  width: calc(var(--ds-size) * 14);
+  max-width: 100%;
+}
+@container layout-save-as (max-width: 30em) {
+  .layout-save-as .ds-row {
+    flex-wrap: wrap;
+  }
+  .layout-save-as .ds-row-control {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .layout-save-as input[data-name="layout-save-as-name"] {
+    width: 100%;
+  }
+}

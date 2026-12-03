@@ -35,6 +35,14 @@
 //! 起始局面设置 is under 编辑 and 编辑棋局信息 / 设置棋盘大小 under 棋局; Java's 引擎(Alt+X) is titled
 //! by this product's `Menu.engineSettings`. Those three keys are in every bundle with the text of
 //! `ui/src/i18n/productStrings.json`.
+//! 窗口 > 布局 replaces Java's 布局模式 and its two 自定义布局 items: `menu.layoutModeMenu` is titled
+//! `Menu.layouts` and found by every built-in layout's menu text, `menu.custom-layout-1` / `-2`
+//! became the first and second custom layout of its list (Alt+8 / Alt+9), and its
+//! 恢复初始设置 (`menu.restoreLayout`), 另存为新布局… (`menu.saveLayoutAs`) and 布局设置…
+//! (`menu.layoutSettings`) are added; 浮动棋盘模式 is no longer found by 浮动双棋盘. Their keys
+//! (`Menu.layouts`, `Menu.restoreLayout`, `Menu.saveLayoutAs`, `Menu.layoutSettings` and their
+//! `FunctionSearch.*` titles, aliases and descriptions) are in every bundle with the text of
+//! `ui/src/i18n/productStrings.json`.
 //! Resource keys are returned unchanged; presentation and activation belong to the caller.
 use std::cmp::Ordering;
 use std::collections::HashMap;

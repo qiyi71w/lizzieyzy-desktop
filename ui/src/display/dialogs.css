@@ -1,5 +1,5 @@
-/* The display and layout dialogs: 设置显示手数 and 自定义信息顺序 (display/dialogs.ts), 设置自动播放
-   (autoplay.ts), 自定义布局 / 可视化面板设置 (workbench/customLayout.ts).
+/* The display dialogs: 设置显示手数 and 自定义信息顺序 (display/dialogs.ts), 设置自动播放
+   (autoplay.ts).
    Each is grouped rows (design/dialog.css); this sheet gives their widths, the gaps between
    untitled groups and what only one of them has. */
 
@@ -31,16 +31,4 @@
 }
 .autoplay-group + .autoplay-group {
   margin-top: 12px;
-}
-
-/* 自定义布局 / 可视化面板设置: three groups of switch rows, the board position a slider row. */
-.custom-layout {
-  width: min(480px, 90vw);
-}
-.custom-layout-group + .custom-layout-group {
-  margin-top: 12px;
-}
-.custom-layout input[type="range"] {
-  width: calc(var(--ds-size) * 14);
-  margin: 0;
 }

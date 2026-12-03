@@ -8,14 +8,19 @@
 //   and the 跑谱贡献 menu as its last submenu (shown as 设置 > 显示跑谱贡献菜单 says). Java's
 //   引擎一键设置 and 远程算力 items are left out: the toolbar's 一键设置, the bottom bar's 远程算力 and
 //   function search open those pages of the 引擎设置 window;
-// - 窗口 (this product's menu, after 显示) holds 显示's 面板, 工具栏, 布局模式, 浮动棋盘模式, the two
-//   custom layouts, 主棋盘/界面位置, 黑白胜率大字 and 重置界面位置, and 主界面设置's 放大小棋盘,
+// - 窗口 (this product's menu, after 显示) holds 显示's 面板, 工具栏, 布局模式 (renamed 布局, see
+//   below), 浮动棋盘模式, 主棋盘/界面位置, 黑白胜率大字 and 重置界面位置, and 主界面设置's 放大小棋盘,
 //   放大胜率图, 显示评论/问题手面板顶部控制条 and 总在最前; 显示 keeps what the board and graphs show,
 //   with 主界面设置's 棋盘下方显示黑白名字 and 记录选点信息到评论中; 主界面设置's two confirmation
 //   switches are in 设置;
 // - 起始局面设置 is in 编辑, after 交替落子; 编辑棋局信息 and 设置棋盘大小 are in 棋局, before 修改AI用时.
 // 显示 > 外观主题 > 外观模式 is this product's own submenu;
 // 窗口 > 面板 > 编辑面板布局… is this product's own item (the panel arrangement's edit mode);
+// 窗口 > 布局 is this product's list of layouts (GLOSSARY.md 布局, ADR 0002) in place of Java's
+// 布局模式 and the two 自定义布局 items: the seven built-in layouts with Java's item texts and ids
+// made from their keys (浮动双棋盘(Alt+7) joins them from 浮动棋盘模式), the custom layouts (a
+// dynamic list), then this product's 恢复初始设置, 另存为新布局…, 编辑面板布局… (面板's item again)
+// and 布局设置…;
 // 黑白胜率大字 follows wimi321/lizzieyzy-next 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b
 // (Menu.java:652-655), with this product's id; 棋局 > 对局参数 follows the same
 // commit (Menu.java:3125, EngineGameParameterControls.addMenuEntry, after 暂停/继续引擎对局),
@@ -1117,35 +1122,74 @@ export const JAVA_MENUS: TopMenu[] = [
    },
    {
     "t": "submenu",
-    "key": "Menu.layoutMode",
+    "key": "Menu.layouts",
     "id": "menu.layoutModeMenu",
     "items": [
      {
-      "t": "item",
-      "key": "Menu.defaultView"
+      "t": "radio",
+      "key": "Menu.defaultView",
+      "id": "menu.defaultView"
      },
      {
-      "t": "item",
-      "key": "Menu.classicView"
+      "t": "radio",
+      "key": "Menu.classicView",
+      "id": "menu.classicView"
      },
      {
-      "t": "item",
-      "key": "Menu.minView"
+      "t": "radio",
+      "key": "Menu.minView",
+      "id": "menu.minView"
+     },
+     {
+      "t": "radio",
+      "key": "Menu.extraMode3",
+      "id": "menu.extraMode3"
+     },
+     {
+      "t": "radio",
+      "key": "Menu.extraMode1",
+      "id": "menu.extraMode1"
+     },
+     {
+      "t": "radio",
+      "key": "Menu.extraMode2",
+      "id": "menu.extraMode2"
+     },
+     {
+      "t": "radio",
+      "key": "Menu.indepBothBoard",
+      "id": "menu.indepBothBoard"
      },
      {
       "t": "sep"
      },
      {
-      "t": "check",
-      "key": "Menu.extraMode3"
+      "t": "dynamic",
+      "key": "layouts.custom",
+      "id": "menu.customLayouts"
      },
      {
-      "t": "check",
-      "key": "Menu.extraMode1"
+      "t": "sep"
      },
      {
-      "t": "check",
-      "key": "Menu.extraMode2"
+      "t": "item",
+      "key": "Menu.restoreLayout",
+      "id": "menu.restoreLayout"
+     },
+     {
+      "t": "item",
+      "key": "Menu.saveLayoutAs",
+      "id": "menu.saveLayoutAs"
+     },
+     {
+      "t": "item",
+      "key": "Menu.editPanelLayout",
+      "id": "menu.editPanelLayout"
+     },
+     {
+      "t": "item",
+      "key": "Menu.layoutSettings",
+      "id": "menu.layoutSettings"
      }
     ]
    },
@@ -1154,10 +1198,6 @@ export const JAVA_MENUS: TopMenu[] = [
     "key": "Menu.independentBoardMode",
     "id": "menu.independentBoardMode",
     "items": [
-     {
-      "t": "item",
-      "key": "Menu.indepBothBoard"
-     },
      {
       "t": "item",
       "key": "Menu.indepMainBoard"
@@ -1171,18 +1211,6 @@ export const JAVA_MENUS: TopMenu[] = [
       "key": "Menu.indepExtraBoard"
      }
     ]
-   },
-   {
-    "t": "item",
-    "key": "Menu.customLayout",
-    "id": "menu.custom-layout-1",
-    "suffix": "1{sp}(Alt+8)"
-   },
-   {
-    "t": "item",
-    "key": "Menu.customLayout",
-    "id": "menu.custom-layout-2",
-    "suffix": "2{sp}(Alt+9)"
    },
    {
     "t": "sep"
