@@ -3136,8 +3136,9 @@ and 恢复初始设置, 保存设置 and 取消 at the foot (保存设置 and �
   window and the layout's floating boards it shows back there; with it off the windows stay where
   they are. Moving a window never changes the record; only 使用当前窗口位置 does, and only once saved.
   Both are part of the draft.
-- Known limitation: in a native Wayland session on Linux the compositor places windows itself, so
-  the recorded positions may not be restored there.
+- Known limitation: in a native Wayland session on Linux the compositor decides where windows go.
+  Applying a layout there gives the main window and the floating sub board their recorded sizes
+  back, but not their positions, and reports no error.
 - Difference from Java: 布局设置 replaces Java's 自定义布局 设置 dialog and 可视化面板设置 dialog.
 
 ## Differences from LizzieYzy Next
