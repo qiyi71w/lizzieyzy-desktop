@@ -12,6 +12,8 @@ pub(super) const SUB: &str = "independent-sub";
 /// The main window's notice that applying a layout could not place its windows; the payload is
 /// the layout's name (layoutSettings.ts).
 const PLACEMENT_FAILED_EVENT: &str = "layout-placement-failed";
+/// The floating boards' input to the main window (independentModel.ts INDEPENDENT_INPUT_EVENT).
+const INPUT_EVENT: &str = "independent-board-input";
 
 pub(super) fn board(label: &str) -> Option<IndependentBoard> {
     match label { MAIN => Some(IndependentBoard::Main), SUB => Some(IndependentBoard::Sub), _ => None }
@@ -55,8 +57,11 @@ pub(super) fn close(app: &AppHandle, shared: &Shared, board: IndependentBoard) -
     Ok(done)
 }
 
-pub(super) fn closing(shared: &Shared, window: &WebviewWindow, board: IndependentBoard) {
-    if let Err(error) = close(window.app_handle(), shared, board) { shared.log.warn(&error.message); }
+/// Asks the main window to close `board` as the board's own close button does (btnClose).
+pub(super) fn request_close(app: &AppHandle, board: IndependentBoard) {
+    if let Err(error) = app.emit_to("main", INPUT_EVENT, serde_json::json!({ "board": board, "type": "close" })) {
+        app.state::<State>().log.warn(&error.to_string());
+    }
 }
 
 /// Whether a floating board's outer size can differ from its size. On Linux (GTK) the board is
@@ -127,11 +132,14 @@ pub(super) async fn open_independent_board(app: AppHandle, state: tauri::State<'
 }
 
 /// Closing from a panel flag records placement but does not invoke the native-close mode policy.
+/// The window closes even when its bounds cannot be written (the error is still returned): the
+/// workbench already shows it closed.
 #[tauri::command]
 pub(super) fn close_independent_board_window(app: AppHandle, state: tauri::State<'_, State>, board: IndependentBoard) -> Result<(), ApiError> {
     if let Some(window) = app.get_webview_window(label(board)) {
-        state.workbench.lock().unwrap().record_independent_board(board, placement(&window))?;
+        let recorded = state.workbench.lock().unwrap().record_independent_board(board, placement(&window));
         window.destroy().map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
+        recorded?;
     }
     Ok(())
 }

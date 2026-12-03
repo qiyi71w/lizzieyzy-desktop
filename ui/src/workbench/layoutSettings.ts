@@ -22,7 +22,7 @@ import { product, registerProduct, t } from "../i18n";
 import { enterEdit, panelName } from "./editLayout";
 import { fitLayoutWindow } from "./extraMode";
 import { workbenchGeometry, type WorkbenchGeometry } from "./geometry";
-import { holdIndependent, independentShown } from "./independent";
+import { holdIndependent, independentShown, onDraftClose } from "./independent";
 import { INDEPENDENT_LABELS } from "./independentModel";
 import type { PanelId, Rect } from "./layout";
 import { dualStripHeight } from "./paint";
@@ -513,13 +513,16 @@ interface Dialog {
   capturing: Promise<unknown>;
   /** A SaveLayouts is on its way: 保存设置, 取消, Esc and the close box wait for it. */
   saving: boolean;
+  /** 浮动主棋盘's window was closed while the dialog previewed: off in the preview, and turned off
+   *  by 保存设置 unless the layout it applies is 浮动棋盘 (where that window is the board). */
+  floatMainClosed: boolean;
   /** Lays the dialog out again for the draft. */
   render: () => void;
 }
 let open: Dialog | null = null;
 
 function snapshot(d: Dialog): string {
-  return JSON.stringify([FORMATS.map((f) => d.builtIn.get(f)), d.custom]);
+  return JSON.stringify([FORMATS.map((f) => d.builtIn.get(f)), d.custom, d.floatMainClosed]);
 }
 
 function customOf(d: Dialog, id: LayoutId): CustomLayout | null {
@@ -550,12 +553,13 @@ function itemName(id: LayoutId): string {
 }
 
 /** The workbench previews the selected layout's draft; the floating main board's window is the
- *  board in 浮动棋盘 and otherwise stays as the window-wide setting has it. */
+ *  board in 浮动棋盘 and otherwise stays as the window-wide setting has it, unless it was closed
+ *  while the dialog previewed. */
 function preview(d: Dialog): void {
   const v = state.view;
   if (!v) return;
   const def = definitionOf(d, d.selected);
-  setPresentationDraft({ ...structuredClone(def), floatMain: v.settings.panels.showingIndependentMain || def.format === "FloatBoard" });
+  setPresentationDraft({ ...structuredClone(def), floatMain: def.format === "FloatBoard" || (v.settings.panels.showingIndependentMain && !d.floatMainClosed) });
 }
 
 // ------------------------------------------------------------------ the diagram
@@ -590,7 +594,7 @@ function drawnRect(g: WorkbenchGeometry, id: PanelId): Rect | null {
   return g.panels.shown[id] && positive(r) ? r : null;
 }
 
-/** `def` with the panel of `owner` shown or hidden as its 显示 > 面板 item would (the list shown
+/** `def` with the panel of `owner` shown or hidden as its 窗口 > 面板 item would (the list shown
  *  beside the board leaves 大胜率图, as TogglePanel does). */
 function withPanel(def: LayoutDefinition, owner: Owner, on: boolean): LayoutDefinition {
   const next = structuredClone(def);
@@ -741,6 +745,11 @@ function note(text: string): HTMLParagraphElement {
   return p;
 }
 
+/** Why 编辑面板布局… cannot start at the workbench's size for the previewed draft, or null. */
+function editWhy() {
+  return COMMANDS["menu.editPanelLayout"]?.disabledReason?.() ?? null;
+}
+
 // ------------------------------------------------------------------ windows
 
 /** A window's outer bounds in physical pixels, as Config.saveCustomMode records the frames. */
@@ -823,6 +832,7 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
     editNotice: null,
     capturing: Promise.resolve(),
     saving: false,
+    floatMainClosed: false,
     render: () => {},
   };
   if (select && ("BuiltIn" in select || customOf(d, select))) d.selected = select;
@@ -956,6 +966,8 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
   };
 
   let diagram: HTMLElement | null = null;
+  /** 在工作台上编辑's availability (editWhy) as the pane was last laid out with it. */
+  let shownWhy = "";
   /** After an edit that only changes values (the slider, the name): the list, the footer, the
    *  preview and the diagram follow; the pane keeps its controls. */
   const refresh = () => {
@@ -980,6 +992,8 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
       d.render();
     };
     pane.replaceChildren();
+    const why = editWhy();
+    shownWhy = JSON.stringify(why);
 
     const title = document.createElement("h2");
     title.className = "layout-settings-title";
@@ -1101,7 +1115,6 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
       restore.dataset.name = "layout-restore-arrangement";
       restore.disabled = !a;
       // Edit mode's own availability at the workbench's size, for the previewed draft.
-      const why = COMMANDS["menu.editPanelLayout"]?.disabledReason?.() ?? null;
       const reason = why ? (why.product ? product(why.key) : t(why.key)) : "";
       const edit = button(product("lsEditOnWorkbench"), () => void editOnWorkbench());
       edit.dataset.name = "layout-edit-on-workbench";
@@ -1183,10 +1196,54 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
   };
   d.render();
 
+  // The workbench's size changes under the open dialog (the window resized, maximized or
+  // restored): the diagram and its notes follow it, and the pane is laid out again when that
+  // changes whether 在工作台上编辑 can start. The draft, the controls and the focus stay.
+  let sizeFrame = 0;
+  const followSize = () => {
+    if (sizeFrame) return;
+    sizeFrame = requestAnimationFrame(() => {
+      sizeFrame = 0;
+      if (open !== d) return;
+      if (JSON.stringify(editWhy()) !== shownWhy) d.render();
+      else if (diagram) {
+        const focused = (document.activeElement as HTMLElement | null)?.dataset.name;
+        drawDiagram(diagram, d);
+        keepFocus(focused);
+      }
+    });
+  };
+  window.addEventListener("resize", followSize);
+
+  // A floating window closed while it previews the draft (its close button or the system's)
+  // changes the draft as closing it changes the layout (Workbench::close_independent_board):
+  // nothing is saved before 保存设置, and 取消 shows the windows as saved again. While a save is on
+  // its way the draft it sent stands, so the window stays as 取消 and Escape do.
+  onDraftClose((board) => {
+    if (d.saving) return;
+    const def = definitionOf(d, d.selected);
+    if (board === "Sub") {
+      const next = structuredClone(def);
+      next.panels.float_sub_board = false;
+      // In 浮动棋盘 the sub board shows in the frame instead.
+      if (def.format === "FloatBoard") next.panels.sub_board = true;
+      setDefinition(d, d.selected, next);
+      d.render();
+      return;
+    }
+    d.floatMainClosed = true;
+    // 浮动棋盘's board closed: the built-in 默认 instead.
+    if (def.format === "FloatBoard") choose({ BuiltIn: "Default" });
+    else d.render();
+  });
+
   // While a save is on its way it is the dialog's outcome: 取消, Escape and the close box wait.
   const dialog = formPanel(product("lsTitle"), body, async () => !d.saving);
   // 取消, Escape and the close box drop the draft; the workbench shows the committed layout again.
   void dialog.closed.then(() => {
+    onDraftClose(null);
+    window.removeEventListener("resize", followSize);
+    cancelAnimationFrame(sizeFrame);
     setPresentationDraft(null);
     open = null;
     void run({ type: "HoldAnalysis", held: false });
@@ -1252,7 +1309,7 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
     await d.capturing;
     const layouts = state.view?.settings.layouts;
     if (open !== d || !layouts || !valid()) return null;
-    const draft: LayoutsDraft = structuredClone({ built_in: FORMATS.map((f) => d.builtIn.get(f)!), custom: d.custom, selected });
+    const draft: LayoutsDraft = structuredClone({ built_in: FORMATS.map((f) => d.builtIn.get(f)!), custom: d.custom, selected, close_float_main: d.floatMainClosed });
     const result = await holdIndependent(() => run({ type: "SaveLayouts", draft }));
     if (result?.type !== "Done" && result?.type !== "Unchanged") return null;
     if (result.type === "Done") announce(layouts, draft);
@@ -1306,7 +1363,7 @@ export function openLayoutSettings(select?: LayoutId, editNotice?: string): void
     await restoredWindow(selected, failures);
     if (!state.view || !holds(state.view)) return;
     if (enterEdit(() => openLayoutSettings(selected))) return;
-    const why = COMMANDS["menu.editPanelLayout"]?.disabledReason?.() ?? null;
+    const why = editWhy();
     openLayoutSettings(selected, product("lsEditNotStarted", why ? (why.product ? product(why.key) : t(why.key)) : "").trim());
   };
 }

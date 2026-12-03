@@ -2541,14 +2541,12 @@ pub fn run() {
                 let app = window.app_handle();
                 commentary::closed(app, &app.state::<State>());
             }
-            WindowEvent::CloseRequested { .. } if independent::board(window.label()).is_some() => {
-                let app = window.app_handle();
-                let shared = app.state::<State>();
-                let board = independent::board(window.label()).unwrap();
-                if let Some(frame) = app.get_webview_window(window.label()) {
-                    independent::closing(&shared, &frame, board);
-                }
-                publish(app, &shared);
+            // The system's close of a floating board goes to the main window as the board's own
+            // close button does (independent.ts): an open 布局设置 changes its draft, otherwise
+            // CloseIndependentBoard. The window closes once the board is no longer shown.
+            WindowEvent::CloseRequested { api, .. } if independent::board(window.label()).is_some() => {
+                api.prevent_close();
+                independent::request_close(window.app_handle(), independent::board(window.label()).unwrap());
             }
             // Either 独立选点列表's own close box (AnalysisFrame windowClosing → toggleBestMoves):
             // both lists close and the primary one's bounds are written.

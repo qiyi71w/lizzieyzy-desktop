@@ -4536,6 +4536,7 @@ fn a_renamed_custom_layout_the_import_would_rename_needs_confirmation() {
         built_in: s.built_in.into_iter().map(|b| b.definition).collect(),
         custom: s.custom,
         selected: s.current,
+        close_float_main: false,
     };
     draft.custom[0].name = "我的布局".into();
     wb.save_layouts(draft).unwrap();
