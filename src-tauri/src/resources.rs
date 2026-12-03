@@ -4,7 +4,7 @@ use lizzie_core::{
     api::{ApiError, CommandResult, ErrorKind, ResourceCommand, ResourceEngineChoice, ResourceResult},
     resources as r,
     settings::{NetworkSettings, ProxyMode},
-    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob},
+    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, ResourceRun},
 };
 use std::{
     io::{self, Read},
@@ -393,8 +393,8 @@ fn launch(app: AppHandle, shared: State, job: ResourceJob, network: NetworkSetti
             cancel: job.cancel.clone(),
         };
         let mut last = Instant::now() - Duration::from_secs(1);
-        let result = HttpFetch::new(&network).and_then(|fetch| {
-            run_resource_job(&job, &fetch, &probe, |phase, bytes, total| {
+        let mut run = match HttpFetch::new(&network) {
+            Ok(fetch) => run_resource_job(&job, &fetch, &probe, |phase, bytes, total| {
                 if last.elapsed() >= Duration::from_millis(120) || total == Some(bytes) {
                     let changed = shared
                         .workbench
@@ -406,14 +406,13 @@ fn launch(app: AppHandle, shared: State, job: ResourceJob, network: NetworkSetti
                     }
                     last = Instant::now();
                 }
-            })
-        });
-        let result = if job.cancel.load(Ordering::Acquire) && result.is_err() {
-            Err(r::ResourceError::Cancelled)
-        } else {
-            result
+            }),
+            Err(e) => ResourceRun::from(Err(e)),
         };
-        let changed = shared.workbench.lock().unwrap().complete_resource_task(job.id, result);
+        if job.cancel.load(Ordering::Acquire) && run.result.is_err() {
+            run.result = Err(r::ResourceError::Cancelled);
+        }
+        let changed = shared.workbench.lock().unwrap().complete_resource_task(job.id, run);
         if changed {
             crate::publish(&app, &shared);
         }

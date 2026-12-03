@@ -85,13 +85,10 @@ function phaseText(task: ResourceTaskView): string {
     case "downloading": return product("setupPhaseDownloading");
     case "verifying": return product("setupPhaseVerifying");
     case "installing": return product("setupPhaseInstalling");
-    case "cancelling": return stoppingText(task.kind);
+    case "cleaning": return product("setupPhaseCleaning");
+    case "cancelling": return product("setupStopping");
     default: return task.phase;
   }
-}
-/** A task being stopped: Java's words for a download, the general ones for the rest. */
-function stoppingText(kind: string): string {
-  return kind === "download" ? t("AutoSetup.cancelling") : product("setupStopping");
 }
 
 registerViewHandler((view) => {
@@ -131,7 +128,7 @@ function stopWord(op: ResourceCommand): StopWord {
 /** The stop of a task started elsewhere, by the task's kind (an import stands for every task
  *  the core files under it). */
 function kindWord(kind: string): StopWord {
-  return kind === "inspect" || kind === "verify" || kind === "choose" ? "check" : kind === "import" ? "import" : "download";
+  return kind === "inspect" || kind === "verify" || kind === "choose" ? "check" : kind === "import" ? "import" : kind === "clean" ? "clean" : "download";
 }
 function stopLabel(word: StopWord): string {
   return word === "download" ? t("AutoSetup.stopDownload") : product({ check: "setupStopCheck", import: "setupStopImport", repair: "setupStopRepair", clean: "setupStopClean" }[word]);
@@ -144,7 +141,7 @@ function taskPage(task: ResourceTaskView): EngineSettingsPage {
   const origin = taskOrigin(task); if (origin) return origin.page;
   switch (task.kind) {
     case "download": return resourceView()?.packages.some((a) => a.id === task.item) ? "packages" : task.item === "cuda" || task.item === "tensorrt" ? "acceleration" : "weights";
-    case "repair": return "acceleration";
+    case "repair": case "clean": return "acceleration";
     case "inspect": case "choose": return "overview";
     default: return "packages";
   }
@@ -445,7 +442,7 @@ function taskLine(): TaskLine | null {
     const asset = r.packages.find((a) => a.id === task.item), model = r.models.find((m) => m.id === task.item);
     const nvidia: Record<string, string> = { cuda: "CUDA／cuDNN", tensorrt: "TensorRT" };
     const object = task.kind === "download" ? asset ? packageTitle(asset, r.packages) : model ? modelName(product, model) : nvidia[task.item] ?? weightShort(task.item)
-      : task.kind === "repair" ? "TensorRT" : "";
+      : task.kind === "repair" || task.kind === "clean" ? "TensorRT" : "";
     const counting = task.phase === "downloading";
     const fraction = counting && task.total ? Math.min(1, Number(task.bytes) / Number(task.total)) : null;
     const amount = [counting && task.bytes ? size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "") : "", fraction == null ? "" : `${Math.floor(fraction * 100)}%`].filter(Boolean).join(" · ");
@@ -625,7 +622,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
       stop.classList.remove("primary"); stop.onclick = () => { void cancelTask(); }; stop.dataset.taskStop = "";
       // Not stoppable while it stops already; the tooltip says so. A reader hears the 停止 shown
       // and, while it is not available, why.
-      stop.disabled = !task.cancellable; stop.title = task.cancellable ? "" : stoppingText(task.kind);
+      stop.disabled = !task.cancellable; stop.title = task.cancellable ? "" : product("setupStopping");
       attribute(stop, "aria-label", label); attribute(stop, "aria-description", stop.title || null);
     }
     // A download's row reads 下载中 N% while the share is known.

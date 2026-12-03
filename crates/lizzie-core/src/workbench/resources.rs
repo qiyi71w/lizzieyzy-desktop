@@ -168,6 +168,18 @@ pub struct ResourceCompletion {
     pub quick_model: Option<String>,
     pub human_sl_model: Option<String>,
 }
+/// How an off-lock job ended: its result and, when it stopped or failed, the NVIDIA rows read from
+/// the disk afterwards, off-lock too (a stopped download keeps its part to resume, and 清理 TensorRT
+/// 缓存 can remove it at once).
+pub struct ResourceRun {
+    pub result: r::ResourceResult<ResourceCompletion>,
+    pub acceleration: Option<Vec<ResourceAccelerationView>>,
+}
+impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
+    fn from(result: r::ResourceResult<ResourceCompletion>) -> Self {
+        Self { result, acceleration: None }
+    }
+}
 fn refused(key: &str) -> ResourceResult {
     ResourceResult::Refused {
         message_key: key.into(),
@@ -277,6 +289,7 @@ impl Workbench {
             ResourceCommand::Verify { .. } => ("verify", "engine".into(), "verifying"),
             ResourceCommand::ChooseLocalEngine { .. } => ("choose", "local".into(), "verifying"),
             ResourceCommand::RepairTensorRt { .. } => ("repair", "tensorrt".into(), "downloading"),
+            ResourceCommand::CleanNvidiaCache { .. } => ("clean", "tensorrt".into(), "cleaning"),
             _ => ("import", "resource".into(), "installing"),
         };
         // Package downloads and imports end with their engine check, which names the outcome.
@@ -417,7 +430,8 @@ impl Workbench {
             .map(|w| w.download_url.clone())
     }
     /// A stale result is discarded, including its inventory and hardware identity.
-    pub fn complete_resource_task(&mut self, id: u64, result: r::ResourceResult<ResourceCompletion>) -> bool {
+    pub fn complete_resource_task(&mut self, id: u64, run: impl Into<ResourceRun>) -> bool {
+        let ResourceRun { result, acceleration } = run.into();
         if !self.resources.active.as_ref().is_some_and(|t| t.id == id) {
             return false;
         }
@@ -538,6 +552,9 @@ impl Workbench {
                 }
             }
         };
+        if let Some(rows) = acceleration {
+            self.resources.view.acceleration = rows;
+        }
         self.resources.view.last_outcome = Some(ResourceOutcome {
             task: id,
             status: status.into(),
@@ -1099,6 +1116,19 @@ pub fn fetch_remote_weights(fetch: &dyn r::Fetch) -> r::ResourceResult<Vec<r::Re
 /// Executes the real acquisition/verification seam with either native or deterministic adapters.
 /// Every request of the task (files and the NVIDIA manifests) is made through [`r::RetryingFetch`].
 pub fn run_resource_job(
+    job: &ResourceJob,
+    fetch: &dyn r::Fetch,
+    probe: &dyn r::Probe,
+    progress: impl FnMut(&str, u64, Option<u64>),
+) -> ResourceRun {
+    let result = run_job(job, fetch, probe, progress);
+    let acceleration = result
+        .is_err()
+        .then(|| acceleration(&job.store, &job.catalog, job.machine.as_ref()).ok())
+        .flatten();
+    ResourceRun { result, acceleration }
+}
+fn run_job(
     job: &ResourceJob,
     fetch: &dyn r::Fetch,
     probe: &dyn r::Probe,

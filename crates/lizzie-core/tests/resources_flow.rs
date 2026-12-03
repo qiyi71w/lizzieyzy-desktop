@@ -1342,6 +1342,7 @@ fn import_and_cache_cleanup_have_specific_completion_messages() {
     let clean = wb
         .begin_resource_task(ResourceCommand::CleanNvidiaCache { confirmed: true })
         .unwrap();
+    assert_eq!(wb.resource_snapshot().task.unwrap().phase, "cleaning", "a cleanup is not named an install");
     run(&mut wb, &clean, &Fetch(Vec::new()));
     let outcome = wb.resource_snapshot().last_outcome.unwrap();
     assert_eq!(outcome.message_key, "AutoSetup.cleanTensorRtCacheDone");
@@ -1422,8 +1423,8 @@ impl NvidiaSource {
             .collect()
     }
 }
-/// Installs the CUDA runtime on a machine detected as Windows, from `source`.
-fn install_nvidia_runtime(wb: &mut Workbench, source: &NvidiaSource) -> lizzie_core::api::ResourceOutcome {
+/// Detects the machine as Windows, where the NVIDIA runtime applies.
+fn detect_windows(wb: &mut Workbench) {
     let inspect = wb
         .begin_resource_task(ResourceCommand::Inspect { refresh: false })
         .unwrap();
@@ -1439,14 +1440,20 @@ fn install_nvidia_runtime(wb: &mut Workbench, source: &NvidiaSource) -> lizzie_c
             ..Default::default()
         })
     ));
-    let job = wb
-        .begin_resource_task(ResourceCommand::Download {
-            item: ResourceItem::NvidiaRuntime {
-                backend: "cuda".into(),
-                confirmed: true,
-            },
-        })
-        .unwrap();
+}
+fn nvidia_runtime_job(wb: &mut Workbench) -> ResourceJob {
+    wb.begin_resource_task(ResourceCommand::Download {
+        item: ResourceItem::NvidiaRuntime {
+            backend: "cuda".into(),
+            confirmed: true,
+        },
+    })
+    .unwrap()
+}
+/// Installs the CUDA runtime on a machine detected as Windows, from `source`.
+fn install_nvidia_runtime(wb: &mut Workbench, source: &NvidiaSource) -> lizzie_core::api::ResourceOutcome {
+    detect_windows(wb);
+    let job = nvidia_runtime_job(wb);
     run(wb, &job, source);
     wb.resource_snapshot().last_outcome.unwrap()
 }
@@ -1465,6 +1472,50 @@ fn runtime_files(wb: &Workbench) -> Vec<PathBuf> {
     let mut files = Vec::new();
     walk(&wb.resource_store().runtime_dir(), &mut files);
     files
+}
+/// `source`'s archives arrive through a [`CancelRead`]: the user stops during the first one.
+struct StoppedInArchive {
+    source: NvidiaSource,
+    cancel: Arc<AtomicBool>,
+}
+impl r::Fetch for StoppedInArchive {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        let mut response = self.source.get(url, start)?;
+        if url != r::CUDA_MANIFEST_URL && url != r::CUDNN_MANIFEST_URL {
+            let mut bytes = Vec::new();
+            response.body.read_to_end(&mut bytes)?;
+            response.body = Box::new(CancelRead {
+                bytes: Cursor::new(bytes),
+                cancel: self.cancel.clone(),
+                reads: 0,
+            });
+        }
+        Ok(response)
+    }
+}
+
+#[test]
+fn a_stopped_nvidia_download_counts_what_it_kept_as_cache_at_once() {
+    let (_d, mut wb) = fixture();
+    detect_windows(&mut wb);
+    let job = nvidia_runtime_job(&mut wb);
+    let fetch = StoppedInArchive {
+        source: NvidiaSource::new(vec![7; 4096], |_, _| {}),
+        cancel: job.cancel.clone(),
+    };
+    run(&mut wb, &job, &fetch);
+    assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "cancelled");
+    let kept = wb.resource_store().runtime_cache_size().unwrap();
+    assert!(kept > 0, "the part of the archive is kept to resume");
+    // 清理 TensorRT 缓存 is usable without checking the machine again.
+    let cache: Vec<u64> = wb
+        .resource_snapshot()
+        .acceleration
+        .iter()
+        .filter(|row| matches!(row.backend.as_str(), "cuda" | "tensorrt"))
+        .map(|row| row.cache_bytes)
+        .collect();
+    assert_eq!(cache, [kept, kept]);
 }
 
 #[test]
