@@ -5,3 +5,6 @@
 /.scratch/
 .codegraph/
 .code-review-graph/
+# Impeccable working state (design sidecar, surface briefs, reviews, critiques) stays local;
+# PRODUCT.md and DESIGN.md are the tracked design sources.
+/.impeccable/
