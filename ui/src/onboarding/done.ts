@@ -33,7 +33,7 @@ function graphLine(view: WorkbenchView): string {
 function analysisLine(view: WorkbenchView): string {
   const d = view.settings.display, a = view.settings.engine.analysis;
   const shows = [d.suggestionWinrate && t("FirstUseSettings.chkWinrate"), d.suggestionPlayouts && t("FirstUseSettings.chkVisits"), d.suggestionScore && t("FirstUseSettings.chkScoreLead")].filter((s): s is string => !!s);
-  // A saved time limit of 0 (or less) is 9999 minutes (README, analysis.ts UNLIMITED_SECONDS).
+  // A saved time limit of 0 (or less) is 9999 minutes (docs/analysis.md, analysis.ts UNLIMITED_SECONDS).
   const time = a.maxAnalyzeTimeSeconds > 0 ? product("obSumTime", a.maxAnalyzeTimeSeconds) : product("obSumTimeMinutes", 9999);
   const limits = [a.limitTime ? time : "", a.limitPlayout ? product("obSumVisits", a.limitPlayouts) : ""].filter(Boolean);
   return join([

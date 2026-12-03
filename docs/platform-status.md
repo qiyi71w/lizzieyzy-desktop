@@ -1,0 +1,57 @@
+# Platform verification
+
+Resource acquisition and real engine analysis have been verified on Linux (private X11,
+WebKitGTK), including downloads of the official KataGo v1.18.1 Eigen AVX2 AppImage and model
+resources. Native integration runs have also exercised real CUDA analysis on Windows 11,
+Metal analysis on macOS 27 / Apple Silicon, and CPU analysis on Ubuntu 24.04 GNOME Wayland,
+with native Open/Save, SGF/GIB navigation, saved-record reopening and both window sizes.
+Performance acceptance remains incomplete: macOS client working-set growth and GTK native-open
+latency remain over budget. Some macOS 20-key navigation and GNOME small-window first-analysis
+comparisons remain measurement-uncertain; these are not performance passes.
+
+On Linux X11 with only VMware `vmwgfx` graphics cards, startup selects WebKit shared-memory
+frame transport to avoid the observed DMA-BUF fence stall. GL rendering is retained; completed
+frames are read back to shared memory, which has a copying cost. This does not select a software
+renderer. Native Wayland, other graphics drivers and mixed-GPU systems keep their existing path.
+Explicit graphics environment settings take precedence, including
+`WEBKIT_DMABUF_RENDERER_FORCE_SHM=0` to retain WebKit's normal transport for diagnosis.
+On Ubuntu 24.04 GNOME with Mesa 25.2.8 / VMware SVGA3D, the packaged compatibility route
+has been exercised with both deb and AppImage: board display, keyboard focus, real analysis,
+native Open/Save, record reopening and natural client/engine exit. The deb run covers both
+window sizes; a native Wayland regression also passed without selecting SHM. This is functional
+compatibility evidence, not a new performance pass or proof for other driver/WebKit versions.
+
+The release-candidate packages (version 0.1.0, both identities, every platform below) were built
+from one commit and installed on real systems. A second set, identical apart from version 0.2.0,
+served as the newer version. The packages of the normal identity carry no update key yet, so their
+in-program update is not available; the in-program update routes were checked with
+acceptance-identity packages signed with a separate test key and a local release source.
+
+- Windows 11 x64, on an isolated desktop next to an installed LizzieYzy Next, whose settings
+  stayed unchanged: the normal installer installed for the current user, opened a record, ran
+  next to the acceptance identity, was upgraded in place by the newer installer with settings
+  kept, and was uninstalled with settings kept; the normal portable zip was extracted and
+  started. The installer and the portable zip updated themselves from within
+  the program; a wrong signature, a cancelled download, an installer that would not start, an
+  unwritable or busy portable folder and an interrupted replacement each left the installation
+  as it was, with a message. The uninstaller keeps the installer's remembered install folder
+  (`HKCU\Software\qiyi71w\<product>`) as well as the settings.
+- macOS 27 on an Apple Silicon Mac: the normal app from the Apple Silicon dmg (ad-hoc signed;
+  Gatekeeper's assessment rejects it as not notarized) was copied to *Applications*, opened a
+  record, ran next to the acceptance app, was replaced by the newer app and removed, keeping its
+  settings both times. The Intel app was started only under Rosetta. The app updated itself in
+  place; a package with a wrong signature and one that could not be unpacked left it unchanged.
+  The Gatekeeper first-open steps in [docs/installing.md](installing.md) were checked on an
+  earlier build with the same signing.
+- Ubuntu 24.04 GNOME, Wayland (and one X11 session): the normal deb was installed with `apt`,
+  started from the application menu and opened records, ran next to the acceptance deb, was
+  upgraded in place and removed, keeping its settings; the normal AppImage ran through FUSE and
+  was replaced by the newer file. The AppImage updated itself; the deb update went through GNOME
+  Shell's own authorization prompt, both dismissed (nothing installed) and authorized.
+- Ubuntu 26.04 in a container under a virtual X display (not a GNOME desktop): the debs of both
+  identities were installed side by side, the normal deb upgraded and removed with its settings
+  kept, the normal AppImage run; the deb update was checked with authorization, refusals,
+  package-manager failures and interruption.
+
+Not verified yet: Windows 10, macOS 15, Intel Macs, Ubuntu 26.04 GNOME, the Windows SmartScreen
+prompt, and full input-method coverage on Windows and macOS.
