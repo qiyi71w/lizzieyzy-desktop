@@ -1666,13 +1666,28 @@ fn rule_set_of(state: tauri::State<'_, State>, rules: String, komi: f64) -> Opti
     state.workbench.lock().unwrap().rule_set_of(&rules, komi).map(str::to_string)
 }
 
-/// 引擎列表: the weights and config a (possibly unsaved) entry names when it is a local KataGo
-/// engine (`command_line::local_katago_files`). Reads nothing else.
+/// 引擎列表: whether a (possibly unsaved) entry runs on another host, and the program, weights and
+/// config it names when it is a local KataGo engine (`command_line::read_command`). Reads nothing
+/// else.
 #[tauri::command]
-fn engine_command_files(
+fn read_engine_command(
     profile: lizzie_core::engine::profile::EngineProfile,
-) -> Option<lizzie_core::engine::command_line::KataGoFiles> {
-    lizzie_core::engine::command_line::local_katago_files(&profile)
+) -> lizzie_core::engine::command_line::CommandReading {
+    lizzie_core::engine::command_line::read_command(&profile)
+}
+
+/// 引擎列表's 程序 / 权重 / 配置 lists: `command` with only the value of `file` replaced by `path`
+/// (`command_line::replace_file`). An error is the product text key of why it stays as it was.
+#[tauri::command]
+fn replace_command_file(command: String, file: lizzie_core::engine::command_line::CommandFile, path: String) -> Result<String, String> {
+    use lizzie_core::engine::command_line::{replace_file, ReplaceError};
+    replace_file(&command, file, &path).map_err(|e| {
+        match e {
+            ReplaceError::NotFound => "commandFileMissing",
+            ReplaceError::Unrepresentable => "commandFileUnquotable",
+        }
+        .to_string()
+    })
 }
 
 /// The system engines start on, for the packaged engines' minimum macOS. Acceptance builds can
@@ -2732,7 +2747,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
-        engine_command_files,
+        read_engine_command,
+        replace_command_file,
+        resources::engine_from_resources,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,
@@ -2801,7 +2818,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         logs_directory,
         engine_console,
         rule_set_of,
-        engine_command_files,
+        read_engine_command,
+        replace_command_file,
+        resources::engine_from_resources,
         open_katago_releases,
         open_katago_parameter_help,
         open_analysis_engine_docs,

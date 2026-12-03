@@ -358,12 +358,13 @@ Games against engines, AI 陪练, 棋力评估, AI 解说 and life-and-death pro
   in Java a batch outlives the coach's new board. A move, an AI 陪练 answer or an AI 解说 reply that
   arrives after its mode or its record has ended is dropped and never reaches the record that
   follows. Back in review, analysis stays paused after a game and resumes after 实战后复盘.
-- HumanSL model (引擎一键设置 > 权重管理, or 下载并开始 in the AI 陪练 dialog): the official
+- HumanSL model (引擎设置 > 权重管理, or 下载并开始 in the AI 陪练 dialog): the official
   `b18c384nbt-humanv0.bin.gz` (99,066,230 bytes) is downloaded from katagotraining.org on demand
   and accepted only with the catalog's size and SHA-256; a file with the official name but another
   digest is reported as missing and never used. 导入 copies another `.bin.gz` / `.txt.gz` HumanSL
   model (larger than 1 MB) into `human-sl-models/` of the resource directory. The model is not an
-  analysis weight and is not offered as one.
+  analysis weight and is not offered as one. Its block on 权重管理 has no switch (a HumanSL feature
+  loads the model when it needs it): 未下载 with 按需下载 and 导入 HumanSL 模型, or 已下载 with 导入.
 
 ## Assessment and commentary
 

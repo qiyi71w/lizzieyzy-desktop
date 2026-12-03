@@ -20,10 +20,6 @@ pub enum TuningCommand {
     DismissStartupNotice { task_id: u64 },
     /// Select CFG or BENCHMARK (BENCHMARK requires a stored positive recommendation).
     SetThreadSource { engine_id: String, source: ThreadSource },
-    /// Choose a measured report when path is null; validate and return evidence for explicit review.
-    ImportMeasured { engine_id: String, path: Option<String> },
-    /// Apply exactly the reviewed report after a fresh fingerprint check; stale reviews are refused.
-    ConfirmMeasured { engine_id: String, review_id: u64 },
     /// Remove measured scene overlays without modifying the command or benchmark policy.
     RestoreMeasured { engine_id: String },
     /// Probe an isolated engine for the zengtp-config v1 schema.
@@ -89,13 +85,6 @@ pub enum TuningResult {
     },
     /// A command line to place in the uncommitted 引擎列表 form (Scan, ReplaceCommandFile).
     Scanned { command: String },
-    /// Verified report, not yet applied. Contains scene, alternating runs, baseline/candidate parameters and fingerprint.
-    MeasuredReview {
-        engine_id: String,
-        review_id: u64,
-        #[ts(type = "Record<string, unknown>")]
-        report: Value,
-    },
 }
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

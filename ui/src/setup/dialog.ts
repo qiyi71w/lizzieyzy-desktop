@@ -1,7 +1,7 @@
 // 引擎设置: one non-modal window whose pages are the engine's setup (KataGoAutoSetupDialog's cards and
 // what joins them); Rust owns acquisition and profiles.
 import { registerViewHandler, run, state } from "../app";
-import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, SetupScope, TuningView } from "../contract/generated";
+import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, ResourceTaskView, SetupScope, TuningView } from "../contract/generated";
 import { ask, closeBox, message } from "../dialogs";
 import { footer } from "../engine/controls";
 import { diagnosisText } from "../engine/diagnosis";
@@ -12,6 +12,7 @@ import type { SetupCard, SetupContext } from "./card";
 import { overviewCard } from "./overview";
 import { backendLabel, packagesCard, packageTitle } from "./packages";
 import { weightsCard } from "./weights";
+import { modelName } from "./weightText";
 import { accelerationCard } from "./acceleration";
 import { benchmarkOutput, onTuningChange, performanceCard } from "./performance";
 import { action, javaFormat, node, resourceText, row, size } from "./setupText";
@@ -26,31 +27,81 @@ let refreshWindow: (() => void) | null = null;
 let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): boolean } | null = null;
 let footerStatus = "";
 const seenOutcomes = new Set<string>();
+
+/** A task's 停止 names what it stops: 停止下载, 停止检查, 停止导入, 停止修复 or 停止清理. */
+type StopWord = "download" | "check" | "import" | "repair" | "clean";
+/** What started a task in this window: the control pressed, the page it is on, its stop's word,
+ *  for a check the package it checks, and where on that page its 停止 is (`spot`). A task started
+ *  elsewhere has none; the resource it works on places it instead. Kept until the task's outcome,
+ *  whether the window stays open or not. */
+interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord; resource?: string; spot?: TaskSpot }
+/** Where on its page a task's 停止 is beyond the page itself: 权重管理's tab and official row; an
+ *  engine package's row shown for the device it works on (`backend`), with 详情 held open when it
+ *  was started there. Given with the command, so it is known before the task's first view. The
+ *  page reads it as it is drawn or shown again. */
+export interface TaskSpot { tab?: "official" | "custom"; selected?: string; package?: { asset: string; backend: ResourceEngineChoice["backend"]; details: boolean } }
+const origins = new Map<number, TaskOrigin>();
+/** A command sent from a control, until its task is known: a task numbered after `after` that
+ *  shows up meanwhile is that command's. */
+let starting: (TaskOrigin & { after: number }) | null = null;
+let lastTask = 0;
+/** Where `task`'s 停止 is on its page, from the command that started it (also while its answer is
+ *  on the way); nothing once it ended. */
+export function taskSpot(task: number | undefined): TaskSpot | undefined {
+  return task === undefined ? undefined : (origins.get(task) ?? (starting && task > starting.after && task > lastEnded ? starting : undefined))?.spot;
+}
+/** The latest task whose outcome arrived. One resource task runs at a time and ids grow, so a
+ *  task numbered up to it is over, also when its outcome came before the answer that started it. */
+let lastEnded = 0;
+/** The resource a task works on where its view does not name it (a check's item is "engine"),
+ *  as its sender registered it; dropped with the task's outcome. */
+const taskResources = new Map<number, string>();
+/** Registers the resource `task` works on (an engine package's asset id for a check): that
+ *  resource's place in the window shows the task's 停止. Task ids are not reused, so an entry of
+ *  a task that ended first is never matched. */
+export function taskResource(task: number, item: string): void { if (task > lastEnded) taskResources.set(task, item); refreshWindow?.(); }
+/** The page the open window shows (null while it is closed). */
+let shownPage: EngineSettingsPage | null = null;
+/** The 停止 this window showed, latest last (the acceptance probe's witness of short tasks). */
+const placedStops: { task: number; key: string; label: string; page: EngineSettingsPage }[] = [];
+export function taskStopReport() { return placedStops.slice(); }
 export function resourceView(): ResourcesView | null { return resources ?? state.view?.resources ?? null; }
 /** 权重管理's official table; a view carries it only when it changed, so the last one stays. */
-export function officialWeightRows(): OfficialWeightView[] { return officialWeights ?? state.view?.official_weights ?? []; }
+const noRows: OfficialWeightView[] = [];
+export function officialWeightRows(): OfficialWeightView[] { return officialWeights ?? state.view?.official_weights ?? noRows; }
+/** The resources as a page draws them: a task's byte counts left out. A page redrawn on every
+ *  progress step would drop presses on it (its 停止 among them) while a download runs. */
+export function resourceShape(r: ResourcesView): string {
+  return JSON.stringify({ ...r, task: r.task && { ...r.task, bytes: 0, total: 0 } });
+}
 export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting; }
 export function setupStatus(text: string): void { footerStatus = text; refreshWindow?.(); }
 /** A page's own footer state changed (引擎列表's draft). */
 export function refreshEngineSettings(): void { refreshWindow?.(); }
 /** Rust task phases; the downloaded item is a catalog/asset identifier and stays as is. */
-function phaseText(phase: string): string {
-  switch (phase) {
+function phaseText(task: ResourceTaskView): string {
+  switch (task.phase) {
     case "detecting": return product("setupPhaseDetecting");
     case "downloading": return product("setupPhaseDownloading");
     case "verifying": return product("setupPhaseVerifying");
     case "installing": return product("setupPhaseInstalling");
-    case "cancelling": return t("AutoSetup.cancelling");
-    default: return phase;
+    case "cancelling": return stoppingText(task.kind);
+    default: return task.phase;
   }
+}
+/** A task being stopped: Java's words for a download, the general ones for the rest. */
+function stoppingText(kind: string): string {
+  return kind === "download" ? t("AutoSetup.cancelling") : product("setupStopping");
 }
 
 registerViewHandler((view) => {
   if (view.resources) resources = view.resources;
   if (view.official_weights) officialWeights = view.official_weights;
   if (view.tuning) tuning = view.tuning;
+  if (view.resources?.task) lastTask = Math.max(lastTask, view.resources.task.id);
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
+    origins.delete(outcome.task); taskResources.delete(outcome.task); lastEnded = Math.max(lastEnded, outcome.task);
     const id = `resource:${outcome.task}:${outcome.status}`;
     if (!seenOutcomes.has(id)) {
       seenOutcomes.add(id);
@@ -68,8 +119,61 @@ registerViewHandler((view) => {
   refreshWindow?.();
 });
 
-/** Also handles immediate refusals and profile previews; background completions arrive in the view. */
-export async function resourceCommand(op: ResourceCommand): Promise<ResourceResult | null> {
+function stopWord(op: ResourceCommand): StopWord {
+  switch (op.type) {
+    case "Verify": case "ChooseLocalEngine": case "Inspect": return "check";
+    case "ImportWeight": case "ImportHumanSlModel": case "ImportPackage": return "import";
+    case "RepairAnalysisConfig": return "repair";
+    case "CleanNvidiaCache": return "clean";
+    default: return "download";
+  }
+}
+/** The stop of a task started elsewhere, by the task's kind (an import stands for every task
+ *  the core files under it). */
+function kindWord(kind: string): StopWord {
+  return kind === "inspect" || kind === "verify" || kind === "choose" ? "check" : kind === "import" ? "import" : "download";
+}
+function stopLabel(word: StopWord): string {
+  return word === "download" ? t("AutoSetup.stopDownload") : product({ check: "setupStopCheck", import: "setupStopImport", repair: "setupStopRepair", clean: "setupStopClean" }[word]);
+}
+function taskOrigin(task: ResourceTaskView): TaskOrigin | undefined {
+  return origins.get(task.id) ?? (starting && task.id > starting.after ? starting : undefined);
+}
+/** The page that shows a task's place: its control's, else the page of the resource it works on. */
+function taskPage(task: ResourceTaskView): EngineSettingsPage {
+  const origin = taskOrigin(task); if (origin) return origin.page;
+  switch (task.kind) {
+    case "download": return resourceView()?.packages.some((a) => a.id === task.item) ? "packages" : task.item === "cuda" || task.item === "tensorrt" ? "acceleration" : "weights";
+    case "repair": return "acceleration";
+    case "inspect": case "choose": return "overview";
+    default: return "packages";
+  }
+}
+async function cancelTask(): Promise<void> {
+  const task = resourceView()?.task;
+  if (!task?.cancellable) return;
+  const result = await run({ type: "Resource", op: { type: "CancelTask", task: task.id } });
+  // 停止 pressed as the task ended: it is over either way, nothing to report.
+  const refusal = result?.type === "Refused" ? result.message_key : result?.type === "Resource" && result.result.type === "Refused" ? result.result.message_key : null;
+  if (!result) setupStatus(t("AutoSetup.failed"));
+  else if (refusal && refusal !== "AutoSetup.taskStale") { setupStatus(resourceText(refusal)); await message(t("AutoSetup.failed"), resourceText(refusal), "warning"); }
+}
+
+/** Also handles immediate refusals and profile previews; background completions arrive in the
+ *  view. `from` is the data-key of the window's control that sends it: the task it starts shows
+ *  its 停止 there, at `spot` on its page. */
+export async function resourceCommand(op: ResourceCommand, from?: string, spot?: TaskSpot): Promise<ResourceResult | null> {
+  if (!from || !shownPage) return send(op);
+  const origin: TaskOrigin = { key: from, page: shownPage, stop: stopWord(op), resource: op.type === "Verify" ? op.target.assetId : undefined, spot };
+  starting = { ...origin, after: lastTask };
+  try {
+    const result = await send(op);
+    // Not for a task already over (its outcome came first): nothing would remove it.
+    if (result?.type === "Started" && result.task > lastEnded) origins.set(result.task, origin);
+    return result;
+  } finally { starting = null; refreshWindow?.(); }
+}
+async function send(op: ResourceCommand): Promise<ResourceResult | null> {
   const result = await run({ type: "Resource", op });
   if (!result) { setupStatus(t("AutoSetup.failed")); return null; }
   if (result.type === "Refused") { setupStatus(resourceText(result.message_key)); return null; }
@@ -222,7 +326,7 @@ async function confirmSetup(plan: ResourcePlanView): Promise<void> {
     await resourceCommand({ type: "ApplySetup", plan: plan.id, make_default: makeDefault.checked, switch_now: switchNow.checked, name: plan.previousCommand == null ? name.value : null });
   }
 }
-export async function downloadPackage(asset: Asset, backend: ResourceEngineChoice["backend"] = null): Promise<void> {
+export async function downloadPackage(asset: Asset, backend: ResourceEngineChoice["backend"] = null, from?: string): Promise<void> {
   if (setupBusy()) return;
   const r = resourceView(), name = backend ? backendLabel(backend) : r ? packageTitle(asset, r.packages) : asset.id;
   const text = asset.releaseTier === "experimental"
@@ -230,17 +334,19 @@ export async function downloadPackage(asset: Asset, backend: ResourceEngineChoic
     : product("setupDownloadConfirm", name, size(asset.sizeBytes));
   const body = node("p", text);
   if (await ask(t("AutoSetup.title"), body, t("AutoSetup.downloadShort"), product("cancel"), true)) {
-    await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } });
+    await resourceCommand({ type: "Download", item: { type: "Package", asset: asset.id, confirmed: true, backend } }, from, { package: { asset: asset.id, backend, details: false } });
   }
 }
 
+// The window's title; a task's 停止 where it started (停止下载 is Java's), its state while it stops,
+// a weight row's download state, and the footer's way back to the task's page.
 registerProduct({
-  ZhCn: { engineSettingsTitle: "引擎设置" },
-  ZhTw: { engineSettingsTitle: "引擎設定" },
-  EnUs: { engineSettingsTitle: "Engine Settings" },
-  JaJp: { engineSettingsTitle: "エンジン設定" },
-  KoKr: { engineSettingsTitle: "엔진 설정" },
-  ThTh: { engineSettingsTitle: "การตั้งค่าเอนจิน" },
+  ZhCn: { engineSettingsTitle: "引擎设置", setupStopCheck: "停止检查", setupStopImport: "停止导入", setupStopRepair: "停止修复", setupStopClean: "停止清理", setupStopping: "正在停止…", setupRowDownloading: "下载中 {0}", setupTaskGoTo: "单击回到「{0}」" },
+  ZhTw: { engineSettingsTitle: "引擎設定", setupStopCheck: "停止檢查", setupStopImport: "停止匯入", setupStopRepair: "停止修復", setupStopClean: "停止清理", setupStopping: "正在停止…", setupRowDownloading: "下載中 {0}", setupTaskGoTo: "按一下回到「{0}」" },
+  EnUs: { engineSettingsTitle: "Engine Settings", setupStopCheck: "Stop check", setupStopImport: "Stop import", setupStopRepair: "Stop repair", setupStopClean: "Stop cleanup", setupStopping: "Stopping…", setupRowDownloading: "Downloading {0}", setupTaskGoTo: "Click to go back to {0}" },
+  JaJp: { engineSettingsTitle: "エンジン設定", setupStopCheck: "確認を停止", setupStopImport: "インポートを停止", setupStopRepair: "修復を停止", setupStopClean: "クリーンアップを停止", setupStopping: "停止しています…", setupRowDownloading: "ダウンロード中 {0}", setupTaskGoTo: "クリックで「{0}」に戻る" },
+  KoKr: { engineSettingsTitle: "엔진 설정", setupStopCheck: "확인 중지", setupStopImport: "가져오기 중지", setupStopRepair: "복구 중지", setupStopClean: "정리 중지", setupStopping: "중지하는 중…", setupRowDownloading: "다운로드 중 {0}", setupTaskGoTo: "클릭하면 「{0}」 페이지로 돌아갑니다" },
+  ThTh: { engineSettingsTitle: "การตั้งค่าเอนจิน", setupStopCheck: "หยุดตรวจสอบ", setupStopImport: "หยุดนำเข้า", setupStopRepair: "หยุดซ่อม", setupStopClean: "หยุดทำความสะอาด", setupStopping: "กำลังหยุด…", setupRowDownloading: "กำลังดาวน์โหลด {0}", setupTaskGoTo: "คลิกเพื่อกลับไปที่หน้า “{0}”" },
 });
 
 // 确认引擎配置: the choice of profile, the before / after commands and why a plan was refused.
@@ -327,6 +433,51 @@ export type EngineSettingsPage = (typeof NAV)[number]["page"];
  *  usable meanwhile; the navigation stays held. */
 const FREE_PAGES: Partial<Record<EngineSettingsPage, true>> = { engines: true, remote: true };
 
+/** The footer's line for the task running: its bold name (the phase, as the progress titles
+ *  read), what it works on in short, how much is done, the share, the whole of it for the
+ *  tooltip, and the page that shows its 停止. A benchmark's line is its latest output, as before. */
+interface TaskLine { name: string; object: string; amount: string; fraction: number | null; full: string; page: EngineSettingsPage }
+function taskLine(): TaskLine | null {
+  const r = resourceView(), task = r?.task, benchmark = tuning?.task;
+  if (task) {
+    const name = phaseText(task);
+    // A package by the hardware it is for, as its row names it; a weight by its model.
+    const asset = r.packages.find((a) => a.id === task.item), model = r.models.find((m) => m.id === task.item);
+    const nvidia: Record<string, string> = { cuda: "CUDA／cuDNN", tensorrt: "TensorRT" };
+    const object = task.kind === "download" ? asset ? packageTitle(asset, r.packages) : model ? modelName(product, model) : nvidia[task.item] ?? weightShort(task.item)
+      : task.kind === "repair" ? "TensorRT" : "";
+    const counting = task.phase === "downloading";
+    const fraction = counting && task.total ? Math.min(1, Number(task.bytes) / Number(task.total)) : null;
+    const amount = [counting && task.bytes ? size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "") : "", fraction == null ? "" : `${Math.floor(fraction * 100)}%`].filter(Boolean).join(" · ");
+    const full = [name, task.kind === "download" && object !== task.item ? `${object} (${task.item})` : object, amount].filter(Boolean).join(" · ");
+    return { name, object, amount, fraction, full, page: taskPage(task) };
+  }
+  if (benchmark) {
+    const name = benchmark.cancelling ? product("setupStopping") : t("AutoSetup.benchmarking"), output = benchmarkOutput();
+    const object = output.taskId === benchmark.id ? output.lines.at(-1) ?? "" : "", fraction = Math.min(1, benchmark.permille / 1000);
+    const amount = `${Math.floor(fraction * 100)}%`;
+    return { name, object, amount, fraction, full: [name, object, amount].filter(Boolean).join(" · "), page: "performance" };
+  }
+  return null;
+}
+/** An official network's short name: its size and training step (b18c384 s9996M). */
+function weightShort(name: string): string {
+  const m = /(b\d+c\d+)\w*-(s\d+M?)/.exec(name);
+  return m ? `${m[1]} ${m[2]}` : name.replace(/\.(bin|txt)\.gz$/, "");
+}
+
+/** Marks a control that starts a task or changes the engine resources: it is not usable while a
+ *  task runs (the window says why), except as that task's 停止. */
+export function starts<T extends HTMLElement>(el: T): T { el.dataset.starts = ""; return el; }
+/** Marks `el` as the place of a task this window did not start, working on `kind`:`item` (the
+ *  task view's kind and item, or the resource registered for it): a button becomes its 停止,
+ *  another element takes one at its end. A control can be the place of several. */
+export function taskPlace<T extends HTMLElement>(el: T, kind: string, item: string): T {
+  el.dataset.taskPlace = el.dataset.taskPlace ? `${el.dataset.taskPlace}\n${kind}:${item}` : `${kind}:${item}`; return el;
+}
+/** Marks a resource row's state that reads 下载中 N% while `item` downloads. */
+export function taskProgress<T extends HTMLElement>(el: T, item: string): T { el.dataset.taskProgress = item; return el; }
+
 /** Opens the 引擎设置 window at `page`, or brings the open one forward and shows `page` there (not
  *  while a task runs, which holds the navigation, except for FREE_PAGES); `ctx.packageId` brings
  *  that package's row into view on the packages page, `ctx.engineId` selects that entry on the
@@ -346,7 +497,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   const cardContexts = new Map<EngineSettingsPage, SetupContext>();
   const show = (key: EngineSettingsPage, nextContext = context) => {
     if (cards.has(key) && (key === "performance" || key === "acceleration") && nextContext.engineId !== cardContexts.get(key)?.engineId) { cards.get(key)?.dispose?.(); cards.delete(key); }
-    context = nextContext; active = key;
+    context = nextContext; active = key; shownPage = key;
     let item = cards.get(key);
     if (!item) { item = NAV.find((entry) => entry.page === key)!.card(context); cards.set(key, item); cardContexts.set(key, { ...context }); }
     content.replaceChildren(item.element);
@@ -361,21 +512,21 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     navButtons.set(entry.page, button); nav.append(button);
   });
   layout.append(nav, content);
-  // The window's foot: the task in progress over the status line and the buttons. The pages'
-  // actions take effect at once, so 关闭 (and the close box, and Escape) ends the window; a page
-  // with a draft (引擎列表) adds its status and the buttons that save or drop it while it shows.
-  // 停止 ends a task, not the window.
-  const foot = node("div", "", "setup-footer");
-  const progressTitle = node("strong", t("AutoSetup.progressTitle")), progress = node("progress"), progressStatus = node("span", "", "setup-progress-status"), status = node("span", "", "setup-footer-status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.dataset.key = "setup.status";
-  const progressBox = node("div", "", "setup-progress"); progressBox.append(progressTitle, progressStatus, progress);
-  const stop = action("setup.stop", t("AutoSetup.stopDownload"), async () => {
-    const task = resourceView()?.task;
-    if (task?.cancellable) await resourceCommand({ type: "CancelTask", task: task.id });
-    else if (tuning?.task) await run({ type: "Tuning", op: { type: "StopBenchmark" } });
-  });
-  // The footer's benchmark line comes from the output 性能优化 gathers, whichever view handler
-  // runs first: it is set again once that output has taken the view in.
-  const unsubscribeOutput = onTuningChange(() => { if (!resourceView()?.task) showLatestLine(); });
+  // The window's foot: the task in progress (one line over a 4px bar, the footer's height kept)
+  // and the status line at the start, the buttons at the end. A task is stopped where it started,
+  // not here; on another page its line leads back there, the one way past the held navigation.
+  // The pages' actions take effect at once, so 关闭 (and the close box, and Escape) ends the
+  // window; a page with a draft (引擎列表) adds its status and the buttons that save or drop it.
+  const foot = node("div", "", "setup-footer"); foot.dataset.key = "setup.footer";
+  const status = node("span", "", "setup-footer-status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.dataset.key = "setup.status";
+  const progress = node("button", "", "setup-progress"); progress.type = "button"; progress.dataset.key = "setup.progress"; progress.hidden = true;
+  const progressName = node("strong"), progressStatus = node("span", "", "setup-progress-status"), progressAmount = node("span", "", "setup-progress-amount");
+  const progressText = node("span", "", "setup-progress-text"), bar = node("span", "", "setup-progress-bar"), fill = node("span");
+  progressText.append(progressName, progressStatus, progressAmount); bar.append(fill); progress.append(progressText, bar);
+  progress.onclick = () => { const line = taskLine(); if (line && line.page !== active) show(line.page); };
+  // The benchmark's line comes from the output 性能优化 gathers, whichever view handler runs
+  // first: it is drawn again once that output has taken the view in.
+  const unsubscribeOutput = onTuningChange(() => paintProgress());
   // A page's unsaved changes are shown and asked about first; keeping them keeps the window.
   let closing = false;
   const close = async () => {
@@ -388,16 +539,15 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
         if (!(await card.settle!())) return;
       }
       for (const c of cards.values()) c.dispose?.();
-      unsubscribeOutput();
-      frame.remove(); refreshWindow = null; windowInstance = null; previous?.focus();
+      unsubscribeOutput(); observer.disconnect();
+      frame.remove(); refreshWindow = null; windowInstance = null; shownPage = null; previous?.focus();
     } finally { closing = false; }
   };
   const closeButton = action("setup.close", t("AutoSetup.close"), close);
-  foot.append(progressBox);
   let footRow: HTMLElement | null = null;
   function placeFooter(item: SetupCard) {
     footRow?.remove();
-    footRow = footer(foot, { start: [stop, status], primary: item.footer?.primary, others: item.footer?.others, cancel: closeButton });
+    footRow = footer(foot, { start: [progress, status], primary: item.footer?.primary, others: item.footer?.others, cancel: closeButton });
   }
   frame.append(heading, layout, foot);
   function update() {
@@ -407,29 +557,102 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     // the engine menu, the bottom toolbar, function search) still show them and they stay usable.
     const busy = setupBusy(), reason = busy ? t("AutoSetup.taskAlreadyRunning") : "";
     navButtons.forEach((b) => { b.disabled = busy; b.title = reason; });
-    // A disabled fieldset preserves each card's own prerequisite/future-ticket disabled states.
-    content.disabled = busy && !FREE_PAGES[active];
-    const task = resourceView()?.task, benchmark = tuning?.task;
-    stop.textContent = benchmark ? t("AutoSetup.stopBenchmark") : t("AutoSetup.stopDownload");
-    stop.disabled = task ? !task.cancellable : !benchmark || benchmark.cancelling;
-    progressBox.hidden = !task && !benchmark;
-    // A package download names the hardware the package is for, as its row does.
-    const downloaded = task?.kind === "download" ? resourceView()?.packages.find((a) => a.id === task.item) : undefined;
-    const item = downloaded ? packageTitle(downloaded, resourceView()?.packages ?? []) : task?.kind === "download" ? task.item : "";
-    if (task) progressStatus.textContent = [item, phaseText(task.phase), size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "")].filter(Boolean).join(" · ");
-    else showLatestLine();
-    progressStatus.title = progressStatus.textContent;
-    if (task?.total) { progress.max = Number(task.total); progress.value = Number(task.bytes); }
-    else if (benchmark) { progress.max = 1000; progress.value = benchmark.permille; }
-    else progress.removeAttribute("value");
-    status.textContent = cards.get(active)?.footer?.status() || footerStatus;
+    paintProgress();
+    // The window's last outcome gives way to the task running; a page's own status (引擎列表's
+    // unsaved changes) stays beside it.
+    status.textContent = cards.get(active)?.footer?.status() || (progress.hidden ? footerStatus : "");
+    placeTask();
   }
-  /** A benchmark shows its latest output line in the footer; the whole output is on 性能优化. */
-  function showLatestLine() {
-    const output = benchmarkOutput(), benchmark = tuning?.task;
-    progressStatus.textContent = benchmark && output.taskId === benchmark.id ? output.lines.at(-1) ?? "" : "";
-    progressStatus.title = progressStatus.textContent;
+  function paintProgress() {
+    const line = taskLine();
+    progress.hidden = !line; if (!line) return;
+    progressName.textContent = line.name; progressStatus.textContent = line.object;
+    progressAmount.textContent = line.amount && line.object ? ` · ${line.amount}` : line.amount;
+    progress.classList.toggle("indeterminate", line.fraction == null);
+    fill.style.width = line.fraction == null ? "" : `${line.fraction * 100}%`;
+    const away = line.page !== active, back = NAV.find((entry) => entry.page === line.page)!.title();
+    progress.setAttribute("aria-disabled", String(!away)); progress.tabIndex = away ? 0 : -1;
+    progress.title = away ? `${line.full}\n${product("setupTaskGoTo", back)}` : line.full;
+    progress.setAttribute("aria-label", progress.title);
   }
+  // The running task's place on the page shown: the control that started it (or, for a task
+  // started elsewhere, its resource's place) is its 停止; the other controls that start tasks wait.
+  // Pages draw themselves again at any time, so this follows each change of the page.
+  /** The controls turned into 停止 and what they showed (their accessible name and description
+   *  among it), null for a 停止 added to a place. */
+  const stops = new Map<HTMLButtonElement, { nodes: Node[]; title: string; name: string | null; description: string | null; disabled: boolean; onclick: HTMLButtonElement["onclick"]; primary: boolean } | null>();
+  /** The controls held while a task runs, with their own tooltips; row states and their text. */
+  const held = new Map<HTMLButtonElement | HTMLInputElement, string>(), rows = new Map<HTMLElement, string>();
+  /** Sets an attribute, or removes it for null. */
+  const attribute = (el: HTMLElement, name: string, value: string | null) => { if (value === null) el.removeAttribute(name); else el.setAttribute(name, value); };
+  function placeTask() {
+    const task = resourceView()?.task ?? null, origin = task ? taskOrigin(task) : undefined;
+    const place = task ? `${task.kind}:${taskResources.get(task.id) ?? origin?.resource ?? task.item}` : "";
+    // The control that started it: one that starts tasks (a control of the same key that does
+    // not, such as the official tab's 刷新, never stands for it), unless it now stands for another
+    // resource of the same kind (the weight details follow the selected row); else the resource's
+    // own place.
+    let at = origin ? content.querySelector<HTMLElement>(`[data-key="${CSS.escape(origin.key)}"]`) : null;
+    if (at && !("starts" in at.dataset)) at = null;
+    const places = at?.dataset.taskPlace?.split("\n") ?? [];
+    if (task && places.some((p) => p.startsWith(`${task.kind}:`)) && !places.includes(place)) at = null;
+    if (task && !at) at = [...content.querySelectorAll<HTMLElement>("[data-task-place]")].find((el) => el.dataset.taskPlace!.split("\n").includes(place)) ?? null;
+    let stop: HTMLButtonElement | null = null;
+    if (at instanceof HTMLButtonElement) stop = at;
+    else if (at) {
+      stop = at.querySelector<HTMLButtonElement>(":scope > [data-key='setup.taskStop']");
+      if (!stop) { stop = node("button"); stop.type = "button"; stop.dataset.key = "setup.taskStop"; stops.set(stop, null); at.append(stop); }
+    }
+    for (const [el, own] of stops) {
+      if (el === stop && el.isConnected) continue;
+      stops.delete(el);
+      if (!own) el.remove();
+      else if (el.isConnected) {
+        el.replaceChildren(...own.nodes); el.title = own.title; el.disabled = own.disabled; el.onclick = own.onclick; el.classList.toggle("primary", own.primary);
+        attribute(el, "aria-label", own.name); attribute(el, "aria-description", own.description); delete el.dataset.taskStop;
+      }
+    }
+    if (stop && task) {
+      const heldTitle = held.get(stop);
+      if (heldTitle !== undefined) { held.delete(stop); stop.disabled = false; stop.title = heldTitle; }
+      if (!stops.has(stop)) stops.set(stop, { nodes: [...stop.childNodes], title: stop.title, name: stop.getAttribute("aria-label"), description: stop.getAttribute("aria-description"), disabled: stop.disabled, onclick: stop.onclick, primary: stop.classList.contains("primary") });
+      const label = stopLabel(origin?.stop ?? kindWord(task.kind));
+      if (stop.textContent !== label) {
+        stop.replaceChildren(label);
+        placedStops.push({ task: task.id, key: stop.dataset.key ?? "", label, page: active }); placedStops.splice(0, placedStops.length - 50);
+      }
+      // Marked as a 停止 (an icon button takes its label's width, setup.css).
+      stop.classList.remove("primary"); stop.onclick = () => { void cancelTask(); }; stop.dataset.taskStop = "";
+      // Not stoppable while it stops already; the tooltip says so. A reader hears the 停止 shown
+      // and, while it is not available, why.
+      stop.disabled = !task.cancellable; stop.title = task.cancellable ? "" : stoppingText(task.kind);
+      attribute(stop, "aria-label", label); attribute(stop, "aria-description", stop.title || null);
+    }
+    // A download's row reads 下载中 N% while the share is known.
+    const downloading = task?.kind === "download" ? task : null;
+    const share = downloading?.phase === "downloading" && downloading.total ? `${Math.floor(Math.min(1, Number(downloading.bytes) / Number(downloading.total)) * 100)}%` : "";
+    for (const el of downloading ? content.querySelectorAll<HTMLElement>("[data-task-progress]") : []) {
+      if (el.dataset.taskProgress !== downloading?.item) continue;
+      if (!rows.has(el)) rows.set(el, el.textContent ?? "");
+      const text = product("setupRowDownloading", share).trim();
+      if (el.textContent !== text) el.textContent = text;
+    }
+    for (const [el, text] of rows) if (!el.isConnected || el.dataset.taskProgress !== downloading?.item) { rows.delete(el); if (el.isConnected) el.textContent = text; }
+    const busy = setupBusy();
+    if (busy) {
+      for (const el of content.querySelectorAll<HTMLButtonElement | HTMLInputElement>("[data-starts]")) {
+        if (el === stop || el.disabled || held.has(el)) continue;
+        held.set(el, el.title); el.disabled = true; el.title = t("AutoSetup.taskAlreadyRunning");
+      }
+    }
+    for (const [el, title] of held) if (!busy || !el.isConnected) { held.delete(el); if (el.isConnected) { el.disabled = false; el.title = title; } }
+  }
+  let placing = false;
+  const observer = new MutationObserver(() => {
+    if (placing) return;
+    placing = true; queueMicrotask(() => { placing = false; if (refreshWindow) placeTask(); });
+  });
+  observer.observe(content, { childList: true, subtree: true });
   // The window keeps its keys from the workbench; Alt+X, the engine list's own key, shows it here.
   frame.addEventListener("keydown", (event) => {
     event.stopPropagation();

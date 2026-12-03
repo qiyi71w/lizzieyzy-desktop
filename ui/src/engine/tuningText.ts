@@ -15,8 +15,6 @@ export function tuningText(key: string): string {
     "EngineThreadPolicy.benchmarkInputUnavailable": t("EngineThreadPolicy.benchmarkInputUnavailable"),
     "EngineThreadPolicy.selectTarget": t("EngineThreadPolicy.selectTarget"),
     "EngineThreadPolicy.unknownBenchmarkTarget": t("EngineThreadPolicy.unknownBenchmarkTarget"),
-    "MeasuredTuning.saved": t("MeasuredTuning.saved"),
-    "MeasuredTuning.rejected": t("MeasuredTuning.rejected"),
     "AutoSetup.experimentalBenchmarkUnavailable": t("AutoSetup.experimentalBenchmarkUnavailable"),
     // 引擎列表 更换… (catalog.ts registers the text).
     "product.commandFileMissing": product("commandFileMissing"),

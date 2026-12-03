@@ -359,9 +359,6 @@ export function section(title: string, subtitle = "", aside?: HTMLElement): HTML
   if (subtitle) el.append(node("p", subtitle, "setup-hint"));
   return el;
 }
-export function notice(): HTMLElement {
-  const el = node("section", "", "setup-b11"); el.append(node("strong", t("AutoSetup.b11DefaultNoticeTitle")), node("p", t("AutoSetup.b11DefaultNoticeBody"))); return el;
-}
 export function row(host: HTMLElement, label: string, value: string, chip = false): HTMLElement {
   const el = node("div", "", "setup-info-row"); const content = node("span", value || product("setupUnknown"), chip ? "setup-chip" : "setup-info-value"); content.title = value; el.append(node("span", label), content); host.append(el); return content;
 }
@@ -387,11 +384,11 @@ export function resourceText(key: string): string {
     "AutoSetup.importHumanSlModelDoneMessage": t("AutoSetup.importHumanSlModelDoneMessage"), "AutoSetup.importHumanSlModelInvalid": t("AutoSetup.importHumanSlModelInvalid"), "AutoSetup.humanSlModelDownloadDoneMessage": t("AutoSetup.humanSlModelDownloadDoneMessage"),
     "AutoSetup.humanSlModelChecksumFailed": t("AutoSetup.humanSlModelChecksumFailed"), "AutoSetup.humanSlModelIncomplete": t("AutoSetup.humanSlModelIncomplete"),
     "AutoSetup.setupDone": t("AutoSetup.setupDone"), "AutoSetup.taskAlreadyRunning": t("AutoSetup.taskAlreadyRunning"), "AutoSetup.tensorRtRepairDone": t("AutoSetup.tensorRtRepairDone"),
-    "AutoSetup.tensorRtNotApplicable": t("AutoSetup.tensorRtNotApplicable"), "AutoSetup.transformerRequires117": t("AutoSetup.transformerRequires117"),
+    // The core's refusal of a Transformer weight for an older KataGo: the page's one sentence.
+    "AutoSetup.tensorRtNotApplicable": t("AutoSetup.tensorRtNotApplicable"), "AutoSetup.transformerRequires117": product("wtTransformer117"),
     "AutoSetup.validationNotAvailable": t("AutoSetup.validationNotAvailable"), "AutoSetup.validationChecking": t("AutoSetup.validationChecking"), "AutoSetup.validationPassed": product("setupVersionChecked"), "AutoSetup.validationRunning": t("AutoSetup.validationRunning"),
     "AutoSetup.validationMissingDependency": t("AutoSetup.validationMissingDependency"), "AutoSetup.validationWrongArchitecture": t("AutoSetup.validationWrongArchitecture"), "AutoSetup.validationTimedOut": t("AutoSetup.validationTimedOut"), "AutoSetup.validationStartFailed": t("AutoSetup.validationStartFailed"),
     "AutoSetup.cleanTensorRtCacheDone": t("AutoSetup.cleanTensorRtCacheDone"), "AutoSetup.cleanTensorRtCacheEmpty": t("AutoSetup.cleanTensorRtCacheEmpty"),
-    "AutoSetup.recommendationBalancedHint": t("AutoSetup.recommendationBalancedHint"), "AutoSetup.recommendationStrongestHint": t("AutoSetup.recommendationStrongestHint"), "AutoSetup.recommendationLightweightHint": t("AutoSetup.recommendationLightweightHint"),
   };
   return strings[key] ?? t(key);
 }

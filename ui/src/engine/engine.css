@@ -189,83 +189,292 @@
   width: calc(var(--ds-size) * 5.5);
 }
 
-/* ---- 引擎设置 › 引擎列表 (MoreEngines): the catalog operations, the catalog table, then the
-   selected entry's groups (所选引擎, 棋盘, 远程) and 程序启动时, one column the page scrolls. A
-   row's controls that do not fit beside its name go under it, at the end. */
+/* ---- 引擎设置 › 引擎列表 (MoreEngines): the page's title and 程序启动时自动加载, then the catalog
+   (新增 复制 删除 over its entries) on the left and the selected entry's groups on the right, each
+   side scrolling on its own under a hairline. A row's controls that do not fit beside its name go
+   under it, at the end. */
+.setup-content:has(> .engine-list) {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.engine-list {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
 .setup-content > .engine-list > h2 {
+  flex: none;
   margin-bottom: 10px;
 }
-/* 新增 复制 删除 at the start; the moves at the end, two joined groups (up, down). */
-.engine-list-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+.engine-list-startup {
+  flex: none;
 }
-.engine-list-edits,
-.engine-list-order {
+.engine-list-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(calc(var(--ds-size) * 14), 38%) minmax(0, 1fr);
+  margin-top: 12px;
+  border-top: 1px solid var(--ds-line);
+}
+.engine-list-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 16px 0;
+  border-right: 1px solid var(--ds-line);
+}
+.engine-list-toolbar {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  /* 新增's menu is no wider than the column (100cqi): the column would scroll sideways. */
+  container-type: inline-size;
 }
-.engine-list-joined {
+/* 新增 ▾: the button with its chevron; its menu opens under it (DESIGN.md Menus). */
+.engine-add {
+  position: relative;
   display: inline-flex;
 }
-.engine-list-joined > button {
-  border-radius: 0;
+.engine-add > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
 }
-.engine-list-joined > button + button {
-  margin-left: -1px;
+.engine-add > button > .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--ds-text-2);
 }
-.engine-list-joined > button:first-child {
-  border-radius: var(--ds-radius) 0 0 var(--ds-radius);
+/* 新增 is the toolbar's first button, so its menu starts at the column's edge; a label longer than
+   the column wraps. */
+.engine-add-menu {
+  top: calc(100% + 4px);
+  min-width: min(168px, 100cqi);
+  max-width: 100cqi;
+  white-space: normal;
 }
-.engine-list-joined > button:last-child {
-  border-radius: 0 var(--ds-radius) var(--ds-radius) 0;
-}
-.engine-list-joined > button:is(:hover, :focus-visible) {
-  position: relative;
-  z-index: 1;
-}
-/* The table shows the catalog whole up to its cap, then scrolls inside. */
-.engine-list > .engine-table-wrap {
+.engine-add-menu .mi {
   height: auto;
+  min-height: 25px;
+  padding-block: 4px;
+}
+.engine-add-menu[hidden] {
+  display: none;
+}
+/* The entries: one group surface; the selected one in accent (DESIGN.md Tables). */
+.engine-list-items {
+  position: relative;
+  flex: 0 1 auto;
   min-height: 0;
-  max-height: min(300px, 36vh);
-  margin-top: 10px;
+  overflow: auto;
+  border: 1px solid var(--ds-line);
   border-radius: var(--ds-radius-menu);
   background: var(--ds-raised);
 }
-/* The short columns as wide as their content; 名称 and 命令行 share the rest, cut with … (the
-   whole text is the cell's tooltip). Each keeps at least four characters: a narrower window
-   scrolls the table sideways inside its frame rather than squeezing them further. */
-.engine-list .engine-table {
-  table-layout: auto;
+.engine-list-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 4px;
+  padding: 6px 10px 6px 4px;
+  border-bottom: 1px solid var(--ds-line);
+  outline-offset: -2px;
 }
-.engine-list .engine-table th:nth-child(n) {
-  width: auto;
+.engine-list-item:has(+ .engine-list-drop) {
+  border-bottom: 0;
 }
-.engine-list .engine-table th:nth-child(2) {
-  width: 30%;
+.engine-list-item:hover {
+  background: var(--ds-hover);
 }
-.engine-list .engine-table th:nth-child(3) {
-  width: 70%;
+.engine-list-item.selected {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
 }
-.engine-list .engine-table td:is(:nth-child(2), :nth-child(3)) {
-  max-width: 0;
+.engine-list-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.engine-list-item-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.engine-list-item-name {
+  min-width: 0;
   overflow: hidden;
+  line-height: 22px;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
-.engine-list .engine-table th:is(:nth-child(2), :nth-child(3))::before {
-  content: "";
-  display: block;
-  width: calc(var(--ds-size) * 4);
+.engine-list-item.selected .engine-list-item-name {
+  font-weight: 600;
 }
-.engine-table td.engine-list-empty {
-  height: 40px;
+.engine-list-tags {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}
+.engine-list-item .engine-list-tags {
+  margin-left: auto;
+}
+.engine-list-tags > .setup-tag {
+  white-space: nowrap;
+}
+.engine-list-tags > .setup-tag.default {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+}
+.engine-list-item-sum {
+  overflow: hidden;
   color: var(--ds-text-3);
-  white-space: normal;
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.engine-list-item.selected .engine-list-item-sum {
+  color: inherit;
+}
+/* Another engine's command line, as the program receives it. */
+.engine-list-item-sum.engine-list-command {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+.engine-list-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--ds-text-3);
+}
+/* The grip: pressed and dragged at once. While an entry is dragged it fades and a 2px line with a
+   dot at each end marks where it lands (DESIGN.md: the layout editor's insertion line). */
+.engine-list-grip {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  border-radius: var(--ds-radius-s);
+  color: var(--ds-text-3);
+  cursor: grab;
+  touch-action: none;
+}
+.engine-list-grip:hover {
+  background: var(--ds-hover);
+  color: var(--ds-text);
+}
+.engine-list-grip > .icon {
+  width: 14px;
+  height: 14px;
+}
+.engine-list-item.dragging {
+  opacity: 0.55;
+}
+.engine-list-dragging,
+.engine-list-dragging * {
+  cursor: grabbing;
+}
+.engine-list-drop {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--ds-accent-text);
+  pointer-events: none;
+  z-index: 1;
+}
+.engine-list-drop::before,
+.engine-list-drop::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ds-accent-text);
+}
+.engine-list-drop::before {
+  left: -3px;
+}
+.engine-list-drop::after {
+  right: -3px;
+}
+.engine-list-drop[hidden] {
+  display: none;
+}
+/* The selected entry: its name and tags at the top, then its groups. */
+.engine-list-detail {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px 0 16px 16px;
+}
+.engine-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 4px;
+}
+.setup-content .engine-list-head > h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.engine-list-detail > .engine-list-head + .ds-group-title {
+  margin-top: 12px;
+}
+/* 棋盘大小: its name and both fields stay on one line; the fields keep their width and the name
+   wraps beside them. */
+.engine-list .ds-row.engine-list-board,
+.engine-list .engine-list-board > .ds-row-control {
+  flex-wrap: nowrap;
+}
+.engine-list .engine-list-board > .ds-row-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.engine-list .engine-list-board > .ds-row-control {
+  flex: none;
+}
+.engine-list-board .engine-pair {
+  gap: 4px;
+}
+/* The board size fields as wide as their two digits need, so the row fits a narrow detail at any
+   font size. */
+.engine-list-board .engine-pair > .ds-stepper {
+  width: calc(var(--ds-size) * 2 + 22px);
+}
+/* A window 600px or narrower: the entries (about four, then they scroll) over the selected
+   entry's groups, and the page scrolls as one, 程序启动时自动加载 with it, so a short window (a
+   small main window, a large 界面字体大小) still reaches every part. */
+@container setup-window (max-width: 600px) {
+  .setup-content:has(> .engine-list) {
+    overflow: auto;
+  }
+  .engine-list {
+    height: auto;
+  }
+  .engine-list-split {
+    display: block;
+  }
+  .engine-list-side {
+    padding-right: 0;
+    border-right: 0;
+  }
+  .engine-list-items {
+    max-height: calc((22px + var(--ds-size-s) * 1.45 + 14px) * 4);
+  }
+  .engine-list-detail {
+    overflow: visible;
+    padding: 12px 0 16px;
+    border-top: 1px solid var(--ds-line);
+  }
 }
 /* The groups' titles as in every grouped dialog, not the page's section titles. */
 .engine-list .ds-group-title {
@@ -276,6 +485,18 @@
 .engine-list .ds-row {
   flex-wrap: wrap;
   row-gap: 8px;
+}
+/* 程序 / 权重 / 配置 hidden between 名称 and 命令行 still leave the rows around them one group. */
+.engine-list .ds-row:not([hidden]) + .ds-row[hidden] + .ds-row,
+.engine-list .ds-row:not([hidden]) + .ds-row[hidden] + .ds-row[hidden] + .ds-row,
+.engine-list .ds-row:not([hidden]) + .ds-row[hidden] + .ds-row[hidden] + .ds-row[hidden] + .ds-row {
+  border-top-width: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.engine-list .ds-row:is(:has(+ .ds-row[hidden] + .ds-row:not([hidden])), :has(+ .ds-row[hidden] + .ds-row[hidden] + .ds-row:not([hidden])), :has(+ .ds-row[hidden] + .ds-row[hidden] + .ds-row[hidden] + .ds-row:not([hidden]))) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 /* A control never reaches past its row: in a narrow window the fields shrink to the row's width
    (DESIGN.md 框不越过行). */
@@ -309,23 +530,19 @@
   justify-content: flex-end;
   gap: 8px;
 }
-/* 权重 / 配置: the path, then 更换… at the row's end, as the row's other values. A path too long
-   for the row's end takes the line under the name (DESIGN.md: long content takes the whole line)
-   and wraps there, whole; where even that leaves it under 14 characters (a small window), 更换…
-   goes under it, at the end. */
-.engine-list .ds-row-control:has(> .engine-list-file) {
-  flex: 1 1 calc(var(--ds-size) * 20);
-}
-.engine-list-file {
+/* 程序 / 权重 / 配置: the list at the row's end, as wide as the row lets it be; in a narrow detail
+   it goes under the name and takes the line (DESIGN.md 框不越过行). */
+.engine-list .ds-row-control:has(> .engine-list-choice) {
   flex: 1 1 calc(var(--ds-size) * 14);
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: end;
-  user-select: text;
+  justify-content: flex-end;
 }
-.engine-list-file + button {
-  flex: none;
+/* A file name longer than the list ends in an ellipsis inside it; unclipped, WebKit's menu-list text
+   runs on past the box and the detail scrolls sideways. */
+.engine-list-choice {
+  width: min(calc(var(--ds-size) * 24), 100%);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* 已在别处修改: a warning status label under the row's name (DESIGN.md 状态标签). */
 .engine-list-elsewhere {

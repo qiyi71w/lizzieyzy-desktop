@@ -183,6 +183,7 @@ fn download_url(url: &str) -> String {
         // Preserve filenames for local fault/slow-download fixtures; never changes pinned digests.
         if (url.starts_with("https://github.com/") && url.contains("/releases/download/"))
             || url.starts_with(r::OFFICIAL_MODEL_PREFIX)
+            || url.starts_with("https://media.katagotraining.org/uploaded/networks/models_extra/")
         {
             if let Some(name) = url.rsplit('/').next() {
                 return format!("{}/{name}", base.trim_end_matches('/'));
@@ -431,6 +432,26 @@ pub fn startup(app: AppHandle, shared: State) {
     }
 }
 
+/// 引擎列表 › 从已下载资源新建: the profile 确认引擎配置 would add for an installed package, a
+/// downloaded weight and the shared GTP config (`resources::new_profile`), for the list to hold as an
+/// unsaved entry. Nothing is saved and the engine is not checked; an error is the message key of
+/// why the files cannot make one.
+#[tauri::command]
+pub async fn engine_from_resources(
+    state: tauri::State<'_, State>,
+    engine: ResourceEngineChoice,
+    weight: String,
+) -> Result<lizzie_core::engine::profile::EngineProfile, String> {
+    let store = state.workbench.lock().unwrap().resource_store();
+    let invalid = || r::SetupRefusal::Invalid.message_key().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let choice = prepare_resource_setup(engine, weight, None, r::SetupScope::Engine).map_err(|_| invalid())?;
+        r::new_profile(&choice, store.root()).map_err(|refusal| refusal.message_key().to_string())
+    })
+    .await
+    .map_err(|_| invalid())?
+}
+
 pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) -> Result<CommandResult, ApiError> {
     match op {
         ResourceCommand::CancelTask { task } => {
@@ -496,6 +517,16 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             .map_err(error)?
             .map_err(error)?;
             app.opener().open_path(path, None::<&str>).map_err(error)?;
+            return Ok(response(ResourceResult::Done));
+        }
+        ResourceCommand::OpenWeightSource { ref name } => {
+            // The address comes from the loaded list, bound to the name; none is taken from the caller.
+            let Some(url) = shared.workbench.lock().unwrap().official_weight_source(name) else {
+                return Ok(response(refused("AutoSetup.downloadFailed")));
+            };
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "AutoSetup.openBrowserUnsupported"))?;
             return Ok(response(ResourceResult::Done));
         }
         ResourceCommand::CleanNvidiaCache { confirmed: false } => {

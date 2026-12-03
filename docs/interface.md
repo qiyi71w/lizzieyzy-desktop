@@ -19,8 +19,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - The menu bar groups Java's items by purpose, a change from Java's order; every item keeps its
   name, check mark, dialog and key. The engine menu (titled with the foreground engine) lists the
   engines, 重启当前引擎 and 关闭引擎, then 引擎规则(KataGo) (`Shift+D`), 引擎参数 (`Alt+D`) and
-  Gtp控制台 (`E`), then 引擎设置 (`Alt+X`, Java's 引擎), 引擎一键设置 and 远程算力, and last the
-  跑谱贡献 submenu, shown while 设置 > 显示跑谱贡献菜单 is ticked. 窗口, after 显示, holds 面板,
+  Gtp控制台 (`E`), then 引擎设置 (`Alt+X`, Java's 引擎), and last the 跑谱贡献 submenu, shown while
+  设置 > 显示跑谱贡献菜单 is ticked. Java's 引擎一键设置 and 远程算力 items are not in it: the toolbar's
+  一键设置, the bottom bar's 远程算力 and function search open those pages of the 引擎设置 window,
+  and function search shows them under 引擎设置. 窗口, after 显示, holds 面板,
   工具栏, 布局模式, 浮动棋盘模式, 自定义布局 1 / 2, 放大小棋盘, 放大胜率图,
   显示评论/问题手面板顶部控制条, 主棋盘/界面位置, 黑白胜率大字, 总在最前 and 重置界面位置; 显示
   keeps what the board and the graphs show, with 棋盘下方显示黑白名字 and 记录选点信息到评论中.

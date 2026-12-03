@@ -8,24 +8,48 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   engine menu's 引擎设置(Alt+X) and function search, also while a setup task such as a download
   runs; the window's navigation stays held meanwhile) adds, duplicates, edits, orders and removes
   engine profiles with Java's fields (name, command with Java quoting, initial commands, board
-  size, komi, default engine, preload, SSH connection). Above the table are 新增, 复制 and 删除,
-  then 置顶, 上移5, 上移 and 下移, 下移5, 置底; below it the selected engine's fields in the groups
-  所选引擎, 棋盘 and 远程, then 程序启动时. 复制 puts an identical entry right below the selected
-  one, named "<name> 副本" (in the interface language) with the name ready to edit; it does not
-  take the default mark. For a KataGo engine that runs on this computer, two rows under the
-  command show the weights (`-model`, also written `--model`, `-weights`, `--weights`) and the
-  config (`-config`, `--config`) the command names, read with Java's quoting; each has 更换…,
-  whose file chooser opens in the current file's folder when the command names it by an absolute
-  path whose folder exists (otherwise in the chooser's default starting folder), and replaces only
-  that option's value in the command (quoted when the path needs it; spelling, form and every
-  other part of the command stay as written: in the `-option=value` form only what follows the `=`
-  changes, unless that `=` is inside quotes, when the whole token is written again). A row is
-  absent when the command does not name its file exactly once (an option followed directly by
-  another option names none and still counts), and both are absent for remote, 远程算力 and
-  non-KataGo engines. A path holding
-  both `'` and `"` cannot be written in a command and is refused; the change is part of the
-  draft below. The catalog operations and the start-up choice (the default engine, the
-  last one, none, or chosen from the list) are saved at once; the selected engine's fields are a
+  size, komi, default engine, preload, SSH connection). Under the page title is 程序启动时自动加载
+  (默认引擎, 上次的引擎, 不加载, 手动); below it the engines are listed on the left under 新增 ▾, 复制
+  and 删除, and the selected engine's fields are on the right, each side scrolling on its own (a
+  window 600 px wide or narrower stacks them, the list about four entries high). 新增 ▾ opens a
+  menu: 从已下载资源新建 (the default item) adds, right below the selected entry, a KataGo entry
+  built from an installed engine package, a downloaded weight and the shared GTP config, with the
+  command 确认引擎配置 writes for them and the name `KataGo (<model>)`; it is not saved until
+  保存修改. 空白引擎 adds an empty entry at the top of the list and saves it at once.
+  从已下载资源新建 is unavailable while a package, a weight or the config is missing; its tooltip
+  names what is missing and the page to get it.
+  Each entry shows its name (cut short with the whole name in the tooltip) with the tags 默认,
+  预加载 and 远程 (an SSH or 远程算力 engine, or a command that starts `ssh` or `plink` by any path:
+  the engines whose threads the host manages), and a
+  summary: for a KataGo engine on this computer the engine package that holds its program (or the
+  program's folder and name) and its weights' short name (network and training steps), for other
+  engines the command line. To reorder, drag an entry by its grip (a line shows where it lands) or
+  press `Alt+↑` / `Alt+↓` (`Option` on macOS) on the selected entry; `↑` / `↓`, `Home` / `End`
+  choose an entry. The selected engine's fields come under its name and tags in the groups
+  程序与命令行 (名称, the 程序, 权重 and 配置 rows, 命令行 with 自动生成… and 棋力设置…, 初始命令, the
+  thread setting), 棋盘 (棋盘大小 on one line, 贴目), 加载 (预加载, 默认引擎) and 远程. 复制 puts an
+  identical entry right below the selected one, named "<name> 副本" (in the interface language)
+  with the name ready to edit; it does not take the default mark. 复制 or 删除 on an entry from
+  从已下载资源新建 that is not saved yet first asks to save it: saving it copies or deletes that
+  entry, not saving drops it and ends there. For a KataGo engine that runs
+  on this computer and whose command names its weights (`-model`, also written `--model`,
+  `-weights`, `--weights`) exactly once, read with Java's quoting, three lists above the command
+  show its program, weights and config (`-config`, `--config`; this row only when the command
+  names one exactly once, and an option followed directly by another option names none and still
+  counts); none show for remote, 远程算力 and non-KataGo engines. 程序 lists the installed engine
+  packages, 权重 the downloaded weights (a catalog weight with what it is), 配置 the shared GTP
+  config; a file the command names that is none of these gets a group of its own (外部 KataGo,
+  其他位置). Choosing an item replaces only that value in the command (quoted when the path needs
+  it; spelling, form and every other part of the command stay as written: in the `-option=value`
+  form only what follows the `=` changes, unless that `=` is inside quotes, when the whole token
+  is written again), and editing the command reads the rows again. The last item, 其他文件…, opens
+  a file chooser: for the weights and config in the current file's folder when the command names
+  it by an absolute path whose folder exists (otherwise in the chooser's default starting folder),
+  for the program the usual program chooser. A path holding both `'` and `"` cannot be written in
+  a command and is refused; the change is part of the draft below. The other catalog operations,
+  moves and the start-up choice are saved at once (a move,
+  like any catalog operation, first asks about an unsaved draft; the default mark stays with its
+  engine); the selected engine's fields are a
   draft: the window's footer says it has unsaved changes and offers 放弃修改 and 保存修改. Choosing
   another engine or a catalog operation (删除 included, before its confirmation) asks to save or
   drop the draft first, as Java does; closing the window asks to save, drop or keep it open (Java
@@ -226,8 +250,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   command still running 3 s later (also one that has stopped reading its input) is sent `KILL`
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (自动检测引擎是否存活, above).
-- Cloud engines: 远程算力 is the last page of the 引擎设置 window (below). The engine menu's
-  远程算力, the bottom toolbar's 远程算力 button and function search open that window at this page,
+- Cloud engines: 远程算力 is the last page of the 引擎设置 window (below). The bottom toolbar's
+  远程算力 button and function search open that window at this page,
   or show it in the open window; the window's navigation switches to it in place. While a download,
   check or benchmark runs, the navigation is held (each entry says why) but these entries still
   show 远程算力 and the page stays usable. Its drafts (typed fields, model and plan choice) and
@@ -416,10 +440,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 ## Engine resources and performance
 
 - Engine resources (the 引擎设置 window, non-modal, with the pages 总览, 引擎列表 | 引擎包, 权重管理,
-  英伟达显卡提速组件, 性能优化 | 远程算力: the engine menu's 引擎一键设置, the toolbar 一键设置
-  button and the "AI 未就绪 - 点击修复" banner shown while no engine has a command open it at 总览,
-  the bottom bar 更新官方权重 button at the weights page; function search reaches each page by its
-  name): this client does not bundle an engine.
+  英伟达显卡提速组件, 性能优化 | 远程算力: the toolbar 一键设置 button and the "AI 未就绪 - 点击修复"
+  banner shown while no engine has a command open it at 总览, the engine menu's 引擎设置 (`Alt+X`)
+  at 引擎列表, the bottom bar 更新官方权重 button at the weights page and its 远程算力 button at
+  远程算力; function search reaches each page by its name): this client does not bundle an engine.
   Opening the window detects the computer (OS,
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and
   compute capability, Apple chip and Rosetta through `sysctl`, CUDA/cuDNN libraries and the OpenCL
@@ -430,8 +454,19 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `pci.ids` on Linux, `system_profiler` on Intel Macs; Apple silicon shows its chip. These names
   are for display only: the recommendation still follows the NVIDIA, OpenCL, CPU and Apple checks.
   重新检查本机 (on 总览 and 引擎包) detects it again and rereads the installed engines, weights and
-  configurations. 总览 shows the current setup, this computer and the recommended package with its
-  reasons and missing dependencies; 在引擎包页查看 opens 引擎包 at that package's row. 引擎包 lists
+  configurations. 总览 starts with the engine status: the running engine (the foreground engine
+  once it is ready) with its name, program (the engine package and its version, or 外部 KataGo),
+  weight and 运行中, plus 默认引擎 when the running engine is another entry; with no engine running
+  (also while a non-default engine is still loading), 引擎未启动 with the default engine (the one
+  marked default, else the first) and its weight, and 启动, which switches to the default engine
+  (引擎正在加载中 shows while it starts); with no engine entry, 还没有引擎 and 去引擎包页. A remote or
+  non-KataGo engine shows its program instead of a weight. Next to it are 选择已有 KataGo (the
+  chosen engine and weight then appear below with 使用此配置…) and 技术详情, which opens the engine,
+  weight, GTP config and analysis config paths (未找到 when missing) with 复制路径, 打开程序目录
+  (the application's resource folder) and 修复分析配置 (available once a GTP config is installed);
+  it stays open while the repair it started runs. Then come this computer and the recommended
+  package with its reasons and missing dependencies, marked 正在使用 while the running engine is
+  that package and 已安装 otherwise; 在引擎包页查看 opens 引擎包 at that package's row. 引擎包 lists
   every KataGo package for this platform in three groups (stable, optional, experimental), one row
   each named by the hardware it is for (for example "CPU (processors with AVX2)", "ROCm gfx110X
   (AMD RX 7000 series)", "DirectML (any DirectX 12 GPU)"), with its package id, KataGo version and
@@ -444,8 +479,21 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   需要 row. A row's state is
   正在使用, 已安装 or 正在下载, and its one action follows from it: 下载 when it is not installed,
   使用此配置… when it is, 重新安装 for the package in use (and in 详情 for any installed one). The
-  OpenVINO row chooses between running on the Intel GPU or NPU. The window's foot shows the running
-  download and its progress, with 停止下载. The model choices (balanced, strongest (default),
+  OpenVINO row chooses between running on the Intel GPU or NPU. A task (download, check, import,
+  repair, cleanup) stops where it started: the button that started it becomes 停止下载, 停止检查,
+  停止导入, 停止修复 or 停止清理 while it runs, its accessible name too (unavailable, with 正在停止…
+  in its tooltip and accessible description, while it stops) and turns back when it ends. A
+  reinstall started in a package's 详情 keeps that 详情 open until it ends. A task started outside
+  this window (the first-use guide, AI 陪练, the detection when the window opens) stops at the
+  resource it works on: the weight's card, table row or 快速曲线 / HumanSL block, the package's row
+  (also for the guide's check of an installed package), the heading of 这台电脑 on 总览, or 选择已有
+  KataGo. Meanwhile the other buttons that would start a task or change a resource are
+  unavailable (their tooltip says why), read-only ones still work, and the window's navigation is
+  held. The window's footer shows the task's name, its object, done / total and percentage over a
+  thin bar, without a stop button; on another page it is a button back to the task's page, the
+  one way past the held navigation, and back on 权重管理 it shows the tab (and the official row)
+  the task belongs to. The performance page's benchmark stops with its own 停止优化.
+  The model choices (balanced, strongest (default),
   lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
   click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
   recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
@@ -501,8 +549,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   update keeps the profile's name and other fields and changes its command only: 使用此权重
   replaces the `-model` value; 使用此配置… regenerates a managed profile's command and, in a
   profile you wrote, replaces the program, `-model` and `-config` values, leaving every other
-  argument as written (same quoting rules as 更换…). 使用此权重 is available for any weight on this
-  computer whatever the engine in use is: the profile chosen in the dialog decides, by its own
+  argument as written (the same quoting rules as the engine list's 程序, 权重 and 配置 lists).
+  使用此权重 is available for any weight on this computer whatever the engine in use is: the
+  profile chosen in the dialog decides, by its own
   KataGo version. When the engine in use is a local KataGo whose command names `-model` but no
   `-config` (so it is in that list), and no installed package or chosen KataGo can run a setup,
   使用此权重 still opens the dialog with that profile selected and no 新增托管引擎配置 (a new
@@ -522,7 +571,17 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   digest and size from its API); a window open or 刷新 starts one load, and none while one is
   running. The official table is that list in katagotraining's order, with Elo, release date and
   the 「官网最强」「最新」 markers; the recommendation cards stay as quick choices and their weights
-  are not repeated as table rows. A failed load shows the
+  are not repeated as table rows. A card's title and note come from its catalog entry
+  (architecture, family and purpose tier, such as Transformer 11B 棋力优先), and the card of the
+  catalog's default model ends in 「（推荐）」, so the cards follow an update of the recommended
+  weight. The page head shows the running engine's weight (当前使用 … 使用中, 运行中的引擎：<name>),
+  else the default engine's (默认引擎「<name>」使用的权重 …, 引擎未启动), and without any engine
+  总览's 还没有引擎 with where to get one. The table's 架构 column
+  reads TF or CNN; a selected network's details give 架构, Elo, size, date and markers, and
+  「来源：katagotraining.org」, a link that opens the network's file address (its tooltip) only
+  for a network of the loaded list at its own official address. A Transformer weight with an
+  engine older than KataGo 1.17, or of a version not known yet, reads 「该 Transformer 权重需要
+  KataGo 1.17 或更高版本。」, with 去引擎包页 when the version is known to be older. A failed load shows the
   reason above the table (the cards and a previously loaded list stay). 「已下载」 and 「使用中」
   follow the model's identity: a digest when both sides have one, else a model header naming one
   katagotraining network, else the file name (Transformer headers name only the architecture), so
@@ -544,11 +603,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   keeps the last 5,000 and says how many earlier ones were not kept; the window's footer shows only
   the latest line. Its recommended search threads stay in use until the policy is changed or
   measured again; the measured server threads and batch size apply only while the engine, model
-  and config are unchanged, and the page then marks the result as historical. Measured tuning
-  reports can be reviewed, applied and restored (a running engine, the 双引擎模式 secondary one
-  included, starts again with the result and keeps its seat); they and Apple Silicon tuning apply only while
-  the content of the engine, model and config still matches, which is checked before the engine
-  starts without blocking the window. Apple Silicon deep tuning is experimental and asks first.
+  and config are unchanged, and the page then marks the result as historical. Measured analysis
+  settings saved with an engine (for example in a configuration imported from Java) still apply;
+  this product does not import measured reports. When the inspected engine has them, the page
+  names the scenes (实时分析, 整盘分析) and shows 恢复原配置 beside 重新运行官方快速优化, which
+  removes them after a confirmation (a running engine, the 双引擎模式 secondary one included,
+  starts again with the restored settings and keeps its seat). They and Apple Silicon tuning apply
+  only while the content of the engine, model and config still matches, which is checked before
+  the engine starts without blocking the window. Apple Silicon deep tuning is experimental and
+  asks first.
 
 ## 跑谱贡献
 
@@ -622,3 +685,50 @@ Models remain the b11 network from katagotraining.org (KataGo Neural Network Lic
 two b10 networks from the KataGo v1.17.1 release; the HumanSL network `b18c384nbt-humanv0` from
 katagotraining.org's extra models is pinned for AI 陪练 only. License references are shown per asset; official
 packages do not need the `licenses/` folder or `source-package.json` that LizzieYzy Next packages carry.
+
+### Recommended weight updates
+
+The recommended weight is the model the catalog's `defaultModelId` names; first-run setup and the
+recommendation cards read it from the catalog, and the app never asks katagotraining for it at run
+time. `.github/workflows/recommended-weight.yml` runs weekly and on demand (`workflow_dispatch`)
+on the default branch only (its first step compares the exact ref, case included, before any
+repository code runs), with only `contents: write` and `pull-requests: write` and no secrets
+besides the workflow's own token. It runs `tools/recommended-weight`, which reads
+katagotraining's strongest-network API with the app's own rules: the download URL must be the
+network's file name under `https://media.katagotraining.org/uploaded/networks/models/kata1/` and
+the name must pass the catalog's name check. When that network is already the recommended weight
+the run changes nothing. Otherwise it checks that the API's creation date is a real date and that
+the API's Transformer mark (`kata1-tf<n>-`) agrees with the app's Transformer classifier, then
+downloads the file, checks its size and SHA-256 against the API, checks that the model header names
+the same network, and checks the KataGo version a Transformer network needs (1.17.0) against the
+oldest engine package in the catalog. It then changes only that model's file name, download URL,
+release date, size, SHA-256, architecture, display family and minimum KataGo version. The body
+lists the old and new model, their Elo from katagotraining's networks list (only a plain rating
+such as `14637.2 ± 16.0 - (4,338 games)`; 未知 otherwise or when the list has no entry), the
+sources and the digests; text from katagotraining is escaped before it reaches the body. A body of
+60000 bytes or more, or a title (also the commit message) over GitHub's 256 characters, fails the
+check. Any failed check fails the run with the reason in its summary, before anything is pushed.
+
+`tools/recommended-weight/publish.sh` then publishes the change. Before pushing it asks GitHub for
+this repository's open pull request from `automation/recommended-weight` to the default branch
+(the REST pull request list filtered by `owner:branch`, so a fork's pull request from a branch of
+the same name is never touched); a failed query stops the run with nothing pushed. It
+force-pushes the fixed branch, then edits that pull request once GitHub reports the pushed commit
+as its head, or opens one when there was none. A failure after the push says in the run summary
+that the branch head may have changed while the pull request body did not.
+
+A pull request the workflow's token creates or updates runs its `pull_request` workflows only after
+a maintainer with write access approves them, and the repository has no pull request check for the
+catalog: before merging, a maintainer checks out the pull request's head, runs
+`cargo test -p lizzie-core --test resources` and records the head SHA and the result on the pull
+request. The repository must allow GitHub Actions to create pull requests (Settings → Actions →
+General → Workflow permissions).
+
+The tool runs offline on recorded responses: `cargo run -p recommended-weight -- --catalog <file>
+--work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `strongest.json` (the
+API answer), optionally `networks.html` (the networks page) and the network file under its own
+name. Without `--recorded` it reads katagotraining. `publish.sh` chooses the pull request with
+`recommended-weight select-pr` on GitHub's answer. `cargo test -p recommended-weight` covers the
+unchanged case, the update, each refusal, the pull request choice and `publish.sh` (on Unix, with
+recorded GitHub answers and stand-in `gh` and `git`) with recorded responses and small stand-in
+network files.

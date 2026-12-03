@@ -589,6 +589,43 @@ fn an_added_profile_takes_the_given_name_or_the_default_and_other_engines_are_no
     wb.apply_resource_setup(named, false, false, Some(" My KataGo ")).unwrap();
     assert_eq!(wb.config().engine.engines[2].name, "My KataGo");
 }
+/// 引擎列表's 从已下载资源新建 makes, from an installed package, a downloaded weight and the shared
+/// config, the entry 确认引擎配置 adds for the same files (the shell reads both choices with
+/// `prepare_resource_setup`): the same command byte for byte, the experimental backends'
+/// `-override-config` included, the same ownership marker, thread policy and default name. Only the
+/// identity, given when the entry is saved, stays apart.
+#[test]
+fn a_new_entry_from_downloaded_files_is_the_profile_the_setup_confirmation_adds() {
+    let (d, mut wb) = fixture();
+    let dir = d.path().join("Kata Go");
+    std::fs::create_dir(&dir).unwrap();
+    let files = choice_for(&dir, "b18 c384.bin.gz", None, r::SetupScope::Engine);
+    let weight = files.weight.display().to_string();
+    for backend in [None, Some(r::ExperimentalBackend::DirectMl), Some(r::ExperimentalBackend::OpenVinoNpu)] {
+        let engine = lizzie_core::api::ResourceEngineChoice {
+            asset_id: "linux-cpu".into(),
+            executable: files.executable.display().to_string(),
+            config: files.config.display().to_string(),
+            backend,
+            update_profile_id: None,
+        };
+        let draft = r::new_profile(
+            &prepare_resource_setup(engine.clone(), weight.clone(), None, r::SetupScope::Engine).unwrap(),
+            wb.resource_store().root(),
+        )
+        .unwrap();
+        let id = plan(wb.plan_resource_setup(
+            prepare_resource_setup(engine, weight.clone(), Some("1.18.2".into()), r::SetupScope::Engine).unwrap(),
+        ));
+        wb.apply_resource_setup(id, false, false, None).unwrap();
+        let added = wb.config().engine.engines.last().unwrap().clone();
+        assert!(draft.id.is_empty() && !added.id.is_empty());
+        assert_eq!(EngineProfile { id: added.id.clone(), ..draft.clone() }, added, "{backend:?}");
+        assert_eq!(draft.name, "KataGo (b18 c384.bin.gz)");
+        assert!(r::is_managed(&draft));
+        assert_eq!(draft.command.contains(" -override-config "), backend.is_some(), "{}", draft.command);
+    }
+}
 /// Two managed profiles (the second's weights changed outside the setup, so its command no longer
 /// equals the marker's), a KataGo written by hand, and engines a setup never updates.
 fn targets(d: &Path, wb: &mut Workbench) -> (String, String) {
@@ -1019,10 +1056,17 @@ fn current_setup_reads_java_option_spellings() {
 }
 
 const MODELS: &str = "https://media.katagotraining.org/uploaded/networks/models/kata1/";
-const LATEST: &str = "kata1-tf3-b11c768-s12502M-d6619M";
-const STRONGEST: &str = "kata1-tf3-b11c768-s12382M-d6533M";
-/// The catalog's 11B (`b11-flagship`), offered by a recommendation card.
-const CARD: &str = "kata1-tf3-b11c768-s12002M-d6304M";
+// The page's latest and strongest networks carry a `-fixture` suffix katagotraining never gives a
+// network, so neither is the catalog's recommended weight, whatever network the weekly update
+// makes that; the other rows are older networks.
+const LATEST: &str = "kata1-tf3-b11c768-s12502M-d6619M-fixture";
+const STRONGEST: &str = "kata1-tf3-b11c768-s12382M-d6533M-fixture";
+/// The catalog's recommended weight (`defaultModelId`, `b11-flagship`), offered by a
+/// recommendation card.
+fn card() -> String {
+    let catalog = r::Catalog::embedded().unwrap();
+    catalog.model(&catalog.default_model_id).unwrap().model_name().to_string()
+}
 /// A B11 network whose model header names only the architecture, as the feedback's weight.
 const FEEDBACK: &str = "kata1-tf3-b11c768-s11001M-d5973M";
 const B18: &str = "kata1-b18c384nbt-s9996604416-d4316597426";
@@ -1044,7 +1088,7 @@ impl Katago {
             <table class="table mt-3"><tr><th>Name</th></tr>{}{}{}{}{}{}<tr><td>kata1-random</td><td>2020-11-28</td><td>0.0</td><td></td></tr></table>"#,
             row(LATEST, "2026-11-19 05:39:56", "14635.9 &plusmn; 18.0 - (3,536 games)", "bin.gz"),
             row(STRONGEST, "2026-11-01 05:49:19", "14637.9 &plusmn; 16.2 - (4,277 games)", "bin.gz"),
-            row(CARD, "2026-09-25 00:00:00", "14597.5 &plusmn; 14.3 - (5,434 games)", "bin.gz"),
+            row(&card(), "2026-09-25 00:00:00", "14597.5 &plusmn; 14.3 - (5,434 games)", "bin.gz"),
             row(FEEDBACK, "2026-06-01 00:00:00", "14400.0 &plusmn; 15.0 - (5,000 games)", "bin.gz"),
             row(B18, "2024-05-01 00:00:00", "13600.0 &plusmn; 15.0 - (9,000 games)", "bin.gz"),
             row(B6, "2020-11-28 20:29:21", "482.2 &plusmn; 16.4 - (7,855 games)", "txt.gz"),
@@ -1136,6 +1180,38 @@ fn the_official_list_loads_once_at_a_time_beside_tasks_with_katagotraining_marke
 }
 
 #[test]
+fn a_weight_source_opens_only_a_listed_network_at_its_own_official_address() {
+    let (_d, mut wb) = fixture();
+    assert_eq!(wb.official_weight_source(STRONGEST), None, "nothing before the list loads");
+    load_list(&mut wb, &Katago::new());
+    assert_eq!(wb.official_weight_source(STRONGEST).as_deref(), Some(format!("{MODELS}{STRONGEST}.bin.gz").as_str()));
+    assert_eq!(wb.official_weight_source(B6).as_deref(), Some(format!("{MODELS}{B6}.txt.gz").as_str()), "the oldest networks are .txt.gz");
+    assert_eq!(wb.official_weight_source("kata1-b40c256-not-listed"), None, "a network not in the list");
+    // Rows the HTML parser would not give, as the list could hold them: each is refused.
+    let listed = |name: &str, url: &str| r::RemoteWeight {
+        name: name.into(),
+        download_url: url.into(),
+        published_at: "2026-01-01".into(),
+        elo: String::new(),
+        sha256: None,
+        size_bytes: None,
+        transformer: false,
+        recommended: false,
+        latest: false,
+    };
+    let id = wb.begin_remote_weights().unwrap();
+    assert!(wb.complete_remote_weights(id, Ok(vec![
+        listed("bad name", &format!("{MODELS}bad name.bin.gz")),
+        listed("kata1-elsewhere", "https://katagotraining.org/networks/kata1-elsewhere.bin.gz"),
+        listed("kata1-other", &format!("{MODELS}kata1-different.bin.gz")),
+    ])));
+    assert_eq!(wb.official_weight_source("bad name"), None, "a name that is no catalog file name");
+    assert_eq!(wb.official_weight_source("kata1-elsewhere"), None, "an address outside the model folder");
+    assert_eq!(wb.official_weight_source("kata1-other"), None, "an address of another file");
+    assert_eq!(wb.official_weight_source(STRONGEST), None, "the list now loaded no longer has it");
+}
+
+#[test]
 fn a_failed_list_load_says_why_and_keeps_the_last_list() {
     let (_d, mut wb) = fixture();
     load_list(&mut wb, &Offline);
@@ -1177,10 +1253,10 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     assert!(!b18.in_use);
     assert_eq!(b18.path.as_deref(), Some(weights.join("my-b18.bin.gz").to_str().unwrap()));
     assert_eq!(row(&rows, LATEST).unwrap().presence, Default::default());
-    assert!(row(&rows, CARD).is_none(), "the card's weight is not a table row");
+    assert!(row(&rows, &card()).is_none(), "the card's weight is not a table row");
     assert_eq!(view.model_presence["b11-flagship"], Default::default());
     // An external copy of the card's 11B in use: the card's model is in use there.
-    let copy = d.path().join("copy").join(format!("{CARD}.bin.gz"));
+    let copy = d.path().join("copy").join(format!("{}.bin.gz", card()));
     weight_file(&copy, "b11c768h12nbt3tflrs-fson-silu");
     use_weight(&mut wb, &copy);
     let view = wb.resource_snapshot();

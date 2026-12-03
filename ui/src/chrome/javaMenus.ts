@@ -5,8 +5,9 @@
 // in are this product's:
 // - the engine menu holds everything about engines: after Java's engine list, restart and close,
 //   设置's 引擎规则 / 引擎参数, 显示 > 面板's Gtp控制台, 设置's 引擎设置 (Java's 引擎(Alt+X), renamed),
-//   引擎一键设置 and 远程算力, and the 跑谱贡献 menu as its last submenu (shown as 设置 >
-//   显示跑谱贡献菜单 says);
+//   and the 跑谱贡献 menu as its last submenu (shown as 设置 > 显示跑谱贡献菜单 says). Java's
+//   引擎一键设置 and 远程算力 items are left out: the toolbar's 一键设置, the bottom bar's 远程算力 and
+//   function search open those pages of the 引擎设置 window;
 // - 窗口 (this product's menu, after 显示) holds 显示's 面板, 工具栏, 布局模式, 浮动棋盘模式, the two
 //   custom layouts, 主棋盘/界面位置, 黑白胜率大字 and 重置界面位置, and 主界面设置's 放大小棋盘,
 //   放大胜率图, 显示评论/问题手面板顶部控制条 and 总在最前; 显示 keeps what the board and graphs show,
@@ -2031,16 +2032,6 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "item",
     "key": "Menu.engineSettings",
     "id": "engine.configuration"
-   },
-   {
-    "t": "item",
-    "key": "Menu.autoSetup",
-    "id": "engine.setup"
-   },
-   {
-    "t": "item",
-    "key": "Menu.remoteCompute",
-    "id": "engine.remote"
    },
    {
     "t": "sep"

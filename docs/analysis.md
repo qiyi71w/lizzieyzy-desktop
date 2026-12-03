@@ -439,10 +439,13 @@ Candidates, analysis information, the analysis modes, 问题手, 超级鹰眼 an
 
 ## 问题手, 超级鹰眼 and rules
 
-- 快速曲线轻量模型 (引擎一键设置 > 权重管理): the official lightweight b10 model is downloaded on demand
+- 快速曲线轻量模型 (引擎设置 > 权重管理): the official lightweight b10 model is downloaded on demand
   (size and SHA-256 checked), which turns 自动使用 on. A model file is used only while its SHA-256
   matches the catalog (checked again when the file changes); with 自动使用 and a KataGo of 1.17 or
-  later in the foreground, quick analysis runs it in an analysis process of that KataGo.
+  later in the foreground, quick analysis runs it in an analysis process of that KataGo. On
+  权重管理 the block shows 未下载 with 按需下载, or once downloaded the 自动使用 switch; with a
+  foreground KataGo known to be older than 1.17 the switch cannot be turned on (one that is on can
+  still be turned off) and the requirement with 去引擎包页 shows under the description.
 - <a id="problem-list"></a>问题手 (the 评论/问题手 panel): moves from move 2 on the main trunk whose player lost at least 10
   win-rate points against the analysis of the position before, best moves excepted, for black or
   white, sorted by loss or move number, with Java's empty states and the 评估中 / 已评估 / 评估完成

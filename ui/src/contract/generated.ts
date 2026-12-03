@@ -4296,7 +4296,7 @@ export type PackageOption = { assetId: string, tier: SupportTier,
  */
 eligible: boolean, recommended: boolean, reasons: Array<RecommendationReason>, missingDependencies: Array<MissingDependency>, uncheckedRequirements: Array<UncheckedRequirement>, downloadSize: number, };
 
-export type ModelCard = { id: string, tier: string, isDefault: boolean, hintKey: string, };
+export type ModelCard = { id: string, tier: string, isDefault: boolean, };
 
 export type Recommendation = { platform: string | null, packages: Array<PackageOption>, models: Array<ModelCard>, };
 
@@ -4530,6 +4530,50 @@ managed: boolean,
  */
 discoverySource: string, };
 
+export type EngineStatusView = { 
+/**
+ * Position in the engine list.
+ */
+index: number, 
+/**
+ * The entry's name; the running engine's GTP name when the entry has none.
+ */
+name: string, 
+/**
+ * It is the running engine; otherwise it is the default engine and does not run.
+ */
+running: boolean, 
+/**
+ * The default engine's position and name: another entry than this one while a non-default
+ * engine runs.
+ */
+defaultIndex: number, defaultName: string, 
+/**
+ * It runs on another computer (an SSH or 远程算力 engine, or an `ssh …` command): its files
+ * are not on this one, and the next fields are empty.
+ */
+remote: boolean, 
+/**
+ * A KataGo: as the running engine identified itself, else by its program's name.
+ */
+katago: boolean, 
+/**
+ * Its program on this computer.
+ */
+executable: string | null, 
+/**
+ * The weight file it opens (a KataGo's last `-model`), as a path on this computer.
+ */
+weight: string | null, 
+/**
+ * The model name read from that weight's header, once read.
+ */
+modelName: string | null, 
+/**
+ * Its GTP config (the first `-config`).
+ */
+config: string | null, };
+
 export type SetupTargetKind = "Managed" | "LocalKataGo";
 
 export type SetupTargetView = { 
@@ -4675,7 +4719,11 @@ switch_now: boolean,
  * An added profile's name; None or blank keeps the plan's default name. An update keeps
  * the profile's own name.
  */
-name: string | null, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "CleanNvidiaCache", 
+name: string | null, } | { "type": "RefreshRemoteWeights" } | { "type": "RepairAnalysisConfig" } | { "type": "OpenResourceFolder" } | { "type": "OpenWeightSource", 
+/**
+ * The network's name as the official list gives it.
+ */
+name: string, } | { "type": "CleanNvidiaCache", 
 /**
  * False inspects; true confirms deletion.
  */
@@ -4775,6 +4823,10 @@ modelPresence: { [key in string]: WeightPresence },
  */
 currentSetup: ResourceSetupView, 
 /**
+ * The running engine, else the default engine; none without engine entries.
+ */
+engineStatus: EngineStatusView | null, 
+/**
  * CUDA, TensorRT and experimental status rows.
  */
 acceleration: Array<ResourceAccelerationView>, 
@@ -4842,9 +4894,23 @@ option: string,
  */
 path: string, };
 
-export type KataGoFiles = { model?: NamedFile, config?: NamedFile, };
+export type KataGoFiles = { 
+/**
+ * The program: the line's first token.
+ */
+program: NamedFile, model?: NamedFile, config?: NamedFile, };
 
-export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "ImportMeasured", engine_id: string, path: string | null, } | { "type": "ConfirmMeasured", engine_id: string, review_id: number, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, text: ScanChooserText, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, text: ScanChooserText, } | { "type": "ReplaceCommandFile", command: string, file: CommandFile, text: ScanChooserText, };
+export type CommandReading = { 
+/**
+ * Its process runs on another host ([`EngineProfile::is_remote_managed`]).
+ */
+remote: boolean, 
+/**
+ * Its program, weights and config when it is a local KataGo engine.
+ */
+files?: KataGoFiles, };
+
+export type TuningCommand = { "type": "Refresh" } | { "type": "SetStartupBenchmark", enabled: boolean, } | { "type": "StartBenchmark", engine_id: string, experimental: boolean, } | { "type": "StopBenchmark" } | { "type": "DismissStartupNotice", task_id: number, } | { "type": "SetThreadSource", engine_id: string, source: ThreadSource, } | { "type": "RestoreMeasured", engine_id: string, } | { "type": "InspectGtpConfiguration", engine_id: string, } | { "type": "SaveGtpConfiguration", engine_id: string, configuration: GtpConfiguration, } | { "type": "Scan", engine_type: string, analysis: boolean, text: ScanChooserText, } | { "type": "ScanIkatago", platform: string, user_name: string, password: string, text: ScanChooserText, } | { "type": "ReplaceCommandFile", command: string, file: CommandFile, text: ScanChooserText, };
 
 export type ScanChooserText = { 
 /**
@@ -4868,7 +4934,7 @@ weight: string,
  */
 config: string, };
 
-export type TuningResult = { "type": "Done" } | { "type": "Started", task_id: number, } | { "type": "Cancelled" } | { "type": "GtpSchema", engine_id: string, schema: Record<string, unknown> | null, } | { "type": "Scanned", command: string, } | { "type": "MeasuredReview", engine_id: string, review_id: number, report: Record<string, unknown>, };
+export type TuningResult = { "type": "Done" } | { "type": "Started", task_id: number, } | { "type": "Cancelled" } | { "type": "GtpSchema", engine_id: string, schema: Record<string, unknown> | null, } | { "type": "Scanned", command: string, };
 
 export type TuningProfileView = { 
 /**

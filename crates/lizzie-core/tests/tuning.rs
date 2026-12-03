@@ -322,13 +322,15 @@ fn gtp_configuration_inspects_validates_and_saves_engine_returned_profile() {
 fn measured_import_restore_never_rewrites_command() {
     let (_dir, mut wb, id) = fixture();
     let command = wb.config().engine.engines[0].command.clone();
-    wb.commit_measured_tuning(&id, &command, report()).unwrap();
-    assert!(wb.config().engine.engines[0]
-        .thread_policy
-        .as_ref()
-        .unwrap()
-        .measured_scenes
-        .is_some());
+    let mut engines = wb.config().engine.engines.clone();
+    engines[0].thread_policy.as_mut().unwrap().measured_scenes =
+        Some(serde_json::json!({"live":{"schemaVersion":1,"command":command,"report":report()}}));
+    wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+    let overlay = |wb: &mut Workbench| {
+        let view = wb.view(true).tuning.unwrap();
+        view.profiles.iter().find(|p| p.engine_id == id).unwrap().policy.measured_scenes.clone()
+    };
+    assert!(overlay(&mut wb).is_some());
     wb.restore_measured_tuning(&id).unwrap();
     assert_eq!(wb.config().engine.engines[0].command, command);
     assert!(wb.config().engine.engines[0]
@@ -337,6 +339,7 @@ fn measured_import_restore_never_rewrites_command() {
         .unwrap()
         .measured_scenes
         .is_none());
+    assert!(overlay(&mut wb).is_none());
 }
 #[test]
 fn apple_candidates_respect_memory_and_model_limits() {
@@ -420,36 +423,6 @@ fn performance_rows_show_plain_paths_and_stored_results_still_match() {
         assert!(!shown.starts_with(r"\\?\"), "{shown}");
         assert_eq!(std::fs::canonicalize(shown).unwrap(), canonical);
     }
-}
-
-#[test]
-fn measured_review_is_explicit_and_stale_reviews_are_refused() {
-    let (_dir, mut wb, id) = fixture();
-    let command = wb.config().engine.engines[0].command.clone();
-    let old = wb.review_measured_tuning(&id, &command, report()).unwrap();
-    assert!(wb.config().engine.engines[0]
-        .thread_policy
-        .as_ref()
-        .unwrap()
-        .measured_scenes
-        .is_none());
-    let current = wb.review_measured_tuning(&id, &command, report()).unwrap();
-    assert!(wb.confirm_measured_tuning(&id, old).is_err());
-    wb.confirm_measured_tuning(&id, current).unwrap();
-    assert!(wb.config().engine.engines[0]
-        .thread_policy
-        .as_ref()
-        .unwrap()
-        .measured_scenes
-        .is_some());
-    assert!(wb.confirm_measured_tuning(&id, current).is_err());
-    let review = wb.review_measured_tuning(&id, &command, report()).unwrap();
-    let mut engines = wb.config().engine.engines.clone();
-    engines[0]
-        .command
-        .push_str(" -override-config numNNServerThreadsPerModel=3");
-    wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
-    assert!(wb.confirm_measured_tuning(&id, review).is_err());
 }
 
 #[test]

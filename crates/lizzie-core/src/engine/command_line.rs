@@ -39,10 +39,12 @@ pub struct NamedFile {
     pub path: String,
 }
 
-/// The weights and config a local KataGo engine's command line names; each is absent when the
-/// line names it not at all or more than once.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+/// The program, weights and config a local KataGo engine's command line names; the weights and
+/// config are each absent when the line names them not at all or more than once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct KataGoFiles {
+    /// The program: the line's first token.
+    pub program: NamedFile,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub model: Option<NamedFile>,
@@ -187,14 +189,37 @@ pub fn replace_file(command: &str, file: CommandFile, path: &str) -> Result<Stri
     Ok(out)
 }
 
-/// The weights and config of `profile` when it is a KataGo engine that runs on this computer
-/// (its program's name holds `katago`; not an SSH, 远程算力 or `ssh …` engine); `None` otherwise.
+/// The program, weights and config of `profile` when it is a KataGo engine that runs on this
+/// computer (its program's name holds `katago`; not an SSH, 远程算力 or `ssh …` engine); `None`
+/// otherwise.
 pub fn local_katago_files(profile: &EngineProfile) -> Option<KataGoFiles> {
     if profile.is_remote_managed() || !super::tuning::is_local_katago(&profile.command) {
         return None;
     }
     Some(KataGoFiles {
+        program: named_file(&profile.command, CommandFile::Program)?,
         model: named_file(&profile.command, CommandFile::Model),
         config: named_file(&profile.command, CommandFile::Config),
     })
+}
+
+/// How the engine list shows an entry (saved or a draft): whether its process runs on another host
+/// ([`EngineProfile::is_remote_managed`]: its 远程 tag and thread note), and the files of a local
+/// KataGo engine ([`local_katago_files`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct CommandReading {
+    /// Its process runs on another host ([`EngineProfile::is_remote_managed`]).
+    pub remote: bool,
+    /// Its program, weights and config when it is a local KataGo engine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub files: Option<KataGoFiles>,
+}
+
+/// [`CommandReading`] of `profile`.
+pub fn read_command(profile: &EngineProfile) -> CommandReading {
+    CommandReading {
+        remote: profile.is_remote_managed(),
+        files: local_katago_files(profile),
+    }
 }

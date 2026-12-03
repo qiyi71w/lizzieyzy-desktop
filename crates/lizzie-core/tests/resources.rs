@@ -228,6 +228,16 @@ fn mac_arch_rosetta_and_model_default() {
     }
 }
 #[test]
+fn the_recommended_card_follows_the_catalog_default_model() {
+    // The recommended-weight update may point the default at another tier's entry.
+    let mut c = catalog();
+    c.default_model_id = "b10-balanced".into();
+    let r = recommend(&MachineFacts::default(), &c);
+    let defaults: Vec<&str> = r.models.iter().filter(|m| m.is_default).map(|m| m.id.as_str()).collect();
+    assert_eq!(defaults, ["b10-balanced"]);
+    assert_eq!(r.models.iter().find(|m| m.id == "b10-balanced").unwrap().tier, "balanced");
+}
+#[test]
 fn nvidia_csv_fallback_best_gpu_and_driver_boundaries() {
     let gpus = parse_nvidia_smi(
         "\"NVIDIA, RTX 3060\", 8.6, 580.88, 12288\nRTX 4070, N/A, 580.88, N/A\nMystery, N/A, N/A, N/A",
@@ -833,6 +843,12 @@ fn official_strongest_and_html_table_preserve_integrity_and_metadata() {
     let mut bad = json.clone();
     bad["model_file"] = "https://evil.example/model.bin.gz".into();
     assert!(parse_official_strongest(&bad.to_string()).is_err());
+    // A date written in other digits (Arabic-Indic, full-width) is no creation date.
+    for date in ["٢٠٢٦-٠٩-٢٥T00:00:00Z", "２０２６-０９-２５T00:00:00Z", "2026-9-25"] {
+        let mut bad = json.clone();
+        bad["created_at"] = date.into();
+        assert!(parse_official_strongest(&bad.to_string()).is_err(), "{date}");
+    }
     let mut bad = json;
     bad["model_file_sha256"] = "bad".into();
     assert!(parse_official_strongest(&bad.to_string()).is_err());
