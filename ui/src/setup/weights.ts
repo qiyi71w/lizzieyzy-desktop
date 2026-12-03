@@ -159,10 +159,11 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     if (s?.weight && !s.modelName && headerAsked !== s.weight) { headerAsked = s.weight; void run({ type: "Tuning", op: { type: "Refresh" } }); }
     element.append(...currentWeight(s));
     // Whether the engine a weight would be used with runs Transformer weights (KataGo 1.17): known
-    // from its package, the engine in use or its last check, else unknown.
+    // from its package, the engine in use or the last check of that program, else unknown.
     const target = currentTarget() ?? r.inventory.packages.filter((p) => p.usable).map(packageTarget).find((p) => p !== null) ?? weightOnlyTarget();
     const installed = target && r.inventory.packages.find((p) => p.executable === target.executable);
-    const version = installed?.receipt.version ?? (target?.executable === r.currentSetup.executable ? r.currentSetup.engineVersion : r.verification?.version);
+    const version = installed?.receipt.version ?? (target?.executable === r.currentSetup.executable ? r.currentSetup.engineVersion
+      : target && r.verificationExecutable === target.executable ? r.verification?.version : undefined);
     const versionParts = version?.replace(/^v/, "").split(".").map(Number);
     const known = !!versionParts && Number.isInteger(versionParts[0]) && Number.isInteger(versionParts[1] ?? 0);
     const supportsTransformer = known && (versionParts[0] > 1 || versionParts[0] === 1 && (versionParts[1] ?? 0) >= 17);

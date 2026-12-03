@@ -492,12 +492,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   held. The window's footer shows the task's name, its object, done / total and percentage over a
   thin bar, without a stop button; on another page it is a button back to the task's page, the
   one way past the held navigation, and back on 权重管理 it shows the tab (and the official row)
-  the task belongs to. The performance page's benchmark stops with its own 停止优化.
+  the task belongs to; a cleanup reads 正在清理 there. The performance page's benchmark stops with
+  its own 停止优化 (unavailable, with 正在停止… in its tooltip, while it stops).
   The model choices (balanced, strongest (default),
   lightweight) are on 权重管理. Nothing is downloaded, installed, switched or replaced without a
   click and a confirmation; experimental packages (Windows DirectML, OpenVINO, ROCm) are never
   recommended and ask first. Downloads resume and can be stopped (the partial file is kept for a
-  later resume). Each request of these tasks (the files, and the NVIDIA manifests before the
+  later resume; a stopped or failed NVIDIA runtime download counts at once toward the download
+  cache that 清理 TensorRT 缓存 removes).
+  Each request of these tasks (the files, and the NVIDIA manifests before the
   runtime's archives) whose connection cannot be made (refused, or a name that does not resolve)
   or whose HTTPS connection is answered with data that is not TLS is made again after half a
   second, at most twice, a file resuming from its partial file; a timeout, a certificate the
@@ -581,7 +584,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   「来源：katagotraining.org」, a link that opens the network's file address (its tooltip) only
   for a network of the loaded list at its own official address. A Transformer weight with an
   engine older than KataGo 1.17, or of a version not known yet, reads 「该 Transformer 权重需要
-  KataGo 1.17 或更高版本。」, with 去引擎包页 when the version is known to be older. A failed load shows the
+  KataGo 1.17 或更高版本。」, with 去引擎包页 when the version is known to be older. The version comes
+  from the engine's installed package, the engine in use, or the last check of that same program.
+  A failed load shows the
   reason above the table (the cards and a previously loaded list stay). 「已下载」 and 「使用中」
   follow the model's identity: a digest when both sides have one, else a model header naming one
   katagotraining network, else the file name (Transformer headers name only the architecture), so

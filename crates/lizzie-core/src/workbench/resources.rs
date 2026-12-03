@@ -277,6 +277,7 @@ impl Workbench {
             ResourceCommand::Verify { .. } => ("verify", "engine".into(), "verifying"),
             ResourceCommand::ChooseLocalEngine { .. } => ("choose", "local".into(), "verifying"),
             ResourceCommand::RepairTensorRt { .. } => ("repair", "tensorrt".into(), "downloading"),
+            ResourceCommand::CleanNvidiaCache { .. } => ("clean", "tensorrt".into(), "cleaning"),
             _ => ("import", "resource".into(), "installing"),
         };
         // Package downloads and imports end with their engine check, which names the outcome.
@@ -435,6 +436,7 @@ impl Workbench {
         let program_in_use = self.setup_profile().and_then(|(p, _)| split_command(&p.command).into_iter().next());
         // The failure the log keeps when the message shown is the whole explanation.
         let mut logged = None;
+        let ended_early = result.is_err();
         let (status, key, detail) = match result {
             Ok(done) => {
                 let terminal = done
@@ -538,6 +540,18 @@ impl Workbench {
                 }
             }
         };
+        // A stopped or failed task can leave files behind (a download keeps its part to resume):
+        // the cache size follows the disk, so 清理 TensorRT 缓存 can remove them at once. Only a
+        // directory listing and the download folder's size are read.
+        if ended_early {
+            if let Ok(rows) = acceleration(
+                &self.resources.store,
+                &self.resources.catalog,
+                self.resources.view.machine.as_ref(),
+            ) {
+                self.resources.view.acceleration = rows;
+            }
+        }
         self.resources.view.last_outcome = Some(ResourceOutcome {
             task: id,
             status: status.into(),

@@ -78,7 +78,7 @@ function renderStartupNotice(): void {
   // The notice is not the log: the latest lines, as many as it always showed.
   const status = document.createElement("p"); status.textContent = output.taskId === task.id ? output.lines.slice(-8).join("\n") : "";
   startupNotice.append(heading, description, target, progress, status);
-  const stop = button(t("AutoSetup.stopBenchmark"), () => { void run({ type: "Tuning", op: { type: "StopBenchmark" } }); }); stop.disabled = task.cancelling; stop.dataset.key = "tuning.startup.stop";
+  const stop = button(t("AutoSetup.stopBenchmark"), () => { void run({ type: "Tuning", op: { type: "StopBenchmark" } }); }); stop.disabled = task.cancelling; stop.title = task.cancelling ? product("setupStopping") : ""; stop.dataset.key = "tuning.startup.stop";
   const dismiss = button(t("AutoSetup.close"), () => { void run({ type: "Tuning", op: { type: "DismissStartupNotice", task_id: task.id } }); }); dismiss.dataset.key = "tuning.startup.dismiss";
   actions(startupNotice, stop, dismiss);
 }
@@ -230,7 +230,7 @@ export function performanceCard(ctx: SetupContext): SetupCard {
     // The output stays after the run, until the next one starts.
     taskArea.hidden = !task && !output.lines.length;
     progress.hidden = !task; stop.hidden = !task;
-    progress.value = task?.permille ?? 0; stop.disabled = task?.cancelling ?? true;
+    progress.value = task?.permille ?? 0; stop.disabled = task?.cancelling ?? true; stop.title = task?.cancelling ? product("setupStopping") : "";
     copy.disabled = !output.lines.length;
     renderOutput();
     // Any setup task (a download started elsewhere too) holds the benchmark and its settings.
