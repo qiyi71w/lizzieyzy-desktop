@@ -57,7 +57,7 @@ Opening, browsing, saving, exporting and editing game records.
 - Save with **File > Save** (文件 > 保存), the toolbar save button or `Ctrl+S`: a record that came
   from (or was saved to) a file overwrites that same file, under its own name, after the Java
   **Replace file?** (覆盖原文件?) prompt (Cancel is the default;
-  **Do not show again** (不再提示)
+  **Do not show again** (不再提示 (可在[菜单-显示-主界面设置]中再次打开))
   turns it off,
   **Settings > Confirm before overwriting a file when saving** (设置 > 显示覆盖文件提示对话框) and
   **Window > Reset window positions** (窗口 > 重置界面位置) turn it back on). A new, pasted or GIB
@@ -120,7 +120,7 @@ Opening, browsing, saving, exporting and editing game records.
   from the floating windows as for the screenshot entries.
 - **File > Save and load** (文件 > 存档与读档) or the toolbar's **Save and load** (存档) button opens Java's
   save-and-load panel: slots with the board picture, name and time; **New record** (新建存档),
-  **Save and load** (asks first), **Rename** (重命名), **Delete** (删除), **Load** (加载) (or a click on the
+  **Save** (保存) (asks first), **Rename** (重命名), **Delete** (删除), **Load** (加载) (or a click on the
   picture), **Delete all** (全部删除), and the check boxes **Enlarge thumbnails on hover** (鼠标悬停放大缩略棋盘),
   **Auto Save** (自动存档) and **Auto Resume** (启动时自动恢复). A loaded slot opens as a new
   unsaved record without a file of its own (saving asks for a name) and the title shows the slot.

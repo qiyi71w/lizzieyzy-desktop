@@ -187,6 +187,16 @@ fn corrected_english_labels_find_their_functions() {
             "{label} must find {id} first"
         );
     }
+    // Windows whose corrected title differs from the menu item that opens them are found by the
+    // title too.
+    for (id, key) in [
+        ("menu.customInfoOrdr", "SuggestionInfoOrderSettings.title"),
+        ("lightning-analysis-settings", "AnalysisSettings.title"),
+    ] {
+        let title = strings["EnUs"][key].as_str().unwrap_or_else(|| panic!("{key}"));
+        let found = function_search::search(title, Language::EnUs);
+        assert!(found.iter().any(|m| m.id == id), "{title} must find {id}");
+    }
 }
 
 /// 引擎列表, the 引擎设置 window's page that the engine menu's 引擎设置(Alt+X) opens, is found by

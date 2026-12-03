@@ -399,8 +399,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     branch replay on hover (with the whole variation first for n seconds). As in Java, the two
     best-move switches apply at once (**Cancel** does not undo them) and say so under their names;
     **Confirm** (确定) applies the rest.
-  - **Next move hint** (下一手提示) (`J`: **Circle with winrate/score difference** (圈+胜率/目数) →
-    **Simple circle** (仅显示圈) → **None**): **Circle with winrate/score difference** shows the
+  - **Next move hint** (下一手提示) (`J`: **Circle with winrate/score difference (not a candidate, or a
+    candidate with few visits)** (圈+胜率/目数(此手非选点或选点计算量低时)) → **Simple circle** (仅显示圈) →
+    **None**): the circle shows the
     record's next move with its result and a good / questionable / bad colour once both
     positions are analysed (minimum visits setting); hovering it shows that move followed by the
     next position's best variation.

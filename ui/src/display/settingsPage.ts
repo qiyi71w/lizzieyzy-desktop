@@ -52,7 +52,7 @@ registerProduct({
     settingsTreeWidth: "Variation tree max width",
     settingsTreeWidthSub: "With the scroll bar on, a tree wider than this is shown whole instead; lower it if the tree lags",
     settingsScoreScale: "Initial score-lead range",
-    settingsScoreScaleSub: "The score-lead line's starting vertical range on the win-rate graph; it widens when a lead is larger",
+    settingsScoreScaleSub: "The score-lead line's starting vertical range on the winrate graph; it widens when a lead is larger",
     settingsNextMoveVisits: "Next-move hint low-visits threshold",
     settingsNextMoveVisitsSub: "In the circle with win rate / score hint, a candidate below these visits counts as low visits",
     settingsReplayInterval: "Variation replay interval",

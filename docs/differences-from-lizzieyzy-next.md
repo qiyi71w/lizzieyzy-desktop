@@ -73,14 +73,15 @@ the **Yike live** (弈客直播) list's **Status** (状态) column; the network 
 
 The English interface corrects Java's English text: misspellings (`Crtl+Shift+S`, `Suggetion`),
 words run together (`DoubleEngine mode`, `StopGame`), labels that named something else (**New
-board** (新建) was `New File`, **Main time** (保留时间) was `Save time`) and controls or terms
+board** (新建) was `New File`, **Main time (min)** (保留时间(分)) was `Save time(min)`) and controls or terms
 written several ways (**GTP console** (GTP控制台), **Hawk Eye** (超级鹰眼)), following the
 [term table](localization.md#terms). Controls that shared an English name now have their own: the
 toolbar's **Save and load** (存档) button and **File > Save** (文件 > 保存), the board context
 menu's **Insert black** (插入黑子) and the **Add black** (添加黑子) mode, and **Match rule details**
 and the **Match rules** choice. The lead after komi and the board difference are told apart:
-`Lead:` / `Board lead:` in the win-rate summaries of exported comments, `Black lead:` /
-`Board lead:` in the status bar, where Java's English showed the same label for both. The score
+exported comments' win-rate summaries write `Lead:` or `Board lead:`, and the title bar's
+analysis tooltip names `Black lead` or `Board lead` by the score display mode, as the status bar
+already did (`Black leads by 3.0` / `Board lead:10.5`); Java's English showed `lead:` for both. The score
 result reads `Black wins by 4 points` instead of `Black win4 points`.
 
 The main window's status line, side to move and win-rate bar names differ from

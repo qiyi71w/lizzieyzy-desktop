@@ -77,8 +77,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   the previous engine keeps running for a quick switch back. Analysis menu items close or
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
-  nothing). While an engine starts the status area shows **Engine is loading** (引擎正在加载中);
-  after a failure it shows **Engine failed to load** (引擎未成功加载). Engines report no percentage, so a
+  nothing). While an engine starts the status area shows `Engine is loading...`;
+  after a failure it shows `Engine failed to load`. Engines report no percentage, so a
   section of the left card just above those lines (in **Double engine mode** (双引擎模式), a box
   above the main engine's strip on the left board) shows how long the start has taken, the last
   line the engine printed on stderr (KataGo's log time stamp removed, credentials masked) and
@@ -136,7 +136,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     reach the playing engine, except **Breadth** in a Genmove game. When an analysis game turned
     **Breadth** off (**Disable analysisWideRootNoise in Game** (对局时不使用分析广度拓展)) and the user
     changed it during the game, the end gives back the **Breadth** field's value and ticks it again
-    if **Breadth** (or its **Auto Load** (自动加载)) was on before the game, else the engine keeps the
+    if **Breadth** (or its **Auto load** (自动加载)) was on before the game, else the engine keeps the
     last value sent. They are disabled while the engine is busy elsewhere (GMA, an unrestored
     engine, and for **Breadth** **Fox AI direct connection** (野狐 AI 直连), whose session owns the
     PDA edits; its **PDA** stays shown while it runs).
@@ -162,7 +162,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     (参数) opens **Set KataGo engine parameters** (without a loaded engine: Java's "no engine"
     hint). The rows start from the values the engine reports (as the toolbar shows them when they
     are the same value). **Confirm** (确定) applies only what was changed since the window opened:
-    a changed row's value (0 when its switch is off) is sent and saved, a changed **Auto load** (自动加载) is
+    a changed row's value (0 when its switch is off) is sent and saved, a changed **Auto load** is
     saved, and an unchanged row never overwrites newer engine or saved values; **Auto load** makes
     every KataGo that starts get that value before the read-back (the **playoutDoublingAdvantage**
     (激进/保守程度) row is skipped for a `KataGoPda` engine); **Set In Toolbar** (在工具栏中控制)

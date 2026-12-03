@@ -8,8 +8,8 @@ and life-and-death problems.
 - Games against AI (**Game** (棋局) menu, `N` / `Alt+N`, the toolbar's **New game** (新对局) button):
   Java's **New game (genmove mode)** (新对局(Genmove模式)) and **New game (analyze mode)** (新对局(分析模式))
   dialogs choose the engine, colour, **Continue from the current position** (当前局面续弈), handicap (KataGo may
-  choose the points with **Enable free handicap** (自由让子)), komi, **Limit My Time** (限制我的用时) (**Main
-  time** (保留时间), **Byoyomi** (读秒) and **Times** (次数), with Java's countdown voices), the engine's
+  choose the points with **Enable free handicap (KataGo only)** (自由让子(仅支持KataGo))), komi, **Limit My Time** (限制我的用时) (**Main
+  time (min)** (保留时间(分)), **Byoyomi (sec)** (读秒(秒)) and **Times** (次数), with Java's countdown voices), the engine's
   time (**AI Time Per Move** (AI每手用时), a raw GTP time command, KataGo's **Byoyomi** (读秒制) /
   **Fisher** (加秒制) / **Absolute** (包干制) or the engine's own time; the **Custom Compute** (自建算力)
   engine takes only **AI Time Per Move** or its own time, and a Genmove game or a continued game
@@ -141,9 +141,8 @@ and life-and-death problems.
   hidden in **Genmove mode**, where neither parameter is touched; the old switch of this dialog that
   disabled `analysisWideRootNoise` is gone. They are plain text fields read as Java reads a number
   (`0.5`, `5e-1` and `+1` are all taken); at **Confirm** a value that cannot be read or lies outside
-  its range, a negative breadth included, is refused with **Breadth must be a number from 0 to
-  2.** (广度须为 0 到 2 之间的数值。) or **PDA must be a number from -3 to 3.** (激进度须为 -3 到 3
-  之间的数值。) and no game starts. Before each game searches, each process the batch has not used yet has
+  its range, a negative breadth included, is refused with `Breadth must be a number from 0 to
+  2.` or `PDA must be a number from -3 to 3.` and no game starts. Before each game searches, each process the batch has not used yet has
   its values read once; then the breadth is written to both engines and read back with
   `kata-get-param`, then the aggressiveness likewise (0 is written too). An engine that is not
   KataGo takes neither value, and a `KataGoPda` engine keeps its own aggressiveness, which is never

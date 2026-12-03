@@ -116,7 +116,7 @@ registerProduct({
     obRulesNone: "Not set: the rules in KataGo's config file (komi 7.5)", obRulesCustom: "Custom: keep the rules now set in the rules panel", obRulesNote: "Change them later from {0}. To set ko, scoring and the other rules one by one, choose “{1}” in the rules panel.",
     obInterfaceTitle: "Interface theme", obInterfaceLead: "Changes apply at once, in every window.", obLooks: "Look",
     obBoardTitle: "Board and stones", obBoardLead: "Pictures and shadows are saved in the current theme, and 3D stones apply to every theme. Change them later from {0}.", obPictures: "Pictures", obBoard: "Board", obDepthGroup: "Depth", obBoardPreview: "Board and stones preview",
-    obGraphTitle: "Winrate graph", obGraphLead: "The win-rate trend in the workbench's left column. Change it later from {0}.", obGraphSample: "Sample win-rate graph", obCurves: "Lines",
+    obGraphTitle: "Winrate graph", obGraphLead: "The win-rate trend in the workbench's left column. Change it later from {0}.", obGraphSample: "Sample winrate graph", obCurves: "Lines",
     obFillSub: "With one line shown, fill between it and the middle line", obBlunderSub: "Each move's win-rate loss drawn as a bar", obHoverSub: "Hovering over the graph shows that move's win rate and score",
     obPerspective: "Perspective", obPerspectiveSub: "The numbers of the candidates and the win-rate panel follow it too",
     obAnalysisTitle: "Analysis habits", obMouseOver: "Mouse over", obLimits: "Limits", obLimitsNote: "0 means no limit", obCache: "Cache",
