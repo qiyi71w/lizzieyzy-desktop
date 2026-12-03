@@ -27,7 +27,7 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   move-rank marks and judgement, candidate rows and options, next-move hints, sub-board mode,
   pure-network ownership style), 黑白胜率大字's style, 窗口置顶 and bounds (`big-winrate-*`;
   unlike Java's other window positions, these bounds are imported), the analysis-information
-  settings above (graph, Kata形势,
+  settings described in [Analysis](analysis.md#analysis-information) (graph, Kata形势,
   scoring rules, AI match, 独立选点列表 options, 记录选点信息到评论中; Java's window and column
   positions are reported as not usable), 自动棋谱快析, 精析设置 (with its 远程引擎 and
   `analyze-update-interval-centisecssh`), 局部精析's range, the
@@ -88,7 +88,7 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   last engine choice that points to a left-out engine is left out too. An engine whose command
   holds a credential, or a remote engine with a saved password, is imported only after ticking
   "复制凭据"; 精析设置's remote password has its own box. Java's encrypted passwords go to the
-  credential store as above, and credential values never appear in the preview, report or logs.
+  credential store described under [remote engines](engines.md#remote-engines), and credential values never appear in the preview, report or logs.
   Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
   Remembered cloud token and password each have a separate, initially unchecked consent box;
   source credentials are read only for a consented apply, not preview. Credential-bearing custom

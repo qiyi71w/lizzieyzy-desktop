@@ -240,7 +240,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (step list, page, footer). It opens by itself after the main window shows when this client has
   no settings yet, and goes on at the step reached after a restart or a crash until it is finished.
   Steps: 开始 (the language, and whether the settings come from LizzieYzy Next or start fresh),
-  导入设置 (the LizzieYzy Next import below, shown only when importing: what comes over by kind
+  导入设置 (the [LizzieYzy Next import](settings-and-data.md#importing-lizzieyzy-next-settings), shown only when importing: what comes over by kind
   with a short summary, 需要留意, then the questions to answer — each engine with a password or
   key, the other remembered credentials, the program folder, replacements, the saved games — with
   the engine table folded under 引擎明细; the report after the import is the Help dialog's), 引擎 (the
@@ -627,7 +627,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   eight large buttons: `|<` / `>|` go to the first / last move, `<<` / `>>` back / forward five
   moves, `<` / `>` one move, 返回 goes back to the main line and 涂鸦 opens 自由涂鸦 on the
   workbench. While a candidate's variation shows, `<<`, `<`, `>` and `>>` step it instead (see
-  browsing above). As in Java, `<<`, `<`, `>` and `>>` do nothing during a game against the engine,
+  [browsing](records.md#opening-and-browsing)). As in Java, `<<`, `<`, `>` and `>>` do nothing during a game against the engine,
   and no button does anything while a modal dialog (综合设置, 初始化设置, a message) is open. The
   menu item and the toolbar button show it or hide it; its close box hides it. It is owned by the
   main window: on macOS it moves with it and goes to the Dock and back with it, also after it was

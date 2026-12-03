@@ -74,7 +74,7 @@ Games against engines, AI 陪练, 棋力评估, AI 解说 and life-and-death pro
   command as Java does, with credential values in it (`--token …`, `password=…`) masked by the
   credential sanitizer. After every game both engines are given back, and the next game of a
   batch starts only once both confirmed it: the rules the game changed are restored and read
-  back, and the 访问量 of a Leela Zero / Sai participant (above) is written back and its answer
+  back, and the 访问量 of a Leela Zero / Sai participant (see [Engines](engines.md#engine-list-and-engine-options)) is written back and its answer
   confirmed, without a query, also when the game or its start was stopped; a refusal or a
   missing confirmation marks the engine unrestored and stops the batch, as does an engine that
   took the game's rules after refusing the game's rules query,
@@ -102,7 +102,7 @@ Games against engines, AI 陪练, 棋力评估, AI 解说 and life-and-death pro
   failed operation or preparation, the last rules observed, marked as not current). The text is
   the same as the saved record's 本局规则 block and is frozen when shown; no engine is asked
   again. 关闭 or `Esc` closes it. Without 本局规则 a click on the caption does nothing new and
-  `Shift+D` opens the 规则面板 (below). When the panel is too small for the caption it is
+  `Shift+D` opens the [规则面板](analysis.md#rules-panel). When the panel is too small for the caption it is
   left out, as the engine's rules caption is; `Shift+D` still opens the details. A saved engine
   game opened again shows no 本局规则 (Java does not read them back either).
   本局规则 choices (an addition: Java's dialog has a single Chinese entry, the 2002 rules): the

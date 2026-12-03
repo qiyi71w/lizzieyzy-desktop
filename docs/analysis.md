@@ -215,7 +215,7 @@ Candidates, analysis information, the analysis modes, 问题手, 超级鹰眼 an
   beside it, created from KataGo's example when missing; the dialog then says so under the
   command, with the file's path, instead of Java's separate message); 选择引擎 makes it the same way from a
   saved engine, and 自动生成 asks for the KataGo program, model and config files. 远程引擎 with
-  设置 runs the analysis command on an SSH host instead (see remote engines below); the
+  设置 runs the analysis command on an SSH host instead (see [remote engines](engines.md#remote-engines)); the
   lightweight quick-analysis model is a file of this computer and is not used then. When it is
   used, its command carries the foreground KataGo's backend settings (DirectML, or OpenVINO with
   its cache folder and NPU device), so it runs on the same backend. The hint's

@@ -334,7 +334,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     commands were already answered; when that happens while a newer analysis is reporting, the
     confirmation follows the end of that analysis, so its reports stay with it. A refused
     terminate fails the custom engine, as in Java.
-  - Local protocol fixtures, a fake service (below) and the Linux desktop exercise these paths.
+  - Local protocol fixtures, a fake service (see [Development](development.md#acceptance-channel)) and the Linux desktop exercise these paths.
     Signed in to the live 智子 service on Windows, the account, usage and credit details and the
     payment page (without an order) work, and one authorized 按量 1x start analysed through the
     live service before switching back to the local engine. VIP 包月 starts, paid orders, longer
