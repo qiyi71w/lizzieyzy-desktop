@@ -291,6 +291,42 @@ test("浮动棋盘: two columns as wide as 主棋盘/界面位置偏移 says, ab
   assert.equal(workbenchGeometry({ width: 520, height: 613, request: { ...request, largeSubBoard: true }, format: "FloatBoard", arrangement: a, dualStrip: 22 }).fallback, "enlarged");
 });
 
+test("浮动棋盘: the status strip as drawn stays the format's own whatever the arrangement, and no panel covers it", () => {
+  const java: PanelArrangement = {
+    left: [entry("Captured", 1), entry("Winrate", 1), entry("Comment", 1)],
+    right: [entry("VariationGraph", 1), entry("CandidateList", 1), entry("SubBoard", 1)],
+  };
+  const arrangements: [string, PanelArrangement][] = [
+    ["Java's order", java],
+    ["crossed", { left: [entry("SubBoard", 1), entry("Comment", 1), entry("CandidateList", 1)], right: [entry("Captured", 0.5), entry("Winrate", 1.5), entry("VariationGraph", 1)] }],
+    ["left empty", { left: [], right: [...java.left, ...java.right] }],
+    ["right empty", { left: [...java.left, ...java.right], right: [] }],
+    ["one left", { left: [entry("Comment", 1)], right: [entry("Captured", 1), entry("Winrate", 1), ...java.right] }],
+  ];
+  const requests: [string, LayoutRequest][] = [
+    ["all shown", BASE],
+    ["nothing the format puts at the right", { ...BASE, showSubBoard: false, showVariationGraph: false, showListPane: false }],
+    ["nothing the format puts at the left", { ...BASE, showCaptured: false, showWinrateGraph: false, showComment: false }],
+  ];
+  const overlaps = (a: Rect, b: Rect) => Math.min(right(a), right(b)) > Math.max(a.x, b.x) && Math.min(bottom(a), bottom(b)) > Math.max(a.y, b.y);
+  let applied = 0;
+  for (const [W, H] of [[1500, 746], [1500, 900], [900, 700]] as const) {
+    for (const [what, request] of requests) {
+      const own = workbenchGeometry({ width: W, height: H, request, format: "FloatBoard", arrangement: null, dualStrip: 22 }).panels.status!;
+      for (const [how, a] of arrangements) {
+        const g = workbenchGeometry({ width: W, height: H, request, format: "FloatBoard", arrangement: a, dualStrip: 22 });
+        if (g.fallback) continue;
+        applied++;
+        const at = `${W}x${H}, ${what}, ${how}`;
+        assert.deepEqual(g.panels.status, own, `${at}: the status strip as drawn`);
+        for (const id of ["captured", "stat", "graph", "comment", "tree", "table", "sub"] as const)
+          if (g.panels.shown[id]) assert.ok(!overlaps(g.panels[id], own), `${at}: ${id} ${JSON.stringify(g.panels[id])} clear of the status ${JSON.stringify(own)}`);
+      }
+    }
+  }
+  assert.ok(applied >= 20, `${applied} arrangements applied`);
+});
+
 test("双引擎 takes no arrangement", () => {
   const a: PanelArrangement = { left: [], right: [] };
   for (const arrangement of [a, TWO_COLUMNS]) {

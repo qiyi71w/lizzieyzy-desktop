@@ -164,11 +164,14 @@ function docksFor(width: number, height: number, r: LayoutRequest, format: Forma
       if (subLarge || graphLarge) return "enlarged";
       // The main board is in its own window: the columns split the width at 主棋盘/界面位置偏移
       // eighths; the left one ends at the status strip, the right one runs to the foot as Java's
-      // right column does (the strip is drawn under the left one).
+      // right column does. The strip stays as the format has it (floatBoardLayout): where it runs
+      // across the window, the format showing nothing on one side, the right column ends above it.
       const base = floatBoardLayout(width, height, r);
       const split = Math.max(0, Math.min(width, i(width / 8) * r.boardPositionProportion));
       const statH = i(Math.max(Math.min(width, height), least) / 10);
-      const rects = { left: { x: 0, y: 0, w: split, h: base.ponderingY }, right: { x: split, y: 0, w: width - split, h: height } };
+      const status = base.status!;
+      const foot = r.showStatus && status.x + status.w > split ? base.ponderingY : height;
+      const rects = { left: { x: 0, y: 0, w: split, h: base.ponderingY }, right: { x: split, y: 0, w: width - split, h: foot } };
       return { base, rects, statH, locked: null };
     }
     case "DoubleEngine":

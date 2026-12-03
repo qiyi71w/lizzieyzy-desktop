@@ -3,6 +3,7 @@
 // method keep their keys. It is a modal layer of the dialog host (dialogs.ts openModalLayer): the
 // rest of the window is inert while it is open, and a dialog opened over it takes the input.
 import { state } from "../app";
+import { customLayoutTarget } from "../chrome/menuModel";
 import { reasonText } from "../commands";
 import { searchFunctions } from "../contract/client";
 import { errorText } from "../errorText";
@@ -15,13 +16,53 @@ import "./search.css";
 
 /** The visible mark of a result that cannot be opened now; its reason is in the row's details. */
 registerProduct({
-  ZhCn: { fsUnavailableMark: "不可用" },
-  ZhTw: { fsUnavailableMark: "無法使用" },
-  EnUs: { fsUnavailableMark: "Unavailable" },
-  JaJp: { fsUnavailableMark: "利用不可" },
-  KoKr: { fsUnavailableMark: "사용 불가" },
-  ThTh: { fsUnavailableMark: "ใช้ไม่ได้" },
+  ZhCn: { fsUnavailableMark: "不可用", fsCustomLayout: "切换到自定义布局列表中的这一项。名称和顺序在布局设置里修改。" },
+  ZhTw: { fsUnavailableMark: "無法使用", fsCustomLayout: "切換到自訂佈局清單中的這一項。名稱和順序在佈局設定裡修改。" },
+  EnUs: { fsUnavailableMark: "Unavailable", fsCustomLayout: "Switch to this layout in the custom layout list. Rename or reorder it in Layout settings." },
+  JaJp: { fsUnavailableMark: "利用不可", fsCustomLayout: "カスタムレイアウト一覧のこの項目に切り替えます。名前と順序はレイアウト設定で変更します。" },
+  KoKr: { fsUnavailableMark: "사용 불가", fsCustomLayout: "사용자 레이아웃 목록의 이 레이아웃으로 바꿉니다. 이름과 순서는 레이아웃 설정에서 바꿉니다." },
+  ThTh: { fsUnavailableMark: "ใช้ไม่ได้", fsCustomLayout: "สลับไปใช้เค้าโครงนี้ในรายการเค้าโครงกำหนดเอง เปลี่ยนชื่อและลำดับได้ในการตั้งค่าเค้าโครง" },
 });
+
+/** Results naming a custom layout: their title, description and last path element are the
+ *  layout's own words, not keys. */
+const named = new WeakSet<FunctionMatch>();
+
+/** A result's title, description and path as shown. */
+function words(m: FunctionMatch): { title: string; description: string; path: string } {
+  const own = named.has(m);
+  return {
+    title: own ? m.title : t(m.title),
+    description: own ? m.description : t(m.description),
+    path: m.path.map((key, i) => (own && i === m.path.length - 1 ? key : t(key))).join(" › "),
+  };
+}
+
+/** How a query and a layout name compare: NFKC, case-folded, white space collapsed. */
+const folded = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
+
+/** 窗口 > 布局's custom layouts whose user name holds the query, in the list's order: each locates
+ *  its own row (the catalog's 自定义布局 1 / 2 stand for positions only). */
+function customLayoutMatches(query: string): FunctionMatch[] {
+  const want = folded(query);
+  return (state.view?.settings.layouts.custom ?? []).flatMap((layout, k) => {
+    const name = folded(layout.name);
+    if (!name.includes(want)) return [];
+    const m: FunctionMatch = {
+      id: customLayoutTarget(layout.id),
+      level: name === want ? "Exact" : "Phrase",
+      title: layout.name,
+      description: product("fsCustomLayout"),
+      category: "FunctionSearch.category.view",
+      target: "Setting",
+      path: ["Menu.window", "Menu.layouts", layout.name],
+      shortcut: k < 2 ? `Alt+${k + 8}` : "",
+      section: null,
+    };
+    named.add(m);
+    return [m];
+  });
+}
 
 /** FunctionCatalog.categoryKeys: the category box's order after 全部功能. */
 const CATEGORIES: [string, () => string][] = [
@@ -226,8 +267,7 @@ export function openSearchDialog(): SearchDialog {
     r.setAttribute("aria-selected", String(isSelected));
     r.classList.toggle("selected", isSelected);
     r.classList.toggle("unavailable", resolution.reason !== null);
-    const title = t(m.title);
-    const path = m.path.map((key) => t(key)).join(" › ");
+    const { title, description, path } = words(m);
     const mark = resolution.reason !== null ? product("fsUnavailableMark") : "";
     const heading = element("div", "fs-heading");
     heading.append(element("span", "fs-title", title));
@@ -235,13 +275,13 @@ export function openSearchDialog(): SearchDialog {
     heading.append(element("span", "fs-path", `  ${path}`));
     r.append(heading);
     if (isSelected) {
-      const lines = [typeText(m.target) + (m.shortcut ? ` · ${m.shortcut}` : ""), t(m.description)];
+      const lines = [typeText(m.target) + (m.shortcut ? ` · ${m.shortcut}` : ""), description];
       if (resolution.dependency) lines.push(reasonText(resolution.dependency));
       if (resolution.reason) lines.push(reasonText(resolution.reason));
       r.append(element("div", "fs-detail", lines.join("\n")));
     }
     r.setAttribute("aria-label", [title, mark, path].filter(Boolean).join(" "));
-    r.setAttribute("aria-description", resolution.reason ? reasonText(resolution.reason) : t(m.description) + (resolution.dependency ? ` ${reasonText(resolution.dependency)}` : ""));
+    r.setAttribute("aria-description", resolution.reason ? reasonText(resolution.reason) : description + (resolution.dependency ? ` ${reasonText(resolution.dependency)}` : ""));
     return r;
   }
 
@@ -324,7 +364,8 @@ export function openSearchDialog(): SearchDialog {
     const previous = current()?.id;
     const shown: FunctionMatch[] = [];
     let total = 0;
-    for (const m of matches) {
+    // A typed query also finds custom layouts by their names (the catalog has only their positions).
+    for (const m of browsing ? matches : [...customLayoutMatches(query), ...matches]) {
       if (category && m.category !== category) continue;
       total++;
       if (browsing || shown.length < QUERY_CAP) shown.push(m);

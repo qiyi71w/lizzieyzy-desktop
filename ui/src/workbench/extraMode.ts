@@ -16,6 +16,7 @@ import { confirm } from "../dialogs";
 import { t } from "../i18n";
 import { holdIndependent } from "./independent";
 import { openLayoutSettings } from "./layoutSettings";
+import { endHeldDrag } from "./panels";
 import { definition } from "./presentation";
 
 type Fit = "Min" | "FloatBoard";
@@ -64,6 +65,7 @@ async function laidOut(main: HTMLElement, w: number, h: number): Promise<boolean
 /** Applies layout `id` (Alt+1..9, the menus). The built-in 精简 and 浮动棋盘 size the window even
  *  when already current, as Java's mode entries always set the bounds. */
 export async function applyLayout(id: LayoutId): Promise<void> {
+  endHeldDrag();
   const result = await holdIndependent(() => run({ type: "ApplyLayout", id }));
   if (result?.type === "Done" || result?.type === "Unchanged") await fitLayoutWindow(id);
 }
@@ -100,20 +102,24 @@ function panels(): PanelSettings | undefined {
  *  in the frame and the floating sub board closed; 浮动小棋盘 and 额外浮动棋盘 apply 默认 first
  *  (`defaultMode`). */
 async function chooseFloatBoardMode(item: FloatBoardModeItem): Promise<void> {
+  endHeldDrag();
   const result = await holdIndependent(() => run({ type: "ChooseFloatBoardMode", item }));
   if (item === "MainBoard" && (result?.type === "Done" || result?.type === "Unchanged")) await fitWindow("FloatBoard");
 }
 
 /** 面板 > 浮动主棋盘(Alt+Q) (toggleOnlyIndependMainBoard, LizzieFrame.java:3415-3421, 3435-3440):
  *  in 浮动棋盘 back to the built-in 默认 with the floating board toggled; otherwise the built-in
- *  浮动棋盘, whose board is that window. */
+ *  浮动棋盘, whose board is that window. A refused switch to 默认 (AI 陪练) leaves the window alone,
+ *  so the layout keeps its only board. */
 async function toggleOnlyFloatMain(): Promise<void> {
   const v = state.view;
   if (!v) return;
   const shown = v.settings.panels.showingIndependentMain;
+  endHeldDrag();
   await holdIndependent(async () => {
     if (definition(v).format !== "FloatBoard") return void (await run({ type: "ApplyLayout", id: { BuiltIn: "FloatBoard" } }));
-    await run({ type: "ApplyLayout", id: { BuiltIn: "Default" } });
+    const result = await run({ type: "ApplyLayout", id: { BuiltIn: "Default" } });
+    if (result?.type !== "Done" && result?.type !== "Unchanged") return;
     const after = state.view?.settings.panels;
     if (after) await run({ type: "SetPanelSettings", settings: { ...after, showingIndependentMain: !shown } });
   });

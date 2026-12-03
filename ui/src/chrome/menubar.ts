@@ -522,8 +522,8 @@ export function locateMenuItem(id: string): boolean {
       // The 快速启动 menu itself (Menu.java:6843): its first item, 设置 when there is no program.
       row = rows[0] ?? [...list.children].find((child): child is HTMLElement => (child as HTMLElement).dataset.key === "Menu.editProgram");
     } else if (node.t === "dynamic" && node.key === "layouts.custom") {
-      // Alt+8's or Alt+9's layout: the first or second row of the list.
-      row = rows[customLayoutRow(id)];
+      // Alt+8's or Alt+9's layout (the first or second row of the list), or a layout's own row.
+      row = rows[customLayoutRow(id) ?? 0];
     } else row = rows[0];
     if (!row) return false;
     if (depth < path.nodes.length - 1) {
