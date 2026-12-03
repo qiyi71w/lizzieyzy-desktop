@@ -1,31 +1,33 @@
 # Updates
 
-*Help > 检查更新* checks for a newer version, downloads it and installs it, with the options of
-LizzieYzy Next. This page describes how that works and how a maintainer publishes a release the
-program can update to.
+**Help > Check update** (帮助 > 检查更新) checks for a newer version, downloads it and installs
+it, with the options of LizzieYzy Next. This page describes how that works and how a maintainer
+publishes a release the program can update to.
 
 ## In the program
 
-The 检查更新 page shows the current version and these options. They are saved at once, and the
-Java settings `update-channel`, `update-source`, `auto-check-update` and `auto-download-update`
-are imported:
+The **Check update** page shows the current version and these options. They are saved at once,
+and the Java settings `update-channel`, `update-source`, `auto-check-update` and
+`auto-download-update` are imported:
 
 | Option | Meaning |
 | --- | --- |
-| 更新通道 正式 / 测试 | 正式 offers only releases; 测试 also offers test releases and takes whichever verified one is newer. |
-| 更新源 官网 / GitHub | Where 正式 reads its release list. The project has no site of its own yet, so both read GitHub Releases. 测试 always reads GitHub. |
-| 启动时自动检查更新 | Off by default. Checks once after start and shows a found update without taking focus. |
-| 自动下载更新 | Off by default; only with the option above. Downloads and verifies a found update in the background, then shows it. It never installs. |
+| **Update channel** (更新通道) **Official** (正式) / **Test** (测试) | **Official** offers only releases; **Test** also offers test releases and takes whichever verified one is newer. |
+| **Update source** (更新源) **Official site** (官网) / GitHub | Where **Official** reads its release list. The project has no site of its own yet, so both read GitHub Releases. **Test** always reads GitHub. |
+| **Check for updates at startup** (启动时自动检查更新) | Off by default. Checks once after start and shows a found update without taking focus. |
+| **Download updates automatically** (自动下载更新) | Off by default; only with the option above. Downloads and verifies a found update in the background, then shows it. It never installs. |
 
 Turning an automatic option off stops it at once; turning it on takes effect at the next start
-(the option reads "下次启动生效" until then). Opening the page does not use the network.
+(until then the option reads `Check for updates at startup (from next launch)` or `Download
+updates automatically (from next launch)`). Opening the page does not use the network.
 
-检查更新 reads the release list. When a newer version has a package for this installation, the
-发现新版本 window shows it. Nothing is installed until you click 立即更新, which downloads the
-package unless 自动下载更新 already did (暂停 / 继续 / 取消; a paused or cancelled download
-continues where it stopped), verifies its signature, and installs it:
+**Check update** reads the release list. When a newer version has a package for this
+installation, the **New version available** (发现新版本) window shows it. Nothing is installed
+until you click **Update now** (立即更新), which downloads the package unless **Download updates
+automatically** already did (**Pause** (暂停) / **Resume** (继续) / **Cancel** (取消); a paused or
+cancelled download continues where it stopped), verifies its signature, and installs it:
 
-| Installation | What 立即更新 does |
+| Installation | What **Update now** does |
 | --- | --- |
 | Windows installer (`-setup.exe`) | Closes the program normally (saving as on any exit), runs the new installer, which reopens the program. |
 | Windows portable zip | Unpacks the new zip into the program folder (in a hidden `.lizzieyzy-update` folder), closes the program normally, then a copy of the program replaces the folder's files with the new ones and reopens it. The folder stays a portable folder: no installer runs and nothing is registered with Windows. |
@@ -35,9 +37,9 @@ continues where it stopped), verifies its signature, and installs it:
 
 A package that fails verification is deleted and never installed. A failed installation leaves
 the installed program as it was and says so; if the Windows installer cannot start after the
-program has closed, the program opens again with that message, and 检查更新 → 立即更新 tries
-again with the package already downloaded. Updates never touch settings, logs, saved games,
-engines or weights.
+program has closed, the program opens again with that message, and **Check update** → **Update
+now** tries again with the package already downloaded. Updates never touch settings, logs, saved
+games, engines or weights.
 
 For the portable zip, only the files the new zip contains are replaced; anything else in the
 folder (your own files, the board synchronization tool's settings) stays. A folder that cannot be
@@ -61,7 +63,8 @@ read from the package manager's records, not from the download or the command al
   that installs the verified package from a terminal: `sudo apt install '<package>'`.
 - If the package manager refuses or fails (another package operation holds its lock, a
   dependency cannot be installed), the installed program is unchanged and the program shows the
-  package manager's own error lines. 立即更新 tries again with the package already downloaded.
+  package manager's own error lines. **Update now** tries again with the package already
+  downloaded.
 - If the installation stops part-way and leaves the package unfinished, the program says so:
   `sudo dpkg --configure -a` finishes an interrupted installation; otherwise install the package
   again.
@@ -139,11 +142,12 @@ node tools/update-manifest.mjs --tag v0.2.0 --out lizzieyzy-tauri-update.json ta
 Upload the packages, their `.sig` files and `lizzieyzy-tauri-update.json` to the GitHub release
 with tag `v0.2.0`:
 
-- **Release (正式):** a normal release (not marked pre-release). The program reads
+- **Release (Official channel):** a normal release (not marked pre-release). The program reads
   `releases/latest/download/lizzieyzy-tauri-update.json`, the manifest of the latest release.
-- **Test release (测试):** write the manifest with `--prerelease` and mark the GitHub release as
-  pre-release. Also upload the same manifest to the release tagged `channel-beta`, replacing the
-  previous one: 测试 reads `releases/download/channel-beta/lizzieyzy-tauri-update.json`.
+- **Test release (Test channel):** write the manifest with `--prerelease` and mark the GitHub
+  release as pre-release. Also upload the same manifest to the release tagged `channel-beta`,
+  replacing the previous one: **Test** reads
+  `releases/download/channel-beta/lizzieyzy-tauri-update.json`.
 
 ### Trying an update locally
 
