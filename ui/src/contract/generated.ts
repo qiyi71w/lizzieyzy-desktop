@@ -5143,11 +5143,18 @@ white: number,
  */
 score: number | null, };
 
+export type LiveStatus = "Upcoming" | "Live" | "Finished" | "Unknown";
+
 export type LiveGameView = { 
 /**
- * 状态: `*` for a pinned game, then 直播预告 / 正在直播 / the result or 已结束 / 未知.
+ * 状态: `*` before it for a pinned game (`TopFlag`).
  */
-status: string, 
+pinned: boolean, status: LiveStatus, 
+/**
+ * A finished game's `GameResult` as the server gives it, shown instead of 已结束; `None`
+ * when blank or the game is not finished.
+ */
+result: string | null, 
 /**
  * 时间.
  */

@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use lizzie_core::api::{CommandResult, EditCommand, LiveCategory, LiveWinrate, OnlineCommand, OnlineJob, PageReport};
+use lizzie_core::api::{CommandResult, EditCommand, LiveCategory, LiveStatus, LiveWinrate, OnlineCommand, OnlineJob, PageReport};
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
@@ -130,7 +130,7 @@ fn yike_shaped_links_of_other_hosts_are_not_yike_rooms() {
             wb.online(OnlineCommand::BrowserLoad { url: link.clone() }).unwrap();
             let o = wb.view(true).online;
             assert!(!o.browser_sync, "{link}");
-            assert_eq!(o.browser_status.map(|s| s.args), Some(vec!["URL 无法识别".to_string()]), "{link}");
+            assert_eq!(o.browser_status, Some(OnlineText::new("Online.urlUnrecognized")), "{link}");
             assert!(wb.take_online_jobs().is_empty(), "{link}");
         }
     }
@@ -193,14 +193,23 @@ fn live_list_rows_and_previews() {
          "BlackCounty":"KR","WhiteCounty":"CN","Status":2,"FinishOrder":"2026-04-27","BroadcastTime":"20:07",
          "HandsCount":100,"PersonTimes":5325,"RealtimeAnalysisFlag":1,"BlackWinRate":67.8,"Delta":2.5,"hall":0,"room":0},
         {"Id":1,"Version":2,"GameName":"Upcoming","Status":1,"HandsCount":0,"hall":0,"room":0},
-        {"Id":2,"Version":2,"GameName":"Starting","Status":2,"HandsCount":0,"hall":0,"room":0}]},"Message":""}"#;
+        {"Id":2,"Version":2,"GameName":"Starting","Status":2,"HandsCount":0,"hall":0,"room":0},
+        {"Id":3,"Version":2,"GameName":"Pinned","Status":3,"GameResult":"黑中盘胜","TopFlag":1,"HandsCount":211,"hall":0,"room":0},
+        {"Id":4,"Version":2,"GameName":"No result","Status":3,"GameResult":" ","HandsCount":180,"hall":0,"room":0},
+        {"Id":5,"Version":2,"GameName":"Other","Status":7,"HandsCount":1,"hall":0,"room":0}]},"Message":""}"#;
     let (since, games) = yike::parse_list(body).unwrap();
     assert_eq!(since, 186031);
     let g = &games[0];
     assert_eq!((g.game.as_str(), g.hands, g.time.as_str()), ("LG Cup", 100, "2026-04-27 20:07"));
     assert_eq!((g.black.as_str(), g.white.as_str()), ("Black Player [KR]", "White Player [CN]"));
     assert_eq!(g.room_url.as_deref(), Some(ROOM));
-    assert_eq!(g.status, "正在直播");
+    // 状态: the pinned mark, the status, and a finished game's result exactly as the server sent it.
+    let status = |i: usize| (games[i].pinned, games[i].status, games[i].result.as_deref());
+    assert_eq!(status(0), (false, LiveStatus::Live, None));
+    assert_eq!(status(1), (false, LiveStatus::Upcoming, None));
+    assert_eq!(status(3), (true, LiveStatus::Finished, Some("黑中盘胜")));
+    assert_eq!(status(4), (false, LiveStatus::Finished, None), "a blank result reads as 已结束");
+    assert_eq!(status(5), (false, LiveStatus::Unknown, None));
     assert_eq!(games[1].room_url, None, "a preview without moves cannot be followed");
     assert!(games[2].room_url.is_some(), "a live room is followed before its first move");
     assert_eq!(
@@ -542,7 +551,7 @@ fn loading_an_address_that_is_no_room_does_not_arm_the_web_window() {
         wb.online(OnlineCommand::BrowserLoad { url: lobby.into() }).unwrap();
         let o = wb.view(true).online;
         assert!(!o.browser_sync, "{lobby:?}");
-        assert_eq!(o.browser_status.map(|s| s.args), Some(vec!["URL 无法识别".to_string()]), "{lobby:?}");
+        assert_eq!(o.browser_status, Some(OnlineText::new("Online.urlUnrecognized")), "{lobby:?}");
     }
     wb.online(OnlineCommand::BrowserLoad { url: ROOM.into() }).unwrap();
     let o = wb.view(true).online;
@@ -770,7 +779,7 @@ fn a_room_the_server_disconnects_or_refuses_stops_following_and_keeps_the_record
         assert!(wb.online_socket(conn, SocketEvent::Text(packet.into())), "{packet}");
         let o = wb.view(true).online;
         assert!(o.following.is_none(), "{packet}: the follow ended");
-        let stopped = OnlineText::with("Online.text", ["已停止同步".to_string()]);
+        let stopped = OnlineText::new("Online.stopped");
         assert_eq!(o.browser_status, Some(stopped), "{packet}: Java's stopSync status");
         assert_eq!(main_line(&wb), kept, "{packet}: the record stays");
         let jobs = wb.take_online_jobs();
@@ -823,6 +832,49 @@ fn a_unite_reply_is_taken_only_by_the_room_it_was_read_for() {
     assert_eq!((wb.document().id, wb.document().revision), before, "room 222's follow ignores it");
     assert!(wb.online_page(reply(222, "(;GM[1]SZ[19];B[bb])")));
     assert_eq!(main_line(&wb).len(), 1, "room 222's own reply is its game");
+}
+
+/// The web window's statuses are keys with their details (`Online.*`), which the interface words
+/// in its language: the source and its room, the move, the page's failures as they came, the stop.
+#[test]
+fn the_web_window_statuses_are_keys_with_their_details() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let shown = |wb: &mut Workbench| wb.view(true).online.browser_status.expect("a status");
+    let text = |key: &str, args: &[&str]| OnlineText::with(key, args.iter().map(|a| a.to_string()));
+    let reply = |room: u64, tag: &str, status: u16, body: &str, message: &str| PageReport::Unite {
+        room,
+        tag: tag.into(),
+        status,
+        body: body.into(),
+        message: message.into(),
+    };
+    let game = |sgf: &str, hands: i64| serde_json::json!({ "code": 0, "data": { "sgf": sgf, "hands_count": hands } }).to_string();
+
+    wb.online(OnlineCommand::BrowserLoad { url: ROOM.into() }).unwrap();
+    assert_eq!(shown(&mut wb), text("Online.startedInRoom", &["yikeNewLive", "186031"]));
+    wb.online(OnlineCommand::Open { url: "https://home.yikeweiqi.com/#/unite/222".into(), refresh_seconds: 5 }).unwrap();
+    assert_eq!(shown(&mut wb), text("Online.startedInRoom", &["yikeUnite", "222"]));
+
+    assert!(wb.online_page(reply(222, "error", 0, "", "connection reset")));
+    assert_eq!(shown(&mut wb), text("Online.fetchFailed", &["connection reset"]));
+    assert!(wb.online_page(reply(222, "resp", 502, "", "")));
+    assert_eq!(shown(&mut wb), text("Online.httpStatus", &["502"]));
+    let unreadable = serde_json::from_str::<serde_json::Value>("not json").unwrap_err().to_string();
+    assert!(wb.online_page(reply(222, "resp", 200, "not json", "")));
+    assert_eq!(shown(&mut wb), text("Online.parseFailed", &[&unreadable]));
+    assert!(wb.online_page(reply(222, "resp", 200, &game("(;GM[1]SZ[19];B[aa];W[bb])", 2), "")));
+    assert_eq!(shown(&mut wb), text("Online.moveInRoom", &["yikeUnite", "222", "2"]));
+
+    // 停止同步 ends the follow; then there is nothing to stop.
+    wb.online(OnlineCommand::BrowserStopSync).unwrap();
+    assert_eq!(shown(&mut wb), text("Online.stopped", &[]));
+    wb.online(OnlineCommand::BrowserStopSync).unwrap();
+    assert_eq!(shown(&mut wb), text("Online.noSyncTask", &[]));
+
+    // A live board whose id is no number is shown without a room.
+    wb.online(OnlineCommand::Open { url: "https://home.yikeweiqi.com/#/live/room/abc".into(), refresh_seconds: 5 }).unwrap();
+    assert_eq!(shown(&mut wb), text("Online.started", &["yikeLive"]));
 }
 
 // ------------------------------------------------------------------ the 弈客 web window's place

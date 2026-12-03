@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use lizzie_core::api::CommandResult;
+use lizzie_core::settings::Language;
 use lizzie_core::web_board::parse_client_message;
 use tauri::AppHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -31,6 +32,8 @@ use crate::{publish, Shared, State};
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const BOARD_JS: &str = include_str!("../web/board.js");
 const BOARD_CSS: &str = include_str!("../web/board.css");
+/// The page's texts, one table per interface language (`zh-CN`, `en`, …), kept with the page.
+const TEXT_JSON: &str = include_str!("../web/text.json");
 
 /// Ports tried after the configured one (`for (int i = 0; i < 10; i++)`).
 const PORT_TRIES: u16 = 10;
@@ -72,7 +75,12 @@ pub fn start(app: &AppHandle, shared: &State) -> CommandResult {
     if running.is_some() {
         return CommandResult::Unchanged;
     }
-    let settings = shared.workbench.lock().unwrap().config().web_board.clone();
+    // The page is in the interface language the program runs in (系统默认 resolved, as the
+    // interface does); a language switch applies after a restart, so it holds for the share.
+    let (settings, language) = {
+        let wb = shared.workbench.lock().unwrap();
+        (wb.config().web_board.clone(), wb.active_language())
+    };
     let Some((http, http_port)) = bind(settings.http_port) else {
         shared
             .log
@@ -97,7 +105,8 @@ pub fn start(app: &AppHandle, shared: &State) -> CommandResult {
     shared.log.info(&format!(
         "web board started on page port {http_port}, stream port {ws_port}"
     ));
-    tauri::async_runtime::spawn(serve_pages(http, ws_port, stopped.clone()));
+    let index: Arc<str> = index_page(language, ws_port).into();
+    tauri::async_runtime::spawn(serve_pages(http, index, stopped.clone()));
     tauri::async_runtime::spawn(serve_stream(
         app.clone(),
         shared.clone(),
@@ -263,7 +272,7 @@ fn interface_addresses() -> Vec<InterfaceAddress> {
 
 // ------------------------------------------------------------------------ page
 
-async fn serve_pages(listener: StdListener, ws_port: u16, mut stopped: watch::Receiver<bool>) {
+async fn serve_pages(listener: StdListener, index: Arc<str>, mut stopped: watch::Receiver<bool>) {
     let Ok(listener) = TcpListener::from_std(listener) else {
         return;
     };
@@ -271,8 +280,9 @@ async fn serve_pages(listener: StdListener, ws_port: u16, mut stopped: watch::Re
         tokio::select! {
             accepted = listener.accept() => {
                 if let Ok((stream, _)) = accepted {
+                    let index = index.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = tokio::time::timeout(REQUEST_TIMEOUT, answer_page(stream, ws_port)).await;
+                        let _ = tokio::time::timeout(REQUEST_TIMEOUT, answer_page(stream, &index)).await;
                     });
                 }
             }
@@ -281,9 +291,9 @@ async fn serve_pages(listener: StdListener, ws_port: u16, mut stopped: watch::Re
     }
 }
 
-/// `WebBoardHttpServer.handleClient`: GET of the page's three files; the page learns the stream
-/// port from `__WS_PORT__`.
-async fn answer_page(mut stream: TcpStream, ws_port: u16) -> std::io::Result<()> {
+/// `WebBoardHttpServer.handleClient`: GET of the page's three files; `index` is the page as
+/// [`index_page`] wrote it for this share.
+async fn answer_page(mut stream: TcpStream, index: &str) -> std::io::Result<()> {
     let mut head = Vec::new();
     let mut buf = [0u8; 1024];
     while !head.windows(4).any(|w| w == b"\r\n\r\n") && !head.windows(2).any(|w| w == b"\n\n") {
@@ -298,7 +308,7 @@ async fn answer_page(mut stream: TcpStream, ws_port: u16) -> std::io::Result<()>
     let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
         return Ok(());
     };
-    let (status, kind, body) = page(method, target, ws_port);
+    let (status, kind, body) = page(method, target, index);
     let reply = match status {
         200 => format!(
             "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
@@ -314,8 +324,38 @@ async fn answer_page(mut stream: TcpStream, ws_port: u16) -> std::io::Result<()>
     stream.shutdown().await
 }
 
+/// The page's `lang` for the interface language; an unresolved 系统默认 reads as zh-CN, as in the
+/// interface (`setLanguage`).
+fn page_language(language: Language) -> &'static str {
+    match language {
+        Language::ZhTw => "zh-TW",
+        Language::EnUs => "en",
+        Language::JaJp => "ja",
+        Language::KoKr => "ko",
+        Language::ThTh => "th",
+        Language::ZhCn | Language::System => "zh-CN",
+    }
+}
+
+/// `index.html` for a share in `language`: the stream port (`__WS_PORT__`), the page language
+/// (`__LANG__`), each `{{key}}` replaced by its text and the language's whole table for the script
+/// (`__TEXT__`). Only the fixed table and the language tag go in, nothing a viewer sends.
+fn index_page(language: Language, ws_port: u16) -> String {
+    let tag = page_language(language);
+    let tables: serde_json::Map<String, serde_json::Value> = serde_json::from_str(TEXT_JSON).expect("web/text.json is JSON");
+    let table = tables[tag].as_object().expect("web/text.json has every interface language");
+    let mut html = INDEX_HTML.replace("__WS_PORT__", &ws_port.to_string()).replace("__LANG__", tag);
+    for (key, text) in table {
+        let text = text.as_str().unwrap_or_default().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        html = html.replace(&format!("{{{{{key}}}}}"), &text);
+    }
+    // A `<` in the JSON must not close the script element.
+    let script = serde_json::to_string(table).expect("a JSON object").replace('<', "\\u003c");
+    html.replace("__TEXT__", &script)
+}
+
 /// Status, content type (or reason) and body for a request.
-fn page(method: &str, target: &str, ws_port: u16) -> (u16, &'static str, String) {
+fn page(method: &str, target: &str, index: &str) -> (u16, &'static str, String) {
     let error = |code: u16, reason: &'static str| (code, reason, format!("<h1>{code} {reason}</h1>"));
     if !method.eq_ignore_ascii_case("GET") {
         return error(405, "Method Not Allowed");
@@ -326,11 +366,7 @@ fn page(method: &str, target: &str, ws_port: u16) -> (u16, &'static str, String)
         return error(403, "Forbidden");
     }
     match path {
-        "/" | "/index.html" => (
-            200,
-            "text/html; charset=utf-8",
-            INDEX_HTML.replace("__WS_PORT__", &ws_port.to_string()),
-        ),
+        "/" | "/index.html" => (200, "text/html; charset=utf-8", index.to_string()),
         "/board.js" => (200, "application/javascript; charset=utf-8", BOARD_JS.to_string()),
         "/board.css" => (200, "text/css; charset=utf-8", BOARD_CSS.to_string()),
         _ => error(404, "Not Found"),
@@ -612,7 +648,7 @@ async fn broadcast(shared: State, session: u64, hub: Arc<Hub>, wake: Arc<Notify>
 
 #[cfg(test)]
 mod tests {
-    use super::{first_lan_ipv4, interface_addresses, page, InterfaceAddress};
+    use super::{first_lan_ipv4, index_page, interface_addresses, page, page_language, InterfaceAddress, Language, TEXT_JSON};
     use std::net::{IpAddr, Ipv4Addr, UdpSocket};
     use std::time::Duration;
 
@@ -685,12 +721,35 @@ mod tests {
 
     #[test]
     fn only_the_page_files_are_served() {
-        let (status, _, body) = page("GET", "/", 10001);
+        let index = index_page(Language::ZhCn, 10001);
+        let (status, _, body) = page("GET", "/", &index);
         assert_eq!(status, 200);
         assert!(body.contains("window.WS_PORT = 10001;"));
-        assert_eq!(page("GET", "/board.js?v=1", 1).0, 200);
-        assert_eq!(page("GET", "/%2e%2e/Cargo.toml", 1).0, 403);
-        assert_eq!(page("GET", "/config.json", 1).0, 404);
-        assert_eq!(page("POST", "/", 1).0, 405);
+        assert_eq!(page("GET", "/board.js?v=1", &index).0, 200);
+        assert_eq!(page("GET", "/%2e%2e/Cargo.toml", &index).0, 403);
+        assert_eq!(page("GET", "/config.json", &index).0, 404);
+        assert_eq!(page("POST", "/", &index).0, 405);
+    }
+
+    /// Every interface language has the whole page: its `lang`, each text in place and the same
+    /// texts for the script; none falls back to a key or another language's table.
+    #[test]
+    fn the_page_is_in_the_shared_interface_language() {
+        let tables: serde_json::Map<String, serde_json::Value> = serde_json::from_str(TEXT_JSON).unwrap();
+        let keys = |tag: &str| tables[tag].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        let languages = [Language::ZhCn, Language::ZhTw, Language::EnUs, Language::JaJp, Language::KoKr, Language::ThTh];
+        assert_eq!(tables.len(), languages.len());
+        for language in languages {
+            let tag = page_language(language);
+            assert_eq!(keys(tag), keys("zh-CN"), "{tag} has every text");
+            let html = index_page(language, 10001);
+            assert!(html.contains(&format!("<html lang=\"{tag}\">")), "{tag}");
+            assert!(!html.contains("{{") && !html.contains("__"), "{tag}: every placeholder is filled");
+            let enter = tables[tag]["trialEnter"].as_str().unwrap();
+            assert!(html.contains(&format!(">{enter}</button>")), "{tag}: static text");
+            let script = html.split("window.TEXT = ").nth(1).and_then(|s| s.split(";</script>").next()).unwrap();
+            assert_eq!(serde_json::from_str::<serde_json::Value>(script).unwrap(), tables[tag], "{tag}: script texts");
+        }
+        assert_eq!(page_language(Language::System), "zh-CN", "an unresolved 系统默认 reads as the interface does");
     }
 }

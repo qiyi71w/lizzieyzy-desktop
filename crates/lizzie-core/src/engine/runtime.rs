@@ -4461,14 +4461,14 @@ impl Engines {
     /// check. JSON requests queue until the existing off-lock LaunchCheck returns.
     pub fn start_whole_game_worker(&mut self, command: &str, configured: &str, saved: Option<&EngineProfile>) -> Result<InstanceId, LaunchError> {
         let measured = saved.and_then(|p| p.thread_policy.as_ref()).zip(self.measured_hardware.as_ref());
-        let Some((policy, hardware)) = measured else { return self.start_worker(command, "整盘精析") };
+        let Some((policy, hardware)) = measured else { return self.start_worker(command, "WholeGameAnalysis") };
         let mut spec = gtp::prepare_launch(command, &self.roots).ok_or_else(|| LaunchError::failed("empty command"))?;
         spec.library_dirs = self.library_dirs.clone();
         let id = self.next_instance; self.next_instance += 1;
         self.checks.push(LaunchCheck { instance: id, command: configured.into(), policy: policy.clone(),
             roots: self.roots.clone(), spec, apple: None, measured: Some(hardware.clone()),
             whole_game: saved.map(|p| p.command.clone()) });
-        self.workers.push(Worker { id, name: "整盘精析".into(), io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, remote: None, answered: false });
+        self.workers.push(Worker { id, name: "WholeGameAnalysis".into(), io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, remote: None, answered: false });
         Ok(id)
     }
 

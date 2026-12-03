@@ -145,7 +145,9 @@ synchronization tool and **Web Viewer** (Web 旁观).
     rather than cut **Game** (棋局) and the players below four characters. The **Winrate** (胜率) column
     reads in the interface language (`Black 1.3% / White 98.7% / -8.9pts`); Java wrote `黑` / `白` /
     `目` in every language. As in Java it is empty without the room's realtime analysis and leaves
-    the score out when it is 0.
+    the score out when it is 0. The **Status** (状态) column also reads in the interface language
+    (`Upcoming`, `Live`, `Finished`, `Unknown`, with `*` before a pinned game); a finished game
+    shows its result as Yike sends it. Java wrote these statuses in Chinese in every language.
   - A followed source only writes the main line. Your variations, comments and marks stay. The
     cursor follows a new move only from the live end, on the first sync, or with **Sync > Always
     goto last move when a new move is played** (同步 > 有新的一手时总是跳转到最新一手). Java replaced the whole game
@@ -160,17 +162,20 @@ synchronization tool and **Web Viewer** (Web 旁观).
     **Restore** (还原) returns it to its position and size from before it was maximized (Java reopened
     it normal at the maximized size and lost those). **Load** (or Enter) of a Yike room address
     follows it, and from then on a Yike room address the page moves to is followed automatically;
-    any other address shows `URL 无法识别`. The **Board synchronization tool** (棋盘同步工具) helper's Yike
+    any other address shows `URL not recognized`. The **Board synchronization tool** (棋盘同步工具) helper's Yike
     signals act on this window as in Java: its start follows the room the page shows (reloading it)
     unless it is followed already, and its stop ends the sync. The window title shows the follow's
-    status. Only `https://yikeweiqi.com` and its subdomains load in the window, plus the frames of
+    status in the interface language, for example `Yike live (new), room 186031: started` or
+    `Yike play, room 66304678: move 37`, with a failed read's detail as it came; Java showed these
+    statuses, and **Stop Sync**'s `Sync stopped`, in Chinese in every language.
+    Only `https://yikeweiqi.com` and its subdomains load in the window, plus the frames of
     the Tencent captcha the Yike login shows; other links go to the system browser. The page can
     call exactly one bridge command, which reports its address and game room replies. The client
     checks these reports again before using them. Following a game room (`#/unite/…`) reads the
     page's own signed-in requests, so it needs a Yike login in that window.
   - Reads use **Settings > Network proxy** like Java; the Yike Socket.IO room connects directly, as
-    in Java. An unusable manual proxy shows Java's `网络代理设置` warning and stops the polling or the
-    broadcast connection.
+    in Java. An unusable manual proxy shows a warning titled `Network proxy settings` (Java's title
+    was Chinese in every language) and stops the polling or the broadcast connection.
   - When the Yike Socket.IO server disconnects or refuses the room, the follow stops as it does when
     the server ends the room, and the record is kept (Java kept showing the room as followed with no
     more updates); a dropped connection still reconnects. A Tencent share broadcast or record read
@@ -239,7 +244,8 @@ synchronization tool and **Web Viewer** (Web 旁观).
   board state synchronized** (总是保持棋盘一致) and **Auto get focus when mouse wheel on candidates**
   (滚轮控制变化图时自动获取焦点); **Not play sound during sync** (同步时不播放落子声) mutes stone sounds while syncing.
 - GMA (the helper's engine auto-play; KataGo with `kata-genmove_analyze` only, otherwise
-  `该模式仅支持 KataGo`): each move reads the engine's pondering, time and visit parameters, sets the
+  `This mode only supports KataGo`, which Java showed in Chinese in every language): each move
+  reads the engine's pondering, time and visit parameters, sets the
   helper's limits, asks the move for the synced position, plays it and has the helper click it.
   While GMA holds the engine, games against AI, engine matches and HumanSL games are refused; while
   a move is in flight, switching, restarting or closing the engine (also through **Remote Compute**
@@ -280,9 +286,13 @@ synchronization tool and **Web Viewer** (Web 旁观).
   when taken. The ports and the limit of 20 viewers come from settings (imported from Java's
   `web-board` section) and are not edited in the client. Viewers see the shown position, its
   candidates, **Kata Position** (Kata形势), win-rate/score graphs and **Problem moves** (问题手) list.
+  The page is in the interface language the program runs in when the share starts, with **Follow
+  system** (跟随系统) resolved as for the interface, and sets its `lang` to match; changing the
+  language takes a restart, so it stays the same for the share. Java's page was Chinese in every
+  language. Only the page's fixed texts and its language go into the page, nothing a viewer sends.
   Only the page's own three files are served, never records, settings or anything else, and nothing
   is sent unless the share runs. The page has no password, so anyone who can reach the address can
-  watch. A viewer may enter a trial (the page's `进入试下`): one viewer at a time plays variations from
+  watch. A viewer may enter a trial (the page's **Start trial** (进入试下)): one viewer at a time plays variations from
   the shown position; they are added to the open record as side branches, never the main line (a
   position without continuation first gets an end placeholder, removed again when nothing was played
   there). The desktop and every viewer follow them and the foreground engine analyses them. While it
@@ -292,7 +302,7 @@ synchronization tool and **Web Viewer** (Web 旁观).
   take the engine (games against AI, **AI Coach**, engine games, flash/automatic/whole-game
   analysis, batch, tracking, benchmark, **Contribute**, GMA) are refused; in **DoubleEngine mode**
   (双引擎模式) restarting or replacing the secondary engine is refused too, closing it is not; an engine
-  that ends meanwhile is not restarted automatically. It ends at the viewer's `退出试下`, after five
+  that ends meanwhile is not restarted automatically. It ends at the viewer's **Exit trial** (退出试下), after five
   idle minutes, by **Force Exit Trial** (强制结束试下) (**Sync > Web Viewer** and the **Sync** popup, one
   action, enabled only while a trial runs), when the share stops or when another record opens;
   browsing then returns to where it started. Automatic moves are not played while a trial runs, as

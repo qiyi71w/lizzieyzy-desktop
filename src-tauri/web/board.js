@@ -1,6 +1,17 @@
 (function () {
   "use strict";
 
+  // The page's texts in the sharing program's interface language (web/text.json), which the
+  // program writes into the page: text("key", a, b) fills {0}, {1} in order.
+  var TEXT = window.TEXT || {};
+  function text(key) {
+    var args = arguments;
+    return (TEXT[key] || key).replace(/\{(\d+)\}/g, function (_, n) {
+      var arg = args[Number(n) + 1];
+      return arg == null ? "" : String(arg);
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
@@ -168,7 +179,7 @@
           break;
         case "trial_denied":
           // 简单 alert 即可（spec 没要求 toast）
-          alert("另一位用户正在试下中，稍后再试");
+          alert(text("trialDenied"));
           break;
       }
     };
@@ -523,6 +534,13 @@
   // ---------------------------------------------------------------------------
   // updateStatusBar
   // ---------------------------------------------------------------------------
+  /** A lead `sm` from the shown side's view: the leading colour and the points, or 0.0. */
+  function leadText(sm) {
+    var abs = Math.abs(sm).toFixed(1);
+    if (!(sm > 0 || sm < 0)) return abs;
+    return text((sm > 0) === viewAsBlack ? "blackLead" : "whiteLead", abs);
+  }
+
   function updateStatusBar() {
     if (!boardState) return;
 
@@ -532,26 +550,23 @@
     var scoreEl = document.getElementById("score-mean");
     var playoutsEl = document.getElementById("playouts");
 
-    moveNum.textContent = "手数: " + (boardState.moveNumber != null ? boardState.moveNumber : "-");
-    curPlayer.textContent = "轮到: " + (boardState.currentPlayer === "B" ? "黑" : boardState.currentPlayer === "W" ? "白" : "-");
+    moveNum.textContent = text("moveNumber", boardState.moveNumber != null ? boardState.moveNumber : "-");
+    curPlayer.textContent = text("toPlay", boardState.currentPlayer === "B" ? text("black") : boardState.currentPlayer === "W" ? text("white") : "-");
 
     if (boardState.winrate != null) {
       var displayWr = viewAsBlack ? boardState.winrate : 100 - boardState.winrate;
-      wrEl.textContent = "胜率: " + displayWr.toFixed(1) + "%";
+      wrEl.textContent = text("winrateValue", displayWr.toFixed(1) + "%");
     } else {
-      wrEl.textContent = "胜率: -";
+      wrEl.textContent = text("winrateValue", "-");
     }
 
     if (boardState.scoreMean != null) {
-      var sm = viewAsBlack ? boardState.scoreMean : -boardState.scoreMean;
-      var absScore = Math.abs(sm).toFixed(1);
-      var leader = sm > 0 ? (viewAsBlack ? "黑+" : "白+") : sm < 0 ? (viewAsBlack ? "白+" : "黑+") : "";
-      scoreEl.textContent = "目差: " + leader + absScore;
+      scoreEl.textContent = text("scoreValue", leadText(viewAsBlack ? boardState.scoreMean : -boardState.scoreMean));
     } else {
-      scoreEl.textContent = "目差: -";
+      scoreEl.textContent = text("scoreValue", "-");
     }
 
-    playoutsEl.textContent = "计算: " + formatPlayouts(boardState.playouts);
+    playoutsEl.textContent = text("visitsValue", formatPlayouts(boardState.playouts));
 
     // Show heatmap button only when estimate data is available
     var heatmapBtn = document.getElementById("toggle-heatmap");
@@ -740,7 +755,7 @@
   function renderBlunderList() {
     var container = document.getElementById("blunder-list");
     if (!winrateHistory || winrateHistory.length < 2) {
-      container.innerHTML = '<div class="blunder-empty">当前无问题手</div>';
+      container.innerHTML = '<div class="blunder-empty">' + text("noBlunders") + "</div>";
       return;
     }
 
@@ -776,7 +791,7 @@
     blunders.sort(function (a, b) { return b.drop - a.drop; });
 
     if (blunders.length === 0) {
-      container.innerHTML = '<div class="blunder-empty">当前无问题手</div>';
+      container.innerHTML = '<div class="blunder-empty">' + text("noBlunders") + "</div>";
       return;
     }
 
@@ -784,11 +799,13 @@
     for (var j = 0; j < blunders.length; j++) {
       var b = blunders[j];
       var color = getBlunderColor(b.drop);
-      var side = b.isBlack ? "黑" : "白";
-      var scoreText = b.scoreDrop != null ? " 目差-" + Math.abs(b.scoreDrop).toFixed(1) : "";
+      var side = b.isBlack ? text("black") : text("white");
+      var item = b.scoreDrop != null
+        ? text("blunderItemScore", side, b.moveNumber, b.drop.toFixed(1), Math.abs(b.scoreDrop).toFixed(1))
+        : text("blunderItem", side, b.moveNumber, b.drop.toFixed(1));
       html += '<div class="blunder-item">'
         + '<span class="blunder-dot" style="background:' + color + '"></span>'
-        + '<span>' + side + " 第" + b.moveNumber + "手 胜率-" + b.drop.toFixed(1) + "%" + scoreText + '</span>'
+        + '<span>' + item + '</span>'
         + '</div>';
     }
     container.innerHTML = html;
@@ -818,27 +835,23 @@
       renderScoreChart();
     }
     var entry = winrateHistory[idx];
-    var text;
+    var tip;
     if (type === "winrate") {
       if (entry.winrate == null) {
-        text = "第" + entry.moveNumber + "手  (未分析)";
+        tip = text("tooltipUnanalyzed", entry.moveNumber);
       } else {
         var wv = entry.winrate;
         if (!viewAsBlack) wv = 100 - wv;
-        text = "第" + entry.moveNumber + "手  胜率: " + wv.toFixed(1) + "%";
+        tip = text("tooltipWinrate", entry.moveNumber, wv.toFixed(1));
       }
     } else {
       if (entry.scoreMean == null) {
-        text = "第" + entry.moveNumber + "手  (未分析)";
+        tip = text("tooltipUnanalyzed", entry.moveNumber);
       } else {
-        var sv = entry.scoreMean;
-        if (!viewAsBlack) sv = -sv;
-        var abs = Math.abs(sv).toFixed(1);
-        var ldr = sv > 0 ? (viewAsBlack ? "黑+" : "白+") : sv < 0 ? (viewAsBlack ? "白+" : "黑+") : "";
-        text = "第" + entry.moveNumber + "手  目差: " + ldr + abs;
+        tip = text("tooltipScore", entry.moveNumber, leadText(viewAsBlack ? entry.scoreMean : -entry.scoreMean));
       }
     }
-    chartTooltip.textContent = text;
+    chartTooltip.textContent = tip;
     chartTooltip.style.display = "block";
     chartTooltip.style.left = "0px";
     chartTooltip.style.top = "0px";
@@ -891,16 +904,14 @@
       enterBtn.style.display = "none";
       activeControls.style.display = "";
       followText.style.display = "none";
-      statusText.textContent =
-        "试下中：从第 " + trialState.anchorMoveNumber + " 手起，已下到第 "
-        + trialState.displayMoveNumber + " 手";
+      statusText.textContent = text("trialOwn", trialState.anchorMoveNumber, trialState.displayMoveNumber);
       backBtn.disabled = !trialState.canBack;
       forwardBtn.disabled = !trialState.canForward;
     } else {
       enterBtn.style.display = "none";
       activeControls.style.display = "none";
       followText.style.display = "";
-      followText.textContent = "他人正在试下中（从第 " + trialState.anchorMoveNumber + " 手起）";
+      followText.textContent = text("trialOther", trialState.anchorMoveNumber);
     }
   }
 
@@ -1093,13 +1104,16 @@
     render();
   });
 
+  /** The perspective button offers the other side; the chart labels name the side shown. */
+  function perspectiveLabels() {
+    document.getElementById("toggle-perspective").textContent = text(viewAsBlack ? "viewAsWhite" : "viewAsBlack");
+    document.getElementById("chart-label-winrate").textContent = text(viewAsBlack ? "winrateChartBlack" : "winrateChartWhite");
+    document.getElementById("chart-label-score").textContent = text(viewAsBlack ? "scoreChartBlack" : "scoreChartWhite");
+  }
+
   document.getElementById("toggle-perspective").addEventListener("click", function () {
     viewAsBlack = !viewAsBlack;
-    var side = viewAsBlack ? "白" : "黑";
-    this.textContent = "切换" + side + "方视角";
-    var label = viewAsBlack ? "黑方视角" : "白方视角";
-    document.getElementById("chart-label-winrate").textContent = "胜率曲线（" + label + "）";
-    document.getElementById("chart-label-score").textContent = "目差曲线（" + label + "）";
+    perspectiveLabels();
     savePrefs();
     render();
     renderWinrateChart();
@@ -1132,18 +1146,7 @@
   (function applyPrefsToUi() {
     var heatBtn = document.getElementById("toggle-heatmap");
     if (heatBtn) heatBtn.classList.toggle("active", heatmapEnabled);
-    var persBtn = document.getElementById("toggle-perspective");
-    if (persBtn) {
-      persBtn.textContent = "切换" + (viewAsBlack ? "白" : "黑") + "方视角";
-    }
-    var winrateLabel = document.getElementById("chart-label-winrate");
-    if (winrateLabel) {
-      winrateLabel.textContent = "胜率曲线（" + (viewAsBlack ? "黑方视角" : "白方视角") + "）";
-    }
-    var scoreLabel = document.getElementById("chart-label-score");
-    if (scoreLabel) {
-      scoreLabel.textContent = "目差曲线（" + (viewAsBlack ? "黑方视角" : "白方视角") + "）";
-    }
+    perspectiveLabels();
     var coordSel = document.getElementById("coord-style");
     if (coordSel) coordSel.value = coordStyle;
     var ciW = document.getElementById("ci-winrate");

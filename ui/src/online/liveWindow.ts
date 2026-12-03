@@ -10,7 +10,7 @@ import { icon } from "../design/icons";
 import { setLanguage, t } from "../i18n";
 import { LIVE_DATA_EVENT, LIVE_INPUT_EVENT, type LiveInput, type LivePayload, type LiveReport } from "./model";
 import type { OnlinePage, PageHost } from "./page";
-import { onlineText } from "./text";
+import { liveStatusText, onlineText } from "./text";
 import "./live.css";
 
 /** The combo's entries in Java order (推荐 official=1, 地方 0, 个人 4). */
@@ -49,9 +49,9 @@ function winrateText(r: LiveWinrate | null): string {
   return r.score === null ? text : `${text} / ${oneDecimal(r.score)}${t("Movelistframe.pts")}`;
 }
 
-/** LiveTableModel.getValueAt as text (the core's status already carries the pinned `*`). */
+/** LiveTableModel.getValueAt as text. */
 function cells(g: LiveGameView): string[] {
-  return [g.status, g.time, g.game, g.black, g.white, String(g.hands), winrateText(g.rate), g.attention];
+  return [liveStatusText(g), g.time, g.game, g.black, g.white, String(g.hands), winrateText(g.rate), g.attention];
 }
 
 /** 状态, 时间, 手数, 胜率 and 关注: the columns sized to their widest cell, never cut. 对局, 黑方 and

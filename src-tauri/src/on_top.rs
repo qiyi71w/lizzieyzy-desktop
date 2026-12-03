@@ -30,7 +30,7 @@ pub(super) fn switch(window: &WebviewWindow, on_top: bool) -> Result<(), ApiErro
 }
 
 fn failed(e: impl std::fmt::Display) -> ApiError {
-    ApiError::new(ErrorKind::Unavailable, format!("窗口置顶 failed: {e}"))
+    ApiError::new(ErrorKind::Unavailable, format!("keeping the window on top failed: {e}"))
 }
 
 /// Restacks the window the way Windows defines the switch: above every ordinary window, or,

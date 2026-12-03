@@ -65,5 +65,11 @@ Two additions that are not part of the newer release's changes:
   rule sets (2027, its draw-to-first-pass variant, and 2002); Java's list has a single Chinese
   entry (Java `MatchRuleOption.CHINESE`). See [Engine games](play-and-training.md#engine-games).
 
+Text that Java showed in Chinese whatever the interface language follows the interface language
+here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;
+the **Yike Live** (弈客直播) list's **Status** (状态) column; the network proxy warning's title; the
+**Board synchronization tool** (棋盘同步工具)'s KataGo-only notice for GMA; and the **Web Viewer**
+(Web 旁观) page. See [online records and board sync](online-and-sync.md).
+
 The main window's status line, side to move and win-rate bar names differ from
 Java as described [there](interface.md#main-window-status).

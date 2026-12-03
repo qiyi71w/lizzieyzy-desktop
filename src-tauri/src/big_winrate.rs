@@ -26,7 +26,7 @@ const VISIBLE: (f64, f64) = (80.0, 40.0);
 static FIT: Mutex<Option<BigWinrateFit>> = Mutex::new(None);
 
 fn unavailable(e: tauri::Error) -> ApiError {
-    ApiError::new(ErrorKind::Unavailable, format!("opening 黑白胜率大字 failed: {e}"))
+    ApiError::new(ErrorKind::Unavailable, format!("opening the large win rates window failed: {e}"))
 }
 
 /// `toggleBigWinrateWindow`: opens the window, or closes the open one. Returns whether it is
