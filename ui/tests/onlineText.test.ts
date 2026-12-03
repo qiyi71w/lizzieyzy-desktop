@@ -16,8 +16,10 @@ const HAN = /\p{Script=Han}/u;
 type Shown = Exclude<Language, "System">;
 
 /** Every key the core sends for the follows, the web window and the live list, with sample
- *  arguments, the sentence each language's tables give for it and the details it carries. */
-const SENT: { text: OnlineText; expected: (l: Shown) => string; details: string[]; source?: true }[] = [];
+ *  arguments, the sentence each language's tables give for it and the details it carries. Java
+ *  keys (`java`) can be missing from a language's table and then fall back to zh-CN; this
+ *  product's tables cannot (`registerProduct` requires all six). */
+const SENT: { text: OnlineText; expected: (l: Shown) => string; details: string[]; source?: true; java?: true }[] = [];
 function own(key: string, args: string[], source?: true): void {
   const [first, ...rest] = args;
   SENT.push({
@@ -28,7 +30,7 @@ function own(key: string, args: string[], source?: true): void {
   });
 }
 function java(key: string, args: string[], expected: (l: Shown) => string): void {
-  SENT.push({ text: { key, args }, expected, details: args });
+  SENT.push({ text: { key, args }, expected, details: args, java: true });
 }
 own("Online.started", ["yikeLive"], true);
 own("Online.startedInRoom", ["yikeUnite", "66304678"], true);
@@ -51,6 +53,8 @@ java("YikeLiveDialog.syncNoSgf", [], (l) => tIn(l, "YikeLiveDialog.syncNoSgf"));
 java("YikeLiveDialog.syncFailed", [], (l) => tIn(l, "YikeLiveDialog.syncFailed"));
 java("YikeLiveDialog.syncFailed", ["room closed"], (l) => `${tIn(l, "YikeLiveDialog.syncFailed")}: room closed`);
 java("YikeLiveDialog.curveCompleting", ["7"], (l) => tIn(l, "YikeLiveDialog.curveCompleting").replace("%d", "7"));
+java("YikeLiveDialog.syncedWatching", [], (l) => tIn(l, "YikeLiveDialog.syncedWatching"));
+java("YikeLiveDialog.syncedFinished", [], (l) => tIn(l, "YikeLiveDialog.syncedFinished"));
 java("YikeLiveDialog.curveWaiting", [], (l) => tIn(l, "YikeLiveDialog.curveWaiting"));
 java("YikeLiveDialog.curveUpdated", [], (l) => tIn(l, "YikeLiveDialog.curveUpdated"));
 java("YikeLiveDialog.curveFailed", [], (l) => tIn(l, "YikeLiveDialog.curveFailed"));
@@ -70,9 +74,11 @@ test("each status the core sends is a sentence of the interface language with it
       if (sent.source) assert.ok(!shown.includes(sent.text.args[0]), `${what}: source named`);
       // No fallback to the Chinese tables: these languages show no Han characters here.
       if (language === "EnUs" || language === "KoKr" || language === "ThTh") assert.ok(!HAN.test(shown), `${what}: ${shown}`);
-      if (language !== "ZhCn" && language !== "ZhTw") {
+      // A missing Java text falls back to zh-CN, in the expected sentence and the shown one alike,
+      // so it must differ from the zh-CN text; zh-TW may share a product text with zh-CN.
+      if (language !== "ZhCn" && (language !== "ZhTw" || sent.java)) {
         setLanguage("ZhCn");
-        assert.notEqual(shown, onlineText(sent.text), `${what}: not the Chinese text`);
+        assert.notEqual(shown, onlineText(sent.text), `${what}: not the zh-CN text`);
       }
     }
   }
