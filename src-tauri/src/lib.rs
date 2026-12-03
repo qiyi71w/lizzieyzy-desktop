@@ -877,18 +877,14 @@ async fn run_command(
         Command::ApplyLayout { id } => {
             let done = shared.workbench.lock().unwrap().apply_layout(id)?;
             // Applying a custom layout that restores its windows places them again, also when
-            // it was already current.
-            let placed = independent::restore(&app, &shared);
-            let result = changed(&app, &shared, done);
-            placed?;
-            Ok(result)
+            // it was already current; windows that cannot be placed leave it applied (a notice).
+            independent::restore(&app, &shared);
+            Ok(changed(&app, &shared, done))
         }
         Command::SaveLayouts { draft } => {
             let done = shared.workbench.lock().unwrap().save_layouts(draft)?;
-            let placed = independent::restore(&app, &shared);
-            let result = changed(&app, &shared, done);
-            placed?;
-            Ok(result)
+            independent::restore(&app, &shared);
+            Ok(changed(&app, &shared, done))
         }
         Command::SaveLayoutAs { name, definition, apply } => {
             let done = shared.workbench.lock().unwrap().save_layout_as(name, definition, apply)?;

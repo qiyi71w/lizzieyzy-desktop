@@ -1,14 +1,17 @@
 //! Native floating board lifetime and Java outer-window placement.
 use lizzie_core::api::{ApiError, ErrorKind};
-use lizzie_core::layout::Format;
+use lizzie_core::layout::{CustomLayout, Format};
 use lizzie_core::settings::{IndependentBoard, WindowPlacement};
 use lizzie_core::workbench::Workbench;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use crate::appearance::Grounded;
 use super::{Shared, State};
 
 pub(super) const MAIN: &str = "independent-main";
 pub(super) const SUB: &str = "independent-sub";
+/// The main window's notice that applying a layout could not place its windows; the payload is
+/// the layout's name (layoutSettings.ts).
+const PLACEMENT_FAILED_EVENT: &str = "layout-placement-failed";
 
 pub(super) fn board(label: &str) -> Option<IndependentBoard> {
     match label { MAIN => Some(IndependentBoard::Main), SUB => Some(IndependentBoard::Sub), _ => None }
@@ -119,14 +122,27 @@ pub(super) fn close_independent_board_window(app: AppHandle, state: tauri::State
 /// Puts the windows where the current layout recorded them, when it is a custom layout with
 /// 应用时恢复窗口位置 on: the main window and the floating boards it shows. The core has stored the
 /// floating boards' bounds too, so a board that is not open yet opens there from the workbench
-/// (with its title); an open one moves.
-pub(super) fn restore(app: &AppHandle, shared: &Shared) -> Result<(), ApiError> {
+/// (with its title); an open one moves. The layout is applied and saved before this: a window the
+/// system does not let move or resize (a Wayland compositor may refuse positioning) leaves it so,
+/// and the main window says so in a notice naming the layout.
+pub(super) fn restore(app: &AppHandle, shared: &Shared) {
     let layout = {
         let wb = shared.workbench.lock().unwrap();
         let layouts = &wb.config().layouts;
         layouts.custom_layout(layouts.current).filter(|c| c.restore_window).cloned()
     };
-    let Some(layout) = layout else { return Ok(()); };
+    let Some(layout) = layout else { return; };
+    if let Err(error) = place(app, &layout) {
+        shared.log.warn(&error.message);
+        let _ = app.emit_to("main", PLACEMENT_FAILED_EVENT, &layout.name);
+    }
+}
+
+fn place(app: &AppHandle, layout: &CustomLayout) -> Result<(), ApiError> {
+    #[cfg(feature = "acceptance")]
+    if crate::acceptance::layout_place_fails() {
+        return Err(ApiError::new(ErrorKind::Unavailable, "placing a layout window failed: injected placement fault"));
+    }
     if let (Some(window), Some(bounds)) = (app.get_webview_window("main"), layout.window) { set_outer(&window, bounds)?; }
     for (board, shown, bounds) in [
         (IndependentBoard::Main, layout.definition.format == Format::FloatBoard, layout.float_main_window),
