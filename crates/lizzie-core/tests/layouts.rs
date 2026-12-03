@@ -408,7 +408,7 @@ fn saving_a_layout_as_a_new_one() {
 
 fn draft(wb: &mut Workbench, selected: LayoutId) -> LayoutsDraft {
     let s = wb.view(false).settings.layouts;
-    LayoutsDraft { built_in: s.built_in.into_iter().map(|b| b.definition).collect(), custom: s.custom, selected }
+    LayoutsDraft { built_in: s.built_in.into_iter().map(|b| b.definition).collect(), custom: s.custom, selected, close_float_main: false }
 }
 
 /// 布局设置's 保存设置: the list, its order, names and definitions as one write, then the selected
@@ -460,6 +460,30 @@ fn saving_the_layout_list_is_one_write_and_applies_the_selection() {
     // A deleted layout's id is not given again.
     wb.save_layout_as("D".into(), Format::Default.initial(), false).unwrap();
     assert!(wb.view(false).settings.layouts.custom.iter().all(|c| c.id != a));
+}
+
+/// 浮动主棋盘 closed while 布局设置 previewed goes off with 保存设置, in the same write, unless the
+/// layout the save applies is 浮动棋盘 (whose board that window is); a refused save leaves it on.
+#[test]
+fn the_floating_main_board_closed_in_the_preview_goes_off_with_the_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    wb.toggle_independent_board(IndependentBoard::Main).unwrap();
+    let mut d = draft(&mut wb, LayoutId::Custom(12345));
+    d.close_float_main = true;
+    assert!(wb.save_layouts(d).is_err());
+    assert!(wb.view(false).settings.panels.showing_independent_main, "a refused save changes nothing");
+
+    let mut d = draft(&mut wb, built_in(Format::FloatBoard));
+    d.close_float_main = true;
+    wb.save_layouts(d).unwrap();
+    assert!(wb.view(false).settings.panels.showing_independent_main, "浮动棋盘 keeps its board");
+
+    let mut d = draft(&mut wb, built_in(Format::Default));
+    d.close_float_main = true;
+    assert!(wb.save_layouts(d).unwrap());
+    let again = workbench(dir.path()).view(false).settings;
+    assert_eq!((again.layouts.current, again.panels.showing_independent_main), (built_in(Format::Default), false));
 }
 
 /// Applying a custom layout that restores its windows opens its floating boards where it recorded

@@ -39,6 +39,14 @@ let pictureId = 0;
 const PICTURE_TIMEOUT_MS = 3000;
 /** The floating window whose key is being handled, null for the main window's own keys. */
 let keySource: IndependentBoard | null = null;
+/** While 布局设置 previews its draft, closing a floating window changes that draft rather than the
+ *  committed layout (layoutSettings.ts); null otherwise. */
+let closeInDraft: ((board: IndependentBoard) => void) | null = null;
+
+/** Sets who handles a floating window's close while a 布局设置 draft shows, or null when none does. */
+export function onDraftClose(handler: ((board: IndependentBoard) => void) | null): void {
+  closeInDraft = handler;
+}
 
 /** Each window's flags: the floating main board's are window-wide (its window shows in 浮动棋盘
  *  and with 浮动主棋盘(保留原棋盘)), the floating sub board's shown flag is the layout's. */
@@ -191,8 +199,10 @@ export async function startIndependent(board: (input: IndependentInput) => void,
         windows[input.board].lastSent = "";
         break;
       case "close":
-        // btnClose / windowClosing (IndependentMainBoard.java:192-206, IndependentSubBoard.java:150-168).
-        void run({ type: "CloseIndependentBoard", board: input.board });
+        // btnClose / windowClosing (IndependentMainBoard.java:192-206, IndependentSubBoard.java:150-168),
+        // the system's close included (lib.rs).
+        if (closeInDraft) closeInDraft(input.board);
+        else void run({ type: "CloseIndependentBoard", board: input.board });
         break;
       case "picture":
         pictures.get(input.id)?.(input.picture);

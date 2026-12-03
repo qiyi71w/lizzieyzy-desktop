@@ -263,6 +263,10 @@ pub struct LayoutsDraft {
     pub built_in: Vec<LayoutDefinition>,
     pub custom: Vec<CustomLayout>,
     pub selected: LayoutId,
+    /// 浮动主棋盘's window was closed while the dialog previewed: the save also turns the
+    /// window-wide 浮动主棋盘(保留原棋盘) off, unless the layout it applies is 浮动棋盘 (whose board
+    /// that window is).
+    pub close_float_main: bool,
 }
 
 /// A built-in layout in the settings projection.

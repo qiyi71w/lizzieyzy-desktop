@@ -3803,7 +3803,13 @@ export type CustomLayout = { id: number, name: string, definition: LayoutDefinit
  */
 restore_window: boolean, window: WindowPlacement | null, float_main_window: WindowPlacement | null, float_sub_window: WindowPlacement | null, };
 
-export type LayoutsDraft = { built_in: Array<LayoutDefinition>, custom: Array<CustomLayout>, selected: LayoutId, };
+export type LayoutsDraft = { built_in: Array<LayoutDefinition>, custom: Array<CustomLayout>, selected: LayoutId, 
+/**
+ * 浮动主棋盘's window was closed while the dialog previewed: the save also turns the
+ * window-wide 浮动主棋盘(保留原棋盘) off, unless the layout it applies is 浮动棋盘 (whose board
+ * that window is).
+ */
+close_float_main: boolean, };
 
 export type LayoutsView = { current: LayoutId, 
 /**

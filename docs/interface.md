@@ -1062,13 +1062,24 @@ foot (**Save settings** and **Cancel** in the platform's order).
   Board** (放大小棋盘), **Show Large WinRate** (放大胜率图) and **Board/Frame Position Proportion**
   (in **Independent both board** the offset sets the width of the two columns); **Arrangement**
   with a summary of the arrangement, **Restore initial arrangement** and **Edit on the workbench**
-  (在工作台上编辑); and, for a custom layout, **Window** (below).
+  (在工作台上编辑); and, for a custom layout, **Window** (below). Resizing, maximizing or restoring
+  the main window while the dialog is open redraws the diagram at the new size and updates whether
+  **Edit on the workbench** is available; the draft and the focused control stay.
 - Everything changed in the dialog is a draft, list changes and **Restore initial settings**
   included. While it is
   open the workbench previews the selected layout's draft, and nothing is saved: the saved layouts
   and the current layout stay as they were. **Cancel**, `Esc` and the close box drop every change and the
   workbench shows what it showed before, so deleting does not ask first. After deleting a layout
   the selection moves to the built-in **Default mode**.
+- Closing a floating board window while the dialog is open (with its own close button or the
+  system's) changes the draft the way closing it otherwise changes the current layout: closing
+  the floating sub board turns the selected layout's **Independent Sub Board** off (in
+  **Independent both board** the sub board then shows in the frame), and closing the floating
+  main board of **Independent both board** selects **Default mode**. A floating main board closed
+  this way stays closed after **Save settings**, as part of the same save, unless the layout that
+  applies is **Independent both board**. No layout change is saved before **Save settings**;
+  **Cancel** shows the floating boards as they were saved. While a save is on its way, closing a
+  floating board does nothing.
 - **Save settings** saves the whole list and every definition at once and then applies the selected
   layout. When the custom layout the workbench was in was deleted, a notice says which layout the
   workbench switched to (**Default mode** unless another one was selected). If saving fails, the

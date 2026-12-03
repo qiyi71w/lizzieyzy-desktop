@@ -87,13 +87,18 @@ impl Workbench {
     }
 
     /// 布局设置's 保存设置: the list, its order and every definition as one write, then the
-    /// selected layout applies. A draft that breaks the rules is refused and changes nothing.
+    /// selected layout applies; 浮动主棋盘 closed in the preview goes off in the same write. A
+    /// draft that breaks the rules is refused and changes nothing.
     pub fn save_layouts(&mut self, draft: LayoutsDraft) -> Result<bool, ApiError> {
+        let close_float_main = draft.close_float_main;
         let layouts = self.config.layouts.from_draft(draft).map_err(invalid)?;
         let (mut next, mut persisted) = (self.config.clone(), self.persisted.clone());
         let selected = layouts.current;
         next.layouts = layouts;
         enter(&mut next, &mut persisted, selected);
+        if close_float_main && next.layouts.current().format != Format::FloatBoard {
+            next.panels.showing_independent_main = false;
+        }
         self.commit_layouts(next, persisted)
     }
 
