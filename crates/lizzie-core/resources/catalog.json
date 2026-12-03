@@ -4,15 +4,15 @@
   "defaultModelId": "b11-flagship",
   "models": {
     "b11-flagship": {
-      "fileName": "kata1-tf3-b11c768-s12002M-d6304M.bin.gz",
-      "downloadUrl": "https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-tf3-b11c768-s12002M-d6304M.bin.gz",
-      "publishedAt": "2026-09-25",
+      "fileName": "kata1-tf3-b11c768-s12382M-d6533M.bin.gz",
+      "downloadUrl": "https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-tf3-b11c768-s12382M-d6533M.bin.gz",
+      "publishedAt": "2026-11-01",
       "displayFamily": "11B",
       "tier": "strongest",
       "architecture": "transformer",
       "minimumKataGoVersion": "1.17.0",
-      "sizeBytes": 262017809,
-      "sha256": "4a6312e80faadee7b7dd28689a2e87a1efb4640c10132f16290da7a17b4c6d9e",
+      "sizeBytes": 262041254,
+      "sha256": "956c98c653825131233ca63ffe39f2a2270db957faf8650cddc8a60165b438a1",
       "bundled": true,
       "licenseSummary": "KataGo Neural Network License (MIT-style)",
       "licenseTexts": [
