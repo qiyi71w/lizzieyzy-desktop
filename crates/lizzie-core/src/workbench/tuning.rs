@@ -55,15 +55,6 @@ impl Output {
         }
     }
 }
-#[derive(Clone)]
-struct MeasuredReview {
-    id: u64,
-    engine_id: String,
-    command: String,
-    environment: serde_json::Value,
-    launch: crate::engine::gtp::LaunchSpec,
-    report: serde_json::Value,
-}
 #[derive(Default)]
 pub(super) struct TuningFlow {
     revision: u64,
@@ -72,7 +63,6 @@ pub(super) struct TuningFlow {
     next: u64,
     active: Option<Active>,
     output: Option<Output>,
-    measured_review: Option<MeasuredReview>,
     outcome: Option<TuningOutcome>,
 }
 impl Drop for TuningFlow {
@@ -149,74 +139,6 @@ impl Workbench {
             self.engines.terminate(instance);
             self.engines.start(profile, boot).map_err(|f| error(&f.message))?;
         }
-        Ok(())
-    }
-    pub fn measured_target(&self, engine_id: &str) -> Result<Target, ApiError> {
-        let mut target = self.tuning_target(engine_id)?;
-        let p = self
-            .config
-            .engine
-            .engines
-            .iter()
-            .find(|p| p.id == engine_id)
-            .ok_or_else(|| error("EngineThreadPolicy.targetDeleted"))?;
-        tuning::apply_launch_policy(&p.command, p.thread_policy.as_ref(), &mut target.launch);
-        Ok(target)
-    }
-    pub fn review_measured_tuning(
-        &mut self,
-        engine_id: &str,
-        command: &str,
-        report: serde_json::Value,
-    ) -> Result<u64, ApiError> {
-        tuning::validate_measured_report(&report).map_err(|e| error(&e))?;
-        if report["scene"] != "live" {
-            return Err(error("Whole-game analysis settings are unavailable"));
-        }
-        if !self
-            .config
-            .engine
-            .engines
-            .iter()
-            .any(|p| p.id == engine_id && p.command == command)
-        {
-            return Err(error("EngineThreadPolicy.targetDeleted"));
-        }
-        let current = self.measured_target(engine_id)?;
-        let environment = current.environment.clone();
-        let launch = current.launch.clone();
-        self.tuning.next += 1;
-        let id = self.tuning.next;
-        self.tuning.measured_review = Some(MeasuredReview {
-            id,
-            engine_id: engine_id.into(),
-            command: command.into(),
-            environment,
-            launch,
-            report,
-        });
-        Ok(id)
-    }
-    pub fn measured_review(&self, engine_id: &str, id: u64) -> Result<(Target, serde_json::Value), ApiError> {
-        let review = self
-            .tuning
-            .measured_review
-            .as_ref()
-            .filter(|r| r.id == id && r.engine_id == engine_id)
-            .ok_or_else(|| error("EngineThreadPolicy.benchmarkBusy"))?;
-        let target = self.measured_target(engine_id)?;
-        if target.command != review.command
-            || target.environment != review.environment
-            || target.launch != review.launch
-        {
-            return Err(error("EngineThreadPolicy.environmentChanged"));
-        }
-        Ok((target, review.report.clone()))
-    }
-    pub fn confirm_measured_tuning(&mut self, engine_id: &str, id: u64) -> Result<(), ApiError> {
-        let (target, report) = self.measured_review(engine_id, id)?;
-        self.commit_measured_tuning(engine_id, &target.command, report)?;
-        self.tuning.measured_review = None;
         Ok(())
     }
     pub fn benchmark_running(&self) -> bool {
@@ -490,37 +412,6 @@ impl Workbench {
             if let Some(p) = &mut c.engine.engines[index].thread_policy {
                 p.measured_scenes = None;
             }
-        })?;
-        self.tuning.revision += 1;
-        let profile = self.config.engine.engines[index].clone();
-        self.reload_tuned_profile(&profile)?;
-        Ok(())
-    }
-    pub fn commit_measured_tuning(
-        &mut self,
-        engine_id: &str,
-        command: &str,
-        report: serde_json::Value,
-    ) -> Result<(), ApiError> {
-        let index = self
-            .config
-            .engine
-            .engines
-            .iter()
-            .position(|p| p.id == engine_id && p.command == command)
-            .ok_or_else(|| error("EngineThreadPolicy.targetDeleted"))?;
-        tuning::validate_measured_report(&report).map_err(|s| error(&s))?;
-        if report["scene"] != "live" {
-            return Err(error("Whole-game analysis settings are unavailable"));
-        }
-        let scene = report["scene"]
-            .as_str()
-            .ok_or_else(|| error("Invalid measured scene"))?
-            .to_string();
-        self.commit_config(|c| {
-            let policy=c.engine.engines[index].thread_policy.get_or_insert_with(ThreadPolicy::default);
-            let scenes=policy.measured_scenes.get_or_insert_with(|| serde_json::json!({}));
-            scenes[&scene]=serde_json::json!({"schemaVersion":1,"command":command,"report":report,"acceptedAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0,|s| s.as_millis() as u64)});
         })?;
         self.tuning.revision += 1;
         let profile = self.config.engine.engines[index].clone();

@@ -151,6 +151,15 @@ pub fn is_same_weight(
             .and_then(|f| f.to_str())
             .is_some_and(|f| weight_stem(f).eq_ignore_ascii_case(name))
 }
+/// Whether `url` is the download address of the katagotraining network `name`: exactly its file
+/// (`.bin.gz`, or `.txt.gz` for the oldest networks) under the official model folder, the file
+/// name being a safe catalog file name.
+pub fn is_official_model_url(name: &str, url: &str) -> bool {
+    [".bin.gz", ".txt.gz"].iter().any(|ext| {
+        let file_name = format!("{name}{ext}");
+        matches_pattern(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.(bin|txt)\.gz$", &file_name) && url == format!("{OFFICIAL_MODEL_PREFIX}{file_name}")
+    })
+}
 /// Exact media origin/name binding and integrity metadata, as in `parseOfficialStrongest`.
 pub fn parse_official_strongest(body: &str) -> ResourceResult<RemoteWeight> {
     let json: serde_json::Value = serde_json::from_str(body)?;
@@ -171,7 +180,9 @@ pub fn parse_official_strongest(body: &str) -> ResourceResult<RemoteWeight> {
         .filter(|n| *n > 0)
         .ok_or_else(|| invalid("Official strongest network lacks size"))?;
     let date = text("created_at");
-    if !matches_pattern(r"^\d{4}-\d{2}-\d{2}(?:T.*)?$", &date) {
+    // ASCII digits only: Unicode digits are wider than one byte, so the date's first ten bytes
+    // would not be the date.
+    if !matches_pattern(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T.*)?$", &date) {
         return Err(invalid("Official strongest network lacks creation date"));
     }
     let transformer = name.strip_prefix("kata1-").is_some_and(|s| s.starts_with("tf"));

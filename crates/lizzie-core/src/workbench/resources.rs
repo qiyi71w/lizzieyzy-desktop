@@ -2,9 +2,9 @@
 use super::Workbench;
 use crate::{
     api::{
-        ApiError, OfficialWeightView, ResourceAccelerationView, ResourceCommand, ResourceEngineChoice, ResourceItem,
-        ResourceOutcome, ResourcePlanView, ResourceRepairView, ResourceResult, ResourceSetupView, ResourceTaskView,
-        ResourcesView, SetupTargetView, WeightPresence,
+        ApiError, EngineStatusView, OfficialWeightView, ResourceAccelerationView, ResourceCommand, ResourceEngineChoice,
+        ResourceItem, ResourceOutcome, ResourcePlanView, ResourceRepairView, ResourceResult, ResourceSetupView,
+        ResourceTaskView, ResourcesView, SetupTargetView, WeightPresence,
     },
     engine::{
         command_line::{named_file, CommandFile},
@@ -43,6 +43,14 @@ struct Plan {
     snapshot: Vec<EngineProfile>,
     value: r::SetupPlan,
 }
+/// What an engine's command names on this computer (`Workbench::profile_files`).
+#[derive(Default)]
+struct SetupFiles {
+    executable: Option<String>,
+    weight: Option<String>,
+    model_name: Option<String>,
+    config: Option<String>,
+}
 pub(super) struct ResourceFlow {
     revision: u64,
     sent: Option<u64>,
@@ -56,7 +64,8 @@ pub(super) struct ResourceFlow {
     view: ResourcesView,
     verified: BTreeMap<String, r::EngineValidation>,
     projected_profiles: Vec<EngineProfile>,
-    projected_foreground: Option<String>,
+    /// The foreground engine's profile and whether it is ready (the engine status follows both).
+    projected_foreground: Option<(String, bool)>,
     weight_headers: BTreeMap<String, String>,
     projected_startup: Option<EngineStartup>,
     projected_version: Option<String>,
@@ -398,6 +407,15 @@ impl Workbench {
         self.resources.revision += 1;
         true
     }
+    /// 权重管理's 来源 link: the download address of the network `name` in the last loaded official
+    /// list, only when it is that name's one official address (`OpenWeightSource`).
+    pub fn official_weight_source(&self, name: &str) -> Option<String> {
+        self.resources
+            .online
+            .iter()
+            .find(|w| w.name == name && r::is_official_model_url(name, &w.download_url))
+            .map(|w| w.download_url.clone())
+    }
     /// A stale result is discarded, including its inventory and hardware identity.
     pub fn complete_resource_task(&mut self, id: u64, result: r::ResourceResult<ResourceCompletion>) -> bool {
         if !self.resources.active.as_ref().is_some_and(|t| t.id == id) {
@@ -415,6 +433,8 @@ impl Workbench {
         // passed check does not point to 使用此配置….
         let installs_package = matches!(task.view.kind.as_str(), "download" | "import");
         let program_in_use = self.setup_profile().and_then(|(p, _)| split_command(&p.command).into_iter().next());
+        // The failure the log keeps when the message shown is the whole explanation.
+        let mut logged = None;
         let (status, key, detail) = match result {
             Ok(done) => {
                 let terminal = done
@@ -506,9 +526,16 @@ impl Workbench {
                         if task.integrity_key == "AutoSetup.humanSlModelChecksumFailed" && expected.ends_with(" bytes") =>
                         "AutoSetup.humanSlModelIncomplete",
                     r::ResourceError::Integrity { .. } => task.integrity_key,
+                    r::ResourceError::Intercepted(_) => "AutoSetup.httpsIntercepted",
                     _ => "AutoSetup.failed",
                 };
-                ("failed", key, safe_detail(&e.to_string(), &self.resources.store))
+                let text = safe_detail(&e.to_string(), &self.resources.store);
+                if matches!(e, r::ResourceError::Intercepted(_)) {
+                    logged = Some(text);
+                    ("failed", key, String::new())
+                } else {
+                    ("failed", key, text)
+                }
             }
         };
         self.resources.view.last_outcome = Some(ResourceOutcome {
@@ -520,7 +547,7 @@ impl Workbench {
         });
         self.log(
             status == "failed",
-            format!("resource task {id} {status}: {key} {detail}"),
+            format!("resource task {id} {status}: {key} {}", logged.as_deref().unwrap_or(&detail)),
         );
         self.resources.revision += 1;
         true
@@ -602,15 +629,17 @@ impl Workbench {
             .and_then(|w| w.model_name.clone())
             .or_else(|| self.resources.weight_headers.get(path).cloned())
     }
-    /// Saved profiles' weights, and the current setup's, whose model header has not been read yet
-    /// (read off-lock by the shell).
+    /// Saved profiles' weights, and those of the current setup and the engine status, whose model
+    /// header has not been read yet (read off-lock by the shell).
     pub fn unread_weight_headers(&self) -> Vec<String> {
+        let view = self.resources_view();
         let mut unread: Vec<String> = self
             .tuning_view()
             .profiles
             .into_iter()
             .map(|p| p.model)
-            .chain(self.resources_view().current_setup.weight)
+            .chain(view.current_setup.weight)
+            .chain(view.engine_status.and_then(|s| s.weight))
             .filter(|m| !m.is_empty() && self.weight_model_name(m).is_none())
             .collect();
         unread.sort_unstable();
@@ -754,37 +783,18 @@ impl Workbench {
         v.startup_needs_repair = self.config.engine.startup != EngineStartup::Empty
             && !self.config.engine.engines.iter().any(|p| !p.command.trim().is_empty());
         if let Some((p, foreground)) = self.setup_profile() {
-            // Java `inspectSavedEngine`: aliases count; the first config and the last model win.
-            let parts = crate::engine::tuning::split_option_values(&split_command(&p.command));
-            let (mut weight, mut config) = (None, None);
-            let mut i = 2;
-            while i + 1 < parts.len() {
-                match parts[i].as_str() {
-                    "-config" | "--config" => {
-                        config.get_or_insert_with(|| parts[i + 1].clone());
-                        i += 1;
-                    }
-                    "-model" | "--model" | "-weights" | "--weights" => {
-                        weight = Some(parts[i + 1].clone());
-                        i += 1;
-                    }
-                    _ => {}
-                }
-                i += 1;
-            }
-            // The file the engine opens; the command keeps the path as written.
-            let weight = weight.map(|w| self.launch_path(&p.command, w));
-            let model_name = weight.as_deref().and_then(|w| self.weight_model_name(w));
+            let files = self.profile_files(p);
             v.current_setup = ResourceSetupView {
                 profile_id: Some(p.id.clone()),
-                executable: parts.first().cloned(),
-                engine_version: parts
-                    .first()
+                engine_version: files
+                    .executable
+                    .as_deref()
                     .and_then(|executable| self.resource_verified_version(executable)),
-                weight,
-                model_name: model_name.clone(),
-                b11: model_name.as_deref().is_some_and(r::is_b11_model),
-                config,
+                b11: files.model_name.as_deref().is_some_and(r::is_b11_model),
+                executable: files.executable,
+                weight: files.weight,
+                model_name: files.model_name,
+                config: files.config,
                 analysis_config: v
                     .inventory
                     .analysis_config
@@ -794,6 +804,7 @@ impl Workbench {
                 discovery_source: if foreground { "foreground" } else { "default" }.into(),
             };
         }
+        v.engine_status = self.engine_status();
         v.model_presence = v
             .models
             .iter()
@@ -828,6 +839,78 @@ impl Workbench {
             })
             .filter(|(p, _)| !p.is_remote())
     }
+    /// The files `p`'s command names, as Java `inspectSavedEngine` reads them: aliases count, the
+    /// first config and the last model win; the weight is the file the engine opens.
+    fn profile_files(&self, p: &EngineProfile) -> SetupFiles {
+        let parts = crate::engine::tuning::split_option_values(&split_command(&p.command));
+        let (mut weight, mut config) = (None, None);
+        let mut i = 2;
+        while i + 1 < parts.len() {
+            match parts[i].as_str() {
+                "-config" | "--config" => {
+                    config.get_or_insert_with(|| parts[i + 1].clone());
+                    i += 1;
+                }
+                "-model" | "--model" | "-weights" | "--weights" => {
+                    weight = Some(parts[i + 1].clone());
+                    i += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        // The command keeps the path as written.
+        let weight = weight.map(|w| self.launch_path(&p.command, w));
+        let model_name = weight.as_deref().and_then(|w| self.weight_model_name(w));
+        SetupFiles {
+            executable: parts.into_iter().next(),
+            weight,
+            model_name,
+            config,
+        }
+    }
+    /// GLOSSARY 运行中的引擎, else 默认引擎: the foreground engine once it is ready (identified and
+    /// synced), else the default engine, also while another engine is still loading. `None`
+    /// without engine entries.
+    fn engine_status(&self) -> Option<EngineStatusView> {
+        let list = &self.config.engine;
+        let default_index = list.default_index()?;
+        let default_name = list.engines[default_index].name.clone();
+        let running = self
+            .engines
+            .foreground()
+            .filter(|_| self.engines.foreground_complete())
+            .and_then(|f| Some((f, self.engines.profile_of(f)?)))
+            .and_then(|(f, p)| Some((f, p, list.index_of(&p.id)?)));
+        let (index, profile, name, katago) = match running {
+            Some((f, p, index)) => {
+                let name = Some(list.engines[index].name.clone())
+                    .filter(|n| !n.is_empty())
+                    .or_else(|| self.engines.display_name(f))
+                    .unwrap_or_default();
+                (index, p, name, self.engines.is_katago(f))
+            }
+            None => {
+                let p = &list.engines[default_index];
+                (default_index, p, default_name.clone(), crate::engine::tuning::is_local_katago(&p.command))
+            }
+        };
+        let remote = profile.is_remote_managed();
+        let files = if remote { SetupFiles::default() } else { self.profile_files(profile) };
+        Some(EngineStatusView {
+            index: index as u32,
+            name,
+            running: running.is_some(),
+            default_index: default_index as u32,
+            default_name,
+            remote,
+            katago,
+            executable: files.executable,
+            weight: files.weight,
+            model_name: files.model_name,
+            config: files.config,
+        })
+    }
     /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
     /// recommendation cards' weights, each with its presence.
     pub(super) fn official_weights_view(&self, view: &ResourcesView) -> Vec<OfficialWeightView> {
@@ -857,7 +940,7 @@ impl Workbench {
             .engines
             .foreground()
             .and_then(|i| self.engines.profile_of(i))
-            .map(|p| p.id.clone());
+            .map(|p| (p.id.clone(), self.engines.foreground_complete()));
         let version = self
             .engines
             .foreground()
@@ -1014,6 +1097,7 @@ pub fn fetch_remote_weights(fetch: &dyn r::Fetch) -> r::ResourceResult<Vec<r::Re
     Ok(rows)
 }
 /// Executes the real acquisition/verification seam with either native or deterministic adapters.
+/// Every request of the task (files and the NVIDIA manifests) is made through [`r::RetryingFetch`].
 pub fn run_resource_job(
     job: &ResourceJob,
     fetch: &dyn r::Fetch,
@@ -1023,6 +1107,8 @@ pub fn run_resource_job(
     if job.cancel.load(Ordering::Acquire) {
         return Err(r::ResourceError::Cancelled);
     }
+    let retrying = r::RetryingFetch::new(fetch, &job.cancel);
+    let fetch: &dyn r::Fetch = &retrying;
     let mut out = ResourceCompletion::default();
     let mut quick_model = None;
     let mut human_sl_model = None;

@@ -65,6 +65,8 @@ const ICONS = {
   refresh: '<path d="M13.75 8A5.75 5.75 0 1 1 8 2.25 6.2 6.2 0 0 1 12.3 4l1.45 1.5M13.75 2.25V5.5H10.5"/>',
   close: '<path d="m4 4 8 8M12 4l-8 8"/>',
   more: '<circle class="ic-fill" cx="3.75" cy="8" r="1.15"/><circle class="ic-fill" cx="8" cy="8" r="1.15"/><circle class="ic-fill" cx="12.25" cy="8" r="1.15"/>',
+  /** A drag handle: two columns of three dots. */
+  grip: '<circle class="ic-fill" cx="6" cy="3.75" r="1.1"/><circle class="ic-fill" cx="10" cy="3.75" r="1.1"/><circle class="ic-fill" cx="6" cy="8" r="1.1"/><circle class="ic-fill" cx="10" cy="8" r="1.1"/><circle class="ic-fill" cx="6" cy="12.25" r="1.1"/><circle class="ic-fill" cx="10" cy="12.25" r="1.1"/>',
   spark: '<path d="M8 2.25 9.5 6.5l4.25 1.5L9.5 9.5 8 13.75 6.5 9.5 2.25 8 6.5 6.5z"/>',
   help: '<circle cx="8" cy="8" r="6.25"/><path d="M6.25 6.4a1.8 1.8 0 1 1 2.55 1.64c-.5.23-.8.62-.8 1.16v.3"/><circle class="ic-fill" cx="8" cy="11.4" r=".85"/>',
   /** 设置: an eight-toothed cog. */

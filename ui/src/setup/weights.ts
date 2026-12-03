@@ -1,31 +1,89 @@
 // Java KataGoAutoSetupDialog.createWeightsSection / createWeightCatalogBlock.
 import { run, state } from "../app";
-import type { Model, ResourceItem, ResourcesView } from "../contract/generated";
+import type { EngineStatusView, ResourceItem, ResourcesView } from "../contract/generated";
 import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, officialWeightRows, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupStatus, weightOnlyTarget } from "./dialog";
-import { action, actions, node, notice, resourceText, section, size } from "./setupText";
+import { currentTarget, officialWeightRows, openEngineSettings, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, taskSpot, weightOnlyTarget } from "./dialog";
+import { action, actions, node, resourceText, section, size } from "./setupText";
+import { modelName, recommendationHint, recommendationTitle, WEIGHT_TEXT } from "./weightText";
 
-/** The catalog's purpose tiers, after the model family in a row's name, so two models of one
- *  family (10B balanced and 10B lightweight) read apart; the words of the recommendation cards.
- *  katagotraining's 最新 marker (Java's AutoSetup.recommendedLatest reads 最新推荐 in Chinese and is
- *  no recommendation), and what to do when the official list cannot load. */
+registerProduct(WEIGHT_TEXT);
+/** katagotraining's 最新 marker (Java's AutoSetup.recommendedLatest reads 最新推荐 in Chinese and is
+ *  no recommendation); what to do when the official list cannot load; the page head's engine (the
+ *  running engine, else the default engine); the KataGo 1.17 requirement of Transformer weights and
+ *  the quick-curve model; the table's 架构 column and a weight's 架构 and 来源 in its details. */
 registerProduct({
-  ZhCn: { setupTierStrongest: "棋力优先", setupTierBalanced: "速度均衡", setupTierLightweight: "轻量快速", setupLatestNetwork: "最新", setupRemoteRetry: "检查网络或网络代理设置后，点刷新按钮重试。" },
-  ZhTw: { setupTierStrongest: "棋力優先", setupTierBalanced: "速度均衡", setupTierLightweight: "輕量快速", setupLatestNetwork: "最新", setupRemoteRetry: "檢查網路或網路代理設定後，點重新整理按鈕重試。" },
-  EnUs: { setupTierStrongest: "strength first", setupTierBalanced: "balanced speed", setupTierLightweight: "lightweight fast", setupLatestNetwork: "Latest", setupRemoteRetry: "Check the network or the proxy setting, then refresh to try again." },
-  JaJp: { setupTierStrongest: "棋力優先", setupTierBalanced: "速度バランス", setupTierLightweight: "軽量・高速", setupLatestNetwork: "最新", setupRemoteRetry: "ネットワークまたはプロキシの設定を確認してから、更新ボタンで再試行してください。" },
-  KoKr: { setupTierStrongest: "기력 우선", setupTierBalanced: "속도 균형", setupTierLightweight: "경량 고속", setupLatestNetwork: "최신", setupRemoteRetry: "네트워크 또는 프록시 설정을 확인한 뒤 새로 고침 버튼으로 다시 시도하세요." },
-  ThTh: { setupTierStrongest: "เน้นความแข็งแกร่ง", setupTierBalanced: "สมดุลความเร็ว", setupTierLightweight: "เบาและเร็ว", setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง" },
+  ZhCn: {
+    setupLatestNetwork: "最新", setupRemoteRetry: "检查网络或网络代理设置后，点刷新按钮重试。",
+    wtDefaultWeight: "默认引擎「{0}」使用的权重", wtRunningEngine: "运行中的引擎：{0}",
+    wtTransformer117: "该 Transformer 权重需要 KataGo 1.17 或更高版本。", wtRequires117: "需要 KataGo 1.17 或更高版本。",
+    wtArchitecture: "架构", wtArchitectureFact: "架构 {0}", wtSource: "来源：{0}",
+  },
+  ZhTw: {
+    setupLatestNetwork: "最新", setupRemoteRetry: "檢查網路或網路代理設定後，點重新整理按鈕重試。",
+    wtDefaultWeight: "預設引擎「{0}」使用的權重", wtRunningEngine: "執行中的引擎：{0}",
+    wtTransformer117: "此 Transformer 權重需要 KataGo 1.17 或更新版本。", wtRequires117: "需要 KataGo 1.17 或更新版本。",
+    wtArchitecture: "架構", wtArchitectureFact: "架構 {0}", wtSource: "來源：{0}",
+  },
+  EnUs: {
+    setupLatestNetwork: "Latest", setupRemoteRetry: "Check the network or the proxy setting, then refresh to try again.",
+    wtDefaultWeight: "Weight of the default engine “{0}”", wtRunningEngine: "Running engine: {0}",
+    wtTransformer117: "This Transformer weight requires KataGo 1.17 or later.", wtRequires117: "Requires KataGo 1.17 or later.",
+    wtArchitecture: "Architecture", wtArchitectureFact: "Architecture {0}", wtSource: "Source: {0}",
+  },
+  JaJp: {
+    setupLatestNetwork: "最新", setupRemoteRetry: "ネットワークまたはプロキシの設定を確認してから、更新ボタンで再試行してください。",
+    wtDefaultWeight: "デフォルトエンジン「{0}」のウェイト", wtRunningEngine: "実行中のエンジン：{0}",
+    wtTransformer117: "この Transformer ウェイトには KataGo 1.17 以降が必要です。", wtRequires117: "KataGo 1.17 以降が必要です。",
+    wtArchitecture: "アーキテクチャ", wtArchitectureFact: "アーキテクチャ {0}", wtSource: "提供元：{0}",
+  },
+  KoKr: {
+    setupLatestNetwork: "최신", setupRemoteRetry: "네트워크 또는 프록시 설정을 확인한 뒤 새로 고침 버튼으로 다시 시도하세요.",
+    wtDefaultWeight: "기본 엔진 “{0}”의 가중치", wtRunningEngine: "실행 중인 엔진: {0}",
+    wtTransformer117: "이 Transformer 가중치는 KataGo 1.17 이상이 필요합니다.", wtRequires117: "KataGo 1.17 이상이 필요합니다.",
+    wtArchitecture: "아키텍처", wtArchitectureFact: "아키텍처 {0}", wtSource: "출처: {0}",
+  },
+  ThTh: {
+    setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง",
+    wtDefaultWeight: "โมเดลของเอนจินเริ่มต้น “{0}”", wtRunningEngine: "เอนจินที่กำลังทำงาน: {0}",
+    wtTransformer117: "โมเดล Transformer นี้ต้องใช้ KataGo 1.17 หรือใหม่กว่า", wtRequires117: "ต้องใช้ KataGo 1.17 หรือใหม่กว่า",
+    wtArchitecture: "สถาปัตยกรรม", wtArchitectureFact: "สถาปัตยกรรม {0}", wtSource: "ที่มา: {0}",
+  },
 });
 
-/** A catalog model as the list, its details and the download question name it: its family and,
- *  for a tiered model, its tier. */
-function modelName(model: Model): string {
-  const tiers: Record<string, string> = { strongest: product("setupTierStrongest"), balanced: product("setupTierBalanced"), lightweight: product("setupTierLightweight") };
-  return tiers[model.tier] ? `${model.displayFamily} · ${tiers[model.tier]}` : model.displayFamily;
+/** The catalog ids the core's 快速曲线轻量模型 and HumanSL downloads run under (their task's item). */
+const QUICK_MODEL = "b10-lightweight", HUMAN_SL_MODEL = "humansl-b18c384nbt-v0";
+
+/** The page head (GLOSSARY 运行中的引擎, 默认引擎): the running engine's weight, 使用中, and that
+ *  engine; else the default engine's weight and 引擎未启动, also while another engine loads;
+ *  without any engine, 总览's words for that. */
+function currentWeight(s: EngineStatusView | null): HTMLElement[] {
+  const line = node("div", "", "setup-current-weight"), lead = node("p", "", "setup-hint");
+  line.dataset.key = "setup.weight.current"; lead.dataset.key = "setup.weight.engine";
+  // The model name from the weight's header, else its file name.
+  const weight = s?.modelName ?? (s?.weight ? s.weight.slice(Math.max(s.weight.lastIndexOf("/"), s.weight.lastIndexOf("\\")) + 1) : t("AutoSetup.notFound"));
+  if (s?.running) {
+    line.append(node("span", t("AutoSetup.currentWeight")), node("strong", weight), tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready"));
+    lead.textContent = product("wtRunningEngine", s.name);
+  } else if (s) {
+    line.append(node("span", product("wtDefaultWeight", s.name)), node("strong", weight));
+    lead.textContent = product("ovStopped");
+  } else {
+    line.append(node("strong", product("ovNone")));
+    lead.textContent = product("ovNoneLead");
+  }
+  return [line, lead];
+}
+
+/** A KataGo 1.17 requirement: the sentence, and when the engine's version is known to be older, the
+ *  way to the engine packages that have a newer one. */
+function versionNote(key: string, text: string, older: boolean): HTMLElement {
+  const note = node("div", "", "setup-version-note"); note.dataset.key = key;
+  note.append(node("p", text, "setup-warning"));
+  if (older) note.append(starts(action(`${key}.packages`, product("ovGoToPackages"), () => openEngineSettings("packages"))));
+  return note;
 }
 
 /** A row of the official table (a katagotraining network) or of the custom one (a weight file). */
@@ -57,8 +115,8 @@ function remoteNote(r: ResourcesView): HTMLElement | null {
  *  choosing it. */
 function weightTable(rows: WeightRow[], selected: string, choose: (id: string) => void): HTMLElement {
   const wrap = node("div", "", "setup-weight-table-wrap"), table = node("table", "", "setup-weight-table"), head = node("thead"), header = node("tr");
-  wrap.dataset.key = "setup.weight.table";
-  for (const label of [t("AutoSetup.weightColumnModel"), t("AutoSetup.transformerBadge"), t("AutoSetup.weightColumnElo"), t("AutoSetup.weightColumnReleaseDate"), t("AutoSetup.weightColumnStatus")]) header.append(node("th", label));
+  wrap.dataset.key = "setup.weight.table"; header.dataset.key = "setup.weight.header";
+  for (const label of [t("AutoSetup.weightColumnModel"), product("wtArchitecture"), t("AutoSetup.weightColumnElo"), t("AutoSetup.weightColumnReleaseDate"), t("AutoSetup.weightColumnStatus")]) header.append(node("th", label));
   head.append(header); table.append(head); const tbody = node("tbody");
   for (const w of rows) {
     const tr = node("tr"); tr.classList.toggle("selected", w.id === selected);
@@ -75,48 +133,58 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
     const elo = node("td", w.elo.replace(/\s*-\s*\([^)]*\)\s*$/, "") || "—"); elo.dataset.key = `setup.weight.elo.${w.id}`; elo.title = w.elo;
     const status = w.inUse ? tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready") : w.path ? tagged(node("span", t("AutoSetup.downloaded")), "neutral") : node("span", t("AutoSetup.notDownloaded"));
     status.dataset.key = `setup.weight.status.${w.id}`;
-    const statusCell = node("td"); statusCell.append(status);
-    tr.append(model, badge, elo, node("td", w.date.slice(0, 10)), statusCell); tbody.append(tr);
+    // While it downloads the state reads 下载中 N%; a download started elsewhere stops here.
+    const statusCell = node("td"); statusCell.append(w.item ? taskProgress(status, w.id) : status);
+    if (w.item) taskPlace(statusCell, "download", w.id);
+    const date = node("td", w.date.slice(0, 10)); date.dataset.key = `setup.weight.date.${w.id}`;
+    tr.append(model, badge, elo, date, statusCell); tbody.append(tr);
   }
   table.append(tbody); wrap.append(table);
   return wrap;
 }
 export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
-  let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last: ResourcesView | null = null;
+  let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last = "", lastOfficial: unknown = null;
   let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
+  /** The weight whose model name was last asked for (as 总览 asks): the core reads weight headers
+   *  off the UI thread on request, and another engine may have started since the window opened. */
+  let headerAsked: string | null = null;
   const render = () => {
     const r = resourceView(); if (!r) return;
-    last = r;
+    last = resourceShape(r); lastOfficial = officialWeightRows();
     const scrollTop = element.querySelector<HTMLElement>(".setup-weight-table-wrap")?.scrollTop ?? 0;
     element.replaceChildren();
     element.append(node("h2", t("AutoSetup.weightsTitle")), node("p", t("AutoSetup.weightsSubtitle"), "setup-hint"));
-    const current = node("div", "", "setup-current-weight");
-    current.append(node("span", t("AutoSetup.currentWeight")), node("strong", r.currentSetup.modelName ?? t("AutoSetup.notFound")),
-      tagged(node("span", r.currentSetup.weight ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.notReady")), r.currentSetup.weight ? "ready" : "missing"));
-    element.append(current, notice());
+    const s = r.engineStatus;
+    if (s?.weight && !s.modelName && headerAsked !== s.weight) { headerAsked = s.weight; void run({ type: "Tuning", op: { type: "Refresh" } }); }
+    element.append(...currentWeight(s));
+    // Whether the engine a weight would be used with runs Transformer weights (KataGo 1.17): known
+    // from its package, the engine in use or its last check, else unknown.
     const target = currentTarget() ?? r.inventory.packages.filter((p) => p.usable).map(packageTarget).find((p) => p !== null) ?? weightOnlyTarget();
     const installed = target && r.inventory.packages.find((p) => p.executable === target.executable);
     const version = installed?.receipt.version ?? (target?.executable === r.currentSetup.executable ? r.currentSetup.engineVersion : r.verification?.version);
     const versionParts = version?.replace(/^v/, "").split(".").map(Number);
-    const supportsTransformer = !!versionParts && (versionParts[0] > 1 || versionParts[0] === 1 && versionParts[1] >= 17);
+    const known = !!versionParts && Number.isInteger(versionParts[0]) && Number.isInteger(versionParts[1] ?? 0);
+    const supportsTransformer = known && (versionParts[0] > 1 || versionParts[0] === 1 && (versionParts[1] ?? 0) >= 17);
     const recommendations = node("div", "", "setup-recommendations");
-    const labels: Record<string, string> = { balanced: t("AutoSetup.recommendationBalanced"), strongest: t("AutoSetup.recommendationStrongest"), lightweight: t("AutoSetup.recommendationLightweight") };
     for (const recommendation of r.recommendation?.models ?? []) {
       const model = r.models.find((m) => m.id === recommendation.id); if (!model) continue;
       const card = node("article", "", "setup-recommendation");
       const button = action(`setup.weight.recommend.${model.id}`, "", () => { pickedCard = model.id; render(); });
-      button.className = "setup-recommendation-select"; button.append(node("strong", labels[recommendation.tier] ?? model.displayFamily), node("small", resourceText(recommendation.hintKey)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
+      // Title and note from the catalog entry; （推荐） on the catalog's default model.
+      const title = node("strong", recommendationTitle(product, model, recommendation.isDefault)); title.dataset.key = `setup.weight.recommend.${model.id}.title`;
+      button.className = "setup-recommendation-select"; button.append(title, node("small", recommendationHint(product, model)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
       // By model identity: a copy anywhere that is in use counts.
       const presence = r.modelPresence[model.id], weight = presence?.path ?? null, inUse = !!presence?.inUse;
       const incompatible = model.architecture === "transformer" && !supportsTransformer;
       // The profile to update is chosen in the confirmation; the core judges that profile's
       // engine and says why when it cannot take this weight.
-      const use = action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
+      const use = starts(action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
         if (weight && target) await planSetup(target, "Weight", weight);
-        else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } });
-      }, !inUse && (!weight || !!target));
-      if (weight && incompatible && !inUse) use.title = t("AutoSetup.transformerRequires117");
+        else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(product, model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } }, `setup.weight.recommend.${model.id}.action`);
+      }, !inUse && (!weight || !!target)));
+      taskPlace(use, "download", model.id);
+      if (weight && incompatible && !inUse) use.title = product("wtTransformer117");
       card.append(button, use); card.classList.toggle("selected", pickedCard === model.id); recommendations.append(card);
     }
     element.append(recommendations, node("h3", t("AutoSetup.moreWeights")));
@@ -126,7 +194,9 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       button.classList.add("setup-segment"); button.classList.toggle("selected", id === tab); button.setAttribute("aria-pressed", String(id === tab)); tabs.append(button);
     }
     // 刷新 as its icon; its name and tooltip are the refresh's full name. One list load at a time.
-    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }), tab !== "official" || r.remoteStatus !== "refreshing");
+    const reload = action("setup.weight.reload", "", () => tab === "official" ? resourceCommand({ type: "RefreshRemoteWeights" }) : resourceCommand({ type: "Inspect", refresh: true }, "setup.weight.reload", { tab: "custom" }), tab !== "official" || r.remoteStatus !== "refreshing");
+    // The official list loads beside a task; the custom tab's 刷新 is a check of this computer.
+    if (tab === "custom") starts(reload);
     reload.className = "setup-icon-button"; reload.append(icon("refresh"));
     reload.title = t("AutoSetup.refreshOfficialWeights"); reload.setAttribute("aria-label", t("AutoSetup.refreshOfficialWeights")); tabs.append(reload); catalog.append(tabs);
     const rows: WeightRow[] = [], official = officialWeightRows();
@@ -163,19 +233,35 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       info.append(node("strong", chosen.name));
       info.title = chosen.url || chosen.path || "";
       const marks = [chosen.strongest && t("AutoSetup.officialStrongestBadge"), chosen.latest && product("setupLatestNetwork")];
-      const facts = [chosen.transformer ? t("AutoSetup.transformerBadge") : "CNN", `Elo ${chosen.elo}`, chosen.bytes != null && size(chosen.bytes), chosen.date, ...marks];
-      info.append(node("p", facts.filter(Boolean).join(" · "), "setup-hint"));
-      if (chosen.url) info.append(node("small", `${product("setupSource")}: ${chosen.url}`));
+      // Each fact stays whole (官网最强 never splits), Elo with its game count aside.
+      const facts = [product("wtArchitectureFact", chosen.transformer ? "Transformer" : "CNN"), `Elo ${chosen.elo}`, chosen.bytes != null && size(chosen.bytes), chosen.date, ...marks].filter((f): f is string => !!f);
+      const factLine = node("p", "", "setup-hint"); factLine.dataset.key = "setup.weight.facts";
+      facts.forEach((f, i) => factLine.append(...(i ? [" · "] : []), node("span", f, f.startsWith("Elo ") ? "" : "setup-fact")));
+      info.append(factLine);
+      // 来源: katagotraining.org as a link to the file (the core opens only the listed network's
+      // own address); the address is its tooltip.
+      if (chosen.url) {
+        const source = node("small"), [before, after] = product("wtSource", "{0}").split("{0}"); source.dataset.key = "setup.weight.sourceLine";
+        const link = action("setup.weight.source", "katagotraining.org", () => resourceCommand({ type: "OpenWeightSource", name: chosen.name }));
+        link.className = "ds-link"; link.title = chosen.url;
+        source.append(before, link, after ?? ""); info.append(source);
+      }
     }
     details.append(info);
-    // Shown for the engine in use; the confirmation may update another profile, which the core judges.
-    if (chosen?.transformer && !supportsTransformer) info.append(node("p", t("AutoSetup.transformerRequires117"), "setup-warning"));
-    const download = action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
+    // For the engine in use; the confirmation may update another profile, which the core judges.
+    // Only a version known to be older leads to the engine packages; unknown, the sentence stays.
+    if (chosen?.transformer && !supportsTransformer) info.append(versionNote("setup.weight.version", product("wtTransformer117"), known));
+    const download = starts(action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
       if (!chosen?.item) return;
-      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item });
-    }, !!chosen?.item && !chosen.path);
-    const use = action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse);
-    const importWeight = action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }));
+      // The tab and row as pressed, whatever is shown by the time the task is known.
+      const spot = { tab, selected: chosen.id };
+      if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", chosen.name, size(chosen.bytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: chosen.item }, "setup.weight.download", spot);
+    }, !!chosen?.item && !chosen.path));
+    // The details follow the selected row: they stop only that row's download, and with no row
+    // (an empty 自定义 tab) none.
+    taskPlace(download, "download", chosen?.id ?? "");
+    const use = starts(action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse));
+    const importWeight = starts(action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }, "setup.weight.import")));
     importWeight.title = t("AutoSetup.importWeightFilter");
     // The selected weight's next step: download it, or use it once it is here.
     (!download.disabled ? download : !use.disabled ? use : null)?.classList.add("primary");
@@ -195,50 +281,74 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
   // Opening the page loads katagotraining's list (Rust starts nothing while a load runs).
   void resourceCommand({ type: "RefreshRemoteWeights" });
   let lastModels = "";
-  return { element, update(view) { const models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]); if (resourceView() !== last || models !== lastModels) { lastModels = models; render(); } } };
+  return {
+    element,
+    update(view) {
+      const r = resourceView(), models = JSON.stringify([view.settings.quick_model, view.settings.human_sl.model]);
+      if (r && (resourceShape(r) !== last || officialWeightRows() !== lastOfficial) || models !== lastModels) { lastModels = models; render(); }
+    },
+    // Coming back to the page while a task runs (the footer's line, also in a window opened again):
+    // the tab and row it was started on, or for an official weight's download started elsewhere
+    // its row, so its 停止 is in view. Switching tabs meanwhile is only looking.
+    reveal() {
+      const task = resourceView()?.task; if (!task) return;
+      const at = taskSpot(task.id) ?? (task.kind === "download" && officialWeightRows().some((w) => w.weight.name === task.item) ? { tab: "official" as const, selected: task.item } : null);
+      if (!at?.tab || at.tab === tab && (at.selected === undefined || at.selected === selected)) return;
+      tab = at.tab; selected = at.selected ?? ""; reveal = true; render();
+    },
+  };
+}
+
+/** 快速曲线轻量模型 and HumanSL: the title with the state and actions at its end, the description
+ *  under it (its tooltip `tip`), then `note`. In that order to a reader; where the window is narrow
+ *  the controls follow the description (setup.css). */
+function modelSection(key: string, title: string, description: string, tip: string, controls: HTMLElement[], note?: HTMLElement): HTMLElement {
+  const el = node("section", "", "setup-section setup-model"), head = node("h3", title), text = node("p", description, "setup-hint"), end = node("div", "", "setup-model-controls");
+  el.dataset.key = key; head.dataset.key = `${key}.title`; text.dataset.key = `${key}.text`; end.dataset.key = `${key}.controls`;
+  text.title = tip; end.append(...controls);
+  el.append(head, text, end);
+  if (note) el.append(note);
+  return el;
 }
 
 /** HumanSL 人类权重 (KataGoAutoSetupDialog.createHumanSlModelBlock / renderHumanSlModel,
- *  java:1560-1583, 2565-2587): the description with the release, a status tag, 按需下载 while the
- *  model is missing and 导入 HumanSL 模型 (importHumanSlModel, java:3862-3908). */
+ *  java:1560-1583, 2565-2587): no switch, a HumanSL feature loads it when it needs it. Its state, 按需下载
+ *  while it is missing, and 导入 HumanSL 模型 (importHumanSlModel, java:3862-3908). */
 function humanSlModelCard(): HTMLElement {
   const model = state.view?.settings.human_sl.model ?? { status: "Missing" as const, path: null };
   const installed = model.status === "Installed";
-  const card = section(t("AutoSetup.humanSlModel"), `${t("AutoSetup.humanSlModelDescription")}  ·  ${t("AutoSetup.humanSlModelRelease")}`);
-  card.querySelector("p")!.title = installed && model.path ? model.path : t("AutoSetup.humanSlModelMissing");
-  const tag = tagged(node("span", installed ? t("AutoSetup.humanSlModelDownloaded") : t("AutoSetup.notDownloaded")), installed ? "ready" : "missing");
+  const tag = tagged(node("span", installed ? t("AutoSetup.downloaded") : t("AutoSetup.notDownloaded")), installed ? "ready" : "missing");
   tag.dataset.key = "setup.humansl.status";
-  const importButton = action("setup.humansl.import", t("AutoSetup.importHumanSlModel"), () => resourceCommand({ type: "ImportHumanSlModel", path: null }), !setupBusy());
-  importButton.title = t("AutoSetup.importHumanSlModel");
-  if (installed) actions(card, tag, importButton);
-  else actions(card, tag, action("setup.humansl.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "HumanSlModel" } }), !setupBusy()), importButton);
-  return card;
+  const importButton = starts(action("setup.humansl.import", t("AutoSetup.importHumanSlModel"), () => resourceCommand({ type: "ImportHumanSlModel", path: null }, "setup.humansl.import")));
+  // A download started by AI 陪练 or 棋力评估 stops here too.
+  const controls = installed ? [tag, importButton]
+    : [tag, taskPlace(starts(action("setup.humansl.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "HumanSlModel" } }, "setup.humansl.download"))), "download", HUMAN_SL_MODEL), importButton];
+  return modelSection("setup.humansl", t("AutoSetup.humanSlModel"), `${t("AutoSetup.humanSlModelDescription")}  ·  ${t("AutoSetup.humanSlModelRelease")}`,
+    installed && model.path ? model.path : t("AutoSetup.humanSlModelMissing"), controls);
 }
 
-/** 快速曲线轻量模型 (KataGoAutoSetupDialog.renderQuickAnalysisModel, java:2589-2622): a status tag,
- *  按需下载 while it is missing, else the 自动使用 check box (disabled until KataGo 1.17). */
+/** 快速曲线轻量模型 (KataGoAutoSetupDialog.renderQuickAnalysisModel, java:2589-2622): 未下载 and 按需下载
+ *  while it is missing, else the 自动使用 switch. With a KataGo known to be older than 1.17 the
+ *  switch cannot be turned on (one on can still be turned off), and the reason and the way to the
+ *  engine packages are under the description. */
 function quickModelCard(): HTMLElement {
   const quick = state.view?.settings.quick_model ?? { status: "Missing" as const, path: null, enabled: false };
-  const card = section(t("AutoSetup.quickAnalysisModel"), t("AutoSetup.quickAnalysisModelDescription"));
-  card.querySelector("p")!.title = quick.status !== "Missing" && quick.path ? quick.path : t("AutoSetup.quickAnalysisModelMissing");
-  const [text, tone] = quick.status === "Missing" ? [t("AutoSetup.notDownloaded"), "missing"] as const
-    : quick.status === "RequiresKataGo117" ? [t("AutoSetup.quickAnalysisModelRequires117"), "missing"] as const
-    : quick.status === "Enabled" ? [t("AutoSetup.quickAnalysisModelEnabled"), "ready"] as const
-    : [t("AutoSetup.quickAnalysisModelInstalled"), "neutral"] as const;
-  const tag = tagged(node("span", text), tone); tag.dataset.key = "setup.quick.status";
+  const tip = quick.status !== "Missing" && quick.path ? quick.path : t("AutoSetup.quickAnalysisModelMissing");
+  const title = t("AutoSetup.quickAnalysisModel"), description = t("AutoSetup.quickAnalysisModelDescription");
   if (quick.status === "Missing") {
-    actions(card, tag, action("setup.quick.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "QuickModel" } })));
-    return card;
+    const tag = tagged(node("span", t("AutoSetup.notDownloaded")), "missing"); tag.dataset.key = "setup.quick.status";
+    return modelSection("setup.quick", title, description, tip, [tag, taskPlace(starts(action("setup.quick.download", t("AutoSetup.downloadOnDemand"), () => resourceCommand({ type: "Download", item: { type: "QuickModel" } }, "setup.quick.download"))), "download", QUICK_MODEL)]);
   }
+  const old = quick.status === "RequiresKataGo117";
   const use = node("label", "", "setup-quick-use"), box = node("input");
-  box.type = "checkbox"; box.dataset.key = "setup.quick.enabled"; box.checked = quick.enabled; box.disabled = quick.status === "RequiresKataGo117" && !quick.enabled;
+  box.type = "checkbox"; box.className = "ds-switch"; box.dataset.key = "setup.quick.enabled"; box.checked = quick.enabled; box.disabled = old && !quick.enabled;
   box.onchange = async () => {
     const enabled = box.checked;
     const result = await run({ type: "SetQuickModelEnabled", enabled });
     if (!result || result.type === "Refused") { box.checked = !enabled; return; }
     setupStatus(enabled ? t("AutoSetup.quickAnalysisModelEnabledMessage") : t("AutoSetup.quickAnalysisModelDisabledMessage"));
   };
-  use.append(box, t("AutoSetup.quickAnalysisModelUse"));
-  actions(card, tag, use);
-  return card;
+  use.classList.toggle("disabled", box.disabled);
+  use.append(t("AutoSetup.quickAnalysisModelUse"), box);
+  return modelSection("setup.quick", title, description, tip, [use], old ? versionNote("setup.quick.version", product("wtRequires117"), true) : undefined);
 }

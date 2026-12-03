@@ -99,6 +99,9 @@
   font-size: var(--ds-size-s);
   white-space: pre-line;
 }
+.setup-performance .benchmark-scene {
+  white-space: nowrap;
+}
 .setup-performance .benchmark-explanation {
   margin-top: 12px;
   color: var(--ds-text-2);
@@ -158,16 +161,4 @@
 .tuning-startup-notice {
   max-height: 65vh;
   overflow: auto;
-}
-
-/* 实测调优 review (MeasuredTuningDialog). */
-.measured-review {
-  width: min(580px, 65vw);
-}
-.measured-review-summary {
-  max-height: min(320px, 50vh);
-  overflow-y: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
 }

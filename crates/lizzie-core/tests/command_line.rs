@@ -1,8 +1,11 @@
 //! The files a command line names (引擎列表 更换…, the setup confirmation's engine choice): read
 //! and replaced through `engine::command_line`, everything else of the line kept byte for byte.
+//! The engine list's reading of an entry also says whether it runs on another host.
 
+use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
 use lizzie_core::engine::command_line::{
-    local_katago_files, named_file, replace_file, CommandFile, KataGoFiles, NamedFile, ReplaceError,
+    local_katago_files, named_file, read_command, replace_file, CommandFile, CommandReading, KataGoFiles, NamedFile,
+    ReplaceError,
 };
 use lizzie_core::engine::gtp::split_command;
 use lizzie_core::engine::profile::EngineProfile;
@@ -75,6 +78,45 @@ fn the_rest_of_the_line_keeps_its_spacing_quotes_and_surrounding_whitespace() {
         replaced(command, CommandFile::Program, "/opt/Kata Go/katago"),
         "  \"/opt/Kata Go/katago\"  gtp   -model 'a b.bin.gz'   -config c.cfg\n"
     );
+}
+
+/// 引擎列表's 程序 / 权重 / 配置 lists replace one value after another in the same draft line, the
+/// same value again included: each step changes only its own value, every other byte stays.
+#[test]
+fn replacements_one_after_another_change_only_their_own_values() {
+    let steps = [
+        (CommandFile::Program, "/opt/Kata Go 2/katago"),
+        (CommandFile::Model, "/w/new b28.bin.gz"),
+        (CommandFile::Config, "/cfg/gtp.cfg"),
+        (CommandFile::Model, "/w/it's b40.bin.gz"),
+        (CommandFile::Program, r"C:\Program Files\KataGo\katago.exe"),
+        (CommandFile::Config, r"D:\KataGo configs\gtp.cfg"),
+        (CommandFile::Model, r"D:\My Weights\b18 c384.bin.gz"),
+    ];
+    let files = [CommandFile::Program, CommandFile::Model, CommandFile::Config];
+    let mut line = SPACED.to_string();
+    for (file, path) in steps {
+        let before = files.map(|f| named_file(&line, f));
+        line = replaced(&line, file, path);
+        for (f, was) in files.into_iter().zip(before) {
+            let now = named_file(&line, f);
+            if f == file {
+                assert_eq!(now.unwrap().path, path, "{line}");
+            } else {
+                assert_eq!(now, was, "{line}");
+            }
+        }
+    }
+    // Back to the first values, the line is the one it started from, byte for byte.
+    assert_eq!(line, SPACED);
+    let line = replaced(&replaced(SPACED, CommandFile::Model, "/w/a.bin.gz"), CommandFile::Model, "/w/b c.bin.gz");
+    assert_eq!(line, SPACED.replace(r#""D:\My Weights\b18 c384.bin.gz""#, r#""/w/b c.bin.gz""#));
+    // The `=` form keeps its spelling through several replacements.
+    let mut line = "katago gtp --weights=/w/a.bin.gz --config=c.cfg".to_string();
+    for path in ["/w/b b.bin.gz", "/w/c.bin.gz", "/w/it's.bin.gz"] {
+        line = replaced(&line, CommandFile::Model, path);
+    }
+    assert_eq!(line, r#"katago gtp --weights="/w/it's.bin.gz" --config=c.cfg"#);
 }
 
 #[test]
@@ -214,6 +256,7 @@ fn only_local_katago_engines_have_katago_files() {
     assert_eq!(
         local_katago_files(&profile(SPACED)),
         Some(KataGoFiles {
+            program: named("", r"C:\Program Files\KataGo\katago.exe").unwrap(),
             model: named("-model", r"D:\My Weights\b18 c384.bin.gz"),
             config: named("-config", r"D:\KataGo configs\gtp.cfg"),
         })
@@ -222,6 +265,7 @@ fn only_local_katago_engines_have_katago_files() {
     assert_eq!(
         local_katago_files(&profile("/opt/katago/katago gtp -model w.bin.gz")),
         Some(KataGoFiles {
+            program: named("", "/opt/katago/katago").unwrap(),
             model: named("-model", "w.bin.gz"),
             config: None
         })
@@ -241,5 +285,49 @@ fn only_local_katago_engines_have_katago_files() {
         profile("https://example.com/katago gtp -model w.bin.gz"),
     ] {
         assert_eq!(local_katago_files(&p), None, "{}", p.command);
+    }
+}
+
+/// The engine list tags an entry 远程 (and leaves its threads to the host) exactly when the core
+/// runs it on another host: an SSH or 远程算力 entry, or a command that starts ssh / plink by any
+/// path; a local KataGo with a URL among its arguments is local and keeps its files.
+#[test]
+fn the_engine_list_reads_remote_entries_as_the_core_runs_them() {
+    let ssh = EngineProfile {
+        ssh: Some(SshSettings {
+            host: "10.0.0.2".into(),
+            user: "go".into(),
+            ..SshSettings::default()
+        }),
+        ..profile("katago gtp -model w.bin.gz -config c.cfg")
+    };
+    let cloud = EngineProfile {
+        cloud: Some(CloudLaunch {
+            provider: CloudProvider::Custom,
+            identifier: String::new(),
+            args: String::new(),
+            url: "wss://example.com/engine".into(),
+        }),
+        ..profile("custom")
+    };
+    for p in [
+        ssh,
+        cloud,
+        profile("plink.exe -batch go@10.0.0.2 katago gtp"),
+        profile(r#""C:\Program Files\PuTTY\plink.exe" -batch go@10.0.0.2 katago gtp"#),
+        profile("/usr/bin/ssh go@10.0.0.2 katago gtp -model w.bin.gz"),
+        profile("ssh go@10.0.0.2 katago gtp"),
+    ] {
+        let read = read_command(&p);
+        assert!(read.remote && read.files.is_none(), "{} {read:?}", p.command);
+    }
+    let url = r#"/opt/katago/katago gtp -model w.bin.gz -override-config "url=https://example.com/x""#;
+    let read = read_command(&profile(url));
+    assert!(!read.remote, "{read:?}");
+    assert_eq!(read.files, local_katago_files(&profile(url)));
+    assert_eq!(read.files.unwrap().model, named("-model", "w.bin.gz"));
+    let local = CommandReading { remote: false, files: None };
+    for command in ["python3 engine.py --url http://example.com", "leelaz -g --weights w.gz", ""] {
+        assert_eq!(read_command(&profile(command)), local, "{command}");
     }
 }

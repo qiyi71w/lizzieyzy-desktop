@@ -97,17 +97,39 @@ impl HttpFetch {
         })
     }
 }
-/// The error with its causes (a connection failure says why), without the URL.
+/// The error with its causes (a connection failure says why), without the URL: a connection that
+/// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
+/// failure of an answering server (such as its certificate) and a timeout are neither: another
+/// attempt would meet the same answer or wait as long again.
 fn http_error(e: reqwest::Error) -> r::ResourceError {
     let e = e.without_url();
     let mut text = e.to_string();
+    let mut tls = None;
     let mut cause = std::error::Error::source(&e);
     while let Some(c) = cause {
         text.push_str(": ");
         text.push_str(&c.to_string());
+        tls = tls.or_else(|| rustls_error(c));
         cause = c.source();
     }
-    r::ResourceError::Invalid(text)
+    match tls {
+        Some(rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)) => {
+            r::ResourceError::Intercepted(text)
+        }
+        None if e.is_connect() && !e.is_timeout() => r::ResourceError::Unreachable(text),
+        _ => r::ResourceError::Invalid(text),
+    }
+}
+/// The rustls error a cause is or wraps. The connector wraps it in `io::Error`s, which hide what
+/// they wrap from `source`.
+fn rustls_error<'a>(cause: &'a (dyn std::error::Error + 'static)) -> Option<&'a rustls::Error> {
+    let mut error = cause;
+    loop {
+        if let Some(tls) = error.downcast_ref::<rustls::Error>() {
+            return Some(tls);
+        }
+        error = error.downcast_ref::<io::Error>().and_then(io::Error::get_ref)?;
+    }
 }
 impl r::Fetch for HttpFetch {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
@@ -161,6 +183,7 @@ fn download_url(url: &str) -> String {
         // Preserve filenames for local fault/slow-download fixtures; never changes pinned digests.
         if (url.starts_with("https://github.com/") && url.contains("/releases/download/"))
             || url.starts_with(r::OFFICIAL_MODEL_PREFIX)
+            || url.starts_with("https://media.katagotraining.org/uploaded/networks/models_extra/")
         {
             if let Some(name) = url.rsplit('/').next() {
                 return format!("{}/{name}", base.trim_end_matches('/'));
@@ -409,6 +432,26 @@ pub fn startup(app: AppHandle, shared: State) {
     }
 }
 
+/// 引擎列表 › 从已下载资源新建: the profile 确认引擎配置 would add for an installed package, a
+/// downloaded weight and the shared GTP config (`resources::new_profile`), for the list to hold as an
+/// unsaved entry. Nothing is saved and the engine is not checked; an error is the message key of
+/// why the files cannot make one.
+#[tauri::command]
+pub async fn engine_from_resources(
+    state: tauri::State<'_, State>,
+    engine: ResourceEngineChoice,
+    weight: String,
+) -> Result<lizzie_core::engine::profile::EngineProfile, String> {
+    let store = state.workbench.lock().unwrap().resource_store();
+    let invalid = || r::SetupRefusal::Invalid.message_key().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let choice = prepare_resource_setup(engine, weight, None, r::SetupScope::Engine).map_err(|_| invalid())?;
+        r::new_profile(&choice, store.root()).map_err(|refusal| refusal.message_key().to_string())
+    })
+    .await
+    .map_err(|_| invalid())?
+}
+
 pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) -> Result<CommandResult, ApiError> {
     match op {
         ResourceCommand::CancelTask { task } => {
@@ -474,6 +517,16 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             .map_err(error)?
             .map_err(error)?;
             app.opener().open_path(path, None::<&str>).map_err(error)?;
+            return Ok(response(ResourceResult::Done));
+        }
+        ResourceCommand::OpenWeightSource { ref name } => {
+            // The address comes from the loaded list, bound to the name; none is taken from the caller.
+            let Some(url) = shared.workbench.lock().unwrap().official_weight_source(name) else {
+                return Ok(response(refused("AutoSetup.downloadFailed")));
+            };
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "AutoSetup.openBrowserUnsupported"))?;
             return Ok(response(ResourceResult::Done));
         }
         ResourceCommand::CleanNvidiaCache { confirmed: false } => {
@@ -586,5 +639,44 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             launch(app, shared, job, network);
             Ok(response(ResourceResult::Started { task }))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::Write, net::TcpListener};
+
+    fn failure(url: &str) -> r::ResourceError {
+        let fetch = HttpFetch::new(&NetworkSettings::default()).unwrap();
+        match r::Fetch::get(&fetch, url, None) {
+            Ok(response) => panic!("HTTP {}", response.status),
+            Err(e) => e,
+        }
+    }
+
+    /// An HTTPS filter that intercepts the connection answers the TLS hello with a plain HTTP page.
+    #[test]
+    fn https_answered_without_tls_is_intercepted() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let filter = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut hello = [0; 2048];
+            let _ = stream.read(&mut hello).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 400 Bad request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+        });
+        let error = failure(&format!("https://127.0.0.1:{port}/katago.zip"));
+        filter.join().unwrap();
+        assert!(matches!(error, r::ResourceError::Intercepted(_)), "{error:?}");
+    }
+
+    #[test]
+    fn refused_connection_is_unreachable() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let error = failure(&format!("http://127.0.0.1:{port}/katago.zip"));
+        assert!(matches!(error, r::ResourceError::Unreachable(_)), "{error:?}");
     }
 }

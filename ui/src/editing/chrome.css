@@ -41,3 +41,10 @@
   flex: 1 1 0;
   justify-content: center;
 }
+/* 其他's width x height: one line, the x between them only as wide as itself. */
+.board-size-other > .ds-row-control {
+  flex-wrap: nowrap;
+}
+.board-size-other .ds-row-unit {
+  min-width: 0;
+}

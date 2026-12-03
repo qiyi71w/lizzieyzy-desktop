@@ -165,6 +165,41 @@ fn bottom_buttons_survive_restart() {
     assert_eq!(workbench(dir.path()).view(false).settings.bottom_buttons, buttons);
 }
 
+/// The 自定义内容 choices for the controls Java gave no switch (AI 陪练, AI 解说, 贴目, 在线棋谱,
+/// 棋力评估, 一键设置; 远程算力, 更新官方权重) show their controls by default, also for a saved file
+/// written before they existed, and are read back after a restart.
+#[test]
+fn own_toolbar_choices_default_shown_and_survive_restart() {
+    use lizzie_core::settings::{BottomButtonSettings, TopToolbarSettings};
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let v = wb.view(false).settings;
+    let top = v.top_toolbar;
+    assert!(top.show_ai_coach && top.show_commentary && top.show_komi);
+    assert!(top.show_online_kifu && top.show_strength && top.show_auto_setup);
+    assert!(v.bottom_buttons.remote_compute && v.bottom_buttons.download_weight);
+    let top = TopToolbarSettings { show_ai_coach: false, show_komi: false, show_strength: false, ..top };
+    let bottom = BottomButtonSettings { download_weight: false, ..v.bottom_buttons };
+    assert!(wb.set_top_toolbar_settings(top).unwrap());
+    assert!(wb.set_bottom_buttons(bottom).unwrap());
+    drop(wb);
+    let v = workbench(dir.path()).view(false).settings;
+    assert_eq!((v.top_toolbar, v.bottom_buttons), (top, bottom));
+
+    let file = storage(dir.path()).config_file;
+    let mut stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for key in ["showAiCoach", "showCommentary", "showKomi", "showOnlineKifu", "showStrength", "showAutoSetup"] {
+        stored["topToolbar"].as_object_mut().unwrap().remove(key);
+    }
+    for key in ["remoteCompute", "downloadWeight"] {
+        stored["bottomButtons"].as_object_mut().unwrap().remove(key);
+    }
+    std::fs::write(&file, serde_json::to_vec(&stored).unwrap()).unwrap();
+    let v = workbench(dir.path()).view(false).settings;
+    assert_eq!(v.top_toolbar, TopToolbarSettings::default());
+    assert_eq!(v.bottom_buttons, BottomButtonSettings { bad_moves: v.bottom_buttons.bad_moves, ..Default::default() });
+}
+
 /// The top toolbar's 候选点 field choice (off by default), its 激进度 / 广度 choices (shown by
 /// default; the same pair as the 引擎参数 window's 在工具栏中控制) and the 候选点上限 the field
 /// edits are read back after a restart; a value that cannot be read gives that setting its

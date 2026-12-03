@@ -9,7 +9,7 @@ import { registerViewHandler, run } from "../app";
 import type { Asset, Model, ResourceCommand, ResourceEngineChoice, ResourceResult } from "../contract/generated";
 import { diagnosisText } from "../engine/diagnosis";
 import { product } from "../i18n";
-import { currentPackage, packageTarget, resourceView, setupStatus, setupVerified } from "../setup/dialog";
+import { currentPackage, packageTarget, resourceView, setupStatus, setupVerified, taskResource } from "../setup/dialog";
 import { packageTitle, validationText } from "../setup/packages";
 import { javaFormat, resourceText, size } from "../setup/setupText";
 
@@ -69,7 +69,11 @@ async function startTask(phase: DownloadPhase, op: ResourceCommand): Promise<voi
   const result = await resource(op);
   if (!chain) return;
   if (typeof result === "string") fail(result);
-  else if (result.type === "Started") chain.task = result.task;
+  else if (result.type === "Started") {
+    chain.task = result.task;
+    // A check's task names no package: 引擎设置 stops it at the checked package's row.
+    if (op.type === "Verify") taskResource(result.task, op.target.assetId);
+  }
   // A check answered at once.
   else if (result.type === "Verified") void next(result.validation.status === "VALID" || result.validation.status === "ACTIVE");
   else fail(resourceText("AutoSetup.failed"));

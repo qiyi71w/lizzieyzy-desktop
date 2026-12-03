@@ -5,8 +5,9 @@
 // in are this product's:
 // - the engine menu holds everything about engines: after Java's engine list, restart and close,
 //   设置's 引擎规则 / 引擎参数, 显示 > 面板's Gtp控制台, 设置's 引擎设置 (Java's 引擎(Alt+X), renamed),
-//   引擎一键设置 and 远程算力, and the 跑谱贡献 menu as its last submenu (shown as 设置 >
-//   显示跑谱贡献菜单 says);
+//   and the 跑谱贡献 menu as its last submenu (shown as 设置 > 显示跑谱贡献菜单 says). Java's
+//   引擎一键设置 and 远程算力 items are left out: the toolbar's 一键设置, the bottom bar's 远程算力 and
+//   function search open those pages of the 引擎设置 window;
 // - 窗口 (this product's menu, after 显示) holds 显示's 面板, 工具栏, 布局模式 (renamed 布局, see
 //   below), 浮动棋盘模式, 主棋盘/界面位置, 黑白胜率大字 and 重置界面位置, and 主界面设置's 放大小棋盘,
 //   放大胜率图, 显示评论/问题手面板顶部控制条 and 总在最前; 显示 keeps what the board and graphs show,
@@ -26,11 +27,13 @@
 // with this product's id;
 // 顶部工具栏 > 自定义内容's 激进度 / 广度 (ToolbarParameterToggles) and 候选点上限
 // (SuggestionLimitField), and 同步 > Web 旁观 > 强制结束试下, follow wimi321/lizzieyzy-next
-// 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b (Menu.java:4095-4098, 4506-4541); and
+// 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b (Menu.java:4095-4098, 4506-4541); 顶部工具栏 >
+// 自定义内容's AI 陪练, AI 解说, 贴目, 在线棋谱, 棋力评估 and 一键设置 and 底部工具栏 > 自定义内容's
+// 远程算力 and 更新官方权重 are this product's own items, each titled by its control's text; and
 // this product leaves out 底部工具栏's 详细工具栏(过时的)(仅中文) submenu. `key` is the DisplayStrings resource key,
 // this product's resource key (i18n/productStrings.json), or literal text where Java uses literal
 // text; `id` the Java action id (AutoAnalyzeMenu.ACTION_PROPERTY / FunctionCatalog), or a product
-// id for an item Java gave none (自定义内容's three later items) or whose key another item shares
+// id for an item Java gave none (自定义内容's later and own items) or whose key another item shares
 // (工具栏's 显示 / 不显示). 强制结束试下 takes the id of the bottom bar's 同步 item it shares its action
 // with. Which entries are available is decided by the command catalog (commands.ts), not here.
 
@@ -878,6 +881,21 @@ export const JAVA_MENUS: TopMenu[] = [
          },
          {
           "t": "check",
+          "key": "Menu.aiCoach",
+          "id": "menu.showAiCoachButton"
+         },
+         {
+          "t": "check",
+          "key": "Menu.aiCommentary",
+          "id": "menu.showCommentaryButton"
+         },
+         {
+          "t": "check",
+          "key": "GameInfoDialog.komi",
+          "id": "menu.showKomi"
+         },
+         {
+          "t": "check",
           "key": "Menu.lblPDA",
           "id": "menu.showPDAInMenu"
          },
@@ -915,6 +933,21 @@ export const JAVA_MENUS: TopMenu[] = [
           "t": "check",
           "key": "Menu.showCandidateInfoController",
           "id": "menu.showCandidateInfoController"
+         },
+         {
+          "t": "check",
+          "key": "OnlineKifu.title",
+          "id": "menu.showOnlineKifuButton"
+         },
+         {
+          "t": "check",
+          "key": "Menu.playerStrengthEstimateButton",
+          "id": "menu.showStrengthButton"
+         },
+         {
+          "t": "check",
+          "key": "Menu.autoSetupButton",
+          "id": "menu.showAutoSetupButton"
          },
          {
           "t": "check",
@@ -982,6 +1015,16 @@ export const JAVA_MENUS: TopMenu[] = [
           "t": "check",
           "key": "BottomToolbar.batchOpen",
           "id": "menu.customToolbar.batchOpen"
+         },
+         {
+          "t": "check",
+          "key": "Menu.remoteCompute",
+          "id": "menu.customToolbar.remoteCompute"
+         },
+         {
+          "t": "check",
+          "key": "BottomToolbar.downloadWeight",
+          "id": "menu.customToolbar.downloadWeight"
          },
          {
           "t": "check",
@@ -2017,16 +2060,6 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "item",
     "key": "Menu.engineSettings",
     "id": "engine.configuration"
-   },
-   {
-    "t": "item",
-    "key": "Menu.autoSetup",
-    "id": "engine.setup"
-   },
-   {
-    "t": "item",
-    "key": "Menu.remoteCompute",
-    "id": "engine.remote"
    },
    {
     "t": "sep"

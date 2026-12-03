@@ -49,6 +49,8 @@ LOCALES = {
 # AI 解说's address note adds that a system or manual 网络代理 receives HTTP requests and the key
 # unencrypted, which Java does not say. The Japanese restart hint (Lizzie.hint.restart) dropped
 # the 変 of 変更内容, reading 「Lizzieyzyを再起動すると更内容が反映されます。」.
+# 野狐棋谱 drops Java's bracketed "(输入野狐昵称获取)" in every locale: its tab already asks for the
+# nickname.
 #
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
 # behaviour this product does not have yet; each goes when its feature follows the fixed commit.
@@ -57,6 +59,7 @@ LOCALES = {
 CORRECTIONS: dict[str, dict[str, str]] = {
     "ZhCn": {
         "ConfigDialog2.modern.proxy.subtitle": "控制程序自身网络请求使用的代理策略",
+        "Menu.foxKifu": "野狐棋谱",
         "SetLeelaEngines.lblResign": "放弃胜利率(%,default -1,范围-1到30):",
         "Teacher.settings.apiHint": "填写服务地址和密钥，再选择解说模型。HTTP 不加密，仅用于本机服务或可信局域网。网络代理为手动配置，或系统设置让该地址走代理时，代理能读到 HTTP 请求内容和密钥。",
         # Held (see above).
@@ -66,6 +69,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
     },
     "ZhTw": {
         "ConfigDialog2.modern.proxy.subtitle": "選擇來自應用程式的網路請求如何使用代理",
+        "Menu.foxKifu": "野狐棋譜",
         "SetLeelaEngines.lblResign": "放棄勝利率(%,default -1,範圍-1到30):",
         "Teacher.settings.apiHint": "填寫服務網址與金鑰，再選擇解說模型。HTTP 不加密，僅用於本機服務或可信區域網路。網路代理為手動配置，或系統設定讓該網址經過代理時，代理能讀到 HTTP 請求內容和金鑰。",
         "YikeLiveDialog.syncFailed": "弈客同步失敗",
@@ -79,6 +83,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "FunctionSearch.aliases.menu.kataScolreLead": "Show score lead|Including komi|Excluding komi",
         "FunctionSearch.aliases.settings.general": "comprehensive settings|application preferences|Config (Shift+X)",
         "Menu.comprehensiveSettings": "Config (Shift+X)",
+        "Menu.foxKifu": "Fox kifu",
         "Menu.leadJustScore": "Excluding komi",
         "Menu.leadWithKomi": "Including komi",
         "Teacher.settings.apiHint": "Enter the service address and key, then choose a commentary model. HTTP is unencrypted; use it only for local services or trusted private networks. If Network proxy is set to a manual proxy, or to system settings that send this address through a proxy, the proxy can read HTTP requests and the key.",
@@ -93,6 +98,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "Lizzie.hint.restart": "Lizzieyzyを再起動すると変更内容が反映されます。",
         "LizzieChangeMove.txtMoveNumber.error": "無効な番号です!",
         "LizzieFrame.saveFileFailed": "保存に失敗しました!",
+        "Menu.foxKifu": "野狐棋譜",
         "SetLeelaEngines.lblResign": "winRate を辞任 (%,default -1、範囲 -1 ～ 30):",
         "Teacher.settings.apiHint": "サービス URL とキーを入力し、解説モデルを選んでください。HTTP は暗号化されないため、ローカルサービスまたは信頼できるプライベートネットワークでのみ使用してください。ネットワークプロキシが手動構成の場合、またはシステム設定でこのアドレスにプロキシが使われる場合、プロキシは HTTP のリクエストとキーを読み取れます。",
         "WindowsUpdate.btnUpdate": "今すぐ更新",
@@ -129,6 +135,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.prompt.showControlsHint": "x = 보기 컨트롤을 누르세요.",
         "LizzieFrame.saveFileFailed": "저장 실패!",
         "LizzieFrame.visits": "방문수:",
+        "Menu.foxKifu": "Fox 기보",
         "Menu.leadJustScore": "덤 제외",
         "Menu.leadWithKomi": "덤 포함",
         "Movelistframe.AIscore": " 정확성",
@@ -229,6 +236,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.visits": "การเข้าชม:",
         "LizzieFrame.winrate": "ชนะอัตรา:",
         "Menu.comprehensiveSettings": "กำหนดค่า (Shift+X)",
+        "Menu.foxKifu": "บันทึกเกม Fox",
         "Menu.leadJustScore": "ไม่รวมโคมิ",
         "Menu.leadWithKomi": "รวมโคมิ",
         "MoreEngines.lblName": "ชื่อ:",

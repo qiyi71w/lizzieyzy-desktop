@@ -16,7 +16,7 @@ import { startFlash } from "../quick/flash";
 import { size } from "../setup/setupText";
 import { openDetail, openDetailDialog } from "./detail";
 import { hasSamples, humanSlText, javaFormat, modelBadge, modelDescription, modelDisplayName, modelTitle } from "./format";
-import { prepareHumanSl, progressReport } from "./humanSl";
+import { cancelManualRun, manualRun, onManualRunChange, prepareHumanSl } from "./humanSl";
 import { assessmentSection, el, legend, matchSummary, moveHitMap, noteStrip, performancePanel, type CardTexts } from "./panels";
 import { phasesPanel, type PhaseActions, type PhasesView } from "./phases";
 import { rulerDrawn } from "./scale";
@@ -72,9 +72,14 @@ interface Page {
 
 /** The human-style page's parts that follow the HumanSL preparation status. */
 interface HumanParts {
-  run: HTMLButtonElement;
   status: HTMLElement;
   bar: Bar;
+}
+
+/** A 开始计算 and the 取消 that takes its place while its run lasts. */
+interface RunButtons {
+  run: HTMLButtonElement;
+  cancel: HTMLButtonElement;
 }
 
 interface Dashboard {
@@ -104,6 +109,8 @@ interface Dashboard {
    *  human-style page's). */
   statuses: HTMLElement[];
   backgrounds: HTMLInputElement[];
+  /** The page's and the strip's 开始计算 with their 取消. */
+  runs: RunButtons[];
   /** What the built dashboard shows (acceptance probe). */
   probe: Probe | null;
 }
@@ -166,6 +173,8 @@ async function showDashboard(): Promise<Dashboard | null> {
     win: openWindow(t("PlayerStrengthEstimate.title"), "ps-dashboard", () => {
       clearInterval(timer);
       if (dashboard === d) dashboard = null;
+      // The run shows only here: it stops with the dashboard, as with Java's progress dialog.
+      cancelManualRun();
     }),
     content,
     stamp: state.view?.strength.stamp ?? 0,
@@ -182,6 +191,7 @@ async function showDashboard(): Promise<Dashboard | null> {
     human: null,
     statuses: [],
     backgrounds: [],
+    runs: [],
     probe: null,
     phases: null,
   };
@@ -215,6 +225,17 @@ async function analyzeGame(d: Dashboard): Promise<void> {
 async function prepareNow(d: Dashboard): Promise<void> {
   await prepareHumanSl();
   if (dashboard === d) await refresh(d);
+}
+
+/** 开始计算 with its 取消 (hidden until a run starts); `key` names both for the probe. */
+function runButtons(d: Dashboard, key: string, cls: string): RunButtons {
+  const buttons = {
+    run: tagged(toolButton(t("HumanSL40.manualRun"), () => void prepareNow(d), cls), key),
+    cancel: tagged(toolButton(t("HumanSL40.cancel"), cancelManualRun, cls.replace("primary", "").trim()), key.replace("run", "cancel")),
+  };
+  buttons.cancel.hidden = true;
+  d.runs.push(buttons);
+  return buttons;
 }
 
 /** A dashboard button. */
@@ -503,10 +524,12 @@ function matchDashboard(report: StrengthReport): HTMLElement {
   return panel;
 }
 
-/** StrengthEmptyState's slim bar of a known amount of work; hidden while there is none. */
+/** StrengthEmptyState's slim bar of a known amount of work; hidden while there is none. `busy`
+ *  shows work of unknown length (the HumanSL model download). */
 interface Bar {
   element: HTMLElement;
   set(done: number, total: number): void;
+  busy(): void;
 }
 
 function progressBar(): Bar {
@@ -519,10 +542,18 @@ function progressBar(): Bar {
     element,
     set(done, total) {
       element.hidden = total <= 0;
+      element.classList.remove("indeterminate");
       const value = total > 0 ? Math.min(100, Math.max(0, (done * 100) / total)) : 0;
       fill.style.width = `${value}%`;
       element.setAttribute("aria-valuemax", String(total));
       element.setAttribute("aria-valuenow", String(done));
+    },
+    busy() {
+      element.hidden = false;
+      element.classList.add("indeterminate");
+      fill.style.width = "";
+      element.removeAttribute("aria-valuemax");
+      element.removeAttribute("aria-valuenow");
     },
   };
 }
@@ -598,21 +629,21 @@ function backgroundToggle(d: Dashboard, key: string): HTMLLabelElement {
   return toggle;
 }
 
-/** StrengthEmptyState(HUMAN_STYLE): what the one-time calculation does, 开始计算 with the
- *  preparation's status and progress, then 分析棋局时自动准备 with what it costs and, while the
- *  weights are missing, their download. */
+/** StrengthEmptyState(HUMAN_STYLE): what the one-time calculation does, 开始计算 (取消 while it
+ *  runs) with the preparation's status and progress, then 分析棋局时自动准备 with what it costs
+ *  and, while the weights are missing, their download. */
 function humanStylePage(d: Dashboard, context: StrengthContext): { element: HTMLElement; page: Page } {
   const { element, column } = emptyPage("humanStyle", t("PlayerStrengthEstimate.empty.humanStyle.title"), t("PlayerStrengthEstimate.empty.humanStyle.body"));
-  const start = tagged(toolButton(t("HumanSL40.manualRun"), () => void prepareNow(d), "primary ps-empty-action"), "run.page");
+  const { run: start, cancel } = runButtons(d, "run.page", "primary ps-empty-action");
   const status = text(el("p", "ps-empty-status"), "page.status");
   status.setAttribute("role", "status");
   const bar = progressBar();
-  d.human = { run: start, status, bar };
+  d.human = { status, bar };
   const divider = el("div", "ps-empty-divider");
   const toggle = backgroundToggle(d, "background.page");
   toggle.classList.add("ps-empty-toggle");
   const cost = text(el("p", "ps-empty-note", t("HumanSL40.backgroundToggle.description")), "page.cost");
-  column.append(start, status, bar.element, divider, toggle, cost);
+  column.append(start, cancel, status, bar.element, divider, toggle, cost);
   const download = context.human_style_download;
   if (download !== null) {
     column.append(text(el("p", "ps-empty-note ps-empty-download", product("strengthHumanStyleDownload", size(download))), "page.download"));
@@ -621,17 +652,39 @@ function humanStylePage(d: Dashboard, context: StrengthContext): { element: HTML
   return { element, page: { stage: `NeedsHumanStyle:${download ?? ""}`, update() {} } };
 }
 
-/** StrengthDialog.showStatus on the human-style page: the status line, 开始计算 waiting while
- *  the preparation works, and its progress when the number of moves is known. */
+/** The status a 开始计算 run's download and start say; null while the core's status applies. */
+function ownStatus(): string | null {
+  const manual = manualRun();
+  return manual && manual.phase !== "running" ? manual.status : null;
+}
+
+/** StrengthDialog.showStatus, and what Java's progress dialog showed: the status lines (the
+ *  download's while 开始计算 fetches the model), 开始计算 waiting while the preparation works and
+ *  取消 in its place while its own run lasts, and the page's progress (of unknown length while
+ *  downloading, by moves once their number is known). */
 function showHumanStatus(d: Dashboard, view: StrengthView): void {
+  const manual = manualRun();
+  const own = ownStatus();
+  const shown = own ?? preparationStatus(view);
+  const working = manual !== null || preparing(view);
+  for (const label of d.statuses) if (label.textContent !== shown) label.textContent = shown;
+  const running = manual !== null;
+  for (const { run, cancel } of d.runs) {
+    if (cancel.hidden === running) {
+      const [from, to] = running ? [run, cancel] : [cancel, run];
+      to.hidden = false;
+      // The pressed button gives way: the focus goes along, staying in the dialog.
+      if (document.activeElement === from) to.focus();
+      from.hidden = true;
+    }
+    if (run.disabled !== working) run.disabled = working;
+  }
   const parts = d.human;
   if (!parts) return;
-  const shown = preparationStatus(view);
-  const working = preparing(view);
   parts.status.hidden = !shown.trim();
   if (parts.status.textContent !== shown) parts.status.textContent = shown;
-  if (parts.run.disabled !== working) parts.run.disabled = working;
-  parts.bar.set(working ? view.status.completed : 0, working ? view.status.total : 0);
+  if (own !== null) parts.bar.busy();
+  else parts.bar.set(working ? view.status.completed : 0, working ? view.status.total : 0);
 }
 
 /** StrengthBanner over the figures: a running analysis and its progress, or that only part of the
@@ -661,9 +714,11 @@ function humanSlStrip(d: Dashboard, report: StrengthReport): HTMLElement {
   const toggle = backgroundToggle(d, "background");
   toggle.title = t("HumanSL40.backgroundToggle.description");
   strip.append(toggle);
-  if (report.model.human_sl) strip.append(tagged(toolButton(t("HumanSL40.manualRun"), () => void prepareNow(d)), "run"));
-  const view = state.view?.strength;
-  const status = el("span", "ps-strip-status", view ? preparationStatus(view) : "");
+  if (report.model.human_sl) {
+    const { run: start, cancel } = runButtons(d, "run", "");
+    strip.append(start, cancel);
+  }
+  const status = el("span", "ps-strip-status");
   status.setAttribute("role", "status");
   strip.append(status);
   d.statuses.push(status);
@@ -688,6 +743,7 @@ function build(d: Dashboard, report: StrengthReport, context: StrengthContext, p
   d.human = null;
   d.statuses = [];
   d.backgrounds = [];
+  d.runs = [];
   d.phases = null;
   const ready = stage.type === "Ready";
 
@@ -792,6 +848,7 @@ function build(d: Dashboard, report: StrengthReport, context: StrengthContext, p
   // The human-style page carries the strip's controls itself.
   if (stage.type !== "NeedsHumanStyle") parts.push(humanSlStrip(d, report));
   root.append(...parts);
+  if (state.view) showHumanStatus(d, state.view.strength);
   show(d.tab);
   // A rebuild removes the control that had the focus (the picker, 开始计算): the focus would
   // fall to the body, outside every dialog's Esc binding. Java's dialog keeps it.
@@ -856,10 +913,12 @@ function checkStamp(d: Dashboard): void {
 registerViewHandler((view) => {
   const d = dashboard;
   if (!d) return;
-  const status = preparationStatus(view.strength);
-  for (const label of d.statuses) if (label.textContent !== status) label.textContent = status;
   for (const box of d.backgrounds) if (box.checked !== view.strength.background) box.checked = view.strength.background;
   showHumanStatus(d, view.strength);
+});
+
+onManualRunChange(() => {
+  if (dashboard && state.view) showHumanStatus(dashboard, state.view.strength);
 });
 
 /** Client-area centre of a shown control, else null; for a tab the tab row has partly scrolled
@@ -880,11 +939,19 @@ function centre(e: Element | null | undefined): { x: number; y: number } | null 
 }
 
 /** Acceptance probe (read-only): what the 棋力评估 dialogs show and where their controls are.
- *  null while neither the dashboard nor the HumanSL 40 progress dialog is open. */
+ *  null while the dashboard is not open. `progress` is 开始计算's run (Java's progress dialog):
+ *  its status, the bar (value in percent, null while of unknown length) and, among the
+ *  controls, its 取消 as `progress.cancel`. */
 export function strengthReport() {
   const d = dashboard;
-  const progress = progressReport();
-  if (!d && !progress) return null;
+  if (!d) return null;
+  const manual = manualRun();
+  const progress = manual && (() => {
+    const own = ownStatus();
+    const s = state.view?.strength.status;
+    if (own !== null || !s) return { status: own ?? "", determinate: false, value: null };
+    return { status: format(humanSlText(s.key), s.completed, s.total), determinate: true, value: s.total > 0 ? Math.min(100, (s.completed * 100) / s.total) : 0 };
+  })();
   const probe = d?.probe ?? null;
   const tab = d?.tab ?? "assessment";
   const controls: { key: string; x: number; y: number; disabled: boolean }[] = [];
@@ -930,7 +997,7 @@ export function strengthReport() {
     add("dashboard.close", d.win.box.querySelector(".modal-close"));
   }
   if (openDetail) add("detail.close", openDetail.box.querySelector(".modal-close"));
-  if (progress?.cancel) controls.push({ key: "progress.cancel", ...progress.cancel, disabled: false });
+  if (manual) add("progress.cancel", d.runs.find((r) => !r.cancel.hidden)?.cancel);
   const context = d?.shown?.context ?? null;
   return {
     open: !!d,
@@ -963,7 +1030,7 @@ export function strengthReport() {
     background: d?.backgrounds[0]?.checked ?? false,
     comboOpen: d?.comboOpen ?? false,
     detailOpen: openDetail?.kind ?? null,
-    progress: progress && { status: progress.status, determinate: progress.determinate, value: progress.value },
+    progress,
     texts,
     helps,
     clipped,

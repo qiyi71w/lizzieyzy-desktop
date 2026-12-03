@@ -38,11 +38,11 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // Java's 360 functions less the three approved exceptions the product does not offer and the
     // 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
-    // the newer Java's three 自定义内容 items, the later upstream's 棋盘坐标 row, the newer Java
-    // commit's OGS棋谱, this product's eight settings found inside their dialogs and windows, the
-    // 引擎设置 window's 引擎包 and 性能优化 pages, and 窗口 > 布局's 恢复初始设置, 另存为新布局… and
-    // 布局设置….
-    assert_eq!(browse.len(), 370);
+    // the newer Java's three 自定义内容 items, this product's eight 自定义内容 items for controls Java
+    // gave no switch, the later upstream's 棋盘坐标 row, the newer Java commit's OGS棋谱, this
+    // product's eight settings found inside their dialogs and windows, the 引擎设置 window's 引擎包
+    // and 性能优化 pages, and 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置….
+    assert_eq!(browse.len(), 378);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -66,7 +66,7 @@ fn representative_functions_lead_to_their_java_destinations() {
     }
     let cases: [(&str, FunctionTarget, Option<SettingsSection>, Vec<&str>); 8] = [
         ("weights.download", Window, None,
-            vec!["FunctionSearch.path.engineMenu", "Menu.autoSetup", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
+            vec!["FunctionSearch.path.engineMenu", "Menu.engineSettings", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
         ("game.komi", Setting, None, vec!["Menu.game", "Menu.setInfo", "GameInfoDialog.komi"]),
         ("sync.board", Window, None, vec!["Menu.sync", "Menu.readBoard"]),
         ("menu.webBoardToggle", Action, None, vec!["Menu.sync", "Menu.webBoard", "Menu.webBoardStart"]),
@@ -110,7 +110,7 @@ fn disconnecting_zhizi_is_found_as_an_action() {
     let found = browse.iter().find(|m| m.id == id).expect(id);
     assert_eq!(
         (found.target, found.section, found.path.iter().map(String::as_str).collect::<Vec<_>>(), found.title.as_str()),
-        (FunctionTarget::Action, None, vec!["FunctionSearch.path.engineMenu", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
+        (FunctionTarget::Action, None, vec!["FunctionSearch.path.engineMenu", "Menu.engineSettings", "Menu.remoteCompute", "RemoteCompute.disconnectZhizi"], "RemoteCompute.disconnectZhizi"),
     );
     for (query, language) in [
         ("断开智子引擎", Language::ZhCn), ("中斷智子引擎連線", Language::ZhTw), ("Disconnect Zhizi engines", Language::EnUs),
@@ -122,7 +122,8 @@ fn disconnecting_zhizi_is_found_as_an_action() {
 }
 
 /// Each page of the 引擎设置 window is found by the name its navigation shows, in every language,
-/// and leads there through the engine menu's 引擎一键设置.
+/// and leads there through the engine menu's 引擎设置 and that page's name (the menu has no item of
+/// its own for 总览 or 远程算力).
 #[test]
 fn engine_settings_pages_are_found_by_their_names() {
     let browse = function_search::search("", Language::EnUs);
@@ -130,10 +131,10 @@ fn engine_settings_pages_are_found_by_their_names() {
     for (id, nav) in [
         ("engine.setup", "AutoSetup.navOverview"), ("engine.packages", "AutoSetup.navPackages"),
         ("weights.download", "AutoSetup.navWeights"), ("engine.acceleration", "AutoSetup.navAcceleration"),
-        ("engine.performance", "AutoSetup.navBenchmark"),
+        ("engine.performance", "AutoSetup.navBenchmark"), ("engine.remote", "Menu.remoteCompute"),
     ] {
         let found = browse.iter().find(|m| m.id == id).expect(id);
-        assert_eq!((found.target, &found.path[..2]), (FunctionTarget::Window, &["FunctionSearch.path.engineMenu".to_string(), "Menu.autoSetup".to_string()][..]), "{id}");
+        assert_eq!((found.target, &found.path[..3]), (FunctionTarget::Window, &["FunctionSearch.path.engineMenu".to_string(), "Menu.engineSettings".to_string(), nav.to_string()][..]), "{id}");
         for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
             (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
             let name = strings[table][nav].as_str().unwrap_or_else(|| panic!("{table} {nav}"));
@@ -274,6 +275,37 @@ fn layout_menu_items_are_found_under_layouts() {
         ("布局模式", Language::ZhCn, "menu.layoutModeMenu"),
     ] {
         assert_eq!(function_search::search(query, language).first().map(|m| m.id.as_str()), Some(id), "{query}");
+    }
+}
+
+/// This product's 自定义内容 items for the toolbar controls Java gave no switch are found under
+/// their toolbar's 自定义内容 by the text the control shows, in every language.
+#[test]
+fn own_toolbar_items_lead_to_custom_items() {
+    let browse = function_search::search("", Language::EnUs);
+    let strings = java_strings();
+    for (id, bar, text) in [
+        ("menu.showAiCoachButton", "Menu.topToolBar", "Menu.aiCoach"),
+        ("menu.showCommentaryButton", "Menu.topToolBar", "Menu.aiCommentary"),
+        ("menu.showKomi", "Menu.topToolBar", "GameInfoDialog.komi"),
+        ("menu.showOnlineKifuButton", "Menu.topToolBar", "OnlineKifu.title"),
+        ("menu.showStrengthButton", "Menu.topToolBar", "Menu.playerStrengthEstimateButton"),
+        ("menu.showAutoSetupButton", "Menu.topToolBar", "Menu.autoSetupButton"),
+        ("menu.customToolbar.remoteCompute", "Menu.bottomToolBar", "Menu.remoteCompute"),
+        ("menu.customToolbar.downloadWeight", "Menu.bottomToolBar", "BottomToolbar.downloadWeight"),
+    ] {
+        let found = browse.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id}"));
+        assert_eq!(found.target, FunctionTarget::Setting, "{id}");
+        assert_eq!(found.path, ["Menu.window", "Menu.toolbar", bar, "Menu.customToolbar", text], "{id}");
+        for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
+            (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
+            let name = strings[table][text].as_str().unwrap_or_else(|| panic!("{table} {text}"));
+            assert!(function_search::search(name, language).iter().any(|m| m.id == id), "{table}: {name} must find {id}");
+        }
+    }
+    // The windows and actions those controls open keep the first place for their own names.
+    for (query, language, id) in [("远程算力", Language::ZhCn, "engine.remote"), ("AI 陪练", Language::ZhCn, "game.ai-coach")] {
+        assert_eq!(function_search::search(query, language)[0].id, id, "{query}");
     }
 }
 

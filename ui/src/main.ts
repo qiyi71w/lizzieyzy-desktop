@@ -54,6 +54,7 @@ import { bindScoreDialog, scoreDialogReport, scorePoint } from "./analysis/score
 import { layerSignature, mainOwnership, searchSpeed, secondaryOwnership, startTitleUpdates, statScene, subOwnership, workbenchTitle } from "./analysis/info";
 import { mountSetupBanner } from "./setup/banner";
 import { benchmarkOutputReport } from "./setup/performance";
+import { taskStopReport } from "./setup/dialog";
 import "./editing/commands";
 import "./analysis/graphCommands";
 import { graphDestination, graphTarget, paintGraph, type GraphHits, type GraphReport } from "./analysis/graph";
@@ -1915,6 +1916,8 @@ function uiReport() {
     status: statusView().lines,
     /** 性能优化's benchmark output: the kept log and its box as shown. */
     benchmarkOutput: benchmarkOutputReport(),
+    /** 引擎设置's in-place 停止: each control it turned into one (task, key, label, page). */
+    setupStops: taskStopReport(),
     candidateCount: boardReport?.candidates.length ?? 0,
     hoveredCandidate,
     subBoardCandidateIndex: subCandidate,
@@ -2079,6 +2082,8 @@ function uiReport() {
         value: (el instanceof HTMLInputElement && (el.type === "text" || el.type === "number") && !("secret" in el.dataset)) || el instanceof HTMLSelectElement ? el.value : undefined,
         placeholder: (el instanceof HTMLInputElement && el.placeholder) || undefined,
         disabled: el.classList.contains("disabled") || (el instanceof HTMLInputElement && el.disabled) || undefined,
+        /** A button that does not take a press now (its own disabled state). */
+        off: (el instanceof HTMLButtonElement && el.disabled) || undefined,
         invalid: el.classList.contains("invalid") || undefined,
         title: el.title || undefined,
         x: Math.round(r.left + r.width / 2),

@@ -3996,6 +3996,8 @@ fn top_toolbar_groups_import_by_value() {
         show_board_size: false,
         show_save_load: false,
         auto_wrap: false,
+        // This product's own choices, with no Java key, keep their defaults.
+        ..TopToolbarSettings::default()
     };
     assert_eq!(wb.config().top_toolbar, expected);
     assert_eq!(saved_config(&product).top_toolbar, expected);
@@ -4080,6 +4082,8 @@ fn bottom_toolbar_buttons_import_by_value() {
         final_score: true, heat_map: false, bad_moves: Some(true), analyze_list: true, refresh: true,
         analyse: false, try_play: true, set_main: false, back_main: true, clear_board: false,
         delete_move: false, move_rank: true, move_numbers: false, coords: false, auto_play: false,
+        // This product's own 远程算力 / 更新官方权重, with no Java key, keep their defaults.
+        ..BottomButtonSettings::default()
     };
     assert_eq!(wb.config().bottom_buttons, expected);
     assert_eq!(saved_config(&product).bottom_buttons, expected);

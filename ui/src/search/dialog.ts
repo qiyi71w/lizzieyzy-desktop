@@ -237,12 +237,13 @@ export function openSearchDialog(): SearchDialog {
   // APPLICATION_MODAL: everything else in the window is inert until the search closes.
   const closeLayer = openModalLayer(overlay);
 
-  // Centred over the window; the bar stays where it opened and the results unfold downward
-  // (FunctionSearchDialog.java:163-195, the window standing for the owner and its work area).
+  // Centred across the window and in its upper part (a fifth of the way down), so the results have
+  // most of the window's height to unfold downward; the bar stays where it opened. Java centres
+  // the bar (FunctionSearchDialog.java:163-195), which left the results only the lower half.
   const width = Math.max(240, Math.min(720, window.innerWidth - 48));
   const x = Math.max(16, Math.min((window.innerWidth - width) / 2, window.innerWidth - width - 16));
   const fontSize = Number.parseFloat(getComputedStyle(surface).fontSize) || 12;
-  const anchorY = Math.max(16, Math.min((window.innerHeight - top.offsetHeight) / 2, window.innerHeight - Math.max(220, fontSize * 10)));
+  const anchorY = Math.max(16, Math.min(Math.round(window.innerHeight * 0.2), window.innerHeight - Math.max(220, fontSize * 10)));
   const availableBottom = window.innerHeight - 16;
   surface.style.left = `${Math.round(x)}px`;
   surface.style.top = `${Math.round(anchorY)}px`;

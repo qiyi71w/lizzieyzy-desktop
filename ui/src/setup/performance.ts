@@ -2,23 +2,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { registerViewHandler, run, state } from "../app";
 import type { TuningView, WorkbenchView } from "../contract/generated";
-import { confirm, formPanel, message } from "../dialogs";
+import { confirm, message } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
-import { actions, button, footer } from "../engine/controls";
+import { actions, button } from "../engine/controls";
 import { plainJava, tuningText } from "../engine/tuningText";
 import { messageText } from "../errorText";
 import { tagged, type SetupCard, type SetupContext } from "./card";
 import { OutputLog } from "./benchmarkOutput";
-import { resourceView, setupStatus } from "./dialog";
+import { resourceView, setupBusy, setupStatus } from "./dialog";
 import "./performance.css";
 
 registerProduct({
-  ZhCn: { benchmarkOutput: "优化输出", benchmarkCopyOutput: "复制全部输出", benchmarkOutputCopied: "已复制全部输出", benchmarkOutputCopyFailed: "无法复制输出", benchmarkOutputOmitted: "输出过多，最早的 {0} 行未保留" },
-  ZhTw: { benchmarkOutput: "最佳化輸出", benchmarkCopyOutput: "複製全部輸出", benchmarkOutputCopied: "已複製全部輸出", benchmarkOutputCopyFailed: "無法複製輸出", benchmarkOutputOmitted: "輸出過多，最早的 {0} 行未保留" },
-  EnUs: { benchmarkOutput: "Optimization output", benchmarkCopyOutput: "Copy all output", benchmarkOutputCopied: "All output copied", benchmarkOutputCopyFailed: "Could not copy the output", benchmarkOutputOmitted: "Too much output: the earliest {0} lines were not kept" },
-  JaJp: { benchmarkOutput: "最適化の出力", benchmarkCopyOutput: "すべての出力をコピー", benchmarkOutputCopied: "すべての出力をコピーしました", benchmarkOutputCopyFailed: "出力をコピーできませんでした", benchmarkOutputOmitted: "出力が多すぎるため、最初の {0} 行は保持されていません" },
-  KoKr: { benchmarkOutput: "최적화 출력", benchmarkCopyOutput: "전체 출력 복사", benchmarkOutputCopied: "전체 출력을 복사했습니다", benchmarkOutputCopyFailed: "출력을 복사하지 못했습니다", benchmarkOutputOmitted: "출력이 너무 많아 처음 {0}줄은 보관하지 않았습니다" },
-  ThTh: { benchmarkOutput: "เอาต์พุตการปรับประสิทธิภาพ", benchmarkCopyOutput: "คัดลอกเอาต์พุตทั้งหมด", benchmarkOutputCopied: "คัดลอกเอาต์พุตทั้งหมดแล้ว", benchmarkOutputCopyFailed: "คัดลอกเอาต์พุตไม่ได้", benchmarkOutputOmitted: "เอาต์พุตมากเกินไป ไม่ได้เก็บ {0} บรรทัดแรก" },
+  ZhCn: { benchmarkOutput: "优化输出", benchmarkCopyOutput: "复制全部输出", benchmarkOutputCopied: "已复制全部输出", benchmarkOutputCopyFailed: "无法复制输出", benchmarkOutputOmitted: "输出过多，最早的 {0} 行未保留", perfMeasuredApplied: "已应用实测分析配置：{0}。", perfMeasuredSceneSep: "、" },
+  ZhTw: { benchmarkOutput: "最佳化輸出", benchmarkCopyOutput: "複製全部輸出", benchmarkOutputCopied: "已複製全部輸出", benchmarkOutputCopyFailed: "無法複製輸出", benchmarkOutputOmitted: "輸出過多，最早的 {0} 行未保留", perfMeasuredApplied: "已套用實測分析設定：{0}。", perfMeasuredSceneSep: "、" },
+  EnUs: { benchmarkOutput: "Optimization output", benchmarkCopyOutput: "Copy all output", benchmarkOutputCopied: "All output copied", benchmarkOutputCopyFailed: "Could not copy the output", benchmarkOutputOmitted: "Too much output: the earliest {0} lines were not kept", perfMeasuredApplied: "Measured analysis settings applied: {0}.", perfMeasuredSceneSep: ", " },
+  JaJp: { benchmarkOutput: "最適化の出力", benchmarkCopyOutput: "すべての出力をコピー", benchmarkOutputCopied: "すべての出力をコピーしました", benchmarkOutputCopyFailed: "出力をコピーできませんでした", benchmarkOutputOmitted: "出力が多すぎるため、最初の {0} 行は保持されていません", perfMeasuredApplied: "実測に基づく分析設定を適用済み：{0}。", perfMeasuredSceneSep: "、" },
+  KoKr: { benchmarkOutput: "최적화 출력", benchmarkCopyOutput: "전체 출력 복사", benchmarkOutputCopied: "전체 출력을 복사했습니다", benchmarkOutputCopyFailed: "출력을 복사하지 못했습니다", benchmarkOutputOmitted: "출력이 너무 많아 처음 {0}줄은 보관하지 않았습니다", perfMeasuredApplied: "실측 분석 설정 적용됨: {0}.", perfMeasuredSceneSep: ", " },
+  ThTh: { benchmarkOutput: "เอาต์พุตการปรับประสิทธิภาพ", benchmarkCopyOutput: "คัดลอกเอาต์พุตทั้งหมด", benchmarkOutputCopied: "คัดลอกเอาต์พุตทั้งหมดแล้ว", benchmarkOutputCopyFailed: "คัดลอกเอาต์พุตไม่ได้", benchmarkOutputOmitted: "เอาต์พุตมากเกินไป ไม่ได้เก็บ {0} บรรทัดแรก", perfMeasuredApplied: "ใช้การตั้งค่าการวิเคราะห์จากการวัดแล้ว: {0}", perfMeasuredSceneSep: ", " },
 });
 
 let latest: TuningView | null = null;
@@ -177,7 +177,16 @@ export function performanceCard(ctx: SetupContext): SetupCard {
   }
   let targetId = "";
   let pending = false;
-  let disposed = false;
+  /** The scenes the saved policy has a measured overlay for, by their Java names. */
+  const sceneNames: Record<string, string> = { live: t("MeasuredTuning.live"), "whole-game": t("MeasuredTuning.wholeGame") };
+  /** 已应用实测分析配置：<scenes>。 Each scene's name keeps to one line (Thai has no dictionary
+   *  break inside the transliterated เรียลไทม์). */
+  const appliedLine = (names: string[]): HTMLElement => {
+    const line = document.createElement("span");
+    const [before, after] = product("perfMeasuredApplied", "\u0000").split("\u0000");
+    line.append(before, ...names.flatMap((name, index) => [...(index ? [product("perfMeasuredSceneSep")] : []), text("span", name, "benchmark-scene")]), after);
+    return line;
+  };
   const execute = async (action: () => Promise<unknown>) => { if (pending) return; pending = true; update(state.view); try { await action(); } finally { pending = false; update(state.view); } };
   const start = async (experimental: boolean) => {
     if (experimental && !(await confirm(t("AutoSetup.experimentalBenchmarkConfirmTitle"), plainJava(t("AutoSetup.experimentalBenchmarkConfirmMessage"))))) return;
@@ -185,52 +194,11 @@ export function performanceCard(ctx: SetupContext): SetupCard {
   };
   const experimental = button(t("AutoSetup.experimentalPerformance"), () => { void start(true); }); experimental.dataset.key = "performance.experimental";
   const optimize = button(t("AutoSetup.optimizePerformance"), () => { void start(false); }); optimize.className = "primary"; optimize.dataset.key = "performance.optimize";
-  const importReport = button(t("MeasuredTuning.import"), () => { void execute(async () => {
-    const engineId = targetId;
-    const result = await run({ type: "Tuning", op: { type: "ImportMeasured", engine_id: engineId, path: null } });
-    if (disposed || result?.type !== "Tuning" || result.result.type !== "MeasuredReview") return;
-    const review = result.result;
-    // MeasuredTuningDialog.java:60-83: show the target, scene, parameter change and paired gain.
-    // The core has validated the report. Derive only its display metric, never application authority.
-    const runs: unknown[] = Array.isArray(review.report.runs) ? review.report.runs : [];
-    const speeds: number[] = [];
-    for (let index = 0; index + 1 < runs.length; index += 2) {
-      const first = runs[index], second = runs[index + 1];
-      if (typeof first !== "object" || first === null || typeof second !== "object" || second === null) continue;
-      if (!("profile" in first) || !("seconds" in first) || !("seconds" in second)) continue;
-      if (typeof first.seconds !== "number" || typeof second.seconds !== "number" || first.seconds <= 0 || second.seconds <= 0) continue;
-      const speed = first.profile === "baseline" ? first.seconds / second.seconds : second.seconds / first.seconds;
-      if (Number.isFinite(speed)) speeds.push(speed);
-    }
-    if (!speeds.length) { await message(t("MeasuredTuning.title"), t("MeasuredTuning.rejected"), "warning"); return; }
-    speeds.sort((a, b) => a - b);
-    const gain = ((speeds[Math.floor(speeds.length / 2)] - 1) * 100).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    const profile = latest?.profiles.find((entry) => entry.engineId === review.engine_id);
-    const identity = `${profile?.name ?? ""} [${review.engine_id}]`;
-    const content = document.createElement("div"); content.className = "measured-review";
-    const summary = text("div", [
-      t("EngineThreadPolicy.target").replace("%s", identity),
-      review.report.scene === "live" ? t("MeasuredTuning.live") : t("MeasuredTuning.wholeGame"),
-      `${JSON.stringify(review.report.baselineParameters)} → ${JSON.stringify(review.report.candidateParameters)}`,
-      t("MeasuredTuning.gain").replace("%.1f", gain).replace("%%", "%"),
-      "", t("MeasuredTuning.confirm"),
-    ].join("\n"), "measured-review-summary");
-    summary.tabIndex = 0; summary.setAttribute("aria-label", t("MeasuredTuning.title")); content.append(summary);
-    let accepted = false;
-    const prompt = formPanel(t("MeasuredTuning.title"), content);
-    const accept = button(product("ok"), () => { accepted = true; void prompt.close(); }); accept.dataset.key = "performance.measured.confirm"; accept.classList.add("primary");
-    const cancel = button(product("cancel"), () => prompt.close()); cancel.dataset.key = "performance.measured.cancel";
-    footer(content, { primary: accept, cancel });
-    await prompt.closed;
-    if (!accepted || disposed) return;
-    const applied = await run({ type: "Tuning", op: { type: "ConfirmMeasured", engine_id: review.engine_id, review_id: review.review_id } });
-    if (!disposed && applied?.type === "Tuning" && applied.result.type === "Done") await message(t("MeasuredTuning.title"), t("MeasuredTuning.saved"));
-  }); }); importReport.dataset.key = "performance.import";
   const restore = button(t("MeasuredTuning.restore"), async () => {
     if (await confirm(t("MeasuredTuning.title"), t("MeasuredTuning.restoreConfirm"))) await execute(() => run({ type: "Tuning", op: { type: "RestoreMeasured", engine_id: targetId } }));
   }); restore.dataset.key = "performance.restore";
   const controls = document.createElement("div"); controls.className = "benchmark-actions";
-  actions(controls, experimental, optimize); actions(controls, importReport, restore); element.append(controls);
+  actions(controls, experimental, optimize, restore); element.append(controls);
   function update(view: WorkbenchView | null): void {
     if (view?.tuning) latest = view.tuning;
     // Java benchmarks the inspected saved setup: the running engine's profile, else the saved default.
@@ -255,23 +223,25 @@ export function performanceCard(ctx: SetupContext): SetupCard {
       : [t("AutoSetup.benchmarkLegacyResult"), "missing"] as const;
     status.textContent = statusText; tagged(status, tone).classList.add("benchmark-status");
     const command = view?.settings.engine.engines.find((entry) => entry.id === targetId)?.command ?? "";
-    details.textContent = [policy?.source === "BENCHMARK" ? t("EngineThreadPolicy.benchmark") : t("EngineThreadPolicy.cfg"), profile?.environmentStatus ? tuningText(profile.environmentStatus) : "", profile?.environmentStatus && threads > 0 ? t("B11SpeedNotice.historicalResult") : "", /(?:numSearchThreads\s*=\s*[1-9]|--?threads\s+[1-9])/i.test(command) ? t("EngineThreadPolicy.explicitOverride") : "", !profile?.eligible ? t("AutoSetup.benchmarkUnavailable") : ""].filter(Boolean).join("\n");
+    const scenes = policy?.["katago-measured-scenes-v1"];
+    const measured = scenes && typeof scenes === "object" ? Object.keys(scenes).map((scene) => sceneNames[scene] ?? scene) : [];
+    const lines = [policy?.source === "BENCHMARK" ? t("EngineThreadPolicy.benchmark") : t("EngineThreadPolicy.cfg"), measured.length ? appliedLine(measured) : "", profile?.environmentStatus ? tuningText(profile.environmentStatus) : "", profile?.environmentStatus && threads > 0 ? t("B11SpeedNotice.historicalResult") : "", /(?:numSearchThreads\s*=\s*[1-9]|--?threads\s+[1-9])/i.test(command) ? t("EngineThreadPolicy.explicitOverride") : "", !profile?.eligible ? t("AutoSetup.benchmarkUnavailable") : ""].filter(Boolean);
+    details.replaceChildren(...lines.flatMap((line, index) => (index ? ["\n", line] : [line])));
     // The output stays after the run, until the next one starts.
     taskArea.hidden = !task && !output.lines.length;
     progress.hidden = !task; stop.hidden = !task;
     progress.value = task?.permille ?? 0; stop.disabled = task?.cancelling ?? true;
     copy.disabled = !output.lines.length;
     renderOutput();
-    const busy = pending || !!task;
+    // Any setup task (a download started elsewhere too) holds the benchmark and its settings.
+    const busy = pending || !!task || setupBusy();
     optimize.disabled = !profile?.eligible || !profile.engine || !profile.config || !profile.model || busy;
     optimize.textContent = threads > 0 ? t("AutoSetup.optimizePerformanceAgain") : t("AutoSetup.optimizePerformance");
     experimental.hidden = !latest?.appleSilicon; experimental.disabled = optimize.disabled;
-    importReport.disabled = !profile || busy;
-    const scenes = policy?.["katago-measured-scenes-v1"];
-    restore.disabled = !profile || busy || !scenes || (typeof scenes === "object" && Object.keys(scenes).length === 0);
+    restore.hidden = !measured.length; restore.disabled = busy;
   }
   const unsubscribe = onTuningChange(() => update(state.view));
   update(state.view);
   void run({ type: "Tuning", op: { type: "Refresh" } });
-  return { element, update, dispose: () => { disposed = true; unsubscribe(); cancelAnimationFrame(frame); } };
+  return { element, update, dispose: () => { unsubscribe(); cancelAnimationFrame(frame); } };
 }

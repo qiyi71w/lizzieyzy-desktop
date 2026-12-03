@@ -1,0 +1,202 @@
+# Development
+
+Requirements: Rust (stable), Node.js 22+, and the [Tauri 2 system
+prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+
+```sh
+npm install
+npx tauri dev                       # run with hot reload
+npx tauri build --no-bundle         # release binary in target/release
+npm run typecheck                   # TypeScript
+npm test                            # UI tests in ui/tests (Node 22.18+ runs them as TypeScript)
+cargo test --workspace              # core tests (records, browsing, saving, engine protocol, contract)
+node tools/cargo-test.mjs           # the same tests, test binaries run four at a time
+cargo clippy --workspace --all-targets
+```
+
+`tools/cargo-test.mjs` takes `cargo test`'s selection arguments (`-p lizzie-core`,
+`--test panels`, `--features …`) and passes the arguments after `--` to every test binary. Each
+binary runs in its own process from its package directory, as under `cargo test`; at most four run
+at once (`--jobs N`), longest first by the durations recorded in `target/cargo-test-durations.json`.
+Starting every binary together makes the timing-sensitive tests fail. It reports every failing
+binary with its output and exits non-zero, like `cargo test --no-fail-fast`.
+
+Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
+calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
+window or menu calls it makes); the main window keeps `core:default`. 在线棋谱 and the 弈客 web
+window's toolbar, which draw their own title bars, list besides `listen` and `emit-to` the window
+commands their bars use: the title, the maximized and fullscreen state, minimize, maximize and
+restore (also by double click), close, dragging and edge resizing, and for 在线棋谱 also show,
+unminimize and focus, which bring it forward at a tab. `devtools.json` lets
+debug builds' developer-tools shortcut work in the child windows. The application's own
+`#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
+call them. A child page that starts calling another `@tauri-apps/api` function (a window method,
+a menu, `listen`) needs that command added to its capability, or the call is refused.
+
+## Generated files
+
+- `ui/src/contract/generated.ts` is generated from the Rust types. After changing them run
+  `UPDATE_CONTRACT=1 cargo test -p lizzie-core --test contract`; the plain test fails while the
+  file is out of date.
+- `ui/src/i18n/javaStrings.json` holds the Java UI strings used by the UI, taken from the Java
+  `l10n/DisplayStrings_*.properties` bundles at `6a5c8d1524f8bdfd9163162a38dcf64c23402a1b`
+  (LizzieYzy Next `next-2026-11-19.1`). Regenerate it with
+  `python3 tools/extract_java_strings.py <java-checkout>`; the script requires the checkout to be
+  at that commit, with the earlier reference commit `cb53acc55eda42c6c671b5f668cd3b597456bf07` in
+  its history, and lists keys that are shown literally. It keeps the keys the UI passes
+  to `t()`, the `key` fields of its menu and toolbar tables, every other string literal in `ui/src`
+  that names a bundle key (tables that reach `t()` through a helper), the keys the core writes
+  through `java_text`, and the function catalog's keys; a function's `FunctionSearch.*` aliases and
+  description only while the catalog lists the function. A key the UI still uses that the newer
+  commit deleted keeps its text from the earlier reference commit until the feature using it
+  follows the newer Java; the script lists these keys. `CORRECTIONS` in the script replaces the
+  Java entries this product corrects (wrong score-lead wording, slang, a request phrased as a
+  button, the `Shif+X` typo, the Thai 恶手 move rating, which Java's Thai bundle names with the
+  same word as 差手 and which reads `ตาพลาด` here, the Japanese and Korean AI 陪练 认输 button, which
+  Java words as resigning from an office (`辞任`, `사임`) and which uses the usual Go terms for
+  resigning a game here (`投了`, `기권`, as the game's own resign button does), and the Thai,
+  Korean, Japanese and Chinese entries that Java's bundles
+  escape twice, so that Java shows a stray backslash before `:`, `=`, `!`, `"`, a leading space or a
+  `\uXXXX` sequence), and holds the earlier wording of entries the newer Java rewrote for behaviour
+  this product does not have yet (the unavailable 评估此点 labels and tooltip).
+  The function catalog keeps the same texts
+  (`tools/function_catalog/README.md`). Strings this product adds to Java's menus and catalog are kept by hand, in all six
+  languages, in `ui/src/i18n/productStrings.json`; the script does not touch that file.
+
+## Commands, settings rows and function search
+
+Function search reads the Java catalog from the core (`searchFunctions(query, language)` in
+`ui/src/contract/client.ts`, resource keys in the core's order) and decides each result's
+destination in `ui/src/search/targets.ts`. A feature makes its entries reachable by registering
+them where its control lives:
+
+- Actions and windows: an entry in the `COMMANDS` catalog (`ui/src/commands.ts`, extended by each
+  feature module) under the Java action id. Search runs it for ACTION entries and for the Java
+  openers listed in `targets.ts` (weights download, acceleration, komi, rules, …); a bottom-bar
+  button's command does what the button does.
+- Menu items: the item's `id` in `ui/src/chrome/javaMenus.ts` plus its `COMMANDS` entry. Search
+  runs a WINDOW item's command (`menuItemCommand`); for the others it opens the menu path and
+  focuses the item (`locateMenuItem`) without running it.
+- Toolbar controls: `data-function="<Java action id>"` on the control (`at()` in
+  `chrome/toolbar.ts`, `located` in `chrome/bottombar.ts`). A control marked `unavailable` or
+  disabled does not count. Search clicks a WINDOW control and locates the others; a bottom-bar
+  button not on the bar is located in its 更多 popup (`locateHiddenButton`).
+- Settings rows: the section page (`SETTINGS_PAGES` in `ui/src/engine/settings.ts`) builds the
+  row with `data-setting-target="<Java setting id>"`, and its module registers the ids with
+  `registerSettingTargets(section, ids)` (`ui/src/engine/settingsTargets.ts`) when it loads, so
+  they are searchable before 综合设置 is ever opened.
+
+Three Java catalog entries are not offered and never listed (`WITHDRAWN` in
+`crates/lizzie-core/src/function_search/mod.rs`): the two lizzieyzy.cn kifu-history search windows,
+whose service is offline and which Java reaches only through search, and 设置 > 界面外观, which only
+switches the Swing look and feel.
+
+`catalog.json` is the Java extraction edited in place: Java's two interface-style switches (Apple
+风格 UI, 经典配色) become this product's three 外观模式 entries, whose text the UI shows from
+`ui/src/i18n/productStrings.json`; entries of this product and of the later upstream are added;
+and the entries of the 详细工具栏, which this product leaves out, are removed.
+`tools/function_catalog/README.md` lists every one of these edits and the entry count they give.
+Re-extracting the catalog from Java drops them, so they have to be applied again from that list.
+
+Two mappings live in `targets.ts` itself:
+
+- `OPENERS`: the Java ids that `FunctionSearchController.activate` opens with its own owner
+  method (weights download, acceleration, komi, rules, AI coach), and the settings this product
+  keeps inside a dialog or a child window (`match.opening-*`, `strength.phase-bounds`,
+  `humansl.training-mode`, `*.after-get`), whose command opens that window at the control with
+  `locateControl` (`ui/src/search/highlight.ts`). Each still needs its product `COMMANDS` entry;
+  without one it is unavailable.
+- `CONTEXT_ITEMS`: the board context-menu keys (`RightClickMenu.*`, `RightClickMenu2.*`) that act
+  in `ui/src/editing/input.ts`. The context menu has no registration of its own yet, so a change
+  that makes another context item act (or stops one) must update this list in the same change.
+
+An entry without its destination is shown as not yet available. The acceptance probe's
+`functionSearch.entries` lists every catalog entry with its destination `kind` (`action`,
+`menu`, `toolbar`, `setting`, `window`, `context`), whether the destination is `missing`, the
+current `reason` and `registered` (the id has a `COMMANDS` entry), so a smoke check can require
+registered commands to reach a real destination; `functionSearch.open` describes the open search
+bar (query, rows, selection, focus) and `lastActivation` the last opened result.
+
+## Acceptance channel
+
+Builds with `--features acceptance` (for example
+`npx tauri build --debug --no-bundle --features acceptance`) open a loopback-only control
+channel when `LIZZIEYZY_TAURI_ACCEPTANCE_PORT` is set. It takes newline-delimited JSON:
+`{"command": <Command>}` runs a command exactly as the UI does, `{"query": "view"}` returns the
+current view without consuming anything the UI receives, and `{"query": "ui"}` returns what the
+window shows (title, focus, open dialogs, status lines, tree scroll, last stone sound and the
+positions of visible controls). The `ui` report never carries what is typed or selected in a
+password field or a field marked `data-secret` (远程算力's 验证码 and 自建算力 link fields among
+them), also while 显示密码 shows a password as text. With the
+feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
+`<url>/<file name>` instead of the trusted source (digests and
+sizes stay pinned), for isolated download tests, and `LIZZIEYZY_TAURI_ZHIZI_BASE=<url>` sends
+every 智子 account, payment and socket-token request, and the model catalog's metadata, to `<url>`
+instead of the live service. `node tools/fake-zhizi.mjs` is such a service on the loopback
+interface: sign-in with any phone and `fixture-password` (or code `123456`), account and details
+(`--account vip|expired|none|rich|empty`), membership and top-up orders whose QR code is a fake
+that never charges (`--pay-after N` marks an order paid), and the engine socket (`--engine
+"<KataGo GTP command>"`, or a minimal built-in responder), with `--scenario ok|not-ready|refused|
+disconnect|token-error` for the start failures. A client closing its engine socket ends that
+session and its engine at once, and its log says so. It does not serve the catalog's SSH query, so 刷新
+模型 fails against it. The feature is off by default; builds made
+without `--features acceptance` contain none of these, whatever the profile.
+
+These source builds, and the Rust-only rebuild below, keep the normal application identifier
+`io.github.qiyi71w.lizzieyzy-tauri`, so started as they are they use the normal program's
+settings and log folders and its credential-store entries. Run them only with isolated data. On
+Linux, point `HOME` at a throwaway folder and leave `XDG_CONFIG_HOME` and `XDG_DATA_HOME` unset
+(or point them into it too); this does not separate the desktop session's Secret Service
+keyring, so where passwords or keys are involved use a session without a Secret Service or a
+throwaway user account. On Windows and macOS `HOME` does not separate the settings folder
+(Windows) or the Keychain (macOS): use the acceptance-identity package from
+`node tools/package.mjs --identity acceptance` (see [Packages](#packages)), which has its own
+identifier, data folders and credential entries.
+
+After changing only Rust code, `cargo build --bins --features acceptance,tauri/custom-protocol`
+(the command `tauri build` runs) produces the same `target/debug/lizzieyzy-tauri`. It skips
+`npm run build`; that step rewrites `dist/` and so forces the app crate to recompile even when
+the frontend is unchanged. After changing the frontend, use `npx tauri build`, which runs `tsc`
+itself as part of `npm run build`.
+
+## Packages
+
+`node tools/package.mjs` builds the packages of the committed checkout for the machine it runs
+on and writes them to `target/packages`, with a `.manifest.json` (source commit, toolchain,
+sizes) and a `.sha256` file per platform. It refuses a working tree with changes unless
+`--allow-dirty` is given, which the manifest then records.
+
+| Platform | Build on | Command | Assets |
+| --- | --- | --- | --- |
+| Windows x64 | Windows with the MSVC build tools | `node tools/package.mjs` | `…_windows-x64-setup.exe` (NSIS), `…_windows-x64-portable.zip` |
+| macOS Apple Silicon | a Mac | `node tools/package.mjs --target aarch64-apple-darwin` | `…_macos-arm64.dmg` |
+| macOS Intel | a Mac | `node tools/package.mjs --target x86_64-apple-darwin` | `…_macos-x64.dmg` |
+| Linux x64 | any Linux with Docker | `tools/packaging/build-linux.sh` | `…_linux-x64.deb`, `…_linux-x64.AppImage` |
+
+Asset names are `<binary>_<version>_<os>-<arch><form>`, for example
+`lizzieyzy-tauri_0.1.0_windows-x64-setup.exe`. Linux packages are built in an Ubuntu 24.04
+container (`tools/packaging/linux-builder.Dockerfile`), because a binary built on a newer
+system needs that system's glibc and does not start on Ubuntu 24.04; the script packages the
+committed `HEAD` only.
+
+Both Windows packages carry the board synchronization helper
+([qiyi71w/readboard](https://github.com/qiyi71w/readboard) v3.2.0,
+`readboard-webview2-v3.2.0.zip`) as a `readboard/` directory next to the program. The script
+downloads the release asset once into `target/readboard/`, checks it against the size and
+SHA-256 pinned in `tools/package.mjs` and records it in the manifest (`bundled.readboard`).
+
+`--identity acceptance` builds the same program as *LizzieYzy Tauri Acceptance*: identifier
+`io.github.qiyi71w.lizzieyzy-tauri.acceptance`, binary `lizzieyzy-tauri-acceptance`, its own
+install location, package name and data directories, and the acceptance channel compiled in
+(`src-tauri/tauri.acceptance.conf.json`). It installs next to the normal program without
+sharing anything with it. Packages of the normal identity never contain the channel.
+
+The installers and the macOS app carry no paid code-signing certificate: the Windows files are
+unsigned and the macOS app is ad-hoc signed and not notarized. See
+[docs/installing.md](installing.md) for what users see on first start.
+
+Updates from within the program need packages signed with the project's update key:
+`--update-pubkey` builds the public key in, and with the Tauri CLI's private key variables set
+the script signs the NSIS installer, the portable zip, a macOS `.app.tar.gz`, the AppImage and the
+deb and writes a `.update.json` per platform; `tools/update-manifest.mjs` combines them into the
+release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).

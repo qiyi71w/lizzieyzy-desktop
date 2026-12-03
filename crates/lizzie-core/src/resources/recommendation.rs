@@ -69,7 +69,6 @@ pub struct ModelCard {
     pub id: String,
     pub tier: String,
     pub is_default: bool,
-    pub hint_key: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -272,12 +271,6 @@ pub fn recommend(facts: &MachineFacts, catalog: &Catalog) -> Recommendation {
             id: m.id.clone(),
             tier: m.tier.clone(),
             is_default: m.id == catalog.default_model_id,
-            hint_key: match m.tier.as_str() {
-                "balanced" => "AutoSetup.recommendationBalancedHint",
-                "strongest" => "AutoSetup.recommendationStrongestHint",
-                _ => "AutoSetup.recommendationLightweightHint",
-            }
-            .into(),
         })
         .collect();
     Recommendation {

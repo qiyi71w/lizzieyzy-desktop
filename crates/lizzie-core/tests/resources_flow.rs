@@ -172,6 +172,41 @@ fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
     assert_ne!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.config().engine.engines.is_empty());
 }
+/// Answers the first `.1` requests as an HTTPS filter that intercepts the connection does, then
+/// serves the package.
+struct Intercepting(Vec<u8>, std::cell::Cell<u32>);
+impl r::Fetch for Intercepting {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        if self.1.get() > 0 {
+            self.1.set(self.1.get() - 1);
+            return Err(r::ResourceError::Intercepted(
+                "client error (Connect): received corrupt message of type InvalidContentType".into(),
+            ));
+        }
+        Fetch(self.0.clone()).get(url, start)
+    }
+}
+/// Intercepted connections are made again; when every one is, the message explains it and the
+/// log keeps the error.
+#[test]
+fn intercepted_download_is_tried_again_and_then_explained() {
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Intercepting(bytes.clone(), 2.into()));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("done", "AutoSetup.packageInstalledChecked"));
+
+    let (_d, mut wb) = fixture();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Intercepting(bytes, 3.into()));
+    let view = wb.resource_snapshot();
+    assert!(view.inventory.packages.is_empty());
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()), ("failed", "AutoSetup.httpsIntercepted", ""));
+    let logs = wb.take_logs();
+    assert!(logs.iter().any(|l| l.warn && l.text.contains("AutoSetup.httpsIntercepted") && l.text.contains("InvalidContentType")), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+}
 /// A GTP engine process this test answers: what each instance was sent, and whether it ended.
 #[derive(Clone, Default)]
 struct Gtp(Arc<Mutex<Vec<(InstanceId, Vec<String>, bool)>>>);
@@ -553,6 +588,43 @@ fn an_added_profile_takes_the_given_name_or_the_default_and_other_engines_are_no
     let named = plan(wb.plan_resource_setup(choice(d.path(), None)));
     wb.apply_resource_setup(named, false, false, Some(" My KataGo ")).unwrap();
     assert_eq!(wb.config().engine.engines[2].name, "My KataGo");
+}
+/// 引擎列表's 从已下载资源新建 makes, from an installed package, a downloaded weight and the shared
+/// config, the entry 确认引擎配置 adds for the same files (the shell reads both choices with
+/// `prepare_resource_setup`): the same command byte for byte, the experimental backends'
+/// `-override-config` included, the same ownership marker, thread policy and default name. Only the
+/// identity, given when the entry is saved, stays apart.
+#[test]
+fn a_new_entry_from_downloaded_files_is_the_profile_the_setup_confirmation_adds() {
+    let (d, mut wb) = fixture();
+    let dir = d.path().join("Kata Go");
+    std::fs::create_dir(&dir).unwrap();
+    let files = choice_for(&dir, "b18 c384.bin.gz", None, r::SetupScope::Engine);
+    let weight = files.weight.display().to_string();
+    for backend in [None, Some(r::ExperimentalBackend::DirectMl), Some(r::ExperimentalBackend::OpenVinoNpu)] {
+        let engine = lizzie_core::api::ResourceEngineChoice {
+            asset_id: "linux-cpu".into(),
+            executable: files.executable.display().to_string(),
+            config: files.config.display().to_string(),
+            backend,
+            update_profile_id: None,
+        };
+        let draft = r::new_profile(
+            &prepare_resource_setup(engine.clone(), weight.clone(), None, r::SetupScope::Engine).unwrap(),
+            wb.resource_store().root(),
+        )
+        .unwrap();
+        let id = plan(wb.plan_resource_setup(
+            prepare_resource_setup(engine, weight.clone(), Some("1.18.2".into()), r::SetupScope::Engine).unwrap(),
+        ));
+        wb.apply_resource_setup(id, false, false, None).unwrap();
+        let added = wb.config().engine.engines.last().unwrap().clone();
+        assert!(draft.id.is_empty() && !added.id.is_empty());
+        assert_eq!(EngineProfile { id: added.id.clone(), ..draft.clone() }, added, "{backend:?}");
+        assert_eq!(draft.name, "KataGo (b18 c384.bin.gz)");
+        assert!(r::is_managed(&draft));
+        assert_eq!(draft.command.contains(" -override-config "), backend.is_some(), "{}", draft.command);
+    }
 }
 /// Two managed profiles (the second's weights changed outside the setup, so its command no longer
 /// equals the marker's), a KataGo written by hand, and engines a setup never updates.
@@ -984,10 +1056,17 @@ fn current_setup_reads_java_option_spellings() {
 }
 
 const MODELS: &str = "https://media.katagotraining.org/uploaded/networks/models/kata1/";
-const LATEST: &str = "kata1-tf3-b11c768-s12502M-d6619M";
-const STRONGEST: &str = "kata1-tf3-b11c768-s12382M-d6533M";
-/// The catalog's 11B (`b11-flagship`), offered by a recommendation card.
-const CARD: &str = "kata1-tf3-b11c768-s12002M-d6304M";
+// The page's latest and strongest networks carry a `-fixture` suffix katagotraining never gives a
+// network, so neither is the catalog's recommended weight, whatever network the weekly update
+// makes that; the other rows are older networks.
+const LATEST: &str = "kata1-tf3-b11c768-s12502M-d6619M-fixture";
+const STRONGEST: &str = "kata1-tf3-b11c768-s12382M-d6533M-fixture";
+/// The catalog's recommended weight (`defaultModelId`, `b11-flagship`), offered by a
+/// recommendation card.
+fn card() -> String {
+    let catalog = r::Catalog::embedded().unwrap();
+    catalog.model(&catalog.default_model_id).unwrap().model_name().to_string()
+}
 /// A B11 network whose model header names only the architecture, as the feedback's weight.
 const FEEDBACK: &str = "kata1-tf3-b11c768-s11001M-d5973M";
 const B18: &str = "kata1-b18c384nbt-s9996604416-d4316597426";
@@ -1009,7 +1088,7 @@ impl Katago {
             <table class="table mt-3"><tr><th>Name</th></tr>{}{}{}{}{}{}<tr><td>kata1-random</td><td>2020-11-28</td><td>0.0</td><td></td></tr></table>"#,
             row(LATEST, "2026-11-19 05:39:56", "14635.9 &plusmn; 18.0 - (3,536 games)", "bin.gz"),
             row(STRONGEST, "2026-11-01 05:49:19", "14637.9 &plusmn; 16.2 - (4,277 games)", "bin.gz"),
-            row(CARD, "2026-09-25 00:00:00", "14597.5 &plusmn; 14.3 - (5,434 games)", "bin.gz"),
+            row(&card(), "2026-09-25 00:00:00", "14597.5 &plusmn; 14.3 - (5,434 games)", "bin.gz"),
             row(FEEDBACK, "2026-06-01 00:00:00", "14400.0 &plusmn; 15.0 - (5,000 games)", "bin.gz"),
             row(B18, "2024-05-01 00:00:00", "13600.0 &plusmn; 15.0 - (9,000 games)", "bin.gz"),
             row(B6, "2020-11-28 20:29:21", "482.2 &plusmn; 16.4 - (7,855 games)", "txt.gz"),
@@ -1034,11 +1113,11 @@ impl r::Fetch for Katago {
         })
     }
 }
-/// Every request fails as without a network.
+/// Every request fails as without a network: the connection is refused.
 struct Offline;
 impl r::Fetch for Offline {
     fn get(&self, _: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        Err(r::ResourceError::Invalid("error sending request: tcp connect error: Connection refused".into()))
+        Err(r::ResourceError::Unreachable("error sending request: client error (Connect): tcp connect error: Connection refused".into()))
     }
 }
 fn load_list(wb: &mut Workbench, fetch: &dyn r::Fetch) {
@@ -1101,6 +1180,38 @@ fn the_official_list_loads_once_at_a_time_beside_tasks_with_katagotraining_marke
 }
 
 #[test]
+fn a_weight_source_opens_only_a_listed_network_at_its_own_official_address() {
+    let (_d, mut wb) = fixture();
+    assert_eq!(wb.official_weight_source(STRONGEST), None, "nothing before the list loads");
+    load_list(&mut wb, &Katago::new());
+    assert_eq!(wb.official_weight_source(STRONGEST).as_deref(), Some(format!("{MODELS}{STRONGEST}.bin.gz").as_str()));
+    assert_eq!(wb.official_weight_source(B6).as_deref(), Some(format!("{MODELS}{B6}.txt.gz").as_str()), "the oldest networks are .txt.gz");
+    assert_eq!(wb.official_weight_source("kata1-b40c256-not-listed"), None, "a network not in the list");
+    // Rows the HTML parser would not give, as the list could hold them: each is refused.
+    let listed = |name: &str, url: &str| r::RemoteWeight {
+        name: name.into(),
+        download_url: url.into(),
+        published_at: "2026-01-01".into(),
+        elo: String::new(),
+        sha256: None,
+        size_bytes: None,
+        transformer: false,
+        recommended: false,
+        latest: false,
+    };
+    let id = wb.begin_remote_weights().unwrap();
+    assert!(wb.complete_remote_weights(id, Ok(vec![
+        listed("bad name", &format!("{MODELS}bad name.bin.gz")),
+        listed("kata1-elsewhere", "https://katagotraining.org/networks/kata1-elsewhere.bin.gz"),
+        listed("kata1-other", &format!("{MODELS}kata1-different.bin.gz")),
+    ])));
+    assert_eq!(wb.official_weight_source("bad name"), None, "a name that is no catalog file name");
+    assert_eq!(wb.official_weight_source("kata1-elsewhere"), None, "an address outside the model folder");
+    assert_eq!(wb.official_weight_source("kata1-other"), None, "an address of another file");
+    assert_eq!(wb.official_weight_source(STRONGEST), None, "the list now loaded no longer has it");
+}
+
+#[test]
 fn a_failed_list_load_says_why_and_keeps_the_last_list() {
     let (_d, mut wb) = fixture();
     load_list(&mut wb, &Offline);
@@ -1142,10 +1253,10 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     assert!(!b18.in_use);
     assert_eq!(b18.path.as_deref(), Some(weights.join("my-b18.bin.gz").to_str().unwrap()));
     assert_eq!(row(&rows, LATEST).unwrap().presence, Default::default());
-    assert!(row(&rows, CARD).is_none(), "the card's weight is not a table row");
+    assert!(row(&rows, &card()).is_none(), "the card's weight is not a table row");
     assert_eq!(view.model_presence["b11-flagship"], Default::default());
     // An external copy of the card's 11B in use: the card's model is in use there.
-    let copy = d.path().join("copy").join(format!("{CARD}.bin.gz"));
+    let copy = d.path().join("copy").join(format!("{}.bin.gz", card()));
     weight_file(&copy, "b11c768h12nbt3tflrs-fson-silu");
     use_weight(&mut wb, &copy);
     let view = wb.resource_snapshot();
@@ -1238,16 +1349,23 @@ fn import_and_cache_cleanup_have_specific_completion_messages() {
 }
 
 /// A local stand-in for NVIDIA's download server: the two redistrib manifests, and `archive` for
-/// any package. It records what was asked for.
+/// any package. It records what was asked for; the next request for a URL in `intercepted` is
+/// intercepted.
 struct NvidiaSource {
     cuda: String,
     cudnn: String,
     archive: Vec<u8>,
     asked: std::sync::Mutex<Vec<String>>,
+    intercepted: std::sync::Mutex<Vec<&'static str>>,
 }
 impl r::Fetch for NvidiaSource {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
         self.asked.lock().unwrap().push(url.into());
+        let mut intercepted = self.intercepted.lock().unwrap();
+        if let Some(i) = intercepted.iter().position(|u| *u == url) {
+            intercepted.remove(i);
+            return Err(r::ResourceError::Intercepted("received corrupt message of type InvalidContentType".into()));
+        }
         let body = match url {
             r::CUDA_MANIFEST_URL => self.cuda.as_bytes(),
             r::CUDNN_MANIFEST_URL => self.cudnn.as_bytes(),
@@ -1290,6 +1408,7 @@ impl NvidiaSource {
             cudnn: cudnn.to_string(),
             archive,
             asked: Default::default(),
+            intercepted: Default::default(),
         }
     }
     fn archives_asked(&self) -> Vec<String> {
@@ -1398,6 +1517,21 @@ fn nvidia_runtime_trusts_only_the_built_in_versions_and_digests() {
         Vec::<PathBuf>::new(),
         "nothing installed and no refused archive kept"
     );
+}
+/// The manifests are requests of the download too: an intercepted one is made again, and the
+/// runtime goes on to its archives.
+#[test]
+fn nvidia_runtime_manifests_are_requested_again_when_intercepted() {
+    let (_d, mut wb) = fixture();
+    let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
+    *source.intercepted.lock().unwrap() = vec![r::CUDA_MANIFEST_URL, r::CUDNN_MANIFEST_URL];
+    let outcome = install_nvidia_runtime(&mut wb, &source);
+    // Past the manifests: the first archive is downloaded and refused for its content.
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageChecksumFailed"));
+    let asked = source.asked.lock().unwrap().clone();
+    for manifest in [r::CUDA_MANIFEST_URL, r::CUDNN_MANIFEST_URL] {
+        assert_eq!(asked.iter().filter(|u| *u == manifest).count(), 2, "{asked:?}");
+    }
 }
 
 struct NoFetch;

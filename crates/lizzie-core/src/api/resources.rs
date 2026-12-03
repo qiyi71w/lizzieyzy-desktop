@@ -140,6 +140,12 @@ pub enum ResourceCommand {
     RepairAnalysisConfig,
     /// Open the per-user resource directory.
     OpenResourceFolder,
+    /// Open the download address of the official network `name` (权重管理's 来源 link) in the
+    /// system browser; only a network of the loaded list at its one official address.
+    OpenWeightSource {
+        /// The network's name as the official list gives it.
+        name: String,
+    },
     /// Return cache size, or delete only after confirmation.
     CleanNvidiaCache {
         /// False inspects; true confirms deletion.
@@ -268,7 +274,37 @@ pub struct SetupTargetView {
     /// Managed, or a local KataGo the user wrote.
     pub kind: SetupTargetKind,
 }
-/// Foreground/default profile details used by Overview.
+/// The engine 引擎设置 describes (GLOSSARY 运行中的引擎, 默认引擎): the foreground engine once it is
+/// ready, else the default engine (the one marked default, else the first), also while another
+/// engine is still loading in the foreground. 总览's status and 权重管理's header both show it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStatusView {
+    /// Position in the engine list.
+    pub index: u32,
+    /// The entry's name; the running engine's GTP name when the entry has none.
+    pub name: String,
+    /// It is the running engine; otherwise it is the default engine and does not run.
+    pub running: bool,
+    /// The default engine's position and name: another entry than this one while a non-default
+    /// engine runs.
+    pub default_index: u32,
+    pub default_name: String,
+    /// It runs on another computer (an SSH or 远程算力 engine, or an `ssh …` command): its files
+    /// are not on this one, and the next fields are empty.
+    pub remote: bool,
+    /// A KataGo: as the running engine identified itself, else by its program's name.
+    pub katago: bool,
+    /// Its program on this computer.
+    pub executable: Option<String>,
+    /// The weight file it opens (a KataGo's last `-model`), as a path on this computer.
+    pub weight: Option<String>,
+    /// The model name read from that weight's header, once read.
+    pub model_name: Option<String>,
+    /// Its GTP config (the first `-config`).
+    pub config: Option<String>,
+}
+/// The profile the setup operations start from (the foreground engine's, else the default one's).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceSetupView {
@@ -370,6 +406,8 @@ pub struct ResourcesView {
     pub model_presence: std::collections::BTreeMap<String, WeightPresence>,
     /// Current foreground/default setup.
     pub current_setup: ResourceSetupView,
+    /// The running engine, else the default engine; none without engine entries.
+    pub engine_status: Option<EngineStatusView>,
     /// CUDA, TensorRT and experimental status rows.
     pub acceleration: Vec<ResourceAccelerationView>,
     /// Current operation.

@@ -110,7 +110,7 @@ function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loaded
   for (const [i, j, black] of SAMPLE) {
     const [x, y] = at(i, j);
     const img = black ? previewPicture(images.black, images.blackVariants, i, j, enhanced) : previewPicture(images.white, images.whiteVariants, i, j, enhanced);
-    drawPreviewStone(g, x, y, radius, black, img, v, enhanced);
+    drawPreviewStone(g, x, y, radius, black, img, v, enhanced ? [i, j] : null);
   }
 }
 

@@ -116,10 +116,11 @@ function sizeValue(text: string): number | null {
 }
 
 /** 设置棋盘大小 (SetBoardSize.java): 19x19 / 15x15 / 13x13 / 9x9 / 其他 as one segmented control,
- *  then 其他's width x height fields, enabled only for 其他. The current size is preselected; a
- *  non-standard current size fills the 其他 fields, otherwise they show the saved other size. 确定
- *  (the default button) checks 其他 (checkMove: both at least 2, else both fields turn red with
- *  "无效的数字") and sends the size (applyChange 255-265). */
+ *  then 其他's width x height fields on one line, shown only for 其他 (Java disables them; a preset
+ *  has no use for them). The current size is preselected; a non-standard current size fills the
+ *  其他 fields, otherwise they show the saved other size. 确定 (the default button) checks 其他
+ *  (checkMove: both at least 2, else both fields turn red with "无效的数字") and sends the size
+ *  (applyChange 255-265). */
 export function openBoardSize(): void {
   const view = state.view;
   if (!view) return;
@@ -162,11 +163,16 @@ export function openBoardSize(): void {
   // 其他's two fields share a row: each is named after its side (宽 / 高).
   const width = field(current === null ? w : view.settings.edit.otherSizeWidth, t("MoreEngines.lblWidth"));
   const height = field(current === null ? h : view.settings.edit.otherSizeHeight, t("MoreEngines.lblHeight"));
-  row(body, t("SetBoardSize.rdoOther"), "", width, "x", height);
+  const otherRow = row(body, t("SetBoardSize.rdoOther"), "", width, "x", height);
+  otherRow.classList.add("board-size-other");
   const sync = () => {
-    width.disabled = height.disabled = !other.checked;
+    otherRow.hidden = !other.checked;
   };
   radios.forEach((r) => (r.onchange = sync));
+  // Choosing 其他 puts the focus on its first field, ready for the size.
+  other.addEventListener("change", () => {
+    if (other.checked) width.focus();
+  });
   sync();
   const dialog = formPanel(t("SetBoardSize.title"), body);
   const ok = primaryButton(t("SetBoardSize.okButton"), () => void apply());
