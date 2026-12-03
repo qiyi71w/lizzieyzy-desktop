@@ -9,6 +9,7 @@ import { closeBox, message } from "../dialogs";
 import { footer } from "../engine/controls";
 import { t } from "../i18n";
 import { javaDouble } from "../workbench/paint";
+import { scoreResultText } from "./scoreText.ts";
 import "./scoreDialog.css";
 
 let box: HTMLElement | null = null;
@@ -32,11 +33,7 @@ export function scoreLines(s: ScoreView): { rule: string; black: string; white: 
     ? `${t("ScoreResult.lblWhiteScore")}${s.white_points}-${s.black_captures}+${komi}=${javaDouble(s.white_total)}`
     : `${t("ScoreResult.lblWhiteScore")}${s.white_alive}+${s.white_points}+${komi}=${javaDouble(s.white_total)}`;
   const v = s.verdict;
-  const result = v.type === "Draw"
-    ? t("ScoreResult.draw")
-    : v.type === "DrawToFirstPasser"
-      ? v.winner === "Black" ? t("ScoreResult.blackWinsDraw") : t("ScoreResult.whiteWinsDraw")
-      : `${v.winner === "Black" ? t("ScoreResult.blackWin") : t("ScoreResult.whiteWin")}${v.margin}${t("ScoreResult.points")}`;
+  const result = scoreResultText(v);
   const winner = v.type === "Draw" ? "draw" : v.winner === "Black" ? "black" : "white";
   const rule = s.territory ? t("ScoreResult.lblUseTerritoryScoring") : t("ScoreResult.lblUseAreaScoring");
   return { rule, black, white, result, winner };

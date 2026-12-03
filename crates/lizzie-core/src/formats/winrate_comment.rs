@@ -118,7 +118,7 @@ pub fn format(
         (true, true) => Kind::Kata,
         (true, false) => Kind::Sai,
     };
-    let pattern = summary_pattern(labels, view, kind);
+    let pattern = summary_pattern(labels, kind);
     // Java tests with `(?s)` over the whole comment but replaces with the bare pattern.
     let found = fancy_regex::Regex::new(&format!("(?s).*{pattern}(?s).*"))
         .ok()
@@ -169,8 +169,9 @@ fn lead_label(labels: &CommentLabels, view: Viewpoint) -> &str {
     }
 }
 
-/// `winrateCommentRegex(isKataData, isSaiData)`.
-fn summary_pattern(labels: &CommentLabels, view: Viewpoint, kind: Kind) -> String {
+/// `winrateCommentRegex(isKataData, isSaiData)`. An earlier summary keeps the lead label it was
+/// written with when the score display changes since, so either label matches.
+fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
     let e = fancy_regex::escape;
     let head = format!(
         "({} |{} ){} [0-9\\.\\-]+%* \\(*[0-9.\\-+]*%*\\)*\\n",
@@ -183,7 +184,7 @@ fn summary_pattern(labels: &CommentLabels, view: Viewpoint, kind: Kind) -> Strin
         e(&labels.playouts),
         e(&labels.komi)
     );
-    let lead = e(lead_label(labels, view));
+    let lead = format!("(?:{}|{})", e(&labels.lead_with_komi), e(&labels.lead));
     match kind {
         Kind::Plain => format!("{head}{tail}"),
         Kind::Sai => format!("{head}{lead} [0-9\\.\\-+]* \\(*[0-9.\\-+]*\\)*\\n{tail}"),
@@ -282,6 +283,23 @@ mod tests {
         );
         let again = format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), &first);
         assert_eq!(again, first);
+    }
+
+    #[test]
+    fn a_summary_under_the_other_score_display_is_replaced() {
+        let prev = eval(32.8, Some(-0.9), Stone::Black);
+        let cur = eval(70.0, Some(1.2), Stone::White);
+        let board = Viewpoint {
+            always_black: false,
+            lead_with_komi: true,
+        };
+        let under_board = format(&labels(), board, &cur, Some(Some(&prev)), "好手");
+        let fresh = format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), "好手");
+        assert_eq!(
+            format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), &under_board),
+            fresh
+        );
+        assert_eq!(format(&labels(), board, &cur, Some(Some(&prev)), &fresh), under_board);
     }
 
     /// Java `AnalysisParameterSummaryTest`: a non-zero PDA and a known non-zero breadth each show,

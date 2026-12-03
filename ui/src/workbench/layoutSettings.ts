@@ -178,7 +178,7 @@ registerProduct({
     lsDiagramLarger: "The workbench is small right now, so the diagram is drawn larger; some panels may not fit on the workbench.",
     lsHidden: "Hidden:",
     lsHide: "Click to hide {0}",
-    lsWinrateBar: "Win-rate bar",
+    lsWinrateBar: "Winrate bar",
     lsBoard: "Board",
     lsFloatPosition: "In floating board mode this sets the width of the left and right columns.",
     lsArrangement: "Arrangement",

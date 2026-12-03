@@ -5,8 +5,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## Engine list and engine options
 
-- Engines: the engine list (the **Engine list** (引擎列表) page of the **Engine Settings** (引擎设置)
-  window, opened by `Alt+X`, the engine menu's **Engine settings** (引擎设置) and function search,
+- Engines: the engine list (the **Engine list** (引擎列表) page of the **Engine settings** (引擎设置)
+  window, opened by `Alt+X`, the engine menu's **Engine settings** and function search,
   also while a setup task such as a download runs; the window's navigation stays held meanwhile)
   adds, duplicates, edits, orders and removes engine profiles with Java's fields (name, command
   with Java quoting, initial commands, board size, komi, default engine, preload, SSH connection).
@@ -33,7 +33,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   choose an entry. The selected engine's fields come under its name and tags in the groups
   **Program and command** (程序与命令行) (**Name** (名称), the **Program** (程序), **Weights** (权重)
   and **Config** (配置) rows, **Command** (命令行) with **Generate** (自动生成) and **Strength
-  settings** (棋力设置), **Init Cmds** (初始命令), the thread setting), **Board** (棋盘) (**Board
+  settings** (棋力设置), **Initial commands** (初始命令), the thread setting), **Board** (棋盘) (**Board
   size** (棋盘大小) on one line, **Komi** (贴目)), **Loading** (加载) (**Preload**, **Default
   engine**) and **Remote**. **Duplicate** puts an identical entry right below the selected one,
   named **`<name>` copy** (`<name>` 副本), in the interface language, with the name ready to edit; it
@@ -78,11 +78,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
   nothing). While an engine starts the status area shows **Engine is loading** (引擎正在加载中);
-  after a failure it shows **Engine is down** (引擎未成功加载). Engines report no percentage, so a
-  section of the left card just above those lines (in **DoubleEngine mode** (双引擎模式), a box
+  after a failure it shows **Engine failed to load** (引擎未成功加载). Engines report no percentage, so a
+  section of the left card just above those lines (in **Double engine mode** (双引擎模式), a box
   above the main engine's strip on the left board) shows how long the start has taken, the last
   line the engine printed on stderr (KataGo's log time stamp removed, credentials masked) and
-  **Show GTP Console** (查看 GTP 控制台), which opens the GTP console window (also with Enter or
+  **Show GTP console** (查看 GTP 控制台), which opens the GTP console window (also with Enter or
   Space when it has the keyboard focus). When the start will tune for the GPU it adds that a first
   run tunes and can take several minutes: KataGo OpenCL says so on stderr; a TensorRT KataGo
   (the packaged one) writes it only to its log, so the section says so when its tuning cache
@@ -145,8 +145,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     move): while the toolbar's **PDA** is ticked with a nonzero value, two segments after its `...`
     choose the side the PDA favours whichever side is to move (default **Black**). Choosing the
     other side sends `kata-set-param playoutDoublingAdvantagePla BLACK|WHITE` at once, without a
-    restart; with a nonzero PDA the foreground engine's stored results give way (the **DoubleEngine
-    mode** secondary engine keeps its side and its results). The choice is saved with the other
+    restart; with a nonzero PDA the foreground engine's stored results give way (the **Double
+    engine mode** secondary engine keeps its side and its results). The choice is saved with the other
     KataGo parameters and every ordinary KataGo gets it first when it starts, so it also decides
     which side KataGo's own moves favour in a game against the AI. An engine kept running (fast
     engine change, **Preload**) that takes the seat again gets the current side before it analyses
@@ -162,8 +162,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     (参数) opens **Set KataGo engine parameters** (without a loaded engine: Java's "no engine"
     hint). The rows start from the values the engine reports (as the toolbar shows them when they
     are the same value). **Confirm** (确定) applies only what was changed since the window opened:
-    a changed row's value (0 when its switch is off) is sent and saved, a changed **Auto Load** is
-    saved, and an unchanged row never overwrites newer engine or saved values; **Auto Load** makes
+    a changed row's value (0 when its switch is off) is sent and saved, a changed **Auto load** (自动加载) is
+    saved, and an unchanged row never overwrites newer engine or saved values; **Auto load** makes
     every KataGo that starts get that value before the read-back (the **playoutDoublingAdvantage**
     (激进/保守程度) row is skipped for a `KataGoPda` engine); **Set In Toolbar** (在工具栏中控制)
     shows or hides the toolbar group. The **playoutDoublingAdvantage** row also holds the **Black**
@@ -173,8 +173,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     against it and is set in the engine's configuration file, taking effect after a restart.
     While an engine match holds the parameters both rows are locked, with the line
     **During an engine game, change this in Game parameters.** (引擎对局中请通过“对局参数”修改。)
-    under them, and **Confirm** saves only **Auto Load** and **Set In Toolbar**. Without
-    **Auto Load** a starting engine keeps its own configuration values. The eight Java keys of
+    under them, and **Confirm** saves only **Auto load** and **Set In Toolbar**. Without
+    **Auto load** a starting engine keeps its own configuration values. The eight Java keys of
     these controls are taken over by the LizzieYzy Next import. Function search shows a hidden
     group, and a hidden top toolbar, for the current run without changing the saved choices.
   - **Search threads (this run)** (搜索线程数（本次运行）) in the same window belongs to the running
@@ -199,12 +199,12 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     and does not count) and fail after 8 s without an answer.
 - Leela Zero / Sai options: with Leela Zero or Sai in the foreground, the engine menu's **Set
   engine parameters** (`Alt+D`) or the toolbar's **Params** opens **Set Leela/Sai engine
-  parameters** (设置Leela(Sai)引擎高级参数) with Java's four rows (**Max ram limit**
+  parameters** (设置Leela(Sai)引擎高级参数) with Java's four rows (**Max RAM limit**
   (最大允许使用的内存), **Max visits limit** (最大计算量), **GTP lagbuffer** (GTP延迟时间), **Resign
-  winRate** (放弃胜利率); the labels give Java's ranges, which are not checked). **Confirm** saves
+  winrate** (放弃胜利率); the labels give Java's ranges, which are not checked). **Confirm** saves
   the rows and sends `lz-setoption name <option> value <value>` for each row whose switch is on,
   then the analysis searches again; an empty value sends nothing. A row with its switch and
-  **Auto load** (自动加载) on is sent to every Leela Zero / Sai that starts. In an analysis-mode
+  **Auto load** on is sent to every Leela Zero / Sai that starts. In an analysis-mode
   engine match, **Max visits limit**'s **Auto load** sends
   `lz-setoption name Visits value 1000000000` to the Leela Zero / Sai participants before the
   game; when the game ends, a participant that keeps running gets back the visits limit it was
@@ -224,7 +224,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   **Apply** (确定) saves the choice; **Cancel** leaves it unchanged. An empty value is saved
   without sending a command. Only an engine whose GTP name begins with `KataGoPda` receives `pda`,
   `dympdacap`, `getpda` or `getdympdacap`.
-  **Auto load this settings(every PDA engine)** (自动加载此PDA设置(每个PDA引擎)) applies the saved
+  **Auto load these PDA settings (every PDA engine)** (自动加载此PDA设置(每个PDA引擎)) applies the saved
   choice after startup read-back and again on the first white move
   of a handicap game. These are the Java implementation's triggers, not every new game. Like
   Java's saved command, the automatic apply of **Dynamic** sends only `dympdacap <coefficient>`,
@@ -249,7 +249,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   engine (SSH)** (远程引擎（SSH）) switch, then **Address** (地址) with IP and **Port** (端口), **User
   name** (用户名), **Sign in with** (登录方式) **Password** (密码) or **Key file** (密钥), and the
   **Password** field or the **Key file** with **Browse** (浏览); the table's **Remote**
-  column) and **Deep analysis settings** (精析设置)'s **Remote** (the same rows) run the
+  column) and **Deep analysis settings** (精析设置)'s **Remote engine** (远程引擎) (the same rows) run the
   command on the host over SSH (a port that is not a number
   means 22). An engine command runs exactly as written; the analysis command gets the same
   `analysisPVLen` and thread overrides as a local one, like Java. Paths, models and files belong
@@ -258,7 +258,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `ssh-known-hosts.json` beside `config.json`; a different key is refused before anything is
   sent, and the failure dialog shows both SHA-256 fingerprints with **Trust new key and retry**
   (信任新密钥并重试), which trusts only the key shown there and starts the engine again in the seat
-  it failed in (in **DoubleEngine mode** a
+  it failed in (in **Double engine mode** a
   secondary engine stays the secondary one). When `ssh-known-hosts.json` exists but cannot be read
   or is not valid, every connection is refused before anything is sent, as in Java, and the file
   is left as it is (**Trust new key and retry** does not rewrite it either); the failure names the
@@ -291,7 +291,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (**Automatically check that
   engines are alive**, above).
-- Cloud engines: **Remote Compute** is the last page of the **Engine Settings** window (below).
+- Cloud engines: **Remote Compute** is the last page of the **Engine settings** window (below).
   The bottom toolbar's **Remote Compute** button and function search open that window at this
   page,
   or show it in the open window; the window's navigation switches to it in place. While a download,
@@ -337,29 +337,29 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     last-engine choice stay unchanged.
   - Switching replaces the foreground engine and synchronizes the current board, komi and
     rules. Automatic quick analysis borrows a cloud foreground engine rather than launching a
-    separate local process, and so do **Flash analyze** (闪电分析), **Batch deep analysis**
+    separate local process, and so do **Flash analysis** (闪电分析), **Batch deep analysis**
     (批量精析) and **Whole-game deep analysis** (整盘精析) while **Deep analysis settings**' command
-    was never edited and its **Remote** is off. A switch succeeds once the new engine has confirmed
+    was never edited and its **Remote engine** is off. A switch succeeds once the new engine has confirmed
     the board sync; only then does successful cloud/local switching run the normal analysis
     preload entry. **Switch to local engine** (切换到本地引擎) selects the first local profile whose
-    executable and referenced model/config/JAR files exist. The engine menu's **Shutdown engine >
-    Shutdown current engine** (关闭引擎 > 关闭当前引擎) disconnects it; closing the center alone
+    executable and referenced model/config/JAR files exist. The engine menu's **Shut down engine >
+    Shut down current engine** (关闭引擎 > 关闭当前引擎) disconnects it; closing the center alone
     leaves an established engine running. Closing the engine while a switch is still starting
-    it (for example **Shutdown all engines** (关闭所有引擎)), or switching to another engine, ends
+    it (for example **Shut down all engines** (关闭所有引擎)), or switching to another engine, ends
     that switch: the center becomes usable again and reports that the switch did not complete.
   - The center's footer shows the state of the **Main/comparison Zhizi engines** (主/对比智子引擎)
     connections whatever engine is chosen: **disconnected** (已断开), **connection retained**
     (仍保留连接), or **task or connection change active** (任务或连接切换中) while one is starting,
     switching, restarting or held by a task.
     **Disconnect Zhizi engines** (断开智子引擎) there ends the connections of the foreground, the
-    comparison (**DoubleEngine mode**) and the kept-for-quick-switch Zhizi engines, and drops a
+    comparison (**Double engine mode**) and the kept-for-quick-switch Zhizi engines, and drops a
     Zhizi switch the center still has under way; a late answer to that switch neither reconnects
     nor is shown. Function search's **Disconnect Zhizi engines** is the same action: while the
     center is open it runs through the center, so both can be used while that switch is under way.
     Local engines and **Custom Compute** keep running and keep their places. A Zhizi seat it
     empties stays empty: the saved provider and engine choices are unchanged and no other engine
     is started, so the footer then reads **No active primary engine** (当前无活动主引擎), as it does
-    after **Shutdown all engines**, and its status dot
+    after **Shut down all engines**, and its status dot
     follows the engine again (grey with no foreground engine). A sign-in, verification-code,
     password-reset or sign-out request still under way when the disconnect finishes keeps the
     account controls disabled until it returns, so **Send code** (发送验证码) cannot be sent a
@@ -420,14 +420,14 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## GTP console and logs
 
-- GTP console (`E`; also the engine menu's **Gtp panel** (Gtp控制台), the function search,
-  **Contribute**'s **Full Console** (完整控制台) and the analysis progress window's **GTP Console**
-  (GTP控制台)) shows the engine traffic and sends commands. It is a window of its own (system title
+- GTP console (`E`; also the engine menu's **GTP console** (Gtp控制台), the function search,
+  **Contribute**'s **Full Console** (完整控制台) and the analysis progress window's **GTP console**)
+  shows the engine traffic and sends commands. It is a window of its own (system title
   bar, resizable, owned by the main window, so it minimizes with it and closes with the program)
   that can be moved off the main window and onto another screen. Its close box, `Esc` (from any
   of its controls) or the same entries again hide it, keeping its text, without stopping the
   engine. It opens again where it was and at the size it had, also after a restart, and a console
-  shown when the program closed opens again at the next start (**Reset frame location**
+  shown when the program closed opens again at the next start (**Reset window positions**
   (重置界面位置) forgets both). A console closed maximized opens maximized, and un-maximizing
   returns it to where it was last
   moved or resized. On Windows with screens at different scaling it opens on the screen it was
@@ -435,7 +435,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   it inside the main window's bottom right corner; saved bounds that no longer lie on any screen
   go there too, keeping their size where the screen has room for it (otherwise cut to the
   screen). While a modal dialog is open in the main window, commands typed
-  in the console are not sent; while **Flash analyze**'s progress window disables the workbench,
+  in the console are not sent; while **Flash analysis**'s progress window disables the workbench,
   the console stays usable. Like Java, `komi <v>` sets the
   game komi and `undo` steps back in the record; other commands that would change the engine's
   board (`play`, `clear_board`, `place_free_handicap`, …) are refused because the record owns the
@@ -458,7 +458,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     shows in the failure dialog as the engine's output. Path lengths and other numbers in the output, other
     loader errors (a missing DLL, a bad image, an entry point) and success messages do not count.
     The explanation comes with the failure of an engine that ends while starting, such as the
-    foreground or comparison engine; of a **Flash analyze** analysis process (**Whole-game
+    foreground or comparison engine; of a **Flash analysis** analysis process (**Whole-game
     lightning overview** (整盘速览（闪电）), **Deep analyze move range** (局部精析) or **Deep analyze
     all branches** (全部分支精析)) or a **Batch deep analysis** one that ends before answering its
     first query; and of **Contribute** when its last launch ends before it started a game (its
@@ -500,7 +500,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## Engine resources and performance
 
-- Engine resources (the **Engine Settings** window, non-modal, with the pages **Overview** (总览),
+- Engine resources (the **Engine settings** window, non-modal, with the pages **Overview** (总览),
   **Engine list** | **Engine packages** (引擎包), **Weights** (权重管理), **NVIDIA GPU speed**
   (英伟达显卡提速组件), **Performance optimization** (性能优化) | **Remote Compute**: the toolbar
   **Setup** (一键设置) button and the **AI is not ready - click to repair** (AI 未就绪 · 点击修复)
@@ -583,7 +583,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
   blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
   program from that filtering, otherwise to check the network and proxy settings; the log keeps
-  the TLS error. The official weight list and **Check update** (检查更新) make each request once.
+  the TLS error. The official weight list and **Check for updates** (检查更新) make each request once.
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,
@@ -705,7 +705,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   names the scenes (**Live analysis** (实时分析), **Whole-game analysis** (整盘分析)) and shows
   **Restore original settings** (恢复原配置) beside **Run official quick optimization again**
   (重新运行官方快速优化), which removes them after a confirmation (a running engine, the
-  **DoubleEngine mode** secondary one included,
+  **Double engine mode** secondary one included,
   starts again with the restored settings and keeps its seat). They and Apple Silicon tuning apply
   only while the content of the engine, model and config still matches, which is checked before
   the engine starts without blocking the window. Apple Silicon deep tuning is experimental and
@@ -722,13 +722,13 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   client knows: an official package it installed shows its catalog status (a package marked
   unsupported, the Windows DirectML and OpenVINO builds, cannot be started; the others are not
   verified by this client against the training server); any other engine or command is unknown
-  and still allowed. **Start Contribute!** (开始跑谱贡献!) starts `katago contribute` with Java's
+  and still allowed. **Start contributing!** (开始跑谱贡献!) starts `katago contribute` with Java's
   command line (the
   password is masked wherever the command is shown) after closing the analysis engines and
   opening a new empty board. The **KataGo Distributed Training** (KataGo分布式训练) window shows
   the console, the tip, the watched game (type, komi, result, rules) and Java's game/move
-  navigation, auto play, **Pause** (暂停) / **Resume** (恢复), **Normal Stop(Delay)** (顺序结束(延迟)),
-  **Force Stop** (强制结束(立刻)) and **Save Games** (保存所有棋谱). While it runs the board cannot
+  navigation, auto play, **Pause** (暂停) / **Resume** (恢复), **Normal stop (delayed)** (顺序结束(延迟)),
+  **Force Stop** (强制结束(立刻)) and **Save all games** (保存所有棋谱). While it runs the board cannot
   be edited and other engine work (including **Remote Compute** and applying a settings import) is
   refused; while paused
   both are free again. A record opened while paused is left alone: the watch's auto play and later

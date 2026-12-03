@@ -8,7 +8,7 @@ synchronization tool and **Web Viewer** (Web 旁观).
 - **Online kifu** (在线棋谱) is one window for getting records from the web, with the program's own
   title bar like the main window's (drag to move, double-click or the button to maximize, minimize,
   close; on macOS the system's buttons over the bar) and five tabs: **Link** (链接) (**File > Open
-  from online** (文件 > 打开在线链接), `Q`), **Yike Live** (弈客直播) (**Sync > Yike live** (同步 > 弈客直播),
+  from online** (文件 > 打开在线链接), `Q`), **Yike live** (弈客直播) (**Sync > Yike live** (同步 > 弈客直播),
   `Shift+O` or the bottom bar's **Sync** popup), **Fox** (野狐) (**Sync > Fox kifu** (同步 > 野狐棋谱) or
   the bottom bar's **Sync** popup), **Tencent** (腾讯) (**Sync > Tencent kifu** (同步 > 腾讯棋谱)) and OGS
   (**Sync > OGS game records** (同步 > OGS棋谱)). The toolbar's single **Online kifu** button opens
@@ -19,15 +19,15 @@ synchronization tool and **Web Viewer** (Web 旁观).
   Switching to **Fox**, **Tencent** or OGS in the row counts as opening it from its entry, so each
   time **Preload on Lizzie start** (启动Lizzie时预加载引擎) may start the analysis process. The first time,
   **Fox** and **Tencent** show the saved account or query at page 1/1 (**Tencent** takes **Fox
-  kifu**'s **After open game this frame** (打开棋谱后此窗口) then, see below) and OGS an empty field with
-  its **Recent** (近期搜索) buttons. Closing the window or `Escape` hides it with every tab as it was,
+  kifu**'s **After opening a game, this window** (打开棋谱后此窗口) then, see below) and OGS an empty field with
+  its **Recent searches** (近期搜索) buttons. Closing the window or `Escape` hides it with every tab as it was,
   except OGS, which starts empty next time (see below). The Yike web window, **Yike room** (弈客大厅)
   and **Fox AI direct connection** keep their own windows.
 - **Fox kifu** (**Sync** menu, the toolbar's **Online kifu** button or the bottom bar's **Sync**
   popup) opens the **Fox** tab of **Online kifu** (Java's search window); opening it also lets
   **Preload on Lizzie start** start the analysis process, as in Java. Search a Fox account by
   **Nickname** (昵称) or UID (**Search** (搜索) or `Enter`); **Current Fox account** (当前野狐账号) and up to
-  eight **Recent** buttons (a saved UID searches by UID; **Clear history** (清空历史) asks first) show
+  eight **Recent searches** buttons (a saved UID searches by UID; **Clear history** (清空历史) asks first) show
   the account. The table lists 25 public games per page with Java's columns, the result of a game
   the account won or lost in the gain or loss colour, and after **Result** (结果) a **Win/Loss** (胜负)
   column: a green check for a win, a red cross for a loss (named `Won` / `Lost` for screen readers),
@@ -35,7 +35,7 @@ synchronization tool and **Web Viewer** (Web 旁观).
   the one before it, once there are four) the next Fox list is fetched, until it shows
   `No more game records.`. **Open** (打开) or a double click downloads a game behind a progress
   overlay; it opens through the ordinary open path as a new unsaved record without a file of its own
-  (saving asks for a name), and **After open game this frame** then minimizes, hides or keeps the
+  (saving asks for a name), and **After opening a game, this window** then minimizes, hides or keeps the
   window. An unknown account, a network error or an unreadable game shows Java's message and keeps
   the current record. Before the first search, after a search that finds nothing and after a failed
   search, the table area says which it is and what to do. Closing the window or `Escape` hides it
@@ -43,15 +43,15 @@ synchronization tool and **Web Viewer** (Web 旁观).
   proxy** (设置 > 网络代理), tries each request up to three times, and never writes the account or Fox's
   replies to the log. Downloaded SGF is corrected like Java (Fox's windowed variation tree is merged
   back) before the ordinary SGF reader reads it. The searched account, **Search by** (查询方式), **After
-  open game this frame** and **Recent** are kept in the settings and imported from LizzieYzy Next;
-  **Help > Clear all personal data** (帮助 > 清除所有个人数据) also clears **Recent**. Unlike Java, a failed
+  opening a game, this window** and **Recent searches** are kept in the settings and imported from LizzieYzy Next;
+  **Help > Clear all personal data** (帮助 > 清除所有个人数据) also clears **Recent searches**. Unlike Java, a failed
   list page does not end a game download that is running. Fox's list currently ignores its paging
   cursor, so the next list repeats the newest games (Java sends the same request).
 - **Tencent kifu** (**Sync** menu or the toolbar's **Online kifu** button) opens the **Tencent** tab
   of **Online kifu** (Java's Tencent Weiqi search window), laid out like **Fox kifu**; opening it
   also lets **Preload on Lizzie start** start the analysis process. Enter a Tencent Weiqi nickname
   or numeric UID (**Search** or `Enter`; an all-digit text is also sent as the UID); **Current
-  Tencent query** (当前腾讯查询) and up to eight **Recent** buttons (**Clear history** asks first) show
+  Tencent query** (当前腾讯查询) and up to eight **Recent searches** buttons (**Clear history** asks first) show
   the query. The table lists 25 games per page with Java's columns (time, players with their UIDs,
   ranks, result, moves) and **Fox kifu**'s **Win/Loss** column and result colours for the searched
   player, and the last pages fetch the next Tencent list behind a
@@ -59,14 +59,14 @@ synchronization tool and **Web Viewer** (Web 旁观).
   click downloads a game; it opens through the ordinary open path as a new unsaved record without a
   file of its own, with every variation and comment the service sends. As in Java, the record's KM
   is not taken as the komi (Tencent writes komi × 100) unless the game starts from setup or
-  handicap, so the current komi stays. **After open game this frame** minimizes, hides or keeps the
+  handicap, so the current komi stays. **After opening a game, this window** minimizes, hides or keeps the
   window; until chosen here it is **Fox kifu**'s choice at the time the window is first opened in
   this run. A network error, a service error or an unreadable game shows Java's message and keeps
   the current record; an empty record reply or a successful reply without a list or record is
   reported as a failure instead of leaving the window waiting as Java did, and a failed list can be
   asked for again. The window uses only Tencent's public read-only queries, follows **Settings >
   Network proxy**, tries each request up to three times and never logs the query or the replies. The
-  last query, **After open game this frame** and **Recent** are kept in the settings and imported
+  last query, **After opening a game, this window** and **Recent searches** are kept in the settings and imported
   from LizzieYzy Next; as in Java, **Clear all personal data** does not clear them. The service
   currently answers nicknames (including a player's English name) but returns no games for a numeric
   UID, and shows a resignation as a 0-point win (Java shows the same). The searched player is found
@@ -77,7 +77,7 @@ synchronization tool and **Web Viewer** (Web 旁观).
   opens the OGS tab of **Online kifu** (the online-go.com game browser), laid out like **Fox kifu**;
   opening it also lets **Preload on Lizzie start** start the analysis process. Enter an OGS username
   or numeric player ID (**Search** or `Enter`); the line under the search shows the player found as
-  `name (ID)`, and up to eight **Recent** buttons repeat earlier searches (**Clear history** clears
+  `name (ID)`, and up to eight **Recent searches** buttons repeat earlier searches (**Clear history** clears
   them). The table lists the player's completed public games, 20 per page and newest first: end time
   (in local time), Black, White, result (`B+R`, `W+T`, `B+6.5 points`, `Void`, …; in the gain or
   loss colour when the searched player won or lost, as in **Fox kifu**), **Win/Loss** (the searched
@@ -86,41 +86,41 @@ synchronization tool and **Web Viewer** (Web 旁观).
   focus as one stop: `↑` `↓` `Home` `End` choose a game and `Enter` opens it, as a double click or
   **Open** does. The game is downloaded as SGF and opens through the ordinary open path as a new
   unsaved record (with its komi), so loading and analysis work as for **Fox kifu** and **Tencent
-  kifu**; no engine is needed to browse or open a game. **After open game this frame** then
+  kifu**; no engine is needed to browse or open a game. **After opening a game, this window** then
   minimizes, closes or keeps the window. While a search, a page or a game is being fetched, the
-  search field, **Search**, the **Recent** buttons, **Clear history**, the page buttons, each game's
-  **Open** and **After open game this frame** are disabled until it ends, and the table takes no
+  search field, **Search**, the **Recent searches** buttons, **Clear history**, the page buttons, each game's
+  **Open** and **After opening a game, this window** are disabled until it ends, and the table takes no
   clicks or double clicks and `Enter` opens nothing; `↑` `↓` `Home` `End` still move the selection
   in a table that has the keyboard focus. Java (`OgsKifuBrowser.updateControls`) disables the whole
   table, so there the selection does not move during a request. **Fox kifu** and **Tencent kifu**
-  never disable their **After open game this frame**, as in Java. An unknown player, a player
+  never disable their **After opening a game, this window**, as in Java. An unknown player, a player
   without completed public games, a network error and OGS limiting requests each say so in the table
   area or under the page buttons; OGS limiting requests (HTTP 429) and an unknown player ID (HTTP
   404) are told by the status alone, also when OGS sends no body or breaks it off. A failed download
   keeps the current record. Closing the **Online kifu** window (or `Escape`) cancels OGS's request
   and withdraws a downloaded game that is still waiting to open (for example while a borrowed engine
   is being given back); opening another record meanwhile ends the window's download at once. A reply
-  arriving later changes nothing. Closing the window (close box, `Escape` or **After open game this
-  frame** **Close** (关闭)) leaves the OGS tab as Java's new window starts: an empty field, no player,
-  no list and no selection; **Recent** and **After open game this frame** stay. Minimizing the
+  arriving later changes nothing. Closing the window (close box, `Escape` or **After opening a game,
+  this window** **Close** (关闭)) leaves the OGS tab as Java's new window starts: an empty field, no player,
+  no list and no selection; **Recent searches** and **After opening a game, this window** stay. Minimizing the
   window or switching tabs keeps what was typed, the list and the selection. **File > Open from
   online** also accepts an OGS game address (`https://online-go.com/game/<id>`) or SGF download
   address (`https://online-go.com/api/v1/games/<id>/sgf`), recognized as Java does: the whole text
   must be a valid address, and the game ID may have any number of digits. The game is downloaded
   once and opened the same way, and a failure says so and keeps the current record. Anything that
-  ends a follow (reopening **Open from online**, its **Interrupt** (中断), another link, **New File**
+  ends a follow (reopening **Open from online**, its **Interrupt** (中断), another link, **New board**
   (新建) / **Clear board** (清空棋盘)) also ends an OGS import still running, without a record or a
   message, and so does opening another record meanwhile. Other links are followed as before. Only
   OGS's public API is read (no sign-in, no credentials), each request is sent once without following
   redirects, over **Settings > Network proxy**, and the searched name is never written to the log.
-  Differences from Java: **Recent** and **After open game this frame** are kept in the settings
-  (Java forgets them when the window closes; until chosen here, **After open game this frame** is
-  **Fox kifu**'s choice), and **Help > Clear all personal data** clears **Recent**; Java shows one
+  Differences from Java: **Recent searches** and **After opening a game, this window** are kept in the settings
+  (Java forgets them when the window closes; until chosen here, **After opening a game, this window** is
+  **Fox kifu**'s choice), and **Help > Clear all personal data** clears **Recent searches**; Java shows one
   message for every failure, while here OGS limiting requests (HTTP 429) has its own message and an
   unknown player ID is reported as no matching player; each game has its own **Open** button, as in
   **Fox kifu**; an OGS import from **Open from online** can be ended, while Java's runs to the end
   once started (Java `OgsKifuImport.download`).
-- **Online kifu** and **Yike Live** (**Sync** menu, the bottom bar's **Sync** popup, function
+- **Online kifu** and **Yike live** (**Sync** menu, the bottom bar's **Sync** popup, function
   search):
   - **File > Open from online** (`Q`) stops any follow, fills in a link from the clipboard and
     follows what the link names, like Java: Yike new live rooms (`#/live/new-room/…`, read every
@@ -134,11 +134,11 @@ synchronization tool and **Web Viewer** (Web 旁观).
     `golive/dtl` detail from that host's `api.` server, while new live rooms and game rooms used
     fixed Yike service addresses. Here the `golive/dtl` detail is always read from
     `https://api.yikeweiqi.com`. **Interrupt** stops the follow, empties the link and puts the
-    window aside; closing the window leaves the follow running. **New File** / **Clear board** and
+    window aside; closing the window leaves the follow running. **New board** / **Clear board** and
     anything else that starts an empty board (games against AI, **AI Coach** (AI 陪练), **Contribute**
     (跑谱贡献)) also ends the follow, as in Java; an engine match keeps it. An unknown link shows
-    `Invalid url.`.
-  - **Yike Live** (`Shift+O`) opens the **Yike Live** tab: the **Recommend** (推荐) / **Local** (地方) /
+    `Invalid URL.`.
+  - **Yike live** (`Shift+O`) opens the **Yike live** tab: the **Recommended** (推荐) / **Local** (地方) /
     **Personal** (个人) lists with Java's columns, filtering, sorting (by clicking a header, or `Tab`
     to the header row, `←`/`→` and `Enter`), **Refresh** / **More** (更多), and **Sync** (or
     double-click / Enter) to follow a room. A window too narrow for every column scrolls sideways
@@ -150,10 +150,10 @@ synchronization tool and **Web Viewer** (Web 旁观).
     shows its result as Yike sends it. Java wrote these statuses in Chinese in every language.
   - A followed source only writes the main line. Your variations, comments and marks stay. The
     cursor follows a new move only from the live end, on the first sync, or with **Sync > Always
-    goto last move when a new move is played** (同步 > 有新的一手时总是跳转到最新一手). Java replaced the whole game
+    go to the last move when a new move is played** (同步 > 有新的一手时总是跳转到最新一手). Java replaced the whole game
     on every update, losing variations and moving the cursor; this client does not. A finished game
     adds its result to the last move's comment.
-  - **Open Yike web page** (打开弈客网页版) (on the **Yike Live** tab, or **Sync > Open Yike web page**)
+  - **Open Yike web page** (打开弈客网页版) (on the **Yike live** tab, or **Sync > Open Yike web page**)
     and **Yike room** open a Yike-only web window with the program's own title bar like the main
     window's (drag to move, double-click or the button to maximize, minimize, close; on macOS the
     system's buttons over the bar) and Java's toolbar under it (back, address, **Load** (加载), **Stop
@@ -241,8 +241,8 @@ synchronization tool and **Web Viewer** (Web 旁观).
   continuously, they use the main board's six levels and colours, so a move looks the same on both.
   Output of a helper that was replaced or has ended is ignored, and exit stops only the helpers this
   program started. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
-  board state synchronized** (总是保持棋盘一致) and **Auto get focus when mouse wheel on candidates**
-  (滚轮控制变化图时自动获取焦点); **Not play sound during sync** (同步时不播放落子声) mutes stone sounds while syncing.
+  board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
+  (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
 - GMA (the helper's engine auto-play; KataGo with `kata-genmove_analyze` only, otherwise
   `This mode only supports KataGo`, which Java showed in Chinese in every language): each move
   reads the engine's pondering, time and visit parameters, sets the
@@ -300,7 +300,7 @@ synchronization tool and **Web Viewer** (Web 旁观).
   browsing waits, and the GTP console, switching, restarting or closing the foreground engine (also
   through **Remote Compute** or applying a settings import), saving the engine list and modes that
   take the engine (games against AI, **AI Coach**, engine games, flash/automatic/whole-game
-  analysis, batch, tracking, benchmark, **Contribute**, GMA) are refused; in **DoubleEngine mode**
+  analysis, batch, tracking, benchmark, **Contribute**, GMA) are refused; in **Double engine mode**
   (双引擎模式) restarting or replacing the secondary engine is refused too, closing it is not; an engine
   that ends meanwhile is not restarted automatically. It ends at the viewer's **Exit trial** (退出试下), after five
   idle minutes, by **Force Exit Trial** (强制结束试下) (**Sync > Web Viewer** and the **Sync** popup, one
@@ -310,7 +310,7 @@ synchronization tool and **Web Viewer** (Web 旁观).
   still played, on the position the trial started from). Since Java placed only the first
   placeholder, a trial continued past the record's last move could extend the main line there; here
   it stays a branch. A trial needs a free foreground engine that has finished starting, so none
-  starts while the desktop switches or restarts the engine or, in **DoubleEngine mode**, the
+  starts while the desktop switches or restarts the engine or, in **Double engine mode**, the
   secondary engine, nor while **Fox AI direct connection** owns the record, from **Start** (开启) on,
   before its first position arrives; the viewer gets the engine-busy answer (Java admitted the trial
   while Fox only listened). **Stop Web Viewer** (停止 Web 旁观) or quitting closes both ports and

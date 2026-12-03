@@ -1,12 +1,12 @@
 # Updates
 
-**Help > Check update** (帮助 > 检查更新) checks for a newer version, downloads it and installs
+**Help > Check for updates** (帮助 > 检查更新) checks for a newer version, downloads it and installs
 it, with the options of LizzieYzy Next. This page describes how that works and how a maintainer
 publishes a release the program can update to.
 
 ## In the program
 
-The **Check update** page shows the current version and these options. They are saved at once,
+The **Check for updates** page shows the current version and these options. They are saved at once,
 and the Java settings `update-channel`, `update-source`, `auto-check-update` and
 `auto-download-update` are imported:
 
@@ -21,7 +21,7 @@ Turning an automatic option off stops it at once; turning it on takes effect at 
 (until then the option reads `Check for updates at startup (from next launch)` or `Download
 updates automatically (from next launch)`). Opening the page does not use the network.
 
-**Check update** reads the release list. When a newer version has a package for this
+**Check for updates** reads the release list. When a newer version has a package for this
 installation, the **New version available** (发现新版本) window shows it. Nothing is installed
 until you click **Update now** (立即更新), which downloads the package unless **Download updates
 automatically** already did (**Pause** (暂停) / **Resume** (继续) / **Cancel** (取消); a paused or
@@ -37,7 +37,7 @@ cancelled download continues where it stopped), verifies its signature, and inst
 
 A package that fails verification is deleted and never installed. A failed installation leaves
 the installed program as it was and says so; if the Windows installer cannot start after the
-program has closed, the program opens again with that message, and **Check update** → **Update
+program has closed, the program opens again with that message, and **Check for updates** → **Update
 now** tries again with the package already downloaded. Updates never touch settings, logs, saved
 games, engines or weights.
 

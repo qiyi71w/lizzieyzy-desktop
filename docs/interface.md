@@ -21,26 +21,26 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   any menu.
 - The menu bar groups Java's items by purpose, a change from Java's order; every item keeps its
   name, check mark, dialog and key. The engine menu (titled with the foreground engine) lists the
-  engines, **Restart current engine** (重启当前引擎) and **Shutdown engine** (关闭引擎), then
-  **Set engine rules(KataGo)** (引擎规则(KataGo)) (`Shift+D`), **Set engine parameters** (引擎参数)
-  (`Alt+D`) and **Gtp panel** (Gtp控制台) (`E`), then **Engine settings** (引擎设置) (`Alt+X`,
+  engines, **Restart current engine** (重启当前引擎) and **Shut down engine** (关闭引擎), then
+  **Set engine rules (KataGo)** (引擎规则(KataGo)) (`Shift+D`), **Set engine parameters** (引擎参数)
+  (`Alt+D`) and **GTP console** (Gtp控制台) (`E`), then **Engine settings** (引擎设置) (`Alt+X`,
   Java's **Engine** (引擎)), and last the **Contribute** (跑谱贡献) submenu, shown while
   **Settings > Show contribute menu** (设置 > 显示跑谱贡献菜单) is ticked. Java's **KataGo auto
   setup** (引擎一键设置) and **Remote Compute** (远程算力) items are not in it: the toolbar's
   **Setup** (一键设置), the bottom bar's **Remote Compute** and function search open those pages
-  of the **Engine Settings** (引擎设置) window, and function search shows them under **Engine
-  settings**. **Window** (窗口), after **View** (显示), holds **Panel** (面板), **Tool bar** (工具栏),
+  of the **Engine settings** window, and function search shows them under **Engine
+  settings**. **Window** (窗口), after **View** (显示), holds **Panel** (面板), **Toolbar** (工具栏),
   **Layouts** (布局), **Independent board mode** (浮动棋盘模式), **Large sub board** (放大小棋盘),
-  **Large winRate graph** (放大胜率图), **Show comment/blunder panel toolbar**
+  **Large winrate graph** (放大胜率图), **Show comment/blunder panel toolbar**
   (显示评论/问题手面板顶部控制条), **Main board/frame position** (主棋盘/界面位置), **Large win
-  rates** (黑白胜率大字), **Always on top** (总在最前) and **Reset frame location** (重置界面位置);
+  rates** (黑白胜率大字), **Always on top** (总在最前) and **Reset window positions** (重置界面位置);
   **View** keeps what the board and the graphs show, with **Show name in board**
   (棋盘下方显示黑白名字) and **Append candidate info to comment** (记录选点信息到评论中). **Show
-  confirm dialog in creating new board** (显示清空棋盘提示对话框) and **Show overwrite confirm
-  dialog in saving file** (显示覆盖文件提示对话框) are in **Settings**, **Starting position setup**
+  confirm dialog in creating new board** (显示清空棋盘提示对话框) and **Confirm before overwriting
+  a file when saving** (显示覆盖文件提示对话框) are in **Settings** (设置), **Starting position setup**
   (起始局面设置) is in **Edit** (编辑), and **Edit game info** (编辑棋局信息) and **Set board size**
   (设置棋盘大小) are in **Game** (棋局). While an engine game runs, only the engine list,
-  **Restart current engine** and **Shutdown engine** are disabled; the rest of the engine menu
+  **Restart current engine** and **Shut down engine** are disabled; the rest of the engine menu
   stays usable (Java disabled the whole menu).
 - On macOS the menus are in the system menu bar at the top of the screen, a change from Java,
   which keeps them inside the window. They have the same items in the same order, with check
@@ -80,8 +80,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Linux GTK's `gtk-alternative-button-order` decides (off, as on GNOME, puts **Cancel** first;
   KDE turns it on), and message boxes follow the same order and have the close box too. Unlike
   Java, a message that only informs closes with **Close** (Java **OK**), **Use remote engine**
-  (关于远程引擎) closes with **Close** (Java **Exit** (退出) / **OK**), and **Remote Engine
-  Settings** (远程引擎设置), **Deep analysis settings** (精析设置), **Deep analyze move range**
+  (关于远程引擎) closes with **Close** (Java **Exit** (退出) / **OK**), and **Remote engine
+  settings** (远程引擎设置), **Deep analysis settings** (精析设置), **Deep analyze move range**
   (局部精析), **Move number** (设置显示手数) and **KataGo Distributed Training Settings**
   (KataGo分布式跑谱设置) have a **Cancel** that discards the edits. A dialog opens with the focus on
   its first control, or on the chosen option when that control is a group of choices.
@@ -122,9 +122,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - <a id="main-window-wording"></a>Main window wording follows the newer LizzieYzy Next release (next-2026-11-19.1) in five
   places; the reference commit wrote them differently:
   - the lead under the win-rate bar reads `Black leads by 7.3` / `White leads by 7.3`, and `Even`
-    when the lead rounds to 0.0 (was `Lead:-7.3`; with **Excluding komi** (盘面目数差) it keeps
-    `Lead:` and the number);
-  - the previous move beside it reads `Prev. move(#3) -0.3% -1.9pts`: its rank among the
+    when the lead rounds to 0.0 (was `Lead:-7.3`; with **Excluding komi** (盘面目数差) it reads
+    `Board lead:` and the number);
+  - the previous move beside it reads `Previous move(#3) -0.3% -1.9pts`: its rank among the
     candidates when it was one, the win-rate change, then the score change when the analysis has
     one. A change that rounds to 0.0 reads `0.0` without a sign and is not drawn in the loss
     colour (was named after the last move rather than the previous move, with `-0.0` for such a
@@ -162,7 +162,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   `Space: resume`, then a hint to hold `X` for the keys until the user has once held `X` for over
   two seconds) as one line on a dark translucent band at the bottom left of the window (Java
   `StatusOverlay.draw`); here they stay in the status lines above, and the `X` hint is the
-  existing `hold x = view controls` line, which does not go away.
+  existing `Hold X to view shortcuts` line, which does not go away.
   Java keeps the engine dot between the two stones and writes the side to move after it there
   (Java `InfoPanelText.drawStatusAndTurn`); here the pair moves to the **Komi** row or the side
   to move is left out, as above. Java writes both names on the win-rate bar however narrow the
@@ -194,8 +194,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Like Java, each full log rolls over at 10 MB or on a new day into `logs/archive/`
   (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
   Diagnostics exports include the active files.
-- **Help > Clear all personal data** clears the recent-record list and the **Recent** (近期搜索)
-  of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset frame location**
+- **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
+  of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite
   prompt back on. Folders a Java settings import brings over afterwards, in one import or
   several, are kept for the next start; the reset placement does not come back.
@@ -237,13 +237,13 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   moves, analyse the game, or prepare the human-style model), and the entry does not count as
   opened; **Training mode** (训练方式) opens the **AI Coach** setup at that choice (not during an
   **AI Coach** game, nor while another game or an engine match keeps **AI Coach** from starting);
-  **After open game this frame** (打开棋谱后此窗口) opens the **Fox kifu**, **Tencent kifu**
+  **After opening a game, this window** (打开棋谱后此窗口) opens the **Fox kifu**, **Tencent kifu**
   (腾讯棋谱) or **OGS game records** window at that choice, and counts as opened only once
   the window has put the focus on it; when that has not happened within 10 seconds (for example
   because the window never came up), or a newer request for it took its place, function search
   says the entry is no longer available (`The original feature entry is no longer available.`).
   While the **OGS game records** window is searching or downloading, its
-  **After open game this frame** is disabled, so the OGS entry is marked **Unavailable** (不可用),
+  **After opening a game, this window** is disabled, so the OGS entry is marked **Unavailable** (不可用),
   with that reason, until the search or download ends. **Win rates beside names** (姓名旁胜率)
   shows or hides the win rates beside the player names, as clicking the names does, and can be
   used only while the names show under the board.
@@ -256,12 +256,12 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   any other dialog is open, the workbench shortcuts and the floating
   boards' mouse input are inactive. Below a 900 px wide window the toolbar button shows its
   icon only.
-- **QuickLinks** (快速启动) (shown in the menu bar while **Config > Show quick actions**
+- **Quick links** (快速启动) (shown in the menu bar while **Config > Show quick links**
   (综合设置 > 显示快速启动) is on; off by default): one item per saved outside program, by name,
-  then **settings** (设置). Choosing a program starts its command at once, without asking or
+  then **Settings**. Choosing a program starts its command at once, without asking or
   waiting; the command is split and its relative paths and working directory are resolved like
   an engine command. A program that cannot be started shows `Failed to run!`.
-  **settings** opens **FastLink Manage** (快速启动设置): click a row of the 30-row table to edit
+  **Settings** opens **Quick links settings** (快速启动设置): click a row of the 30-row table to edit
   it (a row past the list adds a program), or move to it with `Up`/`Down`, `Home`/`End` in the
   table (one Tab stop); until a row is chosen the form and **Save** (保存) are off and the heading
   says to choose one. Type **Name** (名称) and **Command** (命令行) or pick a file with
@@ -283,7 +283,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   project's GitHub repository, Releases and Issues pages in the system browser. Java's feature
   cards, QQ group and update-check button are not shown.
 - **Initialization settings** (初始化设置) is the first-use guide: a stepped dialog over the main
-  window in the frame of **Engine Settings** (step list, page, footer). It opens by itself after
+  window in the frame of **Engine settings** (step list, page, footer). It opens by itself after
   the main window shows when this client has no settings yet, and goes on at the step reached
   after a restart or a crash until it is finished.
   Steps: **Start** (开始) (the language, and whether the settings come from LizzieYzy Next or
@@ -304,8 +304,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   none), **Interface theme** (界面主题) and **Board and stones** (棋盘与棋子) (applied as they
   change, with a live preview; Black's and White's own pictures each on its own row, **Other
   image** (其他图片) showing them while chosen, as **Settings > Theme** (设置 > 主题)),
-  **Win-rate graph** (胜率图) (the **WinRate graph settings** (胜率图设置) items and the **WinRate(Score)
-  perspective** (胜率(目数)视角), with a sample graph and its legend; **Imported** (已导入) marks the
+  **Winrate graph** (胜率图) (the **Winrate graph settings** (胜率图设置) items and the **Winrate
+  (score) perspective** (胜率(目数)视角), with a sample graph and its legend; **Imported** (已导入) marks the
   rows the import took over — after a restart midway what it took over is no longer known, so
   nothing is marked), **Analysis habits** (分析习惯) (the rows of Java's quick settings form
   other than the language) and **Finish** (完成) (what each step left set and where to change it
@@ -319,8 +319,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   the guide does not stop it): the weight, then the package, whose check as it is installed
   already has the weight for the CUDA probe a driver may need (a package not checked with it is
   checked again with the weight); the engine is then added, made the default and started,
-  without **Confirm engine setup**. A failure is shown on **Finish** and in **Engine Settings**
-  and is not retried; engines added in **Engine Settings** after it are listed on **Engine**
+  without **Confirm engine setup**. A failure is shown on **Finish** and in **Engine settings**
+  and is not retried; engines added in **Engine settings** after it are listed on **Engine**
   with their state. While the guide is in progress no engine starts by itself: not after its
   import (**Engine** shows the imported engines as not checked) nor when the program starts
   midway (a language restart, a quit); only the user's own choices on **Engine** start one (the
@@ -342,7 +342,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   keeps the page (a time or visit field whose switch is off is not checked; an edit clears the
   mark); a time limit of 0 or less entered, even a 0 cleared and typed again, is saved as 9999
   minutes as in Java (a saved 0 whose field is left untouched stays 0), and negative candidate /
-  variation limits as 0 (no limit). **Win-rate graph**'s range field likewise needs a number.
+  variation limits as 0 (no limit). **Winrate graph**'s range field likewise needs a number.
   While a mode refuses one of the rows (for example the analysis limits while **Fox AI direct
   connection** (野狐 AI 直连) holds the engine), the page shows that mode's notice and saves
   nothing. Java's interface style row (Swing look and feel) has no counterpart here.
@@ -364,7 +364,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     position's analysis, else the one or two positions before it); "--" for both while none of
     them has been analysed. Another click hides them; the click also works during **AI Coach**,
     as in Java. Hidden by default, remembered for the next start, and taken over from LizzieYzy
-    Next (`show-name-winrates`). In **DoubleEngine mode** (双引擎模式) the right board's names show
+    Next (`show-name-winrates`). In **Double engine mode** (双引擎模式) the right board's names show
     the same win rates and follow them as they change.
     While they show, the names give up the room of
     the widest reading ("100.0%") and are cut with "…" sooner, so a changing win rate never moves
@@ -399,8 +399,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     branch replay on hover (with the whole variation first for n seconds). As in Java, the two
     best-move switches apply at once (**Cancel** does not undo them) and say so under their names;
     **Confirm** (确定) applies the rest.
-  - **Next move hint** (下一手提示) (`J`: **Circle with winRate/score difference** (圈+胜率/目数) →
-    **Simple circle** (仅显示圈) → **None** (无)): **Circle with winRate/score difference** shows the
+  - **Next move hint** (下一手提示) (`J`: **Circle with winrate/score difference** (圈+胜率/目数) →
+    **Simple circle** (仅显示圈) → **None**): **Circle with winrate/score difference** shows the
     record's next move with its result and a good / questionable / bad colour once both
     positions are analysed (minimum visits setting); hovering it shows that move followed by the
     next position's best variation.
@@ -426,11 +426,11 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     read the KataGo-estimate setting there); **Set Auto Play**'s **Play best candidate**
     (落子最佳选点) shows its own setting (Java filled it from the other check box).
 - Workbench panels (**Window > Panel**, Java shortcuts): **Sub board** (小棋盘) (`Alt+Z`),
-  **WinRate graph** (胜率图) (`Alt+W`), **Comment/blunder panel** (评论/问题手面板) (`Alt+T`;
-  disabled in **DoubleEngine mode**; **Thinking mode** (思考模式) and **MultiView mode** (四方图模式)
+  **Winrate graph** (`Alt+W`), **Comment/blunder panel** (评论/问题手面板) (`Alt+T`;
+  disabled in **Double engine mode**; **Thinking mode** (思考模式) and **MultiView mode** (四方图模式)
   show it only in a panel arrangement), **Variation panel** (分支面板) (`Shift+G`), **Candidates list
   panel** (选点列表面板) (`Alt+G`), **Information panel** (信息面板) and **Status panel** (状态面板)
-  show or hide their panels and are remembered; **Large sub board** (`Ctrl+F`) and **Large winRate
+  show or hide their panels and are remembered; **Large sub board** (`Ctrl+F`) and **Large winrate
   graph** (`Ctrl+W`) use Java's enlarged layouts (the large win-rate graph hides the list and,
   with the variation tree shown, the sub board until it is left again), **Always on top**
   (`Ctrl+Z`) keeps the main window on top.
@@ -453,17 +453,17 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   instead of cutting it. Holding
   `X` shows Java's key list over the workbench until the key is released; moving over the board,
   the variation tree or the list returns the keyboard to the workbench unless a comment is being
-  edited. **Tool bar > Top tool bar** (工具栏 > 顶部工具栏) is **Separated** (独立显示) (the second
+  edited. **Toolbar > Top toolbar** (工具栏 > 顶部工具栏) is **Separated** (独立显示) (the second
   toolbar row), **Combined in menu** (合并在菜单栏上) or **Invisible** (不显示) (no toolbar row, as
   in the fixed Java build). Its **Custom items** (自定义内容) items show or hide each group of the
-  row, as in Java: **Combine/Separate tool bar button** (独立/合并工具栏按钮) (off by default),
+  row, as in Java: **Combine/separate toolbar buttons** (独立/合并工具栏按钮) (off by default),
   **Basic buttons(Separated only)** (基本按钮(仅独立显示时)), **Play move tools** (落子工具),
   **Allow/avoid region tools** (强制计算工具), **Game controller** (对局控制), **PDA**, **Breadth**,
-  **Candidate display Controller** (选点显示控制), **Rule** (规则), **Parameter** (参数), **Goban**
-  (棋盘) and **Save** (存档) (on by default), and **Max analyze per move(Time)(Seconds)**
+  **Candidate display controller** (选点显示控制), **Rule** (规则), **Parameter** (参数), **Goban**
+  (棋盘) and **Save and load** (存档) (on by default), and **Max analyze per move(Time)(Seconds)**
   (单步分析限制(时间)(秒)), **Max analyze per move(Playout)** (单步分析限制(计算量)), **Max
-  candidates** (候选点上限), **Candidate analyze Controller** (选点分析控制) and **Candidate info
-  Controller** (选点信息控制) (off by default). Each choice is saved at once and taken over by the
+  candidates** (候选点上限), **Candidate analysis controller** (选点分析控制) and **Candidate info
+  controller** (选点信息控制) (off by default). Each choice is saved at once and taken over by the
   LizzieYzy Next import. **PDA** and **Breadth** are the same choices as the **Set engine
   parameters** window's **Set In Toolbar** (在工具栏中控制), need no engine to change and only
   show their group beside a KataGo engine in front. **Game controller** still follows the game
@@ -471,7 +471,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   default and not part of the import, for the row's controls Java gave no switch: **AI Coach**,
   **AI Commentary** (AI 解说), **Komi** (the field alone), and **Online kifu** (在线棋谱),
   **Strength** (棋力评估) and **Setup**, which also need **Basic buttons(Separated only)** on;
-  a capsule whose controls are all hidden takes no room. **Combine/Separate tool bar button**
+  a capsule whose controls are all hidden takes no room. **Combine/separate toolbar buttons**
   puts a ▲ button first in the row that switches it to **Combined in menu** (the same setting as
   the menu). **Auto wrap (Separated only)** (自动换行(仅独立显示时)), on by default, lets the row
   wrap as long as the workbench keeps at least half the window's height. When wrapping would
@@ -486,7 +486,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Function search opens the panel for a control it
   holds. **Goban** opens **Set board size**. The optional groups add the **Limit** (限制):
   **Time** (时间) / **V** (计算) / **Candidates** (候选点) fields, **Analyze** (分析): **B** / **W**
-  and **Candidate** **WinRate** (胜率) / **Visits** / **Score** (目数) to the row. The limit
+  and **Candidate** **Winrate** (胜率) / **Visits** / **Score** (目数) to the row. The limit
   fields write **Config**'s analysis limits on every edit (digits only; an empty field keeps the
   value); **Candidates** is **Config**'s **Max candidates** (0 shows every candidate), so the
   board shows at most that many candidates as soon as it is typed, and each field shows a change
@@ -497,7 +497,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   it), a message says so and the fields show the saved values again; a later edit to another
   field does not save the refused value with it. The **Candidate**
   boxes are **View > Candidates info**'s win rate / visits / score items. Function search shows
-  a hidden group for the current run without saving it. **Bottom tool bar** (底部工具栏) is
+  a hidden group for the current run without saving it. **Bottom toolbar** (底部工具栏) is
   **Visible** (显示) or **Invisible**; Java's obsolete Chinese-only detailed toolbar is left out
   (its controls are in the top and bottom toolbars and the auto analysis, auto play, new game and
   **Engine game** dialogs), and a Java profile that used it imports as **Visible**.
@@ -507,7 +507,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (设为主分支), **Clear board**, **Delete**, **Move numbers** (手数), **Coords** (坐标) and **Auto
   play** (on by default), **Open**, **Save**, **Final score** (终局点目), **Candidates** (选点列表),
   **Refresh**, **Try** (试下), **Back to main** (返回主分支) and **Move rating** (落子评价) (off by
-  default), and **Hawk eye** (超级鹰眼) (off by default only when the top toolbar and its second
+  default), and **Hawk Eye** (超级鹰眼) (off by default only when the top toolbar and its second
   row were both shown at start), and this product's own **Remote Compute** and **Update weights**
   (更新官方权重) (on by default, not part of the import). Each choice is saved at once and
   taken over by the LizzieYzy Next import. The buttons keep Java's places, except that the
@@ -522,12 +522,12 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   that is switched off or does not fit in the **More** popup, without changing the saved choice.
   `Shift+X` and **Settings > Config**
   open **Config** at **Board & Display** (棋盘与显示), whose **Startup display** (启动时加载) rows
-  (**Keep window on top** (窗口总在最前), **Show quick actions**, **Show status panel**
+  (**Keep window on top** (窗口总在最前), **Show quick links**, **Show status panel**
   (显示状态面板), **Show sub-board** (显示小棋盘), **Show winrate in the window title**
   (窗口标题显示胜率)) apply with **Apply**. Panel
   sizes and the bottom toolbar mode are window placement (`persist.json`),
-  cleared by **Reset frame location**. When **Config** is too narrow for its section list beside
-  the page (the smallest window, or a large **Frame font size** (界面字体大小)), the search field
+  cleared by **Reset window positions**. When **Config** is too narrow for its section list beside
+  the page (the smallest window, or a large **Interface font size** (界面字体大小)), the search field
   moves above the page and the section list becomes a column of icons, each named in its
   tooltip, so the page keeps the room for its rows. While **Config** is open, however it was
   opened, no engine analyses; when the dialog closes (**Apply** or **Cancel**) analysis goes on
@@ -552,7 +552,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     0 in an imported Java configuration; the default level 1 draws the
     frosted glass, level 2 the liquid glass, both with the theme's imported glass colours and
     blur radii), the graph, comment and best-move colours, the comment font size, the
-    last-move marker (**CR** (圆圈), **TR** (三角), **SL** (实心), **NO** (无)), the comment-node
+    last-move marker (**Circle** (圆圈), **Triangle** (三角), **Solid** (实心), **None**), the comment-node
     colour, the **Blunder nodes** (错误节点) thresholds and colours (**Add** (增加) / **Remove**
     (删除) / **Reset** (重置)), **Consider both winrate and score** (同时考虑胜率与目数) and **Board
     coordinates** (below). The edits apply with **Apply** and are dropped by **Cancel**. As in
@@ -582,7 +582,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     smaller in the same panel; **Standard** without **Bold** draws exactly as before. The values
     belong to the theme: a theme that has its own (every named theme saved on the page) uses
     them, any other follows the **Default** theme's, which are the global ones. They apply to the
-    main board, **Independent main board** and the boards of **DoubleEngine mode** and **Thinking
+    main board, **Independent main board** and the boards of **Double engine mode** and **Thinking
     mode**. A size other than the three reads as **Standard** (Java draws any
     stored percentage from 100 to 200). Taken over from LizzieYzy Next (`coordinate-size`,
     `coordinate-bold` in the global settings and in themes).
@@ -682,17 +682,17 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     the imported theme values (the **Default** theme keeps them too; a **Java Soft** folder of the
     user's own is replaced with them, after the confirmation every replaced theme asks for, even
     when they are Java's defaults), and with a named Java theme that theme stays chosen.
-  - **Settings > Frame font size** (12, 16, 20 or **Other** (其他) 12-20) sets, from the next
+  - **Settings > Interface font size** (12, 16, 20 or **Other** (其他) 12-20) sets, from the next
     start, the interface's type: captions at that size and body text 1 px larger on macOS and
     2 px larger on Windows and Linux (13 and 14 px at the default 12), in the menus, toolbars,
     panels, the main candidate list and dialogs; also the toolbar icon size (16, 20 or 24), the
-    list rows and fonts of **Hawk eye** and the **Independent candidates list** (独立选点列表)
+    list rows and fonts of **Hawk Eye** and the **Independent candidates list** (独立选点列表)
     window, and the type of the **Fox kifu**, **Tencent kifu** and **OGS game records** windows,
     whose table rows grow with it and whose search field goes under its name when the line is
     too narrow.
     Outside Chinese a size above 12 first warns that some text may not fit.
   - The fonts follow the UI language: Japanese, Korean, Thai and Traditional Chinese text fall
-    back to that language's fonts. **Hawk eye**'s charts and lists use the theme's fonts.
+    back to that language's fonts. **Hawk Eye**'s charts and lists use the theme's fonts.
   - The variation tree colours nodes by the **Blunder nodes** rules and rings commented nodes in
     the comment-node colour; the win-rate graph uses the theme's line, miss-line, score-line and
     blunder-bar colours and widths. A change from the earlier versions of this client: the
@@ -701,35 +701,35 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     background is Java's (0,0,0,200) instead of a slightly darker black.
 - Layouts: the workbench is always in exactly one layout, and what it shows is that
   layout's definition: its format, which panels show and how (**Large sub board**, **Large
-  winRate graph**, **Independent sub board** (浮动小棋盘)),
+  winrate graph**, **Independent sub board** (浮动小棋盘)),
   the panel arrangement and the panel sizes with the board position. There are seven built-in
   layouts, one per format: **Default mode** (默认模式) (`Alt+1`), **Classic mode** (经典模式)
   (`Alt+2`), **Simple mode** (精简模式) (`Alt+3`), **Thinking mode** (`Alt+4`), **MultiView mode**
-  (`Alt+5`), **DoubleEngine mode** (`Alt+6`) and **Independent both board** (浮动双棋盘)
+  (`Alt+5`), **Double engine mode** (`Alt+6`) and **Independent both board** (浮动双棋盘)
   (`Alt+7`), applied from those keys and **Window > Layouts**;
   and the user's custom layouts, whose first two are `Alt+8` / `Alt+9` (nothing happens when there
   is no such layout).
   - Every change made on the workbench goes into the current layout's definition, and only there:
-    showing or hiding a panel, **Large sub board** / **Large winRate graph**, the board position
+    showing or hiding a panel, **Large sub board** / **Large winrate graph**, the board position
     (`[` / `]`), a divider drag, **Done** (完成) in the panel layout edit mode, **Restore default
     panel sizes** and **Independent sub board** (`Alt+A`). Applying
     another layout and coming back shows the layout as it was left. The settings that are not part
     of a layout stay the same in every layout: the toolbars and the menu bar, **Always on top**,
     the win rate in the title, the other separate windows (**Independent main board (with origin
-    board)** (浮动主棋盘(保留原棋盘)), **Hawk eye**, **Independent candidates list**, the large
+    board)** (浮动主棋盘(保留原棋盘)), **Hawk Eye**, **Independent candidates list**, the large
     win rate) and the comment panel's control bar. A change that cannot be written keeps the
     previous layout and says so.
   - A built-in layout remembers its changes. Until it is changed it shows Java's entry values for
     that mode (**Classic mode** hides the status lines; **Thinking mode** and **MultiView mode**
-    start without the comment, which can be shown there like in any other layout); **DoubleEngine
-    mode** shows no comment and its comment item is unavailable.
+    start without the comment, which can be shown there like in any other layout); **Double
+    engine mode** shows no comment and its comment item is unavailable.
   - **Simple mode** keeps a panel shown there instead of leaving for **Default mode** as Java
     does.
   - The layouts are stored in `config.json`; `persist.json` keeps no panel sizes or arrangement any
     more. Applying a layout of another format starts or stops the second engine as entering
-    **DoubleEngine mode** always has.
+    **Double engine mode** always has.
   Choosing **Default mode**, **Classic mode**, **Thinking mode**, **MultiView mode** or
-  **DoubleEngine mode** keeps the window's size: these layouts fill any window. **Simple mode**
+  **Double engine mode** keeps the window's size: these layouts fill any window. **Simple mode**
   and **Independent both board** still size an unmaximized window: **Simple mode** makes the
   workbench (between the window bar and toolbars and the bottom bar) square so its board fills
   it, **Independent both board** makes it 0.65 times as wide as it is high
@@ -824,7 +824,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   main window: on macOS it moves with it and goes to the Dock and back with it, also after it was
   hidden and shown again. It first opens 510 x 470 centred on the main window, then keeps the
   place and size it was given; open when the application closes, it opens again at the next
-  start. **Reset frame location** forgets its place. Its place and open state are this product's
+  start. **Reset window positions** forgets its place. Its place and open state are this product's
   own and are not imported from LizzieYzy Next. Each button's
   tooltip and accessible name say what it does (**Go to first move**, **Back 5 moves** (后退 5 手),
   …). As in Java, each button's icon, and **Back**'s and **Draw**'s name beside or under it,
@@ -858,8 +858,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   menu item again or its close box closes it, and nothing of it keeps running or receives the
   main window's updates any more. While it is open, a change to the theme's **Winrate and score
   font** or **UI font** (**Theme**) shows in it at once, without waiting for the next analysis
-  update. Its style, **Keep on top** and bounds are configuration values, so **Reset frame
-  location** leaves them; Java configuration import reads the same three settings from
+  update. Its style, **Keep on top** and bounds are configuration values, so **Reset window
+  positions** leaves them; Java configuration import reads the same three settings from
   LizzieYzy Next.
 
 ## Panel arrangement
@@ -911,26 +911,26 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   - **Default mode**, **Simple mode**: two columns, left and right of the board, with every panel
     but the status panel.
   - **Classic mode**: one column left of the middle column (the middle column, the board, the
-    win-rate graph and the status panel stay fixed): **Information panel**, **Win rate bar**
+    win-rate graph and the status panel stay fixed): **Information panel**, **Winrate bar**
     (胜率条) (the win-rate strip, placed apart from the graph), **Candidates list panel**,
     **Variation panel** and **Comment/blunder panel**. The arrangement applies only with **Large
     sub board** on.
   - **Thinking mode**, **MultiView mode**: one column at the right, above the graph strip (the two
-    boards or the four sub boards and the graph stay fixed): **Information panel**, **Win rate
-    bar**, **Variation panel**, **Candidates list panel** and **Comment/blunder panel**. The **Win
-    rate bar** shows with **Information panel** (as in Java, where both come with the information
+    boards or the four sub boards and the graph stay fixed): **Information panel**, **Winrate
+    bar**, **Variation panel**, **Candidates list panel** and **Comment/blunder panel**. The **Winrate
+    bar** shows with **Information panel** (as in Java, where both come with the information
     panel).
   - **Independent both board**: two columns side by side in the main window, the board being in
     its own window; the status strip stays at the bottom where the format puts it (under the left
     column, or across the window when the format shows nothing on one side, the right column then
     ending above it), also when the left column is empty. `[` / `]` (**Board/Frame Position
     Proportion** (主棋盘/界面位置偏移)) set where the columns meet, an eighth of the width per step.
-  - **DoubleEngine mode** has no panels and no arrangement.
-  The **Win rate bar** is at least 36 px high: below that its percentages shrink under 12 px.
+  - **Double engine mode** has no panels and no arrangement.
+  The **Winrate bar** is at least 36 px high: below that its percentages shrink under 12 px.
 - Edit mode is available only where an arrangement can apply and fits the workbench left below
-  the row: a format with panels (not **DoubleEngine mode**), a landscape window (**Independent
+  the row: a format with panels (not **Double engine mode**), a landscape window (**Independent
   both board** in any shape), **Classic mode** with **Large sub board**, **Thinking mode** and
-  **MultiView mode** without **Large winRate graph**, the other formats with neither enlarged view,
+  **MultiView mode** without **Large winrate graph**, the other formats with neither enlarged view,
   and every shown panel at least its minimum height. Otherwise the item is disabled; in the window's
   menus its tooltip, and in function search its result, says which it is and what to
   do (the macOS system menu only greys it). Applying another layout (the notice says so), turning
@@ -962,7 +962,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   narrow for its drag strip.
 - Without an arrangement, where edit mode could start, the format's own layout has a divider
   between every two neighbouring panels of a column that Java's zones leave fixed, for example
-  **Information panel** / **WinRate graph**, **WinRate graph** / **Sub board** with the comment
+  **Information panel** / **Winrate graph**, **Winrate graph** / **Sub board** with the comment
   hidden, and the variation tree or the list / **Sub board** with it shown; in **Simple mode** and
   the other formats, which have no Java zones, between every two
   neighbouring panels. Java's
@@ -977,7 +977,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   arrangement the panels' columns and order follow it, each column has a divider between every
   two neighbouring panels instead of Java's comment-top and tree/list zones, and the comment no
   longer trades places with the sub board; **Classic mode**, **Thinking mode** and **MultiView
-  mode** place the **Win rate bar** apart from the graph, and **Thinking mode** and **MultiView
+  mode** place the **Winrate bar** apart from the graph, and **Thinking mode** and **MultiView
   mode** can show the comment together with the list; without one, the format's other
   neighbouring panels have dividers too, and dragging one saves an arrangement; the window's menus
   explain a disabled **Edit panel layout** in its tooltip (Java's menus have no such reasons).
@@ -999,7 +999,7 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
   default sizes: information 93, win rate 323, comment 256, sub board 365, variation tree 191 and
   candidate list 191; each column shares its height among its
   shown panels by these weights.
-- **Reset frame location** deletes the window state as before, and puts the seven built-in
+- **Reset window positions** deletes the window state as before, and puts the seven built-in
   layouts' panel sizes
   and arrangements back to their initial ones (no arrangement); their panels and the custom
   layouts stay as they are.
@@ -1057,9 +1057,9 @@ foot (**Save settings** and **Cancel** in the platform's order).
   format resets the
   arrangement to the format's initial one, none); then a diagram of the layout at the workbench's
   size, drawn by the same geometry as the workbench: clicking a panel there hides it, and the
-  hidden panels are listed under the diagram to be added back (**DoubleEngine mode** has no
-  panels). Then **Independent Sub Board** (浮动小棋盘); **Board** (棋盘) with **Show Large Sub
-  Board** (放大小棋盘), **Show Large WinRate** (放大胜率图) and **Board/Frame Position Proportion**
+  hidden panels are listed under the diagram to be added back (**Double engine mode** has no
+  panels). Then **Independent sub board**; **Board** (棋盘) with **Show large sub
+  board** (放大小棋盘), **Show large winrate** (放大胜率图) and **Board/Frame Position Proportion**
   (in **Independent both board** the offset sets the width of the two columns); **Arrangement**
   with a summary of the arrangement, **Restore initial arrangement** and **Edit on the workbench**
   (在工作台上编辑); and, for a custom layout, **Window** (below). Resizing, maximizing or restoring
@@ -1073,7 +1073,7 @@ foot (**Save settings** and **Cancel** in the platform's order).
   the selection moves to the built-in **Default mode**.
 - Closing a floating board window while the dialog is open (with its own close button or the
   system's) changes the draft the way closing it otherwise changes the current layout: closing
-  the floating sub board turns the selected layout's **Independent Sub Board** off (in
+  the floating sub board turns the selected layout's **Independent sub board** off (in
   **Independent both board** the sub board then shows in the frame), and closing the floating
   main board of **Independent both board** selects **Default mode**. A floating main board closed
   this way stays closed after **Save settings**, as part of the same save, unless the layout that

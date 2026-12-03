@@ -27,7 +27,7 @@ registerProduct({
     settingsSaveFailed: "Settings could not be saved. Fix the problem below (for example, make sure the settings folder can be written to), then try again.",
     settingsFileKept: "Settings are not saved in this session: the settings file could not be used when the program started, so it is left unchanged to keep your settings. Fix the problem below, then restart the program.",
     windowStateSaveFailed: "Window positions and panel sizes could not be saved. Fix the problem below (for example, make sure the settings folder can be written to); they are saved again the next time they change.",
-    windowStateResetFailed: "The frame location could not be reset. Fix the problem below (for example, make sure the settings folder can be written to), then try again.",
+    windowStateResetFailed: "The window positions could not be reset. Fix the problem below (for example, make sure the settings folder can be written to), then try again.",
   },
   JaJp: {
     settingsSaveFailed: "設定を保存できませんでした。下記の問題を解決してから（例: 設定フォルダーに書き込めるか確認）、もう一度お試しください。",

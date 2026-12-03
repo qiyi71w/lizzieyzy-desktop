@@ -1,6 +1,6 @@
 # Analysis
 
-Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk eye** (超级鹰眼)
+Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
 ## Analysis display
@@ -9,7 +9,7 @@ and rules.
   the pointer is anywhere in a candidate's square, as in Java, so moving between adjacent
   candidates goes straight from one variation to the next (captures are worked out by the
   core), the sub board cycling through
-  candidates on click, the candidate tables, the win-rate graph, the **Win rate bar** (胜率条) and
+  candidates on click, the candidate tables, the win-rate graph, the **Winrate bar** (胜率条) and
   **Kata Position** (Kata形势) (below), and the status and title lines. Candidates use
   Java's wood-backed allocation colours and row layout, including the separate visits font.
   Next-move dashed hints sit behind the labels; hovering a variation hides those hints until
@@ -24,8 +24,8 @@ and rules.
   lifted by a limit change. Results stay with the position, komi and rules they were requested for,
   so browsing quickly, switching records, changing komi or rules never shows another context's
   analysis; changing komi or rules discards the stored analysis like Java.
-- **Analyze B / W** (分析 黑 / 白) (top toolbar, shown with **Custom items > Candidate analyze
-  Controller** (自定义内容 > 选点分析控制)): which sides analysis goes on for.
+- **Analyze B / W** (分析 黑 / 白) (top toolbar, shown with **Custom items > Candidate analysis
+  controller** (自定义内容 > 选点分析控制)): which sides analysis goes on for.
   It is a session choice, both ticked at every start and never saved. As in Java it is judged
   after each of your moves (including **Pass** (停一手)) and each browsing step or jump (forward, back,
   the variation tree, **Go to** (跳转)): when the side to move is unticked the engine stops there,
@@ -38,7 +38,7 @@ and rules.
   - **Enable Lizzie cache** (启用 Lizzie 缓存) (on by default): a position's stored result is replaced
     only by a stronger one (more visits), after it was marked by clearing the Lizzie cache, or when
     it was made with another PDA than the engine now uses; automatic analysis, the playing engine of
-    an engine match and **Always override exists analyze results** (总是覆盖已有分析结果) always replace. Off,
+    an engine match and **Always overwrite existing analysis results** (总是覆盖已有分析结果) always replace. Off,
     every new result replaces the stored one. A live result is saved with the engine's PDA when it
     is nonzero, and with the **Breadth** (广度) the engine had confirmed for it (see **Append
     candidate info to comment** (记录选点信息到评论中) below).
@@ -46,31 +46,31 @@ and rules.
     move)** (清除Lizzie缓存(此手)) mark every analysed position or the current one: the
     analysis stays shown and saved, and the next result replaces it even when weaker. Nothing is
     sent to the engine.
-  - **Clear analysis(All moves)** (清除分析信息(全局)) / **Clear analysis(This move)** (清除分析信息(此手)) remove
+  - **Clear analysis (all moves)** (清除分析信息(全局)) / **Clear analysis(This move)** (清除分析信息(此手)) remove
     the analysis of every position or the current one from the board, tables, graph and saved file
     (an erased position writes no `LZ` analysis, where Java still wrote a 50 % / 0-visit header).
     Then the current position is refreshed: the engine gets `clear_cache` if it lists that command,
-    and a running analysis starts a new search. In **DoubleEngine mode** (双引擎模式)
+    and a running analysis starts a new search. In **Double engine mode** (双引擎模式)
     both engines' stored analysis is cleared and both engines are refreshed.
   - **Stop analysis on an empty board** (off by default): an ordinary analysis of the empty board
     (the root without setup stones) stops at its first result, without the limit notice; resuming it
     with `Space` searches on until the position changes. Games, engine matches and **Auto analyze**
     are not stopped.
-- **View > Candidates info > Always show black winRate/score** (显示 > 选点信息 > 总是显示黑胜率/目数) and **View >
+- **View > Candidates info > Always show Black's winrate/score** (显示 > 选点信息 > 总是显示黑胜率/目数) and **View >
   KataGo settings > Show score lead** (显示 > KataGo相关设置 > 目数显示) (**Including komi** (计算贴目后目数差) /
   **Excluding komi** (盘面目数差)) are Java's two shared settings, both off by default, saved and taken
   over by the LizzieYzy Next import. The board candidates and the candidate table show the side to
-  move, or Black with **Always show black winRate/score** (the table's change column keeps Java's
+  move, or Black with **Always show Black's winrate/score** (the table's change column keeps Java's
   side-to-move difference); the graph, the statistics panel and the title always show Black.
   **Excluding komi** turns every shown lead into the board difference (plus the komi for Black,
-  minus it for White) and switches the statistics label to `Lead:`. The **Save raw game record
+  minus it for White) and switches the statistics label to `Board lead:`. The **Save raw game record
   with comment** (保存纯净棋谱(带评论)) export follows the same settings.
 - <a id="analysis-information"></a>Analysis information (Java menus, keys and defaults; the settings are saved and taken over by
   the LizzieYzy Next import):
-  - Win-rate graph (**View > WinRate graph settings** (显示 > 胜率图设置)): Black's win-rate line, the
+  - Win-rate graph (**View > Winrate graph settings** (显示 > 胜率图设置)): Black's win-rate line, the
     score line or both, **Use area fill in single-curve mode** (单曲线模式使用面积填充) (two-sided around 50 %
-    when one curve shows), **Show blunder bar** (显示柱状失误条), **Show mouse over winRate graph
-    stuff(Black perspective only)** (显示鼠标悬停信息(仅限黑视角)) and **Set initial max score lead**
+    when one curve shows), **Show blunder bar** (显示柱状失误条), **Show hover info on the
+    winrate graph (Black's view only)** (显示鼠标悬停信息(仅限黑视角)) and **Set initial max score lead**
     (设置初始目数差最大值). The graph has a move axis along its foot, 25 / 50 / 75 % lines with their labels
     on the left and the score scale on the right, and a legend naming the curves in the plot corner
     the curves and blunder bars cover least, its names on one row or stacked, whichever leaves them
@@ -80,7 +80,7 @@ and rules.
     fork. The current move carries a guide and its markers. One readout at a time sits on the
     move axis, centred under its guide, the move numbers it covers giving way: hovering shows the
     hovered move's number, Black's win rate and the score lead; without a hover, the current
-    move's readout shows only while the **Win rate bar** (which reads the same values) is not shown.
+    move's readout shows only while the **Winrate bar** (which reads the same values) is not shown.
     A graph without analysis, whether or not analysis is running, shows its grid and scales with
     no caption, as in Java, and a large
     graph sets its text a step up. Click or drag navigates (a click on a branch may jump to the
@@ -95,7 +95,7 @@ and rules.
     plot them) and the lead, and a legend naming the two engines. Every save of such a board writes
     the `DZ` tag (`KW`, `KB` or `Y`), so a reopened game is one again. As in Java it ends with a new
     board, another record, **Clear Lizzie cache (All moves)**, starting **Auto analyze**, or a
-    **Flash analyze** (闪电分析), automatic quick analysis or **Whole-game deep analysis** (整盘精析) pass
+    **Flash analysis** (闪电分析), automatic quick analysis or **Whole-game deep analysis** (整盘精析) pass
     of the record that every position answered; a failed or cancelled one leaves it. **Set current
     board as starting position** (将当前盘面设为起始局面) reads it again from the record's `DZ` tag. Any other
     save, batch analysis copies included, writes `DZ[G]` for a KataGo record (KataGo is the
@@ -103,7 +103,7 @@ and rules.
     from a **Contribute** game, until **Clear Lizzie cache (All moves)** or **Auto analyze** ends
     that mark) and no `DZ` otherwise, so a record that is no longer an engine game never keeps its
     old tag.
-  - The **Win rate bar** shows the score label, the bar of both sides' win rates and `Prev. move`
+  - The **Winrate bar** shows the score label, the bar of both sides' win rates and `Previous move`
     with the move's candidate rank and the change for the side that played it (against the position
     before, or two moves back when that one has no analysis). The information panel's `Accuracy:`
     shows each side's mean match share over its analysed moves (a move counts as matching AI among
@@ -120,13 +120,13 @@ and rules.
     loss-level colour, taken from the change as the cell writes it, to one decimal). **Independent
     candidates list** (独立选点列表) (`U`) opens it in its own window with 7 or 9 columns (sortable by
     header, also from the keyboard: `Tab` to the header, `←`/`→` to a column, `Enter` or `Space`),
-    **List** / **Graph** / **Current** / **MousePoint** (列表 / 柱状图 / 当前手 / 鼠标悬停), `TotalVisits:` /
-    `maxVisits:` / `Concentration:`, always on top (`Q`) and a remembered position for each layout.
+    **List** / **Graph** / **Current** / **Mouse hover** (列表 / 柱状图 / 当前手 / 鼠标悬停), `Total visits:` /
+    `Max visits:` / `Concentration:`, always on top (`Q`) and a remembered position for each layout.
     It shows the side to move's values, as in Java. Its four switches at the foot are reached with
     `Tab` and toggled with `Space` (which then leaves analysis alone); a click on one keeps the
     focus on the list.
   - **Kata Position** (**View > KataGo settings > Show Kata position** (显示 > KataGo相关设置 > Kata形势显示),
-    the bottom-bar button, `.` with **Use short cut** (使用快捷键)): KataGo is asked for
+    the bottom-bar button, `.` with **Use shortcut** (使用快捷键)): KataGo is asked for
     the ownership while it is shown, drawn on the main board, the sub board, both or hidden, in
     the five square styles; **Use per-move ownership** (按选点显示评估) shows a hovered candidate's own
     ownership, **Remember display status** (记忆评估显示状态) remembers the boards for the next start.
@@ -143,11 +143,11 @@ and rules.
     or territory (switched with the **Area scoring** (数子规则) / **Territory scoring** (数目规则) button),
     **Recalculate** (重新计算) starts over, **Confirm** (确定) writes the result into the game info, and
     leaving resumes analysis. The core decides the result once and the window only shows it: the
-    winner and the margin, a whole margin without `.0` (`Black win4 points`, `White win0.5 points`),
+    winner and the margin, a whole margin without `.0` (`Black wins by 4 points`, `White wins by 0.5 points`),
     and `Draw` when the totals are equal, as they can be with a whole-point komi such as 7. When the
-    foreground KataGo reports rules with the button (**HasButton**: **Yes** (数子规则下收后方贴还0.5目: 是)),
+    foreground KataGo reports rules with the button (**Button**: **Yes** (数子规则下收后方贴还0.5目: 是)),
     equal totals go to the player who passed first on the way to the position
-    (`Black win (a draw, and Black passed first)`); if nobody has passed, it stays `Draw`. Unlike
+    (`Black wins (a draw, and Black passed first)`); if nobody has passed, it stays `Draw`. Unlike
     Java, which put its localized wording (`黑胜3.5目`) into `RE`, the result is written in
     SGF form so other programs can read it: `B+3.5`, `W+4`, `0` for a draw, and `B+` / `W+` for
     a draw won by passing first.
@@ -156,18 +156,18 @@ and rules.
     summaries into the move comments. Saving also writes the analysis itself (`LZ`, `LZOP`) and
     opening a record reads it back, so a reopened file shows its analysis without an engine.
     - Each saved result keeps the breadth (**Breadth**, KataGo `analysisWideRootNoise`) it was made
-      with, for the primary and the **DoubleEngine mode** secondary engine separately: `wrn=<value>`
+      with, for the primary and the **Double engine mode** secondary engine separately: `wrn=<value>`
       follows the header's six fields and `rootVisits=`, as LizzieYzy Next writes it, with a known 0
       written too. A breadth is known when the engine had confirmed it (start-up read-back or an
-      accepted setting) for a KataGo result; **Flash analyze**, automatic quick analysis,
+      accepted setting) for a KataGo result; **Flash analysis**, automatic quick analysis,
       **Whole-game deep analysis** and results of an engine match in
       genmove mode record none. Records without `wrn=` (older files of this product or of LizzieYzy
       Next), an empty or unreadable value, or one outside 0 to 2 read as unknown, never as 0;
       the rest of the analysis reads as before. Copying the record, **Try** (试下) and a followed live
-      game keep each breadth; **Clear analysis(All moves)** / **Clear analysis(This move)** clear it
+      game keep each breadth; **Clear analysis (all moves)** / **Clear analysis(This move)** clear it
       with the analysis.
     - The summary shows a nonzero PDA and a known nonzero breadth after the komi,
-      each with its own label (**PDA** (激进度), **WRN** (广度)); an unknown or zero breadth is not
+      each with its own label (**PDA** (激进度), **Breadth**); an unknown or zero breadth is not
       shown.
     - Differences from LizzieYzy Next: Java counts an engine's breadth as 0 until it read one
       back, so its results are always known; here they stay unknown until the engine confirmed
@@ -180,11 +180,11 @@ and rules.
 
 ## Dual-engine mode and automatic analysis
 
-- **DoubleEngine mode** (**Window > Layouts** (窗口 > 布局), `Alt+6`; **Default mode** (默认模式) `Alt+1`):
+- **Double engine mode** (**Window > Layouts** (窗口 > 布局), `Alt+6`; **Default mode** (默认模式) `Alt+1`):
   a second engine analyses the same position next to the foreground engine. The window keeps its
   size, and the two equal boards are the largest squares that fit side by side, centred in the
   workbench: the foreground engine's results on the left, the secondary engine's on the right, each
-  with its `MainEngine:` / `SubEngine:` status strip right under it. The secondary
+  with its `Main engine:` / `Sub engine:` status strip right under it. The secondary
   engine is chosen in its own menu (`[n]: name`, or **Empty Engine** (未加载引擎)) with restart and
   shut-down entries; the same engine cannot be both (`Can't choose same engine`).
   Each result belongs to the engine and the node it was requested for, so results
@@ -226,19 +226,20 @@ and rules.
   (重启当前引擎). A failed attempt lets the foreground engine analyse until
   the next attempt, which comes 3.6 s later and twice as late after each further failure, up to
   30 s (the status line says so). Results are stored on the node they were requested for under
-  `Flash_Analyze`, never mark the record as changed and are saved with it like any
+  the engine name `Flash analysis` (written without spaces in the saved SGF, as every engine name
+  is), never mark the record as changed and are saved with it like any
   analysis; results for a record that is no longer open, or asked under rules settings changed
   since, are dropped. Pausing analysis (Space) also cancels the record's quick analysis for good
   (resuming does not bring it back; a newly opened record starts afresh); opening another record
   while the engine is borrowed waits until it is given back.
 - **Deep analysis settings** (**Analyze** menu): the analysis engine command, **MaxVisits** (单步计算量),
-  current or specific rules, **Always override exists analyze results**, preload, auto quit and
+  current or specific rules, **Always overwrite existing analysis results**, preload, auto quit and
   **Reuse current foreground engine** with its availability. A command that was never edited
   follows the current engine (`gtp` becomes `analysis` and the config becomes the `analysis.cfg`
   beside it, created from KataGo's example when missing; the dialog then says so under the
   command, with the file's path, instead of Java's separate message); **Choose Engine** (选择引擎) makes
   it the same way from a saved engine, and **Generate** (自动生成) asks for the KataGo program, model
-  and config files. **Remote** (远程引擎) with **Settings** (设置) runs the analysis command on an SSH
+  and config files. **Remote engine** (远程引擎) with **Settings** (设置) runs the analysis command on an SSH
   host instead (see [remote engines](engines.md#remote-engines)); the
   lightweight quick-analysis model is a file of this computer and is not used then. When it is
   used, its command carries the foreground KataGo's backend settings (DirectML, or OpenVINO with
@@ -256,7 +257,7 @@ and rules.
     command when the application starts, as in Java: at once, or, when the analysis depends on the
     foreground engine (**Reuse current foreground engine**, a cloud foreground engine, or this
     client's Windows NVIDIA, TensorRT or OpenCL KataGo), once that engine is ready. No process
-    starts when **Flash analyze** would borrow the foreground engine (**Reuse current foreground
+    starts when **Flash analysis** would borrow the foreground engine (**Reuse current foreground
     engine**, or a cloud foreground engine as below). Nothing is preloaded while analysis is paused
     or **Auto analyze**, **Whole-game deep analysis**, a game or an engine match runs, or when the
     engine it depends on failed (also failed to launch). A record still being read (at start-up, the
@@ -264,35 +265,35 @@ and rules.
     record runs its engine sync (at once when there is no engine), whose end ends the preload,
     and a preload waiting for an opened record's rules to reach the engine gives up once they
     have (or were refused). A GIB record has no engine sync. Switching or restarting the engine,
-    pausing, starting **Flash analyze** or **Auto analyze** and changing the lightweight model also
+    pausing, starting **Flash analysis** or **Auto analyze** and changing the lightweight model also
     abandon a waiting preload; saving **Deep analysis settings** never starts one. Unlike Java,
     unticking the option while a preload waits cancels it. A failed preload is only logged, with no
     dialog and no retry.
-  - As in Java, an idle local analysis process (preloaded, or kept after **Flash analyze**) ends as
+  - As in Java, an idle local analysis process (preloaded, or kept after **Flash analysis**) ends as
     soon as the foreground engine starts analysing a position or a stone is placed, so it stays only
     while the foreground engine is idle (for example with no engine). One on the SSH host stays.
     The process ends with the application.
 
 ## Analysis runs
 
-- **Flash analyze** (**Analyze** menu and the toolbar's lightning button): **Whole-game lightning
+- **Flash analysis** (**Analyze** menu and the toolbar's lightning button): **Whole-game lightning
   overview** (整盘速览（闪电）) (`Ctrl+B`) asks every main-trunk move, **Deep analyze move range** (局部精析)
   asks from its start move up to, not including, its end move (an empty field means from the first /
   to the last move; the range is remembered), and **Deep analyze all branches** (全部分支精析) asks every
   move of every branch. Moves that already have more than the **MaxVisits** of **Deep analysis
-  settings** are skipped unless **Always override exists analyze results** is on. Like Java the run
+  settings** are skipped unless **Always overwrite existing analysis results** is on. Like Java the run
   uses the analysis engine of **Deep analysis settings** (a running quick analysis ends and hands
   its process over) or borrows the foreground engine the same way quick analysis does: with
   **Reuse current foreground engine**, or when the foreground engine is a cloud engine, the command
-  in **Deep analysis settings** was never edited and its **Remote** is off. Without an analysis
+  in **Deep analysis settings** was never edited and its **Remote engine** is off. Without an analysis
   command (and nothing to borrow) it offers **Deep analysis settings** first and then starts. A
   progress window (`Progress: n/m`) blocks the workbench: **Hide** (隐藏界面) hides it while the
   run continues, **Cancel** (取消分析) ends the run and keeps the answers so far (an analysis process
   ends and the foreground engine it stopped stays paused until resumed; a borrowed engine is given
-  back), and **GTP Console** (GTP控制台) stays usable. Completion shows `Analyze Complete!`
+  back), and **GTP console** (GTP控制台) stays usable. Completion shows `Analyze Complete!`
   for a second, steps from the root to the first move and lets the foreground engine analyse again
   unless it was paused. A rejected request ends the run with Java's failure message; a failed
-  analysis process shows the engine failure and then **Deep analysis settings** with **ReAnalyze**
+  analysis process shows the engine failure and then **Deep analysis settings** with **Reanalyze**
   (确定并重新计算); a borrowed engine that cannot be given back stays `Engine not restored`. Changing the
   rules in **Deep analysis settings** during a run ends it as a failed request, as in Java: answers
   asked under the old rules are not stored and browsing does not step to move 1.
@@ -337,7 +338,7 @@ and rules.
   measured with the local fake service only; timing against the live service has not been
   measured.
 - Calculation regions (toolbar region buttons, Alt+drag, the board's right-click menu): **Set
-  calculation region** (设置强制计算区域) / **Set not calculation region** (设置强制不计算区域) lights its button and
+  calculation region** (设置强制计算区域) / **Set a region to exclude from analysis** (设置强制不计算区域) lights its button and
   the next drag on the board selects the intersections inside the rectangle (Alt+drag always selects
   a calculation region; Alt+click clears an existing region, like **Clear region** (清除强制区域)). The
   foreground KataGo request then carries `allow`/`avoid` for both colours; the depth comes from each
@@ -366,7 +367,7 @@ and rules.
   or visit limit or waiting under **Analyze B / W**, the menu item is disabled as **Analysis paused;
   cannot evaluate this point** (分析已暂停，不能评估此点) and its tooltip says to press `Space` to resume first;
   points already tracked stay. A background task borrowing the foreground engine (**Whole-game deep
-  analysis**, **Flash analyze**, automatic quick analysis) interrupts
+  analysis**, **Flash analysis**, automatic quick analysis) interrupts
   the extra search; when the engine comes back to the same position, the interrupted points are
   searched extra again, counted from that search, and an engine still searching the position
   (**Whole-game deep analysis** on its own process after `Space` resumed the foreground engine) is
@@ -390,7 +391,7 @@ and rules.
   sides, main line, pause-exit and auto-save on. It uses the normal foreground GTP engine, not
   another analysis process, and hands a running quick analysis back first. The board follows its
   progress; reverse-child depth-first traversal visits side branches before the main continuation.
-  Stop (**Analyze > Stop auto(batch) analyze** (分析 > 停止自动(批量)分析) or the settings dialog) keeps the
+  Stop (**Analyze > Stop auto (batch) analysis** (分析 > 停止自动(批量)分析) or the settings dialog) keeps the
   current position and results. Natural completion optionally strengthens the before/after positions
   of sufficiently large win-rate or score changes; forced stop asks before that phase. Space exits
   without saving when **Exit Auto Analyze If Manually Paused Analysis** (手动暂停分析则退出自动分析) is on (the
@@ -407,7 +408,7 @@ and rules.
   SGF/GIB files; as in Java, the first record is read before Java's settings dialog opens (an
   unreadable first record ends **Batch analyze** without the dialog; stopping automatic analysis
   during that read cancels the batch). As in Java, choosing or dropping records for either batch,
-  and the **Batch analyze table** (批量分析进度表)'s **Start/Stop** (开始/结束), check **Auto save game**
+  and the **Batch analysis progress table** (批量分析进度表)'s **Start/Stop** (开始/结束), check **Auto save game**
   (自动保存棋谱) for single-record analysis before the dialog shows, even if it is then cancelled;
   **Start/Stop** starts **Batch analyze** of the remaining rows the same way, reading their first
   record again. **Batch analyze** uses the **Auto analyze** fields (its start move defaults to the
@@ -423,17 +424,17 @@ and rules.
   documents with their own komi and declared rules: the open record stays on the board and can
   be browsed, edited and saved meanwhile, and nothing the batch does marks it saved or moves it.
   **Batch analyze** runs automatic analysis with the foreground engine (which follows the batch
-  record while it runs); **Stop auto(batch) analyze** or the **Batch analyze table**'s
+  record while it runs); **Stop auto (batch) analysis** or the **Batch analysis progress table**'s
   **Start/Stop** asks about strengthening as single-record analysis does, saves the current record
   and ends the batch (while the next record is still loading, it ends the batch there). **Batch deep
   analysis** uses the **Deep analysis settings** analysis process (or the borrowed foreground
-  engine, decided as for **Flash analyze** when the batch started) for the whole batch and shows its
+  engine, decided as for **Flash analysis** when the batch started) for the whole batch and shows its
   progress window; **Cancel** ends the engine without saving the current record, which stays first
-  in the **Batch analyze table** with the results it has, so **Start/Stop(Flash)** (开始/结束(闪电模式))
+  in the **Batch analysis progress table** with the results it has, so **Start/Stop(Flash)** (开始/结束(闪电模式))
   continues from it and asks only for the positions still below the requested visits (all of them
-  with **Always override exists analyze results**). A borrowed engine searches a record that
+  with **Always overwrite existing analysis results**). A borrowed engine searches a record that
   declares no rules with the rules it had when it was taken over, not with those of the record
-  before. The **Batch analyze table** lists the current record and the ones still to analyse
+  before. The **Batch analysis progress table** lists the current record and the ones still to analyse
   (finished ones leave the list), with the current record's progress, **Add Files** (增加棋谱),
   **Clear** (清空) (which stops a running batch first), and per-row **Prior** / **Up** / **Down** /
   **Delete** (优先 / 上移 / 下移 / 删除); it opens by itself when **Batch analyze** of several records
@@ -452,7 +453,7 @@ and rules.
   modeless dialog selects 500, 1,000, 3,000, 10,000 or a custom 500–1,000,000 visits per position.
   It first fills the missing 32-visit overview of the starting position and every main-trunk move,
   then searches missing deep results; real passes count, dummy passes and side branches do not.
-  Deeper cached results are reused even with **Always override exists analyze results** enabled. The
+  Deeper cached results are reused even with **Always overwrite existing analysis results** enabled. The
   progress bar gives the overview 20% and deep analysis 80%; a stored engine benchmark supplies
   the pre-start estimate, otherwise the dialog shows the ordinary visits hint. **Pause analysis**
   (暂停分析) closes the process or returns the borrowed foreground engine; **Resume analysis** (继续分析)
@@ -464,7 +465,7 @@ and rules.
   profile; an explicitly accepted matching whole-game measured profile takes precedence after
   off-thread artifact/hardware verification (stale or ambiguous profiles use the normal thread
   profile). Borrowing the foreground engine (**Reuse current foreground engine**, or a cloud
-  foreground engine as for **Flash analyze**) uses the same sequential foreground lease as quick
+  foreground engine as for **Flash analysis**) uses the same sequential foreground lease as quick
   analysis; a borrowed search is given up only after 8 s without any report from the engine (one
   that keeps reporting may take longer, as in Java); switching the
   foreground engine during such a run, or while it is still returning the engine after its last
@@ -475,7 +476,7 @@ and rules.
   suggestions, variation previews, win rate/playouts and move evaluation without changing saved
   display preferences; this override ends on another document. Results are labelled
   `Whole-game deep analysis`, never make the record unsaved, and remain available for an explicit
-  SGF save. With **Remote** in **Deep analysis settings** the run uses the remote analysis engine
+  SGF save. With **Remote engine** in **Deep analysis settings** the run uses the remote analysis engine
   (measured tuning describes this computer and is not applied). The chosen depth is saved on start
   in `wholeGame.deepVisits`; invalid stored values fall back to 1,000, matching Java.
 
@@ -509,7 +510,7 @@ and rules.
   half by its side's name alone, with the count as description, and a click on a half takes the
   focus. A row here keeps the move and its details on two lines, where Java puts them on one line
   with larger type when they fit (Java `BlunderListPanel`).
-- **Hawk eye** (`Y`, **Window > Panel** (窗口 > 面板) and **Analyze** menus, the top toolbar's eye
+- **Hawk Eye** (`Y`, **Window > Panel** (窗口 > 面板) and **Analyze** menus, the top toolbar's eye
   button, the bottom-bar button when enabled): a separate window on the analysis already stored with
   the record (nothing is analysed for it). Its **Statistics** (统计信息) page shows each side's
   **Accuracy** (吻合度), **Match** (吻合率), **BestMove%** (第一选点率), average score and
@@ -527,7 +528,7 @@ and rules.
   apart they start). A move counts only when the position before it is analysed, its losses only
   when both positions are, and a first-candidate move loses nothing. **List Filter** (列表筛选) sets the
   win-rate / score / visits thresholds of the lists and **Last Move On Top** (置顶当前手); **Statistics
-  THR** (统计阈值) sets the loss bands; **Branch** (分支) chooses the main trunk or the current line; the
+  threshold** (统计阈值) sets the loss bands; **Branch** (分支) chooses the main trunk or the current line; the
   statistics range is **Current**, **All** (全局), **Opening** (布局), **Middle** (中盘), **End** (收官) or
   a custom move range. Below, nine charts (**WinRateMatch**, **AccuracyTrend** (吻合度走势), loss
   distributions and statistics, **StageAccuracy** (分段吻合度), **BigBlunder(Win)** /
@@ -549,7 +550,7 @@ and rules.
   field. Each list's header row and body are a `Tab` stop each: in the header `Left`/`Right` choose
   a column and `Enter`/`Space` sort by it (the sorted column is announced); in the body `Up`/`Down`,
   `Home`/`End` move the selected row and `Enter`/`Space` go to its move, as a click does.
-  **DoubleEngine mode**
+  **Double engine mode**
   opens a second window on the secondary engine's analysis. The open state, page, chart, filters,
   range, the primary window's bounds, sort and column widths are remembered; the window reopens
   at start when it was open. Java's `badmoves-always-ontop`, `show-badmoves-frame`,
@@ -584,8 +585,8 @@ and rules.
   their name (`Japanese`) whichever way it is set. The same comparison names the engine game's
   **Match rules** and the Fox rules.
 - <a id="rules-panel"></a>Rules panel (**KataGo rule settings** (KataGo规则设置); `Shift+D` without
-  **Match rules** to show, and **Set engine rules(KataGo)** (引擎规则(KataGo)) in the menu), top down:
-  **ClassicRules** (典型规则), a list of the seven rule sets (each with its komi in brackets) and
+  **Match rules** to show, and **Set engine rules (KataGo)** (引擎规则(KataGo)) in the menu), top down:
+  **Classic rules** (典型规则), a list of the seven rule sets (each with its komi in brackets) and
   **Custom** (自定义), the current one selected; **Komi** (贴目), a stepper (0.5 steps) starting at the
   game komi; **Apply these rules as the KataGo startup default** (KataGo启动时自动应用此规则（启动默认配置）); then
   **Individual rules** (逐项设置), the seven rules. Picking a rule set fills in its rules and komi and
@@ -615,7 +616,7 @@ and rules.
   longer applies (Java `RulePreset.chosen`). Java's `rule-preset` setting is imported with
   `new-game-komi`, `new-engine-game-komi` and the startup rules. **Analysis Rules Settings**
   (闪电分析规则设置) and the **Custom** entry of **Match rules** keep the rules editor with its five
-  **ClassicRules** buttons. Difference from Java: Java offers the rule sets as a menu on a click of
+  **Classic rules** buttons. Difference from Java: Java offers the rule sets as a menu on a click of
   the rules caption, applied at once and always remembered for new games, with a further
   rules-settings item opening the rules dialog; here they are this panel's list, applied with
   **Apply** and remembered only with **Apply these rules as the KataGo startup default** on, and a

@@ -36,7 +36,7 @@ registerProduct({
   EnUs: {
     engineLoadingElapsed: "Elapsed {0}",
     engineLoadingTuning: "The first run tunes for this GPU, which can take several minutes",
-    engineLoadingConsole: "Show GTP Console",
+    engineLoadingConsole: "Show GTP console",
     engineExitedCode: "The engine exited (exit code {0})",
     engineTerminated: "The engine process was terminated",
   },

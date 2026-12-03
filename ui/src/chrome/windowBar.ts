@@ -176,9 +176,10 @@ export function setWindowTitle(next: WindowTitle): void {
 
 /** What the acceptance probe reports of the bar's title: the game as the bar writes it whole,
  *  whether the bar shows less of it for want of room (a part ending in "…" or left out, or no
- *  game at all), the tooltip giving the whole title, and the bar's height. */
-export function titleReport(): { game: string; cut: boolean; tooltip: string; height: number } {
-  return { game: titleGameText(wanted.game), cut: gameCut, tooltip: title?.title ?? "", height: bar?.getBoundingClientRect().height ?? 0 };
+ *  game at all), the tooltip giving the whole title, the analysis's own tooltip and the bar's
+ *  height. */
+export function titleReport(): { game: string; cut: boolean; tooltip: string; detailTip: string; height: number } {
+  return { game: titleGameText(wanted.game), cut: gameCut, tooltip: title?.title ?? "", detailTip: titleDetail.title, height: bar?.getBoundingClientRect().height ?? 0 };
 }
 
 /** The window's state the bar follows: a maximized window has no edge and its maximize button

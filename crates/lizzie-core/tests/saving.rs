@@ -657,8 +657,12 @@ fn normal_save_mixes_java_comments_before_capturing_the_revision() {
     assert!(wb.view(false).settings.append_winrate_to_comment);
     let first = wb.document().record.main_child(ROOT).unwrap();
     let job = wb.begin_save("comments.sgf", AP);
-    let expected =
-        "first\n\nBlack win rate: 44.0% (-11.0%)\nlead: -1.2 (-2.7) stdev: 0.7\n(b11 / 200 visits)\nkomi: 7.5 PDA:0.5";
+    let strings: serde_json::Value =
+        serde_json::from_str(include_str!("../../../ui/src/i18n/javaStrings.json")).unwrap();
+    let lead = strings["strings"]["EnUs"]["SGFParse.leadJustScore"].as_str().unwrap();
+    let expected = format!(
+        "first\n\nBlack win rate: 44.0% (-11.0%)\n{lead} -1.2 (-2.7) stdev: 0.7\n(b11 / 200 visits)\nkomi: 7.5 PDA:0.5"
+    );
     assert_eq!(sgf::read(&job.text).unwrap().node(first).comment, expected);
     assert_eq!(
         wb.document().record.node(first).comment,

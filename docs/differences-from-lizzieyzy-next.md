@@ -33,7 +33,7 @@ Layout and visual changes of the newer release that are not taken. New informati
 they carry are placed in the existing interface instead:
 
 - **AI Coach** has no coach side panel (Java `CoachPanel`) and no one-page setup sheet (Java
-  `CoachSetupForm`): the coach's information is on the training bar and in the **WinRate graph**
+  `CoachSetupForm`): the coach's information is on the training bar and in the **Winrate graph**
   (胜率图) panel's place, and the setup keeps the dialog's rows. See
   [AI Coach](play-and-training.md#coach).
 - **Strength estimate** (棋力评估) keeps its dashboard instead of the black-left, white-right
@@ -57,7 +57,7 @@ they carry are placed in the existing interface instead:
 
 Two additions that are not part of the newer release's changes:
 
-- Engine games show the game's own rules in the rules caption and in **Match rules**
+- Engine games show the game's own rules in the rules caption and in **Match rule details**
   (本局规则详情). Java has had them since the reference commit (Java `MatchRulesDetailsDialog`) and
   the newer release left them as they were; this client adds them. See
   [Engine games](play-and-training.md#engine-games).
@@ -67,9 +67,21 @@ Two additions that are not part of the newer release's changes:
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;
-the **Yike Live** (弈客直播) list's **Status** (状态) column; the network proxy warning's title; the
+the **Yike live** (弈客直播) list's **Status** (状态) column; the network proxy warning's title; the
 **Board synchronization tool** (棋盘同步工具)'s KataGo-only notice for GMA; and the **Web Viewer**
 (Web 旁观) page. See [online records and board sync](online-and-sync.md).
+
+The English interface corrects Java's English text: misspellings (`Crtl+Shift+S`, `Suggetion`),
+words run together (`DoubleEngine mode`, `StopGame`), labels that named something else (**New
+board** (新建) was `New File`, **Main time** (保留时间) was `Save time`) and controls or terms
+written several ways (**GTP console** (GTP控制台), **Hawk Eye** (超级鹰眼)), following the
+[term table](localization.md#terms). Controls that shared an English name now have their own: the
+toolbar's **Save and load** (存档) button and **File > Save** (文件 > 保存), the board context
+menu's **Insert black** (插入黑子) and the **Add black** (添加黑子) mode, and **Match rule details**
+and the **Match rules** choice. The lead after komi and the board difference are told apart:
+`Lead:` / `Board lead:` in the win-rate summaries of exported comments, `Black lead:` /
+`Board lead:` in the status bar, where Java's English showed the same label for both. The score
+result reads `Black wins by 4 points` instead of `Black win4 points`.
 
 The main window's status line, side to move and win-rate bar names differ from
 Java as described [there](interface.md#main-window-status).

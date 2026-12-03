@@ -107,10 +107,10 @@ Packages are built on Ubuntu 24.04 and need at least its system libraries (glibc
 
 ## Updating
 
-**Help > Check update** (帮助 > 检查更新) updates every installation from within the program; a
+**Help > Check for updates** (帮助 > 检查更新) updates every installation from within the program; a
 portable folder stays portable, and a deb is installed by the system package manager after the
 system's authorization prompt. This needs packages built with the project's update key; the
-current packages have none yet, so **Check update** says that this version has no update signing
+current packages have none yet, so **Check for updates** says that this version has no update signing
 key and does not go online. Until then, install a newer package by hand: run the newer installer,
 replace the portable folder's files, the app in *Applications* or the AppImage file, or install
 the newer `.deb` with `apt`. Your settings are kept either way. See [Updates](updates.md).

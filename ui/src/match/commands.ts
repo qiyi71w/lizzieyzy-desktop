@@ -40,7 +40,7 @@ registerProduct({
   EnUs: {
     matchOpeningDuringGame: "A game against the engine is in progress, and opening the Engine game dialog would end it. End the game first, then look at the opening parameters.",
     matchOpeningDuringCoach: "AI Coach is in progress, and opening the Engine game dialog would end it. End AI Coach first, then look at the opening parameters.",
-    matchOpeningNeedsAnalysis: "Opening breadth and opening aggressiveness apply only to analysis-mode engine games. Choose “AnalyzeMode” under “MoreSettings” in the Engine game dialog to show them.",
+    matchOpeningNeedsAnalysis: "Opening breadth and opening aggressiveness apply only to analysis-mode engine games. Choose “Analyze mode” under “More settings” in the Engine game dialog to show them.",
   },
   JaJp: {
     matchOpeningDuringGame: "エンジンとの対局中です。「エンジン同士の対局設定」を開くとこの対局は終了します。対局を終えてから開始時のパラメータを確認してください。",

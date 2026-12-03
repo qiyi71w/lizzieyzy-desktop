@@ -90,7 +90,7 @@ registerProduct({
     obKindMore: "{0}等 {1} 項", obKindDefault: "{0}（預設）", obKindEnginesSum: "{0} 個：{1}",
   },
   EnUs: {
-    obSteps: "Steps", obStepWelcome: "Start", obStepImport: "Import settings", obStepEngine: "Engine", obStepRules: "Rules", obStepInterface: "Interface theme", obStepBoard: "Board and stones", obStepGraph: "Win-rate graph", obStepAnalysis: "Analysis habits", obStepDone: "Finish",
+    obSteps: "Steps", obStepWelcome: "Start", obStepImport: "Import settings", obStepEngine: "Engine", obStepRules: "Rules", obStepInterface: "Interface theme", obStepBoard: "Board and stones", obStepGraph: "Winrate graph", obStepAnalysis: "Analysis habits", obStepDone: "Finish",
     obStepPassed: "done",
     obSkip: "Skip setup", obBack: "Back", obNext: "Next", obStart: "Start using",
     obSkipText: "The remaining steps keep the current settings. You can open them again from {0}.", obSkipConfirm: "Skip", obSkipContinue: "Continue setup",
@@ -116,7 +116,7 @@ registerProduct({
     obRulesNone: "Not set: the rules in KataGo's config file (komi 7.5)", obRulesCustom: "Custom: keep the rules now set in the rules panel", obRulesNote: "Change them later from {0}. To set ko, scoring and the other rules one by one, choose “{1}” in the rules panel.",
     obInterfaceTitle: "Interface theme", obInterfaceLead: "Changes apply at once, in every window.", obLooks: "Look",
     obBoardTitle: "Board and stones", obBoardLead: "Pictures and shadows are saved in the current theme, and 3D stones apply to every theme. Change them later from {0}.", obPictures: "Pictures", obBoard: "Board", obDepthGroup: "Depth", obBoardPreview: "Board and stones preview",
-    obGraphTitle: "Win-rate graph", obGraphLead: "The win-rate trend in the workbench's left column. Change it later from {0}.", obGraphSample: "Sample win-rate graph", obCurves: "Lines",
+    obGraphTitle: "Winrate graph", obGraphLead: "The win-rate trend in the workbench's left column. Change it later from {0}.", obGraphSample: "Sample win-rate graph", obCurves: "Lines",
     obFillSub: "With one line shown, fill between it and the middle line", obBlunderSub: "Each move's win-rate loss drawn as a bar", obHoverSub: "Hovering over the graph shows that move's win rate and score",
     obPerspective: "Perspective", obPerspectiveSub: "The numbers of the candidates and the win-rate panel follow it too",
     obAnalysisTitle: "Analysis habits", obMouseOver: "Mouse over", obLimits: "Limits", obLimitsNote: "0 means no limit", obCache: "Cache",
@@ -129,7 +129,7 @@ registerProduct({
     obEngineUnchecked: "Not checked", obSumTimeMinutes: "at most {0} min per move", obNeedWholeNumber: "Enter a whole number", obNeedNumber: "Enter a number",
     obImportWill: "To import", obImportConfirm: "To confirm", obImportEngineDetails: "Engine details ({0})",
     obImportCopyEngine: "Copy the passwords and keys of “{0}”", obImportCopyEngineSub: "If not copied, enter them again in the engine settings after the import.",
-    obKindLooks: "Look", obKindEngines: "Engines", obKindRules: "Rules", obKindGraph: "Win-rate graph settings", obKindAnalysis: "Analysis and display", obKindOther: "Other",
+    obKindLooks: "Look", obKindEngines: "Engines", obKindRules: "Rules", obKindGraph: "Winrate graph settings", obKindAnalysis: "Analysis and display", obKindOther: "Other",
     obKindMore: "{0} and more, {1} in all", obKindDefault: "{0} (default)", obKindEnginesSum: "{0}: {1}",
   },
   JaJp: {

@@ -18,7 +18,7 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   written to `app.log` (**Help > Diagnostics and Logs > Open log folder**
   (帮助 > 诊断与日志 > 打开日志文件夹)). Imported: record settings (load komi, go to last move, replace
   prompt), language, stone sounds, **Board synchronization tool settings** (棋盘同步工具选项),
-  **Not play sound during sync** (同步时不播放落子声) and the **Do not show again** (不再提示) of the
+  **Do not play sounds during sync** (同步时不播放落子声) and the **Do not show again** (不再提示) of the
   **Custom Compute** (自建算力) pondering notice, the editing settings (double click, drag,
   right-click menu or back, new-board prompt, markup tools, **Other** (其他) board size,
   no-capture), recent records, last folder, the engine list with its default and start-up choice,
@@ -35,11 +35,11 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   scoring rules, AI match, **Independent candidates list** (独立选点列表) options, **Append
   candidate info to comment** (记录选点信息到评论中); Java's window and column positions are
   reported as not usable), **Automatically run quick analysis** (打开棋谱后自动快速分析), **Deep
-  analysis settings** (精析设置) (with its **Remote** (远程引擎) and
+  analysis settings** (精析设置) (with its **Remote engine** (远程引擎) and
   `analyze-update-interval-centisecssh`), **Deep analyze move range** (局部精析)'s range, the
   lightweight model choice, **Whole-game deep analysis** (整盘精析) depth
   (`ui.whole-game-analysis-deep-visits`) and the **Problem moves** (问题手) settings, the **New
-  game** (新对局) dialog values, AI time, random start and **AI Ponder** (AI后台思考)
+  game** (新对局) dialog values, AI time, random start and **AI ponder** (AI后台思考)
   (`new-game-handicap` is Java's list position), the **Engine game** (引擎对局) dialog and **Engine
   game config** (引擎对局设置) values (`engine-pk-*`,
   `new-engine-game-*`, `engine-game-match-rules`, per-side time modes and resignation thresholds,
@@ -55,9 +55,9 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   analyzing** (分析棋局时自动准备) (`strength-humansl-background-enabled`; the models in Java's
   `strength-models/` folder are copied into this client's, once, keeping their names) and
   **Phases** (分阶段) boundaries (`strength-phase-bounds`, imported only when usable as described
-  under **Strength estimate**), the **Tsumego Frame** (死活题) choices (`tsume-go-to-play`,
+  under **Strength estimate**), the **Tsumego frame** (死活题) choices (`tsume-go-to-play`,
   `tsume-go-attaker`, `tsume-go-ko-threat`, `tsume-go-wall-distance`; an unknown choice acts like
-  Java's **Keep On** (继承) / **Auto Detect** (自动检测) / **None** (无)), the **Tsumego** (死活)
+  Java's **Keep on** (继承) / **Auto detect** (自动检测) / **None** (无)), the **Tsumego** (死活)
   toolbar button (`show-tsume-go-menu`) and the **Capture Tsumego** (抓取死活题) thresholds
   (`capture-*`, the gray offset under Java's `capture-gray-percent`) — only values Java itself
   accepts.
@@ -109,7 +109,7 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   links/arguments follow the engine's credential consent. A failed destination settings write
   rolls back staged credentials; an unavailable credential store keeps approved secrets only
   for this session and reports that limitation. The source Java credential store is never changed.
-  The **QuickLinks** (快速启动) switch and program list migrate too; a list whose commands carry
+  The **Quick links** (快速启动) switch and program list migrate too; a list whose commands carry
   credentials comes over only after ticking its own box, and importing never starts a program.
   Once this client has its own settings, every setting the import would change is
   listed and replaced only after confirming. Before that (the first-use guide), only workbench
@@ -149,8 +149,8 @@ is not settings is kept beside it as `config.json.unreadable-backup` (then `.1`,
 earlier backup is never replaced), as Java does with `config.txt`, and the file is rebuilt from
 the defaults. Some values of the wrong kind fall back on their own instead, keeping the rest of
 the file and making no backup: `engine.ruleSet` (then no rule set is chosen), **OGS game
-records** (OGS棋谱)'s **After open game this frame** (打开棋谱后此窗口) (then **Fox kifu**
-(野狐棋谱)'s choice applies) and the entries of its **Recent** (近期搜索) that are not text.
+records** (OGS棋谱)'s **After opening a game, this window** (打开棋谱后此窗口) (then **Fox kifu**
+(野狐棋谱)'s choice applies) and the entries of its **Recent searches** (近期搜索) that are not text.
 A file that cannot be read (a link whose file is away included), or whose content
 cannot be kept as that backup, is left untouched: that run uses the defaults and refuses each
 settings change with the reason; what it notes on the side in `config.json`, such as recent
@@ -165,7 +165,7 @@ backup are readable and writable by their owner only, as Java's `config.txt` is:
 link or command can carry a credential. A file that is already there keeps its permission bits
 when it is saved again (Java makes it owner-only on every save).
 **Contribute** (跑谱贡献) runs KataGo in `contribution/` of the data directory (its downloaded
-models and finished-game SGFs stay there) and **Save Games** (保存所有棋谱) writes to
+models and finished-game SGFs stay there) and **Save all games** (保存所有棋谱) writes to
 `ContributeGames/<yyyy-MM-dd-HH>/` next to it. The training password is kept in the system
 credential storage like the keys above
 (for the current run only where none is available) and never in `config.json`; a `password=` value
