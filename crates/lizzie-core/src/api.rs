@@ -1854,9 +1854,10 @@ pub struct WorkbenchView {
     /// snapshots.
     pub resources: Option<ResourcesView>,
     /// 权重管理's official table: the loaded katagotraining network list in its order, without the
-    /// networks the recommendation cards offer, each with where it is here. Present when it changed
-    /// since the previous view (a list load, or an identity input: weights folder, weight in use,
-    /// recommendation), and in full snapshots; task progress never resends it.
+    /// networks the recommendation cards offer unless katagotraining marks one its strongest or
+    /// latest, each with where it is here. Present when it changed since the previous view (a list
+    /// load, or an identity input: weights folder, weight in use, recommendation), and in full
+    /// snapshots; task progress never resends it.
     pub official_weights: Option<Vec<OfficialWeightView>>,
     /// Engine performance (thread policy, benchmark); present when changed since the previous
     /// view, and in full snapshots.

@@ -637,6 +637,18 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     stones and shadows are drawn as in Java. The preview on the page and the sample in
     **Initialization settings** follow the switch; the small board, which draws plain stones as in
     Java, does not change.
+  - **Stone highlight** (棋子高光), **Board lighting** (棋盘光照) and **Hover glow** (悬停光晕) on
+    **Theme** are Java's `show-stone-highlight`, `show-board-light-gradient` and `show-hover-glow`,
+    which Java keeps in its config file only; all three are on by default, apply to every theme, are
+    not stored with one, and come over from a Java configuration in the import. The highlight is a
+    white light at a picture stone's upper left with a faint rim, never on **Plain** (纯色) stones nor
+    on the variation stones of the **Board synchronization tool**'s float board. The lighting is a
+    faint gradient from the upper left to the lower right over a board image, with shadows inside
+    its four edges, never on a plain board nor on the float board. The glow is a faint light of
+    twice the stone's radius around the candidate's first move while the board shows its variation,
+    also when a later move of the variation captures that stone. They show with **3D stones** on or
+    off; the preview on the page and the sample in **Initialization settings** follow the highlight
+    and lighting; the small board does not change.
   - **Board image** (棋盘图片) and **Stones** (棋子) on **Theme** are chosen from thumbnails: every
     board and stone set the program ships (**Default**, sabaki, yasnaya, Megapack, Custom, Fast,
     **Kaya**, **Walnut** and **Yunzi**; a picture two bundled themes share

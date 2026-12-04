@@ -2681,6 +2681,7 @@ fn appearance_import_applies_defaults_styles_fonts_and_owned_images() {
         "custom-window-background-image":"missing.jpg", "font-name":"Board Font",
         "ui-font-name":"UI Font", "winrate-font-name":"Win Font", "frame-font-size":16,
         "glass-effect-level":0, "glass-blur-radius":-1, "liquid-blur-radius":8,
+        "show-stone-highlight":false, "show-board-light-gradient":false, "show-hover-glow":false,
         "glass-corner-radius":1, "glass-panel-overlay-color":[1,2,3,100],
         "comment-font-size":21, "winrate-stroke-width":2.5, "use-pure-board":true,
         "pure-board-color":[100,110,120], "blunder-winrate-thresholds":[-10,100],
@@ -2709,6 +2710,7 @@ fn appearance_import_applies_defaults_styles_fonts_and_owned_images() {
     assert_eq!(s.theme.blunder_winrate_thresholds,vec![-10.,100.]);
     assert!(s.theme.use_pure_board); assert_eq!(s.theme.pure_board_color,vec![100,110,120]);
     assert_eq!(s.appearance.glass_effect_level,0);
+    assert_eq!((s.appearance.show_stone_highlight,s.appearance.show_board_light_gradient,s.appearance.show_hover_glow),(false,false,false));
     assert_eq!((s.theme.glass_blur_radius,s.theme.liquid_blur_radius,s.theme.glass_corner_radius),(0,8,4));
     assert_eq!(s.theme.glass_panel_overlay_color,vec![1,2,3,100]);
     assert_eq!(std::fs::read_to_string(java.join("config.txt")).unwrap(),input);

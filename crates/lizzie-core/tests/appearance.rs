@@ -619,15 +619,18 @@ fn a_numbered_stone_picture_brings_the_pictures_beside_it() {
     assert!(shown.white_variants.is_empty());
 }
 
-/// 立体棋子 is on by default, belongs to the appearance rather than a theme, and survives a restart.
+/// 立体棋子 and Java's stone highlight, board lighting and hover glow are on by default, belong to
+/// the appearance rather than a theme, and survive a restart.
 #[test]
-fn enhanced_stones_default_on_and_persist() {
+fn enhanced_stones_and_glass_effects_default_on_and_persist() {
     let dir=tempfile::tempdir().unwrap(); let mut wb=workbench(dir.path());
     let settings=wb.view(true).settings;
-    assert!(settings.appearance.enhanced_stones);
-    wb.set_appearance_settings(AppearanceSettings { enhanced_stones:false, theme:"kaya".into(), ..settings.appearance },settings.theme).unwrap();
+    let a=&settings.appearance;
+    assert!(a.enhanced_stones && a.show_stone_highlight && a.show_board_light_gradient && a.show_hover_glow);
+    wb.set_appearance_settings(AppearanceSettings { enhanced_stones:false, show_stone_highlight:false, show_board_light_gradient:false, show_hover_glow:false, theme:"kaya".into(), ..settings.appearance },settings.theme).unwrap();
     let reopened=workbench(dir.path()).view(true).settings.appearance;
-    assert_eq!((reopened.enhanced_stones,reopened.theme.as_str()),(false,"kaya"));
+    assert_eq!((reopened.enhanced_stones,reopened.show_stone_highlight,reopened.show_board_light_gradient,reopened.show_hover_glow,reopened.theme.as_str()),
+        (false,false,false,false,"kaya"));
 }
 
 #[test]

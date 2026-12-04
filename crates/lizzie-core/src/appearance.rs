@@ -50,8 +50,17 @@ pub struct AppearanceSettings {
     pub glass_effect_level: i32,
     /// 立体棋子, this product's own (no Java key), for every theme: stones cast a contact shadow
     /// and a soft one, and a stone picture with others beside it ([`ThemeImages::black_variants`])
-    /// shows one of them per point. Off draws the stones as Java does.
+    /// shows one of them per point. Off draws the stones and their shadows as Java does.
     pub enhanced_stones: bool,
+    /// show-stone-highlight (Config.java:1810, no Java UI): a picture stone gets
+    /// GlassEffectRenderer.drawStoneHighlight's highlight up left and faint rim; a plain one none.
+    pub show_stone_highlight: bool,
+    /// show-board-light-gradient (Config.java:1811, no Java UI): a board picture gets
+    /// drawBoardLightGradient's light and drawBoardInnerShadow's edge shadows; a plain board none.
+    pub show_board_light_gradient: bool,
+    /// show-hover-glow (Config.java:1812, no Java UI): while the board shows a variation, the stone
+    /// under the pointer gets drawHoverGlow's faint glow.
+    pub show_hover_glow: bool,
     /// 界面主题, this product's own (Java's two interface switches map onto them): the colours
     /// the interface takes in light and in dark 外观模式, whichever theme is chosen.
     pub light_interface: LightInterface,
@@ -71,7 +80,8 @@ impl Default for AppearanceSettings {
         // Config.java:1608,1871,2924; Menu.java:604-629.
         Self { theme: "default".into(), board_style: BoardStyle::Japanese, mode: AppearanceMode::Light,
             custom_board_image: String::new(), custom_background_image: String::new(), frame_font_size: 12,
-            glass_effect_level: 1, enhanced_stones: true, light_interface: LightInterface::Modern, dark_interface: DarkInterface::Wood }
+            glass_effect_level: 1, enhanced_stones: true, show_stone_highlight: true, show_board_light_gradient: true, show_hover_glow: true,
+            light_interface: LightInterface::Modern, dark_interface: DarkInterface::Wood }
     }
 }
 

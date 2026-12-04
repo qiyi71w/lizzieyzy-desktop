@@ -1079,16 +1079,17 @@ struct Katago {
 }
 impl Katago {
     fn new() -> Self {
-        Self::with_strongest(STRONGEST)
+        Self::marking(STRONGEST, LATEST)
     }
-    /// The page and API naming `strongest` (one of the table's rows) the strongest network.
-    fn with_strongest(strongest: &str) -> Self {
+    /// The page and API naming `strongest` the strongest and the page `latest` the latest network
+    /// (each one of the table's rows).
+    fn marking(strongest: &str, latest: &str) -> Self {
         let row = |name: &str, date: &str, elo: &str, ext: &str| {
             format!(r#"<tr><td> {name} <i title="note"></i></td><td>{date} UTC</td><td>{elo}</td><td><a href="{MODELS}{name}.{ext}">[Download]</a></td><td></td></tr>"#)
         };
         let networks = format!(
             r#"<span>Strongest confidently-rated network:</span> <a href="{MODELS}{strongest}.bin.gz">{strongest}</a>
-            <span>Latest network:</span> <a href="{MODELS}{LATEST}.bin.gz">{LATEST}</a>
+            <span>Latest network:</span> <a href="{MODELS}{latest}.bin.gz">{latest}</a>
             <table class="table mt-3"><tr><th>Name</th></tr>{}{}{}{}{}{}<tr><td>kata1-random</td><td>2020-11-28</td><td>0.0</td><td></td></tr></table>"#,
             row(LATEST, "2026-11-19 05:39:56", "14635.9 &plusmn; 18.0 - (3,536 games)", "bin.gz"),
             row(STRONGEST, "2026-11-01 05:49:19", "14637.9 &plusmn; 16.2 - (4,277 games)", "bin.gz"),
@@ -1184,14 +1185,22 @@ fn the_official_list_loads_once_at_a_time_beside_tasks_with_katagotraining_marke
 }
 
 #[test]
-fn the_strongest_network_stays_in_the_official_table_when_a_recommendation_card_offers_it() {
+fn the_strongest_and_latest_networks_stay_in_the_official_table_when_a_recommendation_card_offers_them() {
     let (_d, mut wb) = fixture();
-    load_list(&mut wb, &Katago::with_strongest(&card()));
+    load_list(&mut wb, &Katago::marking(&card(), LATEST));
     let rows = table(&mut wb);
     let names: Vec<&str> = rows.iter().map(|w| w.weight.name.as_str()).collect();
     assert_eq!(names, [LATEST, STRONGEST, card().as_str(), FEEDBACK, B18, B6]);
     assert!(row(&rows, &card()).unwrap().weight.recommended, "the card's network carries 官网最强 in the table");
     assert_eq!(rows.iter().filter(|w| w.weight.recommended).count(), 1);
+
+    load_list(&mut wb, &Katago::marking(STRONGEST, &card()));
+    let rows = table(&mut wb);
+    let names: Vec<&str> = rows.iter().map(|w| w.weight.name.as_str()).collect();
+    assert_eq!(names, [LATEST, STRONGEST, card().as_str(), FEEDBACK, B18, B6]);
+    let latest = &row(&rows, &card()).unwrap().weight;
+    assert!(latest.latest && !latest.recommended, "the card's network carries 最新 in the table");
+    assert_eq!(rows.iter().filter(|w| w.weight.latest).count(), 1);
 }
 
 #[test]
