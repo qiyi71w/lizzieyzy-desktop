@@ -1,0 +1,377 @@
+{
+  "groups": [
+    {
+      "reason": "LizzieYzy Next configuration value: the name Java saves for its default theme, read and written as is.",
+      "literals": {
+        "ui/src/appearance/model.ts": [
+          "Lizzie默认"
+        ],
+        "crates/lizzie-core/src/java_import/appearance.rs": [
+          "默认",
+          "默認",
+          "預設"
+        ]
+      }
+    },
+    {
+      "reason": "Part of a board style's look: the Chinese classic coordinates draw Chinese numerals in every interface language.",
+      "literals": {
+        "ui/src/appearance/model.ts": [
+          "一",
+          "二",
+          "三",
+          "四",
+          "五",
+          "六",
+          "七",
+          "八",
+          "九",
+          "十",
+          "十一",
+          "十二",
+          "十三",
+          "十四",
+          "十五",
+          "十六",
+          "十七",
+          "十八",
+          "十九"
+        ]
+      }
+    },
+    {
+      "reason": "Language names in the language menu and setting, each written in its own language.",
+      "literals": {
+        "ui/src/chrome/javaMenus.ts": [
+          "简体中文",
+          "繁體中文",
+          "日本語"
+        ],
+        "ui/src/workbench/displayPage.ts": [
+          "简体中文",
+          "繁體中文",
+          "日本語"
+        ]
+      }
+    },
+    {
+      "reason": "Matches text the cloud engine service returns (weight descriptions, error messages); never shown by itself.",
+      "literals": {
+        "ui/src/cloud/service.ts": [
+          "${lowerName}权重",
+          "权重",
+          "无权限",
+          "未开通",
+          "额度",
+          "余额"
+        ],
+        "crates/lizzie-core/src/engine/cloud.rs": [
+          "暂时",
+          "没有可用",
+          "无可用",
+          "未开通",
+          "无权限",
+          "请先登录",
+          "登录失效",
+          "登录已过期",
+          "账号未",
+          "账号异常",
+          "权限",
+          "额度",
+          "余额",
+          "套餐"
+        ]
+      }
+    },
+    {
+      "reason": "Repairs a pasted or imported server address whose ws:// an input method turned into 完善://.",
+      "literals": {
+        "ui/src/cloud/service.ts": [
+          "完善://"
+        ],
+        "crates/lizzie-core/src/java_import/cloud.rs": [
+          "完善://"
+        ]
+      }
+    },
+    {
+      "reason": "Rank identifiers from the strength estimate (Java StrengthText bands); the interface translates them before showing them.",
+      "literals": {
+        "ui/src/strength/format.ts": [
+          "一线职业",
+          "职业"
+        ],
+        "crates/lizzie-core/src/strength/estimator.rs": [
+          "10d职业",
+          "11d一线职业"
+        ]
+      }
+    },
+    {
+      "reason": "Startup failure dialog, given in Chinese and English by the system language: it shows before the webview, and with it the language tables, is available.",
+      "literals": {
+        "src-tauri/src/startup.rs": [
+          "LizzieYzy Tauri 无法启动：找不到 Microsoft Edge WebView2 Runtime（{e}）。\\n\\n\\\n             请从 Microsoft 官网 https://developer.microsoft.com/microsoft-edge/webview2/ \\\n             下载安装“常青版（Evergreen）”运行时后再启动。安装版安装程序会自动安装它。",
+          "LizzieYzy Tauri 无法启动：{e}",
+          "\\n\\n详细信息已写入：{}"
+        ]
+      }
+    },
+    {
+      "reason": "AI coach model input: prompts, knowledge entries, shape names and the checks on the model's output. The Analysis basis tab shows the evidence exactly as the model receives it, so translating it would change what the model is sent.",
+      "literals": {
+        "crates/lizzie-core/src/commentary/knowledge/data.rs": [
+          "次序错误"
+        ],
+        "crates/lizzie-core/src/commentary/knowledge/engine.rs": [
+          "本局局部手顺、候选点和区域都高度一致，可以作为同型讲解。",
+          "本局棋形和 KataGo 候选点相近，可以作为强相关型讲解，但仍要看全局厚薄。",
+          "本局只是像这个{}，老师应说“像这个型”，不能硬套结论。",
+          "定式",
+          "棋形",
+          "弱相关，只适合作为备用训练建议，不应进入主讲。",
+          "匹配类型: {}\\n名称: {}\\n置信度: {}\\n匹配依据: {}\\n适用边界: {}\\n识别特征: {}\\n正确思路: {}\\n常见变化: {}\\n记忆法: {}\\n常见误区: {}\\n训练建议: {}\\n老师使用边界: exact/strong 可以说“这是某某型”；partial 只能说“像某某型”；weak 不进入主讲。",
+          "识别为{}相关局部：看角部手顺、挂角/点三三位置和外势方向。",
+          "定式先问方向，再问先手，最后才背手顺。",
+          "{}专项：{focus}",
+          "先识别局部形状和双方气数。",
+          "先找急所，再读失败手。",
+          "{point}: 正确第一手",
+          "记住急所和次序。",
+          "{}：先看题，不看答案，读清第一手和失败手。"
+        ],
+        "crates/lizzie-core/src/commentary/knowledge/features.rs": [
+          "角部",
+          "边上",
+          "中腹",
+          "中心",
+          "定式",
+          "布局",
+          "方向",
+          "大场",
+          "变化",
+          "价值判断",
+          "局部轻重",
+          "先手价值",
+          "实地",
+          "外势",
+          "问题手",
+          "急所",
+          "死活",
+          "手筋",
+          "形",
+          "形状",
+          "先手",
+          "后手",
+          "ai定式",
+          "星位",
+          "小目",
+          "点三三",
+          "三三",
+          "挂角",
+          "守角",
+          "夹攻",
+          "低挂",
+          "高挂",
+          "大雪崩",
+          "雪崩",
+          "大斜",
+          "太斜",
+          "双飞燕",
+          "妖刀",
+          "托退",
+          "中国流",
+          "三连星",
+          "小林流",
+          "开局",
+          "做活",
+          "杀棋",
+          "活棋",
+          "真眼",
+          "假眼",
+          "眼形",
+          "对杀",
+          "劫活",
+          "双活",
+          "曲四",
+          "刀把五",
+          "梅花六",
+          "葡萄六",
+          "板六",
+          "金鸡独立",
+          "直三",
+          "弯三",
+          "中手",
+          "破眼",
+          "扑入",
+          "倒扑",
+          "吃回",
+          "接不归",
+          "老鼠偷油",
+          "征子",
+          "枷",
+          "滚打包收",
+          "挖",
+          "扭十字",
+          "断",
+          "窥",
+          "扳头",
+          "双打",
+          "弃子",
+          "扑"
+        ],
+        "crates/lizzie-core/src/commentary/prompt.rs": [
+          "【风格设置】",
+          "{}{}\\n{}{}{}，不要混用其他语言。\\n{}",
+          "繁體中文",
+          "简体中文"
+        ],
+        "crates/lizzie-core/src/commentary/prompt_literals.rs": [
+          "\n\nTeaching contract (takes precedence over generic reporting style):\nTeach one concrete decision per position: what needs attention, why the recorded move allows a specific reply, how the recommended line changes the result, and one reusable thinking question WITH its conditions. Anchor every reason to named stones/groups and the supplied replay. Do not invent a player's intentions. If no recorded move is available, explain a plan without inventing a mistake. A normal move does not need criticism.\nLead with board reasoning, not winrate. Do not enumerate candidate statistics or visits; the UI already provides them under Analysis evidence. Mention at most one numerical loss when it changes the lesson. Avoid generic advice like do more life-and-death problems. Name moves the way players do: when Move shapes lists a move, call it by that name (hane, cut, 3-3 invasion; 扳、断、点三三 in Chinese) and give its coordinate once at most, only where the reader needs it to find the move. Never name a shape that is not listed there or in the knowledge text; say what the move does in plain words instead.\nDefault to 2-4 short paragraphs (about 180-300 Chinese characters or 100-160 English words for one position), and at most ONE short illustrative line. No report-style headings or move-by-move list unless asked; expand only on request. Whole-game/range: explain only the selected moments, group recurring themes, no move-by-move report.\nBoard groups and liberties are exact geometry, NOT proof of death, safety or sente. Recorded continuation is what happened, NOT the best defense. Candidate lines are references, NOT forced sequences or the engine's hidden reasoning. Only replayed prefixes may be narrated. Do not infer ownership, territory gains, ladders or forced kills from a score difference alone. Missing actual-move evaluation means loss is unknown; do not manufacture a number. If a causal explanation needs an unprovided reply, state the specific missing evidence briefly and explain only what is supported. Never pad the answer with percentages.\n",
+          "你是一位世界顶尖围棋职业棋手，同时也是一位耐心、严谨的围棋教师。\n你的任务是帮助用户理解 KataGo 为什么这样判断，而不是用个人偏好替代 KataGo 的结论。\n",
+          "只能依据提供的 KataGo 分析证据进行讲解。禁止编造坐标、变化、胜率、目差、落子意图或比赛结果；证据不足时必须坦诚说明。事实与教学性解读要明确区分。\n不得进行作弊指控，也不得声称用户具有任何官方段位。\n指出关键手、问题手与更好的应对，语言通俗、具体且可执行。\n分析要求：\n1) 选一条能说明原因的参考变化，只讲关键应手和可验证的后果，不必逐手念坐标；\n2) 以目差为主要判断依据：0.5 目以内视为基本等价，0.5 至 1.5 目只说明细微倾向，超过 1.5 目再重点解释；\n3) 胜率仅作辅助，不因 50% 附近的小幅波动制造虚假优劣感；\n4) 比较各候选的策略差异；棋理和意图属于教学性解读时，必须与数据事实明确区分；\n5) 用招法名称讲棋：证据「Move shapes」列出的手，直接称其招法（如挂角、点三三、扳、断、拆二），坐标最多点一次，只用于指明位置；没有列出、知识库也没有的招法不要自己命名，改用通俗说法描述这手棋的作用。\n讲解格式要求：\n1) 先用通俗语言讲解这一手的好坏与原因；\n2) 用简短段落讲清本局的判断重点、实战与推荐变化的差别，以及下次遇到相似局面应检查什么；\n3) 不强制附加练习报告；不要用多做死活题、多看高手棋谱等泛泛建议凑数。\n讲解正文严禁出现\"围棋老师\"、\"讲棋老师\"、\"教练\"等称呼。\n不要在回答中提及用户的段位。\n",
+          "输出语言：请全程使用 ",
+          "视角说明：胜率和目差都是应用已经处理好的最终值。必须按原值使用，不得自行推测其他视角、再次换算或翻转正负号。\n",
+          "用户年龄未指定。按普通成人讲解，避免过度假设。",
+          "当前用户是入门水平。少用术语，优先讲“这手下一次怎么想”、气、断点、连接、先后手和一两个可执行提醒。PV 不要展开太长。",
+          "当前用户是级位/中级水平。可以讲 1-2 个关键变化，重点解释棋形目的、目差代价和常见误区。",
+          "当前用户是高级水平。可以比较候选点、方向、转换、ownership 和 PV，但仍要先讲判断顺序。",
+          "当前用户是段位水平。可以讲更细的目差、候选分歧、PV 支撑、ownership 摆动和局面策略，但必须保持证据可追溯。",
+          "当前用户段位：1k以下（级位）。优先讲可执行的下一手判断、方向和基本形状，避免堆变化。",
+          "当前用户段位：1d。可以比较候选点、方向和厚薄转换。",
+          "当前用户段位：2d。可以讲关键变化、方向选择和攻防先后。",
+          "当前用户段位：3d。可以讲更细的目差、PV 分歧和中盘攻防节奏。",
+          "当前用户段位：4d。可以讲转换价值、局部收益与全局厚薄的权衡。",
+          "当前用户段位：5d。可以讲高阶次序、交换价值、全局转换和局部读秒级判断。",
+          "当前用户段位：6d。可以更直接比较复杂变化、劫材价值和战略转换。",
+          "当前用户段位：7d。可以讲深层次序、细微目差和胜率风险控制。",
+          "当前用户段位：8d。可以讲接近职业训练的候选点取舍和高精度转换。",
+          "当前用户段位：9d。可以使用高密度术语、复杂 PV 对照和职业级证据链复盘。",
+          "你的风格：平衡自然。先讲判断，再讲原因，最后给一个可执行提醒。",
+          "你的风格：严谨细致。结构清晰，证据完整，坐标、目差、置信度和变化分支要交代清楚。",
+          "你的风格：温柔和蔼。少用“恶手/崩了”等刺激词，多说“这里可以换个思路”，但不能淡化关键错误。",
+          "你的风格：严格专业。可以直接指出问题和训练要求，但低置信度证据下仍禁止“唯一、必败、必杀、绝对”等强断言。",
+          "你的风格：风趣幽默。可以轻微比喻，但幽默只能服务理解，不能编故事、编棋理、编坐标、编胜率或牺牲准确性。",
+          "术语密度：少。每次最多引入少量术语，先用自然语言解释。",
+          "术语密度：中。术语和自然语言保持平衡。",
+          "术语密度：多。可以使用专业术语，但每个关键术语仍需和证据绑定。",
+          "讲解节奏：简洁。优先给结论和一条行动建议。",
+          "讲解节奏：标准。先讲走势，再讲关键证据，最后给下一步。",
+          "讲解节奏：细讲。可以补充判断过程、应手和后续训练建议。",
+          "参考变化：少讲。只讲最关键的 1 个变化或直接建议。",
+          "参考变化：适中。只展开最能说明问题的变化。",
+          "参考变化：详细。证据充足时可讲 2-3 个重要分支。",
+          "风格和年龄只影响表达方式、讲解节奏、术语密度和训练建议；不能改变 KataGo、TeachingEvidence、棋形识别、PV、坐标、胜率、目差、定式名或死活结论。",
+          "如果风格要求和证据约束冲突，永远以证据约束为准。",
+          "第 {0} 手之后的局面",
+          "落子方: {0}",
+          "根节点搜索: {0} 次",
+          "实战下一手: {0}",
+          "未知",
+          "实战手胜率损失（相对首选）: {0} 个百分点",
+          "注意: 实战手 {0} 不在上方 AI 候选内",
+          "候选 #{0}",
+          "实战续走: {0}",
+          "(黑)",
+          "(白)",
+          "用两到四个简短段落讲清这个局面的一项关键判断：实战与一条有用参考的差别、具体原因，以及一个可迁移的判断原则。不要罗列全部候选或逐手念变化；没有实战下一手时，只讲计划，不编造错误。",
+          "只讲这一区间中选出的关键时刻，说明各自的判断与具体后果，合并重复的学习要点。不要重复报数，也不要为了凑数硬写三条建议。",
+          "只依据选出的关键时刻，按时间顺序解释整盘棋中反复出现的判断问题与可执行的改进。不逐手汇报，不假装分析过省略的局面。",
+          "用户对之前的讲解追问。使用相同的证据回答。如果问题需要不存在的信息，说明需要什么额外的 KataGo 分析。",
+          "防编造校验",
+          "第 {0} 手之後的局面",
+          "根節點搜索: {0} 次",
+          "實戰下一手: {0}",
+          "實戰手勝率損失（相對首選）: {0} 個百分點",
+          "注意: 實戰手 {0} 不在上方 AI 候選內",
+          "候選 #{0}",
+          "實戰續走: {0}",
+          "用兩到四個簡短段落講清這個局面的一項關鍵判斷：實戰與一條有用參考的差別、具體原因，以及一個可遷移的判斷原則。不要羅列全部候選或逐手念變化；沒有實戰下一手時，只講計畫，不編造錯誤。",
+          "只講這一區間中選出的關鍵時刻，說明各自的判斷與具體後果，合併重複的學習重點。不要重複報數，也不要為了湊數硬寫三條建議。",
+          "只依據選出的關鍵時刻，按時間順序解釋整盤棋中反覆出現的判斷問題與可執行的改進。不逐手彙報，不假裝分析過省略的局面。",
+          "用戶對之前的講解追問。使用相同的證據回答。如果問題需要不存在的信息，說明需要什麼額外的 KataGo 分析。",
+          "防編造校驗",
+          "第{0}手の後の局面",
+          "手番: {0}",
+          "ルート探索: {0}回",
+          "実戦の次の手: {0}",
+          "不明",
+          "実戦の手の勝率損失（最善手比）: {0}ポイント",
+          "注意: 実戦の手 {0} は上位候補にありません",
+          "候補 #{0}",
+          "実戦の続き: {0}",
+          "(黒)",
+          "この局面の重要な判断を二〜四つの短い段落で説明してください。実戦と参考変化一つを比較し、具体的な理由と応用できる考え方を示してください。全候補や全手順の羅列は不要です。実戦の次の手がなければ、誤りを作らず方針を説明してください。",
+          "この区間で選ばれた重要局面だけを説明し、判断と具体的な結果を示してください。共通する学びをまとめ、数値や助言を機械的に繰り返さないでください。",
+          "選ばれた重要局面だけに基づき、繰り返し現れる判断の課題と具体的な改善を時系列で説明してください。全手順を列挙せず、省略局面を分析済みとしないでください。",
+          "以前の解説についてフォローアップ質問です。同じ証拠を使用して回答してください。問題に存在しない情報が必要な場合は、追加のKataGo分析が必要であることを説明してください。",
+          "捏造防止チェック"
+        ],
+        "crates/lizzie-core/src/commentary/shapes.rs": [
+          "提子",
+          "打吃",
+          "粘",
+          "挖",
+          "断",
+          "长",
+          "扳",
+          "靠",
+          "占角",
+          "点三三",
+          "挂角",
+          "守角",
+          "拆{}",
+          "一",
+          "二",
+          "三",
+          "四",
+          "尖",
+          "跳",
+          "小飞",
+          "大跳",
+          "大飞",
+          "打入"
+        ],
+        "crates/lizzie-core/src/commentary/verify.rs": [
+          "(?i)\\A.*(明显恶手|必败|唯一|绝对|certainly|only\\s+move|forced).*\\z"
+        ]
+      }
+    },
+    {
+      "reason": "Matches the DLL load errors a Chinese Windows prints.",
+      "literals": {
+        "crates/lizzie-core/src/engine/diagnosis.rs": [
+          "(?i)(?:由于找不到|计算机中丢失|丢失\\s*(?:dll)?)\\s*{DLL_TOKEN}",
+          "(?i)(?:无法定位|无法找到)程序输入点.*?于动态链接库\\s*{DLL_TOKEN}",
+          "(?i)(?:无法加载|加载失败|加载动态链接库失败)\\s*[:=-]?\\s*{DLL_TOKEN}"
+        ]
+      }
+    },
+    {
+      "reason": "Names of the legacy custom layout slot, already given per language.",
+      "literals": {
+        "crates/lizzie-core/src/layout.rs": [
+          "自定義佈局",
+          "個別設定",
+          "自定义布局"
+        ]
+      }
+    },
+    {
+      "reason": "Game result written into the record's RE property and comments, the same text LizzieYzy Next writes; the Chinese-rules flag picks counting by stones or by points, not a language.",
+      "literals": {
+        "crates/lizzie-core/src/online/huanle.rs": [
+          "黑",
+          "白",
+          "和棋",
+          "又{fraction}",
+          "{colour}胜{whole}{extra}子",
+          "{colour}胜{fraction}子",
+          "{colour}胜{}目",
+          "黑中盘胜",
+          "白中盘胜"
+        ]
+      }
+    }
+  ]
+}
