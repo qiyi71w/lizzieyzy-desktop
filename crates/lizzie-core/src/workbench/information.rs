@@ -8,7 +8,7 @@ use crate::api::{
     ApiError, ErrorKind, KataEstimateMode, KataEstimateView, MoveChange, MoveEvaluation, ProblemListView,
     ProblemMoveView, ScoreCommand, ScoreView, StatisticsView, WinrateReading,
 };
-use crate::engine::runtime::InstanceId;
+use crate::engine::runtime::{InstanceId, Phase};
 use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, Stone, ROOT};
 use crate::scoring::Marks;
 use crate::settings::{KataEstimateState, ProblemListSettings, ProblemSort};
@@ -25,6 +25,10 @@ pub(super) struct EstimateSession {
     /// ponders again, `LizzieFrame.java:13681`, and keeps pondering; here the pause or limit stop
     /// stays). Another foreground engine or another position drops it.
     pub fetch: Option<(u64, NodeId, InstanceId)>,
+    /// The foreground engine whose entry turns Kata形势 on once it is ready and found to be
+    /// KataGo (`EngineProfile::kata_estimate_on_switch`). The user's own Kata形势 choice
+    /// meanwhile, another foreground engine or a game's start drops it.
+    pub auto_open: Option<InstanceId>,
 }
 
 impl EstimateSession {
@@ -34,6 +38,7 @@ impl EstimateSession {
             state: saved,
             hidden: saved.hidden(),
             fetch: None,
+            auto_open: None,
         }
     }
 }
@@ -107,9 +112,29 @@ impl Workbench {
         self.estimate.fetch.is_some()
     }
 
+    /// Turns Kata形势 on for the engine an entry asked it for, once that engine is the ready
+    /// foreground engine: as `.` does, and only when it is not drawn on a board already; not
+    /// remembered. An engine that is not KataGo leaves it as it is.
+    pub(super) fn estimate_auto_open(&mut self) {
+        let Some(instance) = self.estimate.auto_open else { return };
+        if self.engines.foreground() != Some(instance) {
+            self.estimate.auto_open = None;
+            return;
+        }
+        if self.engines.phase(instance) != Some(Phase::Ready) {
+            return;
+        }
+        self.estimate.auto_open = None;
+        let s = self.estimate.state;
+        if !(s.shown && (s.on_main || s.on_sub)) {
+            self.toggle_kata_estimate();
+        }
+    }
+
     /// Kata形势显示 menu (`Menu.java:2231-2348`). 关闭 always remembers it off; the board
     /// choices are remembered only with 记忆评估显示状态.
     pub fn set_kata_estimate(&mut self, mode: KataEstimateMode) -> Result<bool, ApiError> {
+        self.estimate.auto_open = None;
         let state = |shown, on_main, on_sub| KataEstimateState { shown, on_main, on_sub };
         let current = self.estimate.state;
         let (next, hidden) = match mode {
@@ -144,6 +169,7 @@ impl Workbench {
     /// `.` and the bottom bar Kata形势 (`LizzieFrame.toggleShowKataEstimate`): only with a KataGo
     /// foreground engine; not remembered.
     pub fn toggle_kata_estimate(&mut self) -> bool {
+        self.estimate.auto_open = None;
         if !self.engines.foreground().is_some_and(|f| self.engines.is_katago(f)) {
             return false;
         }

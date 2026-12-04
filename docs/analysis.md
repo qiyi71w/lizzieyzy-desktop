@@ -137,7 +137,11 @@ and rules.
     or limit stop stays. The same happens when a hidden estimate is brought onto a board, and until
     that position's own estimate arrives no other position's is shown in its place. While a quick
     analysis or another task holds the engine, the estimate comes once it is given back; switching
-    to another engine before it arrives drops that search, and the new engine stays paused.
+    to another engine before it arrives drops that search, and the new engine stays paused. An
+    [engine entry](engines.md#engine-list-and-engine-options) with **Show Kata Position when
+    switching to this engine** (切换到此引擎时显示Kata形势) turns it on, as `.` does, when startup or
+    an engine switch brings that KataGo to the foreground; a game's or engine match's engine and a
+    restart of the same entry leave it as it is. This is not remembered for the next start.
   - **Final score** (终局点目) (**Game** (棋局) menu, `Ctrl+Q`, bottom bar when added): analysis pauses,
     clicks mark dead groups and uncounted points, the **Score Result** (点目结果) window counts by area
     or territory (switched with the **Area scoring** (数子规则) / **Territory scoring** (数目规则) button),

@@ -435,6 +435,7 @@ impl Workbench {
                 Some(refused("AnalysisSettings.reuseStatus.readboard_gma"))
             }
             Command::SwitchEngine { .. }
+            | Command::RetryEngine { .. }
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }

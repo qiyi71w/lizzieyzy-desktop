@@ -406,6 +406,7 @@ impl Workbench {
             // (Java refuses the lifecycle reservation while a 试下 runs).
             | Command::SendGtpCommand { .. }
             | Command::SwitchEngine { .. }
+            | Command::RetryEngine { .. }
             | Command::RestartEngine
             | Command::ShutdownEngines {
                 scope: EngineScope::Current | EngineScope::All,

@@ -26,6 +26,9 @@ pub struct EngineProfile {
     /// The engine's 新局贴目 (new-game komi): fixed, or the chosen rule set's.
     pub komi: EngineKomi,
     pub is_default: bool,
+    /// Kata形势 turns on when this entry becomes the foreground engine (start-up load or a
+    /// switch, not a restart of the same entry or a game's engine) and turns out to be KataGo.
+    pub kata_estimate_on_switch: bool,
     /// Written by engine resource setup: this client's resource store owns the command, as long
     /// as the command is still the one it wrote (Java `BundledKataGoProfile`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -77,6 +80,7 @@ impl Default for EngineProfile {
             height: 19,
             komi: EngineKomi::FollowRules,
             is_default: false,
+            kata_estimate_on_switch: false,
             managed: None,
             thread_policy: None,
             gtp_configuration: None,

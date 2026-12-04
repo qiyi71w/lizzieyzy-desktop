@@ -4,14 +4,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use lizzie_core::api::{KataEstimateMode, ScoreCommand};
+use lizzie_core::api::{CommandResult, GameCommand, GameKind, KataEstimateMode, ScoreCommand};
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
 use lizzie_core::record::{Point, RecordFormat, Stone};
-use lizzie_core::settings::{DisplaySettings, KataEstimateState, Storage};
+use lizzie_core::settings::{DisplaySettings, GameSettings, KataEstimateState, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 /// Commands each instance was sent and not yet answered.
@@ -47,6 +47,18 @@ impl Launcher for FakeLauncher {
     fn launch(&self, id: InstanceId, _spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
         self.0 .0.lock().unwrap().push((id, Vec::new()));
         Ok(Box::new(FakeIo(id, self.0.clone())))
+    }
+}
+
+/// [`FakeLauncher`] whose launches fail while `down` holds, as a missing program's do.
+struct FlakyLauncher(World, Arc<std::sync::atomic::AtomicBool>);
+
+impl Launcher for FlakyLauncher {
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+        if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such program"));
+        }
+        FakeLauncher(self.0.clone()).launch(id, spec)
     }
 }
 
@@ -400,25 +412,30 @@ fn serve_as(wb: &mut Workbench, world: &World, id: InstanceId, name: &str, list:
             return done;
         }
         for line in pending {
-            out(wb, id, "");
-            let (n, cmd) = line.split_once(' ').unwrap();
-            match cmd.split(' ').next().unwrap() {
-                "kata-analyze" | "lz-analyze" => out(wb, id, &format!("={n}")),
-                word => {
-                    let text = match word {
-                        "name" => name,
-                        "version" => "1.16.4",
-                        "list_commands" => list,
-                        "kata-get-rules" => r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#,
-                        _ => "",
-                    };
-                    out(wb, id, &format!("={n} {text}"));
-                    out(wb, id, "");
-                }
-            }
-            done.push(cmd.to_string());
+            done.push(reply(wb, id, &line, name, list));
         }
     }
+}
+
+/// Answers one command `line` of `id` as [`serve_as`] does; returns the command.
+fn reply(wb: &mut Workbench, id: InstanceId, line: &str, name: &str, list: &str) -> String {
+    out(wb, id, "");
+    let (n, cmd) = line.split_once(' ').unwrap();
+    match cmd.split(' ').next().unwrap() {
+        "kata-analyze" | "lz-analyze" => out(wb, id, &format!("={n}")),
+        word => {
+            let text = match word {
+                "name" => name,
+                "version" => "1.16.4",
+                "list_commands" => list,
+                "kata-get-rules" => r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#,
+                _ => "",
+            };
+            out(wb, id, &format!("={n} {text}"));
+            out(wb, id, "");
+        }
+    }
+    cmd.to_string()
 }
 
 /// Paused, Kata形势 turned on: the KataGo's fetch is under way when the user switches the
@@ -837,4 +854,289 @@ fn scoring_counts_marked_positions_and_returns_analysis() {
         v.score.is_none() && !v.engine.paused,
         "leaving scoring resumes analysis"
     );
+}
+
+/// A workbench with these engine entries (name, command, 切换到此引擎时显示Kata形势), the first
+/// the default one, started; its engine is served as `name`.
+fn with_entries(dir: &std::path::Path, world: &World, entries: &[(&str, &str, bool)], name: &str, list: &str) -> Workbench {
+    let mut wb = Workbench::new(storage(dir), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    let profiles = entries
+        .iter()
+        .map(|&(name, command, on)| EngineProfile {
+            name: name.into(),
+            command: command.into(),
+            kata_estimate_on_switch: on,
+            ..EngineProfile::default()
+        })
+        .collect();
+    wb.save_engine_settings(profiles, EngineStartup::Default).unwrap();
+    wb.start_engines();
+    serve_latest(&mut wb, world, name, list);
+    open(&mut wb, "(;SZ[5]KM[7.5];B[cc];W[dd])");
+    serve_latest(&mut wb, world, name, list);
+    wb
+}
+
+/// Serves the engine started last as `name`.
+fn serve_latest(wb: &mut Workbench, world: &World, name: &str, list: &str) -> Vec<String> {
+    let id = world.0.lock().unwrap().last().unwrap().0;
+    serve_as(wb, world, id, name, list)
+}
+
+fn estimate_drawn(wb: &mut Workbench) -> bool {
+    let s = wb.view(false).kata_estimate.state;
+    s.shown && (s.on_main || s.on_sub)
+}
+
+/// An entry with 切换到此引擎时显示Kata形势 turns Kata形势 on, as `.` does and without
+/// remembering it, each time its KataGo comes to the foreground seat (start-up load or a switch)
+/// and is ready; it never turns it off, and a restart of the same entry is no switch.
+#[test]
+fn an_entry_shows_kata_estimate_when_its_katago_comes_to_the_foreground() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    // Start-up load of an entry with the choice.
+    let mut wb = with_entries(dir.path(), &world, &[("A", "/opt/katago gtp", true)], "KataGo", KATA);
+    assert!(estimate_drawn(&mut wb), "the start-up engine shows it");
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let entries = [("A", "/opt/katago gtp", false), ("B", "/opt/katago2 gtp", true)];
+    let mut wb = with_entries(dir.path(), &world, &entries, "KataGo", KATA);
+    // With 记忆评估显示状态 on, as the menu's choices would be remembered.
+    let remembering = DisplaySettings { kata_estimate_save_status: true, ..wb.config().display.clone() };
+    wb.set_display_settings(remembering).unwrap();
+    let remembered = wb.config().display.kata_estimate;
+    assert!(!estimate_drawn(&mut wb), "an entry without the choice leaves it off");
+
+    assert!(wb.switch_engine(1).unwrap());
+    assert!(!estimate_drawn(&mut wb), "not before the engine starts");
+    let b = world.0.lock().unwrap().last().unwrap().0;
+    let mut pending = world.take(b);
+    let at = pending.iter().position(|l| l.split(' ').nth(1) == Some("name")).unwrap();
+    let name = pending.remove(at);
+    reply(&mut wb, b, &name, "KataGo", KATA);
+    assert!(!estimate_drawn(&mut wb), "known as KataGo but not ready yet");
+    let mut sent: Vec<String> = pending.iter().map(|l| reply(&mut wb, b, l, "KataGo", KATA)).collect();
+    sent.extend(serve_latest(&mut wb, &world, "KataGo", KATA));
+    assert!(estimate_drawn(&mut wb), "B shows it once ready");
+    assert_eq!(analyses_with_ownership(&sent), 1, "{sent:?}");
+    assert_eq!(wb.config().display.kata_estimate, remembered, "not remembered");
+
+    assert!(wb.switch_engine(0).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(estimate_drawn(&mut wb), "switching to an entry without the choice leaves it on");
+
+    assert!(wb.toggle_kata_estimate());
+    assert!(wb.switch_engine(1).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(estimate_drawn(&mut wb), "every switch to B shows it again");
+
+    assert!(wb.toggle_kata_estimate());
+    assert!(wb.restart_engine().unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(!estimate_drawn(&mut wb), "restarting B keeps the user's choice");
+}
+
+/// The choice waits for the engine to identify itself: an engine that is not KataGo leaves
+/// Kata形势 as it is, and the user's own Kata形势 choice before the engine is ready or a game
+/// started with the engine takes its place.
+#[test]
+fn an_entry_s_kata_estimate_yields_to_other_engines_the_user_and_games() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let entries = [("A", "/opt/katago gtp", false), ("B", "/opt/leelaz --gtp", true), ("C", "/opt/katago2 gtp", true)];
+    let mut wb = with_entries(dir.path(), &world, &entries, "KataGo", KATA);
+
+    assert!(wb.switch_engine(1).unwrap());
+    serve_latest(&mut wb, &world, "LeelaZero", LZ);
+    assert!(!wb.view(false).kata_estimate.state.shown, "Leela Zero leaves it off");
+
+    assert!(wb.switch_engine(2).unwrap());
+    assert!(!wb.toggle_kata_estimate(), "`.` before the engine is known as KataGo");
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(!estimate_drawn(&mut wb), "`.` meanwhile takes the place of the choice");
+
+    assert!(wb.switch_engine(0).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.switch_engine(2).unwrap());
+    wb.set_kata_estimate(KataEstimateMode::Close).unwrap();
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(!estimate_drawn(&mut wb), "the menu's choice meanwhile takes its place");
+
+    assert!(wb.switch_engine(0).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    let start = GameCommand::Start { kind: GameKind::Genmove, settings: GameSettings::default(), autoplay: None, engine: Some(2) };
+    assert_eq!(wb.game(start).unwrap(), CommandResult::Done);
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(!estimate_drawn(&mut wb), "a game's engine does not show it");
+}
+
+/// An entry whose engine could not even be launched (its program missing) and is then
+/// restarted is the same entry coming back, as after a failure in its seat: it leaves Kata形势
+/// as it is. A later switch to it shows it. A switch whose engine fails to launch while another
+/// engine keeps the seat does not make that engine's restart a switch either.
+#[test]
+fn retrying_an_entry_that_failed_to_launch_is_no_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FlakyLauncher(world.clone(), down.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    let entry = |name: &str, command: &str, on| EngineProfile {
+        name: name.into(),
+        command: command.into(),
+        kata_estimate_on_switch: on,
+        ..EngineProfile::default()
+    };
+    let entries = vec![entry("A", "/opt/katago gtp", true), entry("B", "/opt/katago2 gtp", false), entry("C", "/opt/katago3 gtp", false)];
+    wb.save_engine_settings(entries, EngineStartup::Default).unwrap();
+    wb.start_engines();
+    assert!(wb.view(false).engine.foreground.is_none(), "A's launch failed");
+
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(wb.restart_engine().unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.view(false).engine.foreground.is_some_and(|f| f.ready), "A runs now");
+    assert!(!estimate_drawn(&mut wb), "restarting the failed entry leaves it off");
+
+    assert!(wb.switch_engine(1).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.switch_engine(0).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(estimate_drawn(&mut wb), "a later switch to A shows it");
+
+    // A runs with the estimate turned off by hand; a switch to C fails to launch, A keeps the
+    // seat, and restarting A is still A coming back.
+    assert!(wb.toggle_kata_estimate());
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(wb.switch_engine(2).unwrap());
+    assert_eq!(wb.view(false).engine.foreground.map(|f| f.index), Some(0), "A keeps the seat");
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(wb.restart_engine().unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.view(false).engine.foreground.is_some_and(|f| f.index == 0 && f.ready), "A runs again");
+    assert!(!estimate_drawn(&mut wb), "restarting A after C's failed launch leaves it off");
+}
+
+/// A switch to a flagged entry whose launch fails, the engine still in the seat closed, and the
+/// failed entry restarted: that is a retry after its failure, not a switch to it. A switch from
+/// another running engine to it still shows it.
+#[test]
+fn restarting_a_failed_switch_target_after_closing_the_seat_is_no_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FlakyLauncher(world.clone(), down.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    let entry = |name: &str, command: &str, on| EngineProfile {
+        name: name.into(),
+        command: command.into(),
+        kata_estimate_on_switch: on,
+        ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![entry("A", "/opt/katago gtp", false), entry("C", "/opt/katago3 gtp", true)], EngineStartup::Default)
+        .unwrap();
+    wb.start_engines();
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(wb.switch_engine(1).unwrap());
+    assert_eq!(wb.view(false).engine.foreground.map(|f| f.index), Some(0), "A keeps the seat");
+    wb.shutdown_engines(lizzie_core::api::EngineScope::Current);
+    assert!(wb.view(false).engine.foreground.is_none(), "A closed");
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(wb.restart_engine().unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.view(false).engine.foreground.is_some_and(|f| f.index == 1 && f.ready), "C runs now");
+    assert!(!estimate_drawn(&mut wb), "restarting the failed C leaves it off");
+
+    assert!(wb.switch_engine(0).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.switch_engine(1).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(estimate_drawn(&mut wb), "a switch from A to C shows it");
+}
+
+/// A workbench with entries B (flagged, the default) and A, its launches failing while `down`
+/// holds; B is not served yet.
+fn flaky_b_and_a(dir: &std::path::Path, world: &World, down: &Arc<std::sync::atomic::AtomicBool>) -> Workbench {
+    let mut wb = Workbench::new(storage(dir), None, Box::new(FlakyLauncher(world.clone(), down.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    let entry = |name: &str, command: &str, on| EngineProfile {
+        name: name.into(),
+        command: command.into(),
+        kata_estimate_on_switch: on,
+        ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![entry("B", "/opt/katago gtp", true), entry("A", "/opt/katago2 gtp", false)], EngineStartup::Default)
+        .unwrap();
+    wb.start_engines();
+    wb
+}
+
+/// Analysis resumed with the foreground seat empty loads the startup engine: when that is the
+/// entry that failed, it is a retry and leaves Kata形势 as it is; when another entry failed, the
+/// startup entry comes to the seat as a switch and shows it.
+#[test]
+fn resuming_analysis_after_a_failure_retries_only_the_failed_entry() {
+    // B, the startup entry, could not be launched; resuming loads B again.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut wb = flaky_b_and_a(dir.path(), &world, &down);
+    assert!(wb.view(false).engine.foreground.is_none(), "B's launch failed");
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    wb.toggle_analysis().unwrap();
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.view(false).engine.foreground.is_some_and(|f| f.index == 0 && f.ready), "B runs now");
+    assert!(!estimate_drawn(&mut wb), "resuming the failed B is a retry");
+
+    // B runs with Kata形势 turned off by hand; A ends before it is ready; resuming brings B back
+    // (the instance fast engine change kept).
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut wb = flaky_b_and_a(dir.path(), &world, &down);
+    let b = world.0.lock().unwrap()[0].0;
+    serve_as(&mut wb, &world, b, "KataGo", KATA);
+    assert!(wb.toggle_kata_estimate(), "B showed it; turned off by hand");
+    assert!(wb.switch_engine(1).unwrap());
+    let a = world.0.lock().unwrap().last().unwrap().0;
+    wb.engine_input(a, EngineInput::Exited(Some(1)));
+    assert!(wb.view(false).engine.foreground.is_none(), "A ended before it was ready");
+    wb.toggle_analysis().unwrap();
+    serve_as(&mut wb, &world, b, "KataGo", KATA);
+    assert!(wb.view(false).engine.foreground.is_some_and(|f| f.index == 0 && f.ready), "B runs again");
+    assert!(estimate_drawn(&mut wb), "B coming after A's failure is a switch to B");
+}
+
+/// The failure dialog's retry (信任新密钥并重试) brings the failed entry to the seat as a retry:
+/// its choice does not apply. A later switch to it does.
+#[test]
+fn the_failure_dialog_s_retry_is_no_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut wb = flaky_b_and_a(dir.path(), &world, &down);
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.switch_engine(1).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.toggle_kata_estimate(), "turned off by hand on A");
+    wb.shutdown_engines(lizzie_core::api::EngineScope::Others);
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(wb.switch_engine(0).unwrap());
+    assert_eq!(wb.view(false).engine.foreground.map(|f| f.index), Some(1), "B failed to launch; A keeps the seat");
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(wb.retry_engine(0).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.view(false).engine.foreground.is_some_and(|f| f.index == 0 && f.ready), "B runs now");
+    assert!(!estimate_drawn(&mut wb), "the retry leaves it off");
+
+    assert!(wb.switch_engine(1).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(wb.switch_engine(0).unwrap());
+    serve_latest(&mut wb, &world, "KataGo", KATA);
+    assert!(estimate_drawn(&mut wb), "a switch to B shows it");
 }

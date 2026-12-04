@@ -864,6 +864,10 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().switch_engine(index)?;
             Ok(changed(&app, &shared, done))
         }
+        Command::RetryEngine { index } => {
+            let done = shared.workbench.lock().unwrap().retry_engine(index)?;
+            Ok(changed(&app, &shared, done))
+        }
         Command::RestartEngine => {
             let done = shared.workbench.lock().unwrap().restart_engine()?;
             Ok(changed(&app, &shared, done))

@@ -564,7 +564,7 @@ impl Workbench {
             .map(|(i, _)| i)
             .collect();
         if let Some(i) = startup {
-            let _ = self.switch_engine_inner(i as u32, fallback.is_none());
+            let _ = self.switch_engine_inner(i as u32, fallback.is_none(), true);
         }
         for i in preload {
             let profile = self.config.engine.engines[i].clone();
@@ -909,13 +909,26 @@ impl Workbench {
     // -------------------------------------------------------------------- engine operations
 
     /// Engine menu `[n] name`: the engine becomes the foreground engine; a running instance (kept
-    /// or preloaded) is reused. The previous one keeps running with fast engine change. Every
-    /// foreground start goes through here, so none starts during setup mode
-    /// (`EngineManager.setupModeActive`).
+    /// or preloaded) is reused. The previous one keeps running with fast engine change. Starts of
+    /// a chosen foreground engine go through [`switch_engine_inner`](Self::switch_engine_inner),
+    /// so none starts during setup mode (`EngineManager.setupModeActive`).
     pub fn switch_engine(&mut self, index: u32) -> Result<bool, ApiError> {
+        self.switch_engine_with(index, true)
+    }
+
+    /// The engine failure dialog's retry ([`Command::RetryEngine`](crate::api::Command)): engine
+    /// `index` comes to the foreground seat as [`switch_engine`](Self::switch_engine) brings it,
+    /// but as a retry of that entry, so its 切换到此引擎时显示Kata形势 does not apply.
+    pub fn retry_engine(&mut self, index: u32) -> Result<bool, ApiError> {
+        self.switch_engine_with(index, false)
+    }
+
+    /// [`switch_engine`](Self::switch_engine) that may apply the entry's 切换到此引擎时显示Kata形势
+    /// (`estimate_on_switch`) or not: a restart or retry of an entry, or a game's engine, does not.
+    pub(super) fn switch_engine_with(&mut self, index: u32, estimate_on_switch: bool) -> Result<bool, ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() { return Err(ApiError::new(ErrorKind::Unavailable, "Fox.conflict")); }
         if let Some(key) = self.foreground_lifecycle_held() { return Err(ApiError::new(ErrorKind::Unavailable, key)); }
-        self.switch_engine_inner(index, true)
+        self.switch_engine_inner(index, true, estimate_on_switch)
     }
 
     /// What keeps the foreground engine from a switch, restart or restart of all engines, also one
@@ -946,7 +959,9 @@ impl Workbench {
         self.web_trial_active().then_some(super::web_board::ENGINE_LEASED)
     }
 
-    fn switch_engine_inner(&mut self, index: u32, remember_selection: bool) -> Result<bool, ApiError> {
+    /// `estimate_on_switch`: the entry's 切换到此引擎时显示Kata形势 applies when another entry
+    /// than the last foreground one comes to the seat.
+    fn switch_engine_inner(&mut self, index: u32, remember_selection: bool, estimate_on_switch: bool) -> Result<bool, ApiError> {
         let Some(profile) = self.config.engine.engines.get(index as usize).cloned() else {
             return Err(ApiError::new(ErrorKind::InvalidArgument, format!("no engine {index}")));
         };
@@ -1010,7 +1025,11 @@ impl Workbench {
         self.empty_board_resumed = None;
         // A process kept running (fast engine change, preload) may hold an older 激进度 side.
         self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
+        let arrived = self.engines.last_foreground_profile() != Some(profile.id.as_str());
         self.engines.set_foreground(Some(instance), keep);
+        self.estimate.auto_open =
+            (estimate_on_switch && arrived && profile.kata_estimate_on_switch).then_some(instance);
+        self.estimate_auto_open();
         if remember_selection && self.config.engine.startup == EngineStartup::Last {
             let id = profile.id.clone();
             let _ = self.commit_config(|c| c.engine.last_engine = Some(id));
@@ -1041,7 +1060,7 @@ impl Workbench {
         let Some(index) = self.config.engine.index_of(&id) else {
             return Ok(true);
         };
-        self.switch_engine(index as u32)
+        self.switch_engine_with(index as u32, false)
     }
 
     /// "关闭当前引擎" / "关闭当前以外引擎" / "关闭所有引擎".
@@ -1218,14 +1237,17 @@ impl Workbench {
             return Ok(true);
         }
         if self.engines.foreground().is_none() {
-            // Java retries the unavailable primary engine.
+            // Java retries the unavailable primary engine; when that is the entry that failed,
+            // it is a retry, not a switch.
             if let Some(i) = self
                 .config
                 .engine
                 .startup_index()
                 .or(self.config.engine.default_index())
             {
-                return self.switch_engine(i as u32);
+                let failed = self.engines.foreground_failure().map(|p| p.id.as_str());
+                let retry = failed.is_some() && failed == self.config.engine.engines.get(i).map(|p| p.id.as_str());
+                return self.switch_engine_with(i as u32, !retry);
             }
             return Ok(false);
         }
@@ -1764,7 +1786,7 @@ impl Workbench {
             }
         }
         if let Some(i) = restart_fg {
-            self.switch_engine(i as u32)?;
+            self.switch_engine_with(i as u32, false)?;
         }
         if let Some(i) = restart_secondary {
             self.seat_secondary(i as u32);
@@ -1898,6 +1920,7 @@ impl Workbench {
                             self.apply_komi(komi);
                         }
                     }
+                    self.estimate_auto_open();
                     self.readboard_engine_ready(instance);
                 }
                 RuntimeEvent::Rules { .. } => {}
