@@ -72,19 +72,23 @@ LOCALES = {
 # by native speakers (docs/localization.md):
 # - Typos: the Crtl of two shortcuts, 一客/易客 for 弈客, クリックリンク, the Thai กระดานย่อ.
 # - One term, one spelling: a term written several ways takes the term table's spelling (Gtp, 工具欄,
-#   坐標, 占, 複数の棋譜分析, 비짓/방문수, 뵤요미, 이커, 툴바, 블랙/화이트, เอ็นจิ้น, กระดานย่อย, ...).
+#   坐標, 占, 複数の棋譜分析, 비짓/방문수/방문 횟수, 후보수, 뵤요미, 이커, 툴바, 블랙/화이트, เอ็นจิ้น,
+#   กระดานย่อย, ...).
 # - Mistranslations: words that mean something else, mostly in Thai: เครื่องยนต์ (a motor) and กลไก
-#   for engine, การเข้าชม (page views) for visits, ผู้สมัคร (an election candidate), ลาออก, 辞任 and
-#   사임 (leaving a job) for resign, คณะกรรมการ (a committee) for board, ผิวดำ/ผิวขาว (skin colour),
-#   โอกาสในการขาย (a sales lead), เย้ (a cheer) for Yike; 广度 read as a warning (警告, 경고, ระบุ);
+#   for engine, การเข้าชม (page views) for visits, ผู้สมัคร and 후보자 (an election candidate),
+#   ลาออก, 辞任 and 사임 (leaving a job) for resign, คณะกรรมการ (a committee) for board,
+#   ผิวดำ/ผิวขาว (skin colour), โอกาสในการขาย (a sales lead), เย้ (a cheer) for Yike; 广度 read as a
+#   warning (警告, 경고, ระบุ);
 #   labels that said something else (นาทีย้าย, ประหยัดเวลา, the engine "is down" where it failed to
 #   load, sort for the index column).
-# - Untranslated text: the English "move focus", and 正式 for the stable update channel.
+# - Untranslated text: the English "move focus" and "totalVisits", and 正式 for the stable update
+#   channel.
 # - Score lead labels: 领先 and 盘面 read the same in Japanese, Korean and Thai, and the first-use
 #   score options named the opposite score in Korean and Thai; they follow the term table.
 #
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
-# behaviour this product does not have yet; each goes when its feature follows the fixed commit.
+# behaviour this product does not have yet, with the term corrections above applied to it (the
+# Japanese, Korean and Thai "move focus"); each goes when its feature follows the fixed commit.
 # 评估此点 keeps naming the reason itself when it is unavailable (Java now keeps the item's name
 # and adds the reason in brackets) and its tooltip keeps the conditions this product checks.
 CORRECTIONS: dict[str, dict[str, str]] = {
@@ -503,6 +507,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "YikeLiveDialog.loading": "Yike (弈客) ライブを読み込み中...",
         # Mistranslations (see above).
         "AnalysisFrame.column1": "番号",
+        "AnalysisTable.column1": "番号",
         "LizzieFrame.display.down": "エンジンを読み込めませんでした",
         "SGFParse.wrn": "幅:",
         # Untranslated text (see above).
@@ -582,6 +587,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AnalysisFrame.column5": "방문 수",
         "AnalysisPartGame.title": "플래시 분석",
         "AnalysisSettings.lblMaxVisits": "최대 방문 수:",
+        "BottomToolbar.analyzeList": "후보 수 목록",
         "BottomToolbar.badMoves": "호크아이",
         "BottomToolbar.yikeLive": "Yike 생중계",
         "Byoyomi.byoyomi": "초읽기",
@@ -603,10 +609,15 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineManager.engineGameWhiteSettingWrong": "백 플레이 설정이 잘못되었습니다!",
         "EnginePkConfig.chkRandomMoveVists": "방문 수 최선이상 *",
         "EnginePkConfig.chkSaveWinrate": "승률 그래프 저장",
+        "EnginePkConfig.lblChooseBestMoves": "후보 수 표시:",
         "EnginePkConfig.lblresignGenmove": "추가설정에서 방문 수 제한, 기권 조건 등 세부 엔진설정을 할 수 있음",
         "FirstUseSettings.chkLimitVisits": "방문 수",
         "FirstUseSettings.chkVisits": "방문 수",
+        "FirstUseSettings.lblLimitSuggestion": "최대 후보 수 갯수",
+        "FirstUseSettings.lblMouseOverSuggestion": "후보 수(변화도)에 마우스 위치",
+        "FirstUseSettings.lblSuggestionInfo": "후보 수 정보",
         "FirstUseSettings.lizzieCacheDiscribe": "되돌아가면 엔진이 이전 계산 결과를 잊어버리고 방문 수 0부터 시작하는 경우가 있습니다. lizzie 캐시를 활성화하면 lizzie은 엔진의 새 계산의 방문 수가 이전보다 많아질 때까지 이전 결과를 표시합니다.",
+        "FirstUseSettings.maxAnalyzeTimeDiscribe": "최대 분석 시간/방문 수를 초과하여 한 동작을 지속적으로 분석하는 경우 분석이 자동으로 중단됩니다. 스페이스바를 누르거나 새 동작을 수행하면 분석이 계속됩니다.",
         "Fox.invalidLimits": "음수가 아닌 초와 정수 방문 수를 입력하세요. 0은 무제한입니다.",
         "Fox.maxVisits": "검색당 최대 방문 수",
         "FunctionSearch.aliases.analysis.bad-moves": "매의 눈|호크아이 (Y)",
@@ -614,25 +625,33 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "FunctionSearch.aliases.batch-deep-analysis": "일괄 심층 분석|일괄 플래시 분석|일괄 정밀 분석",
         "FunctionSearch.aliases.batch-progress": "일괄 분석 진행 상황|분석 대기열|일괄 분석 진행목록",
         "FunctionSearch.aliases.lightning-analysis-settings": "플래시 분석 구성|빠른 분석 설정|정밀 분석 설정",
+        "FunctionSearch.aliases.menu.appendWinrateToComment": "주석에 후보 수 정보 추가|후보 수 정보를 주석에 추가",
         "FunctionSearch.aliases.menu.bottomToolBar": "하단 도구 모음|감추기|보이기",
         "FunctionSearch.aliases.menu.copySubBoardScreen": "보조바둑판 스크린샷 복사|보조바둑판 화면캡쳐 (Alt+C)",
-        "FunctionSearch.aliases.menu.customTopToolBar": "항목 사용자 지정|표시항목 설정|도구 모음 결합/분리 버튼|기본 버튼 (분리된 경우만)|착수 도구|검토/제외 영역 지정 도구|대국 도구|한수당 최대 분석(시간)(초)|한수당 최대 분석(플레이아웃)|후보수 분석 도구|후보수 표시 도구|후보수 정보 도구|규칙|사활|변수|바둑판|저장",
+        "FunctionSearch.aliases.menu.customToolbarItem": "항목 사용자 지정|표시항목 설정|중계연결|Kata 형세|자동분석|열기|저장|최종 계가|순수망|후보 수 목록|갱신|분석 시작|놓아보기시작|주 변화로 지정|주 변화로|바둑판초기화|지우기|수순등급|수순|좌표|자동착수",
+        "FunctionSearch.aliases.menu.customTopToolBar": "항목 사용자 지정|표시항목 설정|도구 모음 결합/분리 버튼|기본 버튼 (분리된 경우만)|착수 도구|검토/제외 영역 지정 도구|대국 도구|한수당 최대 분석(시간)(초)|한수당 최대 분석(플레이아웃)|후보 수 분석 도구|후보 수 표시 도구|후보 수 정보 도구|규칙|사활|변수|바둑판|저장",
         "FunctionSearch.aliases.menu.EnableEnterYikeGame": "Yike 생중계/대국실에서 대국방 입장 허용|Yike 생중계(대국실) 입장 활성화",
         "FunctionSearch.aliases.menu.frameFontSize": "창 글꼴 크기|화면 글꼴 크기|작게|중간|크게|직접 지정",
         "FunctionSearch.aliases.menu.independentSubBoard": "독립 보조바둑판|보조바둑판 분리 (Alt+A)",
         "FunctionSearch.aliases.menu.largeSubBoard": "큰 보조바둑판|보조바둑판 크게 (Ctrl+F)",
         "FunctionSearch.aliases.menu.largeWinrateGraph": "큰 승률 그래프|승률 그래프 크게 (Ctrl+W)",
-        "FunctionSearch.aliases.menu.minPlayoutsForNextMove": "낮은 방문 횟수 후보수 임계값 설정(현재:|후보수 낮은 방문 수 한계 설정(현재:",
-        "FunctionSearch.aliases.menu.nextMoveHint": "다음 수 힌트|다음수 표시 (J)|없음|단순한 원|승률/점수차이 표시된 원(후보수가 아니거나 낮은 방문 수 후보수)",
+        "FunctionSearch.aliases.menu.listPane": "후보 수 목록 패널|후보 수 목록창 (Alt+G)",
+        "FunctionSearch.aliases.menu.minPlayoutsForNextMove": "낮은 방문 수 후보 수 임계값 설정(현재:|후보 수 낮은 방문 수 한계 설정(현재:",
+        "FunctionSearch.aliases.menu.moveRankMenu": "후보 수 순위 표시|수순 등급 표시 (Alt+M)",
+        "FunctionSearch.aliases.menu.nextMoveHint": "다음 수 힌트|다음수 표시 (J)|없음|단순한 원|승률/점수차이 표시된 원(후보 수가 아니거나 낮은 방문 수 후보 수)",
+        "FunctionSearch.aliases.menu.readBoardGetFocus": "후보 수 위에서 마우스 휠 사용 시 자동 포커스|후보 수에 마우스휠 위치시 자동 포커스",
         "FunctionSearch.aliases.menu.saveSubBoardScreen": "보조바둑판 스크린샷 저장|보조바둑판 화면캡쳐 (Shift+S)",
         "FunctionSearch.aliases.menu.saveWinrate": "승률 패널 스크린샷 저장|승률 그래프 화면캡쳐 (Shift+Alt+S)",
+        "FunctionSearch.aliases.menu.showSuggestionOrder": "후보 수 순서 표시|추천수 순위 표시",
         "FunctionSearch.aliases.menu.subboard": "보조바둑판|보조바둑판 (Alt+Z)",
-        "FunctionSearch.aliases.menu.suggestion2": "방문 횟수|방문 수",
+        "FunctionSearch.aliases.menu.suggestion2": "방문 수",
+        "FunctionSearch.aliases.menu.SuggestionList": "독립 후보 수 목록|후보 수 목록 분리 (U)",
         "FunctionSearch.aliases.menu.topToolBar": "상단 도구 모음|분리됨|메뉴바에 합치기|보이기",
         "FunctionSearch.aliases.menu.yikeLive": "Yike 생중계|Yike 생중계(Shift+O)",
         "FunctionSearch.aliases.menu.yikeLiveWeb": "Yike 웹페이지 열기|Yike Web 열기",
         "FunctionSearch.aliases.menu.yikeRoom": "Yike 대국실",
         "FunctionSearch.aliases.review.previous": "직전 수|한 수 뒤로",
+        "FunctionSearch.aliases.toolbar.candidate-sides": "후보 수|후보 수를 표시할 흑백 선택|후보 수 보기",
         "FunctionSearch.aliases.whole-game-lightning-overview": "전체 기보 플래시 분석|빠른 대국 복기|전체 대국 번개 개요",
         "FunctionSearch.description.lightning-analysis-settings": "심층 분석 또는 플래시 분석 설정을 엽니다.",
         "FunctionSearch.description.menu.copySubBoardScreen": "보조바둑판 이미지를 클립보드에 복사합니다.",
@@ -647,6 +666,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "FunctionSearch.description.menu.yikeLiveWeb": "Yike 생중계 웹페이지를 엽니다.",
         "FunctionSearch.description.menu.yikeRoom": "Yike 대국실 보기를 엽니다.",
         "GtpConsolePane.title": "GTP 콘솔",
+        "HumanSL40.needAnalysis": "KataGo 분석 데이터가 부족합니다. 양쪽 모두 후보 수와 전후 국면 평가가 있는 착수가 6수 이상 필요합니다. 먼저 일반 분석을 실행하세요. 이 평가는 전체 기보를 다시 분석하지 않습니다.",
         "IndependentSubBoard.title": "보조바둑판 분리",
         "leelaz.stopByLimit": "시간 또는 방문 수 제한으로 인해 일시 중지되었습니다. 다시 시작하려면 스페이스바를 누르세요.",
         "LizzieConfig.title.winrateStrokeWidth": "승률 그래프 두께",
@@ -657,6 +677,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.commands.mousePointSub": "보조바둑판에 마우스|오른쪽/왼쪽 클릭 스위치 변형, 휠 제어 이동",
         "LizzieFrame.saveSubBoardHint": "현재 보조바둑판이 표시되지 않습니다!",
         "LizzieFrame.speedUnit": "방문 수/초",
+        "Menu.appendWinrateToComment": "후보 수 정보를 주석에 추가",
         "Menu.batchAnalyze": "일괄 분석 (Ctrl+O)",
         "Menu.batchAnalyzeTable": "일괄 분석 진행목록",
         "Menu.bottomToolBar": "하단 도구 모음",
@@ -666,13 +687,25 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "menu.frameFontSize": "화면 글꼴 크기",
         "Menu.hawkEye": "호크아이 (Y)",
         "Menu.largeWinrateGraph": "승률 그래프 크게 (Ctrl+W)",
-        "Menu.minPlayoutsForNextMove": "후보수 낮은 방문 수 한계 설정(현재:",
-        "Menu.nextMoveHintInformation": "승률/점수차이 표시된 원(후보수가 아니거나 낮은 방문 수 후보수)",
+        "Menu.lblShowCandidate": "후보 수 보기",
+        "Menu.lblSuggestionLimit": "후보 수",
+        "Menu.listPane": "후보 수 목록창 (Alt+G)",
+        "Menu.minPlayoutsForNextMove": "후보 수 낮은 방문 수 한계 설정(현재:",
+        "Menu.nextMoveHintInformation": "승률/점수차이 표시된 원(후보 수가 아니거나 낮은 방문 수 후보 수)",
         "Menu.quickLinks": "빠른 실행",
+        "Menu.readBoardGetFocus": "후보 수에 마우스휠 위치시 자동 포커스",
         "Menu.saveWinrate": "승률 그래프 화면캡쳐 (Shift+Alt+S)",
+        "Menu.showAnalyzeController": "후보 수 분석 도구",
+        "Menu.showCandidateController": "후보 수 표시 도구",
+        "Menu.showCandidateInfoController": "후보 수 정보 도구",
         "Menu.showDoubleMenuBtn": "도구 모음 결합/분리 버튼",
+        "Menu.showPlayoutLimitController": "한수당 최대 분석(방문 수)",
+        "Menu.showSuggestionLimit": "후보 수 최대 표시 개수",
+        "Menu.SuggestionList": "후보 수 목록 분리 (U)",
+        "Menu.Suggestions": "후보 수 정보",
         "Menu.toolbar": "도구 모음",
         "Menu.topToolBar": "상단 도구 모음",
+        "Menu.txtSuggestionLimit.toolTip": "바둑판에 표시할 후보 수의 최대 개수입니다(0이면 모두 표시). 바꾸면 바로 적용됩니다.",
         "Menu.visits": "방문 수",
         "Menu.winrateGraphSettings": "승률 그래프 설정",
         "Menu.yikeLive": "Yike 생중계(Shift+O)",
@@ -687,6 +720,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "Movelistframe.whiteMatchLabel": "백 일치",
         "NewAnaGameDialog.firstVisits": "최선수 방문 수",
         "NewAnaGameDialog.moveVisits": "방문 수",
+        "NewAnaGameDialog.showBlack": "흑 후보 수 보임",
+        "NewAnaGameDialog.showWhite": "백 후보 수 보임",
         "NewEngineGameDialog.lblFirstPlayout": "최선수 방문 수",
         "NewEngineGameDialog.lblPlayout": "전체 방문 수",
         "NewGameDialog.chkPonderDescribe": "(내 차례에 AI가 생각하게 함, 별도 엔진 설정 필요할 수 있음)",
@@ -696,6 +731,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SetAiTimes.lblFirstPo": "최초 방문 수(선택):",
         "SetAiTimes.lblPo": "방문 수(선택):",
         "SetAnaGameRandomStart.lblVisits.text": "방문 수가 최선수보다 이내로 낮음 *",
+        "SetAnalysisRules.title": "플래시 분석 규칙 설정",
         "SetCustomMode.bigWinrate": "승률 그래프 크게 보기",
         "SetDiffAnalyze.lblWinThreshold": "승률 임계값",
         "SetDiffAnalyze.noCondition": "잘못된 설정입니다! 시간/방문 수/최적 후보 방문 중 하나 이상을 설정해 주세요.",
@@ -707,6 +743,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "StartAnaDialog.firstVisitsPerMove": "한수당 최선수 방문 수",
         "StartAnaDialog.totalVisitsPerMove": "한수당 전체 방문 수",
         "SuggestionInfoOrderSettings.rdoPlayouts": "방문 수",
+        "SuggestionInfoOrderSettings.title": "후보 수 정보 표시순서 설정",
         "Tsumego.noRoomForKoThreat.black": "흑",
         "Tsumego.noRoomForKoThreat.white": "백",
         "WholeGameAnalysis.progress": "{0} / {1} 장면 완료 · 현재 방문 수 {2}",
@@ -715,10 +752,11 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "YikeLiveDialog.loadFailed": "Yike 생중계를 로드하지 못했습니다.",
         "YikeLiveDialog.loading": "Yike 생중계 로드 중...",
         # Mistranslations (see above).
+        "AnalysisFrame.column1": "순번",
         "AnalysisTable.column1": "순번",
         "ConfigDialog2.modern.analysis.suggestionLimit": "후보 수 상한",
         "EngineGameInfo.timeVisitsTips": "팁: 후보 수를 받는 데 지연과 간격이 있기 때문에 실제로 시간은 더 짧고 방문 수는 더 많아질 수 있습니다.",
-        "LizzieFrame.aboutAnalyzeGenmoveInfo": "Genmove 모드에서는 genmove 명령을 사용하고 엔진이 자체적으로 이동을 재생합니다.\r\n분석 모드에서는 lz-analyze/kata-analyze 명령을 사용하여 후보 수를 움직이게 하고 Lizzie가 가장 좋은 움직임을 보일 것입니다.\r\nGenmove 모드에서는 엔진 구성에 의해서만 플레이 조건을 변경할 수 있으며, 분석 모드에서는 Lizzie이 총 방문 횟수/첫 번째 이동 방문 횟수/시간과 같은 플레이 조건을 제어할 수 있습니다.",
+        "LizzieFrame.aboutAnalyzeGenmoveInfo": "Genmove 모드에서는 genmove 명령을 사용하고 엔진이 자체적으로 이동을 재생합니다.\r\n분석 모드에서는 lz-analyze/kata-analyze 명령을 사용하여 후보 수를 움직이게 하고 Lizzie가 가장 좋은 움직임을 보일 것입니다.\r\nGenmove 모드에서는 엔진 구성에 의해서만 플레이 조건을 변경할 수 있으며, 분석 모드에서는 Lizzie이 총 방문 수/첫 번째 이동 방문 수/시간과 같은 플레이 조건을 제어할 수 있습니다.",
         "LizzieFrame.commands.keyF": "f|toggle AI 후보 수 표시",
         "LizzieFrame.commands.keyShiftF": "Shift+f|토글 마우스 오버 시 AI 후보 수의 변형 표시",
         "LizzieFrame.commands.keyU": "u|show AI 후보 수 목록",
@@ -916,6 +954,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EnginePkConfig.title": "การกำหนดค่าเกมเอนจิน",
         "FirstUseSettings.lblMouseOverSubboard": "เมื่อเลื่อนเมาส์ไปเหนือบอร์ดย่อย,บอร์ดย่อย",
         "FirstUseSettings.lblWinratePerspective": "มุมมองอัตราชนะ (คะแนน)",
+        "Fox.clock": "เวลา Fox: หลัก {0} วินาที เบียโยมิ {1} วินาที × {2} รอบ เวลาปลอดภัยในเครื่อง: {3} วินาที",
         "Fox.invalidLimits": "กรอกวินาทีที่ไม่ติดลบและจำนวนวิสิตเป็นจำนวนเต็ม โดย 0 หมายถึงไม่จำกัด",
         "Fox.maxVisits": "วิสิตสูงสุดต่อการค้นหา",
         "FunctionSearch.aliases.batch-analysis": "วิเคราะห์เป็นชุด|วิเคราะห์บันทึกหมากหลายเกม|การวิเคราะห์เป็นชุด (Ctrl+O)",
@@ -983,6 +1022,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "Menu.saveWinrate": "บันทึกภาพหน้าจอกราฟอัตราชนะ (Shift+Alt+S)",
         "Menu.separateLblPda": "PDA",
         "Menu.showMouseOverWinrateGraph": "แสดงเมาส์เหนือเนื้อหากราฟอัตราชนะ (เปอร์สเปคทีฟสีดำเท่านั้น)",
+        "Menu.showPlayoutLimitController": "วิเคราะห์สูงสุดต่อการเคลื่อนไหว (วิสิต)",
         "Menu.showWinRateOrScoreLeadLine": "แสดงเส้นอัตราชนะหรือคะแนนนำ",
         "Menu.winrateGraph": "กราฟอัตราชนะ (Alt+W)",
         "Menu.winrateGraphSettings": "การตั้งค่ากราฟอัตราชนะ",
@@ -1000,6 +1040,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "RemoteCompute.action.changeCustomTip": "สลับเอนจินปัจจุบันเป็นลิงค์แบบกำหนดเองใหม่",
         "RightClickMenu.trackPoint.tooltip": "อัปเดตการวิเคราะห์ปกติของตำแหน่งนี้จนกว่าตัวเลือกจะถึงเป้าหมายวิสิตสะสม",
         "SetAnaGameRandomStart.lblWinrate.text": "อัตราชนะไม่ต่ำกว่า bestMove -",
+        "SetAnalysisRules.title": "การตั้งค่ากฎวิเคราะห์แฟลช",
         "SetCustomMode.bigSubBoard": "แสดงบอร์ดย่อยขนาดใหญ่",
         "SetCustomMode.bigWinrate": "แสดงกราฟอัตราชนะขนาดใหญ่",
         "SetDiffAnalyze.lblWinThreshold": "เกณฑ์อัตราชนะ",
@@ -1015,10 +1056,11 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "YikeLiveDialog.loadFailed": "ไม่สามารถโหลด Yike ไลฟ์ได้",
         "YikeLiveDialog.loading": "กำลังโหลด Yike ไลฟ์...",
         # Mistranslations (see above).
-        "AdvanceTimeSettings.describe": "<html>การตั้งค่าเวลาล่วงหน้าอนุญาตให้ผู้ใช้ควบคุมการตั้งค่าเวลาของเอนจินตามคำสั่ง หากใช้การตั้งค่านี้ การตั้งค่าเวลาอื่นๆ จะถูกปิดใช้งาน<br />ปัจจุบันรองรับคำสั่งสองประเภท:<br />1.time_settings<br />    มาตรฐาน GTP คำสั่ง รูปแบบ: time_settings a b c,a คือรักษาเวลา (วินาที),b คือเวลาเบียโยมิ (วินาที),c คือตัวเลข ของการเคลื่อนไหวในแต่ละ Byoyomi ควรเล่น<br />2.kata-time_settings<br />    KataGo's command,อ้างอิง:<a color=\"blue\" href=\"https://github.com/lightvector/KataGo/blob/master/docs/GTP_Extensions.md\"> ที่นี่</a></html>",
+        "AdvanceTimeSettings.describe": "<html>การตั้งค่าเวลาล่วงหน้าอนุญาตให้ผู้ใช้ควบคุมการตั้งค่าเวลาของเอนจินตามคำสั่ง หากใช้การตั้งค่านี้ การตั้งค่าเวลาอื่นๆ จะถูกปิดใช้งาน<br />ปัจจุบันรองรับคำสั่งสองประเภท:<br />1.time_settings<br />    มาตรฐาน GTP คำสั่ง รูปแบบ: time_settings a b c,a คือรักษาเวลา (วินาที),b คือเวลาเบียโยมิ (วินาที),c คือตัวเลข ของการเคลื่อนไหวในแต่ละเบียโยมิควรเล่น<br />2.kata-time_settings<br />    KataGo's command,อ้างอิง:<a color=\"blue\" href=\"https://github.com/lightvector/KataGo/blob/master/docs/GTP_Extensions.md\"> ที่นี่</a></html>",
         "AnalysisEngine.requestDispatchFailed": "ไม่สามารถส่งคำขอการวิเคราะห์แฟลช การวิเคราะห์หยุดลงแล้ว โปรดตรวจสอบคอนโซล GTP และคำสั่งเอนจิน",
         "AnalysisEngineCommandHelper.emptyCommand": "คำสั่งเอนจินว่างเปล่า",
         "AnalysisEngineCommandHelper.noEngineSelected": "ไม่ได้เลือกเอนจิน",
+        "AnalysisFrame.column1": "ดัชนี",
         "AnalysisFrame.title": "รายชื่อตาเดินแนะนำ, คลิกแสดงรูปแบบ, ขึ้นก่อน/ลงถัดไป, สลับ Q ด้านบน",
         "AnalysisFrame.titleMain": "รายชื่อตาเดินแนะนำ (หลัก), คลิกแสดงรูปแบบ, ขึ้นก่อน/ลงถัดไป, สลับ Q ด้านบน",
         "AnalysisFrame.titleSub": "รายชื่อตาเดินแนะนำ (ย่อย), คลิกแสดงรูปแบบ, ขึ้นก่อน/ลงถัดไป, สลับ Q ด้านบน",

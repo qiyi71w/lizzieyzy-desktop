@@ -233,7 +233,7 @@ registerProduct({
     "panel.Comment": "주석/문제수 패널",
     "panel.SubBoard": "보조바둑판",
     "panel.VariationGraph": "변화도 영역",
-    "panel.CandidateList": "후보수 목록창",
+    "panel.CandidateList": "후보 수 목록창",
     editUnavailableNoPanels: "듀얼엔진모드에는 패널이 없어 패널 레이아웃을 편집할 수 없습니다.",
     editUnavailableClassic: "보조바둑판 크게를 켜야 클래식모드의 패널 레이아웃을 편집할 수 있습니다.",
     editUnavailableEnlarged: "보조바둑판 크게와 승률 그래프 크게를 꺼야 패널 레이아웃을 편집할 수 있습니다.",

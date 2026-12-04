@@ -85,11 +85,13 @@ already did (`Black leads by 3.0` / `Board lead:10.5`); Java's English showed `l
 result reads `Black wins by 4 points` instead of `Black win4 points`.
 
 The other interface languages get the same kind of correction from the same term table. `Crtl`
-reads `Ctrl` in every language. Traditional Chinese, Japanese, Korean and Thai write each core
-term one way: the Thai interface called the engine `เครื่องยนต์` (a car engine) and visits
-`การเข้าชม` (page views), Korean wrote byoyomi three ways, traditional Chinese now writes the
-Taiwanese `座標`, `佔` and `工具列`, and no label keeps an underscore (`플래시_분석`,
-`Flash_วิเคราะห์`). Evident mistranslations are fixed: the engine-game minimum move count, which
+reads `Ctrl` in every language. Traditional Chinese, Japanese, Korean and Thai take the term
+table's spelling where a core term was written several ways: the Thai interface called the engine
+`เครื่องยนต์` (a car engine) and visits `การเข้าชม` (page views), Korean wrote byoyomi three ways,
+traditional Chinese now writes the Taiwanese `座標`, `佔` and `工具列`, and no label keeps an
+underscore (`플래시_분석`, `Flash_วิเคราะห์`). A win-rate summary that a comment already holds is
+still replaced when it was written with the earlier Korean or Thai visits label. Evident
+mistranslations are fixed: the engine-game minimum move count, which
 Thai read as `นาทีย้าย` ("minute move"); **Main time (min)**, which Thai read as `ประหยัดเวลา`
 ("save time"); `Engine failed to load`, which Japanese, Korean and Thai worded as the engine being
 down or stalled; and the Leela/Sai **Resign winrate** (认输胜率), which simplified Chinese wrote as

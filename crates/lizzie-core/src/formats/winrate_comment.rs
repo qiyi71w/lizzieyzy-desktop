@@ -170,7 +170,9 @@ fn lead_label(labels: &CommentLabels, view: Viewpoint) -> &str {
 }
 
 /// `winrateCommentRegex(isKataData, isSaiData)`. An earlier summary keeps the lead label it was
-/// written with when the score display changes since, so either label matches.
+/// written with when the score display changes since, so either label matches. It also keeps the
+/// visits label it was written with: Korean and Thai renamed it (방문 → 방문 수, การเข้าชม →
+/// วิสิต) after Java, so any label is accepted there instead of Java's current one only.
 fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
     let e = fancy_regex::escape;
     let head = format!(
@@ -179,11 +181,7 @@ fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
         e(&labels.white),
         e(&labels.winrate)
     );
-    let tail = format!(
-        "\\(.* / [0-9\\.]*[kmKM]* {}\\)\\n{}.*",
-        e(&labels.playouts),
-        e(&labels.komi)
-    );
+    let tail = format!("\\(.* / [0-9\\.]*[kmKM]* [^)\\n]*\\)\\n{}.*", e(&labels.komi));
     let lead = format!("(?:{}|{})", e(&labels.lead_with_komi), e(&labels.lead));
     match kind {
         Kind::Plain => format!("{head}{tail}"),
@@ -313,6 +311,21 @@ mod tests {
             fresh
         );
         assert_eq!(format(&labels(), board, &cur, Some(Some(&prev)), &fresh), under_board);
+    }
+
+    /// A summary saved under an earlier visits label (Java's Korean `방문`, Thai `การเข้าชม`) is
+    /// replaced, not followed by a second one.
+    #[test]
+    fn a_summary_with_an_earlier_visits_label_is_replaced() {
+        let prev = eval(32.8, Some(-0.9), Stone::Black);
+        let cur = eval(70.0, Some(1.2), Stone::White);
+        let fresh = format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), "好手");
+        let earlier = fresh.replace("201 计算量)", "201 访问)");
+        assert_ne!(earlier, fresh);
+        assert_eq!(
+            format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), &earlier),
+            fresh
+        );
     }
 
     /// Java `AnalysisParameterSummaryTest`: a non-zero PDA and a known non-zero breadth each show,
