@@ -712,6 +712,10 @@ impl Workbench {
         self.rules_prompted = Some(key);
         self.next_prompt += 1;
         self.pending_prompt = Some((self.next_prompt, key));
+        // An AI 陪练 start waiting on a question this one replaces waits on this one.
+        if let Some(held) = &mut self.human_sl.held {
+            held.prompt = self.next_prompt;
+        }
         self.rules_prompt = Some(RulesPromptView {
             prompt: self.next_prompt,
             declared,
@@ -724,7 +728,8 @@ impl Workbench {
 
     /// YES: analyse with the engines' current rules for this target and engines. NO: pause; for
     /// an automatically restarted engine still being restored, its restore fails instead. An AI
-    /// 陪练 start waiting on the question goes on after a YES.
+    /// 陪练 start waiting on the question goes on after a YES or says why not. Whether anything
+    /// changed.
     pub fn answer_rules_prompt(&mut self, prompt: u64, accept: bool) -> bool {
         let key = self.pending_prompt.take_if(|(id, _)| *id == prompt).map(|(_, key)| key);
         // Not when another document, rules or engine came since the question.
@@ -737,8 +742,7 @@ impl Workbench {
             }
             self.sync_engine();
         }
-        self.human_sl_rules_answered(prompt, answered && accept);
-        answered
+        self.human_sl_rules_answered(prompt, answered, accept) || answered
     }
 
     /// Asks about the session rules the engines could not take once more, also after a NO, unless

@@ -3701,13 +3701,58 @@ fn from_the_current_position_unaccepted_rules_are_asked_about_first() {
     assert_eq!(companion_args(&f), None);
     let prompt = f.wb.inspect().rules_prompt.expect("asked again");
     assert!(f.wb.answer_rules_prompt(prompt.prompt, false));
-    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRulesUnconfirmed"));
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRulesDeclined"));
     assert_eq!(companion_args(&f), None);
     assert_eq!(start_here(&mut f), CommandResult::Done);
-    let prompt = f.wb.inspect().rules_prompt.expect("asked once more");
+    let old = f.wb.inspect().rules_prompt.expect("asked once more");
+    // Another start meanwhile leaves the waiting one as it is.
+    let other = HumanSlCommand::Start {
+        settings: settings(PlayerColor::White),
+        from_current: true,
+        advanced_visible: false,
+        stop_batch: false,
+        engine: None,
+    };
+    assert_eq!(f.wb.human_sl(other).unwrap(), CommandResult::Unchanged);
+    // The rules are set again before the answer: the start waits on the question that replaces it.
+    f.wb.set_kata_rules("japanese", 6.5, None, false).unwrap();
+    serve(&mut f, fg, false);
+    let prompt = f.wb.inspect().rules_prompt.expect("asked about the rules set again");
+    assert_ne!(prompt.prompt, old.prompt);
+    assert!(!f.wb.answer_rules_prompt(old.prompt, true));
+    assert_eq!(companion_args(&f), None);
     assert!(f.wb.answer_rules_prompt(prompt.prompt, true));
     let id = f.world.worker();
+    assert!(f.wb.inspect().human_sl.unwrap().human_is_black, "the first start's colour");
     assert_eq!(f.world.query(id)["rules"]["scoring"], "AREA", "the engine's own rules");
+}
+
+/// A start waiting on the rules question begins only where it was asked: a position that moved
+/// meanwhile is said, and nothing runs.
+#[test]
+fn a_waiting_start_does_not_begin_at_a_position_that_moved() {
+    let mut f = fixture(true);
+    let fg = foreground(&mut f);
+    f.wb.set_kata_rules("japanese", 6.5, None, false).unwrap();
+    serve(&mut f, fg, false);
+    f.wb.edit(EditCommand::Play { point: Point { x: 3, y: 3 }, color: None }).unwrap();
+    serve(&mut f, fg, false);
+    let first = f.wb.inspect().rules_prompt.expect("the rules are asked about");
+    assert!(f.wb.answer_rules_prompt(first.prompt, false));
+    let start = HumanSlCommand::Start {
+        settings: settings(PlayerColor::Black),
+        from_current: true,
+        advanced_visible: false,
+        stop_batch: false,
+        engine: None,
+    };
+    assert_eq!(f.wb.human_sl(start).unwrap(), CommandResult::Done);
+    let prompt = f.wb.inspect().rules_prompt.expect("asked again");
+    f.wb.edit(EditCommand::Play { point: Point { x: 15, y: 15 }, color: None }).unwrap();
+    assert!(f.wb.answer_rules_prompt(prompt.prompt, true));
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlStartChanged"));
+    assert_eq!(companion_args(&f), None);
+    assert!(!f.wb.human_sl_active());
 }
 
 /// Without a running engine nothing has taken a record's declared rules: a start from its

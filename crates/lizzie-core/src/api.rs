@@ -1853,8 +1853,8 @@ pub struct WorkbenchView {
     pub human_sl_continuation: Option<HumanSlContinuation>,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
-    /// The session rules could not be applied to the foreground engine; ask whether to analyse
-    /// with the engine's current rules (`KifuRules.failurePrompt`), once.
+    /// The session rules could not be applied to an engine taking part; ask whether to analyse
+    /// with the engines' current rules, once.
     pub rules_prompt: Option<RulesPromptView>,
     pub java_import: JavaImportView,
     /// Engine resources (auto setup); present when changed since the previous view, and in full

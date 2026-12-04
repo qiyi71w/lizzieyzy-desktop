@@ -42,7 +42,9 @@ registerProduct({
     humanSlRulesEngine: "运行中的引擎使用的规则，可在「KataGo规则设置」中修改",
     humanSlRulesStartup: "引擎还没有报告规则，按启动时自动应用的规则",
     humanSlRulesDefault: "引擎没有报告规则，也没有启动时自动应用的规则，按 2027 中国规则",
-    humanSlRulesUnconfirmed: "AI 陪练没有开始：引擎还没有接受当前棋谱的规则。请先加载引擎；引擎不能使用这些规则时会询问，选「按引擎规则继续」即可开始。",
+    humanSlRulesUnconfirmed: "AI 陪练没有开始：引擎还没有确认当前的规则。没有加载引擎时请先加载；引擎正在确认时，稍后再点开始。",
+    humanSlRulesDeclined: "AI 陪练没有开始：没有选择按引擎规则继续。要按引擎现在的规则下，请再点开始，并在询问中选「按引擎规则继续」。",
+    humanSlStartChanged: "AI 陪练没有开始：等待回答时棋谱、局面、规则或引擎变了。请重新点开始。",
     humanSlRemoteEngine: "AI 陪练不能使用远程引擎：人类棋风模型在本机上。请在「更多设置」的「引擎」中选择本机的引擎。",
     humanSlEngineUnsupported: "所选引擎不是 KataGo，不能用于 AI 陪练。请在「更多设置」的「引擎」中选择 KataGo 引擎。",
     humanSlChosenEngineFailed: "所选引擎没能启动 AI 陪练。AI 陪练需要 KataGo 1.15 或更新版本；请查看详情中的引擎输出，或换一个引擎。",
@@ -70,7 +72,9 @@ registerProduct({
     humanSlRulesEngine: "執行中的引擎使用的規則，可在「KataGo規則設定」中修改",
     humanSlRulesStartup: "引擎還沒有回報規則，按啟動時自動套用的規則",
     humanSlRulesDefault: "引擎沒有回報規則，也沒有啟動時自動套用的規則，按 2027 中國規則",
-    humanSlRulesUnconfirmed: "AI 陪練沒有開始：引擎還沒有接受目前棋譜的規則。請先載入引擎；引擎不能使用這些規則時會詢問，選「按引擎規則繼續」即可開始。",
+    humanSlRulesUnconfirmed: "AI 陪練沒有開始：引擎還沒有確認目前的規則。沒有載入引擎時請先載入；引擎正在確認時，稍後再按開始。",
+    humanSlRulesDeclined: "AI 陪練沒有開始：沒有選擇按引擎規則繼續。要按引擎目前的規則下，請再按開始，並在詢問中選「按引擎規則繼續」。",
+    humanSlStartChanged: "AI 陪練沒有開始：等待回答時棋譜、局面、規則或引擎變了。請重新按開始。",
     humanSlRemoteEngine: "AI 陪練不能使用遠端引擎：人類棋風模型在本機上。請在「更多設定」的「引擎」中選擇本機的引擎。",
     humanSlEngineUnsupported: "所選引擎不是 KataGo，不能用於 AI 陪練。請在「更多設定」的「引擎」中選擇 KataGo 引擎。",
     humanSlChosenEngineFailed: "所選引擎沒能啟動 AI 陪練。AI 陪練需要 KataGo 1.15 或更新版本；請查看詳情中的引擎輸出，或換一個引擎。",
@@ -98,7 +102,9 @@ registerProduct({
     humanSlRulesEngine: "The running engine's rules; change them in KataGo rule settings",
     humanSlRulesStartup: "The engine has not reported its rules yet: the rules applied at KataGo startup",
     humanSlRulesDefault: "No rules reported by the engine or applied at KataGo startup: the 2027 Chinese rules",
-    humanSlRulesUnconfirmed: "AI Coach did not start: the engine has not taken the current record's rules. Load an engine first; if it cannot use these rules, you are asked, and Use engine's rules starts the game.",
+    humanSlRulesUnconfirmed: "AI Coach did not start: the engine has not confirmed the current rules yet. Load an engine if none is running; if it is still confirming them, start again shortly.",
+    humanSlRulesDeclined: "AI Coach did not start: you did not go on with the engine's rules. To play under them, start again and choose Use engine's rules in the question.",
+    humanSlStartChanged: "AI Coach did not start: the record, position, rules or engine changed while waiting for your answer. Start again.",
     humanSlRemoteEngine: "AI Coach cannot use a remote engine: the human-style model is on this computer. Choose an engine on this computer under More settings > Engine.",
     humanSlEngineUnsupported: "The chosen engine is not KataGo and cannot run AI Coach. Choose a KataGo engine under More settings > Engine.",
     humanSlChosenEngineFailed: "The chosen engine could not start AI Coach. AI Coach needs KataGo 1.15 or later; check the engine output in the details, or choose another engine.",
@@ -126,7 +132,9 @@ registerProduct({
     humanSlRulesEngine: "実行中のエンジンのルールです。「KataGoのルール設定」で変更できます",
     humanSlRulesStartup: "エンジンがまだルールを報告していないため、起動時に自動適用するルールを使います",
     humanSlRulesDefault: "エンジンが報告したルールも起動時に自動適用するルールもないため、2027 年中国ルールを使います",
-    humanSlRulesUnconfirmed: "AI コーチを開始しませんでした。エンジンが現在の棋譜のルールをまだ受け入れていません。先にエンジンを読み込んでください。エンジンがこのルールを使えない場合は確認されるので、「エンジンのルールで続ける」を選ぶと開始します。",
+    humanSlRulesUnconfirmed: "AI コーチを開始しませんでした。エンジンが現在のルールをまだ確認していません。エンジンを読み込んでいない場合は先に読み込み、確認中の場合は少し待ってから開始してください。",
+    humanSlRulesDeclined: "AI コーチを開始しませんでした。エンジンのルールで続けるを選びませんでした。エンジンの現在のルールで打つには、もう一度開始して確認で「エンジンのルールで続ける」を選んでください。",
+    humanSlStartChanged: "AI コーチを開始しませんでした。回答を待つ間に棋譜、局面、ルール、またはエンジンが変わりました。もう一度開始してください。",
     humanSlRemoteEngine: "AI コーチではリモートエンジンを使えません。人間らしさモデルはこのコンピューターにあります。「詳細設定」の「エンジン」でこのコンピューターのエンジンを選んでください。",
     humanSlEngineUnsupported: "選んだエンジンは KataGo ではないため、AI コーチに使えません。「詳細設定」の「エンジン」で KataGo を選んでください。",
     humanSlChosenEngineFailed: "選んだエンジンで AI コーチを開始できませんでした。AI コーチには KataGo 1.15 以降が必要です。詳細でエンジンの出力を確認するか、別のエンジンを選んでください。",
@@ -154,7 +162,9 @@ registerProduct({
     humanSlRulesEngine: "실행 중인 엔진의 룰입니다. '카타고 규칙 설정'에서 바꿀 수 있습니다",
     humanSlRulesStartup: "엔진이 아직 룰을 알리지 않아, 시작 시 자동 적용하는 룰을 씁니다",
     humanSlRulesDefault: "엔진이 알린 룰도, 시작 시 자동 적용하는 룰도 없어 2027 중국룰을 씁니다",
-    humanSlRulesUnconfirmed: "AI 코치를 시작하지 않았습니다. 엔진이 아직 현재 기보의 룰을 받아들이지 않았습니다. 먼저 엔진을 불러오세요. 엔진이 이 룰을 쓸 수 없으면 확인 창이 뜨고, '엔진 룰로 계속'을 고르면 시작합니다.",
+    humanSlRulesUnconfirmed: "AI 코치를 시작하지 않았습니다. 엔진이 아직 현재 룰을 확인하지 않았습니다. 엔진을 불러오지 않았다면 먼저 불러오고, 확인 중이라면 잠시 후 다시 시작하세요.",
+    humanSlRulesDeclined: "AI 코치를 시작하지 않았습니다. 엔진 룰로 계속하기를 고르지 않았습니다. 엔진의 현재 룰로 두려면 다시 시작하고 확인 창에서 '엔진 룰로 계속'을 고르세요.",
+    humanSlStartChanged: "AI 코치를 시작하지 않았습니다. 답을 기다리는 동안 기보, 국면, 룰 또는 엔진이 바뀌었습니다. 다시 시작하세요.",
     humanSlRemoteEngine: "AI 코치는 원격 엔진을 쓸 수 없습니다. 사람 기풍 모델이 이 컴퓨터에 있습니다. '추가 설정'의 '엔진'에서 이 컴퓨터의 엔진을 선택하세요.",
     humanSlEngineUnsupported: "선택한 엔진은 KataGo가 아니어서 AI 코치에 쓸 수 없습니다. '추가 설정'의 '엔진'에서 KataGo 엔진을 선택하세요.",
     humanSlChosenEngineFailed: "선택한 엔진으로 AI 코치를 시작하지 못했습니다. AI 코치에는 KataGo 1.15 이상이 필요합니다. 자세히에서 엔진 출력을 확인하거나 다른 엔진을 선택하세요.",
@@ -182,7 +192,9 @@ registerProduct({
     humanSlRulesEngine: "กติกาของเอนจินที่กำลังทำงาน เปลี่ยนได้ที่ \"KataGo การตั้งค่ากฎ\"",
     humanSlRulesStartup: "เอนจินยังไม่ได้แจ้งกติกา จึงใช้กติกาที่ใช้อัตโนมัติตอนเริ่ม KataGo",
     humanSlRulesDefault: "ไม่มีกติกาที่เอนจินแจ้งหรือที่ใช้อัตโนมัติตอนเริ่ม จึงใช้กติกาจีน 2027",
-    humanSlRulesUnconfirmed: "โค้ช AI ยังไม่เริ่ม: เอนจินยังไม่รับกติกาของบันทึกปัจจุบัน โปรดโหลดเอนจินก่อน หากเอนจินใช้กติกานี้ไม่ได้ จะมีคำถามขึ้นมา เลือก \"ใช้กติกาของเอนจิน\" เพื่อเริ่ม",
+    humanSlRulesUnconfirmed: "โค้ช AI ยังไม่เริ่ม: เอนจินยังไม่ยืนยันกติกาปัจจุบัน หากยังไม่ได้โหลดเอนจิน โปรดโหลดก่อน หากเอนจินกำลังยืนยัน โปรดรอสักครู่แล้วเริ่มใหม่",
+    humanSlRulesDeclined: "โค้ช AI ยังไม่เริ่ม: ไม่ได้เลือกใช้กติกาของเอนจิน หากต้องการเล่นตามกติกาปัจจุบันของเอนจิน โปรดเริ่มใหม่แล้วเลือก \"ใช้กติกาของเอนจิน\" ในคำถาม",
+    humanSlStartChanged: "โค้ช AI ยังไม่เริ่ม: บันทึก ตำแหน่ง กติกา หรือเอนจินเปลี่ยนไประหว่างรอคำตอบ โปรดเริ่มใหม่",
     humanSlRemoteEngine: "โค้ช AI ใช้เอนจินระยะไกลไม่ได้ เพราะโมเดลสไตล์มนุษย์อยู่บนคอมพิวเตอร์เครื่องนี้ โปรดเลือกเอนจินบนเครื่องนี้ที่ \"ตั้งค่าเพิ่มเติม\" > \"เอนจิน\"",
     humanSlEngineUnsupported: "เอนจินที่เลือกไม่ใช่ KataGo จึงใช้กับโค้ช AI ไม่ได้ โปรดเลือกเอนจิน KataGo ที่ \"ตั้งค่าเพิ่มเติม\" > \"เอนจิน\"",
     humanSlChosenEngineFailed: "เอนจินที่เลือกเริ่มโค้ช AI ไม่ได้ โค้ช AI ต้องใช้ KataGo 1.15 ขึ้นไป โปรดดูเอาต์พุตของเอนจินในรายละเอียด หรือเลือกเอนจินอื่น",
@@ -263,6 +275,8 @@ function failureReason(key: string): string {
     "product.humanSlEngineUnsupported": product("humanSlEngineUnsupported"),
     "product.humanSlChosenEngineFailed": product("humanSlChosenEngineFailed"),
     "product.humanSlRulesUnconfirmed": product("humanSlRulesUnconfirmed"),
+    "product.humanSlRulesDeclined": product("humanSlRulesDeclined"),
+    "product.humanSlStartChanged": product("humanSlStartChanged"),
   };
   return texts[key] ?? t(key);
 }
@@ -274,6 +288,8 @@ const OWN_SENTENCE_FAILURES: Record<string, true> = {
   "product.humanSlEngineUnsupported": true,
   "product.humanSlChosenEngineFailed": true,
   "product.humanSlRulesUnconfirmed": true,
+  "product.humanSlRulesDeclined": true,
+  "product.humanSlStartChanged": true,
 };
 
 /** The parts AI 陪练 cannot start without (AnalysisEngineCommandHelper.missingPart), by their
@@ -440,6 +456,8 @@ export function openHumanSlDialog(locateMode = false): void {
   const maxHandicap = saved.max_handicap;
   /** The handicap chosen before 从当前局面开始 was switched on, which shows 不让子 meanwhile. */
   let handicapDraft: number | null = null;
+  /** The colour chosen before a handicap fixed it to Black, which comes back without one. */
+  let colorDraft: number | null = null;
   for (let k = maxHandicap + 1; k < handicap.options.length; k++) handicap.options[k].disabled = true;
   handicap.selectedIndex = Math.min(s.handicap, maxHandicap);
   // The komi is no choice (CoachSetupForm): the even-game komi of 陪练规则, 0.5 with a handicap,
@@ -598,11 +616,8 @@ export function openHumanSlDialog(locateMode = false): void {
   engine.addEventListener("change", edited);
   fromCurrent.addEventListener("change", edited);
   for (const r of [...mode.inputs, ...pace.inputs, ...color.inputs]) r.addEventListener("change", edited);
-  // updateMoreControls: with a handicap the player takes Black.
-  handicap.addEventListener("change", () => {
-    if (handicap.selectedIndex > 0) color.inputs[COLORS.indexOf("Black")].checked = true;
-    edited();
-  });
+  // updateMoreControls: with a handicap the player takes Black (render).
+  handicap.addEventListener("change", edited);
 
   /** A form change clears an inline error (updateTrainingSummary). */
   function edited(): void {
@@ -670,11 +685,16 @@ export function openHumanSlDialog(locateMode = false): void {
       handicap.selectedIndex = handicapDraft;
       handicapDraft = null;
     }
-    // With a handicap the colour is fixed: Black (CoachSetupForm.updateMoreControls).
+    // With a handicap the colour is fixed: Black (CoachSetupForm.updateMoreControls); the colour
+    // chosen before comes back once there is none.
     const handicapped = !current && handicap.selectedIndex > 0;
     if (handicapped) {
+      colorDraft ??= Array.from(color.inputs).findIndex((r) => r.checked);
       color.inputs[COLORS.indexOf("Black")].checked = true;
       for (const r of color.inputs) r.disabled = true;
+    } else if (colorDraft !== null) {
+      if (colorDraft >= 0) color.inputs[colorDraft].checked = true;
+      colorDraft = null;
     }
     colorNote.hidden = !handicapped || more;
     if (handicapped) setText(colorNote, handicapKindNote());

@@ -49,11 +49,18 @@ pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated
         .and_then(|spec| spec.args.get(at).map(PathBuf::from))
         .filter(|p| p.is_absolute())
         .map(|p| sibling_config(&p));
-    // A Windows engine run from WSL names its config with `\`, a separator only Windows reads.
+    // A Windows engine run from WSL (a `.exe` program, or a config named as Windows does: `E:\…`,
+    // `\\server\…`) separates the config's folders with `\`, maybe mixed with `/`, which only
+    // Windows reads; elsewhere `\` is part of a file name.
     let token = &parts[at + 1];
-    parts[at + 1] = match token.rfind('\\').filter(|_| cfg!(not(windows))) {
-        Some(end) => format!("{}analysis.cfg", &token[..=end]),
-        None => sibling_config(Path::new(token)).to_string_lossy().into_owned(),
+    let windows = parts[0].to_ascii_lowercase().ends_with(".exe")
+        || token.as_bytes().get(1) == Some(&b':')
+        || token.starts_with("\\\\");
+    parts[at + 1] = if cfg!(not(windows)) && windows && token.contains('\\') {
+        let dir = token.rfind(['/', '\\']).map_or(0, |end| end + 1);
+        format!("{}analysis.cfg", &token[..dir])
+    } else {
+        sibling_config(Path::new(token)).to_string_lossy().into_owned()
     };
     if !parts.iter().any(|t| t == "-quit-without-waiting") {
         parts.push("-quit-without-waiting".into());
@@ -361,6 +368,22 @@ mod tests {
         assert_eq!(
             from_engine_command("/mnt/e/k/katago.exe gtp -config E:\\k\\gtp.cfg", &[]).unwrap().command,
             "/mnt/e/k/katago.exe analysis -config E:\\k\\analysis.cfg -quit-without-waiting"
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            from_engine_command("/mnt/e/k/katago.exe gtp -config E:\\katago/configs/gtp.cfg", &[]).unwrap().command,
+            "/mnt/e/k/katago.exe analysis -config E:\\katago/configs/analysis.cfg -quit-without-waiting"
+        );
+        // On POSIX `\` is part of a file name: the config is the one beside it.
+        #[cfg(not(windows))]
+        assert_eq!(
+            from_engine_command("katago gtp -config /tmp/k/gtp\\fast.cfg", &[]).unwrap().command,
+            "katago analysis -config /tmp/k/analysis.cfg -quit-without-waiting"
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            from_engine_command("/mnt/e/k/katago.exe gtp -config cfg\\gtp.cfg", &[]).unwrap().command,
+            "/mnt/e/k/katago.exe analysis -config cfg\\analysis.cfg -quit-without-waiting"
         );
         assert_eq!(
             from_engine_command("katago -config a.cfg", &[]),

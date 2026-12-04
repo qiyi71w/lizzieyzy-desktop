@@ -246,9 +246,15 @@ and life-and-death problems.
   no handicap and the record's komi (the **Handicap** is disabled and the colour can be chosen);
   otherwise a new record is started. When the engine has not taken the record's rules and the rules
   question was not answered with going on under the engine's rules, starting from the current
-  position asks that question again and waits: **Use engine's rules** starts the game under the
-  engine's rules, **Don't go on** does not start it (`AI Coach did not start: the engine has not
-  taken the current record's rules. …`, also shown when no engine runs to take them). The komi is not
+  position asks that question again and waits: **Use engine's rules** (按引擎规则继续) starts the
+  game under the engine's rules at that position, and **Don't go on** (不继续) does not start it.
+  When the rules or engine change meanwhile and the engine asks again, the start waits for the new
+  question and an answer to the earlier one is ignored; when they change without a new question,
+  answering the earlier one does not start the game. A change of record or position does not start
+  it either. Whenever the start ends without a game, the dialog says why. Without a running
+  engine, or while it is still confirming the rules, the
+  start is refused with `AI Coach did not start: the engine has not confirmed the current rules
+  yet. …`. The komi is not
   a choice: an even game takes the komi of the rule set the coach rules are (7 under the 2027 rules,
   6.5 under Japanese rules; the chosen rule set's for the startup rules); when they are no rule set,
   it takes the foreground engine's **New-game komi** if the current record is a handicap game, and

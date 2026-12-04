@@ -29,13 +29,16 @@ pub(super) struct HumanSlFlow {
     ready_continuation: Option<HumanSlContinuation>,
     random: u64,
     /// A start from the current position waiting on the rules question it raised.
-    held: Option<HeldStart>,
+    pub(super) held: Option<HeldStart>,
 }
 
 /// [`HumanSlCommand::Start`] from the current position, held until the user answers the rules
-/// question `prompt`.
-struct HeldStart {
-    prompt: u64,
+/// question `prompt`, the one open now; it starts only at the position it was asked at: the same
+/// document, content revision and node.
+pub(super) struct HeldStart {
+    pub(super) prompt: u64,
+    doc: (u64, u64),
+    node: NodeId,
     settings: HumanSlTrainingSettings,
     advanced: bool,
     stop_batch: bool,
@@ -180,9 +183,13 @@ const REMOTE_ENGINE: &str = "product.humanSlRemoteEngine";
 const ENGINE_UNSUPPORTED: &str = "product.humanSlEngineUnsupported";
 /// The engine chosen did not start as AI 陪练's companion.
 const CHOSEN_ENGINE_FAILED: &str = "product.humanSlChosenEngineFailed";
-/// From the current position, the record's rules are not yet accepted: the engine could not take
-/// them and the user has not chosen to go on with the engine's own.
+/// From the current position, the record's rules are not yet accepted and there is no question to
+/// answer: no engine runs, or it has not answered about them yet.
 const RULES_UNCONFIRMED: &str = "product.humanSlRulesUnconfirmed";
+/// The rules question a start from the current position waited on was answered NO.
+const RULES_DECLINED: &str = "product.humanSlRulesDeclined";
+/// The record, position, rules or engines changed while a start waited on the rules question.
+const START_CHANGED: &str = "product.humanSlStartChanged";
 /// 陪练规则 when no engine reported rules and KataGo has no startup rules.
 const DEFAULT_RULE_SET: &str = "CHINESE_2027";
 
@@ -285,7 +292,8 @@ impl Workbench {
         if self.game_active() || self.match_active() {
             return Ok(refused("LizzieFrame.engineGameStopFirstHint"));
         }
-        if self.human_sl_active() {
+        // A start waiting on the rules question keeps its settings until the answer.
+        if self.human_sl_active() || self.human_sl.held.is_some() {
             return Ok(CommandResult::Unchanged);
         }
         if self
@@ -315,6 +323,8 @@ impl Workbench {
             if let Some((prompt, _)) = self.pending_prompt {
                 self.human_sl.held = Some(HeldStart {
                     prompt,
+                    doc: (self.doc.id, self.doc.revision),
+                    node: self.cursor,
                     settings,
                     advanced,
                     stop_batch,
@@ -471,26 +481,32 @@ impl Workbench {
         Ok(CommandResult::Done)
     }
 
-    /// The rules question `prompt` was answered (`go`: YES, still about the same record, rules
-    /// and engines): the start it held goes on under the engine's rules, or says why it did not.
-    pub(super) fn human_sl_rules_answered(&mut self, prompt: u64, go: bool) {
+    /// The rules question `prompt` was answered (`current`: about the record, rules and engines
+    /// still in place; `accept`: going on with the engine's rules): the start it held goes on
+    /// under the engine's rules at its own position, or says why it did not. Whether a held start
+    /// ended.
+    pub(super) fn human_sl_rules_answered(&mut self, prompt: u64, current: bool, accept: bool) -> bool {
         let Some(held) = self.human_sl.held.take_if(|h| h.prompt == prompt) else {
-            return;
+            return false;
         };
-        let reason = if go {
+        let moved = held.doc != (self.doc.id, self.doc.revision) || held.node != self.cursor;
+        let reason = if !current || moved {
+            START_CHANGED.into()
+        } else if !accept {
+            RULES_DECLINED.into()
+        } else {
             match self.human_sl_start(held.settings, true, held.advanced, held.stop_batch, held.engine) {
                 Ok(CommandResult::Refused { message_key }) => message_key,
-                Ok(CommandResult::Done) => return,
-                _ => RULES_UNCONFIRMED.into(),
+                Ok(CommandResult::Done) => return true,
+                _ => START_CHANGED.into(),
             }
-        } else {
-            RULES_UNCONFIRMED.into()
         };
         self.human_sl.notices.push(HumanSlNotice::StartFailed {
             reason,
             detail: None,
             diagnosis: None,
         });
+        true
     }
 
     /// The komi of an even game under 陪练规则 (`CoachSetupContext.ofMainWindow`,

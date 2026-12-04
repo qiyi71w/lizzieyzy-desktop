@@ -949,8 +949,8 @@ contribution_notices: Array<ContributionNotice>, human_sl_continuation: HumanSlC
  */
 byoyomi_voices: Array<number>, 
 /**
- * The session rules could not be applied to the foreground engine; ask whether to analyse
- * with the engine's current rules (`KifuRules.failurePrompt`), once.
+ * The session rules could not be applied to an engine taking part; ask whether to analyse
+ * with the engines' current rules, once.
  */
 rules_prompt: RulesPromptView | null, java_import: JavaImportView, 
 /**
