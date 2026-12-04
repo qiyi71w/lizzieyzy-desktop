@@ -77,8 +77,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   the previous engine keeps running for a quick switch back. Analysis menu items close or
   restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
   becomes the game komi unless the komi was set by hand (an engine that fails to start changes
-  nothing). While an engine starts the status area shows `Engine is loading...`;
-  after a failure it shows `Engine failed to load`. Engines report no percentage, so a
+  nothing). While an engine starts the status area shows `Engine is loading...`. When the engine
+  fails before it is ready (it cannot be started, ends while starting, or a remote or Zhizi
+  connection fails first), the status area shows `Engine failed to load` and the dialog for a
+  failed start keeps the title `Failed to start the engine`. When the foreground engine ends or
+  loses its connection after it was ready, a non-modal window reports the end under the title
+  `Engine stopped unexpectedly` (its text still opens with Java's message that the engine process
+  ended); the status area shows `Engine stopped unexpectedly` too unless the engine is started
+  again automatically (below). An established Zhizi session that drops opens no such window
+  (below). Engines report no percentage, so a
   section of the left card just above those lines (in **Double engine mode** (双引擎模式), a box
   above the main engine's strip on the left board) shows how long the start has taken, the last
   line the engine printed on stderr (KataGo's log time stamp removed, credentials masked) and
@@ -106,8 +113,27 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   komi, rules and board size (the profile's komi and board size are not applied again), and it
   analyses again unless analysis is paused; a position the user moved to meanwhile is the one
   synced. Java's non-modal window for an engine that ended unexpectedly still reports the end, and
-  the workbench stays
-  usable. There is no restart when the setting is off, when the engine failed while starting,
+  the workbench stays usable; the status area shows the new start (`Engine is loading...`), not
+  `Engine stopped unexpectedly`. When the restarted engine fails again before it is ready, the
+  status area shows `Engine failed to load`. An established Zhizi session that drops never opens
+  that window, and this setting does not apply to it. The foreground Zhizi engine is reconnected,
+  also while it is lent to a background analysis such as automatic quick analysis: the status area
+  shows `Engine is loading...` while it reconnects, then `Engine failed to load` if the new
+  connection fails before it is ready (see the Zhizi notes below). It is not reconnected while a
+  trial from the **Web Viewer** (Web 旁观), board synchronization's GMA or **Fox AI direct
+  connection** (野狐 AI 直连) has it to itself, while it was left unrestored, or while a starting
+  position is being set up; the engine keeps the failure, `Engine stopped unexpectedly`, and the
+  status area shows it, except that while the history of a **Fox AI direct connection** game is
+  being browsed the status area first shows that (`Browsing history — live play continues` or
+  `Retained history only — live recovery is not admitted`, with `Return to live`). A Zhizi engine
+  that plays in an engine game ends that game, like
+  any participant that ends, and starts again once the game is over, back in the foreground seat
+  if it held it and the seat is still free (`Engine is loading...`). If that start fails before it
+  is ready, no dialog opens and it is not tried again; in the foreground seat the status area shows
+  `Engine failed to load`. Any other Zhizi engine that is not the foreground engine (the
+  comparison engine in **Double engine mode**, or one kept for a quick switch) just ends, and the
+  status area is not affected.
+  Otherwise there is no restart when the setting is off, when the engine failed while starting,
   when it was closed, switched or ended by the user or at exit, when it was not the foreground
   engine, while it was lent to a background analysis (or being given back), or while it was left
   unrestored. An engine restarted this way is restarted again only after it produced an analysis
@@ -138,7 +164,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     changed it during the game, the end gives back the **Breadth** field's value and ticks it again
     if **Breadth** (or its **Auto load** (自动加载)) was on before the game, else the engine keeps the
     last value sent. They are disabled while the engine is busy elsewhere (GMA, an unrestored
-    engine, and for **Breadth** **Fox AI direct connection** (野狐 AI 直连), whose session owns the
+    engine, and for **Breadth** **Fox AI direct connection**, whose session owns the
     PDA edits; its **PDA** stays shown while it runs).
   - PDA **Black** (黑方) / **White** (白方) (`playoutDoublingAdvantagePla`, this product's; Java leaves
     it to KataGo, which gives the PDA to the side to move, so its bias changes sides with every

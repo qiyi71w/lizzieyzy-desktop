@@ -82,7 +82,20 @@ and the **Match rules** choice. The lead after komi and the board difference are
 exported comments' win-rate summaries write `Lead:` or `Board lead:`, and the title bar's
 analysis tooltip names `Black lead` or `Board lead` by the score display mode, as the status bar
 already did (`Black leads by 3.0` / `Board lead:10.5`); Java's English showed `lead:` for both. The score
-result reads `Black wins by 4 points` instead of `Black win4 points`.
+result reads `Black wins by 4 points` instead of `Black win4 points`. Function search describes
+**Reset window positions** (重置界面位置) as discarding the saved window positions so that the next
+start uses the defaults; Java's English said it restored them. The Genmove pause hint, the
+advanced time settings help and its parse-failure message, and the tip in the engine game
+settings are rewritten as plain English; the tip also keeps the condition the Chinese text has
+and Java's English left out: pondering may stay on when the two engines run on two computers.
+The four items under **Game > Continue game against AI** (棋局 > 人机续弈) are written like the
+new-game items beside them, with the AI's color capitalized: Java's
+`Continue game(AI plays white)(Genmove)(Enter)` reads
+`Continue game (AI plays White) (Genmove mode) (Enter)`, and the Black and `(Analyze mode)` items
+likewise. The advanced time option is spelled one way in its three dialogs: Java's
+`Advance Time Settings` and `Advance time setting` in the new game and engine game dialogs read
+`Advanced time settings`, and `Advance time:` in the **AI time control settings** (AI用时设置)
+window reads `Advanced time:`; the help window's title reads `About advanced time settings`.
 
 The other interface languages get the same kind of correction from the same term table. `Crtl`
 reads `Ctrl` in every language. Traditional Chinese, Japanese, Korean and Thai take the term
@@ -99,8 +112,43 @@ down or stalled; and the Leela/Sai **Resign winrate** (认输胜率), which simp
 translated where its meaning is certain: the Japanese, Korean and Thai `move focus`, the Japanese
 stable update channel `正式`, and the Korean status bar's `Black lead:`. In Japanese, Korean and Thai
 the lead including komi and the board difference no longer share a label (see
-[score lead labels](localization.md#score-lead-labels)). This is not a full retranslation, and the
-Japanese, Korean and Thai wording has not been reviewed by native speakers.
+[score lead labels](localization.md#score-lead-labels)). Korean text that was still whole English
+sentences or words is translated: among them the question shown when a record analysed by two
+engines is opened, the scoring hint, the Leela visits limit and the do-not-show-again check box.
+Korean, Thai, Japanese and traditional Chinese text that mixed in English words, English menu
+paths (`Menu-File-Save as`) or code-style compounds (`DoubleEngine`, `WinRateMatch`) is
+translated, with menu paths and button names written as that language's interface shows them,
+and simplified Chinese corrects three labels that still held English (`% of winDiff`, `default`,
+`win`). Commands, parameters, file names and product names stay as they are, and those a
+translation had changed are restored (`analysis.cfg`, `contribute_example.cfg`,
+`playoutDoublingAdvantage`). Where the Chinese text names a menu item or help page this product
+does not have, the translation leaves it out. The Thai KataGo rules dialog's apply button reads
+`นำไปใช้` ("apply") instead of `สมัคร` ("sign up"), as the diagnostics dialog's button does, and
+the Thai shortcut list no longer contains the English word `toggle`. This is not a full
+retranslation, and the Japanese, Korean, Thai and traditional Chinese wording has not been reviewed
+by native speakers.
+
+When the foreground engine fails after it was ready (a local process ends, or a remote engine's
+command ends or its connection is lost), the title of the window that reports the end reads
+`Engine stopped unexpectedly`, in all six languages, and so does the status area when
+**Automatically check that engines are alive** (自动检测引擎是否存活) is off. When that setting is
+on (the default), the engine is normally started again (the exceptions are listed in the engine
+docs linked below) and the status area shows `Engine is loading...`, then
+`Engine failed to load` if the new start fails before it is ready. An established Zhizi session
+that drops never opens that window, whatever the setting. The foreground Zhizi engine is
+reconnected, also while a background analysis such as automatic quick analysis uses it
+(`Engine is loading...`, then `Engine failed to load` if the new connection fails before it is
+ready). It is not reconnected while a **Web Viewer** trial, board synchronization's GMA or
+**Fox AI direct connection** (野狐 AI 直连) has it to itself, while it was left unrestored, or while
+a starting position is being set up; the engine keeps the failure, `Engine stopped unexpectedly`,
+and the status area shows it (while a **Fox AI direct connection** game's history is being
+browsed, the status area first shows the browsing notice and `Return to live`).
+A Zhizi engine playing in an engine game ends the game and starts again once it is over, back in
+the foreground seat if it held it (`Engine is loading...`). Java's status area said that the
+engine failed to load and that window's title that the engine failed to start, although the
+window's own text already said the engine had ended. A failure before the engine is
+ready keeps `Engine failed to load` and the failed-start dialog keeps `Failed to start the engine`.
+See [engine list and engine options](engines.md#engine-list-and-engine-options).
 
 The main window's status line, side to move and win-rate bar names differ from
 Java as described [there](interface.md#main-window-status).

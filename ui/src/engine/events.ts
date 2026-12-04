@@ -8,6 +8,7 @@ import { remoteFailureText } from "./remote";
 import { cloudStartText, VIP_ARGS } from "../cloud/service";
 import { openEngineSettings } from "../setup/dialog";
 import { diagnosisText } from "./diagnosis";
+import { stoppedUnexpectedlyText } from "./loading";
 
 /** The failure text: SSHController's or ZhiziGtpTransport's wording for a remote or 智子 engine,
  *  with the 智子 plan hint when the failed engine's plan is known in `view`, the view the failure
@@ -51,13 +52,15 @@ function diagnosticActions(error: string): HTMLElement[] {
 }
 
 /** A configured engine that ended after it was ready (Leelaz.finishTerminatedReaderIncarnation):
- *  a non-modal EngineFailedMessage (tryToDignosticForTerminalReader, modal false) whose text
- *  starts with 引擎异常关闭 (`engineEndUnormalHint`), then the cause and the engine's last lines.
- *  The window stays usable while an automatic restart brings the engine back. Escape, with the
- *  focus anywhere in it, presses its close box. */
+ *  a non-modal EngineFailedMessage (tryToDignosticForTerminalReader, modal false) titled 引擎异常关闭
+ *  (Java's title, 加载引擎失败, contradicted its own text), whose text starts with 引擎异常关闭
+ *  (`engineEndUnormalHint`), then the cause and the engine's last lines. The window stays usable
+ *  while an automatic restart brings the engine back. Escape, with the focus anywhere in it,
+ *  presses its close box. */
 function endedWindow(failure: EngineFailureView, text: string): void {
+  const name = stoppedUnexpectedlyText();
   const box = document.createElement("section"); box.className = "engine-limit-notice engine-failure engine-ended";
-  box.setAttribute("role", "dialog"); box.setAttribute("aria-label", t("Leelaz.engineFailed")); box.setAttribute("data-free-window", "");
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-label", name); box.setAttribute("data-free-window", "");
   box.dataset.key = "engine.failure.ended";
   box.tabIndex = -1;
   box.addEventListener("keydown", (e) => {
@@ -67,7 +70,7 @@ function endedWindow(failure: EngineFailureView, text: string): void {
   // The title row ends in the close box (its own key: a modal dialog's close box may be open at
   // the same time); 复制错误 and 导出诊断包 stay at the footer's start.
   const head = document.createElement("div"); head.className = "engine-ended-title";
-  const title = document.createElement("strong"); title.textContent = t("Leelaz.engineFailed");
+  const title = document.createElement("strong"); title.textContent = name; title.dataset.key = "engine.failure.ended.title";
   const x = closeBox(() => box.remove()); x.dataset.key = "engine.failure.ended.closeBox";
   head.append(title, x);
   const summary = document.createElement("pre");

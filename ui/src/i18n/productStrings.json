@@ -213,7 +213,7 @@
    "FunctionSearch.aliases.customLayoutSecond": "เค้าโครงกำหนดเอง 2|เค้าโครงกำหนดเองที่สอง",
    "FunctionSearch.aliases.menu.floatBoardMode": "โหมดกระดานแยกหน้าต่าง|โหมดบอร์ดอิสระ|กระดานหลักอิสระ|บอร์ดย่อยอิสระ|กระดานพิเศษอิสระ",
    "FunctionSearch.aliases.menu.layoutSettings": "การตั้งค่าเค้าโครง|จัดการเค้าโครง|เค้าโครงใหม่|ทำสำเนาเค้าโครง|ลบเค้าโครง|การตั้งค่าแผงที่มองเห็นได้",
-   "FunctionSearch.aliases.menu.layouts": "เค้าโครง|โหมดเค้าโครง|สลับเค้าโครง|โหมดเริ่มต้น (Alt+1)|โหมดคลาสสิก (Alt+2)|โหมดธรรมดา (Alt+3)|โหมดการคิด (Alt+4)|โหมดมัลติวิว (Alt+5)|โหมด DoubleEngine (Alt+6)|อิสระทั้งสองบอร์ด (Alt+7)|เค้าโครงกำหนดเอง",
+   "FunctionSearch.aliases.menu.layouts": "เค้าโครง|โหมดเค้าโครง|สลับเค้าโครง|โหมดเริ่มต้น (Alt+1)|โหมดคลาสสิก (Alt+2)|โหมดธรรมดา (Alt+3)|โหมดการคิด (Alt+4)|โหมดมัลติวิว (Alt+5)|โหมดเอนจินคู่ (Alt+6)|อิสระทั้งสองบอร์ด (Alt+7)|เค้าโครงกำหนดเอง",
    "FunctionSearch.aliases.menu.restoreLayout": "คืนค่าการตั้งค่าเริ่มต้น|รีเซ็ตเค้าโครง",
    "FunctionSearch.aliases.menu.saveLayoutAs": "บันทึกเป็นเค้าโครงใหม่|บันทึกเค้าโครง",
    "FunctionSearch.description.board.name-winrates": "แสดงหรือซ่อนอัตราชนะสดของทั้งสองฝ่ายข้างชื่อผู้เล่นใต้กระดาน เหมือนการคลิกที่ชื่อ",

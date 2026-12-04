@@ -108,7 +108,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   In the window bar the title is always one line beside the menus, and the bar keeps its height
   however long the title is. The game (players, result, file name) is centred on the window, the
   file name in a quieter color; a file name that only repeats both players besides digits,
-  punctuation and "vs" (the "[Black]vs[White]<number>.sgf" names of Fox records) is not shown
+  punctuation and "vs" (the `[Black]vs[White]<number>.sgf` names of Fox records) is not shown
   there. When the bar runs out of room it gives it up in this order: the analysis figures, from
   the last; the file name, which ends in "…" and is left out once only a stub of it would show;
   then the two players (`[B] name`, `vs [W] name`), which share the room the result leaves (a
@@ -516,7 +516,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   [the differences from LizzieYzy Next](differences-from-lizzieyzy-next.md#differences-from-lizzieyzy-next)); those that do not fit
   go to **More**, whose popup runs them; the navigation stays whole on the bar, so in a narrow
   window **Auto play** and then the left buttons go to **More** first. **Open** / **Save** act as
-  **File > Open** / **File > Save** (文件 > 打开棋谱 / 文件 > 保存) (**Save** overwrites the
+  **File > Open** (文件 > 打开棋谱) / **File > Save** (文件 > 保存) (**Save** overwrites the
   record's own file, otherwise asks for a name), **Candidates** as `U`, **Move rating** as
   `Alt+M`, **Final score** as `Ctrl+Q`, and **Refresh** lets the current move's stored result
   give way and searches the move again while analysing. Function search locates a bottom button

@@ -2231,8 +2231,9 @@ impl Workbench {
             lease,
             unrestored,
             down: if fg.is_none() {
-                self.engines.foreground_failure_reason().map(|(reason, failure)| EngineDownView {
+                self.engines.foreground_failure_reason().map(|(reason, failure, during_startup)| EngineDownView {
                     failure,
+                    during_startup,
                     index: self
                         .engines
                         .foreground_failure()

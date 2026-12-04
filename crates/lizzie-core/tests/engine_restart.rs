@@ -510,7 +510,10 @@ fn a_restart_that_cannot_launch_is_reported_like_any_start_and_not_retried() {
     let v = wb.view(false);
     let failure = v.engine_failures.into_iter().last().expect("the launch failure is shown");
     assert!(failure.during_startup && failure.message.contains("No such file"));
-    assert!(v.engine.foreground.is_none() && v.engine.down.is_some());
+    assert!(v.engine.foreground.is_none());
+    // The seat's latest failure is the restart's, before it was ready (引擎未成功加载), not the
+    // end of the engine that had been running.
+    assert!(v.engine.down.expect("down").during_startup);
     assert_eq!(world.launched().len(), 1);
     wb.engine_tick(Instant::now() + Duration::from_secs(10));
     assert!(wb.view(false).engine_failures.is_empty(), "no further attempt");

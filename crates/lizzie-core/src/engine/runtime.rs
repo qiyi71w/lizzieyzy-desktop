@@ -918,6 +918,8 @@ struct FailedSeat {
     profile: EngineProfile,
     reason: DownReason,
     number: u64,
+    /// It failed before it was ready ([`EngineFailure::during_startup`]).
+    during_startup: bool,
 }
 
 const OUTPUT_TAIL: usize = 40;
@@ -1306,20 +1308,21 @@ impl Engines {
         self.failed_foreground.as_ref().map(|f| &f.profile)
     }
 
-    /// Why that engine failed and the failure's number (each failure of the seat has a new one).
-    pub fn foreground_failure_reason(&self) -> Option<(&DownReason, u64)> {
-        self.failed_foreground.as_ref().map(|f| (&f.reason, f.number))
+    /// Why that engine failed, the failure's number (each failure of the seat has a new one) and
+    /// whether it failed before it was ready.
+    pub fn foreground_failure_reason(&self) -> Option<(&DownReason, u64, bool)> {
+        self.failed_foreground.as_ref().map(|f| (&f.reason, f.number, f.during_startup))
     }
 
     /// The engine chosen as the foreground engine could not even be launched (`failure`): like
     /// one that failed in its seat, it is the failed primary until an engine takes the seat.
     pub fn foreground_launch_failed(&mut self, profile: &EngineProfile, failure: &EngineFailure) {
-        self.seat_failed(profile.clone(), DownReason::of(failure, None, None));
+        self.seat_failed(profile.clone(), DownReason::of(failure, None, None), failure.during_startup);
     }
 
-    fn seat_failed(&mut self, profile: EngineProfile, reason: DownReason) {
+    fn seat_failed(&mut self, profile: EngineProfile, reason: DownReason, during_startup: bool) {
         self.seat_failures += 1;
-        self.failed_foreground = Some(FailedSeat { profile, reason, number: self.seat_failures });
+        self.failed_foreground = Some(FailedSeat { profile, reason, number: self.seat_failures, during_startup });
     }
 
     /// How far `id` got while it is still starting; `None` once it is ready.
@@ -2074,7 +2077,7 @@ impl Engines {
         if failure.foreground {
             if let Some(i) = self.get(id) {
                 let reason = DownReason::of(&failure, i.exited, i.startup_line.as_deref());
-                self.seat_failed(i.profile.clone(), reason);
+                self.seat_failed(i.profile.clone(), reason, failure.during_startup);
             }
         }
         self.terminate(id);

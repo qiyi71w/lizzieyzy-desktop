@@ -44,7 +44,7 @@ import { moveRect, rectPointer } from "./display/moveRect";
 import { paintingKey, paintingOpen, paintingReport } from "./display/painting";
 import { sameAnalysis, sameHistory } from "./workbench/viewEquality";
 import { consoleReport, startConsole } from "./engine/console";
-import { loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
+import { downTitle, loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
 import { handleDisplayKey } from "./display/keys";
@@ -1216,7 +1216,7 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
       speed: "",
     };
   }
-  if (v?.engine.down) return { lines: [t("LizzieFrame.display.down"), hint], live: null, speed: "", details: { kind: "down", down: v.engine.down } };
+  if (v?.engine.down) return { lines: [downTitle(v.engine.down), hint], live: null, speed: "", details: { kind: "down", down: v.engine.down } };
   const fg = v?.engine.foreground;
   if (fg?.startup) return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "", details: { kind: "loading", startup: fg.startup } };
   // LizzieFrame.statusEngineName: a cloud engine shows only its provider (compactDisplayNameForCommand).
@@ -2086,6 +2086,8 @@ function uiReport() {
         off: (el instanceof HTMLButtonElement && el.disabled) || undefined,
         invalid: el.classList.contains("invalid") || undefined,
         title: el.title || undefined,
+        /** Its accessible name when it has its own (aria-label). */
+        label: el.getAttribute("aria-label") || undefined,
         x: Math.round(r.left + r.width / 2),
         y: Math.round(r.top + r.height / 2),
         /** The control's box, and for a button whether its label runs past it (cut off). */

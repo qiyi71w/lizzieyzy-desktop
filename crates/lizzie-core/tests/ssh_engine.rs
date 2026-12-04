@@ -3,18 +3,22 @@
 //! the seat it was started for), and that a replaced connection's late events reach neither the
 //! new engine nor the position.
 
+#[path = "support/remote.rs"]
+mod remote_engine;
+
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{FlashOutcome, FlashTarget, OpenSource};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
-use lizzie_core::engine::ssh::{RemoteFailure, SshSettings};
+use lizzie_core::engine::ssh::RemoteFailure;
 use lizzie_core::formats::sgf;
 use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::RecordFormat;
 use lizzie_core::settings::{AnalysisEngineSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
+use remote_engine::{remote, ssh};
 
 struct Proc {
     id: InstanceId,
@@ -83,24 +87,6 @@ impl Launcher for FakeLauncher {
 
 const KATA: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\nkata-analyze\nkata-set-rules\nkata-get-rules\nstop";
 const RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
-
-fn ssh(host: &str) -> SshSettings {
-    SshSettings {
-        host: host.into(),
-        port: "2222".into(),
-        user: "go".into(),
-        ..SshSettings::default()
-    }
-}
-
-fn remote(name: &str, host: &str) -> EngineProfile {
-    EngineProfile {
-        name: name.into(),
-        command: "~/katago/katago gtp -model ~/m.bin.gz".into(),
-        ssh: Some(ssh(host)),
-        ..EngineProfile::default()
-    }
-}
 
 fn workbench(dir: &std::path::Path, world: &World) -> Workbench {
     let mut wb = Workbench::new(

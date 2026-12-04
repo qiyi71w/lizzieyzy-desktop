@@ -178,6 +178,10 @@ fn corrected_english_labels_find_their_functions() {
         ("menu.frameFontSize", "menu.frameFontSize"),
         ("tools.quick-start", "Menu.quickLinks"),
         ("menu.deletePersistFile", "Menu.deletePersistFile"),
+        ("menu.continueGameAgainstAi", "Menu.continueGenmoveGameAsBlack"),
+        ("menu.continueGameAgainstAi", "Menu.continueGenmoveGameAsWhite"),
+        ("menu.continueGameAgainstAi", "Menu.continueAnalyzeGameAsBlack"),
+        ("menu.continueGameAgainstAi", "Menu.continueAnalyzeGameAsWhite"),
     ] {
         let label = strings["EnUs"][key].as_str().unwrap_or_else(|| panic!("{key}"));
         let found = function_search::search(label, Language::EnUs);
@@ -188,10 +192,11 @@ fn corrected_english_labels_find_their_functions() {
         );
     }
     // Windows whose corrected title differs from the menu item that opens them are found by the
-    // title too.
+    // title too, and a function is found by its corrected description.
     for (id, key) in [
         ("menu.customInfoOrdr", "SuggestionInfoOrderSettings.title"),
         ("lightning-analysis-settings", "AnalysisSettings.title"),
+        ("menu.deletePersistFile", "FunctionSearch.description.menu.deletePersistFile"),
     ] {
         let title = strings["EnUs"][key].as_str().unwrap_or_else(|| panic!("{key}"));
         let found = function_search::search(title, Language::EnUs);

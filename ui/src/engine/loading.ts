@@ -1,4 +1,4 @@
-// What 引擎正在加载中 and 引擎未成功加载 leave out for want of room: a section just above the status
+// What 引擎正在加载中, 引擎未成功加载 and 引擎异常关闭 leave out for want of room: a section just above the status
 // lines, part of the left column's card (or, in 双引擎模式, where there are no status lines, a box
 // above the main engine's strip on the left board). While the foreground engine starts it shows
 // the time since the start, the engine's last startup line, a notice when the engine tunes for the
@@ -25,6 +25,7 @@ registerProduct({
     engineLoadingConsole: "查看 GTP 控制台",
     engineExitedCode: "引擎进程已结束（退出码 {0}）",
     engineTerminated: "引擎进程已被终止",
+    engineStoppedUnexpectedly: "引擎异常关闭",
   },
   ZhTw: {
     engineLoadingElapsed: "已用 {0}",
@@ -32,6 +33,7 @@ registerProduct({
     engineLoadingConsole: "查看 GTP 控制檯",
     engineExitedCode: "引擎程序已結束（結束代碼 {0}）",
     engineTerminated: "引擎程序已被終止",
+    engineStoppedUnexpectedly: "引擎異常關閉",
   },
   EnUs: {
     engineLoadingElapsed: "Elapsed {0}",
@@ -39,6 +41,7 @@ registerProduct({
     engineLoadingConsole: "Show GTP console",
     engineExitedCode: "The engine exited (exit code {0})",
     engineTerminated: "The engine process was terminated",
+    engineStoppedUnexpectedly: "Engine stopped unexpectedly",
   },
   JaJp: {
     engineLoadingElapsed: "経過 {0}",
@@ -46,6 +49,7 @@ registerProduct({
     engineLoadingConsole: "GTP コンソールを表示",
     engineExitedCode: "エンジンが終了しました（終了コード {0}）",
     engineTerminated: "エンジンのプロセスが強制終了されました",
+    engineStoppedUnexpectedly: "エンジンが予期せず終了しました",
   },
   KoKr: {
     engineLoadingElapsed: "경과 {0}",
@@ -53,6 +57,7 @@ registerProduct({
     engineLoadingConsole: "GTP 콘솔 보기",
     engineExitedCode: "엔진이 종료되었습니다(종료 코드 {0})",
     engineTerminated: "엔진 프로세스가 강제 종료되었습니다",
+    engineStoppedUnexpectedly: "엔진이 의도치 않게 종료되었습니다",
   },
   ThTh: {
     engineLoadingElapsed: "ผ่านไป {0}",
@@ -60,8 +65,21 @@ registerProduct({
     engineLoadingConsole: "ดูคอนโซล GTP",
     engineExitedCode: "เอนจินปิดตัวลงแล้ว (รหัสออก {0})",
     engineTerminated: "กระบวนการเอนจินถูกยุติ",
+    engineStoppedUnexpectedly: "เอนจินสิ้นสุดลงโดยไม่ได้ตั้งใจ",
   },
 });
+
+/** 引擎异常关闭: a foreground engine failed after it was ready. The engine-ended window's title, and
+ *  the status area's for such a failure. */
+export function stoppedUnexpectedlyText(): string {
+  return product("engineStoppedUnexpectedly");
+}
+
+/** What the status area calls `down`: 引擎未成功加载 for a failure before the engine was ready,
+ *  引擎异常关闭 for one after. */
+export function downTitle(down: EngineDownView): string {
+  return down.during_startup ? t("LizzieFrame.display.down") : stoppedUnexpectedlyText();
+}
 
 /** What the section shows: a starting foreground engine, or why the foreground engine is down. */
 export type LoadingDetails = { kind: "loading"; startup: EngineStartupView } | { kind: "down"; down: EngineDownView };
@@ -155,8 +173,6 @@ function build(root: HTMLElement, kind: LoadingDetails["kind"]): Parts {
     p.tuning.textContent = product("engineLoadingTuning");
     root.replaceChildren(p.title, head, p.line, p.tuning);
   } else {
-    root.setAttribute("aria-label", t("LizzieFrame.display.down"));
-    p.title.textContent = t("LizzieFrame.display.down");
     const close = closeBox(() => {
       closedFailure = shownFailure;
       hide();
@@ -204,6 +220,9 @@ export function showLoadingDetails(details: LoadingDetails | null, at: LoadingPl
     window.clearInterval(timer);
     timer = undefined;
     shownFailure = details.down.failure;
+    const title = downTitle(details.down);
+    if (p.title.textContent !== title) p.title.textContent = title;
+    if (card.getAttribute("aria-label") !== title) card.setAttribute("aria-label", title);
     setText(p.reason, reasonText(details.down.reason));
   }
   card.dataset.place = at.place;
@@ -226,10 +245,11 @@ export function startLoadingDetails(): void {
   root.addEventListener("keyup", own);
 }
 
-/** The section as shown, for automation: its texts and client box, and each shown text's box and
- *  computed colour (for contrast measurements on the rendered section); null while hidden. */
+/** The section as shown, for automation: its accessible name and texts and client box, and each
+ *  shown text's box and computed colour (for contrast measurements on the rendered section); null
+ *  while hidden. */
 export function loadingDetailsReport(): {
-  place: string | null; title: string | null; elapsed: string | null; line: string | null; tuning: string | null;
+  name: string | null; place: string | null; title: string | null; elapsed: string | null; line: string | null; tuning: string | null;
   reason: string | null; reasonTitle: string | null; console: string | null; box: { x: number; y: number; w: number; h: number };
   texts: { key: string; color: string; box: { x: number; y: number; w: number; h: number } }[];
 } | null {
@@ -241,6 +261,7 @@ export function loadingDetailsReport(): {
   const r = card.getBoundingClientRect();
   const reason = card.querySelector<HTMLElement>('[data-key="engine.loading.reason"]');
   return {
+    name: card.getAttribute("aria-label"),
     place: card.dataset.place ?? null,
     title: parts && !parts.title.hidden ? parts.title.textContent : null,
     elapsed: shown("engine.loading.elapsed"),
