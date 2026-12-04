@@ -1709,7 +1709,7 @@ fn won(winner: Stone, margin: &str) -> Option<HumanSlResult> {
 /// The record's result once saved and read back.
 fn saved_result(f: &mut Fixture) -> String {
     let path = f.dir.path().join("coach.sgf");
-    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Tauri:test");
+    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     let written = lizzie_core::formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(f.wb.complete_save(job.ticket, written));
     lizzie_core::formats::read_file(&path, false).unwrap().1.info.result
@@ -2263,7 +2263,7 @@ fn consecutive_take_backs_lose_no_move() {
     assert_eq!(f.wb.document().record.nodes().count(), nodes + 1);
 
     let path = f.dir.path().join("take-backs.sgf");
-    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Tauri:test");
+    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     let written = lizzie_core::formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(f.wb.complete_save(job.ticket, written));
     let saved = lizzie_core::formats::read_file(&path, false).unwrap().1;

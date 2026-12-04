@@ -18,12 +18,12 @@ import { closeMenus } from "./menubar";
 /** The application menu's, 编辑's and 窗口's system items, named as macOS names them in each
  *  language. */
 registerProduct({
-  ZhCn: { macAbout: "关于 LizzieYzy Tauri", macServices: "服务", macHide: "隐藏 LizzieYzy Tauri", macHideOthers: "隐藏其他", macShowAll: "全部显示", macQuit: "退出 LizzieYzy Tauri", macUndo: "撤销", macRedo: "重做", macCut: "剪切", macCopy: "拷贝", macPaste: "粘贴", macSelectAll: "全选", macMinimize: "最小化", macZoom: "缩放", macBringAllToFront: "前置全部窗口" },
-  ZhTw: { macAbout: "關於 LizzieYzy Tauri", macServices: "服務", macHide: "隱藏 LizzieYzy Tauri", macHideOthers: "隱藏其他", macShowAll: "顯示全部", macQuit: "結束 LizzieYzy Tauri", macUndo: "還原", macRedo: "重做", macCut: "剪下", macCopy: "拷貝", macPaste: "貼上", macSelectAll: "全選", macMinimize: "縮到最小", macZoom: "縮放", macBringAllToFront: "將此程式所有視窗移至最前" },
-  EnUs: { macAbout: "About LizzieYzy Tauri", macServices: "Services", macHide: "Hide LizzieYzy Tauri", macHideOthers: "Hide Others", macShowAll: "Show All", macQuit: "Quit LizzieYzy Tauri", macUndo: "Undo", macRedo: "Redo", macCut: "Cut", macCopy: "Copy", macPaste: "Paste", macSelectAll: "Select All", macMinimize: "Minimize", macZoom: "Zoom", macBringAllToFront: "Bring All to Front" },
-  JaJp: { macAbout: "LizzieYzy Tauri について", macServices: "サービス", macHide: "LizzieYzy Tauri を非表示", macHideOthers: "ほかを非表示", macShowAll: "すべてを表示", macQuit: "LizzieYzy Tauri を終了", macUndo: "取り消す", macRedo: "やり直す", macCut: "カット", macCopy: "コピー", macPaste: "ペースト", macSelectAll: "すべてを選択", macMinimize: "しまう", macZoom: "拡大／縮小", macBringAllToFront: "すべてを手前に移動" },
-  KoKr: { macAbout: "LizzieYzy Tauri에 관하여", macServices: "서비스", macHide: "LizzieYzy Tauri 가리기", macHideOthers: "기타 가리기", macShowAll: "모두 보기", macQuit: "LizzieYzy Tauri 종료", macUndo: "실행 취소", macRedo: "실행 복귀", macCut: "오려두기", macCopy: "복사하기", macPaste: "붙여넣기", macSelectAll: "전체 선택", macMinimize: "최소화", macZoom: "확대/축소", macBringAllToFront: "모두 앞으로 가져오기" },
-  ThTh: { macAbout: "เกี่ยวกับ LizzieYzy Tauri", macServices: "บริการ", macHide: "ซ่อน LizzieYzy Tauri", macHideOthers: "ซ่อนรายการอื่น", macShowAll: "แสดงทั้งหมด", macQuit: "ออกจาก LizzieYzy Tauri", macUndo: "เลิกทำ", macRedo: "ทำซ้ำ", macCut: "ตัด", macCopy: "คัดลอก", macPaste: "วาง", macSelectAll: "เลือกทั้งหมด", macMinimize: "ย่อ", macZoom: "ซูม", macBringAllToFront: "นำทั้งหมดมาไว้ด้านหน้า" },
+  ZhCn: { macAbout: "关于 LizzieYzy Next 2", macServices: "服务", macHide: "隐藏 LizzieYzy Next 2", macHideOthers: "隐藏其他", macShowAll: "全部显示", macQuit: "退出 LizzieYzy Next 2", macUndo: "撤销", macRedo: "重做", macCut: "剪切", macCopy: "拷贝", macPaste: "粘贴", macSelectAll: "全选", macMinimize: "最小化", macZoom: "缩放", macBringAllToFront: "前置全部窗口" },
+  ZhTw: { macAbout: "關於 LizzieYzy Next 2", macServices: "服務", macHide: "隱藏 LizzieYzy Next 2", macHideOthers: "隱藏其他", macShowAll: "顯示全部", macQuit: "結束 LizzieYzy Next 2", macUndo: "還原", macRedo: "重做", macCut: "剪下", macCopy: "拷貝", macPaste: "貼上", macSelectAll: "全選", macMinimize: "縮到最小", macZoom: "縮放", macBringAllToFront: "將此程式所有視窗移至最前" },
+  EnUs: { macAbout: "About LizzieYzy Next 2", macServices: "Services", macHide: "Hide LizzieYzy Next 2", macHideOthers: "Hide Others", macShowAll: "Show All", macQuit: "Quit LizzieYzy Next 2", macUndo: "Undo", macRedo: "Redo", macCut: "Cut", macCopy: "Copy", macPaste: "Paste", macSelectAll: "Select All", macMinimize: "Minimize", macZoom: "Zoom", macBringAllToFront: "Bring All to Front" },
+  JaJp: { macAbout: "LizzieYzy Next 2 について", macServices: "サービス", macHide: "LizzieYzy Next 2 を非表示", macHideOthers: "ほかを非表示", macShowAll: "すべてを表示", macQuit: "LizzieYzy Next 2 を終了", macUndo: "取り消す", macRedo: "やり直す", macCut: "カット", macCopy: "コピー", macPaste: "ペースト", macSelectAll: "すべてを選択", macMinimize: "しまう", macZoom: "拡大／縮小", macBringAllToFront: "すべてを手前に移動" },
+  KoKr: { macAbout: "LizzieYzy Next 2에 관하여", macServices: "서비스", macHide: "LizzieYzy Next 2 가리기", macHideOthers: "기타 가리기", macShowAll: "모두 보기", macQuit: "LizzieYzy Next 2 종료", macUndo: "실행 취소", macRedo: "실행 복귀", macCut: "오려두기", macCopy: "복사하기", macPaste: "붙여넣기", macSelectAll: "전체 선택", macMinimize: "최소화", macZoom: "확대/축소", macBringAllToFront: "모두 앞으로 가져오기" },
+  ThTh: { macAbout: "เกี่ยวกับ LizzieYzy Next 2", macServices: "บริการ", macHide: "ซ่อน LizzieYzy Next 2", macHideOthers: "ซ่อนรายการอื่น", macShowAll: "แสดงทั้งหมด", macQuit: "ออกจาก LizzieYzy Next 2", macUndo: "เลิกทำ", macRedo: "ทำซ้ำ", macCut: "ตัด", macCopy: "คัดลอก", macPaste: "วาง", macSelectAll: "เลือกทั้งหมด", macMinimize: "ย่อ", macZoom: "ซูม", macBringAllToFront: "นำทั้งหมดมาไว้ด้านหน้า" },
 });
 
 /** The system's items a menu ends with: 编辑's text editing (the text fields' ⌘Z, ⌘C, ⌘V and the
@@ -269,7 +269,7 @@ export function refreshNativeMenu(): void {
 export async function installNativeMenu(): Promise<void> {
   const menu = await Menu.new({
     items: [{
-      text: "LizzieYzy Tauri",
+      text: "LizzieYzy Next 2",
       items: [
         { text: product("macAbout"), action: () => act(COMMANDS["menu.about"].run) },
         { item: "Separator" },

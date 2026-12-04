@@ -26,7 +26,7 @@ SETTINGS_PAGES.about = (host) => {
   const hero = document.createElement("div"); hero.className = "about-hero";
   const mark = document.createElement("img"); mark.className = "about-icon"; mark.src = "/assets/app-icon.png"; mark.alt = ""; mark.draggable = false;
   const text = document.createElement("div"); text.className = "about-text";
-  const title = document.createElement("h2"); title.textContent = "LizzieYzy Tauri";
+  const title = document.createElement("h2"); title.textContent = "LizzieYzy Next 2";
   const version = document.createElement("p"); version.className = "about-version"; version.dataset.key = "about.version";
   void getVersion().then((v) => { version.textContent = product("aboutVersion", v); });
   const origin = document.createElement("p"); origin.className = "about-origin"; origin.textContent = product("aboutOrigin");

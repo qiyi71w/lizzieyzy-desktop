@@ -803,7 +803,7 @@ impl Workbench {
         let path = path.to_string_lossy().into_owned();
         // Written comments must not make a clean record unsaved (as 自动分析's copies).
         let clean = !self.doc.unsaved();
-        let mut job = self.begin_save(&path, "LizzieYzy Tauri");
+        let mut job = self.begin_save(&path, "LizzieYzy Next 2");
         if clean {
             self.doc.saved_revision = Some(self.doc.revision);
         }

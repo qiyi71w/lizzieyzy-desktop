@@ -1,6 +1,6 @@
-# Installing LizzieYzy Tauri
+# Installing LizzieYzy Next 2
 
-LizzieYzy Tauri is distributed as one package per system, architecture and form. It installs
+LizzieYzy Next 2 is distributed as one package per system, architecture and form. It installs
 next to LizzieYzy Next (Java) and never changes or deletes the Java program's settings. At each
 start it only checks whether Java's usual settings folders contain a `config.txt`. It reads the
 Java settings when you preview an import from LizzieYzy Next, and reads the Java folder again
@@ -10,19 +10,19 @@ for `.sgf` or `.gib` files.
 
 | System | Package |
 | --- | --- |
-| Windows 10 22H2 / 11, x64 | `lizzieyzy-tauri_<version>_windows-x64-setup.exe` (installer) or `lizzieyzy-tauri_<version>_windows-x64-portable.zip` (no installation) |
-| macOS 15 or later, Apple Silicon | `lizzieyzy-tauri_<version>_macos-arm64.dmg` |
-| macOS 15 or later, Intel | `lizzieyzy-tauri_<version>_macos-x64.dmg` |
-| Ubuntu 24.04 / 26.04, x64 | `lizzieyzy-tauri_<version>_linux-x64.deb` or `lizzieyzy-tauri_<version>_linux-x64.AppImage` |
+| Windows 10 22H2 / 11, x64 | `lizzieyzy-next2_<version>_windows-x64-setup.exe` (installer) or `lizzieyzy-next2_<version>_windows-x64-portable.zip` (no installation) |
+| macOS 15 or later, Apple Silicon | `lizzieyzy-next2_<version>_macos-arm64.dmg` |
+| macOS 15 or later, Intel | `lizzieyzy-next2_<version>_macos-x64.dmg` |
+| Ubuntu 24.04 / 26.04, x64 | `lizzieyzy-next2_<version>_linux-x64.deb` or `lizzieyzy-next2_<version>_linux-x64.AppImage` |
 
 ## Check the download
 
 Every set of packages comes with a `.sha256` file listing the SHA-256 of each package. Compare it
 with the file you downloaded before opening it:
 
-- Windows (PowerShell): `Get-FileHash .\lizzieyzy-tauri_<version>_windows-x64-setup.exe`
-- macOS: `shasum -a 256 lizzieyzy-tauri_<version>_macos-arm64.dmg`
-- Linux: `sha256sum -c lizzieyzy-tauri_<version>_linux-x64.sha256`
+- Windows (PowerShell): `Get-FileHash .\lizzieyzy-next2_<version>_windows-x64-setup.exe`
+- macOS: `shasum -a 256 lizzieyzy-next2_<version>_macos-arm64.dmg`
+- Linux: `sha256sum -c lizzieyzy-next2_<version>_linux-x64.sha256`
 
 The packages are not signed with a paid code-signing certificate, so the system cannot tell you
 who published them; download them only from the project's GitHub Releases and check the hash.
@@ -30,13 +30,13 @@ who published them; download them only from the project's GitHub Releases and ch
 ## Windows
 
 **Installer.** Run the `-setup.exe`. It installs for the current user only and needs no
-administrator rights; the default folder is `%LOCALAPPDATA%\LizzieYzy Tauri` and you can choose
+administrator rights; the default folder is `%LOCALAPPDATA%\LizzieYzy Next 2` and you can choose
 another one. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads and
 installs it. Installing a newer version over an existing one updates it in place. Uninstall it
 from *Settings > Apps*; your settings and logs are kept unless you tick the option to delete
 the application data.
 
-**Portable zip.** Extract the zip and run `lizzieyzy-tauri.exe` in the `LizzieYzy Tauri`
+**Portable zip.** Extract the zip and run `lizzieyzy-next2.exe` in the `LizzieYzy Next 2`
 folder. Nothing is installed, but settings and logs are still kept in your user profile (see
 below), not next to the program. The portable program needs the Microsoft Edge WebView2
 Runtime, which Windows 11 includes and Windows 10 normally receives with Microsoft Edge. If it
@@ -61,14 +61,15 @@ also lengthens theirs.
 the download server answered the HTTPS connection with data that is not encrypted, and kept
 doing so after the program's automatic retries. This is usually software on the computer that
 filters HTTPS, such as an ad blocker (AdGuard) or an antivirus scanning encrypted connections:
-exclude `lizzieyzy-tauri.exe` from its HTTPS filtering (or turn filtering off for it), then start
+exclude `lizzieyzy-next2.exe` from its HTTPS filtering (or turn filtering off for it), then start
 the download again. Without such software, check the network and proxy settings. `logs/app.log`
 (see below) keeps the TLS error.
 
 ## macOS
 
 Open the `.dmg` for your Mac's processor (Apple menu > *About This Mac*: "Apple M…" is Apple
-Silicon, "Intel" is Intel) and drag *LizzieYzy Tauri* to *Applications*.
+Silicon, "Intel" is Intel) and drag *LizzieYzy Next 2* to *Applications*. It does not replace
+LizzieYzy Next (Java), whose app is named *LizzieYzy Next*.
 
 The app is ad-hoc signed and not notarized by Apple, so Gatekeeper blocks the first start of a
 downloaded copy:
@@ -76,7 +77,7 @@ downloaded copy:
 1. Open the app. macOS says it was not opened because Apple cannot verify that it is free of
    malware. Click *Done* (not *Move to Trash*).
 2. Open *System Settings > Privacy & Security* and scroll to *Security*. Next to the message that
-   *LizzieYzy Tauri.app* was blocked, click *Open Anyway*.
+   *LizzieYzy Next 2.app* was blocked, click *Open Anyway*.
 3. In the dialog that follows click *Open Anyway* again, then confirm with Touch ID or an
    administrator password.
 
@@ -92,10 +93,10 @@ package again or adding DLL files does not help. Engines you configure yourself 
 
 ## Linux
 
-**deb (Ubuntu).** `sudo apt install ./lizzieyzy-tauri_<version>_linux-x64.deb` installs the
+**deb (Ubuntu).** `sudo apt install ./lizzieyzy-next2_<version>_linux-x64.deb` installs the
 program and the WebKitGTK and GTK libraries it needs; it then appears in the application menu as
-*LizzieYzy Tauri* and as the command `lizzieyzy-tauri`. Installing a newer `.deb` upgrades the
-package `lizzie-yzy-tauri` in place; `sudo apt remove lizzie-yzy-tauri` removes the program and
+*LizzieYzy Next 2* and as the command `lizzieyzy-next2`. Installing a newer `.deb` upgrades the
+package `lizzie-yzy-next-2` in place; `sudo apt remove lizzie-yzy-next-2` removes the program and
 keeps your settings.
 
 **AppImage.** Make the file executable (`chmod +x`) and run it. It contains its own WebKitGTK
@@ -118,13 +119,13 @@ the newer `.deb` with `apt`. Your settings are kept either way. See [Updates](up
 ## Where your data is
 
 Settings (`config.json`, `persist.json`) and logs (`logs/app.log`, `logs/crash.log`) are kept per
-user, in folders named after the application identifier `io.github.qiyi71w.lizzieyzy-tauri`:
+user, in folders named after the application identifier `cn.lizzieyzy.desktop`:
 
 | System | Settings | Logs |
 | --- | --- | --- |
-| Windows | `%APPDATA%\io.github.qiyi71w.lizzieyzy-tauri` | `%APPDATA%\io.github.qiyi71w.lizzieyzy-tauri\logs` |
-| macOS | `~/Library/Application Support/io.github.qiyi71w.lizzieyzy-tauri` | same folder, `logs` |
-| Linux | `~/.config/io.github.qiyi71w.lizzieyzy-tauri` | `~/.local/share/io.github.qiyi71w.lizzieyzy-tauri/logs` |
+| Windows | `%APPDATA%\cn.lizzieyzy.desktop` | `%APPDATA%\cn.lizzieyzy.desktop\logs` |
+| macOS | `~/Library/Application Support/cn.lizzieyzy.desktop` | same folder, `logs` |
+| Linux | `~/.config/cn.lizzieyzy.desktop` | `~/.local/share/cn.lizzieyzy.desktop/logs` |
 
 The **Save and load** (存档与读档) slots (`save/save.json` with `game<N>.sgf`/`.png` and the
 automatic slot `autoGame1`/`autoGame2`) are kept in the folder that holds `logs`. Saved games of
@@ -148,8 +149,8 @@ can be made, the next start keeps it as described above and uses the default set
 On Linux and macOS the settings files the program creates, and that backup, can be read by your
 account only. A settings file that is already there keeps the permissions it has.
 
-Test builds named *LizzieYzy Tauri Acceptance* (`lizzieyzy-tauri-acceptance_…`) are for automated
-testing. They use the identifier `io.github.qiyi71w.lizzieyzy-tauri.acceptance`, their own
+Test builds named *LizzieYzy Next 2 Acceptance* (`lizzieyzy-next2-acceptance_…`) are for automated
+testing. They use the identifier `cn.lizzieyzy.desktop.acceptance`, their own
 install folder, package and data folders, and do not touch the normal program's data.
 
 ## Moving over from LizzieYzy Next

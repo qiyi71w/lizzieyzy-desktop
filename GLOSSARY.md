@@ -1,4 +1,4 @@
-# LizzieYzy Tauri 工作台
+# LizzieYzy Next 2 工作台
 
 本程序在 Java LizzieYzy 之外新增的工作台术语。围棋领域和沿用自 Java 的术语以 Java 版的共享术语表为准，这里不重复。
 
@@ -98,3 +98,13 @@ _Avoid_：默认权重、完整包默认权重
 **引擎包**：
 本应用从官方目录下载或离线导入、自己管理的 KataGo 程序。不是由本应用安装的 KataGo 称为外部 KataGo。
 _Avoid_：完整包、整合包
+
+## 产品
+
+**LizzieYzy Next 2**：
+本程序，接替 Java 版 LizzieYzy Next 的桌面复盘工作台；名称暂定。
+_Avoid_：LizzieYzy Tauri、Tauri 版、新版
+
+**LizzieYzy Next**：
+Java 版程序，可与本程序同时安装，是导入设置的来源。界面和文档中不带「2」的这个名称只指 Java 版。
+_Avoid_：旧版、老版本

@@ -218,7 +218,7 @@ mod platform {
         let (code, _) = run(
             &[
                 "store",
-                "--label=LizzieYzy Tauri AI commentary",
+                "--label=LizzieYzy Next 2 AI commentary",
                 "application",
                 app,
                 "kind",

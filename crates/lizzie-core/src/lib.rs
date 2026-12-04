@@ -1,4 +1,4 @@
-//! LizzieYzy Tauri domain core. Independent of Tauri, the WebView and any UI toolkit.
+//! LizzieYzy Next 2 domain core. Independent of Tauri, the WebView and any UI toolkit.
 //!
 //! - [`record`]: game record tree and node semantics (document and rules).
 //! - [`formats`]: SGF / GIB reading into candidate records, SGF writing and exports, pictures.

@@ -22,7 +22,7 @@ registerProduct({
   ThTh: { fileNotFound: "ไม่พบไฟล์:\n{0}" },
 });
 
-export const APP_TITLE = "LizzieYzy Tauri";
+export const APP_TITLE = "LizzieYzy Next 2";
 
 export const state = {
   view: null as WorkbenchView | null,

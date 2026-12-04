@@ -124,11 +124,11 @@ Importing LizzieYzy Next settings and where the program keeps its data.
 ## Data folders
 
 Settings (`config.json`, `persist.json`) live in the platform configuration directory for the
-identifier `io.github.qiyi71w.lizzieyzy-tauri`; logs (`logs/app.log`, `logs/crash.log`) live in
+identifier `cn.lizzieyzy.desktop`; logs (`logs/app.log`, `logs/crash.log`) live in
 the platform data directory for the same identifier. On Linux these are
-`~/.config/io.github.qiyi71w.lizzieyzy-tauri/` and
-`~/.local/share/io.github.qiyi71w.lizzieyzy-tauri/logs/`; on Windows both are under
-`%APPDATA%\io.github.qiyi71w.lizzieyzy-tauri\`. A failure before the window opens (for example
+`~/.config/cn.lizzieyzy.desktop/` and
+`~/.local/share/cn.lizzieyzy.desktop/logs/`; on Windows both are under
+`%APPDATA%\cn.lizzieyzy.desktop\`. A failure before the window opens (for example
 a missing WebView2 Runtime) is also written to `crash.log` and, on Windows, shown in a message
 box. Downloaded and imported engine resources
 live under `resources/` in the same data directory (`engines/<package>/` with a receipt,

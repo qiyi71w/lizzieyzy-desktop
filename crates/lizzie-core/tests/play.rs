@@ -261,7 +261,7 @@ fn continuing_from_a_mid_game_setup_keeps_its_stones_and_side_to_play_for_the_en
     assert!(sent.iter().any(|c| c == "set_position B B19 B A18 B D16"), "{sent:?}");
     assert!(g.held.iter().any(|(_, c)| c == "genmove B"), "the engine plays the node's side: {:?}", g.held);
     let path = g._dir.path().join("continued.sgf");
-    let job = g.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Tauri:test");
+    let job = g.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     let reopened = sgf::read(&job.text).unwrap();
     assert_eq!(position_at(&reopened, reopened.line_end(ROOT)), expected, "saving keeps it: {}", job.text);
 

@@ -57,7 +57,7 @@ pub(super) const CONFLICT: &str = "AutoAnalyze.conflict";
 const COMPLETE: &str = "Leelaz.batchAutoAnalyzeComplete";
 const STOPPED: &str = "Leelaz.batchAutoAnalyzeStopped";
 /// The `AP` written into analysed copies, as automatic analysis writes it.
-const APPLICATION: &str = "LizzieYzy Tauri";
+const APPLICATION: &str = "LizzieYzy Next 2";
 
 struct Item {
     id: u64,

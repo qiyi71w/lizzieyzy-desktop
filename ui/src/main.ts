@@ -2315,5 +2315,5 @@ async function boot() {
 boot().catch(async (e) => {
   console.error("start-up failed", e);
   await getCurrentWindow().show();
-  message("LizzieYzy Tauri", e instanceof Error ? `${e}\n${e.stack ?? ""}` : errorText(e), "error");
+  message("LizzieYzy Next 2", e instanceof Error ? `${e}\n${e.stack ?? ""}` : errorText(e), "error");
 });

@@ -448,7 +448,7 @@ fn saving_while_fox_listens_writes_the_analysis_comments_and_keeps_fox_ownership
     h.wb.set_append_winrate_to_comment(true).unwrap();
     h.start();
     assert!(h.wb.inspect().fox.owns_board && h.wb.document().record.has_actions());
-    let job=h.wb.begin_save("out.sgf", "LizzieYzy Tauri:test");
+    let job=h.wb.begin_save("out.sgf", "LizzieYzy Next 2:test");
     let rec=&h.wb.document().record; let moved=rec.main_child(ROOT).unwrap();
     let comment=rec.node(moved).comment.clone();
     assert!(!comment.is_empty(), "the move's analysis summary became its comment");

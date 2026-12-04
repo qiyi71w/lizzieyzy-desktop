@@ -460,7 +460,7 @@ async function openRelease(): Promise<void> {
 /** WindowsUpdateDialog's account of one offer: its version, what 立即更新 does with it and the
  *  download's progress; `show` fills them from a view of this offer. */
 function offerDetails(offer: UpdateOfferView): { heading: HTMLElement; summary: HTMLElement; bar: HTMLElement; show: (v: UpdateView) => void } {
-  const heading = el("div", "update-offer-heading", `LizzieYzy Tauri ${offer.version}`);
+  const heading = el("div", "update-offer-heading", `LizzieYzy Next 2 ${offer.version}`);
   const summary = el("div", "update-summary");
   summary.dataset.key = "update.summary";
   const bar = el("div", "update-progress");
