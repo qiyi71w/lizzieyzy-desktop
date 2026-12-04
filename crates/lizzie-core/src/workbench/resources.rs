@@ -929,7 +929,8 @@ impl Workbench {
         })
     }
     /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
-    /// recommendation cards' weights, each with its presence.
+    /// recommendation cards' weights, each with its presence. katagotraining's strongest and latest
+    /// networks stay even when a card offers them, so the table always shows its two markers.
     pub(super) fn official_weights_view(&self, view: &ResourcesView) -> Vec<OfficialWeightView> {
         let cards: Vec<&r::Model> = view
             .recommendation
@@ -941,10 +942,12 @@ impl Workbench {
             .online
             .iter()
             .filter(|w| {
-                !cards.iter().any(|m| {
-                    m.model_name().eq_ignore_ascii_case(&w.name)
-                        || w.sha256.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&m.sha256))
-                })
+                w.recommended
+                    || w.latest
+                    || !cards.iter().any(|m| {
+                        m.model_name().eq_ignore_ascii_case(&w.name)
+                            || w.sha256.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&m.sha256))
+                    })
             })
             .map(|w| OfficialWeightView {
                 weight: w.clone(),

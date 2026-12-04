@@ -144,7 +144,7 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
 }
 export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
-  let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last = "", lastOfficial: unknown = null;
+  let tab: "official" | "custom" = "official", selected = "", reveal = true, last = "", lastOfficial: unknown = null;
   let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
   /** The weight whose model name was last asked for (as 总览 asks): the core reads weight headers
    *  off the UI thread on request, and another engine may have started since the window opened. */
@@ -171,10 +171,10 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     for (const recommendation of r.recommendation?.models ?? []) {
       const model = r.models.find((m) => m.id === recommendation.id); if (!model) continue;
       const card = node("article", "", "setup-recommendation");
-      const button = action(`setup.weight.recommend.${model.id}`, "", () => { pickedCard = model.id; render(); });
+      const text = node("div", "", "setup-recommendation-text"); text.dataset.key = `setup.weight.recommend.${model.id}`;
       // Title and note from the catalog entry; （推荐） on the catalog's default model.
       const title = node("strong", recommendationTitle(product, model, recommendation.isDefault)); title.dataset.key = `setup.weight.recommend.${model.id}.title`;
-      button.className = "setup-recommendation-select"; button.append(title, node("small", recommendationHint(product, model)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
+      text.append(title, node("small", recommendationHint(product, model)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
       // By model identity: a copy anywhere that is in use counts.
       const presence = r.modelPresence[model.id], weight = presence?.path ?? null, inUse = !!presence?.inUse;
       const incompatible = model.architecture === "transformer" && !supportsTransformer;
@@ -186,7 +186,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       }, !inUse && (!weight || !!target)));
       taskPlace(use, "download", model.id);
       if (weight && incompatible && !inUse) use.title = product("wtTransformer117");
-      card.append(button, use); card.classList.toggle("selected", pickedCard === model.id); recommendations.append(card);
+      card.append(text, use); recommendations.append(card);
     }
     element.append(recommendations, node("h3", t("AutoSetup.moreWeights")));
     const catalog = section(""), tabs = node("div", "", "setup-weight-tabs");
