@@ -1846,12 +1846,13 @@ function drawNextMoveInfo(g: CanvasRenderingContext2D, s: BoardScene, geo: Board
 
 /** drawNextBlunderFirstMove (BoardRenderer.java:3404-3485): while the 下一手 详细 variation shows,
  *  the move itself as a stone of the side to play with its numbers in the opposite colour; `shadow`
- *  false when its shadow is already drawn. */
-function drawNextFirstMove(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardGeom, X: (x: number) => number, Y: (y: number) => number, report: BoardReport, shadow: boolean) {
+ *  false when its shadow is already drawn, `highlight` false on the float board, which Java draws
+ *  without the stone highlight (VariationPreviewGenerator.java:261). */
+function drawNextFirstMove(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardGeom, X: (x: number) => number, Y: (y: number) => number, report: BoardReport, shadow: boolean, highlight: boolean) {
   const info = s.overlay.next_move!;
   const x = X(info.point.x), y = Y(info.point.y);
   const black = s.toPlay === "Black";
-  drawStone(g, x, y, geo.stoneRadius, black, info.point.x, info.point.y, shadow);
+  drawStone(g, x, y, geo.stoneRadius, black, info.point.x, info.point.y, shadow, highlight);
   g.fillStyle = black ? "#fff" : "#000";
   const texts = nextMoveTexts(g, s, geo.square, x, y);
   report.nextMove = { x: info.point.x, y: info.point.y, texts, fill: black ? "#000" : "#fff" };
@@ -2104,7 +2105,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     drawCandidateLabels(g, geo, shown, s, branch, hideHoverInfo, hoverIndex >= 0 && preview?.stones[hoverIndex] === "Black", report);
   } else if (next.length) drawNextMoveOutlines(g, next, s.nextColor!, X, Y, r);
   // The variation starts with that move, so its shadow is already under the stones.
-  if (nextHover) drawNextFirstMove(g, s, geo, X, Y, report, !shadowed.has(nextHover.y * cols + nextHover.x));
+  if (nextHover) drawNextFirstMove(g, s, geo, X, Y, report, !shadowed.has(nextHover.y * cols + nextHover.x), look.highlight && !layers.float);
   // drawTrackingOverlay (BoardRenderer.java:414, 2721-2734): main board, no branch shown.
   if (!branch) drawTracking(g, s, X, Y, sq, r, report);
   // drawFocusStone (BoardRenderer.java:421-422, 1410-1416): a magenta ring of 7/6 the stone
