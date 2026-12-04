@@ -13,7 +13,7 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, sgf};
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::record::{GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
+use lizzie_core::record::{GameRecord, GameType, GomokuRule, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
 use lizzie_core::settings::{DisplaySettings, RecoverySettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, RecoveryStep, Workbench};
 use serde_json::json;
@@ -65,7 +65,7 @@ fn open_text(wb: &mut Workbench, text: &str) {
     });
     assert!(wb.complete_open(
         t,
-        formats::parse(RecordFormat::Sgf, text, false).map(|r| (RecordFormat::Sgf, r))
+        formats::parse(RecordFormat::Sgf, text).map(|r| (RecordFormat::Sgf, r))
     ));
 }
 
@@ -120,8 +120,7 @@ fn load(wb: &mut Workbench, slot: SlotRef) {
     let RecoveryStep::Load { ticket, path } = run(wb, RecoveryCommand::LoadSlot { slot }) else {
         panic!("a slot load reads a file");
     };
-    let no_capture = wb.config().edit.no_capture;
-    wb.complete_open(ticket, formats::read_file(&path, no_capture));
+    wb.complete_open(ticket, formats::read_file(&path));
 }
 
 fn names(wb: &mut Workbench) -> Vec<String> {
@@ -205,7 +204,7 @@ fn only_the_raw_export_makes_the_file_the_records_own_and_it_stays_unsaved() {
         path: own.to_string_lossy().into_owned(),
         source: OpenSource::Drop,
     });
-    wb.complete_open(t, formats::read_file(&own, false));
+    wb.complete_open(t, formats::read_file(&own));
     assert!(!wb.view(false).document.unsaved);
 
     let export = |wb: &mut Workbench, kind: ExportKind, path: &Path| {
@@ -468,6 +467,36 @@ fn new_overwrite_and_periodic_saves_without_a_picture_still_write_the_record() {
 }
 
 #[test]
+fn slots_and_the_periodic_save_keep_the_game_type_and_rule() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = workbench(tmp.path());
+    let resume = RecoverySettings { resume_previous_game: true, ..RecoverySettings::default() };
+    run(&mut wb, RecoveryCommand::SetSettings { settings: resume });
+    let gomoku = "(;GM[4]RU[Gomoku Renju]SZ[15]AB[ba][ab];W[aa])";
+    open_text(&mut wb, gomoku);
+    run(&mut wb, RecoveryCommand::NewSlot { name: "g".into(), thumbnail: None });
+    let shown = |wb: &mut Workbench| {
+        wb.navigate(lizzie_core::browse::Navigation::Last);
+        let v = wb.view(false);
+        (v.document.game_type, v.document.gomoku_rule, v.position.stones[0])
+    };
+    let expect = (GameType::Gomoku, GomokuRule::Renju, Some(Stone::White));
+    open_text(&mut wb, "(;SZ[9])");
+    load(&mut wb, SlotRef::Manual { index: 1 });
+    assert_eq!(shown(&mut wb), expect, "a manual slot");
+
+    run(&mut wb, RecoveryCommand::ExitAutoSave { thumbnail: None });
+    open_text(&mut wb, gomoku);
+    run(&mut wb, RecoveryCommand::AutoSave { thumbnail: None });
+    // The process dies here; the next start resumes the periodic save.
+    drop(wb);
+    let mut wb = workbench(tmp.path());
+    let (ticket, path) = wb.begin_resume().expect("resume");
+    wb.complete_open(ticket, formats::read_file(&path));
+    assert_eq!(shown(&mut wb), expect, "crash recovery");
+}
+
+#[test]
 fn a_crash_promotes_the_periodic_save_and_the_next_start_resumes_it() {
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = workbench(tmp.path());
@@ -493,7 +522,7 @@ fn a_crash_promotes_the_periodic_save_and_the_next_start_resumes_it() {
     assert!(auto.has_thumbnail, "the periodic save's picture comes along");
     let (ticket, path) = wb.begin_resume().expect("resume");
     assert!(path.ends_with("autoGame1.sgf"));
-    wb.complete_open(ticket, formats::read_file(&path, false));
+    wb.complete_open(ticket, formats::read_file(&path));
     let rec = &wb.document().record;
     assert_eq!(rec.node_count(), 6, "the newer periodic save, not the older exit save");
     assert_eq!(wb.cursor(), rec.line_end(ROOT), "resume shows the end of the main line");
@@ -504,7 +533,7 @@ fn a_crash_promotes_the_periodic_save_and_the_next_start_resumes_it() {
     drop(wb);
     let mut wb = workbench(tmp.path());
     let (ticket, path) = wb.begin_resume().unwrap();
-    wb.complete_open(ticket, formats::read_file(&path, false));
+    wb.complete_open(ticket, formats::read_file(&path));
     assert_eq!(wb.document().record.node_count(), 3);
 }
 
@@ -968,45 +997,36 @@ fn imported_java_slots_are_taken_back_when_the_settings_cannot_be_written() {
 }
 
 #[test]
-fn java_slots_are_placed_under_javas_capture_rule() {
-    let tmp = tempfile::tempdir().unwrap();
-    let java = tmp.path().join("java");
-    std::fs::create_dir_all(java.join("save")).unwrap();
-    std::fs::write(
-        java.join("config.txt"),
-        json!({ "ui": { "no-capture": true } }).to_string(),
-    )
-    .unwrap();
-    let save = json!({ "save": {
-        "save-game-index": [1],
-        "save-game-name": ["gomoku"],
-        "save-game-time": ["2026-10-21 14:04:28"],
-        "save-game-move-number": [1],
-        "save-game-move-list": ["0,0,w"],
-    }});
-    std::fs::write(java.join("save/save"), save.to_string()).unwrap();
-    // Without captures White's move into the corner is a normal move (Java `ui.no-capture`).
-    std::fs::write(java.join("save/game1.sgf"), "(;SZ[9]AB[ba][ab];W[aa])").unwrap();
-    let product = tmp.path().join("product");
-    let mut wb = workbench(&product);
-    let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
-    let p = wb.preview_java_import(candidate);
-    assert_eq!(
-        (p.recovery[0].status, p.recovery[0].move_number),
-        (ImportStatus::Imported, 1)
-    );
-    let choice = RecoveryImport {
-        auto_slot_name: "auto".into(),
+fn java_slots_take_their_game_type_from_their_own_gm() {
+    // White's move into the corner: a suicide (skipped) in a Go record, an ordinary move in a
+    // Gomoku one. Java's 五子棋无提子规则 no longer decides how a slot is read.
+    let read = |sgf: &str| {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = tmp.path().join("java");
+        std::fs::create_dir_all(java.join("save")).unwrap();
+        std::fs::write(java.join("config.txt"), json!({ "ui": { "no-capture": true } }).to_string()).unwrap();
+        let save = json!({ "save": {
+            "save-game-index": [1],
+            "save-game-name": ["slot"],
+            "save-game-time": ["2026-10-21 14:04:28"],
+            "save-game-move-number": [1],
+            "save-game-move-list": ["0,0,w"],
+        }});
+        std::fs::write(java.join("save/save"), save.to_string()).unwrap();
+        std::fs::write(java.join("save/game1.sgf"), sgf).unwrap();
+        let mut wb = workbench(&tmp.path().join("product"));
+        let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
+        let p = wb.preview_java_import(candidate);
+        assert_eq!(p.recovery[0].status, ImportStatus::Imported);
+        let choice = RecoveryImport {
+            auto_slot_name: "auto".into(),
+        };
+        wb.apply_java_import(p.id, &[], false, false, true, Some(&choice)).unwrap().unwrap();
+        load(&mut wb, SlotRef::Manual { index: 1 });
+        wb.navigate(lizzie_core::browse::Navigation::Last);
+        let v = wb.view(false);
+        (v.document.game_type, v.position.move_number, v.position.stones[0])
     };
-    wb.apply_java_import(p.id, &[], false, false, true, Some(&choice)).unwrap().unwrap();
-    load(&mut wb, SlotRef::Manual { index: 1 });
-    let v = wb.view(false);
-    assert_eq!(v.position.move_number, 1);
-    assert_eq!(
-        wb.document().record.node(wb.cursor()).kind,
-        NodeKind::Move {
-            color: Stone::White,
-            point: Point { x: 0, y: 0 }
-        }
-    );
+    assert_eq!(read("(;GM[4]SZ[9]AB[ba][ab];W[aa])"), (GameType::Gomoku, 1, Some(Stone::White)));
+    assert_eq!(read("(;SZ[9]AB[ba][ab];W[aa])"), (GameType::Go, 0, None));
 }

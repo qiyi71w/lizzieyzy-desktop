@@ -1244,7 +1244,10 @@ impl Workbench {
                     op: MatchCommand::Start { .. }
                 }
                 | Command::Edit {
-                    op: EditCommand::NewBoard { .. } | EditCommand::ClearBoard | EditCommand::SetBoardSize { .. }
+                    op: EditCommand::NewBoard { .. }
+                        | EditCommand::NewRecord { .. }
+                        | EditCommand::ClearBoard
+                        | EditCommand::SetBoardSize { .. }
                 }
         );
         if defer {

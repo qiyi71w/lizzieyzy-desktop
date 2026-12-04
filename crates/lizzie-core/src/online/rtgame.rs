@@ -29,7 +29,7 @@ use serde_json::{json, Map, Value};
 use super::yike::mainline_only;
 use super::{branch_actions, Connect, Frame, OnlineText, SourceUpdate, Step};
 use crate::formats;
-use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeKind, PlayRules, Point, RecordFormat, Stone, ROOT};
+use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeKind, PlayRules, Point, Stone, ROOT};
 
 /// The WebSocket address of the Socket.IO server (OD 153-156 `c1`, `https://rtgame.yikeweiqi.com`,
 /// with the client's default path `/socket.io`).
@@ -632,7 +632,7 @@ fn handshake(body: &str) -> Option<Duration> {
 /// The SGF read as a record of `size` (Java syncs the parsed game onto the board reopened at
 /// `boardSize`): an SGF of another size is read again with `SZ` of that size first.
 fn read_record(sgf: &str, size: BoardSize) -> Option<GameRecord> {
-    let record = formats::parse(RecordFormat::Sgf, sgf, false).ok()?;
+    let record = formats::parse_go_sgf(sgf).ok()?;
     if record.size == size {
         return Some(record);
     }
@@ -640,7 +640,7 @@ fn read_record(sgf: &str, size: BoardSize) -> Option<GameRecord> {
         return Some(record);
     };
     let sized = format!("{}SZ[{}]{}", &sgf[..at], size.width, &sgf[at..]);
-    formats::parse(RecordFormat::Sgf, &sized, false).ok().or(Some(record))
+    formats::parse_go_sgf(&sized).ok().or(Some(record))
 }
 
 /// `Utils.isBlank`: empty after Java's `trim` (characters up to U+0020).

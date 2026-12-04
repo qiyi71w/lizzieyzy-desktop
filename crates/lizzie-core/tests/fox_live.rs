@@ -443,7 +443,7 @@ fn saving_while_fox_listens_writes_the_analysis_comments_and_keeps_fox_ownership
     let mut h=Harness::new();
     let text="(;SZ[19]KM[7.5];B[pd]LZ[b18 48.0 80 0.5 0.5 0 rootVisits=80\nmove D4 visits 80 winrate 5200 prior 2000 scoreMean 0.5 order 0 pv D4])";
     let ticket=h.wb.begin_open(OpenOrigin::Clipboard);
-    assert!(h.wb.complete_open(ticket, Workbench::read_clipboard_record(text, false)));
+    assert!(h.wb.complete_open(ticket, Workbench::read_clipboard_record(text)));
     h.serve(None);
     h.wb.set_append_winrate_to_comment(true).unwrap();
     h.start();

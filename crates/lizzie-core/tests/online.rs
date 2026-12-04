@@ -484,7 +484,7 @@ fn opening_another_record_ends_the_follow() {
     follow(&mut wb, ";B[pd]");
     let pending = next_read(&mut wb);
     let t = wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: lizzie_core::api::OpenSource::Drop });
-    let read = formats::parse(RecordFormat::Sgf, "(;SZ[9];B[ee])", false);
+    let read = formats::parse(RecordFormat::Sgf, "(;SZ[9];B[ee])");
     assert!(wb.complete_open(t, read.map(|r| (RecordFormat::Sgf, r))));
     reply(&mut wb, pending, ";B[pd];W[dp]");
     assert_eq!(rec(&wb).size.width, 9, "the opened record is untouched");
@@ -494,7 +494,7 @@ fn opening_another_record_ends_the_follow() {
     wb.online(OnlineCommand::FollowLive { url: ROOM.into() }).unwrap();
     let first = next_read(&mut wb);
     let t = wb.begin_open(OpenOrigin::File { path: "/y.sgf".into(), source: lizzie_core::api::OpenSource::Drop });
-    let read = formats::parse(RecordFormat::Sgf, "(;SZ[13];B[gg])", false);
+    let read = formats::parse(RecordFormat::Sgf, "(;SZ[13];B[gg])");
     assert!(wb.complete_open(t, read.map(|r| (RecordFormat::Sgf, r))));
     let revision = wb.document().revision;
     reply(&mut wb, first, ";B[pd];W[dp]");

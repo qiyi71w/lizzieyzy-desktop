@@ -58,7 +58,7 @@ fn start(app: AppHandle, session: u64) -> Worker {
             }
             let network = shared.workbench.lock().unwrap().config().network.clone();
             let reply = match Transport::new(&network, flag.clone()) {
-                Ok(mut http) => tencent_kifu::fetch(&job.request, &mut http, job.no_capture),
+                Ok(mut http) => tencent_kifu::fetch(&job.request, &mut http),
                 Err(message) => tencent_kifu::Reply::Failed { message },
             };
             // The searched text and Tencent's reply text stay out of the log.

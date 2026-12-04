@@ -7,7 +7,7 @@
 use std::fmt::Write;
 
 use super::remote::{RemoteContext, WindowKind};
-use crate::record::{BoardSize, Point, Position, Stone};
+use crate::record::{BoardSize, GameRules, Point, Position, Stone};
 
 /// The stone a frame code stands for.
 pub(super) fn code_stone(code: u8) -> Option<Stone> {
@@ -184,9 +184,10 @@ pub(super) fn summarize_delta(size: BoardSize, current: &[Option<Stone>], codes:
     delta
 }
 
-/// `findSingleMoveCapture`: the one move (with its captures, no suicide) that turns `current`
-/// into the frame.
+/// `findSingleMoveCapture`: the one move (with its captures, no suicide) under `rules` that turns
+/// `current` into the frame.
 pub(super) fn find_single_move_capture(
+    rules: GameRules,
     size: BoardSize,
     current: &[Option<Stone>],
     codes: &[u8],
@@ -200,7 +201,7 @@ pub(super) fn find_single_move_capture(
         return None;
     }
     let mut pos = Position { size, stones: current.to_vec(), black_captures: 0, white_captures: 0 };
-    if pos.play(color, point) > 0 {
+    if rules.play(&mut pos, color, point) > 0 {
         return None;
     }
     pos.stones.iter().zip(codes).all(|(&s, &c)| s == code_stone(c)).then_some((point, color))
@@ -337,7 +338,7 @@ mod tests {
         let delta = summarize_delta(SIZE, &stones(&[(0, 0, B)]), &codes(&[(0, 0, 4)]));
         assert!(!delta.allows_incremental_sync());
         assert!(!delta.has_only_additions());
-        assert_eq!(find_single_move_capture(SIZE, &stones(&[(0, 0, B)]), &codes(&[(0, 0, 4)])), None);
+        assert_eq!(find_single_move_capture(GameRules::Go, SIZE, &stones(&[(0, 0, B)]), &codes(&[(0, 0, 4)])), None);
     }
 
     #[test]
@@ -352,10 +353,10 @@ mod tests {
         // White (0,0) in the corner is captured by black at (0,1).
         let before = stones(&[(0, 0, W), (1, 0, B)]);
         let after = codes(&[(1, 0, 1), (0, 1, 3)]);
-        assert_eq!(find_single_move_capture(SIZE, &before, &after), Some((Point { x: 0, y: 1 }, B)));
+        assert_eq!(find_single_move_capture(GameRules::Go, SIZE, &before, &after), Some((Point { x: 0, y: 1 }, B)));
         // The same frame without the capture having happened is not one move.
         let wrong = codes(&[(0, 0, 2), (1, 0, 1), (0, 1, 3), (2, 2, 1)]);
-        assert_eq!(find_single_move_capture(SIZE, &before, &wrong), None);
+        assert_eq!(find_single_move_capture(GameRules::Go, SIZE, &before, &wrong), None);
     }
 
     #[test]

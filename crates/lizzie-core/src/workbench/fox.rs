@@ -455,7 +455,7 @@ impl Workbench {
             let mut sgf = format!("(;GM[1]FF[4]SZ[{}]KM[{}]RU[{}]PL[{}]", rules.size, rules.komi, escaped, if rules.setup.is_empty() { 'B' } else { 'W' });
             if !rules.setup.is_empty() { sgf.push_str(&format!("HA[{}]AB", rules.setup.len())); for p in &rules.setup { sgf.push_str(&format!("[{}{}]", (b'a'+p.x) as char, (b'a'+p.y) as char)); } }
             sgf.push(')');
-            let record = crate::formats::parse(crate::record::RecordFormat::Sgf, &sgf, false).map_err(|_| ())?;
+            let record = crate::formats::parse_go_sgf(&sgf).map_err(|_| ())?;
             self.doc = Document { id: self.next_doc, record: Arc::new(record), format: None, path: None, revision: 0, saved_revision: None, origin_name: None };
             self.next_doc += 1; self.cursor = ROOT; self.komi = rules.komi;
             self.sounds.clear(); self.reset_editing(); self.limit_stop = None; self.komi_changed = false;
@@ -469,7 +469,7 @@ impl Workbench {
         let allow_suicide = self.fox.selected_rules.as_ref().is_some_and(|r|r.field("suicide").and_then(serde_json::Value::as_bool) == Some(true));
         while self.fox.applied < snapshot.actions.len() {
             let action = &snapshot.actions[self.fox.applied]; let at = self.fox.live.ok_or(())?;
-            let op = if let Some(p) = &action.placement { DocumentEdit::Play { at, color: color(action.color), point: Point { x:p.x.into(), y:p.y.into() }, alternate: false, rules: PlayRules { allow_suicide, no_capture:false } } } else { DocumentEdit::Pass { at, color:color(action.color) } };
+            let op = if let Some(p) = &action.placement { DocumentEdit::Play { at, color: color(action.color), point: Point { x:p.x.into(), y:p.y.into() }, alternate: false, rules: PlayRules { allow_suicide } } } else { DocumentEdit::Pass { at, color:color(action.color) } };
             let applied = self.apply_confirmed_edit(op).map_err(|_| ())?;
             let node = applied.node.filter(|n| *n != at).ok_or(())?;
             self.fox.live = Some(node); self.fox.applied += 1;

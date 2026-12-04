@@ -415,7 +415,7 @@ impl Launcher for NoEngines {
 fn opened(dir: &std::path::Path, text: &str) -> Workbench {
     let storage = Storage::in_dirs(&dir.join("config"), &dir.join("data"));
     let mut wb = Workbench::new(storage, None, Box::new(NoEngines), Vec::new());
-    let read = formats::parse(RecordFormat::Sgf, text, false);
+    let read = formats::parse(RecordFormat::Sgf, text);
     let t = wb.begin_open(OpenOrigin::File {
         path: "/x.sgf".into(),
         source: lizzie_core::api::OpenSource::Drop,

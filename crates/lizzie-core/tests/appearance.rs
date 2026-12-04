@@ -642,7 +642,7 @@ fn variation_tree_colors_cover_branches_and_exempt_the_real_best_move() {
         (;B[ee]LZ[b11 50.0 100 -1 0.5 0 rootVisits=100\nmove C3 visits 100 winrate 5000 scoreMean -1 pv C3])\
         (;B[gg]LZ[b11 50.0 100 -1 0.5 0 rootVisits=100\nmove C3 visits 100 winrate 5000 scoreMean -1 pv C3]))";
     let ticket=wb.begin_open(lizzie_core::workbench::OpenOrigin::Clipboard);
-    wb.complete_open(ticket,Workbench::read_clipboard_record(record,false));
+    wb.complete_open(ticket,Workbench::read_clipboard_record(record));
     let rec=&wb.document().record;
     let best=rec.node(lizzie_core::record::ROOT).children[0]; let other=rec.node(lizzie_core::record::ROOT).children[1];
     let colors=wb.view(true).theme_nodes;

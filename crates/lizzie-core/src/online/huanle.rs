@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use super::{Connect, Frame, HttpNeed, HttpReply, OnlineText, SourceUpdate, Step};
 use crate::formats;
 use crate::record::{
-    Applied, BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, PlayRules, Point, RecordFormat, SourceAction, Stone,
+    Applied, BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, PlayRules, Point, SourceAction, Stone,
     ROOT,
 };
 
@@ -300,7 +300,7 @@ impl Session {
                 return Step::update(SourceUpdate::Status(OnlineText::with("YikeLiveDialog.syncFailed", [message])));
             }
         };
-        let Some(record) = text.and_then(|t| formats::parse(RecordFormat::Sgf, &t, false).ok()) else {
+        let Some(record) = text.and_then(|t| formats::parse_go_sgf(&t).ok()) else {
             return Step::update(SourceUpdate::Status(OnlineText::new("YikeLiveDialog.syncFailed")));
         };
         let komi = record.komi_declared.then_some(record.info.komi);

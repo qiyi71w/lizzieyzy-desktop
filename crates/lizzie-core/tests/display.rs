@@ -29,7 +29,7 @@ fn workbench(dir: &std::path::Path) -> Workbench {
 }
 
 fn open(wb: &mut Workbench, text: &str) {
-    let read = formats::parse(RecordFormat::Sgf, text, wb.config().edit.no_capture);
+    let read = formats::parse(RecordFormat::Sgf, text);
     let t = wb.begin_open(OpenOrigin::File {
         path: "/x.sgf".into(),
         source: lizzie_core::api::OpenSource::Drop,
@@ -407,7 +407,7 @@ fn next_move_information_compares_the_record_move_with_the_best_candidate() {
             analysis(ROOT, Stone::Black, list),
             analysis(ee, Stone::White, vec![candidate("cc", 0, 100, reply_winrate, Some(reply_score))]),
         ];
-        display::next_move_info(&rec, ROOT, &s, false, 0, |n| stored.iter().find(|a| a.node == n))
+        display::next_move_info(&rec, ROOT, &s, 0, |n| stored.iter().find(|a| a.node == n))
     };
     let good = info(None, 46.0, -2.0).unwrap();
     assert_eq!((good.point, good.verdict, good.hides_candidate), (p("ee"), NextMoveVerdict::Good, false));
@@ -423,28 +423,33 @@ fn next_move_information_compares_the_record_move_with_the_best_candidate() {
         analysis(ROOT, Stone::Black, vec![candidate("dd", 0, 200, 55.0, Some(2.0))]),
         analysis(ee, Stone::White, vec![candidate("cc", 0, 100, 46.0, Some(-2.0))]),
     ];
-    assert!(display::next_move_info(&rec, ROOT, &off, false, 0, |n| stored.iter().find(|a| a.node == n)).is_none());
+    assert!(display::next_move_info(&rec, ROOT, &off, 0, |n| stored.iter().find(|a| a.node == n)).is_none());
 }
 
 #[test]
 fn next_move_hover_includes_the_played_move_then_the_reply_pv_and_captures() {
-    let rec = sgf::read("(;SZ[9]PL[B]AB[ba]AW[aa];B[ab])").unwrap();
-    let next = child(&rec, &[0]);
-    let mut reply = candidate("cc", 0, 100, 45.0, Some(-2.0));
-    reply.pv = vec![Some(p("cc")), None, Some(p("dd"))];
-    let stored = [
-        analysis(ROOT, Stone::Black, vec![candidate("ee", 0, 100, 55.0, Some(2.0))]),
-        analysis(next, Stone::White, vec![reply]),
-    ];
-    let s = DisplaySettings::default();
-    let info = |s: &DisplaySettings, no_capture, limit| {
-        display::next_move_info(&rec, ROOT, s, no_capture, limit, |n| stored.iter().find(|a| a.node == n)).unwrap()
+    let stored = |rec: &GameRecord| {
+        let next = child(rec, &[0]);
+        let mut reply = candidate("cc", 0, 100, 45.0, Some(-2.0));
+        reply.pv = vec![Some(p("cc")), None, Some(p("dd"))];
+        [
+            analysis(ROOT, Stone::Black, vec![candidate("ee", 0, 100, 55.0, Some(2.0))]),
+            analysis(next, Stone::White, vec![reply]),
+        ]
     };
-    let preview = info(&s, false, 0);
+    let s = DisplaySettings::default();
+    let info = |rec: &GameRecord, limit| {
+        let stored = stored(rec);
+        display::next_move_info(rec, ROOT, &s, limit, |n| stored.iter().find(|a| a.node == n)).unwrap()
+    };
+    let go = sgf::read("(;SZ[9]PL[B]AB[ba]AW[aa];B[ab])").unwrap();
+    let preview = info(&go, 0);
     assert_eq!(preview.pv, [Some(p("ab")), Some(p("cc")), None, Some(p("dd"))]);
     assert_eq!(preview.pv_captures, [vec![p("aa")], vec![], vec![], vec![]]);
-    assert_eq!(info(&s, false, 2).pv_captures, [vec![p("aa")], vec![]]);
-    assert!(info(&s, true, 0).pv_captures.is_empty());
+    assert_eq!(info(&go, 2).pv_captures, [vec![p("aa")], vec![]]);
+    // A Gomoku record's moves never capture.
+    let gomoku = sgf::read("(;GM[4]SZ[9]PL[B]AB[ba]AW[aa];B[ab])").unwrap();
+    assert!(info(&gomoku, 0).pv_captures.is_empty());
 }
 
 #[test]
@@ -459,7 +464,7 @@ fn negative_next_move_thresholds_are_signed_and_persisted() {
         analysis(ROOT, Stone::Black, vec![candidate("dd", 0, 100, 55.0, None), candidate("ee", 1, 0, 50.0, None)]),
         analysis(next, Stone::White, vec![candidate("cc", 0, u64::MAX - 100, 45.0, None)]),
     ];
-    assert!(display::next_move_info(&rec, ROOT, &wb.config().display, false, 0,
+    assert!(display::next_move_info(&rec, ROOT, &wb.config().display, 0,
         |n| stored.iter().find(|a| a.node == n)).is_none(), "zero visits already exceeds a negative threshold");
 }
 

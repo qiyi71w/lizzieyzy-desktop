@@ -133,7 +133,7 @@ fn run(workbench: &Mutex<Workbench>, job: &OgsKifuJob, cancelled: &Arc<AtomicBoo
         wb.config().network.clone()
     };
     Some(match Transport::new(&network, cancelled.clone()) {
-        Ok(mut http) => ogs_kifu::fetch(&job.request, base, &mut http, job.no_capture),
+        Ok(mut http) => ogs_kifu::fetch(&job.request, base, &mut http),
         Err(_) => Reply::Failed(ogs_kifu::OgsFailure::Network),
     })
 }
@@ -324,7 +324,7 @@ mod tests {
         for (head, body, query, expected) in cases {
             let server = stand_in(head, body);
             let mut http = Transport::new(&direct(), Arc::new(AtomicBool::new(false))).unwrap();
-            let got = ogs_kifu::fetch(&Request::Search { query: query.into() }, &server.base, &mut http, false);
+            let got = ogs_kifu::fetch(&Request::Search { query: query.into() }, &server.base, &mut http);
             assert!(expected(&got), "{query} {body:?}: {got:?}");
             if let Body::Held = body {
                 // The body is released only after this, when `server` is dropped.

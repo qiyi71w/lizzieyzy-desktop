@@ -151,7 +151,7 @@ fn equal_totals_are_a_draw_written_as_a_draw() {
     let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     let written = formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(wb.complete_save(job.ticket, written));
-    assert_eq!(formats::read_file(&path, false).unwrap().1.info.result, "0");
+    assert_eq!(formats::read_file(&path).unwrap().1.info.result, "0");
 }
 
 /// A whole margin has no ".0" on screen or in `RE`; a half point keeps its decimal; the side with

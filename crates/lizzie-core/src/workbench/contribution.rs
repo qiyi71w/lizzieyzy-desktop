@@ -1262,7 +1262,6 @@ impl Workbench {
                 alternate: false,
                 rules: crate::record::PlayRules {
                     allow_suicide: game.rules.get("suicide").and_then(serde_json::Value::as_bool) == Some(true),
-                    no_capture: self.config.edit.no_capture,
                 },
             },
             None => DocumentEdit::Pass { at, color },
@@ -1317,12 +1316,7 @@ impl Workbench {
             black: Default::default(),
         };
         let limit = self.config.engine.analysis.limit_branch_length;
-        super::analysis::fill_pv_captures(
-            &mut view,
-            &self.doc.record.position(at),
-            limit,
-            !self.config.edit.no_capture,
-        );
+        super::analysis::fill_pv_captures(&mut view, &self.doc.record, at, limit);
         let stamp = self.doc.record.node(at).stamp;
         self.store
             .insert(at, stamp, view.clone(), analysis.ownership.clone());
@@ -1705,6 +1699,7 @@ impl Workbench {
             | EditCommand::ClearMarks
             | EditCommand::ClearEditCache => None,
             EditCommand::NewBoard { .. }
+            | EditCommand::NewRecord { .. }
             | EditCommand::ClearBoard
             | EditCommand::SetBoardSize { .. } => Some(refused(CONTRIBUTING)),
             _ => Some(CommandResult::Unchanged),

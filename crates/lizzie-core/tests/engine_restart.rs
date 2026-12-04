@@ -605,8 +605,8 @@ fn only_a_batch_line_that_is_accepted_proves_a_restarted_engine() {
         std::fs::write(&path, "(;SZ[19];B[pd];W[dd];B[pp];W[dp])").unwrap();
         wb.open_batch(BatchMode::Ordinary, vec![path.to_string_lossy().into_owned()], OpenSource::Chooser).unwrap();
         let deliver = |wb: &mut Workbench| {
-            for (ticket, path, no_capture) in wb.take_batch_reads() {
-                assert!(wb.complete_batch_read(ticket, formats::read_file(&path, no_capture)));
+            for (ticket, path) in wb.take_batch_reads() {
+                assert!(wb.complete_batch_read(ticket, formats::read_file(&path)));
             }
         };
         deliver(&mut wb);

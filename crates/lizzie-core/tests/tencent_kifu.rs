@@ -72,7 +72,7 @@ fn list(range: std::ops::Range<usize>) -> Result<String, String> {
 fn serve(wb: &mut Workbench, http: &mut Script) -> Vec<TencentKifuJob> {
     let jobs = wb.take_tencent_kifu_jobs();
     for job in &jobs {
-        let reply = fetch(&job.request, http, job.no_capture);
+        let reply = fetch(&job.request, http);
         wb.tencent_kifu_reply(job, reply);
     }
     jobs
@@ -233,7 +233,7 @@ fn a_reply_of_a_replaced_search_changes_nothing() {
     let failed = lizzie_core::tencent_kifu::Reply::Failed { message: "x".into() };
     assert!(wb.tencent_kifu_reply(&old[0], failed));
     search(&mut wb, "new");
-    let reply = fetch(&old[0].request, &mut Script::default().reply("username=old", list(0..3)), false);
+    let reply = fetch(&old[0].request, &mut Script::default().reply("username=old", list(0..3)));
     assert!(!wb.tencent_kifu_reply(&old[0], reply));
     assert!(!view(&mut wb).listed);
     assert_eq!(view(&mut wb).busy, Some(TencentKifuBusy::Searching { text: "new".into() }));
@@ -397,7 +397,7 @@ fn a_record_opened_while_a_game_downloads_is_not_replaced_by_it() {
     assert!(!v.loading, "the download ends when another open replaces it");
     let sgf = "(;GM[1]SZ[19]PB[tencent];B[pd])";
     let mut http = Script::default().reply("chessid=c1", Ok(json!({"result": 0, "chess": sgf}).to_string()));
-    let reply = fetch(&downloading[0].request, &mut http, false);
+    let reply = fetch(&downloading[0].request, &mut http);
     assert!(!wb.tencent_kifu_reply(&downloading[0], reply));
     assert!(wb.is_current_open(reading), "a late download must not supersede the read");
     assert_eq!(view(&mut wb).opened, 0);

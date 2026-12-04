@@ -1045,7 +1045,7 @@ impl Workbench {
             || store.takes_place(rec, q.node, &result, self.config.engine.analysis.enable_lizzie_cache, pda);
         if replace {
             let limit = self.config.engine.analysis.limit_branch_length;
-            fill_pv_captures(&mut result, &rec.position(q.node), limit, !self.config.edit.no_capture);
+            fill_pv_captures(&mut result, rec, q.node, limit);
             let tracked = if std::ptr::eq(rec, &*self.doc.record) { self.attended_points(q.node) } else { Vec::new() };
             store.update(q.node, q.stamp, result, ownership, self.suggestion_limit(), &tracked);
             // Analysis-process and borrowed results alike record no breadth (Java publishes

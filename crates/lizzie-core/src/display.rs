@@ -24,7 +24,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::api::NodeAnalysisView;
-use crate::record::{GameRecord, NodeId, NodeKind, Point, Position, Stone};
+use crate::record::{GameRecord, GameRules, NodeId, NodeKind, Point, Position, Stone};
 use crate::settings::{DisplaySettings, MoveRankMode};
 use crate::viewpoint::{ShownValues, Viewpoint};
 
@@ -52,12 +52,13 @@ pub fn numbering(rec: &GameRecord, path: &[NodeId]) -> Numbering {
     let size = rec.size;
     let mut pos = rec.start_position();
     let carried = &rec.root_carry().move_numbers;
+    let rules = rec.rules();
     let mut list = if carried.is_empty() { vec![0u32; size.area()] } else { carried.clone() };
     let mut counts = Vec::with_capacity(path.len());
     let mut count: Option<u32> = None;
     for (k, &id) in path.iter().enumerate() {
         let node = rec.node(id);
-        pos.enter(node);
+        pos.enter(node, rules);
         if k > 0 {
             count = match node.kind {
                 NodeKind::Move { .. } | NodeKind::Pass { .. } if k == 1 => Some(rec.node(path[0]).move_number + 1),
@@ -107,9 +108,10 @@ pub fn numbering(rec: &GameRecord, path: &[NodeId]) -> Numbering {
     Numbering { list, counts }
 }
 
-/// Captures made by a hover variation, under the current preview rules (0 = no length limit).
-pub fn pv_captures(base: &Position, to_play: Stone, pv: &[Option<Point>], limit: u32, remove_dead: bool) -> Vec<Vec<Point>> {
-    if !remove_dead {
+/// Captures made by a hover variation from `base` under the record's `rules` (0 = no length
+/// limit); none when its moves never remove stones.
+pub fn pv_captures(base: &Position, rules: GameRules, to_play: Stone, pv: &[Option<Point>], limit: u32) -> Vec<Vec<Point>> {
+    if !rules.captures() {
         return Vec::new();
     }
     let mut pos = base.clone();
@@ -117,7 +119,7 @@ pub fn pv_captures(base: &Position, to_play: Stone, pv: &[Option<Point>], limit:
     pv.iter().take(if limit == 0 { usize::MAX } else { limit as usize }).map(|mv| {
         let mut captured = Vec::new();
         if let Some(point) = *mv {
-            pos.place(color, point, &mut captured);
+            rules.place(&mut pos, color, point, &mut captured);
         }
         color = color.opposite();
         captured
@@ -404,7 +406,6 @@ pub fn next_move_info<'a>(
     rec: &GameRecord,
     node: NodeId,
     s: &DisplaySettings,
-    no_capture: bool,
     limit: u32,
     analysis: impl Fn(NodeId) -> Option<&'a NodeAnalysisView>,
 ) -> Option<NextMoveInfo> {
@@ -438,7 +439,7 @@ pub fn next_move_info<'a>(
     let mut pv = Vec::with_capacity(reply.pv.len() + 1);
     pv.push(Some(point));
     pv.extend_from_slice(&reply.pv);
-    let captures = pv_captures(&rec.position(node), this.to_play, &pv, limit, !no_capture);
+    let captures = pv_captures(&rec.position(node), rec.rules(), this.to_play, &pv, limit);
     let pv_visits = if reply.pv_visits.is_empty() {
         Vec::new()
     } else {

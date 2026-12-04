@@ -205,8 +205,8 @@ fn write(dir: &Path, name: &str, text: &str) -> String {
 fn deliver_reads(wb: &mut Workbench) -> usize {
     let reads = wb.take_batch_reads();
     let n = reads.len();
-    for (ticket, path, no_capture) in reads {
-        assert!(wb.complete_batch_read(ticket, formats::read_file(&path, no_capture)));
+    for (ticket, path) in reads {
+        assert!(wb.complete_batch_read(ticket, formats::read_file(&path)));
     }
     n
 }
@@ -720,8 +720,8 @@ fn a_read_finishing_after_exit_starts_no_engine() {
     let reads = wb.take_batch_reads();
     assert_eq!(reads.len(), 1, "b is being read");
     wb.end_engines();
-    for (ticket, path, no_capture) in reads {
-        assert!(!wb.complete_batch_read(ticket, formats::read_file(&path, no_capture)));
+    for (ticket, path) in reads {
+        assert!(!wb.complete_batch_read(ticket, formats::read_file(&path)));
     }
     assert_eq!(world.workers().len(), 1, "no analysis process after exit");
     assert!(queries(&world, worker).is_empty());
@@ -731,9 +731,9 @@ fn a_read_finishing_after_exit_starts_no_engine() {
 /// Delivers the reads in flight, expecting each to be one the batch still wants or not.
 fn deliver_reads_expecting(wb: &mut Workbench, wanted: bool) -> usize {
     let reads = wb.take_batch_reads();
-    for (ticket, path, no_capture) in &reads {
+    for (ticket, path) in &reads {
         assert_eq!(
-            wb.complete_batch_read(*ticket, formats::read_file(path, *no_capture)),
+            wb.complete_batch_read(*ticket, formats::read_file(path)),
             wanted
         );
     }

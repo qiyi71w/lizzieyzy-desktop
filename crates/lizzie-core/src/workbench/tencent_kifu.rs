@@ -23,8 +23,6 @@ pub struct TencentKifuJob {
     /// The search it belongs to; the adapter may drop the queued jobs of an older one.
     pub session: u64,
     pub request: Request,
-    /// `ui.no-capture` when the request started (a record is read with it).
-    pub no_capture: bool,
     /// A record download's open request ([`Workbench::begin_open`], registered when 打开 is
     /// clicked): an open started meanwhile supersedes it, and its reply then changes nothing.
     pub open: Option<u64>,
@@ -214,7 +212,6 @@ impl Workbench {
         let job = TencentKifuJob {
             session: self.tencent_kifu.session,
             request,
-            no_capture: self.config.edit.no_capture,
             open,
         };
         self.tencent_kifu.jobs.push(job);

@@ -50,7 +50,7 @@ fn fixture(text: &str) -> (tempfile::TempDir, Workbench) {
     (dir, wb)
 }
 fn open(wb: &mut Workbench, text: &str) {
-    let read = lizzie_core::formats::parse(RecordFormat::Sgf, text, false);
+    let read = lizzie_core::formats::parse(RecordFormat::Sgf, text);
     let t = wb.begin_open(OpenOrigin::Clipboard);
     assert!(wb.complete_open(t, read.map(|r| (RecordFormat::Sgf, r))));
 }

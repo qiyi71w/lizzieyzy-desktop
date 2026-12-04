@@ -55,7 +55,8 @@ fn name(line: &str, prefix: &str) -> String {
     rest.strip_suffix("\\]").unwrap_or(rest).to_string()
 }
 
-pub fn read(text: &str, no_capture: bool) -> Result<GameRecord, String> {
+/// Reads a GIB, a Go format, into a Go record.
+pub fn read(text: &str) -> Result<GameRecord, String> {
     let size = BoardSize::STANDARD;
     let mut rec = GameRecord::empty(size, 7.5);
     let mut black = "Player 2".to_string();
@@ -113,7 +114,7 @@ pub fn read(text: &str, no_capture: bool) -> Result<GameRecord, String> {
             if !size.contains(p) {
                 continue;
             }
-            if let Some(id) = super::read_move(&mut rec, current, color, p, &mut pos, &mut prev, no_capture) {
+            if let Some(id) = super::read_move(&mut rec, current, color, p, &mut pos, &mut prev) {
                 current = id;
             }
         }

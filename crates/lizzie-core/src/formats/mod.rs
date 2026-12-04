@@ -49,10 +49,10 @@ pub fn format_for_path(path: &str) -> RecordFormat {
     }
 }
 
-/// One move of a file as Java places it while reading (`BoardHistoryList.place`): a taken point,
-/// a suicide and an immediate ko recapture are skipped. With `no_capture` (`ui.no-capture`)
-/// nothing is removed, so a point without liberties is a normal move. On success the move is
-/// the new child of `parent`, `pos` its position and `prev` the position before it.
+/// One move of a file as Java places it while reading (`BoardHistoryList.place`), under the
+/// 棋类规则 of the record being read: an illegal move (for Go a taken point, a suicide or an
+/// immediate ko recapture) is skipped. On success the move is the new child of `parent`, `pos`
+/// its position and `prev` the position before it.
 fn read_move(
     rec: &mut GameRecord,
     parent: NodeId,
@@ -60,20 +60,11 @@ fn read_move(
     point: Point,
     pos: &mut Position,
     prev: &mut Option<Position>,
-    no_capture: bool,
 ) -> Option<NodeId> {
-    let rules = PlayRules {
-        allow_suicide: false,
-        no_capture,
-    };
-    let next = pos.try_play(color, point, rules)?;
-    if prev.as_ref().is_some_and(|before| before.stones == next.stones) {
-        return None;
-    }
+    let before = prev.as_ref().map(|p| p.stones.as_slice());
+    let next = rec.rules().try_play(pos, before, color, point, PlayRules::default())?;
     *prev = Some(std::mem::replace(pos, next));
-    let id = rec.push_child(parent, NodeKind::Move { color, point });
-    rec.node_mut(id).no_capture = no_capture;
-    Some(id)
+    Some(rec.push_child(parent, NodeKind::Move { color, point }))
 }
 
 /// Decodes record bytes like Java `EncodingDetector` + reader: a detected Windows-1252 is read
@@ -95,26 +86,35 @@ pub fn decode(bytes: &[u8]) -> String {
     enc.decode_without_bom_handling(bytes).0.into_owned()
 }
 
-/// Parses decoded text of the given format into a candidate record; `no_capture` reads it the
-/// way Java does while `ui.no-capture` is on.
-pub fn parse(format: RecordFormat, text: &str, no_capture: bool) -> Result<GameRecord, ReadError> {
+/// Parses decoded text of the given format into a candidate record; an SGF's `GM` decides its
+/// 棋类.
+pub fn parse(format: RecordFormat, text: &str) -> Result<GameRecord, ReadError> {
     if text.is_empty() {
         return Err(ReadError::Invalid("empty file".into()));
     }
     match format {
-        RecordFormat::Sgf => sgf::read_with(text, no_capture).map_err(|e| ReadError::Invalid(e.0)),
-        RecordFormat::Gib => gib::read(text, no_capture).map_err(ReadError::Invalid),
+        RecordFormat::Sgf => sgf::read(text).map_err(|e| ReadError::Invalid(e.0)),
+        RecordFormat::Gib => gib::read(text).map_err(ReadError::Invalid),
     }
 }
 
+/// Parses an SGF a Go-only source (野狐, 腾讯, OGS, 弈客) supplied: a Go record whatever its
+/// `GM` says.
+pub fn parse_go_sgf(text: &str) -> Result<GameRecord, ReadError> {
+    if text.is_empty() {
+        return Err(ReadError::Invalid("empty file".into()));
+    }
+    sgf::read_go(text).map_err(|e| ReadError::Invalid(e.0))
+}
+
 /// Reads a record file from disk into a candidate record (see [`parse`]).
-pub fn read_file(path: &std::path::Path, no_capture: bool) -> Result<(RecordFormat, GameRecord), ReadError> {
+pub fn read_file(path: &std::path::Path) -> Result<(RecordFormat, GameRecord), ReadError> {
     let bytes = std::fs::read(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => ReadError::NotFound(e.to_string()),
         _ => ReadError::Io(e.to_string()),
     })?;
     let format = format_for_path(&path.to_string_lossy());
-    let record = parse(format, &decode(&bytes), no_capture)?;
+    let record = parse(format, &decode(&bytes))?;
     Ok((format, record))
 }
 

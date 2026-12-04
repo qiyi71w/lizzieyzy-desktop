@@ -31,7 +31,7 @@ fn workbench(dir: &std::path::Path) -> Workbench {
 
 fn open(wb: &mut Workbench, text: &str) {
     let ticket = wb.begin_open(OpenOrigin::Clipboard);
-    wb.complete_open(ticket, Workbench::read_clipboard_record(text, false));
+    wb.complete_open(ticket, Workbench::read_clipboard_record(text));
 }
 
 fn lz(tag: &str, winrate: f64, visits: u32, score: f64, best: &str) -> String {

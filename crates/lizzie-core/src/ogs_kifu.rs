@@ -23,7 +23,7 @@ use ts_rs::TS;
 
 use crate::formats::{self, ReadError};
 use crate::kifu_web::{as_int, form_encode, object, opt_string};
-use crate::record::{GameRecord, RecordFormat, Stone};
+use crate::record::{GameRecord, Stone};
 
 /// `OgsGameClient.API`: the root every request is built from.
 pub const API: &str = "https://online-go.com/api/v1/";
@@ -129,9 +129,9 @@ pub enum Reply {
     Failed(OgsFailure),
 }
 
-/// Runs one request against the API root `base` (normally [`API`]) to its reply. `no_capture` is
-/// the editing setting a record is read with.
-pub fn fetch(request: &Request, base: &str, http: &mut dyn Http, no_capture: bool) -> Reply {
+/// Runs one request against the API root `base` (normally [`API`]) to its reply. A record is a
+/// Go record.
+pub fn fetch(request: &Request, base: &str, http: &mut dyn Http) -> Reply {
     match request {
         Request::Search { query } => search(query, base, http),
         Request::Page { player, page } => match games(player, *page, base, http) {
@@ -142,7 +142,7 @@ pub fn fetch(request: &Request, base: &str, http: &mut dyn Http, no_capture: boo
             .map_err(OgsFailure::from)
             .and_then(|body| sgf(&body))
         {
-            Ok(text) => Reply::Record(formats::parse(RecordFormat::Sgf, &text, no_capture)),
+            Ok(text) => Reply::Record(formats::parse_go_sgf(&text)),
             Err(failure) => Reply::Failed(failure),
         },
     }

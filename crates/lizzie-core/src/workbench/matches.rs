@@ -624,12 +624,8 @@ impl Workbench {
                 }
                 let mut openings = Vec::new();
                 for file in files {
-                    let record = crate::formats::parse(
-                        RecordFormat::Sgf,
-                        &crate::formats::decode(&file.bytes),
-                        self.config.edit.no_capture,
-                    )
-                    .map_err(|e| ApiError::new(ErrorKind::InvalidArgument, format!("{}: {e}", file.path)))?;
+                    let record = crate::formats::parse(RecordFormat::Sgf, &crate::formats::decode(&file.bytes))
+                        .map_err(|e| ApiError::new(ErrorKind::InvalidArgument, format!("{}: {e}", file.path)))?;
                     openings.push((file.path, record));
                 }
                 self.matches.openings = openings;
@@ -1402,9 +1398,11 @@ impl Workbench {
         }
     }
 
-    /// EngineManager.java:10250–10292: full-board termination is no-capture only.
+    /// EngineManager.java:10250–10292: a full board ends the game only where moves never remove
+    /// stones (Java's no-capture; here a record whose 棋类规则 capture nothing).
     fn match_board_full(&self) -> bool {
-        self.config.edit.no_capture && self.doc.record.position(self.cursor).stones.iter().all(Option::is_some)
+        let rec = &self.doc.record;
+        !rec.rules().captures() && rec.position(self.cursor).stones.iter().all(Option::is_some)
     }
     fn match_commit(&mut self, point: Option<Point>, side: Stone, request: Option<(u64, u64)>) {
         let double_pass = point.is_none() && matches!(self.doc.record.node(self.cursor).kind, NodeKind::Pass { .. });

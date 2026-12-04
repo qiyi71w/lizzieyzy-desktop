@@ -9,8 +9,13 @@
 //!   does not consume a move number. Metadata stays on that snapshot even when the node has a move.
 //! - Setup applies in property order; `AB`/`AW` on an occupied point are ignored and `AE` empties a
 //!   point, so Java's own `AE[p]AW[p]` replacement reads as a white stone.
-//! - Illegal moves (off board, occupied, immediate ko repetition, suicide) are skipped without
+//! - Illegal moves (off board, and what the record's 棋类规则 refuse: for Go an occupied point,
+//!   immediate ko repetition or suicide, for Gomoku an occupied point) are skipped without
 //!   failing the read.
+//! - The 棋类 comes from the root `GM`: `GM[4]` is Gomoku, with the 五子棋规则 `RU` names
+//!   (`Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju`, `Caro`, or KataGomo's `freestyle`,
+//!   `standard`, `renju`, in any case; Freestyle when missing or unknown); any other `GM`, or
+//!   none, is Go. A Gomoku record keeps no Go rules (`RU`) of its own.
 //! - `KM` is normalised like Java (Fox scale, legacy x100 and quarter "zi" values).
 //! - The initial side to play is resolved at import (explicit `PL`, first main-line action,
 //!   completed handicap, otherwise Black).
@@ -25,7 +30,10 @@
 //!   attaches to instead of replacing it.
 //! - Trailing content after the first game tree is ignored instead of disabling variations.
 
-use crate::record::{BoardSize, GameRecord, Mark, MarkKind, NodeId, NodeKind, Point, Position, Property, Stone, ROOT};
+use crate::record::{
+    BoardSize, GameRecord, GameType, GomokuRule, Mark, MarkKind, NodeId, NodeKind, Point, Position, Property, Stone,
+    ROOT,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SgfError(pub String);
@@ -248,6 +256,49 @@ fn board_size(events: &[Event]) -> BoardSize {
     BoardSize::STANDARD
 }
 
+/// The `RU` of a Gomoku record with `rule` (Gomoku Party SGF profile 2; `Gomoku Standard` is
+/// this product's addition).
+pub(crate) fn gomoku_rule_name(rule: GomokuRule) -> &'static str {
+    match rule {
+        GomokuRule::Freestyle => "Gomoku Freestyle",
+        GomokuRule::Standard => "Gomoku Standard",
+        GomokuRule::Renju => "Gomoku Renju",
+        GomokuRule::Caro => "Caro",
+    }
+}
+
+/// The 五子棋规则 an `RU` value names, if any.
+fn gomoku_rule_of(ru: &str) -> Option<GomokuRule> {
+    let ru = ru.trim().to_lowercase();
+    [GomokuRule::Freestyle, GomokuRule::Standard, GomokuRule::Renju, GomokuRule::Caro]
+        .into_iter()
+        .find(|&rule| {
+            let name = gomoku_rule_name(rule).to_lowercase();
+            ru == name || name.strip_prefix("gomoku ") == Some(ru.as_str())
+        })
+}
+
+/// The 棋类 (and 五子棋规则) the root node declares: `GM[4]` is Gomoku, anything else Go.
+fn game(events: &[Event]) -> (GameType, GomokuRule) {
+    let mut seen_node = false;
+    let (mut gm, mut ru) = (None, None);
+    for e in events {
+        match e {
+            Event::Node if seen_node => break,
+            Event::Node => seen_node = true,
+            Event::Prop(id, values) if id == "GM" && gm.is_none() => gm = values.first(),
+            Event::Prop(id, values) if id == "RU" && ru.is_none() => ru = values.first(),
+            Event::Open | Event::Close if seen_node => break,
+            _ => {}
+        }
+    }
+    if gm.is_some_and(|v| v.trim() == "4") {
+        (GameType::Gomoku, ru.and_then(|v| gomoku_rule_of(v)).unwrap_or_default())
+    } else {
+        (GameType::Go, GomokuRule::default())
+    }
+}
+
 fn coord_char(c: char) -> Option<u16> {
     match c {
         'a'..='z' => Some(c as u16 - 'a' as u16),
@@ -364,14 +415,12 @@ struct Builder {
     pending: Pending,
     root_props: Vec<Property>,
     komi_raw: Option<String>,
-    /// Read with `ui.no-capture` on.
-    no_capture: bool,
 }
 
 impl Builder {
-    fn new(size: BoardSize, no_capture: bool) -> Builder {
+    fn new(size: BoardSize, (game_type, rule): (GameType, GomokuRule)) -> Builder {
         Builder {
-            rec: GameRecord::empty(size, 0.0),
+            rec: GameRecord::empty_game(game_type, rule, size, 0.0),
             current: ROOT,
             pos: Position::new(size),
             prev: None,
@@ -383,7 +432,6 @@ impl Builder {
             pending: Pending::default(),
             root_props: Vec::new(),
             komi_raw: None,
-            no_capture,
         }
     }
 
@@ -481,15 +529,8 @@ impl Builder {
                 self.rec.push_child(self.current, NodeKind::Pass { color })
             }
             ActionValue::Point(p) => {
-                let read = super::read_move(
-                    &mut self.rec,
-                    self.current,
-                    color,
-                    p,
-                    &mut self.pos,
-                    &mut self.prev,
-                    self.no_capture,
-                );
+                let read =
+                    super::read_move(&mut self.rec, self.current, color, p, &mut self.pos, &mut self.prev);
                 match read {
                     Some(id) => id,
                     None => return,
@@ -646,7 +687,9 @@ impl Builder {
         rec.info.white_rank = get(&root_props, "WR").unwrap_or_default();
         rec.info.result = get(&root_props, "RE").unwrap_or_default();
         rec.info.date = get(&root_props, "DT").unwrap_or_default();
-        rec.info.rules = get(&root_props, "RU");
+        if rec.game_type() == GameType::Go {
+            rec.info.rules = get(&root_props, "RU");
+        }
         rec.info.handicap = get(&root_props, "HA")
             .and_then(|v| v.trim().parse::<i64>().ok())
             .map_or(0, |h| h.max(0) as u32);
@@ -665,16 +708,16 @@ impl Builder {
     }
 }
 
-/// Reads one SGF game tree into a candidate record with normal captures.
+/// Reads one SGF game tree into a candidate record of the 棋类 its `GM` declares.
 pub fn read(text: &str) -> Result<GameRecord, SgfError> {
-    read_with(text, false)
-}
-
-/// Reads one SGF game tree; `no_capture` places every move without removing stones
-/// (`ui.no-capture`).
-pub fn read_with(text: &str, no_capture: bool) -> Result<GameRecord, SgfError> {
     let text = text.trim_start_matches('\u{feff}');
     let events = tokenize(text)?;
-    let size = board_size(&events);
-    Builder::new(size, no_capture).run(events)
+    Builder::new(board_size(&events), game(&events)).run(events)
+}
+
+/// Reads one SGF game tree into a Go record, whatever its `GM` says (a Go-only source).
+pub fn read_go(text: &str) -> Result<GameRecord, SgfError> {
+    let text = text.trim_start_matches('\u{feff}');
+    let events = tokenize(text)?;
+    Builder::new(board_size(&events), (GameType::Go, GomokuRule::default())).run(events)
 }

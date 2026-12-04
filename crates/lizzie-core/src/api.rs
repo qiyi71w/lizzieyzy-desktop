@@ -1230,6 +1230,10 @@ pub struct DocumentView {
     pub origin_name: Option<String>,
     pub size: BoardSize,
     pub info: GameInfo,
+    /// 棋类 of the record.
+    pub game_type: crate::record::GameType,
+    /// 五子棋规则 of the record (what a Gomoku record follows; kept for a Go record too).
+    pub gomoku_rule: crate::record::GomokuRule,
     /// Content version; every content change increases it.
     pub revision: u64,
     /// The revision known to be the content of the file at `path` (read from it or confirmed
@@ -1936,6 +1940,9 @@ pub enum ImportReason {
     /// Java's own bookkeeping (a one-time migration marker, first-start or machine marker, a window
     /// left open), not a setting.
     JavaState,
+    /// Java's 五子棋无提子规则 was on: this product has no such setting, Gomoku is a record of its
+    /// own 棋类.
+    GomokuRecord,
 }
 
 /// One Java setting in the import preview / report. Credential values are never included.
@@ -2040,8 +2047,6 @@ pub enum ImportTarget {
     MarkupTools,
     /// `ui.other-size-width` / `ui.other-size-height`.
     OtherBoardSize,
-    /// `ui.no-capture`.
-    NoCapture,
     /// `ui.show-move-rect`.
     MoveRect,
     /// `ui.enable-click-review`.
@@ -2541,7 +2546,7 @@ pub struct CandidateView {
     /// KataGo `pvVisits`, one count per reported variation move; empty when absent.
     pub pv_visits: Vec<u64>,
     /// For each `pv` move, the stones it captures when played out from the node's position
-    /// (`Branch`; none under no-capture); the board removes them with `remove-dead-in-variation`.
+    /// (`Branch`; none in a Gomoku record); the board removes them with `remove-dead-in-variation`.
     pub pv_captures: Vec<Vec<Point>>,
     /// Win rate and score lead as the board and the candidate table show them (总是显示黑胜率,
     /// 目差显示); set by the view projection.

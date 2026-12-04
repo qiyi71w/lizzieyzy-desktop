@@ -824,7 +824,7 @@ fn ogs_serve(wb: &mut Workbench, replies: Vec<(String, &'static str)>) {
     let mut http = OgsReplies(replies);
     for task in wb.take_ogs_kifu_tasks() {
         if let OgsKifuTask::Fetch(job) = task {
-            let reply = fetch(&job.request, OGS, &mut http, job.no_capture);
+            let reply = fetch(&job.request, OGS, &mut http);
             wb.ogs_kifu_reply(&job, reply);
         }
     }

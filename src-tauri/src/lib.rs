@@ -268,8 +268,8 @@ pub fn publish(app: &AppHandle, shared: &Shared) {
             finish_save(app, shared, job.ticket, Err("save worker stopped".into()));
         }
     }
-    for (ticket, path, no_capture) in batch_reads {
-        read_batch_record(app, ticket, path, no_capture);
+    for (ticket, path) in batch_reads {
+        read_batch_record(app, ticket, path);
     }
     if let Some(command) = deferred {
         let app = app.clone();
@@ -414,12 +414,11 @@ fn start_open(app: &AppHandle, shared: &State, path: String, source: OpenSource)
 /// Reads record file `path` on its own thread and hands it to the open request `ticket`
 /// (files, 存档与读档 slots).
 pub(crate) fn read_record(app: &AppHandle, shared: &State, ticket: u64, path: PathBuf) {
-    let no_capture = shared.workbench.lock().unwrap().config().edit.no_capture;
     publish(app, shared);
     let app = app.clone();
     let shared = shared.clone();
     std::thread::spawn(move || {
-        let result = formats::read_file(&path, no_capture);
+        let result = formats::read_file(&path);
         if let Err(e) = &result {
             shared.log.warn(&format!(
                 "open failed ({}): {}",
@@ -439,11 +438,11 @@ pub(crate) fn read_record(app: &AppHandle, shared: &State, ticket: u64, path: Pa
 }
 
 /// Reads a queued batch record on its own thread and hands it to the batch.
-fn read_batch_record(app: &AppHandle, ticket: u64, path: PathBuf, no_capture: bool) {
+fn read_batch_record(app: &AppHandle, ticket: u64, path: PathBuf) {
     let app = app.clone();
     std::thread::spawn(move || {
         let shared = app.state::<State>().inner().clone();
-        let result = formats::read_file(&path, no_capture);
+        let result = formats::read_file(&path);
         if let Err(e) = &result {
             shared.log.warn(&format!(
                 "batch read failed ({}): {}",
@@ -693,11 +692,8 @@ async fn run_command(
                 PasteDecision::Ignore => Ok(CommandResult::Unchanged),
                 PasteDecision::Confirm => Ok(CommandResult::NeedsConfirmation),
                 PasteDecision::Proceed => {
-                    let (ticket, no_capture) = {
-                        let mut wb = shared.workbench.lock().unwrap();
-                        (wb.begin_open(OpenOrigin::Clipboard), wb.config().edit.no_capture)
-                    };
-                    let result = Workbench::read_clipboard_record(&text, no_capture);
+                    let ticket = shared.workbench.lock().unwrap().begin_open(OpenOrigin::Clipboard);
+                    let result = Workbench::read_clipboard_record(&text);
                     if let Err(e) = &result {
                         shared
                             .log

@@ -77,6 +77,13 @@ the **Yike live** (弈客直播) list's **Status** (状态) column; the network 
 **Board synchronization tool** (棋盘同步工具)'s KataGo-only notice for GMA; and the **Web Viewer**
 (Web 旁观) page. See [online records and board sync](online-and-sync.md).
 
+Gomoku is a kind of record here, not a setting: Java's **Use no-capture rules for Gomoku**
+(五子棋无提子规则) switch (Java `Config.noCapture`), which made every move and every record read
+while it was on capture nothing, is not part of this client. An SGF record with `GM[4]` is a
+Gomoku record with its own Gomoku rule and never captures; every other record is Go and captures
+as in Java. A Java settings import reports the switch as not migrated. See
+[Records](records.md#editing) and [Java settings import](settings-and-data.md).
+
 The English interface corrects Java's English text: misspellings (`Crtl+Shift+S`, `Suggetion`),
 words run together (`DoubleEngine mode`, `StopGame`), labels that named something else (**New
 board** (新建) was `New File`, **Main time (min)** (保留时间(分)) was `Save time(min)`) and controls or terms
