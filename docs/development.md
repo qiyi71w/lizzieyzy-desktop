@@ -215,3 +215,27 @@ Updates from within the program need packages signed with the project's update k
 the script signs the NSIS installer, the portable zip, a macOS `.app.tar.gz`, the AppImage and the
 deb and writes a `.update.json` per platform; `tools/update-manifest.mjs` combines them into the
 release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
+
+### Release workflow
+
+`.github/workflows/release.yml` runs the commands above on GitHub-hosted runners: Windows x64 on
+`windows-2025`, macOS on `macos-15` (Apple Silicon) and `macos-15-intel` (Intel), Linux through
+`tools/packaging/build-linux.sh` on `ubuntu-24.04`. Each platform's packages, `.sha256` and
+`.manifest.json` are kept as a workflow artifact (`packages-<os>-<arch>`) for 14 days.
+
+- Pull requests that change the workflow, `tools/package.mjs`, `tools/packaging/` or
+  `src-tauri/tauri.conf.json`, and manual runs (*Run workflow* on the Actions page), only build.
+- Pushing a tag `v<version>` releases: the tag must match `version` in `src-tauri/tauri.conf.json`.
+  After every platform has built, the workflow checks the packages against their `.sha256` files
+  and creates a draft pre-release for the tag with the installers, the portable zip, the dmgs, the
+  deb, the AppImage and the `.sha256` files.
+
+```sh
+git tag v0.1.0 <commit> && git push origin v0.1.0
+```
+
+Write the release notes in the draft, then publish it; for a release that is not a test release,
+clear *Set as a pre-release* first. The workflow does not sign updates: its packages carry no
+update key, so **Help > Check for updates** (帮助 > 检查更新) in them says so. A release the
+program can update to is still built as described in
+[docs/updates.md](updates.md#publishing-a-release-maintainers).
