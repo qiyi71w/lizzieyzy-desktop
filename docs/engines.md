@@ -693,7 +693,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   reason and nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`,
   the placeholder shown. **NVIDIA GPU speed** is about NVIDIA only: on Windows its CUDA and
   TensorRT runtime rows list the runtime files found neither in the app's own runtime nor on the
-  system `PATH` the app was started with (after changing `PATH`, restart the app). On Windows **Check NVIDIA
+  system `PATH` the app was started with (after changing `PATH`, restart the app). The CUDA row
+  names both ways to supply them: the download below, or adding their folder to `PATH` and
+  restarting; Java's row asked for a reinstall of the NVIDIA package. On Windows **Check NVIDIA
   package (CUDA/cuDNN)** (检查英伟达整合包（CUDA／cuDNN）) downloads the missing CUDA 12.8 / cuDNN 9
   runtime, and **Repair TensorRT** (修复 TensorRT) reinstalls the
   CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT 10.9
