@@ -1692,17 +1692,16 @@ fn replace_command_file(command: String, file: lizzie_core::engine::command_line
     })
 }
 
-/// The system engines start on, for the packaged engines' minimum macOS. Acceptance builds can
+/// The system engines start on, for the packaged engines' minimum macOS and Windows NVIDIA runtime. Acceptance builds can
 /// stand in another one with `LIZZIEYZY_TAURI_HOST_SYSTEM` (`macos 12.7.6`): the refusal on too
 /// old a Mac cannot be reached on the machines acceptance runs on.
 fn host_system() -> lizzie_core::engine::diagnosis::HostSystem {
     #[cfg(feature = "acceptance")]
     if let Ok(value) = std::env::var("LIZZIEYZY_TAURI_HOST_SYSTEM") {
         let (os, version) = value.split_once(' ').unwrap_or((&value, ""));
-        return lizzie_core::engine::diagnosis::HostSystem {
-            os: os.into(),
-            version: (!version.is_empty()).then(|| version.into()),
-        };
+        let mut host = lizzie_core::engine::diagnosis::HostSystem::detect(&lizzie_core::resources::StdProbe::default(), os);
+        host.version = (!version.is_empty()).then(|| version.into());
+        return host;
     }
     lizzie_core::engine::diagnosis::HostSystem::detect(&lizzie_core::resources::StdProbe::default(), std::env::consts::OS)
 }

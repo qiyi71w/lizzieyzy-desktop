@@ -47,10 +47,17 @@ pub fn classify_version(result: std::io::Result<ProbeOutput>, active: bool) -> E
             diagnosis: None,
         };
     }
-    let (detail, timed_out, success) = match result {
-        Ok(output) => (output.combined(), output.timed_out, output.success()),
-        Err(error) => (error.to_string(), false, false),
+    let (detail, timed_out, success, exit) = match result {
+        Ok(output) => (output.combined(), output.timed_out, output.success(), output.exit_code),
+        Err(error) => (error.to_string(), false, false, None),
     };
+    // The Windows loader's exit status when it could not start the process: a DLL or one of its
+    // entry points not found, or a DLL built for another architecture. It prints nothing; after
+    // the system's error box is closed, the status is all the check sees.
+    const STATUS_DLL_NOT_FOUND: u32 = 0xC000_0135;
+    const STATUS_ENTRYPOINT_NOT_FOUND: u32 = 0xC000_0139;
+    const STATUS_INVALID_IMAGE_FORMAT: u32 = 0xC000_007B;
+    let loader = exit.map(|code| code as u32);
     let normalized = detail.to_lowercase();
     let status = if timed_out {
         ValidationStatus::TimedOut
@@ -58,14 +65,16 @@ pub fn classify_version(result: std::io::Result<ProbeOutput>, active: bool) -> E
         ValidationStatus::MissingDependency
     } else if success {
         ValidationStatus::Valid
-    } else if ["error=193", "bad cpu type", "exec format", "not a valid win32"]
-        .iter()
-        .any(|s| normalized.contains(s))
+    } else if loader == Some(STATUS_INVALID_IMAGE_FORMAT)
+        || ["error=193", "bad cpu type", "exec format", "not a valid win32"]
+            .iter()
+            .any(|s| normalized.contains(s))
     {
         ValidationStatus::WrongArchitecture
-    } else if ["error=126", "dll", "shared librar", "library not loaded"]
-        .iter()
-        .any(|s| normalized.contains(s))
+    } else if matches!(loader, Some(STATUS_DLL_NOT_FOUND | STATUS_ENTRYPOINT_NOT_FOUND))
+        || ["error=126", "dll", "shared librar", "library not loaded"]
+            .iter()
+            .any(|s| normalized.contains(s))
     {
         ValidationStatus::MissingDependency
     } else {

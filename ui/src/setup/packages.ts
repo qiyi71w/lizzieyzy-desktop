@@ -5,6 +5,7 @@ import type { Asset, CapabilityStatus, ExperimentalBackend, InstalledPackage, Mi
 import { icon } from "../design/icons";
 import { ask, confirm, message } from "../dialogs";
 import { segmented } from "../engine/controls";
+import { diagnosisText } from "../engine/diagnosis";
 import { product, registerProduct, t } from "../i18n";
 import { locateControl } from "../search/highlight";
 import { tagged, type SetupCard, type SetupContext } from "./card";
@@ -367,7 +368,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         // This package's own last check, whatever was checked since.
         const checked = installed ? r.verifications[installed.executable] ?? null : null;
         if (checked && checked.status !== "VALID" && checked.status !== "ACTIVE") {
-          const failed = node("p", product("pkgCheckFailed", validationText(checked.status)), "setup-hint setup-warning"); failed.title = checked.detail; failed.dataset.key = `setup.package.${asset.id}.checkFailed`; item.append(failed);
+          const failed = node("p", product("pkgCheckFailed", validationText(checked.status)), "setup-hint setup-warning"); failed.title = checked.diagnosis ? diagnosisText(checked.diagnosis) : checked.detail; failed.dataset.key = `setup.package.${asset.id}.checkFailed`; item.append(failed);
         }
         if (installed && !target) item.append(node("p", product("pkgNoConfig"), "setup-hint setup-warning"));
         const origin = asset.origin === "official-release" ? product("setupOriginOfficial") : product("setupOriginProject", asset.sourceTag);

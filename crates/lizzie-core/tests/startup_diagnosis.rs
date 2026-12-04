@@ -1,7 +1,8 @@
 //! Explanations for an engine that cannot start, through the public `Workbench` operations: the
-//! Windows path error 206 in an engine's start-up output (Java `EngineOutputDiagnostic`) and a
-//! packaged engine refused on too old a macOS (Java `MacOsEngineCompatibility`), with the system
-//! version injected.
+//! Windows path error 206 in an engine's start-up output (Java `EngineOutputDiagnostic`), a
+//! packaged engine refused on too old a macOS (Java `MacOsEngineCompatibility`) and a packaged
+//! Windows NVIDIA engine refused without its runtime (Java `ensureBundledRuntimeReady`), with
+//! the system version and `PATH` injected.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -135,6 +136,7 @@ fn mac(version: &str) -> HostSystem {
     HostSystem {
         os: "macos".into(),
         version: Some(version.into()),
+        ..HostSystem::default()
     }
 }
 
@@ -297,6 +299,7 @@ fn only_packaged_engines_with_a_minimum_are_checked_and_only_on_a_mac() {
             HostSystem {
                 os: "linux".into(),
                 version: Some("6.8".into()),
+                ..HostSystem::default()
             },
         ),
         // An unreadable version is not older.
@@ -628,7 +631,230 @@ fn the_system_version_is_read_on_a_mac_only() {
         HostSystem::detect(&VersionProbe("14.6.1"), "windows"),
         HostSystem {
             os: "windows".into(),
-            version: None
+            ..HostSystem::default()
         }
     );
+}
+
+/// Windows with `path` as its system `PATH`.
+fn windows(path: &[&Path]) -> HostSystem {
+    HostSystem {
+        os: "windows".into(),
+        path: path.iter().map(|p| p.to_path_buf()).collect(),
+        ..HostSystem::default()
+    }
+}
+
+/// The CUDA 12.8 runtime as file names on disk, in NVIDIA's own case.
+const CUDA_RUNTIME: [&str; 7] = [
+    "cudart64_12.dll",
+    "cublas64_12.dll",
+    "cublasLt64_12.dll",
+    "cudnn64_9.dll",
+    "nvJitLink_120_0.dll",
+    "nvrtc64_120_0.dll",
+    "nvrtc-builtins64_128.dll",
+];
+
+/// What a refusal names for the whole CUDA runtime.
+const ALL_CUDA: [&str; 7] = [
+    "cudart64_12.dll",
+    "cublas64_12.dll",
+    "cublaslt64_12.dll",
+    "cudnn64_9.dll",
+    "nvjitlink",
+    "nvrtc64_120_0.dll",
+    "nvrtc-builtins64_128.dll",
+];
+
+fn put(dir: &Path, files: &[&str]) {
+    std::fs::create_dir_all(dir).unwrap();
+    for file in files {
+        std::fs::write(dir.join(file), b"x").unwrap();
+    }
+}
+
+fn runtime_missing(missing: &[&str]) -> Option<StartupDiagnosis> {
+    Some(StartupDiagnosis::NvidiaRuntimeMissing {
+        missing: missing.iter().map(|s| s.to_string()).collect(),
+    })
+}
+
+/// This app's NVIDIA runtime directory for the workbench of `workbench(dir, ..)`.
+fn app_runtime(dir: &Path) -> PathBuf {
+    Storage::in_dirs(&dir.join("config"), &dir.join("data")).resources_dir.join("runtime/nvidia")
+}
+
+#[test]
+fn a_packaged_nvidia_engine_without_its_runtime_is_refused_on_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let katago = package(dir.path(), "windows-nvidia");
+    let system = dir.path().join("system32");
+    put(&system, &["kernel32.dll"]);
+    wb.set_host_system(windows(&[&system]));
+    start(&mut wb, &katago);
+    let f = failure(&mut wb);
+    assert_eq!(f.diagnosis, runtime_missing(&ALL_CUDA));
+    assert!(f.during_startup);
+    assert!(world.launched().is_empty(), "no process is started");
+}
+
+#[test]
+fn the_runtime_counts_from_the_engine_folder_this_app_or_the_system_path() {
+    for place in ["engine folder", "app runtime", "system PATH", "split"] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        let katago = package(dir.path(), "windows-nvidia");
+        let system = dir.path().join("CUDA/v12.8/bin");
+        match place {
+            "engine folder" => put(katago.parent().unwrap(), &CUDA_RUNTIME),
+            "app runtime" => put(&app_runtime(dir.path()), &CUDA_RUNTIME),
+            "system PATH" => put(&system, &CUDA_RUNTIME),
+            _ => {
+                put(&app_runtime(dir.path()), &CUDA_RUNTIME[..3]);
+                put(&system, &CUDA_RUNTIME[3..]);
+            }
+        }
+        // A PATH entry that does not exist is passed over.
+        wb.set_host_system(windows(&[&dir.path().join("gone"), &system]));
+        start(&mut wb, &katago);
+        assert!(wb.view(false).engine_failures.is_empty(), "{place}");
+        assert_eq!(world.launched(), vec![katago.display().to_string()], "{place}");
+    }
+}
+
+#[test]
+fn the_refusal_names_only_the_files_found_nowhere_and_tensorrt_needs_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let system = dir.path().join("cuda");
+    put(&system, &CUDA_RUNTIME[..6]);
+    wb.set_host_system(windows(&[&system]));
+    let cuda = package(dir.path(), "windows-nvidia");
+    start(&mut wb, &cuda);
+    assert_eq!(failure(&mut wb).diagnosis, runtime_missing(&["nvrtc-builtins64_128.dll"]));
+
+    put(&system, &CUDA_RUNTIME[6..]);
+    let tensorrt = package(dir.path(), "windows-tensorrt");
+    start(&mut wb, &tensorrt);
+    assert_eq!(
+        failure(&mut wb).diagnosis,
+        runtime_missing(&["nvinfer_10.dll", "nvinfer_plugin_10.dll", "nvonnxparser_10.dll"])
+    );
+    assert!(world.launched().is_empty());
+}
+
+#[test]
+fn other_windows_packages_and_the_users_own_engines_are_not_checked_for_the_runtime() {
+    for (name, asset) in [("cpu package", Some("windows-cpu")), ("own engine", None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        let katago = match asset {
+            Some(asset) => package(dir.path(), asset),
+            None => dir.path().join("own/katago"),
+        };
+        wb.set_host_system(windows(&[]));
+        start(&mut wb, &katago);
+        assert!(wb.view(false).engine_failures.is_empty(), "{name}");
+        assert_eq!(world.launched().len(), 1, "{name}");
+    }
+}
+
+#[test]
+fn the_engine_check_reports_a_missing_runtime_as_a_missing_dependency_without_starting_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let katago = package(dir.path(), "windows-nvidia");
+    wb.set_host_system(windows(&[]));
+    let job = wb
+        .begin_resource_task(ResourceCommand::Verify {
+            target: ResourceEngineChoice {
+                asset_id: "windows-nvidia".into(),
+                executable: katago.display().to_string(),
+                config: String::new(),
+                backend: None,
+                update_profile_id: None,
+            },
+            weight: None,
+        })
+        .unwrap();
+    let probe = CountingProbe::default();
+    let result = run_resource_job(&job, &NoFetch, &probe, |_, _, _| {});
+    assert_eq!(probe.0.get(), 0, "no process is started for the check");
+    assert!(wb.complete_resource_task(job.id, result));
+    let resources = wb.view(false).resources.unwrap();
+    let validation = resources.verification.unwrap();
+    assert_eq!(validation.status, r::ValidationStatus::MissingDependency);
+    assert_eq!(validation.diagnosis, runtime_missing(&ALL_CUDA));
+    let outcome = resources.last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.diagnosis), ("failed", runtime_missing(&ALL_CUDA)));
+}
+
+/// Counts the processes a check starts; each fails as an engine without its DLLs would.
+#[derive(Default)]
+struct CountingProbe(std::cell::Cell<usize>);
+impl r::Probe for CountingProbe {
+    fn run(&self, _: &str, _: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
+        self.0.set(self.0.get() + 1);
+        Ok(r::ProbeOutput {
+            exit_code: Some(0xC000_0135_u32 as i32),
+            ..Default::default()
+        })
+    }
+    fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+        Ok(Vec::new())
+    }
+    fn env_var(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+#[test]
+fn only_a_file_with_the_dll_name_counts_as_part_of_the_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let system = dir.path().join("cuda");
+    // An import library, a backup and a folder carry the names, but are not the DLLs.
+    put(&system, &CUDA_RUNTIME[..4]);
+    put(&system, &["nvJitLink_120_0.lib", "nvrtc64_120_0.dll", "nvrtc-builtins64_128.dll.bak"]);
+    std::fs::create_dir_all(system.join("nvJitLink_120_0.dll")).unwrap();
+    wb.set_host_system(windows(&[&system]));
+    let katago = package(dir.path(), "windows-nvidia");
+    start(&mut wb, &katago);
+    assert_eq!(failure(&mut wb).diagnosis, runtime_missing(&["nvjitlink", "nvrtc-builtins64_128.dll"]));
+    assert!(world.launched().is_empty());
+}
+
+#[test]
+fn a_benchmark_or_gtp_configuration_refusal_for_a_missing_runtime_carries_its_key_and_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let katago = package(dir.path(), "windows-nvidia");
+    let (config, model) = (dir.path().join("gtp.cfg"), dir.path().join("model.bin.gz"));
+    std::fs::write(&config, "numSearchThreads = 4\n").unwrap();
+    std::fs::write(&model, b"x").unwrap();
+    wb.set_host_system(windows(&[]));
+    let profile = EngineProfile {
+        id: "packaged".into(),
+        name: "KataGo".into(),
+        command: format!("\"{}\" gtp -config \"{}\" -model \"{}\"", katago.display(), config.display(), model.display()),
+        ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
+    // The interface translates the key in its language and shows the files on the next line.
+    let expected = format!("product.nvidiaRuntimeMissing\n{}", ALL_CUDA.join(", "));
+    assert_eq!(wb.begin_benchmark("packaged", false).err().unwrap().message, expected);
+    assert_eq!(wb.gtp_configuration_target("packaged").err().unwrap().message, expected);
+    assert!(world.launched().is_empty());
 }

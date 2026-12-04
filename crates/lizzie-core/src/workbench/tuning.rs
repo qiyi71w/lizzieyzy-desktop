@@ -75,14 +75,19 @@ impl Drop for TuningFlow {
 fn error(key: &str) -> ApiError {
     ApiError::new(ErrorKind::InvalidArgument, key)
 }
-/// A refused start's explanation as display text in `language` (the Java text the interface shows
-/// for it), for a command error, which carries text only. Starts are refused for the system alone;
-/// output diagnoses are read from a started engine and never refuse one.
+/// A refused start's explanation for a command error, which carries text only: the Java text in
+/// `language` for too old a macOS; for a missing NVIDIA runtime, the interface's key
+/// `product.nvidiaRuntimeMissing` with the missing files as its detail line (the interface words
+/// it in its language). Starts are refused for the system alone; output diagnoses are read from
+/// a started engine and never refuse one.
 fn refusal_text(language: crate::settings::Language, refusal: &StartupDiagnosis) -> String {
     match refusal {
         StartupDiagnosis::MacOsTooOld { minimum, actual } => java_text(language, "KataGoSetup.macos.minimumVersion")
             .replace("{0}", minimum)
             .replace("{1}", actual),
+        StartupDiagnosis::NvidiaRuntimeMissing { missing } => {
+            format!("product.nvidiaRuntimeMissing\n{}", missing.join(", "))
+        }
         StartupDiagnosis::PathTooLong | StartupDiagnosis::OldOnnxRuntime { .. } => refusal.to_string(),
     }
 }

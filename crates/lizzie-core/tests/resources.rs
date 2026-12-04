@@ -990,6 +990,30 @@ fn verification_classifies_java_markers_and_uses_exact_probe_arguments() {
     assert!(!result.passed);
     assert_eq!(p.calls.borrow().last().unwrap().2, Duration::from_secs(300));
 }
+#[test]
+fn a_windows_loader_failure_reads_as_a_missing_dependency_and_is_not_repeated() {
+    // The status a process the loader could not start ends with, once the system's error box is
+    // closed; it prints nothing.
+    let exit = |status: u32| -> io::Result<ProbeOutput> {
+        Ok(ProbeOutput {
+            exit_code: Some(status as i32),
+            ..Default::default()
+        })
+    };
+    let p = ScriptedProbe::new(vec![exit(0xC000_0135), exit(0)]);
+    assert_eq!(
+        verify_engine(&p, Path::new("katago.exe"), true, false).status,
+        ValidationStatus::MissingDependency
+    );
+    assert_eq!(p.calls.borrow().len(), 1, "a recognised cause is not run again");
+    for (status, expected) in [
+        (0xC000_0139, ValidationStatus::MissingDependency),
+        (0xC000_007B, ValidationStatus::WrongArchitecture),
+        (0xC000_0005, ValidationStatus::StartFailed),
+    ] {
+        assert_eq!(classify_version(exit(status), false).status, expected, "{status:#x}");
+    }
+}
 /// Answers each `run` with the next scripted result, recording the budget it was given.
 struct ScriptedProbe {
     replies: RefCell<VecDeque<io::Result<ProbeOutput>>>,

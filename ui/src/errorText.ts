@@ -8,6 +8,7 @@
 // 搜索线程 save, a HumanSL start); those go through `messageText`.
 // Every key is written out so the Java string extractor keeps it.
 import { isApiError } from "./contract/client";
+import { nvidiaRuntimeMissingText } from "./engine/diagnosis";
 import { product, registerProduct, t } from "./i18n";
 
 registerProduct({
@@ -74,6 +75,9 @@ export function messageText(message: string, other: (message: string) => string 
     "NewEngineGameDialog.matchRulesCorrupt": t("NewEngineGameDialog.matchRulesCorrupt"),
     // A web page the system cannot open (跑谱贡献 links, KataGo downloads).
     "AutoSetup.openBrowserUnsupported": t("AutoSetup.openBrowserUnsupported"),
+    // A benchmark or the GTP configuration of a packaged NVIDIA engine without its runtime, with
+    // the missing files as detail.
+    "product.nvidiaRuntimeMissing": nvidiaRuntimeMissingText(),
   };
   const cut = message.indexOf("\n");
   const key = cut < 0 ? message : message.slice(0, cut);
