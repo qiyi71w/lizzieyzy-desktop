@@ -1,0 +1,175 @@
+name: Release packages
+
+# Builds the formal packages of every platform with tools/package.mjs (docs/development.md#packages).
+# A pushed tag v<version> (the version in src-tauri/tauri.conf.json) then creates a draft
+# pre-release with those packages; a maintainer reviews it and publishes it. Pull requests that
+# change the packaging, and manual runs, only build. Packages carry no update key.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/package.mjs
+      - tools/packaging/**
+      - src-tauri/tauri.conf.json
+      - package.json
+      - package-lock.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: version
+        name: Read the version and check the tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          if [[ "$REF_TYPE" == tag && "$TAG" != "v$version" ]]; then
+            echo "::error::tag $TAG does not match version $version in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows x64
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: npm ci --no-audit --no-fund
+      - run: node tools/package.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-windows-x64
+          path: target/packages/
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            arch: x64
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: npm ci --no-audit --no-fund
+      - run: node tools/package.mjs --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-macos-${{ matrix.arch }}
+          path: target/packages/
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux x64
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      # build-linux.sh bundles HEAD into its Ubuntu 24.04 builder container.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: tools/packaging/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-linux-x64
+          path: target/packages/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, windows, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+      - name: Check the packages against their SHA-256 files
+        working-directory: packages
+        run: sha256sum -c -- *.sha256
+      - name: Create the draft pre-release
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # The packages belong to the commit this run built; a tag moved since then fails here.
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          if [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::tag $TAG now points to $tagged, not the built commit $GITHUB_SHA"
+            exit 1
+          fi
+          assets=(*-setup.exe *-portable.zip *.dmg *.deb *.AppImage *.sha256)
+          # A rerun completes the draft of an earlier attempt; a published release stays as it is.
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "::error::release $TAG is already published"
+              exit 1
+            fi
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -- "${assets[@]}"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+              --title "LizzieYzy Next 2 $VERSION" \
+              --notes "Packages built from $GITHUB_SHA. Write the release notes before publishing." \
+              -- "${assets[@]}"
+          fi
