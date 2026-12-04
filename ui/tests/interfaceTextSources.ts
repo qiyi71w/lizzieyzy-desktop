@@ -80,6 +80,19 @@ function composed(node: ts.Expression, pieces: Set<ts.Node>): string | undefined
   return undefined;
 }
 
+/** The texts a table value can show: the text it puts together, or for a choice (`a ? "x" : "y"`)
+ *  the texts of both sides; undefined when it is not text, such as a list of names. */
+function textsOf(node: ts.Expression, pieces: Set<ts.Node>): string[] | undefined {
+  if (ts.isParenthesizedExpression(node)) return textsOf(node.expression, pieces);
+  if (ts.isConditionalExpression(node)) {
+    const whenTrue = textsOf(node.whenTrue, pieces);
+    const whenFalse = textsOf(node.whenFalse, pieces);
+    return whenTrue && whenFalse ? [...whenTrue, ...whenFalse] : undefined;
+  }
+  const text = composed(node, pieces);
+  return text === undefined ? undefined : [text];
+}
+
 /** Where a property stands in a language table: a property named after a language, or a property
  *  of the object such a property holds (`ZhCn: { key: "…" }`). */
 function tableEntry(node: ts.PropertyAssignment): { language: Language; key?: string } | undefined {
@@ -128,10 +141,10 @@ function scriptText(file: string, source: string, firstLine = 1): InterfaceText 
     let inner = entry;
     if (ts.isPropertyAssignment(node)) {
       const pieces = new Set<ts.Node>();
-      const text = composed(node.initializer, pieces);
-      const where = text === undefined ? undefined : tableEntry(node);
-      if (text !== undefined && where) {
-        texts.push({ file, line: lineOf(node), language: where.language, key: where.key ?? "", text });
+      const shown = textsOf(node.initializer, pieces);
+      const where = shown === undefined ? undefined : tableEntry(node);
+      if (shown && where) {
+        for (const text of shown) texts.push({ file, line: lineOf(node), language: where.language, key: where.key ?? "", text });
         inner = { language: where.language, key: where.key ?? "", pieces };
       }
     }
