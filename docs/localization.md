@@ -8,7 +8,9 @@ follows; strings written before it may still use other spellings.
 
 The Japanese, Korean and Thai wording has not been reviewed by native speakers. Edits to those
 languages apply the term table and fix evident mistranslations and typos; they are not a full
-retranslation.
+retranslation. Strings that were left untranslated, or held English words, in Korean, Thai,
+Japanese and traditional Chinese have been translated or corrected; these have not been reviewed by
+native speakers either.
 
 ## Where interface text comes from
 

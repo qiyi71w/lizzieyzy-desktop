@@ -481,7 +481,13 @@ reason: DownReason,
 /**
  * The failed engine's position in the engine list; `None` once it is no longer listed.
  */
-index: number | null, };
+index: number | null, 
+/**
+ * It failed before it was ready (未成功加载: it could not be launched, ended while starting,
+ * or its connection or 智子 session failed before ready), as the failure dialog's
+ * [`EngineFailureView::during_startup`]; otherwise it failed after (异常关闭).
+ */
+during_startup: boolean, };
 
 export type DownReason = { "type": "Output", text: string, } | { "type": "Exited", code: number | null, } | { "type": "Refused", key: string, } | { "type": "Remote", failure: RemoteFailure, } | { "type": "Cloud", failure: CloudStartFailure, } | { "type": "Diagnosis", diagnosis: StartupDiagnosis, } | { "type": "Message", text: string, };
 
@@ -539,8 +545,8 @@ lease: LeaseAvailabilityView,
  */
 unrestored: UnrestoredReason | null, 
 /**
- * The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
- * Java `isDownWithError`), and why.
+ * The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`
+ * before it was ready, 引擎异常关闭 after; Java `isDownWithError`), and why.
  */
 down: EngineDownView | null, 
 /**

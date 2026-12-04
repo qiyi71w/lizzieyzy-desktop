@@ -1,15 +1,19 @@
-//! 引擎正在加载中 / 引擎未成功加载: what the loading hint shows of a foreground engine that is still
-//! starting (time since the start, its last stderr line, GPU tuning) and why one that failed is
-//! down, through the public `Workbench` operations with controlled GTP processes. Engines report
-//! no percentage; KataGo's tuning announcements are its own stderr text (opencltuner.cpp,
-//! trtbackend.cpp).
+//! 引擎正在加载中 / 引擎未成功加载 / 引擎异常关闭: what the loading hint shows of a foreground engine
+//! that is still starting (time since the start, its last stderr line, GPU tuning), why one that
+//! failed is down and whether it failed before or after it was ready, through the public
+//! `Workbench` operations with controlled GTP processes. Engines report no percentage; KataGo's
+//! tuning announcements are its own stderr text (opencltuner.cpp, trtbackend.cpp).
+
+#[path = "support/remote.rs"]
+mod remote_engine;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lizzie_core::api::EngineStartupView;
-use lizzie_core::engine::cloud::CloudStartFailure;
+use lizzie_core::cloud::{CloudSettings, Provider};
+use lizzie_core::engine::cloud::{CloudProvider, CloudStartFailure};
 use lizzie_core::engine::diagnosis::{HostSystem, StartupDiagnosis};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
@@ -18,6 +22,7 @@ use lizzie_core::engine::ssh::RemoteFailure;
 use lizzie_core::engine::tuning::{ThreadPolicy, ThreadSource};
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::Workbench;
+use remote_engine::remote;
 
 /// Launched processes: instance and lines not yet answered; whether launches fail.
 #[derive(Clone, Default)]
@@ -255,6 +260,89 @@ fn an_engine_that_ends_after_it_was_ready_is_down_with_its_exit_not_a_startup_li
     let v = wb.view(false);
     assert_eq!(v.engine.down, None);
     assert!(v.engine.foreground.unwrap().startup.is_some());
+}
+
+/// Whether the engine failed before it was ready (引擎未成功加载) or after (引擎异常关闭): an engine
+/// that cannot be launched, ends while starting or is a 智子 engine that never became ready failed
+/// before; one that ends once ready, after.
+#[test]
+fn the_down_view_says_whether_the_engine_failed_before_or_after_it_was_ready() {
+    let before_ready = |wb: &mut Workbench| wb.view(false).engine.down.expect("down").during_startup;
+
+    // Ready, then the process exits (no automatic restart).
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    let mut s = wb.config().engine.analysis.clone();
+    s.auto_check_engine_alive = false;
+    wb.set_analysis_settings(s).unwrap();
+    serve(&mut wb, &world, id);
+    assert!(wb.view(false).engine.foreground.unwrap().ready);
+    wb.engine_input(id, EngineInput::Exited(Some(139)));
+    assert!(!before_ready(&mut wb), "it ended after it was ready");
+
+    // A 智子 engine, selected through the public activation, that never became ready.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.activate_cloud(wb.cloud_ticket(), CloudSettings {
+        provider: Provider::Zhizi,
+        identifier: "fixture-account".into(),
+        ..Default::default()
+    }, true).unwrap();
+    let id = world.last();
+    let v = wb.view(false);
+    let fg = v.engine.foreground.expect("the 智子 engine holds the seat");
+    let provider = v.settings.engine.engines[fg.index as usize].cloud.as_ref().map(|c| c.provider);
+    assert_eq!(provider, Some(CloudProvider::Zhizi), "the foreground engine is the 智子 one");
+    assert!(!fg.ready);
+    wb.engine_input(id, EngineInput::CloudStartFailed(CloudStartFailure::NotReady));
+    assert!(before_ready(&mut wb), "it never became ready");
+
+    // The process exits while starting.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = starting(dir.path(), &world);
+    err(&mut wb, id, "Loading model and initializing benchmark...");
+    wb.engine_input(id, EngineInput::Exited(Some(1)));
+    assert!(before_ready(&mut wb), "it ended while starting");
+
+    // It cannot be launched at all.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    world.1.store(true, Ordering::SeqCst);
+    let mut wb = workbench(dir.path(), &world);
+    wb.switch_engine(0).unwrap();
+    assert!(before_ready(&mut wb), "it never started");
+}
+
+/// A remote engine's connection lost once the engine was ready is a failure after it was ready
+/// (no automatic restart); one lost while it starts is a failure before.
+#[test]
+fn a_remote_engine_whose_connection_is_lost_is_down_before_or_after_it_was_ready() {
+    for ready in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+        let mut wb = Workbench::new(storage, None, Box::new(Launch(world.clone())), Vec::new());
+        wb.set_auto_quick_analyze(false).unwrap();
+        let mut s = wb.config().engine.analysis.clone();
+        s.auto_check_engine_alive = false;
+        wb.set_analysis_settings(s).unwrap();
+        wb.save_engine_settings(vec![remote("Remote", "gpu.example")], EngineStartup::Default).unwrap();
+        wb.start_engines();
+        let id = world.last();
+        if ready {
+            serve(&mut wb, &world, id);
+            assert!(wb.view(false).engine.foreground.unwrap().ready);
+        }
+        wb.engine_input(id, EngineInput::Remote(RemoteFailure::Lost { detail: "keepalive timed out".into() }));
+        let v = wb.view(false);
+        assert!(v.engine.foreground.is_none(), "nothing restarted it");
+        let down = v.engine.down.expect("down");
+        assert_eq!(down.reason, DownReason::Remote { failure: RemoteFailure::Lost { detail: "keepalive timed out".into() } });
+        assert_eq!(down.during_startup, !ready, "ready: {ready}");
+    }
 }
 
 /// A credential an engine prints while starting, or a remote failure carries, is masked in what

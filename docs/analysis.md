@@ -145,7 +145,7 @@ and rules.
     leaving resumes analysis. The core decides the result once and the window only shows it: the
     winner and the margin, a whole margin without `.0` (`Black wins by 4 points`, `White wins by 0.5 points`),
     and `Draw` when the totals are equal, as they can be with a whole-point komi such as 7. When the
-    foreground KataGo reports rules with the button (**Button**: **Yes** (数子规则下收后方贴还0.5目: 是)),
+    foreground KataGo reports rules with the button (**Button** (数子规则下收后方贴还0.5目): **Yes** (是)),
     equal totals go to the player who passed first on the way to the position
     (`Black wins (a draw, and Black passed first)`); if nobody has passed, it stays `Draw`. Unlike
     Java, which put its localized wording (`黑胜3.5目`) into `RE`, the result is written in
@@ -436,8 +436,8 @@ and rules.
   declares no rules with the rules it had when it was taken over, not with those of the record
   before. The **Batch analysis progress table** lists the current record and the ones still to analyse
   (finished ones leave the list), with the current record's progress, **Add Files** (增加棋谱),
-  **Clear** (清空) (which stops a running batch first), and per-row **Prior** / **Up** / **Down** /
-  **Delete** (优先 / 上移 / 下移 / 删除); it opens by itself when **Batch analyze** of several records
+  **Clear** (清空) (which stops a running batch first), and per-row **Prior** (优先) / **Up** (上移) /
+  **Down** (下移) / **Delete** (删除); it opens by itself when **Batch analyze** of several records
   starts, and closing it leaves the batch running. A record that cannot be read ends **Batch
   analyze** naming that file, as in Java; **Batch deep analysis** reports it and goes on
   with the next record (Java analyses the previous record again and saves it under the
@@ -496,7 +496,7 @@ and rules.
   position before, best moves excepted, for black or white, sorted by loss or move number, with
   Java's empty states and the `Evaluating 3/120` / `Evaluated 3/120` / `Evaluation complete` status.
   The header holds only the **Comments** (评论) and **Problem moves** tabs and that
-  status; the **Black** / **White** (黑棋 / 白棋) switch sits at the start of the list's toolbar, before
+  status; the **Black** (黑棋) / **White** (白棋) switch sits at the start of the list's toolbar, before
   the sort, and each half shows how many problem moves that side has (0 when it has none), growing
   as an evaluation finds them; the old total (`N moves`) is gone, as in the Java version. The switch
   is a pair of radio buttons (Tab reaches it, arrow keys pick a side; B / W on the focused header
@@ -569,7 +569,7 @@ and rules.
   them, in this order: **Chinese 2027** (中国规则 2027) (komi 7), its **Chinese 2027, a draw goes to
   whoever passed first** (中国规则 2027 · 平局时最先放弃着手一方胜) variant (Chinese rules with the button, komi 7),
   **Chinese 2002** (中国规则 2002) (7.5), **Japanese** (日本规则) (6.5), **Ancient Chinese** (中国古棋) (7.5),
-  Tromp-Taylor (7.5) and **Ing** (应氏规则) (7.5). Rule sets with the same rules are told apart by komi;
+  Tromp-Taylor (7.5) and **Ing (GOE)** (应氏规则) (7.5). Rule sets with the same rules are told apart by komi;
   one whose rules are its own is recognised whatever the komi. Java's Chinese 2027 rule set in which
   White wins a draw is not offered: it is the same rules with komi 7.5 and scores exactly like
   **Chinese 2002**, so settings that hold it (the rule set chosen in the rules panel, the **Engine

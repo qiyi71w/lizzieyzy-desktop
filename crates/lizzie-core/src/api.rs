@@ -2349,7 +2349,8 @@ pub struct EngineStartupView {
     pub tuning: bool,
 }
 
-/// Why the foreground engine is down (引擎未成功加载), and which failure that is.
+/// Why the foreground engine is down, and which failure that is: 引擎未成功加载 when it failed before
+/// it was ready, 引擎异常关闭 when it failed after.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct EngineDownView {
     /// Every failure of the foreground seat has a new number: a dismissed one does not hide the
@@ -2359,6 +2360,10 @@ pub struct EngineDownView {
     pub reason: crate::engine::runtime::DownReason,
     /// The failed engine's position in the engine list; `None` once it is no longer listed.
     pub index: Option<u32>,
+    /// It failed before it was ready (未成功加载: it could not be launched, ended while starting,
+    /// or its connection or 智子 session failed before ready), as the failure dialog's
+    /// [`EngineFailureView::during_startup`]; otherwise it failed after (异常关闭).
+    pub during_startup: bool,
 }
 
 /// The secondary engine (副引擎, Java `Lizzie.leelaz2`) of 双引擎模式: it analyses the same
@@ -2467,8 +2472,8 @@ pub struct EngineView {
     /// The foreground engine was not given back after it was borrowed: it does not analyse until
     /// it is restarted (`LizzieFrame.display.foregroundUnrestored`).
     pub unrestored: Option<UnrestoredReason>,
-    /// The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`,
-    /// Java `isDownWithError`), and why.
+    /// The foreground engine failed and nothing took its seat since (`LizzieFrame.display.down`
+    /// before it was ready, 引擎异常关闭 after; Java `isDownWithError`), and why.
     pub down: Option<EngineDownView>,
     /// The foreground KataGo's PDA and WRN (toolbar 激进度 / 广度).
     pub kata_params: KataParamsView,
