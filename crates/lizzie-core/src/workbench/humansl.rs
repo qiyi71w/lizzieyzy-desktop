@@ -320,8 +320,7 @@ impl Workbench {
         let komi = if settings.handicap > 0 {
             humansl::HANDICAP_KOMI
         } else {
-            let chosen = self.chosen_rule_set();
-            self.human_sl_even_komi(self.foreground_rules(), chosen)
+            self.human_sl_even_komi(self.foreground_rules(), self.foreground_new_game_komi())
         };
         let resignation = humansl::Resignation::for_play(settings.level.play());
         let review = (settings.mode == TrainingMode::LiveFeedback).then(review::Reviewer::default);
@@ -369,11 +368,11 @@ impl Workbench {
 
     /// The komi of an even game under the rules the foreground KataGo plays
     /// (`CoachSetupContext.ofMainWindow`, `RulePreset.evenGameKomi`): that of the rule set they
-    /// are (`rules`, [`Workbench::foreground_rules`]); else, after a handicap game, the komi new
-    /// games start with (that of the rule set `chosen` last, [`Workbench::chosen_rule_set`], or
-    /// 7.5); else the current komi.
-    pub(super) fn human_sl_even_komi(&self, rules: Option<Recognition>, chosen: Option<&RuleSet>) -> f64 {
-        RuleSet::even_game_komi(rules, self.komi, self.doc.record.info.handicap > 0, chosen)
+    /// are (`rules`, [`Workbench::foreground_rules`]); else, after a handicap game,
+    /// `new_game_komi`, the foreground engine's 新局贴目 ([`Workbench::foreground_new_game_komi`]);
+    /// else the current komi.
+    pub(super) fn human_sl_even_komi(&self, rules: Option<Recognition>, new_game_komi: f64) -> f64 {
+        RuleSet::even_game_komi(rules, self.komi, self.doc.record.info.handicap > 0, new_game_komi)
     }
 
     /// The companion's analysis command before the HumanSL model is added, or the key of the first

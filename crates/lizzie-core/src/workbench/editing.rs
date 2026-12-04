@@ -653,14 +653,10 @@ impl Workbench {
     }
 
     /// `Board.clear` / `reopen`: a new empty board of `size`. The komi is the foreground engine's
-    /// (`Leelaz.orikomi`, `Workbench::engine_komi`) when one runs, else the current one.
+    /// 新局贴目 (`Leelaz.orikomi`, `Workbench::foreground_engine_komi`) when one runs, else the
+    /// current one.
     pub(super) fn new_board(&mut self, size: BoardSize) {
-        if let Some(komi) = self
-            .engines
-            .foreground()
-            .and_then(|fg| self.engines.profile_of(fg))
-            .map(|p| self.engine_komi(p))
-        {
+        if let Some(komi) = self.foreground_engine_komi() {
             self.komi = komi;
         }
         self.komi_changed = false;

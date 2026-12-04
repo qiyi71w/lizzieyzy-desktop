@@ -34,7 +34,7 @@ use crate::api::{
     EngineProblem, ImportEngineView, ImportFailure, ImportItemView, ImportReason, ImportStatus, ImportTarget,
 };
 use crate::engine::gtp::{join_command, prepare_launch, split_command, FILE_PATH_OPTIONS};
-use crate::engine::profile::{new_profile_id, CustomPdaMode, CustomPdaSettings, EngineProfile, EngineStartup};
+use crate::engine::profile::{new_profile_id, CustomPdaMode, CustomPdaSettings, EngineKomi, EngineProfile, EngineStartup};
 use crate::engine::rules::RuleSet;
 use crate::engine::runtime::LeelaOption;
 use crate::engine::ssh::SshSettings;
@@ -1618,7 +1618,6 @@ const GAME: &[(&str, &str, ImportTarget, &str, DisplayKind)] = &[
     ("ui", "check-play-black", ImportTarget::HumanEngineGame, "playBlack", DisplayKind::Bool),
     ("ui", "check-continue-play", ImportTarget::HumanEngineGame, "continuePlay", DisplayKind::Bool),
     ("ui", "use-free-handicap", ImportTarget::HumanEngineGame, "freeHandicap", DisplayKind::Bool),
-    ("ui", "new-game-komi", ImportTarget::HumanEngineGame, "komi", DisplayKind::Num),
     ("ui", "limit-my-time", ImportTarget::HumanEngineGame, "limitMyTime", DisplayKind::Bool),
     ("ui", "my-save-time", ImportTarget::HumanEngineGame, "mySaveTime", DisplayKind::Int(0, 7)),
     ("ui", "my-byoyomo-seconds", ImportTarget::HumanEngineGame, "myByoyomiSeconds", DisplayKind::Int(0, 7)),
@@ -1703,6 +1702,9 @@ const JAVA_UNUSED: &[&str] = &[
     "ui.contribute-hide-result",
     // Swing Look&Feel choice; not carried over by approved decision (no Swing look here).
     "ui.use-java-looks",
+    // 新对局's komi; not carried over by approved decision (the dialogs start from the chosen
+    // engine's 新局贴目, ADR 0005).
+    "ui.new-game-komi",
     // 经典配色 (Morandi palette off); not carried over by approved decision (外观模式 replaces
     // Java's palettes). The Morandi palette itself is read with the appearance (java-soft).
     "ui.use-morandi-colors",
@@ -1951,7 +1953,7 @@ impl Reader<'_> {
         }
         // The rule set picked last (`RulePreset.CHOSEN_KEY`), written with `new-game-komi` and
         // `new-engine-game-komi` (`RulesQuickSwitch.rememberForNewGames`); it applies while the
-        // startup rules are its rules (`RuleSet::chosen`).
+        // startup rules are its rules (`RuleSet::chosen`), to engines that follow the rules.
         if let Some(raw) = ui.get("rule-preset") {
             handled.push(("ui", "rule-preset"));
             match raw.as_str().and_then(|id| RuleSet::by_id(id).or_else(|| RuleSet::replacing(id))) {
@@ -3509,13 +3511,14 @@ fn engine(
     };
     let width = size("width", &mut problems);
     let height = size("height", &mut problems);
-    let komi = match e.get("komi") {
+    // Java's single komi number: 7.5 follows the rules, any other stays fixed.
+    let komi = EngineKomi::from_number(match e.get("komi") {
         None => 7.5,
         Some(v) => as_f64(v).unwrap_or_else(|| {
             problems.push(EngineProblem::InvalidValue { field: "komi".into() });
             7.5
         }),
-    };
+    });
     // `EngineThreadPolicy` keys are kept as Java wrote them; the environment fingerprint decides
     // at launch whether stored benchmark results still apply to the files used here.
     let thread_policy = match e.get("threadPolicy") {

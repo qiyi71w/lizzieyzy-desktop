@@ -8,7 +8,7 @@ use lizzie_core::api::{AnalysisScope, EditCommand, EngineNotice, EngineScope, Ka
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{
-    AnalysisSettings, CustomPdaMode, CustomPdaSettings, EngineProfile, EngineStartup, LeelaOptionSetting,
+    AnalysisSettings, CustomPdaMode, CustomPdaSettings, EngineKomi, EngineProfile, EngineStartup, LeelaOptionSetting,
     LeelaOptionSettings,
 };
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, KataParam, Launcher};
@@ -969,9 +969,9 @@ fn switching_applies_the_engine_komi_unless_the_user_chose_it() {
     let world = World::default();
     let mut wb = workbench(dir.path(), &world);
     let mut b = profile("B", "/opt/b");
-    b.komi = 6.5;
+    b.komi = EngineKomi::Fixed(6.5);
     let mut c = profile("C", "/opt/missing");
-    c.komi = 5.5;
+    c.komi = EngineKomi::Fixed(5.5);
     wb.save_engine_settings(vec![profile("KataGo", "/opt/katago"), b, c], EngineStartup::Default)
         .unwrap();
     wb.start_engines();
@@ -1010,7 +1010,7 @@ fn a_komi_chosen_while_an_engine_starts_is_kept() {
     let world = World::default();
     let mut wb = workbench(dir.path(), &world);
     let mut b = profile("B", "/opt/b");
-    b.komi = 6.5;
+    b.komi = EngineKomi::Fixed(6.5);
     wb.save_engine_settings(vec![b], EngineStartup::Default).unwrap();
     wb.start_engines();
     // The user sets the komi before the new engine is ready (Java would overwrite it then).

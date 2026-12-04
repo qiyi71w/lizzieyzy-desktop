@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{ApiError, CommandResult, EditCommand, OpenSource, RulesStatus};
 use lizzie_core::engine::gtp::LaunchSpec;
-use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+use lizzie_core::engine::profile::{EngineKomi, EngineProfile, EngineStartup};
 use lizzie_core::engine::rules::RuleSet;
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
@@ -205,18 +205,20 @@ fn a_handicap_game_keeps_its_komi() {
     assert!(!sent.iter().any(|c| c.starts_with("komi ")), "{sent:?}");
     assert_eq!(status(&mut wb), Some(RulesStatus::Confirmed));
 
-    // With 启动时自动应用 the picked rule set and its komi still become the defaults of new games
+    // With 启动时自动应用 the picked rule set still becomes the one new games follow
     // (RulesQuickSwitch); the handicap game keeps its komi.
     applied(wb.set_kata_rules(&rules_of("JAPANESE"), 6.5, Some("JAPANESE"), true));
     let sent = answer_all(&mut wb, &world, id);
     assert!(!sent.iter().any(|c| c.starts_with("komi ")), "{sent:?}");
-    assert_eq!(wb.view(false).komi, 0.5);
-    let c = wb.config();
-    assert_eq!((c.engine.rule_set.as_deref(), c.game.komi, c.matches.komi), (Some("JAPANESE"), 6.5, 6.5));
+    let v = wb.view(false);
+    assert_eq!(v.komi, 0.5);
+    assert_eq!((v.settings.engine.chosen_rule_set.as_deref(), v.settings.engine.rules_komi), (Some("JAPANESE"), 6.5));
+    assert_eq!(wb.config().matches.komi, 6.5);
 }
 
 /// 启动时自动应用 on: the rules are KataGo's startup rules, the rule set is the chosen one and its
-/// komi that of new games, engine games and a cleared board; after a restart too.
+/// komi the 新局贴目 of engines that follow the rules (new games, a cleared board) and the komi of
+/// engine games; after a restart too.
 #[test]
 fn with_auto_apply_a_rule_set_becomes_the_default_of_new_games() {
     let dir = tempfile::tempdir().unwrap();
@@ -229,7 +231,8 @@ fn with_auto_apply_a_rule_set_becomes_the_default_of_new_games() {
         assert_eq!(v.settings.engine.kata_rules, rules_of("CHINESE_2027"));
         assert!(v.settings.engine.auto_load_kata_rules);
         assert_eq!(wb.config().engine.rule_set.as_deref(), Some("CHINESE_2027"));
-        assert_eq!((v.settings.game.komi, v.settings.matches.settings.komi), (7.0, 7.0), "新对局 and 引擎对局 komi");
+        assert_eq!(v.settings.engine.chosen_rule_set.as_deref(), Some("CHINESE_2027"));
+        assert_eq!((v.settings.engine.rules_komi, v.settings.matches.settings.komi), (7.0, 7.0), "新局贴目 and 引擎对局 komi");
     };
     check(&mut wb);
     wb.set_komi(6.5).unwrap();
@@ -251,13 +254,63 @@ fn with_auto_apply_a_rule_set_becomes_the_default_of_new_games() {
     assert_eq!(wb.view(false).komi, 7.0);
 }
 
+/// An engine entry's 新局贴目: a fixed komi stays whatever rule set is chosen; an engine that
+/// follows the rules takes the chosen rule set's.
+#[test]
+fn a_fixed_engine_komi_wins_over_the_chosen_rule_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    applied(wb.set_kata_rules(&rules_of("JAPANESE"), 6.5, Some("JAPANESE"), true));
+    answer_all(&mut wb, &world, id);
+    let following = wb.config().engine.engines[0].clone();
+    assert_eq!(following.komi, EngineKomi::FollowRules);
+    let fixed = EngineProfile { name: "Leela".into(), command: "/opt/leela gtp".into(), komi: EngineKomi::Fixed(7.5), ..EngineProfile::default() };
+    wb.save_engine_settings(vec![following, fixed], EngineStartup::Default).unwrap();
+    wb.edit(EditCommand::ClearBoard).unwrap();
+    assert_eq!(wb.view(false).komi, 6.5, "following the rules");
+
+    // A new engine with a fixed komi starts the empty game with it.
+    wb.switch_engine(1).unwrap();
+    let leela = world.last();
+    answer_all(&mut wb, &world, leela);
+    assert_eq!(wb.view(false).komi, 7.5);
+    wb.set_komi(0.5).unwrap();
+    wb.edit(EditCommand::ClearBoard).unwrap();
+    answer_all(&mut wb, &world, leela);
+    assert_eq!(wb.view(false).komi, 7.5, "a cleared board on the fixed engine");
+
+    // Back to the engine that follows the rules: the rule set's komi applies at once.
+    wb.switch_engine(0).unwrap();
+    assert_eq!(wb.view(false).komi, 6.5);
+}
+
+/// Changing the 新局贴目 of the running engine restarts nothing and leaves the current game; the
+/// next cleared board takes the new value.
+#[test]
+fn a_running_engines_new_game_komi_applies_to_the_next_cleared_board() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    applied(wb.set_kata_rules(&rules_of("JAPANESE"), 6.5, Some("JAPANESE"), true));
+    answer_all(&mut wb, &world, id);
+    let mut engine = wb.config().engine.engines[0].clone();
+    engine.komi = EngineKomi::Fixed(5.5);
+    wb.save_engine_settings(vec![engine], EngineStartup::Default).unwrap();
+    assert_eq!(world.last(), id, "no restart");
+    assert_eq!(wb.view(false).komi, 6.5, "the current game keeps its komi");
+    wb.edit(EditCommand::ClearBoard).unwrap();
+    answer_all(&mut wb, &world, id);
+    assert_eq!(wb.view(false).komi, 5.5);
+}
+
 /// 初始化设置's 规则 saves without an engine what the panel's 确定 saves with 启动时自动应用 on: the
-/// same five settings for every rule set. The next engine start applies them. 不指定 only turns
+/// same four settings for every rule set. The next engine start applies them. 不指定 only turns
 /// 启动时自动应用 off.
 #[test]
 fn the_guide_saves_the_startup_rules_as_the_panel_does_without_an_engine() {
     let saved = |c: &lizzie_core::settings::Config| {
-        (c.engine.kata_rules.clone(), c.engine.auto_load_kata_rules, c.engine.rule_set.clone(), c.game.komi, c.matches.komi)
+        (c.engine.kata_rules.clone(), c.engine.auto_load_kata_rules, c.engine.rule_set.clone(), c.matches.komi)
     };
     for set in lizzie_core::engine::rules::RULE_SETS.iter() {
         let panel_dir = tempfile::tempdir().unwrap();
@@ -286,7 +339,7 @@ fn the_guide_saves_the_startup_rules_as_the_panel_does_without_an_engine() {
     // 不指定: 启动时自动应用 off; the rules, rule set and komi stay as they were.
     let before = saved(wb.config());
     assert_eq!(wb.save_startup_rules(None).unwrap(), CommandResult::Done);
-    assert_eq!(saved(wb.config()), (before.0, false, before.2, before.3, before.4));
+    assert_eq!(saved(wb.config()), (before.0, false, before.2, before.3));
     assert!(RuleSet::chosen(&wb.config().engine).is_none());
     assert_eq!(wb.save_startup_rules(None).unwrap(), CommandResult::Unchanged);
 }
@@ -492,13 +545,41 @@ fn a_stored_rule_set_that_is_no_text_is_none() {
     assert_eq!(loaded.engine.engines, saved.engine.engines);
     assert_eq!(loaded.engine.kata_rules, saved.engine.kata_rules);
     assert!(loaded.engine.auto_load_kata_rules);
-    assert_eq!((loaded.game.komi, loaded.matches.komi), (6.5, 6.5));
+    assert_eq!(loaded.matches.komi, 6.5);
     let backups: Vec<_> = std::fs::read_dir(file.parent().unwrap())
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.contains("unreadable-backup"))
         .collect();
     assert!(backups.is_empty(), "{backups:?}");
+}
+
+/// Engine entries saved before 跟随规则 / 固定值 hold a plain komi: 7.5 follows the rules, any
+/// other number stays fixed; saved again they keep the choice.
+#[test]
+fn a_stored_plain_engine_komi_reads_as_follow_rules_or_fixed() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (wb, _) = started(dir.path(), &world);
+    let mut engines = wb.config().engine.engines.clone();
+    engines.push(EngineProfile { id: "other".into(), name: "Other".into(), command: "/opt/other gtp".into(), ..EngineProfile::default() });
+    drop(wb);
+    let file = storage(dir.path()).config_file;
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    json["engine"]["engines"] = serde_json::to_value(&engines).unwrap();
+    json["engine"]["engines"][0]["komi"] = serde_json::json!(7.5);
+    json["engine"]["engines"][1]["komi"] = serde_json::json!(6.5);
+    std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    let komi = |wb: &Workbench| wb.config().engine.engines.iter().map(|e| e.komi).collect::<Vec<_>>();
+    assert_eq!(komi(&wb), [EngineKomi::FollowRules, EngineKomi::Fixed(6.5)]);
+    let mut changed = wb.config().engine.engines.clone();
+    changed[0].komi = EngineKomi::Fixed(7.5);
+    wb.save_engine_settings(changed, EngineStartup::Default).unwrap();
+    drop(wb);
+    let wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(world)), Vec::new());
+    assert_eq!(komi(&wb), [EngineKomi::Fixed(7.5), EngineKomi::Fixed(6.5)]);
 }
 
 /// The rule set chosen last counts only while KataGo starts with its rules (`RulePreset.chosen`):

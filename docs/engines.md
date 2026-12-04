@@ -34,8 +34,14 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   **Program and command** (程序与命令行) (**Name** (名称), the **Program** (程序), **Weights** (权重)
   and **Config** (配置) rows, **Command** (命令行) with **Generate** (自动生成) and **Strength
   settings** (棋力设置), **Initial commands** (初始命令), the thread setting), **Board** (棋盘) (**Board
-  size** (棋盘大小) on one line, **Komi** (贴目)), **Loading** (加载) (**Preload**, **Default
-  engine**) and **Remote**. **Duplicate** puts an identical entry right below the selected one,
+  size** (棋盘大小) on one line, **New-game komi** (新局贴目)), **Loading** (加载) (**Preload**, **Default
+  engine**) and **Remote**. **New-game komi** is the komi a new empty game on this engine starts
+  with: **Follow rules** (跟随规则) shows, not editable, the komi of the classic rules chosen in the
+  [rules panel](analysis.md#rules-panel) (7.5 when none is chosen) and names them under the row;
+  **Fixed** (固定值) keeps the entry's own komi whatever rules are chosen, starting from the value
+  shown. New entries follow the rules. Settings saved by earlier versions and engines imported from
+  LizzieYzy Next keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
+  other number a fixed komi. **Duplicate** puts an identical entry right below the selected one,
   named **`<name>` copy** (`<name>` 副本), in the interface language, with the name ready to edit; it
   does not take the default mark. **Duplicate** or **Delete** on an entry from **New from downloaded
   files** that is not saved yet first asks to save it: saving it copies or deletes that
@@ -75,9 +81,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   engine whose command, initial commands, board size or connection changed, and leaves the others
   running. `Ctrl+1`…`Ctrl+0` switch the foreground engine; with fast engine change
   the previous engine keeps running for a quick switch back. Analysis menu items close or
-  restart engines. As in Java, an engine's board size applies to a new empty game, and its komi
-  becomes the game komi unless the komi was set by hand (an engine that fails to start changes
-  nothing). While an engine starts the status area shows `Engine is loading...`. When the engine
+  restart engines. As in Java, an engine's board size applies to a new empty game, and its
+  new-game komi becomes the game komi unless the komi was set by hand (an engine that fails to start
+  changes nothing); a cleared board takes the foreground engine's new-game komi. Changing an
+  engine's new-game komi changes neither the current game nor the running engine. While an engine starts the status area shows `Engine is loading...`. When the engine
   fails before it is ready (it cannot be started, ends while starting, or a remote or Zhizi
   connection fails first), the status area shows `Engine failed to load` and the dialog for a
   failed start keeps the title `Failed to start the engine`. When the foreground engine ends or

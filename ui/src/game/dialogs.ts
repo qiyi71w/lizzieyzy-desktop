@@ -124,6 +124,19 @@ function chosenEngine(el: HTMLSelectElement): number | null {
   return el.selectedIndex === state.view?.engine.foreground?.index ? null : el.selectedIndex;
 }
 
+/** 贴目: the 新局贴目 of the engine chosen in `engine` (its fixed komi, else the komi following the
+ *  rules gives), again whenever another engine is chosen. */
+function newGameKomi(engine: HTMLSelectElement): HTMLInputElement {
+  const komiOf = () => {
+    const settings = state.view!.settings.engine;
+    const komi = settings.engines[engine.selectedIndex]?.komi ?? "followRules";
+    return javaDouble(komi === "followRules" ? settings.rules_komi : komi.fixed);
+  };
+  const komi = field(komiOf(), "game.komi", "komi");
+  engine.addEventListener("change", () => { komi.value = komiOf(); });
+  return komi;
+}
+
 /** 限制我的用时 with 保留时间 / 读秒 / 次数; both "无" is refused as Byoyomi.emptyTimeHint. Returns
  *  the values to save. */
 function myTime(host: HTMLElement, g: GameSettings) {
@@ -282,7 +295,7 @@ export async function openNewGame(): Promise<void> {
   const side = select([t("NewGameDialog.playBlack"), t("NewGameDialog.playWhite")], g.playBlack ? 0 : 1, "game.side");
   row(body, t("NewGameDialog.chooseBlackWhite"), "", side);
   const { cont, handicap, free } = handicapRows(body, g);
-  const komi = field(javaDouble(g.komi), "game.komi", "komi");
+  const komi = newGameKomi(engine);
   row(body, t("NewGameDialog.Komi"), "", komi);
   const myTimes = myTime(body, g);
   // The four AI time choices (chkTimeGroup), then the KataGo visit limits.
@@ -374,7 +387,7 @@ export async function openNewAnaGame(): Promise<void> {
   const side = select([t("NewGameDialog.playBlack"), t("NewGameDialog.playWhite")], g.playBlack ? 0 : 1, "game.side");
   row(body, t("NewGameDialog.chooseBlackWhite"), "", side);
   const { cont, handicap, free } = handicapRows(body, g);
-  const komi = field(javaDouble(g.komi), "game.komi", "komi");
+  const komi = newGameKomi(engine);
   row(body, t("NewGameDialog.Komi"), "", komi);
   const myTimes = myTime(body, g);
   // 落子条件: each switch and its field (the field holds the toolbar text even while off).

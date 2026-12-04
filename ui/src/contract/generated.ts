@@ -49,9 +49,9 @@ initialCommand: string,
  */
 preload: boolean, width: number, height: number, 
 /**
- * Komi applied when the engine starts on an empty game.
+ * The engine's 新局贴目 (new-game komi): fixed, or the chosen rule set's.
  */
-komi: number, isDefault: boolean, 
+komi: EngineKomi, isDefault: boolean, 
 /**
  * Written by engine resource setup: this client's resource store owns the command, as long
  * as the command is still the one it wrote (Java `BundledKataGoProfile`).
@@ -75,6 +75,8 @@ ssh?: SshSettings,
  * account adapter. The command is only the provider marker, never a bearer token.
  */
 cloud?: CloudLaunch, };
+
+export type EngineKomi = "followRules" | { "fixed": number };
 
 export type EngineStartup = "Default" | "Last" | "Empty" | "Manual";
 
@@ -254,6 +256,15 @@ export type EngineSettingsView = { engines: Array<EngineProfile>, startup: Engin
  * `kata-rules` as saved (JSON or preset name; empty = the engine's own).
  */
 kata_rules: string, auto_load_kata_rules: boolean, 
+/**
+ * The rule set new games follow ([`crate::engine::rules::RuleSet::chosen`]), by id: engines
+ * whose komi follows the rules start new games with its komi.
+ */
+chosen_rule_set: string | null, 
+/**
+ * The 新局贴目 of engines that follow the rules: the chosen rule set's komi, else 7.5.
+ */
+rules_komi: number, 
 /**
  * Settings > Advanced: run the official benchmark after start-up (`ui.enable-startup-benchmark`).
  */
@@ -2649,7 +2660,8 @@ handicap: number,
  */
 freeHandicap: boolean, 
 /**
- * `ui.new-game-komi`.
+ * The komi of the last game the 新对局 dialogs started. The dialogs start from the chosen
+ * engine's 新局贴目, not from this; Java's `ui.new-game-komi` is not imported.
  */
 komi: number, 
 /**

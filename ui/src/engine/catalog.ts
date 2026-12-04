@@ -6,7 +6,7 @@
 // is an entry 从已下载资源新建 adds until it is saved. Choosing another entry, a catalog operation and
 // closing the window ask about an unsaved draft first; the window's other pages keep it.
 import { registerViewHandler, run, state } from "../app";
-import type { CommandReading, EngineProfile, EngineStartup, InstalledPackage, KataGoFiles, NamedFile, ResourcesView, WorkbenchView } from "../contract/generated";
+import { RULE_SETS, type CommandReading, type EngineProfile, type EngineStartup, type InstalledPackage, type KataGoFiles, type NamedFile, type ResourcesView, type WorkbenchView } from "../contract/generated";
 import { engineFromResources, readEngineCommand, replaceCommandFile } from "../contract/client";
 import { chooseSave, confirm, formPanel, message, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
@@ -30,6 +30,7 @@ registerProduct({
   ZhCn: {
     engineCopy: "复制", engineCopyName: "{0} 副本", engineSelectedNone: "所选引擎",
     engineListEmpty: "还没有引擎，点「{0}」添加。", engineBoard: "棋盘", engineBoardSize: "棋盘大小", enginePreloadSub: "程序启动时在后台一起启动这个引擎",
+    engineNewGameKomi: "新局贴目", engineKomiFollow: "跟随规则", engineKomiFixed: "固定值", engineKomiFollowSub: "按所选典型规则：{0}", engineKomiFollowNone: "没有选中典型规则，新局用 {0}", engineKomiFixedSub: "新局总用这个贴目，不随规则变化",
     engineRemote: "远程", engineSsh: "远程引擎（SSH）", engineSshSub: "通过 SSH 在另一台电脑上运行引擎",
     engineStartup: "程序启动时自动加载", engineStartupSub: "选择后立即保存，不受「{0}」影响",
     engineStartupDefault: "默认引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不加载", engineStartupManual: "手动",
@@ -45,6 +46,7 @@ registerProduct({
   ZhTw: {
     engineCopy: "複製", engineCopyName: "{0} 副本", engineSelectedNone: "所選引擎",
     engineListEmpty: "還沒有引擎，按「{0}」加入。", engineBoard: "棋盤", engineBoardSize: "棋盤大小", enginePreloadSub: "程式啟動時在背景一併啟動這個引擎",
+    engineNewGameKomi: "新局貼目", engineKomiFollow: "跟隨規則", engineKomiFixed: "固定值", engineKomiFollowSub: "依所選典型規則：{0}", engineKomiFollowNone: "沒有選中典型規則，新局用 {0}", engineKomiFixedSub: "新局一律用這個貼目，不隨規則變化",
     engineRemote: "遠端", engineSsh: "遠端引擎（SSH）", engineSshSub: "透過 SSH 在另一台電腦上執行引擎",
     engineStartup: "程式啟動時自動載入", engineStartupSub: "選擇後立即儲存，不受「{0}」影響",
     engineStartupDefault: "預設引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不載入", engineStartupManual: "手動",
@@ -60,6 +62,7 @@ registerProduct({
   EnUs: {
     engineCopy: "Duplicate", engineCopyName: "{0} copy", engineSelectedNone: "Selected engine",
     engineListEmpty: "No engines yet. Click {0} to add one.", engineBoard: "Board", engineBoardSize: "Board size", enginePreloadSub: "Starts this engine in the background when the app starts",
+    engineNewGameKomi: "New-game komi", engineKomiFollow: "Follow rules", engineKomiFixed: "Fixed", engineKomiFollowSub: "From the selected classic rules: {0}", engineKomiFollowNone: "No classic rules selected, so new games use {0}", engineKomiFixedSub: "New games always use this komi, whatever the rules",
     engineRemote: "Remote", engineSsh: "Remote engine (SSH)", engineSshSub: "Runs the engine on another computer over SSH",
     engineStartup: "Load at startup", engineStartupSub: "Saved as soon as you choose, without {0}",
     engineStartupDefault: "Default engine", engineStartupLast: "Last engine", engineStartupEmpty: "Don't load", engineStartupManual: "Manual",
@@ -75,6 +78,7 @@ registerProduct({
   JaJp: {
     engineCopy: "複製", engineCopyName: "{0} のコピー", engineSelectedNone: "選択中のエンジン",
     engineListEmpty: "エンジンはまだありません。「{0}」で追加します。", engineBoard: "碁盤", engineBoardSize: "碁盤のサイズ", enginePreloadSub: "アプリの起動時にこのエンジンもバックグラウンドで起動します",
+    engineNewGameKomi: "新しい対局のコミ", engineKomiFollow: "ルールに従う", engineKomiFixed: "固定", engineKomiFollowSub: "選択中のルール：{0}", engineKomiFollowNone: "ルールが選ばれていないため、新しい対局のコミは {0} です", engineKomiFixedSub: "新しい対局は、ルールにかかわらず常にこのコミを使います",
     engineRemote: "リモート", engineSsh: "リモートエンジン（SSH）", engineSshSub: "SSH で別のコンピューター上のエンジンを動かします",
     engineStartup: "起動時に読み込むエンジン", engineStartupSub: "選ぶとすぐに保存されます（「{0}」は不要）",
     engineStartupDefault: "デフォルトエンジン", engineStartupLast: "前回のエンジン", engineStartupEmpty: "読み込まない", engineStartupManual: "手動",
@@ -90,6 +94,7 @@ registerProduct({
   KoKr: {
     engineCopy: "복제", engineCopyName: "{0} 사본", engineSelectedNone: "선택한 엔진",
     engineListEmpty: "아직 엔진이 없습니다. 「{0}」을(를) 눌러 추가하세요.", engineBoard: "바둑판", engineBoardSize: "바둑판 크기", enginePreloadSub: "앱을 시작할 때 이 엔진도 백그라운드에서 시작합니다",
+    engineNewGameKomi: "새 대국 덤", engineKomiFollow: "규칙 따름", engineKomiFixed: "고정", engineKomiFollowSub: "선택한 전통 규칙: {0}", engineKomiFollowNone: "선택한 전통 규칙이 없어 새 대국 덤은 {0}입니다", engineKomiFixedSub: "새 대국은 규칙과 상관없이 항상 이 덤을 씁니다",
     engineRemote: "원격", engineSsh: "원격 엔진(SSH)", engineSshSub: "SSH로 다른 컴퓨터에서 엔진을 실행합니다",
     engineStartup: "앱 시작 시 자동 로드", engineStartupSub: "선택하면 바로 저장됩니다(「{0}」 불필요)",
     engineStartupDefault: "기본 엔진", engineStartupLast: "지난번 엔진", engineStartupEmpty: "로드 안 함", engineStartupManual: "수동",
@@ -105,6 +110,7 @@ registerProduct({
   ThTh: {
     engineCopy: "ทำสำเนา", engineCopyName: "{0} (สำเนา)", engineSelectedNone: "เอนจินที่เลือก",
     engineListEmpty: "ยังไม่มีเอนจิน คลิก “{0}” เพื่อเพิ่ม", engineBoard: "กระดาน", engineBoardSize: "ขนาดกระดาน", enginePreloadSub: "เริ่มเอนจินนี้เบื้องหลังเมื่อเปิดโปรแกรม",
+    engineNewGameKomi: "โคมิของเกมใหม่", engineKomiFollow: "ตามกฎ", engineKomiFixed: "คงที่", engineKomiFollowSub: "ตามกฎคลาสสิกที่เลือก: {0}", engineKomiFollowNone: "ไม่ได้เลือกกฎคลาสสิก เกมใหม่จึงใช้โคมิ {0}", engineKomiFixedSub: "เกมใหม่ใช้โคมินี้เสมอ ไม่ว่าจะใช้กฎใด",
     engineRemote: "ระยะไกล", engineSsh: "เอนจินระยะไกล (SSH)", engineSshSub: "เรียกใช้เอนจินบนคอมพิวเตอร์อีกเครื่องผ่าน SSH",
     engineStartup: "โหลดอัตโนมัติเมื่อเปิดโปรแกรม", engineStartupSub: "บันทึกทันทีที่เลือก ไม่ต้องกด “{0}”",
     engineStartupDefault: "เอนจินเริ่มต้น", engineStartupLast: "เอนจินครั้งล่าสุด", engineStartupEmpty: "ไม่โหลด", engineStartupManual: "เลือกเอง",
@@ -506,17 +512,35 @@ export function engineListCard(): SetupCard {
   cfg.onchange = () => { if (cfg.checked) void selectSource("CFG"); };
   benchmark.onchange = () => { if (benchmark.checked) void selectSource("BENCHMARK"); };
 
-  // ---- 棋盘: 棋盘大小 (its name and both fields on one line), 贴目
+  // ---- 棋盘: 棋盘大小 (its name and both fields on one line), 新局贴目
   groupTitle(fields, product("engineBoard"));
   const width = input(19, "number"); width.min = "2"; width.max = "52";
   const height = input(19, "number"); height.min = "2"; height.max = "52";
-  const komi = input(7.5, "number"); komi.step = "0.5";
+  const komi = input(7.5, "number"); komi.step = "0.5"; komi.required = true;
   width.setAttribute("aria-label", `${product("engineBoardSize")} ${t("MoreEngines.lblWidth")}`);
   height.setAttribute("aria-label", `${product("engineBoardSize")} ${t("MoreEngines.lblHeight")}`);
   width.dataset.key = "engine.width"; height.dataset.key = "engine.height"; komi.dataset.key = "engine.komi";
   const boardRow = row(fields, product("engineBoardSize"), "", namedField(t("MoreEngines.lblWidth"), stepper(width)), namedField(t("MoreEngines.lblHeight"), stepper(height)));
   boardRow.classList.add("engine-list-board"); boardRow.dataset.key = "engine.boardSize";
-  const komiRow = row(fields, t("MoreEngines.lblKomi"), "", stepper(komi));
+  // 新局贴目: 跟随规则 shows, not to be edited, the komi the chosen rule set gives new games and
+  // says where it comes from; 固定值 keeps the entry's own, starting from the value shown.
+  const komiMode = segmented<"follow" | "fixed">("engine-komi-mode", [["follow", product("engineKomiFollow")], ["fixed", product("engineKomiFixed")]], "follow");
+  komiMode.el.dataset.key = "engine.komiMode";
+  const komiRow = row(fields, product("engineNewGameKomi"), product("engineKomiFixedSub"), komiMode.el, stepper(komi));
+  komiRow.dataset.key = "engine.komiRow";
+  const komiNote = komiRow.querySelector<HTMLElement>(".ds-row-sub")!;
+  komiNote.id = "engine-komi-note";
+  for (const control of [komiMode.el, komi]) control.setAttribute("aria-describedby", komiNote.id);
+  const followsRules = () => komiMode.inputs[0].checked;
+  const showKomi = () => {
+    const settings = state.view?.settings.engine;
+    const rulesKomi = settings?.rules_komi ?? 7.5;
+    const set = RULE_SETS.find((s) => s.id === settings?.chosen_rule_set);
+    if (followsRules()) komi.value = String(rulesKomi);
+    komi.disabled = !engines[selected] || followsRules();
+    setText(komiNote, !followsRules() ? product("engineKomiFixedSub") : set ? product("engineKomiFollowSub", t(set.labelKey)) : product("engineKomiFollowNone", String(rulesKomi)));
+  };
+  for (const radio of komiMode.inputs) radio.addEventListener("change", showKomi);
 
   // ---- 加载: 预加载, 默认引擎
   groupTitle(fields, product("engineGroupLoad"));
@@ -571,7 +595,7 @@ export function engineListCard(): SetupCard {
   const read = (): EngineProfile | null => selected < 0 ? null : ({
     ...engines[selected], name: name.value, command: command.value, initialCommand: initial.value,
     preload: preload.input.checked, isDefault: defaultEngine.input.checked,
-    width: Number(width.value), height: Number(height.value), komi: Number(komi.value),
+    width: Number(width.value), height: Number(height.value), komi: followsRules() ? "followRules" : { fixed: Number(komi.value) },
     ssh: remoteEngine.checked ? remote.read() : undefined,
   });
   /** An entry 从已下载资源新建 added is unsaved until it is saved, whatever its fields hold. */
@@ -585,7 +609,7 @@ export function engineListCard(): SetupCard {
   const FIELDS: [Field, HTMLElement, string][] = [
     ["name", nameRow, caption(t("MoreEngines.lblName"))], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
     ["initialCommand", initialRow, caption(t("MoreEngines.lblInitialCommand"))],
-    ["width", boardRow, product("engineBoardSize")], ["height", boardRow, product("engineBoardSize")], ["komi", komiRow, t("MoreEngines.lblKomi")],
+    ["width", boardRow, product("engineBoardSize")], ["height", boardRow, product("engineBoardSize")], ["komi", komiRow, product("engineNewGameKomi")],
     ["preload", preload.row, t("MoreEngines.column3")], ["isDefault", defaultEngine.row, t("MoreEngines.lblrdoDefault")], ["ssh", remoteRow.row, product("engineSsh")],
   ];
   const elsewhere = new Set<Field>();
@@ -607,7 +631,14 @@ export function engineListCard(): SetupCard {
       case "initialCommand": initial.value = entry?.initialCommand ?? ""; break;
       case "width": width.value = String(entry?.width ?? 19); break;
       case "height": height.value = String(entry?.height ?? 19); break;
-      case "komi": komi.value = String(entry?.komi ?? 7.5); break;
+      case "komi": {
+        const value = entry?.komi ?? "followRules";
+        komiMode.inputs[0].checked = value === "followRules";
+        komiMode.inputs[1].checked = value !== "followRules";
+        if (value !== "followRules") komi.value = String(value.fixed);
+        showKomi();
+        break;
+      }
       case "preload": preload.input.checked = entry?.preload ?? false; break;
       case "isDefault": defaultEngine.input.checked = entry?.isDefault ?? false; break;
       case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
@@ -751,7 +782,7 @@ export function engineListCard(): SetupCard {
   /** Fills the fields from the selected entry (or empties and disables them), discarding the draft. */
   const load = () => {
     const entry = engines[selected];
-    for (const control of [name, command, initial, width, height, komi, preload.input, defaultEngine.input, remoteEngine]) control.disabled = !entry;
+    for (const control of [name, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, remoteEngine]) control.disabled = !entry;
     for (const control of [copy, remove]) control.disabled = !entry;
     for (const [field] of FIELDS) fill(field, entry);
     elsewhere.clear();
@@ -888,7 +919,7 @@ export function engineListCard(): SetupCard {
   const addEngine = async () => {
     if (!(await settled())) return;
     await edit((list) => {
-      list.unshift({ id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", preload: false, isDefault: list.length === 0, width: 19, height: 19, komi: 7.5 });
+      list.unshift({ id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", preload: false, isDefault: list.length === 0, width: 19, height: 19, komi: "followRules" });
       return 0;
     });
   };
@@ -1071,7 +1102,7 @@ export function engineListCard(): SetupCard {
     // An installed package's name in the summaries, and the 程序 / 权重 / 配置 lists, come with the
     // resources the view carries.
     update: (view) => {
-      sync(view); updatePolicy(); showSummaries();
+      sync(view); updatePolicy(); showSummaries(); showKomi();
       for (const item of fileRows) if (!item.row.hidden) fillChoice(item);
       if (!addMenu.hidden) refreshAddMenu();
     },

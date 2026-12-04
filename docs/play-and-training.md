@@ -8,7 +8,7 @@ and life-and-death problems.
 - Games against AI (**Game** (棋局) menu, `N` / `Alt+N`, the toolbar's **New game** (新对局) button):
   Java's **New game (genmove mode)** (新对局(Genmove模式)) and **New game (analyze mode)** (新对局(分析模式))
   dialogs choose the engine, colour, **Continue from the current position** (当前局面续弈), handicap (KataGo may
-  choose the points with **Enable free handicap (KataGo only)** (自由让子(仅支持KataGo))), komi, **Limit My Time** (限制我的用时) (**Main
+  choose the points with **Enable free handicap (KataGo only)** (自由让子(仅支持KataGo))), **Komi** (贴目) (starting at the chosen engine's **New-game komi** (新局贴目) from the **Engine list** (引擎列表), see [Engines](engines.md#engine-list-and-engine-options), and again when another engine is chosen), **Limit My Time** (限制我的用时) (**Main
   time (min)** (保留时间(分)), **Byoyomi (sec)** (读秒(秒)) and **Times** (次数), with Java's countdown voices), the engine's
   time (**AI Time Per Move** (AI每手用时), a raw GTP time command, KataGo's **Byoyomi** (读秒制) /
   **Fisher** (加秒制) / **Absolute** (包干制) or the engine's own time; the **Custom Compute** (自建算力)
@@ -223,9 +223,8 @@ and life-and-death problems.
   position has moves) continues the current record in a new variation, otherwise a new record is
   started. The komi is not a choice: an even game takes the even-game komi of the rules the
   foreground KataGo plays (7 under the 2027 rules, 6.5 under Japanese rules); when KataGo has
-  reported no rules of a known rule set, it takes the komi new games start with if the current
-  record is a handicap game (that of the rule set chosen in the rules panel while **Apply these
-  rules as the KataGo startup default** (KataGo启动时自动应用此规则（启动默认配置）) is on, else 7.5), and the current
+  reported no rules of a known rule set, it takes the foreground engine's **New-game komi** if the
+  current record is a handicap game, and the current
   komi otherwise. A coach game with handicap stones of its own gives the player Black with komi 0.5.
   The dialog shows the komi and the colour as fixed, with the reason. The last started settings are
   remembered (a komi saved by earlier versions is ignored, and saved settings with a handicap come

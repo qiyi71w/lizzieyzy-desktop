@@ -13,7 +13,7 @@ mod tuning;
 
 use lizzie_core::api::*;
 use lizzie_core::browse::Navigation;
-use lizzie_core::engine::profile::{AnalysisSettings, EngineProfile, EngineStartup};
+use lizzie_core::engine::profile::{AnalysisSettings, EngineKomi, EngineProfile, EngineStartup};
 use lizzie_core::engine::raw_net::{RawNetMode, RawNetView};
 use lizzie_core::function_search::{FunctionMatch, FunctionTarget, MatchLevel, SettingsSection};
 use lizzie_core::record::{
@@ -40,7 +40,7 @@ fn generate() -> String {
     let cfg = Config::default().with_large_int("number");
     let mut decls = decls![&cfg;
         Stone, Point, BoardSize, MarkKind, Mark, GameInfo, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
-        Navigation, OpenSource, EngineProfile, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
+        Navigation, OpenSource, EngineProfile, EngineKomi, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
         Command, CommandResult, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,
         OpenOutcome, SaveOutcome, PendingOpen, EngineSettingsView, SettingsView, StoneSound,

@@ -3,7 +3,7 @@ use super::Workbench;
 use crate::api::{ApiError, EngineScope, ErrorKind, ZhiziConnection};
 use crate::cloud::{CloudSettings, Provider};
 use crate::engine::cloud::{CloudLaunch, CloudProvider};
-use crate::engine::profile::{new_profile_id, EngineProfile};
+use crate::engine::profile::{new_profile_id, EngineKomi, EngineProfile};
 use crate::engine::runtime::{InstanceId, Phase};
 
 /// [`Workbench::disconnect_zhizi`]'s refusal while a 智子 engine is busy.
@@ -111,7 +111,7 @@ impl Workbench {
         profile.preload = false;
         profile.width = self.doc.record.size.width;
         profile.height = self.doc.record.size.height;
-        profile.komi = 7.5;
+        profile.komi = EngineKomi::FollowRules;
         profile.initial_command.clear();
         for p in &mut profiles { p.is_default = false; }
         profile.is_default = true;
