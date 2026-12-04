@@ -579,15 +579,25 @@ impl Workbench {
                 .weight_headers
                 .insert(choice.weight.to_string_lossy().into_owned(), name.clone());
         }
-        // 使用此权重 keeps the profile's own program: its version decides the weight's compatibility.
+        // 使用此权重 keeps the profile's own program: its version decides the weight's compatibility,
+        // from its check or the running engine, else the receipt of the package it belongs to.
         if choice.scope == r::SetupScope::Weight {
             if let Some(p) = choice
                 .update_profile_id
                 .as_ref()
                 .and_then(|id| self.config.engine.engines.iter().find(|p| &p.id == id))
             {
-                choice.engine_version = named_file(&p.command, CommandFile::Program)
-                    .and_then(|program| self.resource_verified_version(&program.path));
+                choice.engine_version = named_file(&p.command, CommandFile::Program).and_then(|program| {
+                    self.resource_verified_version(&program.path).or_else(|| {
+                        self.resources
+                            .view
+                            .inventory
+                            .packages
+                            .iter()
+                            .find(|pkg| pkg.usable && pkg.executable == Path::new(&program.path))
+                            .map(|pkg| pkg.receipt.version.clone())
+                    })
+                });
             }
         }
         let plan = match r::plan_setup(&self.config.engine.engines, &choice, self.resources.store.root()) {
@@ -655,6 +665,7 @@ impl Workbench {
             .profiles
             .into_iter()
             .map(|p| p.model)
+            .chain(self.used_weights().into_iter().map(|u| u.path))
             .chain(view.current_setup.weight)
             .chain(view.engine_status.and_then(|s| s.weight))
             .filter(|m| !m.is_empty() && self.weight_model_name(m).is_none())
@@ -822,10 +833,14 @@ impl Workbench {
             };
         }
         v.engine_status = self.engine_status();
+        let used = self.used_weights();
+        for u in &used {
+            v.weight_users.entry(u.path.clone()).or_default().push(u.profile_id.clone());
+        }
         v.model_presence = v
             .models
             .iter()
-            .map(|m| (m.id.clone(), presence(&v, m.model_name(), Some(&m.sha256))))
+            .map(|m| (m.id.clone(), presence(&v, &used, m.model_name(), Some(&m.sha256))))
             .collect();
         v.setup_targets = self
             .config
@@ -837,6 +852,7 @@ impl Workbench {
                     profile_id: p.id.clone(),
                     name: p.name.clone(),
                     kind,
+                    replaces_weight: named_file(&p.command, CommandFile::Model).is_some(),
                 })
             })
             .collect();
@@ -855,6 +871,27 @@ impl Workbench {
                 default.map(|p| (p, false))
             })
             .filter(|(p, _)| !p.is_remote())
+    }
+    /// Each local engine profile's weight, in list order: the file it opens, that file's header
+    /// when read, and whether it is there. A remote engine's files (SSH, 远程算力, an `ssh` or
+    /// `plink` command) are on its host.
+    fn used_weights(&self) -> Vec<UsedWeight> {
+        self.config
+            .engine
+            .engines
+            .iter()
+            .filter(|p| !p.is_remote_managed())
+            .filter_map(|p| {
+                let files = self.profile_files(p);
+                let path = files.weight?;
+                Some(UsedWeight {
+                    profile_id: p.id.clone(),
+                    exists: Path::new(&path).is_file(),
+                    path,
+                    model_name: files.model_name,
+                })
+            })
+            .collect()
     }
     /// The files `p`'s command names, as Java `inspectSavedEngine` reads them: aliases count, the
     /// first config and the last model win; the weight is the file the engine opens.
@@ -938,6 +975,7 @@ impl Workbench {
             .flat_map(|rec| &rec.models)
             .filter_map(|card| self.resources.catalog.models.get(&card.id))
             .collect();
+        let used = self.used_weights();
         self.resources
             .online
             .iter()
@@ -951,7 +989,7 @@ impl Workbench {
             })
             .map(|w| OfficialWeightView {
                 weight: w.clone(),
-                presence: presence(view, &w.name, w.sha256.as_deref()),
+                presence: presence(view, &used, &w.name, w.sha256.as_deref()),
             })
             .collect()
     }
@@ -992,8 +1030,7 @@ impl Workbench {
         let key = OfficialKey {
             list: self.resources.online_revision,
             weights: v.inventory.weights.clone(),
-            current: v.current_setup.weight.clone(),
-            header: v.current_setup.model_name.clone(),
+            used: self.used_weights(),
             cards: v.recommendation.iter().flat_map(|rec| rec.models.iter().map(|m| m.id.clone())).collect(),
         };
         let official = (full || self.resources.official_sent.as_ref() != Some(&key)).then(|| self.official_weights_view(&v));
@@ -1001,29 +1038,42 @@ impl Workbench {
         (Some(v), official)
     }
 }
-/// Where the weight `name` (digest `sha256` when the listing has one) is, by model identity: the
-/// weight in use counts wherever it is, else a matching file in the weights folder.
-fn presence(view: &ResourcesView, name: &str, sha256: Option<&str>) -> WeightPresence {
+/// A local engine profile's weight: the file it opens, that file's model header when read, and
+/// whether the file is there.
+#[derive(Clone, PartialEq)]
+struct UsedWeight {
+    profile_id: String,
+    path: String,
+    model_name: Option<String>,
+    exists: bool,
+}
+/// Where the weight `name` (digest `sha256` when the listing has one) is, by model identity, and
+/// the profiles of `used` whose weight it is: a matching file in the weights folder that is still
+/// there, else a profile's weight that is there, wherever it is. A profile naming a file that is
+/// gone still uses the weight, but its path is no file of it.
+fn presence(view: &ResourcesView, used: &[UsedWeight], name: &str, sha256: Option<&str>) -> WeightPresence {
     let weights = &view.inventory.weights;
-    if let Some(current) = view.current_setup.weight.as_deref() {
-        let digest = weights.iter().find(|w| w.path == Path::new(current)).and_then(|w| w.sha256.as_deref());
-        if r::is_same_weight(name, sha256, Path::new(current), view.current_setup.model_name.as_deref(), digest) {
-            return WeightPresence { path: Some(current.to_string()), in_use: true };
-        }
-    }
+    let digest = |path: &str| weights.iter().find(|w| w.path == Path::new(path)).and_then(|w| w.sha256.as_deref());
+    let users: Vec<&UsedWeight> = used
+        .iter()
+        .filter(|u| r::is_same_weight(name, sha256, Path::new(&u.path), u.model_name.as_deref(), digest(&u.path)))
+        .collect();
     let path = weights
         .iter()
-        .find(|w| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()))
-        .map(|w| w.path.to_string_lossy().into_owned());
-    WeightPresence { path, in_use: false }
+        .find(|w| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()) && w.path.is_file())
+        .map(|w| w.path.to_string_lossy().into_owned())
+        .or_else(|| users.iter().find(|u| u.exists).map(|u| u.path.clone()));
+    WeightPresence {
+        path,
+        used_by: users.into_iter().map(|u| u.profile_id.clone()).collect(),
+    }
 }
 /// What the official table last sent was made from: the list load and the presence inputs.
 #[derive(PartialEq)]
 struct OfficialKey {
     list: u64,
     weights: Vec<r::InstalledWeight>,
-    current: Option<String>,
-    header: Option<String>,
+    used: Vec<UsedWeight>,
     cards: Vec<String>,
 }
 /// Reads user-selected paths outside the workbench lock before pure profile planning. `version`
@@ -1039,7 +1089,7 @@ pub fn prepare_resource_setup(
     let executable = PathBuf::from(&engine.executable);
     let config = PathBuf::from(&engine.config);
     let weight = PathBuf::from(weight);
-    let keeps_program = scope == r::SetupScope::Weight && engine.update_profile_id.is_some();
+    let keeps_program = scope == r::SetupScope::Weight;
     if !weight.is_file() || !keeps_program && (!executable.is_file() || !config.is_file()) {
         return Err(r::ResourceError::Invalid("Selected setup file is missing".into()));
     }

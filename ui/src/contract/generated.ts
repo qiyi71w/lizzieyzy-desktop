@@ -4665,7 +4665,11 @@ name: string,
 /**
  * Managed, or a local KataGo the user wrote.
  */
-kind: SetupTargetKind, };
+kind: SetupTargetKind, 
+/**
+ * 使用此权重 can replace its weights: the command names `-model` exactly once.
+ */
+replacesWeight: boolean, };
 
 export type ResourceAccelerationView = { 
 /**
@@ -4709,13 +4713,13 @@ messageKey: string, };
 
 export type WeightPresence = { 
 /**
- * The file of this weight: the weight in use when it is this one, else one in the weights folder.
+ * The file of this weight here: one in the weights folder, else a profile's that is there.
  */
 path: string | null, 
 /**
- * The current setup's weight is this one.
+ * The local engine profiles (by identity, in list order) whose weight is this one.
  */
-inUse: boolean, };
+usedBy: Array<string>, };
 
 export type OfficialWeightView = { 
 /**
@@ -4895,6 +4899,11 @@ remoteDetail: string,
  * Catalog analysis model id → where that model is on this computer (the recommendation cards).
  */
 modelPresence: { [key in string]: WeightPresence }, 
+/**
+ * The weight file each local engine profile opens → those profiles (by identity, in list
+ * order).
+ */
+weightUsers: { [key in string]: Array<string> }, 
 /**
  * Current foreground/default setup.
  */

@@ -1,7 +1,7 @@
 // 引擎设置: one non-modal window whose pages are the engine's setup (KataGoAutoSetupDialog's cards and
 // what joins them); Rust owns acquisition and profiles.
 import { registerViewHandler, run, state } from "../app";
-import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, ResourceTaskView, SetupScope, TuningView } from "../contract/generated";
+import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, ResourceTaskView, SetupTargetView, TuningView } from "../contract/generated";
 import { ask, closeBox, message } from "../dialogs";
 import { footer } from "../engine/controls";
 import { diagnosisText } from "../engine/diagnosis";
@@ -223,27 +223,10 @@ export function setupHealthy(): boolean {
   const checked = r.verificationExecutable === (s.executable ?? r.chosenEngine?.executable) ? r.verification : null;
   return checked?.status === "VALID" || checked?.status === "ACTIVE";
 }
-export function currentTarget(): ResourceEngineChoice | null {
-  const r = resourceView(); if (!r) return null;
-  const s = r.currentSetup;
-  if (!s.executable || !s.config) return r.chosenEngine ? { ...r.chosenEngine, updateProfileId: null } : null;
-  const installed = r.inventory.packages.find((p) => p.executable === s.executable);
-  return { assetId: installed?.receipt.assetId ?? "local", executable: s.executable, config: s.config, backend: installed?.receipt.experimentalBackend ?? null, updateProfileId: null };
-}
-/** 使用此权重's last resort when nothing above can run a setup: the engine in use, a local KataGo
- *  naming -model but no -config. Updating its profile changes only -model, so no config is needed;
- *  without one a new profile cannot be generated, and the confirmation does not offer it. */
-export function weightOnlyTarget(): ResourceEngineChoice | null {
-  const r = resourceView(); if (!r) return null;
-  const s = r.currentSetup;
-  if (!s.executable || !s.weight || !r.setupTargets.some((p) => p.profileId === s.profileId)) return null;
-  return { assetId: "local", executable: s.executable, config: "", backend: null, updateProfileId: null };
-}
-
-/** The user chooses the weight and the profile to add or update before Rust captures the exact
- *  change. `scope` is what an update changes: 使用此权重 only the weights, 使用此配置… the engine. */
-export async function planSetup(target: ResourceEngineChoice, scope: SetupScope, weight?: string): Promise<void> {
-  const r = resourceView(); if (!r || setupBusy()) return;
+/** 确认引擎配置's first step: the weight (`weight` chosen; the list holds the downloaded weights,
+ *  the one in use and the chosen one) beside `profile`, the profile list. Resolves the chosen
+ *  weight, or null when there is none or the user cancels. */
+async function chooseSetup(r: ResourcesView, profile: HTMLSelectElement, weight?: string): Promise<string | null> {
   const body = node("div", "", "setup-plan"); body.append(node("p", product("setupPlanIntro")));
   const weights = node("select"); weights.dataset.key = "setup.plan.weight";
   const candidates = new Set(r.inventory.weights.map((w) => w.path));
@@ -251,22 +234,48 @@ export async function planSetup(target: ResourceEngineChoice, scope: SetupScope,
   if (r.chosenWeight) candidates.add(r.chosenWeight);
   if (weight) candidates.add(weight);
   for (const path of candidates) { const o = node("option", path); o.value = path; weights.append(o); }
-  if (!candidates.size) { await message(t("AutoSetup.title"), t("AutoSetup.needWeight"), "warning"); return; }
+  if (!candidates.size) { await message(t("AutoSetup.title"), t("AutoSetup.needWeight"), "warning"); return null; }
   weights.value = weight ?? r.chosenWeight ?? r.currentSetup.weight ?? [...candidates][0];
   // The list shows a path's start; the whole one is the tooltip.
   weights.title = weights.value; weights.onchange = () => { weights.title = weights.value; };
-  // Rust lists the profiles a setup may update: managed ones by ownership, and local KataGo
-  // engines whose command names their weights.
+  body.append(selectField(product("setupPlanWeight"), weights), selectField(product("setupTargetProfile"), profile));
+  return await ask(product("setupPlanTitle"), body, t("AutoSetup.autoSetup"), product("cancel")) ? weights.value : null;
+}
+/** `targets` (profiles a setup may update, as Rust lists them: managed ones by ownership, and local
+ *  KataGo engines whose command names their weights) as choices; 新增托管引擎配置 first when `add`. */
+function profileList(targets: readonly SetupTargetView[], add: boolean): HTMLSelectElement {
   const profile = node("select"); profile.dataset.key = "setup.plan.profile";
-  if (target.config) { const add = node("option", product("setupNewProfile")); add.value = ""; profile.append(add); }
-  for (const p of r.setupTargets) {
+  if (add) { const o = node("option", product("setupNewProfile")); o.value = ""; profile.append(o); }
+  for (const p of targets) {
     const option = node("option", product(p.kind === "Managed" ? "setupUpdateManagedNamed" : "setupUpdateLocalNamed", p.name)); option.value = p.profileId; profile.append(option);
   }
-  if (!target.config && r.currentSetup.profileId) profile.value = r.currentSetup.profileId;
-  body.append(selectField(product("setupPlanWeight"), weights), selectField(product("setupTargetProfile"), profile));
-  if (await ask(product("setupPlanTitle"), body, t("AutoSetup.autoSetup"), product("cancel"))) {
-    await resourceCommand({ type: "PlanSetup", engine: { ...target, updateProfileId: profile.value || null }, weight: weights.value, scope });
-  }
+  return profile;
+}
+/** The profiles 使用此权重 can write a weight into: those naming `-model` exactly once. */
+export function weightTargets(r: ResourcesView): SetupTargetView[] {
+  return r.setupTargets.filter((p) => p.replacesWeight);
+}
+/** 使用此配置… (and 初始化设置's engine): `target` added as a managed profile, or written into the
+ *  profile chosen, before Rust captures the exact change. */
+export async function planSetup(target: ResourceEngineChoice, weight?: string): Promise<void> {
+  const r = resourceView(); if (!r || setupBusy()) return;
+  const profile = profileList(r.setupTargets, true);
+  const chosen = await chooseSetup(r, profile, weight); if (chosen === null) return;
+  await resourceCommand({ type: "PlanSetup", engine: { ...target, updateProfileId: profile.value || null }, weight: chosen, scope: "Engine" });
+}
+/** 使用此权重: `weight` written into an existing profile, its -model only. Chosen first: the profile
+ *  in use, unless it is one of `usedBy` (those already using it); then the first that does not.
+ *  New engines come from 引擎包 and 引擎列表; with no profile to update there is nothing. */
+export async function planWeight(weight: string, usedBy: readonly string[]): Promise<void> {
+  const r = resourceView(), targets = r ? weightTargets(r) : []; if (!r || setupBusy() || !targets.length) return;
+  const profile = profileList(targets, false), current = r.currentSetup.profileId;
+  const ids = targets.map((p) => p.profileId), free = (id: string) => !usedBy.includes(id);
+  const first = [current, ...ids].find((id): id is string => !!id && ids.includes(id) && free(id));
+  if (first) profile.value = first;
+  else if (current && ids.includes(current)) profile.value = current;
+  const chosen = await chooseSetup(r, profile, weight); if (chosen === null) return;
+  // The update keeps the profile's own program: only the profile names the engine.
+  await resourceCommand({ type: "PlanSetup", engine: { assetId: "local", executable: "", config: "", backend: null, updateProfileId: profile.value }, weight: chosen, scope: "Weight" });
 }
 /** A command line on the full width under its name; `other` marks the part that differs from it,
  *  widened to whole path parts and words. The line wraps at its spaces only: each run of non-space

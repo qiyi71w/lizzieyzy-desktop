@@ -1,11 +1,11 @@
 // Java KataGoAutoSetupDialog.createWeightsSection / createWeightCatalogBlock.
 import { run, state } from "../app";
-import type { EngineStatusView, ResourceItem, ResourcesView } from "../contract/generated";
+import type { ResourceItem, ResourcesView } from "../contract/generated";
 import { icon } from "../design/icons";
 import { ask } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentTarget, officialWeightRows, openEngineSettings, packageTarget, planSetup, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, taskSpot, weightOnlyTarget } from "./dialog";
+import { officialWeightRows, openEngineSettings, planWeight, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, taskSpot, weightTargets } from "./dialog";
 import { action, actions, node, resourceText, section, size } from "./setupText";
 import { modelName, recommendationHint, recommendationTitle, WEIGHT_TEXT } from "./weightText";
 
@@ -17,38 +17,44 @@ registerProduct(WEIGHT_TEXT);
 registerProduct({
   ZhCn: {
     setupLatestNetwork: "最新", setupRemoteRetry: "检查网络或网络代理设置后，点刷新按钮重试。",
-    wtDefaultWeight: "默认引擎「{0}」使用的权重", wtRunningEngine: "运行中的引擎：{0}",
+    wtUsedBy: "使用此权重的引擎条目：{0}",
     wtTransformer117: "该 Transformer 权重需要 KataGo 1.17 或更高版本。", wtRequires117: "需要 KataGo 1.17 或更高版本。",
+    wtNoWeightTarget: "没有可替换权重的引擎条目。请先在「{0}」或「{1}」中添加引擎。",
     wtArchitecture: "架构", wtArchitectureFact: "架构 {0}", wtSource: "来源：{0}",
   },
   ZhTw: {
     setupLatestNetwork: "最新", setupRemoteRetry: "檢查網路或網路代理設定後，點重新整理按鈕重試。",
-    wtDefaultWeight: "預設引擎「{0}」使用的權重", wtRunningEngine: "執行中的引擎：{0}",
+    wtUsedBy: "使用此權重的引擎條目：{0}",
     wtTransformer117: "此 Transformer 權重需要 KataGo 1.17 或更新版本。", wtRequires117: "需要 KataGo 1.17 或更新版本。",
+    wtNoWeightTarget: "沒有可替換權重的引擎條目。請先在「{0}」或「{1}」中新增引擎。",
     wtArchitecture: "架構", wtArchitectureFact: "架構 {0}", wtSource: "來源：{0}",
   },
   EnUs: {
     setupLatestNetwork: "Latest", setupRemoteRetry: "Check the network or the proxy setting, then refresh to try again.",
-    wtDefaultWeight: "Weight of the default engine “{0}”", wtRunningEngine: "Running engine: {0}",
+    wtUsedBy: "Engine profiles using it: {0}",
     wtTransformer117: "This Transformer weight requires KataGo 1.17 or later.", wtRequires117: "Requires KataGo 1.17 or later.",
+    wtNoWeightTarget: "No engine profile can have its weight replaced. Add an engine in “{0}” or “{1}” first.",
     wtArchitecture: "Architecture", wtArchitectureFact: "Architecture {0}", wtSource: "Source: {0}",
   },
   JaJp: {
     setupLatestNetwork: "最新", setupRemoteRetry: "ネットワークまたはプロキシの設定を確認してから、更新ボタンで再試行してください。",
-    wtDefaultWeight: "デフォルトエンジン「{0}」のウェイト", wtRunningEngine: "実行中のエンジン：{0}",
+    wtUsedBy: "このウェイトを使うエンジンプロファイル：{0}",
     wtTransformer117: "この Transformer ウェイトには KataGo 1.17 以降が必要です。", wtRequires117: "KataGo 1.17 以降が必要です。",
+    wtNoWeightTarget: "ウェイトを置き換えられるエンジンプロファイルがありません。先に「{0}」または「{1}」でエンジンを追加してください。",
     wtArchitecture: "アーキテクチャ", wtArchitectureFact: "アーキテクチャ {0}", wtSource: "提供元：{0}",
   },
   KoKr: {
     setupLatestNetwork: "최신", setupRemoteRetry: "네트워크 또는 프록시 설정을 확인한 뒤 새로 고침 버튼으로 다시 시도하세요.",
-    wtDefaultWeight: "기본 엔진 “{0}”의 가중치", wtRunningEngine: "실행 중인 엔진: {0}",
+    wtUsedBy: "이 가중치를 쓰는 엔진 프로필: {0}",
     wtTransformer117: "이 Transformer 가중치는 KataGo 1.17 이상이 필요합니다.", wtRequires117: "KataGo 1.17 이상이 필요합니다.",
+    wtNoWeightTarget: "가중치를 바꿀 수 있는 엔진 프로필이 없습니다. 먼저 “{0}” 또는 “{1}”에서 엔진을 추가하세요.",
     wtArchitecture: "아키텍처", wtArchitectureFact: "아키텍처 {0}", wtSource: "출처: {0}",
   },
   ThTh: {
     setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง",
-    wtDefaultWeight: "โมเดลของเอนจินเริ่มต้น “{0}”", wtRunningEngine: "เอนจินที่กำลังทำงาน: {0}",
+    wtUsedBy: "โปรไฟล์เอนจินที่ใช้โมเดลนี้: {0}",
     wtTransformer117: "โมเดล Transformer นี้ต้องใช้ KataGo 1.17 หรือใหม่กว่า", wtRequires117: "ต้องใช้ KataGo 1.17 หรือใหม่กว่า",
+    wtNoWeightTarget: "ไม่มีโปรไฟล์เอนจินที่เปลี่ยนโมเดลได้ โปรดเพิ่มเอนจินใน “{0}” หรือ “{1}” ก่อน",
     wtArchitecture: "สถาปัตยกรรม", wtArchitectureFact: "สถาปัตยกรรม {0}", wtSource: "ที่มา: {0}",
   },
 });
@@ -56,25 +62,14 @@ registerProduct({
 /** The catalog ids the core's 快速曲线轻量模型 and HumanSL downloads run under (their task's item). */
 const QUICK_MODEL = "b10-lightweight", HUMAN_SL_MODEL = "humansl-b18c384nbt-v0";
 
-/** The page head (GLOSSARY 运行中的引擎, 默认引擎): the running engine's weight, 使用中, and that
- *  engine; else the default engine's weight and 引擎未启动, also while another engine loads;
- *  without any engine, 总览's words for that. */
-function currentWeight(s: EngineStatusView | null): HTMLElement[] {
-  const line = node("div", "", "setup-current-weight"), lead = node("p", "", "setup-hint");
-  line.dataset.key = "setup.weight.current"; lead.dataset.key = "setup.weight.engine";
-  // The model name from the weight's header, else its file name.
-  const weight = s?.modelName ?? (s?.weight ? s.weight.slice(Math.max(s.weight.lastIndexOf("/"), s.weight.lastIndexOf("\\")) + 1) : t("AutoSetup.notFound"));
-  if (s?.running) {
-    line.append(node("span", t("AutoSetup.currentWeight")), node("strong", weight), tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready"));
-    lead.textContent = product("wtRunningEngine", s.name);
-  } else if (s) {
-    line.append(node("span", product("wtDefaultWeight", s.name)), node("strong", weight));
-    lead.textContent = product("ovStopped");
-  } else {
-    line.append(node("strong", product("ovNone")));
-    lead.textContent = product("ovNoneLead");
-  }
-  return [line, lead];
+/** 使用中 (GLOSSARY): engine profiles of the engine list use this weight. The tag names them in
+ *  its tooltip; it says nothing about what 使用此权重 may do. */
+function usedTag(usedBy: readonly string[]): HTMLElement {
+  const tag = tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready");
+  const engines = state.view?.settings.engine.engines ?? [];
+  const names = usedBy.map((id) => engines.find((e) => e.id === id)?.name || id);
+  tag.title = product("wtUsedBy", new Intl.ListFormat(document.documentElement.lang || undefined, { type: "conjunction" }).format(names));
+  return tag;
 }
 
 /** A KataGo 1.17 requirement: the sentence, and when the engine's version is known to be older, the
@@ -94,9 +89,10 @@ interface WeightRow {
   elo: string;
   date: string;
   bytes: number | bigint | null;
-  /** The file of this weight here: the weight in use, or one in the weights folder. */
+  /** The file of this weight here: a profile's, or one in the weights folder. */
   path: string | null;
-  inUse: boolean;
+  /** The engine profiles that use it. */
+  usedBy: readonly string[];
   item: ResourceItem | null;
   url: string;
   strongest: boolean;
@@ -131,7 +127,7 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
     const badge = node("td"); badge.append(tagged(node("span", w.transformer ? "TF" : "CNN"), "neutral"));
     // katagotraining's rating without its game count; the tooltip and the details have both.
     const elo = node("td", w.elo.replace(/\s*-\s*\([^)]*\)\s*$/, "") || "—"); elo.dataset.key = `setup.weight.elo.${w.id}`; elo.title = w.elo;
-    const status = w.inUse ? tagged(node("span", t("AutoSetup.currentlyUsingShort")), "ready") : w.path ? tagged(node("span", t("AutoSetup.downloaded")), "neutral") : node("span", t("AutoSetup.notDownloaded"));
+    const status = w.usedBy.length ? usedTag(w.usedBy) : w.path ? tagged(node("span", t("AutoSetup.downloaded")), "neutral") : node("span", t("AutoSetup.notDownloaded"));
     status.dataset.key = `setup.weight.status.${w.id}`;
     // While it downloads the state reads 下载中 N%; a download started elsewhere stops here.
     const statusCell = node("td"); statusCell.append(w.item ? taskProgress(status, w.id) : status);
@@ -145,9 +141,9 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
 export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
   let tab: "official" | "custom" = "official", selected = "", reveal = true, last = "", lastOfficial: unknown = null;
-  let table: { source: unknown; selected: string; wrap: HTMLElement } | null = null;
-  /** The weight whose model name was last asked for (as 总览 asks): the core reads weight headers
-   *  off the UI thread on request, and another engine may have started since the window opened. */
+  let table: { source: unknown; selected: string; names: string; wrap: HTMLElement } | null = null;
+  /** The profiles' weight files last asked about: the core reads weight headers off the UI thread
+   *  on request, and profiles may change while the window is open. */
   let headerAsked: string | null = null;
   const render = () => {
     const r = resourceView(); if (!r) return;
@@ -155,18 +151,14 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     const scrollTop = element.querySelector<HTMLElement>(".setup-weight-table-wrap")?.scrollTop ?? 0;
     element.replaceChildren();
     element.append(node("h2", t("AutoSetup.weightsTitle")), node("p", t("AutoSetup.weightsSubtitle"), "setup-hint"));
-    const s = r.engineStatus;
-    if (s?.weight && !s.modelName && headerAsked !== s.weight) { headerAsked = s.weight; void run({ type: "Tuning", op: { type: "Refresh" } }); }
-    element.append(...currentWeight(s));
-    // Whether the engine a weight would be used with runs Transformer weights (KataGo 1.17): known
-    // from its package, the engine in use or the last check of that program, else unknown.
-    const target = currentTarget() ?? r.inventory.packages.filter((p) => p.usable).map(packageTarget).find((p) => p !== null) ?? weightOnlyTarget();
-    const installed = target && r.inventory.packages.find((p) => p.executable === target.executable);
-    const version = installed?.receipt.version ?? (target?.executable === r.currentSetup.executable ? r.currentSetup.engineVersion
-      : target && r.verificationExecutable === target.executable ? r.verification?.version : undefined);
-    const versionParts = version?.replace(/^v/, "").split(".").map(Number);
-    const known = !!versionParts && Number.isInteger(versionParts[0]) && Number.isInteger(versionParts[1] ?? 0);
-    const supportsTransformer = known && (versionParts[0] > 1 || versionParts[0] === 1 && (versionParts[1] ?? 0) >= 17);
+    // Each profile's weight is matched by its header, which the core reads off the UI thread on
+    // request; profiles change while the window is open.
+    const files = Object.keys(r.weightUsers).join("\n");
+    if (files && headerAsked !== files) { headerAsked = files; void run({ type: "Tuning", op: { type: "Refresh" } }); }
+    // 使用此权重 replaces the weight of an entry naming -model once; without one it leads to where
+    // engines are added.
+    const replaceable = weightTargets(r).length > 0;
+    const noTarget = product("wtNoWeightTarget", t("AutoSetup.navPackages"), t("AutoSetup.navEngineList"));
     const recommendations = node("div", "", "setup-recommendations");
     for (const recommendation of r.recommendation?.models ?? []) {
       const model = r.models.find((m) => m.id === recommendation.id); if (!model) continue;
@@ -175,18 +167,19 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       // Title and note from the catalog entry; （推荐） on the catalog's default model.
       const title = node("strong", recommendationTitle(product, model, recommendation.isDefault)); title.dataset.key = `setup.weight.recommend.${model.id}.title`;
       text.append(title, node("small", recommendationHint(product, model)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
-      // By model identity: a copy anywhere that is in use counts.
-      const presence = r.modelPresence[model.id], weight = presence?.path ?? null, inUse = !!presence?.inUse;
-      const incompatible = model.architecture === "transformer" && !supportsTransformer;
+      // By model identity: a copy anywhere that a profile uses counts.
+      const presence = r.modelPresence[model.id], weight = presence?.path ?? null, usedBy = presence?.usedBy ?? [];
       // The profile to update is chosen in the confirmation; the core judges that profile's
       // engine and says why when it cannot take this weight.
-      const use = starts(action(`setup.weight.recommend.${model.id}.action`, inUse ? t("AutoSetup.currentlyUsingShort") : weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
-        if (weight && target) await planSetup(target, "Weight", weight);
-        else if (!weight && await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(product, model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } }, `setup.weight.recommend.${model.id}.action`);
-      }, !inUse && (!weight || !!target)));
+      const use = starts(action(`setup.weight.recommend.${model.id}.action`, weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
+        if (weight) await planWeight(weight, usedBy);
+        else if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(product, model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } }, `setup.weight.recommend.${model.id}.action`);
+      }, !weight || replaceable));
       taskPlace(use, "download", model.id);
-      if (weight && incompatible && !inUse) use.title = product("wtTransformer117");
-      card.append(text, use); recommendations.append(card);
+      if (weight && !replaceable) use.title = noTarget;
+      const used = usedBy.length ? [usedTag(usedBy)] : [];
+      used.forEach((tag) => { tag.dataset.key = `setup.weight.recommend.${model.id}.used`; });
+      card.append(text, ...used, use); recommendations.append(card);
     }
     element.append(recommendations, node("h3", t("AutoSetup.moreWeights")));
     const catalog = section(""), tabs = node("div", "", "setup-weight-tabs");
@@ -205,26 +198,28 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       const note = remoteNote(r); if (note) catalog.append(note);
       // katagotraining's list as loaded; Rust leaves out the recommendation cards' weights.
       for (const { weight: w, presence } of official) {
-        rows.push({ id: w.name, name: w.name, transformer: w.transformer, elo: w.elo || "—", date: w.publishedAt, bytes: w.sizeBytes, path: presence.path, inUse: presence.inUse,
+        rows.push({ id: w.name, name: w.name, transformer: w.transformer, elo: w.elo || "—", date: w.publishedAt, bytes: w.sizeBytes, path: presence.path, usedBy: presence.usedBy,
           item: { type: "OnlineWeight", name: w.name }, url: w.downloadUrl, strongest: w.recommended, latest: w.latest });
       }
     } else {
       for (const w of r.inventory.weights.filter((w) => !w.catalogModelId)) {
         const name = w.modelName ?? w.path.split(/[\\/]/).at(-1) ?? w.path;
-        rows.push({ id: w.path, name, transformer: /tflrs|^kata1-tf[23]-b\d+c\d+-/i.test(name), elo: "—", date: "—", bytes: w.size, path: w.path, inUse: w.path === r.currentSetup.weight,
+        rows.push({ id: w.path, name, transformer: /tflrs|^kata1-tf[23]-b\d+c\d+-/i.test(name), elo: "—", date: "—", bytes: w.size, path: w.path, usedBy: r.weightUsers[w.path] ?? [],
           item: null, url: "", strongest: false, latest: false });
       }
     }
     if (!rows.some((w) => w.id === selected)) {
-      selected = (rows.find((w) => w.inUse) ?? rows.find((w) => w.strongest) ?? rows[0])?.id ?? "";
+      selected = (rows.find((w) => w.usedBy.length) ?? rows.find((w) => w.strongest) ?? rows[0])?.id ?? "";
       reveal = true;
     }
     let tableWrap: HTMLElement | null = null;
     if (rows.length || tab === "custom") {
       // Progress updates re-render the page several times a second; the table (about a thousand
-      // rows) is rebuilt only when Rust sends a new official table, or the few custom rows change.
-      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, w.inUse].join("\t")).join("\n");
-      if (table?.source !== source || table.selected !== selected) table = { source, selected, wrap: weightTable(rows, selected, (id) => { selected = id; render(); }) };
+      // rows) is rebuilt only when Rust sends a new official table, the few custom rows change, or
+      // a profile is renamed (使用中 names them).
+      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, ...w.usedBy].join("\t")).join("\n");
+      const names = JSON.stringify((state.view?.settings.engine.engines ?? []).map((e) => [e.id, e.name]));
+      if (table?.source !== source || table.selected !== selected || table.names !== names) table = { source, selected, names, wrap: weightTable(rows, selected, (id) => { selected = id; render(); }) };
       tableWrap = table.wrap; catalog.append(tableWrap);
     }
     if (!rows.length && (tab === "custom" || r.remoteStatus === "done")) catalog.append(node("p", tab === "custom" ? t("AutoSetup.noCustomWeights") : t("AutoSetup.noRemoteWeights"), "setup-hint"));
@@ -249,9 +244,6 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       }
     }
     details.append(info);
-    // For the engine in use; the confirmation may update another profile, which the core judges.
-    // Only a version known to be older leads to the engine packages; unknown, the sentence stays.
-    if (chosen?.transformer && !supportsTransformer) info.append(versionNote("setup.weight.version", product("wtTransformer117"), known));
     const download = starts(action("setup.weight.download", t("AutoSetup.downloadShort"), async () => {
       if (!chosen?.item) return;
       // The tab and row as pressed, whatever is shown by the time the task is known.
@@ -261,11 +253,12 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     // The details follow the selected row: they stop only that row's download, and with no row
     // (an empty 自定义 tab) none.
     taskPlace(download, "download", chosen?.id ?? "");
-    const use = starts(action("setup.weight.use", chosen?.inUse ? t("AutoSetup.currentlyUsingShort") : t("AutoSetup.useWeight"), () => target && chosen?.path ? planSetup(target, "Weight", chosen.path) : undefined, !!target && !!chosen?.path && !chosen.inUse));
+    const use = starts(action("setup.weight.use", t("AutoSetup.useWeight"), () => chosen?.path ? planWeight(chosen.path, chosen.usedBy) : undefined, replaceable && !!chosen?.path));
+    if (chosen?.path && !replaceable) use.title = noTarget;
     const importWeight = starts(action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }, "setup.weight.import")));
     importWeight.title = t("AutoSetup.importWeightFilter");
-    // The selected weight's next step: download it, or use it once it is here.
-    (!download.disabled ? download : !use.disabled ? use : null)?.classList.add("primary");
+    // The selected weight's next step: download it, or use it once it is here and no profile does.
+    (!download.disabled ? download : !use.disabled && !chosen?.usedBy.length ? use : null)?.classList.add("primary");
     actions(details, download, use, importWeight);
     catalog.append(details);
     element.append(catalog);
