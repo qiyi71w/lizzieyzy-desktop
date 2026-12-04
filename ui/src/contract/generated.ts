@@ -4060,7 +4060,7 @@ export type RemoteFailure = { "type": "Connect", detail: string, } | { "type": "
 
 export type CloudStartFailure = { "type": "Token", key: string, } | { "type": "Unreachable" } | { "type": "Refused", detail: string, } | { "type": "Disconnected" } | { "type": "NotReady" };
 
-export type StartupDiagnosis = { "type": "PathTooLong" } | { "type": "OldOnnxRuntime", loaded: string, } | { "type": "MacOsTooOld", minimum: string, actual: string, };
+export type StartupDiagnosis = { "type": "PathTooLong" } | { "type": "OldOnnxRuntime", loaded: string, } | { "type": "MacOsTooOld", minimum: string, actual: string, } | { "type": "NvidiaRuntimeMissing", missing: Array<string>, };
 
 export type SshCredentialCommand = { "type": "PasswordState", ssh: SshSettings, } | { "type": "StagePassword", ssh: SshSettings, password: string, } | { "type": "SettlePassword", ssh: SshSettings, keep: boolean, } | { "type": "TrustHostKey", host: string, port: number, offered: string, } | { "type": "ChooseKeyFile", title: string, };
 
@@ -4440,8 +4440,9 @@ export type ValidationStatus = "ACTIVE" | "VALID" | "TIMED_OUT" | "WRONG_ARCHITE
 
 export type EngineValidation = { status: ValidationStatus, version: string | null, detail: string, 
 /**
- * The check refused the engine before starting it (a packaged engine too new for this
- * macOS); the status is then [`ValidationStatus::StartFailed`].
+ * The check refused the engine before starting it: a packaged engine too new for this
+ * macOS, with the status [`ValidationStatus::StartFailed`], or a packaged Windows NVIDIA
+ * engine without its runtime, with the status [`ValidationStatus::MissingDependency`].
  */
 diagnosis?: StartupDiagnosis, };
 

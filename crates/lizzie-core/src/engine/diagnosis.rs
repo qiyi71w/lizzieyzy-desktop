@@ -1,10 +1,11 @@
 //! Explanations for an engine that cannot start: Windows loader error 206 in its output (Java
-//! `EngineOutputDiagnostic`), an ONNX Runtime older than the one KataGo was built against, and a
-//! packaged engine built for a newer macOS than the running one (Java `MacOsEngineCompatibility`).
-use crate::resources::{Catalog, Probe, ResourceReceipt};
+//! `EngineOutputDiagnostic`), an ONNX Runtime older than the one KataGo was built against, a
+//! packaged engine built for a newer macOS than the running one (Java `MacOsEngineCompatibility`),
+//! and a packaged Windows NVIDIA engine without its runtime (Java `ensureBundledRuntimeReady`).
+use crate::resources::{missing_windows_nvidia_runtime, Asset, Catalog, Probe, ResourceReceipt};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 use ts_rs::TS;
@@ -21,6 +22,10 @@ pub enum StartupDiagnosis {
     OldOnnxRuntime { loaded: String },
     /// The packaged engine needs macOS `minimum` or later; this Mac runs `actual`.
     MacOsTooOld { minimum: String, actual: String },
+    /// The packaged Windows CUDA or TensorRT engine was not started: neither its folder, this
+    /// app's NVIDIA runtime, the Windows system folders nor the system `PATH` holds the `missing`
+    /// runtime files.
+    NvidiaRuntimeMissing { missing: Vec<String> },
 }
 
 impl fmt::Display for StartupDiagnosis {
@@ -38,6 +43,14 @@ impl fmt::Display for StartupDiagnosis {
                 f,
                 "This bundled KataGo requires macOS {minimum} or later; this Mac uses {actual}"
             ),
+            StartupDiagnosis::NvidiaRuntimeMissing { missing } => write!(
+                f,
+                "The NVIDIA runtime is missing, so the engine was not started. Install it on the \
+                 NVIDIA GPU speed page of Engine settings; if it is already installed on this \
+                 computer, add the folder that holds these files to the system PATH, then restart \
+                 this app. Missing: {}",
+                missing.join(", ")
+            ),
         }
     }
 }
@@ -46,16 +59,24 @@ impl fmt::Display for StartupDiagnosis {
 pub const MACOS_VERSION: &str = r"^\d{1,3}(?:\.\d{1,3}){0,2}$";
 
 /// The operating system engines start on: its name as `std::env::consts::OS` gives it, and its
-/// version where an engine requirement compares it (macOS only).
+/// version where an engine requirement compares it (macOS only). On Windows, also where the loader
+/// finds the DLLs of a packaged NVIDIA engine besides its folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostSystem {
     pub os: String,
     pub version: Option<String>,
+    /// Where this app installs the NVIDIA runtime, first on a packaged engine's `PATH`
+    /// (`Workbench::set_host_system` fills it in).
+    pub nvidia_runtime: Option<PathBuf>,
+    /// The folders the Windows loader searches after the engine's own, as this app started: the
+    /// system folder, the Windows folder, then each `PATH` entry (Windows only).
+    pub loader_dirs: Vec<PathBuf>,
 }
 
 impl HostSystem {
     /// Reads the running macOS version (`sw_vers -productVersion`, the version Java's
-    /// `os.version` reports) through `probe`; other systems have no version to compare.
+    /// `os.version` reports) through `probe`, and the Windows loader folders (`SystemRoot`,
+    /// `PATH`); other systems have neither.
     pub fn detect(probe: &dyn Probe, os: &str) -> HostSystem {
         let version = (os == "macos")
             .then(|| {
@@ -67,33 +88,74 @@ impl HostSystem {
             .filter(|out| out.success())
             .map(|out| out.stdout.trim().to_string())
             .filter(|v| !v.is_empty());
-        HostSystem { os: os.into(), version }
+        let loader_dirs = if os == "windows" {
+            let system = probe.env_var("SystemRoot").map(PathBuf::from);
+            let path = probe.env_var("PATH").unwrap_or_default();
+            system
+                .iter()
+                .flat_map(|root| [root.join("System32"), root.clone()])
+                .chain(std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        HostSystem { os: os.into(), version, nvidia_runtime: None, loader_dirs }
     }
 
-    /// `MacOsEngineCompatibility.requireSupported`: the packaged engine at `executable` (the store
-    /// receipt beside it names its catalog asset) refuses to start on a macOS older than the
-    /// asset's recorded minimum. Other systems, engines without a receipt (the user's own) and
-    /// assets without a minimum are not checked; an unreadable version or receipt is no refusal.
-    pub fn refuse_engine(&self, catalog: &Catalog, executable: &Path) -> Option<StartupDiagnosis> {
-        if self.os != "macos" {
-            return None;
-        }
-        let actual = self.version.as_deref()?;
-        let directory = executable.parent()?;
-        let receipt = directory.join("resource.json");
-        if std::fs::metadata(&receipt).ok()?.len() > 65536 {
-            return None;
-        }
-        let receipt: ResourceReceipt = serde_json::from_slice(&std::fs::read(receipt).ok()?).ok()?;
-        if directory.join(&receipt.executable) != executable {
-            return None;
-        }
-        let minimum = catalog.assets.get(&receipt.asset_id)?.minimum_macos.as_deref()?;
-        is_older(actual, minimum).then(|| StartupDiagnosis::MacOsTooOld {
-            minimum: minimum.into(),
-            actual: actual.into(),
-        })
+    /// Where a packaged NVIDIA engine finds its runtime besides its folder: this app's runtime,
+    /// then the folders the Windows loader searches.
+    pub fn nvidia_library_dirs(&self) -> impl Iterator<Item = &PathBuf> {
+        self.nvidia_runtime.iter().chain(&self.loader_dirs)
     }
+
+    /// Before a packaged engine (the store receipt beside `executable` names its catalog asset)
+    /// starts. `MacOsEngineCompatibility.requireSupported`: on a macOS older than the asset's
+    /// recorded minimum. `ensureBundledRuntimeReady`: a Windows CUDA or TensorRT engine whose
+    /// runtime files are in none of its folder, this app's runtime, the Windows system folders or
+    /// the system `PATH` (Java also asks for its own runtime manifest; files the user installed
+    /// system-wide count here).
+    /// Other systems, engines without a receipt (the user's own) and assets without a requirement
+    /// are not checked; an unreadable version or receipt is no refusal.
+    pub fn refuse_engine(&self, catalog: &Catalog, executable: &Path) -> Option<StartupDiagnosis> {
+        match self.os.as_str() {
+            "macos" => {
+                let actual = self.version.as_deref()?;
+                let minimum = packaged_asset(catalog, executable)?.minimum_macos.as_deref()?;
+                is_older(actual, minimum).then(|| StartupDiagnosis::MacOsTooOld {
+                    minimum: minimum.into(),
+                    actual: actual.into(),
+                })
+            }
+            "windows" => {
+                let asset = packaged_asset(catalog, executable)?;
+                let dirs: Vec<PathBuf> =
+                    executable.parent().map(Path::to_path_buf).into_iter().chain(self.nvidia_library_dirs().cloned()).collect();
+                let missing = missing_windows_nvidia_runtime(&asset.backend, &dirs);
+                (!missing.is_empty()).then(|| StartupDiagnosis::NvidiaRuntimeMissing {
+                    missing: missing.into_iter().map(String::from).collect(),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The catalog asset of the packaged engine at `executable`, from the store receipt beside it.
+/// The receipt's executable counts however `executable` spells it (the case of a Windows path).
+fn packaged_asset<'a>(catalog: &'a Catalog, executable: &Path) -> Option<&'a Asset> {
+    let directory = executable.parent()?;
+    let receipt = directory.join("resource.json");
+    if std::fs::metadata(&receipt).ok()?.len() > 65536 {
+        return None;
+    }
+    let receipt: ResourceReceipt = serde_json::from_slice(&std::fs::read(receipt).ok()?).ok()?;
+    let named = directory.join(&receipt.executable);
+    if named != executable
+        && std::fs::canonicalize(&named).ok()? != std::fs::canonicalize(executable).ok()?
+    {
+        return None;
+    }
+    catalog.assets.get(&receipt.asset_id)
 }
 
 /// `MacOsEngineCompatibility.isOlder`: numeric, missing parts are zero; unparseable is not older.

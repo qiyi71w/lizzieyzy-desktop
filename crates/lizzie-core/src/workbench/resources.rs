@@ -100,7 +100,7 @@ impl ResourceFlow {
         };
         let mut view = view;
         let store = r::ResourceStore::new(&storage.resources_dir);
-        view.acceleration = acceleration(&store, &catalog, None).unwrap_or_default();
+        view.acceleration = acceleration(&store, &catalog, None, &[]).unwrap_or_default();
         Self {
             revision: 1,
             sent: None,
@@ -187,10 +187,22 @@ fn refused(key: &str) -> ResourceResult {
 }
 impl Workbench {
     /// The system engines start on, read through [`HostSystem::detect`] (or given by a test):
-    /// from now on a packaged engine that needs a newer macOS is refused at every start
-    /// (Java `configureBundledProcessBuilder`) and by 校验引擎.
-    pub fn set_host_system(&mut self, host: HostSystem) {
+    /// from now on a packaged engine that needs a newer macOS, or a packaged Windows NVIDIA
+    /// engine without its runtime, is refused at every start (Java
+    /// `configureBundledProcessBuilder`, `ensureBundledRuntimeReady`) and by 校验引擎. The NVIDIA
+    /// rows count the runtime files in the folders the Windows loader searches from now on too.
+    pub fn set_host_system(&mut self, mut host: HostSystem) {
+        host.nvidia_runtime = Some(self.resources.store.runtime_dir());
         self.engines.set_host_system(host.clone(), self.resources.catalog.clone());
+        if let Ok(rows) = acceleration(
+            &self.resources.store,
+            &self.resources.catalog,
+            self.resources.view.machine.as_ref(),
+            &host.loader_dirs,
+        ) {
+            self.resources.view.acceleration = rows;
+            self.resources.revision += 1;
+        }
         self.resources.host = host;
     }
     pub(crate) fn resource_task_active(&self) -> bool {
@@ -1177,7 +1189,7 @@ pub fn run_resource_job(
     let result = run_job(job, fetch, probe, progress);
     let acceleration = result
         .is_err()
-        .then(|| acceleration(&job.store, &job.catalog, job.machine.as_ref()).ok())
+        .then(|| acceleration(&job.store, &job.catalog, job.machine.as_ref(), &job.host.loader_dirs).ok())
         .flatten();
     ResourceRun { result, acceleration }
 }
@@ -1459,7 +1471,12 @@ fn run_job(
         }
     }
     out.inventory = job.store.inventory()?;
-    out.acceleration = acceleration(&job.store, &job.catalog, out.machine.as_ref().or(job.machine.as_ref()))?;
+    out.acceleration = acceleration(
+        &job.store,
+        &job.catalog,
+        out.machine.as_ref().or(job.machine.as_ref()),
+        &job.host.loader_dirs,
+    )?;
     out.runtime_present = job.store.runtime_dir().is_dir();
     Ok(out)
 }
@@ -1490,10 +1507,17 @@ fn verify_target(
         .then(|| job.host.refuse_engine(&job.catalog, Path::new(&target.executable)))
         .flatten();
     if let Some(refusal) = refusal {
+        // A missing runtime is a missing dependency; a system too old is no start at all.
+        let status = match refusal {
+            crate::engine::diagnosis::StartupDiagnosis::NvidiaRuntimeMissing { .. } => {
+                r::ValidationStatus::MissingDependency
+            }
+            _ => r::ValidationStatus::StartFailed,
+        };
         out.validation = Some((
             target.executable.clone(),
             r::EngineValidation {
-                status: r::ValidationStatus::StartFailed,
+                status,
                 version: None,
                 detail: refusal.to_string(),
                 diagnosis: Some(refusal),
@@ -1538,41 +1562,25 @@ fn verify_target(
     }
     out.validation = Some((target.executable.clone(), validation));
 }
+/// The NVIDIA rows of 英伟达显卡提速组件: on Windows, the runtime files neither this app's runtime
+/// nor the `loader_dirs` hold (the files a packaged engine is refused without).
 fn acceleration(
     store: &r::ResourceStore,
     catalog: &r::Catalog,
     machine: Option<&r::MachineFacts>,
+    loader_dirs: &[std::path::PathBuf],
 ) -> r::ResourceResult<Vec<ResourceAccelerationView>> {
     let windows = machine.map_or(cfg!(windows), |m| m.os == "windows");
-    let names = std::fs::read_dir(store.runtime_dir())
-        .map(|d| {
-            d.filter_map(Result::ok)
-                .map(|e| e.file_name().to_string_lossy().to_lowercase())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let dirs: Vec<_> = std::iter::once(store.runtime_dir()).chain(loader_dirs.iter().cloned()).collect();
     let cache = store.runtime_cache_size()?;
     let mut rows = Vec::new();
     for backend in ["cuda", "tensorrt"] {
-        let mut required = vec![
-            "cudart64_12.dll",
-            "cublas64_12.dll",
-            "cublaslt64_12.dll",
-            "cudnn64_9.dll",
-            "nvjitlink",
-            "nvrtc64_120_0.dll",
-            "nvrtc-builtins64_128.dll",
-        ];
-        if backend == "tensorrt" {
-            required.extend(["nvinfer_10.dll", "nvinfer_plugin_10.dll", "nvonnxparser_10.dll"]);
-        }
         rows.push(ResourceAccelerationView {
             backend: backend.into(),
             applicable: windows,
             missing: if windows {
-                required
+                r::missing_windows_nvidia_runtime(backend, &dirs)
                     .into_iter()
-                    .filter(|p| !names.iter().any(|n| n.starts_with(p)))
                     .map(str::to_string)
                     .collect()
             } else {

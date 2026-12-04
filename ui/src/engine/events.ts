@@ -15,10 +15,11 @@ import { stoppedUnexpectedlyText } from "./loading";
  *  came with (an empty plan starts as VIP 包月, as the socket token request sends it). Taken when
  *  the failure arrives, so a window queued behind others keeps the plan that failed. A start with
  *  a known cause adds what to do under it (Java's startup diagnostic summary); a packaged engine
- *  refused on too old a macOS reads as that explanation alone (Java's refusal message). */
+ *  refused before it started (too old a macOS, a missing NVIDIA runtime) reads as that
+ *  explanation alone (Java's refusal message). */
 function failureText(failure: EngineFailureView, view: WorkbenchView | null): string {
   const diagnosis = failure.diagnosis;
-  if (diagnosis?.type === "MacOsTooOld") return diagnosisText(diagnosis);
+  if (diagnosis?.type === "MacOsTooOld" || diagnosis?.type === "NvidiaRuntimeMissing") return diagnosisText(diagnosis);
   const text = causeText(failure, view);
   return diagnosis ? `${text}\n\n${diagnosisText(diagnosis)}` : text;
 }

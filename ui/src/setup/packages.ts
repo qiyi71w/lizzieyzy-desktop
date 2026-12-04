@@ -5,6 +5,7 @@ import type { Asset, CapabilityStatus, ExperimentalBackend, InstalledPackage, Mi
 import { icon } from "../design/icons";
 import { ask, confirm, message } from "../dialogs";
 import { segmented } from "../engine/controls";
+import { diagnosisText } from "../engine/diagnosis";
 import { product, registerProduct, t } from "../i18n";
 import { locateControl } from "../search/highlight";
 import { tagged, type SetupCard, type SetupContext } from "./card";
@@ -32,6 +33,7 @@ registerProduct({
     pkgMetalArm: "Apple 芯片的 Mac（Metal）", pkgMetalIntel: "Intel 处理器的 Mac（Metal）",
     pkgCheckNvidia: "检查英伟达整合包（CUDA／cuDNN）", pkgCheckNvidiaHint: "「检查英伟达整合包」只下载缺少的 CUDA／cuDNN 运行库（约 1.8 GB），运行库齐全时不可用。",
     pkgRepairHint: "「修复 TensorRT」重新安装 CUDA 引擎包（HumanSL CUDA companion）、TensorRT 引擎包和 TensorRT 运行库，需要时下载，共约 3.7 GB；不改变引擎配置。",
+    pkgNvidiaRuntimeMissing: "缺少 {0}。用下方「检查英伟达整合包」下载；如果已在这台电脑上安装，请把这些文件所在的文件夹加入系统 PATH，然后重启本应用。",
   },
   ZhTw: {
     pkgLead: "引擎套件是 KataGo 引擎程式。下載只安裝檔案，不改變目前使用的引擎；下載完會自動檢查 KataGo 版本，再用「使用此設定…」設為引擎。",
@@ -53,6 +55,7 @@ registerProduct({
     pkgMetalArm: "Apple 晶片的 Mac（Metal）", pkgMetalIntel: "Intel 處理器的 Mac（Metal）",
     pkgCheckNvidia: "檢查 NVIDIA 套件（CUDA／cuDNN）", pkgCheckNvidiaHint: "「檢查 NVIDIA 套件」只下載缺少的 CUDA／cuDNN 執行庫（約 1.8 GB），執行庫齊全時不可用。",
     pkgRepairHint: "「修復 TensorRT」重新安裝 CUDA 引擎套件（HumanSL CUDA companion）、TensorRT 引擎套件和 TensorRT 執行庫，需要時下載，共約 3.7 GB；不改變引擎設定。",
+    pkgNvidiaRuntimeMissing: "缺少 {0}。用下方「檢查 NVIDIA 套件」下載；如果已在這台電腦上安裝，請把這些檔案所在的資料夾加入系統 PATH，然後重新啟動本應用程式。",
   },
   EnUs: {
     pkgLead: "Engine packages are KataGo engine programs. A download installs the files only and leaves the engine in use as it is; each downloaded package gets a KataGo version check. Make it your engine with “Use this setup…”.",
@@ -74,6 +77,7 @@ registerProduct({
     pkgMetalArm: "Mac with Apple silicon (Metal)", pkgMetalIntel: "Mac with an Intel processor (Metal)",
     pkgCheckNvidia: "Check NVIDIA package (CUDA/cuDNN)", pkgCheckNvidiaHint: "Check NVIDIA package downloads only the missing CUDA/cuDNN runtime (about 1.8 GB); it is unavailable while the runtime is complete.",
     pkgRepairHint: "Repair TensorRT reinstalls the CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT runtime, downloading them as needed (about 3.7 GB in all); engine profiles are not changed.",
+    pkgNvidiaRuntimeMissing: "Missing {0}. Download them with Check NVIDIA package below; if they are already installed on this computer, add the folder that holds them to the system PATH, then restart this app.",
   },
   JaJp: {
     pkgLead: "エンジンパッケージは KataGo のエンジンプログラムです。ダウンロードはファイルをインストールするだけで、使用中のエンジンは変わりません。ダウンロード後に KataGo のバージョンを自動で確認します。エンジンとして使うには「この設定を使用…」を押します。",
@@ -95,6 +99,7 @@ registerProduct({
     pkgMetalArm: "Apple シリコン搭載の Mac（Metal）", pkgMetalIntel: "Intel プロセッサー搭載の Mac（Metal）",
     pkgCheckNvidia: "NVIDIA パッケージを確認（CUDA／cuDNN）", pkgCheckNvidiaHint: "「NVIDIA パッケージを確認」は不足している CUDA／cuDNN ランタイム（約 1.8 GB）だけをダウンロードします。ランタイムがそろっているときは使えません。",
     pkgRepairHint: "「TensorRT を修復」は CUDA エンジンパッケージ（HumanSL CUDA companion）、TensorRT エンジンパッケージ、TensorRT ランタイムを再インストールします。必要に応じてダウンロードし、合計約 3.7 GB です。エンジンプロファイルは変わりません。",
+    pkgNvidiaRuntimeMissing: "{0} がありません。下の「NVIDIA パッケージを確認」でダウンロードしてください。すでにこのコンピューターにインストールしている場合は、これらのファイルがあるフォルダーをシステムの PATH に追加してから、このアプリを再起動してください。",
   },
   KoKr: {
     pkgLead: "엔진 패키지는 KataGo 엔진 프로그램입니다. 다운로드는 파일만 설치하며 사용 중인 엔진은 바뀌지 않습니다. 다운로드가 끝나면 KataGo 버전을 자동으로 확인합니다. 엔진으로 쓰려면 「이 설정 사용…」을 누르세요.",
@@ -116,6 +121,7 @@ registerProduct({
     pkgMetalArm: "Apple 실리콘 Mac(Metal)", pkgMetalIntel: "Intel 프로세서 Mac(Metal)",
     pkgCheckNvidia: "NVIDIA 패키지 확인(CUDA/cuDNN)", pkgCheckNvidiaHint: "「NVIDIA 패키지 확인」은 없는 CUDA/cuDNN 런타임(약 1.8 GB)만 다운로드하며, 런타임이 모두 있으면 쓸 수 없습니다.",
     pkgRepairHint: "「TensorRT 복구」는 CUDA 엔진 패키지(HumanSL CUDA companion), TensorRT 엔진 패키지, TensorRT 런타임을 다시 설치하며 필요하면 다운로드합니다(모두 약 3.7 GB). 엔진 프로필은 바뀌지 않습니다.",
+    pkgNvidiaRuntimeMissing: "{0}이(가) 없습니다. 아래 「NVIDIA 패키지 확인」으로 다운로드하세요. 이미 이 컴퓨터에 설치했다면 이 파일이 있는 폴더를 시스템 PATH에 추가한 뒤 앱을 다시 시작하세요.",
   },
   ThTh: {
     pkgLead: "แพ็กเกจเอนจินคือโปรแกรมเอนจิน KataGo การดาวน์โหลดจะติดตั้งเฉพาะไฟล์ ไม่เปลี่ยนเอนจินที่ใช้อยู่ เมื่อดาวน์โหลดเสร็จจะตรวจสอบเวอร์ชัน KataGo โดยอัตโนมัติ จากนั้นกด “ใช้การตั้งค่านี้…” เพื่อใช้เป็นเอนจิน",
@@ -137,6 +143,7 @@ registerProduct({
     pkgMetalArm: "Mac ที่ใช้ชิป Apple (Metal)", pkgMetalIntel: "Mac ที่ใช้โปรเซสเซอร์ Intel (Metal)",
     pkgCheckNvidia: "ตรวจสอบแพ็กเกจ NVIDIA (CUDA/cuDNN)", pkgCheckNvidiaHint: "“ตรวจสอบแพ็กเกจ NVIDIA” จะดาวน์โหลดเฉพาะรันไทม์ CUDA/cuDNN ที่ขาด (ประมาณ 1.8 GB) และใช้ไม่ได้เมื่อรันไทม์ครบแล้ว",
     pkgRepairHint: "“ซ่อม TensorRT” จะติดตั้งแพ็กเกจเอนจิน CUDA (HumanSL CUDA companion) แพ็กเกจเอนจิน TensorRT และรันไทม์ TensorRT ใหม่ โดยดาวน์โหลดเมื่อจำเป็น รวมประมาณ 3.7 GB และไม่เปลี่ยนโปรไฟล์เอนจิน",
+    pkgNvidiaRuntimeMissing: "ไม่พบ {0} ให้ดาวน์โหลดด้วย “ตรวจสอบแพ็กเกจ NVIDIA” ด้านล่าง หากติดตั้งไว้ในเครื่องนี้แล้ว ให้เพิ่มโฟลเดอร์ที่มีไฟล์เหล่านี้ลงใน PATH ของระบบ แล้วเริ่มแอปนี้ใหม่",
   },
 });
 
@@ -367,7 +374,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         // This package's own last check, whatever was checked since.
         const checked = installed ? r.verifications[installed.executable] ?? null : null;
         if (checked && checked.status !== "VALID" && checked.status !== "ACTIVE") {
-          const failed = node("p", product("pkgCheckFailed", validationText(checked.status)), "setup-hint setup-warning"); failed.title = checked.detail; failed.dataset.key = `setup.package.${asset.id}.checkFailed`; item.append(failed);
+          const failed = node("p", product("pkgCheckFailed", validationText(checked.status)), "setup-hint setup-warning"); failed.title = checked.diagnosis ? diagnosisText(checked.diagnosis) : checked.detail; failed.dataset.key = `setup.package.${asset.id}.checkFailed`; item.append(failed);
         }
         if (installed && !target) item.append(node("p", product("pkgNoConfig"), "setup-hint setup-warning"));
         const origin = asset.origin === "official-release" ? product("setupOriginOfficial") : product("setupOriginProject", asset.sourceTag);

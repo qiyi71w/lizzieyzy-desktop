@@ -477,7 +477,7 @@ fn a_packaged_engine_refused_on_too_old_a_mac_is_down_for_the_explanation() {
     std::fs::write(package.join("resource.json"), receipt).unwrap();
     std::fs::write(package.join("katago"), b"x").unwrap();
     let mut wb = workbench(dir.path(), &world);
-    wb.set_host_system(HostSystem { os: "macos".into(), version: Some("12.7.6".into()) });
+    wb.set_host_system(HostSystem { os: "macos".into(), version: Some("12.7.6".into()), ..HostSystem::default() });
     let command = format!("{} gtp", package.join("katago").display());
     let profile = EngineProfile { id: "kata".into(), name: "kata".into(), command, ..EngineProfile::default() };
     wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();

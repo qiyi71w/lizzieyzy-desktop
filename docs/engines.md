@@ -497,7 +497,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   engine shows Java's failure dialog with its output, and **Copy error** (复制错误) and **Export
   diagnostics** (导出诊断包) at the start of its footer (Java keeps those two in a separate details
   window); engines that
-  fail together (a startup engine and a preloaded one, say) each get their own. Three causes of a
+  fail together (a startup engine and a preloaded one, say) each get their own. Four causes of a
   failed start get their own explanation in that dialog, in all six languages:
   - Windows error 206 while loading a DLL (a start-up output line such as `Could not load library
     cudnn64_9.dll. Error code 206`): the path is too long; move the engine's whole folder, DLLs
@@ -532,6 +532,18 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     refused before the engine runs, with the required and the running version and what to do
     (upgrade macOS, use **Remote Compute**, or choose a local engine made for this system). See
     [Engine resource sources](#engine-resource-sources).
+  - A downloaded Windows CUDA or TensorRT engine whose NVIDIA runtime files are missing: the start
+    is refused before the engine runs, so Windows shows no "DLL not found" box for it, and the
+    explanation lists the missing files and says what to do (install them on **NVIDIA GPU speed**
+    (英伟达显卡提速组件) in **Engine settings**, or add the folder that holds them to the
+    system `PATH` and restart the app). The files count when they are in the engine's folder, in
+    the app's own NVIDIA runtime, in the Windows system folders (`System32` and the Windows
+    folder) or in any folder on the `PATH` the app was started with, so a
+    CUDA 12.8 / cuDNN 9 (and for TensorRT, TensorRT 10) install of your own works; the file names
+    pin the major versions and CUDA 12.8's NVRTC, and a mismatch beyond that shows when the engine
+    runs. Java also required the runtime manifest its own installer writes, which turned a
+    system-wide install away. Engines you add yourself are not checked. The engine check of
+    **Engine packages** (引擎包) reports the same case as a missing dependency without starting the engine.
 
   Engines are ended (`quit`, then killed after 3 s) when the application exits, including
   application Quit.
@@ -550,8 +562,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 ## Engine resources and performance
 
 - Engine resources (the **Engine settings** window, non-modal, with the pages **Overview** (总览),
-  **Engine list** | **Engine packages** (引擎包), **Weights** (权重管理), **NVIDIA GPU speed**
-  (英伟达显卡提速组件), **Performance optimization** (性能优化) | **Remote Compute**: the toolbar
+  **Engine list** | **Engine packages**, **Weights** (权重管理), **NVIDIA GPU speed**,
+  **Performance optimization** (性能优化) | **Remote Compute**: the toolbar
   **Setup** (一键设置) button and the **AI is not ready - click to repair** (AI 未就绪 · 点击修复)
   banner shown while no engine has a command open it at **Overview**, the engine menu's **Engine
   settings** (`Alt+X`) at **Engine list**, the bottom bar **Update weights** (更新官方权重) button at
@@ -696,7 +708,12 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or
   **Use this setup** with an engine that has no passed check refuses the change with the
   reason and nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`,
-  the placeholder shown. **NVIDIA GPU speed** is about NVIDIA only: on Windows **Check NVIDIA
+  the placeholder shown. **NVIDIA GPU speed** is about NVIDIA only: on Windows its CUDA and
+  TensorRT runtime rows list the runtime files found neither in the app's own runtime, the
+  Windows system folders nor on the system `PATH` the app was started with (after changing
+  `PATH`, restart the app). The CUDA row
+  names both ways to supply them: the download below, or adding their folder to `PATH` and
+  restarting; Java's row asked for a reinstall of the NVIDIA package. On Windows **Check NVIDIA
   package (CUDA/cuDNN)** (检查英伟达整合包（CUDA／cuDNN）) downloads the missing CUDA 12.8 / cuDNN 9
   runtime, and **Repair TensorRT** (修复 TensorRT) reinstalls the
   CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT 10.9
