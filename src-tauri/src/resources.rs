@@ -309,6 +309,8 @@ async fn choose(app: &AppHandle, kind: &str, start: Option<PathBuf>) -> Result<O
     tauri::async_runtime::spawn_blocking(move || {
         let mut b = dialog.file();
         b = match kind.as_str() {
+            // Weight import also takes KataGomo's .onnx; HumanSL models and a local KataGo's weight stay gzip.
+            "import-weight" => b.add_filter("*.bin.gz / *.txt.gz / *.onnx", &["gz", "onnx"]),
             "weight" => b.add_filter("*.bin.gz / *.txt.gz", &["gz"]),
             "package" => b.add_filter("*.zip", &["zip"]),
             "config" => b.add_filter("*.cfg", &["cfg"]),
@@ -563,7 +565,7 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
         ResourceCommand::ImportWeight { path } => {
             let path = match path {
                 Some(p) => Some(p),
-                None => choose(&app, "weight", None).await?,
+                None => choose(&app, "import-weight", None).await?,
             };
             let Some(path) = path else {
                 return Ok(response(ResourceResult::Cancelled));

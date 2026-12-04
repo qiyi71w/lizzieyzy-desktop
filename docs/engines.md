@@ -658,8 +658,13 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   (离线安装) on **Engine packages**) installs a package zip downloaded earlier, for a computer
   without network access; the dialog says so first, and the zip
   is accepted only when its size and SHA-256 match one of this platform's packages in the built-in
-  catalog. A weight file (`.bin.gz`/`.txt.gz`) can be imported, and an existing KataGo can be
-  chosen. Every downloaded or imported package is started right after installing for
+  catalog. **Import custom weight** (导入自定义权重) copies a weight file into the program's
+  weights folder: KataGo's `.bin.gz` or `.txt.gz`, or KataGomo's `.onnx`. Only the file name's
+  extension is checked, not the content; other files, `.onnx.gz` and `.zip` included, are refused.
+  The copy keeps the file's name and extension, a name already taken gets `-1`, `-2`, … before
+  the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
+  weight** (使用此权重) writes its path into an engine profile's command line. An existing KataGo
+  can also be chosen. Every downloaded or imported package is started right after installing for
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
   inference probe); the window's foot reports the install with the check's result (a passed check
   adds that **Use this setup** makes the package the engine, except for the package the engine in
