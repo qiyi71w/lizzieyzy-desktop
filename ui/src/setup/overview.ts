@@ -165,7 +165,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
     if (r.chosenEngine) {
       const chosen = section(t("AutoSetup.sourceManualSelection"));
       row(chosen, t("AutoSetup.localEngine"), r.chosenEngine.executable); row(chosen, t("AutoSetup.localWeight"), r.chosenWeight ?? t("AutoSetup.notFound"));
-      const useLocal = starts(action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, "Engine", r.chosenWeight ?? undefined), setupVerified(r.chosenEngine)));
+      const useLocal = starts(action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, r.chosenWeight ?? undefined), setupVerified(r.chosenEngine)));
       // The KataGo just chosen is the next thing to set up.
       if (!healthy && !useLocal.disabled) primary = useLocal;
       actions(chosen, useLocal); status.append(chosen);

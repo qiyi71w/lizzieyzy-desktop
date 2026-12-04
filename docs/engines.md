@@ -646,8 +646,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   it was installed. It and **Use this weight** (**Weight management**) open **Confirm engine
   setup**, where **Apply setup** (应用设置) is the main button (Enter) and **Cancel** (Esc) changes
   nothing: choose
-  the weight and either **Add a new managed profile** (新增托管引擎配置) or a profile
-  to update. The list holds the profiles this dialog created (by ownership, even after their files
+  the weight and the profile. **Use this setup** offers **Add a new managed profile**
+  (新增托管引擎配置) or a profile to update; **Use this weight** only replaces the weight of an
+  existing profile and never adds a profile, and lists only the profiles whose command names
+  `-model` exactly once. The engine in use is selected first unless it already
+  uses that weight, then the first profile that does not; new engines come from
+  **Engine packages** or the **Engine list**. With no such profile, **Use this weight** is
+  unavailable and its tooltip names those two pages. Java's **Use this weight** instead added a
+  `KataGo · <weight>` profile running the engine in use (or reused an identical one), made it the
+  default and switched to it. The update list holds the profiles this dialog created (by ownership, even after their files
   were changed, while the command is still a KataGo on this computer) and local KataGo profiles
   whose command names one `-model`; remote (SSH, **Remote Compute**, `ssh …`) engines and other
   programs (a profile this dialog created included, once its command became one) and KataGo
@@ -656,19 +663,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   weight** replaces the `-model` value; **Use this setup** regenerates a managed profile's command
   and, in a profile you wrote, replaces the program, `-model` and `-config` values, leaving every
   other argument as written (the same quoting rules as the engine list's **Program**, **Weights**
-  and **Config** lists). **Use this weight** is available for any weight on this computer whatever
-  the engine in use is: the profile chosen in the dialog decides, by its own
-  KataGo version. When the engine in use is a local KataGo whose command names `-model` but no
-  `-config` (so it is in that list), and no installed package or chosen KataGo can run a setup,
-  **Use this weight** still opens the dialog with that profile selected and no **Add a new managed
-  profile** (a new
-  profile needs a config). The next step shows the name and the command before and after, the
+  and **Config** lists). **Use this weight** is available for any weight on this computer, also one
+  marked **In use**: the profile chosen in the dialog decides, by its own
+  KataGo version. The next step shows the name and the command before and after, the
   changed part marked, each line wrapping only at its spaces, also those inside a quoted path (a
   run without spaces, such as `-config` or a folder name, moves to the next line whole when it fits
   there; one longer than the line breaks inside it), and saves only after confirming; a value the
   command does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
-  whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or a
-  new profile (or **Use this setup**) with an engine not checked yet refuses the change with the
+  whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or
+  **Use this setup** with an engine that has no passed check refuses the change with the
   reason and nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`,
   the placeholder shown. **NVIDIA GPU speed** is about NVIDIA only: on Windows **Check NVIDIA
   package (CUDA/cuDNN)** (检查英伟达整合包（CUDA／cuDNN）) downloads the missing CUDA 12.8 / cuDNN 9
@@ -685,25 +688,25 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   from its catalog entry (architecture, family and purpose tier, such as **Transformer 11B ·
   strength first** (Transformer 11B · 棋力优先)), and the card of the catalog's default model ends
   in **(recommended)** (（推荐）), so the cards follow an update of the recommended weight. The page
-  head shows the running engine's weight (**Current weight** (当前使用) … **In use**,
-  **Running engine: `<name>`** (运行中的引擎：`<name>`)), else the default engine's (**Weight of the
-  default engine “`<name>`”** (默认引擎「`<name>`」使用的权重) …, **Engine not started**), and without
-  any engine **Overview**'s **No engine yet** with where to get one. The table's **Architecture**
+  is not tied to the running or default engine. The table's **Architecture**
   (架构) column reads TF or CNN; a selected network's details give **Architecture**, Elo, size,
   date and markers, and **Source: katagotraining.org** (来源：katagotraining.org), a link that opens
   the network's file address (its tooltip) only
-  for a network of the loaded list at its own official address. A Transformer weight with an
-  engine older than KataGo 1.17, or of a version not known yet, reads
-  `This Transformer weight requires KataGo 1.17 or later.`, with **Go to
-  Engine packages** when the version is known to be older. The version comes
-  from the engine's installed package, the engine in use, or the last check of that same program.
+  for a network of the loaded list at its own official address.
   A failed load shows the
-  reason above the table (the cards and a previously loaded list stay). **Downloaded** (已下载)
-  and **In use**
+  reason above the table (the cards and a previously loaded list stay). **In use** (使用中) marks a
+  weight that any local profile of the engine list uses (a remote engine's files are on its host:
+  SSH, **Remote Compute**, or a command starting `ssh` or `plink`), in the table's state column and
+  beside a card's button, its tooltip naming those profiles; it does not stop **Use this weight**.
+  **Downloaded** (已下载) and **In use**
   follow the model's identity: a digest when both sides have one, else a model header naming one
   katagotraining network, else the file name (Transformer headers name only the architecture), so
-  the weight in use counts wherever it is; a relative `-model` is the file the engine opens from
-  where it starts (the command keeps it as written).
+  a profile's weight counts wherever it is; a relative `-model` is the file the engine opens from
+  where it starts (the command keeps it as written). The file **Use this weight** takes is the copy
+  in the weights folder, else a profile's copy, whichever is still there; a profile naming a file
+  that is gone still marks the weight **In use**, and with no copy here the weight offers
+  **Download** instead of **Use this weight**. Java's page head showed the engine in use's
+  weight, and **Use this weight** was unavailable for it.
   Official models are named by family and purpose (for example **10B · balanced speed**
   (10B · 速度均衡) and **10B · lightweight fast** (10B · 轻量快速)).
   Selected-move focus is not supported by these releases.
