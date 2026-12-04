@@ -592,7 +592,7 @@ mod tests {
 
     const KEY: &str = "private-java-commentary-key";
     const BASE_URL: &str = "https://provider.example/v1";
-    const APP: &str = "io.github.qiyi71w.lizzieyzy-tauri";
+    const APP: &str = "cn.lizzieyzy.desktop";
 
     /// A Java settings folder holding `teacher` as its `teacher.properties`.
     fn java(name: &str, teacher: &str) -> PathBuf {

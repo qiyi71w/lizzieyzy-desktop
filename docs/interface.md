@@ -44,10 +44,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   stays usable (Java disabled the whole menu).
 - On macOS the menus are in the system menu bar at the top of the screen, a change from Java,
   which keeps them inside the window. They have the same items in the same order, with check
-  marks and enabled states kept current, after the application menu (**About LizzieYzy Tauri**
-  (关于 LizzieYzy Tauri), **Services** (服务), **Hide LizzieYzy Tauri** (隐藏 LizzieYzy Tauri),
-  **Hide Others** (隐藏其他), **Show All** (全部显示), **Quit LizzieYzy Tauri** (退出 LizzieYzy
-  Tauri) `⌘Q`; **Quit LizzieYzy Tauri** saves and ends like the window's close button). **Edit**
+  marks and enabled states kept current, after the application menu (**About LizzieYzy Next 2**
+  (关于 LizzieYzy Next 2), **Services** (服务), **Hide LizzieYzy Next 2** (隐藏 LizzieYzy Next 2),
+  **Hide Others** (隐藏其他), **Show All** (全部显示), **Quit LizzieYzy Next 2** (退出 LizzieYzy
+  Next 2) `⌘Q`; **Quit LizzieYzy Next 2** saves and ends like the window's close button). **Edit**
   ends with the system's text editing items (**Undo** (撤销), **Redo** (重做), **Cut** (剪切),
   **Copy** (拷贝), **Paste** (粘贴), **Select All** (全选)), which text fields use.
   Items macOS adds by itself (dictation and emoji at the end of **Edit**, Enter Full Screen at the
@@ -60,7 +60,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (● ready, ◐ loading, ○ otherwise) follows its name. Item names
   keep Java's key hints, such as **Save (Ctrl+S)** (保存(Ctrl+S)), but the system menu registers
   no shortcut for Java's items: the keys work as everywhere else. Java's items, **About
-  LizzieYzy Tauri** and **Quit LizzieYzy Tauri** first close a menu or toolbar popup open in the
+  LizzieYzy Next 2** and **Quit LizzieYzy Next 2** first close a menu or toolbar popup open in the
   window, and do nothing while a dialog is open; the text editing items still work in the
   dialog's text fields. `F10` opens the menus as a panel under the window bar's mark, with the
   keys above, and function search shows a menu item there. **Window** is also the system's Window
@@ -982,7 +982,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   mode** can show the comment together with the list; without one, the format's other
   neighbouring panels have dividers too, and dragging one saves an arrangement; the window's menus
   explain a disabled **Edit panel layout** in its tooltip (Java's menus have no such reasons).
-- Known limitation: an older LizzieYzy Tauri without layouts does not read them (see
+- Known limitation: an earlier version of this client without layouts does not read them (see
   [Layouts, default sizes, reset and Java import](#layouts-default-sizes-reset-and-java-import)).
 
 ### Layouts, default sizes, reset and Java import
@@ -1007,7 +1007,9 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
 - A LizzieYzy Next settings import that brings Java panel sizes (the board position or the dragged
   shares) clears the arrangement of the built-in layout it imports into, so the imported Java
   layout shows; like other chosen settings, it is replaced only after confirmation.
-- Upgrading from an earlier version of this client: the first start reads the old settings into
+- Upgrading from an earlier version of this client with the same application identifier (settings
+  in its own settings folder; see [Settings, data and LizzieYzy Next import](settings-and-data.md#data-folders)):
+  the first start reads the old settings into
   layouts and the next settings write stores them in the new form. The state shown before (the
   mode, the classic flag, the panels and the window state's panel sizes) becomes the definition of
   that mode's built-in layout, which is the current one; the one arrangement goes to **Default

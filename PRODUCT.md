@@ -55,7 +55,7 @@ web
 
 ## Brand Commitments
 
-- 产品名 LizzieYzy Tauri；拥有独立于 Java 版 LizzieYzy Next 的应用身份和数据目录。
+- 产品名 LizzieYzy Next 2（暂定）；拥有独立于 Java 版 LizzieYzy Next 的应用身份、安装名称和数据目录，可与它同时安装（[ADR 0004](docs/adr/0004-product-name-and-identifier.md)）。
 - 图片、音效、胜率字体（OpenSans-Semibold）、棋盘和棋子主题继承自 LizzieYzy Next，GPL-3.0。
 - 视觉约束：简约、高级感；界面和布局以当前产品为基线，按反馈重新设计和优化。
 

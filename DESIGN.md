@@ -1,5 +1,5 @@
 ---
-name: LizzieYzy Tauri
+name: LizzieYzy Next 2
 description: 围棋复盘工作台的界面规范：本程序的浅色、深色界面从棋盘的木色推出，另有 Java 版的银灰、莫兰迪、石墨和偏蓝的墨蓝界面主题；条栏用胶囊控件，面板是壁纸上的半透明卡片。
 colors:
   chrome: "#eae2d1"
@@ -158,7 +158,7 @@ components:
      外观模式（跟随系统／浅色／深色）默认浅色。frontmatter 只镜像界面主题「现代」（浅色）和「暖木夜」（深色）的取值，
      其余界面主题的取值以 tokens.css 为准。界面和布局以当前产品为基线，可以按反馈重新设计（见 PRODUCT.md）。 -->
 
-# Design System: LizzieYzy Tauri
+# Design System: LizzieYzy Next 2
 
 ## Overview
 

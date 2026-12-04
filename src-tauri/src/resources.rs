@@ -87,7 +87,7 @@ pub struct HttpFetch {
 impl HttpFetch {
     pub fn new(settings: &NetworkSettings) -> r::ResourceResult<Self> {
         let b = reqwest::blocking::Client::builder()
-            .user_agent(concat!("LizzieYzy-Tauri/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("LizzieYzy-Next-2/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))
             .redirect(reqwest::redirect::Policy::limited(10));

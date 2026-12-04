@@ -22,7 +22,10 @@ window sizes; a native Wayland regression also passed without selecting SHM. Thi
 compatibility evidence, not a new performance pass or proof for other driver/WebKit versions.
 
 The release-candidate packages (version 0.1.0, both identities, every platform below) were built
-from one commit and installed on real systems. A second set, identical apart from version 0.2.0,
+from one commit and installed on real systems. They predate the rename to LizzieYzy Next 2: they
+were named LizzieYzy Tauri, with the identifiers `io.github.qiyi71w.lizzieyzy-tauri` and
+`io.github.qiyi71w.lizzieyzy-tauri.acceptance`. Packages under the current name and identifiers
+have not been installed on these systems yet. A second set, identical apart from version 0.2.0,
 served as the newer version. The packages of the normal identity carry no update key yet, so their
 in-program update is not available; the in-program update routes were checked with
 acceptance-identity packages signed with a separate test key and a local release source.

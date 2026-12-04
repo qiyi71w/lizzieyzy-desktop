@@ -492,7 +492,7 @@ fn batch_result(app: &AppHandle, shared: &Shared, result: Result<bool, String>) 
 
 /// The `AP` value written into saved records.
 pub(crate) fn application(app: &AppHandle) -> String {
-    format!("LizzieYzy Tauri:{}", app.package_info().version)
+    format!("LizzieYzy Next 2:{}", app.package_info().version)
 }
 
 /// Captures the current document and hands it to the save lane.

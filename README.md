@@ -1,6 +1,6 @@
-# LizzieYzy Tauri
+# LizzieYzy Next 2
 
-LizzieYzy Tauri 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)（Java 版围棋复盘与分析程序）
+LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)（Java 版围棋复盘与分析程序）
 的 Tauri 2 + Rust + TypeScript 迁移版。它保留 LizzieYzy Next 的功能、默认值、快捷键和设置，以参考提交
 `cb53acc55eda42c6c671b5f668cd3b597456bf07` 及较新的 next-2026-11-19.1 版为准。本程序有独立的应用身份和
 数据目录，可与 LizzieYzy Next 并存安装，只在你导入时读取 Java 版的设置。
@@ -24,7 +24,7 @@ LizzieYzy Tauri 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)�
 
 尚未完成：
 
-- 还没有发布正式版本。0.1.0 候选安装包已在 Windows 11、macOS 27 和 Ubuntu 24.04 / 26.04 上构建并安装；
+- 还没有发布正式版本。0.1.0 候选安装包（改名前构建，当时名为 LizzieYzy Tauri）已在 Windows 11、macOS 27 和 Ubuntu 24.04 / 26.04 上构建并安装；
   Windows 10、macOS 15、Intel Mac 和 Ubuntu 26.04 GNOME 尚未验证。见[平台验证](docs/platform-status.md)。
 - 程序内更新需要用项目更新密钥签名的安装包。目前的构建没有签名，检查更新会说明这一点。
 - 以下部分只对本地替身做过测试，没有连接真实服务：使用官方账号和客户端的野狐 AI 直连，弈客 Socket.IO

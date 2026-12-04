@@ -38,7 +38,7 @@ pub fn report(logs: Option<&Path>, failure: &Failure) {
     #[cfg(windows)]
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("LizzieYzy Tauri")
+        .set_title("LizzieYzy Next 2")
         .set_description(text)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();
@@ -52,18 +52,18 @@ fn message(failure: &Failure, crash: Option<&Path>, chinese: bool) -> String {
     let mut text = match (failure, chinese) {
         #[cfg(windows)]
         (Failure::MissingWebView(e), true) => format!(
-            "LizzieYzy Tauri 无法启动：找不到 Microsoft Edge WebView2 Runtime（{e}）。\n\n\
+            "LizzieYzy Next 2 无法启动：找不到 Microsoft Edge WebView2 Runtime（{e}）。\n\n\
              请从 Microsoft 官网 https://developer.microsoft.com/microsoft-edge/webview2/ \
              下载安装“常青版（Evergreen）”运行时后再启动。安装版安装程序会自动安装它。"
         ),
         #[cfg(windows)]
         (Failure::MissingWebView(e), false) => format!(
-            "LizzieYzy Tauri cannot start: the Microsoft Edge WebView2 Runtime was not found ({e}).\n\n\
+            "LizzieYzy Next 2 cannot start: the Microsoft Edge WebView2 Runtime was not found ({e}).\n\n\
              Install the Evergreen runtime from https://developer.microsoft.com/microsoft-edge/webview2/ \
              and start the program again. The installer version installs it automatically."
         ),
-        (Failure::Other(e), true) => format!("LizzieYzy Tauri 无法启动：{e}"),
-        (Failure::Other(e), false) => format!("LizzieYzy Tauri cannot start: {e}"),
+        (Failure::Other(e), true) => format!("LizzieYzy Next 2 无法启动：{e}"),
+        (Failure::Other(e), false) => format!("LizzieYzy Next 2 cannot start: {e}"),
     };
     if let Some(path) = crash {
         text.push_str(&if chinese {

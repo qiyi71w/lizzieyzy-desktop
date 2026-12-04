@@ -765,7 +765,7 @@ fn a_match_opening_at_a_mid_game_setup_keeps_its_stones_and_side_to_play_for_the
         assert!(!to_black.contains(&"play W A19"), "from_file {from_file}: the position is set, not replayed: {to_black:?}");
         assert!(m.held.iter().any(|(i, _, c)| *i == black && c == "genmove B"), "from_file {from_file}: {:?}", m.held);
         let path = m._dir.path().join("match.sgf");
-        let job = m.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Tauri:test");
+        let job = m.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
         let reopened = lizzie_core::formats::sgf::read(&job.text).unwrap();
         assert_eq!(position_at(&reopened, reopened.line_end(ROOT)), expected, "from_file {from_file}: {}", job.text);
     }
@@ -1087,7 +1087,7 @@ fn batch_records_and_summary_keep_java_result_metadata_and_confidence() {
     assert!(sgf.text.contains("DZ[KW]"));
     assert!(sgf.text.contains("RE[W+R]"));
     assert!(
-        sgf.text.contains("PB[First]") && sgf.text.contains("PW[Second]") && sgf.text.contains("AP[LizzieYzy Tauri]")
+        sgf.text.contains("PB[First]") && sgf.text.contains("PW[Second]") && sgf.text.contains("AP[LizzieYzy Next 2]")
     );
     m.successor();
     m.finish_turn("resign");

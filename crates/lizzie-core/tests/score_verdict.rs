@@ -148,7 +148,7 @@ fn equal_totals_are_a_draw_written_as_a_draw() {
     wb.score(ScoreCommand::Confirm).unwrap();
     assert_eq!(wb.document().record.info.result, "0");
     let path = dir.path().join("draw.sgf");
-    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Tauri:test");
+    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     let written = formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(wb.complete_save(job.ticket, written));
     assert_eq!(formats::read_file(&path, false).unwrap().1.info.result, "0");

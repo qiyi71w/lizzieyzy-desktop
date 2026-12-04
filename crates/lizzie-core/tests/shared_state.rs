@@ -404,7 +404,7 @@ fn an_edit_during_a_save_stays_unsaved_while_quick_analysis_writes() {
 
     let saved = wb.view(false).document.revision;
     let path = dir.path().join("game.sgf");
-    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Tauri:test");
+    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     // Part of the results arrives while the write is out ...
     for q in &quick[..2] {
         quick_answer(&mut wb, worker, q);
@@ -441,7 +441,7 @@ fn an_edit_during_a_save_stays_unsaved_while_quick_analysis_writes() {
         v.problems.analyzed, 3,
         "the results written during the save stay on the main trunk"
     );
-    let again = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Tauri:test");
+    let again = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     assert_eq!(
         again.text.matches("LZ[").count(),
         4,

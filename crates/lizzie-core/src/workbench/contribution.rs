@@ -1544,7 +1544,7 @@ impl Workbench {
             record.info.result
         );
         let path = self.contribution_folder().join(safe_name(&name));
-        let text = crate::formats::sgf_write::write(record, "LizzieYzy Tauri", self.save_mark().map(|m| m.tag()));
+        let text = crate::formats::sgf_write::write(record, "LizzieYzy Next 2", self.save_mark().map(|m| m.tag()));
         let ticket = self.next_save;
         self.next_save += 1;
         self.saves.push(PendingSave {

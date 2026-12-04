@@ -156,7 +156,7 @@ session and its engine at once, and its log says so. It does not serve the catal
 without `--features acceptance` contain none of these, whatever the profile.
 
 These source builds, and the Rust-only rebuild below, keep the normal application identifier
-`io.github.qiyi71w.lizzieyzy-tauri`, so started as they are they use the normal program's
+`cn.lizzieyzy.desktop`, so started as they are they use the normal program's
 settings and log folders and its credential-store entries. Run them only with isolated data. On
 Linux, point `HOME` at a throwaway folder and leave `XDG_CONFIG_HOME` and `XDG_DATA_HOME` unset
 (or point them into it too); this does not separate the desktop session's Secret Service
@@ -167,7 +167,9 @@ throwaway user account. On Windows and macOS `HOME` does not separate the settin
 identifier, data folders and credential entries.
 
 After changing only Rust code, `cargo build --bins --features acceptance,tauri/custom-protocol`
-(the command `tauri build` runs) produces the same `target/debug/lizzieyzy-tauri`. It skips
+(the command `tauri build` runs) rebuilds the same program as `target/debug/lizzieyzy-tauri`,
+the Cargo package's name; `tauri build` leaves it as `target/debug/lizzieyzy-next2` instead
+(`mainBinaryName`). Launch the file the last build wrote. The Cargo-only build skips
 `npm run build`; that step rewrites `dist/` and so forces the app crate to recompile even when
 the frontend is unchanged. After changing the frontend, use `npx tauri build`, which runs `tsc`
 itself as part of `npm run build`.
@@ -187,7 +189,7 @@ sizes) and a `.sha256` file per platform. It refuses a working tree with changes
 | Linux x64 | any Linux with Docker | `tools/packaging/build-linux.sh` | `…_linux-x64.deb`, `…_linux-x64.AppImage` |
 
 Asset names are `<binary>_<version>_<os>-<arch><form>`, for example
-`lizzieyzy-tauri_0.1.0_windows-x64-setup.exe`. Linux packages are built in an Ubuntu 24.04
+`lizzieyzy-next2_0.1.0_windows-x64-setup.exe`. Linux packages are built in an Ubuntu 24.04
 container (`tools/packaging/linux-builder.Dockerfile`), because a binary built on a newer
 system needs that system's glibc and does not start on Ubuntu 24.04; the script packages the
 committed `HEAD` only.
@@ -198,8 +200,8 @@ Both Windows packages carry the board synchronization helper
 downloads the release asset once into `target/readboard/`, checks it against the size and
 SHA-256 pinned in `tools/package.mjs` and records it in the manifest (`bundled.readboard`).
 
-`--identity acceptance` builds the same program as *LizzieYzy Tauri Acceptance*: identifier
-`io.github.qiyi71w.lizzieyzy-tauri.acceptance`, binary `lizzieyzy-tauri-acceptance`, its own
+`--identity acceptance` builds the same program as *LizzieYzy Next 2 Acceptance*: identifier
+`cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next2-acceptance`, its own
 install location, package name and data directories, and the acceptance channel compiled in
 (`src-tauri/tauri.acceptance.conf.json`). It installs next to the normal program without
 sharing anything with it. Packages of the normal identity never contain the channel.
