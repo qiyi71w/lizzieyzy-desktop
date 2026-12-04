@@ -847,13 +847,17 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - **Large win rates** (**Window > Large win rates**; also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main
   window, showing Black's and White's win rates as large whole percents that add up to 100,
-  Black's on the left. It shows the
+  Black's on the left. Each card's label is that player's name from the record's game
+  information, or `Black win rate` / `White win rate` where the record names no player for that
+  side. On **LED digits** (数码管) a small black or white stone before a name tells the sides
+  apart. A name takes the size its side's win-rate label would have and ends in `…` where it does
+  not fit; hovering the window then shows both whole names. It shows the
   win rate the statistics bar shows: the current position's analysis, else the previous
   position's, else the one before; those earlier figures are dimmed, and with none of the three
   analysed both read `--`, also dimmed. It follows the main board as the analysis arrives, at most
   four times a second, and draws nothing new while nothing it shows changes. Its right-click menu
   (also `Shift+F10` or the menu key) chooses **Plain** (简洁) (a black and a white card, the
-  default) or **LED digits** (数码管) (seven-segment digits on a dark face), and **Keep on top**
+  default) or **LED digits** (seven-segment digits on a dark face), and **Keep on top**
   (窗口置顶) (off by default); both are kept at
   once. When the window is too small to hold that menu, the same three items open as the
   system's menu instead, which may reach past the window's edges as Java's `JPopupMenu` does

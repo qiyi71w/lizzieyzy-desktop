@@ -1,9 +1,10 @@
 // 黑白胜率大字 in the main window (Java LizzieFrame.toggleBigWinrateWindow, BigWinrateWindow's timer):
 // 显示 > 黑白胜率大字 and function search open and close the window. While it is open this module
-// sends it the figures of the core's win-rate reading (the one the statistics bar shows) with the
-// style, 窗口置顶 and fonts: only when something it shows changed, and figures at most once every
-// 250 ms (Java's REFRESH_MILLIS). Closing the window stops all of it. The window's right-click menu
-// choices run here as the core's operation; the shell owns the window and its bounds.
+// sends it the figures of the core's win-rate reading (the one the statistics bar shows) and the
+// players' names with the style, 窗口置顶 and fonts: only when something it shows changed, and
+// figures and names at most once every 250 ms (Java's REFRESH_MILLIS). Closing the window stops all
+// of it. The window's right-click menu choices run here as the core's operation; the shell owns the
+// window and its bounds.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
@@ -42,7 +43,7 @@ let unsubscribe: (() => void) | undefined;
 let lastSent = "";
 let last: BigWinratePayload | null = null;
 let sentAt = Number.NEGATIVE_INFINITY;
-/** A figure change waiting for the 250 ms since the last send. */
+/** A change of figures or names waiting for the 250 ms since the last send. */
 let timer: number | undefined;
 /** Payloads sent while the window was open, for the acceptance probe. */
 let sends = 0;
@@ -52,8 +53,10 @@ let report: BigWinrateReport | null = null;
 
 function payload(v: WorkbenchView): BigWinratePayload {
   const s = v.settings.big_winrate;
+  const info = v.document.info;
   return {
     figures: bigWinrateFigures(v.statistics.reading),
+    names: { black: info.black.trim(), white: info.white.trim() },
     style: s.style,
     onTop: s.onTop,
     language: language(),
@@ -106,7 +109,7 @@ function relay(v: WorkbenchView): void {
     timer = undefined;
     return;
   }
-  // A change of look, language or fonts goes at once; figures wait out the 250 ms.
+  // A change of look, language or fonts goes at once; figures and names wait out the 250 ms.
   const settings = !last || last.style !== p.style || last.onTop !== p.onTop || last.language !== p.language || last.figureFont !== p.figureFont || last.labelFont !== p.labelFont || last.frameFontSize !== p.frameFontSize;
   const wait = sentAt + REFRESH_MS - performance.now();
   if (settings || wait <= 0) send(p, text);
