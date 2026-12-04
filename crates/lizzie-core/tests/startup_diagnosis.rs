@@ -349,6 +349,7 @@ fn a_refused_humansl_engine_reports_the_explanation_without_a_detail() {
         from_current: false,
         advanced_visible: true,
         stop_batch: false,
+        engine: None,
     })
     .unwrap();
     let failed: Vec<_> = wb

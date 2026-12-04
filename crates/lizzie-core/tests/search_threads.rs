@@ -282,7 +282,7 @@ fn an_ai_coach_session_leaves_the_foreground_katago_free() {
     let mut engine = Katago::new();
     let (mut wb, id) = started(dir.path(), &world, vec![katago("/opt/katago gtp")], &mut engine);
     let settings = HumanSlTrainingSettings { mode: TrainingMode::LiveAnalysis, ..HumanSlTrainingSettings::default() };
-    let start = HumanSlCommand::Start { settings, from_current: true, advanced_visible: false, stop_batch: false };
+    let start = HumanSlCommand::Start { settings, from_current: true, advanced_visible: false, stop_batch: false, engine: None };
     assert_eq!(wb.human_sl(start).unwrap(), CommandResult::Done);
     assert_eq!(world.count(), 2, "the session's analysis engine started");
     // The session's engine answers its readiness query: the game is on.

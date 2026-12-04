@@ -2154,7 +2154,31 @@ even_komi: number,
 /**
  * The komi of a handicap game.
  */
-handicap_komi: number, };
+handicap_komi: number, 
+/**
+ * The largest handicap the current board takes when a game starts on a new board:
+ * [`crate::humansl::handicap::max_handicap`].
+ */
+max_handicap: number, 
+/**
+ * How the rules the companion is asked under give White points for the handicap stones
+ * (KataGo `whiteHandicapBonus`), and the rules' name; `None` while those rules are not
+ * known yet (the foreground engine has not reported its own).
+ */
+handicap_bonus: HandicapBonusView | null, 
+/**
+ * 引擎: the chosen engine entry's id; `None` follows the analysis engine, also when the
+ * chosen entry is no longer in the list.
+ */
+engine: string | null, 
+/**
+ * The engine entries to choose from, in the list's order.
+ */
+engines: Array<HumanSlEngineOption>, 
+/**
+ * What following the analysis engine runs.
+ */
+follow: HumanSlEngineOption, };
 
 export type HumanSlModelView = { status: HumanSlModelStatus, path: string | null, };
 
@@ -2166,7 +2190,43 @@ export type CoachLevelView = { level: CoachLevel, fox: string, kind: CoachLevelK
  */
 grade_number: number, };
 
-export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, };
+export type HumanSlEngineOption = { 
+/**
+ * The engine entry's id; empty for following the analysis engine.
+ */
+id: string, 
+/**
+ * The entry's name; empty for following the analysis engine.
+ */
+name: string, 
+/**
+ * It runs on another host (an SSH, 远程算力 or `ssh …` engine; for following, 精析设置's
+ * 远程引擎), where the HumanSL model is not: AI 陪练 cannot use it.
+ */
+remote: boolean, 
+/**
+ * The file name of the weights its command line names, when it names one.
+ */
+weight: string | null, };
+
+export type HandicapBonusView = { 
+/**
+ * The rules' caption key (`LizzieFrame.currentRules.*`, or a rule set's short name); `None`
+ * for rules with no name of their own.
+ */
+rules_key: string | null, 
+/**
+ * White's points by handicap, from none to [`crate::humansl::handicap::MAX_HANDICAP`] stones.
+ */
+points: Array<number>, };
+
+export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, 
+/**
+ * AI 陪练's 引擎: the id of the engine entry its companion is made from, as the last started
+ * game chose it; `None` follows the analysis engine (精析设置's command, else the one made
+ * from the foreground engine).
+ */
+engine?: string, };
 
 export type HumanSlTrainingSettings = { mode: TrainingMode, 
 /**
@@ -2906,7 +2966,12 @@ export type HumanSlCommand = { "type": "Start", settings: HumanSlTrainingSetting
 /**
  * The user confirmed stopping a running batch analysis ([`crate::api::CommandResult::NeedsBatchStop`]).
  */
-stop_batch: boolean, } | { "type": "CancelPreparation" } | { "type": "Pass" } | { "type": "TakeBack" } | { "type": "Resign" } | { "type": "RetryAi" } | { "type": "Hint" } | { "type": "Decide", choice: HumanSlDecision, } | { "type": "Finish" } | { "type": "Abort" } | { "type": "AbortThen", continuation: HumanSlContinuation, } | { "type": "ReviewFrom", move_number: number, };
+stop_batch: boolean, 
+/**
+ * 引擎: the id of the engine entry the companion is made from; `None` follows the
+ * analysis engine. An id no entry has any more follows it too.
+ */
+engine: string | null, } | { "type": "CancelPreparation" } | { "type": "Pass" } | { "type": "TakeBack" } | { "type": "Resign" } | { "type": "RetryAi" } | { "type": "Hint" } | { "type": "Decide", choice: HumanSlDecision, } | { "type": "Finish" } | { "type": "Abort" } | { "type": "AbortThen", continuation: HumanSlContinuation, } | { "type": "ReviewFrom", move_number: number, };
 
 export type HumanSlPhase = "Preparing" | "Playing" | "Stopping" | "CleanupPending";
 

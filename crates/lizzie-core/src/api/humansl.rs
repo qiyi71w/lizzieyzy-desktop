@@ -17,6 +17,10 @@ pub enum HumanSlCommand {
         /// The user confirmed stopping a running batch analysis ([`crate::api::CommandResult::NeedsBatchStop`]).
         #[serde(default)]
         stop_batch: bool,
+        /// 引擎: the id of the engine entry the companion is made from; `None` follows the
+        /// analysis engine. An id no entry has any more follows it too.
+        #[serde(default)]
+        engine: Option<String>,
     },
     CancelPreparation,
     Pass,

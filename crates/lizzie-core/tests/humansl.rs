@@ -131,7 +131,8 @@ fn start(f: &mut Fixture, s: HumanSlTrainingSettings, current: bool) -> Instance
             settings: s,
             from_current: current,
             advanced_visible: true,
-            stop_batch: false
+            stop_batch: false,
+            engine: None,
         })
         .unwrap(),
         CommandResult::Done
@@ -240,7 +241,8 @@ fn missing_model_refuses_without_starting_a_process() {
             settings: settings(PlayerColor::Black),
             from_current: false,
             advanced_visible: false,
-            stop_batch: false
+            stop_batch: false,
+            engine: None,
         })
         .unwrap(),
         CommandResult::Refused { .. }
@@ -526,7 +528,7 @@ fn active_t20_game_refuses_humansl_start() {
     })
     .unwrap();
     assert!(
-        matches!(f.wb.human_sl(HumanSlCommand::Start {settings:settings(PlayerColor::Black),from_current:false,advanced_visible:false,stop_batch:false}).unwrap(),CommandResult::Refused {message_key} if message_key=="LizzieFrame.engineGameStopFirstHint")
+        matches!(f.wb.human_sl(HumanSlCommand::Start {settings:settings(PlayerColor::Black),from_current:false,advanced_visible:false,stop_batch:false,engine:None}).unwrap(),CommandResult::Refused {message_key} if message_key=="LizzieFrame.engineGameStopFirstHint")
     );
     assert!(f.wb.inspect().human_sl.is_none());
 }
@@ -1159,6 +1161,7 @@ fn installed_tensorrt_without_cuda_companion_reports_the_specific_start_failure(
         from_current: false,
         advanced_visible: false,
         stop_batch: false,
+        engine: None,
     })
     .unwrap();
     assert_eq!(
@@ -2537,6 +2540,7 @@ fn start_outcome(f: &mut Fixture) -> (Option<String>, bool) {
             from_current: false,
             advanced_visible: false,
             stop_batch: false,
+            engine: None,
         })
         .unwrap(),
         CommandResult::Done
@@ -3389,4 +3393,253 @@ fn reviewing_from_a_mistake_shows_the_position_before_it() {
     f.wb.human_sl(HumanSlCommand::Resign).unwrap();
     assert_eq!(review_from(&mut f, 1), CommandResult::Unchanged);
     assert!(f.wb.inspect().human_sl.is_some());
+}
+
+/// Starts a game with engine entry `engine` chosen (`None`: following the analysis engine).
+fn start_on(f: &mut Fixture, s: HumanSlTrainingSettings, engine: Option<String>) {
+    assert_eq!(
+        f.wb.human_sl(HumanSlCommand::Start {
+            settings: s,
+            from_current: false,
+            advanced_visible: false,
+            stop_batch: false,
+            engine,
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+}
+
+/// The arguments of the last companion launched, if one was.
+fn companion_args(f: &Fixture) -> Option<Vec<String>> {
+    let world = f.world.0.lock().unwrap();
+    world
+        .iter()
+        .rev()
+        .find(|p| p.args.first().is_some_and(|a| a == "analysis"))
+        .map(|p| p.args.clone())
+}
+
+fn start_failure(f: &Fixture) -> Option<String> {
+    f.wb.inspect().human_sl_notices.into_iter().find_map(|n| match n {
+        HumanSlNotice::StartFailed { reason, .. } => Some(reason),
+        _ => None,
+    })
+}
+
+/// One engine entry, saved; returns its id.
+fn entry(f: &mut Fixture, profile: EngineProfile) -> String {
+    f.wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    f.wb.config().engine.engines[0].id.clone()
+}
+
+/// A local KataGo entry whose files are in the fixture's directory, with weights `weight`.
+fn local_katago(f: &Fixture, weight: &str) -> EngineProfile {
+    let dir = f.dir.path();
+    EngineProfile {
+        name: "Chosen".into(),
+        command: format!(
+            "{} gtp -config {} -model {}",
+            dir.join("katago").display(),
+            dir.join("gtp.cfg").display(),
+            dir.join(weight).display()
+        ),
+        ..EngineProfile::default()
+    }
+}
+
+/// 引擎: a chosen entry runs as the companion instead of 精析设置's command, and the game keeps
+/// the choice; the setup lists the entry and what following the analysis engine runs, by their
+/// weights.
+#[test]
+fn a_chosen_engine_entry_runs_as_the_companion_and_is_remembered() {
+    let mut f = fixture(true);
+    let profile = local_katago(&f, "chosen.bin.gz");
+    let id = entry(&mut f, profile);
+    let view = f.wb.inspect().settings.human_sl;
+    assert_eq!(view.engine, None);
+    assert_eq!(view.follow.weight.as_deref(), Some("main.bin.gz"));
+    assert_eq!(view.engines.len(), 1);
+    assert_eq!((view.engines[0].id.as_str(), view.engines[0].remote), (id.as_str(), false));
+    assert_eq!(view.engines[0].weight.as_deref(), Some("chosen.bin.gz"));
+
+    start_on(&mut f, settings(PlayerColor::Black), Some(id.clone()));
+    let args = companion_args(&f).expect("the chosen engine runs");
+    assert!(args.iter().any(|a| a.ends_with("chosen.bin.gz")), "{args:?}");
+    assert!(!args.iter().any(|a| a == "/fake/main.bin.gz"), "{args:?}");
+    assert!(args.iter().any(|a| a == "-human-model"), "{args:?}");
+    let worker = f.world.worker();
+    ready(&mut f, worker);
+    assert_eq!(f.wb.config().human_sl.engine.as_deref(), Some(id.as_str()));
+    assert_eq!(f.wb.inspect().settings.human_sl.engine.as_deref(), Some(id.as_str()));
+}
+
+/// A chosen entry since removed from the list follows the analysis engine again.
+#[test]
+fn a_removed_engine_entry_follows_the_analysis_engine() {
+    let mut f = fixture_with(true, |c| c.human_sl.engine = Some("removed".into()));
+    assert_eq!(f.wb.inspect().settings.human_sl.engine, None);
+    start_on(&mut f, settings(PlayerColor::Black), Some("removed".into()));
+    let args = companion_args(&f).expect("the analysis engine runs");
+    assert!(args.iter().any(|a| a == "/fake/main.bin.gz"), "{args:?}");
+    let worker = f.world.worker();
+    ready(&mut f, worker);
+    assert_eq!(f.wb.config().human_sl.engine, None);
+}
+
+/// The HumanSL model is a file of this computer: a remote engine, chosen or as 精析设置's 远程引擎,
+/// is refused before anything starts, instead of running its command here.
+#[test]
+fn a_remote_engine_is_refused_before_anything_starts() {
+    let mut f = fixture(true);
+    let id = entry(
+        &mut f,
+        EngineProfile {
+            name: "Remote".into(),
+            command: "katago gtp -config gtp.cfg -model remote.bin.gz".into(),
+            ssh: Some(lizzie_core::engine::ssh::SshSettings::default()),
+            ..EngineProfile::default()
+        },
+    );
+    let option = f.wb.inspect().settings.human_sl.engines[0].clone();
+    assert!(option.remote);
+    assert_eq!(option.weight, None);
+    start_on(&mut f, settings(PlayerColor::Black), Some(id));
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRemoteEngine"));
+    assert_eq!(companion_args(&f), None);
+
+    let mut f = fixture_with(true, |c| c.analysis_engine.use_ssh = true);
+    assert!(f.wb.inspect().settings.human_sl.follow.remote);
+    start_on(&mut f, settings(PlayerColor::Black), None);
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRemoteEngine"));
+    assert_eq!(companion_args(&f), None);
+
+    // 精析设置's own command running KataGo over `ssh`, without its 远程引擎 switch.
+    let mut f = fixture_with(true, |c| {
+        c.analysis_engine.command = "ssh go@host katago analysis -config a.cfg -model /remote/main.bin.gz".into()
+    });
+    let follow = f.wb.inspect().settings.human_sl.follow;
+    assert!(follow.remote);
+    assert_eq!(follow.weight, None);
+    start_on(&mut f, settings(PlayerColor::Black), None);
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRemoteEngine"));
+    assert_eq!(f.world.0.lock().unwrap().len(), 0, "nothing starts");
+
+    // The default engine's own command runs KataGo over `ssh`: nothing is made or run for it here.
+    let mut f = fixture_with(true, |c| c.analysis_engine.command_customized = false);
+    let config = f.dir.path().join("over-ssh").join("gtp.cfg");
+    entry(
+        &mut f,
+        EngineProfile {
+            name: "Over ssh".into(),
+            command: format!("ssh go@host katago gtp -config {} -model m.bin.gz", config.display()),
+            is_default: true,
+            ..EngineProfile::default()
+        },
+    );
+    assert!(f.wb.inspect().settings.human_sl.follow.remote);
+    start_on(&mut f, settings(PlayerColor::Black), None);
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRemoteEngine"));
+    assert!(!config.with_file_name("analysis.cfg").exists());
+    assert_eq!(f.world.0.lock().unwrap().len(), 0, "nothing starts");
+}
+
+/// An engine that is not KataGo cannot be AI 陪练's companion: one without KataGo's `gtp` mode
+/// is refused before it starts, and a chosen engine that does not become ready says that it may
+/// not support AI 陪练.
+#[test]
+fn a_chosen_engine_that_cannot_run_ai_coach_says_so() {
+    let mut f = fixture(true);
+    let id = entry(
+        &mut f,
+        EngineProfile {
+            name: "Leela".into(),
+            command: "/fake/leelaz -g -w /fake/leela.gz".into(),
+            ..EngineProfile::default()
+        },
+    );
+    start_on(&mut f, settings(PlayerColor::Black), Some(id));
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlEngineUnsupported"));
+    assert_eq!(companion_args(&f), None);
+
+    let mut f = fixture(true);
+    let profile = local_katago(&f, "old.bin.gz");
+    let id = entry(&mut f, profile);
+    start_on(&mut f, settings(PlayerColor::Black), Some(id));
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(181));
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlChosenEngineFailed"));
+    // Following the analysis engine, the failure stays the general one.
+    let mut f = fixture(true);
+    start_on(&mut f, settings(PlayerColor::Black), None);
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(181));
+    assert_eq!(start_failure(&f).as_deref(), Some("HumanSlTraining.preparing.failedDetail"));
+}
+
+/// 让子 on a new board: the stones GTP places for that board, as many as it has places for (more
+/// are lowered to that and kept so); 让先 (one) and boards with no fixed places put no stone and
+/// Black moves first. The komi is 0.5 with any handicap.
+#[test]
+fn handicap_stones_follow_the_board_and_one_stone_is_black_first() {
+    // (board size, the largest handicap it offers, stones asked, kept, placed)
+    for (size, max, asked, kept, stones) in
+        [(19u16, 9u8, 1u8, 1u8, 0usize), (9, 9, 3, 3, 3), (13, 9, 9, 9, 9), (8, 4, 9, 4, 4), (5, 1, 4, 1, 0)]
+    {
+        let mut f = fixture(true);
+        f.wb.edit(EditCommand::SetBoardSize { width: size, height: size }).unwrap();
+        assert_eq!(f.wb.inspect().settings.human_sl.max_handicap, max, "{size}×{size}");
+        let id = start(&mut f, HumanSlTrainingSettings { handicap: asked, ..settings(PlayerColor::Black) }, false);
+        ready(&mut f, id);
+        let v = f.wb.inspect();
+        assert_eq!(v.position.stones.iter().flatten().count(), stones, "{size}×{size}, {asked}");
+        assert_eq!(v.position.to_play, if stones > 0 { Stone::White } else { Stone::Black }, "{size}×{size}, {asked}");
+        assert_eq!(v.komi, 0.5, "{size}×{size}, {asked}");
+        assert_eq!(f.wb.config().human_sl.training.handicap, kept, "{size}×{size}, {asked}");
+    }
+}
+
+/// From the current position no stone is placed: a handicap left in the settings neither forces
+/// Black nor is kept, and the record's komi stays.
+#[test]
+fn from_the_current_position_a_leftover_handicap_is_dropped() {
+    let mut f = fixture(true);
+    f.wb.edit(EditCommand::Play { point: Point { x: 3, y: 15 }, color: None }).unwrap();
+    let komi = f.wb.inspect().komi;
+    let id = start(&mut f, HumanSlTrainingSettings { handicap: 4, ..settings(PlayerColor::White) }, true);
+    ready(&mut f, id);
+    let v = f.wb.inspect();
+    assert!(!v.human_sl.unwrap().human_is_black);
+    assert_eq!(v.position.stones.iter().flatten().count(), 1);
+    assert_eq!(v.komi, komi);
+    let saved = &f.wb.config().human_sl.training;
+    assert_eq!((saved.handicap, saved.player_color), (0, PlayerColor::White));
+}
+
+/// The setup says how the rules the companion is asked under compensate White for the stones:
+/// unknown until the foreground engine reports its rules, then KataGo's `whiteHandicapBonus` by
+/// handicap (none for 让先), with the rules' name when they have one.
+#[test]
+fn the_handicap_bonus_follows_the_rules_the_companion_is_asked_under() {
+    let mut f = fixture(true);
+    assert_eq!(f.wb.inspect().settings.human_sl.handicap_bonus, None);
+    foreground(&mut f);
+    let bonus = f.wb.inspect().settings.human_sl.handicap_bonus.expect("chinese rules");
+    assert_eq!(bonus.points, [0, 0, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(bonus.rules_key, Some("LizzieFrame.currentRules.chinese"));
+    let mut f = fixture(true);
+    foreground_with(
+        &mut f,
+        r#"{"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0","friendlyPassOk":false,"hasButton":false}"#,
+    );
+    let bonus = f.wb.inspect().settings.human_sl.handicap_bonus.expect("japanese rules");
+    assert_eq!(bonus.points, [0; 10]);
+    assert_eq!(bonus.rules_key, Some("LizzieFrame.currentRules.japanese"));
+    // AGA's rules have no caption of their own.
+    let mut f = fixture(true);
+    foreground_with(
+        &mut f,
+        r#"{"ko":"SITUATIONAL","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N-1","friendlyPassOk":true,"hasButton":false}"#,
+    );
+    let bonus = f.wb.inspect().settings.human_sl.handicap_bonus.expect("aga rules");
+    assert_eq!(bonus.points, [0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(bonus.rules_key, None);
 }

@@ -61,7 +61,7 @@ they carry are placed in the existing interface instead:
   after the step buttons (Java `BottomToolbarNavigation.visibleComponents`). See
   [the bottom bar](interface.md#bottom-bar).
 
-Two additions that are not part of the newer release's changes:
+Additions that are not part of the newer release's changes:
 
 - Engine games show the game's own rules in the rules caption and in **Match rule details**
   (本局规则详情). Java has had them since the reference commit (Java `MatchRulesDetailsDialog`) and
@@ -70,6 +70,9 @@ Two additions that are not part of the newer release's changes:
 - An engine game's **Match rules** (本局规则) choices start with the rules panel's three Chinese
   rule sets (2027, its draw-to-first-pass variant, and 2002); Java's list has a single Chinese
   entry (Java `MatchRuleOption.CHINESE`). See [Engine games](play-and-training.md#engine-games).
+- **AI Coach** can run another entry of the **Engine list** instead of the analysis engine, chosen
+  under **More settings > Engine** (更多设置 > 引擎); Java always runs the **Deep analysis
+  settings** (精析设置) command. See [AI Coach](play-and-training.md#coach).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;

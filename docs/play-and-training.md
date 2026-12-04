@@ -219,25 +219,52 @@ and life-and-death problems.
   highlight, Enter, Space or a click on a row picks that level and closes the table, and Escape, the
   close box or **Close** close it without changing the level), colour (random, black or white), **AI
   thinking time** (AI 思考时间) (**Natural** (自然), **Fast** (快), **Slow** (慢)), and under **More
-  settings** handicap (0–9); **Start from current position** (从当前局面开始) (only when the current
-  position has moves) continues the current record in a new variation, otherwise a new record is
-  started. The komi is not a choice: an even game takes the even-game komi of the rules the
-  foreground KataGo plays (7 under the 2027 rules, 6.5 under Japanese rules); when KataGo has
-  reported no rules of a known rule set, it takes the foreground engine's **New-game komi** if the
-  current record is a handicap game, and the current
-  komi otherwise. A coach game with handicap stones of its own gives the player Black with komi 0.5.
-  The dialog shows the komi and the colour as fixed, with the reason. The last started settings are
+  settings** the **Engine** (引擎), the **Handicap** (让子) and the **Komi**.
+  **Engine** offers **Follow the analysis engine** (跟随分析引擎), the default, and each entry of the
+  **Engine list** by its number and name; the row names the weights the choice runs, such as
+  `Weights: kata1-b18c384nbt.bin.gz`. Following the analysis engine runs the **Deep analysis
+  settings** (精析设置) analysis command, or the one made from the foreground (else default) engine.
+  Remote engines (SSH, remote compute, or a command that starts `ssh`) are listed as unavailable,
+  since the HumanSL model is a file of this computer. The choice is remembered with the last started
+  game; an entry removed since then follows the analysis engine again. **Handicap** offers **No
+  handicap** (不让子), **Black first** (让先) and 2 to 9 stones. With **Black first** the player
+  takes Black and moves first, and no stone is placed. Stones go where GTP's fixed handicap places
+  them (on the fourth line from 13×13, the third below): odd square boards from 9×9 take up to nine
+  stones, 7×7 and even square boards up to four, and smaller or non-square boards only **Black
+  first**. The dialog disables the rest and says how many the board takes, and a remembered handicap
+  larger than that is lowered to it. Earlier versions placed stones on 19×19 only, so a handicap game
+  on another board started without stones (Java does the same). **Start from current position**
+  (从当前局面开始) (only when the current position has moves) continues the current record in a new
+  variation, with no handicap and the record's komi (the **Handicap** is disabled and the colour can
+  be chosen); otherwise a new record is started. The komi is not a choice: an even game takes the
+  even-game komi of the rules the foreground KataGo plays (7 under the 2027 rules, 6.5 under
+  Japanese rules); when KataGo has reported no rules of a known rule set, it takes the foreground
+  engine's **New-game komi** if the current record is a handicap game, and the current komi
+  otherwise. A coach game with a handicap, **Black first** included, gives the player Black with
+  komi 0.5. With handicap stones, White's compensation for them follows the rules the AI is asked
+  under (KataGo's `whiteHandicapBonus`), and the komi row says what it is: `White also gets 4 points
+  for the handicap stones (rules: Chinese)` for four stones under Chinese rules, `White gets no
+  points for the handicap stones (rules: Japanese)` under Japanese rules, `(rules: current)` for
+  rules with no name of their own; before the foreground engine has reported its rules, that it
+  depends on the engine's rules. **Black first** places no stone and gives no such points. The
+  dialog shows the komi and the colour as fixed, with the reason. The last started settings are
   remembered (a komi saved by earlier versions is ignored, and saved settings with a handicap come
   back with Black). The AI's moves come from a separate `katago analysis` process with
-  `-human-model`, started from the **Deep analysis settings** (精析设置) analysis command (a Windows
-  TensorRT engine uses the installed CUDA package instead); the game starts only after that process
-  answered a real HumanSL request, with Java's loading stages shown meanwhile. When the command
-  lacks a part, the dialog names the first one in Java's order and links to **KataGo auto
-  setup** (KataGo 一键设置) (its **Weights** (权重管理) page for the weight, the overview otherwise),
-  closing the dialog first: no engine to run (no engine set up, or **KataGo auto setup**'s engine
-  file gone), the analysis config (an engine's `analysis.cfg` that cannot be created beside its
-  config, or the one an installed engine's command names), or the weight file an installed engine's
-  command names. An engine set up for play only still gets its `analysis.cfg` made from KataGo's
+  `-human-model`, made from the chosen **Engine** (a Windows TensorRT engine uses the installed CUDA
+  package instead); the game starts only after that process answered a real HumanSL request, with
+  Java's loading stages shown meanwhile. A remote engine is refused before anything starts (and
+  before the HumanSL model is downloaded), also when following the analysis engine while **Deep
+  analysis settings** runs on a remote host or its command starts `ssh`; Java ran that remote
+  command on this computer, where its paths usually do not exist. A chosen entry that is not a
+  KataGo command line (no `gtp` mode) is refused as not KataGo, and a chosen engine that does not
+  become ready says that AI Coach needs KataGo 1.15 or later, with the engine's output behind
+  **Details** (查看详情). When the command lacks a part, the dialog names the first one in Java's
+  order and links to **KataGo auto setup** (KataGo 一键设置) (its **Weights** (权重管理) page for the
+  weight, the overview otherwise), closing the dialog first: no engine to run (no engine set up, or
+  **KataGo auto setup**'s engine file gone), the analysis config (an engine's `analysis.cfg` that
+  cannot be created beside its config, or the one an installed engine's command names), or the
+  weight file an installed engine's command names. An engine set up for play only still gets its
+  `analysis.cfg` made from KataGo's
   example and starts. As in Java, only commands of an engine **KataGo auto setup** installed are
   checked for files; a command of your own runs as written (its paths may be the engine's own, such
   as a Windows engine's run from WSL), and a missing file then shows as a failed start. These

@@ -317,6 +317,7 @@ fn ai_coach_with(color: PlayerColor, from_current: bool, stop_batch: bool) -> Co
             from_current,
             advanced_visible: false,
             stop_batch,
+            engine: None,
         },
     }
 }

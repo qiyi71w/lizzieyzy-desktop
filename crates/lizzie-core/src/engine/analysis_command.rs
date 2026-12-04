@@ -24,11 +24,10 @@ fn sibling_config(config: &Path) -> PathBuf {
     }
 }
 
-/// `AnalysisEngineCommandHelper.fromSavedEngine`: the standalone `gtp` subcommand becomes
-/// `analysis`, the `-config`/`--config` file becomes the `analysis.cfg` beside it, and
-/// `-quit-without-waiting` is added. `roots` resolve relative paths like a launch does. The error
-/// is the Java message key.
-pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated, &'static str> {
+/// The tokens of `command` with its standalone `gtp` subcommand made `analysis`, and where its
+/// `-config`/`--config` option is: what an analysis command is made from, read without touching
+/// any file. The error is the Java message key.
+pub fn analysis_parts(command: &str) -> Result<(Vec<String>, usize), &'static str> {
     let mut parts = split_command(command.trim());
     if parts.first().is_none_or(String::is_empty) {
         return Err("AnalysisEngineCommandHelper.emptyCommand");
@@ -43,6 +42,15 @@ pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated
         .position(|t| t == "-config" || t == "--config")
         .filter(|&i| i + 1 < parts.len())
         .ok_or("AnalysisEngineCommandHelper.missingConfig")?;
+    Ok((parts, at))
+}
+
+/// `AnalysisEngineCommandHelper.fromSavedEngine`: the standalone `gtp` subcommand becomes
+/// `analysis`, the `-config`/`--config` file becomes the `analysis.cfg` beside it, and
+/// `-quit-without-waiting` is added. `roots` resolve relative paths like a launch does. The error
+/// is the Java message key.
+pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated, &'static str> {
+    let (mut parts, at) = analysis_parts(command)?;
     // The launch resolves the config against the engine's root; its arguments are the command's
     // tokens after the program.
     let config = prepare_launch(command, roots)

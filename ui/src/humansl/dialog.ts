@@ -19,12 +19,144 @@ import { locateControl } from "../search/highlight";
 import "./humansl.css";
 
 registerProduct({
-  ZhCn: { humanSlStartFailedEngine: "{0}请检查 HumanSL 模型文件和分析引擎设置，然后重试。" },
-  ZhTw: { humanSlStartFailedEngine: "{0}請檢查 HumanSL 模型檔案和分析引擎設定，然後重試。" },
-  EnUs: { humanSlStartFailedEngine: "{0} Check the HumanSL model file and the analysis engine settings, then try again." },
-  JaJp: { humanSlStartFailedEngine: "{0}HumanSL モデル ファイルと分析エンジンの設定を確認してから、もう一度お試しください。" },
-  KoKr: { humanSlStartFailedEngine: "{0} HumanSL 모델 파일과 분석 엔진 설정을 확인한 뒤 다시 시도하세요." },
-  ThTh: { humanSlStartFailedEngine: "{0} โปรดตรวจสอบไฟล์โมเดล HumanSL และการตั้งค่าเอนจินการวิเคราะห์ แล้วลองอีกครั้ง" },
+  ZhCn: {
+    humanSlStartFailedEngine: "{0}请检查 HumanSL 模型文件和分析引擎设置，然后重试。",
+    humanSlEngineFollow: "跟随分析引擎",
+    humanSlEngineRemoteOption: "{0}（远程，不可用）",
+    humanSlEngineWeight: "权重：{0}",
+    humanSlEngineFollowRemote: "精析设置用的是远程引擎，AI 陪练不能使用。请选择本机的引擎。",
+    humanSlHandicapNone: "不让子",
+    humanSlHandicapFirst: "让先",
+    humanSlHandicapStones: "{0} 子",
+    humanSlHandicapLimit: "{0}；这个棋盘最多让 {1} 子",
+    humanSlHandicapFirstOnly: "{0}；这个棋盘只能让先",
+    humanSlHandicapFirstNote: "让先时你执黑先下，不摆让子",
+    humanSlHandicapFromCurrent: "从当前局面开始时不让子",
+    humanSlKomiFromCurrent: "沿用当前棋谱的贴目",
+    humanSlBonusPoints: "按{0}，白棋另得 {1} 目让子补偿",
+    humanSlBonusOne: "按{0}，白棋另得 1 目让子补偿",
+    humanSlBonusNone: "按{0}，白棋没有让子补偿",
+    humanSlBonusUnknown: "白棋是否另得让子补偿，取决于引擎使用的规则",
+    humanSlRulesCurrent: "当前规则",
+    humanSlRemoteEngine: "AI 陪练不能使用远程引擎：人类棋风模型在本机上。请在「更多设置」的「引擎」中选择本机的引擎。",
+    humanSlEngineUnsupported: "所选引擎不是 KataGo，不能用于 AI 陪练。请在「更多设置」的「引擎」中选择 KataGo 引擎。",
+    humanSlChosenEngineFailed: "所选引擎没能启动 AI 陪练。AI 陪练需要 KataGo 1.15 或更新版本；请查看详情中的引擎输出，或换一个引擎。",
+  },
+  ZhTw: {
+    humanSlStartFailedEngine: "{0}請檢查 HumanSL 模型檔案和分析引擎設定，然後重試。",
+    humanSlEngineFollow: "跟隨分析引擎",
+    humanSlEngineRemoteOption: "{0}（遠端，不可用）",
+    humanSlEngineWeight: "權重：{0}",
+    humanSlEngineFollowRemote: "精析設定用的是遠端引擎，AI 陪練不能使用。請選擇本機的引擎。",
+    humanSlHandicapNone: "不讓子",
+    humanSlHandicapFirst: "讓先",
+    humanSlHandicapStones: "{0} 子",
+    humanSlHandicapLimit: "{0}；這個棋盤最多讓 {1} 子",
+    humanSlHandicapFirstOnly: "{0}；這個棋盤只能讓先",
+    humanSlHandicapFirstNote: "讓先時你執黑先下，不擺讓子",
+    humanSlHandicapFromCurrent: "從目前局面開始時不讓子",
+    humanSlKomiFromCurrent: "沿用目前棋譜的貼目",
+    humanSlBonusPoints: "按{0}，白棋另得 {1} 目讓子補償",
+    humanSlBonusOne: "按{0}，白棋另得 1 目讓子補償",
+    humanSlBonusNone: "按{0}，白棋沒有讓子補償",
+    humanSlBonusUnknown: "白棋是否另得讓子補償，取決於引擎使用的規則",
+    humanSlRulesCurrent: "目前規則",
+    humanSlRemoteEngine: "AI 陪練不能使用遠端引擎：人類棋風模型在本機上。請在「更多設定」的「引擎」中選擇本機的引擎。",
+    humanSlEngineUnsupported: "所選引擎不是 KataGo，不能用於 AI 陪練。請在「更多設定」的「引擎」中選擇 KataGo 引擎。",
+    humanSlChosenEngineFailed: "所選引擎沒能啟動 AI 陪練。AI 陪練需要 KataGo 1.15 或更新版本；請查看詳情中的引擎輸出，或換一個引擎。",
+  },
+  EnUs: {
+    humanSlStartFailedEngine: "{0} Check the HumanSL model file and the analysis engine settings, then try again.",
+    humanSlEngineFollow: "Follow the analysis engine",
+    humanSlEngineRemoteOption: "{0} (remote, unavailable)",
+    humanSlEngineWeight: "Weights: {0}",
+    humanSlEngineFollowRemote: "Deep analysis settings use a remote engine, which AI Coach cannot use. Choose an engine on this computer.",
+    humanSlHandicapNone: "No handicap",
+    humanSlHandicapFirst: "Black first",
+    humanSlHandicapStones: "{0} stones",
+    humanSlHandicapLimit: "{0}; this board takes at most {1} stones",
+    humanSlHandicapFirstOnly: "{0}; this board takes Black first only",
+    humanSlHandicapFirstNote: "With Black first you take Black and move first; no stones are placed",
+    humanSlHandicapFromCurrent: "No handicap when starting from the current position",
+    humanSlKomiFromCurrent: "The komi of the current record",
+    humanSlBonusPoints: "White also gets {1} points for the handicap stones (rules: {0})",
+    humanSlBonusOne: "White also gets 1 point for the handicap stones (rules: {0})",
+    humanSlBonusNone: "White gets no points for the handicap stones (rules: {0})",
+    humanSlBonusUnknown: "Whether White also gets points for the handicap stones depends on the engine's rules",
+    humanSlRulesCurrent: "current",
+    humanSlRemoteEngine: "AI Coach cannot use a remote engine: the human-style model is on this computer. Choose an engine on this computer under More settings > Engine.",
+    humanSlEngineUnsupported: "The chosen engine is not KataGo and cannot run AI Coach. Choose a KataGo engine under More settings > Engine.",
+    humanSlChosenEngineFailed: "The chosen engine could not start AI Coach. AI Coach needs KataGo 1.15 or later; check the engine output in the details, or choose another engine.",
+  },
+  JaJp: {
+    humanSlStartFailedEngine: "{0}HumanSL モデル ファイルと分析エンジンの設定を確認してから、もう一度お試しください。",
+    humanSlEngineFollow: "解析エンジンに合わせる",
+    humanSlEngineRemoteOption: "{0}（リモート、使用不可）",
+    humanSlEngineWeight: "重み: {0}",
+    humanSlEngineFollowRemote: "詳細解析の設定はリモートエンジンを使っているため、AI コーチでは使えません。このコンピューターのエンジンを選んでください。",
+    humanSlHandicapNone: "置き石なし",
+    humanSlHandicapFirst: "定先",
+    humanSlHandicapStones: "{0} 子",
+    humanSlHandicapLimit: "{0}。この碁盤では最大 {1} 子です",
+    humanSlHandicapFirstOnly: "{0}。この碁盤では定先のみです",
+    humanSlHandicapFirstNote: "定先ではあなたが黒で先に打ち、置き石は置きません",
+    humanSlHandicapFromCurrent: "現在の局面から始めるときは置き石なし",
+    humanSlKomiFromCurrent: "現在の棋譜のコミをそのまま使います",
+    humanSlBonusPoints: "置き石の補償として白に {1} 目が加わります（ルール: {0}）",
+    humanSlBonusOne: "置き石の補償として白に 1 目が加わります（ルール: {0}）",
+    humanSlBonusNone: "置き石の補償は白に加わりません（ルール: {0}）",
+    humanSlBonusUnknown: "置き石の補償が白に加わるかどうかは、エンジンのルールによります",
+    humanSlRulesCurrent: "現在の設定",
+    humanSlRemoteEngine: "AI コーチではリモートエンジンを使えません。人間らしさモデルはこのコンピューターにあります。「詳細設定」の「エンジン」でこのコンピューターのエンジンを選んでください。",
+    humanSlEngineUnsupported: "選んだエンジンは KataGo ではないため、AI コーチに使えません。「詳細設定」の「エンジン」で KataGo を選んでください。",
+    humanSlChosenEngineFailed: "選んだエンジンで AI コーチを開始できませんでした。AI コーチには KataGo 1.15 以降が必要です。詳細でエンジンの出力を確認するか、別のエンジンを選んでください。",
+  },
+  KoKr: {
+    humanSlStartFailedEngine: "{0} HumanSL 모델 파일과 분석 엔진 설정을 확인한 뒤 다시 시도하세요.",
+    humanSlEngineFollow: "분석 엔진 따르기",
+    humanSlEngineRemoteOption: "{0} (원격, 사용 불가)",
+    humanSlEngineWeight: "가중치: {0}",
+    humanSlEngineFollowRemote: "정밀 분석 설정이 원격 엔진을 사용하므로 AI 코치에서 쓸 수 없습니다. 이 컴퓨터의 엔진을 선택하세요.",
+    humanSlHandicapNone: "접바둑 없음",
+    humanSlHandicapFirst: "정선",
+    humanSlHandicapStones: "{0}점",
+    humanSlHandicapLimit: "{0}. 이 바둑판은 최대 {1}점입니다",
+    humanSlHandicapFirstOnly: "{0}. 이 바둑판은 정선만 됩니다",
+    humanSlHandicapFirstNote: "정선은 흑으로 먼저 두며 치석은 놓지 않습니다",
+    humanSlHandicapFromCurrent: "현재 장면에서 시작할 때는 접바둑 없음",
+    humanSlKomiFromCurrent: "현재 기보의 덤을 그대로 씁니다",
+    humanSlBonusPoints: "치석 보상으로 백이 {1}집을 더 받습니다 (룰: {0})",
+    humanSlBonusOne: "치석 보상으로 백이 1집을 더 받습니다 (룰: {0})",
+    humanSlBonusNone: "치석 보상이 백에게 없습니다 (룰: {0})",
+    humanSlBonusUnknown: "치석 보상을 백이 더 받는지는 엔진의 룰에 따라 다릅니다",
+    humanSlRulesCurrent: "현재 설정",
+    humanSlRemoteEngine: "AI 코치는 원격 엔진을 쓸 수 없습니다. 사람 기풍 모델이 이 컴퓨터에 있습니다. '추가 설정'의 '엔진'에서 이 컴퓨터의 엔진을 선택하세요.",
+    humanSlEngineUnsupported: "선택한 엔진은 KataGo가 아니어서 AI 코치에 쓸 수 없습니다. '추가 설정'의 '엔진'에서 KataGo 엔진을 선택하세요.",
+    humanSlChosenEngineFailed: "선택한 엔진으로 AI 코치를 시작하지 못했습니다. AI 코치에는 KataGo 1.15 이상이 필요합니다. 자세히에서 엔진 출력을 확인하거나 다른 엔진을 선택하세요.",
+  },
+  ThTh: {
+    humanSlStartFailedEngine: "{0} โปรดตรวจสอบไฟล์โมเดล HumanSL และการตั้งค่าเอนจินการวิเคราะห์ แล้วลองอีกครั้ง",
+    humanSlEngineFollow: "ตามเอนจินการวิเคราะห์",
+    humanSlEngineRemoteOption: "{0} (ระยะไกล ใช้ไม่ได้)",
+    humanSlEngineWeight: "น้ำหนัก: {0}",
+    humanSlEngineFollowRemote: "การตั้งค่าการวิเคราะห์แบบละเอียดใช้เอนจินระยะไกล ซึ่งโค้ช AI ใช้ไม่ได้ โปรดเลือกเอนจินบนคอมพิวเตอร์เครื่องนี้",
+    humanSlHandicapNone: "ไม่มีแต้มต่อ",
+    humanSlHandicapFirst: "ดำเดินก่อน",
+    humanSlHandicapStones: "{0} เม็ด",
+    humanSlHandicapLimit: "{0} กระดานนี้ต่อได้สูงสุด {1} เม็ด",
+    humanSlHandicapFirstOnly: "{0} กระดานนี้ได้แค่ดำเดินก่อน",
+    humanSlHandicapFirstNote: "ดำเดินก่อน: คุณถือดำและเดินก่อน ไม่มีการวางหมากต่อ",
+    humanSlHandicapFromCurrent: "เมื่อเริ่มจากกระดานปัจจุบันจะไม่มีแต้มต่อ",
+    humanSlKomiFromCurrent: "ใช้โคมิของบันทึกปัจจุบัน",
+    humanSlBonusPoints: "ขาวได้แต้มชดเชยหมากต่ออีก {1} แต้ม (กติกา: {0})",
+    humanSlBonusOne: "ขาวได้แต้มชดเชยหมากต่ออีก 1 แต้ม (กติกา: {0})",
+    humanSlBonusNone: "ขาวไม่ได้แต้มชดเชยหมากต่อ (กติกา: {0})",
+    humanSlBonusUnknown: "ขาวจะได้แต้มชดเชยหมากต่อหรือไม่ ขึ้นกับกติกาของเอนจิน",
+    humanSlRulesCurrent: "ที่ใช้อยู่",
+    humanSlRemoteEngine: "โค้ช AI ใช้เอนจินระยะไกลไม่ได้ เพราะโมเดลสไตล์มนุษย์อยู่บนคอมพิวเตอร์เครื่องนี้ โปรดเลือกเอนจินบนเครื่องนี้ที่ \"ตั้งค่าเพิ่มเติม\" > \"เอนจิน\"",
+    humanSlEngineUnsupported: "เอนจินที่เลือกไม่ใช่ KataGo จึงใช้กับโค้ช AI ไม่ได้ โปรดเลือกเอนจิน KataGo ที่ \"ตั้งค่าเพิ่มเติม\" > \"เอนจิน\"",
+    humanSlChosenEngineFailed: "เอนจินที่เลือกเริ่มโค้ช AI ไม่ได้ โค้ช AI ต้องใช้ KataGo 1.15 ขึ้นไป โปรดดูเอาต์พุตของเอนจินในรายละเอียด หรือเลือกเอนจินอื่น",
+  },
 });
 
 /** 训练方式 by its index: TrainingMode.CHOICES. */
@@ -81,6 +213,12 @@ function megabytes(bytes: number): string {
   return `${(Math.max(0, bytes) / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** Every view update renders the dialog, several times a second while the engine analyses; a
+ *  text node is replaced only when its text changes. */
+function setText(e: HTMLElement, text: string): void {
+  if (e.textContent !== text) e.textContent = text;
+}
+
 /** StartFailed reasons; literal t() calls keep the keys in the Java string extraction. */
 function failureReason(key: string): string {
   const texts: Record<string, string> = {
@@ -91,9 +229,20 @@ function failureReason(key: string): string {
     "AnalysisEngineCommandHelper.noEngineSelected": t("AnalysisEngineCommandHelper.noEngineSelected"),
     "AnalysisEngineCommandHelper.noAnalysisConfig": t("AnalysisEngineCommandHelper.noAnalysisConfig"),
     "AnalysisEngineCommandHelper.noWeight": t("AnalysisEngineCommandHelper.noWeight"),
+    "product.humanSlRemoteEngine": product("humanSlRemoteEngine"),
+    "product.humanSlEngineUnsupported": product("humanSlEngineUnsupported"),
+    "product.humanSlChosenEngineFailed": product("humanSlChosenEngineFailed"),
   };
   return texts[key] ?? t(key);
 }
+
+/** Start failures about the engine chosen (or followed) that are said in their own sentence,
+ *  with the engine's output, if any, behind 查看详情. */
+const ENGINE_CHOICE_FAILURES: Record<string, true> = {
+  "product.humanSlRemoteEngine": true,
+  "product.humanSlEngineUnsupported": true,
+  "product.humanSlChosenEngineFailed": true,
+};
 
 /** The parts AI 陪练 cannot start without (AnalysisEngineCommandHelper.missingPart), by their
  *  message key, and the page of 引擎设置 that provides each: the weight is downloaded on its own
@@ -119,6 +268,7 @@ function startFailure(n: Extract<HumanSlNotice, { type: "StartFailed" }>): Start
   if (n.diagnosis) return { text: javaFormat(t("HumanSlGame.error.startFailed"), diagnosisText(n.diagnosis)), detail: "" };
   // A missing part is said as Java says it (showInlineError(detail)): its sentence alone.
   if (MISSING_PARTS.has(n.reason)) return { text: failureReason(n.reason), detail: "" };
+  if (ENGINE_CHOICE_FAILURES[n.reason]) return { text: failureReason(n.reason), detail: n.detail ?? "" };
   const reason = javaFormat(t("HumanSlGame.error.startFailed"), failureReason(n.reason));
   if (!n.detail) return { text: reason, detail: "" };
   const lines = n.detail.split("\n");
@@ -253,11 +403,27 @@ export function openHumanSlDialog(locateMode = false): void {
   const failureDetailText = el("pre");
   failureDetail.append(el("summary", "", t("EngineFailedMessage.details")), failureDetailText);
 
-  const handicap = select("handicap", Array.from({ length: 10 }, (_, k) => String(k)));
-  handicap.selectedIndex = s.handicap;
+  // 让子: 不让子, 让先, then the stones; those the board has no fixed places for are off.
+  const handicap = select("handicap", Array.from({ length: 10 }, (_, k) => k === 0 ? product("humanSlHandicapNone") : k === 1 ? product("humanSlHandicapFirst") : product("humanSlHandicapStones", k)));
+  const maxHandicap = saved.max_handicap;
+  /** The handicap chosen before 从当前局面开始 was switched on, which shows 不让子 meanwhile. */
+  let handicapDraft: number | null = null;
+  for (let k = maxHandicap + 1; k < handicap.options.length; k++) handicap.options[k].disabled = true;
+  handicap.selectedIndex = Math.min(s.handicap, maxHandicap);
   // The komi is no choice (CoachSetupForm): the even-game komi of the rules KataGo plays, 0.5
-  // with a handicap.
+  // with a handicap, the record's own from the current position.
   const komi = keyed(el("span", "hs-komi"), "komi");
+  // 引擎: following the analysis engine, or an engine entry; remote ones cannot be chosen.
+  const entries = view.settings.engine.engines;
+  const engine = select("engine", [
+    product("humanSlEngineFollow"),
+    ...saved.engines.map((e) => {
+      const name = `[${entries.findIndex((p) => p.id === e.id) + 1}]${e.name}`;
+      return e.remote ? product("humanSlEngineRemoteOption", name) : name;
+    }),
+  ]);
+  saved.engines.forEach((e, k) => { engine.options[k + 1].disabled = e.remote; });
+  engine.selectedIndex = Math.max(0, saved.engines.findIndex((e) => e.id === saved.engine) + 1);
 
   const progress = keyed(el("div", "hs-progress"), "progress");
   const progressFill = el("div", "hs-progress-fill");
@@ -286,8 +452,12 @@ export function openHumanSlDialog(locateMode = false): void {
   const fromCurrent = keyed(switchRow(form, t("HumanSlTraining.fromCurrent"), "", false).input, "fromCurrent");
   const advanced = el("div");
   groupTitle(advanced, t("HumanSlTraining.more"));
-  row(advanced, t("HumanSlTraining.handicap"), t("HumanSlTraining.handicap.note"), handicap);
-  row(advanced, t("HumanSlTraining.komi"), t("HumanSlTraining.komi.note"), komi);
+  const engineRow = row(advanced, t("LizzieConfig.title.engine"), engineNoteText() || "-", engine);
+  const engineNote = engineRow.querySelector<HTMLElement>(".ds-row-sub")!;
+  const handicapRow = row(advanced, t("HumanSlTraining.handicap"), handicapNoteText(), handicap);
+  const handicapNote = handicapRow.querySelector<HTMLElement>(".ds-row-sub")!;
+  const komiRow = row(advanced, t("HumanSlTraining.komi"), t("HumanSlTraining.komi.note"), komi);
+  const komiNote = komiRow.querySelector<HTMLElement>(".ds-row-sub")!;
 
   root.append(el("p", "hs-subtitle", t("HumanSlTraining.subtitle")), form, advanced, summary, failureDetail, downloadPanel);
   const caption = el("span");
@@ -316,7 +486,54 @@ export function openHumanSlDialog(locateMode = false): void {
     }
   }
 
+  /** Starting from the current position: no handicap, and the record's komi. */
+  function fromCurrentOn(): boolean {
+    return fromCurrent.checked && canStartFromCurrent();
+  }
+
+  /** What the chosen engine runs (its weights), or why AI 陪练 cannot use it. */
+  function engineNoteText(): string {
+    const chosen = saved.engines[engine.selectedIndex - 1];
+    const option = chosen ?? saved.follow;
+    if (option.remote) return product(chosen ? "humanSlRemoteEngine" : "humanSlEngineFollowRemote");
+    return option.weight ? product("humanSlEngineWeight", option.weight) : "";
+  }
+
+  /** The handicap's own note: 让先 (the only handicap of a board with no fixed places) places no
+   *  stone; with stones the player takes Black and receives them. */
+  function handicapKindNote(): string {
+    return handicap.selectedIndex === 1 || maxHandicap <= 1 ? product("humanSlHandicapFirstNote") : t("HumanSlTraining.handicap.note");
+  }
+
+  /** 让子's note: what the handicap gives the player, and how many stones this board takes; from
+   *  the current position there is no handicap. */
+  function handicapNoteText(): string {
+    if (fromCurrentOn()) return product("humanSlHandicapFromCurrent");
+    const note = handicapKindNote();
+    if (maxHandicap >= 9) return note;
+    return maxHandicap <= 1 ? product("humanSlHandicapFirstOnly", note) : product("humanSlHandicapLimit", note, maxHandicap);
+  }
+
+  /** 贴目 and its note: the record's own from the current position; with handicap stones (not
+   *  让先, which places none), what the rules the companion plays under give White for them. */
+  function komiState(): { value: number | undefined; note: string } {
+    const hs = state.view?.settings.human_sl;
+    if (fromCurrentOn()) return { value: state.view?.komi, note: product("humanSlKomiFromCurrent") };
+    const stones = handicap.selectedIndex;
+    if (stones < 2) return { value: stones > 0 ? hs?.handicap_komi : hs?.even_komi, note: t("HumanSlTraining.komi.note") };
+    const bonus = hs?.handicap_bonus;
+    if (!bonus) return { value: hs?.handicap_komi, note: product("humanSlBonusUnknown") };
+    const rules = bonus.rules_key ? t(bonus.rules_key) : product("humanSlRulesCurrent");
+    const points = bonus.points[stones] ?? 0;
+    const note = points === 0 ? product("humanSlBonusNone", rules)
+      : points === 1 ? product("humanSlBonusOne", rules)
+      : product("humanSlBonusPoints", rules, points);
+    return { value: hs?.handicap_komi, note };
+  }
+
   level.addEventListener("change", edited);
+  engine.addEventListener("change", edited);
+  fromCurrent.addEventListener("change", edited);
   for (const r of [...mode.inputs, ...pace.inputs, ...color.inputs]) r.addEventListener("change", edited);
   // updateMoreControls: with a handicap the player takes Black.
   handicap.addEventListener("change", () => {
@@ -377,13 +594,34 @@ export function openHumanSlDialog(locateMode = false): void {
     const preparing = phase === "starting" || phase === "preparing";
     // setFormEnabled.
     const choices = [...mode.inputs, ...color.inputs, ...pace.inputs];
-    for (const control of [...choices, level, moreButton, handicap]) control.disabled = !enabled;
+    for (const control of [...choices, level, moreButton, handicap, engine]) control.disabled = !enabled;
+    // From the current position no stone is placed: 让子 is off and the colour is the player's.
+    const current = fromCurrentOn();
+    if (current) {
+      handicap.disabled = true;
+      if (handicapDraft === null) {
+        handicapDraft = handicap.selectedIndex;
+        handicap.selectedIndex = 0;
+      }
+    } else if (handicapDraft !== null) {
+      handicap.selectedIndex = handicapDraft;
+      handicapDraft = null;
+    }
     // With a handicap the colour is fixed: Black (CoachSetupForm.updateMoreControls).
-    const handicapped = handicap.selectedIndex > 0;
-    if (handicapped) for (const r of color.inputs) r.disabled = true;
+    const handicapped = !current && handicap.selectedIndex > 0;
+    if (handicapped) {
+      color.inputs[COLORS.indexOf("Black")].checked = true;
+      for (const r of color.inputs) r.disabled = true;
+    }
     colorNote.hidden = !handicapped || more;
-    const komiValue = handicapped ? state.view?.settings.human_sl.handicap_komi : state.view?.settings.human_sl.even_komi;
-    komi.textContent = komiValue === undefined ? "" : String(komiValue);
+    if (handicapped) setText(colorNote, handicapKindNote());
+    const k = komiState();
+    setText(komi, k.value === undefined ? "" : String(k.value));
+    setText(komiNote, k.note);
+    setText(handicapNote, handicapNoteText());
+    const engineText = engineNoteText();
+    setText(engineNote, engineText);
+    engineNote.hidden = !engineText;
     fromCurrent.disabled = !enabled || !canStartFromCurrent();
     if (!canStartFromCurrent()) fromCurrent.checked = false;
     moreButton.setAttribute("aria-expanded", String(more));
@@ -476,6 +714,13 @@ export function openHumanSlDialog(locateMode = false): void {
       await openEngineSettings("acceleration");
       return;
     }
+    // A remote engine cannot run AI 陪练: said before a model is downloaded for it.
+    if ((saved.engines[engine.selectedIndex - 1] ?? saved.follow).remote) {
+      statusText = engineNoteText();
+      statusError = true;
+      render();
+      return;
+    }
     if (!modelInstalled()) {
       await startDownload();
       return;
@@ -525,9 +770,11 @@ export function openHumanSlDialog(locateMode = false): void {
       op: {
         type: "Start",
         settings: settings(),
-        from_current: fromCurrent.checked && canStartFromCurrent(),
+        from_current: fromCurrentOn(),
         advanced_visible: more,
         stop_batch: stopBatch,
+        // 引擎: the chosen entry, or null to follow the analysis engine.
+        engine: saved.engines[engine.selectedIndex - 1]?.id ?? null,
       },
     });
     if (current !== dialog) return;
