@@ -49,14 +49,23 @@ pub const UNSUPPORTED: &str = "stoneSoundUnsupported";
 /// saved; the path follows on the next line.
 pub const SAVE_FAILED: &str = "product.stoneSoundSaveFailed";
 
-/// The bytes of the sound file at `path` and its format, or why it is not accepted.
+/// The bytes of the sound file at `path` and its format, or why it is not accepted. Only a regular
+/// file is read, and never past the size limit: a pipe or device could block or never end, and a
+/// file may grow after its size was read.
 pub fn read(path: &Path) -> Result<(Vec<u8>, SoundFormat), ApiError> {
+    use std::io::Read;
     let unreadable = || ApiError::new(ErrorKind::Io, UNREADABLE);
-    let size = std::fs::metadata(path).map_err(|_| unreadable())?.len();
-    if size > MAX_BYTES {
+    let metadata = std::fs::metadata(path).map_err(|_| unreadable())?;
+    if !metadata.is_file() {
+        return Err(unreadable());
+    }
+    if metadata.len() > MAX_BYTES {
         return Err(ApiError::new(ErrorKind::InvalidArgument, TOO_LARGE));
     }
-    let bytes = std::fs::read(path).map_err(|_| unreadable())?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|_| unreadable())?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err(ApiError::new(ErrorKind::InvalidArgument, TOO_LARGE));
     }

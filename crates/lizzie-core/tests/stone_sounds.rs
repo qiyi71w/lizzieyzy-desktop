@@ -130,6 +130,20 @@ fn reading_accepts_wav_and_mp3_up_to_the_size_limit() {
     assert_eq!(stone_sound::read(&dir.path().join("missing.wav")).unwrap_err().message, stone_sound::UNREADABLE);
 }
 
+/// A pipe named like a sound file is refused at once instead of blocking the reader (which holds
+/// the workbench while a choice is saved).
+#[cfg(unix)]
+#[test]
+fn a_pipe_named_like_a_sound_file_is_refused_without_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = dir.path().join("pipe.wav");
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(stone_sound::read(&pipe).map(|_| ()).map_err(|e| e.message)));
+    let outcome = result.recv_timeout(std::time::Duration::from_secs(5)).expect("reading a pipe blocked");
+    assert_eq!(outcome, Err(stone_sound::UNREADABLE.to_string()));
+}
+
 #[test]
 fn files_the_user_put_in_the_sounds_folder_are_copied_and_never_removed() {
     let dir = tempfile::tempdir().unwrap();

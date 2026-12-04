@@ -9,6 +9,11 @@ export const STONE_SOUNDS: readonly StoneSound[] = ["Stone", "DeadStone", "DeadS
 /** Longest imported sound, in seconds. */
 export const MAX_SECONDS = 3;
 
+/** A file the webview reports this long is refused as too long without decoding it to the end: a
+ *  low-bitrate file under the size limit can last an hour and decode to gigabytes. The wide margin
+ *  covers a VBR MP3 whose reported length is only an estimate. */
+const NO_DECODE_SECONDS = 30;
+
 /** Java sound files per `Utils.playVoiceFile` (assets/sound). */
 const BUILT_IN: Record<StoneSound, string> = {
   Stone: "/assets/sound/Stone.wav",
@@ -35,7 +40,7 @@ export interface LoadedSound {
 export type SoundFailure = "unreadable" | "unsupported" | "tooLarge" | "undecodable";
 
 /** Reads the file at `path`, lets the webview load it as playback would and decodes it to the
- *  end. */
+ *  end, unless the webview already reports it far too long. */
 export async function loadSound(path: string): Promise<LoadedSound | SoundFailure> {
   let bytes: ArrayBuffer;
   try {
@@ -47,6 +52,7 @@ export async function loadSound(path: string): Promise<LoadedSound | SoundFailur
   const head = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength)));
   const url = URL.createObjectURL(new Blob([bytes], { type: head === "RIFF" ? "audio/wav" : "audio/mpeg" }));
   const seconds = await playableLength(url);
+  if (seconds !== null && seconds > NO_DECODE_SECONDS) return { url, seconds };
   const decoded = seconds === null ? "failed" : await decodedLength(bytes);
   if (seconds === null || decoded === "failed") {
     URL.revokeObjectURL(url);
