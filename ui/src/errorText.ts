@@ -16,36 +16,42 @@ registerProduct({
     settingsFileKept: "本次运行不会保存设置：程序启动时未能使用设置文件，为保留您原有的设置，该文件保持不变。请解决下面列出的问题，然后重新启动程序。",
     windowStateSaveFailed: "窗口位置和面板大小未能保存。请解决下面列出的问题（例如确认设置文件夹可以写入）；下次更改时会再次保存。",
     windowStateResetFailed: "未能重置界面位置。请解决下面列出的问题（例如确认设置文件夹可以写入），然后重试。",
+    stoneSoundSaveFailed: "落子声未能保存：下面这个文件已无法读取，或不是 WAV、MP3 文件。请重新选择文件或恢复默认，然后再保存。",
   },
   ZhTw: {
     settingsSaveFailed: "設定未能儲存。請解決下面列出的問題（例如確認設定資料夾可以寫入），然後重試。",
     settingsFileKept: "本次執行不會儲存設定：程式啟動時未能使用設定檔，為保留您原有的設定，該檔案保持不變。請解決下面列出的問題，然後重新啟動程式。",
     windowStateSaveFailed: "視窗位置和面板大小未能儲存。請解決下面列出的問題（例如確認設定資料夾可以寫入）；下次變更時會再次儲存。",
     windowStateResetFailed: "未能重置介面位置。請解決下面列出的問題（例如確認設定資料夾可以寫入），然後重試。",
+    stoneSoundSaveFailed: "落子聲未能儲存：下面這個檔案已無法讀取，或不是 WAV、MP3 檔案。請重新選擇檔案或恢復預設，然後再儲存。",
   },
   EnUs: {
     settingsSaveFailed: "Settings could not be saved. Fix the problem below (for example, make sure the settings folder can be written to), then try again.",
     settingsFileKept: "Settings are not saved in this session: the settings file could not be used when the program started, so it is left unchanged to keep your settings. Fix the problem below, then restart the program.",
     windowStateSaveFailed: "Window positions and panel sizes could not be saved. Fix the problem below (for example, make sure the settings folder can be written to); they are saved again the next time they change.",
     windowStateResetFailed: "The window positions could not be reset. Fix the problem below (for example, make sure the settings folder can be written to), then try again.",
+    stoneSoundSaveFailed: "The stone sounds could not be saved: the file below can no longer be read or is not a WAV or MP3 file. Choose the file again or reset the sound, then save.",
   },
   JaJp: {
     settingsSaveFailed: "設定を保存できませんでした。下記の問題を解決してから（例: 設定フォルダーに書き込めるか確認）、もう一度お試しください。",
     settingsFileKept: "今回の実行中は設定を保存しません。起動時に設定ファイルを使用できなかったため、元の設定を守るためにファイルはそのまま残しています。下記の問題を解決してから、プログラムを再起動してください。",
     windowStateSaveFailed: "ウィンドウの位置とパネルのサイズを保存できませんでした。下記の問題を解決してください（例: 設定フォルダーに書き込めるか確認）。次に変更したときに改めて保存します。",
     windowStateResetFailed: "フレームの位置をリセットできませんでした。下記の問題を解決してから（例: 設定フォルダーに書き込めるか確認）、もう一度お試しください。",
+    stoneSoundSaveFailed: "着手音を保存できませんでした。下記のファイルを読み込めないか、WAV・MP3 ファイルではありません。ファイルを選び直すか既定に戻してから、もう一度保存してください。",
   },
   KoKr: {
     settingsSaveFailed: "설정을 저장하지 못했습니다. 아래 문제를 해결한 뒤(예: 설정 폴더에 쓸 수 있는지 확인) 다시 시도하세요.",
     settingsFileKept: "이번 실행에서는 설정을 저장하지 않습니다. 프로그램 시작 시 설정 파일을 사용할 수 없어 기존 설정을 보존하도록 파일을 그대로 두었습니다. 아래 문제를 해결한 뒤 프로그램을 다시 시작하세요.",
     windowStateSaveFailed: "창 위치와 패널 크기를 저장하지 못했습니다. 아래 문제를 해결하세요(예: 설정 폴더에 쓸 수 있는지 확인). 다음에 변경할 때 다시 저장합니다.",
     windowStateResetFailed: "창 위치를 초기화하지 못했습니다. 아래 문제를 해결한 뒤(예: 설정 폴더에 쓸 수 있는지 확인) 다시 시도하세요.",
+    stoneSoundSaveFailed: "착수 소리를 저장하지 못했습니다. 아래 파일을 읽을 수 없거나 WAV·MP3 파일이 아닙니다. 파일을 다시 선택하거나 기본값으로 되돌린 뒤 다시 저장하세요.",
   },
   ThTh: {
     settingsSaveFailed: "บันทึกการตั้งค่าไม่ได้ โปรดแก้ไขปัญหาด้านล่าง (เช่น ตรวจสอบว่าโฟลเดอร์การตั้งค่าเขียนได้) แล้วลองอีกครั้ง",
     settingsFileKept: "รอบการทำงานนี้จะไม่บันทึกการตั้งค่า เนื่องจากใช้ไฟล์การตั้งค่าไม่ได้ตอนเริ่มโปรแกรม จึงคงไฟล์ไว้ตามเดิมเพื่อรักษาการตั้งค่าของคุณ โปรดแก้ไขปัญหาด้านล่าง แล้วเริ่มโปรแกรมใหม่",
     windowStateSaveFailed: "บันทึกตำแหน่งหน้าต่างและขนาดแผงไม่ได้ โปรดแก้ไขปัญหาด้านล่าง (เช่น ตรวจสอบว่าโฟลเดอร์การตั้งค่าเขียนได้) ระบบจะบันทึกอีกครั้งเมื่อมีการเปลี่ยนแปลงครั้งถัดไป",
     windowStateResetFailed: "รีเซ็ตตำแหน่งเฟรมไม่ได้ โปรดแก้ไขปัญหาด้านล่าง (เช่น ตรวจสอบว่าโฟลเดอร์การตั้งค่าเขียนได้) แล้วลองอีกครั้ง",
+    stoneSoundSaveFailed: "บันทึกเสียงวางหมากไม่ได้ ไฟล์ด้านล่างอ่านไม่ได้แล้วหรือไม่ใช่ไฟล์ WAV หรือ MP3 โปรดเลือกไฟล์ใหม่หรือคืนค่าเริ่มต้น แล้วบันทึกอีกครั้ง",
   },
 });
 
@@ -63,6 +69,8 @@ export function messageText(message: string, other: (message: string) => string 
     "product.settingsFileKept": product("settingsFileKept"),
     "product.windowStateSaveFailed": product("windowStateSaveFailed"),
     "product.windowStateResetFailed": product("windowStateResetFailed"),
+    // 落子声: a file chosen in 综合设置 that could not be kept when it was saved (the path as detail).
+    "product.stoneSoundSaveFailed": product("stoneSoundSaveFailed"),
     // Engine and board commands while Fox direct connection, a whole-game analysis, Web 试下,
     // a ReadBoard GMA lease or 跑谱贡献 holds the engine.
     "Fox.conflict": t("Fox.conflict"),

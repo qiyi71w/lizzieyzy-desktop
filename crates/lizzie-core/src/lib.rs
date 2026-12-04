@@ -47,6 +47,7 @@ pub mod resources;
 pub mod sanitize;
 pub mod scoring;
 pub mod settings;
+pub mod stone_sound;
 pub mod strength;
 pub mod tencent_kifu;
 pub mod tsumego;

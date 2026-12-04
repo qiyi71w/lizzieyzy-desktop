@@ -44,6 +44,7 @@ fn generate() -> String {
         Command, CommandResult, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,
         OpenOutcome, SaveOutcome, PendingOpen, EngineSettingsView, SettingsView, StoneSound,
+        lizzie_core::settings::StoneSoundSettings, lizzie_core::settings::CustomStoneSound,
         EngineState, EngineEntryView, ForegroundEngineView, EngineStartupView, EngineDownView, lizzie_core::engine::runtime::DownReason, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,

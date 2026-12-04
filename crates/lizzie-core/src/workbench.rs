@@ -1214,6 +1214,27 @@ impl Workbench {
         Ok(true)
     }
 
+    /// 落子声: files outside the sounds folder are copied into it before the settings are written;
+    /// the copies stay only if the settings are, and copies no longer named are removed after.
+    pub fn set_stone_sounds(&mut self, mut sounds: crate::settings::StoneSoundSettings) -> Result<bool, ApiError> {
+        if sounds.volume > 100 {
+            return Err(ApiError::new(ErrorKind::InvalidArgument, "stone sound volume"));
+        }
+        if self.config.ui.stone_sounds == sounds {
+            return Ok(false);
+        }
+        let copies = crate::stone_sound::capture(&self.storage, &mut sounds).map_err(|e| match e {
+            crate::stone_sound::CaptureError::Source(path) => {
+                ApiError::new(ErrorKind::InvalidArgument, format!("{}\n{path}", crate::stone_sound::SAVE_FAILED))
+            }
+            crate::stone_sound::CaptureError::Write(e) => settings_error(SETTINGS_SAVE_FAILED, e),
+        })?;
+        self.commit_config(|c| c.ui.stone_sounds = sounds)?;
+        copies.keep();
+        crate::stone_sound::prune(&self.storage, &self.config.ui.stone_sounds);
+        Ok(true)
+    }
+
     pub fn set_replace_file_hint(&mut self, enabled: bool) -> Result<bool, ApiError> {
         if self.config.record.show_replace_file_hint == enabled {
             return Ok(false);
@@ -1434,6 +1455,7 @@ impl Workbench {
                 auto_quick_analyze_on_load: self.config.record.auto_quick_analyze_on_load,
                 append_winrate_to_comment: self.config.record.append_winrate_to_comment,
                 play_sound: self.config.ui.play_sound,
+                stone_sounds: self.config.ui.stone_sounds.clone(),
                 replace_file_hint: self.config.record.show_replace_file_hint,
                 layouts: self.config.layouts.view(),
                 panels: self.config.panels.clone(),

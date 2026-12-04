@@ -289,9 +289,14 @@ pub enum Command {
     SetOnboardingReopen {
         step: Option<crate::settings::OnboardingStep>,
     },
-    /// Settings > "播放落子音效".
+    /// Settings > "播放落子声".
     SetPlaySound {
         enabled: bool,
+    },
+    /// 综合设置 > 对局与操作 > 落子声: the volume and the imported files. A file outside the
+    /// program's sounds folder is copied there and the settings name the copy.
+    SetStoneSounds {
+        settings: crate::settings::StoneSoundSettings,
     },
     /// Help > "清除所有个人数据" after confirmation.
     ClearPersonalData,
@@ -1384,8 +1389,10 @@ pub struct SettingsView {
     /// 打开棋谱后自动快速分析 (`ui.auto-quick-analyze-on-load`).
     pub auto_quick_analyze_on_load: bool,
     pub append_winrate_to_comment: bool,
-    /// Settings > "播放落子音效" (Java `ui.play-sound`, default on).
+    /// Settings > "播放落子声" (Java `ui.play-sound`, default on).
     pub play_sound: bool,
+    /// 落子声 volume and imported files.
+    pub stone_sounds: crate::settings::StoneSoundSettings,
     /// Ask before "保存" overwrites the record's own file (Java `ui.show-replace-file-hint`).
     pub replace_file_hint: bool,
     /// 布局: every layout, its definition and the current one.
