@@ -521,7 +521,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     explanation lists the missing files and says what to do (install them on **NVIDIA GPU speed**
     (英伟达显卡提速组件) in **Engine settings**, or add the folder that holds them to the
     system `PATH` and restart the app). The files count when they are in the engine's folder, in
-    the app's own NVIDIA runtime or in any folder on the `PATH` the app was started with, so a
+    the app's own NVIDIA runtime, in the Windows system folders (`System32` and the Windows
+    folder) or in any folder on the `PATH` the app was started with, so a
     CUDA 12.8 / cuDNN 9 (and for TensorRT, TensorRT 10) install of your own works; the file names
     pin the major versions and CUDA 12.8's NVRTC, and a mismatch beyond that shows when the engine
     runs. Java also required the runtime manifest its own installer writes, which turned a
@@ -692,8 +693,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   **Use this setup** with an engine that has no passed check refuses the change with the
   reason and nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`,
   the placeholder shown. **NVIDIA GPU speed** is about NVIDIA only: on Windows its CUDA and
-  TensorRT runtime rows list the runtime files found neither in the app's own runtime nor on the
-  system `PATH` the app was started with (after changing `PATH`, restart the app). The CUDA row
+  TensorRT runtime rows list the runtime files found neither in the app's own runtime, the
+  Windows system folders nor on the system `PATH` the app was started with (after changing
+  `PATH`, restart the app). The CUDA row
   names both ways to supply them: the download below, or adding their folder to `PATH` and
   restarting; Java's row asked for a reinstall of the NVIDIA package. On Windows **Check NVIDIA
   package (CUDA/cuDNN)** (检查英伟达整合包（CUDA／cuDNN）) downloads the missing CUDA 12.8 / cuDNN 9

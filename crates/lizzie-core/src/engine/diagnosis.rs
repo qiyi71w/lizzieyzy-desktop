@@ -23,7 +23,8 @@ pub enum StartupDiagnosis {
     /// The packaged engine needs macOS `minimum` or later; this Mac runs `actual`.
     MacOsTooOld { minimum: String, actual: String },
     /// The packaged Windows CUDA or TensorRT engine was not started: neither its folder, this
-    /// app's NVIDIA runtime nor the system `PATH` holds the `missing` runtime files.
+    /// app's NVIDIA runtime, the Windows system folders nor the system `PATH` holds the `missing`
+    /// runtime files.
     NvidiaRuntimeMissing { missing: Vec<String> },
 }
 
@@ -67,13 +68,15 @@ pub struct HostSystem {
     /// Where this app installs the NVIDIA runtime, first on a packaged engine's `PATH`
     /// (`Workbench::set_host_system` fills it in).
     pub nvidia_runtime: Option<PathBuf>,
-    /// The system `PATH` engines inherit, as this app started with it (Windows only).
-    pub path: Vec<PathBuf>,
+    /// The folders the Windows loader searches after the engine's own, as this app started: the
+    /// system folder, the Windows folder, then each `PATH` entry (Windows only).
+    pub loader_dirs: Vec<PathBuf>,
 }
 
 impl HostSystem {
     /// Reads the running macOS version (`sw_vers -productVersion`, the version Java's
-    /// `os.version` reports) through `probe`, and the Windows `PATH`; other systems have neither.
+    /// `os.version` reports) through `probe`, and the Windows loader folders (`SystemRoot`,
+    /// `PATH`); other systems have neither.
     pub fn detect(probe: &dyn Probe, os: &str) -> HostSystem {
         let version = (os == "macos")
             .then(|| {
@@ -85,25 +88,32 @@ impl HostSystem {
             .filter(|out| out.success())
             .map(|out| out.stdout.trim().to_string())
             .filter(|v| !v.is_empty());
-        let path = (os == "windows")
-            .then(|| probe.env_var("PATH"))
-            .flatten()
-            .map(|p| std::env::split_paths(&p).filter(|d| !d.as_os_str().is_empty()).collect())
-            .unwrap_or_default();
-        HostSystem { os: os.into(), version, nvidia_runtime: None, path }
+        let loader_dirs = if os == "windows" {
+            let system = probe.env_var("SystemRoot").map(PathBuf::from);
+            let path = probe.env_var("PATH").unwrap_or_default();
+            system
+                .iter()
+                .flat_map(|root| [root.join("System32"), root.clone()])
+                .chain(std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        HostSystem { os: os.into(), version, nvidia_runtime: None, loader_dirs }
     }
 
     /// Where a packaged NVIDIA engine finds its runtime besides its folder: this app's runtime,
-    /// then the system `PATH`.
+    /// then the folders the Windows loader searches.
     pub fn nvidia_library_dirs(&self) -> impl Iterator<Item = &PathBuf> {
-        self.nvidia_runtime.iter().chain(&self.path)
+        self.nvidia_runtime.iter().chain(&self.loader_dirs)
     }
 
     /// Before a packaged engine (the store receipt beside `executable` names its catalog asset)
     /// starts. `MacOsEngineCompatibility.requireSupported`: on a macOS older than the asset's
     /// recorded minimum. `ensureBundledRuntimeReady`: a Windows CUDA or TensorRT engine whose
-    /// runtime files are in none of its folder, this app's runtime or the system `PATH` (Java
-    /// also asks for its own runtime manifest; files the user installed system-wide count here).
+    /// runtime files are in none of its folder, this app's runtime, the Windows system folders or
+    /// the system `PATH` (Java also asks for its own runtime manifest; files the user installed
+    /// system-wide count here).
     /// Other systems, engines without a receipt (the user's own) and assets without a requirement
     /// are not checked; an unreadable version or receipt is no refusal.
     pub fn refuse_engine(&self, catalog: &Catalog, executable: &Path) -> Option<StartupDiagnosis> {
@@ -131,6 +141,7 @@ impl HostSystem {
 }
 
 /// The catalog asset of the packaged engine at `executable`, from the store receipt beside it.
+/// The receipt's executable counts however `executable` spells it (the case of a Windows path).
 fn packaged_asset<'a>(catalog: &'a Catalog, executable: &Path) -> Option<&'a Asset> {
     let directory = executable.parent()?;
     let receipt = directory.join("resource.json");
@@ -138,7 +149,10 @@ fn packaged_asset<'a>(catalog: &'a Catalog, executable: &Path) -> Option<&'a Ass
         return None;
     }
     let receipt: ResourceReceipt = serde_json::from_slice(&std::fs::read(receipt).ok()?).ok()?;
-    if directory.join(&receipt.executable) != executable {
+    let named = directory.join(&receipt.executable);
+    if named != executable
+        && std::fs::canonicalize(&named).ok()? != std::fs::canonicalize(executable).ok()?
+    {
         return None;
     }
     catalog.assets.get(&receipt.asset_id)

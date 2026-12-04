@@ -337,7 +337,7 @@ pub struct EngineFailure {
     /// Why a 智子 engine never became ready.
     pub cloud: Option<super::cloud::CloudStartFailure>,
     /// The start was refused for a reason with its own explanation (a packaged engine too new
-    /// for this macOS).
+    /// for this macOS, or a packaged Windows NVIDIA engine without its runtime).
     pub diagnosis: Option<StartupDiagnosis>,
     /// It held the foreground seat when it ended.
     pub foreground: bool,

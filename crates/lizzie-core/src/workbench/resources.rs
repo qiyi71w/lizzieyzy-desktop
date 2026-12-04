@@ -190,7 +190,7 @@ impl Workbench {
     /// from now on a packaged engine that needs a newer macOS, or a packaged Windows NVIDIA
     /// engine without its runtime, is refused at every start (Java
     /// `configureBundledProcessBuilder`, `ensureBundledRuntimeReady`) and by 校验引擎. The NVIDIA
-    /// rows count the runtime files on its `PATH` from now on too.
+    /// rows count the runtime files in the folders the Windows loader searches from now on too.
     pub fn set_host_system(&mut self, mut host: HostSystem) {
         host.nvidia_runtime = Some(self.resources.store.runtime_dir());
         self.engines.set_host_system(host.clone(), self.resources.catalog.clone());
@@ -198,7 +198,7 @@ impl Workbench {
             &self.resources.store,
             &self.resources.catalog,
             self.resources.view.machine.as_ref(),
-            &host.path,
+            &host.loader_dirs,
         ) {
             self.resources.view.acceleration = rows;
             self.resources.revision += 1;
@@ -1189,7 +1189,7 @@ pub fn run_resource_job(
     let result = run_job(job, fetch, probe, progress);
     let acceleration = result
         .is_err()
-        .then(|| acceleration(&job.store, &job.catalog, job.machine.as_ref(), &job.host.path).ok())
+        .then(|| acceleration(&job.store, &job.catalog, job.machine.as_ref(), &job.host.loader_dirs).ok())
         .flatten();
     ResourceRun { result, acceleration }
 }
@@ -1475,7 +1475,7 @@ fn run_job(
         &job.store,
         &job.catalog,
         out.machine.as_ref().or(job.machine.as_ref()),
-        &job.host.path,
+        &job.host.loader_dirs,
     )?;
     out.runtime_present = job.store.runtime_dir().is_dir();
     Ok(out)
@@ -1563,15 +1563,15 @@ fn verify_target(
     out.validation = Some((target.executable.clone(), validation));
 }
 /// The NVIDIA rows of 英伟达显卡提速组件: on Windows, the runtime files neither this app's runtime
-/// nor the system `path` holds (the files a packaged engine is refused without).
+/// nor the `loader_dirs` hold (the files a packaged engine is refused without).
 fn acceleration(
     store: &r::ResourceStore,
     catalog: &r::Catalog,
     machine: Option<&r::MachineFacts>,
-    path: &[std::path::PathBuf],
+    loader_dirs: &[std::path::PathBuf],
 ) -> r::ResourceResult<Vec<ResourceAccelerationView>> {
     let windows = machine.map_or(cfg!(windows), |m| m.os == "windows");
-    let dirs: Vec<_> = std::iter::once(store.runtime_dir()).chain(path.iter().cloned()).collect();
+    let dirs: Vec<_> = std::iter::once(store.runtime_dir()).chain(loader_dirs.iter().cloned()).collect();
     let cache = store.runtime_cache_size()?;
     let mut rows = Vec::new();
     for backend in ["cuda", "tensorrt"] {

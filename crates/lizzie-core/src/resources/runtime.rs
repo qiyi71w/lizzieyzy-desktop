@@ -81,10 +81,11 @@ pub fn runtime_component_keys(backend: &str) -> &'static [&'static str] {
     }
 }
 /// The DLLs a packaged Windows CUDA or TensorRT KataGo loads from outside its package, as
-/// lowercase file names, `nvjitlink` for any `nvjitlink*.dll` (Java
-/// `REQUIRED_NVIDIA_CUDA12_8_RUNTIME_DLL_GROUPS` and `REQUIRED_NVIDIA_TRT10_9_RUNTIME_DLL_GROUPS`,
-/// less the zlib the package carries, with the ONNX parser the TensorRT package loads). The names
-/// pin the major versions; `nvrtc64_120_0` and `nvrtc-builtins64_128` pin CUDA 12.8. Other
+/// lowercase file names (Java `REQUIRED_NVIDIA_CUDA12_8_RUNTIME_DLL_GROUPS` and
+/// `REQUIRED_NVIDIA_TRT10_9_RUNTIME_DLL_GROUPS`, less the zlib the package carries, with the ONNX
+/// parser the TensorRT package loads). The names pin the major versions; `nvrtc64_120_0` and
+/// `nvrtc-builtins64_128` pin CUDA 12.8. Java took any `nvJitLink*.dll` because its runtime
+/// manifest pinned the rest; with names alone it is CUDA 12's `nvjitlink_120_0.dll`. Other
 /// backends need none.
 pub fn windows_nvidia_runtime_files(backend: &str) -> &'static [&'static str] {
     const CUDA: [&str; 7] = [
@@ -92,7 +93,7 @@ pub fn windows_nvidia_runtime_files(backend: &str) -> &'static [&'static str] {
         "cublas64_12.dll",
         "cublaslt64_12.dll",
         "cudnn64_9.dll",
-        "nvjitlink",
+        "nvjitlink_120_0.dll",
         "nvrtc64_120_0.dll",
         "nvrtc-builtins64_128.dll",
     ];
@@ -101,7 +102,7 @@ pub fn windows_nvidia_runtime_files(backend: &str) -> &'static [&'static str] {
         "cublas64_12.dll",
         "cublaslt64_12.dll",
         "cudnn64_9.dll",
-        "nvjitlink",
+        "nvjitlink_120_0.dll",
         "nvrtc64_120_0.dll",
         "nvrtc-builtins64_128.dll",
         "nvinfer_10.dll",
@@ -115,18 +116,11 @@ pub fn windows_nvidia_runtime_files(backend: &str) -> &'static [&'static str] {
     }
 }
 /// `backend`'s runtime files (`windows_nvidia_runtime_files`) that none of `dirs` holds as a file
-/// of that name in any case (Java `hasFile`): the Windows loader finds them in the engine's folder
-/// or on its `PATH`, so files from a system-wide install count as well as this app's. A backup,
-/// an import library or a folder of a similar name is not the DLL. Unreadable directories hold
-/// none.
+/// of that name in any case (Java `hasFile`): the Windows loader finds them in the engine's folder,
+/// the system folders or on its `PATH`, so files from a system-wide install count as well as this
+/// app's. A backup, an import library or a folder of a similar name is not the DLL. Unreadable
+/// directories hold none.
 pub fn missing_windows_nvidia_runtime(backend: &str, dirs: &[std::path::PathBuf]) -> Vec<&'static str> {
-    let named = |name: &str, file: &str| {
-        if file.ends_with(".dll") {
-            name == file
-        } else {
-            name.starts_with(file) && name.ends_with(".dll")
-        }
-    };
     let mut missing = windows_nvidia_runtime_files(backend).to_vec();
     for dir in dirs {
         if missing.is_empty() {
@@ -136,8 +130,8 @@ pub fn missing_windows_nvidia_runtime(backend: &str, dirs: &[std::path::PathBuf]
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_lowercase();
             // Only a name that matches is looked at on disk: PATH folders such as System32 are large.
-            if missing.iter().any(|file| named(&name, file)) && entry.path().is_file() {
-                missing.retain(|file| !named(&name, file));
+            if missing.contains(&name.as_str()) && entry.path().is_file() {
+                missing.retain(|file| *file != name);
             }
         }
     }

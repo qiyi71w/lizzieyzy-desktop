@@ -4411,8 +4411,9 @@ export type ValidationStatus = "ACTIVE" | "VALID" | "TIMED_OUT" | "WRONG_ARCHITE
 
 export type EngineValidation = { status: ValidationStatus, version: string | null, detail: string, 
 /**
- * The check refused the engine before starting it (a packaged engine too new for this
- * macOS); the status is then [`ValidationStatus::StartFailed`].
+ * The check refused the engine before starting it: a packaged engine too new for this
+ * macOS, with the status [`ValidationStatus::StartFailed`], or a packaged Windows NVIDIA
+ * engine without its runtime, with the status [`ValidationStatus::MissingDependency`].
  */
 diagnosis?: StartupDiagnosis, };
 

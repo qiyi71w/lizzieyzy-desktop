@@ -2,7 +2,7 @@
 //! Windows path error 206 in an engine's start-up output (Java `EngineOutputDiagnostic`), a
 //! packaged engine refused on too old a macOS (Java `MacOsEngineCompatibility`) and a packaged
 //! Windows NVIDIA engine refused without its runtime (Java `ensureBundledRuntimeReady`), with
-//! the system version and `PATH` injected.
+//! the system version and the Windows loader folders injected.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -636,11 +636,11 @@ fn the_system_version_is_read_on_a_mac_only() {
     );
 }
 
-/// Windows with `path` as its system `PATH`.
-fn windows(path: &[&Path]) -> HostSystem {
+/// Windows whose loader searches `dirs` after the engine's folder.
+fn windows(dirs: &[&Path]) -> HostSystem {
     HostSystem {
         os: "windows".into(),
-        path: path.iter().map(|p| p.to_path_buf()).collect(),
+        loader_dirs: dirs.iter().map(|p| p.to_path_buf()).collect(),
         ..HostSystem::default()
     }
 }
@@ -662,7 +662,7 @@ const ALL_CUDA: [&str; 7] = [
     "cublas64_12.dll",
     "cublaslt64_12.dll",
     "cudnn64_9.dll",
-    "nvjitlink",
+    "nvjitlink_120_0.dll",
     "nvrtc64_120_0.dll",
     "nvrtc-builtins64_128.dll",
 ];
@@ -724,6 +724,64 @@ fn the_runtime_counts_from_the_engine_folder_this_app_or_the_system_path() {
         assert!(wb.view(false).engine_failures.is_empty(), "{place}");
         assert_eq!(world.launched(), vec![katago.display().to_string()], "{place}");
     }
+}
+
+/// A Windows environment: `SystemRoot` and `PATH`.
+struct EnvProbe {
+    root: PathBuf,
+    path: String,
+}
+impl r::Probe for EnvProbe {
+    fn run(&self, _: &str, _: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+        Ok(Vec::new())
+    }
+    fn env_var(&self, key: &str) -> Option<String> {
+        match key {
+            "SystemRoot" => Some(self.root.display().to_string()),
+            "PATH" => Some(self.path.clone()),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn the_runtime_counts_from_the_windows_system_folder_as_the_loader_finds_it_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let katago = package(dir.path(), "windows-nvidia");
+    let root = dir.path().join("Windows");
+    let cuda = dir.path().join("cuda");
+    // Copied into System32, the rest on PATH.
+    put(&root.join("System32"), &CUDA_RUNTIME[..3]);
+    put(&cuda, &CUDA_RUNTIME[3..]);
+    let path = std::env::join_paths([&cuda]).unwrap().into_string().unwrap();
+    wb.set_host_system(HostSystem::detect(&EnvProbe { root, path }, "windows"));
+    start(&mut wb, &katago);
+    assert!(wb.view(false).engine_failures.is_empty());
+    assert_eq!(world.launched(), vec![katago.display().to_string()]);
+}
+
+/// On Windows the profile may spell the executable in another case; a link to it stands in here.
+#[cfg(unix)]
+#[test]
+fn a_packaged_engine_named_by_another_spelling_of_its_path_is_still_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let katago = package(dir.path(), "windows-nvidia");
+    let alias = katago.with_file_name("KATAGO");
+    std::os::unix::fs::symlink(&katago, &alias).unwrap();
+    wb.set_host_system(windows(&[]));
+    start(&mut wb, &alias);
+    assert_eq!(failure(&mut wb).diagnosis, runtime_missing(&ALL_CUDA));
+    assert!(world.launched().is_empty());
 }
 
 #[test]
@@ -824,14 +882,15 @@ fn only_a_file_with_the_dll_name_counts_as_part_of_the_runtime() {
     let world = World::default();
     let mut wb = workbench(dir.path(), &world);
     let system = dir.path().join("cuda");
-    // An import library, a backup and a folder carry the names, but are not the DLLs.
+    // An import library, a backup, a folder and CUDA 13's nvJitLink carry the names, but are not
+    // the DLLs.
     put(&system, &CUDA_RUNTIME[..4]);
-    put(&system, &["nvJitLink_120_0.lib", "nvrtc64_120_0.dll", "nvrtc-builtins64_128.dll.bak"]);
+    put(&system, &["nvJitLink_120_0.lib", "nvJitLink_130_0.dll", "nvrtc64_120_0.dll", "nvrtc-builtins64_128.dll.bak"]);
     std::fs::create_dir_all(system.join("nvJitLink_120_0.dll")).unwrap();
     wb.set_host_system(windows(&[&system]));
     let katago = package(dir.path(), "windows-nvidia");
     start(&mut wb, &katago);
-    assert_eq!(failure(&mut wb).diagnosis, runtime_missing(&["nvjitlink", "nvrtc-builtins64_128.dll"]));
+    assert_eq!(failure(&mut wb).diagnosis, runtime_missing(&["nvjitlink_120_0.dll", "nvrtc-builtins64_128.dll"]));
     assert!(world.launched().is_empty());
 }
 

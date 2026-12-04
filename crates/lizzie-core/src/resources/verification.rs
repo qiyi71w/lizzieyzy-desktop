@@ -19,8 +19,9 @@ pub struct EngineValidation {
     pub status: ValidationStatus,
     pub version: Option<String>,
     pub detail: String,
-    /// The check refused the engine before starting it (a packaged engine too new for this
-    /// macOS); the status is then [`ValidationStatus::StartFailed`].
+    /// The check refused the engine before starting it: a packaged engine too new for this
+    /// macOS, with the status [`ValidationStatus::StartFailed`], or a packaged Windows NVIDIA
+    /// engine without its runtime, with the status [`ValidationStatus::MissingDependency`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub diagnosis: Option<crate::engine::diagnosis::StartupDiagnosis>,
