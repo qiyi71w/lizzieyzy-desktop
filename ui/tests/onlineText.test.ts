@@ -33,6 +33,21 @@ function java(parts: string[], args: string[], compose: (texts: string[]) => str
   SENT.push({ text: { key: parts[0], args }, expected: (l) => compose(parts.map((p) => tIn(l, p))), details: args, java: parts });
 }
 const alone = ([text]: string[]) => text;
+// This product's status keys (crates/lizzie-core/src/workbench/online.rs): the source code comes
+// first and shows as the source's name.
+own("Online.started", ["yikeLive"], true);
+own("Online.startedInRoom", ["yikeUnite", "66304678"], true);
+own("Online.startedInRoom", ["yikeNewLive", "186031"], true);
+own("Online.startedInRoom", ["yikeLive", "92011"], true);
+own("Online.startedInRoom", ["yikeGame", "15630642"], true);
+own("Online.moveInRoom", ["yikeUnite", "66304678", "128"], true);
+own("Online.uniteNeedsPage", []);
+own("Online.urlUnrecognized", []);
+own("Online.fetchFailed", ["connection reset by peer"]);
+own("Online.httpStatus", ["502"]);
+own("Online.parseFailed", ["expected value at line 1 column 1"]);
+own("Online.stopped", []);
+own("Online.noSyncTask", []);
 // Java keys keep Java's composition (YikeLiveDialog.java, OnlineDialog.java).
 java(["YikeLiveDialog.loading"], [], alone);
 java(["YikeLiveDialog.loaded", "YikeLiveDialog.loadedSuffix"], ["12"], ([loaded, suffix]) => `${loaded} 12 ${suffix}`);

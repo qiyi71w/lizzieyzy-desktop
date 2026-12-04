@@ -357,7 +357,8 @@ function htmlText(file: string, source: string): InterfaceText {
 
 // ---- Sources
 
-const CATALOG_LOCALES: Record<string, Language> = { zh_CN: "ZhCn", zh_TW: "ZhTw", en_US: "EnUs", ja_JP: "JaJp", ko: "KoKr", th_TH: "ThTh" };
+// The catalog's root bundle ("") is its English text, which search also matches.
+const CATALOG_LOCALES: Record<string, Language> = { "": "EnUs", zh_CN: "ZhCn", zh_TW: "ZhTw", en_US: "EnUs", ja_JP: "JaJp", ko: "KoKr", th_TH: "ThTh" };
 const WEB_LANGUAGES: Record<string, Language> = { "zh-CN": "ZhCn", "zh-TW": "ZhTw", en: "EnUs", ja: "JaJp", ko: "KoKr", th: "ThTh" };
 
 /** Every literal of the interface TypeScript and HTML pages, the Web Viewer page and the shell

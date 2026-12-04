@@ -64,7 +64,8 @@ LOCALES = {
 # - Names that said something else: labels that named another action (New File clears the board,
 #   Save time is the main time) or gave two controls one name (存档 and 保存 were both Save).
 # - Score lead labels: 领先 and 盘面 were both lead:; they read Lead: / Board lead: in analysis
-#   comments and Black lead: / Board lead: in the status bar.
+#   comments and Black lead: / Board lead: in the status bar. The first-use score options named the
+#   opposite score (Score + komi chose the board difference); they read as 目数显示's items.
 # - Strings quoting a corrected label: messages, search aliases and descriptions that name a
 #   control by its label follow the new label.
 #
@@ -423,6 +424,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "WindowsUpdate.page.title": "Check for updates",
         "YikeLiveDialog.category.recommend": "Recommended",
         # Score lead labels (see above).
+        "FirstUseSettings.rdoScoreOnBoardJustScore": "Including komi",
+        "FirstUseSettings.rdoScoreOnBoardWithKomi": "Excluding komi",
         "LizzieFrame.scoreLeadJustScore": "Black lead:",
         "LizzieFrame.scoreLeadWithKomi": "Board lead:",
         "SGFParse.leadJustScore": "Lead:",
