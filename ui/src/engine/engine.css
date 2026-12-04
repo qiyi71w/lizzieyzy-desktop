@@ -530,17 +530,25 @@
   justify-content: flex-end;
   gap: 8px;
 }
-/* 程序 / 权重 / 配置: the list at the row's end, as wide as the row lets it be; in a narrow detail
-   it goes under the name and takes the line (DESIGN.md 框不越过行). */
-.engine-list .ds-row-control:has(> .engine-list-choice) {
+/* 名称 / 程序 / 权重 / 配置: one name column, so the fields start and end on one line; the field as
+   wide as the row lets it be, and in a narrow detail it goes under the name and takes the line
+   (DESIGN.md 框不越过行). */
+.engine-list .engine-list-field > .ds-row-text {
+  flex: 0 0 calc(var(--ds-size) * 10);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.engine-list .engine-list-field > .ds-row-control {
   flex: 1 1 calc(var(--ds-size) * 14);
   justify-content: flex-end;
+}
+.engine-list .engine-list-field > .ds-row-control > :is(input, select) {
+  flex: 0 1 calc(var(--ds-size) * 24);
+  min-width: 0;
 }
 /* A file name longer than the list ends in an ellipsis inside it; unclipped, WebKit's menu-list text
    runs on past the box and the detail scrolls sideways. */
 .engine-list-choice {
-  width: min(calc(var(--ds-size) * 24), 100%);
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -331,9 +331,9 @@ export function engineListCard(): SetupCard {
   fields.append(head);
   groupTitle(fields, product("engineGroupCommand"));
   const name = input(""); name.dataset.key = "engine.name";
-  // 名称 on the line under the row's name, the whole width, as 初始命令.
+  // 名称, 程序, 权重 and 配置 share one name column, so their fields start and end on one line.
   const nameRow = row(fields, caption(t("MoreEngines.lblName")), "", name);
-  nameRow.classList.add("engine-list-wide");
+  nameRow.classList.add("engine-list-field");
   const command = document.createElement("textarea");
   command.rows = 3; command.dataset.key = "engine.command";
   command.setAttribute("aria-label", caption(t("MoreEngines.lblCommand")));
@@ -369,6 +369,7 @@ export function engineListCard(): SetupCard {
     const choice = document.createElement("select");
     choice.className = "engine-list-choice"; choice.dataset.key = `engine.${key}.choice`;
     const fileRow = row(fields, title, "", choice);
+    fileRow.classList.add("engine-list-field");
     fileRow.dataset.key = `engine.${key}`; fileRow.hidden = true;
     const item = { file, key, label, row: fileRow, title, choice, named: null as NamedFile | null, shown: "" };
     choice.addEventListener("change", (event) => { event.stopPropagation(); void pick(item); });
