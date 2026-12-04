@@ -87,15 +87,24 @@ function colors(surface: HTMLElement, led: boolean): Colors {
 
 const round = (b: Box): Box => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) });
 
+/** How much of a name `elide` looks at, in UTF-16 units: more than any card holds, so a longer
+ *  name always ends in "…", and a record with a huge name costs no more to draw. */
+const ELIDE_LIMIT = 1000;
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /** `text` cut to `max` pixels in the current font, ending in "…" where it is cut (as the window
- *  bar cuts the players' names); "" when not even "…" fits. */
+ *  bar cuts the players' names); "" when not even "…" fits. It cuts between whole characters
+ *  (grapheme clusters): a flag, a skin-toned or joined emoji, a letter with its marks stays whole. */
 function elide(g: CanvasRenderingContext2D, text: string, max: number): string {
-  if (g.measureText(text).width <= max) return text;
+  const long = text.length > ELIDE_LIMIT;
+  if (!long && g.measureText(text).width <= max) return text;
   if (g.measureText("…").width > max) return "";
-  const chars = Array.from(text);
-  const cut = (k: number) => `${chars.slice(0, k).join("").trimEnd()}…`;
+  const parts = Array.from(GRAPHEMES.segment(text.slice(0, ELIDE_LIMIT)), (s) => s.segment);
+  // The limit may fall inside the last character: it is left out.
+  if (long) parts.pop();
+  const cut = (k: number) => `${parts.slice(0, k).join("").trimEnd()}…`;
   let low = 0;
-  let high = chars.length - 1;
+  let high = long ? parts.length : parts.length - 1;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     if (g.measureText(cut(middle)).width <= max) low = middle;
