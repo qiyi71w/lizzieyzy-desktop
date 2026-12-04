@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use lizzie_core::appearance::ThemeSettings;
 use lizzie_core::api::{EngineProblem, ImportFailure, ImportReason, ImportStatus, ImportTarget, JavaImportView};
 use lizzie_core::engine::gtp::{split_command, LaunchSpec};
-use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+use lizzie_core::engine::profile::{EngineKomi, EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::layout::{Format, LayoutId};
@@ -356,7 +356,7 @@ fn imports_basic_settings_and_reports_every_other_java_setting() {
     let local = &c.engine.engines[0];
     assert_eq!(
         (local.komi, local.initial_command.as_str(), local.is_default),
-        (6.5, "time_settings 0 1 0", true)
+        (EngineKomi::Fixed(6.5), "time_settings 0 1 0", true)
     );
     // Thread policy with its benchmark results and the GTP configuration profile come along; the
     // Java package-management marker does not (this client did not install those files).
@@ -1394,9 +1394,10 @@ fn engines_from_an_old_java_profile_are_read_like_java() {
     let c = java_import::read(&JavaSource::new(&java, None)).unwrap();
     let engines: Vec<_> = c.mapped.engines.unwrap().into_iter().map(|m| m.profile).collect();
     assert_eq!(engines.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["A", "B"]);
+    // Java's single komi number: the default 7.5 follows the rules, any other stays fixed.
     assert_eq!(
-        (engines[1].komi, engines[1].is_default, engines[0].is_default),
-        (0.5, true, false)
+        (engines[0].komi, engines[1].komi, engines[1].is_default, engines[0].is_default),
+        (EngineKomi::FollowRules, EngineKomi::Fixed(0.5), true, false)
     );
     assert_eq!(c.mapped.startup, Some(EngineStartup::Default));
     assert!(
@@ -3456,6 +3457,11 @@ fn human_engine_game_imports_java_dialog_values_and_reports_each_key() {
     for section in ["ui", "leelaz"] {
         for key in source[section].as_object().unwrap().keys() {
             let row = item(&p.items, &format!("{section}.{key}"));
+            if key == "new-game-komi" {
+                // The 新对局 dialogs start from the chosen engine's 新局贴目 (ADR 0005).
+                assert_eq!((row.status, row.reason), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
+                continue;
+            }
             assert_eq!(row.status, ImportStatus::Imported, "{section}.{key}");
             if key.starts_with("new-engine-game-") || key.starts_with("pk-") {
                 assert_eq!(row.target, Some(ImportTarget::EngineMatch));
@@ -3465,7 +3471,7 @@ fn human_engine_game_imports_java_dialog_values_and_reports_each_key() {
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let g = &wb.config().game;
     assert!(!g.play_black && g.continue_play && g.free_handicap && g.limit_my_time);
-    assert_eq!((g.handicap, g.komi), (9, 0.5));
+    assert_eq!((g.handicap, g.komi), (9, before.komi));
     assert_eq!((g.my_save_time, g.my_byoyomi_seconds, g.my_byoyomi_times), (7, 6, 5));
     assert_eq!((g.save_minutes(), g.byoyomi_seconds(), g.byoyomi_times()), (180, 60, 20));
     assert_eq!(g.ai_time.mode, AiTimeMode::KataGo);
@@ -3483,9 +3489,10 @@ fn human_engine_game_imports_java_dialog_values_and_reports_each_key() {
 }
 
 /// Java's 规则 menu writes the rule set it chose with its komi for new games and engine games and
-/// the startup rules (`RulesQuickSwitch.rememberForNewGames`): all of them come over, and the rule
-/// set is the chosen one (`RulePreset.chosen`). Java's 平局时白方胜 comes over as 中国规则 2002,
-/// which scores the same; a name Java does not know is not taken over.
+/// the startup rules (`RulesQuickSwitch.rememberForNewGames`): the rule set, the engine-game komi
+/// and the startup rules come over, and the rule set is the chosen one (`RulePreset.chosen`), which
+/// engines that follow the rules start new games with. Java's 平局时白方胜 comes over as 中国规则
+/// 2002, which scores the same; a name Java does not know is not taken over.
 #[test]
 fn the_chosen_rule_set_and_its_komi_come_over() {
     use lizzie_core::engine::rules::RuleSet;
@@ -3506,7 +3513,7 @@ fn the_chosen_rule_set_and_its_komi_come_over() {
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let c = saved_config(&product);
     assert_eq!(c.engine.rule_set.as_deref(), Some("CHINESE_2027"));
-    assert_eq!((c.game.komi, c.matches.komi), (7.0, 7.0));
+    assert_eq!(c.matches.komi, 7.0);
     assert_eq!(RuleSet::chosen(&c.engine).map(|s| s.id), Some("CHINESE_2027"));
 
     let white = tmp.path().join("white");
@@ -3523,7 +3530,7 @@ fn the_chosen_rule_set_and_its_komi_come_over() {
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let c = saved_config(&white_product);
     assert_eq!(c.engine.rule_set.as_deref(), Some("CHINESE"));
-    assert_eq!((c.game.komi, c.matches.komi), (7.5, 7.5));
+    assert_eq!(c.matches.komi, 7.5);
     assert_eq!(RuleSet::chosen(&c.engine).map(|s| s.id), Some("CHINESE"));
 
     let other = tmp.path().join("other");

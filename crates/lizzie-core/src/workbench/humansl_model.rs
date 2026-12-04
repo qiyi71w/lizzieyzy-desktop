@@ -1,7 +1,7 @@
 //! Java HumanSL model discovery: dedicated model paths only, never analysis weights.
 use super::{resources::HUMAN_SL_MODEL, Workbench};
 use crate::api::{HumanSlModelStatus, HumanSlModelView, HumanSlSettingsView};
-use crate::engine::rules::{Recognition, RuleSet};
+use crate::engine::rules::Recognition;
 use crate::resources::{self as r, Model};
 use std::{
     path::{Path, PathBuf},
@@ -80,9 +80,9 @@ impl Workbench {
         valid
     }
 
-    /// The settings part of the view; `rules` are [`Workbench::foreground_rules`] and `chosen` the
-    /// rule set chosen last ([`Workbench::chosen_rule_set`]).
-    pub(super) fn human_sl_settings_view(&self, rules: Option<Recognition>, chosen: Option<&RuleSet>) -> HumanSlSettingsView {
+    /// The settings part of the view; `rules` are [`Workbench::foreground_rules`] and
+    /// `new_game_komi` the foreground engine's 新局贴目 ([`Workbench::foreground_new_game_komi`]).
+    pub(super) fn human_sl_settings_view(&self, rules: Option<Recognition>, new_game_komi: f64) -> HumanSlSettingsView {
         let path = self.human_sl_model_path();
         HumanSlSettingsView {
             model: HumanSlModelView {
@@ -95,7 +95,7 @@ impl Workbench {
             },
             training: self.config.human_sl.training.clone().normalized(),
             advanced_visible: self.config.human_sl.advanced_visible,
-            even_komi: self.human_sl_even_komi(rules, chosen),
+            even_komi: self.human_sl_even_komi(rules, new_game_komi),
             handicap_komi: crate::humansl::HANDICAP_KOMI,
         }
     }

@@ -1399,9 +1399,9 @@ impl Workbench {
     /// copies.
     fn build_view(&self, tree: Option<TreeView>) -> WorkbenchView {
         // Worked out once for the projection: the rules caption and the even-game komi both come
-        // from the foreground rules recognised with the game komi, the latter also from the rule
-        // set chosen last.
-        let chosen = self.chosen_rule_set();
+        // from the foreground rules recognised with the game komi, the latter also from the
+        // foreground engine's 新局贴目.
+        let new_game_komi = self.foreground_new_game_komi();
         let rules = self.foreground_rules();
         let position = self.position_view();
         let board_captures = (position.black_captures, position.white_captures);
@@ -1450,7 +1450,7 @@ impl Workbench {
                 display: self.config.display.clone(),
                 analysis_engine: self.config.analysis_engine.clone(),
                 quick_model: self.quick_model_view(),
-                human_sl: self.human_sl_settings_view(rules, chosen),
+                human_sl: self.human_sl_settings_view(rules, new_game_komi),
                 problems: self.config.problems.clone(),
                 flash_range: self.config.flash_range,
                 auto_analysis: self.config.auto_analysis.clone(),

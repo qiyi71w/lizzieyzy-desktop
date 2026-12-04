@@ -15,27 +15,33 @@ export type Rules = Record<string, unknown>;
 registerProduct({
   ZhCn: {
     rulesItemized: "逐项设置",
-    rulesAutoApplyNote: "选中典型规则时，新对局的贴目也用它的贴目。",
+    rulesAutoApplyNote: "选中典型规则时，引擎列表里设为「跟随规则」的引擎，新局也用它的贴目。",
+    rulesKomiSub: "当前对局的贴目；新局贴目在引擎列表里设置",
   },
   ZhTw: {
     rulesItemized: "逐項設定",
-    rulesAutoApplyNote: "選中典型規則時，新對局的貼目也用它的貼目。",
+    rulesAutoApplyNote: "選中典型規則時，引擎列表裡設為「跟隨規則」的引擎，新局也用它的貼目。",
+    rulesKomiSub: "目前對局的貼目；新局貼目在引擎列表裡設定",
   },
   EnUs: {
     rulesItemized: "Individual rules",
-    rulesAutoApplyNote: "When a classic rule set is selected, new games also use its komi.",
+    rulesAutoApplyNote: "When a classic rule set is selected, engines set to Follow rules in the engine list also start new games with its komi.",
+    rulesKomiSub: "The current game's komi. New-game komi is set in the engine list",
   },
   JaJp: {
     rulesItemized: "個別設定",
-    rulesAutoApplyNote: "ルール選択でルールを選ぶと、新しい対局のコミもそのルールのコミになります。",
+    rulesAutoApplyNote: "ルール選択でルールを選ぶと、エンジン一覧で「ルールに従う」にしたエンジンは、新しい対局でもそのルールのコミを使います。",
+    rulesKomiSub: "現在の対局のコミです。新しい対局のコミはエンジン一覧で設定します",
   },
   KoKr: {
     rulesItemized: "항목별 설정",
-    rulesAutoApplyNote: "전통 규칙을 선택하면 새 대국의 덤도 그 규칙의 덤을 따릅니다.",
+    rulesAutoApplyNote: "전통 규칙을 선택하면 엔진 목록에서 「규칙 따름」으로 둔 엔진은 새 대국에서도 그 규칙의 덤을 따릅니다.",
+    rulesKomiSub: "현재 대국의 덤입니다. 새 대국 덤은 엔진 목록에서 설정합니다",
   },
   ThTh: {
     rulesItemized: "ตั้งค่าทีละข้อ",
-    rulesAutoApplyNote: "เมื่อเลือกกฎคลาสสิก เกมใหม่จะใช้โคมิของกฎนั้นด้วย",
+    rulesAutoApplyNote: "เมื่อเลือกกฎคลาสสิก เอนจินที่ตั้งเป็น “ตามกฎ” ในรายการเอนจินจะใช้โคมิของกฎนั้นในเกมใหม่ด้วย",
+    rulesKomiSub: "โคมิของเกมปัจจุบัน ตั้งโคมิของเกมใหม่ได้ในรายการเอนจิน",
   },
 });
 
@@ -199,13 +205,17 @@ export async function openRules(): Promise<void> {
   // The focus scrolls only the radio into view; the row it rings comes in whole.
   list.addEventListener("focusin", (e) => (e.target as HTMLElement).closest(".rules-set")?.scrollIntoView({ block: "nearest" }));
 
-  // 贴目 starts at the game's; a handicap game keeps it (RulesQuickMenu.handicapKomi).
+  // 贴目 starts at the game's and is the komi of this game; a handicap game keeps it
+  // (RulesQuickMenu.handicapKomi). Its note describes the field.
   const handicap = view.document.info.handicap > 0;
   const komi = input(javaDouble(view.komi), "number");
   komi.step = "0.5";
   komi.disabled = handicap;
   komi.dataset.key = "rules.komi";
-  row(body, t("NewGameDialog.Komi"), handicap ? t("RulesQuickMenu.handicapKomi") : "", stepper(komi));
+  const komiRow = row(body, t("NewGameDialog.Komi"), handicap ? t("RulesQuickMenu.handicapKomi") : product("rulesKomiSub"), stepper(komi));
+  const komiNote = komiRow.querySelector<HTMLElement>(".ds-row-sub")!;
+  komiNote.id = "rules-komi-note";
+  komi.setAttribute("aria-describedby", komiNote.id);
   const auto = switchRow(body, t("SetKataRules.chkbxAutoLoadRules"), product("rulesAutoApplyNote"), view.settings.engine.auto_load_kata_rules);
   auto.input.dataset.key = "rules.autoLoad";
 
@@ -217,7 +227,7 @@ export async function openRules(): Promise<void> {
   let asked = 0;
   let listening = false;
   // A handicap game keeps its komi in the field; the rule set picked there is still told by its
-  // own komi, which becomes that of new games with 启动时自动应用 (RulesQuickSwitch).
+  // own komi, which with 启动时自动应用 becomes the 新局贴目 of engines that follow the rules.
   const komiValue = () => {
     const set = handicap ? RULE_SETS.find((s) => s.id === picked) : undefined;
     return set ? set.komi : komi.value.trim() === "" ? NaN : Number(komi.value);

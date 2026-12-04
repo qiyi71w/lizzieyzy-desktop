@@ -54,7 +54,8 @@ export function doneStep(ctx: GuideContext): Step {
     const view = state.view;
     if (!view) return;
     const mine = ++generation;
-    const [rules, board] = await Promise.all([savedRules(), boardSummary(view)]);
+    const rules = savedRules();
+    const board = await boardSummary(view);
     if (mine !== generation) return;
     const a = view.settings.appearance, theme = view.settings.theme;
     const looks = `${t("Menu.viewMenu")} > ${t("Menu.appearanceTheme")}${product("obPartSep")}${t("Menu.settings")} > ${t("Menu.theme")}`;

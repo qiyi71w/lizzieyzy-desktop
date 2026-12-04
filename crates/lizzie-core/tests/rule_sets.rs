@@ -118,13 +118,13 @@ fn the_caption_names_the_rule_set_else_the_rules() {
 }
 
 /// `RulePreset.evenGameKomi`: the komi of the rule set the rules and komi are; else, after a
-/// handicap game, the komi new games start with (the chosen rule set's, or 7.5); else the
-/// current game's.
+/// handicap game, the komi new games start with (here an engine following the chosen rule set,
+/// or 7.5); else the current game's.
 #[test]
 fn the_even_game_komi_follows_the_rule_set() {
     let even = |text: Option<&str>, komi: f64, handicap: bool, chosen: Option<&str>| {
-        let chosen = chosen.map(set);
-        RuleSet::even_game_komi(text.map(|t| Recognition::of(&rules(t), komi)), komi, handicap, chosen)
+        let new_game_komi = RuleSet::new_game_komi(chosen.map(set));
+        RuleSet::even_game_komi(text.map(|t| Recognition::of(&rules(t), komi)), komi, handicap, new_game_komi)
     };
     assert_eq!(even(Some(CHINESE), 7.0, false, None), 7.0);
     assert_eq!(even(Some(JAPANESE), 7.5, false, None), 6.5);

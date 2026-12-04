@@ -399,7 +399,8 @@ pub enum Command {
     /// 规则面板 确定 (`Workbench::set_kata_rules`): KataGo takes `rules` (JSON object or preset
     /// name) and, outside a handicap game, the game `komi`; `rule_set` is the rule set the panel
     /// shows as chosen (自定义: none). `auto_load` (启动时自动应用) makes the rules KataGo's startup
-    /// rules and the rule set's komi the komi of new games. Answered with
+    /// rules, the rule set's komi the 新局贴目 of engines that follow the rules and the komi of
+    /// engine games. Answered with
     /// [`CommandResult::RulesApplied`] or a refusal.
     SetKataRules {
         rules: String,
@@ -408,8 +409,9 @@ pub enum Command {
         auto_load: bool,
     },
     /// 初始化设置's 规则: KataGo's startup rules as the 规则面板 saves them with 启动时自动应用,
-    /// without an engine: the rule set `rule_set` (an id of `RULE_SETS`), its komi that of new
-    /// games and engine games; none turns 启动时自动应用 off. The next engine start applies them.
+    /// without an engine: the rule set `rule_set` (an id of `RULE_SETS`), its komi the 新局贴目 of
+    /// engines that follow the rules and the komi of engine games; none turns 启动时自动应用 off.
+    /// The next engine start applies them.
     SaveStartupRules {
         rule_set: Option<String>,
     },
@@ -1577,6 +1579,11 @@ pub struct EngineSettingsView {
     /// `kata-rules` as saved (JSON or preset name; empty = the engine's own).
     pub kata_rules: String,
     pub auto_load_kata_rules: bool,
+    /// The rule set new games follow ([`crate::engine::rules::RuleSet::chosen`]), by id: engines
+    /// whose komi follows the rules start new games with its komi.
+    pub chosen_rule_set: Option<String>,
+    /// The 新局贴目 of engines that follow the rules: the chosen rule set's komi, else 7.5.
+    pub rules_komi: f64,
     /// Settings > Advanced: run the official benchmark after start-up (`ui.enable-startup-benchmark`).
     pub startup_benchmark: bool,
     /// The toolbar's 激进度 (`ui.txt-kata-engine-pda`, `ui.chk-kata-engine-pda`).
@@ -2133,7 +2140,7 @@ pub enum ImportTarget {
     FlashRange,
     AutoAnalysis,
     /// 人机对弈: `ui.check-play-black`, `check-continue-play`, `new-game-handicap`,
-    /// `use-free-handicap`, `new-game-komi`, `limit-my-time`, `my-save-time`,
+    /// `use-free-handicap`, `limit-my-time`, `my-save-time`,
     /// `my-byoyomo-seconds`, `my-byoyomo-times`, `kata-visits-playouts-settings`,
     /// `kata-visits-txt`, `kata-playouts-txt`, `use-play-mode`, `new-game-show-black`,
     /// `new-game-show-white`, `auto-save-played-game`, `use-pure-net-in-game`,

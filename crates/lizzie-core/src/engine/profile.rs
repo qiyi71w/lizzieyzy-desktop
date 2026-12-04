@@ -23,8 +23,8 @@ pub struct EngineProfile {
     pub preload: bool,
     pub width: u16,
     pub height: u16,
-    /// Komi applied when the engine starts on an empty game.
-    pub komi: f64,
+    /// The engine's 新局贴目 (new-game komi): fixed, or the chosen rule set's.
+    pub komi: EngineKomi,
     pub is_default: bool,
     /// Written by engine resource setup: this client's resource store owns the command, as long
     /// as the command is still the one it wrote (Java `BundledKataGoProfile`).
@@ -75,7 +75,7 @@ impl Default for EngineProfile {
             preload: false,
             width: 19,
             height: 19,
-            komi: 7.5,
+            komi: EngineKomi::FollowRules,
             is_default: false,
             managed: None,
             thread_policy: None,
@@ -83,6 +83,59 @@ impl Default for EngineProfile {
             ssh: None,
             cloud: None,
         }
+    }
+}
+
+/// The komi an engine entry starts new games with (引擎列表's 贴目: 跟随规则 / 固定值).
+///
+/// Stored as `"followRules"` or `{"fixed": 6.5}`. Settings and Java engine lists from before the
+/// choice hold a plain number, which reads as [`EngineKomi::from_number`] does.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum EngineKomi {
+    /// The chosen rule set's komi, else 7.5 ([`RuleSet::new_game_komi`]).
+    FollowRules,
+    /// This komi, whatever rule set is chosen.
+    Fixed(f64),
+}
+
+impl EngineKomi {
+    /// An engine entry's komi from before 跟随规则 / 固定值: 7.5, the default every entry had, follows
+    /// the rules (with no rule set chosen that is still 7.5, and with one chosen the rule set's komi
+    /// already applied); any other number stays fixed.
+    pub fn from_number(komi: f64) -> Self {
+        if komi == 7.5 { EngineKomi::FollowRules } else { EngineKomi::Fixed(komi) }
+    }
+
+    /// The komi of a new game on this engine, where `rules_komi` is what following the rules gives
+    /// ([`RuleSet::new_game_komi`]).
+    pub fn new_game_komi(self, rules_komi: f64) -> f64 {
+        match self {
+            EngineKomi::FollowRules => rules_komi,
+            EngineKomi::Fixed(komi) => komi,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for EngineKomi {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        enum Stored {
+            FollowRules,
+            Fixed(f64),
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Any {
+            Number(f64),
+            Stored(Stored),
+        }
+        Ok(match Any::deserialize(d)? {
+            Any::Number(komi) => EngineKomi::from_number(komi),
+            Any::Stored(Stored::FollowRules) => EngineKomi::FollowRules,
+            Any::Stored(Stored::Fixed(komi)) => EngineKomi::Fixed(komi),
+        })
     }
 }
 

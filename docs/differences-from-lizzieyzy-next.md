@@ -28,6 +28,12 @@ Changes of the newer release that are not followed:
   [Engine resource sources](engines.md#engine-resource-sources).
 - A click on the rules caption does not open a menu of rule sets (Java `RulesQuickMenu`); the
   rule sets are in the reworked rules panel. See [rules panel](analysis.md#rules-panel).
+- A chosen rule set does not override every engine's komi for new games (Java
+  `RulePreset.newGameKomi`): each engine entry's **New-game komi** (新局贴目) on the **Engine list**
+  (引擎列表) page either follows the chosen rules or keeps a fixed komi, and the **New game** (新对局)
+  dialogs start from the chosen engine's new-game komi instead of the komi typed last. See
+  [Engines](engines.md#engine-list-and-engine-options) and
+  [ADR 0005](adr/0005-new-game-komi-per-engine-entry.md).
 
 Layout and visual changes of the newer release that are not taken. New information and functions
 they carry are placed in the existing interface instead:

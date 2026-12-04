@@ -540,7 +540,8 @@ pub struct GameSettings {
     pub handicap: u32,
     /// `ui.use-free-handicap`: KataGo chooses the handicap points (`place_free_handicap`).
     pub free_handicap: bool,
-    /// `ui.new-game-komi`.
+    /// The komi of the last game the 新对局 dialogs started. The dialogs start from the chosen
+    /// engine's 新局贴目, not from this; Java's `ui.new-game-komi` is not imported.
     pub komi: f64,
     /// `ui.limit-my-time`: 限制我的用时.
     pub limit_my_time: bool,

@@ -1432,8 +1432,9 @@ impl Workbench {
     /// `rules`, and the game `komi` unless it is a handicap game. `rule_set` is the rule set the
     /// panel shows as chosen (these rules and komi). In this order:
     /// 1. The settings are saved: `auto_load` (启动时自动应用), and when it is on the rules as KataGo's
-    ///    startup rules and a `rule_set` as the one chosen, its komi as the komi of new games, of
-    ///    engine games and of a cleared board. A failed save changes nothing and reaches no engine.
+    ///    startup rules and a `rule_set` as the one chosen, its komi as the 新局贴目 of engines that
+    ///    follow the rules and the komi of engine games. A failed save changes nothing and reaches
+    ///    no engine.
     /// 2. A different komi goes to the game and the engine, before the rules
     ///    (`Runtime::request_rules`).
     /// 3. The rules become the session rules (`publishManualRules`) and go to the engines; the
@@ -1508,7 +1509,7 @@ impl Workbench {
         if self.fox_owns_board() || self.fox_holds_engine() {
             return Ok(CommandResult::Refused { message_key: "Fox.conflict".into() });
         }
-        let before = (self.config.engine.clone(), self.config.game.komi, self.config.matches.komi);
+        let before = (self.config.engine.clone(), self.config.matches.komi);
         match rule_set {
             Some(id) => {
                 let set = RuleSet::by_id(id).ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, format!("not a rule set: {id}")))?;
@@ -1516,13 +1517,14 @@ impl Workbench {
             }
             None => self.commit_startup_rules("", None, false)?,
         }
-        let changed = before != (self.config.engine.clone(), self.config.game.komi, self.config.matches.komi);
+        let changed = before != (self.config.engine.clone(), self.config.matches.komi);
         Ok(if changed { CommandResult::Done } else { CommandResult::Unchanged })
     }
 
     /// Saves KataGo's startup rules as the 规则面板 does: `auto_load` (启动时自动应用), and when it is
     /// on `rules` as the startup rules and a `rule_set` as the one chosen, its komi as the komi of
-    /// new games and engine games. A failed save changes nothing.
+    /// engine games. Engines that follow the rules take its komi from the chosen rule set
+    /// ([`Self::engine_komi`]). A failed save changes nothing.
     fn commit_startup_rules(&mut self, rules: &str, rule_set: Option<&'static RuleSet>, auto_load: bool) -> Result<(), ApiError> {
         let startup = rules.to_string();
         self.commit_config(|c| {
@@ -1533,7 +1535,6 @@ impl Workbench {
             c.engine.kata_rules = startup;
             if let Some(set) = rule_set {
                 c.engine.rule_set = Some(set.id.to_string());
-                c.game.komi = set.komi;
                 c.matches.komi = set.komi;
             }
         })
@@ -1546,10 +1547,28 @@ impl Workbench {
         RuleSet::of(&KataRules::parse(rules)?, komi).map(|s| s.id)
     }
 
-    /// The komi of a new game on the foreground engine (`Leelaz.orikomi`): the chosen rule set's
-    /// (`RulePreset.newGameKomi`), else the engine's own.
+    /// The 新局贴目 of the engine `profile`: its fixed komi, else the chosen rule set's
+    /// (`RulePreset.newGameKomi`) or 7.5.
     pub(super) fn engine_komi(&self, profile: &EngineProfile) -> f64 {
-        RuleSet::chosen(&self.config.engine).map_or(profile.komi, |set| set.komi)
+        profile.komi.new_game_komi(self.rules_komi())
+    }
+
+    /// The 新局贴目 of engines that follow the rules: the chosen rule set's komi, else 7.5.
+    pub(super) fn rules_komi(&self) -> f64 {
+        RuleSet::new_game_komi(self.chosen_rule_set())
+    }
+
+    /// The 新局贴目 of the foreground engine, if one runs: of its saved entry, since the running
+    /// instance keeps the entry it was started with and a komi change does not restart it.
+    pub(super) fn foreground_engine_komi(&self) -> Option<f64> {
+        let running = self.engines.profile_of(self.engines.foreground()?)?;
+        let saved = self.config.engine.engines.iter().find(|p| p.id == running.id).unwrap_or(running);
+        Some(self.engine_komi(saved))
+    }
+
+    /// The 新局贴目 of the foreground engine, or of following the rules without one.
+    pub(super) fn foreground_new_game_komi(&self) -> f64 {
+        self.foreground_engine_komi().unwrap_or_else(|| self.rules_komi())
     }
 
     /// The rule set chosen last ([`RuleSet::chosen`]), kept between views while the engine
@@ -2261,12 +2280,15 @@ impl Workbench {
 
     pub(super) fn engine_settings_view(&self) -> EngineSettingsView {
         let s = &self.config.engine;
+        let chosen = self.chosen_rule_set();
         EngineSettingsView {
             engines: s.engines.clone(),
             startup: s.startup,
             analysis: s.analysis.clone(),
             kata_rules: s.kata_rules.clone(),
             auto_load_kata_rules: s.auto_load_kata_rules,
+            chosen_rule_set: chosen.map(|set| set.id.to_string()),
+            rules_komi: RuleSet::new_game_komi(chosen),
             startup_benchmark: s.startup_benchmark,
             kata_pda: s.kata_pda,
             kata_pda_enabled: s.kata_pda_enabled,

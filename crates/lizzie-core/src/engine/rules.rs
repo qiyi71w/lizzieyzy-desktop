@@ -287,8 +287,8 @@ static RULE_SET_RULES: LazyLock<Vec<(KataRules, &'static str)>> = LazyLock::new(
 /// exactly like 中国规则 2002.
 const RETIRED_IDS: [(&str, &str); 1] = [("CHINESE_2027_DRAW_TO_WHITE", "CHINESE")];
 
-/// The komi new games start with when no rule set is chosen, as far as the even-game komi goes
-/// (`RulePreset.evenGameKomi` asks `newGameKomi(config, 7.5f)`).
+/// The 新局贴目 of engines that follow the rules when no rule set is chosen
+/// (`RulePreset.newGameKomi(config, 7.5f)`).
 const NEW_GAME_KOMI: f64 = 7.5;
 
 impl RuleSet {
@@ -310,6 +310,12 @@ impl RuleSet {
     pub fn chosen(settings: &EngineSettings) -> Option<&'static RuleSet> {
         let set = RuleSet::by_id(settings.rule_set.as_deref()?)?;
         (settings.auto_load_kata_rules && KataRules::parse(&settings.kata_rules).as_ref() == Some(set.rules())).then_some(set)
+    }
+
+    /// The komi of a new game on an engine that follows the rules (`EngineKomi::FollowRules`): the
+    /// `chosen` rule set's, else 7.5.
+    pub fn new_game_komi(chosen: Option<&RuleSet>) -> f64 {
+        chosen.map_or(NEW_GAME_KOMI, |set| set.komi)
     }
 
     pub fn rules(&self) -> &'static KataRules {
@@ -335,14 +341,13 @@ impl RuleSet {
     }
 
     /// The komi of an even game under the rules KataGo plays now (`RulePreset.evenGameKomi`),
-    /// from their [`Recognition`] with the game's `komi` and the rule set `chosen`: that of the
-    /// rule set they are, such as 7 for the 2027 rules or 6.5 for the Japanese; else, after a
-    /// handicap game, the komi new games start with (the chosen rule set's, or 7.5); else the
-    /// current game's `komi`.
-    pub fn even_game_komi(rules: Option<Recognition>, komi: f64, handicap_game: bool, chosen: Option<&RuleSet>) -> f64 {
+    /// from their [`Recognition`] with the game's `komi`: that of the rule set they are, such as 7
+    /// for the 2027 rules or 6.5 for the Japanese; else, after a handicap game, `new_game_komi`,
+    /// the foreground engine's 新局贴目; else the current game's `komi`.
+    pub fn even_game_komi(rules: Option<Recognition>, komi: f64, handicap_game: bool, new_game_komi: f64) -> f64 {
         match rules.and_then(|r| r.set) {
             Some(set) => set.komi,
-            None if handicap_game => chosen.map_or(NEW_GAME_KOMI, |c| c.komi),
+            None if handicap_game => new_game_komi,
             None => komi,
         }
     }

@@ -578,9 +578,10 @@ and rules.
   (`Chinese 2027`, `2027, tie to 1st pass`) and otherwise the rules' name; it
   changes with the komi as well as the rules, so Chinese rules with komi 7.5 read `Chinese` and with
   a komi of no rule set (such as 6.5) still `Chinese`. The same table gives the komi of
-  an even game under the current rules: the recognised rule set's komi, otherwise the komi new games
-  start with after a handicap game (the chosen rule set's, else 7.5), otherwise the current game
-  komi. KataGo's Japanese and Korean presets have **Pass before removing dead stones** (未提净死子时允许停一手)
+  an even game under the current rules: the recognised rule set's komi, otherwise the foreground
+  engine's **New-game komi** (新局贴目) after a handicap game (set on the **Engine list** (引擎列表)
+  page, see [Engines](engines.md#engine-list-and-engine-options)), otherwise the
+  current game komi. KataGo's Japanese and Korean presets have **Pass before removing dead stones** (未提净死子时允许停一手)
   off, as KataGo reports them; territory scoring does not use that field, so territory rules keep
   their name (`Japanese`) whichever way it is set. The same comparison names the engine game's
   **Match rules** and the Fox rules.
@@ -588,7 +589,8 @@ and rules.
   **Match rules** to show, and **Set engine rules (KataGo)** (引擎规则(KataGo)) in the menu), top down:
   **Classic rules** (典型规则), a list of the seven rule sets (each with its komi in brackets) and
   **Custom** (自定义), the current one selected; **Komi** (贴目), a stepper (0.5 steps) starting at the
-  game komi; **Apply these rules as the KataGo startup default** (KataGo启动时自动应用此规则（启动默认配置）); then
+  game komi and holding the komi of the current game (`The current game's komi. New-game komi is
+  set in the engine list`); **Apply these rules as the KataGo startup default** (KataGo启动时自动应用此规则（启动默认配置）); then
   **Individual rules** (逐项设置), the seven rules. Picking a rule set fills in its rules and komi and
   turns **Apply these rules as the KataGo startup default** on; **Custom** changes nothing. After
   any change of the komi or a rule the list selects the rule set the rules and komi now are (2027 at
@@ -599,9 +601,11 @@ and rules.
   buttons; `Up`/`Down` in the list pick a rule set as a click does. **Apply** (确定) applies it all as
   one operation: first the settings are saved — with **Apply these rules as the KataGo startup
   default** on, the rules become KataGo's startup rules and a picked rule set becomes the chosen
-  one, its komi the komi of the **New game** (新对局) and **Engine game** dialogs and of a cleared
-  board on any engine (in a handicap game too); with **Custom** picked last no rule set is recorded
-  and those two komi stay as they were, even when the rules and komi match a rule set; with **Apply
+  one: engines set to **Follow rules** (跟随规则) on the **Engine list** page start new games and
+  cleared boards with its komi (in a handicap game too), and it becomes the komi of the **Engine game**
+  dialog; engines with a **Fixed** (固定值) **New-game komi** keep theirs. With **Custom** picked last
+  no rule set is recorded and the engine game komi stays as it was, even when the rules and komi
+  match a rule set; with **Apply
   these rules as the KataGo startup default** off no default changes and **Apply these rules as the
   KataGo startup default** is saved off. A failed save is reported and nothing reaches the engine.
   Then, outside a handicap game, a different komi goes to the game and to KataGo, before the rules;
@@ -614,7 +618,7 @@ and rules.
   another task holds the engine, **Apply** is refused with the matching message. The chosen rule set
   counts only while KataGo still starts with its rules; once the startup rules are others it no
   longer applies (Java `RulePreset.chosen`). Java's `rule-preset` setting is imported with
-  `new-game-komi`, `new-engine-game-komi` and the startup rules. **Analysis Rules Settings**
+  `new-engine-game-komi` and the startup rules. **Analysis Rules Settings**
   (闪电分析规则设置) and the **Custom** entry of **Match rules** keep the rules editor with its five
   **Classic rules** buttons. Difference from Java: Java offers the rule sets as a menu on a click of
   the rules caption, applied at once and always remembered for new games, with a further

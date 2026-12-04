@@ -5,7 +5,6 @@
 // 规则面板's 确定 does when a KataGo is ready, going on once KataGo read them back, else only saves
 // them for the next engine start.
 import { registerViewHandler, run, state } from "../app";
-import { ruleSetOf } from "../contract/client";
 import { RULE_SETS, type Language, type WorkbenchView } from "../contract/generated";
 import { groupNote, groupTitle } from "../engine/controls";
 import { sameRules, type Rules } from "../engine/rules";
@@ -32,11 +31,12 @@ export function rulesPath(): string {
   return `${product("obEngineMenu")} > ${t("Menu.engineRules")}`;
 }
 
-/** The startup rules as saved: the rule set they are, 不指定, or rules no set is (自定义). */
-export async function savedRules(): Promise<string> {
+/** The startup rules as saved: the rule set new games follow (`RuleSet::chosen`), 不指定, or
+ *  rules no set is chosen for (自定义). */
+export function savedRules(): string {
   const engine = state.view?.settings.engine;
   if (!engine?.auto_load_kata_rules) return NONE;
-  return (await ruleSetOf(engine.kata_rules, state.view!.settings.game.komi)) ?? CUSTOM;
+  return engine.chosen_rule_set ?? CUSTOM;
 }
 
 /** The rules' line on 完成. */
@@ -76,10 +76,10 @@ export function rulesStep(ctx: GuideContext): Step {
   };
   for (const set of SETS) option(set.id, t(set.labelKey));
   option(NONE, product("obRulesNone"));
-  const fill = async () => {
-    const view = state.view;
-    if (!view) return;
-    const saved = await savedRules();
+  // Filled while the page is built: the guide draws its foot once the page is in place.
+  const view = state.view;
+  if (view) {
+    const saved = savedRules();
     const engine = view.settings.engine;
     const untouched = !engine.auto_load_kata_rules && engine.kata_rules.trim() === "";
     // Only an import that brought KataGo's startup rules keeps them from the language's choice.
@@ -96,9 +96,7 @@ export function rulesStep(ctx: GuideContext): Step {
       const mine = radios.find((r) => r.checked)?.closest("label");
       mine?.append(tagged(el("span", "ob-tag-end", product("obImported")), "neutral"));
     }
-    ctx.refresh();
-  };
-  void fill();
+  }
 
   /** SetKataRules.watchEngineRulesStatus: whether KataGo `instance`, which took `rules` before view
    *  `after`, reads them back. That engine going away fails them, and so does no answer in time. */
@@ -138,7 +136,7 @@ export function rulesStep(ctx: GuideContext): Step {
         // As the 规则面板's 确定 with this rule set picked: applied now, saved for every start.
         // Nothing to apply when they are the startup rules now and KataGo confirmed them.
         const applied = view!.engine.session_rules;
-        if (await savedRules() === chosen && applied?.status === "Confirmed" && sameRules(applied.rules, set.rules)) return true;
+        if (savedRules() === chosen && applied?.status === "Confirmed" && sameRules(applied.rules, set.rules)) return true;
         status.textContent = "";
         const result = await run({ type: "SetKataRules", rules: JSON.stringify(set.rules), komi: set.komi, rule_set: set.id, auto_load: true });
         if (result?.type !== "RulesApplied") {
