@@ -17,7 +17,7 @@ import { registerSettingTargets } from "../engine/settingsTargets";
 import { isChinese, product, registerProduct, t } from "../i18n";
 import { cssColor, DARK_INTERFACE_SKINS, DEFAULT_BLUNDER_COLORS, DEFAULT_BLUNDER_THRESHOLDS, DEFAULT_THEME, JAVA_CLASSIC_THEME, JAVA_SOFT_THEME, LIGHT_INTERFACE_SKINS, LIZZIE_DEFAULT_FONT, opaque, SYSTEM_DEFAULT_FONT } from "./model";
 import { loadVariants, type LoadedImages } from "./state";
-import { drawLitStone, softStoneShadow, stonePicture } from "./stones";
+import { softStoneShadow, stonePicture } from "./stones";
 import { icon } from "../design/icons";
 import type { InterfaceColors } from "../design/palette";
 import { stepper } from "../design/stepper";
@@ -132,12 +132,12 @@ const BUNDLED_THEME_KEYS: Record<string, string> = {
 
 /** 立体棋子 (AppearanceSettings.enhancedStones): the row in 图片与材质. */
 registerProduct({
-  ZhCn: { themeDepth: "立体棋子", themeDepthSub: "对所有主题生效：棋子带光泽和圆润的边缘，阴影改为贴盘的接触阴影加柔和投影，各颗棋子的纹路和光泽略有不同。关闭后按 Java 版画法" },
-  ZhTw: { themeDepth: "立體棋子", themeDepthSub: "對所有主題生效：棋子帶光澤和圓潤的邊緣，陰影改為貼盤的接觸陰影加柔和投影，各顆棋子的紋路和光澤略有不同。關閉後按 Java 版畫法" },
-  EnUs: { themeDepth: "3D stones", themeDepthSub: "For every theme: stones get a sheen and a rounded edge, a contact shadow and a soft cast shadow, and each stone's grain and sheen differ slightly. Off draws stones as the Java version does" },
-  JaJp: { themeDepth: "立体的な碁石", themeDepthSub: "すべてのテーマに適用：碁石に光沢と丸みのある縁を付け、影を盤に接する影と柔らかな落ち影にし、石ごとに模様と光沢が少しずつ変わります。オフにすると Java 版と同じ描き方です" },
-  KoKr: { themeDepth: "입체 바둑돌", themeDepthSub: "모든 테마에 적용: 바둑돌에 광택과 둥근 가장자리를 더하고, 그림자를 판에 닿는 그림자와 부드러운 그림자로 그리며, 돌마다 무늬와 광택이 조금씩 다릅니다. 끄면 Java 판과 같게 그립니다" },
-  ThTh: { themeDepth: "หมากสามมิติ", themeDepthSub: "ใช้กับทุกธีม: หมากมีความเงาและขอบมน เงาเป็นเงาสัมผัสกระดานและเงาตกกระทบแบบนุ่ม และลายกับความเงาของหมากแต่ละเม็ดต่างกันเล็กน้อย ปิดแล้วจะวาดแบบเวอร์ชัน Java" },
+  ZhCn: { themeDepth: "立体棋子", themeDepthSub: "对所有主题生效：阴影改为贴盘的接触阴影加柔和投影，主题带多张棋子图时各点纹路不同。关闭后按 Java 版画法" },
+  ZhTw: { themeDepth: "立體棋子", themeDepthSub: "對所有主題生效：陰影改為貼盤的接觸陰影加柔和投影，主題帶多張棋子圖時各點紋路不同。關閉後按 Java 版畫法" },
+  EnUs: { themeDepth: "3D stones", themeDepthSub: "For every theme: stones get a contact shadow and a soft cast shadow, and themes with several stone images vary them from point to point. Off draws stones as the Java version does" },
+  JaJp: { themeDepth: "立体的な碁石", themeDepthSub: "すべてのテーマに適用：影を盤に接する影と柔らかな落ち影にし、碁石の画像が複数あるテーマでは点ごとに模様が変わります。オフにすると Java 版と同じ描き方です" },
+  KoKr: { themeDepth: "입체 바둑돌", themeDepthSub: "모든 테마에 적용: 그림자를 판에 닿는 그림자와 부드러운 그림자로 그리고, 바둑돌 이미지가 여러 장인 테마는 자리마다 무늬가 달라집니다. 끄면 Java 판과 같게 그립니다" },
+  ThTh: { themeDepth: "หมากสามมิติ", themeDepthSub: "ใช้กับทุกธีม: เงาเป็นเงาสัมผัสกระดานและเงาตกกระทบแบบนุ่ม และธีมที่มีภาพหมากหลายภาพจะแสดงลายต่างกันในแต่ละจุด ปิดแล้วจะวาดแบบเวอร์ชัน Java" },
 });
 
 /** 界面颜色: the card, its four rows and each row's reset. */
@@ -897,12 +897,12 @@ function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loade
     g.lineTo(x + square * k + 0.5, PREVIEW_W);
   }
   g.stroke();
-  // The two stones stand on points (2, 3) and (1, 2) of the grid; 立体棋子 picks their pictures and
-  // looks there as the board does.
+  // The two stones stand on points (2, 3) and (1, 2) of the grid; 立体棋子 picks their pictures there
+  // as the board does.
   const stones = [[x + square * 2, y + square * 3, 2, 3], [x + square, y + square * 2, 1, 2]];
   if (enhanced && v.showStoneShadow) for (const [sx, sy] of stones) softStoneShadow(g, sx + 0.5, sy + 0.5, radius, v.shadowSize);
-  drawPreviewStone(g, stones[0][0], stones[0][1], radius, true, previewPicture(images.black, images.blackVariants, stones[0][2], stones[0][3], enhanced), v, enhanced ? [stones[0][2], stones[0][3]] : null);
-  drawPreviewStone(g, stones[1][0], stones[1][1], radius, false, previewPicture(images.white, images.whiteVariants, stones[1][2], stones[1][3], enhanced), v, enhanced ? [stones[1][2], stones[1][3]] : null);
+  drawPreviewStone(g, stones[0][0], stones[0][1], radius, true, previewPicture(images.black, images.blackVariants, stones[0][2], stones[0][3], enhanced), v, enhanced);
+  drawPreviewStone(g, stones[1][0], stones[1][1], radius, false, previewPicture(images.white, images.whiteVariants, stones[1][2], stones[1][3], enhanced), v, enhanced);
 }
 
 /** The picture a stone on grid point (`px`, `py`) shows: its own, or with 立体棋子 (`enhanced`) the
@@ -913,15 +913,10 @@ export function previewPicture(own: HTMLImageElement | undefined, others: HTMLIm
   return pick === 0 ? own : others[pick - 1];
 }
 
-/** One preview stone of `radius` at (`sx`, `sy`) as pnlBoardPreview draws it: the Java shadow, then
- *  the picture `img`, or a plain stone for 纯色 or a picture that does not read (drawStoneSimple,
- *  5264-5273). With 立体棋子 `lit` is the stone's grid point: its shadow is painted under all stones
- *  first, and a picture or 纯色 stone is lit with that point's look, as on the board. */
-export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: number, radius: number, black: boolean, img: HTMLImageElement | undefined, v: ThemeSettings, lit: [number, number] | null): void {
-  if (lit && (v.usePureStone || img)) {
-    drawLitStone(g, v.usePureStone ? null : img!, black, sx, sy, radius, lit[0], lit[1]);
-    return;
-  }
+/** One preview stone of `radius` at (`sx`, `sy`) as pnlBoardPreview draws it: the Java shadow
+ *  (without 立体棋子, whose shadows are painted under all stones first), then the picture `img`, or a
+ *  plain stone for 纯色 or a picture that does not read (drawStoneSimple, 5264-5273). */
+export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: number, radius: number, black: boolean, img: HTMLImageElement | undefined, v: ThemeSettings, enhanced: boolean): void {
   const size = radius * 2 + 1;
   const r = (radius * v.shadowSize) / 100;
   const shadow = Math.trunc(r * 0.2) || 1;
@@ -931,7 +926,7 @@ export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: nu
     g.ellipse(cx + 0.5, cy + 0.5, rr + 0.5, rr + 0.5, 0, 0, Math.PI * 2);
     g.fill();
   };
-  if (v.showStoneShadow && !lit) {
+  if (v.showStoneShadow && !enhanced) {
     const top = g.createRadialGradient(sx, sy, 0, sx, sy, radius + shadow);
     top.addColorStop(0.3, "rgba(50,50,50,0.588)");
     top.addColorStop(1, "rgba(0,0,0,0)");
