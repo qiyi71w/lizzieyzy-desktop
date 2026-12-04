@@ -140,7 +140,7 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
 }
 export function weightsCard(_ctx: SetupContext): SetupCard {
   const element = node("div", "", "setup-weights");
-  let tab: "official" | "custom" = "official", selected = "", pickedCard = "", reveal = true, last = "", lastOfficial: unknown = null;
+  let tab: "official" | "custom" = "official", selected = "", reveal = true, last = "", lastOfficial: unknown = null;
   let table: { source: unknown; selected: string; names: string; wrap: HTMLElement } | null = null;
   /** The profiles' weight files last asked about: the core reads weight headers off the UI thread
    *  on request, and profiles may change while the window is open. */
@@ -163,10 +163,10 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     for (const recommendation of r.recommendation?.models ?? []) {
       const model = r.models.find((m) => m.id === recommendation.id); if (!model) continue;
       const card = node("article", "", "setup-recommendation");
-      const button = action(`setup.weight.recommend.${model.id}`, "", () => { pickedCard = model.id; render(); });
+      const text = node("div", "", "setup-recommendation-text"); text.dataset.key = `setup.weight.recommend.${model.id}`;
       // Title and note from the catalog entry; （推荐） on the catalog's default model.
       const title = node("strong", recommendationTitle(product, model, recommendation.isDefault)); title.dataset.key = `setup.weight.recommend.${model.id}.title`;
-      button.className = "setup-recommendation-select"; button.append(title, node("small", recommendationHint(product, model)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
+      text.append(title, node("small", recommendationHint(product, model)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
       // By model identity: a copy anywhere that a profile uses counts.
       const presence = r.modelPresence[model.id], weight = presence?.path ?? null, usedBy = presence?.usedBy ?? [];
       // The profile to update is chosen in the confirmation; the core judges that profile's
@@ -179,7 +179,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       if (weight && !replaceable) use.title = noTarget;
       const used = usedBy.length ? [usedTag(usedBy)] : [];
       used.forEach((tag) => { tag.dataset.key = `setup.weight.recommend.${model.id}.used`; });
-      card.append(button, ...used, use); card.classList.toggle("selected", pickedCard === model.id); recommendations.append(card);
+      card.append(text, ...used, use); recommendations.append(card);
     }
     element.append(recommendations, node("h3", t("AutoSetup.moreWeights")));
     const catalog = section(""), tabs = node("div", "", "setup-weight-tabs");

@@ -11,10 +11,10 @@ import { onThemeChange, resolvedTheme } from "../design/theme";
 import { groupTitle, row, segmented, switchRow } from "../engine/controls";
 import { product, t } from "../i18n";
 import { cssColor, DARK_INTERFACE_SKINS, LIGHT_INTERFACE_SKINS, opaque } from "../appearance/model";
-import { DARK_INTERFACES, DEFAULT_PATHS, drawPreviewStone, interfaceList, LIGHT_INTERFACES, loadPreviewImages, MODES, pathControl, pictureAddress, pictureValue, previewPicture, themeName, tilePicture, tiles } from "../appearance/page";
+import { DARK_INTERFACES, DEFAULT_PATHS, drawPreviewShadow, drawPreviewStone, interfaceList, LIGHT_INTERFACES, loadPreviewImages, MODES, pathControl, pictureAddress, pictureValue, previewPicture, themeName, tilePicture, tiles } from "../appearance/page";
 import { icon } from "../design/icons";
 import type { LoadedImages } from "../appearance/state";
-import { softStoneShadow } from "../appearance/stones";
+import { drawBoardLight, type BoardEffects } from "../appearance/stones";
 import { el, pageHead, type GuideContext, type Step } from "./step";
 import { languageRow } from "./welcome";
 
@@ -81,7 +81,8 @@ const SAMPLE: [number, number, boolean][] = [[3, 3, true], [2, 5, false], [5, 2,
 /** The preview: the board picture over the whole canvas (or its pure colour), the lines of a 19×19
  *  board's lower left corner every 30 px, its star points and SAMPLE's stones as the board draws
  *  them (立体棋子's shadows first, under every stone). */
-function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: LoadedImages, enhanced: boolean): void {
+function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: LoadedImages, a: AppearanceSettings): void {
+  const fx: BoardEffects = { enhanced: a.enhancedStones, highlight: a.showStoneHighlight, boardLight: a.showBoardLightGradient };
   const w = canvas.clientWidth || 580, h = 200;
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(w * dpr);
@@ -91,6 +92,7 @@ function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loaded
   if (images.board && !v.usePureBoard) {
     const b = images.board, scale = Math.max(w / b.naturalWidth, h / b.naturalHeight);
     g.drawImage(b, (w - b.naturalWidth * scale) / 2, (h - b.naturalHeight * scale) / 2, b.naturalWidth * scale, b.naturalHeight * scale);
+    if (fx.boardLight) drawBoardLight(g, 0, 0, w, h);
   } else {
     g.fillStyle = cssColor(opaque(v.pureBoardColor));
     g.fillRect(0, 0, w, h);
@@ -106,11 +108,12 @@ function paintSample(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loaded
   g.fillStyle = "rgba(0,0,0,.8)";
   for (const i of [3, 9, 15]) { const [x, y] = at(i, 3); g.beginPath(); g.arc(x + 0.5, y + 0.5, 3, 0, Math.PI * 2); g.fill(); }
   const radius = square / 2 - 1;
-  if (enhanced && v.showStoneShadow) for (const [i, j] of SAMPLE) { const [x, y] = at(i, j); softStoneShadow(g, x + 0.5, y + 0.5, radius, v.shadowSize); }
+  // As the board paints them: every shadow first, then the stones over them.
+  for (const [i, j] of SAMPLE) { const [x, y] = at(i, j); drawPreviewShadow(g, x, y, radius, v, fx.enhanced); }
   for (const [i, j, black] of SAMPLE) {
     const [x, y] = at(i, j);
-    const img = black ? previewPicture(images.black, images.blackVariants, i, j, enhanced) : previewPicture(images.white, images.whiteVariants, i, j, enhanced);
-    drawPreviewStone(g, x, y, radius, black, img, v, enhanced ? [i, j] : null);
+    const img = black ? previewPicture(images.black, images.blackVariants, i, j, fx.enhanced) : previewPicture(images.white, images.whiteVariants, i, j, fx.enhanced);
+    drawPreviewStone(g, x, y, radius, black, img, v, fx.highlight);
   }
 }
 
@@ -235,12 +238,12 @@ export function boardStep(_ctx: GuideContext): Step {
       if (mine !== generation) return;
       images = loaded.images;
       otherPictures();
-      paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance.enhancedStones);
+      paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance);
       const more = await loaded.variants;
       if (mine !== generation) return;
       images = { ...images, ...more };
     }
-    paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance.enhancedStones);
+    paintSample(canvas, state.view!.settings.theme, images, state.view!.settings.appearance);
   };
   /** The controls and the preview as the settings are. */
   const show = (view: WorkbenchView) => {

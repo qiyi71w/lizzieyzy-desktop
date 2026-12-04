@@ -15,7 +15,7 @@ import { weightsCard } from "./weights";
 import { modelName } from "./weightText";
 import { accelerationCard } from "./acceleration";
 import { benchmarkOutput, onTuningChange, performanceCard } from "./performance";
-import { action, javaFormat, node, resourceText, row, size } from "./setupText";
+import { action, javaFormat, node, resourceText, row, selectField, size } from "./setupText";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
 import { engineListCard } from "../engine/catalog";
@@ -238,9 +238,7 @@ async function chooseSetup(r: ResourcesView, profile: HTMLSelectElement, weight?
   weights.value = weight ?? r.chosenWeight ?? r.currentSetup.weight ?? [...candidates][0];
   // The list shows a path's start; the whole one is the tooltip.
   weights.title = weights.value; weights.onchange = () => { weights.title = weights.value; };
-  const weightLabel = node("label", product("setupPlanWeight")); weightLabel.append(weights);
-  const profileLabel = node("label", product("setupTargetProfile")); profileLabel.append(profile);
-  body.append(weightLabel, profileLabel);
+  body.append(selectField(product("setupPlanWeight"), weights), selectField(product("setupTargetProfile"), profile));
   return await ask(product("setupPlanTitle"), body, t("AutoSetup.autoSetup"), product("cancel")) ? weights.value : null;
 }
 /** `targets` (profiles a setup may update, as Rust lists them: managed ones by ownership, and local

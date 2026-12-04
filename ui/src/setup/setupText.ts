@@ -352,6 +352,14 @@ registerProduct({
 export function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = ""): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag); el.textContent = text; el.className = className; return el;
 }
+/** A select beside its name `text` in a setup confirmation. The name names the select but is no
+ *  label, so a click on it or beside the select does not open the list. */
+let selectFields = 0;
+export function selectField(text: string, select: HTMLSelectElement): HTMLElement {
+  const field = node("div", "", "setup-plan-field"), name = node("span", text);
+  name.id = `setup-field-${++selectFields}`; select.setAttribute("aria-labelledby", name.id);
+  field.append(name, select); return field;
+}
 export function action(key: string, text: string, fn: () => void | Promise<unknown>, enabled = true): HTMLButtonElement {
   const el = node("button", text); el.dataset.key = key; el.disabled = !enabled; el.onclick = () => { void fn(); }; return el;
 }

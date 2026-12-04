@@ -25,7 +25,7 @@ import type {
 } from "../contract/generated";
 import { format, language, t } from "../i18n";
 import { appearance, frameMetrics, onAppearanceChange } from "../appearance/state";
-import { BOARD_COPY_CONTEXT, drawLitStone, softStoneShadow, stonePicture } from "../appearance/stones";
+import { BOARD_COPY_CONTEXT, drawBoardLight, drawHighlightedPicture, drawHoverGlow, softStoneShadow, stonePicture } from "../appearance/stones";
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
 import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
 import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
@@ -179,6 +179,10 @@ const look = {
   whiteVariants: [] as HTMLImageElement[],
   /** 立体棋子 (AppearanceSettings.enhancedStones). */
   enhanced: false,
+  /** show-stone-highlight, show-board-light-gradient and show-hover-glow (Config.java:1810-1812). */
+  highlight: true,
+  boardLight: true,
+  hoverGlow: true,
   /** glass-effect-level (Config.java:1809, default 1) and the theme's background-filter. */
   glassLevel: 1,
   backgroundFilter: 20,
@@ -218,6 +222,9 @@ onAppearanceChange(() => {
     showCommentNode: th.showCommentNodeColor,
     glassLevel: a.settings.glassEffectLevel,
     enhanced: a.settings.enhancedStones,
+    highlight: a.settings.showStoneHighlight,
+    boardLight: a.settings.showBoardLightGradient,
+    hoverGlow: a.settings.showHoverGlow,
     backgroundFilter: th.backgroundFilter,
     glassBlur: th.glassBlurRadius,
     liquidBlur: th.liquidBlurRadius,
@@ -891,25 +898,27 @@ function ghostShadow(g: CanvasRenderingContext2D, cx: number, cy: number, r: num
 }
 
 /** BoardRenderer.drawStone with the theme stone images, or drawStoneSimple with use-pure-stone:
- *  a black or white disc, the white one outlined max(r / 16, 1) (BoardRenderer.java:3901-3916).
- *  At point (x, y), 立体棋子 shows the picture it picks there among the stone's own and its others,
- *  lit with that point's look; `shadow` false leaves the shadow to a pass before all stones. */
-function drawStone(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, black: boolean, x: number, y: number, shadow = true) {
+ *  a black or white disc, the white one outlined max(r / 16, 1) (BoardRenderer.java:3864-3916).
+ *  At point (x, y), 立体棋子 shows the picture it picks there among the stone's own and its others;
+ *  `shadow` false leaves the shadow to a pass before all stones. `highlight` adds show-stone-
+ *  highlight's light to a picture (3878-3880), never to a plain stone. */
+function drawStone(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, black: boolean, x: number, y: number, shadow = true, highlight = look.highlight) {
   if (shadow) stoneShadow(g, cx, cy, r);
   const own = black ? look.black : look.white;
   const others = black ? look.blackVariants : look.whiteVariants;
   const pick = look.enhanced && others.length > 0 ? stonePicture(others.length + 1, x, y) : 0;
   const img = pick === 0 ? own : others[pick - 1];
-  if (look.enhanced && (look.pureStone || img?.naturalWidth)) drawLitStone(g, look.pureStone ? null : img!, black, cx, cy, r, x, y);
-  else if (look.pureStone) {
+  if (look.pureStone) {
     g.fillStyle = black ? "#000" : "#fff";
     fillCircle(g, cx, cy, r);
     if (!black) {
       g.strokeStyle = "#000";
       strokeCircle(g, cx, cy, r, Math.max(r / 16, 1));
     }
-  } else if (img?.naturalWidth) g.drawImage(img, cx - r, cy - r, r * 2 + 1, r * 2 + 1);
-  else {
+  } else if (img?.naturalWidth) {
+    if (highlight) drawHighlightedPicture(g, img, black, cx, cy, r);
+    else g.drawImage(img, cx - r, cy - r, r * 2 + 1, r * 2 + 1);
+  } else {
     g.fillStyle = black ? "#111" : "#f4f4f4";
     circle(g, cx, cy, r);
     g.fill();
@@ -1837,12 +1846,13 @@ function drawNextMoveInfo(g: CanvasRenderingContext2D, s: BoardScene, geo: Board
 
 /** drawNextBlunderFirstMove (BoardRenderer.java:3404-3485): while the 下一手 详细 variation shows,
  *  the move itself as a stone of the side to play with its numbers in the opposite colour; `shadow`
- *  false when its shadow is already drawn. */
-function drawNextFirstMove(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardGeom, X: (x: number) => number, Y: (y: number) => number, report: BoardReport, shadow: boolean) {
+ *  false when its shadow is already drawn, `highlight` false on the float board, which Java draws
+ *  without the stone highlight (VariationPreviewGenerator.java:261). */
+function drawNextFirstMove(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardGeom, X: (x: number) => number, Y: (y: number) => number, report: BoardReport, shadow: boolean, highlight: boolean) {
   const info = s.overlay.next_move!;
   const x = X(info.point.x), y = Y(info.point.y);
   const black = s.toPlay === "Black";
-  drawStone(g, x, y, geo.stoneRadius, black, info.point.x, info.point.y, shadow);
+  drawStone(g, x, y, geo.stoneRadius, black, info.point.x, info.point.y, shadow, highlight);
   g.fillStyle = black ? "#fff" : "#000";
   const texts = nextMoveTexts(g, s, geo.square, x, y);
   report.nextMove = { x: info.point.x, y: info.point.y, texts, fill: black ? "#000" : "#fff" };
@@ -1957,6 +1967,9 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
       g.fillStyle = "rgba(0,0,0,0.196)";
       g.fillRect(ox, oy, geo.size, sizeY);
     }
+    // show-board-light-gradient (3645-3648): a board picture, after the custom wash; the float board
+    // only tiles its texture (FloatBoardRenderer.drawWoodenBoard).
+    if (look.boardLight && !look.pureBoard && !layers.float) drawBoardLight(g, ox, oy, geo.size, sizeY);
     const avail = geo.size - 2 * geo.margin;
     grid(g, geo, ox, oy, Math.max(geo.size > 560 ? 2 : 1, avail / 481), Math.max(1, avail / 750));
     // drawStarPoints (BoardRenderer.java:1119-1143): 中式经典 corner markers, else the star points
@@ -2014,15 +2027,20 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   if (layer && below) drawOwnership(g, layer.ownership, s.stones, cols, layer.style, X, Y, sq, true);
   const preview = s.preview ? playVariation(s.stones, s.toPlay, cols, s.preview, s.preview.length, d.removeDeadInVariation) : null;
   const stones = preview?.stones ?? s.stones;
-  /** The points whose 立体棋子 shadow the stone pass already drew under every stone. */
+  /** The points whose shadow the stone pass already drew under every stone. */
   const shadowed = new Set<number>();
   if (layers.stones) {
     const onlyNew = layers.float && !layers.float.edit && !layers.float.setup ? preview?.numbers ?? null : null;
     for (let p = 0; p < stones.length; p++) if (stones[p] && (!onlyNew || onlyNew.has(p))) shadowed.add(p);
-    // 立体棋子's soft shadows reach past the stone: all of them go under every stone. An empty board
-    // has none, so it neither builds nor composites the layer.
+    // Java paints every shadow into a layer under every stone (cachedStonesShadowImage,
+    // BoardRenderer.java:1461-1462); 立体棋子's soft shadows do the same through a cached layer. An
+    // empty board has none, so it neither builds nor composites the layer.
     if (look.enhanced && look.showShadow && shadowed.size) enhancedShadows(g, [...shadowed], `${ox},${oy},${geo.margin},${marginY},${sq},${squareY},${cols}`, px, py, r);
-    for (const p of shadowed) drawStone(g, px(p), py(p), r, stones[p] === "Black", p % cols, i(p / cols), !look.enhanced);
+    else for (const p of shadowed) stoneShadow(g, px(p), py(p), r);
+    // The float board's stones are the variation's, which Java draws without the highlight
+    // (VariationPreviewGenerator.java:262, floating).
+    const highlight = look.highlight && !layers.float;
+    for (const p of shadowed) drawStone(g, px(p), py(p), r, stones[p] === "Black", p % cols, i(p / cols), false, highlight);
   }
   // drawmoveblock (BoardRenderer.java:1390-1408), composited after the stones and any shown
   // variation (renderImages 1880): a square 46% of the grid wide in the colour to play, on a point
@@ -2045,7 +2063,12 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   // A review draws its variation's captured stones itself (drawBranchForMouseOnStone).
   if (preview && !s.review) {
     if (layers.float) drawFloatCapturedPoints(g, preview, px, py, r, cols, s.rows, hoverIndex, layers.float.boardType);
-    else drawPreviewStones(g, preview, px, py, r);
+    else {
+      drawPreviewStones(g, preview, px, py, r);
+      // show-hover-glow (VariationPreviewGenerator.java:207-220): the hovered point of the variation,
+      // a stone or one it later captures, over the stones, under the move numbers.
+      if (look.hoverGlow && hoverIndex >= 0 && (preview.stones[hoverIndex] || preview.captured.has(hoverIndex))) drawHoverGlow(g, px(hoverIndex), py(hoverIndex), r);
+    }
   }
   if (s.review) {
     drawReviewOverlay(g, s, geo, X, Y, preview, report);
@@ -2081,8 +2104,8 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     if (ignoredCandidate?.point && d.suggestionOrder && ignoredCandidate.order < 9) orderBadge(g, X(ignoredCandidate.point.x), Y(ignoredCandidate.point.y), ignoredCandidate.order, sq, whiteBadges(s));
     drawCandidateLabels(g, geo, shown, s, branch, hideHoverInfo, hoverIndex >= 0 && preview?.stones[hoverIndex] === "Black", report);
   } else if (next.length) drawNextMoveOutlines(g, next, s.nextColor!, X, Y, r);
-  // The variation starts with that move, so with 立体棋子 its shadow is already under the stones.
-  if (nextHover) drawNextFirstMove(g, s, geo, X, Y, report, !look.enhanced || !shadowed.has(nextHover.y * cols + nextHover.x));
+  // The variation starts with that move, so its shadow is already under the stones.
+  if (nextHover) drawNextFirstMove(g, s, geo, X, Y, report, !shadowed.has(nextHover.y * cols + nextHover.x), look.highlight && !layers.float);
   // drawTrackingOverlay (BoardRenderer.java:414, 2721-2734): main board, no branch shown.
   if (!branch) drawTracking(g, s, X, Y, sq, r, report);
   // drawFocusStone (BoardRenderer.java:421-422, 1410-1416): a magenta ring of 7/6 the stone

@@ -309,10 +309,11 @@ function createCenter(initial: WorkbenchView): Center {
     update();
   });
   officialButton.title = t("RemoteCompute.weightUseOfficialDescription");
-  const presetLabel = el("label", "", t("RemoteCompute.connectionMode"));
-  presetLabel.htmlFor = presetSelect.id;
-  const weightLabelNode = el("label", "", t("RemoteCompute.weightModel"));
-  weightLabelNode.htmlFor = weightSelect.id;
+  // The names are no labels, so a click on them or beside a list does not open it.
+  const presetLabel = el("span", "rc-plan-label", t("RemoteCompute.connectionMode"));
+  presetLabel.id = `${presetSelect.id}-label`; presetSelect.setAttribute("aria-labelledby", presetLabel.id);
+  const weightLabelNode = el("span", "rc-plan-label", t("RemoteCompute.weightModel"));
+  weightLabelNode.id = `${weightSelect.id}-label`; weightSelect.setAttribute("aria-labelledby", weightLabelNode.id);
   weightSelect.setAttribute("aria-description", t("RemoteCompute.weightModelDescription"));
   const weightRow = el("div", "rc-weight-row");
   weightRow.append(weightSelect, refreshWeightsButton);

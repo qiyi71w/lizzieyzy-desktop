@@ -684,7 +684,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   and none while one is running. The official table is that list in katagotraining's order,
   with Elo, release date and
   the **Official strongest** (官网最强) and **Latest** (最新) markers; the recommendation cards stay
-  as quick choices and their weights are not repeated as table rows. A card's title and note come
+  as quick choices and their weights are not repeated as table rows, except katagotraining's
+  strongest and latest networks, which keep their rows and markers when a card offers them. A
+  card's title and note come
   from its catalog entry (architecture, family and purpose tier, such as **Transformer 11B ·
   strength first** (Transformer 11B · 棋力优先)), and the card of the catalog's default model ends
   in **(recommended)** (（推荐）), so the cards follow an update of the recommended weight. The page

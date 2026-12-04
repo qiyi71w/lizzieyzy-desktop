@@ -939,9 +939,10 @@ rules_prompt: RulesPromptView | null, java_import: JavaImportView,
 resources: ResourcesView | null, 
 /**
  * 权重管理's official table: the loaded katagotraining network list in its order, without the
- * networks the recommendation cards offer, each with where it is here. Present when it changed
- * since the previous view (a list load, or an identity input: weights folder, weight in use,
- * recommendation), and in full snapshots; task progress never resends it.
+ * networks the recommendation cards offer unless katagotraining marks one its strongest or
+ * latest, each with where it is here. Present when it changed since the previous view (a list
+ * load, or an identity input: weights folder, weight in use, recommendation), and in full
+ * snapshots; task progress never resends it.
  */
 official_weights: Array<OfficialWeightView> | null, 
 /**
@@ -3724,9 +3725,24 @@ glassEffectLevel: number,
 /**
  * 立体棋子, this product's own (no Java key), for every theme: stones cast a contact shadow
  * and a soft one, and a stone picture with others beside it ([`ThemeImages::black_variants`])
- * shows one of them per point. Off draws the stones as Java does.
+ * shows one of them per point. Off draws the stones and their shadows as Java does.
  */
 enhancedStones: boolean, 
+/**
+ * show-stone-highlight (Config.java:1810, no Java UI): a picture stone gets
+ * GlassEffectRenderer.drawStoneHighlight's highlight up left and faint rim; a plain one none.
+ */
+showStoneHighlight: boolean, 
+/**
+ * show-board-light-gradient (Config.java:1811, no Java UI): a board picture gets
+ * drawBoardLightGradient's light and drawBoardInnerShadow's edge shadows; a plain board none.
+ */
+showBoardLightGradient: boolean, 
+/**
+ * show-hover-glow (Config.java:1812, no Java UI): while the board shows a variation, the stone
+ * under the pointer gets drawHoverGlow's faint glow.
+ */
+showHoverGlow: boolean, 
 /**
  * 界面主题, this product's own (Java's two interface switches map onto them): the colours
  * the interface takes in light and in dark 外观模式, whichever theme is chosen.

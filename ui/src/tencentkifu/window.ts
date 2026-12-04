@@ -135,10 +135,12 @@ export function mountTencentKifu(host: PageHost): OnlinePage {
   const searchButton = el("button", "primary");
   searchButton.dataset.key = "tencent.search";
   const hint = el("span", "tk-hint");
-  const afterLabel = el("label");
+  // The name is no label, so a click on it does not open the list.
+  const afterLabel = el("span");
+  afterLabel.id = "tk-after-label";
   const after = el("select", "fk-after");
   after.id = "tk-after";
-  afterLabel.htmlFor = after.id;
+  after.setAttribute("aria-labelledby", afterLabel.id);
   const afterOptions = AFTER_GET.map(() => el("option"));
   after.append(...afterOptions);
   const searchPair = el("span", "fk-pair");

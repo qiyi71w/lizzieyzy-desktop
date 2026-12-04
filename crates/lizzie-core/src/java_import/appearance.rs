@@ -7,6 +7,7 @@ const APPEARANCE: &[(&str,&str)] = &[
     ("theme","theme"),("board-style","boardStyle"),("is-apple-style","mode"),
     ("custom-board-image","customBoardImage"),
     ("glass-effect-level","glassEffectLevel"),
+    ("show-stone-highlight","showStoneHighlight"),("show-board-light-gradient","showBoardLightGradient"),("show-hover-glow","showHoverGlow"),
     ("custom-window-background-image","customBackgroundImage"),("frame-font-size","frameFontSize")];
 /// `LizzieConfig.title.defaultTheme` in every Java language: the theme tab saves the label of its
 /// first entry, the default theme (ConfigDialog2.java:4384, 6864), which no folder holds.
@@ -59,6 +60,8 @@ impl Reader<'_> {
                 "is-apple-style"=>as_bool(raw).map(|apple| Value::from(if apple {"Dark"} else {"Light"})),
                 // Config.java:1871 reads optInt without the interactive dialog's 12..20 limit.
                 "frame-font-size"|"glass-effect-level"=>as_i64(raw).and_then(|v|i32::try_from(v).ok()).map(Value::from),
+                // Config.java:1810-1812 read optBoolean.
+                "show-stone-highlight"|"show-board-light-gradient"|"show-hover-glow"=>as_bool(raw).map(Value::from),
                 _=>self.appearance_image(raw,key),
             };
             match value {

@@ -17,7 +17,7 @@ import { registerSettingTargets } from "../engine/settingsTargets";
 import { isChinese, product, registerProduct, t } from "../i18n";
 import { cssColor, DARK_INTERFACE_SKINS, DEFAULT_BLUNDER_COLORS, DEFAULT_BLUNDER_THRESHOLDS, DEFAULT_THEME, JAVA_CLASSIC_THEME, JAVA_SOFT_THEME, LIGHT_INTERFACE_SKINS, LIZZIE_DEFAULT_FONT, opaque, SYSTEM_DEFAULT_FONT } from "./model";
 import { loadVariants, type LoadedImages } from "./state";
-import { drawLitStone, softStoneShadow, stonePicture } from "./stones";
+import { drawBoardLight, drawStoneHighlight, softStoneShadow, stonePicture, type BoardEffects } from "./stones";
 import { icon } from "../design/icons";
 import type { InterfaceColors } from "../design/palette";
 import { stepper } from "../design/stepper";
@@ -132,12 +132,47 @@ const BUNDLED_THEME_KEYS: Record<string, string> = {
 
 /** 立体棋子 (AppearanceSettings.enhancedStones): the row in 图片与材质. */
 registerProduct({
-  ZhCn: { themeDepth: "立体棋子", themeDepthSub: "对所有主题生效：棋子带光泽和圆润的边缘，阴影改为贴盘的接触阴影加柔和投影，各颗棋子的纹路和光泽略有不同。关闭后按 Java 版画法" },
-  ZhTw: { themeDepth: "立體棋子", themeDepthSub: "對所有主題生效：棋子帶光澤和圓潤的邊緣，陰影改為貼盤的接觸陰影加柔和投影，各顆棋子的紋路和光澤略有不同。關閉後按 Java 版畫法" },
-  EnUs: { themeDepth: "3D stones", themeDepthSub: "For every theme: stones get a sheen and a rounded edge, a contact shadow and a soft cast shadow, and each stone's grain and sheen differ slightly. Off draws stones as the Java version does" },
-  JaJp: { themeDepth: "立体的な碁石", themeDepthSub: "すべてのテーマに適用：碁石に光沢と丸みのある縁を付け、影を盤に接する影と柔らかな落ち影にし、石ごとに模様と光沢が少しずつ変わります。オフにすると Java 版と同じ描き方です" },
-  KoKr: { themeDepth: "입체 바둑돌", themeDepthSub: "모든 테마에 적용: 바둑돌에 광택과 둥근 가장자리를 더하고, 그림자를 판에 닿는 그림자와 부드러운 그림자로 그리며, 돌마다 무늬와 광택이 조금씩 다릅니다. 끄면 Java 판과 같게 그립니다" },
-  ThTh: { themeDepth: "หมากสามมิติ", themeDepthSub: "ใช้กับทุกธีม: หมากมีความเงาและขอบมน เงาเป็นเงาสัมผัสกระดานและเงาตกกระทบแบบนุ่ม และลายกับความเงาของหมากแต่ละเม็ดต่างกันเล็กน้อย ปิดแล้วจะวาดแบบเวอร์ชัน Java" },
+  ZhCn: { themeDepth: "立体棋子", themeDepthSub: "对所有主题生效：阴影改为贴盘的接触阴影加柔和投影，主题带多张棋子图时各点纹路不同。关闭后按 Java 版画法" },
+  ZhTw: { themeDepth: "立體棋子", themeDepthSub: "對所有主題生效：陰影改為貼盤的接觸陰影加柔和投影，主題帶多張棋子圖時各點紋路不同。關閉後按 Java 版畫法" },
+  EnUs: { themeDepth: "3D stones", themeDepthSub: "For every theme: stones get a contact shadow and a soft cast shadow, and themes with several stone images vary them from point to point. Off draws stones as the Java version does" },
+  JaJp: { themeDepth: "立体的な碁石", themeDepthSub: "すべてのテーマに適用：影を盤に接する影と柔らかな落ち影にし、碁石の画像が複数あるテーマでは点ごとに模様が変わります。オフにすると Java 版と同じ描き方です" },
+  KoKr: { themeDepth: "입체 바둑돌", themeDepthSub: "모든 테마에 적용: 그림자를 판에 닿는 그림자와 부드러운 그림자로 그리고, 바둑돌 이미지가 여러 장인 테마는 자리마다 무늬가 달라집니다. 끄면 Java 판과 같게 그립니다" },
+  ThTh: { themeDepth: "หมากสามมิติ", themeDepthSub: "ใช้กับทุกธีม: เงาเป็นเงาสัมผัสกระดานและเงาตกกระทบแบบนุ่ม และธีมที่มีภาพหมากหลายภาพจะแสดงลายต่างกันในแต่ละจุด ปิดแล้วจะวาดแบบเวอร์ชัน Java" },
+});
+
+/** Java's show-stone-highlight, show-board-light-gradient and show-hover-glow (Config.java:1810-1812,
+ *  no Java UI): the rows after 立体棋子. */
+registerProduct({
+  ZhCn: {
+    themeHighlight: "棋子高光", themeHighlightSub: "图片棋子左上方加高光和一圈淡淡的边缘光，纯色棋子不加",
+    themeBoardLight: "棋盘光照", themeBoardLightSub: "棋盘图片加从左上到右下的光照渐变和四边内阴影，纯色棋盘不加",
+    themeHoverGlow: "悬停光晕", themeHoverGlowSub: "鼠标悬停在选点上显示变化图时，该处棋子周围有一圈淡光",
+  },
+  ZhTw: {
+    themeHighlight: "棋子高光", themeHighlightSub: "圖片棋子左上方加高光和一圈淡淡的邊緣光，純色棋子不加",
+    themeBoardLight: "棋盤光照", themeBoardLightSub: "棋盤圖片加從左上到右下的光照漸層和四邊內陰影，純色棋盤不加",
+    themeHoverGlow: "懸停光暈", themeHoverGlowSub: "滑鼠懸停在選點上顯示變化圖時，該處棋子周圍有一圈淡光",
+  },
+  EnUs: {
+    themeHighlight: "Stone highlight", themeHighlightSub: "Picture stones get a highlight at the upper left and a faint rim; plain stones get none",
+    themeBoardLight: "Board lighting", themeBoardLightSub: "A board image gets light from the upper left to the lower right and a soft shadow inside its edges; a plain board gets none",
+    themeHoverGlow: "Hover glow", themeHoverGlowSub: "While the pointer rests on a candidate and the board shows its variation, a faint glow surrounds that stone",
+  },
+  JaJp: {
+    themeHighlight: "碁石のハイライト", themeHighlightSub: "画像の碁石に左上のハイライトと淡い縁の光を付けます。単色の碁石には付けません",
+    themeBoardLight: "碁盤の光", themeBoardLightSub: "碁盤の画像に左上から右下への光のグラデーションと四辺の内側の影を付けます。単色の碁盤には付けません",
+    themeHoverGlow: "マウスオーバーの光", themeHoverGlowSub: "候補手にマウスを重ねて変化図を表示しているとき、その碁石の周りを淡く光らせます",
+  },
+  KoKr: {
+    themeHighlight: "바둑돌 하이라이트", themeHighlightSub: "이미지 바둑돌에 왼쪽 위 하이라이트와 옅은 테두리 빛을 더합니다. 단색 바둑돌에는 없습니다",
+    themeBoardLight: "바둑판 조명", themeBoardLightSub: "바둑판 이미지에 왼쪽 위에서 오른쪽 아래로 빛 그라데이션과 네 변의 안쪽 그림자를 더합니다. 단색 바둑판에는 없습니다",
+    themeHoverGlow: "마우스 오버 빛", themeHoverGlowSub: "후보 수에 마우스를 올려 변화도를 볼 때 그 돌 둘레에 옅은 빛을 더합니다",
+  },
+  ThTh: {
+    themeHighlight: "ไฮไลต์หมาก", themeHighlightSub: "หมากแบบรูปภาพมีไฮไลต์ที่มุมซ้ายบนและขอบเรืองแสงจาง ๆ หมากสีพื้นไม่มี",
+    themeBoardLight: "แสงบนกระดาน", themeBoardLightSub: "กระดานแบบรูปภาพมีแสงไล่จากมุมซ้ายบนไปมุมขวาล่างและเงาด้านในตามขอบทั้งสี่ กระดานสีพื้นไม่มี",
+    themeHoverGlow: "แสงเมื่อวางเมาส์", themeHoverGlowSub: "เมื่อวางเมาส์บนตาเดินแนะนำและกระดานแสดงทางแปร หมากตรงนั้นมีแสงจาง ๆ รอบตัว",
+  },
 });
 
 /** 界面颜色: the card, its four rows and each row's reset. */
@@ -473,12 +508,13 @@ function check(key: string, label: string): HTMLInputElement {
   return input;
 }
 
-/** A switch row (controls.ts switchRow) carrying the switch's `key` and the row's `target`: the
- *  `fields` it turns on first, the switch at the row's end, on the line of the page's other
- *  row-end switches. Switch and fields take the row's name, the switch also its description. */
-function switchLine(box: HTMLElement, target: Target, title: string, subtitle: string, key: string, ...fields: (HTMLElement | string)[]): HTMLInputElement {
+/** A switch row (controls.ts switchRow) carrying the switch's `key` and the row's `target` (none
+ *  for a row function search does not reach): the `fields` it turns on first, the switch at the
+ *  row's end, on the line of the page's other row-end switches. Switch and fields take the row's
+ *  name, the switch also its description. */
+function switchLine(box: HTMLElement, target: Target | null, title: string, subtitle: string, key: string, ...fields: (HTMLElement | string)[]): HTMLInputElement {
   const { row: line, input } = switchRow(box, title, subtitle, false, ...fields);
-  line.dataset.settingTarget = target;
+  if (target) line.dataset.settingTarget = target;
   input.dataset.key = key;
   return input;
 }
@@ -862,9 +898,10 @@ const PREVIEW_H = 180;
 
 /** pnlBoardPreview.paintComponent (ConfigDialog2.java:4980-5196) for the draft: the background and
  *  the board from (30, 30), both tiled from the origin or in their pure colours, 19 lines every 30 px
- *  from (60, 60), a black stone at (120, 150) and a white one at (90, 120) with radius 14. With
- *  立体棋子 (`enhanced`) the shadows are the board's soft ones, both under the stones. */
-function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: LoadedImages, enhanced: boolean): void {
+ *  from (60, 60), a black stone at (120, 150) and a white one at (90, 120) with radius 14. The
+ *  board effects `fx` show as on the board: 立体棋子's soft shadows under both stones, the board
+ *  lighting on a board picture and the highlight on picture stones. */
+function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: LoadedImages, fx: BoardEffects): void {
   const dpr = window.devicePixelRatio || 1;
   canvas.width = PREVIEW_W * dpr;
   canvas.height = PREVIEW_H * dpr;
@@ -884,7 +921,10 @@ function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loade
   if (!images.board || v.usePureBoard) {
     g.fillStyle = pureBoard;
     g.fillRect(30, 30, PREVIEW_W, PREVIEW_H);
-  } else tiled(images.board, 30);
+  } else {
+    tiled(images.board, 30);
+    if (fx.boardLight) drawBoardLight(g, 30, 30, PREVIEW_W, PREVIEW_H);
+  }
   const [x, y, square] = [60, 60, 30];
   const radius = square / 2 - 1;
   g.strokeStyle = "#000";
@@ -897,12 +937,19 @@ function paintPreview(canvas: HTMLCanvasElement, v: ThemeSettings, images: Loade
     g.lineTo(x + square * k + 0.5, PREVIEW_W);
   }
   g.stroke();
-  // The two stones stand on points (2, 3) and (1, 2) of the grid; 立体棋子 picks their pictures and
-  // looks there as the board does.
+  // The two stones stand on points (2, 3) and (1, 2) of the grid; 立体棋子 picks their pictures there
+  // as the board does.
   const stones = [[x + square * 2, y + square * 3, 2, 3], [x + square, y + square * 2, 1, 2]];
-  if (enhanced && v.showStoneShadow) for (const [sx, sy] of stones) softStoneShadow(g, sx + 0.5, sy + 0.5, radius, v.shadowSize);
-  drawPreviewStone(g, stones[0][0], stones[0][1], radius, true, previewPicture(images.black, images.blackVariants, stones[0][2], stones[0][3], enhanced), v, enhanced ? [stones[0][2], stones[0][3]] : null);
-  drawPreviewStone(g, stones[1][0], stones[1][1], radius, false, previewPicture(images.white, images.whiteVariants, stones[1][2], stones[1][3], enhanced), v, enhanced ? [stones[1][2], stones[1][3]] : null);
+  const pictures = [
+    previewPicture(images.black, images.blackVariants, stones[0][2], stones[0][3], fx.enhanced),
+    previewPicture(images.white, images.whiteVariants, stones[1][2], stones[1][3], fx.enhanced),
+  ];
+  // pnlBoardPreview draws each stone right after its own shadow; 立体棋子's shadows lie under both.
+  if (fx.enhanced) for (const [sx, sy] of stones) drawPreviewShadow(g, sx, sy, radius, v, true);
+  stones.forEach(([sx, sy], k) => {
+    if (!fx.enhanced) drawPreviewShadow(g, sx, sy, radius, v, false);
+    drawPreviewStone(g, sx, sy, radius, k === 0, pictures[k], v, fx.highlight);
+  });
 }
 
 /** The picture a stone on grid point (`px`, `py`) shows: its own, or with 立体棋子 (`enhanced`) the
@@ -913,39 +960,43 @@ export function previewPicture(own: HTMLImageElement | undefined, others: HTMLIm
   return pick === 0 ? own : others[pick - 1];
 }
 
-/** One preview stone of `radius` at (`sx`, `sy`) as pnlBoardPreview draws it: the Java shadow, then
- *  the picture `img`, or a plain stone for 纯色 or a picture that does not read (drawStoneSimple,
- *  5264-5273). With 立体棋子 `lit` is the stone's grid point: its shadow is painted under all stones
- *  first, and a picture or 纯色 stone is lit with that point's look, as on the board. */
-export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: number, radius: number, black: boolean, img: HTMLImageElement | undefined, v: ThemeSettings, lit: [number, number] | null): void {
-  if (lit && (v.usePureStone || img)) {
-    drawLitStone(g, v.usePureStone ? null : img!, black, sx, sy, radius, lit[0], lit[1]);
+function fillOval(g: CanvasRenderingContext2D, cx: number, cy: number, rr: number): void {
+  g.beginPath();
+  g.ellipse(cx + 0.5, cy + 0.5, rr + 0.5, rr + 0.5, 0, 0, Math.PI * 2);
+  g.fill();
+}
+
+/** The shadow of a preview stone of `radius` at (`sx`, `sy`) when the theme shows shadows: the soft
+ *  one with 立体棋子 (`enhanced`), else pnlBoardPreview's Java shadow. */
+export function drawPreviewShadow(g: CanvasRenderingContext2D, sx: number, sy: number, radius: number, v: ThemeSettings, enhanced: boolean): void {
+  if (!v.showStoneShadow) return;
+  if (enhanced) {
+    softStoneShadow(g, sx + 0.5, sy + 0.5, radius, v.shadowSize);
     return;
   }
-  const size = radius * 2 + 1;
   const r = (radius * v.shadowSize) / 100;
   const shadow = Math.trunc(r * 0.2) || 1;
   const farther = Math.trunc(r * 0.17) || 1;
-  const oval = (cx: number, cy: number, rr: number) => {
-    g.beginPath();
-    g.ellipse(cx + 0.5, cy + 0.5, rr + 0.5, rr + 0.5, 0, 0, Math.PI * 2);
-    g.fill();
-  };
-  if (v.showStoneShadow && !lit) {
-    const top = g.createRadialGradient(sx, sy, 0, sx, sy, radius + shadow);
-    top.addColorStop(0.3, "rgba(50,50,50,0.588)");
-    top.addColorStop(1, "rgba(0,0,0,0)");
-    g.fillStyle = top;
-    oval(sx, sy, radius + shadow);
-    const lower = g.createRadialGradient(sx + shadow, sy + shadow, 0, sx + shadow, sy + shadow, radius + farther);
-    lower.addColorStop(0.6, "rgba(0,0,0,0.549)");
-    lower.addColorStop(1, "rgba(0,0,0,0)");
-    g.fillStyle = lower;
-    oval(sx + shadow, sy + shadow, radius + farther);
-  }
+  const top = g.createRadialGradient(sx, sy, 0, sx, sy, radius + shadow);
+  top.addColorStop(0.3, "rgba(50,50,50,0.588)");
+  top.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = top;
+  fillOval(g, sx, sy, radius + shadow);
+  const lower = g.createRadialGradient(sx + shadow, sy + shadow, 0, sx + shadow, sy + shadow, radius + farther);
+  lower.addColorStop(0.6, "rgba(0,0,0,0.549)");
+  lower.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = lower;
+  fillOval(g, sx + shadow, sy + shadow, radius + farther);
+}
+
+/** One preview stone of `radius` at (`sx`, `sy`) over its shadow (drawPreviewShadow): the picture
+ *  `img` with the stone `highlight`, or a plain stone for 纯色 or a picture that does not read
+ *  (drawStoneSimple, 5264-5273). */
+export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: number, radius: number, black: boolean, img: HTMLImageElement | undefined, v: ThemeSettings, highlight: boolean): void {
+  const size = radius * 2 + 1;
   if (v.usePureStone || !img) {
     g.fillStyle = black ? "#000" : "#fff";
-    oval(sx, sy, radius);
+    fillOval(g, sx, sy, radius);
     if (!black) {
       g.strokeStyle = "#000";
       g.lineWidth = Math.max(radius / 16, 1);
@@ -953,7 +1004,10 @@ export function drawPreviewStone(g: CanvasRenderingContext2D, sx: number, sy: nu
       g.arc(sx, sy, radius, 0, Math.PI * 2);
       g.stroke();
     }
-  } else g.drawImage(img, sx - radius, sy - radius, size, size);
+  } else {
+    g.drawImage(img, sx - radius, sy - radius, size, size);
+    if (highlight) drawStoneHighlight(g, sx, sy, radius, black);
+  }
 }
 
 /** The draft's preview images. An image the theme names that does not read is left out, so the
@@ -1157,10 +1211,18 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   row(assets, "config.theme.black-stone-image", t("ConfigDialog2.modern.theme.blackStoneImage"), product("themeStonePathSub"), blackPath.root);
   const whitePath = pathControl("settings.theme.whiteStoneImage", () => syncPictures());
   row(assets, "config.theme.white-stone-image", t("ConfigDialog2.modern.theme.whiteStoneImage"), product("themeStonePathSub"), whitePath.root);
-  // 立体棋子 is the appearance's, not the theme's: it stays when another theme is chosen.
-  const depth = check("settings.appearance.enhancedStones", product("themeDepth"));
+  // 立体棋子 and Java's three board effects are the appearance's, not the theme's: they stay when
+  // another theme is chosen.
+  const depth = switchLine(assets, null, product("themeDepth"), product("themeDepthSub"), "settings.appearance.enhancedStones");
   depth.checked = view.settings.appearance.enhancedStones;
-  row(assets, null, product("themeDepth"), product("themeDepthSub"), depth);
+  const stoneHighlight = switchLine(assets, null, product("themeHighlight"), product("themeHighlightSub"), "settings.appearance.showStoneHighlight");
+  stoneHighlight.checked = view.settings.appearance.showStoneHighlight;
+  const boardLight = switchLine(assets, null, product("themeBoardLight"), product("themeBoardLightSub"), "settings.appearance.showBoardLightGradient");
+  boardLight.checked = view.settings.appearance.showBoardLightGradient;
+  const hoverGlow = switchLine(assets, null, product("themeHoverGlow"), product("themeHoverGlowSub"), "settings.appearance.showHoverGlow");
+  hoverGlow.checked = view.settings.appearance.showHoverGlow;
+  /** The board effects the preview shows: the switches as set. */
+  const effects = (): BoardEffects => ({ enhanced: depth.checked, highlight: stoneHighlight.checked, boardLight: boardLight.checked });
   const backgroundFilter = digits("settings.theme.backgroundFilter");
   row(assets, "config.theme.background-blur", t("ConfigDialog2.modern.theme.blur"), t("ConfigDialog2.modern.theme.blurSub"), backgroundFilter);
   /** The pure toggles' listeners (4934-4976): the paths follow them, the 默认 theme's too (Java
@@ -1530,7 +1592,7 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
       const which = shown === "light" ? LIGHT_INTERFACE_SKINS[lightList.get()] : DARK_INTERFACE_SKINS[darkList.get()];
       const key = JSON.stringify([settings, shown, which, draft.backgroundImage, draft.boardImage, draft.blackStoneImage, draft.whiteStoneImage]);
       if (key === previewKey) {
-        paintPreview(preview, draft, previewImages, depth.checked);
+        paintPreview(preview, draft, previewImages, effects());
         return;
       }
       // The first images load at once; until new ones arrive the preview keeps its last paint.
@@ -1543,13 +1605,13 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
         const stale = () => mine !== previewGeneration || (!preview.isConnected && !host.isConnected);
         if (stale()) return;
         previewImages = images;
-        paintPreview(preview, collect(), previewImages, depth.checked);
+        paintPreview(preview, collect(), previewImages, effects());
         otherPictures();
         // 立体棋子's other stone pictures follow; until then each stone shows its first picture.
         const more = await variants;
         if (stale() || !(more.blackVariants?.length || more.whiteVariants?.length)) return;
         previewImages = { ...previewImages, ...more };
-        paintPreview(preview, collect(), previewImages, depth.checked);
+        paintPreview(preview, collect(), previewImages, effects());
       }, delay);
     });
   }
@@ -1642,8 +1704,9 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
       const values = edited();
       const now = state.view?.settings.appearance ?? view.settings.appearance;
       const chosen = { mode: mode.value as AppearanceMode, lightInterface: lightList.get(), darkInterface: darkList.get() };
-      const settings = { ...view.settings.appearance, ...state.view?.settings.appearance, theme: selected, enhancedStones: depth.checked, ...chosen };
-      const unchanged = selected === committed.name && depth.checked === now.enhancedStones
+      const switches = { enhancedStones: depth.checked, showStoneHighlight: stoneHighlight.checked, showBoardLightGradient: boardLight.checked, showHoverGlow: hoverGlow.checked };
+      const settings = { ...view.settings.appearance, ...state.view?.settings.appearance, theme: selected, ...switches, ...chosen };
+      const unchanged = selected === committed.name && (Object.keys(switches) as (keyof typeof switches)[]).every((k) => switches[k] === now[k])
         && chosen.mode === now.mode && chosen.lightInterface === now.lightInterface && chosen.darkInterface === now.darkInterface;
       if (unchanged && JSON.stringify(values) === JSON.stringify(committed.values)) return true;
       const result = await run({ type: "SetAppearanceSettings", settings, theme: values });

@@ -339,7 +339,7 @@
 .setup-recommendation > .setup-tag {
   white-space: nowrap;
 }
-/* The recommended weights: one row each, the chosen one in accent. */
+/* The recommended weights: one row each. */
 .setup-recommendations {
   margin-top: 12px;
   border-top: 1px solid var(--ds-line);
@@ -352,36 +352,20 @@
   padding: 6px 8px;
   border-bottom: 1px solid var(--ds-line);
 }
-.setup-recommendation.selected {
-  background: var(--ds-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--ds-accent-soft-line);
-}
 /* The card's words take the line; where they would be too narrow its action goes under them. */
-.setup-recommendation-select {
+.setup-recommendation-text {
   flex: 1 1 calc(var(--ds-size) * 14);
   min-width: 0;
-  height: auto;
-  padding: 0;
-  border: 0;
-  background-color: transparent;
-  text-align: left;
-  white-space: normal;
   overflow-wrap: anywhere;
 }
-.setup-recommendation-select:hover:enabled {
-  background-image: none;
-}
-.setup-recommendation-select strong,
-.setup-recommendation-select small {
+.setup-recommendation-text strong,
+.setup-recommendation-text small {
   display: block;
 }
-.setup-recommendation-select strong {
+.setup-recommendation-text strong {
   font-weight: 600;
 }
-.setup-recommendation.selected strong {
-  color: var(--ds-accent-text);
-}
-.setup-recommendation-select small {
+.setup-recommendation-text small {
   color: var(--ds-text-3);
   font-size: var(--ds-size-s);
 }
@@ -595,7 +579,7 @@
   }
   /* A button longer than the page's column (a long import label in a large font) wraps its label,
      as the navigation does, rather than push the page sideways. */
-  .setup-weights button:not(.ds-link, .setup-recommendation-select, .setup-icon-button) {
+  .setup-weights button:not(.ds-link, .setup-icon-button) {
     max-width: 100%;
     height: auto;
     min-height: max(var(--ds-control-h-l), calc(var(--ds-size) * 1.4 + 6px));
@@ -756,14 +740,14 @@
 .setup-plan > strong {
   font-weight: 600;
 }
-.setup-plan label:has(> :is(select, input[type="text"])) {
+.setup-plan :is(label, .setup-plan-field):has(> :is(select, input[type="text"])) {
   display: grid;
   grid-template-columns: var(--setup-label) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   margin-top: 8px;
 }
-.setup-plan label > :is(select, input[type="text"]) {
+.setup-plan :is(label, .setup-plan-field) > :is(select, input[type="text"]) {
   width: 100%;
   min-width: 0;
 }

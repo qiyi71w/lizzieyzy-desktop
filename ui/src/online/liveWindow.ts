@@ -78,10 +78,11 @@ export function mountYikeLive(host: PageHost): OnlinePage {
 
   // ------------------------------------------------------------- top row
   const top = el("div", "yl-top");
-  const categoryLabel = el("label");
+  // The category's name is no label, so a click on it does not open the list.
+  const categoryLabel = el("span", "yl-category-label");
   const category = el("select");
   category.dataset.key = "yikeLive.category";
-  categoryLabel.htmlFor = category.id = "yl-category";
+  category.id = "yl-category"; category.setAttribute("aria-labelledby", categoryLabel.id);
   const filterLabel = el("label");
   const filter = el("input");
   filter.type = "text";
