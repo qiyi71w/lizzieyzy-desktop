@@ -13,6 +13,8 @@ on:
       - tools/package.mjs
       - tools/packaging/**
       - src-tauri/tauri.conf.json
+      - package.json
+      - package-lock.json
   workflow_dispatch:
 
 permissions:
@@ -129,7 +131,7 @@ jobs:
 
   publish:
     name: Draft release
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [version, windows, macos, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -151,7 +153,23 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-            --title "LizzieYzy Next 2 $VERSION" \
-            --notes "Packages built from $GITHUB_SHA. Write the release notes before publishing." \
-            -- *-setup.exe *-portable.zip *.dmg *.deb *.AppImage *.sha256
+          # The packages belong to the commit this run built; a tag moved since then fails here.
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          if [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::tag $TAG now points to $tagged, not the built commit $GITHUB_SHA"
+            exit 1
+          fi
+          assets=(*-setup.exe *-portable.zip *.dmg *.deb *.AppImage *.sha256)
+          # A rerun completes the draft of an earlier attempt; a published release stays as it is.
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "::error::release $TAG is already published"
+              exit 1
+            fi
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -- "${assets[@]}"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+              --title "LizzieYzy Next 2 $VERSION" \
+              --notes "Packages built from $GITHUB_SHA. Write the release notes before publishing." \
+              -- "${assets[@]}"
+          fi
