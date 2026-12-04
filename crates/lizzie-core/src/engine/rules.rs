@@ -340,12 +340,12 @@ impl RuleSet {
             .find(|s| s.has_rules(rules, summary) && (!s.shares_rules() || s.komi == komi))
     }
 
-    /// The komi of an even game under the rules KataGo plays now (`RulePreset.evenGameKomi`),
-    /// from their [`Recognition`] with the game's `komi`: that of the rule set they are, such as 7
-    /// for the 2027 rules or 6.5 for the Japanese; else, after a handicap game, `new_game_komi`,
-    /// the foreground engine's 新局贴目; else the current game's `komi`.
-    pub fn even_game_komi(rules: Option<Recognition>, komi: f64, handicap_game: bool, new_game_komi: f64) -> f64 {
-        match rules.and_then(|r| r.set) {
+    /// The komi of an even game under some rules (`RulePreset.evenGameKomi`): that of the rule
+    /// `set` they are ([`RuleSet::of`] with the game's komi, or the one chosen), such as 7 for the
+    /// 2027 rules or 6.5 for the Japanese; else, after a handicap game, `new_game_komi`, the
+    /// foreground engine's 新局贴目; else the current game's `komi`.
+    pub fn even_game_komi(set: Option<&RuleSet>, komi: f64, handicap_game: bool, new_game_komi: f64) -> f64 {
+        match set {
             Some(set) => set.komi,
             None if handicap_game => new_game_komi,
             None => komi,
@@ -545,6 +545,20 @@ impl KataRules {
         self.0.get(name)
     }
 
+    /// White's points for `stones` handicap stones (`whiteHandicapBonus`): a point per stone
+    /// (`N`), per stone but the first (`N-1`), or none. Fewer than two stones are no handicap
+    /// (让先 places none).
+    pub fn white_handicap_bonus(&self, stones: u32) -> u32 {
+        if stones < 2 {
+            return 0;
+        }
+        match self.field("whiteHandicapBonus").and_then(Value::as_str) {
+            Some("N") => stones,
+            Some("N-1") => stones - 1,
+            _ => 0,
+        }
+    }
+
     /// All seven fields KataGo needs are present (`hasRequiredFields`).
     pub fn has_required_fields(&self) -> bool {
         REQUIRED.iter().all(|k| self.0.get(*k).is_some_and(|v| !v.is_null()))
@@ -577,7 +591,12 @@ impl KataRules {
 
     /// The `kata-set-rules` argument: the JSON object.
     pub fn to_gtp_argument(&self) -> String {
-        Value::Object(self.0.clone()).to_string()
+        self.to_json().to_string()
+    }
+
+    /// The rules as an analysis request's `rules` object.
+    pub fn to_json(&self) -> Value {
+        Value::Object(self.0.clone())
     }
 }
 

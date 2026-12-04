@@ -234,7 +234,6 @@ impl Workbench {
             self.human_sl_review_settle(task, node, None, now);
             return;
         };
-        let rules = self.quick_rules();
         let Some(s) = self.human_sl.session.as_mut() else { return };
         let Some(r) = s.review.as_mut() else { return };
         r.next += 1;
@@ -245,7 +244,7 @@ impl Workbench {
                 record: &self.doc.record,
                 node,
                 komi: self.komi,
-                rules,
+                rules: s.rules.clone(),
                 seconds,
             },
             s.settings.level.play().profile,

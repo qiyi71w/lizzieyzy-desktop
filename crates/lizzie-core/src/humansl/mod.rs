@@ -5,6 +5,7 @@
 pub mod assist;
 pub mod choose;
 pub mod feedback;
+pub mod handicap;
 mod level;
 pub mod passing;
 pub mod protocol;

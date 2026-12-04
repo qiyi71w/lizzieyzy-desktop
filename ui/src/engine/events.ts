@@ -1,7 +1,7 @@
 import { registerViewHandler, run, state } from "../app";
 import type { EngineFailureView, RulesPromptView, WorkbenchView } from "../contract/generated";
 import { chooseSave, closeBox, formPanel, message } from "../dialogs";
-import { format, product, t } from "../i18n";
+import { product, registerProduct, t } from "../i18n";
 import { chooseEngine } from "./catalog";
 import { actions, button, checkbox, footer, row } from "./controls";
 import { remoteFailureText } from "./remote";
@@ -9,6 +9,127 @@ import { cloudStartText, VIP_ARGS } from "../cloud/service";
 import { openEngineSettings } from "../setup/dialog";
 import { diagnosisText } from "./diagnosis";
 import { stoppedUnexpectedlyText } from "./loading";
+
+registerProduct({
+  ZhCn: {
+    rulesPromptTitle: "棋谱的规则引擎用不了",
+    rulesPromptTitleChosen: "选定的规则引擎用不了",
+    rulesPromptRecord: "棋谱的规则：{0}",
+    rulesPromptChosen: "选定的规则：{0}",
+    rulesPromptEngine: "引擎现在的规则：{0}",
+    rulesPromptSecondary: "副引擎现在的规则：{0}",
+    rulesPromptUnknown: "还不知道",
+    rulesPromptQuoted: "「{0}」",
+    rulesPromptQuestion: "要按引擎现在的规则继续吗？不继续的话，分析会暂停。",
+    rulesPromptGoOn: "按引擎规则继续",
+    rulesPromptStop: "不继续",
+    rulesFailureInvalid: "引擎不认识这种规则写法。",
+    rulesFailureRejected: "引擎不接受这些规则。",
+    rulesFailureMismatch: "引擎设好规则后，报告的规则和要求的不一样。",
+    rulesFailureUnconfirmed: "引擎没有说明它实际用的规则。",
+    rulesFailureUnavailable: "引擎没有在运行。",
+  },
+  ZhTw: {
+    rulesPromptTitle: "棋譜的規則引擎用不了",
+    rulesPromptTitleChosen: "選定的規則引擎用不了",
+    rulesPromptRecord: "棋譜的規則：{0}",
+    rulesPromptChosen: "選定的規則：{0}",
+    rulesPromptEngine: "引擎目前的規則：{0}",
+    rulesPromptSecondary: "副引擎目前的規則：{0}",
+    rulesPromptUnknown: "還不知道",
+    rulesPromptQuoted: "「{0}」",
+    rulesPromptQuestion: "要按引擎目前的規則繼續嗎？不繼續的話，分析會暫停。",
+    rulesPromptGoOn: "按引擎規則繼續",
+    rulesPromptStop: "不繼續",
+    rulesFailureInvalid: "引擎不認識這種規則寫法。",
+    rulesFailureRejected: "引擎不接受這些規則。",
+    rulesFailureMismatch: "引擎設好規則後，回報的規則和要求的不一樣。",
+    rulesFailureUnconfirmed: "引擎沒有說明它實際用的規則。",
+    rulesFailureUnavailable: "引擎沒有在執行。",
+  },
+  EnUs: {
+    rulesPromptTitle: "The engine cannot use the record's rules",
+    rulesPromptTitleChosen: "The engine cannot use the chosen rules",
+    rulesPromptRecord: "Record's rules: {0}",
+    rulesPromptChosen: "Chosen rules: {0}",
+    rulesPromptEngine: "Engine's current rules: {0}",
+    rulesPromptSecondary: "Secondary engine's current rules: {0}",
+    rulesPromptUnknown: "not known yet",
+    rulesPromptQuoted: "\"{0}\"",
+    rulesPromptQuestion: "Go on with the engine's current rules? If not, analysis pauses.",
+    rulesPromptGoOn: "Use engine's rules",
+    rulesPromptStop: "Don't go on",
+    rulesFailureInvalid: "The engine does not recognise how these rules are written.",
+    rulesFailureRejected: "The engine does not accept these rules.",
+    rulesFailureMismatch: "After setting them, the engine reported different rules.",
+    rulesFailureUnconfirmed: "The engine did not say which rules it actually uses.",
+    rulesFailureUnavailable: "The engine is not running.",
+  },
+  JaJp: {
+    rulesPromptTitle: "エンジンが棋譜のルールを使えません",
+    rulesPromptTitleChosen: "エンジンが選んだルールを使えません",
+    rulesPromptRecord: "棋譜のルール：{0}",
+    rulesPromptChosen: "選んだルール：{0}",
+    rulesPromptEngine: "エンジンの現在のルール：{0}",
+    rulesPromptSecondary: "サブエンジンの現在のルール：{0}",
+    rulesPromptUnknown: "まだ不明",
+    rulesPromptQuoted: "「{0}」",
+    rulesPromptQuestion: "エンジンの現在のルールで続けますか？続けない場合、解析は一時停止します。",
+    rulesPromptGoOn: "エンジンのルールで続ける",
+    rulesPromptStop: "続けない",
+    rulesFailureInvalid: "エンジンはこのルールの書き方を認識できません。",
+    rulesFailureRejected: "エンジンはこのルールを受け付けません。",
+    rulesFailureMismatch: "ルールを設定した後、エンジンが報告したルールが指定と異なります。",
+    rulesFailureUnconfirmed: "エンジンが実際に使っているルールを報告していません。",
+    rulesFailureUnavailable: "エンジンが実行されていません。",
+  },
+  KoKr: {
+    rulesPromptTitle: "엔진이 기보의 룰을 쓸 수 없습니다",
+    rulesPromptTitleChosen: "엔진이 선택한 룰을 쓸 수 없습니다",
+    rulesPromptRecord: "기보의 룰: {0}",
+    rulesPromptChosen: "선택한 룰: {0}",
+    rulesPromptEngine: "엔진의 현재 룰: {0}",
+    rulesPromptSecondary: "보조 엔진의 현재 룰: {0}",
+    rulesPromptUnknown: "아직 모름",
+    rulesPromptQuoted: "'{0}'",
+    rulesPromptQuestion: "엔진의 현재 룰로 계속할까요? 계속하지 않으면 분석이 일시 정지됩니다.",
+    rulesPromptGoOn: "엔진 룰로 계속",
+    rulesPromptStop: "계속하지 않음",
+    rulesFailureInvalid: "엔진이 이 룰 표기를 알아보지 못합니다.",
+    rulesFailureRejected: "엔진이 이 룰을 받아들이지 않습니다.",
+    rulesFailureMismatch: "룰을 설정한 뒤 엔진이 알린 룰이 지정한 룰과 다릅니다.",
+    rulesFailureUnconfirmed: "엔진이 실제로 쓰는 룰을 알리지 않았습니다.",
+    rulesFailureUnavailable: "엔진이 실행 중이 아닙니다.",
+  },
+  ThTh: {
+    rulesPromptTitle: "เอนจินใช้กติกาของบันทึกนี้ไม่ได้",
+    rulesPromptTitleChosen: "เอนจินใช้กติกาที่เลือกไม่ได้",
+    rulesPromptRecord: "กติกาของบันทึก: {0}",
+    rulesPromptChosen: "กติกาที่เลือก: {0}",
+    rulesPromptEngine: "กติกาปัจจุบันของเอนจิน: {0}",
+    rulesPromptSecondary: "กติกาปัจจุบันของเอนจินรอง: {0}",
+    rulesPromptUnknown: "ยังไม่ทราบ",
+    rulesPromptQuoted: "\"{0}\"",
+    rulesPromptQuestion: "เล่นต่อด้วยกติกาปัจจุบันของเอนจินไหม? ถ้าไม่ต่อ การวิเคราะห์จะหยุดชั่วคราว",
+    rulesPromptGoOn: "ใช้กติกาของเอนจิน",
+    rulesPromptStop: "ไม่ต่อ",
+    rulesFailureInvalid: "เอนจินไม่รู้จักรูปแบบการเขียนกติกานี้",
+    rulesFailureRejected: "เอนจินไม่รับกติกานี้",
+    rulesFailureMismatch: "หลังตั้งกติกาแล้ว เอนจินรายงานกติกาที่ต่างจากที่กำหนด",
+    rulesFailureUnconfirmed: "เอนจินไม่ได้แจ้งว่าใช้กติกาใดจริง",
+    rulesFailureUnavailable: "เอนจินไม่ได้ทำงานอยู่",
+  },
+});
+
+/** Why the engine could not take the record's rules (`SessionRulesSynchronizer.Failure`), said
+ *  plainly; an unknown failure is shown by its name. */
+const RULES_FAILURES: Record<string, string> = {
+  INVALID_DECLARATION: "rulesFailureInvalid",
+  OPERATION_REJECTED: "rulesFailureRejected",
+  TARGET_MISMATCH: "rulesFailureMismatch",
+  UNCONFIRMED: "rulesFailureUnconfirmed",
+  ENGINE_UNAVAILABLE: "rulesFailureUnavailable",
+};
 
 /** The failure text: SSHController's or ZhiziGtpTransport's wording for a remote or 智子 engine,
  *  with the 智子 plan hint when the failed engine's plan is known in `view`, the view the failure
@@ -161,11 +282,24 @@ function limitNotice(): void {
   document.body.append(box);
 }
 
-/** LizzieFrame.offerContinueAfterRulesFailure: YES analyses with the engine's current rules, NO
- *  pauses analysis (JOptionPane YES_NO, warning). */
+/** LizzieFrame.offerContinueAfterRulesFailure: going on analyses with the engine's current rules,
+ *  not going on pauses analysis. Unlike Java (the KataGo rule fields and the failure's name), the
+ *  rules are named as the board names them and the failure is a sentence. */
 async function rulesPrompt(prompt: RulesPromptView): Promise<void> {
-  const text = format(t("KifuRules.failurePrompt"), prompt.target, prompt.observed ?? t("KifuRules.actualUnconfirmed"), prompt.failure);
-  const accept = await chooseSave(t("KifuRules.failureTitle"), text, product("yes"), product("no"));
+  // Rules chosen in the rules panel are no declaration of the record's.
+  const chosen = prompt.declared === null;
+  const rules = prompt.target_key ? t(prompt.target_key) : product("rulesPromptQuoted", prompt.declared ?? "");
+  const observed = prompt.observed_key ? t(prompt.observed_key) : product("rulesPromptUnknown");
+  const failure = RULES_FAILURES[prompt.failure];
+  const text = [
+    product(chosen ? "rulesPromptChosen" : "rulesPromptRecord", rules),
+    product(prompt.secondary ? "rulesPromptSecondary" : "rulesPromptEngine", observed),
+    failure ? product(failure) : prompt.failure,
+    "",
+    product("rulesPromptQuestion"),
+  ].join("\n");
+  const title = product(chosen ? "rulesPromptTitleChosen" : "rulesPromptTitle");
+  const accept = await chooseSave(title, text, product("rulesPromptGoOn"), product("rulesPromptStop"));
   await run({ type: "AnswerRulesPrompt", prompt: prompt.prompt, accept });
 }
 

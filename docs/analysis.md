@@ -567,8 +567,13 @@ and rules.
   Not yet available: the settings checkbox that shows Hawk eye as an independent window (with the
   settings dialog) and the engine-game hint.
 - Rules: an SGF record's `RU` is applied to KataGo (`kata-set-rules`) before analysis. When the
-  engine cannot confirm it, a dialog asks whether to continue with the engine's current rules
-  (no pauses analysis). The rules caption names the rules KataGo reports together with the game
+  engine cannot confirm it, a dialog (`The engine cannot use the record's rules`; for rules chosen
+  in the rules panel, `The engine cannot use the chosen rules`) names those rules and the
+  engine's current rules as the rules caption names them, says why in a sentence, and asks
+  whether to go on with the engine's rules: **Use engine's rules** (按引擎规则继续) does, **Don't
+  go on** (不继续) pauses analysis. Java showed KataGo's rule fields and the failure's internal
+  name instead. The rules caption
+  names the rules KataGo reports together with the game
   komi. The core keeps one table of rule sets, each KataGo rules with the komi that belongs to
   them, in this order: **Chinese 2027** (中国规则 2027) (komi 7), its **Chinese 2027, a draw goes to
   whoever passed first** (中国规则 2027 · 平局时最先放弃着手一方胜) variant (Chinese rules with the button, komi 7),

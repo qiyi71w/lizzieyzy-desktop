@@ -909,6 +909,11 @@ pub struct HumanSlSettings {
     pub model_path: Option<String>,
     pub training: HumanSlTrainingSettings,
     pub advanced_visible: bool,
+    /// AI 陪练's 引擎: the id of the engine entry its companion is made from, as the last started
+    /// game chose it; `None` follows the running engine (else the default entry).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub engine: Option<String>,
 }
 
 /// How an AI 陪练 game presents analysis (Java `TrainingMode`, in the order the setup offers them;
@@ -1049,6 +1054,7 @@ impl<'de> Deserialize<'de> for HumanSlSettings {
             model_path: value.get("modelPath").and_then(|v| v.as_str()).map(str::to_owned),
             training: serde_json::from_value(value.get("training").cloned().unwrap_or_default()).unwrap_or_default(),
             advanced_visible: value.get("advancedVisible").and_then(|v| v.as_bool()).unwrap_or(false),
+            engine: value.get("engine").and_then(|v| v.as_str()).filter(|id| !id.is_empty()).map(str::to_owned),
         })
     }
 }

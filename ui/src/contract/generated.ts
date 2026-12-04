@@ -754,13 +754,23 @@ export type RulesPromptView = {
  */
 prompt: number, 
 /**
- * The declared rules (the SGF `RU` text, or the chosen rules' fields).
+ * The rules as the record writes them (SGF `RU`); `None` for rules chosen in the rules panel.
  */
-target: string, 
+declared: string | null, 
 /**
- * The engine's reported rules (`fieldSummary`), if any.
+ * The declared rules' name (`LizzieFrame.currentRules.*` or a rule set's short name, as the
+ * board names rules with the game's komi); `None` when the declaration is no rules KataGo
+ * reads.
  */
-observed: string | null, 
+target_key: string | null, 
+/**
+ * The name of the rules the engine that could not take them reports now, if it reported any.
+ */
+observed_key: string | null, 
+/**
+ * That engine is 双引擎模式's secondary engine.
+ */
+secondary: boolean, 
 /**
  * `SessionRulesSynchronizer.Failure` name.
  */
@@ -968,8 +978,8 @@ contribution_notices: Array<ContributionNotice>, human_sl_continuation: HumanSlC
  */
 byoyomi_voices: Array<number>, 
 /**
- * The session rules could not be applied to the foreground engine; ask whether to analyse
- * with the engine's current rules (`KifuRules.failurePrompt`), once.
+ * The session rules could not be applied to an engine taking part; ask whether to analyse
+ * with the engines' current rules, once.
  */
 rules_prompt: RulesPromptView | null, java_import: JavaImportView, 
 /**
@@ -2176,14 +2186,37 @@ hideControlPane: boolean, };
 
 export type HumanSlSettingsView = { model: HumanSlModelView, training: HumanSlTrainingSettings, advanced_visible: boolean, 
 /**
- * The komi an even game would start with now: the even-game komi of the rules KataGo plays
+ * The komi an even game would start with now: the even-game komi of 陪练规则
  * (`RulePreset.evenGameKomi`).
  */
 even_komi: number, 
 /**
  * The komi of a handicap game.
  */
-handicap_komi: number, };
+handicap_komi: number, 
+/**
+ * The largest handicap the current board takes when a game starts on a new board:
+ * [`crate::humansl::handicap::max_handicap`].
+ */
+max_handicap: number, 
+/**
+ * 陪练规则 as a game starting now would take them.
+ */
+rules: HumanSlRulesView, 
+/**
+ * 引擎: the chosen engine entry's id; `None` follows the running engine, also when the
+ * chosen entry is no longer in the list.
+ */
+engine: string | null, 
+/**
+ * The engine entries to choose from, in the list's order.
+ */
+engines: Array<HumanSlEngineOption>, 
+/**
+ * The entry following the running engine runs now: the running engine, else the default
+ * one; `None` without either.
+ */
+follow: HumanSlEngineOption | null, };
 
 export type HumanSlModelView = { status: HumanSlModelStatus, path: string | null, };
 
@@ -2195,7 +2228,46 @@ export type CoachLevelView = { level: CoachLevel, fox: string, kind: CoachLevelK
  */
 grade_number: number, };
 
-export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, };
+export type HumanSlEngineOption = { 
+/**
+ * The engine entry's id.
+ */
+id: string, name: string, 
+/**
+ * It runs on another host (an SSH, 远程算力 or `ssh …` engine), where the HumanSL model is
+ * not: AI 陪练 cannot use it.
+ */
+remote: boolean, 
+/**
+ * The file name of the weights its command line names, when it names one.
+ */
+weight: string | null, };
+
+export type HumanSlRulesView = { 
+/**
+ * Their caption key (`LizzieFrame.currentRules.*`, or a rule set's short name), as the board
+ * names the same rules.
+ */
+caption_key: string, source: HumanSlRulesSource, 
+/**
+ * White's 让子补偿 by handicap on a new board, from none to
+ * [`crate::humansl::handicap::MAX_HANDICAP`] stones.
+ */
+bonus: Array<number>, 
+/**
+ * White's 让子补偿 for the record's handicap stones up to the current position, which a game
+ * from there keeps; `None` when the record has no handicap stones.
+ */
+record_bonus: number | null, };
+
+export type HumanSlRulesSource = "Engine" | "Startup" | "Default";
+
+export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, 
+/**
+ * AI 陪练's 引擎: the id of the engine entry its companion is made from, as the last started
+ * game chose it; `None` follows the running engine (else the default entry).
+ */
+engine?: string, };
 
 export type HumanSlTrainingSettings = { mode: TrainingMode, 
 /**
@@ -2935,7 +3007,12 @@ export type HumanSlCommand = { "type": "Start", settings: HumanSlTrainingSetting
 /**
  * The user confirmed stopping a running batch analysis ([`crate::api::CommandResult::NeedsBatchStop`]).
  */
-stop_batch: boolean, } | { "type": "CancelPreparation" } | { "type": "Pass" } | { "type": "TakeBack" } | { "type": "Resign" } | { "type": "RetryAi" } | { "type": "Hint" } | { "type": "Decide", choice: HumanSlDecision, } | { "type": "Finish" } | { "type": "Abort" } | { "type": "AbortThen", continuation: HumanSlContinuation, } | { "type": "ReviewFrom", move_number: number, };
+stop_batch: boolean, 
+/**
+ * 引擎: the id of the engine entry the companion is made from; `None` follows the
+ * running engine (else the default entry). An id no entry has any more follows it too.
+ */
+engine: string | null, } | { "type": "CancelPreparation" } | { "type": "Pass" } | { "type": "TakeBack" } | { "type": "Resign" } | { "type": "RetryAi" } | { "type": "Hint" } | { "type": "Decide", choice: HumanSlDecision, } | { "type": "Finish" } | { "type": "Abort" } | { "type": "AbortThen", continuation: HumanSlContinuation, } | { "type": "ReviewFrom", move_number: number, };
 
 export type HumanSlPhase = "Preparing" | "Playing" | "Stopping" | "CleanupPending";
 

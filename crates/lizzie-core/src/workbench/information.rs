@@ -597,26 +597,21 @@ impl Workbench {
     }
 
     /// White's handicap compensation under KataGo's reported `whiteHandicapBonus`
-    /// (`ScoreResult.setScore`, `countBlackHandicapStones`): the Black moves played before
-    /// White's first move, with the starting position's Black stones.
+    /// (`ScoreResult.setScore`) for the handicap stones up to here.
     fn handicap_bonus(&self) -> u32 {
-        let bonus = self
-            .engines
+        self.engines
             .foreground()
             .and_then(|f| self.engines.confirmed_rules(f))
-            .and_then(|r| {
-                r.field("whiteHandicapBonus")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-            });
-        let minus = match bonus.as_deref() {
-            Some("N") => 0,
-            Some("N-1") => 1,
-            _ => return 0,
-        };
+            .map_or(0, |r| r.white_handicap_bonus(self.handicap_stones(self.cursor)))
+    }
+
+    /// The handicap stones of the game up to `node` (`countBlackHandicapStones`): the Black moves
+    /// played before White's first move, with the starting position's Black stones; none when the
+    /// starting position has White stones.
+    pub(super) fn handicap_stones(&self, node: NodeId) -> u32 {
         let rec = &self.doc.record;
         let mut count = 0u32;
-        for n in rec.path_to(self.cursor).into_iter().rev() {
+        for n in rec.path_to(node).into_iter().rev() {
             match rec.node(n).kind {
                 NodeKind::Move {
                     color: Stone::Black, ..
@@ -629,14 +624,9 @@ impl Workbench {
             }
         }
         let setup = &rec.node(ROOT).setup;
-        count += setup.add_black.len() as u32;
         if !setup.add_white.is_empty() {
-            count = 0;
+            return 0;
         }
-        if count > 1 {
-            count - minus
-        } else {
-            0
-        }
+        count + setup.add_black.len() as u32
     }
 }
