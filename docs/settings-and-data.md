@@ -147,7 +147,10 @@ there. The first start is detected by the missing `config.json`; the guide's pro
 it (a `config.json` without it counts as finished). A `config.json` that is there but cannot be used is not a first start. Content that
 is not settings is kept beside it as `config.json.unreadable-backup` (then `.1`, `.2`, …; an
 earlier backup is never replaced), as Java does with `config.txt`, and the file is rebuilt from
-the defaults. Some values of the wrong kind fall back on their own instead, keeping the rest of
+the defaults. Known limitation: an earlier version of this client reads a `config.json` saved by
+a later one in this way when the later one stores a setting in a form it does not know (an engine
+entry's **New-game komi** (新局贴目) is one); after going back to the later version, renaming that
+backup to `config.json` restores the settings. Some values of the wrong kind fall back on their own instead, keeping the rest of
 the file and making no backup: `engine.ruleSet` (then no rule set is chosen), **OGS game
 records** (OGS棋谱)'s **After opening a game, this window** (打开棋谱后此窗口) (then **Fox kifu**
 (野狐棋谱)'s choice applies) and the entries of its **Recent searches** (近期搜索) that are not text.
