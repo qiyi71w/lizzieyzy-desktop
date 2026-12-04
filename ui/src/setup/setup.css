@@ -335,20 +335,9 @@
 }
 
 /* ---- 权重管理 */
-.setup-current-weight {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin-top: 12px;
-}
-.setup-current-weight > span:first-child {
-  color: var(--ds-text-2);
-}
-.setup-current-weight strong {
-  font-size: var(--ds-size-l);
-  font-weight: 600;
-  overflow-wrap: anywhere;
+/* 使用中 beside a recommended weight's action. */
+.setup-recommendation > .setup-tag {
+  white-space: nowrap;
 }
 /* The recommended weights: one row each, the chosen one in accent. */
 .setup-recommendations {

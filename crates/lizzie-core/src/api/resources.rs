@@ -273,10 +273,12 @@ pub struct SetupTargetView {
     pub name: String,
     /// Managed, or a local KataGo the user wrote.
     pub kind: SetupTargetKind,
+    /// 使用此权重 can replace its weights: the command names `-model` exactly once.
+    pub replaces_weight: bool,
 }
 /// The engine 引擎设置 describes (GLOSSARY 运行中的引擎, 默认引擎): the foreground engine once it is
 /// ready, else the default engine (the one marked default, else the first), also while another
-/// engine is still loading in the foreground. 总览's status and 权重管理's header both show it.
+/// engine is still loading in the foreground. 总览's status shows it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineStatusView {
@@ -345,14 +347,15 @@ pub struct ResourceAccelerationView {
     pub experimental: bool,
 }
 /// Where a listed weight is on this computer, by model identity
-/// ([`is_same_weight`]): a file in the weights folder, or the weight in use wherever it is.
+/// ([`is_same_weight`]), and the engine profiles that use it: a file in the weights folder, or a
+/// profile's weight wherever it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WeightPresence {
-    /// The file of this weight: the weight in use when it is this one, else one in the weights folder.
+    /// The file of this weight here: one in the weights folder, else a profile's that is there.
     pub path: Option<String>,
-    /// The current setup's weight is this one.
-    pub in_use: bool,
+    /// The local engine profiles (by identity, in list order) whose weight is this one.
+    pub used_by: Vec<String>,
 }
 /// One row of the official weight table: a katagotraining network and where it is here.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -404,6 +407,9 @@ pub struct ResourcesView {
     pub remote_detail: String,
     /// Catalog analysis model id → where that model is on this computer (the recommendation cards).
     pub model_presence: std::collections::BTreeMap<String, WeightPresence>,
+    /// The weight file each local engine profile opens → those profiles (by identity, in list
+    /// order).
+    pub weight_users: std::collections::BTreeMap<String, Vec<String>>,
     /// Current foreground/default setup.
     pub current_setup: ResourceSetupView,
     /// The running engine, else the default engine; none without engine entries.

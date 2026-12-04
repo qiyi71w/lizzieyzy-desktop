@@ -217,7 +217,7 @@ export function engineStep(ctx: GuideContext): Step {
    *  applied settings before its answer; a view still on its way is waited for briefly. */
   const applySetup = async (target: Parameters<typeof planSetup>[0], weight?: string): Promise<boolean> => {
     const before = profiles();
-    await planSetup(target, "Engine", weight);
+    await planSetup(target, weight);
     if (profiles() !== before) return true;
     const { promise, resolve } = Promise.withResolvers<void>();
     setTimeout(resolve, 300);

@@ -39,7 +39,8 @@ pub fn setup_target(profile: &EngineProfile) -> Option<SetupTargetKind> {
 /// What a setup changes in an existing profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub enum SetupScope {
-    /// 使用此权重: only the weights (`-model`'s value); the rest of the command stays.
+    /// 使用此权重: only the weights (`-model`'s value) of an existing profile; the rest of the
+    /// command stays. It never adds a profile.
     Weight,
     /// 使用此配置…: the engine itself. A managed profile gets the package's whole command; a local
     /// KataGo gets the program, `-model` and `-config` values, its other arguments unchanged.
@@ -60,8 +61,8 @@ pub enum SetupRefusal {
     NeedsKataGo117,
     /// Transformer weights for an engine whose version is not known yet.
     VersionUnknown,
-    /// The setup would run the chosen engine (an added profile, or 使用此配置…), which has not
-    /// passed its start-up check.
+    /// The setup would run the chosen engine (使用此配置…), which has not passed its start-up
+    /// check.
     EngineUnchecked,
 }
 impl SetupRefusal {
@@ -161,7 +162,7 @@ pub struct SetupChoice {
     /// running engine's identification); for 使用此权重 on a profile, that profile's own program's.
     pub engine_version: Option<String>,
     pub experimental_backend: Option<ExperimentalBackend>,
-    /// None adds a profile; Some(id) names a profile [`setup_target`] accepts.
+    /// None adds a profile (使用此配置… only); Some(id) names a profile [`setup_target`] accepts.
     pub update_profile_id: Option<String>,
     /// What an update changes; an addition is always the whole generated command.
     pub scope: SetupScope,
@@ -218,9 +219,12 @@ pub fn new_profile(choice: &SetupChoice, resources_dir: &Path) -> Result<EngineP
 /// profile's marker) changes, as [`SetupScope`] says. A value that cannot be replaced refuses the
 /// whole plan.
 pub fn plan_setup(profiles: &[EngineProfile], choice: &SetupChoice, resources_dir: &Path) -> Result<SetupPlan, SetupRefusal> {
-    // Only 使用此权重 on a profile keeps that profile's program; anything else runs the chosen one.
-    let runs_chosen_engine = choice.scope == SetupScope::Engine || choice.update_profile_id.is_none();
-    if runs_chosen_engine && choice.engine_version.is_none() {
+    // 使用此权重 only replaces an existing profile's weights; new profiles come from 使用此配置….
+    if choice.scope == SetupScope::Weight && choice.update_profile_id.is_none() {
+        return Err(SetupRefusal::NotATarget);
+    }
+    // 使用此权重 keeps that profile's program; 使用此配置… runs the chosen one.
+    if choice.scope == SetupScope::Engine && choice.engine_version.is_none() {
         return Err(SetupRefusal::EngineUnchecked);
     }
     if let Some(name) = &choice.model_name {

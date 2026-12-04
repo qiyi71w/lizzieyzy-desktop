@@ -752,7 +752,7 @@ impl r::Probe for Versions {
 }
 /// 使用此权重 asks the core with the engine in use as the page's engine; the profile chosen in the
 /// confirmation decides. Its own version decides a Transformer weight, whatever the engine in use
-/// is or whether it was checked; an added profile needs its engine checked.
+/// is or whether it was checked; without a profile nothing is added.
 #[test]
 fn using_a_weight_is_judged_by_the_chosen_profile_not_the_engine_in_use() {
     let (d, mut wb) = fixture();
@@ -803,7 +803,7 @@ fn using_a_weight_is_judged_by_the_chosen_profile_not_the_engine_in_use() {
     let id = plan(request(&mut wb, &old, Some("new"), &d.path().join("w/b18.bin.gz")));
     wb.apply_resource_setup(id, false, false, None).unwrap();
     assert_eq!(wb.config().engine.engines, before, "the same weight changes nothing");
-    assert_eq!(refusal(request(&mut wb, &old, None, &cnn)), "AutoSetup.setupEngineUnchecked");
+    assert_eq!(refusal(request(&mut wb, &old, None, &cnn)), "AutoSetup.setupTargetGone");
     for executable in [&old, &new] {
         let job = wb
             .begin_resource_task(ResourceCommand::Verify {
@@ -824,8 +824,54 @@ fn using_a_weight_is_judged_by_the_chosen_profile_not_the_engine_in_use() {
     // The 1.16 profile and the never-checked one are refused, each with its reason.
     assert_eq!(refusal(request(&mut wb, &new, Some("old"), &transformer)), "AutoSetup.transformerRequires117");
     assert_eq!(refusal(request(&mut wb, &new, Some("unknown"), &transformer)), "AutoSetup.setupVersionUnknown");
-    assert_eq!(refusal(request(&mut wb, &old, None, &transformer)), "AutoSetup.transformerRequires117");
     assert_eq!(wb.config().engine.engines, engines);
+}
+/// 使用此权重 on a profile running an installed package, after a restart (its install check is
+/// gone) and with no engine started: the package's receipt tells its version, so a Transformer
+/// weight goes in. The page names only the profile, as 权重管理 sends it.
+#[test]
+fn using_a_weight_on_a_package_profile_not_checked_since_start_takes_the_receipt_version() {
+    let (d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Fetch(bytes));
+    let executable = wb.resource_snapshot().inventory.packages[0].executable.display().to_string();
+    let cnn = d.path().join("w/b18.bin.gz");
+    weight_file(&cnn, B18);
+    let transformer = d.path().join("w").join(format!("{STRONGEST}.bin.gz"));
+    weight_file(&transformer, "b11c768h12nbt3tflrs-fson-silu");
+    let entry = EngineProfile {
+        id: "pkg".into(),
+        name: "pkg".into(),
+        command: format!("{executable} gtp -model {} -config /c/gtp.cfg", cnn.display()),
+        is_default: true,
+        ..Default::default()
+    };
+    wb.save_engine_settings(vec![entry], EngineStartup::Empty).unwrap();
+    drop(wb);
+    let mut wb = Workbench::new(
+        Storage::in_dirs(&d.path().join("config"), &d.path().join("data")),
+        None,
+        Box::new(NoLaunch),
+        vec![d.path().into()],
+    );
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    run(&mut wb, &inspect, &Fetch(Vec::new()));
+    assert_eq!(wb.resource_verified_version(&executable), None, "not checked since the start");
+    let page = lizzie_core::api::ResourceEngineChoice {
+        asset_id: "local".into(),
+        executable: String::new(),
+        config: String::new(),
+        backend: None,
+        update_profile_id: Some("pkg".into()),
+    };
+    let choice = prepare_resource_setup(page, transformer.display().to_string(), None, r::SetupScope::Weight).unwrap();
+    let id = plan(wb.plan_resource_setup(choice));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    assert_eq!(
+        profile(&wb, "pkg").command,
+        format!("{executable} gtp -model {} -config /c/gtp.cfg", transformer.display())
+    );
 }
 #[test]
 fn using_a_weight_replaces_only_the_model_value_of_the_chosen_profile() {
@@ -1247,10 +1293,10 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     let rows = table(&mut wb);
     assert!(view.recommendation.as_ref().unwrap().models.iter().any(|m| m.id == "b11-flagship"));
     let feedback = &row(&rows, FEEDBACK).unwrap().presence;
-    assert!(feedback.in_use);
+    assert_eq!(feedback.used_by, ["katago"]);
     assert_eq!(feedback.path.as_deref(), Some(elsewhere.to_str().unwrap()));
     let b18 = &row(&rows, B18).unwrap().presence;
-    assert!(!b18.in_use);
+    assert!(b18.used_by.is_empty());
     assert_eq!(b18.path.as_deref(), Some(weights.join("my-b18.bin.gz").to_str().unwrap()));
     assert_eq!(row(&rows, LATEST).unwrap().presence, Default::default());
     assert!(row(&rows, &card()).is_none(), "the card's weight is not a table row");
@@ -1261,9 +1307,171 @@ fn a_listed_weight_is_installed_or_in_use_by_model_identity_wherever_the_weight_
     use_weight(&mut wb, &copy);
     let view = wb.resource_snapshot();
     let card = &view.model_presence["b11-flagship"];
-    assert!(card.in_use);
+    assert_eq!(card.used_by, ["katago"]);
     assert_eq!(card.path.as_deref(), Some(copy.to_str().unwrap()));
-    assert!(!row(&table(&mut wb), FEEDBACK).unwrap().presence.in_use);
+    assert!(row(&table(&mut wb), FEEDBACK).unwrap().presence.used_by.is_empty());
+}
+/// A weight is in use when any local engine profile uses it, not only the default or running one;
+/// a remote engine's files are on its host and do not count: an SSH engine, or a command starting
+/// `ssh` or `plink`.
+#[test]
+fn a_weight_is_in_use_by_every_local_profile_whose_weight_it_is() {
+    let (d, mut wb) = fixture();
+    let b18 = wb.resource_store().weights_dir().join("my-b18.bin.gz");
+    weight_file(&b18, B18);
+    let elsewhere = d.path().join("elsewhere").join(format!("{FEEDBACK}.bin.gz"));
+    weight_file(&elsewhere, "b11c768h12nbt3tflrs-fson-silu");
+    let entry = |id: &str, weight: &Path, default: bool| EngineProfile {
+        id: id.into(),
+        name: id.into(),
+        command: format!("katago gtp -model {} -config /c/gtp.cfg", weight.display()),
+        is_default: default,
+        ..Default::default()
+    };
+    let remote = EngineProfile {
+        ssh: Some(Default::default()),
+        ..entry("remote", &b18, false)
+    };
+    let external = |id: &str, launcher: &str| EngineProfile {
+        id: id.into(),
+        name: id.into(),
+        command: format!("{launcher} go@host katago gtp -model /remote/{LATEST}.bin.gz -config /c/gtp.cfg"),
+        ..Default::default()
+    };
+    wb.save_engine_settings(
+        vec![
+            entry("default", &elsewhere, true),
+            entry("second", &b18, false),
+            entry("third", &b18, false),
+            remote,
+            external("ssh", "ssh"),
+            external("plink", "plink.exe -batch"),
+        ],
+        EngineStartup::Empty,
+    )
+    .unwrap();
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    run(&mut wb, &inspect, &Fetch(Vec::new()));
+    load_list(&mut wb, &Katago::new());
+    let rows = table(&mut wb);
+    assert_eq!(row(&rows, B18).unwrap().presence.used_by, ["second", "third"]);
+    assert_eq!(row(&rows, FEEDBACK).unwrap().presence.used_by, ["default"]);
+    assert_eq!(row(&rows, LATEST).unwrap().presence, Default::default(), "a remote file is no file here");
+    let users = wb.resource_snapshot().weight_users;
+    assert_eq!(users[b18.to_str().unwrap()], ["second", "third"]);
+    assert_eq!(users.len(), 2, "{users:?}");
+}
+/// The header of every local profile's weight is read on request, also one of a profile naming no
+/// `-config` (which the performance list leaves out): a renamed network outside the weights folder
+/// is then known as that network.
+#[test]
+fn every_profile_weight_header_is_read_so_a_renamed_network_is_in_use() {
+    let (d, mut wb) = fixture();
+    let first = d.path().join("first.bin.gz");
+    weight_file(&first, B6);
+    let renamed = d.path().join("elsewhere").join("favourite.bin.gz");
+    weight_file(&renamed, B18);
+    let entry = |id: &str, command: String, default: bool| EngineProfile {
+        id: id.into(),
+        name: id.into(),
+        command,
+        is_default: default,
+        ..Default::default()
+    };
+    wb.save_engine_settings(
+        vec![
+            entry("default", format!("katago gtp -model {} -config /c/gtp.cfg", first.display()), true),
+            entry("noConfig", format!("katago gtp -model {}", renamed.display()), false),
+        ],
+        EngineStartup::Empty,
+    )
+    .unwrap();
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    run(&mut wb, &inspect, &Fetch(Vec::new()));
+    load_list(&mut wb, &Katago::new());
+    // What the shell's off-lock refresh does: read each unread header, then record them.
+    let unread = wb.unread_weight_headers();
+    assert!(unread.contains(&renamed.display().to_string()), "{unread:?}");
+    let headers = unread
+        .iter()
+        .filter_map(|p| Some((p.clone(), r::read_weight_model_name(Path::new(p))?)))
+        .collect();
+    wb.record_weight_headers(headers);
+    assert_eq!(row(&table(&mut wb), B18).unwrap().presence.used_by, ["noConfig"]);
+}
+/// A profile naming a weight file that is gone still uses that network, but its path is never the
+/// weight's file: the weights folder's copy is, while it is there (also once it was moved away
+/// since the folder was last scanned), else a profile's copy that is there, and with none the
+/// weight is not here (so the first-start guide downloads it).
+#[test]
+fn a_profile_weight_that_is_gone_is_in_use_but_never_the_weight_file() {
+    let (d, mut wb) = fixture();
+    let b18 = wb.resource_store().weights_dir().join("my-b18.bin.gz");
+    weight_file(&b18, B18);
+    let gone = |name: &str| d.path().join("moved").join(format!("{name}.bin.gz")).display().to_string();
+    let entry = |id: &str, weight: String, default: bool| EngineProfile {
+        id: id.into(),
+        name: id.into(),
+        command: format!("katago gtp -model {weight} -config /c/gtp.cfg"),
+        is_default: default,
+        ..Default::default()
+    };
+    wb.save_engine_settings(vec![entry("default", gone(B18), true), entry("card", gone(&card()), false)], EngineStartup::Empty)
+        .unwrap();
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    run(&mut wb, &inspect, &Fetch(Vec::new()));
+    load_list(&mut wb, &Katago::new());
+    let listed = row(&table(&mut wb), B18).unwrap().presence.clone();
+    assert_eq!(listed.used_by, ["default"]);
+    assert_eq!(listed.path.as_deref(), Some(b18.to_str().unwrap()));
+    let card = wb.resource_snapshot().model_presence["b11-flagship"].clone();
+    assert_eq!(card.used_by, ["card"]);
+    assert_eq!(card.path, None);
+
+    let kept = d.path().join("kept").join(format!("{B18}.bin.gz"));
+    weight_file(&kept, B18);
+    wb.save_engine_settings(
+        vec![entry("default", gone(B18), true), entry("kept", kept.display().to_string(), false)],
+        EngineStartup::Empty,
+    )
+    .unwrap();
+    assert_eq!(row(&table(&mut wb), B18).unwrap().presence.path.as_deref(), Some(b18.to_str().unwrap()));
+    // Moved out of the weights folder; only the online list is loaded again, not the folder.
+    std::fs::remove_file(&b18).unwrap();
+    load_list(&mut wb, &Katago::new());
+    let listed = row(&table(&mut wb), B18).unwrap().presence.clone();
+    assert_eq!(listed.used_by, ["default", "kept"]);
+    assert_eq!(listed.path.as_deref(), Some(kept.to_str().unwrap()));
+}
+/// 使用此权重 writes `-model` only: a managed profile whose command names none, or more than one,
+/// stays a target of 使用此配置… but not of 使用此权重.
+#[test]
+fn a_setup_target_replaces_weights_only_when_its_command_names_one_model() {
+    let (d, mut wb) = fixture();
+    let (first, _) = targets(d.path(), &mut wb);
+    let mut profiles = wb.config().engine.engines.clone();
+    let managed = profiles[0].clone();
+    let copy = |id: &str, command: &str| EngineProfile {
+        id: id.into(),
+        name: id.to_uppercase(),
+        command: command.into(),
+        is_default: false,
+        ..managed.clone()
+    };
+    profiles.extend([
+        copy("managedNoModel", "katago gtp -config /c.cfg"),
+        copy("managedTwoModels", "katago gtp -model /a.bin.gz -model /b.bin.gz -config /c.cfg"),
+    ]);
+    wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
+    let listed: Vec<(String, bool)> = wb
+        .resource_snapshot()
+        .setup_targets
+        .into_iter()
+        .map(|t| (t.profile_id, t.replaces_weight))
+        .collect();
+    for (id, replaces) in [(first.as_str(), true), ("hand", true), ("bare", true), ("managedNoModel", false), ("managedTwoModels", false)] {
+        assert!(listed.contains(&(id.to_string(), replaces)), "{id}: {listed:?}");
+    }
 }
 
 /// A relative `-model` names the file the engine opens: resolved against the roots it starts from
@@ -1289,7 +1497,7 @@ fn a_relative_weight_in_use_is_the_file_the_engine_opens() {
     assert_eq!(setup.weight.as_deref(), Some(file.to_str().unwrap()));
     assert_eq!(setup.model_name.as_deref(), Some(B18));
     let b18 = row(&table(&mut wb), B18).unwrap().presence.clone();
-    assert!(b18.in_use, "{b18:?}");
+    assert_eq!(b18.used_by, ["relative"], "{b18:?}");
     assert_eq!(b18.path.as_deref(), Some(file.to_str().unwrap()));
     assert_eq!(wb.config().engine.engines[0].command, command);
     // A file the engine would not find there stays as written.
