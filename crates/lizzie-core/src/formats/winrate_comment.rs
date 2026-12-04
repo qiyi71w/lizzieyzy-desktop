@@ -169,10 +169,13 @@ fn lead_label(labels: &CommentLabels, view: Viewpoint) -> &str {
     }
 }
 
+/// Java's Korean and Thai visits labels (`SGFParse.playouts`), which this product renamed to the
+/// term table's `방문 수` and `วิสิต`.
+const EARLIER_VISITS_LABELS: [&str; 2] = ["방문", "การเข้าชม"];
+
 /// `winrateCommentRegex(isKataData, isSaiData)`. An earlier summary keeps the lead label it was
 /// written with when the score display changes since, so either label matches. It also keeps the
-/// visits label it was written with: Korean and Thai renamed it (방문 → 방문 수, การเข้าชม →
-/// วิสิต) after Java, so any label is accepted there instead of Java's current one only.
+/// visits label it was written with, so Java's earlier Korean and Thai labels match as well.
 fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
     let e = fancy_regex::escape;
     let head = format!(
@@ -181,7 +184,12 @@ fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
         e(&labels.white),
         e(&labels.winrate)
     );
-    let tail = format!("\\(.* / [0-9\\.]*[kmKM]* [^)\\n]*\\)\\n{}.*", e(&labels.komi));
+    let visits = std::iter::once(labels.playouts.as_str())
+        .chain(EARLIER_VISITS_LABELS)
+        .map(|l| e(l).into_owned())
+        .collect::<Vec<_>>()
+        .join("|");
+    let tail = format!("\\(.* / [0-9\\.]*[kmKM]* (?:{visits})\\)\\n{}.*", e(&labels.komi));
     let lead = format!("(?:{}|{})", e(&labels.lead_with_komi), e(&labels.lead));
     match kind {
         Kind::Plain => format!("{head}{tail}"),
@@ -313,19 +321,60 @@ mod tests {
         assert_eq!(format(&labels(), board, &cur, Some(Some(&prev)), &fresh), under_board);
     }
 
-    /// A summary saved under an earlier visits label (Java's Korean `방문`, Thai `การเข้าชม`) is
-    /// replaced, not followed by a second one.
+    fn labels_of(
+        black: &str,
+        white: &str,
+        winrate: &str,
+        lead: &str,
+        stdev: &str,
+        playouts: &str,
+        komi: &str,
+    ) -> CommentLabels {
+        CommentLabels {
+            black: black.into(),
+            white: white.into(),
+            winrate: winrate.into(),
+            lead: lead.into(),
+            lead_with_komi: "-".into(),
+            stdev: stdev.into(),
+            playouts: playouts.into(),
+            komi: komi.into(),
+            pda: "PDA:".into(),
+            wrn: "-".into(),
+        }
+    }
+
+    /// A Korean or Thai summary that Java wrote with its visits label (`방문`, `การเข้าชม`, since
+    /// renamed `방문 수`, `วิสิต`) is replaced once and the note before it stays; a summary whose
+    /// visits line the user edited is not a summary any more and stays as written.
     #[test]
-    fn a_summary_with_an_earlier_visits_label_is_replaced() {
+    fn a_summary_with_java_s_earlier_visits_label_is_replaced() {
         let prev = eval(32.8, Some(-0.9), Stone::Black);
         let cur = eval(70.0, Some(1.2), Stone::White);
-        let fresh = format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), "好手");
-        let earlier = fresh.replace("201 计算量)", "201 访问)");
-        assert_ne!(earlier, fresh);
-        assert_eq!(
-            format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), &earlier),
-            fresh
-        );
+        let cases = [
+            (
+                labels_of("흑", "백", "승률:", "리드:", "표준편차:", "방문 수", "덤:"),
+                "방문",
+            ),
+            (
+                labels_of("สีดำ", "ขาว", "อัตราการชนะ:", "คะแนนนำ:", "มาตรฐาน:", "วิสิต", "โคมิ:"),
+                "การเข้าชม",
+            ),
+        ];
+        for (labels, java) in cases {
+            let fresh = format(&labels, Viewpoint::default(), &cur, Some(Some(&prev)), "note");
+            let current = format!("201 {})", labels.playouts);
+            let earlier = fresh.replace(&current, &format!("201 {java})"));
+            assert_ne!(earlier, fresh);
+            assert_eq!(
+                format(&labels, Viewpoint::default(), &cur, Some(Some(&prev)), &earlier),
+                fresh,
+                "{java}"
+            );
+            let edited = fresh.replace(&current, &format!("201 {}; before the ladder)", labels.playouts));
+            let again = format(&labels, Viewpoint::default(), &cur, Some(Some(&prev)), &edited);
+            assert!(again.starts_with(&edited), "{java}: {again}");
+        }
     }
 
     /// Java `AnalysisParameterSummaryTest`: a non-zero PDA and a known non-zero breadth each show,
