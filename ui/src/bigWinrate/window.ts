@@ -1,8 +1,9 @@
 // 黑白胜率大字 window (Java BigWinrateWindow / BigWinratePanel): Black's and White's win rates side by
 // side in large figures, on a black and a white card (简洁) or as seven-segment digits (数码管). It
 // draws what the main window sends and nothing else: no timer of its own, and a picture only when
-// the figures, the look, the window's size or the colours change. Its right-click menu (also the
-// menu key or Shift+F10) picks the look and 窗口置顶; the main window runs the choice.
+// the figures, the players' names, the look, the window's size or the colours change. Its
+// right-click menu (also the menu key or Shift+F10) picks the look and 窗口置顶; the main window
+// runs the choice.
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { CheckMenuItem, Menu, PredefinedMenuItem } from "@tauri-apps/api/menu";
@@ -43,6 +44,9 @@ interface Colors {
   edge: string;
   ink: [string, string];
   label: [string, string];
+  /** The flat stones (黑白棋子对) before the players' names on 数码管: fill and edge. */
+  stone: [string, string];
+  stoneEdge: [string, string];
   radius: number;
   sizeS: number;
 }
@@ -61,6 +65,8 @@ function colors(surface: HTMLElement, led: boolean): Colors {
       edge: v("--ds-line-strong"),
       ink: [v("--ds-text"), v("--ds-text")],
       label: [v("--ds-text-2"), v("--ds-text-2")],
+      stone: [v("--ws-stone-black"), v("--ws-stone-white")],
+      stoneEdge: [v("--ws-stone-black-edge"), v("--ws-stone-white-edge")],
       radius: parseFloat(v("--ds-radius-l")) || 10,
       sizeS,
     };
@@ -72,12 +78,31 @@ function colors(surface: HTMLElement, led: boolean): Colors {
     edge: v("--ws-stone-white-edge"),
     ink: [v("--ws-on-black"), v("--ws-on-white")],
     label: [v("--ws-on-black"), v("--ws-on-white")],
+    stone: [v("--ws-stone-black"), v("--ws-stone-white")],
+    stoneEdge: [v("--ws-stone-black-edge"), v("--ws-stone-white-edge")],
     radius: 0,
     sizeS,
   };
 }
 
 const round = (b: Box): Box => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) });
+
+/** `text` cut to `max` pixels in the current font, ending in "…" where it is cut (as the window
+ *  bar cuts the players' names); "" when not even "…" fits. */
+function elide(g: CanvasRenderingContext2D, text: string, max: number): string {
+  if (g.measureText(text).width <= max) return text;
+  if (g.measureText("…").width > max) return "";
+  const chars = Array.from(text);
+  const cut = (k: number) => `${chars.slice(0, k).join("").trimEnd()}…`;
+  let low = 0;
+  let high = chars.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (g.measureText(cut(middle)).width <= max) low = middle;
+    else high = middle - 1;
+  }
+  return cut(low);
+}
 
 /** One segment of a seven-segment digit in the cell at x, y, as a six-sided bar
  *  (BigWinratePanel.segment), its points rounded as java.awt.Polygon keeps them. */
@@ -143,21 +168,22 @@ export function bootBigWinrate(): void {
   let menuReport: BigWinrateMenuReport | null = null;
   let lastReport = "";
   let ariaLabel = "";
+  let tooltip = "";
   /** Only builds with the acceptance channel send `acceptance-probe`: until one arrives the window
    *  neither measures its menu nor reports what it drew, so a normal build sends nothing per paint. */
   let probed = false;
 
   const report = () => {
     if (!data || !probed) return;
-    const r = { width: window.innerWidth, height: window.innerHeight, style: data.style, paints, cards, menu: menuReport };
+    const r = { width: window.innerWidth, height: window.innerHeight, style: data.style, paints, cards, tooltip, menu: menuReport };
     const text = JSON.stringify(r);
     if (text === lastReport) return;
     lastReport = text;
     send({ type: "report", report: r });
   };
 
-  /** One side's card (BigWinratePanel.paintPlainCard / paintLedCard): the side's name at its top
-   *  left, the figure in the room below it. */
+  /** One side's card (BigWinratePanel.paintPlainCard / paintLedCard): the side's label or player's
+   *  name at its top left, the figure in the room below it. */
   const paintCard = (g: CanvasRenderingContext2D, c: Colors, led: boolean, x: number, y: number, width: number, height: number, black: boolean): BigWinrateCardReport => {
     const p = data!;
     const side = black ? 0 : 1;
@@ -172,26 +198,54 @@ export function bootBigWinrate(): void {
       g.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, Math.max(0, Math.min(c.radius, width / 2, height / 2) - 0.5));
       g.stroke();
     }
-    // The name: Java's size (a tenth of the card, the Label step at least), smaller where the card
-    // is too narrow for it, so it never runs past the card.
-    const label = t(black ? "BigWinrateWindow.black" : "BigWinrateWindow.white");
+    // The label: the player's name where the record gives one, else the side's win-rate label. Both
+    // take the win-rate label's size: Java's (a tenth of the card, the Label step at least), smaller
+    // where the card is too narrow for that label, so it never runs past the card, and a name never
+    // makes the label taller than it would be or leaves the figure less room. A name too long for
+    // that ends in "…" (as the window bar cuts names). On 数码管 both cards look alike, so a stone
+    // before the name says whose it is; on 简洁 the card's colour does.
+    const fallback = t(black ? "BigWinrateWindow.black" : "BigWinrateWindow.white");
+    const name = (black ? p.names.black : p.names.white) || null;
     const inset = Math.max(6, Math.floor(height / 16));
+    const room = width - 2 * inset;
     let size = Math.max(c.sizeS, height / 10);
     g.font = `400 ${size}px ${p.labelFont}`;
-    const natural = g.measureText(label).width;
-    if (natural > width - 2 * inset) {
-      size = Math.max(1, (size * (width - 2 * inset)) / Math.max(1, natural));
+    const natural = g.measureText(fallback).width;
+    if (natural > room) {
+      size = Math.max(1, (size * room) / Math.max(1, natural));
       g.font = `400 ${size}px ${p.labelFont}`;
     }
+    // Room for the stone and the gap after it on 数码管; 简洁 gives the name the whole width.
+    const stoneSize = led && name !== null ? Math.round(size * 0.62) : 0;
+    const stoneGap = stoneSize > 0 ? Math.round(size * 0.3) : 0;
+    const label = name === null ? fallback : elide(g, name, room - stoneSize - stoneGap);
+    // The stone marks a drawn name: where not even "…" fits there is neither.
+    const marked = stoneSize > 0 && label !== "";
+    const lead = marked ? stoneSize + stoneGap : 0;
     const lm = g.measureText(label);
     const ascent = lm.fontBoundingBoxAscent ?? lm.actualBoundingBoxAscent;
     const descent = lm.fontBoundingBoxDescent ?? lm.actualBoundingBoxDescent;
+    const baseline = y + inset + ascent;
+    let stone: Box | null = null;
+    if (marked) {
+      // Centred on the height of the label's digits, as the hawk-eye statistics place theirs.
+      const r = stoneSize / 2;
+      const cy = baseline - g.measureText("0").actualBoundingBoxAscent / 2;
+      g.beginPath();
+      g.arc(x + inset + r, cy, r - 0.5, 0, Math.PI * 2);
+      g.fillStyle = c.stone[side];
+      g.fill();
+      g.strokeStyle = c.stoneEdge[side];
+      g.lineWidth = 1;
+      g.stroke();
+      stone = { x: x + inset, y: cy - r, w: stoneSize, h: stoneSize };
+    }
     g.fillStyle = c.label[side];
     g.globalAlpha = led ? 1 : LABEL_ALPHA;
     g.textBaseline = "alphabetic";
-    g.fillText(label, x + inset, y + inset + ascent);
+    g.fillText(label, x + inset + lead, baseline);
     g.globalAlpha = 1;
-    const labelBox = { x: x + inset, y: y + inset, w: lm.width, h: ascent + descent };
+    const labelBox = { x: x + inset, y: y + inset, w: lead + lm.width, h: ascent + descent };
     // The figure goes where Java puts it, unless that would run into the name: then it takes the
     // room between the name and the card's lower inset.
     const bandTop = labelBox.y + labelBox.h + Math.max(2, inset / 2);
@@ -244,7 +298,8 @@ export function bootBigWinrate(): void {
     return {
       side: black ? "black" : "white",
       card: round({ x, y, w: width, h: height }),
-      label: { text: label, box: round(labelBox) },
+      label: { text: label, name, box: round(labelBox) },
+      stone: stone && round(stone),
       figure: { text: figure, dim: p.figures.dim, box: round(box) },
     };
   };
@@ -256,7 +311,7 @@ export function bootBigWinrate(): void {
     const h = window.innerHeight;
     const dpr = window.devicePixelRatio || 1;
     const led = data.style === "Led";
-    const key = JSON.stringify([data.figures, data.style, data.figureFont, data.labelFont, data.language, w, h, dpr]);
+    const key = JSON.stringify([data.figures, data.names, data.style, data.figureFont, data.labelFont, data.language, w, h, dpr]);
     if (!force && key === drawn) return;
     drawn = key;
     // 数码管 is a dark display surface whatever the colour mode, as the GTP console is.
@@ -282,10 +337,27 @@ export function bootBigWinrate(): void {
     }
     cards = [paintCard(g, c, led, pad, pad, cardWidth, cardHeight, true), paintCard(g, c, led, rightX, pad, cardWidth, cardHeight, false)];
     paints++;
-    const name = cards.map((card) => `${card.label.text} ${card.figure.text}${card.figure.text === "--" ? "" : "%"}`).join(" · ");
-    if (name !== ariaLabel) {
-      ariaLabel = name;
-      canvas.setAttribute("aria-label", name);
+    // Read out with the side's win-rate label, the player's name after it.
+    const spoken = cards
+      .map((card) => {
+        const side = t(card.side === "black" ? "BigWinrateWindow.black" : "BigWinrateWindow.white");
+        const who = card.label.name === null ? side : `${side} (${card.label.name})`;
+        return `${who} ${card.figure.text}${card.figure.text === "--" ? "" : "%"}`;
+      })
+      .join(" · ");
+    if (spoken !== ariaLabel) {
+      ariaLabel = spoken;
+      canvas.setAttribute("aria-label", spoken);
+    }
+    // A name cut short: the tooltip gives both whole, "[黑] X" as the window bar writes them.
+    const named = cards.filter((card) => card.label.name !== null);
+    const tip = named.some((card) => card.label.text !== card.label.name)
+      ? named.map((card) => `[${t(card.side === "black" ? "Menu.Black" : "Menu.White")}] ${card.label.name}`).join("\n")
+      : "";
+    if (tip !== tooltip) {
+      tooltip = tip;
+      if (tip) canvas.title = tip;
+      else canvas.removeAttribute("title");
     }
     report();
   };

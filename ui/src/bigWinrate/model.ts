@@ -1,7 +1,7 @@
 // 黑白胜率大字 (Java BigWinrateWindow) window ↔ main window contract. The main window turns the core's
-// win-rate reading into the two figures and sends them, with the style, 窗口置顶 and the fonts, only
-// when something the window shows changed; the window draws them and reports its right-click menu
-// choices and what it drew.
+// win-rate reading into the two figures and sends them, with the players' names, the style, 窗口置顶
+// and the fonts, only when something the window shows changed; the window draws them and reports
+// its right-click menu choices and what it drew.
 import type { BigWinrateStyle, Language, WinrateReading } from "../contract/generated";
 
 /** Main window → window: what to draw. */
@@ -27,8 +27,15 @@ export function bigWinrateFigures(reading: WinrateReading | null): BigWinrateFig
   return { black: String(black), white: String(100 - black), dim: !reading.current };
 }
 
+/** The players' names from the record's game information, trimmed; "" where it names nobody. */
+export interface BigWinrateNames {
+  black: string;
+  white: string;
+}
+
 export interface BigWinratePayload {
   figures: BigWinrateFigures;
+  names: BigWinrateNames;
   style: BigWinrateStyle;
   onTop: boolean;
   language: Language;
@@ -46,13 +53,19 @@ export interface BigWinrateReport {
   /** Draws so far: one per payload, size or colour change that altered the picture. */
   paints: number;
   cards: BigWinrateCardReport[];
+  /** The canvas's tooltip: both players' whole names while either is cut short, else "". */
+  tooltip: string;
   menu: BigWinrateMenuReport | null;
 }
 
 export interface BigWinrateCardReport {
   side: "black" | "white";
   card: Box;
-  label: { text: string; box: Box };
+  /** `name` is the player's whole name, null where the card shows its side's win-rate label;
+   *  `text` is what is drawn, `box` covers the stone mark too. */
+  label: { text: string; name: string | null; box: Box };
+  /** The stone before the name on the 数码管 look; null otherwise. */
+  stone: Box | null;
   figure: { text: string; dim: boolean; box: Box };
 }
 
