@@ -155,14 +155,18 @@ An `exceptKeys` list names the string keys where a match is correct and stays.
 
 `npm test` runs `ui/tests/interfaceText.test.ts`, which fails on three kinds of problem:
 
-- **Chinese text in code**: a string literal with Chinese characters in the interface TypeScript
-  (`ui/src`), the shell and core Rust (`src-tauri/src`, `crates`), the Web Viewer page's script and
-  style, or the text and attribute values of the Web Viewer page and the interface's HTML pages.
-  Comments, test code (`ui/tests`, Rust `tests` directories and `#[cfg(test)]` items) and the
-  language tables are not checked. In code, a language table is a property named after a language,
-  such as `ZhCn: {...}` in a `registerProduct` table.
+- **Chinese text in code**: a string, template or regular expression literal with Chinese
+  characters, escapes and character references read, in the interface TypeScript (`ui/src`), the
+  shell and core Rust (`src-tauri/src`, `crates`), the Web Viewer page's script and style, or the
+  text and attribute values of the Web Viewer page and the interface's HTML pages. Comments, test
+  code (`ui/tests`, Rust `tests` directories and test-only items and modules such as
+  `#[cfg(test)] mod tests;`) and the language tables are not checked. In code, a language table
+  entry is a text held by a property named after a language, or by a property of the object such a
+  property holds: `ZhCn: { key: "…" }` in a `registerProduct` table. Other values under a language
+  name, such as a list of font names, are checked.
 - **Forbidden spellings**: a string of one language that matches one of that language's `forbidden`
-  patterns in the terminology data, in any of the five sources.
+  patterns in the terminology data, in any of the five sources. In code, a table entry that joins
+  several literals with `+` is checked as the one string they make.
 - **Known typos**: the same for the language's `typos`.
 
 Each problem is reported with its place (file and line, or file, language and key), the rule it
@@ -175,12 +179,12 @@ For Chinese text in code:
 - If the text is data the interface never translates, add it to `ui/tests/keptChinese.json`.
   Examples are text that matches engine or server output, a configuration value LizzieYzy Next
   saves, and the AI coach's model input. The file holds groups of kept literals. Each group has a
-  `reason`, and under each file the literals as written between their quotes, with escapes as in
-  the source and a template literal's `${...}` parts included. Put the literal in a group whose
-  reason fits, or start a group with its own reason. An entry matches by file and text, not by
-  line, so moving the code needs no change. Changing or removing the literal does: the check also
-  reports an entry the code no longer has.
+  `reason`, and a group without one fails the check. Under each file, a group lists the literals
+  as written between their quotes, with escapes as in the source and a template literal's `${...}`
+  parts included. Put the literal in a group whose reason fits, or start a group with its own
+  reason. An entry matches by file and text, not by line, so moving the code needs no change.
+  Changing or removing the literal does: the check also reports an entry the code no longer has.
 
 For a forbidden spelling or a typo, write the replacement the rule gives, in the string's own
-source (a Java string through `CORRECTIONS`). When the match is correct in that string, add the
-string's key to the rule's `exceptKeys`.
+source (a Java string through `CORRECTIONS`). When a forbidden spelling is correct in that string,
+add the string's key to the rule's `exceptKeys`. Typos take no exceptions.

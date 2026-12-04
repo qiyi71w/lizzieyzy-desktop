@@ -1,27 +1,27 @@
-// Reads the interface text of a checkout for interfaceText.test.ts: the string literals of the
-// interface TypeScript and HTML pages, the shell and core Rust and the Web Viewer page, and every
-// string of the five text sources (Java strings, product strings, the modules' registerProduct
-// tables, the function search catalog and the Web Viewer table), each with where it stands.
+// Reads the interface text of a checkout for interfaceText.test.ts: the string, template and
+// regular expression literals of the interface TypeScript and HTML pages, the Web Viewer page and
+// the shell and core Rust, and every string of the five text sources (Java strings, product
+// strings, the modules' language tables, the function search catalog and the Web Viewer table),
+// each with where it stands.
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import ts from "typescript";
 
 export const LANGUAGES = ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const;
 export type Language = (typeof LANGUAGES)[number];
-const isLanguage = (name: string): name is Language => (LANGUAGES as readonly string[]).includes(name);
+const isLanguage = (name: string | undefined): name is Language => (LANGUAGES as readonly (string | undefined)[]).includes(name);
 
-/** A string literal in code. `text` is the literal as written between its quotes (the form the
- *  kept list uses); `shown` is its value, escapes read and a template's ${...} parts left out.
- *  `test` marks test code and test data; `language` marks a literal inside a language table (a
- *  property named after a language), with the key it is the text of. */
+/** A literal in code. `text` is the literal as written between its quotes (the form the kept list
+ *  uses); `shown` is its value: escapes and character references read, a template's ${...} parts
+ *  left out. `test` marks test code and test data; `table` marks the text and quoted keys of a
+ *  language table entry. */
 export interface Literal {
   file: string;
   line: number;
   text: string;
   shown: string;
   test: boolean;
-  language?: Language;
-  key?: string;
+  table: boolean;
 }
 
 /** One string of a text table in one language. */
@@ -32,6 +32,11 @@ export interface TableText {
   language: Language;
   key: string;
   text: string;
+}
+
+export interface InterfaceText {
+  literals: Literal[];
+  texts: TableText[];
 }
 
 function files(dir: string, extensions: string[], into: string[] = []): string[] {
@@ -55,70 +60,125 @@ function propertyName(node: ts.PropertyAssignment): string | undefined {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) ? name.text : undefined;
 }
 
-/** The language table a literal belongs to: its nearest enclosing property named after a
- *  language, and the property under it that holds the literal. */
-function tableOf(node: ts.Node): { language: Language; key?: string } | undefined {
-  let key: string | undefined;
-  for (let parent = node.parent; parent; parent = parent.parent) {
-    if (!ts.isPropertyAssignment(parent)) continue;
-    const name = propertyName(parent);
-    if (name !== undefined && isLanguage(name)) return { language: name, key };
-    key ??= name;
+/** The text an expression puts together from literals (`"a" + b`, a template), its other parts
+ *  written ${…}; undefined when it has no literal. */
+function composed(node: ts.Expression): string | undefined {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isTemplateExpression(node)) return node.head.text + node.templateSpans.map((span) => "${…}" + span.literal.text).join("");
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return composed(node.expression);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = composed(node.left);
+    const right = composed(node.right);
+    return left === undefined && right === undefined ? undefined : (left ?? "${…}") + (right ?? "${…}");
   }
   return undefined;
 }
 
-function scriptLiterals(file: string, source: string, firstLine = 1): Literal[] {
+/** Where a property stands in a language table: a property named after a language, or a property
+ *  of the object such a property holds (`ZhCn: { key: "…" }`). */
+function tableEntry(node: ts.PropertyAssignment): { language: Language; key?: string } | undefined {
+  const name = propertyName(node);
+  if (isLanguage(name)) return { language: name };
+  const table = node.parent.parent;
+  if (!ts.isPropertyAssignment(table) || table.initializer !== node.parent) return undefined;
+  const language = propertyName(table);
+  return isLanguage(language) ? { language, key: name } : undefined;
+}
+
+function scriptText(file: string, source: string, firstLine = 1): InterfaceText {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const found: Literal[] = [];
-  const add = (node: ts.Node, shown: string) => {
-    const table = tableOf(node);
-    // A quoted key of a language table names a string; it is not one.
-    if (table && ts.isPropertyAssignment(node.parent) && node.parent.name === node) return;
-    const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + firstLine;
-    const text = ts.isRegularExpressionLiteral(node) ? node.text : node.getText(sf).slice(1, -1);
-    found.push({ file, line, text, shown, test: false, ...table });
-  };
-  const visit = (node: ts.Node): void => {
+  const literals: Literal[] = [];
+  const texts: TableText[] = [];
+  const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + firstLine;
+  const visit = (node: ts.Node, table: boolean): void => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isRegularExpressionLiteral(node)) {
-      add(node, node.text);
-    } else if (ts.isTemplateExpression(node)) {
-      // One literal for the whole template; the literals inside its ${...} parts count on their own.
-      add(node, node.head.text + node.templateSpans.map((span) => "${…}" + span.literal.text).join(""));
-      for (const span of node.templateSpans) visit(span.expression);
+      const text = ts.isRegularExpressionLiteral(node) ? node.text : node.getText(sf).slice(1, -1);
+      literals.push({ file, line: lineOf(node), text, shown: node.text, test: false, table });
       return;
     }
-    ts.forEachChild(node, visit);
+    if (ts.isTemplateExpression(node)) {
+      // One literal for the whole template; the literals inside its ${...} parts count on their own.
+      literals.push({ file, line: lineOf(node), text: node.getText(sf).slice(1, -1), shown: composed(node) ?? "", test: false, table });
+      for (const span of node.templateSpans) visit(span.expression, table);
+      return;
+    }
+    let entry = false;
+    if (ts.isPropertyAssignment(node)) {
+      const text = composed(node.initializer);
+      const where = text === undefined ? undefined : tableEntry(node);
+      if (text !== undefined && where) {
+        texts.push({ file, line: lineOf(node), language: where.language, key: where.key ?? "", text });
+        entry = true;
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, table || entry));
   };
-  visit(sf);
-  return found;
+  visit(sf, false);
+  return { literals, texts };
 }
 
 // ---- Rust
 
 const TEST_PATH = /(^|\/)(tests|benches|examples)\//;
 
-/** Whether a #[cfg(...)] predicate holds only in test builds. */
-function testOnly(predicate: string): boolean {
-  const withoutNegations = predicate.replace(/not\s*\(\s*test\s*\)/g, "");
-  return /\btest\b/.test(withoutNegations) && !/^\s*any\s*\(/.test(predicate);
+/** Whether a cfg predicate holds only when compiling tests: `test`, an `all(...)` with a part that
+ *  does, or an `any(...)` whose parts all do. */
+function requiresTest(predicate: string): boolean {
+  const tokens = predicate.match(/"(?:\\.|[^"\\])*"|\w+|[(),=]/g) ?? [];
+  let at = 0;
+  const parse = (): boolean => {
+    const name = tokens[at++];
+    if (tokens[at] === "=") {
+      at += 2;
+      return false;
+    }
+    if (tokens[at] !== "(") return name === "test";
+    at++;
+    const parts: boolean[] = [];
+    while (at < tokens.length && tokens[at] !== ")") {
+      parts.push(parse());
+      if (tokens[at] === ",") at++;
+    }
+    at++;
+    if (name === "all") return parts.some(Boolean);
+    return name === "any" && parts.length > 0 && parts.every(Boolean);
+  };
+  return parse();
 }
 
-function rustLiterals(file: string, source: string, testFile: boolean): Literal[] {
-  const found: Literal[] = [];
+/** A string's value as far as its characters go: Rust `\u{68cb}` or CSS `\68CB` read, other
+ *  escapes left as written. */
+function unescaped(body: string, language: "rust" | "css"): string {
+  const escape = language === "rust" ? /\\(?:u\{([0-9a-fA-F]{1,6})\}|[\s\S])/g : /\\(?:([0-9a-fA-F]{1,6})\s?|[\s\S])/g;
+  return body.replace(escape, (whole, hex: string | undefined) => {
+    if (hex === undefined) return whole;
+    const code = Number.parseInt(hex, 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+  });
+}
+
+/** The literals of a Rust file, and the out-of-line modules it declares test-only
+ *  (`#[cfg(test)] mod tests;`). */
+function rustText(file: string, source: string, testFile: boolean): { literals: Literal[]; testModules: string[] } {
+  const literals: Literal[] = [];
+  const testModules: string[] = [];
   let i = 0;
   let line = 1;
-  let depth = 0;
-  // Brace depths at which a test-only item opened, and whether a test attribute waits for its item.
-  const testItems: number[] = [];
-  let pendingTest = false;
+  let depth = 0; // braces
+  let nesting = 0; // parentheses and brackets
+  // Brace depths of the test-only blocks open here, and the nesting of a test attribute that waits
+  // for the end of its item (a `;`, a `,` or the enclosing block's `}`) or its block (a `{`).
+  const testBlocks: number[] = [];
+  let pending: number | undefined;
   const advance = (count: number) => {
     for (let k = 0; k < count && i < source.length; k++) {
       if (source[i] === "\n") line++;
       i++;
     }
   };
-  const inTest = () => testFile || pendingTest || testItems.length > 0;
+  const push = (startLine: number, text: string, shown: string, test: boolean) =>
+    literals.push({ file, line: startLine, text, shown, test, table: false });
+  const inTest = () => testFile || pending !== undefined || testBlocks.length > 0;
   while (i < source.length) {
     const c = source[i];
     const next = source[i + 1];
@@ -136,24 +196,33 @@ function rustLiterals(file: string, source: string, testFile: boolean): Literal[
       } while (level > 0 && i < source.length);
       continue;
     }
-    if (c === "#" && next === "[") {
-      const attribute = /^#\[\s*(cfg\s*\(([^\]]*)\)|test|[\w:]*::test)\s*\]/.exec(source.slice(i, i + 200));
-      if (attribute && (attribute[2] === undefined || testOnly(attribute[2]))) pendingTest = true;
-      advance(2);
+    if (c === "#") {
+      const attribute = /^#(!?)\[\s*(?:cfg\s*\(([^\]]*)\)|(test|[\w:]*::test))\s*\]/.exec(source.slice(i, i + 200));
+      if (attribute && (attribute[3] !== undefined || requiresTest(attribute[2]))) {
+        // An inner attribute makes its file, or the block it stands in, test-only.
+        if (!attribute[1]) pending = nesting;
+        else if (depth === 0) testFile = true;
+        else testBlocks.push(depth);
+      }
+      advance(1);
       continue;
     }
+    if (pending !== undefined && c === "m" && !/\w/.test(before)) {
+      const module = /^mod\s+(\w+)\s*;/.exec(source.slice(i, i + 100));
+      if (module) testModules.push(module[1]);
+    }
     const raw = /^(?:b|c)?r(#*)"/.exec(source.slice(i, i + 40));
-    if (raw && !/[\w]/.test(before)) {
+    if (raw && !/\w/.test(before)) {
       const startLine = line;
       const test = inTest();
       advance(raw[0].length);
       const end = source.indexOf(`"${raw[1]}`, i);
       const body = source.slice(i, end);
       advance(end - i + 1 + raw[1].length);
-      found.push({ file, line: startLine, text: body, shown: body, test });
+      push(startLine, body, body, test);
       continue;
     }
-    if (c === '"' || ((c === "b" || c === "c") && next === '"' && !/[\w]/.test(before))) {
+    if (c === '"' || ((c === "b" || c === "c") && next === '"' && !/\w/.test(before))) {
       const startLine = line;
       const test = inTest();
       advance(c === '"' ? 1 : 2);
@@ -163,103 +232,127 @@ function rustLiterals(file: string, source: string, testFile: boolean): Literal[
         else { body += source[i]; advance(1); }
       }
       advance(1);
-      found.push({ file, line: startLine, text: body, shown: body, test });
+      push(startLine, body, unescaped(body, "rust"), test);
       continue;
     }
     if (c === "'") {
       const char = /^'(\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/su.exec(source.slice(i, i + 16));
       if (char) {
-        found.push({ file, line, text: char[1], shown: char[1], test: inTest() });
+        push(line, char[1], unescaped(char[1], "rust"), inTest());
         advance(char[0].length);
         continue;
       }
     }
-    if (c === "{") {
+    if (c === "(" || c === "[") nesting++;
+    else if (c === ")" || c === "]") nesting--;
+    else if (c === "{") {
       depth++;
-      if (pendingTest) { testItems.push(depth); pendingTest = false; }
+      if (pending === nesting) {
+        testBlocks.push(depth);
+        pending = undefined;
+      }
     } else if (c === "}") {
-      if (testItems.at(-1) === depth) testItems.pop();
+      if (testBlocks.at(-1) === depth) testBlocks.pop();
       depth--;
-    } else if (c === ";" && pendingTest) {
-      pendingTest = false;
+      pending = undefined;
+    } else if ((c === ";" || c === ",") && pending === nesting) {
+      pending = undefined;
     }
     advance(1);
   }
-  return found;
+  return { literals, testModules };
 }
 
 // ---- HTML and CSS
 
 function cssLiterals(file: string, source: string, offset = 0, whole = source): Literal[] {
-  const found: Literal[] = [];
+  const literals: Literal[] = [];
   const blanked = source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
   for (const match of blanked.matchAll(/"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'/g)) {
     const text = match[1] ?? match[2];
-    found.push({ file, line: lineAt(whole, offset + match.index), text, shown: text, test: false });
+    literals.push({ file, line: lineAt(whole, offset + match.index), text, shown: unescaped(text, "css"), test: false, table: false });
   }
-  return found;
+  return literals;
 }
 
-function htmlLiterals(file: string, source: string): Literal[] {
-  const found: Literal[] = [];
+function htmlText(file: string, source: string): InterfaceText {
+  const literals: Literal[] = [];
+  const texts: TableText[] = [];
+  const add = (offset: number, text: string) => {
+    const shown = text.replace(/&#(?:[xX]([0-9a-fA-F]{1,6})|(\d{1,7}));?/g, (_, hex: string | undefined, decimal: string | undefined) => {
+      const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+    });
+    literals.push({ file, line: lineAt(source, offset), text, shown, test: false, table: false });
+  };
   const blanked = source.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, " "));
+  const lower = blanked.toLowerCase();
+  const addTextNode = (from: number, to: number) => {
+    const node = blanked.slice(from, to);
+    if (node.trim()) add(from + node.search(/\S/), node.trim());
+  };
   const tags = /<(\/?)([A-Za-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
   let at = 0;
   for (let tag = tags.exec(blanked); tag; tag = tags.exec(blanked)) {
-    const textNode = blanked.slice(at, tag.index);
-    const text = textNode.trim();
-    if (text) found.push({ file, line: lineAt(source, at + textNode.search(/\S/)), text, shown: text, test: false });
-    for (const attribute of tag[3].matchAll(/[\w:-]+\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
-      const value = attribute[1] ?? attribute[2];
-      found.push({ file, line: lineAt(source, tag.index), text: value, shown: value, test: false });
+    addTextNode(at, tag.index);
+    for (const attribute of tag[3].matchAll(/[\w:-]+\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)) {
+      add(tag.index, attribute[1] ?? attribute[2] ?? attribute[3]);
     }
     at = tags.lastIndex;
     const element = tag[2].toLowerCase();
     if (!tag[1] && (element === "script" || element === "style")) {
-      const close = blanked.indexOf(`</${element}`, at);
+      const found = lower.indexOf(`</${element}`, at);
+      const close = found < 0 ? source.length : found;
       const body = source.slice(at, close);
-      found.push(
-        ...(element === "script"
-          ? scriptLiterals(file, body, lineAt(source, at))
-          : cssLiterals(file, body, at, source)),
-      );
+      if (element === "style") {
+        literals.push(...cssLiterals(file, body, at, source));
+      } else {
+        const script = scriptText(file, body, lineAt(source, at));
+        literals.push(...script.literals);
+        texts.push(...script.texts);
+      }
       at = tags.lastIndex = close;
     }
   }
-  return found;
+  addTextNode(at, blanked.length);
+  return { literals, texts };
 }
 
 // ---- Sources
 
-/** Every string literal of the interface TypeScript, the Web Viewer page and the interface's HTML
- *  pages, and the shell and core Rust, with paths relative to the checkout. */
-export function codeLiterals(root: string): Literal[] {
-  const read = (path: string) => [relative(root, path), readFileSync(path, "utf8")] as const;
-  const literals: Literal[] = [];
-  for (const path of files(join(root, "ui/src"), [".ts"])) literals.push(...scriptLiterals(...read(path)));
-  for (const path of files(join(root, "src-tauri/web"), [".js"])) literals.push(...scriptLiterals(...read(path)));
-  for (const path of files(join(root, "src-tauri/web"), [".css"])) literals.push(...cssLiterals(...read(path)));
-  const pages = [...files(join(root, "src-tauri/web"), [".html"]), ...readdirSync(join(root, "ui")).filter((name) => name.endsWith(".html")).map((name) => join(root, "ui", name))];
-  for (const path of pages) literals.push(...htmlLiterals(...read(path)));
-  const rust = [...files(join(root, "src-tauri/src"), [".rs"]), ...files(join(root, "crates"), [".rs"])].map(read);
-  // The files of test-only modules declared out of line: `#[cfg(test)] mod tests;`.
-  const testModules = new Set<string>();
-  for (const [file, source] of rust) {
-    const base = /(^|\/)(mod|lib|main)\.rs$/.test(file) ? dirname(file) : file.slice(0, -".rs".length);
-    for (const module of source.matchAll(/#\[\s*cfg\s*\(([^\]]*)\)\s*\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/g)) {
-      if (testOnly(module[1])) testModules.add(`${base}/${module[2]}.rs`).add(`${base}/${module[2]}/mod.rs`);
-    }
-  }
-  for (const [file, source] of rust) literals.push(...rustLiterals(file, source, TEST_PATH.test(file) || testModules.has(file)));
-  return literals;
-}
-
 const CATALOG_LOCALES: Record<string, Language> = { zh_CN: "ZhCn", zh_TW: "ZhTw", en_US: "EnUs", ja_JP: "JaJp", ko: "KoKr", th_TH: "ThTh" };
 const WEB_LANGUAGES: Record<string, Language> = { "zh-CN": "ZhCn", "zh-TW": "ZhTw", en: "EnUs", ja: "JaJp", ko: "KoKr", th: "ThTh" };
 
-/** Every string of the six text tables in every interface language. */
-export function tableTexts(root: string, literals: Literal[]): TableText[] {
+/** Every literal of the interface TypeScript and HTML pages, the Web Viewer page and the shell
+ *  and core Rust, and every string of the five text sources in every interface language. Paths
+ *  are relative to the checkout and use `/`. */
+export function readInterfaceText(root: string): InterfaceText {
+  const read = (path: string) => [relative(root, path).split(sep).join("/"), readFileSync(path, "utf8").replace(/\r\n/g, "\n")] as const;
+  const literals: Literal[] = [];
   const texts: TableText[] = [];
+  const add = (found: InterfaceText) => {
+    literals.push(...found.literals);
+    texts.push(...found.texts);
+  };
+
+  for (const path of [...files(join(root, "ui/src"), [".ts"]), ...files(join(root, "src-tauri/web"), [".js"])]) add(scriptText(...read(path)));
+  for (const path of files(join(root, "src-tauri/web"), [".css"])) literals.push(...cssLiterals(...read(path)));
+  const pages = [...files(join(root, "src-tauri/web"), [".html"]), ...readdirSync(join(root, "ui")).filter((name) => name.endsWith(".html")).map((name) => join(root, "ui", name))];
+  for (const path of pages) add(htmlText(...read(path)));
+
+  const testModules = new Set<string>();
+  const rust = [...files(join(root, "src-tauri/src"), [".rs"]), ...files(join(root, "crates"), [".rs"])].map((path) => {
+    const [file, source] = read(path);
+    const found = rustText(file, source, TEST_PATH.test(file));
+    // The modules a.rs declares live in a/; those of mod.rs, lib.rs or main.rs beside it.
+    const base = /(^|\/)(mod|lib|main)\.rs$/.test(file) ? dirname(file) : file.slice(0, -".rs".length);
+    for (const module of found.testModules) testModules.add(`${base}/${module}.rs`).add(`${base}/${module}/mod.rs`);
+    return { file, literals: found.literals };
+  });
+  for (const { file, literals: found } of rust) {
+    literals.push(...(testModules.has(file) ? found.map((literal) => ({ ...literal, test: true })) : found));
+  }
+
   const readJson = (file: string) => JSON.parse(readFileSync(join(root, file), "utf8"));
   const addTables = (file: string, tables: Partial<Record<Language, Record<string, string>>>) => {
     for (const language of LANGUAGES) {
@@ -275,10 +368,5 @@ export function tableTexts(root: string, literals: Literal[]): TableText[] {
   const webFile = "src-tauri/web/text.json";
   const web = readJson(webFile) as Record<string, Record<string, string>>;
   addTables(webFile, Object.fromEntries(Object.entries(web).map(([tag, table]) => [WEB_LANGUAGES[tag], table])));
-  for (const literal of literals) {
-    if (literal.language && literal.file.startsWith("ui/src/")) {
-      texts.push({ file: literal.file, line: literal.line, language: literal.language, key: literal.key ?? "", text: literal.shown });
-    }
-  }
-  return texts;
+  return { literals, texts };
 }
