@@ -61,14 +61,20 @@ function propertyName(node: ts.PropertyAssignment): string | undefined {
 }
 
 /** The text an expression puts together from literals (`"a" + b`, a template), its other parts
- *  written ${…}; undefined when it has no literal. */
-function composed(node: ts.Expression): string | undefined {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  if (ts.isTemplateExpression(node)) return node.head.text + node.templateSpans.map((span) => "${…}" + span.literal.text).join("");
-  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return composed(node.expression);
+ *  written ${…}; undefined when it has no literal. Adds the literals it uses to `pieces`. */
+function composed(node: ts.Expression, pieces: Set<ts.Node>): string | undefined {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    pieces.add(node);
+    return node.text;
+  }
+  if (ts.isTemplateExpression(node)) {
+    pieces.add(node);
+    return node.head.text + node.templateSpans.map((span) => (composed(span.expression, pieces) ?? "${…}") + span.literal.text).join("");
+  }
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return composed(node.expression, pieces);
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const left = composed(node.left);
-    const right = composed(node.right);
+    const left = composed(node.left, pieces);
+    const right = composed(node.right, pieces);
     return left === undefined && right === undefined ? undefined : (left ?? "${…}") + (right ?? "${…}");
   }
   return undefined;
@@ -85,35 +91,53 @@ function tableEntry(node: ts.PropertyAssignment): { language: Language; key?: st
   return isLanguage(language) ? { language, key: name } : undefined;
 }
 
+interface Entry {
+  language: Language;
+  key: string;
+  /** The literals the entry's text is put together from. */
+  pieces: Set<ts.Node>;
+}
+
 function scriptText(file: string, source: string, firstLine = 1): InterfaceText {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const literals: Literal[] = [];
   const texts: TableText[] = [];
   const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + firstLine;
-  const visit = (node: ts.Node, table: boolean): void => {
+  // A literal elsewhere in a table entry's value (`${n > 1 ? "moves" : "move"}`) is text of that
+  // entry too, checked on its own; the entry's quoted key is not.
+  const addPart = (node: ts.Node, entry: Entry | undefined, text: string) => {
+    const key = ts.isPropertyAssignment(node.parent) && node.parent.name === node;
+    if (entry && !key && !entry.pieces.has(node)) texts.push({ file, line: lineOf(node), language: entry.language, key: entry.key, text });
+  };
+  const visit = (node: ts.Node, entry: Entry | undefined): void => {
+    const table = entry !== undefined;
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isRegularExpressionLiteral(node)) {
       const text = ts.isRegularExpressionLiteral(node) ? node.text : node.getText(sf).slice(1, -1);
       literals.push({ file, line: lineOf(node), text, shown: node.text, test: false, table });
+      if (!ts.isRegularExpressionLiteral(node)) addPart(node, entry, node.text);
       return;
     }
     if (ts.isTemplateExpression(node)) {
       // One literal for the whole template; the literals inside its ${...} parts count on their own.
-      literals.push({ file, line: lineOf(node), text: node.getText(sf).slice(1, -1), shown: composed(node) ?? "", test: false, table });
-      for (const span of node.templateSpans) visit(span.expression, table);
+      const shown = node.head.text + node.templateSpans.map((span) => "${…}" + span.literal.text).join("");
+      literals.push({ file, line: lineOf(node), text: node.getText(sf).slice(1, -1), shown, test: false, table });
+      addPart(node, entry, shown);
+      for (const span of node.templateSpans) visit(span.expression, entry);
       return;
     }
-    let entry = false;
+    let inner = entry;
     if (ts.isPropertyAssignment(node)) {
-      const text = composed(node.initializer);
+      const pieces = new Set<ts.Node>();
+      const text = composed(node.initializer, pieces);
       const where = text === undefined ? undefined : tableEntry(node);
       if (text !== undefined && where) {
         texts.push({ file, line: lineOf(node), language: where.language, key: where.key ?? "", text });
-        entry = true;
+        inner = { language: where.language, key: where.key ?? "", pieces };
       }
     }
-    ts.forEachChild(node, (child) => visit(child, table || entry));
+    ts.forEachChild(node, (child) => visit(child, inner));
   };
-  visit(sf, false);
+  visit(sf, undefined);
   return { literals, texts };
 }
 
