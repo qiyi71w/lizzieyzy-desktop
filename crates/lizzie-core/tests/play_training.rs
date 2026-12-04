@@ -98,10 +98,13 @@ impl Bench {
         let mut wb = Workbench::new(storage, None, Box::new(world.clone()), vec![]);
         wb.set_human_sl_random_seed(7);
         wb.set_auto_quick_analyze(false).unwrap();
+        // KataGo entries AI 陪练 can make its analysis command from: the `analysis.cfg` goes beside
+        // their config.
+        let kata = format!("/opt/katago gtp -config {}", dir.path().join("gtp.cfg").display());
         wb.save_engine_settings(
             vec![
-                EngineProfile { id: "one".into(), name: "First".into(), command: "/opt/katago gtp".into(), ..EngineProfile::default() },
-                EngineProfile { id: "two".into(), name: "Second".into(), command: "/opt/katago gtp".into(), ..EngineProfile::default() },
+                EngineProfile { id: "one".into(), name: "First".into(), command: kata.clone(), ..EngineProfile::default() },
+                EngineProfile { id: "two".into(), name: "Second".into(), command: kata, ..EngineProfile::default() },
             ],
             EngineStartup::Default,
         )

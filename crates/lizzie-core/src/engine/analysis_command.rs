@@ -24,10 +24,11 @@ fn sibling_config(config: &Path) -> PathBuf {
     }
 }
 
-/// The tokens of `command` with its standalone `gtp` subcommand made `analysis`, and where its
-/// `-config`/`--config` option is: what an analysis command is made from, read without touching
-/// any file. The error is the Java message key.
-pub fn analysis_parts(command: &str) -> Result<(Vec<String>, usize), &'static str> {
+/// `AnalysisEngineCommandHelper.fromSavedEngine`: the standalone `gtp` subcommand becomes
+/// `analysis`, the `-config`/`--config` file becomes the `analysis.cfg` beside it, and
+/// `-quit-without-waiting` is added. `roots` resolve relative paths like a launch does. The error
+/// is the Java message key.
+pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated, &'static str> {
     let mut parts = split_command(command.trim());
     if parts.first().is_none_or(String::is_empty) {
         return Err("AnalysisEngineCommandHelper.emptyCommand");
@@ -42,22 +43,18 @@ pub fn analysis_parts(command: &str) -> Result<(Vec<String>, usize), &'static st
         .position(|t| t == "-config" || t == "--config")
         .filter(|&i| i + 1 < parts.len())
         .ok_or("AnalysisEngineCommandHelper.missingConfig")?;
-    Ok((parts, at))
-}
-
-/// `AnalysisEngineCommandHelper.fromSavedEngine`: the standalone `gtp` subcommand becomes
-/// `analysis`, the `-config`/`--config` file becomes the `analysis.cfg` beside it, and
-/// `-quit-without-waiting` is added. `roots` resolve relative paths like a launch does. The error
-/// is the Java message key.
-pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated, &'static str> {
-    let (mut parts, at) = analysis_parts(command)?;
     // The launch resolves the config against the engine's root; its arguments are the command's
     // tokens after the program.
     let config = prepare_launch(command, roots)
         .and_then(|spec| spec.args.get(at).map(PathBuf::from))
         .filter(|p| p.is_absolute())
         .map(|p| sibling_config(&p));
-    parts[at + 1] = sibling_config(Path::new(&parts[at + 1])).to_string_lossy().into_owned();
+    // A Windows engine run from WSL names its config with `\`, a separator only Windows reads.
+    let token = &parts[at + 1];
+    parts[at + 1] = match token.rfind('\\').filter(|_| cfg!(not(windows))) {
+        Some(end) => format!("{}analysis.cfg", &token[..=end]),
+        None => sibling_config(Path::new(token)).to_string_lossy().into_owned(),
+    };
     if !parts.iter().any(|t| t == "-quit-without-waiting") {
         parts.push("-quit-without-waiting".into());
     }
@@ -360,6 +357,11 @@ mod tests {
         #[cfg(windows)]
         let expected = "katago analysis -model m.bin.gz -config cfg\\analysis.cfg -quit-without-waiting";
         assert_eq!(g.command, expected);
+        #[cfg(not(windows))]
+        assert_eq!(
+            from_engine_command("/mnt/e/k/katago.exe gtp -config E:\\k\\gtp.cfg", &[]).unwrap().command,
+            "/mnt/e/k/katago.exe analysis -config E:\\k\\analysis.cfg -quit-without-waiting"
+        );
         assert_eq!(
             from_engine_command("katago -config a.cfg", &[]),
             Err("AnalysisEngineCommandHelper.missingGtp")

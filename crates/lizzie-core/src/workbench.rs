@@ -1450,7 +1450,7 @@ impl Workbench {
                 display: self.config.display.clone(),
                 analysis_engine: self.config.analysis_engine.clone(),
                 quick_model: self.quick_model_view(),
-                human_sl: self.human_sl_settings_view(rules, new_game_komi),
+                human_sl: self.human_sl_settings_view(new_game_komi),
                 problems: self.config.problems.clone(),
                 flash_range: self.config.flash_range,
                 auto_analysis: self.config.auto_analysis.clone(),

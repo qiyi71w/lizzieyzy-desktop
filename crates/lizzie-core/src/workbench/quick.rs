@@ -513,23 +513,15 @@ impl Workbench {
         analysis_command::size_padded_batches(&tuned, self.engines.roots())
     }
 
-    /// `resolveLocalAnalysisRules`: [`Self::quick_known_rules`], else Tromp-Taylor.
+    /// `resolveLocalAnalysisRules`.
     pub(super) fn quick_rules(&self) -> serde_json::Value {
-        self.quick_known_rules()
-            .unwrap_or_else(|| serde_json::json!("tromp-taylor"))
-    }
-
-    /// The rules an analysis process is asked under, as a JSON object: 使用指定规则's, else the
-    /// foreground engine's reported rules, else the rules loaded at its start; `None` when there
-    /// are none of these yet.
-    pub(super) fn quick_known_rules(&self) -> Option<serde_json::Value> {
         let a = &self.config.analysis_engine;
         let parse = |text: &str| {
             serde_json::from_str::<serde_json::Value>(text)
                 .ok()
                 .filter(|v| v.is_object())
         };
-        if !a.use_current_rules {
+        let rules = if !a.use_current_rules {
             parse(&a.specific_rules)
         } else {
             self.engines
@@ -542,7 +534,8 @@ impl Workbench {
                         .then(|| parse(&e.kata_rules))
                         .flatten()
                 })
-        }
+        };
+        rules.unwrap_or_else(|| serde_json::json!("tromp-taylor"))
     }
 
     /// The rules a borrowed engine searches with (`resolveRemoteGtpRules`): 使用指定规则, else

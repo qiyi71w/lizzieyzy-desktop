@@ -1,9 +1,11 @@
 //! Java HumanSL model discovery: dedicated model paths only, never analysis weights.
-use super::{humansl::FollowSource, resources::HUMAN_SL_MODEL, Workbench};
-use crate::api::{HandicapBonusView, HumanSlEngineOption, HumanSlModelStatus, HumanSlModelView, HumanSlSettingsView};
+use super::{resources::HUMAN_SL_MODEL, Workbench};
+use crate::api::{
+    HumanSlEngineOption, HumanSlModelStatus, HumanSlModelView, HumanSlRulesView, HumanSlSettingsView,
+};
 use crate::engine::command_line::{named_file, CommandFile};
-use crate::engine::rules::{KataRules, Recognition};
-use crate::engine::{profile::EngineProfile, ssh::is_external_ssh};
+use crate::engine::profile::EngineProfile;
+use crate::engine::rules::RuleSet;
 use crate::humansl::handicap;
 use crate::resources::{self as r, Model};
 use std::{
@@ -83,10 +85,11 @@ impl Workbench {
         valid
     }
 
-    /// The settings part of the view; `rules` are [`Workbench::foreground_rules`] and
-    /// `new_game_komi` the foreground engine's 新局贴目 ([`Workbench::foreground_new_game_komi`]).
-    pub(super) fn human_sl_settings_view(&self, rules: Option<Recognition>, new_game_komi: f64) -> HumanSlSettingsView {
+    /// The settings part of the view; `new_game_komi` is the foreground engine's 新局贴目
+    /// ([`Workbench::foreground_new_game_komi`]).
+    pub(super) fn human_sl_settings_view(&self, new_game_komi: f64) -> HumanSlSettingsView {
         let path = self.human_sl_model_path();
+        let coach = self.human_sl_rules();
         HumanSlSettingsView {
             model: HumanSlModelView {
                 status: if path.is_some() {
@@ -98,10 +101,19 @@ impl Workbench {
             },
             training: self.config.human_sl.training.clone().normalized(),
             advanced_visible: self.config.human_sl.advanced_visible,
-            even_komi: self.human_sl_even_komi(rules, new_game_komi),
+            even_komi: self.human_sl_even_komi(coach.set, new_game_komi),
             handicap_komi: crate::humansl::HANDICAP_KOMI,
             max_handicap: handicap::max_handicap(self.doc.record.size),
-            handicap_bonus: self.human_sl_handicap_bonus(),
+            rules: HumanSlRulesView {
+                caption_key: coach.set.map_or_else(|| coach.rules.summary_key(), RuleSet::caption_key),
+                source: coach.source,
+                bonus: (0..=handicap::MAX_HANDICAP)
+                    .map(|stones| coach.rules.white_handicap_bonus(stones.into()) as u8)
+                    .collect(),
+                record_bonus: Some(self.handicap_stones(self.cursor))
+                    .filter(|&stones| stones >= 2)
+                    .map(|stones| coach.rules.white_handicap_bonus(stones)),
+            },
             engine: self
                 .config
                 .human_sl
@@ -114,54 +126,21 @@ impl Workbench {
                 .engines
                 .iter()
                 .filter(|p| !p.id.is_empty())
-                .map(|p| {
-                    let remote = p.is_remote_managed();
-                    HumanSlEngineOption {
-                        id: p.id.clone(),
-                        name: p.name.clone(),
-                        remote,
-                        weight: if remote { None } else { weight_name(&p.command) },
-                    }
-                })
+                .map(engine_option)
                 .collect(),
-            follow: self.human_sl_follow(),
+            follow: self.analysis_source(None).ok().map(engine_option),
         }
     }
+}
 
-    /// 跟随分析引擎: what [`Self::human_sl_follow_source`] runs; with 精析设置's 远程引擎, or a
-    /// command that starts `ssh`, it would run on another host.
-    fn human_sl_follow(&self) -> HumanSlEngineOption {
-        let (FollowSource::Command(command) | FollowSource::Engine(EngineProfile { command, .. })) =
-            self.human_sl_follow_source();
-        let remote = self.analysis_ssh().is_some() || is_external_ssh(command);
-        HumanSlEngineOption {
-            id: String::new(),
-            name: String::new(),
-            remote,
-            weight: if remote { None } else { weight_name(command) },
-        }
-    }
-
-    /// How the rules AI 陪练's companion is asked under ([`Self::quick_known_rules`]) give White
-    /// points for the handicap stones: KataGo's `whiteHandicapBonus` gives a point per stone
-    /// (`N`), per stone but the first (`N-1`), or none; 不让子 and 让先 place no stone.
-    fn human_sl_handicap_bonus(&self) -> Option<HandicapBonusView> {
-        let rules = KataRules::parse(&self.quick_known_rules()?.to_string())?;
-        let unpaid = match rules.field("whiteHandicapBonus").and_then(|v| v.as_str()) {
-            Some("N") => Some(0),
-            Some("N-1") => Some(1),
-            _ => None,
-        };
-        let rules_key = Recognition::of(&rules, self.komi).caption_key();
-        Some(HandicapBonusView {
-            rules_key: (rules_key != "LizzieFrame.currentRules.others").then_some(rules_key),
-            points: (0..=handicap::MAX_HANDICAP)
-                .map(|stones| match unpaid {
-                    Some(unpaid) if stones >= 2 => stones - unpaid,
-                    _ => 0,
-                })
-                .collect(),
-        })
+/// `profile` as the setup lists it: a remote engine is unavailable and names no weights.
+fn engine_option(profile: &EngineProfile) -> HumanSlEngineOption {
+    let remote = profile.is_remote_managed();
+    HumanSlEngineOption {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        remote,
+        weight: if remote { None } else { weight_name(&profile.command) },
     }
 }
 

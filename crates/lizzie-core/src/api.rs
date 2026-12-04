@@ -2285,10 +2285,16 @@ pub enum ImportFailure {
 pub struct RulesPromptView {
     /// Answer with [`Command::AnswerRulesPrompt`].
     pub prompt: u64,
-    /// The declared rules (the SGF `RU` text, or the chosen rules' fields).
-    pub target: String,
-    /// The engine's reported rules (`fieldSummary`), if any.
-    pub observed: Option<String>,
+    /// The rules as the record writes them (SGF `RU`); `None` for rules chosen in the rules panel.
+    pub declared: Option<String>,
+    /// The declared rules' name (`LizzieFrame.currentRules.*` or a rule set's short name, as the
+    /// board names rules with the game's komi); `None` when the declaration is no rules KataGo
+    /// reads.
+    pub target_key: Option<&'static str>,
+    /// The name of the rules the engine that could not take them reports now, if it reported any.
+    pub observed_key: Option<&'static str>,
+    /// That engine is 双引擎模式's secondary engine.
+    pub secondary: bool,
     /// `SessionRulesSynchronizer.Failure` name.
     pub failure: String,
 }

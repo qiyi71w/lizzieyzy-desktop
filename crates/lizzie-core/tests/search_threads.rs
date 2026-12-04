@@ -272,15 +272,14 @@ fn an_ai_coach_session_leaves_the_foreground_katago_free() {
     let dir = tempfile::tempdir().unwrap();
     let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
     let mut config = Config::default();
-    config.analysis_engine.command = "/fake/katago analysis -config /fake/analysis.cfg -model /fake/main.bin.gz".into();
-    config.analysis_engine.command_customized = true;
     let model = dir.path().join("custom-human.bin.gz");
     std::fs::File::create(&model).unwrap().set_len(1024 * 1024 + 1).unwrap();
     config.human_sl.model_path = Some(model.to_string_lossy().into_owned());
     settings::save_json(&storage.config_file, &config).unwrap();
     let world = World::default();
     let mut engine = Katago::new();
-    let (mut wb, id) = started(dir.path(), &world, vec![katago("/opt/katago gtp")], &mut engine);
+    let kata = format!("/opt/katago gtp -config {}", dir.path().join("gtp.cfg").display());
+    let (mut wb, id) = started(dir.path(), &world, vec![katago(&kata)], &mut engine);
     let settings = HumanSlTrainingSettings { mode: TrainingMode::LiveAnalysis, ..HumanSlTrainingSettings::default() };
     let start = HumanSlCommand::Start { settings, from_current: true, advanced_visible: false, stop_batch: false, engine: None };
     assert_eq!(wb.human_sl(start).unwrap(), CommandResult::Done);

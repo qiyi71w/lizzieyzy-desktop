@@ -2,18 +2,18 @@
 //! speaks analysis JSON; the foreground engine is only paused and later resynchronized.
 mod ai;
 mod review;
+use super::analysis::SessionRules;
 use super::exporting::java_text;
 use super::Workbench;
 use crate::api::*;
 use crate::engine::{
-    analysis_command, gtp,
+    gtp,
     profile::EngineProfile,
-    rules::{KataRules, Recognition, RuleSet},
+    rules::{KataRules, RuleSet},
     runtime::{InstanceId, LeaseAvailability, RuntimeEvent},
-    ssh::is_external_ssh,
 };
 use crate::humansl::{self, handicap, protocol, take_back, CoachLevelKind};
-use crate::record::{DocumentEdit, NodeId, NodeKind, Point, Stone, StoneChange};
+use crate::record::{DocumentEdit, NodeId, NodeKind, PlayRules, Point, Stone, StoneChange};
 use crate::scoring;
 use crate::settings::{HumanSlTrainingSettings, PlayerColor, TrainingMode};
 use serde_json::Value;
@@ -28,14 +28,26 @@ pub(super) struct HumanSlFlow {
     continuation: Option<ExitContinuation>,
     ready_continuation: Option<HumanSlContinuation>,
     random: u64,
+    /// A start from the current position waiting on the rules question it raised.
+    held: Option<HeldStart>,
 }
 
-/// Where 跟随分析引擎's command comes from ([`Workbench::human_sl_follow_source`]).
-pub(super) enum FollowSource<'a> {
-    /// 精析设置's own command, or its saved one when none can be made from an engine.
-    Command(&'a String),
-    /// The command made from this engine: the foreground one, else the default one.
-    Engine(&'a EngineProfile),
+/// [`HumanSlCommand::Start`] from the current position, held until the user answers the rules
+/// question `prompt`.
+struct HeldStart {
+    prompt: u64,
+    settings: HumanSlTrainingSettings,
+    advanced: bool,
+    stop_batch: bool,
+    engine: Option<String>,
+}
+
+/// 陪练规则: the rules an AI 陪练 game is played, reviewed and counted under, fixed when it starts.
+pub(super) struct CoachRules {
+    pub(super) rules: KataRules,
+    pub(super) source: HumanSlRulesSource,
+    /// The rule set they are, which names them and gives an even game its komi.
+    pub(super) set: Option<&'static RuleSet>,
 }
 
 enum ExitContinuation {
@@ -52,7 +64,7 @@ struct Session {
     stage: HumanSlStartupStage,
     settings: HumanSlTrainingSettings,
     advanced: bool,
-    /// 引擎: the id of the chosen engine entry; `None` follows the analysis engine.
+    /// 引擎: the id of the chosen engine entry; `None` follows the running engine.
     engine: Option<String>,
     from_current: bool,
     start: Instant,
@@ -77,6 +89,12 @@ struct Session {
     /// The komi a new game starts with, decided at the start; once the game is on, the game's
     /// komi (Java `gameKomi`), which rounds its count.
     komi: f64,
+    /// 陪练规则, as every question to the companion sends them.
+    rules: Value,
+    /// The rules have KataGo's button: a count gives a draw to the first player to pass.
+    button: bool,
+    /// The rules allow suicide: the game's moves are played by them, whatever engine runs.
+    suicide: bool,
     /// The AI's hopeless turns so far against its level's thresholds.
     resignation: humansl::Resignation,
     /// KataGo counts the game after both players passed.
@@ -117,9 +135,6 @@ struct Request {
     selected: Option<String>,
     /// The earliest the selected move is played.
     pace: Instant,
-    /// Whether the rules last sent with the request have KataGo's button: a count is judged under
-    /// the rules it was asked under, whatever the foreground plays when the answer comes.
-    button: bool,
     /// The reply answers a move of the player's that is being rated: once its think time is over
     /// it waits for that rating, and a 恶手 holds it (Java `lastJudgement`).
     verdict: bool,
@@ -158,12 +173,18 @@ const NO_ENGINE: &str = "AnalysisEngineCommandHelper.noEngineSelected";
 const NO_ANALYSIS_CONFIG: &str = "AnalysisEngineCommandHelper.noAnalysisConfig";
 const NO_WEIGHT: &str = "AnalysisEngineCommandHelper.noWeight";
 const FAILED_DETAIL: &str = "HumanSlTraining.preparing.failedDetail";
-/// The engine chosen, or 精析设置's, runs on another host, where the HumanSL model is not.
+/// The engine chosen, or the running one followed, runs on another host, where the HumanSL model
+/// is not.
 const REMOTE_ENGINE: &str = "product.humanSlRemoteEngine";
 /// The engine chosen has no KataGo command line to run as an analysis engine.
 const ENGINE_UNSUPPORTED: &str = "product.humanSlEngineUnsupported";
 /// The engine chosen did not start as AI 陪练's companion.
 const CHOSEN_ENGINE_FAILED: &str = "product.humanSlChosenEngineFailed";
+/// From the current position, the record's rules are not yet accepted: the engine could not take
+/// them and the user has not chosen to go on with the engine's own.
+const RULES_UNCONFIRMED: &str = "product.humanSlRulesUnconfirmed";
+/// 陪练规则 when no engine reported rules and KataGo has no startup rules.
+const DEFAULT_RULE_SET: &str = "CHINESE_2027";
 
 /// Why the companion failed to start: an engine entry the user chose may not support HumanSL
 /// (KataGo before 1.15, or another engine), which the failure then names.
@@ -219,6 +240,7 @@ impl Workbench {
                 {
                     self.human_sl_exit(false);
                 }
+                self.human_sl.held = None;
                 Ok(CommandResult::Done)
             }
             HumanSlCommand::Finish | HumanSlCommand::Abort => {
@@ -283,17 +305,45 @@ impl Workbench {
         let Some(model) = self.human_sl_model_path() else {
             return Ok(refused("HumanSlGame.missingModelDownloadPrompt"));
         };
+        // From the current position the game goes on under the record's rules: rules the engine
+        // has not taken are asked about again, and the start waits for the answer; without a
+        // running engine nothing has taken them.
+        let settled = matches!(self.session_rules, SessionRules::Unspecified)
+            || (self.engines.foreground().is_some() && self.rules_permit_analysis());
+        if from_current && !settled {
+            self.ask_rules_again();
+            if let Some((prompt, _)) = self.pending_prompt {
+                self.human_sl.held = Some(HeldStart {
+                    prompt,
+                    settings,
+                    advanced,
+                    stop_batch,
+                    engine,
+                });
+                return Ok(CommandResult::Done);
+            }
+            self.human_sl.notices.push(HumanSlNotice::StartFailed {
+                reason: RULES_UNCONFIRMED.into(),
+                detail: None,
+                diagnosis: None,
+            });
+            return Ok(CommandResult::Done);
+        }
         // An entry no longer in the list (removed since the game that chose it) follows the
-        // analysis engine, as the setup shows it.
+        // running engine, as the setup shows it.
         let entry = engine
             .as_deref()
             .filter(|id| !id.is_empty())
             .and_then(|id| self.config.engine.engines.iter().position(|p| p.id == id));
         let engine = entry.map(|at| self.config.engine.engines[at].id.clone());
-        let command = match self
-            .human_sl_base(entry)
-            .and_then(|base| self.human_sl_command(&base, &model, entry))
-        {
+        let profile = match entry {
+            Some(at) => Ok(&self.config.engine.engines[at]),
+            None => self.analysis_source(None).map_err(|_| NO_ENGINE),
+        };
+        let command = match profile.and_then(|profile| {
+            let base = self.human_sl_base(entry, profile)?;
+            self.human_sl_command(&base, &model, profile)
+        }) {
             Ok(c) => c,
             Err(reason) => {
                 self.human_sl.notices.push(HumanSlNotice::StartFailed {
@@ -367,10 +417,11 @@ impl Workbench {
                 }
             }
         };
+        let coach = self.human_sl_rules();
         let komi = if settings.handicap > 0 {
             humansl::HANDICAP_KOMI
         } else {
-            self.human_sl_even_komi(self.foreground_rules(), self.foreground_new_game_komi())
+            self.human_sl_even_komi(coach.set, self.foreground_new_game_komi())
         };
         let resignation = humansl::Resignation::for_play(settings.level.play());
         let review = (settings.mode == TrainingMode::LiveFeedback).then(review::Reviewer::default);
@@ -402,6 +453,9 @@ impl Workbench {
             training_start_node: None,
             start_node: self.cursor,
             komi,
+            button: coach.rules.has_button(),
+            suicide: coach.rules.field("suicide").and_then(Value::as_bool).unwrap_or(false),
+            rules: coach.rules.to_json(),
             resignation,
             counting: false,
             result: None,
@@ -417,68 +471,90 @@ impl Workbench {
         Ok(CommandResult::Done)
     }
 
-    /// The komi of an even game under the rules the foreground KataGo plays
-    /// (`CoachSetupContext.ofMainWindow`, `RulePreset.evenGameKomi`): that of the rule set they
-    /// are (`rules`, [`Workbench::foreground_rules`]); else, after a handicap game,
-    /// `new_game_komi`, the foreground engine's 新局贴目 ([`Workbench::foreground_new_game_komi`]);
-    /// else the current komi.
-    pub(super) fn human_sl_even_komi(&self, rules: Option<Recognition>, new_game_komi: f64) -> f64 {
-        RuleSet::even_game_komi(rules, self.komi, self.doc.record.info.handicap > 0, new_game_komi)
+    /// The rules question `prompt` was answered (`go`: YES, still about the same record, rules
+    /// and engines): the start it held goes on under the engine's rules, or says why it did not.
+    pub(super) fn human_sl_rules_answered(&mut self, prompt: u64, go: bool) {
+        let Some(held) = self.human_sl.held.take_if(|h| h.prompt == prompt) else {
+            return;
+        };
+        let reason = if go {
+            match self.human_sl_start(held.settings, true, held.advanced, held.stop_batch, held.engine) {
+                Ok(CommandResult::Refused { message_key }) => message_key,
+                Ok(CommandResult::Done) => return,
+                _ => RULES_UNCONFIRMED.into(),
+            }
+        } else {
+            RULES_UNCONFIRMED.into()
+        };
+        self.human_sl.notices.push(HumanSlNotice::StartFailed {
+            reason,
+            detail: None,
+            diagnosis: None,
+        });
+    }
+
+    /// The komi of an even game under 陪练规则 (`CoachSetupContext.ofMainWindow`,
+    /// `RulePreset.evenGameKomi`): that of the rule set they are (`set`); else, after a handicap
+    /// game, `new_game_komi`, the foreground engine's 新局贴目
+    /// ([`Workbench::foreground_new_game_komi`]); else the current komi.
+    pub(super) fn human_sl_even_komi(&self, set: Option<&RuleSet>, new_game_komi: f64) -> f64 {
+        RuleSet::even_game_komi(set, self.komi, self.doc.record.info.handicap > 0, new_game_komi)
+    }
+
+    /// 陪练规则 as a game starting now takes them: the rules the running engine reported, named
+    /// with the game's komi as the board names them; else KataGo's startup rules
+    /// (启动时自动应用), the chosen rule set's when they are its; else the 2027 Chinese rules.
+    /// Unlike Java, 精析设置's rules play no part: AI 陪练 is a game, not an analysis.
+    pub(super) fn human_sl_rules(&self) -> CoachRules {
+        if let Some(rules) = self.engines.foreground().and_then(|f| self.engines.confirmed_rules(f)) {
+            return CoachRules {
+                set: RuleSet::of(rules, self.komi),
+                rules: rules.clone(),
+                source: HumanSlRulesSource::Engine,
+            };
+        }
+        let e = &self.config.engine;
+        if let Some(rules) = e.auto_load_kata_rules.then(|| KataRules::parse(&e.kata_rules)).flatten() {
+            return CoachRules {
+                set: RuleSet::chosen(e).or_else(|| RuleSet::of(&rules, self.komi)),
+                rules,
+                source: HumanSlRulesSource::Startup,
+            };
+        }
+        let set = RuleSet::by_id(DEFAULT_RULE_SET).expect("one of the rule sets");
+        CoachRules {
+            rules: set.rules().clone(),
+            source: HumanSlRulesSource::Default,
+            set: Some(set),
+        }
     }
 
     /// The companion's analysis command before the HumanSL model is added, or the key of the first
     /// part it lacks, in Java's order: the engine, its analysis config, its weight
     /// (`AnalysisEngineCommandHelper.resolveHumanSlCommand`, `missingPart`). The command is the
-    /// one made from engine entry `entry` when one is chosen; else 精析设置's own or the one made
-    /// from the foreground (else default) engine. As in Java, only a command of this application's
-    /// KataGo (Java's bundled engine; here one 一键设置 installed in the resource directory) has its
-    /// files checked; a command of the user's own runs as written, since its paths may be the
-    /// engine's own (a Windows engine run from WSL reads `D:\…`). An engine set up for play only
-    /// gets its `analysis.cfg` made beside its config and is not reported; when that file cannot
-    /// be made, the analysis config is what is missing. A remote engine is refused: the HumanSL
-    /// model is a file of this computer, and the companion would run where it is not (Java ran
-    /// 精析设置's remote command on this computer instead); so is a command that starts `ssh`.
-    fn human_sl_base(&self, entry: Option<usize>) -> Result<String, &'static str> {
-        let a = &self.config.analysis_engine;
-        let base = match entry {
-            Some(at) => {
-                let profile = &self.config.engine.engines[at];
-                if profile.is_remote_managed() {
-                    return Err(REMOTE_ENGINE);
-                }
-                match self.generate_analysis_command(Some(at as u32)) {
-                    Ok((command, _)) => command,
-                    Err("AnalysisEngineCommandHelper.generateConfigFailed") => {
-                        return Err(self.missing_program_or_config(&profile.command))
-                    }
-                    // Not a KataGo command line: no `gtp` mode to run as an analysis engine.
-                    Err("AnalysisEngineCommandHelper.missingGtp") => return Err(ENGINE_UNSUPPORTED),
-                    Err("AnalysisEngineCommandHelper.missingConfig") => return Err(NO_ANALYSIS_CONFIG),
-                    Err(_) => return Err(NO_ENGINE),
-                }
-            }
-            None if self.analysis_ssh().is_some() => return Err(REMOTE_ENGINE),
-            None => match self.human_sl_follow_source() {
-                // Nothing is made or run for a command that starts `ssh`.
-                FollowSource::Command(command) | FollowSource::Engine(EngineProfile { command, .. })
-                    if is_external_ssh(command) =>
-                {
-                    return Err(REMOTE_ENGINE)
-                }
-                FollowSource::Command(command) => command.clone(),
-                FollowSource::Engine(profile) => match self.generate_analysis_command(None) {
-                    Ok((command, _)) => command,
-                    Err("AnalysisEngineCommandHelper.generateConfigFailed") => {
-                        return Err(self.missing_program_or_config(&profile.command))
-                    }
-                    Err(_) if is_external_ssh(&a.command) => return Err(REMOTE_ENGINE),
-                    Err(_) => a.command.clone(),
-                },
-            },
-        };
-        if base.trim().is_empty() || base.trim() == crate::settings::DEFAULT_ANALYSIS_COMMAND {
-            return Err(NO_ENGINE);
+    /// one made from `profile`: engine entry `entry` when one is chosen, else the running (else
+    /// default) engine; unlike Java, never 精析设置's command. As in Java, only a command of this
+    /// application's KataGo (Java's bundled engine; here one 一键设置 installed in the resource
+    /// directory) has its files checked; a command of the user's own runs as written, since its
+    /// paths may be the engine's own (a Windows engine run from WSL reads `D:\…`). An engine set
+    /// up for play only gets its `analysis.cfg` made beside its config and is not reported; when
+    /// that file cannot be made, the analysis config is what is missing. A remote engine (SSH,
+    /// 远程算力, or a command that starts `ssh`) is refused: the HumanSL model is a file of this
+    /// computer.
+    fn human_sl_base(&self, entry: Option<usize>, profile: &EngineProfile) -> Result<String, &'static str> {
+        if profile.is_remote_managed() {
+            return Err(REMOTE_ENGINE);
         }
+        let base = match self.generate_analysis_command(entry.map(|at| at as u32)) {
+            Ok((command, _)) => command,
+            Err("AnalysisEngineCommandHelper.generateConfigFailed") => {
+                return Err(self.missing_program_or_config(&profile.command))
+            }
+            // Not a KataGo command line: no `gtp` mode to run as an analysis engine.
+            Err("AnalysisEngineCommandHelper.missingGtp") => return Err(ENGINE_UNSUPPORTED),
+            Err("AnalysisEngineCommandHelper.missingConfig") => return Err(NO_ANALYSIS_CONFIG),
+            Err(_) => return Err(NO_ENGINE),
+        };
         let Some(spec) = self.own_launch(&base) else {
             return Ok(base);
         };
@@ -504,21 +580,6 @@ impl Workbench {
         }
     }
 
-    /// Where 跟随分析引擎's command comes from: 精析设置's own command; else the foreground (else
-    /// default) engine, when its command line is one an analysis command is made from; else
-    /// 精析设置's saved one. Decided from the settings alone: no file is looked at.
-    pub(super) fn human_sl_follow_source(&self) -> FollowSource<'_> {
-        let a = &self.config.analysis_engine;
-        if !a.command_customized {
-            if let Ok(profile) = self.analysis_source(None) {
-                if !profile.is_remote() && analysis_command::analysis_parts(&profile.command).is_ok() {
-                    return FollowSource::Engine(profile);
-                }
-            }
-        }
-        FollowSource::Command(&a.command)
-    }
-
     /// Why no analysis command could be made from engine command `engine`: this application's
     /// KataGo lacks its program, else the `analysis.cfg` could not be made.
     fn missing_program_or_config(&self, engine: &str) -> &'static str {
@@ -538,16 +599,13 @@ impl Workbench {
             .filter(|spec| Path::new(&spec.program).starts_with(self.resources.store().root()))
     }
 
-    /// `base` with the HumanSL model; a TensorRT engine (engine entry `entry`, else the foreground
-    /// engine, or a command naming that package) runs as its CUDA companion.
-    fn human_sl_command(&self, base: &str, model: &Path, entry: Option<usize>) -> Result<String, &'static str> {
+    /// `base` with the HumanSL model; a TensorRT engine (`profile`, or a command naming that
+    /// package) runs as its CUDA companion.
+    fn human_sl_command(&self, base: &str, model: &Path, profile: &EngineProfile) -> Result<String, &'static str> {
         let mut parts = gtp::split_command(base);
-        let profile = match entry {
-            Some(at) => self.config.engine.engines.get(at),
-            None => self.engines.foreground().and_then(|id| self.engines.profile_of(id)),
-        };
         let tensorrt = profile
-            .and_then(|p| p.managed.as_ref())
+            .managed
+            .as_ref()
             .is_some_and(|m| m.asset_id == "windows-tensorrt")
             || parts
                 .first()
@@ -934,14 +992,14 @@ impl Workbench {
     }
 
     /// KataGo's count arrived (`response`), or failed or timed out (`None`): the result rounds
-    /// its score lead to the game's komi, giving a draw to the first player to pass when the rules
-    /// the count was asked under have KataGo's button. Without a count the game is not counted.
+    /// its score lead to the game's komi, giving a draw to the first player to pass when 陪练规则
+    /// have KataGo's button. Without a count the game is not counted.
     fn human_sl_counted(&mut self, response: Option<&Value>, now: Instant) {
         let Some((node, komi, button)) = self
             .human_sl
             .session
             .as_ref()
-            .and_then(|s| s.request.as_ref().map(|r| (r.node, s.komi, r.button)))
+            .and_then(|s| s.request.as_ref().map(|r| (r.node, s.komi, s.button)))
         else {
             return;
         };
@@ -1049,7 +1107,10 @@ impl Workbench {
         let node = match s.taken_back.replay(&self.doc.record, at, kind) {
             Some(node) => node,
             None => {
-                let rules = self.play_rules();
+                let rules = PlayRules {
+                    allow_suicide: s.suicide,
+                    ..self.play_rules()
+                };
                 let edit = match (point, force) {
                     (Some(point), true) => DocumentEdit::PlayBranch {
                         at,

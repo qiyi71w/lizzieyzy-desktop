@@ -910,8 +910,7 @@ pub struct HumanSlSettings {
     pub training: HumanSlTrainingSettings,
     pub advanced_visible: bool,
     /// AI 陪练's 引擎: the id of the engine entry its companion is made from, as the last started
-    /// game chose it; `None` follows the analysis engine (精析设置's command, else the one made
-    /// from the foreground engine).
+    /// game chose it; `None` follows the running engine (else the default entry).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub engine: Option<String>,

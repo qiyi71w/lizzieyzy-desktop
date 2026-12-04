@@ -87,7 +87,7 @@ fn generate() -> String {
         SecondaryEngineView, SecondaryView,
         AnalysisEngineSettings, QuickModelView, QuickModelStatus, QuickAnalysisView, ProblemListSettings,
         HumanSlSettingsView, HumanSlModelView, HumanSlModelStatus, CoachLevelView,
-        HumanSlEngineOption, HandicapBonusView,
+        HumanSlEngineOption, HumanSlRulesView, HumanSlRulesSource,
         lizzie_core::settings::HumanSlSettings, lizzie_core::settings::HumanSlTrainingSettings,
         lizzie_core::settings::TrainingMode, lizzie_core::humansl::CoachLevel,
         lizzie_core::humansl::CoachLevelKind, lizzie_core::humansl::CoachGrade, lizzie_core::humansl::Pace,

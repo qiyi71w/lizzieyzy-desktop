@@ -124,7 +124,7 @@ fn the_caption_names_the_rule_set_else_the_rules() {
 fn the_even_game_komi_follows_the_rule_set() {
     let even = |text: Option<&str>, komi: f64, handicap: bool, chosen: Option<&str>| {
         let new_game_komi = RuleSet::new_game_komi(chosen.map(set));
-        RuleSet::even_game_komi(text.map(|t| Recognition::of(&rules(t), komi)), komi, handicap, new_game_komi)
+        RuleSet::even_game_komi(text.and_then(|t| RuleSet::of(&rules(t), komi)), komi, handicap, new_game_komi)
     };
     assert_eq!(even(Some(CHINESE), 7.0, false, None), 7.0);
     assert_eq!(even(Some(JAPANESE), 7.5, false, None), 6.5);

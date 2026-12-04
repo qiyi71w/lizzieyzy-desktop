@@ -335,8 +335,12 @@ fn a_refused_humansl_engine_reports_the_explanation_without_a_detail() {
     let katago = package(dir.path(), "macos-arm64");
     let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
     let mut config = Config::default();
-    config.analysis_engine.command = format!("{} analysis", katago.display());
-    config.analysis_engine.command_customized = true;
+    config.engine.engines = vec![EngineProfile {
+        id: "kata".into(),
+        name: "KataGo".into(),
+        command: format!("{} gtp -config {}", katago.display(), dir.path().join("gtp.cfg").display()),
+        ..EngineProfile::default()
+    }];
     let model = dir.path().join("human.bin.gz");
     std::fs::File::create(&model).unwrap().set_len(1024 * 1024 + 1).unwrap();
     config.human_sl.model_path = Some(model.display().to_string());

@@ -927,10 +927,10 @@ fn unappliable_rules_ask_and_the_answer_decides() {
     assert!(!sent.iter().any(|c| c.starts_with("kata-analyze")), "{sent:?}");
     let prompt = wb.view(false).rules_prompt.expect("asked");
     assert_eq!(
-        (prompt.target.as_str(), prompt.failure.as_str()),
-        ("Japanese", "TARGET_MISMATCH")
+        (prompt.declared.as_deref(), prompt.target_key, prompt.failure.as_str()),
+        (Some("Japanese"), Some("LizzieFrame.currentRules.japanese"), "TARGET_MISMATCH")
     );
-    assert!(prompt.observed.unwrap().starts_with("ko=SIMPLE, scoring=AREA"));
+    assert_eq!((prompt.observed_key, prompt.secondary), (Some("LizzieFrame.currentRules.chinese"), false));
     assert!(wb.answer_rules_prompt(prompt.prompt, true));
     let after = answer_all(&mut wb, &world, id, KATA);
     assert!(

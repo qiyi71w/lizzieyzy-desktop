@@ -51,6 +51,11 @@
 .hs-setup .ds-row-control > select {
   max-width: 100%;
 }
+/* A note naming an engine entry or a weight file breaks inside a long name rather than widening
+   the form. */
+.hs-setup .ds-row-sub {
+  overflow-wrap: anywhere;
+}
 .hs-setup .ds-seg {
   flex: 0 1 auto;
   flex-wrap: wrap;
