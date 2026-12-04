@@ -224,8 +224,14 @@ Opening, browsing, saving, exporting and editing game records.
     ends.
   - Every edit of saved content raises the document revision, so edits made while a save runs
     stay unsaved, and analysis is kept for every position an edit did not change.
-  - **Use no-capture rules for Gomoku** (五子棋无提子规则)
-    (**Config > Advanced** (综合设置 > 高级选项), asks **Gomoku?** (五子棋?) when switched on, off by
-    default): moves capture nothing and a point without liberties is a normal move; records
-    opened while it is on are read the same way. Positions already placed keep their stones when
-    it is switched; it is not a Gomoku rule set (no five-in-a-row detection).
+  - A record is a Go or a Gomoku record. An SGF record with `GM[4]` (from a file, the clipboard,
+    a save slot or recovery) opens as a Gomoku record: its moves capture nothing and a point
+    without liberties is an ordinary move; only an occupied point is refused. Its Gomoku rule
+    comes from `RU`: `Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju` or `Caro`, also
+    `freestyle`, `standard` or `renju`, in any letter case; without `RU`, or with another value,
+    it is Freestyle. Saving writes `GM[4]` and the rule's `RU` back. Every other record (another
+    or no `GM`, GIB files, records from Fox, Tencent, OGS and Yike) is a Go record, read, played
+    and saved as before (no `GM[1]` is added). The game type and rule belong to the record, so
+    undo, redo, save slots and recovery keep them, and opening another record takes that
+    record's own. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则) setting is not
+    part of this client.

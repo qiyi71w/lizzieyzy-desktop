@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::record::{MarkTool, NodeId, Point, Stone, StoneChange, Transform};
+use crate::record::{BoardSize, GameType, GomokuRule, MarkTool, NodeId, Point, Stone, StoneChange, Transform};
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
 #[serde(tag = "op")]
@@ -76,6 +76,20 @@ pub enum EditCommand {
     ClearBoard,
     /// 设置棋盘大小(Ctrl+I): a new empty board of this size.
     SetBoardSize { width: u16, height: u16 },
+    /// A new empty record of `game_type` (Gomoku with `gomoku_rule`) and `size`: Gomoku 15–20
+    /// lines each way (default 15), Go as 设置棋盘大小 (default 19). Asks first like
+    /// [`EditCommand::NewBoard`].
+    NewRecord {
+        game_type: GameType,
+        gomoku_rule: GomokuRule,
+        size: Option<BoardSize>,
+        confirmed: Option<EditTarget>,
+    },
+    /// The current record's 棋类: refused (`product.gameTypeNeedsEmptyRecord`) once it holds a
+    /// move or a setup stone.
+    SetGameType { game_type: GameType },
+    /// The current record's 五子棋规则; the moves stay as they are.
+    SetGomokuRule { rule: GomokuRule },
     /// 交换黑白 / 旋转 / 翻转.
     Transform { transform: Transform },
     /// 起始局面设置模式 on or off. Turning it on with moves in the record asks first (the position

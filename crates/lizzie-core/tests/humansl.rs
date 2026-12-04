@@ -1712,7 +1712,7 @@ fn saved_result(f: &mut Fixture) -> String {
     let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     let written = lizzie_core::formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(f.wb.complete_save(job.ticket, written));
-    lizzie_core::formats::read_file(&path, false).unwrap().1.info.result
+    lizzie_core::formats::read_file(&path).unwrap().1.info.result
 }
 
 /// Both players passing ends the game: KataGo counts it with 200 visits of its own search, the
@@ -2266,7 +2266,7 @@ fn consecutive_take_backs_lose_no_move() {
     let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
     let written = lizzie_core::formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(f.wb.complete_save(job.ticket, written));
-    let saved = lizzie_core::formats::read_file(&path, false).unwrap().1;
+    let saved = lizzie_core::formats::read_file(&path).unwrap().1;
     assert_eq!(saved.nodes().count(), nodes + 1);
     let first = |n: NodeId| saved.node(n).children[0];
     let h2 = first(first(first(ROOT)));

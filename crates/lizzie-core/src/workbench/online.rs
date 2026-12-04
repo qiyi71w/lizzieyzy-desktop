@@ -731,8 +731,7 @@ impl Workbench {
                     self.online_payload(session, payload, false);
                 } else if plain {
                     // get() → parseSgf(sgf, "", …): loadSgfString, a record of its own.
-                    let no_capture = self.config.edit.no_capture;
-                    let read = formats::parse(RecordFormat::Sgf, &body, no_capture).map(|r| (RecordFormat::Sgf, r));
+                    let read = formats::parse_go_sgf(&body).map(|r| (RecordFormat::Sgf, r));
                     self.online.follow = None;
                     let ticket = self.begin_open(OpenOrigin::Online { follow: false });
                     self.complete_open(ticket, read);
@@ -757,9 +756,8 @@ impl Workbench {
 
     /// A REST / page payload: the SGF's main line as the source's game.
     fn online_payload(&mut self, session: u64, payload: yike::LivePayload, set_result: bool) {
-        let no_capture = self.config.edit.no_capture;
         let dialog = self.online.follow.as_ref().is_some_and(|f| f.origin == Origin::Dialog);
-        let record = match formats::parse(RecordFormat::Sgf, &yike::mainline_only(&payload.sgf), no_capture) {
+        let record = match formats::parse_go_sgf(&yike::mainline_only(&payload.sgf)) {
             Ok(r) => r,
             Err(e) => {
                 self.online_failed(session, &e.to_string(), dialog);

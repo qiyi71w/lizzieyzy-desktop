@@ -23,6 +23,17 @@ registerProduct({
   ThTh: { fileNotFound: "ไม่พบไฟล์:\n{0}" },
 });
 
+/** 棋类 changes only on a record without moves and setup stones (the core's
+ *  GAME_TYPE_NEEDS_EMPTY_RECORD). */
+registerProduct({
+  ZhCn: { gameTypeNeedsEmptyRecord: "棋谱中已有落子或摆子，棋类不能再改。要换棋类，请新建棋谱。" },
+  ZhTw: { gameTypeNeedsEmptyRecord: "棋譜中已有落子或擺子，棋類不能再改。要換棋類，請新建棋譜。" },
+  EnUs: { gameTypeNeedsEmptyRecord: "This game record already has moves or setup stones, so its game type can't change. To switch game types, create a new game record." },
+  JaJp: { gameTypeNeedsEmptyRecord: "この棋譜にはすでに着手か配置した石があるため、ゲームの種類は変更できません。種類を変えるには新しい棋譜を作成してください。" },
+  KoKr: { gameTypeNeedsEmptyRecord: "이 기보에는 이미 착수나 배치한 돌이 있어 게임 종류를 바꿀 수 없습니다. 종류를 바꾸려면 새 기보를 만드세요." },
+  ThTh: { gameTypeNeedsEmptyRecord: "บันทึกหมากนี้มีการเดินหรือหมากที่วางไว้แล้ว จึงเปลี่ยนประเภทเกมไม่ได้ หากต้องการเปลี่ยนประเภทเกม ให้สร้างบันทึกหมากใหม่" },
+});
+
 export const APP_TITLE = "LizzieYzy Next 2";
 
 export const state = {
@@ -160,6 +171,8 @@ export function run(command: Command): Promise<CommandResult | null> {
           "EngineGameParameters.invalidWrn": t("EngineGameParameters.invalidWrn"),
           "EngineGameParameters.invalidPda": t("EngineGameParameters.invalidPda"),
           "EngineGameParameters.rejected": t("EngineGameParameters.rejected"),
+          // 棋类 of a record that already has moves or setup stones.
+          "product.gameTypeNeedsEmptyRecord": product("gameTypeNeedsEmptyRecord"),
         };
         // 跑谱贡献 refusals: Java keys and the product's unsupported-package text.
         if (TIMED_REFUSALS[result.message_key]) timedMessage(t(result.message_key), 3);

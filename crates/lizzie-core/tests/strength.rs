@@ -128,7 +128,7 @@ fn fixture_with(setup: impl FnOnce(&mut Config, &std::path::Path)) -> Fixture {
 }
 
 fn open(wb: &mut Workbench, text: &str) {
-    let read = formats::parse(RecordFormat::Sgf, text, wb.config().edit.no_capture);
+    let read = formats::parse(RecordFormat::Sgf, text);
     let t = wb.begin_open(OpenOrigin::File {
         path: "/game.sgf".into(),
         source: OpenSource::Drop,

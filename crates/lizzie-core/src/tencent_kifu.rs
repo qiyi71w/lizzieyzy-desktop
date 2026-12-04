@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::formats::{self, ReadError};
 use crate::kifu_web::{form_encode, object, opt_int, opt_string, result_text, Http};
-use crate::record::{GameRecord, RecordFormat};
+use crate::record::GameRecord;
 
 const CHESS_LIST_URL: &str = "https://cgi.huanle.qq.com/cgi-bin/CommonMobileCGI/TXWQFetchChessList";
 const CHESS_DETAIL_URL: &str = "https://happyapp.huanle.qq.com/cgi-bin/CommonMobileCGI/TXWQFetchChess";
@@ -72,8 +72,8 @@ fn failed(message: impl Into<String>) -> Reply {
     Reply::Failed { message: message.into() }
 }
 
-/// Runs one request to its reply. `no_capture` is the editing setting a record is read with.
-pub fn fetch(request: &Request, http: &mut dyn Http, no_capture: bool) -> Reply {
+/// Runs one request to its reply. A record is a Go record.
+pub fn fetch(request: &Request, http: &mut dyn Http) -> Reply {
     match request {
         Request::List { query, last_code } => {
             let query = query.trim();
@@ -86,7 +86,7 @@ pub fn fetch(request: &Request, http: &mut dyn Http, no_capture: bool) -> Reply 
             }
         }
         Request::Record { chessid } => match http.get(&detail_url(chessid), USER_AGENT) {
-            Ok(body) => record(&body, no_capture),
+            Ok(body) => record(&body),
             Err(e) => failed(e),
         },
     }
@@ -198,7 +198,7 @@ fn game(o: &Map<String, Value>) -> Option<Game> {
 }
 
 /// `normalizeTencentSgfPayload` + `handleResult` for a record reply.
-fn record(body: &str, no_capture: bool) -> Reply {
+fn record(body: &str) -> Reply {
     if body.trim().is_empty() {
         return failed(EMPTY_RESPONSE);
     }
@@ -214,7 +214,7 @@ fn record(body: &str, no_capture: bool) -> Reply {
         // `getString` throws on a non-text record; a reply without one left Java waiting.
         _ => return failed(body),
     };
-    Reply::Record(formats::parse(RecordFormat::Sgf, &sgf, no_capture))
+    Reply::Record(formats::parse_go_sgf(&sgf))
 }
 
 /// `sanitizeTencentSgf`: no byte-order mark or surrounding blanks, and no backslash outside a

@@ -11,7 +11,8 @@ use super::Workbench;
 use crate::api::{ApiError, CommandResult, EditCommand, EditTarget, EditingView, ErrorKind};
 use crate::browse::{self, Navigation};
 use crate::record::{
-    Applied, BoardSize, DocumentEdit, EditError, GameRecord, NodeId, NodeKind, PlayRules, Point, Stone, ROOT,
+    Applied, BoardSize, DocumentEdit, EditError, GameRecord, GameType, GomokuRule, NodeId, NodeKind, PlayRules, Point,
+    Stone, ROOT,
 };
 use crate::settings::EditSettings;
 
@@ -23,6 +24,12 @@ pub const SETUP_MODE_ROOT_ONLY: &str = "LizzieFrame.setupModeRequiresRootOnly";
 pub const SETUP_ENGINE_RUNNING: &str = "LizzieFrame.setupModeEngineNotReady";
 /// `SpinAndMirror.noneSquareError`.
 pub const NOT_SQUARE: &str = "SpinAndMirror.noneSquareError";
+/// 棋类 changes only on a record without moves and setup stones.
+pub const GAME_TYPE_NEEDS_EMPTY_RECORD: &str = "product.gameTypeNeedsEmptyRecord";
+/// Board sizes a new Gomoku record may have, each way.
+const GOMOKU_SIZES: std::ops::RangeInclusive<u16> = 15..=20;
+/// Board size of a new Gomoku record.
+const GOMOKU_DEFAULT_SIZE: BoardSize = BoardSize { width: 15, height: 15 };
 
 /// A record and browsing position kept for 撤销删除 / 恢复删除.
 #[derive(Clone)]
@@ -183,18 +190,12 @@ impl Workbench {
         }
     }
 
-    /// The editing settings. Turning `no-capture` on or off leaves existing positions as they
-    /// were placed (Java keeps each node's board); only later moves, reads and the variation
-    /// previews follow it.
+    /// The editing settings.
     pub fn set_edit_settings(&mut self, settings: EditSettings) -> Result<bool, ApiError> {
         if self.config.edit == settings {
             return Ok(false);
         }
-        let rules_changed = self.config.edit.no_capture != settings.no_capture;
         self.commit_config(|c| c.edit = settings)?;
-        if rules_changed {
-            self.refresh_pv_captures();
-        }
         Ok(true)
     }
 
@@ -207,13 +208,13 @@ impl Workbench {
         self.editing.after = None;
     }
 
+    /// What the foreground engine adds to the record's 棋类规则 when a stone is placed.
     pub(super) fn play_rules(&self) -> PlayRules {
         PlayRules {
             allow_suicide: self
                 .engines
                 .foreground()
                 .is_some_and(|fg| self.engines.allows_suicide(fg)),
-            no_capture: self.config.edit.no_capture,
         }
     }
 
@@ -455,6 +456,35 @@ impl Workbench {
                 self.new_board(size);
                 done(true)
             }
+            EditCommand::NewRecord { game_type, gomoku_rule, size, confirmed } => {
+                let size = match (game_type, size) {
+                    (GameType::Go, None) => BoardSize::STANDARD,
+                    (GameType::Gomoku, None) => GOMOKU_DEFAULT_SIZE,
+                    (GameType::Go, Some(s)) if (2..=52).contains(&s.width) && (2..=52).contains(&s.height) => s,
+                    (GameType::Gomoku, Some(s)) if GOMOKU_SIZES.contains(&s.width) && GOMOKU_SIZES.contains(&s.height) => s,
+                    _ => return Err(ApiError::new(ErrorKind::InvalidArgument, "board size")),
+                };
+                let needed = self.config.edit.show_new_board_hint && self.doc.record.has_children_of_root();
+                if let Some(answer) = self.confirmation(needed, confirmed) {
+                    return Ok(answer);
+                }
+                self.new_game(game_type, gomoku_rule, size);
+                done(true)
+            }
+            EditCommand::SetGameType { game_type } => match self.apply_edit(DocumentEdit::SetGameType { game_type }) {
+                Ok(applied) => {
+                    if applied.changed {
+                        self.refresh_pv_captures();
+                    }
+                    done(applied.changed)
+                }
+                Err(EditError::GameTypeNeedsEmptyRecord) => refused(GAME_TYPE_NEEDS_EMPTY_RECORD),
+                Err(e) => Err(ApiError::new(ErrorKind::InvalidArgument, e.to_string())),
+            },
+            EditCommand::SetGomokuRule { rule } => {
+                let applied = self.edit_op(DocumentEdit::SetGomokuRule { rule })?;
+                done(applied.changed)
+            }
             EditCommand::Transform { transform } => match self.apply_edit(DocumentEdit::Transform(transform)) {
                 Ok(applied) => {
                     self.sync_engine();
@@ -652,17 +682,24 @@ impl Workbench {
         self.editing.trial.as_ref().map(|t| t.kept.cursor)
     }
 
-    /// `Board.clear` / `reopen`: a new empty board of `size`. The komi is the foreground engine's
-    /// 新局贴目 (`Leelaz.orikomi`, `Workbench::foreground_engine_komi`) when one runs, else the
-    /// current one.
+    /// `Board.clear` / `reopen`: a new empty board of `size`, of the open record's 棋类 and
+    /// 五子棋规则.
     pub(super) fn new_board(&mut self, size: BoardSize) {
+        let (game_type, rule) = (self.doc.record.game_type(), self.doc.record.gomoku_rule());
+        self.new_game(game_type, rule, size);
+    }
+
+    /// A new empty record of `game_type` (with `rule`) and `size`. The komi is the foreground
+    /// engine's 新局贴目 (`Leelaz.orikomi`, `Workbench::foreground_engine_komi`) when one runs,
+    /// else the current one.
+    fn new_game(&mut self, game_type: GameType, rule: GomokuRule, size: BoardSize) {
         if let Some(komi) = self.foreground_engine_komi() {
             self.komi = komi;
         }
         self.komi_changed = false;
         self.start_komi = None;
         self.limit_stop = None;
-        self.reopen_empty_board(size, false);
+        self.reopen_empty_game(game_type, rule, size, false);
         self.sync_engine();
     }
 

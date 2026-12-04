@@ -255,7 +255,6 @@ pub struct Mapped {
     /// `other-size-width` / `-height` within the board sizes this product opens (2–52).
     pub other_size_width: Option<u16>,
     pub other_size_height: Option<u16>,
-    pub no_capture: Option<bool>,
     pub move_rect: Option<crate::settings::MoveRect>,
     pub click_review: Option<bool>,
     pub painting_color: Option<crate::settings::PaintingColor>,
@@ -928,12 +927,6 @@ const SIMPLE: &[(&str, &str, ImportTarget, Kind)] = &[
         "other-size-height",
         ImportTarget::OtherBoardSize,
         Kind::BoardSize(|m, v| m.other_size_height = Some(v)),
-    ),
-    (
-        "ui",
-        "no-capture",
-        ImportTarget::NoCapture,
-        Kind::Bool(|m, v| m.no_capture = Some(v)),
     ),
     // `Config.showrect`: 0 始终, 1 仅对局时, any other number 否 (ConfigDialog2.java:1215-1221,
     // LizzieFrame.shouldShowRect).
@@ -2246,7 +2239,16 @@ impl Reader<'_> {
     /// A Java key with no setting here: Java no longer uses it, it is Java's own bookkeeping, or
     /// its feature is not in this product yet.
     fn leftover(&mut self, name: String, v: &Value) {
-        if JAVA_UNUSED.contains(&name.as_str()) {
+        if name == "ui.no-capture" {
+            // 五子棋无提子规则: no setting here, a Gomoku record never captures. Turned on, the
+            // report says where Gomoku is now; off, Java played as this product does.
+            if as_bool(v) == Some(true) {
+                let it = self.item(name, ImportStatus::NotMigrated);
+                it.reason = Some(ImportReason::GomokuRecord);
+            } else {
+                self.obsolete(name);
+            }
+        } else if JAVA_UNUSED.contains(&name.as_str()) {
             self.obsolete(name);
         } else if JAVA_STATE.contains(&name.as_str()) {
             let it = self.item(name, ImportStatus::NotMigrated);
@@ -3917,7 +3919,6 @@ impl Mapped {
         set!(c.edit.show_markup_tools, self.show_markup_tools);
         set!(c.edit.other_size_width, self.other_size_width);
         set!(c.edit.other_size_height, self.other_size_height);
-        set!(c.edit.no_capture, self.no_capture);
         set!(c.edit.move_rect, self.move_rect);
         set!(c.edit.click_review, self.click_review);
         set!(c.edit.painting_color, self.painting_color);
@@ -4160,7 +4161,6 @@ impl Mapped {
         {
             out.push(ImportTarget::OtherBoardSize);
         }
-        cmp!(ImportTarget::NoCapture, e.no_capture, self.no_capture);
         cmp!(ImportTarget::MoveRect, e.move_rect, self.move_rect);
         cmp!(ImportTarget::ClickReview, e.click_review, self.click_review);
         cmp!(ImportTarget::PaintingColor, e.painting_color, self.painting_color);

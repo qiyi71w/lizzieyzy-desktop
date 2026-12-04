@@ -59,7 +59,7 @@ fn start(app: AppHandle, session: u64) -> Worker {
             }
             let network = shared.workbench.lock().unwrap().config().network.clone();
             let reply = match Transport::new(&network, flag.clone()) {
-                Ok(mut http) => fox_kifu::fetch(&job.request, &mut http, job.no_capture),
+                Ok(mut http) => fox_kifu::fetch(&job.request, &mut http),
                 Err(message) => fox_kifu::Reply::Failed {
                     message,
                     user_not_found: false,

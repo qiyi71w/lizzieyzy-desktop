@@ -17,20 +17,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{
-    DocumentEdit, GameInfo, GameRecord, Mark, MarkKind, NodeId, NodeKind, Point, Position, Property, RootCarry, Setup,
-    Stone, ROOT,
+    DocumentEdit, GameInfo, GameRecord, Mark, MarkKind, NodeId, NodeKind, PlayRules, Point, Position, Property,
+    RootCarry, Setup, Stone, ROOT,
 };
-
-/// What the rules allow when a stone is placed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PlayRules {
-    /// The foreground engine's rules allow suicide of more than one stone (`Leelaz.canSuicidal`,
-    /// KataGo `suicide`); a single-stone suicide is never played.
-    pub allow_suicide: bool,
-    /// 五子棋无提子规则 (`no-capture`): a stone removes nothing, so only an occupied point (or a
-    /// return to the previous position) refuses it.
-    pub no_capture: bool,
-}
 
 /// A change to a stone already on the board (RightClickMenu2 反色 / 删除 / 移动, dragging).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -80,6 +69,8 @@ pub enum EditError {
     SetupRequiresRootOnly,
     /// Rotation needs a square board (`SpinAndMirror.noneSquareError`).
     NotSquare,
+    /// The 棋类 changes only on a record without moves and setup stones.
+    GameTypeNeedsEmptyRecord,
 }
 
 impl fmt::Display for EditError {
@@ -88,6 +79,7 @@ impl fmt::Display for EditError {
             EditError::UnknownNode(n) => write!(f, "no node {n} in this document"),
             EditError::SetupRequiresRootOnly => f.write_str("setup edits only a root without moves"),
             EditError::NotSquare => f.write_str("only a square board can be rotated"),
+            EditError::GameTypeNeedsEmptyRecord => f.write_str("the game type changes only on an empty record"),
         }
     }
 }
@@ -191,6 +183,24 @@ impl GameRecord {
                 self.info.handicap = *handicap;
                 Ok(Applied::content(None))
             }
+            DocumentEdit::SetGameType { game_type } => {
+                if self.game_type == *game_type {
+                    return Ok(Applied::unchanged(None));
+                }
+                if !self.is_empty() {
+                    return Err(EditError::GameTypeNeedsEmptyRecord);
+                }
+                self.game_type = *game_type;
+                self.node_mut(ROOT).properties.retain(|p| p.id != "GM");
+                Ok(Applied::content(None))
+            }
+            DocumentEdit::SetGomokuRule { rule } => {
+                if self.gomoku_rule == *rule {
+                    return Ok(Applied::unchanged(None));
+                }
+                self.gomoku_rule = *rule;
+                Ok(Applied::content(None))
+            }
             DocumentEdit::Play {
                 at,
                 color,
@@ -220,13 +230,13 @@ impl GameRecord {
             }
             DocumentEdit::PassBranch { at, color } => {
                 known(self, *at)?;
-                let node = self.push_move(*at, NodeKind::Pass { color: *color }, PlayRules::default());
+                let node = self.push_child(*at, NodeKind::Pass { color: *color });
                 Ok(Applied::content(Some(node)))
             }
             DocumentEdit::PlayBranch { at, color, point, rules } => {
                 known(self, *at)?;
                 if !self.is_legal(*at, *color, *point, *rules) { return Ok(Applied::unchanged(None)); }
-                let node = self.push_move(*at, NodeKind::Move { color: *color, point: *point }, *rules);
+                let node = self.push_child(*at, NodeKind::Move { color: *color, point: *point });
                 Ok(Applied::content(Some(node)))
             }
             DocumentEdit::AddBranch { at, moves, rules } => {
@@ -400,7 +410,7 @@ impl GameRecord {
                     if !legal {
                         break;
                     }
-                    let id = self.add_action(at, action.kind, rules);
+                    let id = self.add_action(at, action.kind);
                     action.comment.clone_into(&mut self.node_mut(id).comment);
                     changed = true;
                     id
@@ -464,7 +474,7 @@ impl GameRecord {
         if let Some(&same) = self.node(at).children.iter().find(|&&c| self.node(c).kind == kind) {
             return Some((same, false));
         }
-        Some((self.add_action(at, kind, rules), true))
+        Some((self.add_action(at, kind), true))
     }
 
     /// First child unless it is an end placeholder (`BoardHistoryNode.next(false)`).
@@ -477,28 +487,24 @@ impl GameRecord {
         n.kind == NodeKind::DummyPass && n.children.is_empty()
     }
 
-    /// Occupied points, single-stone suicide (and any suicide the rules forbid) and a return to
-    /// the position before the last move (`violatesKoRule`) are illegal.
+    /// Whether `color` may play at `point` of `at`'s position under the record's 棋类规则.
     fn is_legal(&self, at: NodeId, color: Stone, point: Point, rules: PlayRules) -> bool {
         if !self.size.contains(point) {
             return false;
         }
-        let Some(next) = self.position(at).try_play(color, point, rules) else {
-            return false;
-        };
-        match self.parent(at) {
-            Some(before) => self.position(before).stones != next.stones,
-            None => true,
-        }
+        let before = self.parent(at).map(|b| self.position(b).stones);
+        self.rules()
+            .try_play(&self.position(at), before.as_deref(), color, point, rules)
+            .is_some()
     }
 
     /// `BoardHistoryNode.addOrGoto` adding a node: an end placeholder is replaced, and an action
     /// node without `PL` that gets its first continuation takes that move's colour as its side
-    /// to play (`alignParentTurnStateWithFirstActionChild`). A move is placed under `rules`.
-    fn add_action(&mut self, at: NodeId, kind: NodeKind, rules: PlayRules) -> NodeId {
+    /// to play (`alignParentTurnStateWithFirstActionChild`).
+    fn add_action(&mut self, at: NodeId, kind: NodeKind) -> NodeId {
         let dummy = self.main_child(at).filter(|&c| self.is_end_dummy(c));
         let first = self.node(at).children.is_empty();
-        let id = self.push_move(at, kind, rules);
+        let id = self.push_child(at, kind);
         if let Some(d) = dummy {
             self.node_mut(at).children.retain(|&c| c != id);
             let slot = self
@@ -512,13 +518,6 @@ impl GameRecord {
         } else if first {
             self.align_turn_with_first_child(at);
         }
-        id
-    }
-
-    /// A new last child; a move records whether it removes stones.
-    fn push_move(&mut self, at: NodeId, kind: NodeKind, rules: PlayRules) -> NodeId {
-        let id = self.push_child(at, kind);
-        self.node_mut(id).no_capture = rules.no_capture && matches!(kind, NodeKind::Move { .. });
         id
     }
 
@@ -537,7 +536,7 @@ impl GameRecord {
         if self.node(at).children.is_empty() {
             self.push_child(at, NodeKind::DummyPass);
         }
-        let mut cur = self.push_move(at, kind(color, first), rules);
+        let mut cur = self.push_child(at, kind(color, first));
         for &point in rest {
             let color = self.node(cur).to_play;
             match self.place(cur, kind(color, point), rules, false) {
@@ -563,7 +562,7 @@ impl GameRecord {
         if self.node(at).children.is_empty() {
             self.push_child(at, NodeKind::DummyPass);
         }
-        let mut cur = self.push_move(at, first.kind, rules);
+        let mut cur = self.push_child(at, first.kind);
         first.comment.clone_into(&mut self.node_mut(cur).comment);
         for action in rest {
             if let Some(same) = self.node(cur).children.iter().copied().find(|&c| self.node(c).kind == action.kind) {
@@ -573,7 +572,7 @@ impl GameRecord {
             if !legal(self, cur, action.kind) {
                 break;
             }
-            cur = self.add_action(cur, action.kind, rules);
+            cur = self.add_action(cur, action.kind);
             action.comment.clone_into(&mut self.node_mut(cur).comment);
         }
         Applied::content(None)
@@ -689,7 +688,7 @@ impl GameRecord {
         for c in children {
             self.mark_removed(c);
         }
-        let inserted = self.add_action(at, NodeKind::Move { color, point }, rules);
+        let inserted = self.add_action(at, NodeKind::Move { color, point });
         let mut map = HashMap::new();
         for c in carries {
             self.replay(inserted, c, rules, &mut map);
@@ -919,11 +918,12 @@ impl GameRecord {
 
     /// Every live node's position and side to play, from one walk of the tree.
     fn positions(&self) -> HashMap<NodeId, (Position, Stone)> {
+        let rules = self.rules();
         let mut out = HashMap::new();
         let mut stack = vec![(ROOT, self.start_position())];
         while let Some((id, mut pos)) = stack.pop() {
             let node = self.node(id);
-            pos.enter(node);
+            pos.enter(node, rules);
             stack.extend(node.children.iter().map(|&c| (c, pos.clone())));
             out.insert(id, (pos, node.to_play));
         }
@@ -1169,26 +1169,5 @@ impl GameRecord {
         };
         marks.push(Mark { point, mark });
         Applied::content(None)
-    }
-}
-
-impl Position {
-    /// The position after `color` plays at `p` (`Board.place`): `None` when the point is taken or
-    /// the move is a suicide the rules do not allow (a single stone never; more stones only with
-    /// `allow_suicide`, removing them). Without capture nothing is removed.
-    pub fn try_play(&self, color: Stone, p: Point, rules: PlayRules) -> Option<Position> {
-        if self.at(p).is_some() {
-            return None;
-        }
-        let mut next = self.clone();
-        if rules.no_capture {
-            next.set(p, Some(color));
-            return Some(next);
-        }
-        let suicided = next.play(color, p);
-        if suicided == 1 || (suicided > 1 && !rules.allow_suicide) {
-            return None;
-        }
-        Some(next)
     }
 }

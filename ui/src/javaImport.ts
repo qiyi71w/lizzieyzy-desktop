@@ -244,6 +244,8 @@ function attention(host: HTMLElement, items: ImportItemView[], engines: ImportEn
     notes.push([label(target), product("attnUnreadable", list.map((i) => i.detail ?? i.key).join(product("obWordSep"))), leftOut]);
   }
   for (const [target, list] of byTarget(items, "InvalidValue")) notes.push([label(target), product("attnInvalid", list.length), leftOut]);
+  // 五子棋无提子规则 that was on: this product has no such setting; Gomoku is a record of its own 棋类.
+  if (items.some((i) => i.reason === "GomokuRecord")) notes.push([t("ConfigDialog2.modern.advanced.noCapture"), product("attnGomoku"), leftOut]);
   // Credentials with a target come over only through that target's own credential choice.
   const secrets = items.filter((i) => i.reason === "Credential" && !i.target).length;
   if (secrets) notes.push([product("attnSecretsTitle"), product("attnSecrets", secrets), leftOut]);

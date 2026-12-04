@@ -34,7 +34,7 @@ use crate::engine::runtime::{
     Bootstrap, CheckedLaunch, ConsoleKind, DownReason, EngineFailure, EngineInput, InstanceId, LaunchCheck, LeaseAvailability,
     ModelIdentity, ModelLookup, Phase, RulesOutcome, RuntimeEvent, Target, UserCommandError,
 };
-use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, Point, Position, Stone, ROOT};
+use crate::record::{BoardSize, DocumentEdit, GameRecord, GameType, GomokuRule, NodeId, NodeKind, Point, Stone, ROOT};
 use crate::sanitize::sanitize;
 use crate::layout::Format;
 use crate::viewpoint::{ShownValues, Viewpoint};
@@ -523,13 +523,14 @@ pub(super) fn node_analysis(
     Some((view, ownership))
 }
 
-/// Plays every candidate's variation out from `base` (`Branch`, at most `limit` moves; 0 = the
-/// whole variation): what each move captures; nothing under `no-capture`. Whether the board
-/// removes them (变化图中去掉死子, `removeDeadChainInVariation`) is the drawing's choice, so a kept
-/// (frozen) preview follows that setting at once (`withSimulation`).
-pub(super) fn fill_pv_captures(result: &mut NodeAnalysisView, base: &Position, limit: u32, capture: bool) {
+/// Plays every candidate's variation out from `node` of `record` (`Branch`, at most `limit`
+/// moves; 0 = the whole variation): what each move captures under the record's 棋类规则. Whether
+/// the board removes them (变化图中去掉死子, `removeDeadChainInVariation`) is the drawing's choice,
+/// so a kept (frozen) preview follows that setting at once (`withSimulation`).
+pub(super) fn fill_pv_captures(result: &mut NodeAnalysisView, record: &GameRecord, node: NodeId, limit: u32) {
+    let (base, rules) = (record.position(node), record.rules());
     for c in &mut result.candidates {
-        c.pv_captures = display::pv_captures(base, result.to_play, &c.pv, limit, capture);
+        c.pv_captures = display::pv_captures(&base, rules, result.to_play, &c.pv, limit);
     }
 }
 
@@ -874,11 +875,18 @@ impl Workbench {
         self.doc.format.is_none() && !rec.has_children_of_root() && rec.node(ROOT).setup.is_empty()
     }
 
-    /// `Board.reopenOnlyBoard` / `clear`: a new empty game of `size` replaces the open one; a
-    /// running game ends first. A clear that is not an engine game's own also ends a 在线同步
-    /// follow, its first game included (`clearBoardState(false)` → `urlSgfStopSyncAction`,
-    /// Board.java:5493-5525).
+    /// `Board.reopenOnlyBoard` / `clear`: a new empty game of `size` and of the open record's
+    /// 棋类 and 五子棋规则 replaces the open one (see [`Self::reopen_empty_game`]).
     pub(super) fn reopen_empty_board(&mut self, size: BoardSize, engine_game: bool) {
+        let (game_type, rule) = (self.doc.record.game_type(), self.doc.record.gomoku_rule());
+        self.reopen_empty_game(game_type, rule, size, engine_game);
+    }
+
+    /// A new empty game of `game_type` (with `rule`) and `size` replaces the open one; a running
+    /// game ends first. A clear that is not an engine game's own also ends a 在线同步 follow, its
+    /// first game included (`clearBoardState(false)` → `urlSgfStopSyncAction`,
+    /// Board.java:5493-5525).
+    pub(super) fn reopen_empty_game(&mut self, game_type: GameType, rule: GomokuRule, size: BoardSize, engine_game: bool) {
         self.play_document_closing();
         if !engine_game {
             self.online_stop();
@@ -887,7 +895,7 @@ impl Workbench {
         self.next_doc += 1;
         self.doc = super::Document {
             id,
-            record: Arc::new(GameRecord::empty(size, self.komi)),
+            record: Arc::new(GameRecord::empty_game(game_type, rule, size, self.komi)),
             format: None,
             path: None,
             revision: 0,
@@ -1714,10 +1722,9 @@ impl Workbench {
     /// Plays the variations of stored analysis out again under the current length and rules.
     pub(super) fn refresh_pv_captures(&mut self) {
         let length = self.config.engine.analysis.limit_branch_length;
-        let capture = !self.config.edit.no_capture;
         let record = self.doc.record.clone();
         for (node, (_, result)) in self.store.nodes.iter_mut().chain(self.secondary_store.nodes.iter_mut()) {
-            fill_pv_captures(result, &record.position(*node), length, capture);
+            fill_pv_captures(result, &record, *node, length);
         }
     }
 
@@ -2028,7 +2035,7 @@ impl Workbench {
                     if replace {
                         let mut result = result;
                         let limit = self.config.engine.analysis.limit_branch_length;
-                        fill_pv_captures(&mut result, &rec.position(node), limit, !self.config.edit.no_capture);
+                        fill_pv_captures(&mut result, rec, node, limit);
                         store.update(node, stamp, result, ownership, shown, &tracked_points);
                         store.made_with(node, pda, wrn);
                     } else if let Some(ownership) = ownership {
@@ -2510,7 +2517,7 @@ impl Workbench {
             ranks,
             rank_corner: display::shows_ranks(s) && (s.move_rank == 0 || s.move_rank > 1),
             ranks_after_numbers: rank_override,
-            next_move: display::next_move_info(rec, node, s, self.config.edit.no_capture,
+            next_move: display::next_move_info(rec, node, s,
                 self.config.engine.analysis.limit_branch_length, analysis),
             info_order_sample: display::info_order_sample(s, rec.node(node).to_play, self.komi),
         }

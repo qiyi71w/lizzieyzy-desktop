@@ -327,16 +327,16 @@ impl Workbench {
         if !self.engines.supports_custom_policy(fg) {
             return Ok(false);
         }
-        let (size, to_play, position) = {
+        let (size, to_play, position, rules) = {
             let rec = &self.doc.record;
-            (rec.size, rec.node(self.cursor).to_play, rec.position(self.cursor))
+            (rec.size, rec.node(self.cursor).to_play, rec.position(self.cursor), rec.rules())
         };
         if !size.contains(point) || position.at(point).is_some() {
             return Ok(false);
         }
         // A suicide outside 允许自杀 is not a legal point.
         let mut trial = position.clone();
-        if trial.play(to_play, point) > 0 && !self.play_rules().allow_suicide {
+        if rules.play(&mut trial, to_play, point) > 0 && !self.play_rules().allow_suicide {
             return Ok(false);
         }
         let was_paused = self.paused || self.limit_stop.is_some();

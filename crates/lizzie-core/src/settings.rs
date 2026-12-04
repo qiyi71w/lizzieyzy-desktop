@@ -1501,9 +1501,6 @@ pub struct EditSettings {
     /// 设置棋盘大小 "其他" width and height (`other-size-width` / `-height`, default 21).
     pub other_size_width: u16,
     pub other_size_height: u16,
-    /// 五子棋无提子规则 (`no-capture`, default off): stones placed or read while it is on remove
-    /// nothing (`Board.place`, `BoardHistoryList.place`).
-    pub no_capture: bool,
     /// 显示落子矩形 (`show-move-rect`, default 仅对局时).
     pub move_rect: MoveRect,
     /// 启用点击棋子回看 (`enable-click-review`, default off): holding a stone shows the position
@@ -1543,7 +1540,6 @@ impl Default for EditSettings {
             show_markup_tools: false,
             other_size_width: 21,
             other_size_height: 21,
-            no_capture: false,
             move_rect: MoveRect::OnPlay,
             click_review: false,
             painting_color: PaintingColor::Blue,

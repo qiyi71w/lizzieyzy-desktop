@@ -5,7 +5,7 @@
 import { run, state } from "../app";
 import type { AnalysisSettings, Command, MoveRect, ProxyMode } from "../contract/generated";
 import { icon, type IconName } from "../design/icons";
-import { confirm, formPanel, message } from "../dialogs";
+import { formPanel, message } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./controls";
 import { resourceCommand, resourceView } from "../setup/dialog";
@@ -236,7 +236,7 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   // 落子声 (this product's own card) after 鼠标交互与坐标格式.
   const stoneSounds = buildStoneSoundSettings(play);
   // 高级与性能 (3238-3278): Java order 对局时后台计算, 快速切换, Lizzie 缓存, 空棋盘停止计算, 首次启动智能测速,
-  // 五子棋无提子规则, 网络代理.
+  // 网络代理. Java's 五子棋无提子规则 is not here: Gomoku is a record of its own 棋类.
   groupTitle(advanced, t("ConfigDialog2.modern.advanced.title"), t("ConfigDialog2.modern.advanced.subtitle"));
   // chkPonder (leelaz.play-ponder, ConfigDialog2.java:1898-1901, 6674): the 修改AI用时 setting.
   const ponder = toggleRow(advanced, "config.advanced.ponder", "settings.game.playPonder", t("ConfigDialog2.modern.advanced.ponder"), t("ConfigDialog2.modern.advanced.ponderSub"), state.view.settings.game.playPonder);
@@ -244,11 +244,6 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   const cache = toggleRow(advanced, "config.advanced.cache", "settings.analysis.enableLizzieCache", t("ConfigDialog2.modern.advanced.cache"), t("ConfigDialog2.modern.advanced.cacheSub"), settings.enableLizzieCache);
   const stopEmpty = toggleRow(advanced, "config.advanced.stop-empty", "settings.analysis.stopAtEmptyBoard", t("ConfigDialog2.modern.advanced.stopEmpty"), t("ConfigDialog2.modern.advanced.stopEmptySub"), settings.stopAtEmptyBoard);
   const benchmark = toggleRow(advanced, "config.advanced.startup-benchmark", "settings.startupBenchmark", t("ConfigDialog2.modern.advanced.firstBenchmark"), t("ConfigDialog2.modern.advanced.firstBenchmarkSub"), startupBenchmark);
-  // ConfigDialog2 高级与性能 (3271-3276): turning 五子棋无提子规则 on asks first; Cancel unchecks it.
-  const noCapture = toggleRow(advanced, "config.advanced.no-capture", "settings.noCapture", t("ConfigDialog2.modern.advanced.noCapture"), t("ConfigDialog2.modern.advanced.noCaptureSub"), edit.noCapture);
-  noCapture.onchange = async () => {
-    if (noCapture.checked && !(await confirm(t("ConfigDialog2.chkNoCapture.title"), t("ConfigDialog2.chkNoCapture.content"), "info"))) noCapture.checked = false;
-  };
   // 棋谱加载 > 打开 SGF 后行为 (ConfigDialog2.java:2956-2987): applied with 保存设置 (6641-6644).
   groupTitle(kifu, t("ConfigDialog2.modern.kifu.title"), t("ConfigDialog2.modern.kifu.subtitle"));
   const kifuRow = (target: string, field: string, title: string, sub: string, value: boolean) => toggleRow(kifu, target, `settings.kifu.${field}`, title, sub, value);
@@ -314,7 +309,7 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
     }
     // The draft's rows over the currently committed settings; untouched fields keep their values.
     const committed = state.view?.settings ?? loading;
-    const nextEdit = { ...committed.edit, noCapture: noCapture.checked, allowDoubleClick: doubleClick.checked, clickReview: clickReview.checked, allowDrag: drag.checked, showRightMenu: rightClick.value === "menu", moveRect: moveRect.value as MoveRect };
+    const nextEdit = { ...committed.edit, allowDoubleClick: doubleClick.checked, clickReview: clickReview.checked, allowDrag: drag.checked, showRightMenu: rightClick.value === "menu", moveRect: moveRect.value as MoveRect };
     if (JSON.stringify(nextEdit) !== JSON.stringify(committed.edit)) {
       const result = await run({ type: "SetEditSettings", settings: nextEdit }); if (!result || result.type === "Refused") return false;
     }

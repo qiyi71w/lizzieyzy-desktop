@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::kifu_web::{as_int, form_encode, object, opt_int, opt_string, result_text, Http};
 
 use crate::formats::{self, ReadError};
-use crate::record::{GameRecord, RecordFormat};
+use crate::record::GameRecord;
 
 const BASE_URL: &str = "https://h5.foxwq.com/yehuDiamond/chessbook_local";
 const QUERY_USER_URL: &str = "https://newframe.foxwq.com/cgi/QueryUserInfoPanel";
@@ -87,9 +87,8 @@ impl Reply {
     }
 }
 
-/// Runs one request to its reply. `no_capture` is the editing setting a downloaded record is
-/// read with (it also governs the record's normalization).
-pub fn fetch(request: &Request, http: &mut dyn Http, no_capture: bool) -> Reply {
+/// Runs one request to its reply. A downloaded record is a Go record.
+pub fn fetch(request: &Request, http: &mut dyn Http) -> Reply {
     match request {
         Request::Nickname { name } => nickname(name.trim(), http),
         Request::Account { uid, nickname } => {
@@ -107,7 +106,7 @@ pub fn fetch(request: &Request, http: &mut dyn Http, no_capture: bool) -> Reply 
             Ok(body) => games(&body, None),
             Err(e) => Reply::failed(e),
         },
-        Request::Record { chessid } => record(chessid.trim(), http, no_capture),
+        Request::Record { chessid } => record(chessid.trim(), http),
     }
 }
 
@@ -166,7 +165,7 @@ fn nickname(name: &str, http: &mut dyn Http) -> Reply {
 }
 
 /// `fetchSgf`: the record CGIs in turn (a reply with result 0 and a record), then the H5 page.
-fn record(chessid: &str, http: &mut dyn Http, no_capture: bool) -> Reply {
+fn record(chessid: &str, http: &mut dyn Http) -> Reply {
     let mut payload = None;
     if !chessid.is_empty() {
         for url in SGF_CGI_URLS {
@@ -203,11 +202,11 @@ fn record(chessid: &str, http: &mut dyn Http, no_capture: bool) -> Reply {
     }
     let sgf = match json.get("chess") {
         Some(Value::String(sgf)) if sgf.trim().is_empty() => sgf.clone(),
-        Some(Value::String(sgf)) => normalize::normalize(sgf, no_capture),
+        Some(Value::String(sgf)) => normalize::normalize(sgf),
         Some(_) => return Reply::failed(payload),
         None => return Reply::failed(result_text(&json, &payload)),
     };
-    Reply::Record(formats::parse(RecordFormat::Sgf, &sgf, no_capture))
+    Reply::Record(formats::parse_go_sgf(&sgf))
 }
 
 /// A game list as the dialog reads it (`handleResult`, `handleChessList`); `account` is the

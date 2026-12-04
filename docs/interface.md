@@ -176,8 +176,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   gives; the Thai texts this client adds to Java's are machine translations no Thai speaker has
   reviewed yet), and the editing toggles (**Enable double click finding move** (启用双击找子),
   **Enable drag stone** (启用拖动棋子), **Enable click stone review** (启用点击棋子回看), **Show
-  placement rectangle** (显示落子矩形), **Show confirm dialog in creating new board**, **Markup
-  Tools** (标记工具), **Use no-capture rules for Gomoku** (五子棋无提子规则)). A setting that cannot
+  placement rectangle** (显示落子矩形), **Show confirm dialog in creating new board** and **Markup
+  Tools** (标记工具)). A setting that cannot
   be saved is reported in the interface language, with the system's reason on its own line, and
   left unchanged.
 - **Config > Play & Controls** (综合设置 > 对局与操作) ends with **Stone sounds** (落子声), a group

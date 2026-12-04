@@ -864,7 +864,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AnalysisSettings.example": "예:katago analysis -model model.bin.gz -config analysis.cfg -quit-without-waiting",
         "AnalysisTable.addFile": "기보 추가",
         "AutoSetup.humanSlModelMissing": "설치되지 않았습니다. HumanSL로 단급별 대국을 둘 때만 다운로드하세요. 이 모델은 릴리스 패키지에 포함되어 있지 않습니다.",
-        "ConfigDialog2.chkNoCapture.content": "오목을 선택하면 돌을 따낼 수 없어 바둑 분석에 쓸 수 없습니다.",
         "ConfigDialog2.modern.advanced.noCapture": "오목에서는 돌을 따내지 않는 규칙 사용",
         "ConfigDialog2.modern.advanced.ponderSub": "AI와 대국하는 동안 배경 분석을 계속합니다.",
         "ConfigDialog2.modern.analysis.blunderBarSub": "승률 또는 집 차이 변동을 막대로 강조합니다",

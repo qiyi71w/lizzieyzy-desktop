@@ -321,18 +321,10 @@ fn replay(rec: &GameRecord, node: NodeId, label: String, moves: &[String]) -> Li
         let after = if m.eq_ignore_ascii_case("pass") {
             Some(board.clone())
         } else {
-            parse_coordinate(m, rec.size)
-                .and_then(|p| {
-                    board.try_play(
-                        color,
-                        p,
-                        PlayRules {
-                            allow_suicide: false,
-                            no_capture: false,
-                        },
-                    )
-                })
-                .filter(|b| previous.as_ref().is_none_or(|p| p.stones != b.stones))
+            parse_coordinate(m, rec.size).and_then(|p| {
+                let before = previous.as_ref().map(|p| p.stones.as_slice());
+                rec.rules().try_play(&board, before, color, p, PlayRules::default())
+            })
         };
         let Some(after) = after else { break };
         let captures = if color == Stone::Black {

@@ -206,6 +206,7 @@ impl Workbench {
             | EditCommand::ClearMarks
             | EditCommand::ClearEditCache
             | EditCommand::NewBoard { .. }
+            | EditCommand::NewRecord { .. }
             | EditCommand::ClearBoard
             | EditCommand::SetBoardSize { .. } => None,
             _ => Some(refused(PLAY_MODE)),

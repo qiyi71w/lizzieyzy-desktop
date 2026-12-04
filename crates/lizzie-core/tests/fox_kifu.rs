@@ -91,7 +91,7 @@ fn account(uid: &str, name: &str) -> Result<String, String> {
 fn serve(wb: &mut Workbench, http: &mut Script) -> Vec<FoxKifuJob> {
     let jobs = wb.take_fox_kifu_jobs();
     for job in &jobs {
-        let reply = fetch(&job.request, http, job.no_capture);
+        let reply = fetch(&job.request, http);
         wb.fox_kifu_reply(job, reply);
     }
     jobs
@@ -253,10 +253,10 @@ fn a_replaced_search_never_reaches_the_window() {
     let old = wb.take_fox_kifu_jobs();
     // A failed first search lets the next one start; the first one's late list must not land.
     let mut http = Script::default().reply("dstuid=1&", Err("timeout".into()));
-    wb.fox_kifu_reply(&old[0], fetch(&old[0].request, &mut http, false));
+    wb.fox_kifu_reply(&old[0], fetch(&old[0].request, &mut http));
     search(&mut wb, "2", true);
     let mut late = Script::default().reply("dstuid=1&", list(0..5));
-    assert!(!wb.fox_kifu_reply(&old[0], fetch(&old[0].request, &mut late, false)));
+    assert!(!wb.fox_kifu_reply(&old[0], fetch(&old[0].request, &mut late)));
     let mut http = Script::default().reply("dstuid=2&", list(0..3));
     serve(&mut wb, &mut http);
     let v = view(&mut wb);
@@ -401,13 +401,13 @@ fn deliver_record(wb: &mut Workbench, jobs: &[FoxKifuJob]) {
     let sgf = "(;GM[1]FF[4]SZ[19]PB[fox]PW[w];B[pd];W[dp])";
     let mut http = Script::default().reply("happyapp", Ok(json!({"result": 0, "chess": sgf}).to_string()));
     for job in jobs {
-        let reply = fetch(&job.request, &mut http, job.no_capture);
+        let reply = fetch(&job.request, &mut http);
         wb.fox_kifu_reply(job, reply);
     }
 }
 
 fn local_record() -> Result<(RecordFormat, lizzie_core::record::GameRecord), lizzie_core::formats::ReadError> {
-    let rec = formats::parse(RecordFormat::Sgf, "(;GM[1]FF[4]SZ[19]PB[local];B[aa])", false)?;
+    let rec = formats::parse(RecordFormat::Sgf, "(;GM[1]FF[4]SZ[19]PB[local];B[aa])")?;
     Ok((RecordFormat::Sgf, rec))
 }
 

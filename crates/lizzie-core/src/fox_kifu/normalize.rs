@@ -23,8 +23,8 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 /// `GetFoxRequest.sanitizeFoxSgf` then `retainMainLineOnly` (the `chess` text of a Fox record
-/// reply). `no_capture` is the "no capture" setting that Java's merge recovery plays moves with.
-pub fn normalize(sgf: &str, no_capture: bool) -> String {
+/// reply). Java's merge recovery plays the moves under the Go rules.
+pub fn normalize(sgf: &str) -> String {
     if java_trim(sgf).is_empty() {
         return sgf.to_owned();
     }
@@ -32,7 +32,7 @@ pub fn normalize(sgf: &str, no_capture: bool) -> String {
     if java_trim(&sanitized).is_empty() {
         return sanitized;
     }
-    retain_main_line(&sanitized, no_capture).unwrap_or(sanitized)
+    retain_main_line(&sanitized).unwrap_or(sanitized)
 }
 
 /// Strips U+FEFF, trims, and drops backslashes outside property values; escapes inside values
@@ -71,7 +71,7 @@ fn sanitize(sgf: &str) -> String {
 }
 
 /// `None` means "keep the sanitized text": malformed SGF, trailing text, or nothing to rebuild.
-fn retain_main_line(input: &str, no_capture: bool) -> Option<String> {
+fn retain_main_line(input: &str) -> Option<String> {
     let mut parser = Parser::new(input);
     parser.skip_whitespace();
     if parser.peek() != Some(b'(') {
@@ -82,7 +82,7 @@ fn retain_main_line(input: &str, no_capture: bool) -> Option<String> {
     if parser.pos < input.len() {
         return None;
     }
-    rebuild(&tree, input.len(), no_capture)
+    rebuild(&tree, input.len())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -266,11 +266,11 @@ const ROOT_PROPERTY_ORDER: [&str; 37] = [
     "PB", "BR", "PW", "WR", "RE", "US", "SO", "CP", "AN", "ON", "BT", "WT", "PL", "AB", "AW", "AE", "RN", "RL",
 ];
 
-fn rebuild(tree: &Tree<'_>, input_len: usize, no_capture: bool) -> Option<String> {
+fn rebuild(tree: &Tree<'_>, input_len: usize) -> Option<String> {
     let root = tree.nodes.first()?;
     let mut root_properties = build_root_properties(&tree.nodes);
     let root_moves = extract_moves(&root.properties);
-    let main_line = recover_preferred_moves(tree, &root_moves, no_capture);
+    let main_line = recover_preferred_moves(tree, &root_moves);
     let next_color = main_line.first().map(|m| m.color);
     let mut ordered = choose_compatible_root_prefix(&root_moves, next_color);
     ordered.extend(main_line);
@@ -440,12 +440,12 @@ fn choose_compatible_root_prefix<'a>(root_moves: &[Move<'a>], next_color: Option
 // ---------------------------------------------------------------------------------------------
 // Choosing the main line (`recoverPreferredMoves`)
 
-fn recover_preferred_moves<'a>(tree: &Tree<'a>, root_moves: &[Move<'a>], no_capture: bool) -> Vec<Move<'a>> {
+fn recover_preferred_moves<'a>(tree: &Tree<'a>, root_moves: &[Move<'a>]) -> Vec<Move<'a>> {
     let default_moves = extract_main_line_moves(tree);
     if !looks_like_windowed_fox(tree) {
         return default_moves;
     }
-    let merged = recover_merged_fox_branch(tree, no_capture);
+    let merged = recover_merged_fox_branch(tree);
     if merged.len() >= default_moves.len().max(12) {
         return merged;
     }
@@ -512,9 +512,9 @@ fn looks_like_windowed_fox(tree: &Tree<'_>) -> bool {
 /// Largest board (in points) merge recovery replays; see the module documentation.
 const MAX_MERGE_POINTS: i64 = 1 << 20;
 
-fn recover_merged_fox_branch<'a>(tree: &Tree<'_>, no_capture: bool) -> Vec<Move<'a>> {
+fn recover_merged_fox_branch<'a>(tree: &Tree<'_>) -> Vec<Move<'a>> {
     let (width, height) = detect_board_size(tree.nodes.first().map(|n| &n.properties[..]));
-    let Some(mut history) = MergeHistory::new(width, height, no_capture) else {
+    let Some(mut history) = MergeHistory::new(width, height) else {
         return Vec::new();
     };
     // Pre-order walk of Java's recursive `mergeTreeIntoHistory`: each variation starts at the
@@ -610,7 +610,6 @@ impl Geometry {
 
 struct MergeHistory {
     geometry: Geometry,
-    no_capture: bool,
     nodes: Vec<HistoryNode>,
     head: usize,
     flood: Vec<usize>,
@@ -619,7 +618,7 @@ struct MergeHistory {
 impl MergeHistory {
     const ROOT: usize = 0;
 
-    fn new(width: i32, height: i32, no_capture: bool) -> Option<Self> {
+    fn new(width: i32, height: i32) -> Option<Self> {
         let points = i64::from(width) * i64::from(height);
         if points > MAX_MERGE_POINTS {
             return None;
@@ -638,7 +637,6 @@ impl MergeHistory {
         };
         Some(Self {
             geometry: Geometry { width, height },
-            no_capture,
             nodes: vec![root],
             head: Self::ROOT,
             flood: Vec::new(),
@@ -724,14 +722,11 @@ impl MergeHistory {
         let previous = current.previous;
         stones[index] = color;
         toggle(&mut zobrist, index, color);
-        let mut suicide = 0;
-        if !self.no_capture {
-            let opponent = BLACK + WHITE - color;
-            for (nx, ny) in [(x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1)] {
-                self.remove_dead_chain(nx, ny, opponent, &mut stones, &mut zobrist);
-            }
-            suicide = self.remove_dead_chain(x, y, color, &mut stones, &mut zobrist);
+        let opponent = BLACK + WHITE - color;
+        for (nx, ny) in [(x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1)] {
+            self.remove_dead_chain(nx, ny, opponent, &mut stones, &mut zobrist);
         }
+        let suicide = self.remove_dead_chain(x, y, color, &mut stones, &mut zobrist);
         // Simple ko: the position may not repeat the one before the current move.
         if previous.is_some_and(|p| self.nodes[p].zobrist == zobrist) || suicide > 0 {
             return;

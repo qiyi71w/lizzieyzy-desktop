@@ -20,8 +20,8 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   prompt), language, stone sounds on or off, **Board synchronization tool settings** (棋盘同步工具选项),
   **Do not play sounds during sync** (同步时不播放落子声) and the **Do not show again** (不再提示) of the
   **Custom Compute** (自建算力) pondering notice, the editing settings (double click, drag,
-  right-click menu or back, new-board prompt, markup tools, **Other** (其他) board size,
-  no-capture), recent records, last folder, the engine list with its default and start-up choice,
+  right-click menu or back, new-board prompt, markup tools, **Other** (其他) board size), recent
+  records, last folder, the engine list with its default and start-up choice,
   each engine's thread policy and benchmark results and its GTP configuration profile, analysis
   limits and interval, fast engine change, limit notice, **Automatically check that engines are
   alive** (自动检测引擎是否存活), KataGo rules, the start-up benchmark choice, the network proxy and
@@ -91,7 +91,10 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   seconds, other empty limits stay empty, the time condition is on as Java always shows it, and
   the visit limits, auto-save and sides follow their saved choices.
   Java's marker for its own bundled KataGo package is reported as not
-  applicable. Engines keep using the Java engine and
+  applicable. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则) is not imported: this
+  client has no such setting, a record is a Go or a Gomoku record (see
+  [Records](records.md#editing)). When it was on, the report adds a line for it saying `To play
+  Gomoku, create a new Gomoku game record.` Engines keep using the Java engine and
   model files: relative paths are resolved as Java launches them (a bare program name is looked
   up on `PATH`; relative files, including a Java engine's `-jar` file, in the Java folder or an
   optional Java program folder), and missing programs or `-model`/`-config` files are listed

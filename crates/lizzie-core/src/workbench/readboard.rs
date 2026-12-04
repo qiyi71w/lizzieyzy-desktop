@@ -790,7 +790,6 @@ impl Workbench {
             gma_in_flight: gma.in_flight() || gma.restoring(),
             gma_restore_pending: gma.restoring(),
             can_arm_gma: self.gma_can_arm(),
-            no_capture: self.config.edit.no_capture,
             allow_suicide: self.play_rules().allow_suicide,
             float_board_shown: self.readboard.float.visible && self.readboard.float.geometry.is_some(),
             float_edit_mode: self.readboard.float.edit_mode,

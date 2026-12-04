@@ -874,10 +874,10 @@ impl Workbench {
         }
     }
 
-    /// Reads clipboard text synchronously into the same commit path as files; `no_capture` is
-    /// the `ui.no-capture` setting when the read starts, as for files.
-    pub fn read_clipboard_record(text: &str, no_capture: bool) -> Result<(RecordFormat, GameRecord), ReadError> {
-        formats::parse(RecordFormat::Sgf, text, no_capture).map(|r| (RecordFormat::Sgf, r))
+    /// Reads clipboard text synchronously into the same commit path as files; its `GM` decides
+    /// its 棋类, as for files.
+    pub fn read_clipboard_record(text: &str) -> Result<(RecordFormat, GameRecord), ReadError> {
+        formats::parse(RecordFormat::Sgf, text).map(|r| (RecordFormat::Sgf, r))
     }
 
     // ---------------------------------------------------------------- saving
@@ -1581,6 +1581,8 @@ impl Workbench {
             origin_name: self.doc.origin_name.clone(),
             size: rec.size,
             info: rec.info.clone(),
+            game_type: rec.game_type(),
+            gomoku_rule: rec.gomoku_rule(),
             revision: self.doc.revision,
             saved_revision: self.doc.saved_revision,
             unsaved: self.doc.unsaved(),

@@ -951,8 +951,8 @@ fn unticking_background_analysis_before_the_first_gma_hand_stops_the_running_ana
     std::fs::write(&game, "(;SZ[19];B[pd];W[dd];B[pp];W[dp])").unwrap();
     let paths = vec![game.to_string_lossy().into_owned()];
     assert_eq!(r.wb.open_batch(BatchMode::Ordinary, paths, OpenSource::Chooser), Ok(true));
-    for (ticket, path, no_capture) in r.wb.take_batch_reads() {
-        assert!(r.wb.complete_batch_read(ticket, formats::read_file(&path, no_capture)));
+    for (ticket, path) in r.wb.take_batch_reads() {
+        assert!(r.wb.complete_batch_read(ticket, formats::read_file(&path)));
     }
     let settings = AutoAnalysisSettings { visits_enabled: true, visits: 10, time_enabled: false, auto_save: false, ..Default::default() };
     assert_eq!(r.wb.start_batch_ordinary(settings).unwrap(), Ok(true));
