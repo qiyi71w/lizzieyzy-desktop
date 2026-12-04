@@ -304,6 +304,7 @@ impl Workbench {
             Command::SendGtpCommand { .. } => Some(refused("GtpConsolePane.isEngineGame")),
             Command::Game { .. }
             | Command::SwitchEngine { .. }
+            | Command::RetryEngine { .. }
             | Command::CloudActivate { .. }
             | Command::CloudLocal
             | Command::CloudCancel
@@ -483,6 +484,8 @@ impl Workbench {
                 let parameters =
                     (session.kind == GameKind::Analysis).then(|| parameters::ParameterSession::new(&settings.opening));
                 let rules_target_name = self.match_rules_name(&settings.rules);
+                // An engine match does not take up an engine entry's 切换到此引擎时显示Kata形势.
+                self.estimate.auto_open = None;
                 self.matches.run = Some(Run {
                     id,
                     game: id,

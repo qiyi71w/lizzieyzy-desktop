@@ -112,8 +112,9 @@ async function failureDialog(failure: EngineFailureView, text: string, restartCo
   }
   const remote = failure.remote;
   const index = state.view?.settings.engine.engines.findIndex((e) => e.id === failure.profile_id) ?? -1;
-  // The engine starts again in the seat it failed in: a secondary engine stays secondary.
-  const restart = () => run(failure.secondary ? { type: "SwitchSecondaryEngine", index } : { type: "SwitchEngine", index });
+  // The engine starts again in the seat it failed in: a secondary engine stays secondary. As a
+  // retry, the entry's 切换到此引擎时显示Kata形势 does not apply.
+  const restart = () => run(failure.secondary ? { type: "SwitchSecondaryEngine", index } : { type: "RetryEngine", index });
   if (remote?.type === "HostKeyChanged") {
     // The analysis engine connects again at its next analysis; a configured engine restarts.
     // Only the key shown here is trusted: a key offered since has its own refusal.

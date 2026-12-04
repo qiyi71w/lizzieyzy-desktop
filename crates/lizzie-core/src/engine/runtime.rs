@@ -1104,6 +1104,8 @@ pub struct Engines {
     model_lookups: Vec<ModelLookup>,
     next_instance: InstanceId,
     foreground: Option<InstanceId>,
+    /// The entry of the engine that took the foreground seat last, kept after it ended.
+    last_foreground_profile: Option<String>,
     /// The foreground engine that failed, while nothing took its seat since (Java's primary
     /// engine `isDownWithError && !isStarted()`).
     failed_foreground: Option<FailedSeat>,
@@ -1262,6 +1264,7 @@ impl Engines {
             model_lookups: Vec::new(),
             next_instance: 1,
             foreground: None,
+            last_foreground_profile: None,
             failed_foreground: None,
             seat_failures: 0,
             wish: None,
@@ -1301,6 +1304,11 @@ impl Engines {
 
     pub fn foreground(&self) -> Option<InstanceId> {
         self.foreground
+    }
+
+    /// The entry of the engine that took the foreground seat last, also once it ended.
+    pub fn last_foreground_profile(&self) -> Option<&str> {
+        self.last_foreground_profile.as_deref()
     }
 
     /// The profile of the foreground engine that failed, while no engine took its seat since.
@@ -2028,8 +2036,11 @@ impl Engines {
             self.secondary_wish = None;
         }
         self.foreground = id;
-        if id.is_some() {
+        if let Some(id) = id {
             self.failed_foreground = None;
+            if let Some(i) = self.get(id) {
+                self.last_foreground_profile = Some(i.profile.id.clone());
+            }
         }
         self.seat(previous, id, keep_previous);
     }

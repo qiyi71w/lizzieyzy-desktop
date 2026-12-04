@@ -332,6 +332,12 @@ pub enum Command {
     SwitchEngine {
         index: u32,
     },
+    /// The engine failure dialog's retry: engine `index` comes to the foreground seat as
+    /// [`SwitchEngine`](Command::SwitchEngine) brings it, but as a retry of that entry its
+    /// 切换到此引擎时显示Kata形势 does not apply.
+    RetryEngine {
+        index: u32,
+    },
     /// "重启当前引擎".
     RestartEngine,
     /// "关闭引擎" > 当前 / 当前以外 / 所有.

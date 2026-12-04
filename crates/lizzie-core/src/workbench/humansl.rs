@@ -1283,6 +1283,7 @@ impl Workbench {
             Command::SetKomi { .. }
             | Command::SetKataRules { .. }
             | Command::SwitchEngine { .. }
+            | Command::RetryEngine { .. }
             | Command::CloudActivate { .. }
             | Command::CloudLocal
             | Command::CloudCancel

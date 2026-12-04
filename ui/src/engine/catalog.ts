@@ -35,6 +35,7 @@ registerProduct({
     engineStartup: "程序启动时自动加载", engineStartupSub: "选择后立即保存，不受「{0}」影响",
     engineStartupDefault: "默认引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不加载", engineStartupManual: "手动",
     engineGroupCommand: "程序与命令行", engineGroupLoad: "加载", engineGripHint: "拖动调整顺序；也可按 {0}+↑／{0}+↓ 移动所选引擎",
+    engineKataEstimate: "切换到此引擎时显示Kata形势", engineKataEstimateSub: "仅对 KataGo 引擎生效",
     engineListUnsaved: "「{0}」有未保存的修改", engineListDiscard: "放弃修改", engineListSave: "保存修改", engineListClosePrompt: "「{0}」有未保存的修改。关闭窗口前要保存吗？",
     engineListElsewhere: "已在别处修改", engineListUnsavedElsewhere: "「{0}」有未保存的修改。别处也改了：{1}。保存修改会用这里的值，放弃修改则用别处的值。",
     engineModelRow: "权重（{0}）", engineConfigRow: "配置（{0}）", engineProgramRow: "程序",
@@ -51,6 +52,7 @@ registerProduct({
     engineStartup: "程式啟動時自動載入", engineStartupSub: "選擇後立即儲存，不受「{0}」影響",
     engineStartupDefault: "預設引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不載入", engineStartupManual: "手動",
     engineGroupCommand: "程式與命令列", engineGroupLoad: "載入", engineGripHint: "拖曳調整順序；也可按 {0}+↑／{0}+↓ 移動所選引擎",
+    engineKataEstimate: "切換到此引擎時顯示Kata形勢", engineKataEstimateSub: "僅對 KataGo 引擎生效",
     engineListUnsaved: "「{0}」有未儲存的修改", engineListDiscard: "放棄修改", engineListSave: "儲存修改", engineListClosePrompt: "「{0}」有未儲存的修改。關閉視窗前要儲存嗎？",
     engineListElsewhere: "已在別處修改", engineListUnsavedElsewhere: "「{0}」有未儲存的修改。別處也改了：{1}。儲存修改會用這裡的值，放棄修改則用別處的值。",
     engineModelRow: "權重（{0}）", engineConfigRow: "設定檔（{0}）", engineProgramRow: "程式",
@@ -67,6 +69,7 @@ registerProduct({
     engineStartup: "Load at startup", engineStartupSub: "Saved as soon as you choose, without {0}",
     engineStartupDefault: "Default engine", engineStartupLast: "Last engine", engineStartupEmpty: "Don't load", engineStartupManual: "Manual",
     engineGroupCommand: "Program and command", engineGroupLoad: "Loading", engineGripHint: "Drag to reorder, or press {0}+↑ / {0}+↓ to move the selected engine",
+    engineKataEstimate: "Show Kata Position when switching to this engine", engineKataEstimateSub: "KataGo engines only",
     engineListUnsaved: "“{0}” has unsaved changes", engineListDiscard: "Discard changes", engineListSave: "Save changes", engineListClosePrompt: "“{0}” has unsaved changes. Save them before closing?",
     engineListElsewhere: "Changed elsewhere", engineListUnsavedElsewhere: "“{0}” has unsaved changes. Also changed elsewhere: {1}. Save changes keeps the values here; Discard changes takes the other ones.",
     engineModelRow: "Weights ({0})", engineConfigRow: "Config ({0})", engineProgramRow: "Program",
@@ -83,6 +86,7 @@ registerProduct({
     engineStartup: "起動時に読み込むエンジン", engineStartupSub: "選ぶとすぐに保存されます（「{0}」は不要）",
     engineStartupDefault: "デフォルトエンジン", engineStartupLast: "前回のエンジン", engineStartupEmpty: "読み込まない", engineStartupManual: "手動",
     engineGroupCommand: "プログラムとコマンド", engineGroupLoad: "読み込み", engineGripHint: "ドラッグで並べ替えます。{0}+↑／{0}+↓ でも選択中のエンジンを移動できます",
+    engineKataEstimate: "このエンジンに切り替えたらKata形勢を表示", engineKataEstimateSub: "KataGo エンジンでのみ有効です",
     engineListUnsaved: "「{0}」に未保存の変更があります", engineListDiscard: "変更を破棄", engineListSave: "変更を保存", engineListClosePrompt: "「{0}」に未保存の変更があります。閉じる前に保存しますか？",
     engineListElsewhere: "ほかの場所で変更済み", engineListUnsavedElsewhere: "「{0}」に未保存の変更があります。ほかの場所でも変更されています：{1}。「変更を保存」ではここの値を、「変更を破棄」ではほかの場所の値を使います。",
     engineModelRow: "ウェイト（{0}）", engineConfigRow: "設定ファイル（{0}）", engineProgramRow: "プログラム",
@@ -99,6 +103,7 @@ registerProduct({
     engineStartup: "앱 시작 시 자동 로드", engineStartupSub: "선택하면 바로 저장됩니다(「{0}」 불필요)",
     engineStartupDefault: "기본 엔진", engineStartupLast: "지난번 엔진", engineStartupEmpty: "로드 안 함", engineStartupManual: "수동",
     engineGroupCommand: "프로그램과 명령어", engineGroupLoad: "로드", engineGripHint: "끌어서 순서를 바꿉니다. {0}+↑/{0}+↓로 선택한 엔진을 옮길 수도 있습니다",
+    engineKataEstimate: "이 엔진으로 전환하면 Kata 형세 표시", engineKataEstimateSub: "KataGo 엔진에서만 적용됩니다",
     engineListUnsaved: "「{0}」에 저장하지 않은 변경 사항이 있습니다", engineListDiscard: "변경 취소", engineListSave: "변경 사항 저장", engineListClosePrompt: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 닫기 전에 저장할까요?",
     engineListElsewhere: "다른 곳에서 변경됨", engineListUnsavedElsewhere: "「{0}」에 저장하지 않은 변경 사항이 있습니다. 다른 곳에서도 변경됨: {1}. 「변경 사항 저장」은 여기 값을, 「변경 취소」는 다른 곳의 값을 사용합니다.",
     engineModelRow: "가중치({0})", engineConfigRow: "설정 파일({0})", engineProgramRow: "프로그램",
@@ -115,6 +120,7 @@ registerProduct({
     engineStartup: "โหลดอัตโนมัติเมื่อเปิดโปรแกรม", engineStartupSub: "บันทึกทันทีที่เลือก ไม่ต้องกด “{0}”",
     engineStartupDefault: "เอนจินเริ่มต้น", engineStartupLast: "เอนจินครั้งล่าสุด", engineStartupEmpty: "ไม่โหลด", engineStartupManual: "เลือกเอง",
     engineGroupCommand: "โปรแกรมและคำสั่ง", engineGroupLoad: "การโหลด", engineGripHint: "ลากเพื่อจัดลำดับ หรือกด {0}+↑ / {0}+↓ เพื่อย้ายเอนจินที่เลือก",
+    engineKataEstimate: "เมื่อสลับมาใช้เอนจินนี้ ให้แสดง Kata สถานการณ์", engineKataEstimateSub: "ใช้ได้กับเอนจิน KataGo เท่านั้น",
     engineListUnsaved: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก", engineListDiscard: "ละทิ้งการเปลี่ยนแปลง", engineListSave: "บันทึกการเปลี่ยนแปลง", engineListClosePrompt: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก บันทึกก่อนปิดหรือไม่",
     engineListElsewhere: "มีการแก้ไขจากที่อื่นแล้ว", engineListUnsavedElsewhere: "“{0}” มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก และมีการแก้ไขจากที่อื่นด้วย: {1} “บันทึกการเปลี่ยนแปลง” จะใช้ค่าที่นี่ ส่วน “ละทิ้งการเปลี่ยนแปลง” จะใช้ค่าจากที่อื่น",
     engineModelRow: "โมเดล ({0})", engineConfigRow: "ไฟล์กำหนดค่า ({0})", engineProgramRow: "โปรแกรม",
@@ -542,11 +548,13 @@ export function engineListCard(): SetupCard {
   };
   for (const radio of komiMode.inputs) radio.addEventListener("change", showKomi);
 
-  // ---- 加载: 预加载, 默认引擎
+  // ---- 加载: 预加载, 默认引擎, 切换到此引擎时显示Kata形势
   groupTitle(fields, product("engineGroupLoad"));
   const preload = switchRow(fields, t("MoreEngines.column3"), product("enginePreloadSub"), false);
   const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), "", false);
+  const kataEstimate = switchRow(fields, product("engineKataEstimate"), product("engineKataEstimateSub"), false);
   preload.input.dataset.key = "engine.preload"; defaultEngine.input.dataset.key = "engine.default";
+  kataEstimate.input.dataset.key = "engine.kataEstimateOnSwitch";
 
   // ---- 远程 (MoreEngines.java:479-493): the command runs on the SSH host as written.
   groupTitle(fields, product("engineRemote"));
@@ -594,7 +602,7 @@ export function engineListCard(): SetupCard {
    *  (resource ownership, thread policy, GTP configuration) stay. */
   const read = (): EngineProfile | null => selected < 0 ? null : ({
     ...engines[selected], name: name.value, command: command.value, initialCommand: initial.value,
-    preload: preload.input.checked, isDefault: defaultEngine.input.checked,
+    preload: preload.input.checked, isDefault: defaultEngine.input.checked, kataEstimateOnSwitch: kataEstimate.input.checked,
     width: Number(width.value), height: Number(height.value), komi: followsRules() ? "followRules" : { fixed: Number(komi.value) },
     ssh: remoteEngine.checked ? remote.read() : undefined,
   });
@@ -605,12 +613,13 @@ export function engineListCard(): SetupCard {
   // that the draft and another part of the program (another page of this window, another window)
   // both changed keeps the draft's value; its row says 已在别处修改 and the footer (and the question
   // on closing the window) names it until it is saved, dropped or set back to the saved value.
-  type Field = "name" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "ssh";
+  type Field = "name" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "kataEstimateOnSwitch" | "ssh";
   const FIELDS: [Field, HTMLElement, string][] = [
     ["name", nameRow, caption(t("MoreEngines.lblName"))], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
     ["initialCommand", initialRow, caption(t("MoreEngines.lblInitialCommand"))],
     ["width", boardRow, product("engineBoardSize")], ["height", boardRow, product("engineBoardSize")], ["komi", komiRow, product("engineNewGameKomi")],
-    ["preload", preload.row, t("MoreEngines.column3")], ["isDefault", defaultEngine.row, t("MoreEngines.lblrdoDefault")], ["ssh", remoteRow.row, product("engineSsh")],
+    ["preload", preload.row, t("MoreEngines.column3")], ["isDefault", defaultEngine.row, t("MoreEngines.lblrdoDefault")],
+    ["kataEstimateOnSwitch", kataEstimate.row, product("engineKataEstimate")], ["ssh", remoteRow.row, product("engineSsh")],
   ];
   const elsewhere = new Set<Field>();
   const marks = new Map<HTMLElement, HTMLElement>();
@@ -641,6 +650,7 @@ export function engineListCard(): SetupCard {
       }
       case "preload": preload.input.checked = entry?.preload ?? false; break;
       case "isDefault": defaultEngine.input.checked = entry?.isDefault ?? false; break;
+      case "kataEstimateOnSwitch": kataEstimate.input.checked = entry?.kataEstimateOnSwitch ?? false; break;
       case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
     }
   };
@@ -782,7 +792,7 @@ export function engineListCard(): SetupCard {
   /** Fills the fields from the selected entry (or empties and disables them), discarding the draft. */
   const load = () => {
     const entry = engines[selected];
-    for (const control of [name, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, remoteEngine]) control.disabled = !entry;
+    for (const control of [name, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, kataEstimate.input, remoteEngine]) control.disabled = !entry;
     for (const control of [copy, remove]) control.disabled = !entry;
     for (const [field] of FIELDS) fill(field, entry);
     elsewhere.clear();
@@ -919,7 +929,7 @@ export function engineListCard(): SetupCard {
   const addEngine = async () => {
     if (!(await settled())) return;
     await edit((list) => {
-      list.unshift({ id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", preload: false, isDefault: list.length === 0, width: 19, height: 19, komi: "followRules" });
+      list.unshift({ id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", preload: false, isDefault: list.length === 0, kataEstimateOnSwitch: false, width: 19, height: 19, komi: "followRules" });
       return 0;
     });
   };
@@ -1035,7 +1045,7 @@ export function engineListCard(): SetupCard {
       startup,
       rows: engines.map((entry) => ({
         id: entry.id, name: entry.name, command: entry.command, initialCommand: entry.initialCommand, preload: entry.preload,
-        width: entry.width, height: entry.height, komi: entry.komi, isDefault: entry.isDefault, ssh: entry.ssh ?? null,
+        width: entry.width, height: entry.height, komi: entry.komi, isDefault: entry.isDefault, kataEstimateOnSwitch: entry.kataEstimateOnSwitch, ssh: entry.ssh ?? null,
       })),
       draft: { name: name.value, command: command.value },
       // The entry 从已下载资源新建 added and not saved yet: its index, or null.

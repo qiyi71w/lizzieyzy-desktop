@@ -1747,6 +1747,7 @@ impl Workbench {
             | Command::Match { .. }
             | Command::HumanSl { .. }
             | Command::SwitchEngine { .. }
+            | Command::RetryEngine { .. }
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SwitchSecondaryEngine { .. }
