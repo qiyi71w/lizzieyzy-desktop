@@ -65,9 +65,11 @@ a menu, `listen`) needs that command added to its capability, or the call is ref
   resigning a game here (`投了`, `기권`, as the game's own resign button does), and the Thai,
   Korean, Japanese and Chinese entries that Java's bundles
   escape twice, so that Java shows a stray backslash before `:`, `=`, `!`, `"`, a leading space or a
-  `\uXXXX` sequence), and holds the earlier wording of entries the newer Java rewrote for behaviour
+  `\uXXXX` sequence, and the other languages' term spellings, typos, mistranslations and
+  untranslated entries listed in [Differences from LizzieYzy Next](differences-from-lizzieyzy-next.md)),
+  and holds the earlier wording of entries the newer Java rewrote for behaviour
   this product does not have yet (the unavailable **Evaluate this point** (评估此点) labels and
-  tooltip).
+  tooltip), with this product's term corrections applied to that wording.
   The function catalog keeps the same texts
   (`tools/function_catalog/README.md`). Strings this product adds to Java's menus and catalog are kept by hand, in all six
   languages, in `ui/src/i18n/productStrings.json`; the script does not touch that file.

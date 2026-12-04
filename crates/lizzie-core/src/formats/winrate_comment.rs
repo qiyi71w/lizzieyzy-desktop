@@ -118,7 +118,7 @@ pub fn format(
         (true, true) => Kind::Kata,
         (true, false) => Kind::Sai,
     };
-    let pattern = summary_pattern(labels, view, kind);
+    let pattern = summary_pattern(labels, kind);
     // Java tests with `(?s)` over the whole comment but replaces with the bare pattern.
     let found = fancy_regex::Regex::new(&format!("(?s).*{pattern}(?s).*"))
         .ok()
@@ -169,8 +169,14 @@ fn lead_label(labels: &CommentLabels, view: Viewpoint) -> &str {
     }
 }
 
-/// `winrateCommentRegex(isKataData, isSaiData)`.
-fn summary_pattern(labels: &CommentLabels, view: Viewpoint, kind: Kind) -> String {
+/// Java's Korean and Thai visits labels (`SGFParse.playouts`), which this product renamed to the
+/// term table's `방문 수` and `วิสิต`.
+const EARLIER_VISITS_LABELS: [&str; 2] = ["방문", "การเข้าชม"];
+
+/// `winrateCommentRegex(isKataData, isSaiData)`. An earlier summary keeps the lead label it was
+/// written with when the score display changes since, so either label matches. It also keeps the
+/// visits label it was written with, so Java's earlier Korean and Thai labels match as well.
+fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
     let e = fancy_regex::escape;
     let head = format!(
         "({} |{} ){} [0-9\\.\\-]+%* \\(*[0-9.\\-+]*%*\\)*\\n",
@@ -178,12 +184,13 @@ fn summary_pattern(labels: &CommentLabels, view: Viewpoint, kind: Kind) -> Strin
         e(&labels.white),
         e(&labels.winrate)
     );
-    let tail = format!(
-        "\\(.* / [0-9\\.]*[kmKM]* {}\\)\\n{}.*",
-        e(&labels.playouts),
-        e(&labels.komi)
-    );
-    let lead = e(lead_label(labels, view));
+    let visits = std::iter::once(labels.playouts.as_str())
+        .chain(EARLIER_VISITS_LABELS)
+        .map(|l| e(l).into_owned())
+        .collect::<Vec<_>>()
+        .join("|");
+    let tail = format!("\\(.* / [0-9\\.]*[kmKM]* (?:{visits})\\)\\n{}.*", e(&labels.komi));
+    let lead = format!("(?:{}|{})", e(&labels.lead_with_komi), e(&labels.lead));
     match kind {
         Kind::Plain => format!("{head}{tail}"),
         Kind::Sai => format!("{head}{lead} [0-9\\.\\-+]* \\(*[0-9.\\-+]*\\)*\\n{tail}"),
@@ -271,6 +278,19 @@ mod tests {
         );
     }
 
+    /// Under 盘面 the summary names the board difference with `SGFParse.leadWithKomi`, not the
+    /// lead's label (the root case above shows the lead's label under the default display).
+    #[test]
+    fn the_board_display_names_the_board_difference() {
+        let board = Viewpoint {
+            always_black: false,
+            lead_with_komi: true,
+        };
+        let text = format(&labels(), board, &eval(32.8, Some(-0.876249), Stone::Black), None, "");
+        assert!(text.contains("\n盘面: "), "{text}");
+        assert!(!text.contains("领先"), "{text}");
+    }
+
     #[test]
     fn a_move_summary_shows_the_change_and_replaces_an_earlier_one() {
         let prev = eval(32.8, Some(-0.9), Stone::Black);
@@ -282,6 +302,79 @@ mod tests {
         );
         let again = format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), &first);
         assert_eq!(again, first);
+    }
+
+    #[test]
+    fn a_summary_under_the_other_score_display_is_replaced() {
+        let prev = eval(32.8, Some(-0.9), Stone::Black);
+        let cur = eval(70.0, Some(1.2), Stone::White);
+        let board = Viewpoint {
+            always_black: false,
+            lead_with_komi: true,
+        };
+        let under_board = format(&labels(), board, &cur, Some(Some(&prev)), "好手");
+        let fresh = format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), "好手");
+        assert_eq!(
+            format(&labels(), Viewpoint::default(), &cur, Some(Some(&prev)), &under_board),
+            fresh
+        );
+        assert_eq!(format(&labels(), board, &cur, Some(Some(&prev)), &fresh), under_board);
+    }
+
+    fn labels_of(
+        black: &str,
+        white: &str,
+        winrate: &str,
+        lead: &str,
+        stdev: &str,
+        playouts: &str,
+        komi: &str,
+    ) -> CommentLabels {
+        CommentLabels {
+            black: black.into(),
+            white: white.into(),
+            winrate: winrate.into(),
+            lead: lead.into(),
+            lead_with_komi: "-".into(),
+            stdev: stdev.into(),
+            playouts: playouts.into(),
+            komi: komi.into(),
+            pda: "PDA:".into(),
+            wrn: "-".into(),
+        }
+    }
+
+    /// A Korean or Thai summary that Java wrote with its visits label (`방문`, `การเข้าชม`, since
+    /// renamed `방문 수`, `วิสิต`) is replaced once and the note before it stays; a summary whose
+    /// visits line the user edited is not a summary any more and stays as written.
+    #[test]
+    fn a_summary_with_java_s_earlier_visits_label_is_replaced() {
+        let prev = eval(32.8, Some(-0.9), Stone::Black);
+        let cur = eval(70.0, Some(1.2), Stone::White);
+        let cases = [
+            (
+                labels_of("흑", "백", "승률:", "리드:", "표준편차:", "방문 수", "덤:"),
+                "방문",
+            ),
+            (
+                labels_of("สีดำ", "ขาว", "อัตราการชนะ:", "คะแนนนำ:", "มาตรฐาน:", "วิสิต", "โคมิ:"),
+                "การเข้าชม",
+            ),
+        ];
+        for (labels, java) in cases {
+            let fresh = format(&labels, Viewpoint::default(), &cur, Some(Some(&prev)), "note");
+            let current = format!("201 {})", labels.playouts);
+            let earlier = fresh.replace(&current, &format!("201 {java})"));
+            assert_ne!(earlier, fresh);
+            assert_eq!(
+                format(&labels, Viewpoint::default(), &cur, Some(Some(&prev)), &earlier),
+                fresh,
+                "{java}"
+            );
+            let edited = fresh.replace(&current, &format!("201 {}; before the ladder)", labels.playouts));
+            let again = format(&labels, Viewpoint::default(), &cur, Some(Some(&prev)), &edited);
+            assert!(again.starts_with(&edited), "{java}: {again}");
+        }
     }
 
     /// Java `AnalysisParameterSummaryTest`: a non-zero PDA and a known non-zero breadth each show,

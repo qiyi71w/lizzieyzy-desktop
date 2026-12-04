@@ -522,7 +522,7 @@ impl Workbench {
             self.persisted.autoplay.black = human == Stone::White;
             self.persisted.autoplay.white = human == Stone::Black;
             if let Err(e) = self.save_persisted() {
-                self.log(true, format!("saving the 自动落子 sides failed: {}", e.message));
+                self.log(true, format!("saving the auto play sides failed: {}", e.message));
             }
         }
         self.play.session = Some(Session {
@@ -767,7 +767,7 @@ impl Workbench {
             self.persisted.autoplay.black = false;
             self.persisted.autoplay.white = false;
             if let Err(e) = self.save_persisted() {
-                self.log(true, format!("saving the 自动落子 sides failed: {}", e.message));
+                self.log(true, format!("saving the auto play sides failed: {}", e.message));
             }
         }
         self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved });
@@ -1172,7 +1172,7 @@ impl Workbench {
                         // `restoreWRN`: 广度 is ticked again with the value given back.
                         self.play.wrn_given_back += 1;
                         if let Err(e) = self.commit_config(|c| c.engine.kata_params.wrn_enabled = true) {
-                            self.log(true, format!("saving the toolbar 广度 failed: {}", e.message));
+                            self.log(true, format!("saving the toolbar breadth failed: {}", e.message));
                         }
                     }
                 }
@@ -1343,7 +1343,7 @@ impl Workbench {
             self.play.autoplay = true;
         }
         if let Err(e) = self.save_persisted() {
-            self.log(true, format!("saving the 自动落子 settings failed: {}", e.message));
+            self.log(true, format!("saving the auto play settings failed: {}", e.message));
         }
         self.sync_engine();
     }

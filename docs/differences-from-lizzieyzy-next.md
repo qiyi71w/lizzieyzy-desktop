@@ -33,7 +33,7 @@ Layout and visual changes of the newer release that are not taken. New informati
 they carry are placed in the existing interface instead:
 
 - **AI Coach** has no coach side panel (Java `CoachPanel`) and no one-page setup sheet (Java
-  `CoachSetupForm`): the coach's information is on the training bar and in the **WinRate graph**
+  `CoachSetupForm`): the coach's information is on the training bar and in the **Winrate graph**
   (胜率图) panel's place, and the setup keeps the dialog's rows. See
   [AI Coach](play-and-training.md#coach).
 - **Strength estimate** (棋力评估) keeps its dashboard instead of the black-left, white-right
@@ -57,13 +57,50 @@ they carry are placed in the existing interface instead:
 
 Two additions that are not part of the newer release's changes:
 
-- Engine games show the game's own rules in the rules caption and in **Match rules**
+- Engine games show the game's own rules in the rules caption and in **Match rule details**
   (本局规则详情). Java has had them since the reference commit (Java `MatchRulesDetailsDialog`) and
   the newer release left them as they were; this client adds them. See
   [Engine games](play-and-training.md#engine-games).
 - An engine game's **Match rules** (本局规则) choices start with the rules panel's three Chinese
   rule sets (2027, its draw-to-first-pass variant, and 2002); Java's list has a single Chinese
   entry (Java `MatchRuleOption.CHINESE`). See [Engine games](play-and-training.md#engine-games).
+
+Text that Java showed in Chinese whatever the interface language follows the interface language
+here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;
+the **Yike live** (弈客直播) list's **Status** (状态) column; the network proxy warning's title; the
+**Board synchronization tool** (棋盘同步工具)'s KataGo-only notice for GMA; and the **Web Viewer**
+(Web 旁观) page. See [online records and board sync](online-and-sync.md).
+
+The English interface corrects Java's English text: misspellings (`Crtl+Shift+S`, `Suggetion`),
+words run together (`DoubleEngine mode`, `StopGame`), labels that named something else (**New
+board** (新建) was `New File`, **Main time (min)** (保留时间(分)) was `Save time(min)`) and controls or terms
+written several ways (**GTP console** (GTP 控制台), **Hawk Eye** (超级鹰眼)), following the
+[term table](localization.md#terms). Controls that shared an English name now have their own: the
+toolbar's **Save and load** (存档) button and **File > Save** (文件 > 保存), the board context
+menu's **Insert black** (插入黑子) and the **Add black** (添加黑子) mode, and **Match rule details**
+and the **Match rules** choice. The lead after komi and the board difference are told apart:
+exported comments' win-rate summaries write `Lead:` or `Board lead:`, and the title bar's
+analysis tooltip names `Black lead` or `Board lead` by the score display mode, as the status bar
+already did (`Black leads by 3.0` / `Board lead:10.5`); Java's English showed `lead:` for both. The score
+result reads `Black wins by 4 points` instead of `Black win4 points`.
+
+The other interface languages get the same kind of correction from the same term table. `Crtl`
+reads `Ctrl` in every language. Traditional Chinese, Japanese, Korean and Thai take the term
+table's spelling where a core term was written several ways: the Thai interface called the engine
+`เครื่องยนต์` (a car engine) and visits `การเข้าชม` (page views), Korean wrote byoyomi three ways,
+traditional Chinese now writes the Taiwanese `座標`, `佔` and `工具列`, and no label keeps an
+underscore (`플래시_분석`, `Flash_วิเคราะห์`). A win-rate summary that a comment already holds is
+still replaced when it was written with the earlier Korean or Thai visits label. Evident
+mistranslations are fixed: the engine-game minimum move count, which
+Thai read as `นาทีย้าย` ("minute move"); **Main time (min)**, which Thai read as `ประหยัดเวลา`
+("save time"); `Engine failed to load`, which Japanese, Korean and Thai worded as the engine being
+down or stalled; and the Leela/Sai **Resign winrate** (认输胜率), which simplified Chinese wrote as
+`放弃胜利率` and Japanese, Korean and Thai as resigning from an office. Text left in English or Chinese is
+translated where its meaning is certain: the Japanese, Korean and Thai `move focus`, the Japanese
+stable update channel `正式`, and the Korean status bar's `Black lead:`. In Japanese, Korean and Thai
+the lead including komi and the board difference no longer share a label (see
+[score lead labels](localization.md#score-lead-labels)). This is not a full retranslation, and the
+Japanese, Korean and Thai wording has not been reviewed by native speakers.
 
 The main window's status line, side to move and win-rate bar names differ from
 Java as described [there](interface.md#main-window-status).

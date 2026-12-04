@@ -615,10 +615,10 @@ impl Session {
     }
 }
 
-/// The server ended the room: the follow stops with Java's hard-coded `stopSync` status
-/// (`reportSyncStatus("已停止同步")`, OD 4502), shown as it is in every language.
+/// The server ended the room: the follow stops with Java's `stopSync` status
+/// (`reportSyncStatus("已停止同步")`, OD 4502).
 fn stopped() -> SourceUpdate {
-    SourceUpdate::Stopped(OnlineText::with("Online.text", ["已停止同步".to_string()]))
+    SourceUpdate::Stopped(OnlineText::new("Online.stopped"))
 }
 
 /// `pingInterval + pingTimeout` of an Engine.IO handshake (`HandshakeData`).

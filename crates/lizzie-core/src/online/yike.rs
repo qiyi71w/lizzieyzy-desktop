@@ -97,11 +97,28 @@ pub struct LiveWinrate {
     pub score: Option<f64>,
 }
 
+/// 状态 of a live game (`YikeLiveGame.status`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum LiveStatus {
+    /// 直播预告, `Status` 1.
+    Upcoming,
+    /// 正在直播, `Status` 2.
+    Live,
+    /// 已结束, `Status` 3.
+    Finished,
+    /// 未知, any other `Status`.
+    Unknown,
+}
+
 /// One row of the live list (`YikeLiveGame`) with what the table shows.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct LiveGameView {
-    /// 状态: `*` for a pinned game, then 直播预告 / 正在直播 / the result or 已结束 / 未知.
-    pub status: String,
+    /// 状态: `*` before it for a pinned game (`TopFlag`).
+    pub pinned: bool,
+    pub status: LiveStatus,
+    /// A finished game's `GameResult` as the server gives it, shown instead of 已结束; `None`
+    /// when blank or the game is not finished.
+    pub result: Option<String>,
     /// 时间.
     pub time: String,
     /// 棋局.
@@ -156,13 +173,13 @@ fn live_game(item: &Value) -> LiveGameView {
     let status = int(item, "Status", 0);
     let result = text(item, "GameResult");
     let hands = int(item, "HandsCount", 0);
-    let status_text = match status {
-        1 => "直播预告".to_string(),
-        2 => "正在直播".to_string(),
-        3 if blank(&result) => "已结束".to_string(),
-        3 => result,
-        _ => "未知".to_string(),
+    let status_kind = match status {
+        1 => LiveStatus::Upcoming,
+        2 => LiveStatus::Live,
+        3 => LiveStatus::Finished,
+        _ => LiveStatus::Unknown,
     };
+    let result = (status == 3 && !blank(&result)).then_some(result);
     let finish = text(item, "FinishOrder");
     let date = if blank(&finish) { text(item, "GameDate") } else { finish };
     let broadcast = text(item, "BroadcastTime");
@@ -185,7 +202,7 @@ fn live_game(item: &Value) -> LiveGameView {
         white: (100.0 - black_rate).clamp(0.0, 100.0),
         score: (delta.abs() > 0.01).then_some(delta),
     });
-    let pinned = if int(item, "TopFlag", 0) == 1 { "*" } else { "" };
+    let pinned = int(item, "TopFlag", 0) == 1;
     let room_path = if version == 2 { "new-room" } else { "room" };
     let room_url = (!(status == 1 && hands <= 0)).then(|| {
         format!(
@@ -195,7 +212,9 @@ fn live_game(item: &Value) -> LiveGameView {
         )
     });
     LiveGameView {
-        status: format!("{pinned}{status_text}"),
+        pinned,
+        status: status_kind,
+        result,
         time,
         game: text(item, "GameName"),
         black: player("BlackName", "BlackCounty"),

@@ -24,7 +24,7 @@ Opening, browsing, saving, exporting and editing game records.
   **Set max width** (设置最大宽度) (10000 by default) cuts a scrolled tree at that width; a tree
   that reaches it is laid out inside the panel instead, or keeps scrolling with the part beyond
   the width hidden when
-  **Still use scroll pane when out of width(Can't display out region)** (超过宽度依然使用滚动条(超过部分将不显示))
+  **Keep the scroll bar when too wide (the overflow is not shown)** (超过宽度依然使用滚动条(超过部分将不显示))
   is ticked. That state lasts for the open record until another record opens or the maximum
   width is confirmed again. All three settings are saved and imported from LizzieYzy Next.
 - While a candidate's variation shows on the board (a clicked candidate-list row, or the
@@ -37,7 +37,7 @@ Opening, browsing, saving, exporting and editing game records.
   moves, `<`/`<<` one less). The record stays on its move; without a shown variation these
   entries browse as usual.
   The bottom bar buttons always browse.
-  In **DoubleEngine mode** (双引擎模式) `Ctrl+Down`, `Ctrl+Shift+Down` and the panel's `>`/`>>`
+  In **Double engine mode** (双引擎模式) `Ctrl+Down`, `Ctrl+Shift+Down` and the panel's `>`/`>>`
   grow the main board's variation only (the right board's when only it shows one), and the wheel
   over the floating main board steps the main board's variation only (without one it browses);
   the other entries step both boards, the right board keeping its whole variation at the first
@@ -57,10 +57,10 @@ Opening, browsing, saving, exporting and editing game records.
 - Save with **File > Save** (文件 > 保存), the toolbar save button or `Ctrl+S`: a record that came
   from (or was saved to) a file overwrites that same file, under its own name, after the Java
   **Replace file?** (覆盖原文件?) prompt (Cancel is the default;
-  **Do not show again (reopen in Menu-View-Main panel settings)** (不再提示 (可在[菜单-显示-主界面设置]中再次打开))
+  **Do not show again** (不再提示 (可在[菜单-显示-主界面设置]中再次打开))
   turns it off,
-  **Settings > Show overwrite confirm dialog in saving file** (设置 > 显示覆盖文件提示对话框) and
-  **Window > Reset frame location** (窗口 > 重置界面位置) turn it back on). A new, pasted or GIB
+  **Settings > Confirm before overwriting a file when saving** (设置 > 显示覆盖文件提示对话框) and
+  **Window > Reset window positions** (窗口 > 重置界面位置) turn it back on). A new, pasted or GIB
   record goes to the save chooser instead.
 - Save As with **File > Save as** (文件 > 另存为) or `S`: the system save chooser opens in the last
   save folder (at first the home folder, Documents on Windows) with the Java default name
@@ -89,7 +89,7 @@ Opening, browsing, saving, exporting and editing game records.
   capture; use normal close or Quit when a save must finish. Both exit paths end the whole
   application, including hidden tool windows such as **Online kifu** (在线棋谱), and shut down the
   owned engines.
-- **File > More save** (文件 > 更多保存) has the Java exports, each through the save chooser like
+- **File > More save options** (文件 > 更多保存) has the Java exports, each through the save chooser like
   **Save as** (same folder, default name, `.sgf` completion and replace prompt):
   - **Save raw game record** (保存纯净棋谱) (`Ctrl+Shift+S`): the whole tree without analysis
     (`LZ`, `LZ2`) and without move comments; the root comment and root analysis stay. The record
@@ -97,16 +97,16 @@ Opening, browsing, saving, exporting and editing game records.
   - **Save raw game record with comment** (保存纯净棋谱(带评论)): the same with every comment; an
     analysed move (analysis of this session or saved in the file, whichever has more visits) gets
     Java's win-rate summary in its comment, in the interface language: the side that moved, or
-    Black with **Always show black winRate/score** (总是显示黑胜率/目数), and the lead as
-    **Show score lead** (目数显示) shows it (`lead:` for both settings in English; the Chinese
-    interface writes two different labels). Unlike Java, the lead's change under **Always show black
-    winRate/score** is always
-    Black's own change; Java's sign depended on the position shown when exporting.
+    Black with **Always show Black's winrate/score** (总是显示黑胜率/目数), and the lead as
+    **Show score lead** (目数显示) shows it (`Lead:` for the lead after komi, `Board lead:` for the
+    board difference). A summary already in the comment is replaced, whichever of the two labels it
+    was written with. Unlike Java, the lead's change under **Always show Black's winrate/score** is
+    always Black's own change; Java's sign depended on the position shown when exporting.
   - **Save raw branch** (保存纯净分支) (`Ctrl+Alt+S`): one line from the root through the current
     move, then the first continuation, without comments.
   - **Save main board screen shot** (保存主棋盘截图) (`Alt+S`),
     **Save sub board screen shot** (保存小棋盘截图) (`Shift+S`) and
-    **Save winRatePane screen shot** (保存胜率图截图) (`Shift+Alt+S`): the picture chooser (PNG,
+    **Save winrate graph screenshot** (保存胜率图截图) (`Shift+Alt+S`): the picture chooser (PNG,
     JPG, GIF, BMP) opens in the last picture folder; the chosen name's extension decides the
     format and `.png` is added otherwise. Errors show Java's message. In
     **Independent board mode** (浮动棋盘模式) the main board picture is the **Main board**
@@ -114,14 +114,14 @@ Opening, browsing, saving, exporting and editing game records.
     that window.
   Exports never replace the open record's revision or saved state otherwise; a failure leaves
   the old file untouched.
-- **File > Copy Board Screen shot** (文件 > 复制主棋盘到剪贴板) (`Shift+C`),
-  **Copy SubBoard Screen shot** (复制小棋盘到剪贴板) (`Alt+C`) and **Copy SGF** (复制棋谱到剪贴板)
+- **File > Copy board screenshot** (文件 > 复制主棋盘到剪贴板) (`Shift+C`),
+  **Copy sub board screenshot** (复制小棋盘到剪贴板) (`Alt+C`) and **Copy SGF** (复制棋谱到剪贴板)
   (`Ctrl+C`) put the picture or the SGF text on the system clipboard; the board pictures come
   from the floating windows as for the screenshot entries.
-- **File > Save and load** (文件 > 存档与读档) or the toolbar's **Save** (存档) button opens Java's
+- **File > Save and load** (文件 > 存档与读档) or the toolbar's **Save and load** (存档) button opens Java's
   save-and-load panel: slots with the board picture, name and time; **New record** (新建存档),
-  **Save** (asks first), **Rename** (重命名), **Del** (删除), **Load** (加载) (or a click on the
-  picture), **Clear** (全部删除), and the check boxes **Zoom On MouseOver** (鼠标悬停放大缩略棋盘),
+  **Save** (保存) (asks first), **Rename** (重命名), **Delete** (删除), **Load** (加载) (or a click on the
+  picture), **Delete all** (全部删除), and the check boxes **Enlarge thumbnails on hover** (鼠标悬停放大缩略棋盘),
   **Auto Save** (自动存档) and **Auto Resume** (启动时自动恢复). A loaded slot opens as a new
   unsaved record without a file of its own (saving asks for a name) and the title shows the slot.
   With **Auto Save** on (the default) the automatic slot is written every 60 seconds and when the
@@ -151,16 +151,16 @@ Opening, browsing, saving, exporting and editing game records.
     keep the colours the board shows (Java's middle click and `,` skipped the pass and gave the
     next move the wrong colour).
   - **Insert black** (插入黑子) / **Insert white** (插入白子) (Edit menu toggle, or the
-    empty-point context menu, where they show as **Add black** / **Add white**) put a move after
-    the current one; **Exchange** (反色), **Delete** (删除) and **Move** (移动) on a stone (stone
+    empty-point context menu) put a move after
+    the current one; **Exchange** (反色), **Delete** and **Move** (移动) on a stone (stone
     context menu, or dragging with **Enable drag stone** (启用拖动棋子)) change it where it was
     played. What followed is played again and keeps its comments, markup, setup stones and other
     properties; stored analysis of the changed positions is dropped.
   - `Delete`/`Backspace` **Delete move** (删除一手) and `Shift+Delete` **Delete branch** (删除分支)
     ask first (Java's **Delete** dialog) when moves follow; the bottom bar **Delete** does not
     ask. An answer applies only to the record, content version and move it was asked for.
-    **Undo delete (also in right click menu)** (撤销删除(可在右键菜单中操作)) /
-    **Redo delete (also in right click menu)** (恢复删除(可在右键菜单中操作)) (shown only when
+    **Undo delete (also in the right-click menu)** (撤销删除(可在右键菜单中操作)) /
+    **Redo delete (also in the right-click menu)** (恢复删除(可在右键菜单中操作)) (shown only when
     possible) and the context menu **Undo** (撤销编辑) / **Redo** (恢复编辑) /
     **Clear edit cache** (清除编辑缓存) undo and redo the last delete, insert or stone edit.
     `Shift+Left`/`Shift+Right` move the current branch, `L` and **Set as main trunk** (设为主分支)
@@ -209,8 +209,8 @@ Opening, browsing, saving, exporting and editing game records.
     dialog open with the field marked and **Invalid number!** (无效的数字) under it until the field
     is edited), **Set board size** (设置棋盘大小) (`Ctrl+I`; the **Other** (其他) width and height
     fields show, on one line, only while **Other** is chosen; **Other** sizes are remembered),
-    **New File** (新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
-    (新的棋盘?) prompt with **Do not show again (reopen in Menu-View-Main panel settings)**, Cancel
+    **New board** (新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
+    (新的棋盘?) prompt with **Do not show again**, Cancel
     by default), **Clear board** `Ctrl+Home` without asking, **Exchange white/black** (交换黑白)
     and the rotations / mirrors (`Ctrl+Shift+Alt+Right`, `Ctrl+Alt+arrows`; rotation needs a
     square board), **Exchange move turn** (交换落子顺序) (changes the side to play when the engine

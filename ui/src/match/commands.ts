@@ -40,7 +40,7 @@ registerProduct({
   EnUs: {
     matchOpeningDuringGame: "A game against the engine is in progress, and opening the Engine game dialog would end it. End the game first, then look at the opening parameters.",
     matchOpeningDuringCoach: "AI Coach is in progress, and opening the Engine game dialog would end it. End AI Coach first, then look at the opening parameters.",
-    matchOpeningNeedsAnalysis: "Opening breadth and opening aggressiveness apply only to analysis-mode engine games. Choose “AnalyzeMode” under “MoreSettings” in the Engine game dialog to show them.",
+    matchOpeningNeedsAnalysis: "Opening breadth and opening aggressiveness apply only to analysis-mode engine games. Choose “Analyze mode” under “More settings” in the Engine game dialog to show them.",
   },
   JaJp: {
     matchOpeningDuringGame: "エンジンとの対局中です。「エンジン同士の対局設定」を開くとこの対局は終了します。対局を終えてから開始時のパラメータを確認してください。",
@@ -53,9 +53,9 @@ registerProduct({
     matchOpeningNeedsAnalysis: "시작 폭과 시작 공격성은 분석 모드 엔진 대국에서만 쓰입니다. [신규대국(AI끼리)]의 [추가설정]에서 [분석 모드]를 고르면 나타납니다.",
   },
   ThTh: {
-    matchOpeningDuringGame: "กำลังเล่นเกมกับเอนจินอยู่ การเปิดหน้าต่าง “เกมเครื่องยนต์” จะจบเกมนี้ โปรดจบเกมก่อน แล้วจึงดูพารามิเตอร์เริ่มต้น",
-    matchOpeningDuringCoach: "กำลังใช้โค้ช AI อยู่ การเปิดหน้าต่าง “เกมเครื่องยนต์” จะจบการฝึกกับโค้ช AI โปรดจบการฝึกก่อน แล้วจึงดูพารามิเตอร์เริ่มต้น",
-    matchOpeningNeedsAnalysis: "ความกว้างเริ่มต้นและความก้าวร้าวเริ่มต้นใช้กับเกมเอนจินในโหมดวิเคราะห์เท่านั้น เลือก “โหมดวิเคราะห์” ใน “การตั้งค่าเพิ่มเติม” ของหน้าต่าง “เกมเครื่องยนต์” แล้วจึงจะแสดง",
+    matchOpeningDuringGame: "กำลังเล่นเกมกับเอนจินอยู่ การเปิดหน้าต่าง “เกมเอนจิน” จะจบเกมนี้ โปรดจบเกมก่อน แล้วจึงดูพารามิเตอร์เริ่มต้น",
+    matchOpeningDuringCoach: "กำลังใช้โค้ช AI อยู่ การเปิดหน้าต่าง “เกมเอนจิน” จะจบการฝึกกับโค้ช AI โปรดจบการฝึกก่อน แล้วจึงดูพารามิเตอร์เริ่มต้น",
+    matchOpeningNeedsAnalysis: "ความกว้างเริ่มต้นและความก้าวร้าวเริ่มต้นใช้กับเกมเอนจินในโหมดวิเคราะห์เท่านั้น เลือก “โหมดวิเคราะห์” ใน “การตั้งค่าเพิ่มเติม” ของหน้าต่าง “เกมเอนจิน” แล้วจึงจะแสดง",
   },
 });
 

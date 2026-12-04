@@ -6,17 +6,17 @@ and life-and-death problems.
 ## Games
 
 - Games against AI (**Game** (棋局) menu, `N` / `Alt+N`, the toolbar's **New game** (新对局) button):
-  Java's **New Game(Genmove mode)** (新对局(Genmove模式)) and **New Game(Analyze mode)** (新对局(分析模式))
-  dialogs choose the engine, colour, **Continue on Current Game** (当前局面续弈), handicap (KataGo may
-  choose the points with **Enable free handicap** (自由让子)), komi, **Limit My Time** (限制我的用时) (**Save
-  time** (保留时间), **byoyomi** (读秒) and **times** (次数), with Java's countdown voices), the engine's
+  Java's **New game (genmove mode)** (新对局(Genmove模式)) and **New game (analyze mode)** (新对局(分析模式))
+  dialogs choose the engine, colour, **Continue from the current position** (当前局面续弈), handicap (KataGo may
+  choose the points with **Enable free handicap (KataGo only)** (自由让子(仅支持KataGo))), komi, **Limit My Time** (限制我的用时) (**Main
+  time (min)** (保留时间(分)), **Byoyomi (sec)** (读秒(秒)) and **Times** (次数), with Java's countdown voices), the engine's
   time (**AI Time Per Move** (AI每手用时), a raw GTP time command, KataGo's **Byoyomi** (读秒制) /
   **Fisher** (加秒制) / **Absolute** (包干制) or the engine's own time; the **Custom Compute** (自建算力)
   engine takes only **AI Time Per Move** or its own time, and a Genmove game or a continued game
   with another clock is refused before anything is saved, with Java's message), KataGo visit limits,
-  **AI Ponder** (AI后台思考), **Enter Play Mode** (进入对弈模式) (analysis hidden during the game), the
-  candidates shown for each side and **Auto Save Game Record** (自动保存棋谱); the **New Game(Analyze
-  mode)** dialog adds **AI Use Raw Net Only** (AI只使用纯网络思考), Java's resignation thresholds, **Disable
+  **AI ponder** (AI后台思考), **Enter play mode** (进入对弈模式) (analysis hidden during the game), the
+  candidates shown for each side and **Auto Save Game Record** (自动保存棋谱); the **New game
+  (analyze mode)** dialog adds **AI Use Raw Net Only** (AI只使用纯网络思考), Java's resignation thresholds, **Disable
   analysisWideRootNoise in Game** (对局时不使用分析广度拓展) and the AI move settings (time, total or
   first-candidate visits), remembered as the automatic-move settings that **AI time use
   settings** (修改AI用时) and **Board synchronization tool** (棋盘同步工具) also set. A game has started only
@@ -25,7 +25,7 @@ and life-and-death problems.
   and position it was asked for; a late answer after **Regret move** (悔棋), a new board, the end of
   the game or an engine exit changes nothing. **Pass** (停一手) (`P`), **Pause** (暂停) /
   **Continue** (继续), **Regret move** (back to the human's previous turn), **Resign** (认输) (no
-  confirmation), **StopGame** (结束对局) (`Space`) and the engine's own resignation or the human's
+  confirmation), **Stop game** (结束对局) (`Space`) and the engine's own resignation or the human's
   timeout end the game as Java does: the result (B+R, W+R, B+T, W+T) is recorded, the played line
   becomes the main line, the game is saved to `MyGames/<time>(<black>_Vs_<white>).sgf` in this
   client's application data directory, and analysis stays paused; a finished game is counted with
@@ -47,26 +47,26 @@ and life-and-death problems.
   only with **Confirm** (确定) (Java saved some even when cancelled), a new board during a game ends
   the game first, **AI Random Opening** weights close candidates by their share of the most searched
   candidate's visits (Java compares with that count only when its unrelated `check-random-visits`
-  option is on), and **Continue on Current Game** keeps the setup stones (`AB`/`AW`/`AE`) and side
+  option is on), and **Continue from the current position** keeps the setup stones (`AB`/`AW`/`AE`) and side
   to play (`PL`) set between moves on the way to the current position (Java replayed only the moves,
   so the game could start from another position).
 - <a id="engine-games"></a>Engine games (**Game > New game > New engine game** (棋局 > 新对局 > 引擎对局),
   `Alt+E`): two different engines of the engine list play each other in Java's
-  **GenmoveMode** (Genmove模式) (the engines' own `genmove` with per-side **Time** (每手用时) (sent to the
+  **Genmove mode** (Genmove模式) (the engines' own `genmove` with per-side **Time** (每手用时) (sent to the
   **Custom Compute** engine as KataGo's per-move `maxTime`), the engine's own time or a raw GTP time
-  command) or **AnalyzeMode** (分析模式) (the mover's analysis plays when its time, total or
+  command) or **Analyze mode** (分析模式) (the mover's analysis plays when its time, total or
   first-candidate visits are reached, with per-side resignation thresholds and **Random
   moves** (随机落子)). The dialog, **Engine game config** (引擎对局设置) (from the dialog's
-  **MoreSettings** (更多设置)), **Manual intervention** (人工干预) (**Play now** (立即落子),
-  **EnableManualPlace** (允许人工落子), **BlackResign** (黑认输), **WhiteResign** (白认输)), **Stop engine
+  **More settings** (更多设置)), **Manual intervention** (人工干预) (**Play now** (立即落子),
+  **Allow manual moves** (允许人工落子), **Black resigns** (黑认输), **White resigns** (白认输)), **Stop engine
   game** (终止引擎对局) / **Pause/continue engine game** (暂停/继续引擎对局) and **Modify engine game batch
   numbers** (修改多盘引擎对局数) follow Java, including **Match rules** (本局规则) (verified on KataGo with
   `kata-get-rules`; an engine that cannot confirm them asks for consent; in a short window a long
   message scrolls between the question's title and its buttons), komi, handicap (on a 19×19 board
   only; when the black engine's board is another size the game starts without handicap), **Batch
-  game** (多盘对局) with **Exchange black/white** (交换黑白), **Proceed current board** (当前局面续弈), **Load sgf
-  opening** (加载开局SGF) (in order or at random), **MaxMove** (最大手数) and **Allow ponder** (允许后台计算). In
-  the dialog, the **Choose engine** (选择引擎) and **GenmoveMode** boxes take the width of their longest
+  game** (多盘对局) with **Exchange black/white** (交换黑白), **Continue from the current position**, **Load sgf
+  opening** (加载开局SGF) (in order or at random), **Max moves** (最大手数) and **Allow ponder** (允许后台计算). In
+  the dialog, the **Choose engine** (选择引擎) and **Genmove mode** boxes take the width of their longest
   entry (at least a column) as far as the row has room; a longer entry, such as a very long engine
   name, is cut at the box's edge. In a narrow dialog (a small window or a large **Interface font
   size** (界面字体大小)) each of those two rows puts Black's box above White's, each across the row. Both
@@ -76,12 +76,12 @@ and life-and-death problems.
   move counts only if it answers the game, record and position it was asked for; a late answer after
   the match is stopped, a new game or an engine exit changes nothing. **Pause** lets a Genmove move
   already being chosen land (as Java) and asks for no further move until **Continue**. A game ends
-  by resignation, two passes, a full board or **MaxMove** (the board area × 2 when off or 0);
+  by resignation, two passes, a full board or **Max moves** (the board area × 2 when off or 0);
   two-pass and move-limit games are saved but not scored. Games are saved as Java names them under
   `EngineGames/` (a batch under `EngineGames/<batch name>/`, default `<first>_VS_<second>_<time>`)
   in this client's application data directory, with Java's move comments, together with the batch's
   `result<time>.txt` summary (`result` in the interface language; score, wins as black/white, time,
-  visits, Elo and confidence intervals) and, with **SaveWinGraph** (自动保存胜率图), the winrate
+  visits, Elo and confidence intervals) and, with **Auto save winrate graph** (自动保存胜率图), the winrate
   graph. The saved record's **Match
   rules** block and the summary name each engine with its command as Java does, with credential
   values in it (`--token …`, `password=…`) masked by the credential sanitizer. After every game both
@@ -108,9 +108,9 @@ and life-and-death problems.
   any board without its own game's **Match rules**, an ordinary SGF opened afterwards included,
   until the next engine game starts preparing. When both engines confirmed the rules and the game's
   opening values then failed (below), that failed preparation keeps the target's name in the
-  caption, and **Match rules** (本局规则详情) shows the target, **Match rules could not be
+  caption, and **Match rule details** (本局规则详情) shows the target, **Match rules could not be
   prepared.** (无法准备本局规则。) and each side's confirmed rules. A click on the caption text or `Shift+D`
-  opens **Match rules**: a read-only, selectable text with the target, the outcome and, per side,
+  opens **Match rule details**: a read-only, selectable text with the target, the outcome and, per side,
   the engine and its command, its status and the rules it confirmed (or why they are unavailable
   and, after a failed operation or preparation, the last rules observed, marked as not current). The
   text is the same as the saved record's **Match rules** block and is frozen when shown; no engine
@@ -121,29 +121,28 @@ and life-and-death problems.
   back either). **Match rules** choices (an addition: Java's dialog has a single Chinese entry, the
   2002 rules): the list starts with the rules panel's three Chinese rule sets, worded as there with
   their komi (**Chinese 2027** (中国规则 2027); 2027 with a draw going to whoever passed first;
-  **Chinese 2002** (中国规则 2002)), followed by Java's **ChnAncient** (中国古棋), **Japanese /
+  **Chinese 2002** (中国规则 2002)), followed by Java's **Ancient Chinese** (中国古棋), **Japanese /
   Korean** (日本／韩国规则), **AGA / BGA** (AGA／BGA 规则), **New Zealand** (新西兰规则),
   **Tromp-Taylor** (Tromp-Taylor 规则), **Ing (GOE)** (应氏规则) and **Custom** (自定义) entries. Picking an
   entry fills the dialog's **Komi** (贴目) with the komi of its rule set (7, 7 and 7.5 for the Chinese
-  ones, 6.5 for **Japanese / Korean**, 7.5 for **ChnAncient**, **Tromp-Taylor** and **Ing (GOE)**;
+  ones, 6.5 for **Japanese / Korean**, 7.5 for **Ancient Chinese**, **Tromp-Taylor** and **Ing (GOE)**;
   **AGA / BGA** and **New Zealand** have none and leave it), which can still be edited; in a
   handicap game the komi is left alone, and opening the dialog or changing the handicap never
   changes it. The entry is saved when a game starts, so the two Chinese entries with the same KataGo
   rules (2027 and 2002) reopen as picked; saved rules without a readable entry show as 2002, and so
   does a saved 2027 draw-to-White entry (below). The engines get KataGo's `chinese` rules for two of
   them and the button rules (`hasButton`) for the draw-to-first-pass one. The game's rules are named
-  by the rules alone, so in the caption, **Match rules**, the consent question and the saved record
+  by the rules alone, so in the caption, **Match rule details**, the consent question and the saved record
   the button rules are **2027, tie to 1st pass** (2027·平局先停胜) and the other two are **Chinese**,
   also for a game set up another way. Analysis-mode opening parameters: the dialog's **Opening
   breadth** (0–2, `analysisWideRootNoise`) and **Opening aggressiveness** (−3–3,
   `playoutDoublingAdvantage`) rows hold one value for **Engine 1** (引擎 1) and one for **Engine
   2** (引擎 2) (default 0; they follow the engine, not the colour, when colours are exchanged) and are
-  hidden in **GenmoveMode**, where neither parameter is touched; the old switch of this dialog that
+  hidden in **Genmove mode**, where neither parameter is touched; the old switch of this dialog that
   disabled `analysisWideRootNoise` is gone. They are plain text fields read as Java reads a number
   (`0.5`, `5e-1` and `+1` are all taken); at **Confirm** a value that cannot be read or lies outside
-  its range, a negative breadth included, is refused with **Breadth must be a number from 0 to
-  2.** (广度须为 0 到 2 之间的数值。) or **Aggressiveness must be a number from -3 to 3.** (激进度须为 -3 到 3
-  之间的数值。) and no game starts. Before each game searches, each process the batch has not used yet has
+  its range, a negative breadth included, is refused with `Breadth must be a number from 0 to
+  2.` or `PDA must be a number from -3 to 3.` and no game starts. Before each game searches, each process the batch has not used yet has
   its values read once; then the breadth is written to both engines and read back with
   `kata-get-param`, then the aggressiveness likewise (0 is written too). An engine that is not
   KataGo takes neither value, and a `KataGoPda` engine keeps its own aggressiveness, which is never
@@ -167,8 +166,8 @@ and life-and-death problems.
   Game parameters** (棋局 > 对局参数), the top toolbar's **Game parameters** beside **Pause**, function
   search): while an analysis-mode game is playing or paused, a panel shows **Black Settings** (黑方设置)
   and **White Settings** (白方设置) columns with each side's engine (**Engine 1** / **Engine 2**), its
-  confirmed **Breadth** (广度) and **Aggressiveness** (激进度) (**Unconfirmed** (未确认) while unknown,
-  **Not supported** (不支持) for an engine that cannot take it: not KataGo, or **Aggressiveness** on a
+  confirmed **Breadth** (广度) and **PDA** (激进度) (**Unconfirmed** (未确认) while unknown,
+  **Not supported** (不支持) for an engine that cannot take it: not KataGo, or **PDA** on a
   `KataGoPda` engine) and a field for each. **OK** (确定) sends only the fields that were changed
   (nothing when none was); the game stops searching, waits for a komi change in progress (at most 30
   s), writes each new value to its engine and reads it back, then searches again; the panel shows
@@ -182,14 +181,14 @@ and life-and-death problems.
   timed out, a refusal included, changes nothing: the game stays paused for the time-out, and a
   revision confirmed later lets it go on. Fields typed for one game are gone in the next. The menu
   item is always there and says why it is disabled without such a game; the toolbar button shows
-  during an analysis-mode batch (disabled between its games) and stays hidden in **GenmoveMode**.
-  The toolbar's own **Breadth** / **PDA** (激进度) groups and **KataGoPda PDA settings** (KataGoPda
+  during an analysis-mode batch (disabled between its games) and stays hidden in **Genmove mode**.
+  The toolbar's own **Breadth** / **PDA** groups and **KataGoPda PDA settings** (KataGoPda
   激进度设置)'s "..." are hidden from the batch's start until it gave the values back. Differences from
   Java: results are always SGF `B+R` / `W+R`; the batch summary lists each engine's own settings
   after colours are exchanged (Java mixed the black and white sides there); a custom batch folder
-  name made only of dots or separators is refused, so files stay under `EngineGames`; **Proceed
-  current board** and **Load sgf opening** keep setup stones and side to play set between moves
-  (Java replayed only the moves); the **Match rules** details window masks credential values in the
+  name made only of dots or separators is refused, so files stay under `EngineGames`; **Continue
+  from the current position** and **Load sgf opening** keep setup stones and side to play set between moves
+  (Java replayed only the moves); the **Match rule details** window masks credential values in the
   engine commands (Java showed the command as typed); **Game parameters** shows **Applying {0}**
   while it waits for the engines (Java `EngineGameParametersDialog.ParameterCell.show` hides it once
   **OK** is pressed); a start stopped, or left by an engine that quit, while the rules are being
@@ -220,7 +219,7 @@ and life-and-death problems.
   highlight, Enter, Space or a click on a row picks that level and closes the table, and Escape, the
   close box or **Close** close it without changing the level), colour (random, black or white), **AI
   thinking time** (AI 思考时间) (**Natural** (自然), **Fast** (快), **Slow** (慢)), and under **More
-  settings** (更多设置) handicap (0–9); **Start from current position** (从当前局面开始) (only when the current
+  settings** handicap (0–9); **Start from current position** (从当前局面开始) (only when the current
   position has moves) continues the current record in a new variation, otherwise a new record is
   started. The komi is not a choice: an even game takes the even-game komi of the rules the
   foreground KataGo plays (7 under the 2027 rules, 6.5 under Japanese rules); when KataGo has
@@ -234,13 +233,13 @@ and life-and-death problems.
   `-human-model`, started from the **Deep analysis settings** (精析设置) analysis command (a Windows
   TensorRT engine uses the installed CUDA package instead); the game starts only after that process
   answered a real HumanSL request, with Java's loading stages shown meanwhile. When the command
-  lacks a part, the dialog names the first one in Java's order and links to **KataGo Auto
-  Setup** (KataGo 一键设置) (its **Weights** (权重管理) page for the weight, the overview otherwise),
-  closing the dialog first: no engine to run (no engine set up, or **KataGo Auto Setup**'s engine
+  lacks a part, the dialog names the first one in Java's order and links to **KataGo auto
+  setup** (KataGo 一键设置) (its **Weights** (权重管理) page for the weight, the overview otherwise),
+  closing the dialog first: no engine to run (no engine set up, or **KataGo auto setup**'s engine
   file gone), the analysis config (an engine's `analysis.cfg` that cannot be created beside its
   config, or the one an installed engine's command names), or the weight file an installed engine's
   command names. An engine set up for play only still gets its `analysis.cfg` made from KataGo's
-  example and starts. As in Java, only commands of an engine **KataGo Auto Setup** installed are
+  example and starts. As in Java, only commands of an engine **KataGo auto setup** installed are
   checked for files; a command of your own runs as written (its paths may be the engine's own, such
   as a Windows engine's run from WSL), and a missing file then shows as a failed start. These
   messages read as Java's alone; earlier versions put **Failed to start HumanSL engine** (启动 HumanSL
@@ -336,9 +335,9 @@ and life-and-death problems.
   has started (also while a session cancelled during its preparation stops), and outside **AI
   Coach**, `H` toggles **Show raw net** (纯网络) as before. Unlike Java, there is no coach side panel
   or move card: the rating, the hint and the three choices are on the training bar, the marks are on
-  the main board, and the rest of the coach's information takes the place of the **WinRate
+  the main board, and the rest of the coach's information takes the place of the **Winrate
   graph** (胜率图) panel, so no panel changes its place or size and none is hidden for it. In **Live
-  feedback**, where the **WinRate graph** panel is hidden, that place under the **Captures** panel
+  feedback**, where the **Winrate graph** panel is hidden, that place under the **Captures** panel
   holds a card: **Your win chance** (你的胜率) as players of the opponent's rank would see it, with a
   bar in the stones' colours and the curve through every rated move (before and after it) up to the
   position to move in; the count of each rating; and **Recent moves** (最近几手), the latest rated moves
@@ -346,9 +345,9 @@ and life-and-death problems.
   the list becomes **Worth a second look · click to go there** (值得复盘的几处 · 点一下跳到那一手): the three worst
   mistakes (the most severe rating first, then the largest drop) in the order played; a click on one
   ends the session and shows the position before that move; analysis is not started there (the
-  foreground engine is given back as it was before the game). In **Live analysis** the **WinRate
+  foreground engine is given back as it was before the game). In **Live analysis** the **Winrate
   graph** panel shows KataGo's live win chance for the player in the same form, its curve filling
-  the panel; a **WinRate graph** panel hidden in **Window > Panel** (窗口 > 面板) stays hidden. In
+  the panel; a **Winrate graph** panel hidden in **Window > Panel** (窗口 > 面板) stays hidden. In
   **Post-game review** that place says that analysis is hidden, from the start of the game until
   **Finish and review on board**. Where the place is too small for the curve (a small window, or a
   layout without it), or after the game too small for every one of those moves, **Your last move**
@@ -370,14 +369,14 @@ and life-and-death problems.
   ranks weaker than 10 kyu become **Fox 17-18K**), the two retired presets become 9 dan, 1 min and
   unlimited become **Slow** and shorter times **Natural**; values that cannot be read fall back to 3
   dan and **Natural**. Unlike Java's setup sheet, the opponent is picked from a list in the dialog's
-  existing rows (its slider and big rank text are not used), and **KataGo Auto Setup** is a link
+  existing rows (its slider and big rank text are not used), and **KataGo auto setup** is a link
   after the message rather than only named in it.
 - Switching between games against AI, engine games and **AI Coach**: two of them never run together.
   During a game a match or **AI Coach** is refused and a new game ends the running game first;
   during a match a game or **AI Coach** is refused; a new game or match asked during **AI Coach**
   ends the session first (see above). A mode also waits until the engines of an ended one have
   confirmed they are given back. A game or a match does not start while automatic quick analysis,
-  **Flash analyze** (闪电分析), **Whole-game deep analysis** (整盘精析), **Auto analyze** (自动分析) or a batch
+  **Flash analysis** (闪电分析), **Whole-game deep analysis** (整盘精析), **Auto analyze** (自动分析) or a batch
   uses the foreground engine (the "engine already in use" message). **AI Coach** starts beside them
   as in Java: as a new game, its new record ends quick, flash, whole-game (failed as the game
   changed) and automatic analysis once its opponent is ready; from the current position, the start
@@ -387,7 +386,7 @@ and life-and-death problems.
   Coach** answer or an **AI Commentary** reply that arrives after its mode or its record has ended
   is dropped and never reaches the record that follows. Back in review, analysis stays paused after
   a game and resumes after **Post-game review**.
-- HumanSL model (**Engine Settings > Weights** (引擎设置 > 权重管理), or **Download and start** (下载并开始) in
+- HumanSL model (**Engine settings > Weights** (引擎设置 > 权重管理), or **Download and start** (下载并开始) in
   the **AI Coach** dialog): the official `b18c384nbt-humanv0.bin.gz` (99,066,230 bytes) is
   downloaded from katagotraining.org on demand and accepted only with the catalog's size and
   SHA-256; a file with the official name but another digest is reported as missing and never used.
@@ -546,9 +545,9 @@ and life-and-death problems.
 
 ## Life-and-death problems
 
-- **Tsumego Frame** (死活题) (**Analyze > Tsumego frame** (分析 > 死活题), Shift+E, the top toolbar's
+- **Tsumego frame** (死活题) (**Analyze > Tsumego frame** (分析 > 死活题), Shift+E, the top toolbar's
   **Tsumego** (死活) button, function search): frames the current position for engine reading like
-  Java's tsumego frame. The attacker (**Auto Detect** (自动检测) picks the colour with more stones,
+  Java's tsumego frame. The attacker (**Auto detect** (自动检测) picks the colour with more stones,
   Black on a tie, as Java's detection effectively does) walls in the stones' bounding box at the
   chosen **Wall Distance** (墙面间距) and fills the side of the board nearest the problem; the defender
   fills the rest. **Add Ko Threat** (添加劫材) adds Java's small corner shapes for either side and names
@@ -561,7 +560,7 @@ and life-and-death problems.
   or **Whole-game deep analysis**. The frame matches the fixed Java build's output exactly on
   randomized positions (7–19 lines, every option). Java's habit of going back before an earlier
   frame never applied after a real frame and is not kept.
-- **Capture Tsumego** (抓取死活题) (**Analyze > Capture tsumego** (分析 > 抓取死活题), the **Tsumego Frame**
+- **Capture Tsumego** (抓取死活题) (**Analyze > Capture tsumego** (分析 > 抓取死活题), the **Tsumego frame**
   dialog's **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
   **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it
   full screen (dimmed): click the corner intersection (0,0), then the opposite corner of the first
@@ -569,7 +568,7 @@ and life-and-death problems.
   helper rules (near-gray pixels of a square-sized box: enough dark pixels make black; enough light
   ones make white when the box shows a stone's edge or shading, not a flat white background) and the
   **Settings** (参数设置) thresholds. The problem lands in the board corner it came from on a new board
-  (square of the captured width when the board is smaller), Black to play, and **Tsumego Frame**
+  (square of the captured width when the board is smaller), Black to play, and **Tsumego frame**
   opens. Escape or a zero first square cancels and the instructions return. Java ran a separate Java
   helper and re-captured the live screen while the pointer moved; here the picture is taken once by
   the client itself: GDI on Windows, Core Graphics on macOS (needs System Settings > Privacy &

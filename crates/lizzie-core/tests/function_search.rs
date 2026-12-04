@@ -165,6 +165,40 @@ fn online_kifu_tabs_are_found_by_their_names() {
     }
 }
 
+/// Labels whose English this product corrected (the English group of the extraction's
+/// `CORRECTIONS`) find their function by the corrected text the menu shows, as the English search
+/// bundles carry it.
+#[test]
+fn corrected_english_labels_find_their_functions() {
+    let strings = java_strings();
+    for (id, key) in [
+        ("menu.gtpPanel", "Menu.gtpPanel"),
+        ("menu.checkUpdate", "Menu.checkUpdate"),
+        ("menu.shutdownAllEngine", "Menu.shutdownAllEngine"),
+        ("menu.frameFontSize", "menu.frameFontSize"),
+        ("tools.quick-start", "Menu.quickLinks"),
+        ("menu.deletePersistFile", "Menu.deletePersistFile"),
+    ] {
+        let label = strings["EnUs"][key].as_str().unwrap_or_else(|| panic!("{key}"));
+        let found = function_search::search(label, Language::EnUs);
+        assert_eq!(
+            found.first().map(|m| m.id.as_str()),
+            Some(id),
+            "{label} must find {id} first"
+        );
+    }
+    // Windows whose corrected title differs from the menu item that opens them are found by the
+    // title too.
+    for (id, key) in [
+        ("menu.customInfoOrdr", "SuggestionInfoOrderSettings.title"),
+        ("lightning-analysis-settings", "AnalysisSettings.title"),
+    ] {
+        let title = strings["EnUs"][key].as_str().unwrap_or_else(|| panic!("{key}"));
+        let found = function_search::search(title, Language::EnUs);
+        assert!(found.iter().any(|m| m.id == id), "{title} must find {id}");
+    }
+}
+
 /// 引擎列表, the 引擎设置 window's page that the engine menu's 引擎设置(Alt+X) opens, is found by
 /// its navigation name in every language and leads to that menu item.
 #[test]

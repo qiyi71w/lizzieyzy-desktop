@@ -76,7 +76,7 @@ export function ogsKifuReport() {
 registerProduct({
   ZhCn: { ogsAfterGetBusy: "OGS棋谱正在搜索或下载棋谱，完成后才能设置“打开棋谱后此窗口”。" },
   ZhTw: { ogsAfterGetBusy: "OGS棋譜正在搜尋或下載棋譜，完成後才能設定「開啟棋譜後此視窗」。" },
-  EnUs: { ogsAfterGetBusy: "OGS game records is searching or downloading a game. “After open game this frame” can be set once it finishes." },
+  EnUs: { ogsAfterGetBusy: "OGS game records is searching or downloading a game. “After opening a game, this window” can be set once it finishes." },
   JaJp: { ogsAfterGetBusy: "OGS棋譜で検索またはダウンロードの最中です。終わってから「棋譜を開いた後このウィンドウを」を設定してください。" },
   KoKr: { ogsAfterGetBusy: "OGS 기보에서 검색 또는 다운로드가 진행 중입니다. 끝난 뒤 [기보 열기 후 이 윈도우를] 항목을 설정하세요." },
   ThTh: { ogsAfterGetBusy: "บันทึกเกม OGS กำลังค้นหาหรือดาวน์โหลดอยู่ เมื่อเสร็จแล้วจึงตั้งค่า “หลังจากเปิดบันทึกเกม ให้หน้าต่างนี้” ได้" },

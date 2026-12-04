@@ -36,7 +36,7 @@ registerProduct({
   EnUs: {
     engineLoadingElapsed: "Elapsed {0}",
     engineLoadingTuning: "The first run tunes for this GPU, which can take several minutes",
-    engineLoadingConsole: "Show GTP Console",
+    engineLoadingConsole: "Show GTP console",
     engineExitedCode: "The engine exited (exit code {0})",
     engineTerminated: "The engine process was terminated",
   },
@@ -57,7 +57,7 @@ registerProduct({
   ThTh: {
     engineLoadingElapsed: "ผ่านไป {0}",
     engineLoadingTuning: "การรันครั้งแรกต้องปรับจูนให้เข้ากับ GPU ซึ่งอาจใช้เวลาหลายนาที",
-    engineLoadingConsole: "ดู GTP คอนโซล",
+    engineLoadingConsole: "ดูคอนโซล GTP",
     engineExitedCode: "เอนจินปิดตัวลงแล้ว (รหัสออก {0})",
     engineTerminated: "กระบวนการเอนจินถูกยุติ",
   },

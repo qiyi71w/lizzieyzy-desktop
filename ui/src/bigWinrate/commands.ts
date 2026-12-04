@@ -98,7 +98,7 @@ function relay(v: WorkbenchView): void {
   if (onTopApplied !== p.onTop) {
     onTopApplied = p.onTop;
     // The shell switches it (src-tauri on_top): on Windows it also restacks the window.
-    void invoke("set_window_on_top", { label: LABEL, onTop: p.onTop }).catch((e: unknown) => console.error("黑白胜率大字 窗口置顶 failed", e));
+    void invoke("set_window_on_top", { label: LABEL, onTop: p.onTop }).catch((e: unknown) => console.error("large win rates: keeping the window on top failed", e));
   }
   const text = JSON.stringify(p);
   if (text === lastSent) {
@@ -156,7 +156,7 @@ function toggle(): void {
       }
       if (pageReady) sendCurrent();
     })
-    .catch((e: unknown) => console.error("黑白胜率大字 failed", e))
+    .catch((e: unknown) => console.error("large win rates window failed", e))
     .finally(() => (toggling = false));
 }
 

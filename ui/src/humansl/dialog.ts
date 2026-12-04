@@ -24,7 +24,7 @@ registerProduct({
   EnUs: { humanSlStartFailedEngine: "{0} Check the HumanSL model file and the analysis engine settings, then try again." },
   JaJp: { humanSlStartFailedEngine: "{0}HumanSL モデル ファイルと分析エンジンの設定を確認してから、もう一度お試しください。" },
   KoKr: { humanSlStartFailedEngine: "{0} HumanSL 모델 파일과 분석 엔진 설정을 확인한 뒤 다시 시도하세요." },
-  ThTh: { humanSlStartFailedEngine: "{0} โปรดตรวจสอบไฟล์โมเดล HumanSL และการตั้งค่ากลไกการวิเคราะห์ แล้วลองอีกครั้ง" },
+  ThTh: { humanSlStartFailedEngine: "{0} โปรดตรวจสอบไฟล์โมเดล HumanSL และการตั้งค่าเอนจินการวิเคราะห์ แล้วลองอีกครั้ง" },
 });
 
 /** 训练方式 by its index: TrainingMode.CHOICES. */

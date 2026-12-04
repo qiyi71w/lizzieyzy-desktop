@@ -25,7 +25,7 @@ registerProduct({
   ZhTw: { matchGroupGame: "對局", matchGroupOptions: "選項", matchGroupKifu: "棋譜", matchGroupRandomMove: "隨機落子", matchMoveMethod: "落子方式", matchCandidatesOf: "顯示哪一手的選點", matchOpeningFailed: "開局參數未能確認，引擎對局未能開始。{0}" },
   EnUs: { matchGroupGame: "Game", matchGroupOptions: "Options", matchGroupKifu: "Game records", matchGroupRandomMove: "Random moves", matchMoveMethod: "Move selection", matchCandidatesOf: "Show candidates of", matchOpeningFailed: "The opening parameters could not be confirmed, so the engine game did not start. {0}" },
   JaJp: { matchGroupGame: "対局", matchGroupOptions: "オプション", matchGroupKifu: "棋譜", matchGroupRandomMove: "ランダム着手", matchMoveMethod: "着手方式", matchCandidatesOf: "候補手を表示する手", matchOpeningFailed: "開始時のパラメータを確認できなかったため、エンジン対局を開始できませんでした。{0}" },
-  KoKr: { matchGroupGame: "대국", matchGroupOptions: "옵션", matchGroupKifu: "기보", matchGroupRandomMove: "무작위 착수", matchMoveMethod: "착수 방식", matchCandidatesOf: "후보수를 표시할 수", matchOpeningFailed: "시작 매개변수를 확인하지 못해 엔진 대국을 시작하지 못했습니다. {0}" },
+  KoKr: { matchGroupGame: "대국", matchGroupOptions: "옵션", matchGroupKifu: "기보", matchGroupRandomMove: "무작위 착수", matchMoveMethod: "착수 방식", matchCandidatesOf: "후보 수를 표시할 수", matchOpeningFailed: "시작 매개변수를 확인하지 못해 엔진 대국을 시작하지 못했습니다. {0}" },
   ThTh: { matchGroupGame: "เกม", matchGroupOptions: "ตัวเลือก", matchGroupKifu: "บันทึกหมาก", matchGroupRandomMove: "เดินสุ่ม", matchMoveMethod: "วิธีเดินหมาก", matchCandidatesOf: "แสดงตัวเลือกของตา", matchOpeningFailed: "ยืนยันพารามิเตอร์เริ่มต้นไม่ได้ จึงไม่สามารถเริ่มเกมเอนจินได้ {0}" },
 });
 

@@ -26,7 +26,7 @@ export const WEIGHT_TEXT = {
     wtRecommendedTitle: "{0}（推薦）",
     wtHintStrongest: "官方旗艦權重：單次搜尋更強，複雜局面更好，搜尋速度較低。",
     wtHintBalanced: "官方權重，兼顧棋力與搜尋吞吐；若棋力優先的權重在本機偏慢，可選擇此項。",
-    wtHintLightweight: "官方輕量權重，記憶體占用較低，適合追求最快的快速分析。",
+    wtHintLightweight: "官方輕量權重，記憶體佔用較低，適合追求最快的快速分析。",
   },
   EnUs: {
     setupTierStrongest: "strength first", setupTierBalanced: "balanced speed", setupTierLightweight: "lightweight fast",

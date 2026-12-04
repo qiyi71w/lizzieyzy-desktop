@@ -94,7 +94,7 @@ pub async fn open_online_kifu(app: AppHandle, request: Request, on_top: bool) ->
     }
     builder
         .build()
-        .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the 在线棋谱 window failed: {e}")))?;
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the online kifu window failed: {e}")))?;
     Ok(())
 }
 

@@ -18,7 +18,7 @@ registerProduct({
   EnUs: { hawkeyeMatchFormula: "Accuracy = the sum over the analyzed moves of (visits of the move played ÷ most visits of a candidate) × 100 ÷ number of analyzed moves" },
   JaJp: { hawkeyeMatchFormula: "正確度 = 分析済みの各手の「実際の着手の訪問数 ÷ 候補手の最大訪問数」の合計 × 100 ÷ 分析済みの手数" },
   KoKr: { hawkeyeMatchFormula: "정확도 = 분석한 각 수의 (실제로 둔 수의 방문 수 ÷ 후보 수의 최대 방문 수) 합 × 100 ÷ 분석한 수의 개수" },
-  ThTh: { hawkeyeMatchFormula: "ความแม่นยำ = ผลรวมของ (จำนวนการเยี่ยมของตาที่เดินจริง ÷ จำนวนการเยี่ยมสูงสุดของตาที่เป็นตัวเลือก) ทุกตาที่วิเคราะห์แล้ว × 100 ÷ จำนวนตาที่วิเคราะห์แล้ว" },
+  ThTh: { hawkeyeMatchFormula: "ความแม่นยำ = ผลรวมของ (จำนวนวิสิตของตาที่เดินจริง ÷ จำนวนวิสิตสูงสุดของตาที่เป็นตัวเลือก) ทุกตาที่วิเคราะห์แล้ว × 100 ÷ จำนวนตาที่วิเคราะห์แล้ว" },
 });
 
 export interface DialogActions {

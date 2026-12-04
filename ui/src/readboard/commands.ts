@@ -5,7 +5,17 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { ReadBoardNotice } from "../contract/generated";
 import { chooseSave, message, options } from "../dialogs";
-import { product, t } from "../i18n";
+import { product, registerProduct, t } from "../i18n";
+
+// showReadBoardGmaUnsupportedOnce: a hard-coded Chinese literal in Java, not a resource.
+registerProduct({
+  ZhCn: { readBoardGmaUnsupported: "该模式仅支持 KataGo" },
+  ZhTw: { readBoardGmaUnsupported: "此模式僅支援 KataGo" },
+  EnUs: { readBoardGmaUnsupported: "This mode only supports KataGo" },
+  JaJp: { readBoardGmaUnsupported: "このモードは KataGo のみ対応しています" },
+  KoKr: { readBoardGmaUnsupported: "이 모드는 KataGo만 지원합니다" },
+  ThTh: { readBoardGmaUnsupported: "โหมดนี้รองรับเฉพาะ KataGo" },
+});
 
 /** LizzieFrame.openBoardSync (LizzieFrame.java:2741-2751): Windows only; without the helper the
  *  core answers with FunctionSearch.unavailable.readBoard. A running helper is stopped and
@@ -50,8 +60,7 @@ function fill(text: string, args: string[]): string {
 /** The Message dialog (Utils.showMsg / SMessage) for a notice. Literal t() calls keep the keys in
  *  the Java string extraction. */
 function noticeText(n: ReadBoardNotice): string {
-  // showReadBoardGmaUnsupportedOnce: a literal in Java, not a resource.
-  if (n.type === "GmaUnsupported") return "该模式仅支持 KataGo";
+  if (n.type === "GmaUnsupported") return product("readBoardGmaUnsupported");
   const texts: Record<string, string> = {
     // restartReadBoardAfterHostedUpdate (LizzieFrame.java:2921-2940).
     "ReadBoard.updateInstallSucceeded": t("ReadBoard.updateInstallSucceeded"),

@@ -31,11 +31,6 @@ const PLAIN_USER_AGENT: &str = "Mozilla/5.0 (Linux; U; Android 2.3.6; zh-cn; GT-
 /// The 对局室 response cap the page bridge applies (`body.slice(0, 500000)`, BF 1123).
 const PAGE_BODY_LIMIT: usize = 500_000;
 
-/// Java's hard-coded Chinese status texts are shown as they are in every language.
-fn raw(text: impl Into<String>) -> OnlineText {
-    OnlineText { key: "Online.text".into(), args: vec![text.into()] }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
     /// 打开在线链接 (`fromBrowser = false`): failures show 无效的链接 again.
@@ -141,17 +136,23 @@ fn nonce() -> u32 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) % 100_000_000
 }
 
-/// `syncStatusPrefix` (OD 4541-4561): the label, ` 房间 <id> ` for a room.
-fn prefix(source: &OnlineSource) -> String {
-    let (label, room) = match source {
-        OnlineSource::YikeUnite { room, .. } => ("弈客对弈", *room),
-        OnlineSource::YikeNewLive { room, .. } => ("弈客直播(新)", *room),
-        OnlineSource::YikeLiveRoom { room, .. } => ("弈客直播", *room),
-        OnlineSource::YikeLiveBoard { id, .. } => ("弈客直播", id.parse().unwrap_or(0)),
-        OnlineSource::YikeGameRoom { room, .. } => ("弈客对局", *room),
-        _ => ("同步", 0),
+/// `syncStatusPrefix` (OD 4541-4561) of `已启动`: `Online.started` with the 弈客 source's name
+/// (`Online.source.<name>` in the interface), or `Online.startedInRoom` with the name and its room.
+/// Other sources have no such status.
+fn started_status(source: &OnlineSource) -> Option<OnlineText> {
+    let (name, room) = match source {
+        OnlineSource::YikeUnite { room, .. } => ("yikeUnite", *room),
+        OnlineSource::YikeNewLive { room, .. } => ("yikeNewLive", *room),
+        OnlineSource::YikeLiveRoom { room, .. } => ("yikeLive", *room),
+        OnlineSource::YikeLiveBoard { id, .. } => ("yikeLive", id.parse().unwrap_or(0)),
+        OnlineSource::YikeGameRoom { room, .. } => ("yikeGame", *room),
+        _ => return None,
     };
-    if room > 0 { format!("{label} 房间 {room} ") } else { format!("{label} ") }
+    Some(if room > 0 {
+        OnlineText::with("Online.startedInRoom", [name.to_string(), room.to_string()])
+    } else {
+        OnlineText::with("Online.started", [name.to_string()])
+    })
 }
 
 /// The source's main line after the root, or `None` when it holds anything but moves and passes
@@ -284,7 +285,7 @@ impl Workbench {
             if origin == Origin::Dialog {
                 self.online.dialog_error += 1;
             } else {
-                self.online.browser_status = Some(raw("URL 无法识别"));
+                self.online.browser_status = Some(OnlineText::new("Online.urlUnrecognized"));
             }
             return;
         };
@@ -345,9 +346,9 @@ impl Workbench {
         if let Some(step) = first {
             self.online_step(session, step);
         }
-        if source.is_yike() {
-            // applyChangeWeb: "<prefix>已启动".
-            self.online.browser_status = Some(raw(format!("{}已启动", prefix(&source))));
+        // applyChangeWeb: "<prefix>已启动".
+        if let Some(started) = started_status(&source) {
+            self.online.browser_status = Some(started);
         }
     }
 
@@ -372,7 +373,7 @@ impl Workbench {
             self.online.jobs.push(OnlineJob::StopUnitePoller);
         }
         self.online.curve = None;
-        self.online.browser_status = Some(raw("已停止同步"));
+        self.online.browser_status = Some(OnlineText::new("Online.stopped"));
     }
 
     /// 加载 (`startYikeSync(addr, true)`, BF 965-999): a recognized 弈客 room is followed, and from
@@ -380,7 +381,7 @@ impl Workbench {
     fn online_browser_load(&mut self, url: &str) {
         let url = url.trim();
         let Some(key) = yike_room_key(url) else {
-            self.online.browser_status = Some(raw("URL 无法识别"));
+            self.online.browser_status = Some(OnlineText::new("Online.urlUnrecognized"));
             return;
         };
         self.online.browser_sync = true;
@@ -397,7 +398,7 @@ impl Workbench {
         if self.online.follow.is_some() {
             self.online_stop();
         } else {
-            self.online.browser_status = Some(raw("无同步任务"));
+            self.online.browser_status = Some(OnlineText::new("Online.noSyncTask"));
         }
     }
 
@@ -457,7 +458,6 @@ impl Workbench {
             return false;
         }
         let session = f.session;
-        let prefix = prefix(&f.source);
         match tag {
             "unavailable" => {
                 self.online.browser_status = Some(OnlineText::new("Online.uniteNeedsPage"));
@@ -465,19 +465,20 @@ impl Workbench {
                 true
             }
             "error" => {
-                self.online.browser_status = Some(raw(format!("拉取异常: {}", message.chars().take(200).collect::<String>())));
+                let message: String = message.chars().take(200).collect();
+                self.online.browser_status = Some(OnlineText::with("Online.fetchFailed", [message]));
                 true
             }
             "resp" => {
                 if status != 200 {
-                    self.online.browser_status = Some(raw(format!("game-server 响应 HTTP {status}")));
+                    self.online.browser_status = Some(OnlineText::with("Online.httpStatus", [status.to_string()]));
                     return true;
                 }
                 let body: String = body.chars().take(PAGE_BODY_LIMIT).collect();
                 let data = match serde_json::from_str::<serde_json::Value>(&body) {
                     Ok(root) => root.get("data").cloned().unwrap_or(serde_json::Value::Null),
                     Err(e) => {
-                        self.online.browser_status = Some(raw(format!("解析响应失败: {e}")));
+                        self.online.browser_status = Some(OnlineText::with("Online.parseFailed", [e.to_string()]));
                         return true;
                     }
                 };
@@ -498,7 +499,9 @@ impl Workbench {
                 f.last_hands = hands;
                 f.last_mainline = mainline;
                 self.online_payload(session, payload, false);
-                self.online.browser_status = Some(raw(format!("{prefix}第 {} 手", hands.max(0))));
+                // "<prefix>第 N 手": a 对局室 always has its room (`url::classify`).
+                let text = OnlineText::with("Online.moveInRoom", ["yikeUnite".into(), room.to_string(), hands.max(0).to_string()]);
+                self.online.browser_status = Some(text);
                 true
             }
             _ => false,

@@ -3420,8 +3420,13 @@ fn the_other_chinese_rule_sets_send_the_chinese_rules_and_are_all_named_chinese(
 
 #[test]
 fn javas_other_rules_choices_are_sent_and_named_as_before() {
+    let strings: serde_json::Value =
+        serde_json::from_str(include_str!("../../../ui/src/i18n/javaStrings.json")).unwrap();
+    let ancient = strings["strings"]["EnUs"]["LizzieFrame.currentRules.chn-ancient"]
+        .as_str()
+        .unwrap();
     for (id, preset, name) in [
-        ("CHINESE_ANCIENT", "stone-scoring", "ChnAncient"),
+        ("CHINESE_ANCIENT", "stone-scoring", ancient),
         ("JAPANESE_KOREAN", "japanese", "Japanese / Korean"),
         ("AGA_BGA", "aga", "AGA / BGA"),
         ("NEW_ZEALAND", "new-zealand", "New Zealand"),

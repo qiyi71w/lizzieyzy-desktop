@@ -59,8 +59,8 @@ registerProduct({
   ThTh: {
     pdaSideBlack: "ฝ่ายดำ",
     pdaSideWhite: "ฝ่ายขาว",
-    pdaSideBlackTip: "พีดีเอเข้าข้างฝ่ายดำ ไม่ว่าจะถึงตาฝ่ายใด",
-    pdaSideWhiteTip: "พีดีเอเข้าข้างฝ่ายขาว ไม่ว่าจะถึงตาฝ่ายใด",
+    pdaSideBlackTip: "PDA เข้าข้างฝ่ายดำ ไม่ว่าจะถึงตาฝ่ายใด",
+    pdaSideWhiteTip: "PDA เข้าข้างฝ่ายขาว ไม่ว่าจะถึงตาฝ่ายใด",
     pdaSideName: "เข้าข้าง",
     pdaDynamicNote: "PDA แบบไดนามิกมีผลเฉพาะตาที่ KataGo เดินเองในเกมที่เล่นกับคน ตั้งค่า dynamicPlayoutDoublingAdvantageCapPerOppLead ในไฟล์ตั้งค่าของเอนจิน แล้วรีสตาร์ทเอนจินจึงจะมีผล",
   },

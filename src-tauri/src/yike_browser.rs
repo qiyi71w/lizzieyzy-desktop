@@ -617,7 +617,7 @@ pub fn yike_browser_back(app: AppHandle) {
 #[tauri::command]
 pub fn yike_browser_navigate(app: AppHandle, url: String) -> Result<(), ApiError> {
     let url = page_url(&url).ok_or_else(not_yike)?;
-    let page = app.get_webview(PAGE).ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "the 弈客 page is not open"))?;
+    let page = app.get_webview(PAGE).ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "the Yike page is not open"))?;
     forget_address(&app);
     page.navigate(url).map_err(failed)
 }
@@ -726,11 +726,11 @@ fn encode_component(text: &str) -> String {
 }
 
 fn not_yike() -> ApiError {
-    ApiError::new(ErrorKind::InvalidArgument, "only 弈客 addresses open in the 弈客 web window")
+    ApiError::new(ErrorKind::InvalidArgument, "only Yike addresses open in the Yike web window")
 }
 
 fn failed(error: tauri::Error) -> ApiError {
-    ApiError::new(ErrorKind::Unavailable, format!("the 弈客 web window failed: {error}"))
+    ApiError::new(ErrorKind::Unavailable, format!("the Yike web window failed: {error}"))
 }
 
 #[cfg(test)]

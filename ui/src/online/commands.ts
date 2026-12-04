@@ -10,7 +10,7 @@ import { COMMANDS, type CommandEntry } from "../commands";
 import type { OnlineCommand, WorkbenchView } from "../contract/generated";
 import type { MenuNode } from "../chrome/javaMenus";
 import { message } from "../dialogs";
-import { language, t } from "../i18n";
+import { language, product, t } from "../i18n";
 import {
   BAR_DATA_EVENT,
   BAR_INPUT_EVENT,
@@ -281,10 +281,10 @@ registerViewHandler((v) => {
     void openOnlineWindow("link");
   }
   lastError = o.dialog_error;
-  // showNetworkProxyConfigWarning (OnlineDialog.java:483-492): JOptionPane WARNING with Java's
-  // hard-coded title.
+  // showNetworkProxyConfigWarning (OnlineDialog.java:483-492): JOptionPane WARNING; Java's title is
+  // a hard-coded Chinese literal.
   const proxy = o.proxy_warning;
-  if (proxy && lastProxy !== null && proxy.seq !== lastProxy) void message("网络代理设置", proxy.message, "warning");
+  if (proxy && lastProxy !== null && proxy.seq !== lastProxy) void message(product("Online.proxyWarningTitle"), proxy.message, "warning");
   lastProxy = proxy?.seq ?? (lastProxy ?? 0);
   // revealYikeLiveSyncStatus: an opened 弈客直播 comes to the front.
   if (lastReveal !== null && o.reveal !== lastReveal && liveOpened) void openOnlineWindow("live");

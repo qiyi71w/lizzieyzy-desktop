@@ -308,12 +308,14 @@ pub(crate) fn load(
 }
 
 /// `SgfAnalysisPayloadWriter.format`: the same payload fixed Java reads. A known breadth writes
-/// the full scalar header and `wrn=` after it, also when it is 0.
+/// the full scalar header and `wrn=` after it, also when it is 0. The engine name is the header's
+/// first word, so it is written without whitespace, as Java's `bestMovesEnginename` is
+/// (`Leelaz.getEngineName`); a name with a space would shift the win rate and visits on reading.
 pub(crate) fn write(a: &NodeAnalysisView, size: BoardSize, metadata: Metadata, ownership: Option<&Vec<f64>>) -> String {
     use std::fmt::Write as _;
     let mut out = format!(
         "{} {:.1} {}",
-        a.engine,
+        a.engine.split_whitespace().collect::<String>(),
         100.0 - a.winrate,
         crate::formats::winrate_comment::playouts_text(a.visits)
     );
@@ -426,5 +428,28 @@ mod tests {
         assert_eq!(primary(&[prop("LZ2", "b11 44.0 100 1 1")]), None);
         let a = primary(&[prop("LZ", "a 40 10 1 1"), prop("LZ", "b 30 20 2 2"), prop("LZ", "bad")]).unwrap();
         assert_eq!((a.engine.as_str(), a.visits), ("b", 20));
+    }
+
+    #[test]
+    fn an_engine_name_with_spaces_keeps_the_header_readable() {
+        let view = NodeAnalysisView {
+            node: 0,
+            engine: "Flash analysis".into(),
+            to_play: Stone::Black,
+            visits: 1200,
+            root_visits: None,
+            winrate: 56.0,
+            score_lead: Some(1.5),
+            score_stdev: Some(0.7),
+            komi: 7.5,
+            candidates: Vec::new(),
+            black: ShownValues::default(),
+        };
+        let payload = write(&view, BoardSize::STANDARD, Metadata::default(), None);
+        let a = primary(&[prop("LZ", &payload)]).unwrap();
+        assert_eq!(
+            (a.engine.as_str(), a.winrate, a.visits, a.score_lead),
+            ("Flashanalysis", 56.0, 1200, Some(1.5))
+        );
     }
 }
