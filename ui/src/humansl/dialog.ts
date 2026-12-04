@@ -273,10 +273,9 @@ export function openHumanSlDialog(locateMode = false): void {
   const form = el("div");
   const modeRow = row(form, t("HumanSlTraining.mode"), modeHintText(), mode.el);
   const modeHint = modeRow.querySelector<HTMLElement>(".ds-row-sub")!;
-  const levelRow = row(form, t("HumanSlTraining.strength"), levelDetail(levels[level.selectedIndex]), level) as HTMLLabelElement;
-  // The row stays the select's label; the link inside it is a control of its own, and the select
-  // is described by the detail alone.
-  levelRow.htmlFor = level.id;
+  const levelRow = row(form, t("HumanSlTraining.strength"), levelDetail(levels[level.selectedIndex]), level);
+  // The link inside the row is a control of its own, and the select is described by the detail
+  // alone.
   levelRow.querySelector<HTMLElement>(".ds-row-sub")!.replaceChildren(levelNote, rankTableLink);
   level.setAttribute("aria-describedby", levelNote.id);
   const colorRow = row(form, t("HumanSlTraining.color"), t("HumanSlTraining.handicap.note"), color.el);

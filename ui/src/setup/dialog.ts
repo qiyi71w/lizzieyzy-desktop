@@ -15,7 +15,7 @@ import { weightsCard } from "./weights";
 import { modelName } from "./weightText";
 import { accelerationCard } from "./acceleration";
 import { benchmarkOutput, onTuningChange, performanceCard } from "./performance";
-import { action, javaFormat, node, resourceText, row, size } from "./setupText";
+import { action, javaFormat, node, resourceText, row, selectField, size } from "./setupText";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
 import { engineListCard } from "../engine/catalog";
@@ -263,9 +263,7 @@ export async function planSetup(target: ResourceEngineChoice, scope: SetupScope,
     const option = node("option", product(p.kind === "Managed" ? "setupUpdateManagedNamed" : "setupUpdateLocalNamed", p.name)); option.value = p.profileId; profile.append(option);
   }
   if (!target.config && r.currentSetup.profileId) profile.value = r.currentSetup.profileId;
-  const weightLabel = node("label", product("setupPlanWeight")); weightLabel.append(weights);
-  const profileLabel = node("label", product("setupTargetProfile")); profileLabel.append(profile);
-  body.append(weightLabel, profileLabel);
+  body.append(selectField(product("setupPlanWeight"), weights), selectField(product("setupTargetProfile"), profile));
   if (await ask(product("setupPlanTitle"), body, t("AutoSetup.autoSetup"), product("cancel"))) {
     await resourceCommand({ type: "PlanSetup", engine: { ...target, updateProfileId: profile.value || null }, weight: weights.value, scope });
   }

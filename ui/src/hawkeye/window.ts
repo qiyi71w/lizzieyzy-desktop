@@ -653,9 +653,12 @@ function mount(send: (input: HawkeyeInput) => void): (payload: HawkeyePayload) =
   const sides = () => run({ type: "Hawkeye", op: { type: "SetSides", black: blackBox.box.checked, white: whiteBox.box.checked } });
   blackBox.box.onchange = sides;
   whiteBox.box.onchange = sides;
+  // The branch's name is no label, so a click on it does not open the list.
   const branchLabel = document.createElement("span");
+  branchLabel.id = "hk-branch-label";
   branchLabel.textContent = t("Movelistframe.lblShowBranch");
   const branch = document.createElement("select");
+  branch.setAttribute("aria-labelledby", branchLabel.id);
   branch.dataset.key = "hawkeye.branch";
   for (const [value, text] of [["Main", t("Movelistframe.lblShowBranchItemMain")], ["Current", t("Movelistframe.lblShowBranchItemCurrent")]]) {
     const o = document.createElement("option");
@@ -715,7 +718,7 @@ function mount(send: (input: HawkeyeInput) => void): (payload: HawkeyePayload) =
   filter.append(
     group("span", hideMove, tableThreshold, statThreshold),
     sideGroup,
-    group("label", branchLabel, branch),
+    group("span", branchLabel, branch),
     group("span", periodLabel, periodGroup),
     group("span", customStart, "-", customEnd),
     group("label", t("Movelistframe.openingEndMove"), opening),

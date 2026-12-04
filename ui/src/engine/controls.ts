@@ -169,13 +169,14 @@ function nameByRow(control: HTMLElement, name: HTMLElement, description: HTMLEle
   control.setAttribute("aria-describedby", description.id);
 }
 
-/** A row of a group: its name with `sub` under it, `controls` at the end. A row with one bare field
- *  is a label, so its name focuses the field, and names it as nameByRow says; otherwise its
+/** A row of a group: its name with `sub` under it, `controls` at the end. A row with one bare text
+ *  field is a label, so its name focuses the field; a select is never in a label, so a click beside
+ *  it does not open its list. A row's one field or select is named as nameByRow says; otherwise its
  *  controls are named as nameControls says. Consecutive rows form one group. */
 export function row(host: ParentNode, title: string | Node, sub: string, ...controls: (Node | string)[]): HTMLElement {
   const only = controls.length === 1 ? controls[0] : null;
   const single = only instanceof HTMLElement && only.matches("input:not([type=checkbox], [type=radio]), select, textarea") ? only : null;
-  const r = document.createElement(single ? "label" : "div");
+  const r = document.createElement(single && single.tagName !== "SELECT" ? "label" : "div");
   r.className = "ds-row";
   const end = document.createElement("span");
   end.className = "ds-row-control";

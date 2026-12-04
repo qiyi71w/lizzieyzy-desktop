@@ -9,7 +9,7 @@ import { product, registerProduct, t } from "../i18n";
 import { locateControl } from "../search/highlight";
 import { tagged, type SetupCard, type SetupContext } from "./card";
 import { assetBackends, currentPackage, downloadPackage, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupHealthy, setupVerified, starts, taskPlace, taskSpot } from "./dialog";
-import { action, node, resourceText, row, section, size } from "./setupText";
+import { action, node, resourceText, row, section, selectField, size } from "./setupText";
 
 registerProduct({
   ZhCn: {
@@ -258,7 +258,7 @@ export async function importPackage(r: ResourcesView, from?: string): Promise<Re
   ];
   const selector = node("select"); selector.dataset.key = "setup.importPackage.backend";
   for (const v of variants) { const option = node("option", v.label); option.value = v.backend ?? ""; selector.append(option); }
-  if (windows) { const label = node("label", product("pkgImportKind")); label.append(selector); body.append(label); }
+  if (windows) body.append(selectField(product("pkgImportKind"), selector));
   if (!(await ask(product("setupImportPackage"), body, product("pkgChooseZip"), product("cancel"), true))) return null;
   const variant = windows ? variants.find((v) => (v.backend ?? "") === selector.value) : variants[0]; if (!variant) return null;
   if (variant.backend && !(await confirm(t("AutoSetup.experimentalBackends"), product("setupImportExperimental", variant.label)))) return null;

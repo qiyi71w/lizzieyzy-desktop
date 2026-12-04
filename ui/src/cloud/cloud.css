@@ -341,7 +341,7 @@
   gap: 8px 12px;
   margin-top: 12px;
 }
-.rc-plan > label {
+.rc-plan > .rc-plan-label {
   color: var(--ds-text-2);
 }
 /* A long option (the model names) ends in an ellipsis inside the select: WebKit otherwise counts
@@ -377,7 +377,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
-  .rc-plan > label:not(:first-child) {
+  .rc-plan > .rc-plan-label:not(:first-child) {
     margin-top: 8px;
   }
   .rc-official {

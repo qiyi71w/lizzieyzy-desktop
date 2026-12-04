@@ -115,10 +115,12 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
   queryLabel.htmlFor = query.id;
   const searchButton = el("button", "primary");
   searchButton.dataset.key = "ogs.search";
-  const afterLabel = el("label");
+  // The name is no label, so a click on it does not open the list.
+  const afterLabel = el("span");
+  afterLabel.id = "ogs-after-label";
   const after = el("select", "fk-after");
   after.id = "ogs-after";
-  afterLabel.htmlFor = after.id;
+  after.setAttribute("aria-labelledby", afterLabel.id);
   const afterOptions = AFTER_GET.map(() => el("option"));
   after.append(...afterOptions);
   const searchPair = el("span", "fk-pair");

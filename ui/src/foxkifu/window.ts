@@ -299,10 +299,12 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
   accountLabel.htmlFor = account.id;
   const searchButton = el("button", "primary");
   searchButton.dataset.key = "fox.search";
-  const afterLabel = el("label", "", "");
+  // The name is no label, so a click on it does not open the list.
+  const afterLabel = el("span");
+  afterLabel.id = "fk-after-label";
   const after = el("select", "fk-after");
   after.id = "fk-after";
-  afterLabel.htmlFor = after.id;
+  after.setAttribute("aria-labelledby", afterLabel.id);
   const afterOptions = AFTER_GET.map(() => el("option"));
   after.append(...afterOptions);
   const searchPair = el("span", "fk-pair");

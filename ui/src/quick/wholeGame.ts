@@ -83,7 +83,6 @@ function build(): HTMLElement {
   title.textContent = t("WholeGameAnalysis.title"); header.append(title, close); box.append(header);
   groupNote(box, t("WholeGameAnalysis.description"));
   const controls = document.createElement("div"); controls.className = "whole-game-group";
-  const label = document.createElement("label"); label.textContent = t("WholeGameAnalysis.visits.label"); label.htmlFor = "wholeGamePreset";
   preset = document.createElement("select"); preset.id = "wholeGamePreset"; preset.dataset.key = "wholeGame.visitsPreset";
   const options: [string,string][] = [["500", t("WholeGameAnalysis.visits.quick")], ["1000", t("WholeGameAnalysis.visits.standard")], ["3000", t("WholeGameAnalysis.visits.deep")], ["10000", t("WholeGameAnalysis.visits.professional")], ["custom", t("WholeGameAnalysis.visits.custom")]];
   for (const [value,text] of options) { const o = document.createElement("option"); o.value = value; o.textContent = text; preset.append(o); }
@@ -91,7 +90,7 @@ function build(): HTMLElement {
   custom.dataset.key = "wholeGame.customVisits"; custom.setAttribute("aria-label", t("WholeGameAnalysis.visits.customValue"));
   // The hint, or the estimate, is the row's description under its name.
   hint = document.createElement("span"); hint.className = "ds-row-sub"; hint.dataset.key = "wholeGame.visitsHint";
-  row(controls, label, "", preset, stepper(custom)).firstElementChild!.append(hint);
+  row(controls, t("WholeGameAnalysis.visits.label"), "", preset, stepper(custom)).firstElementChild!.append(hint);
   preset.onchange = () => void updateHint(); custom.oninput = () => void updateHint();
   // The run's progress as a group of its own: phase, bar with its percentage, counts, then mode and time left.
   const status = document.createElement("div"); status.className = "ds-row whole-game-status";

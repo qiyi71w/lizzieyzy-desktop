@@ -751,14 +751,14 @@
 .setup-plan > strong {
   font-weight: 600;
 }
-.setup-plan label:has(> :is(select, input[type="text"])) {
+.setup-plan :is(label, .setup-plan-field):has(> :is(select, input[type="text"])) {
   display: grid;
   grid-template-columns: var(--setup-label) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   margin-top: 8px;
 }
-.setup-plan label > :is(select, input[type="text"]) {
+.setup-plan :is(label, .setup-plan-field) > :is(select, input[type="text"]) {
   width: 100%;
   min-width: 0;
 }
