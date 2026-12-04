@@ -17,7 +17,7 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   what was not chosen are not listed; what happened to each Java setting, engine and saved game is
   written to `app.log` (**Help > Diagnostics and Logs > Open log folder**
   (帮助 > 诊断与日志 > 打开日志文件夹)). Imported: record settings (load komi, go to last move, replace
-  prompt), language, stone sounds, **Board synchronization tool settings** (棋盘同步工具选项),
+  prompt), language, stone sounds on or off, **Board synchronization tool settings** (棋盘同步工具选项),
   **Do not play sounds during sync** (同步时不播放落子声) and the **Do not show again** (不再提示) of the
   **Custom Compute** (自建算力) pondering notice, the editing settings (double click, drag,
   right-click menu or back, new-board prompt, markup tools, **Other** (其他) board size,
@@ -164,6 +164,13 @@ files the program creates (`config.json`, `persist.json`, `ssh-known-hosts.json`
 backup are readable and writable by their owner only, as Java's `config.txt` is: a saved custom
 link or command can carry a credential. A file that is already there keeps its permission bits
 when it is saved again (Java makes it owner-only on every save).
+Stone sound files chosen in **Config** (综合设置) are copied, when the settings are applied, into
+`sounds/` in the configuration directory under a name made from their content (the SHA-256 in hex
+plus `.wav` or `.mp3`), and `config.json` names the copies with the names of the chosen files.
+Files named that way are the program's copies: one no settings name any more is removed. Other
+files put in `sounds/` are copied like any chosen file and never removed. Choosing the original
+file again writes a damaged copy anew. The stone sound volume and files are this client's own: importing LizzieYzy Next
+settings and **Help > Clear all personal data** (帮助 > 清除所有个人数据) leave them as they are.
 **Contribute** (跑谱贡献) runs KataGo in `contribution/` of the data directory (its downloaded
 models and finished-game SGFs stay there) and **Save all games** (保存所有棋谱) writes to
 `ContributeGames/<yyyy-MM-dd-HH>/` next to it. The training password is kept in the system

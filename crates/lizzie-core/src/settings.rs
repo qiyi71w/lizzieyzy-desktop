@@ -1434,6 +1434,8 @@ pub struct UiSettings {
     pub language: Language,
     /// Java `ui.play-sound`, default true.
     pub play_sound: bool,
+    /// 落子声 volume and imported files (this product's own; not in Java).
+    pub stone_sounds: StoneSoundSettings,
     /// 独立棋局控制面板 was shown when the application last closed and opens again at start (Java
     /// `ui.is-ctrl-opened`, off; not imported). A configuration value as in Java, so 重置界面位置
     /// forgets the panel's bounds but not this.
@@ -1445,8 +1447,38 @@ impl Default for UiSettings {
         UiSettings {
             language: Language::default(),
             play_sound: true,
+            stone_sounds: StoneSoundSettings::default(),
             control_panel_open: false,
         }
+    }
+}
+
+/// A 落子声 file the user imported in place of the program's own: the copy the settings keep
+/// (or, in an unsaved draft, the chosen file) and the name of the file the user chose.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomStoneSound {
+    pub path: String,
+    pub name: String,
+}
+
+/// 落子声: the volume of all three and, for each, an imported file or none (the program's own).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StoneSoundSettings {
+    /// Percent, 0–100; default 100 (the files as they are, as Java plays them).
+    pub volume: u8,
+    /// A plain move.
+    pub stone: Option<CustomStoneSound>,
+    /// A move capturing one or two stones.
+    pub dead_stone: Option<CustomStoneSound>,
+    /// A move capturing three or more stones.
+    pub dead_stone_more: Option<CustomStoneSound>,
+}
+
+impl Default for StoneSoundSettings {
+    fn default() -> Self {
+        StoneSoundSettings { volume: 100, stone: None, dead_stone: None, dead_stone_more: None }
     }
 }
 

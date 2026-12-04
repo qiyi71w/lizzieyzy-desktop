@@ -1,0 +1,29 @@
+/* 综合设置 > 对局与操作 > 落子声 (settingsCard.ts). */
+.stone-sound-volume input[type="range"] {
+  width: calc(var(--ds-size) * 10);
+  max-width: 100%;
+}
+.stone-sound-percent {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* Under a sound's name: a refusal (when there is one), then what plays. A file name breaks
+   anywhere rather than widening the page. */
+.stone-sound-slot .ds-row-sub {
+  overflow-wrap: anywhere;
+}
+.stone-sound-slot .ds-row-sub > span {
+  display: block;
+}
+.stone-sound-slot .ds-row-sub > span:empty {
+  display: none;
+}
+/* A chosen file that was not taken, and why. */
+.stone-sound-rejected {
+  color: var(--ds-danger-text);
+}
+/* An imported file that cannot be played: the default sound plays instead. */
+.stone-sound-unavailable {
+  color: var(--ds-warning-text);
+}

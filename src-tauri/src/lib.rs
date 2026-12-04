@@ -31,6 +31,7 @@ mod screen;
 mod secrets;
 mod ssh;
 mod startup;
+mod stone_sound;
 mod tencent_kifu;
 mod tsumego_capture;
 mod tuning;
@@ -788,6 +789,10 @@ async fn run_command(
         }
         Command::SetPlaySound { enabled } => {
             let done = shared.workbench.lock().unwrap().set_play_sound(enabled)?;
+            Ok(changed(&app, &shared, done))
+        }
+        Command::SetStoneSounds { settings } => {
+            let done = shared.workbench.lock().unwrap().set_stone_sounds(settings)?;
             Ok(changed(&app, &shared, done))
         }
         Command::ClearPersonalData => {
@@ -2740,6 +2745,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         appearance::appearance_choose_image,
         appearance::strength_choose_model,
         appearance::set_window_appearance,
+        stone_sound::stone_sound_file,
+        stone_sound::stone_sound_choose,
         workbench_snapshot,
         search_functions,
         subscribe_workbench,
@@ -2811,6 +2818,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         appearance::appearance_choose_image,
         appearance::strength_choose_model,
         appearance::set_window_appearance,
+        stone_sound::stone_sound_file,
+        stone_sound::stone_sound_choose,
         workbench_snapshot,
         search_functions,
         subscribe_workbench,

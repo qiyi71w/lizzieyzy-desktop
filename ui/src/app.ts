@@ -10,6 +10,7 @@ import { contributionText } from "./contribution/text";
 import { errorText } from "./errorText";
 import { players, type PlayerWords } from "./workbench/wording";
 import "./ogskifu/text";
+import { followStoneSounds, playStoneSound } from "./sound/stoneSounds";
 
 /** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
  *  says failedToOpenFile for this as for any failure. */
@@ -91,30 +92,14 @@ export function apply(view: WorkbenchView): void {
   }
   // SgfSaveCoordinator.showFailure: Utils.showMsg(saveFileFailed); a success shows nothing.
   if (view.save_outcome?.type === "Failed") message(t("Message.title"), t("LizzieFrame.saveFileFailed"), "error");
-  view.sounds.forEach(playSound);
+  followStoneSounds(view.settings.stone_sounds);
+  for (const sound of view.sounds) {
+    state.lastSound = sound;
+    state.soundRequests++;
+    playStoneSound(sound, view.settings.stone_sounds.volume);
+  }
   for (const handler of viewHandlers) handler(view);
   listeners.forEach((l) => l());
-}
-
-/** Java sound files per `Utils.playVoiceFile` (assets/sound). */
-const SOUND_FILES: Record<StoneSound, string> = {
-  Stone: "/assets/sound/Stone.wav",
-  DeadStone: "/assets/sound/deadStone.wav",
-  DeadStoneMore: "/assets/sound/deadStoneMore.wav",
-};
-let soundsPlaying = 0;
-
-/** Like Java's `msemaphoretryroom`, at most two stone sounds overlap; a step while two are
- *  playing stays silent. Playback failures are ignored (sound is optional). */
-function playSound(sound: StoneSound) {
-  state.lastSound = sound;
-  state.soundRequests++;
-  if (soundsPlaying >= 2) return;
-  soundsPlaying++;
-  const audio = new Audio(SOUND_FILES[sound]);
-  const done = () => soundsPlaying--;
-  audio.addEventListener("ended", done, { once: true });
-  audio.play().catch(done);
 }
 
 let queue: Promise<unknown> = Promise.resolve();

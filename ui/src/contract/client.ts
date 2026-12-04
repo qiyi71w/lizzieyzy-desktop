@@ -174,6 +174,19 @@ export function chooseStrengthModel(title: string): Promise<string | null> {
   return invoke<string | null>("strength_choose_model", { title });
 }
 
+/** 落子声: the bytes of the WAV or MP3 file at `path`. Rejects with an ApiError whose message is
+ *  why the file is not accepted: stoneSoundUnreadable, stoneSoundTooLarge, stoneSoundUnsupported. */
+export function stoneSoundFile(path: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("stone_sound_file", { path });
+}
+
+/** 落子声 选择文件…: the system chooser titled `title` with a WAV and MP3 filter named `filter`;
+ *  null when cancelled. */
+export function chooseStoneSound(title: string, filter: string): Promise<string | null> {
+  nativeDialog();
+  return invoke<string | null>("stone_sound_choose", { title, filter });
+}
+
 /** The window is closing with 自动存档 on: answer with `Recovery { op: ExitAutoSave }`. */
 export function onExitAutoSaveRequest(handler: () => void): Promise<UnlistenFn> {
   return listen("exit-autosave-request", () => handler());

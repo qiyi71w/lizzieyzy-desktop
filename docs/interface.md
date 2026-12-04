@@ -180,6 +180,21 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Tools** (标记工具), **Use no-capture rules for Gomoku** (五子棋无提子规则)). A setting that cannot
   be saved is reported in the interface language, with the system's reason on its own line, and
   left unchanged.
+- **Config > Play & Controls** (综合设置 > 对局与操作) ends with **Stone sounds** (落子声), a group
+  this client adds: **Play sound** (播放落子声) is the same setting as the **Settings** menu item;
+  **Volume** (音量) applies to all three stone sounds (100% by default: the files as Java plays
+  them); **Move** (普通落子), **Capture** (提子) and **Capture of 3 or more stones** (提三子及以上)
+  each show `Default sound` or the name of the file that plays instead, with **Preview** (试听),
+  **Choose file** (选择文件) and **Reset** (恢复默认). A chosen file is used only if it is a WAV or
+  MP3 file of at most 4 MB that the system's web view can play and that lasts at most 3 seconds;
+  otherwise the row says why it was not used and the sound stays as it was. Whether a file plays
+  is checked on the system it is chosen on, and again with **Apply** (确定): a file that changed in
+  between and no longer qualifies keeps the dialog open with the reason in its row. Like the rest
+  of **Config**, the changes apply with **Apply**; **Preview** plays the unsaved choice at the
+  unsaved volume. An imported file
+  that later cannot be played shows `<name>: can't be played, using the default sound`, and the
+  program's own sound plays instead. Java has no such setting: it plays its three files at full
+  volume.
 - **Help > Diagnostics and Logs** (帮助 > 诊断与日志) shows this client's logs, opens the log
   folder and exports a diagnostics zip. **Diagnostic recording** (诊断记录) and its four modules
   (**Engine**, **GTP Summary** (GTP 摘要), **ReadBoard/Yike** (读盘/弈客), **Network/Remote**

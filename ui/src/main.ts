@@ -99,6 +99,7 @@ import "./appearance/commands";
 import "./webBoard";
 import { humanSlDisplay, humanSlGameActive, humanSlSession } from "./humansl/state";
 import { coachInPopover, coachReport, placeCoach, type CoachSlot } from "./humansl/coach";
+import { stoneSoundReport } from "./sound/stoneSounds";
 import {
   aiScoreText,
   loadImages,
@@ -2034,6 +2035,9 @@ function uiReport() {
     },
     lastSound: state.lastSound,
     soundRequests: state.soundRequests,
+    /** 落子声: what each sound plays (default, loading, imported file, unavailable) and the last
+     *  sound started with its source and volume. */
+    stoneSounds: stoneSoundReport(),
     recovery: recoveryReport(),
     /** 评论/问题手 panel (T13): page, side, sort, badge, rows and the board's marked move. */
     problems: problemsReport(),

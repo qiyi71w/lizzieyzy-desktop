@@ -48,7 +48,9 @@ Opening, browsing, saving, exporting and editing game records.
   A variation that auto-replays is stepped from the length it shows, and the replay goes on from
   the new length. During an `R` variation replay these keys and the wheel step from the length
   the replay shows and end the replay, as in Java.
-- Stepping forward plays the Java stone sounds (stone, capture, capture of three or more).
+- Stepping forward plays the Java stone sounds (stone, capture, capture of three or more), or the
+  files chosen in their place, at the set volume (see
+  [Settings, help and function search](interface.md#settings-help-and-function-search)).
 - A failed or cancelled open keeps the current record. Opening a 9x9 record after a 19x19 one (or
   back) replaces the board completely.
 

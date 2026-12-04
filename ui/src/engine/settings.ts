@@ -10,6 +10,7 @@ import { product, registerProduct, t } from "../i18n";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./controls";
 import { resourceCommand, resourceView } from "../setup/dialog";
 import { buildDisplaySettings } from "../display/settingsPage";
+import { buildStoneSoundSettings } from "../sound/settingsCard";
 import { beginPanelDraft } from "../workbench/panelDraft";
 
 registerProduct({
@@ -232,6 +233,8 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   rightClick.value = edit.showRightMenu ? "menu" : "back";
   selectRow(interaction, "config.interaction.right-click", t("ConfigDialog2.modern.interaction.rightClick"), rightClick.title, rightClick);
   const displayRows = buildDisplaySettings(form, play, { analysis: analysisRows, play: playRows, interaction });
+  // 落子声 (this product's own card) after 鼠标交互与坐标格式.
+  const stoneSounds = buildStoneSoundSettings(play);
   // 高级与性能 (3238-3278): Java order 对局时后台计算, 快速切换, Lizzie 缓存, 空棋盘停止计算, 首次启动智能测速,
   // 五子棋无提子规则, 网络代理.
   groupTitle(advanced, t("ConfigDialog2.modern.advanced.title"), t("ConfigDialog2.modern.advanced.subtitle"));
@@ -330,6 +333,8 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
       const result = await run(command); if (!result || result.type === "Refused") return false;
     }
     if (!(await displayRows.save())) return false;
+    // A refused 落子声 file says why in its row.
+    if (!(await stoneSounds.save())) { showPage("play"); stoneSounds.showRefusal(); return false; }
     for (const page of registered) if (!(await page.save())) return false;
     if (!(await panels.save())) return false;
     // Over the committed tracking settings: the 主题 page may have just saved its outline rows.
@@ -347,6 +352,7 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   footer(body, { primary: save, cancel });
   onOpened?.(body);
   await dialog.closed;
+  stoneSounds.closed();
   for (const page of registered) page.closed?.();
   if (!handedOver) await run({ type: "HoldAnalysis", held: false });
 }
