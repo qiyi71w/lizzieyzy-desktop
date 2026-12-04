@@ -724,7 +724,7 @@ fn changing_komi_drops_imported_analysis_without_resurrecting_read_in_tags() {
 }
 
 #[test]
-fn legacy_saved_candidates_keep_java_scales_limits_and_black_positive_ownership() {
+fn legacy_saved_candidates_keep_java_scales_limits_and_side_to_move_ownership() {
     use lizzie_core::api::KataEstimateMode;
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());
@@ -766,9 +766,14 @@ fn legacy_saved_candidates_keep_java_scales_limits_and_black_positive_ownership(
     );
     assert_eq!(
         view.kata_estimate.ownership,
-        Some(vec![0.25; 81]),
-        "saved ownership is already Black-positive even when White plays next"
+        Some(vec![-0.25; 81]),
+        "saved ownership is the side to move's (Java estimateArray): White's here"
     );
+    let saved = wb.begin_save("white-to-play.sgf", AP).text;
+    assert!(saved.contains(&format!(" ownership {ownership}]")), "written back as Java reads it: {saved}");
+    open_text(&mut wb, &saved);
+    wb.set_kata_estimate(KataEstimateMode::Both).unwrap();
+    assert_eq!(wb.view(false).kata_estimate.ownership, Some(vec![-0.25; 81]));
 }
 
 fn open_text(wb: &mut Workbench, text: &str) {

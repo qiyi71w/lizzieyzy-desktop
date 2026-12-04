@@ -7,7 +7,8 @@
 //! The payload's first line is the header `<engine> <winrate> <playouts> [<scoreMean>
 //! [<scoreStdev> [<pda>]]] [rootVisits=<n>] [wrn=<breadth>]`, the win rate being that of the side
 //! that just moved; the named extensions follow the six header slots (`SgfAnalysisPayloadWriter`).
-//! The second line holds the candidate moves and optional Black-positive ownership.
+//! The second line holds the candidate moves and optional ownership of the side to move (Java's
+//! `estimateArray`, painted by `blackToPlay`), which the analysis store keeps Black-positive.
 
 use crate::api::{CandidateView, NodeAnalysisView};
 use crate::engine::gtp::{parse_vertex, vertex};
@@ -55,6 +56,12 @@ pub fn primary(properties: &[Property]) -> Option<SavedAnalysis> {
 
 fn number(text: &str, default: f64) -> f64 {
     text.parse().unwrap_or(default)
+}
+
+/// Turns side-to-move ownership into Black-positive ownership at a node where `to_play` moves,
+/// and back: the same sign either way.
+fn ownership_sign(to_play: Stone) -> f64 {
+    if to_play == Stone::Black { 1.0 } else { -1.0 }
 }
 
 /// `parseAnalysisPlayouts`: `12.3k`, `1m`, `1,234`.
@@ -276,10 +283,11 @@ pub(crate) fn load(
             candidates.push(c);
         }
         if !candidates.is_empty() {
+            let sign = ownership_sign(to_play);
             ownership = map.map(|o| {
                 o.split_whitespace()
                     .map_while(|v| v.parse::<f64>().ok())
-                    .map(|v| (v * 1000.0).round() / 1000.0 + 0.0)
+                    .map(|v| (v * sign * 1000.0).round() / 1000.0 + 0.0)
                     .collect()
             });
         }
@@ -371,8 +379,9 @@ pub(crate) fn write(a: &NodeAnalysisView, size: BoardSize, metadata: Metadata, o
             out.push('\n');
         }
         out.push_str(" ownership");
+        let sign = ownership_sign(a.to_play);
         for v in map {
-            let _ = write!(out, " {v}");
+            let _ = write!(out, " {}", v * sign + 0.0);
         }
     }
     out
