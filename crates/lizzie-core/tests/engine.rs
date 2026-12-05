@@ -421,6 +421,40 @@ fn an_analysis_limit_stops_this_position_once_and_navigation_resumes() {
     );
 }
 
+/// The current position's analysis reaches 7 visits over a limit of 6 and is stopped; the notice
+/// the view then carries.
+fn stop_at_limit(wb: &mut Workbench, world: &World, id: InstanceId) -> Option<EngineNotice> {
+    answer_all(wb, world, id, KATA);
+    out(wb, id, &info("Q16", 7));
+    let notice = wb.view(false).engine_notice;
+    let stop = world.take(id);
+    assert!(stop.len() == 1 && stop[0].ends_with(" stop"), "{stop:?}");
+    out(wb, id, "");
+    answer(wb, id, number(&stop[0]), "");
+    notice
+}
+
+#[test]
+fn the_limit_notice_turned_back_on_shows_at_the_next_limit_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    analysis_settings(&mut wb, |s| {
+        s.limit_playout = true;
+        s.limit_playouts = 6;
+    });
+    open(&mut wb, "(;B[pd];W[dd];B[pp];W[dp])");
+    assert_eq!(stop_at_limit(&mut wb, &world, id), Some(EngineNotice::StoppedByLimit));
+    // The notice's 不再提示.
+    assert!(wb.set_ponder_limit_tips(false).unwrap());
+    wb.navigate(Navigation::Forward(1));
+    assert_eq!(stop_at_limit(&mut wb, &world, id), None);
+    // 设置 > 达到分析限制时提示, within the same engine start.
+    assert!(wb.set_ponder_limit_tips(true).unwrap());
+    wb.navigate(Navigation::Forward(1));
+    assert_eq!(stop_at_limit(&mut wb, &world, id), Some(EngineNotice::StoppedByLimit));
+}
+
 fn analyses(sent: &[String]) -> bool {
     sent.iter().any(|c| c.starts_with("kata-analyze"))
 }

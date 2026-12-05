@@ -41,8 +41,9 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // the newer Java's three 自定义内容 items, this product's eight 自定义内容 items for controls Java
     // gave no switch, the later upstream's 棋盘坐标 row, the newer Java commit's OGS棋谱, this
     // product's eight settings found inside their dialogs and windows, the 引擎设置 window's 引擎包
-    // and 性能优化 pages, and 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置….
-    assert_eq!(browse.len(), 378);
+    // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, and 设置's
+    // 达到分析限制时提示.
+    assert_eq!(browse.len(), 379);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -217,6 +218,24 @@ fn engine_list_page_is_found_by_its_name() {
         (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
         let name = strings[table]["AutoSetup.navEngineList"].as_str().unwrap_or_else(|| panic!("{table}"));
         assert!(function_search::search(name, language).iter().any(|m| m.id == id), "{table}: {name} must find {id}");
+    }
+}
+
+/// 设置's 达到分析限制时提示 (this product's switch for the analysis limit notice) is found by its
+/// menu name and by the notice's own title in every language, under 设置.
+#[test]
+fn analysis_limit_notice_switch_is_found_by_its_name_and_the_notice_title() {
+    let id = "menu.showPonderLimitTips";
+    let found = function_search::search("", Language::EnUs).into_iter().find(|m| m.id == id).expect(id);
+    assert_eq!((found.target, found.path.iter().map(String::as_str).collect::<Vec<_>>()),
+        (FunctionTarget::Setting, vec!["Menu.settings", "Menu.showPonderLimitTips"]));
+    let strings = java_strings();
+    for (language, table) in [(Language::ZhCn, "ZhCn"), (Language::ZhTw, "ZhTw"), (Language::EnUs, "EnUs"),
+        (Language::JaJp, "JaJp"), (Language::KoKr, "KoKr"), (Language::ThTh, "ThTh")] {
+        for key in ["Menu.showPonderLimitTips", "leelaz.stopByLimitTitle"] {
+            let name = strings[table][key].as_str().unwrap_or_else(|| panic!("{table} {key}"));
+            assert!(function_search::search(name, language).iter().any(|m| m.id == id), "{table}: {name} must find {id}");
+        }
     }
 }
 

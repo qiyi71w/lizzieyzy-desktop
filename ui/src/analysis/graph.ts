@@ -334,12 +334,24 @@ const stringWidth = (g: CanvasRenderingContext2D, s: string) => Math.round(g.mea
 const plain = (size: number) => `${size}px ${panelFont()}`;
 const bold = (size: number) => `600 ${size}px ${panelFont()}`;
 
-/** `text` cut to `max` pixels in the current font, ending in "…" where it is cut. */
+/** How much of a text `elide` looks at, in UTF-16 units: more than the graph holds, so a longer
+ *  text (a crafted player name) always ends in "…" and costs no more to draw. */
+const ELIDE_LIMIT = 1000;
+
+/** `text` cut to `max` pixels in the current font, ending in "…" where it is cut: a start of it
+ *  that fits with "…", found by halving the range (the longest one wherever widths grow with the
+ *  text; a ligature at the cut can make it a little shorter). */
 function elide(g: CanvasRenderingContext2D, text: string, max: number): string {
-  if (stringWidth(g, text) <= max) return text;
-  let k = text.length;
-  while (k > 0 && stringWidth(g, `${text.slice(0, k)}…`) > max) k--;
-  return `${text.slice(0, k)}…`;
+  const long = text.length > ELIDE_LIMIT;
+  if (!long && stringWidth(g, text) <= max) return text;
+  let low = 0;
+  let high = long ? ELIDE_LIMIT : text.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (stringWidth(g, `${text.slice(0, middle)}…`) <= max) low = middle;
+    else high = middle - 1;
+  }
+  return `${text.slice(0, low)}…`;
 }
 
 /** drawLine with a 1 px aligned stroke; `dashed` is Java's 4 / 4 dash or a pattern of its own. */

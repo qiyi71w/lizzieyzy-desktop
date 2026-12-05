@@ -135,8 +135,12 @@ translated, with menu paths and button names written as that language's interfac
 and simplified Chinese corrects three labels that still held English (`% of winDiff`, `default`,
 `win`). Commands, parameters, file names and product names stay as they are, and those a
 translation had changed are restored (`analysis.cfg`, `contribute_example.cfg`,
-`playoutDoublingAdvantage`). Where the Chinese text names a menu item or help page this product
-does not have, the translation leaves it out. The Thai KataGo rules dialog's apply button reads
+`playoutDoublingAdvantage`). Where the Chinese text names a help page this product does not have,
+the translation leaves it out. The do-not-show-again check box of the new board and replace file
+prompts and of the analysis limit notice says in every language, simplified Chinese included, that
+**Settings** (设置) turns it back on: **Do not show again (turn it back on in the Settings menu)**
+(不再提示 (可在[菜单-设置]中再次打开)); Java's text pointed to `Menu-View-Main panel settings`, which
+held only the two prompts' switches. The Thai KataGo rules dialog's apply button reads
 `นำไปใช้` ("apply") instead of `สมัคร` ("sign up"), as the diagnostics dialog's button does, and
 the Thai shortcut list no longer contains the English word `toggle`. This is not a full
 retranslation, and the Japanese, Korean, Thai and traditional Chinese wording has not been reviewed

@@ -1933,6 +1933,9 @@ pub enum ImportReason {
     NotChosen,
     /// Java keeps the key but no longer uses it.
     Obsolete,
+    /// Java still uses it, but this product deliberately does not carry it over (an approved
+    /// product decision, e.g. the Swing look or 新对局's own komi).
+    NotCarriedOver,
     /// Java's own bookkeeping (a one-time migration marker, first-start or machine marker, a window
     /// left open), not a setting.
     JavaState,

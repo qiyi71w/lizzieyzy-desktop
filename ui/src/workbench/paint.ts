@@ -2475,25 +2475,51 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 /** fitName's results by font, width and name: the board repaints with every analysis update, and
  *  a name is measured again only when one of them changes. */
 const fittedNames = new Map<string, string>();
+/** How much of a name fitName looks at, in UTF-16 units: more than the name's half of the board
+ *  holds, so a longer name always ends in "…", and a record with a huge name costs no more to
+ *  draw. A first character longer than that (only made-up text has one; real characters are a few
+ *  units) is cut at the limit too, between code points. */
+const FIT_LIMIT = 1000;
 
 /** BoardNamePlate.fit (Java): `name` as it is when it fits `maxWidth` px in the current font, else
- *  shortened one character at a time from its end until it fits with "…" after it (at least one
- *  character stays), the cut text without trailing blanks. */
+ *  a start of it that fits with "…" after it (at least one character stays), the cut text without
+ *  trailing blanks. Java shortens one character at a time from the end, keeping the longest start
+ *  that fits; this halves the range instead. Where shaping makes a longer start narrower (a
+ *  ligature such as Arabic lam-alef at the cut), the start found can be a little shorter. */
 export function fitName(g: CanvasRenderingContext2D, name: string, maxWidth: number): string {
   const key = `${g.font}\n${maxWidth}\n${name}`;
   let shown = fittedNames.get(key);
   if (shown !== undefined) return shown;
   const width = (s: string) => Math.round(g.measureText(s).width);
-  if (width(name) <= maxWidth) shown = name;
+  if (name.length <= FIT_LIMIT && width(name) <= maxWidth) shown = name;
   else {
-    const ends = Array.from(GRAPHEMES.segment(name), (s) => s.index + s.segment.length);
-    let k = ends.length - 1;
-    while (k > 0 && width(name.slice(0, ends[k]) + ELLIPSIS) > maxWidth) k--;
-    shown = name.slice(0, ends[k]).trim() + ELLIPSIS;
+    // Where whole characters end, up to the limit. A boundary only depends on the text before it
+    // and the code point after it, so the text up to the limit and two units more is segmented.
+    const ends: number[] = [];
+    for (const s of GRAPHEMES.segment(name.slice(0, FIT_LIMIT + 2))) {
+      const end = s.index + s.segment.length;
+      if (end > FIT_LIMIT) {
+        if (ends.length === 0) ends.push(isHighSurrogate(name.charCodeAt(FIT_LIMIT - 1)) ? FIT_LIMIT - 1 : FIT_LIMIT);
+        break;
+      }
+      ends.push(end);
+    }
+    let low = 0;
+    let high = ends.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (width(name.slice(0, ends[middle]) + ELLIPSIS) <= maxWidth) low = middle;
+      else high = middle - 1;
+    }
+    shown = name.slice(0, ends[low]).trim() + ELLIPSIS;
   }
   if (fittedNames.size >= 64) fittedNames.clear();
   fittedNames.set(key, shown);
   return shown;
+}
+
+function isHighSurrogate(unit: number): boolean {
+  return unit >= 0xd800 && unit <= 0xdbff;
 }
 
 // ------------------------------------------------------------------ sub board

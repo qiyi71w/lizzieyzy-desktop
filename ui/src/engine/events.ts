@@ -268,17 +268,23 @@ export function contributionFailure(failure: EngineFailureView): void {
   failures = failures.then(() => failureDialog(failure, text, true));
 }
 
-let notice: HTMLElement | null = null;
+/** The analysis limit notice, one at a time. A limit stop while it is still open (the notice was
+ *  turned off in it, then turned back on in 设置) shows the same notice with 不再提示 unticked. */
+let notice: { box: HTMLElement; suppress: HTMLInputElement } | null = null;
 function limitNotice(): void {
-  if (notice) return;
-  const box = document.createElement("section"); notice = box;
+  if (notice) { notice.suppress.checked = false; return; }
+  const box = document.createElement("section");
   box.className = "engine-limit-notice"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", t("leelaz.stopByLimitTitle"));
   const title = document.createElement("strong"); title.textContent = t("leelaz.stopByLimitTitle");
   const text = document.createElement("p"); text.textContent = `${t("leelaz.stopByLimit")}\n${t("leelaz.stopByLimit2")}`;
   const suppress = checkbox(t("LizzieFrame.noNoticeAgain"), false);
+  suppress.input.dataset.key = "engine.limitNotice.noNoticeAgain";
   suppress.input.onchange = () => { if (suppress.input.checked) void run({ type: "SetPonderLimitTips", enabled: false }); };
   box.append(title, text, suppress.label);
-  actions(box, button(product("close"), () => { box.remove(); notice = null; }));
+  const close = button(product("close"), () => { box.remove(); notice = null; });
+  close.dataset.key = "engine.limitNotice.close";
+  actions(box, close);
+  notice = { box, suppress: suppress.input };
   document.body.append(box);
 }
 

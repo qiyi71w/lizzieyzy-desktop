@@ -59,7 +59,7 @@ Opening, browsing, saving, exporting and editing game records.
 - Save with **File > Save** (文件 > 保存), the toolbar save button or `Ctrl+S`: a record that came
   from (or was saved to) a file overwrites that same file, under its own name, after the Java
   **Replace file?** (覆盖原文件?) prompt (Cancel is the default;
-  **Do not show again** (不再提示 (可在[菜单-显示-主界面设置]中再次打开))
+  **Do not show again (turn it back on in the Settings menu)** (不再提示 (可在[菜单-设置]中再次打开))
   turns it off,
   **Settings > Confirm before overwriting a file when saving** (设置 > 显示覆盖文件提示对话框) and
   **Window > Reset window positions** (窗口 > 重置界面位置) turn it back on). A new, pasted or GIB
