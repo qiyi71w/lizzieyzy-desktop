@@ -1,14 +1,18 @@
 //! 棋类规则: what a move does on a record of a given 棋类. The 棋类 (and a Gomoku record's
 //! 五子棋规则) belong to the record; every edit and read path takes the rules of its target record
-//! ([`GameRecord::rules`](super::GameRecord::rules)) and asks them whether a move is legal and
-//! which stones it removes, instead of deciding by 棋类 itself.
+//! ([`GameRecord::rules`](super::GameRecord::rules)) and asks them whether a move is legal, which
+//! stones it removes, whether it ends the game and where Black may not play, instead of deciding
+//! by 棋类 itself.
 //!
 //! Go keeps the fixed Java rules (`Board.place`, `BoardHistoryList.place`, `removeDeadChain`,
-//! `violatesKoRule`). Gomoku places a stone on any empty point and never removes one.
+//! `violatesKoRule`); its games end by counting or resignation, never by these rules, and it has
+//! no 禁手点. Gomoku places a stone on any empty point and never removes one; a winning five or a
+//! full board ends the game, and under 有禁手 Black has 禁手点 ([`super::gomoku`]).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::gomoku::{self, ForbiddenKind, ForbiddenPoint, RuleResult};
 use super::{BoardSize, Point, Position, Stone};
 
 /// 棋类 of a record.
@@ -59,6 +63,46 @@ impl GameRules {
     /// Whether a move can remove stones.
     pub fn captures(self) -> bool {
         self == GameRules::Go
+    }
+
+    /// Whether the stone at `p` of `pos` is part of a five that wins under these rules; never for
+    /// Go.
+    pub fn five(self, pos: &Position, p: Point) -> bool {
+        match self {
+            GameRules::Go => false,
+            GameRules::Gomoku(rule) => gomoku::wins(rule, pos, p),
+        }
+    }
+
+    /// How these rules end the game at `pos`, reached by a move at `last` (`None`: no move, such
+    /// as a pass or setup stones): the mover wins with a winning five, a full board without one is
+    /// a draw. `None` while the game goes on, and always for Go.
+    pub fn result(self, pos: &Position, last: Option<Point>) -> Option<RuleResult> {
+        let GameRules::Gomoku(_) = self else {
+            return None;
+        };
+        if let Some(p) = last.filter(|&p| self.five(pos, p)) {
+            return pos.at(p).map(|winner| RuleResult::Win { winner });
+        }
+        pos.stones.iter().all(Option::is_some).then_some(RuleResult::Draw)
+    }
+
+    /// Why `color` may not play at the empty point `p` of `pos`: Black's 禁手点 under 有禁手. `None`
+    /// for any other point, colour or rules (a five is never forbidden).
+    pub fn forbidden(self, pos: &Position, color: Stone, p: Point) -> Option<ForbiddenKind> {
+        match self {
+            GameRules::Gomoku(GomokuRule::Renju) if color == Stone::Black => gomoku::forbidden(pos, p),
+            _ => None,
+        }
+    }
+
+    /// Every 禁手点 of `pos` with `to_play` to move, row by row: empty unless Black is to play
+    /// under 有禁手.
+    pub fn forbidden_points(self, pos: &Position, to_play: Stone) -> Vec<ForbiddenPoint> {
+        match self {
+            GameRules::Gomoku(GomokuRule::Renju) if to_play == Stone::Black => gomoku::forbidden_points(pos),
+            _ => Vec::new(),
+        }
     }
 
     /// The position after `color` plays at `p` on `pos`, or `None` when the move is illegal.

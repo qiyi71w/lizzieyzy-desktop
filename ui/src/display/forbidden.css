@@ -1,0 +1,15 @@
+/* A board's hover tip (display/forbidden.ts): a popup label beside the intersection it explains,
+   below and right of it unless the board's edge is near. It takes no pointer input. */
+.board-tip {
+  position: absolute;
+  z-index: 6;
+  max-width: min(30em, 90%);
+  padding: 4px 8px;
+  border-radius: var(--ds-radius);
+  background: var(--ds-popup);
+  box-shadow: var(--ds-shadow-pop);
+  color: var(--ds-text);
+  font-size: var(--ds-size);
+  line-height: 1.4;
+  pointer-events: none;
+}

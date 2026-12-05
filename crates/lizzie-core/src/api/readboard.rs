@@ -135,6 +135,8 @@ pub struct FloatSceneView {
     /// Kata形势 of that node, else of its parent (`preEstimateArray`); absent while Kata形势 is
     /// off or nothing was reported.
     pub ownership: Option<Vec<f64>>,
+    /// 禁手点 of that node, as the main board's `forbidden_points`.
+    pub forbidden_points: Vec<crate::record::ForbiddenPoint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]

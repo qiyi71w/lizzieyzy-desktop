@@ -1304,6 +1304,13 @@ pub struct PositionView {
     pub next_moves: Vec<Point>,
     /// Colour of the first move child; the next-move rings use it.
     pub next_color: Option<Stone>,
+    /// 禁手点 of the position, row by row: where Black, to play under 有禁手, would make a double
+    /// three, a double four or an overline. Empty with White to play, under any other rules and
+    /// for Go.
+    pub forbidden_points: Vec<crate::record::ForbiddenPoint>,
+    /// How the record's rules have ended the game by this position (a winning five, or a full
+    /// board); `None` while it goes on, and always for Go.
+    pub rule_result: Option<crate::record::RuleResult>,
 }
 
 /// The position a click review shows (`Board.mouseOnNode`, drawn by `BoardRenderer.java:313-326`):

@@ -123,6 +123,8 @@ export function reviewScene(scene: BoardScene): BoardScene | null {
     focus: null,
     priority: [],
     moveRect: null,
+    // The 禁手点 are the current position's, not the reviewed one's.
+    forbidden: [],
     review: r.ranks ? "ranks" : "last",
     coach: null,
   };

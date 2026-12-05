@@ -21,6 +21,12 @@ export type GameType = "Go" | "Gomoku";
 
 export type GomokuRule = "Freestyle" | "Standard" | "Renju" | "Caro";
 
+export type ForbiddenKind = "DoubleThree" | "DoubleFour" | "Overline";
+
+export type ForbiddenPoint = { point: Point, kind: ForbiddenKind, };
+
+export type RuleResult = { "kind": "Win", winner: Stone, } | { "kind": "Draw" };
+
 export type RecordFormat = "Sgf" | "Gib";
 
 export type Language = "System" | "ZhCn" | "EnUs" | "KoKr" | "JaJp" | "ZhTw" | "ThTh";
@@ -251,7 +257,18 @@ next_moves: Array<Point>,
 /**
  * Colour of the first move child; the next-move rings use it.
  */
-next_color: Stone | null, };
+next_color: Stone | null, 
+/**
+ * 禁手点 of the position, row by row: where Black, to play under 有禁手, would make a double
+ * three, a double four or an overline. Empty with White to play, under any other rules and
+ * for Go.
+ */
+forbidden_points: Array<ForbiddenPoint>, 
+/**
+ * How the record's rules have ended the game by this position (a winning five, or a full
+ * board); `None` while it goes on, and always for Go.
+ */
+rule_result: RuleResult | null, };
 
 export type OpenOutcome = { "type": "Adopted", ticket: number, document: number, 
 /**
@@ -4343,7 +4360,11 @@ board: BoardOverlayView,
  * Kata形势 of that node, else of its parent (`preEstimateArray`); absent while Kata形势 is
  * off or nothing was reported.
  */
-ownership: Array<number> | null, };
+ownership: Array<number> | null, 
+/**
+ * 禁手点 of that node, as the main board's `forbidden_points`.
+ */
+forbidden_points: Array<ForbiddenPoint>, };
 
 export type ReadBoardNotice = { "type": "Message", key: string, args: Array<string>, } | { "type": "GmaUnsupported" };
 

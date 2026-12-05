@@ -235,3 +235,20 @@ Opening, browsing, saving, exporting and editing game records.
     undo, redo, save slots and recovery keep them, and opening another record takes that
     record's own. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则) setting is not
     part of this client.
+  - The Gomoku rule decides which five in a row wins: Freestyle five or more; Standard exactly
+    five; Renju exactly five for Black and five or more for White; Caro five or more, except
+    that exactly five with an opposing stone at both ends does not win (the board edge is not a
+    block). A full board without a winning five is a draw. Browsing and editing go on after a
+    five; the five does not stop further moves.
+  - Renju forbidden points (禁手点): in a Renju record with Black to play, the main board, the
+    floating main board, both dual-engine boards and the ReadBoard float board (for the position
+    each shows) mark every point where Black would make a double three, a double four (also two
+    fours on one line) or an overline with a translucent red square. A move that makes
+    a five is never forbidden, even when it also makes one of these. A three counts only when the
+    move that turns it into a straight four is itself allowed, judged the same way again for
+    every three that move makes, as in the International Rules of Renju (article 9.3). The
+    squares are hidden while a candidate's variation or a stone review shows other stones.
+    Outside a game, resting the pointer on a marked point shows `A forbidden move for Black here
+    (double three)` (or double four, overline) beside it; **Show placement rectangle** still
+    shows its square there, and the move can still be played or edited. Changing the rule updates
+    the squares at once; White to play, the other rules and Go records have none.

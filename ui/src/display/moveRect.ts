@@ -16,6 +16,11 @@ export function rectPointer(board: RectBoard, point: Point | null): boolean {
   return true;
 }
 
+/** The intersection under the pointer on `board`, whether or not its square shows. */
+export function pointerOn(board: RectBoard): Point | null {
+  return pointers[board];
+}
+
 /** shouldShowRect: 始终; 仅对局时 in a game against the engine, once it is loaded, on the human's
  *  turn; never while scoring (isInScoreMode). */
 function shown(v: WorkbenchView): boolean {

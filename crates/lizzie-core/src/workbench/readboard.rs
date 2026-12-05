@@ -871,9 +871,11 @@ impl Workbench {
         let ownership = self.estimate.state.shown.then(|| {
             self.store.ownership(rec, node).or_else(|| rec.parent(node).and_then(|p| self.store.ownership(rec, p))).cloned()
         });
+        let pos = rec.position(node);
         FloatSceneView {
             node,
-            stones: rec.position(node).stones,
+            forbidden_points: rec.rules().forbidden_points(&pos, n.to_play),
+            stones: pos.stones,
             last_action: super::last_action(n.kind),
             to_play: n.to_play,
             snapshot: n.kind == NodeKind::Snapshot,

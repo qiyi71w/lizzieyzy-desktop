@@ -1594,6 +1594,7 @@ impl Workbench {
         let node = rec.node(self.cursor);
         let pos = rec.position(self.cursor);
         let last_action = last_action(node.kind);
+        let forbidden_points = rec.rules().forbidden_points(&pos, node.to_play);
         PositionView {
             document: self.doc.id,
             node: self.cursor,
@@ -1616,6 +1617,8 @@ impl Workbench {
                 NodeKind::Move { color, .. } => Some(color),
                 _ => None,
             }),
+            forbidden_points,
+            rule_result: rec.rule_result(self.cursor),
         }
     }
 }

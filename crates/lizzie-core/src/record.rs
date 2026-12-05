@@ -20,9 +20,11 @@
 //! a changed node from the one they were made for.
 
 mod edit;
+mod gomoku;
 mod rules;
 
 pub use edit::{Applied, EditError, MarkTool, StoneChange, Transform};
+pub use gomoku::{ForbiddenKind, ForbiddenPoint, RuleResult};
 pub use rules::{GameRules, GameType, GomokuRule, PlayRules};
 
 use serde::{Deserialize, Serialize};
@@ -475,6 +477,27 @@ impl GameRecord {
             pos.enter(self.node(n), rules);
         }
         pos
+    }
+
+    /// How the record's rules have ended the game by `id` (see [`GameRules::result`]): the first
+    /// winning five on the way there, else a draw when the board at `id` is full. Moves after a
+    /// five do not change it (editing goes on). `None` while the game goes on, and always for Go.
+    pub fn rule_result(&self, id: NodeId) -> Option<RuleResult> {
+        let rules = self.rules();
+        if rules == GameRules::Go {
+            return None;
+        }
+        let mut pos = self.start_position();
+        for n in self.path_to(id) {
+            let node = self.node(n);
+            pos.enter(node, rules);
+            if let NodeKind::Move { color, point } = node.kind {
+                if rules.five(&pos, point) {
+                    return Some(RuleResult::Win { winner: color });
+                }
+            }
+        }
+        rules.result(&pos, None)
     }
 }
 

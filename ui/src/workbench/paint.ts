@@ -8,6 +8,7 @@ import type {
   DisplaySettings,
   EstimateStyle,
   FocusView,
+  ForbiddenPoint,
   LastAction,
   Mark,
   MoveRank,
@@ -309,6 +310,10 @@ export interface BoardScene {
   priority: Point[];
   /** 显示落子矩形: the empty point under the pointer and the side to play (drawmoveblock). */
   moveRect: { point: Point; black: boolean } | null;
+  /** 禁手点 of the position shown (有禁手, Black to play; the core lists them, empty otherwise). */
+  forbidden: ForbiddenPoint[];
+  /** Hovering a 禁手点 says what playing there would be (replay and editing; not in a game). */
+  forbiddenTips: boolean;
   /** 点击棋子回看 shows (BoardRenderer.java:313-326): its 落子评价 marks, or only the last move's
    *  mark (drawLastMoveMark). The scene then holds the reviewed position. */
   review: "ranks" | "last" | null;
@@ -363,6 +368,8 @@ export interface BoardReport {
   moveRect: Point | null;
   /** The click review drawn: its position's node marks ("ranks" / "last"). */
   review: BoardScene["review"];
+  /** The 禁手点 squares drawn. */
+  forbidden: Point[];
   /** The coach marks drawn: the hint's area and the marked point. */
   coach: CoachMarks | null;
 }
@@ -1431,6 +1438,27 @@ export interface OwnershipLayer {
   source: "rawNet" | "estimate" | "candidate";
 }
 
+/** The 禁手点 squares (DESIGN 棋盘归棋盘规则: the board's own red, #f00 as its last-move mark): 72% of
+ *  the grid wide with slightly rounded corners, a light fill so the grid lines still show, and a
+ *  darker edge that keeps the square readable on light and dark boards. */
+function drawForbidden(g: CanvasRenderingContext2D, s: BoardScene, X: (x: number) => number, Y: (y: number) => number, sq: number, report: BoardReport) {
+  const side = i((sq * 72) / 100), half = side / 2, radius = Math.max(1, sq * 0.06);
+  g.save();
+  g.fillStyle = "rgba(255,0,0,0.3)";
+  g.strokeStyle = "rgba(160,0,0,0.6)";
+  g.lineWidth = 1;
+  for (const f of s.forbidden) {
+    if (s.stones[f.point.y * s.cols + f.point.x]) continue;
+    const x = X(f.point.x) + 0.5 - half, y = Y(f.point.y) + 0.5 - half;
+    g.beginPath();
+    g.roundRect(x, y, side, side, radius);
+    g.fill();
+    g.stroke();
+    report.forbidden.push(f.point);
+  }
+  g.restore();
+}
+
 /** BoardRenderer.drawScore (BoardRenderer.java:4765-4796): a red dot on neutral and 不计入 points,
  *  a square of the owner's colour on every other point, stones included. */
 function drawScoreMarks(g: CanvasRenderingContext2D, score: ScoreView, X: (x: number) => number, Y: (y: number) => number, sq: number, cols: number): { neutral: number; black: number; white: number } {
@@ -1955,6 +1983,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     selecting: null,
     tracked: [],
     moveRect: null,
+    forbidden: [],
     review: null,
     coach: null,
   };
@@ -2042,6 +2071,9 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     const highlight = look.highlight && !layers.float;
     for (const p of shadowed) drawStone(g, px(p), py(p), r, stones[p] === "Black", p % cols, i(p / cols), false, highlight);
   }
+  // 禁手点: a translucent square of the board's red on each, under the 落子矩形; not while a
+  // variation shows other stones.
+  if (s.forbidden.length && !preview) drawForbidden(g, s, X, Y, sq, report);
   // drawmoveblock (BoardRenderer.java:1390-1408), composited after the stones and any shown
   // variation (renderImages 1880): a square 46% of the grid wide in the colour to play, on a point
   // empty in the current position.

@@ -40,7 +40,8 @@ import { onRegionUiChange, regionDrag, selectionClicked, selectionDragged, selec
 import { bindReplayHost, finishReplayBranch, replayLength, replaying, type ReplayTarget } from "./display/replay";
 import { autoplayReport, autoReplayLength, bindAutoplayHost, subAutoplayLength, subWheeled } from "./display/autoplay";
 import { bindClickReview, clickReviewReport, pointerAt, reviewScene } from "./display/clickReview";
-import { moveRect, rectPointer } from "./display/moveRect";
+import { moveRect, pointerOn, rectPointer } from "./display/moveRect";
+import { forbiddenAt, forbiddenText, showBoardTip, type ShownTip } from "./display/forbidden";
 import { paintingKey, paintingOpen, paintingReport } from "./display/painting";
 import { sameAnalysis, sameHistory } from "./workbench/viewEquality";
 import { consoleReport, startConsole } from "./engine/console";
@@ -187,6 +188,9 @@ let presentationFor = "";
  *  node but changes them (Java rebuilds the board for SpinAndMirror). */
 let positionStones = "";
 let boardReport: BoardReport | null = null;
+/** The 禁手点 tip the main board shows (text and client box), and what it was made from. */
+let forbiddenTip: ShownTip | null = null;
+let forbiddenTipKey = "null";
 let subReport: SubBoardReport | null = null;
 let statReport: StatReport | null = null;
 let capturedReport: CapturedReport | null = null;
@@ -1305,10 +1309,31 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     // 优先分析此点 (LizzieFrame.priorityMoveCoords) belongs to the current position only.
     priority: at ? [] : v.engine.priority_points,
     moveRect: null,
+    forbidden: at ? at.forbidden_points : pos.forbidden_points,
+    // In a game the 禁手点 explanation and refusal belong to the game itself.
+    forbiddenTips: !v.game,
     review: null,
     // The coach marks go on the main board only (BoardRenderer: boardIndex 0).
     coach: null,
   };
+}
+
+/** The main board's 禁手点 tip (`geo` null: the board is not shown): while the pointer rests on a
+ *  禁手点 the board draws, outside a game, beside that intersection. */
+function mainForbiddenTip(scene: BoardScene, geo: BoardGeom | null) {
+  const f = geo && scene.forbiddenTips && !scene.preview ? forbiddenAt(scene.forbidden, pointerOn("main")) : null;
+  const tip = f && geo
+    ? {
+      text: forbiddenText(f.kind),
+      x: geo.x + geo.margin + f.point.x * geo.square,
+      y: geo.y + (geo.marginY ?? geo.margin) + f.point.y * (geo.squareY ?? geo.square),
+      clear: geo.square / 2,
+    }
+    : null;
+  const key = JSON.stringify(tip);
+  if (key === forbiddenTipKey) return;
+  forbiddenTipKey = key;
+  forbiddenTip = showBoardTip($("main"), tip);
 }
 
 /** mainOwnership for the float board's main-line end (FloatBoardRenderer.drawEstimate): 纯网络's
@@ -1480,6 +1505,7 @@ function render() {
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);
   }
+  mainForbiddenTip(scene, floating ? null : mainGeom(v, P.board));
   // The sub boards and panels follow the current position, never a review.
   if (dual) {
     renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
@@ -2128,6 +2154,8 @@ function uiReport() {
       },
       /** The hovered variation is the 下一手 详细 one (actual move + next position's best PV). */
       nextMovePreview: boardReport?.preview?.order === -1,
+      /** The 禁手点 tip shown on the main board: its text and client box. */
+      forbiddenTip,
       /** Candidates kept beyond 最大候选点数 by lastTimeUnlimited ("x,y"). */
       keptBeyondLimit: [...keptPoints(state.view?.analysis ?? null)],
       tree: {
