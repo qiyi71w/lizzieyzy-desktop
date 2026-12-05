@@ -1598,15 +1598,22 @@ impl Workbench {
 
     /// Whether the foreground engine is lent to search the open record for automatic quick
     /// analysis, 闪电分析 and 整盘精析: the runtime lends it, and it is not held for 棋类不符
-    /// (its search would be of another game). Batch analysis borrows for records of their own
-    /// 棋类 and asks the runtime alone.
+    /// ([`Self::borrow_mismatch`]). Batch analysis borrows for records of their own 棋类 and asks
+    /// the runtime alone.
     pub(super) fn borrow_availability(&self) -> Result<(), BorrowRefusal> {
         match self.engines.lease_availability() {
-            LeaseAvailability::Available => match self.mismatch_key(self.engines.foreground()) {
-                Some(key) => Err(BorrowRefusal::Mismatch(key)),
-                None => Ok(()),
-            },
+            LeaseAvailability::Available => self.borrow_mismatch().map_err(BorrowRefusal::Mismatch),
             other => Err(BorrowRefusal::Lease(other)),
+        }
+    }
+
+    /// The foreground engine is held for 棋类不符, so a search of it would be of another game:
+    /// checked before it is borrowed and again before each search while it is (a rule changed
+    /// meanwhile). `Err` holds the reason's key.
+    pub(super) fn borrow_mismatch(&self) -> Result<(), &'static str> {
+        match self.mismatch_key(self.engines.foreground()) {
+            Some(key) => Err(key),
+            None => Ok(()),
         }
     }
 
@@ -1614,6 +1621,26 @@ impl Workbench {
     pub(super) fn begin_borrow(&mut self) -> Result<u64, BorrowRefusal> {
         self.borrow_availability()?;
         self.engines.begin_lease().map_err(BorrowRefusal::Lease)
+    }
+
+    /// Starts a search of the borrowed foreground engine for the open record (整盘速览's own
+    /// protocol when `overview`): every borrowed search of automatic quick analysis, 闪电分析 and
+    /// 整盘精析 goes through here. `Err`: held for 棋类不符 ([`Self::borrow_mismatch`]), nothing
+    /// searched; `Ok(false)`: the runtime did not start it.
+    pub(super) fn borrowed_search(
+        &mut self,
+        lease: u64,
+        target: &Target,
+        visits: u64,
+        rules: Option<&str>,
+        overview: bool,
+    ) -> Result<bool, &'static str> {
+        self.borrow_mismatch()?;
+        Ok(if overview {
+            self.engines.lease_overview_search(lease, target, visits, rules)
+        } else {
+            self.engines.lease_search(lease, target, visits, rules)
+        })
     }
 
     /// The weight of 智子 engine `id` and its scope, when this program knows the weight.

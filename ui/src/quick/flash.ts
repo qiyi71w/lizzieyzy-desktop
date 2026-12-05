@@ -38,8 +38,7 @@ export async function requestFlash(command: Command, retry: (kept: AnalysisEngin
   }
   // AnalysisSettings.reuseStatus.* (showFlashAnalysisReuseUnavailable), the conflicts, and a
   // foreground engine paused for 棋类不符 (product.*).
-  const key = result.message_key;
-  await message(t("Message.title"), key.startsWith("product.") ? product(key.slice("product.".length)) : t(key));
+  await message(t("Message.title"), failureText(result.message_key));
   return false;
 }
 
@@ -202,8 +201,10 @@ function completed(run: number): void {
 }
 
 /** Failure texts by key; literal t() calls keep the keys in the Java string extraction
- *  (reuseStatus.* are kept by 精析设置). */
+ *  (reuseStatus.* are kept by 精析设置). An engine held for 棋类不符, at the start or during the
+ *  run, gives its product.* reason. */
 function failureText(key: string): string {
+  if (key.startsWith("product.")) return product(key.slice("product.".length));
   const texts: Record<string, string> = {
     "AnalysisEngine.requestDispatchFailed": t("AnalysisEngine.requestDispatchFailed"),
     "AnalysisEngine.foregroundRestoreFailed": t("AnalysisEngine.foregroundRestoreFailed"),

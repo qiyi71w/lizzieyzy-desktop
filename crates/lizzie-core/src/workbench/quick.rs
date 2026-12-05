@@ -975,9 +975,11 @@ impl Workbench {
             let mut target = self.analysis_target();
             target.node = node;
             let rules = self.quick_lease_rules();
+            // A rule changed during the attempt can make the engine 棋类不符: it is given back
+            // unsearched and the task waits (`quick_readiness`) as for a failed search.
             if !self
-                .engines
-                .lease_search(lease, &target, LEASE_VISITS, rules.as_deref())
+                .borrowed_search(lease, &target, LEASE_VISITS, rules.as_deref(), false)
+                .unwrap_or(false)
             {
                 return self.quick_finish_attempt(true, now);
             }

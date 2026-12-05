@@ -89,6 +89,8 @@ enum Engine {
         /// is searched in place of stopping, `following` the one the engine was told of.
         overview: bool,
         following: Option<(NodeId, u64)>,
+        /// Why the run stopped searching, when the engine became 棋类不符 during it.
+        refusal: Option<&'static str>,
     },
 }
 
@@ -284,6 +286,7 @@ impl Workbench {
                 ending: None,
                 overview: self.flash_overview(target),
                 following: None,
+                refusal: None,
             }
         } else {
             let command = self.tuned_analysis_command(&self.analysis_command_base(false));
@@ -545,11 +548,16 @@ impl Workbench {
         };
         let rules = self.quick_lease_rules();
         let visits = self.flash_visits();
-        let started = if overview {
-            self.engines
-                .lease_overview_search(lease, &target, visits, rules.as_deref())
-        } else {
-            self.engines.lease_search(lease, &target, visits, rules.as_deref())
+        let started = match self.borrowed_search(lease, &target, visits, rules.as_deref(), overview) {
+            Ok(started) => started,
+            // A rule changed during the run made the engine 棋类不符: the run ends as a start on
+            // it is refused.
+            Err(refusal) => {
+                if let Some(Run { engine: Engine::Lease { refusal: r, .. }, .. }) = self.flash.run.as_mut() {
+                    *r = Some(refusal);
+                }
+                return self.flash_lease_end(false);
+            }
         };
         if !started {
             return self.flash_lease_end(false);
@@ -586,7 +594,9 @@ impl Workbench {
     /// Tells 整盘速览's search in flight which position comes next, so that the moves to it
     /// replace `stop`.
     fn flash_lease_follow(&mut self) {
-        let next = self.flash_lease_position();
+        // An engine held for 棋类不符 is told of no next position: the search in flight stops and
+        // the next dispatch ends the run.
+        let next = if self.borrow_mismatch().is_ok() { self.flash_lease_position() } else { None };
         let following = next.as_ref().map(|t| (t.node, t.record.node(t.node).stamp));
         let Some(Run {
             engine: Engine::Lease {
@@ -713,9 +723,13 @@ impl Workbench {
                         self.flash_completed(&run);
                     } else {
                         // A refused or lost search, or an end the run did not ask for.
+                        let refusal = match run.engine {
+                            Engine::Lease { refusal, .. } => refusal,
+                            Engine::Process { .. } => None,
+                        };
                         self.flash.outcome = Some(FlashOutcome::Failed {
                             run: run.id,
-                            message_key: REQUEST_DISPATCH_FAILED.into(),
+                            message_key: refusal.unwrap_or(REQUEST_DISPATCH_FAILED).into(),
                         });
                     }
                 }

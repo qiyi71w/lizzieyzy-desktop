@@ -328,7 +328,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   bottom bar is unavailable meanwhile, with the reason in its tooltip. Analyses that would borrow
   the running engine (**Reuse current foreground engine** (复用当前前台引擎), and the other cases
   that borrow it) do not use it either: automatic quick analysis waits, and **Flash analysis**
-  (闪电分析) and **Whole-game deep analysis** (整盘精析) say the analysis is paused. The analysis resumes by
+  (闪电分析) and **Whole-game deep analysis** (整盘精析) say the analysis is paused. This holds from
+  the moment the mismatch starts: a rule changed while flash analysis borrows the engine (a
+  Gomoku engine's record made Caro, or a Zhizi `renju` model's record made Freestyle) ends the
+  flash analysis with that reason before its next position. The analysis resumes by
   itself once the categories match again (another engine, another record, or the entry's
   category changed). In the dual-engine layout a compare engine of another category pauses only
   that engine; its strip says so.
