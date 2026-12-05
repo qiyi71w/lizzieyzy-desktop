@@ -42,6 +42,16 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (设置棋盘大小) are in **Game** (棋局). While an engine game runs, only the engine list,
   **Restart current engine** and **Shut down engine** are disabled; the rest of the engine menu
   stays usable (Java disabled the whole menu).
+- The main window opens where it was when the program last closed, at that size, maximized if it
+  was. As in Java, bounds that reach past the work area of the screen they overlap most (a window
+  left partly off the screen, a screen taken away, a lower resolution or a larger scale) are moved
+  onto it and cut to it where larger, so the window and its dialogs show whole; the first start's
+  default size is fitted the same way. The floating boards and the Yike web window, which also
+  draw their own title bar, open fitted the same way, as do the windows a layout places. A window
+  drawing its own title bar (the main window, **Online kifu** (在线棋谱) and the Yike web window)
+  that reaches past its screen's work area when a dialog opens over it is moved back onto it, as
+  the dialog leaves that bar unusable until it closes (in Java the dialogs were windows of their
+  own); maximized and full-screen windows stay as they are.
 - On macOS the menus are in the system menu bar at the top of the screen, a change from Java,
   which keeps them inside the window. They have the same items in the same order, with check
   marks and enabled states kept current, after the application menu (**About LizzieYzy Next 2**

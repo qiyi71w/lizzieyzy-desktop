@@ -175,6 +175,14 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
   return promise;
 }
 
+let blocked: (() => void) | null = null;
+
+/** `act` runs each time a dialog, a modal layer or a disabled owner makes the page inert. A page
+ *  drawing its own window bar keeps its window on screen with it, as the bar is then inert. */
+export function whileBlocked(act: () => void): void {
+  blocked = act;
+}
+
 /** Only the newest dialog takes input; everything else in the window is inert. */
 function setModal() {
   for (const el of document.body.children) {
@@ -183,6 +191,7 @@ function setModal() {
   }
   const overlays = [...host().children] as HTMLElement[];
   overlays.forEach((o, k) => (o.inert = k !== overlays.length - 1));
+  if (open > 0 || ownerDisabled) blocked?.();
 }
 
 /** JOptionPane.showMessageDialog: it only informs, so its one button is a plain 关闭 (DESIGN.md

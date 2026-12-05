@@ -2382,6 +2382,40 @@ impl WindowPlacement {
         let clamp = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         WindowPlacement { x: clamp(x), y: clamp(y), width: size[0], height: size[1], maximized: false }
     }
+
+    /// Java `LizzieFrame.fitWindowBounds`: the bounds moved onto the work area (x, y, width,
+    /// height) they overlap most, the nearest centre deciding a tie, and cut to it where larger,
+    /// so the whole window, its buttons and its dialogs show. Without a work area they stay as
+    /// they are. All in physical pixels.
+    pub fn fit(self, areas: &[[i32; 4]]) -> Self {
+        self.fit_onto(areas).0
+    }
+
+    /// [`Self::fit`], also naming the work area the bounds went onto: its index in `areas`, `None`
+    /// without one. The screen of that work area is the one the window lies on, also where a
+    /// corner reaches past it or another screen's area overlaps it.
+    pub fn fit_onto(self, areas: &[[i32; 4]]) -> (Self, Option<usize>) {
+        let (width, height) = (self.width.max(1), self.height.max(1));
+        let (x, y) = (i64::from(self.x), i64::from(self.y));
+        let (w, h) = (i64::from(width), i64::from(height));
+        let target = areas.iter().enumerate().filter(|(_, a)| a[2] > 0 && a[3] > 0).min_by_key(|&(_, area)| {
+            let [ax, ay, aw, ah] = area.map(i64::from);
+            let across = ((x + w).min(ax + aw) - x.max(ax)).max(0);
+            let down = ((y + h).min(ay + ah) - y.max(ay)).max(0);
+            // Centres doubled, so they stay whole numbers.
+            let (dx, dy) = (i128::from(2 * x + w - 2 * ax - aw), i128::from(2 * y + h - 2 * ay - ah));
+            (std::cmp::Reverse(across * down), dx * dx + dy * dy)
+        });
+        let Some((index, &[ax, ay, aw, ah])) = target else {
+            return (WindowPlacement { width, height, ..self }, None);
+        };
+        let (width, height) = (width.min(aw as u32), height.min(ah as u32));
+        let (ax, ay) = (i64::from(ax), i64::from(ay));
+        let x = x.min(ax + i64::from(aw) - i64::from(width)).max(ax);
+        let y = y.min(ay + i64::from(ah) - i64::from(height)).max(ay);
+        let clamp = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        (WindowPlacement { x: clamp(x), y: clamp(y), width, height, ..self }, Some(index))
+    }
 }
 
 /// A tool window's bounds and column widths (Java `persistedUi.suggestions-list-position-7/9`).
