@@ -3236,8 +3236,11 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
     return { k, headline, label, body, barH, rowH1, gap1, rowH3, total, lines };
   };
   let z = rows(true);
-  const notesW = figuresWidth(g, lead, z.label, z.body, family) + figuresWidth(g, last, z.label, z.body, family) + (lead.length ? 12 : 0);
-  const note = z.total <= h - 2 && notesW <= room;
+  const notesW = () => figuresWidth(g, lead, z.label, z.body, family) + figuresWidth(g, last, z.label, z.body, family) + (lead.length ? 12 : 0);
+  // A line with the draw rate gives way from its end where it is too wide (the draw-rate change,
+  // then the previous move), so the draw rate itself stays shown.
+  if (s.draw !== null) while (last.length && notesW() > room) last.pop();
+  const note = z.total <= h - 2 && notesW() <= room;
   if (!note) {
     report.noteLacks = z.total > h - 2 ? "height" : "width";
     z = rows(false);

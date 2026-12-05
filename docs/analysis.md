@@ -21,7 +21,8 @@ same for both sides. Every place that shows Go's score lead shows the draw rate 
 rate stays the engine's own, which counts half of the draws for each side:
 
 - the **Winrate bar** (胜率条) shows `Draw rate 18.0%` where the score label stands, and the previous
-  move's draw-rate change (`Draw rate -0.9%`) after its win-rate change;
+  move's draw-rate change (`Draw rate -0.9%`) after its win-rate change; on a line too narrow for
+  all of them the draw-rate change, then the previous move, give way to the draw rate;
 - the win-rate graph draws the draw rate as its second line, on the win rate's 0–100 % scale: the
   25 / 50 / 75 % labels on the left read both lines and there is no score scale; the line is
   never area-filled, the score line's setting shows or hides it, and the readout shows
