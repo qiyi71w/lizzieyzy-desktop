@@ -967,7 +967,8 @@ fn an_entry_s_kata_estimate_yields_to_other_engines_the_user_and_games() {
 
     assert!(wb.switch_engine(0).unwrap());
     serve_latest(&mut wb, &world, "KataGo", KATA);
-    let start = GameCommand::Start { kind: GameKind::Genmove, settings: GameSettings::default(), autoplay: None, engine: Some(2) };
+    let third = wb.config().engine.engines[2].id.clone();
+    let start = GameCommand::Start { kind: GameKind::Genmove, settings: GameSettings::default(), autoplay: None, engine: Some(third) };
     assert_eq!(wb.game(start).unwrap(), CommandResult::Done);
     serve_latest(&mut wb, &world, "KataGo", KATA);
     assert!(!estimate_drawn(&mut wb), "a game's engine does not show it");

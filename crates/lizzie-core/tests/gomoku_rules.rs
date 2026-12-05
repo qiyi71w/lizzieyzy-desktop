@@ -21,7 +21,7 @@ use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::record::ForbiddenKind::{self, DoubleFour, DoubleThree, Overline};
 use lizzie_core::record::{
-    BoardSize, ForbiddenPoint, GameRules, GomokuRule, Point, Position, RecordFormat, RuleResult, Stone,
+    BoardSize, DrawReason, ForbiddenPoint, GameRules, GomokuRule, Point, Position, RecordFormat, RuleResult, Stone,
 };
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::{OpenOrigin, Workbench};
@@ -549,12 +549,12 @@ fn a_full_board_without_a_five_is_a_draw() {
     for rule in [Freestyle, Standard, Renju, Caro] {
         assert_eq!(
             GameRules::Gomoku(rule).result(&pos, Some(at(14, 14))),
-            Some(RuleResult::Draw),
+            Some(RuleResult::Draw { reason: DrawReason::FullBoard }),
             "{rule:?}"
         );
         assert_eq!(
             GameRules::Gomoku(rule).result(&pos, None),
-            Some(RuleResult::Draw),
+            Some(RuleResult::Draw { reason: DrawReason::FullBoard }),
             "{rule:?}"
         );
     }
@@ -699,7 +699,7 @@ fn the_position_view_shows_how_the_rules_ended_the_game() {
     let last = if last == Stone::Black { "B" } else { "W" };
     let full = format!("SZ[15]AB{}AW{};{last}[oo]", setup(Stone::Black), setup(Stone::White));
     let mut wb = showing(dir.path(), &format!("(;GM[4]RU[Gomoku Renju]{full})"));
-    assert_eq!(wb.view(false).position.rule_result, Some(RuleResult::Draw));
+    assert_eq!(wb.view(false).position.rule_result, Some(RuleResult::Draw { reason: DrawReason::FullBoard }));
     assert_eq!(
         showing(dir.path(), &format!("(;{full})"))
             .view(false)
@@ -714,4 +714,26 @@ fn the_position_view_shows_how_the_rules_ended_the_game() {
             .rule_result,
         None
     );
+}
+
+/// Both sides passing in a row (two adjacent moves are passes) is a draw under every Gomoku rule;
+/// one pass is a move. The position stays marked as ended while editing goes on, as after a five;
+/// Go is never ended by these rules.
+#[test]
+fn two_passes_in_a_row_are_a_draw_and_one_pass_is_a_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let two_passes = Some(RuleResult::Draw { reason: DrawReason::TwoPasses });
+    for rule in ["Freestyle", "Standard", "Renju", "Caro"] {
+        let sgf = format!("(;GM[4]RU[Gomoku {rule}]SZ[15];B[hh];W[];B[ii];W[];B[])");
+        let mut wb = showing(dir.path(), &sgf);
+        assert_eq!(wb.view(false).position.rule_result, two_passes, "{rule}");
+        wb.navigate(lizzie_core::browse::Navigation::Back(1));
+        assert_eq!(wb.view(false).position.rule_result, None, "{rule}: pass, move, pass is no draw");
+        wb.navigate(lizzie_core::browse::Navigation::Last);
+        // A move after the draw is played; the line keeps its result.
+        let played = wb.edit(lizzie_core::api::EditCommand::Play { point: at(3, 3), color: None }).unwrap();
+        assert_eq!(played, lizzie_core::api::CommandResult::Done, "{rule}");
+        assert_eq!(wb.view(false).position.rule_result, two_passes, "{rule}");
+    }
+    assert_eq!(showing(dir.path(), "(;GM[1]SZ[19];B[pd];W[];B[])").view(false).position.rule_result, None, "Go");
 }

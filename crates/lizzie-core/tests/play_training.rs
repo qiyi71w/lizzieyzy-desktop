@@ -302,8 +302,8 @@ fn engine_match() -> Command {
                 exchange_colors: false,
                 ..MatchSessionSettings::default()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         },
     }
 }

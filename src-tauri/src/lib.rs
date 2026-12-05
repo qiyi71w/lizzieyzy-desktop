@@ -1470,8 +1470,8 @@ async fn run_command(
                 },
             })
         }
-        Command::GenerateAnalysisCommand { index } => {
-            let generated = shared.workbench.lock().unwrap().generate_analysis_command(index);
+        Command::GenerateAnalysisCommand { engine } => {
+            let generated = shared.workbench.lock().unwrap().generate_analysis_command(engine.as_deref());
             Ok(match generated {
                 Ok((command, generated_config)) => CommandResult::AnalysisCommand {
                     command,

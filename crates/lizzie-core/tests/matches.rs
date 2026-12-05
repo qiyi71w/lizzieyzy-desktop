@@ -114,7 +114,10 @@ impl Match {
     fn command(&mut self, op: MatchCommand) -> CommandResult {
         self.wb.engine_match(op).unwrap()
     }
+    /// An engine game of the list's first two entries.
     fn start(&mut self, values: MatchSessionSettings) {
+        let id = |k: usize| self.wb.config().engine.engines[k].id.clone();
+        let (first_engine, second_engine) = (id(0), id(1));
         assert_eq!(
             self.command(MatchCommand::Start {
                 settings: MatchSettings {
@@ -122,8 +125,8 @@ impl Match {
                     ..MatchSettings::default()
                 },
                 session: values,
-                first_engine: 0,
-                second_engine: 1,
+                first_engine,
+                second_engine,
             }),
             CommandResult::Done
         );
@@ -701,8 +704,8 @@ fn winrate_confirmation_fences_successor_and_opening_is_replayed() {
             ..MatchSettings::default()
         },
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     m.serve(&|_, _| None);
     assert_eq!(m.wb.document().record.node(m.wb.cursor()).move_number, 2);
@@ -753,8 +756,8 @@ fn a_match_opening_at_a_mid_game_setup_keeps_its_stones_and_side_to_play_for_the
         m.command(MatchCommand::Start {
             settings: MatchSettings { rules: "chinese".into(), sgf_start: from_file, sgf_random: false, ..MatchSettings::default() },
             session,
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         let sent = m.serve(&|_, _| None);
         let rec = m.wb.document().record.clone();
@@ -800,8 +803,8 @@ fn unverifiable_rules_require_consent_and_verified_mismatch_is_not_consent() {
             ..MatchSettings::default()
         },
         session: genmove(),
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     // Both engines claim to accept the overlay but still report Chinese rules.
     m.serve(&|_, _| None);
@@ -832,8 +835,8 @@ fn territory_match_rules_keep_their_name_whatever_friendly_pass_says() {
                 ..MatchSettings::default()
             },
             session: genmove(),
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         let view = m.wb.inspect().engine_match.unwrap();
         assert_eq!(view.rules_target_name, name);
@@ -1026,8 +1029,8 @@ fn analysis_intervention_uses_current_candidates_while_previous_candidates_are_s
     m.command(MatchCommand::Start {
         settings,
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     m.serve(&|_, _| None);
     let first = m.world.ids()[0];
@@ -1112,8 +1115,8 @@ fn a_batch_folder_must_not_resolve_to_the_parent_directory() {
                 batch_name: folder.into(),
                 ..batch()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         assert!(result.is_err(), "{folder}");
         assert!(m.world.ids().is_empty(), "reject before starting either participant");
@@ -1216,8 +1219,8 @@ fn spec_04_previous_only_first_candidate_means_the_move_actually_played() {
                 auto_save: false,
                 ..MatchSessionSettings::default()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         m.serve(&|_, _| None);
         let first = m.world.ids()[0];
@@ -1339,8 +1342,8 @@ fn spec_06_filling_a_gomoku_board_ends_immediately_in_both_modes() {
                 auto_save: false,
                 ..MatchSessionSettings::default()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         m.serve(&|_, _| None);
         let first = m.world.ids()[0];
@@ -1377,8 +1380,8 @@ fn spec_06_filling_a_gomoku_board_ends_immediately_in_both_modes() {
             ..MatchSettings::default()
         },
         session: genmove(),
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     m.serve(&|_, _| None);
     m.finish_turn("pass");
@@ -1643,8 +1646,8 @@ fn a_fixed_handicap_is_set_only_on_a_nineteen_line_match_board() {
         let start = MatchCommand::Start {
             settings,
             session: genmove(),
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         };
         assert_eq!(m.command(start), CommandResult::Done);
         m.serve(&|_, _| None);
@@ -2113,8 +2116,8 @@ fn start_analysis(m: &mut Match, opening: MatchOpeningParameters, values: MatchS
             ..MatchSettings::default()
         },
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     })
 }
 
@@ -2212,8 +2215,8 @@ fn a_genmove_match_leaves_breadth_and_aggressiveness_alone() {
             ..MatchSettings::default()
         },
         session: genmove(),
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     };
     assert_eq!(m.command(start), CommandResult::Done);
     let sent = m.serve(&|_, _| None);
@@ -3326,8 +3329,8 @@ fn start_with_rules_choice(m: &mut Match, id: &str, values: MatchSessionSettings
             ..MatchSettings::default()
         },
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     assert_eq!(result, CommandResult::Done, "{id}");
     let kept = KeptRules::default();

@@ -2,7 +2,7 @@
 // 更多设置), 人工干预 (Manual.java), 修改多盘引擎对局数 (Menu.java:3121-3147) and the
 // non-modal end messages (Utils.showMsgNoModal). Each holds a draft; committed values come from
 // the settings view and every change is one Match command. Rust owns the match.
-import { run, runWhenSent, state, subscribe } from "../app";
+import { run, state, subscribe } from "../app";
 import { openMatchOpenings } from "../contract/client";
 import { errorText } from "../errorText";
 import { MATCH_RULE_OPTIONS } from "../contract/generated";
@@ -17,7 +17,7 @@ import { product, registerProduct, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { engineIdentity as identity, matchValues } from "./state";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
-import { chosenEntry, gameEngineSelect } from "../engine/category";
+import { chosenEntry, chosenId, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
 import { matchOpeningRow } from "../openings/library";
 import { locateControl } from "../search/highlight";
@@ -458,7 +458,7 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   async function apply(): Promise<void> {
     const now = state.view?.settings.matches;
     if (!now) return;
-    // Something chosen in both boxes; where the entries stand is read once every wait is over.
+    // Something chosen in both boxes (the start names them by id).
     if (chosenEntry(black) < 0 || chosenEntry(white) < 0) {
       await message(t("Message.title"), blackChoice.note || t("NewAnaGameDialog.noEngineHint"));
       return;
@@ -523,24 +523,13 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
       secondTimeCommand: secondMode === "RawAdvanced" ? advW.value.trim() : base.secondTimeCommand,
       opening,
     };
-    const session = sharedSession(f, now.session);
     ok.disabled = true;
     await drawBias?.apply();
-    // The chosen entries where the list has them when the start is sent: an entry identified
-    // meanwhile moved to its 引擎类别's group, and one removed is refused rather than replaced by
-    // whatever took its place.
-    let gone = false;
-    const r = await runWhenSent(() => {
-      const [first, second] = [chosenEntry(black), chosenEntry(white)];
-      gone = first < 0 || second < 0;
-      if (gone) return null;
-      const op: MatchCommand = { type: "Start", settings: { ...settings, first: identity(first), second: identity(second) }, session, first_engine: first, second_engine: second };
-      return { type: "Match", op };
-    });
-    if (gone) {
-      ok.disabled = false;
-      await message(t("Message.title"), product("chosenEngineGone"));
-    } else if (r && r.type !== "Refused") {
+    // The core finds both entries by id (they hold the identities saved with the settings): an
+    // entry identified meanwhile moved to its 引擎类别's group, and one removed is refused
+    // (product.chosenEngineGone) rather than replaced by whatever took its place.
+    const r = await match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: chosenId(black)!, second_engine: chosenId(white)! });
+    if (r && r.type !== "Refused") {
       pending = true;
       seen = !!state.view?.engine_match;
       const phase = state.view?.engine_match?.phase;

@@ -13,7 +13,6 @@ import { button, footer, primaryButton, row, switchRow } from "../engine/control
 import { editAnalysisRules } from "../engine/rules";
 import { editRemoteEngine, stagePassword } from "../engine/remote";
 import { scanChooserText } from "../engine/scan";
-import { entryIndex } from "../engine/category";
 import { format, product, t } from "../i18n";
 import "./quick.css";
 
@@ -21,7 +20,8 @@ import "./quick.css";
  *  the Java string extraction (run() shows SaveAnalysisEngineSettings' commandRequired itself). */
 function commandHelperText(key: string): string {
   const texts: Record<string, string> = {
-    "AnalysisEngineCommandHelper.noEngineSelected": t("AnalysisEngineCommandHelper.noEngineSelected"),
+    // 选择引擎 on an entry removed while the chooser was open.
+    "product.chosenEngineGone": product("chosenEngineGone"),
     "AnalysisEngineCommandHelper.noDefaultEngine": t("AnalysisEngineCommandHelper.noDefaultEngine"),
     "AnalysisEngineCommandHelper.emptyCommand": t("AnalysisEngineCommandHelper.emptyCommand"),
     "AnalysisEngineCommandHelper.missingGtp": t("AnalysisEngineCommandHelper.missingGtp"),
@@ -61,12 +61,12 @@ function reuseTargetText(): string {
 
 type Generated = { command: string; generatedConfig: string | null } | { refused: string };
 
-/** GenerateAnalysisCommand: the analysis command from an engine profile (null: the current one).
- *  The display resolution falls back silently (resolveAnalysisEngineCommandForDisplay); the
- *  buttons show a refusal like Utils.showMsg. */
-async function generate(index: number | null, quiet: boolean): Promise<Generated | null> {
+/** GenerateAnalysisCommand: the analysis command from the entry with this id (null: the current
+ *  engine). The display resolution falls back silently (resolveAnalysisEngineCommandForDisplay);
+ *  the buttons show a refusal like Utils.showMsg. */
+async function generate(engine: string | null, quiet: boolean): Promise<Generated | null> {
   try {
-    const result = await dispatch({ type: "GenerateAnalysisCommand", index });
+    const result = await dispatch({ type: "GenerateAnalysisCommand", engine });
     if (result.type === "AnalysisCommand") return { command: result.command, generatedConfig: result.generated_config };
     if (result.type === "Refused") {
       if (!quiet) await message(t("Message.title"), commandHelperText(result.message_key), "warning");
@@ -232,13 +232,10 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
     }
   });
   const engineButton = jbutton(t("NewAnaGameDialog.chooseEngine"), "chooseEngine", async () => {
+    // The core finds the entry by id: one identified while the chooser was open moved to its
+    // 引擎类别's group; one removed is refused rather than replaced by whatever took its place.
     const id = await chooseEngine();
-    if (id === null) return;
-    // Where the entry stands now: one identified while the chooser was open moved to its 引擎类别's
-    // group; one removed is refused rather than replaced by whatever took its place.
-    const index = entryIndex(id);
-    if (index < 0) await message(t("Message.title"), product("chosenEngineGone"));
-    else take(await generate(index, false));
+    if (id !== null) take(await generate(id, false));
   });
   // The command row: 自动生成 and 选择引擎 at its end, then the command, the generated config, the
   // example and the hint on lines of their own under its name.

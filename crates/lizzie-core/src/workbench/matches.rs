@@ -11,7 +11,7 @@ use super::{SaveJob, Workbench};
 use crate::api::*;
 use crate::engine::profile::EngineProfile;
 use crate::engine::runtime::{Bootstrap, GenmoveReply, InstanceId, LeaseFailure, LeelaOption, Phase, RuntimeEvent};
-use crate::record::{DocumentEdit, GameRecord, GameType, NodeId, NodeKind, Point, RecordFormat, RuleResult, Stone, ROOT};
+use crate::record::{DocumentEdit, DrawReason, GameRecord, GameType, NodeId, NodeKind, Point, RecordFormat, RuleResult, Stone, ROOT};
 use crate::settings::{MatchIdentity, MatchSettings, MatchTimeMode};
 
 /// EngineManager.java:77–78,3385–3436: shared readiness/setup deadline.
@@ -108,6 +108,8 @@ struct Run {
     forbidden: Option<ForbiddenMoveView>,
     /// The participant found, once ready, to be of another 引擎类别, for the outcome.
     category_stop: Option<CategoryStopView>,
+    /// Why the Gomoku game the record's rules ended is a draw, for the outcome.
+    draw: Option<DrawReason>,
 }
 impl Run {
     /// Whether the game's rules let it start, once both sides answered. A Gomoku game asks the
@@ -379,16 +381,13 @@ impl Workbench {
                 if first_engine == second_engine {
                     return Ok(refused("EngineManager.engineGameSameEngine"));
                 }
+                // The chosen entries where the list has them now; a removed one is not replaced.
                 let mut profiles = Vec::new();
-                for index in [first_engine, second_engine] {
-                    profiles.push(
-                        self.config
-                            .engine
-                            .engines
-                            .get(index as usize)
-                            .cloned()
-                            .ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, "match participant"))?,
-                    );
+                for id in [&first_engine, &second_engine] {
+                    match self.match_entry(id) {
+                        Some(p) => profiles.push(p.clone()),
+                        None => return Ok(refused(super::play::ENGINE_GONE)),
+                    }
                 }
                 // Both engines must be of the category the record needs.
                 if let Some(refusal) = profiles.iter().find_map(|p| self.category_refusal(p)) {
@@ -575,6 +574,7 @@ impl Workbench {
                     go: self.doc.record.game_type() == GameType::Go,
                     forbidden: None,
                     category_stop: None,
+                    draw: None,
                 });
                 self.persisted.matches.batch_name.clear();
                 self.match_prepare_board();
@@ -584,11 +584,13 @@ impl Workbench {
             }
             MatchCommand::StartToolbar => {
                 let view = self.match_settings_view();
+                let id = |index: u32| self.config.engine.engines.get(index as usize).map_or_else(String::new, |p| p.id.clone());
+                let (first_engine, second_engine) = (id(view.first_engine), id(view.second_engine));
                 self.engine_match(MatchCommand::Start {
                     settings: view.settings,
                     session: view.session,
-                    first_engine: view.first_engine,
-                    second_engine: view.second_engine,
+                    first_engine,
+                    second_engine,
                 })
             }
             MatchCommand::SetValues { settings, session } => {
@@ -1452,8 +1454,7 @@ impl Workbench {
             self.match_end(MatchEnd::Resigned, Some(turn.side.opposite()));
             return;
         }
-        if let Some((end, winner)) = self.match_rule_end() {
-            self.match_end(end, winner);
+        if self.match_rule_ended() {
             return;
         }
         if self.doc.record.node(node).move_number > self.match_max_moves() {
@@ -1477,15 +1478,21 @@ impl Workbench {
         }
     }
 
-    /// How the record's rules end the game at the current node: a Gomoku five (its maker wins) or
-    /// full board (a draw). Java ended a full no-capture board as out of moves.
-    fn match_rule_end(&self) -> Option<(MatchEnd, Option<Stone>)> {
-        self.rule_end().map(|(result, _)| match result {
-            RuleResult::Win { winner } => (MatchEnd::Five, Some(winner)),
-            RuleResult::Draw => (MatchEnd::Draw, None),
-        })
+    /// The record's rules ended the game at the current node (a Gomoku five, its maker wins; a
+    /// full board or two passes in a row, a draw): the game ends so. Whether it did. Java ended a
+    /// full no-capture board as out of moves.
+    fn match_rule_ended(&mut self) -> bool {
+        let Some((result, _)) = self.rule_end() else { return false };
+        let (end, winner, draw) = match result {
+            RuleResult::Win { winner } => (MatchEnd::Five, Some(winner), None),
+            RuleResult::Draw { reason } => (MatchEnd::Draw, None, Some(reason)),
+        };
+        self.matches.run.as_mut().unwrap().draw = draw;
+        self.match_end(end, winner);
+        true
     }
-    /// Two passes in a row end a Go game; a Gomoku pass is just a move.
+    /// Two passes in a row end a Go game by counting; on a Gomoku record the rules make them a
+    /// draw ([`Self::match_rule_ended`]).
     fn match_double_pass(&self) -> bool {
         let rec = &self.doc.record;
         rec.game_type() == GameType::Go
@@ -1526,8 +1533,7 @@ impl Workbench {
         if self.sounds_on() {
             self.sounds.push(super::step_sound(&self.doc.record, node));
         }
-        if let Some((end, winner)) = self.match_rule_end() {
-            self.match_end(end, winner);
+        if self.match_rule_ended() {
             return;
         }
         if self.match_double_pass() {
@@ -1539,9 +1545,10 @@ impl Workbench {
         self.match_dispatch();
     }
     pub(super) fn match_after_manual(&mut self) {
-        if let Some((end, winner)) = self.match_rule_end() {
-            self.match_end(end, winner);
-        } else if self.match_double_pass() {
+        if self.match_rule_ended() {
+            return;
+        }
+        if self.match_double_pass() {
             self.match_end(MatchEnd::DoublePass, None);
         } else {
             self.match_foreground();
@@ -1758,6 +1765,7 @@ impl Workbench {
             unrestored: Vec::new(),
             forbidden: r.forbidden.take(),
             category_stop: r.category_stop.take(),
+            draw: r.draw.take(),
         });
         for p in &r.sides {
             self.engines.cancel_genmove(p.reservation);

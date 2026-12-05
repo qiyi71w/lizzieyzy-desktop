@@ -18,8 +18,8 @@ use lizzie_core::engine::profile::{AnalysisSettings, EngineKomi, EngineProfile, 
 use lizzie_core::engine::raw_net::{RawNetMode, RawNetView};
 use lizzie_core::function_search::{FunctionMatch, FunctionTarget, MatchLevel, SettingsSection};
 use lizzie_core::record::{
-    BoardSize, ForbiddenKind, ForbiddenPoint, GameInfo, GameType, GomokuRule, Mark, MarkKind, MarkTool, Point, RecordFormat,
-    RuleResult, Stone, StoneChange, Transform,
+    BoardSize, DrawReason, ForbiddenKind, ForbiddenPoint, GameInfo, GameType, GomokuRule, Mark, MarkKind, MarkTool, Point,
+    RecordFormat, RuleResult, Stone, StoneChange, Transform,
 };
 use lizzie_core::display::{BoardOverlayView, MoveNumberLabel, MoveRank, NextMoveInfo, NextMoveVerdict, RankMark};
 use lizzie_core::settings::{
@@ -41,7 +41,7 @@ fn generate() -> String {
     // u64 values are serialised as JSON numbers.
     let cfg = Config::default().with_large_int("number");
     let mut decls = decls![&cfg;
-        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, GameType, GomokuRule, ForbiddenKind, ForbiddenPoint, RuleResult, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
+        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, GameType, GomokuRule, ForbiddenKind, ForbiddenPoint, DrawReason, RuleResult, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
         Navigation, OpenSource, EngineProfile, EngineKomi, EngineCategory, CategorySource, CategoryChoice, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
         Command, CommandResult, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,

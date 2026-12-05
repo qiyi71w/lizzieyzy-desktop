@@ -36,13 +36,21 @@ pub struct ForbiddenPoint {
     pub kind: ForbiddenKind,
 }
 
-/// How the record's rules end a game: one side made a winning five, or the board filled up
-/// without one.
+/// How the record's rules end a game: one side made a winning five, or a draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum RuleResult {
     Win { winner: Stone },
-    Draw,
+    Draw { reason: DrawReason },
+}
+
+/// Why a Gomoku game is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum DrawReason {
+    /// The board filled up without a five.
+    FullBoard,
+    /// Both sides passed in a row (two adjacent moves are passes).
+    TwoPasses,
 }
 
 /// The four lines through a point: across, down, and the two diagonals.
