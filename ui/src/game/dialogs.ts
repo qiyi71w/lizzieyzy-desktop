@@ -1,7 +1,7 @@
 // 人机对弈 dialogs: 新对局(Genmove模式) (NewGameDialog.java), 新对局(分析模式) (NewAnaGameDialog.java),
 // 修改AI用时 (SetAiTimes.java) and 设置随机开局 (SetAnaGameRandomStart.java). Each holds a draft of the
 // saved settings; 确定 sends one Game command and Rust owns the game and the saved values.
-import { run, runWhenSent, state } from "../app";
+import { run, state } from "../app";
 import type { AiTimeMode, AiTimeSettings, AutoPlaySettings, GameCommand, GameSettings, HumanSlContinuation, KataTimeType } from "../contract/generated";
 import { icon } from "../design/icons";
 import { formPanel, message } from "../dialogs";
@@ -11,7 +11,7 @@ import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { javaDouble } from "../workbench/paint";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
-import { chosenEntry, gameEngineSelect } from "../engine/category";
+import { chosenEntry, chosenId, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
 import { gameLibraryRow } from "../openings/library";
 import "./game.css";
@@ -131,19 +131,11 @@ async function noEngine(engine: HTMLSelectElement): Promise<void> {
   await message(t("Message.title"), note || t("NewAnaGameDialog.noEngineHint"));
 }
 
-/** Starts the game when its turn comes, on the entry chosen in `el` where the list has it then
- *  (switchEngine first when it is not the current engine): an entry identified meanwhile moved to
- *  its 引擎类别's group, and one removed is refused rather than replaced by whatever took its
- *  place. True when the game started. */
-async function startGame(el: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">): Promise<boolean> {
-  let gone = false;
-  const result = await runWhenSent(() => {
-    const index = chosenEntry(el);
-    gone = index < 0;
-    if (gone) return null;
-    return { type: "Game", op: { ...start, engine: index === state.view?.engine.foreground?.index ? null : index } };
-  });
-  if (gone) await message(t("Message.title"), product("chosenEngineGone"));
+/** Starts the game on the entry chosen in `engine`, by id: the core switches to it when it is not
+ *  the engine in front and refuses one removed meanwhile (product.chosenEngineGone). True when
+ *  the game started. */
+async function startGame(engine: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">): Promise<boolean> {
+  const result = await game({ ...start, engine: chosenId(engine) });
   return !!result && result.type !== "Refused";
 }
 

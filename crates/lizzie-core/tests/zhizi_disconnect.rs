@@ -440,8 +440,8 @@ fn an_engine_match_with_a_zhizi_participant_refuses_the_disconnection() {
     let started = b.wb.engine_match(MatchCommand::Start {
         settings: MatchSettings { rules: "chinese".into(), ..MatchSettings::default() },
         session: MatchSessionSettings::default(),
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "z".into(),
+        second_engine: "local".into(),
     }).unwrap();
     assert_eq!(started, CommandResult::Done);
     assert!(b.ready(0) && b.ready(1));

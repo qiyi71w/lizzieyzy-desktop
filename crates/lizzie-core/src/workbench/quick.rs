@@ -409,15 +409,12 @@ impl Workbench {
         .then_some(Borrow::MissingEngine)
     }
 
-    /// The engine an analysis command is made from: engine `index`, else the foreground engine,
-    /// else the default one.
-    pub(super) fn analysis_source(&self, index: Option<u32>) -> Result<&EngineProfile, &'static str> {
+    /// The engine an analysis command is made from: the entry with id `engine` (a removed one is
+    /// not replaced by another), else the foreground engine, else the default one.
+    pub(super) fn analysis_source(&self, engine: Option<&str>) -> Result<&EngineProfile, &'static str> {
         let engines = &self.config.engine;
-        match index {
-            Some(i) => engines
-                .engines
-                .get(i as usize)
-                .ok_or("AnalysisEngineCommandHelper.noEngineSelected"),
+        match engine {
+            Some(id) => engines.engines.iter().find(|p| p.id == id).ok_or(super::play::ENGINE_GONE),
             None => self
                 .engines
                 .foreground()
@@ -427,11 +424,11 @@ impl Workbench {
         }
     }
 
-    /// 自动生成 / 选择引擎: the analysis command made from engine `index` (the foreground engine,
-    /// else the default one), creating the `analysis.cfg` it names when missing. Returns the
-    /// command and the created file.
-    pub fn generate_analysis_command(&self, index: Option<u32>) -> Result<(String, Option<String>), &'static str> {
-        let profile = self.analysis_source(index)?;
+    /// 自动生成 / 选择引擎: the analysis command made from the entry with id `engine` (the
+    /// foreground engine, else the default one), creating the `analysis.cfg` it names when missing.
+    /// Returns the command and the created file.
+    pub fn generate_analysis_command(&self, engine: Option<&str>) -> Result<(String, Option<String>), &'static str> {
+        let profile = self.analysis_source(engine)?;
         if profile.is_remote() {
             return Err("AnalysisEngineCommandHelper.remoteUnsupported");
         }

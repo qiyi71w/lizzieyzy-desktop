@@ -811,7 +811,8 @@ fn a_custom_websocket_engine_refuses_an_advanced_or_katago_clock_before_the_game
         g.serve(&|_| None);
         let (saved, revision, document) = (g.wb.config().game.clone(), g.wb.document().revision, g.wb.document().id);
         let settings = GameSettings { ai_time: ai_time.clone(), ..genmove_settings(true) };
-        let start = GameCommand::Start { kind: GameKind::Genmove, settings, autoplay: None, engine: Some(0) };
+        let engine = Some(g.wb.config().engine.engines[0].id.clone());
+        let start = GameCommand::Start { kind: GameKind::Genmove, settings, autoplay: None, engine };
         assert_eq!(g.game(start), refusal, "{:?}", ai_time.mode);
         assert_eq!(g.phase(), None);
         assert_eq!(g.wb.config().game, saved, "the refused clock is not saved");

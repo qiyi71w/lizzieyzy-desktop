@@ -66,11 +66,14 @@ impl Default for MatchSessionSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type")]
 pub enum MatchCommand {
+    /// 引擎对局's 确定: Black's and White's entries by id. An entry no longer in the list is
+    /// refused (`product.chosenEngineGone`); the list regroups when an entry's 引擎类别 becomes
+    /// known, so only the id names the entry chosen.
     Start {
         settings: MatchSettings,
         session: MatchSessionSettings,
-        first_engine: u32,
-        second_engine: u32,
+        first_engine: String,
+        second_engine: String,
     },
     StartToolbar,
     Stop,

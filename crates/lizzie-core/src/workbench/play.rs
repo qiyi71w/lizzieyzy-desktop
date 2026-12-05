@@ -34,6 +34,8 @@ const WAIT_ENGINE: &str = "LizzieFrame.waitEngineLoadingHint";
 /// `DesktopTimeControl.websocketAdvancedUnsupported`: the 自建算力 engine takes no advanced or
 /// KataGo clock.
 const WEBSOCKET_CLOCK: &str = "DesktopTimeControl.websocketAdvancedUnsupported";
+/// A command naming a list entry (by id) that is no longer in the list.
+pub(super) const ENGINE_GONE: &str = "product.chosenEngineGone";
 const TICK: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,20 +397,28 @@ impl Workbench {
         kind: GameKind,
         settings: GameSettings,
         autoplay: Option<AutoPlaySettings>,
-        engine: Option<u32>,
+        engine: Option<String>,
     ) -> Result<CommandResult, ApiError> {
         if !settings.komi.is_finite() || !settings.resign_percent.is_finite() || ![0, 2, 3, 4, 5, 6, 7, 8, 9].contains(&settings.handicap) {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "game settings"));
         }
+        // The chosen entry where the list has it now; a removed one is not replaced by another.
+        let index = match engine.as_deref() {
+            Some(id) => match self.config.engine.index_of(id) {
+                Some(i) => Some(i as u32),
+                None => return Ok(refused(ENGINE_GONE)),
+            },
+            None => None,
+        };
         let conditions = autoplay.unwrap_or(self.persisted.autoplay);
         if kind == GameKind::Analysis && !settings.pure_net && !conditions.has_condition() {
             return Ok(refused("NewAnaGameDialog.wrongAiMoveSettings"));
         }
-        if kind == GameKind::Genmove && self.websocket_refuses_clock(engine, &settings.ai_time) {
+        if kind == GameKind::Genmove && self.websocket_refuses_clock(index, &settings.ai_time) {
             return Ok(refused(WEBSOCKET_CLOCK));
         }
         // The engine chosen, or the one in front, must be of the category the record needs.
-        let profile = match engine {
+        let profile = match index {
             Some(index) => self.config.engine.engines.get(index as usize),
             None => self.engines.foreground().and_then(|f| self.engines.profile_of(f)),
         };
@@ -426,7 +436,7 @@ impl Workbench {
             }
             _ => None,
         };
-        if self.queue_after_current(GameCommand::Start { kind, settings: settings.clone(), autoplay, engine }) {
+        if self.queue_after_current(GameCommand::Start { kind, settings: settings.clone(), autoplay, engine: engine.clone() }) {
             return Ok(CommandResult::Done);
         }
         if let Some(refusal) = self.foreground_mode_conflict() {
@@ -437,7 +447,9 @@ impl Workbench {
             self.persisted.autoplay = a;
             self.save_persisted()?;
         }
-        if let Some(index) = engine {
+        // switchEngine when the choice is not the engine in front.
+        let in_front = self.engines.foreground().and_then(|f| self.engines.profile_of(f)).map(|p| p.id.as_str());
+        if let Some(index) = index.filter(|_| in_front != engine.as_deref()) {
             self.switch_engine_with(index, false)?;
         }
         let Some(fg) = self.engines.foreground() else {

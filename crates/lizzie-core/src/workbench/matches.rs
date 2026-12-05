@@ -379,16 +379,13 @@ impl Workbench {
                 if first_engine == second_engine {
                     return Ok(refused("EngineManager.engineGameSameEngine"));
                 }
+                // The chosen entries where the list has them now; a removed one is not replaced.
                 let mut profiles = Vec::new();
-                for index in [first_engine, second_engine] {
-                    profiles.push(
-                        self.config
-                            .engine
-                            .engines
-                            .get(index as usize)
-                            .cloned()
-                            .ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, "match participant"))?,
-                    );
+                for id in [&first_engine, &second_engine] {
+                    match self.match_entry(id) {
+                        Some(p) => profiles.push(p.clone()),
+                        None => return Ok(refused(super::play::ENGINE_GONE)),
+                    }
                 }
                 // Both engines must be of the category the record needs.
                 if let Some(refusal) = profiles.iter().find_map(|p| self.category_refusal(p)) {
@@ -584,11 +581,13 @@ impl Workbench {
             }
             MatchCommand::StartToolbar => {
                 let view = self.match_settings_view();
+                let id = |index: u32| self.config.engine.engines.get(index as usize).map_or_else(String::new, |p| p.id.clone());
+                let (first_engine, second_engine) = (id(view.first_engine), id(view.second_engine));
                 self.engine_match(MatchCommand::Start {
                     settings: view.settings,
                     session: view.session,
-                    first_engine: view.first_engine,
-                    second_engine: view.second_engine,
+                    first_engine,
+                    second_engine,
                 })
             }
             MatchCommand::SetValues { settings, session } => {

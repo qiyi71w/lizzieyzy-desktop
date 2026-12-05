@@ -127,16 +127,7 @@ const TIMED_REFUSALS: Record<string, true> = {
 
 /** Sends a command after the previously issued ones. Errors are shown, not thrown. */
 export function run(command: Command): Promise<CommandResult | null> {
-  return runWhenSent(() => command);
-}
-
-/** [`run`] for a command made when its turn comes: one naming list entries by position reads
- *  them then, after the commands before it changed the list. `build` answering null sends
- *  nothing and resolves null. */
-export function runWhenSent(build: () => Command | null): Promise<CommandResult | null> {
   const next = queue.then(async () => {
-    const command = build();
-    if (!command) return null;
     try {
       const result = await dispatch(command);
       if (result.type === "Refused") {
@@ -186,6 +177,8 @@ export function runWhenSent(build: () => Command | null): Promise<CommandResult 
           "product.gameTypeNeedsEmptyRecord": product("gameTypeNeedsEmptyRecord"),
           // A game or engine match with an engine of another 引擎类别 than the record needs.
           "product.playCategoryMismatch": product("playCategoryMismatch"),
+          // A game, engine match or analysis command naming an entry removed meanwhile.
+          "product.chosenEngineGone": product("chosenEngineGone"),
           // 闪电分析 / 整盘精析 borrowing a foreground engine paused for 棋类不符.
           "product.categoryMismatchPaused": product("categoryMismatchPaused"),
           "product.zhiziWeightMismatchPaused": product("zhiziWeightMismatchPaused"),

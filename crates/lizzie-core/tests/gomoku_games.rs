@@ -249,14 +249,16 @@ impl Bench {
         rec.path_to(self.wb.cursor()).iter().filter(|&&n| matches!(rec.node(n).kind, NodeKind::Move { .. } | NodeKind::Pass { .. })).count()
     }
 
+    /// An engine game of the list's first two entries.
     fn start_match(&mut self, session: MatchSessionSettings) -> CommandResult {
+        let ids: Vec<String> = self.wb.inspect().settings.engine.engines.iter().map(|e| e.id.clone()).collect();
         let r = self
             .wb
             .engine_match(MatchCommand::Start {
                 settings: MatchSettings { rules: "chinese".into(), komi: 7.5, ..MatchSettings::default() },
                 session,
-                first_engine: 0,
-                second_engine: 1,
+                first_engine: ids[0].clone(),
+                second_engine: ids[1].clone(),
             })
             .unwrap();
         self.serve();
@@ -454,22 +456,22 @@ fn an_engine_of_another_category_cannot_play_on_the_record() {
     assert_eq!(b.wb.game(GameCommand::Continue { kind: GameKind::Genmove, human: None }).unwrap(), refused);
     assert!(b.wb.inspect().game.is_none());
     // Chosen in the dialog: the Gomoku engine plays.
-    let r = b.wb.game(GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(true), autoplay: None, engine: Some(1) }).unwrap();
+    let r = b.wb.game(GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(true), autoplay: None, engine: Some("one".into()) }).unwrap();
     assert_eq!(r, CommandResult::Done);
     b.serve();
     b.wb.game(GameCommand::End).unwrap();
     b.serve();
     // An engine game needs both engines of the record's category.
-    let start = |first_engine, second_engine| MatchCommand::Start {
+    let start = |first: &str, second: &str| MatchCommand::Start {
         settings: MatchSettings::default(),
         session: genmove_match(),
-        first_engine,
-        second_engine,
+        first_engine: first.into(),
+        second_engine: second.into(),
     };
-    assert_eq!(b.wb.engine_match(start(0, 1)).unwrap(), refused);
-    assert_eq!(b.wb.engine_match(start(2, 0)).unwrap(), refused);
+    assert_eq!(b.wb.engine_match(start("go", "one")).unwrap(), refused);
+    assert_eq!(b.wb.engine_match(start("two", "go")).unwrap(), refused);
     assert!(b.wb.inspect().engine_match.is_none());
-    assert_eq!(b.wb.engine_match(start(1, 2)).unwrap(), CommandResult::Done);
+    assert_eq!(b.wb.engine_match(start("one", "two")).unwrap(), CommandResult::Done);
 }
 
 // ---------------------------------------------------------------- 引擎对战
@@ -644,8 +646,8 @@ fn a_library_of_another_rule_than_the_records_cannot_be_used() {
     let start = MatchCommand::Start {
         settings: MatchSettings { opening_library: Some(builtin.clone()), ..MatchSettings::default() },
         session: MatchSessionSettings { continue_position: false, ..genmove_match() },
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     };
     assert_eq!(b.wb.engine_match(start).unwrap(), refused);
     assert!(b.wb.inspect().engine_match.is_none());
@@ -662,7 +664,7 @@ fn an_engine_match_in_library_order_plays_each_opening_twice_exchanging_colours(
     // 交换黑白 off: the order of the library exchanges the colours of each opening's two games.
     let session = MatchSessionSettings { batch_enabled: true, batch_limit: 4, continue_position: false, ..genmove_match() };
     let settings = MatchSettings { opening_library: Some(library), sgf_random: false, ..MatchSettings::default() };
-    let start = MatchCommand::Start { settings, session, first_engine: 0, second_engine: 1 };
+    let start = MatchCommand::Start { settings, session, first_engine: "one".into(), second_engine: "two".into() };
     assert_eq!(b.wb.engine_match(start).unwrap(), CommandResult::Done);
     b.serve();
     let expected = [("15 H8 J9 H9", "Engine 1"), ("15 H8 J9 H9", "Engine 2"), ("15 A1 B2 A2", "Engine 1"), ("15 A1 B2 A2", "Engine 2")];
@@ -694,8 +696,8 @@ fn a_game_or_match_on_a_deleted_library_is_refused_even_after_another_import() {
     let start = |library: &str| MatchCommand::Start {
         settings: MatchSettings { opening_library: Some(library.into()), ..MatchSettings::default() },
         session: MatchSessionSettings { continue_position: false, ..genmove_match() },
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     };
     assert_eq!(b.wb.engine_match(start(&a)).unwrap(), missing, "a match asking for the deleted library");
     assert!(b.wb.inspect().engine_match.is_none());
@@ -727,7 +729,7 @@ fn a_game_engine_found_to_be_of_another_category_once_ready_ends_the_game_unplay
     b.open(GO_RECORD);
     // Not identified yet, the entry counts as Go and may start a game on a Go record; the engine
     // (Black) would move first.
-    let start = GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(false), autoplay: None, engine: Some(1) };
+    let start = GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(false), autoplay: None, engine: Some("new".into()) };
     assert_eq!(b.wb.game(start).unwrap(), CommandResult::Done);
     b.serve();
     // Starting, it reported a Gomoku engine (basicrule).
@@ -752,7 +754,7 @@ fn a_game_engine_found_to_be_of_the_records_category_plays_as_usual() {
     let mut b = Bench::new(vec![katago("go"), unidentified("new", "KataGo new")]);
     b.rules.insert("/opt/new".into(), KATAGO_RULES);
     b.open(GO_RECORD);
-    let start = GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(false), autoplay: None, engine: Some(1) };
+    let start = GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(false), autoplay: None, engine: Some("new".into()) };
     assert_eq!(b.wb.game(start).unwrap(), CommandResult::Done);
     b.serve();
     assert_eq!(b.game_phase(), Some(GamePhase::Playing));
@@ -852,4 +854,99 @@ fn panel_draw_bias_in(b: &mut Bench) {
     // The panel of a record no longer open changes nothing.
     assert_eq!(panel(b, doc + 1000, GomokuRule::Renju, 6), CommandResult::Unchanged);
     assert_eq!(b.wb.inspect().draw_bias, 4);
+}
+
+// ---------------------------------------------------------------- the chosen entry, by identity
+
+/// A Go record's list where the interface still shows the order before 「KataGomo new」 reported a
+/// Gomoku engine: it shows KataGo, KataGomo new, KataGo 13; the list is now KataGo, KataGo 13,
+/// KataGomo new. The commands carry a `-config` so an analysis command can be made from them.
+fn regrouped_meanwhile(config: &std::path::Path) -> Bench {
+    let with_config = |p: EngineProfile| EngineProfile { command: format!("/opt/{} gtp -config {}/{}/gtp.cfg", p.id, config.display(), p.id), ..p };
+    for id in ["go", "new", "small"] {
+        std::fs::create_dir_all(config.join(id)).unwrap();
+    }
+    let small = EngineProfile { name: "KataGo 13".into(), ..katago("small") };
+    let mut b = Bench::new(vec![with_config(katago("go")), with_config(unidentified("new", "KataGomo new")), with_config(small)]);
+    for go in ["/opt/go", "/opt/small"] {
+        b.rules.insert(go.into(), KATAGO_RULES);
+    }
+    b.open(GO_RECORD);
+    assert_eq!(entry_names(&b), ["KataGo", "KataGomo new", "KataGo 13"]);
+    // 「KataGomo new」 starts and reports a Gomoku engine: the list regroups.
+    b.wb.switch_engine(1).unwrap();
+    b.serve();
+    assert_eq!(entry_names(&b), ["KataGo", "KataGo 13", "KataGomo new"]);
+    b
+}
+
+#[test]
+fn an_engine_game_started_on_a_chosen_entry_that_moved_meanwhile_plays_that_entry() {
+    let config = tempfile::tempdir().unwrap();
+    let mut b = regrouped_meanwhile(config.path());
+    // 白 KataGo 13, chosen where the interface showed it third: now second.
+    let r = b.wb.engine_match(go_match("go", "small")).unwrap();
+    b.serve();
+    assert_eq!(r, CommandResult::Done);
+    let m = b.wb.inspect().engine_match.expect("the engine game started");
+    assert_eq!((m.first_name.as_str(), m.second_name.as_str()), ("KataGo", "KataGo 13"));
+    assert_eq!((m.first_engine, m.second_engine), (0, 1));
+}
+
+#[test]
+fn a_game_started_on_a_chosen_entry_that_moved_meanwhile_plays_that_entry() {
+    let config = tempfile::tempdir().unwrap();
+    let mut b = regrouped_meanwhile(config.path());
+    assert_eq!(b.wb.game(go_game("small")).unwrap(), CommandResult::Done);
+    b.serve();
+    assert_eq!(b.wb.inspect().engine.foreground.map(|f| f.name), Some("KataGo 13".into()));
+    assert_eq!(b.game_phase(), Some(GamePhase::Playing));
+}
+
+#[test]
+fn an_analysis_command_chosen_from_an_entry_that_moved_meanwhile_is_made_from_that_entry() {
+    let config = tempfile::tempdir().unwrap();
+    let b = regrouped_meanwhile(config.path());
+    let (command, _) = b.wb.generate_analysis_command(Some("small")).unwrap();
+    assert!(command.starts_with("/opt/small analysis"), "{command}");
+}
+
+#[test]
+fn a_chosen_entry_removed_meanwhile_is_refused_not_replaced_by_the_one_in_its_place() {
+    let config = tempfile::tempdir().unwrap();
+    let mut b = regrouped_meanwhile(config.path());
+    let kept: Vec<EngineProfile> = b.wb.config().engine.engines.iter().filter(|p| p.id != "small").cloned().collect();
+    b.wb.save_engine_settings(kept, EngineStartup::Default).unwrap();
+    b.serve();
+    let gone = CommandResult::Refused { message_key: "product.chosenEngineGone".into() };
+    let in_front = b.wb.inspect().engine.foreground.map(|f| f.name);
+    assert_eq!(b.wb.engine_match(go_match("go", "small")).unwrap(), gone);
+    assert!(b.wb.inspect().engine_match.is_none());
+    assert_eq!(b.wb.game(go_game("small")).unwrap(), gone);
+    assert!(b.wb.inspect().game.is_none());
+    assert_eq!(b.wb.inspect().engine.foreground.map(|f| f.name), in_front, "no engine was switched to");
+    assert_eq!(b.wb.generate_analysis_command(Some("small")), Err("product.chosenEngineGone"));
+}
+
+#[test]
+fn a_chosen_entry_found_meanwhile_to_be_of_another_category_is_refused() {
+    let config = tempfile::tempdir().unwrap();
+    let mut b = regrouped_meanwhile(config.path());
+    let mismatch = CommandResult::Refused { message_key: "product.playCategoryMismatch".into() };
+    assert_eq!(b.wb.engine_match(go_match("go", "new")).unwrap(), mismatch);
+    assert_eq!(b.wb.game(go_game("new")).unwrap(), mismatch);
+    assert!(b.wb.inspect().engine_match.is_none() && b.wb.inspect().game.is_none());
+}
+
+fn go_match(first: &str, second: &str) -> MatchCommand {
+    MatchCommand::Start {
+        settings: MatchSettings { rules: "chinese".into(), komi: 7.5, ..MatchSettings::default() },
+        session: genmove_match(),
+        first_engine: first.into(),
+        second_engine: second.into(),
+    }
+}
+
+fn go_game(engine: &str) -> GameCommand {
+    GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(false), autoplay: None, engine: Some(engine.into()) }
 }

@@ -199,7 +199,7 @@ export function recordFollowedText(f: RecordFollowedView): string {
  *  another 引擎类别 than the record needs stays listed, greyed, its category after its name. It
  *  starts on `preferred` when that one can play, else on the first that can (none: nothing chosen).
  *  `note` says why entries are greyed, or that the list has no engine that can play ("" when every
- *  entry can). Each option keeps its entry's identity for [`chosenEntry`]. */
+ *  entry can). Each option keeps its entry's id ([`chosenId`]). */
 export function gameEngineSelect(key: string, preferred: number): { select: HTMLSelectElement; note: string } {
   const v = state.view!;
   const entries = v.settings.engine.engines;
@@ -220,17 +220,18 @@ export function gameEngineSelect(key: string, preferred: number): { select: HTML
   return { select, note };
 }
 
-/** Where entry `id` stands in the list now (-1: it is gone). The list is grouped by 引擎类别, so
- *  an entry identified while a chooser is open, or while a command waits, moves: a chooser keeps
- *  the id and resolves it when the command is sent. */
-export function entryIndex(id: string | undefined): number {
-  return id === undefined ? -1 : (state.view?.settings.engine.engines.findIndex((e) => e.id === id) ?? -1);
+/** The id of the entry chosen in a [`gameEngineSelect`] box (null: none chosen). Commands name
+ *  the entry by it: the list is grouped by 引擎类别, so an entry identified while the box is open
+ *  moves, and the box's position would name another entry. */
+export function chosenId(select: HTMLSelectElement): string | null {
+  return select.selectedOptions[0]?.dataset.id ?? null;
 }
 
-/** Where the entry chosen in a [`gameEngineSelect`] box stands in the list now (-1: none chosen,
- *  or it is gone). Read it after every wait, right where the command is sent. */
+/** Where the entry chosen in a [`gameEngineSelect`] box stands in the list shown (-1: none
+ *  chosen, or it is gone): for what the dialog shows of it, never for a command. */
 export function chosenEntry(select: HTMLSelectElement): number {
-  return entryIndex(select.selectedOptions[0]?.dataset.id);
+  const id = chosenId(select);
+  return id === null ? -1 : (state.view?.settings.engine.engines.findIndex((e) => e.id === id) ?? -1);
 }
 
 /** A game or engine game stopped because its engine, once started, reported another 引擎类别

@@ -661,12 +661,13 @@ pub enum Command {
         edited: bool,
     },
     /// 精析设置 > 选择引擎, and opening the dialog while the command is not customized: the
-    /// analysis command made from engine `index` (`None`: the foreground engine, else the default
-    /// one) by turning `gtp` into `analysis` and its config into the `analysis.cfg` beside it,
-    /// which is created from KataGo's example when missing (`AnalysisEngineCommandHelper`).
-    /// Answers `AnalysisCommand` or `Refused` with the helper's message key.
+    /// analysis command made from the entry with id `engine` (`None`: the foreground engine, else
+    /// the default one) by turning `gtp` into `analysis` and its config into the `analysis.cfg`
+    /// beside it, which is created from KataGo's example when missing (`AnalysisEngineCommandHelper`).
+    /// Answers `AnalysisCommand` or `Refused` with the helper's message key, or
+    /// `product.chosenEngineGone` when the entry is no longer in the list.
     GenerateAnalysisCommand {
-        index: Option<u32>,
+        engine: Option<String>,
     },
     /// 快速曲线轻量模型 > 自动使用.
     SetQuickModelEnabled {
@@ -792,13 +793,15 @@ pub enum GameKind {
 #[serde(tag = "type")]
 pub enum GameCommand {
     /// The 新对局 dialog's 确定: `settings` (and for 分析模式 the 落子条件 `autoplay`) are saved,
-    /// engine `engine` becomes the foreground engine when it is another one, and the game is
-    /// accepted; it starts once the engine is ready and set up.
+    /// the entry with id `engine` becomes the foreground engine when it is another one, and the
+    /// game is accepted; it starts once the engine is ready and set up. An entry no longer in the
+    /// list is refused (`product.chosenEngineGone`): the list regroups when an entry's 引擎类别
+    /// becomes known, so only the id names the entry chosen.
     Start {
         kind: GameKind,
         settings: crate::settings::GameSettings,
         autoplay: Option<crate::settings::AutoPlaySettings>,
-        engine: Option<u32>,
+        engine: Option<String>,
     },
     /// 人机续弈 from the current position. `human` plays that colour; `None` (Enter / Alt+Enter)
     /// lets the engine play the side to move now.
