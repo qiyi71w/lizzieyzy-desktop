@@ -33,8 +33,9 @@
 // input line, with the time it arrived, to a JSON-lines file ({"t": epoch ms, "line": "..."}).
 // Each engine start's launch arguments (engine type, plan, model) are logged as `START <args>`.
 // --missing-weights names weights the service has no file for: a start with one gets `ready`, then
-// the live service's answer on stderr (`Something error happens...` / `err:no_weight_file`), then
-// the WebSocket closes and nothing is charged. The live service answers so for bigboard and caro.
+// the live service's answer in its shape (seen in the GTP console of a live run): the client
+// banner on stderr, then `Something error happens...` / `err:no_weight_file` on stdout; then the
+// WebSocket closes and nothing is charged. The live service answers so for bigboard and caro.
 //
 // Only Node built-ins are used; runs on Linux and Windows with Node 20+.
 
@@ -654,8 +655,9 @@ class EngineSocket {
         const usages = this.grant.account.usages;
         usages.splice(usages.indexOf(this.usage), 1);
         this.emit(namespace, "stderr", "ikatago version:  1.7.1\n");
-        this.emit(namespace, "stderr", "Something error happens...\n");
-        this.emit(namespace, "stderr", "err:no_weight_file\n");
+        this.emit(namespace, "stderr", "DEBUG Platform: [all] User: [zz-fixture]\n");
+        this.emit(namespace, "stdout", "Something error happens...\n");
+        this.emit(namespace, "stdout", "err:no_weight_file\n");
         log(`WS ${this.id} closing (no file for weight ${weight})`);
         this.usage = null;
         this.close(1000);
