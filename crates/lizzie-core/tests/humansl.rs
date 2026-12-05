@@ -3771,3 +3771,60 @@ fn without_a_running_engine_declared_rules_are_not_taken() {
     assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRulesUnconfirmed"));
     assert_eq!(companion_args(&f), None);
 }
+
+/// An entry identified as a Gomoku or Caro engine (KataGomo) is not a Go engine, whatever its
+/// command looks like: chosen for AI 陪练 on a Go record it is refused before anything starts.
+#[test]
+fn a_chosen_gomoku_or_caro_entry_is_refused() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    for category in [EngineCategory::Gomoku, EngineCategory::Caro] {
+        let mut f = fixture(true);
+        let profile = EngineProfile {
+            category: Some(CategoryChoice { category, source: CategorySource::User }),
+            ..local_katago(&f, "gomoku.bin.gz")
+        };
+        let id = entry(&mut f, profile);
+        start_on(&mut f, settings(PlayerColor::Black), Some(id));
+        assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlEngineUnsupported"), "{category:?}");
+        assert_eq!(companion_args(&f), None, "{category:?}");
+        assert!(f.wb.inspect().human_sl.is_none(), "{category:?}");
+    }
+}
+
+/// Following the running engine: a KataGomo engine running on a Go record (its analysis paused
+/// for 棋类不符) is refused the same way; an unidentified entry is a Go engine and runs.
+#[test]
+fn a_followed_gomoku_engine_is_refused_and_an_unidentified_one_runs() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    use lizzie_core::formats::sgf;
+    use lizzie_core::record::RecordFormat;
+    use lizzie_core::workbench::OpenOrigin;
+    for category in [Some(EngineCategory::Gomoku), None] {
+        let mut f = fixture(true);
+        // A Go record with moves: it stays Go whatever engine runs.
+        let t = f.wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
+        assert!(f.wb.complete_open(t, Ok((RecordFormat::Sgf, sgf::read("(;SZ[19];B[pd];W[dd])").unwrap()))));
+        f.wb.save_engine_settings(
+            vec![EngineProfile {
+                name: "KataGomo".into(),
+                command: kata_command(f.dir.path()),
+                category: category.map(|category| CategoryChoice { category, source: CategorySource::User }),
+                ..EngineProfile::default()
+            }],
+            EngineStartup::Default,
+        )
+        .unwrap();
+        f.wb.start_engines();
+        let id = f.world.0.lock().unwrap().last().unwrap().id;
+        serve(&mut f, id, false);
+        assert_eq!(f.wb.view(false).engine.mismatch.is_some(), category.is_some());
+        start_on(&mut f, settings(PlayerColor::Black), None);
+        if category.is_some() {
+            assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlEngineUnsupported"));
+            assert_eq!(companion_args(&f), None);
+        } else {
+            assert_eq!(start_failure(&f), None);
+            assert!(companion_args(&f).is_some(), "an unidentified entry is spoken to as Go");
+        }
+    }
+}
