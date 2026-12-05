@@ -315,9 +315,10 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     // The window draws its own title bar: bounds left past a screen's edge, or on a screen taken
     // away, come back onto one (`WindowPlacement::fit`) where it can be seen and moved, and Java's
     // default bounds are cut to a screen too small for them.
-    let areas = super::work_areas(&app.available_monitors().unwrap_or_default());
+    let monitors = app.available_monitors().unwrap_or_default();
+    let areas = super::work_areas(&monitors);
     let saved = app.state::<State>().workbench.lock().unwrap().persisted().yike_browser;
-    let bounds = saved.map(|p| p.fit(&areas)).or_else(|| fitted_default(&app, &areas));
+    let bounds = saved.map(|p| p.fit(&areas)).or_else(|| fitted_default(&app, &monitors, &areas));
     forget_address(&app);
     if let Some(window) = app.get_window(BROWSER) {
         if let Some(page) = app.get_webview(PAGE) {
@@ -410,10 +411,11 @@ const DEFAULT_SIZE: (f64, f64) = (1240.0, 750.0);
 
 /// Java's default bounds fitted onto the work area (`WindowPlacement::fit`), in physical pixels at
 /// the primary display's scale: moved off a panel along the screen's edge and cut to a screen too
-/// small for them. Java's default reaches 5 px past the left edge, into the frame's border; it
-/// keeps that overhang against the work area's left edge. `None` where Java's default fits as it
+/// small for them. Java's default reaches 5 px past the screen's left edge, into the frame's
+/// border; it keeps that overhang where the work area starts at a screen's left edge, and lies
+/// against the work area where a panel takes that edge. `None` where Java's default fits as it
 /// is.
-fn fitted_default(app: &AppHandle, areas: &[[i32; 4]]) -> Option<WindowPlacement> {
+fn fitted_default(app: &AppHandle, monitors: &[tauri::Monitor], areas: &[[i32; 4]]) -> Option<WindowPlacement> {
     let scale = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
     let px = |v: f64| (v * scale).round();
     let default = WindowPlacement {
@@ -423,9 +425,9 @@ fn fitted_default(app: &AppHandle, areas: &[[i32; 4]]) -> Option<WindowPlacement
         height: px(DEFAULT_SIZE.1) as u32,
         maximized: false,
     };
-    let overhang = -default.x;
     let fitted = WindowPlacement { x: 0, ..default }.fit(areas);
-    let fitted = WindowPlacement { x: fitted.x - overhang, ..fitted };
+    let screen_edge = monitors.iter().any(|m| m.position().x == fitted.x && m.work_area().position.x == fitted.x);
+    let fitted = if screen_edge { WindowPlacement { x: fitted.x + default.x, ..fitted } } else { fitted };
     (fitted != default).then_some(fitted)
 }
 
