@@ -17,11 +17,11 @@ use std::time::Instant;
 
 use super::Workbench;
 use crate::api::{
-    ApiError, Command, CommandResult, EngineScope, GameCommand, HawkeyeCommand, HumanSlCommand, MatchCommand,
-    TuningCommand, WebBoardCommand, WebBoardView,
+    ApiError, Command, CommandResult, EditCommand, EngineScope, GameCommand, HawkeyeCommand, HumanSlCommand,
+    MatchCommand, TuningCommand, WebBoardCommand, WebBoardView,
 };
 use crate::engine::runtime::LeaseAvailability;
-use crate::record::{DocumentEdit, NodeId, NodeKind, Point, Position};
+use crate::record::{DocumentEdit, GameRules, NodeId, NodeKind, Point, Position};
 use crate::web_board::{
     self as protocol, BoardState, ClientMessage, HistoryEntry, SiblingMarker, TrialDenied, TrialState, TRIAL_IDLE,
 };
@@ -361,7 +361,8 @@ impl Workbench {
     // -------------------------------------------------------------------- desktop
 
     /// What a desktop command does instead while a viewer's 试下 runs: edits are refused with
-    /// Java's hint (`showTrialBlockedHint`), browsing is held off, modes that would take the
+    /// Java's hint (`showTrialBlockedHint`) except the 五子棋规则 panel's commit that keeps the
+    /// Gomoku record's rule, browsing is held off, modes that would take the
     /// foreground engine are refused as application-exclusive, and restarting or replacing the
     /// secondary engine as already in exclusive use (closing it runs). `None` lets it run.
     pub(super) fn web_trial_gate(&self, command: &Command) -> Option<CommandResult> {
@@ -372,6 +373,11 @@ impl Workbench {
             })
         };
         match command {
+            // The 五子棋规则 panel keeping the record's rule only sets 和棋归属, as the toolbar does;
+            // the command itself checks the record it was meant for when it runs.
+            Command::Edit {
+                op: EditCommand::ApplyGomokuRules { rule, .. },
+            } if self.doc.record.rules() == GameRules::Gomoku(*rule) => None,
             // A desktop move or record change; 设置贴目 writes the record's komi.
             Command::Edit { .. } | Command::SetKomi { .. } => refused(WEB_TRIAL_BLOCKED),
             Command::Navigate { .. }
