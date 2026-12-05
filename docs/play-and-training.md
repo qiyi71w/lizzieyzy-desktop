@@ -3,6 +3,13 @@
 Games against engines, **AI Coach** (AI 陪练), **Strength estimate** (棋力评估), **AI Commentary** (AI 解说)
 and life-and-death problems.
 
+On a Gomoku record (五子棋棋谱), **AI Coach**, **AI Commentary**, **Strength estimate** and the
+life-and-death problems (**Tsumego frame** (死活题) and **Capture Tsumego** (抓取死活题)) are
+unavailable: their menu items and toolbar buttons are greyed out with the reason as their tooltip,
+function search lists them as unavailable with the same reason, and their shortcuts show it
+instead of acting. Opening a Gomoku record, or making the empty record a Gomoku one, closes the
+**AI Commentary** window; going back to a Go record makes everything available again.
+
 ## Games
 
 - Games against AI (**Game** (棋局) menu, `N` / `Alt+N`, the toolbar's **New game** (新对局) button):

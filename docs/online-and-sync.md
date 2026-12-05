@@ -3,6 +3,13 @@
 Online record sources, live games, **Fox AI direct connection** (野狐 AI 直连), the board
 synchronization tool and **Web Viewer** (Web 旁观).
 
+On a Gomoku record (五子棋棋谱), the online record sources (**Fox** (野狐), **Tencent** (腾讯), OGS and
+**Yike** (弈客), the toolbar's **Online kifu** (在线棋谱) button included) and **Fox AI direct connection**
+are unavailable, since they only have Go games: their menu items and the toolbar button are greyed
+out with the reason as their tooltip, function search lists them as unavailable with the same
+reason, and their shortcuts show it instead of acting. Going back to a Go record makes them
+available again. Board synchronization and **Web Viewer** stay available.
+
 ## Online records
 
 - **Online kifu** (在线棋谱) is one window for getting records from the web, with the program's own

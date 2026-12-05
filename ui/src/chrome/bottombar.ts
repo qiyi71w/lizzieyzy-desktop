@@ -5,7 +5,8 @@
 // available yet. 工具栏 > 底部工具栏 shows or hides the bar; the mode is the core's window
 // presentation setting. This product leaves out Java's 详细工具栏.
 import { navigate, run, state, subscribe, unavailable } from "../app";
-import { COMMANDS } from "../commands";
+import { COMMANDS, reasonText } from "../commands";
+import { gameTypeReason } from "../availability";
 import { rankMarkLit, toggleCoordinates, toggleMoveNumbers, toggleMoveRank } from "../display/commands";
 import { toggleRawNet } from "../display/state";
 import "../editing/commands";
@@ -170,6 +171,9 @@ interface Item {
   located?: string;
   /** The JPopupMenu the button opens above itself (批量分析, 同步: BottomToolbar.java:1346-1351, 1452-1457). */
   popup?: MenuNode[];
+  /** The function id the 功能可用性表 judges it by: while the open record's 棋类 cannot use it,
+   *  the button is disabled with the reason as its tooltip, and so is its 更多 item. */
+  typed?: string;
 }
 
 // 刷新 (LizzieFrame.refreshCurrentMove, BottomToolbar.java:1054-1059); function search clicks it.
@@ -213,13 +217,13 @@ const GROUPS: Record<"leftPrimary" | "leftOptional" | "center" | "rightPrimary" 
     { name: "remoteComputeButton", key: "Menu.remoteCompute", cap: "services", setting: "remoteCompute", run: () => openEngineSettings("remote") },
     { name: "downloadWeightButton", key: "BottomToolbar.downloadWeight", cap: "services", setting: "downloadWeight", run: () => openEngineSettings("weights") },
     // toggleShowKataEstimate, shown only for a KataGo engine (BottomToolbar.java:1519-1524, 5192-5196)
-    { name: "kataEstimate", key: "BottomToolbar.kataEstimate", cap: "views", setting: "kataEstimate", run: toggleKataEstimate, shown: () => !!state.view?.engine.foreground?.katago, lit: () => state.view?.kata_estimate.state.shown ?? false },
+    { name: "kataEstimate", key: "BottomToolbar.kataEstimate", cap: "views", setting: "kataEstimate", run: toggleKataEstimate, shown: () => !!state.view?.engine.foreground?.katago, lit: () => state.view?.kata_estimate.state.shown ?? false, typed: "menu.kataEstimate" },
     // activeEngine.toggleHeatmap(false), as H (BottomToolbar.java:1365-1373)
     { name: "heatMap", key: "BottomToolbar.heatMap", cap: "views", setting: "heatMap", run: toggleRawNet, lit: () => !!state.view?.rawNet },
     // toggleBestMoves, as U (BottomToolbar.java:1324-1329)
     { name: "analyzeList", key: "BottomToolbar.analyzeList", cap: "views", setting: "analyzeList", run: toggleFrame },
     // toggleBadMoves (BottomToolbar.java:1311-1316)
-    { name: "badMoves", key: "BottomToolbar.badMoves", cap: "views", setting: "badMoves", run: () => COMMANDS["analysis.bad-moves"].run() },
+    { name: "badMoves", key: "BottomToolbar.badMoves", cap: "views", setting: "badMoves", run: () => COMMANDS["analysis.bad-moves"].run(), typed: "analysis.bad-moves" },
     { name: "refresh", key: "BottomToolbar.refresh", cap: "sync", setting: "refresh", run: () => COMMANDS["board.refresh"].run(), located: "board.refresh" },
     { name: "liveButton", key: "BottomToolbar.liveButton", cap: "sync", setting: "live", popup: LIVE_MENU },
   ],
@@ -249,7 +253,7 @@ const GROUPS: Record<"leftPrimary" | "leftOptional" | "center" | "rightPrimary" 
   ],
   rightOptional: [
     // toggleScoreMode (BottomToolbar.java:1512-1518)
-    { name: "finalScore", key: "BottomToolbar.finalScore", cap: "marks", setting: "finalScore", run: toggleScore, lit: () => !!state.view?.score },
+    { name: "finalScore", key: "BottomToolbar.finalScore", cap: "marks", setting: "finalScore", run: toggleScore, lit: () => !!state.view?.score, typed: "menu.scoreGame" },
     // newEmptyBoard (1490) and deleteMoveNoHint (1307)
     { name: "clearButton", key: "BottomToolbar.clearButton", cls: "danger", cap: "edit", setting: "clearBoard", run: () => COMMANDS["files.new"].run() },
     { name: "deleteMove", key: "BottomToolbar.deleteMove", cls: "danger", cap: "edit", setting: "deleteMove", run: () => COMMANDS["board.delete-without-prompt"].run(), located: "board.delete-without-prompt" },
@@ -289,6 +293,7 @@ for (const item of ITEMS) {
   COMMANDS[moreId(item)] = {
     label: () => elements.get(item)?.textContent ?? t(item.key),
     enabled: item.enabled,
+    disabledReason: () => (item.typed ? gameTypeReason(item.typed) : null),
     run: () => {
       if (item.popup) openPopupMenu(elements.get(MORE)!, item.popup, true);
       else if (item.run) item.run();
@@ -398,7 +403,8 @@ export function buildBottomBar(host: HTMLElement): void {
       elements.set(item, b); host.append(b); continue;
     }
     if (item.name === "downloadWeightButton") b.dataset.key = "weights.download";
-    if (item.run) b.onclick = item.run;
+    const press = item.run;
+    if (press) b.onclick = item.typed ? () => void (gameTypeReason(item.typed!) || press()) : press;
     else {
       b.classList.add("unavailable");
       b.title = product("unavailable");
@@ -439,6 +445,14 @@ export function buildBottomBar(host: HTMLElement): void {
       const off = !item.enabled();
       el.classList.toggle("match-off", off);
       el.setAttribute("aria-disabled", String(off));
+    }
+    for (const [item, el] of elements) {
+      if (!item.typed) continue;
+      const reason = gameTypeReason(item.typed);
+      el.classList.toggle("disabled", reason !== null);
+      el.setAttribute("aria-disabled", String(reason !== null));
+      const title = reason ? reasonText(reason) : "";
+      if (el.title !== title) el.title = title;
     }
     // LizzieFrame.tryPlay / clearTryPlay: "恢复" while trying, "试下" otherwise.
     const trying = state.view?.editing.trying ?? false;

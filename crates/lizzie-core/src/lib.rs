@@ -1,6 +1,7 @@
 //! LizzieYzy Next 2 domain core. Independent of Tauri, the WebView and any UI toolkit.
 //!
 //! - [`record`]: game record tree and node semantics (document and rules).
+//! - [`availability`]: 功能可用性表: the features a record's 棋类 cannot use, and why.
 //! - [`formats`]: SGF / GIB reading into candidate records, SGF writing and exports, pictures.
 //! - [`browse`]: where browsing commands land.
 //! - [`workbench`]: application flow: open document, browsing position, open and save requests,
@@ -20,6 +21,7 @@
 //! - [`diagnostics`]: 诊断与日志's switches and the 完整日志 session.
 
 pub mod api;
+pub mod availability;
 pub mod appearance;
 pub mod browse;
 pub mod commentary;

@@ -12,6 +12,7 @@ use crate::{
         runtime::{InstanceId, LeaseAvailability, RuntimeEvent},
     },
     record::{NodeId, NodeKind, ROOT},
+    availability::Feature,
     strength::{self as s, AnalysisInput, CandidateInput, MainLineInput, MoveInput, PositionInput},
 };
 use serde_json::{json, Value};
@@ -597,7 +598,12 @@ impl Workbench {
         if self.strength.closed {
             return;
         }
-        let Ok(snapshot) = s::preparation_snapshot(&self.strength_input(), &self.config.display) else {
+        // A record 棋力评估 cannot read (one it cannot prepare, or one whose 棋类 cannot use it)
+        // drops the calculation.
+        let snapshot = (!self.feature_off(Feature::StrengthEstimate))
+            .then(|| s::preparation_snapshot(&self.strength_input(), &self.config.display).ok())
+            .flatten();
+        let Some(snapshot) = snapshot else {
             self.strength_invalidate();
             return;
         };

@@ -213,7 +213,8 @@ impl Workbench {
         }
     }
 
-    /// What a command does instead while a game runs or gives its engine back; `None` lets it
+    /// What a command does instead while a game runs or gives its engine back, or when the open
+    /// record's 棋类 cannot use its feature (功能可用性表); `None` lets it
     /// run. Opening another record is refused (`LizzieFrame.openFileFailed.inGame`), browsing is
     /// ignored (`navigateHistoryNoRefresh`), Space ends the game (`togglePonderMannul`), and
     /// commands that would change or borrow the game's engine are refused as play mode. An ended
@@ -229,6 +230,7 @@ impl Workbench {
             ];
             return parts.into_iter().flatten().find_map(|part| self.game_gate(&part));
         }
+        if let Some(result) = self.availability_gate(command) { return Some(result); }
         if let Some(result) = self.web_trial_gate(command) { return Some(result); }
         if let Some(result) = self.readboard_gate(command) { return Some(result); }
         if let Some(result) = self.fox_gate(command) { return Some(result); }

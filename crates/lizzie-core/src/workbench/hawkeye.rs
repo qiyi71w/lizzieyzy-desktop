@@ -95,15 +95,13 @@ impl Workbench {
     /// 超级鹰眼's open state, side boxes and navigation.
     pub fn hawkeye(&mut self, op: HawkeyeCommand) -> Result<bool, ApiError> {
         match op {
+            HawkeyeCommand::Toggle if self.config.hawkeye.show_frame => {
+                self.hawkeye_close()?;
+                Ok(true)
+            }
             HawkeyeCommand::Toggle => {
-                let open = !self.config.hawkeye.show_frame;
-                self.commit_config(|c| c.hawkeye.show_frame = open)?;
-                if open {
-                    self.hawkeye_session = HawkeyeSession::default();
-                } else {
-                    // `toggleBadMoves` closing: `clickbadmove = outOfBoundCoordinate`.
-                    self.problem_mark = None;
-                }
+                self.commit_config(|c| c.hawkeye.show_frame = true)?;
+                self.hawkeye_session = HawkeyeSession::default();
                 Ok(true)
             }
             HawkeyeCommand::SetSides { black, white } => {
@@ -123,6 +121,17 @@ impl Workbench {
             HawkeyeCommand::GotoMoveNumber { number: 0, .. } => self.goto_node(ROOT),
             HawkeyeCommand::GotoMoveNumber { number, .. } => Ok(self.goto_move_number(number)),
         }
+    }
+
+    /// `toggleBadMoves` closing the open window: remembered closed, and `clickbadmove =
+    /// outOfBoundCoordinate` clears the marked move. A closed window stays as it is.
+    pub(super) fn hawkeye_close(&mut self) -> Result<(), ApiError> {
+        if !self.config.hawkeye.show_frame {
+            return Ok(());
+        }
+        self.commit_config(|c| c.hawkeye.show_frame = false)?;
+        self.problem_mark = None;
+        Ok(())
     }
 
     /// `handleTableDoubleClick` (any click: Java checks no click count): 主干 first returns to the

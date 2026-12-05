@@ -192,9 +192,35 @@ fn generate() -> String {
         out.push_str("\n\n");
     }
     out.push_str(&rule_constants());
+    out.push_str(&availability_constants());
     out.truncate(out.trim_end().len());
     out.push('\n');
     out
+}
+
+/// 功能可用性表 (`lizzie_core::availability::TABLE`): the menus, toolbars and function search grey
+/// a feature's entries with its reason from this, by function id; the UI keeps no copy of its own.
+fn availability_constants() -> String {
+    use lizzie_core::availability::TABLE;
+    let rows: Vec<serde_json::Value> = TABLE
+        .iter()
+        .map(|row| {
+            let unavailable: serde_json::Map<String, serde_json::Value> = row
+                .unavailable
+                .iter()
+                .map(|(game_type, reason)| {
+                    let key = serde_json::to_value(game_type).unwrap().as_str().unwrap().to_string();
+                    (key, serde_json::Value::from(*reason))
+                })
+                .collect();
+            serde_json::json!({ "feature": format!("{:?}", row.feature), "functions": row.functions, "unavailable": unavailable })
+        })
+        .collect();
+    format!(
+        "\n/** 功能可用性表: each feature's function ids and the 棋类 it is unavailable on, with the reason (a product message key). */\n\
+         export const FEATURE_AVAILABILITY: ReadonlyArray<{{ readonly feature: string; readonly functions: ReadonlyArray<string>; readonly unavailable: Readonly<Partial<Record<GameType, string>>> }}> = {};\n",
+        serde_json::to_string(&rows).unwrap(),
+    )
 }
 
 /// The core's rules presets, rule sets and engine-game rules choices, for the rules editor's 典型规则

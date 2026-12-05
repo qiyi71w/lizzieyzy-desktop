@@ -3,6 +3,17 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
+On a Gomoku record (五子棋棋谱), **Kata Position** (Kata形势), **Final score** (终局点目), **Hawk Eye**
+(超级鹰眼), **Continue ladder** (自动补完征子) and **Contribute** (跑谱贡献) are unavailable: their menu
+items and toolbar and bottom-bar buttons are greyed out with the reason as their tooltip, function
+search lists them as unavailable with the same reason, and their shortcuts show it instead of
+acting. Opening a Gomoku record, or making the empty record a Gomoku one, closes the **Hawk Eye**
+windows, ends **Final score** and turns **Kata Position** off. **Problem moves**, **Rules** (规则),
+automatic, batch and flash analysis stay available. Going back to a Go record makes everything
+available again. In **Config** (综合设置), **Read komi from the SGF** (读取棋谱贴目), **Remove dead stones in
+variations** (变化图中去掉死子), **Consider both winrate and score** (同时考虑胜率与目数) and **Score line
+color** (目数曲线颜色) carry a **Go only** (仅围棋) tag; they stay editable.
+
 ## Analysis display
 
 - Analysis: candidates on the board (win rate, visits, score lead), the variation shown when
