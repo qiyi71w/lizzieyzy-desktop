@@ -453,6 +453,20 @@ fn an_empty_record_follows_an_engine_of_another_category_once_it_is_ready_and_ba
 }
 
 #[test]
+fn a_reported_category_is_in_the_settings_file_once_its_engine_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![katagomo()], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let gomo = world.engine(KATAGOMO);
+    serve(&mut wb, &world, gomo);
+    let reloaded = workbench(dir.path(), &World::default());
+    let entry = &reloaded.config().engine.engines[0];
+    assert_eq!((entry.category, entry.width, entry.height), (gomoku(CategorySource::Basicrule), 15, 15));
+}
+
+#[test]
 fn a_record_changed_before_the_engine_is_ready_does_not_follow_it() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();

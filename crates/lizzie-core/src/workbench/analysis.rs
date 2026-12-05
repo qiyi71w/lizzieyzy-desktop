@@ -1510,24 +1510,34 @@ impl Workbench {
     /// The engine of entry `profile` reported its 引擎类别 on its first start: the entry keeps it
     /// unless it has one already (the user's choice is never replaced), and a Gomoku or Caro entry
     /// still at the default 19×19 becomes 15×15. The entry moves to its category's group.
+    ///
+    /// The settings file is written once the engine is ready (or failed, or the application
+    /// exits), not here: the report arrives while the engine is still starting, and a write here
+    /// (which waits for the disk) would hold back the engine's start-up sync behind it.
     fn engine_category_reported(&mut self, profile: &str, choice: CategoryChoice) {
         let Some(i) = self.config.engine.engines.iter().position(|p| p.id == profile && p.category.is_none()) else {
             return;
         };
-        let saved = self.commit_config(|c| {
-            let entry = &mut c.engine.engines[i];
-            entry.category = Some(choice);
-            if !choice.category.is_go() && (entry.width, entry.height) == (19, 19) {
-                (entry.width, entry.height) = (15, 15);
-            }
-            EngineSettings::group(&mut c.engine.engines);
-        });
-        if let Err(e) = saved {
-            self.log(true, format!("engine category not saved: {}", e.message));
+        let entry = &mut self.config.engine.engines[i];
+        entry.category = Some(choice);
+        if !choice.category.is_go() && (entry.width, entry.height) == (19, 19) {
+            (entry.width, entry.height) = (15, 15);
         }
+        EngineSettings::group(&mut self.config.engine.engines);
+        self.config_unsaved.set(true);
         // Its engine is spoken to in its category from now on: whether it may analyse the open
         // record is decided before it is ready to.
         self.sync_engine();
+    }
+
+    /// Writes the settings when they hold a change not written yet (an engine's reported
+    /// category, [`Self::engine_category_reported`]).
+    fn save_unsaved_config(&mut self) {
+        if self.config_unsaved.replace(false) {
+            if let Err(e) = self.save_config() {
+                self.log(true, format!("engine category not saved: {}", e.message));
+            }
+        }
     }
 
     /// The 引擎类别 engine `id` is known to have: its entry's, or Go once it is ready without one
@@ -1606,6 +1616,7 @@ impl Workbench {
                 self.log(true, format!("engine category of the exit not saved: {}", e.message));
             }
         }
+        self.save_unsaved_config();
     }
 
     /// Every komi change of the game: the document records it and the stored analysis of the
@@ -2105,6 +2116,8 @@ impl Workbench {
                     }
                     self.estimate_auto_open();
                     self.readboard_engine_ready(instance);
+                    // After its start-up sync went out (see engine_category_reported).
+                    self.save_unsaved_config();
                 }
                 RuntimeEvent::Rules { .. } => {}
                 RuntimeEvent::Category { profile, choice, .. } => self.engine_category_reported(&profile, choice),
@@ -2112,6 +2125,7 @@ impl Workbench {
                 RuntimeEvent::RawNet { .. } => {}
                 RuntimeEvent::Pondering { .. } => self.foreground_pondered(),
                 RuntimeEvent::Failed(f) => {
+                    self.save_unsaved_config();
                     // A secondary engine that fails while starting gives its seat back to the
                     // one it replaced, when that one still runs.
                     if let Some((_, previous)) = self.secondary_fallback.take_if(|(new, _)| *new == f.instance) {
