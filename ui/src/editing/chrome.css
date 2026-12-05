@@ -48,3 +48,44 @@
 .board-size-other .ds-row-unit {
   min-width: 0;
 }
+/* 五子棋's rules (editing/gomoku.ts ruleChoices, also the 五子棋规则 panel): the 规则面板's list
+   rows (engine/engine.css .rules-set), each rule's explanation under its name. */
+.board-size .gomoku-rule-list .rules-set {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 0;
+  padding: 7px 14px;
+}
+.gomoku-rule-list[hidden] {
+  display: none;
+}
+.gomoku-rule-list .rules-set > .ds-row-text {
+  min-width: 0;
+}
+.gomoku-rule-list .rules-set:has(> input:checked) .ds-row-title {
+  color: var(--ds-accent-text);
+  font-weight: 600;
+}
+/* A 15–20 that is not one: the reason under the size's name, as 贴目's in 棋局信息. */
+.board-size-lines > .ds-row-control {
+  flex-wrap: nowrap;
+}
+
+/* 和棋归属's marker after its stepper (toolbar and 五子棋规则): the side a draw counts for as its
+   stone and that side's share, or 各半. */
+.draw-lean {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ds-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.draw-lean > .icon {
+  width: 12px;
+  height: 12px;
+}
+.tb-group.draw-bias {
+  padding-right: 11px;
+}

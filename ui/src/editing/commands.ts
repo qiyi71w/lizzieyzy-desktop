@@ -7,7 +7,8 @@ import type { EditSettings, MarkTool, Stone, Transform } from "../contract/gener
 import { message } from "../dialogs";
 import { t } from "../i18n";
 import { openBoardSize, openGameInfo } from "./dialogs";
-import { convertToStartingPosition, deleteWithPrompt, edit, editing, markupToolsShown, newBoardWithPrompt, setEditing, setSetupMode, type Placement, type SetupTool } from "./state";
+import { NEW_RECORD_ITEMS, newRecordCommand } from "./newRecord";
+import { convertToStartingPosition, deleteWithPrompt, edit, editing, markupToolsShown, newBoardWithPrompt, newRecordWithPrompt, setEditing, setSetupMode, type Placement, type SetupTool } from "./state";
 
 /** The 交替落子 toolbar icon (blackwhite) is lit only once 交替落子 was chosen explicitly: from the
  *  menu (Menu.java:3792-3796) or the button itself (7606-7617). Choosing black/white again from
@@ -74,8 +75,10 @@ async function continueLadder(): Promise<void> {
 const setAsMain: CommandEntry = { run: () => void edit({ op: "SetAsMain" }) };
 
 Object.assign(COMMANDS, {
-  // File
+  // File: 新建空白棋盘 (the toolbar icon, 清空棋盘 in the bottom bar) and 文件 > 新建's records.
   "files.new": { run: () => void newBoardWithPrompt() },
+  ...Object.fromEntries(NEW_RECORD_ITEMS.map((item) => [item.id, { run: () => void newRecordWithPrompt((confirmed) => newRecordCommand(item, confirmed)) }])),
+  "files.new-other-size": { run: openBoardSize },
   // Game (Menu.java:3162-3339)
   "menu.playBestMove": { run: () => void edit({ op: "PlayBestMove" }) },
   "menu.playPassMove": { run: () => void edit({ op: "Pass" }) },

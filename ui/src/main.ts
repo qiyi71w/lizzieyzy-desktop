@@ -48,6 +48,7 @@ import { consoleReport, startConsole } from "./engine/console";
 import { downTitle, loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
+import { gomokuRulesReport } from "./editing/gomoku";
 import { handleDisplayKey } from "./display/keys";
 import { handleInfoKey } from "./analysis/infoCommands";
 import { openAutoAnalysis } from "./quick/autoAnalysis";
@@ -1966,6 +1967,8 @@ function uiReport() {
     })(captionBox, state.view),
     /** The 规则面板 while it is open (engine/rules.ts rulesPanelReport). */
     rulesPanel: rulesPanelReport(),
+    /** The 五子棋规则 panel while it is open (editing/gomoku.ts gomokuRulesReport). */
+    gomokuRules: gomokuRulesReport(),
     /** 初始化设置 while it is open (onboarding/guide.ts guideReport). */
     onboarding: guideReport(),
     graphPointCount: graphReport?.pointCount ?? 0,

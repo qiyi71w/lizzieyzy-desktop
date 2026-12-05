@@ -407,6 +407,11 @@ pub enum Command {
     SetKomi {
         komi: f64,
     },
+    /// 和棋归属 (toolbar stepper, 五子棋规则 panel): the session's draw bias, clamped to −10…+10.
+    /// Not part of the record and not saved.
+    SetDrawBias {
+        value: i32,
+    },
     /// 规则面板 确定 (`Workbench::set_kata_rules`): KataGo takes `rules` (JSON object or preset
     /// name) and, outside a handicap game, the game `komi`; `rule_set` is the rule set the panel
     /// shows as chosen (自定义: none). `auto_load` (启动时自动应用) makes the rules KataGo's startup
@@ -1773,6 +1778,8 @@ pub struct WorkbenchView {
     pub recent_files: Vec<String>,
     /// Current session komi (toolbar komi field).
     pub komi: f64,
+    /// 和棋归属 of this session, −10…+10 (0 at start); not part of the record.
+    pub draw_bias: i8,
     pub engine: EngineView,
     /// The scopes of the running 完整日志 session; empty while none runs.
     pub full_trace: Vec<crate::diagnostics::TraceScope>,

@@ -992,11 +992,18 @@ fn a_gomoku_record_places_stones_without_removing_any() {
     assert_eq!(edit(&mut wb, EditCommand::Play { point: p("aa"), color: None }), CommandResult::Done);
     assert_eq!(wb.view(false).position.stones[0], Some(Stone::White));
     assert_eq!(play(&mut wb, "ba"), CommandResult::Unchanged);
-    // Clearing the board keeps the record's 棋类 and 五子棋规则.
+    // Clearing the board, and 新建空白棋盘 (the toolbar icon, 清空棋盘 in the bottom bar), keep the
+    // record's 棋类, 五子棋规则 and size.
     edit(&mut wb, EditCommand::SetGomokuRule { rule: GomokuRule::Caro });
     edit(&mut wb, EditCommand::ClearBoard);
     let v = wb.view(false);
     assert_eq!((v.document.game_type, v.document.gomoku_rule, v.document.size.width), (GameType::Gomoku, GomokuRule::Caro, 15));
+    play(&mut wb, "hh");
+    let target = asked(&mut wb, EditCommand::NewBoard { confirmed: None });
+    assert_eq!(edit(&mut wb, EditCommand::NewBoard { confirmed: Some(target) }), CommandResult::Done);
+    let v = wb.view(false);
+    assert_eq!((v.document.game_type, v.document.gomoku_rule, v.document.size.width), (GameType::Gomoku, GomokuRule::Caro, 15));
+    assert_eq!(v.position.move_number, 0);
 }
 
 #[test]

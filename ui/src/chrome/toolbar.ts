@@ -10,7 +10,7 @@ import { choosePlacement, placementLit } from "../editing/commands";
 import { editing, markupToolsShown, onEditingChange } from "../editing/state";
 import { product, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
-import type { MenuNode } from "./javaMenus";
+import { NEW_RECORD_MENU, type MenuNode } from "./javaMenus";
 import { menuOpen, openPopupMenu } from "./menubar";
 import { TOOLBAR_ITEM, toolbarKeys } from "./bottombar";
 import { FLASH_MENU } from "../quick/flash";
@@ -34,6 +34,7 @@ import { stepper } from "../design/stepper";
 import { buildAiCoachButton } from "../humansl/commands";
 import { buildCommentaryButton } from "../commentary/commands";
 import { onlineKifuTarget } from "../online/kifuEntry";
+import { drawBiasField, drawBiasText, drawLeanMark, gomokuRecord } from "../editing/gomoku";
 
 const updaters: (() => void)[] = [];
 
@@ -685,11 +686,48 @@ function pdaSideButtons(): HTMLElement[] {
 /** 贴目: typed in, or stepped by 0.5 with the arrows, ↑ / ↓ and the wheel; Enter or leaving the
  *  field sets it. */
 function komiField(): HTMLElement {
-  const control = document.createElement("input"); control.id = "komiField"; control.className = "tb-input";
+  const control = document.createElement("input"); control.id = "komiField"; control.className = "tb-input"; control.dataset.key = "toolbar.komi";
   control.type = "number"; control.step = "0.5"; control.setAttribute("aria-label", t("Menu.komi"));
   control.onchange = () => { if (control.value.trim() && Number.isFinite(Number(control.value))) void run({ type: "SetKomi", komi: Number(control.value) }); };
   control.onkeydown = (event) => { if (event.key === "Enter") control.blur(); };
   return stepper(control, { titles: [t("Accessibility.increaseKomi"), t("Accessibility.decreaseKomi")] });
+}
+
+/** 和棋归属 in 贴目's place on a Gomoku record: the session's draw bias (−10…+10), typed in or
+ *  stepped by 1, then the side a draw counts for with its share of a draw (各半 at 0). Its tooltip
+ *  says what it does. */
+function drawBiasGroup(): HTMLElement {
+  const lean = drawLeanMark("toolbar.draw-lean");
+  const shown = () => state.view?.draw_bias ?? 0;
+  const { field, box } = drawBiasField("toolbar.draw-bias", shown, (n) => {
+    lean.set(n);
+    void run({ type: "SetDrawBias", value: n });
+  });
+  field.id = "drawBiasField";
+  field.className = "tb-input";
+  field.setAttribute("aria-label", product("drawBias"));
+  field.onkeydown = (event) => { if (event.key === "Enter") field.blur(); };
+  const g = group("draw-bias", label(product("drawBias")), box, lean.el);
+  g.dataset.key = "toolbar.draw-bias-group";
+  g.title = product("drawBiasTip");
+  updaters.push(() => {
+    const value = shown();
+    if (document.activeElement !== field && field.value !== drawBiasText(value)) field.value = drawBiasText(value);
+    if (document.activeElement !== field) lean.set(value);
+  });
+  return g;
+}
+
+/** The arrow beside 新建空白棋盘: 文件 > 新建's list of new records below it. The icon itself makes a
+ *  record of the open record's game type, rule and size. */
+function newRecordButton(): HTMLElement {
+  const tip = product("newRecordKinds");
+  const b = iconButton("chevron-down", tip, undefined, "more");
+  b.classList.remove("unavailable");
+  b.title = tip;
+  b.dataset.key = "toolbar.new-record-kinds";
+  b.onclick = () => openPopupMenu(b, NEW_RECORD_MENU);
+  return b;
 }
 
 /** The search features button (Menu.java:8660-8685): the search icon and the title, which
@@ -1018,6 +1056,7 @@ export function buildToolbar(host: HTMLElement): void {
       capsule(
         basic,
         iconButton("new-file", t("Menu.btnNewFile.toolTipText"), "files.new"),
+        newRecordButton(),
         iconButton("open", t("Menu.btnOpen.toolTipText"), "files.open"),
         iconButton("save", t("Menu.btnSave.toolTipText"), "files.save"),
       ),
@@ -1053,7 +1092,8 @@ export function buildToolbar(host: HTMLElement): void {
       ),
       filledCapsule(
         null,
-        ...showWhile(shownGroup("showKomi"), group("komi", label(t("Menu.komi")), komiField())),
+        ...showWhile(() => topGroupShown("showKomi") && !gomokuRecord(), group("komi", label(t("Menu.komi")), komiField())),
+        ...showWhile(() => topGroupShown("showKomi") && gomokuRecord(), drawBiasGroup()),
         kataGroup("Pda"),
         customPdaGroup(),
         pdaMoreButton(),

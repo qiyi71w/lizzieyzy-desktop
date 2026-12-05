@@ -220,8 +220,10 @@ function entryReason(id: string): Reason | null {
       if (!engine) return NO_ENGINE;
       return id.includes("avoid") && engine.katago ? CONTEXT : null;
     case "engine.rules":
-      // rulesUnavailableReason (LizzieFrame.java:13144-13151)
+      // rulesUnavailableReason (LizzieFrame.java:13144-13151); a Gomoku record's 五子棋规则 panel
+      // needs no engine.
       if (wholeGameActive()) return ANALYSIS_CONFLICT;
+      if (view.document.game_type === "Gomoku") return null;
       if (!engine) return NO_ENGINE;
       return engine.katago ? null : NOT_KATAGO;
     case "engine.parameters":

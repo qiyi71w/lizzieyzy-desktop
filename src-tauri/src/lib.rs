@@ -951,6 +951,10 @@ async fn run_command(
                 other => Ok(changed(&app, &shared, other?)),
             }
         }
+        Command::SetDrawBias { value } => {
+            let done = shared.workbench.lock().unwrap().set_draw_bias(value);
+            Ok(changed(&app, &shared, done))
+        }
         Command::SetKataRules { rules, komi, rule_set, auto_load } => {
             let result = shared.workbench.lock().unwrap().set_kata_rules(&rules, komi, rule_set.as_deref(), auto_load)?;
             publish(&app, &shared);

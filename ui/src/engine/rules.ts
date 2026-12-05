@@ -7,6 +7,7 @@ import { KATA_RULE_PRESETS, RULE_SETS, type WorkbenchView } from "../contract/ge
 import { stepper } from "../design/stepper";
 import { formPanel, message } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
+import { openGomokuRules } from "../editing/gomoku";
 import { javaDouble } from "../workbench/paint";
 import { button, footer, groupNote, groupTitle, input, primaryButton, row, segmented, switchRow } from "./controls";
 
@@ -171,9 +172,11 @@ let openPanel: HTMLElement | null = null;
  *  Picking a rule set fills the rules and the komi and turns 启动时自动应用 on (RulesQuickSwitch);
  *  自定义 changes nothing. After any change the list shows the rule set the rules and komi are, as
  *  the core recognises it, else 自定义. 确定 applies it all as one command and closes once KataGo
- *  confirmed the rules, staying with the failure otherwise; 取消 discards the draft. */
+ *  confirmed the rules, staying with the failure otherwise; 取消 discards the draft. A Gomoku
+ *  record's rule is its own: the same entries open its 五子棋规则 panel instead. */
 export async function openRules(): Promise<void> {
   const view = state.view;
+  if (view?.document.game_type === "Gomoku") { await openGomokuRules(); return; }
   if (!view?.engine.foreground?.ready) { await message(t("Message.title"), t("LizzieFrame.setParamNoEngineHint")); return; }
   if (!view.engine.foreground.katago) { await message(t("Message.title"), t("SetKataRules.notKataGoHint")); return; }
   const engine = view.engine.foreground.index;
