@@ -669,7 +669,12 @@ point: Point | null, visits: number,
 /**
  * Root allocation (`edgeVisits` when reported, else `visits`).
  */
-allocation_visits: number, winrate: number, score_lead: number | null, score_stdev: number | null, prior: number, lcb: number | null, order: number, 
+allocation_visits: number, winrate: number, score_lead: number | null, score_stdev: number | null, 
+/**
+ * 和棋率, 0–100, the same for both sides: reported by a Gomoku or Caro engine, where the
+ * score is absent; `None` from a Go engine.
+ */
+draw_rate: number | null, prior: number, lcb: number | null, order: number, 
 /**
  * Principal variation; `None` entries are passes.
  */
@@ -716,7 +721,11 @@ winrate: number,
 /**
  * The best candidate's score lead, side to move (KataGo).
  */
-score_lead: number | null, score_stdev: number | null, komi: number, 
+score_lead: number | null, score_stdev: number | null, 
+/**
+ * The best candidate's 和棋率, 0–100 (Gomoku or Caro engine).
+ */
+draw_rate: number | null, komi: number, 
 /**
  * In `order`.
  */
@@ -744,7 +753,11 @@ as_candidate: AsCandidate,
 /**
  * The best candidate's score uncertainty (KataGo), for the actual-move row's 目数标准差.
  */
-score_stdev: number | null, };
+score_stdev: number | null, 
+/**
+ * The best candidate's 和棋率, 0–100 (Gomoku or Caro engine).
+ */
+draw_rate: number | null, };
 
 export type EngineFailureView = { engine_name: string, 
 /**
@@ -2014,7 +2027,11 @@ winrate: number,
 /**
  * Points (KataGo).
  */
-score: number | null, };
+score: number | null, 
+/**
+ * 和棋率 change, percentage points (Gomoku or Caro engine).
+ */
+draw_rate: number | null, };
 
 export type StatisticsView = { 
 /**

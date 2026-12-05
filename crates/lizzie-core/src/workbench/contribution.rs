@@ -1290,6 +1290,7 @@ impl Workbench {
             winrate: analysis.winrate,
             score_lead: analysis.score_lead,
             score_stdev: analysis.score_stdev,
+            draw_rate: None,
             komi: game.komi,
             candidates: analysis
                 .candidates
@@ -1301,6 +1302,7 @@ impl Workbench {
                     winrate: candidate.winrate,
                     score_lead: candidate.score_lead,
                     score_stdev: candidate.score_stdev,
+                    draw_rate: None,
                     prior: candidate.prior,
                     lcb: Some(candidate.lcb),
                     order: candidate.order,

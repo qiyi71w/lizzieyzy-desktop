@@ -512,22 +512,31 @@ fn the_rule_command_and_the_draw_bias_follow_the_record_and_leave_console_settin
 }
 
 #[test]
-fn score_fields_of_a_gomoku_engine_are_no_score_in_either_kind_of_analysis_line() {
+fn a_gomoku_engines_score_fields_are_its_draw_rate_in_either_kind_of_analysis_line() {
     // Shared entry: every analysis line goes through `parse_info`; a Gomoku or Caro engine's
-    // `scoreLead`, `scoreMean` and `scoreStdev` leave the score empty, a Go engine's are points.
+    // `scoreLead` or `scoreMean` (whichever it reports) is the draw rate and leaves the score and
+    // its uncertainty empty; the same line from a Go engine is points.
     let size = BoardSize { width: 15, height: 15 };
     let kata = "info move H8 visits 10 utility 0.1 winrate 0.6 scoreMean 23.5 scoreStdev 0 scoreLead 23.5 prior 0.2 lcb 0.55 order 0 pv H8 H9";
     let mean_only = "info move H8 visits 10 winrate 0.6 scoreMean 23.5 prior 0.2 order 0 pv H8";
+    let lead_only = "info move H8 visits 10 winrate 0.6 scoreLead 23.5 prior 0.2 order 0 pv H8";
     let lz = "info move H8 visits 10 winrate 6000 scoreLead 23.5 prior 2000 lcb 5500 order 0 pv H8 H9";
-    for (line, dialect) in [(kata, Dialect::Kata), (mean_only, Dialect::Kata), (lz, Dialect::Leela)] {
+    let lz_mean = "info move H8 visits 10 winrate 6000 scoreMean 23.5 prior 2000 lcb 5500 order 0 pv H8 H9";
+    for (line, dialect) in [
+        (kata, Dialect::Kata),
+        (mean_only, Dialect::Kata),
+        (lead_only, Dialect::Kata),
+        (lz, Dialect::Leela),
+        (lz_mean, Dialect::Leela),
+    ] {
         for category in [EngineCategory::Gomoku, EngineCategory::Caro] {
             let info = parse_info(line, dialect, category, size);
             let c = &info.candidates[0];
-            assert_eq!((c.score_lead, c.score_stdev), (None, None), "{category:?} {line}");
-            assert!((c.winrate - 60.0).abs() < 1e-9, "the win rate stays: {line}");
+            assert_eq!((c.score_lead, c.score_stdev, c.draw_rate), (None, None, Some(23.5)), "{category:?} {line}");
+            assert!((c.winrate - 60.0).abs() < 1e-9, "the win rate stays the engine's: {line}");
         }
         let go = parse_info(line, dialect, EngineCategory::Go, size);
-        assert_eq!(go.candidates[0].score_lead, Some(23.5), "{line}");
+        assert_eq!((go.candidates[0].score_lead, go.candidates[0].draw_rate), (Some(23.5), None), "{line}");
     }
     let root = "info move H8 visits 10 winrate 0.6 scoreLead 23.5 prior 0.2 order 0 pv H8 rootInfo visits 12 winrate 0.6 scoreLead 23.5";
     assert_eq!(
@@ -537,9 +546,10 @@ fn score_fields_of_a_gomoku_engine_are_no_score_in_either_kind_of_analysis_line(
 }
 
 #[test]
-fn a_gomoku_engines_kata_analyze_and_lz_analyze_lines_both_reach_the_view_without_a_score() {
+fn a_gomoku_engines_kata_analyze_and_lz_analyze_lines_both_reach_the_view_as_the_draw_rate() {
     // Dispatch: an engine with `kata-analyze` is asked with it, one with only `lz-analyze` with
-    // that; both kinds of line come to the view through the shared entry, with no score.
+    // that; both kinds of line come to the view through the shared entry: no score, the draw rate
+    // on the candidate, the position and its win-rate graph point.
     for (commands, request, line, winrate) in [
         (
             KATAGOMO_COMMANDS.to_string(),
@@ -576,18 +586,38 @@ fn a_gomoku_engines_kata_analyze_and_lz_analyze_lines_both_reach_the_view_withou
             "{:?}",
             world.log(id)
         );
-        let (w, candidate, position) = report(&mut wb, id, line);
-        assert!((w - winrate).abs() < 1e-9, "{request}: {w}");
-        assert_eq!((candidate, position), (None, None), "{request}");
+        let r = report(&mut wb, id, line);
+        assert!((r.winrate - winrate).abs() < 1e-9, "{request}: {}", r.winrate);
+        assert_eq!((r.candidate_score, r.position_score), (None, None), "{request}");
+        assert_eq!((r.candidate_draw, r.position_draw, r.graph_draw), (Some(23.5), Some(23.5), Some(23.5)), "{request}");
     }
 }
 
-/// Reports `info` on the analysis stream `id` holds: the view's best candidate's win rate and
-/// score, and the position's score.
-fn report(wb: &mut Workbench, id: InstanceId, info: &str) -> (f64, Option<f64>, Option<f64>) {
+/// What the view shows after `info` on the analysis stream `id` holds.
+struct Reported {
+    /// The best candidate's win rate.
+    winrate: f64,
+    candidate_score: Option<f64>,
+    position_score: Option<f64>,
+    candidate_draw: Option<f64>,
+    position_draw: Option<f64>,
+    /// The current position's point of the win-rate graph.
+    graph_draw: Option<f64>,
+}
+
+fn report(wb: &mut Workbench, id: InstanceId, info: &str) -> Reported {
     out(wb, id, info);
-    let a = wb.view(false).analysis.expect("a result");
-    (a.candidates[0].winrate, a.candidates[0].score_lead, a.score_lead)
+    let v = wb.view(false);
+    let a = v.analysis.expect("a result");
+    let point = v.history.iter().find(|p| p.node == a.node).expect("a graph point");
+    Reported {
+        winrate: a.candidates[0].winrate,
+        candidate_score: a.candidates[0].score_lead,
+        position_score: a.score_lead,
+        candidate_draw: a.candidates[0].draw_rate,
+        position_draw: a.draw_rate,
+        graph_draw: point.draw_rate,
+    }
 }
 
 // ------------------------------------------------------------------ the analysis engine
@@ -1261,4 +1291,88 @@ fn the_gomoku_rule_panels_commit_changes_nothing_once_another_record_is_open() {
     let v = wb.view(false);
     assert_eq!((v.document.gomoku_rule, v.draw_bias), (GomokuRule::Caro, 5));
     assert!(!wb.record_text("test").contains("LZ2["), "the old rule's analysis goes");
+}
+
+// ------------------------------------------------------------------ 和棋率 (draw rate)
+
+#[test]
+fn the_analysis_engines_drawrate_is_the_draw_rate_and_a_go_records_score_stays_points() {
+    // KataGomo's analysis engine reports `drawrate` (a fraction) beside the win rate.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = analysis_only(dir.path(), &world, PvVisitsMode::Off);
+    open(&mut wb, RENJU);
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    let worker = *world.workers().last().expect("an analysis process");
+    for q in queries(&world, worker) {
+        let info = serde_json::json!({"move": "A1", "visits": 20, "winrate": 0.75, "drawrate": 0.125, "prior": 0.2,
+            "lcb": 0.7, "order": 0, "pv": ["A1"]});
+        let reply = serde_json::json!({"id": q["id"], "isDuringSearch": false, "moveInfos": [info],
+            "rootInfo": {"visits": 20, "winrate": 0.75}});
+        out(&mut wb, worker, &reply.to_string());
+    }
+    wb.navigate(Navigation::Last);
+    let a = wb.view(false).analysis.expect("a flash result");
+    assert_eq!(
+        (a.winrate, a.score_lead, a.draw_rate),
+        (75.0, None, Some(12.5))
+    );
+    assert_eq!((a.candidates[0].score_lead, a.candidates[0].draw_rate), (None, Some(12.5)));
+
+    // A Go record's answer carries `scoreLead`: points, no draw rate.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(KATAGO_RULES);
+    let mut wb = analysis_only(dir.path(), &world, PvVisitsMode::Off);
+    open(&mut wb, "(;FF[4]SZ[19]KM[7.5];B[pd];W[dp];B[pp])");
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    let worker = *world.workers().last().expect("an analysis process");
+    for q in queries(&world, worker) {
+        answer_query(&mut wb, worker, &q, "D16");
+    }
+    wb.navigate(Navigation::Last);
+    let a = wb.view(false).analysis.expect("a flash result");
+    assert_eq!((a.score_lead, a.draw_rate), (Some(0.5), None));
+    assert_eq!((a.candidates[0].score_lead, a.candidates[0].draw_rate), (Some(0.5), None));
+}
+
+#[test]
+fn a_gomoku_records_draw_rate_is_saved_in_the_score_places_and_read_back_as_the_draw_rate() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    wb.set_append_winrate_to_comment(false).unwrap();
+    open(&mut wb, RENJU);
+    let id = start(&mut wb, &world, identified_gomoku());
+    wb.navigate(Navigation::First);
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, "info move J9 visits 30 winrate 0.55 scoreMean 18 scoreStdev 0 scoreLead 18 prior 0.2 order 0 pv J9 J10");
+    wb.navigate(Navigation::Forward(1));
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, "info move J10 visits 40 winrate 0.5 scoreMean 21.5 scoreStdev 0 scoreLead 21.5 prior 0.2 order 0 pv J10");
+    // The draw rate moved by 3.5 points with the first move; there is no score change.
+    let change = wb.view(false).statistics.last_move.expect("both positions analysed");
+    assert_eq!((change.score, change.draw_rate), (None, Some(3.5)));
+
+    let text = wb.begin_save("gomoku.sgf", "interop:test").text;
+    assert!(text.contains("GM[4]"), "{text}");
+    assert!(text.contains("scoreMean 18.00") && text.contains("scoreMean 21.50"), "the score's places: {text}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut reopened = workbench(dir.path(), &World::new(GOM2026_RULES));
+    reopened.set_append_winrate_to_comment(false).unwrap();
+    open(&mut reopened, &text);
+    reopened.navigate(Navigation::First);
+    let root = reopened.view(false).analysis.expect("the saved root analysis");
+    assert_eq!((root.score_lead, root.score_stdev, root.draw_rate), (None, None, Some(18.0)));
+    assert_eq!((root.candidates[0].score_lead, root.candidates[0].draw_rate), (None, Some(18.0)));
+    reopened.navigate(Navigation::Forward(1));
+    let v = reopened.view(false);
+    let first = v.analysis.expect("the saved analysis of the first move");
+    assert_eq!((first.score_lead, first.draw_rate), (None, Some(21.5)));
+    assert_eq!(first.candidates[0].draw_rate, Some(21.5));
+    let graph: Vec<_> = v.history.iter().map(|p| (p.score_lead, p.draw_rate)).collect();
+    assert_eq!(graph, [(None, Some(18.0)), (None, Some(21.5))]);
+    assert_eq!(v.statistics.last_move.map(|c| c.draw_rate), Some(Some(3.5)));
+    // Saved again unchanged, it is written as it was read.
+    assert_eq!(reopened.begin_save("again.sgf", "interop:test").text, text);
 }

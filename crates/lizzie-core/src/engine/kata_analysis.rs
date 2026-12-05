@@ -166,6 +166,8 @@ pub fn parse(text: &str, size: crate::record::BoardSize) -> Response {
                     .or_else(|| m.get("scoreMean"))
                     .and_then(Value::as_f64),
                 score_stdev: m.get("scoreStdev").and_then(Value::as_f64),
+                // KataGomo's draw rate (a fraction, like the win rate); KataGo never reports it.
+                draw_rate: m.get("drawrate").and_then(percent),
                 prior: m.get("prior").and_then(percent).unwrap_or(0.0),
                 lcb: m.get("lcb").and_then(percent),
                 order: m.get("order").and_then(Value::as_u64).unwrap_or(0) as u32,

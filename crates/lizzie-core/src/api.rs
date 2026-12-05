@@ -2552,6 +2552,9 @@ pub struct CandidateView {
     pub winrate: f64,
     pub score_lead: Option<f64>,
     pub score_stdev: Option<f64>,
+    /// 和棋率, 0–100, the same for both sides: reported by a Gomoku or Caro engine, where the
+    /// score is absent; `None` from a Go engine.
+    pub draw_rate: Option<f64>,
     pub prior: f64,
     pub lcb: Option<f64>,
     pub order: u32,
@@ -2654,6 +2657,8 @@ pub struct MoveChange {
     pub winrate: f64,
     /// Points (KataGo).
     pub score: Option<f64>,
+    /// 和棋率 change, percentage points (Gomoku or Caro engine).
+    pub draw_rate: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -2733,6 +2738,8 @@ pub struct NodeAnalysisView {
     /// The best candidate's score lead, side to move (KataGo).
     pub score_lead: Option<f64>,
     pub score_stdev: Option<f64>,
+    /// The best candidate's 和棋率, 0–100 (Gomoku or Caro engine).
+    pub draw_rate: Option<f64>,
     pub komi: f64,
     /// In `order`.
     pub candidates: Vec<CandidateView>,
@@ -2758,6 +2765,8 @@ pub struct HistoryPoint {
     pub as_candidate: crate::viewpoint::AsCandidate,
     /// The best candidate's score uncertainty (KataGo), for the actual-move row's 目数标准差.
     pub score_stdev: Option<f64>,
+    /// The best candidate's 和棋率, 0–100 (Gomoku or Caro engine).
+    pub draw_rate: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

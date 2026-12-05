@@ -334,6 +334,7 @@ impl AnalysisStore {
                 pda,
                 wrn,
                 header_slots: 0,
+                stdev_slot: None,
             };
             self.metadata.insert(node, metadata);
         }
@@ -421,7 +422,7 @@ impl AnalysisStore {
 
     pub(super) fn payload(&self, rec: &GameRecord, node: NodeId) -> Option<String> {
         let a = self.get(rec, node)?;
-        Some(crate::formats::saved_analysis::write(a, rec.size,
+        Some(crate::formats::saved_analysis::write(a, rec.size, rec.game_type(),
             self.metadata.get(&node).copied().unwrap_or_default(), self.ownership(rec, node)))
     }
 
@@ -451,6 +452,7 @@ impl AnalysisStore {
                 rec.size,
                 node.to_play,
                 rec.info.komi,
+                rec.game_type(),
                 max,
                 settings.limit_branch_length,
             ) {
@@ -484,7 +486,7 @@ pub(super) fn node_analysis(
     line: InfoLine,
 ) -> Option<(NodeAnalysisView, Option<Vec<f64>>)> {
     let best = line.candidates.first()?;
-    let (winrate, score_lead, score_stdev) = (best.winrate, best.score_lead, best.score_stdev);
+    let (winrate, score_lead, score_stdev, draw_rate) = (best.winrate, best.score_lead, best.score_stdev, best.draw_rate);
     let visits = line.candidates.iter().map(|c| c.visits).sum();
     let ownership = line.ownership.map(|o| black_ownership(o, to_play));
     let view = NodeAnalysisView {
@@ -496,6 +498,7 @@ pub(super) fn node_analysis(
         winrate,
         score_lead,
         score_stdev,
+        draw_rate,
         komi,
         candidates: line
             .candidates
@@ -507,6 +510,7 @@ pub(super) fn node_analysis(
                 winrate: c.winrate,
                 score_lead: c.score_lead,
                 score_stdev: c.score_stdev,
+                draw_rate: c.draw_rate,
                 prior: c.prior,
                 lcb: c.lcb,
                 order: c.order,
@@ -2452,6 +2456,7 @@ impl Workbench {
                 winrate: c.winrate,
                 score_lead: c.score_lead,
                 score_stdev: c.score_stdev,
+                draw_rate: c.draw_rate,
                 prior: c.prior,
                 lcb: c.lcb,
                 order: c.order,
@@ -2473,6 +2478,7 @@ impl Workbench {
             winrate: s.winrate,
             score_lead: s.score_lead,
             score_stdev: s.score_stdev,
+            draw_rate: s.draw_rate,
             komi: s.komi,
             candidates,
             black: vp.black(s.winrate, s.score_lead, s.to_play, s.komi),
@@ -2549,6 +2555,7 @@ impl Workbench {
                     black: vp.black(a.winrate, a.score_lead, a.to_play, a.komi),
                     as_candidate: vp.as_candidate(a.winrate, a.score_lead, a.to_play, a.komi),
                     score_stdev: a.score_stdev,
+                    draw_rate: a.draw_rate,
                 })
             })
             .collect()

@@ -9,11 +9,15 @@
 //! that just moved; the named extensions follow the six header slots (`SgfAnalysisPayloadWriter`).
 //! The second line holds the candidate moves and optional ownership of the side to move (Java's
 //! `estimateArray`, painted by `blackToPlay`), which the analysis store keeps Black-positive.
+//!
+//! A Gomoku record (`GM[4]`) keeps the 和棋率 in the score's places (the header's `scoreMean` slot
+//! and each candidate's `scoreMean`), as Java LizzieYzy writes KataGomo's analysis, and reads them
+//! back as the draw rate because of the record's game type.
 
 use crate::api::{CandidateView, NodeAnalysisView};
 use crate::engine::gtp::{parse_vertex, vertex};
 use crate::record::Property;
-use crate::record::{BoardSize, NodeId, Stone};
+use crate::record::{BoardSize, GameType, NodeId, Stone};
 use crate::viewpoint::ShownValues;
 
 /// The analysis summary of one node as Java holds it in `BoardData`.
@@ -160,6 +164,9 @@ pub(crate) struct Metadata {
     /// The breadth the result was made with; `None` when unknown.
     pub wrn: Option<f64>,
     pub header_slots: usize,
+    /// A Gomoku record's header `scoreStdev` slot: no value the view shows (the draw rate has no
+    /// uncertainty), kept so that a saved file is written back as it was read.
+    pub stdev_slot: Option<f64>,
 }
 
 pub(crate) struct Payload {
@@ -169,7 +176,7 @@ pub(crate) struct Payload {
 }
 
 /// Detached-history parsing of the payload under `tags`: the header owns the node summary, not
-/// the first candidate.
+/// the first candidate. In a record of `game_type` Gomoku the score's places hold the draw rate.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn load(
     properties: &[Property],
@@ -178,9 +185,11 @@ pub(crate) fn load(
     size: BoardSize,
     to_play: Stone,
     komi: f64,
+    game_type: GameType,
     max_suggestions: usize,
     branch_length: u32,
 ) -> Option<Payload> {
+    let gomoku = game_type == GameType::Gomoku;
     let (payload, summary) = properties
         .iter()
         .rev()
@@ -214,6 +223,7 @@ pub(crate) fn load(
                 winrate: 0.0,
                 score_lead: None,
                 score_stdev: None,
+                draw_rate: None,
                 prior: 0.0,
                 lcb: None,
                 order: candidates.len() as u32,
@@ -280,6 +290,10 @@ pub(crate) fn load(
             if branch_length > 0 {
                 c.pv.truncate(branch_length as usize);
             }
+            if gomoku {
+                c.draw_rate = c.score_lead.take();
+                c.score_stdev = None;
+            }
             candidates.push(c);
         }
         if !candidates.is_empty() {
@@ -292,6 +306,7 @@ pub(crate) fn load(
             });
         }
     }
+    let (score_lead, draw_rate) = if gomoku { (None, summary.score_lead) } else { (summary.score_lead, None) };
     Some(Payload {
         view: NodeAnalysisView {
             node,
@@ -300,8 +315,9 @@ pub(crate) fn load(
             visits: summary.visits,
             root_visits,
             winrate: summary.winrate,
-            score_lead: summary.score_lead,
-            score_stdev: summary.score_lead.and(summary.score_stdev),
+            score_lead,
+            score_stdev: score_lead.and(summary.score_stdev),
+            draw_rate,
             komi,
             candidates,
             black: ShownValues::default(),
@@ -311,6 +327,7 @@ pub(crate) fn load(
             pda: summary.pda,
             wrn: summary.wrn,
             header_slots: slots.len().min(6),
+            stdev_slot: summary.score_stdev.filter(|_| gomoku),
         },
     })
 }
@@ -319,8 +336,17 @@ pub(crate) fn load(
 /// the full scalar header and `wrn=` after it, also when it is 0. The engine name is the header's
 /// first word, so it is written without whitespace, as Java's `bestMovesEnginename` is
 /// (`Leelaz.getEngineName`); a name with a space would shift the win rate and visits on reading.
-pub(crate) fn write(a: &NodeAnalysisView, size: BoardSize, metadata: Metadata, ownership: Option<&Vec<f64>>) -> String {
+/// A Gomoku record (`game_type`) writes the draw rate in the score's places.
+pub(crate) fn write(
+    a: &NodeAnalysisView,
+    size: BoardSize,
+    game_type: GameType,
+    metadata: Metadata,
+    ownership: Option<&Vec<f64>>,
+) -> String {
     use std::fmt::Write as _;
+    let gomoku = game_type == GameType::Gomoku;
+    let slot = |score: Option<f64>, draw: Option<f64>| if gomoku { draw } else { score };
     let mut out = format!(
         "{} {:.1} {}",
         a.engine.split_whitespace().collect::<String>(),
@@ -328,11 +354,12 @@ pub(crate) fn write(a: &NodeAnalysisView, size: BoardSize, metadata: Metadata, o
         crate::formats::winrate_comment::playouts_text(a.visits)
     );
     let (slots, wrn) = (metadata.header_slots, metadata.wrn);
-    if a.score_lead.is_some() || a.root_visits.is_some() || wrn.is_some() {
+    let score = slot(a.score_lead, a.draw_rate);
+    if score.is_some() || a.root_visits.is_some() || wrn.is_some() {
         let explicit = a.root_visits.is_none() && wrn.is_none() && slots > 0;
-        let _ = write!(out, " {}", a.score_lead.unwrap_or(0.0));
+        let _ = write!(out, " {}", score.unwrap_or(0.0));
         if !explicit || slots >= 5 {
-            let _ = write!(out, " {}", a.score_stdev.unwrap_or(0.0));
+            let _ = write!(out, " {}", a.score_stdev.or(metadata.stdev_slot).unwrap_or(0.0));
         }
         let pda = if explicit { slots >= 6 } else { metadata.pda != 0.0 };
         if a.root_visits.is_some() || wrn.is_some() || pda {
@@ -356,8 +383,8 @@ pub(crate) fn write(a: &NodeAnalysisView, size: BoardSize, metadata: Metadata, o
             (c.winrate * 100.0) as i64,
             (c.prior * 100.0) as i64
         );
-        if a.score_lead.is_some() {
-            let _ = write!(out, " scoreMean {:.2}", c.score_lead.unwrap_or(0.0));
+        if score.is_some() {
+            let _ = write!(out, " scoreMean {:.2}", slot(c.score_lead, c.draw_rate).unwrap_or(0.0));
         }
         let _ = write!(out, " order {}", c.order);
         if c.allocation_visits != c.visits {
@@ -367,7 +394,7 @@ pub(crate) fn write(a: &NodeAnalysisView, size: BoardSize, metadata: Metadata, o
         for &p in &c.pv {
             let _ = write!(out, " {}", coordinate(p));
         }
-        if a.score_lead.is_some() && !c.pv_visits.is_empty() {
+        if score.is_some() && !c.pv_visits.is_empty() {
             out.push_str(" pvVisits");
             for n in &c.pv_visits {
                 let _ = write!(out, " {n}");
@@ -450,11 +477,12 @@ mod tests {
             winrate: 56.0,
             score_lead: Some(1.5),
             score_stdev: Some(0.7),
+            draw_rate: None,
             komi: 7.5,
             candidates: Vec::new(),
             black: ShownValues::default(),
         };
-        let payload = write(&view, BoardSize::STANDARD, Metadata::default(), None);
+        let payload = write(&view, BoardSize::STANDARD, GameType::Go, Metadata::default(), None);
         let a = primary(&[prop("LZ", &payload)]).unwrap();
         assert_eq!(
             (a.engine.as_str(), a.winrate, a.visits, a.score_lead),

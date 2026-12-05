@@ -339,6 +339,8 @@ impl Workbench {
                 .score_lead
                 .zip(after.score_lead)
                 .map(|(b, a)| opponent(before, b, -b) - a),
+            // The same for both sides: how the draw rate moved.
+            draw_rate: before.draw_rate.zip(after.draw_rate).map(|(b, a)| a - b),
         })
     }
 
