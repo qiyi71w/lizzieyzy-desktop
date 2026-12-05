@@ -190,7 +190,7 @@ function build(root: HTMLElement, kind: LoadingDetails["kind"]): Parts {
     p.title.textContent = title;
     const settings = el("button", "ds-link", "engine.mismatch.settings");
     settings.type = p.switchTo.type = "button";
-    settings.textContent = `${product("engineSettingsTitle")}…`;
+    settings.textContent = settings.title = `${product("engineSettingsTitle")}…`;
     settings.onclick = () => void openEngineSettings("engines");
     const actions = el("div", "engine-loading-actions");
     actions.append(p.switchTo, settings);
@@ -249,7 +249,7 @@ export function showLoadingDetails(details: LoadingDetails | null, at: LoadingPl
     p.switchTo.hidden = index === null;
     if (index !== null) {
       const text = product("categoryMismatchSwitch", m.default_name ?? "");
-      if (p.switchTo.textContent !== text) p.switchTo.textContent = text;
+      if (p.switchTo.textContent !== text) p.switchTo.textContent = p.switchTo.title = text;
       p.switchTo.onclick = () => void run({ type: "SwitchEngine", index });
     }
   } else {

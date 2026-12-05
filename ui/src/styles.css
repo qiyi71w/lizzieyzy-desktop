@@ -493,11 +493,21 @@ body {
   min-height: 0;
   margin: -1px -6px 0 0;
 }
-/* 棋类不符's two ways out, on one line while they fit. */
+/* 棋类不符's two ways out, on one line while they fit; in a column too narrow for one, each is cut
+   short with … (its whole text in the tooltip) rather than reaching past the card. */
 .engine-loading-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
+  min-width: 0;
+}
+#engineLoading .engine-loading-actions .ds-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* Comment and problem-move pane: a section of its card, on the card's own comment layer
