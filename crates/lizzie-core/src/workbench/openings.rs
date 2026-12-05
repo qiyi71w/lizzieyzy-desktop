@@ -32,17 +32,12 @@ impl Workbench {
                         return Ok(CommandResult::OpeningLibraryRejected { problem })
                     }
                 };
-                let n = next
-                    .iter()
-                    .filter_map(|l| l.id.strip_prefix("imported-")?.parse::<u64>().ok())
-                    .max()
-                    .unwrap_or(0)
-                    + 1;
                 let name = std::path::Path::new(&file_name)
                     .file_stem()
                     .map_or_else(|| file_name.clone(), |s| s.to_string_lossy().into_owned());
-                next.push(Arc::new(OpeningLibrary {
-                    id: format!("imported-{n}"),
+                let id = next.next_id();
+                next.libraries.push(Arc::new(OpeningLibrary {
+                    id,
                     name,
                     rule,
                     file: Some(file_name),
@@ -53,10 +48,10 @@ impl Workbench {
                 if id == BUILTIN_ID {
                     return Ok(refused(BUILTIN_UNDELETABLE));
                 }
-                let Some(at) = next.iter().position(|l| l.id == id) else {
+                let Some(at) = next.libraries.iter().position(|l| l.id == id) else {
                     return Ok(CommandResult::Unchanged);
                 };
-                next.remove(at);
+                next.libraries.remove(at);
             }
         }
         openings::save(&self.storage.opening_libraries_file(), &next)
@@ -67,7 +62,7 @@ impl Workbench {
 
     pub(super) fn opening_libraries_view(&self) -> Vec<OpeningLibraryView> {
         std::iter::once(openings::builtin())
-            .chain(self.opening_libraries.iter().cloned())
+            .chain(self.opening_libraries.libraries.iter().cloned())
             .map(|l| OpeningLibraryView {
                 id: l.id.clone(),
                 name: l.name.clone(),
@@ -83,7 +78,7 @@ impl Workbench {
     /// gone, or its 五子棋规则 is not the record's.
     pub(super) fn opening_library_for(&self, id: &str) -> Result<Arc<OpeningLibrary>, CommandResult> {
         let library = std::iter::once(openings::builtin())
-            .chain(self.opening_libraries.iter().cloned())
+            .chain(self.opening_libraries.libraries.iter().cloned())
             .find(|l| l.id == id)
             .ok_or_else(|| refused(LIBRARY_MISSING))?;
         let rec = &self.doc.record;

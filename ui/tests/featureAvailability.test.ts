@@ -13,7 +13,7 @@ import { JAVA_MENUS, type MenuNode } from "../src/chrome/javaMenus.ts";
 import { unavailableReason } from "../src/availability/table.ts";
 import { SETTING_GAME_TYPES } from "../src/availability/settingTags.ts";
 import { BOTTOM_BAR_FUNCTIONS, bottomBarReason, moreId, type BottomBarName } from "../src/chrome/bottombarFunctions.ts";
-import { productIn } from "../src/i18n/index.ts";
+import { productIn, tIn } from "../src/i18n/index.ts";
 import "../src/availability/text.ts";
 
 interface Judgements {
@@ -103,8 +103,17 @@ test("the settings of one 棋类 carry their tag in every language", () => {
   const of = (gameType: string) => Object.keys(SETTING_GAME_TYPES).filter((target) => SETTING_GAME_TYPES[target] === gameType).sort();
   assert.deepEqual(of("Go"), ["config.kifu.read-komi", "config.pv.remove-dead", "config.theme.score-blunders", "config.theme.score-color"]);
   for (const target of of("Go")) assert.ok(catalog.entries.some((e) => e.id === target), target);
-  // 开局库 is a group of this product's own, not one of Java's setting rows.
   assert.deepEqual(of("Gomoku"), ["config.play.opening-library"]);
+  // Function search finds each of them (a 对局与操作 setting for 开局库) by its name in every language,
+  // and on either 棋类 it can be reached.
+  const settings = catalog.entries as { id: string; section: string | null; title: string }[];
+  for (const target of [...of("Go"), ...of("Gomoku")]) {
+    const entry = settings.find((e) => e.id === target);
+    assert.ok(entry?.section, `${target} is a settings entry of the search catalog`);
+    for (const language of LANGUAGES) assert.notEqual(tIn(language, entry.title), entry.title, `${entry.title} in ${language}`);
+    for (const gameType of ["Go", "Gomoku"] as const) assert.equal(unavailableReason(target, gameType), null, `${target} on ${gameType}`);
+  }
+  assert.equal(settings.find((e) => e.id === "config.play.opening-library")?.section, "play");
   for (const language of LANGUAGES) {
     for (const key of ["goOnlyTag", "gomokuOnlyTag"]) assert.notEqual(productIn(language, key), key, `${key} in ${language}`);
   }

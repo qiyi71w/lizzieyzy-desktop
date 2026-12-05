@@ -140,6 +140,7 @@
   "config.play.drag-stone",
   "config.play.freeze-sub-board",
   "config.play.hide-panel-controls",
+  "config.play.opening-library",
   "config.proxy.manual-address",
   "config.proxy.mode",
   "config.pv.mode",

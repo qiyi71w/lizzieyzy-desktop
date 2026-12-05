@@ -630,3 +630,26 @@ fn an_engine_match_in_library_order_plays_each_opening_twice_exchanging_colours(
     let outcome = b.wb.view(false).match_outcome.expect("the batch ended");
     assert!(outcome.batch_finished);
 }
+
+#[test]
+fn a_game_or_match_on_a_deleted_library_is_refused_even_after_another_import() {
+    let mut b = Bench::new(vec![katagomo("one", "Engine 1"), katagomo("two", "Engine 2")]);
+    b.open(FREESTYLE_EMPTY);
+    let a = b.import_library("15 H8 J9 H9\n", GomokuRule::Freestyle);
+    assert_eq!(b.wb.opening_library(OpeningLibraryCommand::Delete { id: a.clone() }).unwrap(), CommandResult::Done);
+    let new = b.import_library("15 A1 B2 A2\n", GomokuRule::Freestyle);
+    let missing = CommandResult::Refused { message_key: "product.openingLibraryMissing".into() };
+    assert_eq!(b.game(GameKind::Genmove, library_game(&a), None), missing, "a game asking for the deleted library");
+    assert!(b.wb.inspect().game.is_none());
+    let start = |library: &str| MatchCommand::Start {
+        settings: MatchSettings { opening_library: Some(library.into()), ..MatchSettings::default() },
+        session: MatchSessionSettings { continue_position: false, ..genmove_match() },
+        first_engine: 0,
+        second_engine: 1,
+    };
+    assert_eq!(b.wb.engine_match(start(&a)).unwrap(), missing, "a match asking for the deleted library");
+    assert!(b.wb.inspect().engine_match.is_none());
+    // The new library, chosen, is used.
+    assert_eq!(b.game(GameKind::Genmove, library_game(&new), None), CommandResult::Done);
+    assert_eq!(b.board_line(), "15 A1 B2 A2");
+}

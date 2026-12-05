@@ -234,6 +234,15 @@ fn tokenize_tree(chars: &[char], start: usize) -> Result<(Vec<Event>, usize), Sg
 /// `SZ[19]` or `SZ[w:h]`; missing, malformed or smaller than 2 falls back to 19
 /// (`SGFParser.java:3867-3934`, `Board.reopen`).
 fn board_size(events: &[Event]) -> BoardSize {
+    match declared_size(events) {
+        Some((_, w, h)) => BoardSize { width: w.unwrap_or(19), height: h.unwrap_or(19) },
+        None => BoardSize::STANDARD,
+    }
+}
+
+/// The root's `SZ` as written, with its width and height (each none when malformed or smaller
+/// than 2), or none without `SZ`.
+fn declared_size(events: &[Event]) -> Option<(&str, Option<u16>, Option<u16>)> {
     let mut seen_node = false;
     for e in events {
         match e {
@@ -246,16 +255,13 @@ fn board_size(events: &[Event]) -> BoardSize {
                     Some((w, h)) => (parse(w), parse(h)),
                     None => (parse(v), parse(v)),
                 };
-                return BoardSize {
-                    width: w.unwrap_or(19),
-                    height: h.unwrap_or(19),
-                };
+                return Some((v, w, h));
             }
             Event::Open | Event::Close if seen_node => break,
             _ => {}
         }
     }
-    BoardSize::STANDARD
+    None
 }
 
 /// The `RU` of a Gomoku record with `rule` (Gomoku Party SGF profile 2; `Gomoku Standard` is
@@ -741,7 +747,8 @@ pub enum LineMove {
 /// any of its nodes places or removes stones (`AB`, `AW`, `AE`), and its moves as written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MainLine {
-    pub size: BoardSize,
+    /// The board: 19 lines without `SZ`, or the `SZ` value as written when it is no board size.
+    pub size: Result<BoardSize, String>,
     pub rule: Option<GomokuRule>,
     pub setup: bool,
     pub moves: Vec<LineMove>,
@@ -767,7 +774,12 @@ pub fn main_lines(text: &str) -> Result<Vec<MainLine>, SgfError> {
 /// Every tree opened before the first one closes is the first variation of the one before, so
 /// the main line runs from the root to the first `)`.
 fn main_line(events: &[Event]) -> MainLine {
-    let size = board_size(events);
+    let size = match declared_size(events) {
+        Some((_, Some(width), Some(height))) => Ok(BoardSize { width, height }),
+        Some((written, _, _)) => Err(written.to_string()),
+        None => Ok(BoardSize::STANDARD),
+    };
+    let board = size.clone().unwrap_or(BoardSize::STANDARD);
     let (gomoku, rule) = declared_game(events);
     let mut line = MainLine { size, rule: rule.filter(|_| gomoku), setup: false, moves: Vec::new() };
     for e in events {
@@ -776,7 +788,7 @@ fn main_line(events: &[Event]) -> MainLine {
             Event::Prop(id, values) if id == "B" || id == "W" => {
                 let color = if id == "B" { Stone::Black } else { Stone::White };
                 for v in values {
-                    line.moves.push(match action_value(v, size) {
+                    line.moves.push(match action_value(v, board) {
                         ActionValue::Point(p) => LineMove::Play(color, p),
                         ActionValue::Pass => LineMove::Pass(color),
                         ActionValue::Invalid => LineMove::Invalid(color, v.trim().to_string()),

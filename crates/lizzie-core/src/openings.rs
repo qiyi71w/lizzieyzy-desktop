@@ -242,11 +242,14 @@ fn read_sgf(text: &str, rule: Option<GomokuRule>) -> Result<(GomokuRule, Vec<Ope
     let mut openings = Vec::new();
     for (n, game) in games.iter().enumerate() {
         let place = OpeningPlace::Game { game: n as u32 + 1 };
-        let size = game.size;
-        if size.width != size.height || !GOMOKU_SIZES.contains(&size.width) {
-            let written = if size.width == size.height { size.width.to_string() } else { format!("{}:{}", size.width, size.height) };
-            return Err(reject(place, OpeningFault::BoardSize { size: written }));
-        }
+        let size = match &game.size {
+            Ok(size) if size.width == size.height && GOMOKU_SIZES.contains(&size.width) => *size,
+            Ok(size) => {
+                let written = if size.width == size.height { size.width.to_string() } else { format!("{}:{}", size.width, size.height) };
+                return Err(reject(place, OpeningFault::BoardSize { size: written }));
+            }
+            Err(written) => return Err(reject(place, OpeningFault::BoardSize { size: written.clone() })),
+        };
         let alternating = game.moves.iter().enumerate().all(|(k, m)| {
             let color = match m {
                 LineMove::Play(c, _) | LineMove::Pass(c) | LineMove::Invalid(c, _) => *c,
@@ -283,27 +286,56 @@ struct Stored {
 
 #[derive(Serialize, Deserialize, Default)]
 struct StoreFile {
+    /// How many imports were numbered so far (`imported-1` …), deleted ones included.
+    #[serde(default)]
+    issued: u64,
     libraries: Vec<Stored>,
+}
+
+/// The imported libraries, and how many imports have been numbered: an id is never given twice,
+/// so a game or match still holding a deleted library's id never starts from a later import.
+#[derive(Clone, Debug, Default)]
+pub struct Imported {
+    pub libraries: Vec<Arc<OpeningLibrary>>,
+    issued: u64,
+}
+
+impl Imported {
+    /// The id of the next import.
+    pub fn next_id(&mut self) -> String {
+        self.issued += 1;
+        format!("imported-{}", self.issued)
+    }
+}
+
+fn import_number(id: &str) -> Option<u64> {
+    id.strip_prefix("imported-")?.parse().ok()
 }
 
 /// The imported libraries saved at `path`. A missing or unreadable file holds none; a library
 /// that no longer reads as valid (edited by hand) is left out.
-pub fn load(path: &Path) -> Vec<Arc<OpeningLibrary>> {
-    let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
-    let Ok(file) = serde_json::from_slice::<StoreFile>(&bytes) else { return Vec::new() };
-    file.libraries
+pub fn load(path: &Path) -> Imported {
+    let Ok(bytes) = std::fs::read(path) else { return Imported::default() };
+    let Ok(file) = serde_json::from_slice::<StoreFile>(&bytes) else { return Imported::default() };
+    // A file written before the count was kept: its own ids are taken.
+    let issued = file.libraries.iter().filter_map(|s| import_number(&s.id)).fold(file.issued, u64::max);
+    let libraries = file
+        .libraries
         .into_iter()
         .filter_map(|s| {
             let openings = parse_text(&s.openings.join("\n"), s.rule).ok()?;
             Some(Arc::new(OpeningLibrary { id: s.id, name: s.name, rule: s.rule, file: Some(s.file), openings }))
         })
-        .collect()
+        .collect();
+    Imported { libraries, issued }
 }
 
 /// Writes the imported libraries to `path` (replacing it whole).
-pub fn save(path: &Path, libraries: &[Arc<OpeningLibrary>]) -> std::io::Result<()> {
+pub fn save(path: &Path, imported: &Imported) -> std::io::Result<()> {
     let file = StoreFile {
-        libraries: libraries
+        issued: imported.issued,
+        libraries: imported
+            .libraries
             .iter()
             .map(|l| Stored {
                 id: l.id.clone(),

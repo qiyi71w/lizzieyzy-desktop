@@ -9,6 +9,7 @@ import { button, groupTitle, row } from "../engine/controls";
 import { ruleChoices } from "../editing/gomoku";
 import { errorText } from "../errorText";
 import { product, registerProduct, t } from "../i18n";
+import { registerSettingTargets } from "../engine/settingsTargets";
 import { libraryName, problemText, ruleName } from "./library";
 import "./openings.css";
 
@@ -165,6 +166,10 @@ registerProduct({
   },
 });
 
+/** The group's function search entry (综合设置 > 对局与操作 > 开局库), named as the search names it. */
+const TARGET = "config.play.opening-library";
+registerSettingTargets("play", [TARGET]);
+
 /** The file name at the end of `path` (either separator). */
 function fileName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -172,8 +177,8 @@ function fileName(path: string): string {
 
 /** Adds the 开局库 group to the 对局与操作 page. `closed` stops following the views. */
 export function buildOpeningLibrarySettings(host: HTMLElement): { closed: () => void } {
-  const title = groupTitle(host, product("openingLibrary"), product("openingSettingsNote", t("SetKataRules.btnApply"), t("SetKataRules.btnCancel")));
-  title.dataset.settingTarget = "config.play.opening-library";
+  const title = groupTitle(host, t("ConfigDialog2.modern.play.openingLibrary"), product("openingSettingsNote", t("SetKataRules.btnApply"), t("SetKataRules.btnCancel")));
+  title.dataset.settingTarget = TARGET;
   const group = document.createElement("div");
   group.className = "opening-libraries";
   host.append(group);

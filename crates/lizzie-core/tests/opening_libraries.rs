@@ -205,3 +205,44 @@ fn imported_libraries_are_kept_across_starts_until_deleted() {
     let wb = bench(dir.path());
     assert_eq!(libraries(&wb).len(), 2, "the deletion is kept");
 }
+
+#[test]
+fn a_deleted_librarys_id_is_never_given_to_a_later_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = bench(dir.path());
+    import(&mut wb, "a.txt", "15 H8\n", Some(GomokuRule::Renju));
+    let a = libraries(&wb)[1].id.clone();
+    assert_eq!(wb.opening_library(OpeningLibraryCommand::Delete { id: a.clone() }).unwrap(), CommandResult::Done);
+    import(&mut wb, "b.txt", "15 J9\n", Some(GomokuRule::Renju));
+    let b = libraries(&wb)[1].id.clone();
+    assert_ne!(b, a, "the import after a deletion takes a new id");
+    // Also after a restart: deleted, then imported again on the next start.
+    assert_eq!(wb.opening_library(OpeningLibraryCommand::Delete { id: b.clone() }).unwrap(), CommandResult::Done);
+    drop(wb);
+    let mut wb = bench(dir.path());
+    import(&mut wb, "c.txt", "15 K10\n", Some(GomokuRule::Renju));
+    let c = libraries(&wb)[1].id.clone();
+    assert!(c != a && c != b, "{c} is new ({a}, {b} were deleted)");
+}
+
+#[test]
+fn an_sgf_game_whose_size_is_not_a_number_rejects_the_file_at_that_game() {
+    let good = "(;GM[4]RU[Gomoku Renju]SZ[15];B[hh];W[ii])";
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = bench(dir.path());
+    for size in ["abc", "0", "1", "15:x"] {
+        let bad = format!("(;GM[4]RU[Gomoku Renju]SZ[{size}];B[hh];W[ii])");
+        assert_eq!(
+            import(&mut wb, "bad.sgf", &format!("{good}\n{bad}\n{good}"), None),
+            rejected(game(2), OpeningFault::BoardSize { size: size.into() }),
+            "SZ[{size}]"
+        );
+        assert_eq!(libraries(&wb).len(), 1, "SZ[{size}]: nothing is imported");
+    }
+    assert!(!dir.path().join("config/opening-libraries.json").exists());
+    // Without SZ an SGF board has 19 lines (FF[4]); SZ[19] the same.
+    for root in ["(;GM[4]RU[Gomoku Renju];B[jj];W[kk])", "(;GM[4]RU[Gomoku Renju]SZ[19];B[jj];W[kk])"] {
+        assert_eq!(import(&mut wb, "fine.sgf", root, None), CommandResult::Done, "{root}");
+        assert_eq!(libraries(&wb).last().unwrap().count, 1);
+    }
+}
