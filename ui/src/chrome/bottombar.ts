@@ -6,7 +6,7 @@
 // presentation setting. This product leaves out Java's 详细工具栏.
 import { navigate, run, state, subscribe, unavailable } from "../app";
 import { COMMANDS, reasonText } from "../commands";
-import { gameTypeReason } from "../availability";
+import { bottomBarReason, moreId, type BottomBarName } from "./bottombarFunctions";
 import { rankMarkLit, toggleCoordinates, toggleMoveNumbers, toggleMoveRank } from "../display/commands";
 import { toggleRawNet } from "../display/state";
 import "../editing/commands";
@@ -147,7 +147,8 @@ export function toolbarKeys(bar: HTMLElement, name: string, overflow: { panel: H
 }
 
 interface Item {
-  name: string;
+  /** Its button name; 更多 is the only button that is not in BOTTOM_BAR_FUNCTIONS. */
+  name: BottomBarName | "moreActionsButton";
   /** The label's resource key; for an `icon` button, Java's own glyph label. */
   key: string;
   cls?: string;
@@ -171,9 +172,6 @@ interface Item {
   located?: string;
   /** The JPopupMenu the button opens above itself (批量分析, 同步: BottomToolbar.java:1346-1351, 1452-1457). */
   popup?: MenuNode[];
-  /** The function id the 功能可用性表 judges it by: while the open record's 棋类 cannot use it,
-   *  the button is disabled with the reason as its tooltip, and so is its 更多 item. */
-  typed?: string;
 }
 
 // 刷新 (LizzieFrame.refreshCurrentMove, BottomToolbar.java:1054-1059); function search clicks it.
@@ -217,13 +215,13 @@ const GROUPS: Record<"leftPrimary" | "leftOptional" | "center" | "rightPrimary" 
     { name: "remoteComputeButton", key: "Menu.remoteCompute", cap: "services", setting: "remoteCompute", run: () => openEngineSettings("remote") },
     { name: "downloadWeightButton", key: "BottomToolbar.downloadWeight", cap: "services", setting: "downloadWeight", run: () => openEngineSettings("weights") },
     // toggleShowKataEstimate, shown only for a KataGo engine (BottomToolbar.java:1519-1524, 5192-5196)
-    { name: "kataEstimate", key: "BottomToolbar.kataEstimate", cap: "views", setting: "kataEstimate", run: toggleKataEstimate, shown: () => !!state.view?.engine.foreground?.katago, lit: () => state.view?.kata_estimate.state.shown ?? false, typed: "menu.kataEstimate" },
+    { name: "kataEstimate", key: "BottomToolbar.kataEstimate", cap: "views", setting: "kataEstimate", run: toggleKataEstimate, shown: () => !!state.view?.engine.foreground?.katago, lit: () => state.view?.kata_estimate.state.shown ?? false },
     // activeEngine.toggleHeatmap(false), as H (BottomToolbar.java:1365-1373)
     { name: "heatMap", key: "BottomToolbar.heatMap", cap: "views", setting: "heatMap", run: toggleRawNet, lit: () => !!state.view?.rawNet },
     // toggleBestMoves, as U (BottomToolbar.java:1324-1329)
     { name: "analyzeList", key: "BottomToolbar.analyzeList", cap: "views", setting: "analyzeList", run: toggleFrame },
     // toggleBadMoves (BottomToolbar.java:1311-1316)
-    { name: "badMoves", key: "BottomToolbar.badMoves", cap: "views", setting: "badMoves", run: () => COMMANDS["analysis.bad-moves"].run(), typed: "analysis.bad-moves" },
+    { name: "badMoves", key: "BottomToolbar.badMoves", cap: "views", setting: "badMoves", run: () => COMMANDS["analysis.bad-moves"].run() },
     { name: "refresh", key: "BottomToolbar.refresh", cap: "sync", setting: "refresh", run: () => COMMANDS["board.refresh"].run(), located: "board.refresh" },
     { name: "liveButton", key: "BottomToolbar.liveButton", cap: "sync", setting: "live", popup: LIVE_MENU },
   ],
@@ -253,7 +251,7 @@ const GROUPS: Record<"leftPrimary" | "leftOptional" | "center" | "rightPrimary" 
   ],
   rightOptional: [
     // toggleScoreMode (BottomToolbar.java:1512-1518)
-    { name: "finalScore", key: "BottomToolbar.finalScore", cap: "marks", setting: "finalScore", run: toggleScore, lit: () => !!state.view?.score, typed: "menu.scoreGame" },
+    { name: "finalScore", key: "BottomToolbar.finalScore", cap: "marks", setting: "finalScore", run: toggleScore, lit: () => !!state.view?.score },
     // newEmptyBoard (1490) and deleteMoveNoHint (1307)
     { name: "clearButton", key: "BottomToolbar.clearButton", cls: "danger", cap: "edit", setting: "clearBoard", run: () => COMMANDS["files.new"].run() },
     { name: "deleteMove", key: "BottomToolbar.deleteMove", cls: "danger", cap: "edit", setting: "deleteMove", run: () => COMMANDS["board.delete-without-prompt"].run(), located: "board.delete-without-prompt" },
@@ -284,16 +282,20 @@ let overflowed: Item[] = [];
 /** Set while a layout must show 更多 although every button fits. */
 let showMore = false;
 
-const moreId = (item: Item) => `bottombar.more.${item.name}`;
+/** 功能可用性表: why the button and its 更多 item cannot be used on the open record, or null. */
+const typedReason = (item: Item) =>
+  item.name === "moreActionsButton" ? null : bottomBarReason(item.name, state.view?.document.game_type);
+/** The tooltips of buttons now showing the table's reason instead. */
+const ownTitles = new Map<HTMLElement, string>();
 
 // moreActionsPopup's items (rebuildMoreActionsPopup, BottomToolbar.java:533-559): each one shows its
 // button's current text and clicks the button, so a disabled button's item is disabled too. A button
 // with its own popup opens it over 更多.
 for (const item of ITEMS) {
-  COMMANDS[moreId(item)] = {
+  COMMANDS[moreId(item.name)] = {
     label: () => elements.get(item)?.textContent ?? t(item.key),
     enabled: item.enabled,
-    disabledReason: () => (item.typed ? gameTypeReason(item.typed) : null),
+    disabledReason: () => typedReason(item),
     run: () => {
       if (item.popup) openPopupMenu(elements.get(MORE)!, item.popup, true);
       else if (item.run) item.run();
@@ -303,7 +305,7 @@ for (const item of ITEMS) {
 }
 
 function moreItems(extra: Item[]): MenuNode[] {
-  return [...new Set([...overflowed, ...extra])].map((item) => ({ t: "item", key: item.key, id: moreId(item) }));
+  return [...new Set([...overflowed, ...extra])].map((item) => ({ t: "item", key: item.key, id: moreId(item.name) }));
 }
 
 /** 更多: the buttons that did not fit, above the button (BottomToolbar.java:1085-1095). */
@@ -325,7 +327,7 @@ export function locateHiddenButton(id: string): boolean {
     layoutBottomBar(host);
     showMore = false;
   }
-  return locatePopupItem(more, moreItems([item]), moreId(item));
+  return locatePopupItem(more, moreItems([item]), moreId(item.name));
 }
 
 const elements = new Map<Item, HTMLElement>();
@@ -404,7 +406,7 @@ export function buildBottomBar(host: HTMLElement): void {
     }
     if (item.name === "downloadWeightButton") b.dataset.key = "weights.download";
     const press = item.run;
-    if (press) b.onclick = item.typed ? () => void (gameTypeReason(item.typed!) || press()) : press;
+    if (press) b.onclick = () => void (typedReason(item) || press());
     else {
       b.classList.add("unavailable");
       b.title = product("unavailable");
@@ -447,12 +449,18 @@ export function buildBottomBar(host: HTMLElement): void {
       el.setAttribute("aria-disabled", String(off));
     }
     for (const [item, el] of elements) {
-      if (!item.typed) continue;
-      const reason = gameTypeReason(item.typed);
+      const reason = typedReason(item);
+      if (!reason && !ownTitles.has(el)) continue;
       el.classList.toggle("disabled", reason !== null);
       el.setAttribute("aria-disabled", String(reason !== null));
-      const title = reason ? reasonText(reason) : "";
-      if (el.title !== title) el.title = title;
+      if (reason) {
+        if (!ownTitles.has(el)) ownTitles.set(el, el.title);
+        const text = reasonText(reason);
+        if (el.title !== text) el.title = text;
+      } else {
+        el.title = ownTitles.get(el)!;
+        ownTitles.delete(el);
+      }
     }
     // LizzieFrame.tryPlay / clearTryPlay: "恢复" while trying, "试下" otherwise.
     const trying = state.view?.editing.trying ?? false;
