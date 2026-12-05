@@ -252,6 +252,9 @@ pub struct Workbench {
     /// file does not hold them yet: until it does, a write of the persist file (which no longer
     /// keeps the old sizes and 排列) writes both files as one change.
     layouts_unsaved: std::cell::Cell<bool>,
+    /// The settings hold a change the settings file does not have yet (an engine's reported
+    /// 引擎类别, written once that engine is ready); any write of the settings file includes it.
+    config_unsaved: std::cell::Cell<bool>,
     /// GTP 控制台's latest normal (not maximized) bounds this session, written when it is hidden
     /// or at exit ([`Workbench::record_gtp_console`]).
     gtp_console_normal: Option<crate::settings::WindowPlacement>,
@@ -501,6 +504,7 @@ impl Workbench {
             persisted,
             persist_reset: None,
             layouts_unsaved: std::cell::Cell::new(upgraded),
+            config_unsaved: std::cell::Cell::new(false),
             gtp_console_normal: None,
             active_language,
             active_frame_font_size,
@@ -638,6 +642,7 @@ impl Workbench {
         self.settings_file_writable()?;
         settings::save_json(&self.storage.config_file, config).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
         self.layouts_unsaved.set(false);
+        self.config_unsaved.set(false);
         Ok(())
     }
 
@@ -646,6 +651,7 @@ impl Workbench {
         self.settings_file_writable()?;
         settings::save_both(&self.storage, config, persisted).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
         self.layouts_unsaved.set(false);
+        self.config_unsaved.set(false);
         Ok(())
     }
 
