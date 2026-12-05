@@ -1,0 +1,702 @@
+//! KataGomo through the public `Workbench` with controlled processes: an engine entry takes the
+//! 引擎类别 its engine's `kata-get-rules` answer reports on its first start (a Gomoku or Caro entry
+//! still at 19×19 becomes 15×15, a category already set stays), and the session speaks each
+//! category's dialect: a Gomoku engine gets the record's rule as `freestyle` / `standard` /
+//! `renju` and never `kata-set-rules`, a Caro engine no rule command, the `komi` channel carries
+//! the 和棋归属, ownership is never asked for, and score fields are no score. The analysis engine
+//! gets a Gomoku record's rule in the form KataGomo's `Rules::tryParseRules` reads, without komi.
+//!
+//! The scripted engine answers as KataGomo does (`hzyhhzy/KataGomo` `Gom2026`
+//! 9e65ca4124fe9d53be233fd41a94f7619b831497, `Caro2024` 96e0bca2619566736b68251257d7999b33fa1dd9):
+//! `name` is `KataGo`, `version` 1.12.4, `kata-get-rules` a JSON object with `basicrule` (Gom2026)
+//! or `sixwinrule` (Caro2024), and `kata-analyze` reports the draw rate as `scoreLead`.
+
+use std::sync::{Arc, Mutex};
+
+use lizzie_core::api::{BatchMode, EditCommand, FlashTarget, KataEstimateMode, OpenSource};
+use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+use lizzie_core::engine::gtp::{parse_info, Dialect, LaunchSpec};
+use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::formats;
+use lizzie_core::record::{BoardSize, GameType, GomokuRule, Point, RecordFormat};
+use lizzie_core::settings::{AnalysisEngineSettings, Storage};
+use lizzie_core::workbench::{OpenOrigin, Workbench};
+
+#[derive(Default)]
+struct Proc {
+    program: String,
+    args: Vec<String>,
+    /// Lines not answered yet.
+    pending: Vec<String>,
+    /// Every line received, without its GTP id.
+    log: Vec<String>,
+}
+
+/// How the scripted engine answers `kata-get-rules` and `list_commands`.
+struct Script {
+    rules: String,
+    commands: String,
+}
+
+const GOM2026_RULES: &str = r#"{"basicrule":"FREESTYLE","firstpasswin":false,"maxmoves":0,"vcnrule":"NOVC"}"#;
+const CARO2024_RULES: &str = r#"{"firstpasswin":false,"maxmoves":0,"sixwinrule":"SIXWINRULE_ALWAYS","vcnrule":"NOVC"}"#;
+const KATAGO_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
+/// KataGomo's `list_commands` as far as this client uses it (basic-rule commands are not listed).
+const KATAGOMO_COMMANDS: &str = "name\nversion\nlist_commands\nboardsize\nclear_board\nkomi\nplay\nundo\nkata-get-rules\nkata-set-rule\nkata-set-rules\nkata-get-param\nkata-set-param\nlz-analyze\nkata-analyze\nstop";
+const ANALYSIS: &str = "katago analysis -config /a.cfg";
+
+#[derive(Clone)]
+struct World(Arc<Mutex<Vec<(InstanceId, Proc)>>>, Arc<Mutex<Script>>);
+
+impl World {
+    fn new(rules: &str) -> World {
+        World(
+            Arc::default(),
+            Arc::new(Mutex::new(Script {
+                rules: rules.into(),
+                commands: KATAGOMO_COMMANDS.into(),
+            })),
+        )
+    }
+    fn with_commands(self, commands: &str) -> World {
+        self.1.lock().unwrap().commands = commands.into();
+        self
+    }
+    fn take(&self, id: InstanceId) -> Vec<String> {
+        let mut w = self.0.lock().unwrap();
+        w.iter_mut()
+            .find(|p| p.0 == id)
+            .map(|p| std::mem::take(&mut p.1.pending))
+            .unwrap_or_default()
+    }
+    /// The latest process of `program`.
+    fn engine(&self, program: &str) -> InstanceId {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|p| p.1.program == program)
+            .map(|p| p.0)
+            .unwrap()
+    }
+    fn workers(&self) -> Vec<InstanceId> {
+        let w = self.0.lock().unwrap();
+        w.iter()
+            .filter(|p| p.1.args.first().is_some_and(|a| a == "analysis"))
+            .map(|p| p.0)
+            .collect()
+    }
+    /// Every command `id` received so far.
+    fn log(&self, id: InstanceId) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|p| p.0 == id)
+            .map(|p| p.1.log.clone())
+            .unwrap_or_default()
+    }
+}
+
+struct FakeIo(World, InstanceId);
+
+impl EngineIo for FakeIo {
+    fn send(&mut self, line: &str) -> std::io::Result<()> {
+        let mut w = self.0 .0.lock().unwrap();
+        let p = &mut w.iter_mut().find(|p| p.0 == self.1).unwrap().1;
+        p.pending.push(line.to_string());
+        let command = match line.split_once(' ') {
+            Some((n, rest)) if n.parse::<u64>().is_ok() => rest,
+            _ => line,
+        };
+        p.log.push(command.to_string());
+        Ok(())
+    }
+    fn terminate(self: Box<Self>) {}
+}
+
+struct FakeLauncher(World);
+
+impl Launcher for FakeLauncher {
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+        self.0 .0.lock().unwrap().push((
+            id,
+            Proc {
+                program: spec.program.clone(),
+                args: spec.args.clone(),
+                ..Proc::default()
+            },
+        ));
+        Ok(Box::new(FakeIo(self.0.clone(), id)))
+    }
+}
+
+fn out(wb: &mut Workbench, id: InstanceId, line: &str) {
+    wb.engine_input(id, EngineInput::Stdout(line.to_string()));
+}
+
+/// Answers every outstanding command of `id` as the scripted KataGomo; an analysis request
+/// gets its header only. Returns the GTP id of the last analysis request answered.
+fn serve(wb: &mut Workbench, world: &World, id: InstanceId) -> Option<u64> {
+    let mut analysis = None;
+    loop {
+        let pending = world.take(id);
+        if pending.is_empty() {
+            return analysis;
+        }
+        for line in pending {
+            out(wb, id, "");
+            let (n, cmd) = line.split_once(' ').unwrap();
+            let (rules, commands) = {
+                let s = world.1.lock().unwrap();
+                (s.rules.clone(), s.commands.clone())
+            };
+            let reply = match cmd.split(' ').next().unwrap() {
+                "name" => "KataGo".to_string(),
+                "version" => "1.12.4".to_string(),
+                "list_commands" => commands,
+                "kata-get-rules" => rules,
+                "kata-analyze" | "lz-analyze" => {
+                    out(wb, id, &format!("={n}"));
+                    analysis = n.parse().ok();
+                    continue;
+                }
+                _ => String::new(),
+            };
+            out(wb, id, &format!("={n} {reply}"));
+            out(wb, id, "");
+        }
+    }
+}
+
+fn workbench(dir: &std::path::Path, world: &World) -> Workbench {
+    let mut wb = Workbench::new(
+        Storage::in_dirs(&dir.join("config"), &dir.join("data")),
+        None,
+        Box::new(FakeLauncher(world.clone())),
+        Vec::new(),
+    );
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb
+}
+
+fn katagomo(category: Option<CategoryChoice>) -> EngineProfile {
+    EngineProfile {
+        id: "gomo".into(),
+        name: "KataGomo".into(),
+        command: "/opt/katagomo gtp".into(),
+        category,
+        ..EngineProfile::default()
+    }
+}
+
+fn new_record(wb: &mut Workbench, game_type: GameType, rule: GomokuRule) {
+    wb.edit(EditCommand::NewRecord {
+        game_type,
+        gomoku_rule: rule,
+        size: None,
+        confirmed: None,
+    })
+    .unwrap();
+}
+
+/// Starts the entry on the open record and answers its start-up: the foreground engine.
+fn start(wb: &mut Workbench, world: &World, profile: EngineProfile) -> InstanceId {
+    wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let id = world.engine("/opt/katagomo");
+    serve(wb, world, id);
+    id
+}
+
+fn entry(wb: &Workbench) -> EngineProfile {
+    wb.config().engine.engines[0].clone()
+}
+
+fn komis(log: &[String]) -> Vec<&str> {
+    log.iter()
+        .filter(|c| c.starts_with("komi "))
+        .map(String::as_str)
+        .collect()
+}
+
+const RULE_COMMANDS: [&str; 3] = ["freestyle", "standard", "renju"];
+
+fn rule_commands(log: &[String]) -> Vec<&str> {
+    log.iter()
+        .map(String::as_str)
+        .filter(|c| RULE_COMMANDS.contains(c))
+        .collect()
+}
+
+#[test]
+fn a_gomoku_engine_is_identified_on_its_first_start_and_spoken_to_as_gomoku() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    // KataGo rules applied at every start: a Gomoku engine never gets them.
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/config.json"),
+        r#"{"engine":{"kataRules":"japanese","autoLoadKataRules":true}}"#,
+    )
+    .unwrap();
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Renju);
+    let id = start(&mut wb, &world, katagomo(None));
+
+    let e = entry(&wb);
+    assert_eq!(
+        e.category,
+        Some(CategoryChoice {
+            category: EngineCategory::Gomoku,
+            source: CategorySource::Basicrule
+        })
+    );
+    assert_eq!(
+        (e.width, e.height),
+        (15, 15),
+        "a Gomoku entry still at 19×19 becomes 15×15"
+    );
+    assert!(wb.view(false).engine.foreground.unwrap().ready);
+    let log = world.log(id);
+    assert!(
+        !log.iter()
+            .any(|c| c.starts_with("kata-set-rules") || c.contains("rootInfo")),
+        "no Go start-up rules or probe: {log:?}"
+    );
+    assert_eq!(rule_commands(&log), ["renju"], "{log:?}");
+    assert!(
+        !komis(&log).is_empty() && komis(&log).iter().all(|k| *k == "komi 0"),
+        "{log:?}"
+    );
+    let requests =
+        |log: &[String]| -> Vec<String> { log.iter().filter(|c| c.starts_with("kata-analyze")).cloned().collect() };
+    assert!(!requests(&log).is_empty(), "the engine analyses: {log:?}");
+
+    // Kata形势 asks a Go engine for ownership; a Gomoku engine is never asked for it.
+    wb.set_kata_estimate(KataEstimateMode::Main).unwrap();
+    serve(&mut wb, &world, id);
+    wb.edit(EditCommand::Play {
+        point: Point { x: 7, y: 7 },
+        color: None,
+    })
+    .unwrap();
+    serve(&mut wb, &world, id);
+    let log = world.log(id);
+    let requests = requests(&log);
+    assert!(requests.len() >= 2, "{log:?}");
+    assert!(
+        requests
+            .iter()
+            .all(|c| !c.contains("wnership") && !c.contains("rootInfo")),
+        "{log:?}"
+    );
+
+    // The next start of the identified entry is spoken to as Gomoku from its first command.
+    wb.restart_engine().unwrap();
+    let restarted = world.engine("/opt/katagomo");
+    assert_ne!(restarted, id);
+    serve(&mut wb, &world, restarted);
+    let log = world.log(restarted);
+    let setup: Vec<&String> = log.iter().skip_while(|c| *c != "list_commands").skip(1).collect();
+    assert!(setup[0].starts_with("komi "), "{log:?}");
+    assert!(komis(&log).iter().all(|k| *k == "komi 0"), "{log:?}");
+    assert!(
+        !log.iter()
+            .any(|c| c.starts_with("kata-set-rules") || c.contains("rootInfo")),
+        "{log:?}"
+    );
+    assert_eq!(rule_commands(&log), ["renju"], "{log:?}");
+}
+
+#[test]
+fn an_answer_with_both_fields_is_caro_whose_engine_takes_no_rule_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let both = r#"{"basicrule":"FREESTYLE","sixwinrule":"SIXWINRULE_ALWAYS","vcnrule":"NOVC"}"#;
+    let world = World::new(both);
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Caro);
+    let id = start(&mut wb, &world, katagomo(None));
+    let e = entry(&wb);
+    assert_eq!(
+        e.category,
+        Some(CategoryChoice {
+            category: EngineCategory::Caro,
+            source: CategorySource::Sixwinrule
+        })
+    );
+    assert_eq!((e.width, e.height), (15, 15));
+    let log = world.log(id);
+    assert!(
+        rule_commands(&log).is_empty() && !log.iter().any(|c| c.starts_with("kata-set-rules")),
+        "{log:?}"
+    );
+    assert!(komis(&log).iter().all(|k| *k == "komi 0"), "{log:?}");
+
+    // Caro2024 alone reports only `sixwinrule`.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(CARO2024_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    let id = start(&mut wb, &world, katagomo(None));
+    assert_eq!(entry(&wb).category.map(|c| c.category), Some(EngineCategory::Caro));
+    assert!(rule_commands(&world.log(id)).is_empty());
+}
+
+#[test]
+fn a_category_already_set_is_kept_whatever_the_engine_reports() {
+    // The user's Go on a KataGomo entry: kept, the size stays, and it is spoken to as Go.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Renju);
+    let user = Some(CategoryChoice {
+        category: EngineCategory::Go,
+        source: CategorySource::User,
+    });
+    let id = start(&mut wb, &world, katagomo(user));
+    let e = entry(&wb);
+    assert_eq!((e.category, e.width, e.height), (user, 19, 19));
+    let log = world.log(id);
+    assert!(rule_commands(&log).is_empty(), "{log:?}");
+    // A Gomoku record still sends no Go komi.
+    assert!(komis(&log).iter().all(|k| *k == "komi 0"), "{log:?}");
+
+    // An identified entry is not identified again.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(CARO2024_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    let gomoku = Some(CategoryChoice {
+        category: EngineCategory::Gomoku,
+        source: CategorySource::Basicrule,
+    });
+    start(&mut wb, &world, katagomo(gomoku));
+    assert_eq!(entry(&wb).category, gomoku);
+}
+
+#[test]
+fn an_unidentified_go_engine_on_a_gomoku_record_gets_its_start_up_rules_once_it_reports_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(KATAGO_RULES);
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/config.json"),
+        r#"{"engine":{"kataRules":"japanese","autoLoadKataRules":true}}"#,
+    )
+    .unwrap();
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Freestyle);
+    let id = start(&mut wb, &world, katagomo(None));
+    let e = entry(&wb);
+    assert_eq!(
+        e.category,
+        Some(CategoryChoice {
+            category: EngineCategory::Go,
+            source: CategorySource::Rules
+        })
+    );
+    assert_eq!((e.width, e.height), (19, 19), "a Go entry keeps its size");
+    let log = world.log(id);
+    let rules_query = log.iter().position(|c| c == "kata-get-rules").unwrap();
+    let set = log
+        .iter()
+        .position(|c| c.starts_with("kata-set-rules"))
+        .expect("the start-up rules");
+    let probe = log
+        .iter()
+        .position(|c| c.contains("rootInfo"))
+        .expect("the focus probe");
+    assert!(
+        set > rules_query && probe > rules_query,
+        "only after the engine reported Go rules: {log:?}"
+    );
+    assert!(wb.view(false).engine.foreground.unwrap().ready);
+    assert!(
+        komis(&log).iter().all(|k| *k == "komi 0"),
+        "a Gomoku record sends no Go komi: {log:?}"
+    );
+}
+
+#[test]
+fn the_rule_command_and_the_draw_bias_follow_the_record_and_leave_console_settings_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Freestyle);
+    let gomoku = Some(CategoryChoice {
+        category: EngineCategory::Gomoku,
+        source: CategorySource::Basicrule,
+    });
+    let id = start(
+        &mut wb,
+        &world,
+        EngineProfile {
+            width: 15,
+            height: 15,
+            ..katagomo(gomoku)
+        },
+    );
+    assert_eq!(rule_commands(&world.log(id)), ["freestyle"]);
+
+    let mark = |world: &World| world.log(id).len();
+    let since = |world: &World, from: usize| world.log(id)[from..].to_vec();
+    let rule = |wb: &mut Workbench, rule| wb.edit(EditCommand::SetGomokuRule { rule }).unwrap();
+
+    let from = mark(&world);
+    rule(&mut wb, GomokuRule::Renju);
+    serve(&mut wb, &world, id);
+    assert_eq!(rule_commands(&since(&world, from)), ["renju"]);
+    rule(&mut wb, GomokuRule::Renju);
+    rule(&mut wb, GomokuRule::Standard);
+    serve(&mut wb, &world, id);
+    assert_eq!(rule_commands(&since(&world, from)), ["renju", "standard"]);
+
+    let from = mark(&world);
+    assert!(wb.set_draw_bias(8));
+    serve(&mut wb, &world, id);
+    assert_eq!(komis(&since(&world, from)), ["komi 8"]);
+    assert!(wb.set_draw_bias(-3));
+    serve(&mut wb, &world, id);
+    assert_eq!(komis(&since(&world, from)), ["komi 8", "komi -3"]);
+
+    // VCN, `mm` and `fpw` are the console's: syncing the position, browsing and a rule the engine
+    // already holds send nothing that changes them.
+    assert_eq!(wb.send_gtp("mm 40").unwrap(), None);
+    serve(&mut wb, &world, id);
+    let from = mark(&world);
+    wb.edit(EditCommand::Play {
+        point: Point { x: 7, y: 7 },
+        color: None,
+    })
+    .unwrap();
+    serve(&mut wb, &world, id);
+    wb.edit(EditCommand::Play {
+        point: Point { x: 8, y: 7 },
+        color: None,
+    })
+    .unwrap();
+    serve(&mut wb, &world, id);
+    wb.navigate(lizzie_core::browse::Navigation::Back(2));
+    serve(&mut wb, &world, id);
+    let after = since(&world, from);
+    assert!(after.iter().any(|c| c.starts_with("play")), "{after:?}");
+    let touches = |c: &String| {
+        let word = c.split(' ').next().unwrap().to_lowercase();
+        [
+            "mm",
+            "maxmoves",
+            "fpw",
+            "firstpasswin",
+            "kata-set-rule",
+            "kata-set-rules",
+            "freestyle",
+            "standard",
+            "renju",
+        ]
+        .contains(&word.as_str())
+            || word.starts_with("vc")
+            || word == "novc"
+    };
+    assert!(!after.iter().any(touches), "{after:?}");
+    assert!(!world.log(id).iter().any(|c| c == "komi 7.5"), "never a Go komi");
+}
+
+#[test]
+fn score_fields_of_a_gomoku_engine_are_no_score_in_either_kind_of_analysis_line() {
+    // Shared entry: every analysis line goes through `parse_info`; a Gomoku or Caro engine's
+    // `scoreLead`, `scoreMean` and `scoreStdev` leave the score empty, a Go engine's are points.
+    let size = BoardSize { width: 15, height: 15 };
+    let kata = "info move H8 visits 10 utility 0.1 winrate 0.6 scoreMean 23.5 scoreStdev 0 scoreLead 23.5 prior 0.2 lcb 0.55 order 0 pv H8 H9";
+    let mean_only = "info move H8 visits 10 winrate 0.6 scoreMean 23.5 prior 0.2 order 0 pv H8";
+    let lz = "info move H8 visits 10 winrate 6000 scoreLead 23.5 prior 2000 lcb 5500 order 0 pv H8 H9";
+    for (line, dialect) in [(kata, Dialect::Kata), (mean_only, Dialect::Kata), (lz, Dialect::Leela)] {
+        for category in [EngineCategory::Gomoku, EngineCategory::Caro] {
+            let info = parse_info(line, dialect, category, size);
+            let c = &info.candidates[0];
+            assert_eq!((c.score_lead, c.score_stdev), (None, None), "{category:?} {line}");
+            assert!((c.winrate - 60.0).abs() < 1e-9, "the win rate stays: {line}");
+        }
+        let go = parse_info(line, dialect, EngineCategory::Go, size);
+        assert_eq!(go.candidates[0].score_lead, Some(23.5), "{line}");
+    }
+    let root = "info move H8 visits 10 winrate 0.6 scoreLead 23.5 prior 0.2 order 0 pv H8 rootInfo visits 12 winrate 0.6 scoreLead 23.5";
+    assert_eq!(
+        parse_info(root, Dialect::Kata, EngineCategory::Gomoku, size).root_score_lead,
+        None
+    );
+}
+
+#[test]
+fn a_gomoku_engines_kata_analyze_and_lz_analyze_lines_both_reach_the_view_without_a_score() {
+    // Dispatch: an engine with `kata-analyze` is asked with it, one with only `lz-analyze` with
+    // that; both kinds of line come to the view through the shared entry, with no score.
+    for (commands, request, line, winrate) in [
+        (
+            KATAGOMO_COMMANDS.to_string(),
+            "kata-analyze",
+            "info move H8 visits 10 winrate 0.6 scoreMean 23.5 scoreLead 23.5 prior 0.2 order 0 pv H8",
+            60.0,
+        ),
+        (
+            KATAGOMO_COMMANDS.replace("kata-analyze\n", ""),
+            "lz-analyze",
+            "info move H8 visits 10 winrate 6000 scoreMean 23.5 scoreLead 23.5 prior 2000 order 0 pv H8",
+            60.0,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new(GOM2026_RULES).with_commands(&commands);
+        let mut wb = workbench(dir.path(), &world);
+        new_record(&mut wb, GameType::Gomoku, GomokuRule::Renju);
+        let gomoku = Some(CategoryChoice {
+            category: EngineCategory::Gomoku,
+            source: CategorySource::Basicrule,
+        });
+        let id = start(
+            &mut wb,
+            &world,
+            EngineProfile {
+                width: 15,
+                height: 15,
+                ..katagomo(gomoku)
+            },
+        );
+        assert!(
+            world.log(id).iter().any(|c| c.starts_with(request)),
+            "{:?}",
+            world.log(id)
+        );
+        let (w, candidate, position) = report(&mut wb, id, line);
+        assert!((w - winrate).abs() < 1e-9, "{request}: {w}");
+        assert_eq!((candidate, position), (None, None), "{request}");
+    }
+}
+
+/// Reports `info` on the analysis stream `id` holds: the view's best candidate's win rate and
+/// score, and the position's score.
+fn report(wb: &mut Workbench, id: InstanceId, info: &str) -> (f64, Option<f64>, Option<f64>) {
+    out(wb, id, info);
+    let a = wb.view(false).analysis.expect("a result");
+    (a.candidates[0].winrate, a.candidates[0].score_lead, a.score_lead)
+}
+
+// ------------------------------------------------------------------ the analysis engine
+
+const RENJU: &str = "(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi];B[ih])";
+
+fn open(wb: &mut Workbench, text: &str) {
+    let t = wb.begin_open(OpenOrigin::File {
+        path: "/x.sgf".into(),
+        source: OpenSource::Drop,
+    });
+    assert!(wb.complete_open(
+        t,
+        formats::parse(RecordFormat::Sgf, text).map(|r| (RecordFormat::Sgf, r))
+    ));
+}
+
+/// A workbench whose analysis engine is a process and whose foreground engine is an identified
+/// KataGomo, ready.
+fn with_analysis_engine(dir: &std::path::Path, world: &World, quick: bool) -> (Workbench, InstanceId) {
+    let mut wb = workbench(dir, world);
+    let settings = AnalysisEngineSettings {
+        command: ANALYSIS.into(),
+        ..AnalysisEngineSettings::default()
+    };
+    wb.save_analysis_engine_settings(settings, "", true).unwrap().unwrap();
+    let gomoku = Some(CategoryChoice {
+        category: EngineCategory::Gomoku,
+        source: CategorySource::Basicrule,
+    });
+    let fg = start(
+        &mut wb,
+        world,
+        EngineProfile {
+            width: 15,
+            height: 15,
+            ..katagomo(gomoku)
+        },
+    );
+    wb.set_auto_quick_analyze(quick).unwrap();
+    (wb, fg)
+}
+
+fn queries(world: &World, worker: InstanceId) -> Vec<serde_json::Value> {
+    world
+        .take(worker)
+        .iter()
+        .map(|q| serde_json::from_str(q).unwrap())
+        .collect()
+}
+
+/// The query asks for the record's rule as Gom2026 reads it and carries no komi and no
+/// ownership request.
+fn assert_katagomo_query(q: &serde_json::Value, basic_rule: &str) {
+    assert_eq!(q["rules"], serde_json::json!({ "basicrule": basic_rule }), "{q}");
+    let o = q.as_object().unwrap();
+    for key in ["komi", "includeOwnership", "includeMovesOwnership"] {
+        assert!(!o.contains_key(key), "{key}: {q}");
+    }
+    assert_eq!(
+        (q["boardXSize"].as_u64(), q["boardYSize"].as_u64()),
+        (Some(15), Some(15))
+    );
+}
+
+#[test]
+fn automatic_quick_analysis_asks_with_the_records_rule_and_no_komi() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _) = with_analysis_engine(dir.path(), &world, true);
+    open(&mut wb, RENJU);
+    let worker = *world.workers().last().expect("an analysis process");
+    let qs = queries(&world, worker);
+    assert_eq!(qs.len(), 3, "one query per main-trunk move");
+    for q in &qs {
+        assert_katagomo_query(q, "RENJU");
+    }
+}
+
+#[test]
+fn flash_analysis_asks_with_the_records_rule_and_no_komi() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _) = with_analysis_engine(dir.path(), &world, false);
+    open(&mut wb, &RENJU.replace("Gomoku Renju", "Gomoku Standard"));
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    let worker = *world.workers().last().expect("an analysis process");
+    let qs = queries(&world, worker);
+    assert_eq!(qs.len(), 3);
+    for q in &qs {
+        assert_katagomo_query(q, "STANDARD");
+    }
+}
+
+#[test]
+fn batch_flash_analysis_asks_with_each_records_rule_and_no_komi() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _) = with_analysis_engine(dir.path(), &world, false);
+    let file = dir.path().join("free.sgf");
+    std::fs::write(&file, RENJU.replace("Gomoku Renju", "Gomoku Freestyle")).unwrap();
+    wb.open_batch(
+        BatchMode::Flash,
+        vec![file.to_string_lossy().into_owned()],
+        OpenSource::Chooser,
+    )
+    .unwrap();
+    for (ticket, path) in wb.take_batch_reads() {
+        assert!(wb.complete_batch_read(ticket, formats::read_file(&path)));
+    }
+    assert_eq!(wb.start_batch_flash(-1, -1, 1, false).unwrap(), Ok(true));
+    for (ticket, path) in wb.take_batch_reads() {
+        assert!(wb.complete_batch_read(ticket, formats::read_file(&path)));
+    }
+    let worker = *world.workers().last().expect("an analysis process");
+    let qs = queries(&world, worker);
+    assert_eq!(qs.len(), 3);
+    for q in &qs {
+        assert_katagomo_query(q, "FREESTYLE");
+    }
+}

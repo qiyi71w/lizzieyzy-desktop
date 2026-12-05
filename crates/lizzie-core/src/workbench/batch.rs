@@ -228,6 +228,7 @@ impl Workbench {
             node: d.cursor,
             record: d.record.clone(),
             komi: d.komi,
+            draw_bias: self.draw_bias,
             rules: d.rules.clone(),
             rules_rev: 0,
         })
@@ -1020,6 +1021,7 @@ impl Workbench {
                 node,
                 record: d.record.clone(),
                 komi: d.komi,
+                draw_bias: self.draw_bias,
                 rules: d.rules.clone(),
                 rules_rev: 0,
             };
