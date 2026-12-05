@@ -285,6 +285,8 @@ const READY: Duration = Duration::from_secs(60);
 /// session must open within it, else the attempt ends as a connection failure.
 const OPEN: Duration = Duration::from_secs(30);
 const WATCHDOG: Duration = Duration::from_secs(20);
+/// How long a session whose write failed is still read for what had already arrived.
+const DRAIN: Duration = Duration::from_millis(500);
 
 async fn run(
     connector: CloudConnector,
@@ -805,6 +807,10 @@ async fn run_zhizi(
                     let payload = protocol.event(&json!(["stdin", format!("{}\n", line.trim_end_matches(['\r', '\n']))]));
                     if send(&mut socket, Message::Text(payload.into()), cancel).await.is_err() {
                         if *cancel.borrow() { return None; }
+                        if drained_missing(&mut socket, &mut protocol, &mut missing, output, cancel).await {
+                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
+                        }
+                        if *cancel.borrow() { return None; }
                         return Some(Ending::Lost("Cloud engine connection failed; rebuilding the current position"));
                     }
                 }
@@ -820,18 +826,20 @@ async fn run_zhizi(
                     Some(Packet::Ping(payload)) => {
                         if send(&mut socket, Message::Text(format!("3{payload}").into()), cancel).await.is_err() {
                             if *cancel.borrow() { return None; }
+                            if drained_missing(&mut socket, &mut protocol, &mut missing, output, cancel).await {
+                                return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
+                            }
+                            if *cancel.borrow() { return None; }
                             return Some(Ending::Lost("Cloud engine heartbeat connection failed"));
                         }
                     }
                     Some(Packet::Stdout(bytes)) => {
-                        protocol.stdout.feed(&bytes, output, false, &protocol.secrets);
-                        if missing.seen(true, &bytes) {
+                        if engine_output(&mut protocol, &mut missing, output, true, &bytes) {
                             return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
                         }
                     }
                     Some(Packet::Stderr(bytes)) => {
-                        protocol.stderr.feed(&bytes, output, true, &protocol.secrets);
-                        if missing.seen(false, &bytes) {
+                        if engine_output(&mut protocol, &mut missing, output, false, &bytes) {
                             return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
                         }
                     }
@@ -839,6 +847,42 @@ async fn run_zhizi(
                     _ => {},
                 }
             }
+        }
+    }
+}
+
+/// Hands a session's engine output on and watches it for the missing-weight answer: whether
+/// that answer has now come.
+fn engine_output(protocol: &mut SocketIo, missing: &mut MissingWeight, output: &Output, stdout: bool, bytes: &[u8]) -> bool {
+    let lines = if stdout { &mut protocol.stdout } else { &mut protocol.stderr };
+    lines.feed(bytes, output, !stdout, &protocol.secrets);
+    missing.seen(stdout, bytes)
+}
+
+/// A write failed: the service may have answered and closed before it, its answer already
+/// here but not read (writes are handled before reads). Reads what had arrived, for at most
+/// [`DRAIN`] and until the stream ends or fails, as the session would have; returns whether it
+/// held the missing-weight answer. Cancellation ends it at once.
+async fn drained_missing(
+    socket: &mut Socket,
+    protocol: &mut SocketIo,
+    missing: &mut MissingWeight,
+    output: &Output,
+    cancel: &mut watch::Receiver<bool>,
+) -> bool {
+    let until = Instant::now() + DRAIN;
+    loop {
+        let message = tokio::select! {
+            biased;
+            _ = cancel.changed() => return false,
+            _ = tokio::time::sleep_until(until) => return false,
+            message = socket.next() => message,
+        };
+        match message.and_then(Result::ok).and_then(|message| protocol.packet(message)) {
+            Some(Packet::Stdout(bytes)) => if engine_output(protocol, missing, output, true, &bytes) { return true; },
+            Some(Packet::Stderr(bytes)) => if engine_output(protocol, missing, output, false, &bytes) { return true; },
+            Some(Packet::Closed | Packet::Refused { .. }) | None => return false,
+            _ => {},
         }
     }
 }
