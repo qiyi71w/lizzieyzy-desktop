@@ -273,7 +273,7 @@ pub struct Workbench {
     /// is never saved.
     draw_bias: i8,
     /// The imported 开局库 in import order (the built-in one is [`crate::openings::builtin`]).
-    opening_libraries: Vec<Arc<crate::openings::OpeningLibrary>>,
+    opening_libraries: crate::openings::Imported,
     next_doc: u64,
     /// Java `Board.isPkBoard` with `isPkBoardKataB` / `isPkBoardKataW`: the document that is an
     /// engine game and the side whose engine gives its score curve. It applies to that document
