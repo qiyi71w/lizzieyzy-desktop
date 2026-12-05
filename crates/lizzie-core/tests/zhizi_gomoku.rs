@@ -103,6 +103,8 @@ struct State {
     /// Finite searches (with `maxmoves`) are answered with their header only; their report waits
     /// in `held` until `release`.
     hold: bool,
+    /// `play` commands are answered (with anything their arrival ends) only at `release`.
+    hold_plays: bool,
     held: Vec<String>,
     release: bool,
 }
@@ -201,6 +203,10 @@ fn serve(stream: TcpStream, state: &Mutex<State>) {
                                     s.held.push(report.to_string());
                                     *answer = format!("{header}\n");
                                 }
+                            }
+                            if s.hold_plays && line.split_whitespace().nth(1) == Some("play") {
+                                let answers: Vec<String> = out.drain(from..).collect();
+                                s.held.extend(answers);
                             }
                         }
                     }
@@ -622,5 +628,82 @@ fn a_rule_the_weight_is_not_for_withdraws_the_next_overview_position() {
     let at = searches(&s);
     assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
     assert!(b.pump_until(Duration::from_secs(10), |_| searches(&s) > at + 1), "{:?}", s.latest());
+    b.finish();
+}
+
+/// 整盘速览 going on to a position more than eight moves ahead (局部精析 analysed the ones between)
+/// replays the moves to it and writes its search once they are answered. The rule changed to one
+/// the `renju` weight is not for while the replay waits for its answers: once they arrive the
+/// search is not written, the run ends with the reason and nothing is stored. The rule back,
+/// 闪电分析 borrows the engine again.
+#[test]
+fn a_rule_the_weight_is_not_for_withdraws_a_search_waiting_for_its_replay() {
+    let s = service();
+    let mut b = s.bench();
+    b.open("(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[aa];W[ob];B[cc];W[od];B[ee];W[of];B[gg];W[oh];B[ii];W[oj];B[kk])");
+    activate(&mut b, "renju");
+    settled(&mut b, &s, |_, s| analysing(s));
+    let searches = |s: &Service| s.latest().iter().filter(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")).count();
+    let held = |s: &Service| s.state.lock().unwrap().held.len();
+    let release = |s: &Service| s.state.lock().unwrap().release = true;
+    let rule = |b: &mut Bench, rule| {
+        let document = b.wb.document().id;
+        b.wb.edit(EditCommand::ApplyGomokuRules { document, rule, draw_bias: 0 }).unwrap();
+    };
+    // The foreground engine's own analysis paused: only the flash analyses store results. 局部精析
+    // of moves 2–11 then leaves moves 1 and 11 without one.
+    b.wb.toggle_analysis().unwrap();
+    assert!(b.wb.view(false).engine.paused);
+    let range = FlashTarget::MoveRange { start_move: 2, end_move: 11 };
+    assert_eq!(b.wb.start_flash_analysis(range).unwrap(), Ok(true));
+    assert!(b.pump_until(Duration::from_secs(10), |wb| wb.view(false).flash.is_none()), "{:?}", s.latest());
+    b.pump_until(Duration::from_millis(300), |_| false);
+
+    // Every move is answered only when the test releases it.
+    s.state.lock().unwrap().hold_plays = true;
+    let first = searches(&s);
+    assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    assert!(
+        b.pump_until(Duration::from_secs(10), |_| {
+            if searches(&s) == first && held(&s) > 0 {
+                release(&s);
+            }
+            searches(&s) > first
+        }),
+        "move 1 searched: {:?}",
+        s.latest()
+    );
+    // Move 2 replaces `stop`; then the replay to move 11: eight unanswered moves.
+    assert!(b.pump_until(Duration::from_secs(10), |_| held(&s) >= 1), "{:?}", s.latest());
+    release(&s);
+    assert!(b.pump_until(Duration::from_secs(10), |_| held(&s) >= 8), "{:?}", s.latest());
+    b.pump_until(Duration::from_millis(300), |_| false);
+    assert_eq!(searches(&s), first + 1, "{:?}", s.latest());
+    rule(&mut b, GomokuRule::Freestyle);
+    let mut outcome = None;
+    b.pump_until(Duration::from_secs(10), |wb| {
+        if held(&s) > 0 {
+            release(&s);
+        }
+        let v = wb.view(false);
+        outcome = outcome.take().or(v.flash_outcome);
+        v.flash.is_none()
+    });
+    b.pump_until(Duration::from_millis(500), |_| false);
+    assert_eq!(searches(&s), first + 1, "no search after the change: {:?}", s.latest());
+    assert!(
+        matches!(&outcome, Some(lizzie_core::api::FlashOutcome::Failed { message_key, .. }) if message_key == "product.zhiziWeightMismatchPaused"),
+        "{outcome:?}"
+    );
+    assert!(b.wb.view(false).flash.is_none());
+    assert_eq!(b.wb.view(false).problems.analyzed, 0);
+    // Renju again: borrowed again.
+    s.state.lock().unwrap().hold_plays = false;
+    release(&s);
+    rule(&mut b, GomokuRule::Renju);
+    settled(&mut b, &s, |wb, _| wb.view(false).engine.mismatch.is_none());
+    let at = searches(&s);
+    assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    assert!(b.pump_until(Duration::from_secs(10), |_| searches(&s) > at), "{:?}", s.latest());
     b.finish();
 }

@@ -3901,6 +3901,25 @@ impl Engines {
         }
     }
 
+    /// Takes back 整盘速览's searches of lease `lease` that are not written yet: the position its
+    /// search in flight follows ([`Self::lease_overview_follow`]), and the search a setup or the
+    /// replay to a position further ahead waits to write. That attempt ends as failed once the
+    /// answers in flight are in ([`RuntimeEvent::LeaseSearchFailed`]); a search in flight stops
+    /// at its visits.
+    pub fn lease_overview_withdraw(&mut self, lease: u64) {
+        if let Some(ov) = self
+            .lease
+            .as_mut()
+            .filter(|l| l.id == lease && !l.releasing)
+            .and_then(|l| l.overview.as_mut())
+        {
+            ov.follow = None;
+            if ov.prepared.take().is_some() {
+                ov.failed = true;
+            }
+        }
+    }
+
     /// Writes 整盘速览's setup as far as the window allows, then its search once every setup
     /// command is answered. A refused or unwritten setup, or the engine being given back, ends
     /// the attempt once nothing is in flight.

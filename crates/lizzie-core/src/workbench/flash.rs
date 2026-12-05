@@ -612,20 +612,24 @@ impl Workbench {
         self.engines.lease_overview_follow(lease, next);
     }
 
-    /// The position 整盘速览 named for after the search in flight is withdrawn once the engine is
-    /// held for 棋类不符 (a rule or 棋类 changed since it was named, [`Self::borrow_mismatch`]):
-    /// the runtime then stops that search instead of going on to the position, and the next
-    /// dispatch ([`Self::borrowed_search`]) ends the run. Called on every change the engine
-    /// is told of.
-    pub(super) fn flash_withdraw_follow(&mut self) {
-        let Some(Run { engine: Engine::Lease { lease, following: Some(_), ending: None, .. }, .. }) = self.flash.run.as_ref()
-        else {
+    /// 整盘速览's searches not written yet are withdrawn once the engine is held for 棋类不符 (a
+    /// rule or 棋类 changed since they were asked for, [`Self::borrow_mismatch`]): the position
+    /// named for after the search in flight, and the search a setup or replay waits to write
+    /// ([`Engines::lease_overview_withdraw`](crate::engine::runtime::Engines::lease_overview_withdraw)).
+    /// The run then ends with that reason, through its next dispatch
+    /// ([`Self::borrowed_search`]) or the withdrawn search failing. Called on every change the
+    /// engine is told of.
+    pub(super) fn flash_withdraw_unwritten(&mut self) {
+        let Some(Run { engine: Engine::Lease { overview: true, ending: None, .. }, .. }) = self.flash.run.as_ref() else {
             return;
         };
+        let Err(key) = self.borrow_mismatch() else { return };
+        let Some(Run { engine: Engine::Lease { lease, refusal, .. }, .. }) = self.flash.run.as_mut() else {
+            return;
+        };
+        *refusal = Some(key);
         let lease = *lease;
-        if self.borrow_mismatch().is_err() {
-            self.engines.lease_overview_follow(lease, None);
-        }
+        self.engines.lease_overview_withdraw(lease);
     }
 
     /// A search ended: when 整盘速览 continued with the position it followed, that one is
