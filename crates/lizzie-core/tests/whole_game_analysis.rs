@@ -589,9 +589,9 @@ fn analysed(wb: &mut Workbench) -> Vec<bool> {
     while wb.navigate(Navigation::Forward(1)) { seen.push(wb.view(false).analysis.is_some()); }
     seen
 }
-/// Results the record would be saved with.
-fn saved_results(wb: &mut Workbench, dir: &std::path::Path) -> usize {
-    wb.begin_save(dir.join("saved.sgf").to_str().unwrap(), "test").text.matches("LZ[").count()
+/// The record as it would be saved.
+fn saved_text(wb: &mut Workbench, dir: &std::path::Path) -> String {
+    wb.begin_save(dir.join("saved.sgf").to_str().unwrap(), "test").text
 }
 
 /// 棋类不符 holds the foreground engine's own analysis, and 整盘精析 and 闪电分析 do not borrow it
@@ -642,15 +642,19 @@ fn a_borrowed_answer_for_an_earlier_draw_bias_is_not_kept() {
         }
         let before = analysed(&mut wb);
         assert_eq!(before.iter().filter(|a| **a).count(), 1, "the first answer is kept: {before:?}");
-        let saved = saved_results(&mut wb, dir.path());
+        let saved = saved_text(&mut wb, dir.path());
         assert!(wb.set_draw_bias(3));
         reply(&mut wb, fg, &held.unwrap(), 1000);
         // Its finishing `stop` hands the result over.
         for line in world.take(fg) { reply(&mut wb, fg, &line, 1000); }
         assert_eq!(analysed(&mut wb), before, "flash: {flash}");
-        assert_eq!(saved_results(&mut wb, dir.path()), saved, "flash: {flash}");
+        let stale = saved_text(&mut wb, dir.path());
+        assert_eq!(stale, saved, "flash: {flash}");
         // Searches asked for after the change are kept.
         serve(&mut wb, &world, fg, 1000);
         assert!(analysed(&mut wb).iter().filter(|a| **a).count() > 1, "flash: {flash}");
+        // Reopened, the record saved after the stale answer has only the earlier result.
+        open(&mut wb, &stale);
+        assert_eq!(analysed(&mut wb), before, "flash: {flash}");
     }
 }
