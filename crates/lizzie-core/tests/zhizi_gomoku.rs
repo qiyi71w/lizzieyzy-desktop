@@ -100,6 +100,11 @@ struct State {
     /// `Something error happens...` / `err:no_weight_file` on stdout (the GTP console of the
     /// live run shows them as engine output). Otherwise all of it on stderr.
     missing_on_stdout: bool,
+    /// Finite searches (with `maxmoves`) are answered with their header only; their report waits
+    /// in `held` until `release`.
+    hold: bool,
+    held: Vec<String>,
+    release: bool,
 }
 
 /// A loopback 智子 service: a socket request records the launch arguments, then each Socket.IO
@@ -183,8 +188,20 @@ fn serve(stream: TcpStream, state: &Mutex<State>) {
                     let event: Value = serde_json::from_str(event).unwrap();
                     if event[0] == "stdin" {
                         for line in event[1].as_str().unwrap().lines().filter(|l| !l.trim().is_empty()) {
-                            state.lock().unwrap().log.push((engine.connection, line.to_string()));
+                            let mut s = state.lock().unwrap();
+                            s.log.push((engine.connection, line.to_string()));
+                            let from = out.len();
                             engine.command(line, &mut out);
+                            if s.hold && line.contains("kata-analyze") && line.contains("maxmoves") {
+                                // The answer to the search (a previous search's closing blank line
+                                // may come first).
+                                let answer = out.iter_mut().skip(from).find(|o| o.starts_with('='));
+                                if let Some(answer) = answer {
+                                    let (header, report) = answer.split_once('\n').unwrap();
+                                    s.held.push(report.to_string());
+                                    *answer = format!("{header}\n");
+                                }
+                            }
                         }
                     }
                 }
@@ -194,6 +211,12 @@ fn serve(stream: TcpStream, state: &Mutex<State>) {
             Err(tungstenite::Error::Io(e))
                 if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(_) => return,
+        }
+        {
+            let mut s = state.lock().unwrap();
+            if std::mem::take(&mut s.release) {
+                out.append(&mut s.held);
+            }
         }
         for text in out {
             if ws.send(Message::Text(format!("42{}", json!(["stdout", text])).into())).is_err() {
@@ -540,5 +563,64 @@ fn a_rule_the_borrowed_weight_is_not_for_ends_a_flash_analysis_mid_run() {
     settled(&mut b, &s, |wb, _| wb.view(false).engine.mismatch.is_none());
     assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
     assert!(b.pump_until(Duration::from_secs(10), |_| searches(&s) > at), "{:?}", s.latest());
+    b.finish();
+}
+
+/// 整盘速览 on the borrowed 智子 engine names the next position while a search runs. The rule
+/// changed to one the `renju` weight is not for after that, before the search reached its visits:
+/// when it does, the engine is not set up for the named position nor asked to search it, the run
+/// ends with the reason and nothing is stored. The rule back, 闪电分析 borrows the engine again.
+#[test]
+fn a_rule_the_weight_is_not_for_withdraws_the_next_overview_position() {
+    let s = service();
+    let mut b = s.bench();
+    b.open("(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi];B[ih];W[ii];B[jh];W[gh])");
+    activate(&mut b, "renju");
+    settled(&mut b, &s, |_, s| analysing(s));
+    let searches = |s: &Service| s.latest().iter().filter(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")).count();
+    let rule = |b: &mut Bench, rule| {
+        let document = b.wb.document().id;
+        b.wb.edit(EditCommand::ApplyGomokuRules { document, rule, draw_bias: 0 }).unwrap();
+    };
+    s.state.lock().unwrap().hold = true;
+    assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    assert!(b.wb.view(false).flash.as_ref().is_some_and(|f| f.borrowed));
+    // The first search is written and its report held: the next position is named meanwhile.
+    assert!(b.pump_until(Duration::from_secs(10), |_| !s.state.lock().unwrap().held.is_empty()), "{:?}", s.latest());
+    b.pump_until(Duration::from_millis(300), |_| false);
+    assert_eq!(searches(&s), 1, "{:?}", s.latest());
+    rule(&mut b, GomokuRule::Freestyle);
+    let at = s.latest().len();
+    // The search reaches its visits.
+    s.state.lock().unwrap().release = true;
+    let mut outcome = None;
+    assert!(
+        b.pump_until(Duration::from_secs(10), |wb| {
+            let v = wb.view(false);
+            outcome = outcome.take().or(v.flash_outcome);
+            v.flash.is_none()
+        }),
+        "{:?}",
+        s.latest()
+    );
+    b.pump_until(Duration::from_millis(500), |_| false);
+    let after: Vec<String> = s.latest()[at..].to_vec();
+    assert!(!after.iter().any(|c| c.starts_with("play") || c.contains("maxmoves")), "{after:?}");
+    assert!(
+        matches!(&outcome, Some(lizzie_core::api::FlashOutcome::Failed { message_key, .. }) if message_key == "product.zhiziWeightMismatchPaused"),
+        "{outcome:?}"
+    );
+    assert_eq!(b.wb.view(false).problems.analyzed, 0);
+    // Renju again: borrowed again.
+    {
+        let mut st = s.state.lock().unwrap();
+        st.hold = false;
+        st.held.clear();
+    }
+    rule(&mut b, GomokuRule::Renju);
+    settled(&mut b, &s, |wb, _| wb.view(false).engine.mismatch.is_none());
+    let at = searches(&s);
+    assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    assert!(b.pump_until(Duration::from_secs(10), |_| searches(&s) > at + 1), "{:?}", s.latest());
     b.finish();
 }

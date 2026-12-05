@@ -805,6 +805,7 @@ impl Workbench {
     /// mode. A waiting analysis engine warm-up decides again on the changed state.
     pub(super) fn sync_engine(&mut self) {
         self.warmup_review();
+        self.flash_withdraw_follow();
         let hold = self.analysis_hold || self.search_threads_restoring();
         if self.fox_holds_engine() || self.fox_owns_board() {
             self.engines.want_secondary(None, false);

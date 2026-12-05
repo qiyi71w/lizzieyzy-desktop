@@ -612,6 +612,22 @@ impl Workbench {
         self.engines.lease_overview_follow(lease, next);
     }
 
+    /// The position 整盘速览 named for after the search in flight is withdrawn once the engine is
+    /// held for 棋类不符 (a rule or 棋类 changed since it was named, [`Self::borrow_mismatch`]):
+    /// the runtime then stops that search instead of going on to the position, and the next
+    /// dispatch ([`Self::borrowed_search`]) ends the run. Called on every change the engine
+    /// is told of.
+    pub(super) fn flash_withdraw_follow(&mut self) {
+        let Some(Run { engine: Engine::Lease { lease, following: Some(_), ending: None, .. }, .. }) = self.flash.run.as_ref()
+        else {
+            return;
+        };
+        let lease = *lease;
+        if self.borrow_mismatch().is_err() {
+            self.engines.lease_overview_follow(lease, None);
+        }
+    }
+
     /// A search ended: when 整盘速览 continued with the position it followed, that one is
     /// searched now and the next is named; otherwise the followed position goes back to the
     /// queue and the next search starts as usual.
