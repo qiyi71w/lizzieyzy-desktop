@@ -34,9 +34,15 @@ pub fn kata_weight(args: &str) -> &str {
     args.split_whitespace().skip_while(|word| *word != "--kata-weight").nth(1).unwrap_or("10b512t")
 }
 impl Catalog {
+    /// The weight a launch asking for `requested` uses: the service's own spelling of a weight it
+    /// lists, else a Gomoku weight the service starts without listing it
+    /// ([`super::weights::UNLISTED_SERVICE_WEIGHTS`]), else the service's default.
     pub fn resolve_weight(&self, requested: &str) -> &str {
-        self.weights.iter().find(|w| w.name.eq_ignore_ascii_case(requested.trim()))
-            .map_or(self.default_weight.as_str(), |w| w.name.as_str())
+        let requested = requested.trim();
+        if let Some(listed) = self.weights.iter().find(|w| w.name.eq_ignore_ascii_case(requested)) {
+            return &listed.name;
+        }
+        super::weights::unlisted_service_weight(requested).unwrap_or(&self.default_weight)
     }
     /// Java's model refresh retains the other launch options and replaces a retired selected
     /// model with the authoritative server default, using canonical advertised spelling.

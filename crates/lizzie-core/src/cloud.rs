@@ -6,7 +6,7 @@ use ts_rs::TS;
 mod catalog;
 mod weights;
 pub use catalog::{kata_weight, Catalog, DiscoverySource, Weight};
-pub use weights::{weight_scope, WeightScope, WEIGHT_SCOPES};
+pub use weights::{weight_scope, WeightScope, UNLISTED_SERVICE_WEIGHTS, WEIGHT_SCOPES};
 
 pub const VIP_ARGS: &str = "--platform all --engine-type go --gpu-type vip-share --kata-name katago-TENSORRT --kata-weight 10b512t";
 pub const TOP_UP_PRESETS_FEN: [u32; 4] = [1000, 3000, 5000, 10000];

@@ -4,7 +4,7 @@
 //
 //   node tools/fake-zhizi.mjs [--port 18080] [--host 127.0.0.1] [--namespace /zhizi-fixture]
 //     [--scenario ok] [--account vip] [--ready-delay-ms 1000] [--engine "<cmd>"] [--pay-after N]
-//     [--ssh-port 1] [--latency-ms 0] [--stdin-log <file>]
+//     [--ssh-port 1] [--latency-ms 0] [--stdin-log <file>] [--missing-weights bigboard,caro]
 //
 // Point an acceptance build at it with LIZZIEYZY_TAURI_ZHIZI_BASE=http://127.0.0.1:18080 (plain
 // http is accepted only for 127.0.0.1, ::1 and localhost). Sign in with any phone/email and the
@@ -32,6 +32,9 @@
 // close follows its last output. --stdin-log appends every engine
 // input line, with the time it arrived, to a JSON-lines file ({"t": epoch ms, "line": "..."}).
 // Each engine start's launch arguments (engine type, plan, model) are logged as `START <args>`.
+// --missing-weights names weights the service has no file for: a start with one gets `ready`, then
+// the live service's answer on stderr (`Something error happens...` / `err:no_weight_file`), then
+// the WebSocket closes and nothing is charged. The live service answers so for bigboard and caro.
 //
 // Only Node built-ins are used; runs on Linux and Windows with Node 20+.
 
@@ -72,7 +75,7 @@ function usage(message) {
 
 function parseArgs(argv) {
   const opts = { port: 18080, host: "127.0.0.1", namespace: "/zhizi-fixture", scenario: "ok", account: "vip",
-    readyDelayMs: 1000, engine: null, payAfter: null, sshPort: 1, latencyMs: 0, stdinLog: null };
+    readyDelayMs: 1000, engine: null, payAfter: null, sshPort: 1, latencyMs: 0, stdinLog: null, missingWeights: [] };
   const integer = (name, value, min) => {
     if (!/^\d+$/.test(value ?? "") || Number(value) < min) usage(`${name} needs an integer >= ${min}`);
     return Number(value);
@@ -94,6 +97,7 @@ function parseArgs(argv) {
       case "--ssh-port": opts.sshPort = integer(name, value, 1); break;
       case "--latency-ms": opts.latencyMs = integer(name, value, 0); break;
       case "--stdin-log": opts.stdinLog = value; break;
+      case "--missing-weights": opts.missingWeights = value.split(",").map((w) => w.trim().toLowerCase()).filter(Boolean); break;
       default: usage(`unknown option ${name}`);
     }
   }
@@ -645,8 +649,19 @@ class EngineSocket {
     if (opts.scenario === "not-ready") return;
     this.later(opts.readyDelayMs, () => {
       this.emit(namespace, "ready");
-      this.usage.ready = true;
       log(`SIO ${this.id} ready`);
+      if (opts.missingWeights.includes(weight.toLowerCase())) {
+        const usages = this.grant.account.usages;
+        usages.splice(usages.indexOf(this.usage), 1);
+        this.emit(namespace, "stderr", "ikatago version:  1.7.1\n");
+        this.emit(namespace, "stderr", "Something error happens...\n");
+        this.emit(namespace, "stderr", "err:no_weight_file\n");
+        log(`WS ${this.id} closing (no file for weight ${weight})`);
+        this.usage = null;
+        this.close(1000);
+        return;
+      }
+      this.usage.ready = true;
       this.startEngine();
     });
   }
