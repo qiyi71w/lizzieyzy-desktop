@@ -2477,7 +2477,8 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const fittedNames = new Map<string, string>();
 /** How much of a name fitName looks at, in UTF-16 units: more than the name's half of the board
  *  holds, so a longer name always ends in "…", and a record with a huge name costs no more to
- *  draw (its first character is kept whole however long it is). */
+ *  draw. A first character longer than that (only made-up text has one; real characters are a few
+ *  units) is cut at the limit too, between code points. */
 const FIT_LIMIT = 1000;
 
 /** BoardNamePlate.fit (Java): `name` as it is when it fits `maxWidth` px in the current font, else
@@ -2492,11 +2493,15 @@ export function fitName(g: CanvasRenderingContext2D, name: string, maxWidth: num
   const width = (s: string) => Math.round(g.measureText(s).width);
   if (name.length <= FIT_LIMIT && width(name) <= maxWidth) shown = name;
   else {
-    // Where whole characters end, up to the limit; the segments are found as they are read.
+    // Where whole characters end, up to the limit. A boundary only depends on the text before it
+    // and the code point after it, so the text up to the limit and two units more is segmented.
     const ends: number[] = [];
-    for (const s of GRAPHEMES.segment(name)) {
+    for (const s of GRAPHEMES.segment(name.slice(0, FIT_LIMIT + 2))) {
       const end = s.index + s.segment.length;
-      if (ends.length > 0 && end > FIT_LIMIT) break;
+      if (end > FIT_LIMIT) {
+        if (ends.length === 0) ends.push(isHighSurrogate(name.charCodeAt(FIT_LIMIT - 1)) ? FIT_LIMIT - 1 : FIT_LIMIT);
+        break;
+      }
       ends.push(end);
     }
     let low = 0;
@@ -2511,6 +2516,10 @@ export function fitName(g: CanvasRenderingContext2D, name: string, maxWidth: num
   if (fittedNames.size >= 64) fittedNames.clear();
   fittedNames.set(key, shown);
   return shown;
+}
+
+function isHighSurrogate(unit: number): boolean {
+  return unit >= 0xd800 && unit <= 0xdbff;
 }
 
 // ------------------------------------------------------------------ sub board
