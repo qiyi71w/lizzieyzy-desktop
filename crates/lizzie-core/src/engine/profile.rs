@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::dialect::EngineCategory;
 use super::rules::RuleSet;
 use super::runtime::LeelaOption;
 use crate::record::Stone;
@@ -71,6 +72,11 @@ impl EngineProfile {
     /// 远程算力 engine, or a command that starts `ssh` / `plink`.
     pub fn is_remote_managed(&self) -> bool {
         self.is_remote() || super::ssh::is_external_ssh(&self.command)
+    }
+
+    /// Its 引擎类别: Go while it has none (an entry not identified yet is spoken to as Go).
+    pub fn engine_category(&self) -> EngineCategory {
+        self.category.map_or(EngineCategory::Go, |c| c.category)
     }
 }
 
@@ -244,6 +250,9 @@ pub struct EngineSettings {
     pub startup: EngineStartup,
     /// Id of the engine used last (`last-engine`).
     pub last_engine: Option<String>,
+    /// The 引擎类别 the open record needed when the application last exited: start-up with the
+    /// default engine loads that category's default engine. Go until a first exit says otherwise.
+    pub last_category: EngineCategory,
     pub analysis: AnalysisSettings,
     /// `kata-rules`: the rules chosen in 引擎规则, JSON or preset name; empty = engine default.
     pub kata_rules: String,
@@ -277,18 +286,40 @@ pub struct EngineSettings {
 }
 
 impl EngineSettings {
-    /// The engine `EngineStartup::Default` loads: the one marked default, else the first.
-    pub fn default_index(&self) -> Option<usize> {
-        if self.engines.is_empty() {
-            return None;
+    /// The 默认引擎 of `category`: its entry marked default, else its first entry; `None` when the
+    /// category has no entry.
+    pub fn default_index_of(&self, category: EngineCategory) -> Option<usize> {
+        let mut first = None;
+        for (i, e) in self.engines.iter().enumerate() {
+            if e.engine_category() == category {
+                if e.is_default {
+                    return Some(i);
+                }
+                first.get_or_insert(i);
+            }
         }
-        Some(self.engines.iter().position(|e| e.is_default).unwrap_or(0))
+        first
     }
 
-    /// The engine to start with the application, if any.
+    /// The 默认引擎 a record of `category` uses: that category's, else the Go category's, else the
+    /// first entry (a catalog without a Go entry still loads one).
+    pub fn default_index_for(&self, category: EngineCategory) -> Option<usize> {
+        self.default_index_of(category)
+            .or_else(|| self.default_index_of(EngineCategory::Go))
+            .or_else(|| (!self.engines.is_empty()).then_some(0))
+    }
+
+    /// The Go category's 默认引擎 (the one default engine before engine categories; existing and
+    /// imported defaults are Go entries), else the first entry.
+    pub fn default_index(&self) -> Option<usize> {
+        self.default_index_for(EngineCategory::Go)
+    }
+
+    /// The engine to start with the application, if any: with 默认引擎, the default engine of the
+    /// category the record needed at the last exit.
     pub fn startup_index(&self) -> Option<usize> {
         match self.startup {
-            EngineStartup::Default => self.default_index(),
+            EngineStartup::Default => self.default_index_for(self.last_category),
             EngineStartup::Last => {
                 let id = self.last_engine.as_deref()?;
                 self.engines.iter().position(|e| e.id == id)
@@ -299,6 +330,31 @@ impl EngineSettings {
 
     pub fn index_of(&self, id: &str) -> Option<usize> {
         self.engines.iter().position(|e| e.id == id)
+    }
+
+    /// Makes entry `index` its category's default engine; the other entries of that category are
+    /// no longer marked.
+    pub fn make_default(engines: &mut [EngineProfile], index: usize) {
+        let category = engines[index].engine_category();
+        for (i, e) in engines.iter_mut().enumerate() {
+            if e.engine_category() == category {
+                e.is_default = i == index;
+            }
+        }
+    }
+
+    /// The catalog grouped by 引擎类别 (Go, Gomoku, Caro), each group in its own order, with one
+    /// default mark per category at most (the first one of each stays).
+    pub fn group(engines: &mut [EngineProfile]) {
+        engines.sort_by_key(EngineProfile::engine_category);
+        let mut marked = Vec::with_capacity(3);
+        for e in engines.iter_mut() {
+            if e.is_default {
+                let category = e.engine_category();
+                e.is_default = !marked.contains(&category);
+                marked.push(category);
+            }
+        }
     }
 }
 

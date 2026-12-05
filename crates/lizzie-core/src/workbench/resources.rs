@@ -10,7 +10,7 @@ use crate::{
         command_line::{named_file, CommandFile},
         diagnosis::HostSystem,
         gtp::split_command,
-        profile::{EngineProfile, EngineStartup},
+        profile::{EngineProfile, EngineSettings, EngineStartup},
         runtime::Phase,
     },
     resources as r,
@@ -736,21 +736,20 @@ impl Workbench {
             }
         };
         let updating = index < self.config.engine.engines.len();
-        if make_default {
-            profile.is_default = true;
-        }
+        let profile_id = profile.id.clone();
         self.commit_config(|c| {
-            if make_default {
-                for p in &mut c.engine.engines {
-                    p.is_default = false;
-                }
-            }
             if updating {
                 c.engine.engines[index] = profile;
             } else {
                 c.engine.engines.push(profile);
             }
+            // It becomes the default engine of its 引擎类别, and stands in that category's group.
+            if make_default {
+                EngineSettings::make_default(&mut c.engine.engines, index);
+            }
+            EngineSettings::group(&mut c.engine.engines);
         })?;
+        let index = self.config.engine.index_of(&profile_id).unwrap_or(index);
         self.resources.plan = None;
         self.resources.revision += 1;
         if switch_now {
@@ -936,11 +935,11 @@ impl Workbench {
         }
     }
     /// GLOSSARY 运行中的引擎, else 默认引擎: the foreground engine once it is ready (identified and
-    /// synced), else the default engine, also while another engine is still loading. `None`
-    /// without engine entries.
+    /// synced), else the default engine of the open record's 引擎类别, also while another engine
+    /// is still loading. `None` without engine entries.
     fn engine_status(&self) -> Option<EngineStatusView> {
         let list = &self.config.engine;
-        let default_index = list.default_index()?;
+        let default_index = self.record_default_index()?;
         let default_name = list.engines[default_index].name.clone();
         let running = self
             .engines

@@ -1227,14 +1227,18 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
   if (fg?.startup) return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "", details: { kind: "loading", startup: fg.startup } };
   // LizzieFrame.statusEngineName: a cloud engine shows only its provider (compactDisplayNameForCommand).
   const cloud = fg ? v?.settings.engine.engines[fg.index]?.cloud?.provider : undefined;
+  const engineName = cloud === "Zhizi" ? t("RemoteCompute.zhizi") : cloud === "Custom" ? t("RemoteCompute.custom") : fg?.name ?? t("LizzieFrame.noEngineText");
+  // 棋类不符: the engine's name and the state; the section above says which and offers the way out.
+  const mismatch = v?.engine.mismatch;
+  if (fg && mismatch) {
+    return { lines: [engineName, product("categoryMismatchTitle"), hint], live: false, speed: "", details: { kind: "mismatch", mismatch, engine: fg.name } };
+  }
   const status = v?.engine.status ?? "Paused";
   const space = status === "AutoAnalyzing" ? [] : [t(status === "Analyzing" ? "LizzieFrame.status.spaceToPause" : "LizzieFrame.status.spaceToResume")];
   return {
     lines: [
       // weightText: 跑谱贡献中 while the contribution runs (LizzieFrame.java:7548-7553).
-      v?.contribution?.active
-        ? t("LizzieFrame.weightText.contributing")
-        : cloud === "Zhizi" ? t("RemoteCompute.zhizi") : cloud === "Custom" ? t("RemoteCompute.custom") : fg?.name ?? t("LizzieFrame.noEngineText"),
+      v?.contribution?.active ? t("LizzieFrame.weightText.contributing") : engineName,
       t(STATUS_KEYS[status]),
       ...space,
       hint,
@@ -1840,7 +1844,8 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     rightReport = paintBoard(prepare($("board2"), d.right), mainGeom(v, d.right), d.right, scene);
   // drawPonderingStateForExtraMode2 (LizzieFrame.java:6663-6719): each engine's name and 思考
   // state, then its visits and side-to-move win rate for this node when it has a result. The
-  // secondary strip shows the secondary engine's own 思考 state (Java read the primary's).
+  // secondary strip shows the secondary engine's own 思考 state (Java read the primary's), or that
+  // it is of another 引擎类别 than the record (棋类不符: it alone is paused).
   const fg = v.engine.foreground;
   const se = v.engine.secondary;
   const name = (text: string) => (text.length > 15 ? text.substring(0, 10) : text);
@@ -1848,7 +1853,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
   const result = (a: NodeAnalysisView | null | undefined) =>
     a && a.candidates.length ? `${t("LizzieFrame.visits")}${playouts(a.visits)} ${t("LizzieFrame.winrate")}${a.winrate.toFixed(1)}%` : null;
   const text1 = `${t("LizzieFrame.mainEngine")}${name(fg?.name ?? "")} ${pondering(v.engine.analysing)}${t("LizzieFrame.display.space")}`;
-  const text2 = se ? `${t("LizzieFrame.subEngine")}${name(se.name)} ${pondering(se.analysing)}` : t("LizzieFrame.subEngine");
+  const text2 = se ? `${t("LizzieFrame.subEngine")}${name(se.name)} ${se.mismatch ? product("categoryMismatchShort") : pondering(se.analysing)}` : t("LizzieFrame.subEngine");
   const result1 = result(v.analysis);
   const result2 = result(s?.analysis);
   if (!changed("dualStatus", `${size}:${d.size}:${text1}:${text2}:${result1}:${result2}`)) return;
@@ -2040,6 +2045,8 @@ function uiReport() {
     comment: $("commentText").textContent,
     moveField: $<HTMLInputElement>("moveInput").value,
     bottomBar: [...document.querySelectorAll<HTMLElement>("#bottombar .bb")].filter((b) => b.style.display !== "none").map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    /** The notices above the bottom bar shown now (整盘精析's, an empty record following its engine). */
+    barNotices: [...document.querySelectorAll<HTMLElement>(".bar-notice")].map((n) => n.textContent),
     /** The top toolbar: one row or not, the controls its 更多 holds and whether that panel is open. */
     topToolbar: topToolbarReport(),
     editing: {

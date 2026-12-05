@@ -22,6 +22,7 @@ import { locatePopupItem, menuOpen, openPopupMenu } from "./menubar";
 import { bottomButtonShown, type BottomButton } from "./bottomButtons";
 import { onAppearanceChange } from "../appearance/state";
 import { icon, type IconName } from "../design/icons";
+import { categoryMismatchReason } from "../engine/category";
 
 registerProduct({
   ZhCn: { stepFirstMove: "跳到第一手", stepLastMove: "跳到最后一手" },
@@ -282,9 +283,11 @@ let overflowed: Item[] = [];
 /** Set while a layout must show 更多 although every button fits. */
 let showMore = false;
 
-/** 功能可用性表: why the button and its 更多 item cannot be used on the open record, or null. */
+/** 功能可用性表: why the button and its 更多 item cannot be used on the open record, or null. 继续分析
+ *  also waits while the foreground engine is of another 引擎类别 than the record (棋类不符). */
 const typedReason = (item: Item) =>
-  item.name === "moreActionsButton" ? null : bottomBarReason(item.name, state.view?.document.game_type);
+  item.name === "moreActionsButton" ? null
+    : bottomBarReason(item.name, state.view?.document.game_type) ?? (item.name === "analyse" ? categoryMismatchReason() : null);
 /** The tooltips of buttons now showing the table's reason instead. */
 const ownTitles = new Map<HTMLElement, string>();
 

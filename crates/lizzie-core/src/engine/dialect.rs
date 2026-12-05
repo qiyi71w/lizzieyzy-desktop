@@ -24,7 +24,7 @@ use ts_rs::TS;
 use crate::record::{GameRecord, GameType, GomokuRule};
 
 /// 引擎类别 of an engine entry: the game its engine plays.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 pub enum EngineCategory {
     /// Go: KataGo, the Leela family and every other GTP engine.
     #[default]
@@ -145,6 +145,25 @@ impl KomiChannel {
             KomiChannel::DrawBias(bias) => f64::from(bias),
         }
     }
+}
+
+/// The 五子棋规则 of a basic rule as a Gomoku engine names it: `kata-get-rules`'s `basicrule`
+/// (`FREESTYLE`, `STANDARD`, `RENJU`) or the basic-rule command (`freestyle`, …).
+pub fn basic_rule(name: &str) -> Option<GomokuRule> {
+    match name.to_ascii_lowercase().as_str() {
+        "freestyle" => Some(GomokuRule::Freestyle),
+        "standard" => Some(GomokuRule::Standard),
+        "renju" => Some(GomokuRule::Renju),
+        _ => None,
+    }
+}
+
+/// The basic rule a `kata-get-rules` answer reports (Gom2026's `basicrule`).
+pub fn reported_basic_rule(answer: &str) -> Option<GomokuRule> {
+    let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(answer.trim()) else {
+        return None;
+    };
+    fields.get("basicrule")?.as_str().and_then(basic_rule)
 }
 
 /// The `rules` of an analysis engine query for `record` when it is a Gomoku record, in the form

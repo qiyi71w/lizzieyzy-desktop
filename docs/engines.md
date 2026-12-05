@@ -22,21 +22,29 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   adds an empty entry at the top of the list and saves it at once.
   **New from downloaded files** is unavailable while a package, a weight or the config is missing;
   its tooltip names what is missing and the page to get it.
-  Each entry shows its name (cut short with the whole name in the tooltip) with the tags
+  The entries are grouped by engine category under the titles **Go** (围棋), **Gomoku** (五子棋)
+  and **Caro**, in that order (a group without entries is not shown). Each entry shows its name
+  (cut short with the whole name in the tooltip) with the tags
   **Default** (默认), **Preload** (预加载) and **Remote** (远程) (an SSH or **Remote Compute** (远程算力)
   engine, or a command that starts `ssh` or `plink` by any path: the engines whose threads the host
   manages), and a
   summary: for a KataGo engine on this computer the engine package that holds its program (or the
   program's folder and name) and its weights' short name (network and training steps), for other
   engines the command line. To reorder, drag an entry by its grip (a line shows where it lands) or
-  press `Alt+↑` / `Alt+↓` (`Option` on macOS) on the selected entry; `↑` / `↓`, `Home` / `End`
+  press `Alt+↑` / `Alt+↓` (`Option` on macOS) on the selected entry; an entry moves only within its
+  own group. `↑` / `↓`, `Home` / `End`
   choose an entry. The selected engine's fields come under its name and tags in the groups
   **Program and command** (程序与命令行) (**Name** (名称), the **Program** (程序), **Weights** (权重)
-  and **Config** (配置) rows, **Command** (命令行) with **Generate** (自动生成) and **Strength
+  and **Config** (配置) rows, **Game type** (棋类), **Command** (命令行) with **Generate** (自动生成) and **Strength
   settings** (棋力设置), **Initial commands** (初始命令), the thread setting), **Board** (棋盘) (**Board
   size** (棋盘大小) on one line, **New-game komi** (新局贴目)), **Loading** (加载) (**Preload**, **Default
   engine**, **Show Kata Position when switching to this engine** (切换到此引擎时显示Kata形势)) and
-  **Remote**. **New-game komi** is the komi a new empty game on this engine starts
+  **Remote**. **Game type** chooses the entry's engine category (**Go**, **Gomoku**, **Caro**) and
+  says under it where the current one came from (reported by the engine at start-up, chosen by
+  hand, or not identified yet); saving a changed category moves the entry into that group.
+  **Default engine** marks the entry as the default of its category: each category has one
+  default, the marked entry or else the first entry of that category.
+  **New-game komi** is the komi a new empty game on this engine starts
   with: **Follow rules** (跟随规则) shows, not editable, the komi of the classic rules chosen in the
   [rules panel](analysis.md#rules-panel) (7.5 when none is chosen) and names them under the row;
   **Fixed** (固定值) keeps the entry's own komi whatever rules are chosen, starting from the value
@@ -303,8 +311,32 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   afterwards, also not when the engine later reports something else; a category set on the entry
   (by the user) stays as it is. An entry first identified as Gomoku or Caro whose board size is
   still the default 19×19 becomes 15×15. An engine that does not answer `kata-get-rules` (Leela
-  Zero and similar) stays without a category and is a Go engine. Changing an entry's category
-  restarts its running engine, which then speaks the new category's protocol.
+  Zero and similar) stays without a category and is a Go engine. Choosing a category under
+  **Game type** in the engine list sets it by hand; the engine's report never replaces that
+  choice. Changing an entry's category restarts its running engine, which then speaks the new
+  category's protocol.
+- Default engines: **Load at startup** › **Default engine** loads the default of the category
+  the open record had when the program last exited (Go on the first start); when that category
+  has no entry, the Go default loads. Settings from earlier versions and engines imported from
+  LizzieYzy Next keep their one default engine as the Go default.
+- Game type mismatch: when the open record is not empty and the running engine's category is not
+  the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
+  on), the analysis pauses and the record stays as it is. The card above the status panel says
+  **Game type mismatch, analysis paused** (棋类不符，已暂停分析), names both, and offers
+  **Switch to "<engine>"** (换用「…」), the default engine of the record's category (or says that
+  the list has none), and **Engine settings…** (引擎设置…). **Resume analysis** (继续分析) in the
+  bottom bar is unavailable meanwhile, with the reason in its tooltip. The analysis resumes by
+  itself once the categories match again (another engine, another record, or the entry's
+  category changed). In the dual-engine layout a compare engine of another category pauses only
+  that engine; its strip says so.
+- An empty record follows the engine: choosing an engine of another category while the record
+  has no moves turns it, once the engine is ready and the record is still empty, into a record
+  of the engine's category: a Gomoku record with the engine's current rule (Freestyle when it
+  reports none) or a Caro record, or a Go record, at the board size of the engine entry as an
+  empty board always does. A notice at the bottom of the window says what the board became. At
+  startup the empty record follows the same way, without the notice. An engine that is not
+  identified yet is a Go engine until it is: a KataGomo engine chosen for an empty Go record
+  starts with Go start-up rules, and the record follows it once it reports its category.
 - The program speaks to a Go engine exactly as before. A Gomoku or Caro engine is spoken to as
   KataGomo expects:
   - Rules: it never gets KataGo rules (`kata-set-rules`), not even the start-up rules the KataGo
@@ -632,7 +664,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   program (the engine package and its version, or **External KataGo**), weight and **Running**
   (运行中), plus **Default engine** when the running engine is another entry; with no engine
   running (also while a non-default engine is still loading), **Engine not started** (引擎未启动)
-  with the default engine (the one marked default, else the first) and its weight, and **Start**
+  with the default engine (the default of the open record's game type, as above) and its weight, and **Start**
   (启动), which switches to the default engine (**Engine is loading** shows while it starts); with
   no engine entry, **No engine yet** (还没有引擎) and **Go to Engine packages** (去引擎包页). A
   remote or non-KataGo engine shows its program instead of a weight. Next to it are **Choose

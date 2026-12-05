@@ -11,6 +11,7 @@ import { icon } from "../design/icons";
 import { stepper } from "../design/stepper";
 import { groupNote, row } from "../engine/controls";
 import { boardUi, togglePolicy } from "../display/state";
+import { barNotice } from "../chrome/barNotice";
 import { format, t } from "../i18n";
 import "./wholeGame.css";
 import "./analysisSettings";
@@ -54,11 +55,6 @@ function keyText(key: string): string {
     "WholeGameAnalysis.visits.invalid": t("WholeGameAnalysis.visits.invalid"),
   };
   return texts[key] ?? t(key);
-}
-/** A 提示条 above the bottom bar that goes by itself after `ms`. */
-function notice(text: string, ms: number, kind: "warning" | "success"): void {
-  const el = document.createElement("div"); el.className = `whole-game-notice ${kind}`; el.role = "status"; el.textContent = text;
-  document.body.append(el); window.setTimeout(() => el.remove(), ms);
 }
 function visits(): number { return preset.value === "custom" ? Number(custom.value) : Number(preset.value); }
 function valid(): boolean { const n = visits(); return Number.isInteger(n) && n >= 500 && n <= 1_000_000; }
@@ -174,7 +170,7 @@ for (const id of ["lightning-analysis-settings", "engine.rules", "game.komi"]) {
 registerViewHandler((view) => {
   const v = view.whole_game;
   if (active(v.state)) draft = false;
-  if (v.save_failed && v.run !== saveNoticeRun) { saveNoticeRun = v.run; notice(t("WholeGameAnalysis.visits.saveFailed"), 4000, "warning"); }
-  if (v.state === "Complete" && v.run !== completedRun) { completedRun = v.run; hide(); notice(t("WholeGameAnalysis.resultsShown"), 5000, "success"); }
+  if (v.save_failed && v.run !== saveNoticeRun) { saveNoticeRun = v.run; barNotice(t("WholeGameAnalysis.visits.saveFailed"), 4000, "warning"); }
+  if (v.state === "Complete" && v.run !== completedRun) { completedRun = v.run; hide(); barNotice(t("WholeGameAnalysis.resultsShown"), 5000, "success"); }
   render(v);
 });

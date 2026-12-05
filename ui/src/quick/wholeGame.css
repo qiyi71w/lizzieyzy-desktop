@@ -134,29 +134,3 @@
 .whole-game-window footer button {
   min-width: 76px;
 }
-
-/* A notice of the run: a 提示条 above the bottom bar that goes by itself. */
-.whole-game-notice {
-  position: fixed;
-  z-index: 31;
-  left: 50%;
-  bottom: 56px;
-  transform: translateX(-50%);
-  max-width: 80vw;
-  min-height: 28px;
-  padding: 5px 12px;
-  border: 1px solid;
-  border-radius: var(--ds-radius);
-  box-shadow: var(--ds-shadow-pop);
-  font-weight: 600;
-}
-.whole-game-notice.success {
-  border-color: var(--ds-success-soft-line);
-  background: var(--ds-success-soft);
-  color: var(--ds-success-text);
-}
-.whole-game-notice.warning {
-  border-color: var(--ds-warning-soft-line);
-  background: var(--ds-warning-soft);
-  color: var(--ds-warning-text);
-}

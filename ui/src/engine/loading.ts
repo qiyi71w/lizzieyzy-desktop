@@ -4,15 +4,20 @@
 // the time since the start, the engine's last startup line, a notice when the engine tunes for the
 // GPU (a first run does, for minutes) and the way to the GTP 控制台; engines report no percentage,
 // so none is shown. For an engine that failed it shows why, until it is closed or another engine
-// takes the seat; every new failure shows it again.
+// takes the seat; every new failure shows it again. When the record and the foreground engine are
+// of different 引擎类别 (棋类不符, the analysis paused) it says which and offers the record's default
+// engine and 引擎设置.
 //
 // The elements stay while their state does and only their texts change, so the focus stays on
 // 查看 GTP 控制台 while lines arrive; Enter and Space on its buttons are theirs (activation), not
 // the workbench's shortcuts.
-import type { DownReason, EngineDownView, EngineStartupView } from "../contract/generated";
+import { run } from "../app";
+import type { CategoryMismatchView, DownReason, EngineDownView, EngineStartupView } from "../contract/generated";
 import { cloudStartText } from "../cloud/service";
 import { closeBox } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
+import { openEngineSettings } from "../setup/dialog";
+import { categoryName } from "./category";
 import { showConsole } from "./console";
 import { diagnosisText } from "./diagnosis";
 import { remoteFailureText } from "./remote";
@@ -81,8 +86,12 @@ export function downTitle(down: EngineDownView): string {
   return down.during_startup ? t("LizzieFrame.display.down") : stoppedUnexpectedlyText();
 }
 
-/** What the section shows: a starting foreground engine, or why the foreground engine is down. */
-export type LoadingDetails = { kind: "loading"; startup: EngineStartupView } | { kind: "down"; down: EngineDownView };
+/** What the section shows: a starting foreground engine, why the foreground engine is down, or
+ *  棋类不符 with the foreground engine (`engine`, its name). */
+export type LoadingDetails =
+  | { kind: "loading"; startup: EngineStartupView }
+  | { kind: "down"; down: EngineDownView }
+  | { kind: "mismatch"; mismatch: CategoryMismatchView; engine: string };
 
 /** Where it goes, in the workbench's coordinates: its bottom edge rests on `y`. `card`: the left
  *  column's card above the status lines, which already name the state; `board`: over the left
@@ -141,6 +150,8 @@ type Parts = {
   line: HTMLElement;
   tuning: HTMLElement;
   reason: HTMLElement;
+  /** 棋类不符's 换用「…」. */
+  switchTo: HTMLButtonElement;
 };
 
 let card: HTMLElement | null = null;
@@ -164,6 +175,7 @@ function build(root: HTMLElement, kind: LoadingDetails["kind"]): Parts {
     line: el("div", "engine-loading-line", "engine.loading.line"),
     tuning: el("span", "engine-loading-tuning", "engine.loading.tuning"),
     reason: el("div", "engine-loading-reason", "engine.loading.reason"),
+    switchTo: el("button", "ds-link", "engine.mismatch.switch"),
   };
   const head = el("div", "engine-loading-head");
   if (kind === "loading") {
@@ -172,6 +184,17 @@ function build(root: HTMLElement, kind: LoadingDetails["kind"]): Parts {
     head.append(p.elapsed, consoleLink());
     p.tuning.textContent = product("engineLoadingTuning");
     root.replaceChildren(p.title, head, p.line, p.tuning);
+  } else if (kind === "mismatch") {
+    const title = product("categoryMismatchTitle");
+    root.setAttribute("aria-label", title);
+    p.title.textContent = title;
+    const settings = el("button", "ds-link", "engine.mismatch.settings");
+    settings.type = p.switchTo.type = "button";
+    settings.textContent = `${product("engineSettingsTitle")}…`;
+    settings.onclick = () => void openEngineSettings("engines");
+    const actions = el("div", "engine-loading-actions");
+    actions.append(p.switchTo, settings);
+    root.replaceChildren(p.title, p.reason, actions);
   } else {
     const close = closeBox(() => {
       closedFailure = shownFailure;
@@ -216,6 +239,19 @@ export function showLoadingDetails(details: LoadingDetails | null, at: LoadingPl
     setText(p.line, line);
     p.line.hidden = !line;
     p.tuning.hidden = !details.startup.tuning;
+  } else if (details.kind === "mismatch") {
+    window.clearInterval(timer);
+    timer = undefined;
+    const m = details.mismatch;
+    const line = product("categoryMismatchLine", categoryName(m.record), details.engine, categoryName(m.engine));
+    setText(p.reason, m.default_index === null ? `${line}${product("categoryMismatchNone", categoryName(m.record))}` : line);
+    const index = m.default_index;
+    p.switchTo.hidden = index === null;
+    if (index !== null) {
+      const text = product("categoryMismatchSwitch", m.default_name ?? "");
+      if (p.switchTo.textContent !== text) p.switchTo.textContent = text;
+      p.switchTo.onclick = () => void run({ type: "SwitchEngine", index });
+    }
   } else {
     window.clearInterval(timer);
     timer = undefined;
@@ -250,7 +286,8 @@ export function startLoadingDetails(): void {
  *  while hidden. */
 export function loadingDetailsReport(): {
   name: string | null; place: string | null; title: string | null; elapsed: string | null; line: string | null; tuning: string | null;
-  reason: string | null; reasonTitle: string | null; console: string | null; box: { x: number; y: number; w: number; h: number };
+  reason: string | null; reasonTitle: string | null; console: string | null; switchTo: string | null; settings: string | null;
+  box: { x: number; y: number; w: number; h: number };
   texts: { key: string; color: string; box: { x: number; y: number; w: number; h: number } }[];
 } | null {
   if (!card || card.hidden) return null;
@@ -270,6 +307,8 @@ export function loadingDetailsReport(): {
     reason: shown("engine.loading.reason"),
     reasonTitle: reason?.title ?? null,
     console: shown("engine.loading.console"),
+    switchTo: shown("engine.mismatch.switch"),
+    settings: shown("engine.mismatch.settings"),
     box: { x: r.left, y: r.top, w: r.width, h: r.height },
     texts: [...card.querySelectorAll<HTMLElement>(".engine-loading-title, [data-key]")]
       .filter((e) => !e.hidden && e.textContent && e.getClientRects().length > 0)

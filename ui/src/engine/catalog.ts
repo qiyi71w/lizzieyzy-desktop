@@ -6,7 +6,7 @@
 // is an entry 从已下载资源新建 adds until it is saved. Choosing another entry, a catalog operation and
 // closing the window ask about an unsaved draft first; the window's other pages keep it.
 import { registerViewHandler, run, state } from "../app";
-import { RULE_SETS, type CommandReading, type EngineProfile, type EngineStartup, type InstalledPackage, type KataGoFiles, type NamedFile, type ResourcesView, type WorkbenchView } from "../contract/generated";
+import { RULE_SETS, type CategoryChoice, type CommandReading, type EngineCategory, type EngineProfile, type EngineStartup, type InstalledPackage, type KataGoFiles, type NamedFile, type ResourcesView, type WorkbenchView } from "../contract/generated";
 import { engineFromResources, readEngineCommand, replaceCommandFile } from "../contract/client";
 import { chooseSave, confirm, formPanel, message, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
@@ -25,6 +25,7 @@ import { icon } from "../design/icons";
 import { os } from "../design/theme";
 import { button, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./controls";
 import { aboutRemoteButton, namedField, RemoteFields } from "./remote";
+import { categoryName, categoryNote, ENGINE_CATEGORIES, entryCategory } from "./category";
 
 registerProduct({
   ZhCn: {
@@ -321,7 +322,8 @@ export function engineListCard(): SetupCard {
     if (last < 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.altKey) {
       const by = ({ ArrowUp: -1, ArrowDown: 1 } as Record<string, number>)[event.key];
-      if (by !== undefined && selected >= 0) { event.preventDefault(); void moveEntry(selected, selected + by); }
+      // An entry moves within its category's group only.
+      if (by !== undefined && selected >= 0) { event.preventDefault(); if (kindOf(selected + by) === kindOf(selected)) void moveEntry(selected, selected + by); }
       return;
     }
     const target = ({ ArrowUp: Math.max(0, selected - 1), ArrowDown: Math.min(last, selected + 1), Home: 0, End: last } as Record<string, number>)[event.key];
@@ -388,6 +390,24 @@ export function engineListCard(): SetupCard {
     return item;
   });
   nameRow.after(...fileRows.map((item) => item.row));
+  // 棋类: the entry's 引擎类别 (its engine list group), with where it came from under the name. A
+  // choice here is the user's and the engine's report never replaces it; an entry its engine has
+  // not identified yet has no segment chosen.
+  const categoryChoice = segmented<EngineCategory>("engine-category", ENGINE_CATEGORIES.map((c) => [c, categoryName(c)]), "Go");
+  categoryChoice.el.dataset.key = "engine.category";
+  for (const radio of categoryChoice.inputs) radio.dataset.key = `engine.category.${radio.value}`;
+  const categoryRow = row(fields, product("gameType"), categoryNote(undefined), categoryChoice.el);
+  categoryRow.dataset.key = "engine.categoryRow";
+  const categorySub = categoryRow.querySelector<HTMLElement>(".ds-row-sub")!;
+  categorySub.dataset.key = "engine.categoryNote";
+  commandRow.before(categoryRow);
+  /** The draft's category: the saved choice while its segment stays chosen, the user's otherwise. */
+  const draftCategory = (): CategoryChoice | undefined => {
+    const chosen = categoryChoice.inputs.find((radio) => radio.checked)?.value as EngineCategory | undefined;
+    const saved = engines[selected]?.category;
+    if (!chosen || chosen === saved?.category) return saved;
+    return { category: chosen, source: "User" };
+  };
   type FileRow = (typeof fileRows)[number];
   /** `item`'s list: the installed engine packages (their names and versions), the downloaded
    *  weights (short name and, for a catalog weight, what it is) or the shared GTP config; the file
@@ -551,7 +571,8 @@ export function engineListCard(): SetupCard {
   // ---- 加载: 预加载, 默认引擎, 切换到此引擎时显示Kata形势
   groupTitle(fields, product("engineGroupLoad"));
   const preload = switchRow(fields, t("MoreEngines.column3"), product("enginePreloadSub"), false);
-  const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), "", false);
+  const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), product("engineDefaultSub", categoryName("Go")), false);
+  const defaultSub = defaultEngine.row.querySelector<HTMLElement>(".ds-row-sub")!;
   const kataEstimate = switchRow(fields, product("engineKataEstimate"), product("engineKataEstimateSub"), false);
   preload.input.dataset.key = "engine.preload"; defaultEngine.input.dataset.key = "engine.default";
   kataEstimate.input.dataset.key = "engine.kataEstimateOnSwitch";
@@ -604,7 +625,7 @@ export function engineListCard(): SetupCard {
     ...engines[selected], name: name.value, command: command.value, initialCommand: initial.value,
     preload: preload.input.checked, isDefault: defaultEngine.input.checked, kataEstimateOnSwitch: kataEstimate.input.checked,
     width: Number(width.value), height: Number(height.value), komi: followsRules() ? "followRules" : { fixed: Number(komi.value) },
-    ssh: remoteEngine.checked ? remote.read() : undefined,
+    ssh: remoteEngine.checked ? remote.read() : undefined, category: draftCategory(),
   });
   /** An entry 从已下载资源新建 added is unsaved until it is saved, whatever its fields hold. */
   const dirty = (): boolean => selected >= 0 && (engines[selected] === fresh?.entry || JSON.stringify(read()) !== JSON.stringify(engines[selected]) || remote.typedPassword() !== null);
@@ -613,9 +634,9 @@ export function engineListCard(): SetupCard {
   // that the draft and another part of the program (another page of this window, another window)
   // both changed keeps the draft's value; its row says 已在别处修改 and the footer (and the question
   // on closing the window) names it until it is saved, dropped or set back to the saved value.
-  type Field = "name" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "kataEstimateOnSwitch" | "ssh";
+  type Field = "name" | "category" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "kataEstimateOnSwitch" | "ssh";
   const FIELDS: [Field, HTMLElement, string][] = [
-    ["name", nameRow, caption(t("MoreEngines.lblName"))], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
+    ["name", nameRow, caption(t("MoreEngines.lblName"))], ["category", categoryRow, product("gameType")], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
     ["initialCommand", initialRow, caption(t("MoreEngines.lblInitialCommand"))],
     ["width", boardRow, product("engineBoardSize")], ["height", boardRow, product("engineBoardSize")], ["komi", komiRow, product("engineNewGameKomi")],
     ["preload", preload.row, t("MoreEngines.column3")], ["isDefault", defaultEngine.row, t("MoreEngines.lblrdoDefault")],
@@ -636,6 +657,7 @@ export function engineListCard(): SetupCard {
   const fill = (field: Field, entry: EngineProfile | undefined) => {
     switch (field) {
       case "name": name.value = entry?.name ?? ""; break;
+      case "category": for (const radio of categoryChoice.inputs) radio.checked = radio.value === entry?.category?.category; break;
       case "command": command.value = entry?.command ?? ""; break;
       case "initialCommand": initial.value = entry?.initialCommand ?? ""; break;
       case "width": width.value = String(entry?.width ?? 19); break;
@@ -654,11 +676,13 @@ export function engineListCard(): SetupCard {
       case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
     }
   };
-  /** The detail's head: the draft's name and tags. */
+  /** The detail's head: the draft's name and tags; the notes that follow its category. */
   const showHead = () => {
     const draft = read();
     setText(headName, !draft ? product("engineSelectedNone") : name.value || engines[selected].name);
     if (draft) showTags(headTags, draft, !!draftReading?.remote); else headTags.replaceChildren();
+    setText(categorySub, categoryNote(draft?.category));
+    setText(defaultSub, product("engineDefaultSub", categoryName(entryCategory(draft?.category))));
   };
   /** The draft's state shows in the detail's head, the footer and its buttons; a mark goes once its
    *  field holds the saved value. */
@@ -706,19 +730,26 @@ export function engineListCard(): SetupCard {
   const dropLine = document.createElement("div");
   dropLine.className = "engine-list-drop"; dropLine.dataset.key = "engine.dropLine"; dropLine.hidden = true;
   let drag: { from: number; to: number; item: HTMLElement; y: number; moved: boolean } | null = null;
+  /** Entry `index`'s place in the list's group order, -1 past either end. */
+  const kindOf = (index: number) => index < 0 || index >= engines.length ? -1 : ENGINE_CATEGORIES.indexOf(entryCategory(engines[index].category));
+  /** The list's row for entry `index` (group titles stand between the rows). */
+  const itemAt = (index: number) => list.querySelector<HTMLElement>(`.engine-list-item[data-index="${index}"]`) ?? undefined;
   const dragTo = (y: number) => {
     if (!drag) return;
     if (Math.abs(y - drag.y) > 3) drag.moved = true;
     // Near the list's ends it scrolls, so an entry can go where the list does not show.
     const box = list.getBoundingClientRect();
     if (y < box.top + 12) list.scrollTop -= 12; else if (y > box.bottom - 12) list.scrollTop += 12;
-    const others = [...list.querySelectorAll<HTMLElement>(".engine-list-item")].filter((item) => item !== drag!.item);
-    const to = others.filter((item) => { const r = item.getBoundingClientRect(); return r.top + r.height / 2 < y; }).length;
-    drag.to = to;
-    const edge = to < others.length ? others[to].offsetTop : others.length ? others[others.length - 1].offsetTop + others[others.length - 1].offsetHeight : 0;
+    // It lands among its own group's entries: the list stays grouped by category.
+    const kind = kindOf(drag.from);
+    const others = [...list.querySelectorAll<HTMLElement>(".engine-list-item")].filter((item) => item !== drag!.item && kindOf(Number(item.dataset.index)) === kind);
+    const before = engines.filter((_, index) => index !== drag!.from && kindOf(index) < kind).length;
+    const above = others.filter((item) => { const r = item.getBoundingClientRect(); return r.top + r.height / 2 < y; }).length;
+    drag.to = before + above;
+    const edge = above < others.length ? others[above].offsetTop : others.length ? others[others.length - 1].offsetTop + others[others.length - 1].offsetHeight : drag.item.offsetTop;
     // At the list's ends the line stays inside its frame, dots and all.
     dropLine.style.top = `${Math.min(Math.max(edge, 4), list.scrollHeight - 4)}px`;
-    dropLine.hidden = !drag.moved || to === drag.from;
+    dropLine.hidden = !drag.moved || drag.to === drag.from;
   };
   const endDrag = () => {
     if (!drag) return null;
@@ -753,7 +784,8 @@ export function engineListCard(): SetupCard {
     return grip;
   };
 
-  /** The entries: each its grip, its name (cut short with … , the whole of it in the tooltip) and
+  /** The entries by category (围棋, 五子棋, Caro, as the core keeps them), each group under its
+   *  title: each entry its grip, its name (cut short with … , the whole of it in the tooltip) and
    *  tags, and under them what it runs. */
   const renderTable = () => {
     summaryLines = [];
@@ -764,7 +796,16 @@ export function engineListCard(): SetupCard {
       list.replaceChildren(empty);
       return;
     }
-    const items = engines.map((engine, index) => {
+    const rows: HTMLElement[] = [];
+    engines.forEach((engine, index) => {
+      const kind = entryCategory(engine.category);
+      if (index === 0 || kind !== entryCategory(engines[index - 1].category)) {
+        const head = document.createElement("div");
+        head.className = "engine-list-group"; head.dataset.key = `engine.group.${kind}`;
+        head.setAttribute("role", "presentation");
+        head.textContent = categoryName(kind);
+        rows.push(head);
+      }
       const item = document.createElement("div");
       item.className = "engine-list-item";
       item.dataset.key = `engine.row.${index}`; item.dataset.index = String(index);
@@ -783,16 +824,16 @@ export function engineListCard(): SetupCard {
       text.append(top, line);
       item.append(gripFor(item, index), text);
       item.onclick = () => { if (!dropped) void select(index); };
-      return item;
+      rows.push(item);
     });
-    list.replaceChildren(...items, dropLine);
+    list.replaceChildren(...rows, dropLine);
     showSummaries();
     readCommands();
   };
   /** Fills the fields from the selected entry (or empties and disables them), discarding the draft. */
   const load = () => {
     const entry = engines[selected];
-    for (const control of [name, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, kataEstimate.input, remoteEngine]) control.disabled = !entry;
+    for (const control of [name, ...categoryChoice.inputs, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, kataEstimate.input, remoteEngine]) control.disabled = !entry;
     for (const control of [copy, remove]) control.disabled = !entry;
     for (const [field] of FIELDS) fill(field, entry);
     elsewhere.clear();
@@ -882,13 +923,24 @@ export function engineListCard(): SetupCard {
   const save = () => exclusive(async () => {
     const draft = read();
     if (!draft || ![width, height, komi].every((el) => el.reportValidity())) return false;
-    const next = engines.map((entry, index) => index === selected ? draft : { ...entry, isDefault: draft.isDefault ? false : entry.isDefault });
+    // One default per category: the draft's takes over from the one of the category it is saved in.
+    const kind = entryCategory(draft.category);
+    const next = engines.map((entry, index) => index === selected ? draft : { ...entry, isDefault: draft.isDefault && entryCategory(entry.category) === kind ? false : entry.isDefault });
     // A typed password is staged first, as an engine this save starts looks it up when
     // connecting; a refused or failed save puts the previous one back.
     const settle = draft.ssh ? await remote.stagePassword() : null;
     const saved = (!draft.ssh || settle !== null) && await persist(next, startup);
     await settle?.(saved);
-    if (saved) { fresh = null; adopt(state.view); load(); }
+    if (saved) {
+      // The core keeps the list grouped by category, so the entry may now stand elsewhere; a new
+      // one is the entry whose identity the list did not have.
+      const known = new Set(engines.map((entry) => entry.id));
+      fresh = null; adopt(state.view);
+      const at = engines.findIndex((entry) => draft.id ? entry.id === draft.id : !known.has(entry.id));
+      if (at >= 0) selected = at;
+      load();
+      itemAt(selected)?.scrollIntoView({ block: "nearest" });
+    }
     return saved;
   });
   /** A catalog operation on the saved catalog; `change` edits the copy and returns the entry to
@@ -923,7 +975,7 @@ export function engineListCard(): SetupCard {
       selected = at >= 0 ? at : Math.min(index, engines.length - 1);
       load();
     }
-    const item = list.children[selected] as HTMLElement | undefined;
+    const item = itemAt(selected);
     item?.focus(); item?.scrollIntoView({ block: "nearest" });
   };
   const addEngine = async () => {
@@ -961,7 +1013,7 @@ export function engineListCard(): SetupCard {
     engines.splice(at, 0, entry);
     selected = at;
     load();
-    (list.children[selected] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
+    itemAt(selected)?.scrollIntoView({ block: "nearest" });
     name.focus(); name.select();
   };
   /** 复制: the saved entry once more right below it, all but its identity, its name and the
@@ -1001,7 +1053,7 @@ export function engineListCard(): SetupCard {
       next.splice(target, 0, next.splice(from, 1)[0]);
       return next.indexOf(chosen);
     });
-    if (moved) (list.children[selected] as HTMLElement | undefined)?.focus();
+    if (moved) itemAt(selected)?.focus();
   };
   const chooseStartup = (value: EngineStartup) => exclusive(async () => {
     const saved = await persist(engines.filter((entry) => entry !== fresh?.entry), value);
@@ -1046,8 +1098,12 @@ export function engineListCard(): SetupCard {
       rows: engines.map((entry) => ({
         id: entry.id, name: entry.name, command: entry.command, initialCommand: entry.initialCommand, preload: entry.preload,
         width: entry.width, height: entry.height, komi: entry.komi, isDefault: entry.isDefault, kataEstimateOnSwitch: entry.kataEstimateOnSwitch, ssh: entry.ssh ?? null,
+        category: entry.category ?? null,
       })),
-      draft: { name: name.value, command: command.value },
+      draft: { name: name.value, command: command.value, category: draftCategory() ?? null },
+      // The list's category titles in order; 棋类's note and 默认引擎's line as shown.
+      listGroups: [...list.querySelectorAll<HTMLElement>(".engine-list-group")].map((head) => head.textContent),
+      categoryNote: categorySub.textContent, defaultSub: defaultSub.textContent,
       // The entry 从已下载资源新建 added and not saved yet: its index, or null.
       fresh: fresh && engines.indexOf(fresh.entry),
       // 程序 / 权重 / 配置 rows: what each shows (its name, the file the command names, its list's

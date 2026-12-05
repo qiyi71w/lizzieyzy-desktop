@@ -3,7 +3,7 @@ use super::Workbench;
 use crate::api::{ApiError, EngineScope, ErrorKind, ZhiziConnection};
 use crate::cloud::{CloudSettings, Provider};
 use crate::engine::cloud::{CloudLaunch, CloudProvider};
-use crate::engine::profile::{new_profile_id, EngineKomi, EngineProfile};
+use crate::engine::profile::{new_profile_id, EngineKomi, EngineProfile, EngineSettings};
 use crate::engine::runtime::{InstanceId, Phase};
 
 /// [`Workbench::disconnect_zhizi`]'s refusal while a 智子 engine is busy.
@@ -113,15 +113,16 @@ impl Workbench {
         profile.height = self.doc.record.size.height;
         profile.komi = EngineKomi::FollowRules;
         profile.initial_command.clear();
-        for p in &mut profiles { p.is_default = false; }
-        profile.is_default = true;
         let id = profile.id.clone();
         let index = match index {
             Some(i) => { profiles[i] = profile; i }
             None => { profiles.push(profile); profiles.len() - 1 }
         };
+        EngineSettings::make_default(&mut profiles, index);
         self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some(settings))?;
         self.cloud_activation = Some(id.clone());
+        // The saved catalog is grouped by 引擎类别: the entry is found by its id.
+        let index = self.config.engine.index_of(&id).unwrap_or(index);
         self.switch_engine(index as u32)?;
         self.cloud_activation_settle();
         Ok(id)
@@ -138,7 +139,7 @@ impl Workbench {
         let index = self.first_usable_local_engine()
             .ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "RemoteCompute.error.localMissing"))?;
         let mut profiles = self.config.engine.engines.clone();
-        for (i, p) in profiles.iter_mut().enumerate() { p.is_default = i == index; }
+        EngineSettings::make_default(&mut profiles, index);
         let id = profiles[index].id.clone();
         let mut settings = self.config.cloud.clone();
         settings.provider = Provider::Local;

@@ -1835,6 +1835,8 @@ pub struct WorkbenchView {
     pub engine_failures: Vec<EngineFailureView>,
     /// A notice about analysis, once.
     pub engine_notice: Option<EngineNotice>,
+    /// The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
+    pub record_followed: Option<RecordFollowedView>,
     /// The running 人机对弈 (also while it gives the engine back).
     pub game: Option<GameView>,
     pub fox: FoxView,
@@ -2424,6 +2426,8 @@ pub struct SecondaryEngineView {
     pub analysing: bool,
     /// An analysis limit stopped its analysis of the current node.
     pub stopped_by_limit: bool,
+    /// Its 引擎类别 is not the one the open record needs: it does not analyse until they match.
+    pub mismatch: bool,
 }
 
 /// 双引擎模式's right board (Java `boardRenderer2`): the secondary engine's stored results for the
@@ -2529,6 +2533,34 @@ pub struct EngineView {
     /// The 主/对比智子引擎 connections, whatever engine or account is chosen (远程算力's status
     /// line and 断开智子引擎).
     pub zhizi: ZhiziConnection,
+    /// The foreground engine's 引擎类别 is not the one the open record needs: the analysis is paused
+    /// until they match (another engine or another record); the record stays as it is.
+    pub mismatch: Option<CategoryMismatchView>,
+}
+
+/// 棋类不符: the open record and the foreground engine, and the engine that would match.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct CategoryMismatchView {
+    /// The 引擎类别 the record needs.
+    pub record: crate::engine::dialect::EngineCategory,
+    /// The foreground engine's.
+    pub engine: crate::engine::dialect::EngineCategory,
+    /// The record needs this 默认引擎 (its position in the engine list and name); `None` when no
+    /// entry has the category.
+    pub default_index: Option<u32>,
+    pub default_name: Option<String>,
+}
+
+/// An empty record became another game to follow the foreground engine's 引擎类别: what it is now
+/// and the engine it follows.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct RecordFollowedView {
+    pub game_type: crate::record::GameType,
+    /// Its 五子棋规则 when it is a Gomoku record.
+    pub gomoku_rule: Option<crate::record::GomokuRule>,
+    pub width: u16,
+    pub height: u16,
+    pub engine: String,
 }
 
 /// Java `ZhiziEngineConnections.State`: no 智子 engine runs (`Disconnected`), one keeps its

@@ -142,7 +142,7 @@ impl Workbench {
     pub fn estimate_whole_game_analysis(&self, visits: u32) -> Option<u64> {
         if !(500..=1_000_000).contains(&visits) { return None; }
         let profile = self.engines.foreground().and_then(|id| self.engines.profile_of(id))
-            .or_else(|| self.config.engine.default_index().and_then(|i| self.config.engine.engines.get(i)))?;
+            .or_else(|| self.record_default_index().and_then(|i| self.config.engine.engines.get(i)))?;
         let policy = profile.thread_policy.as_ref()?;
         if policy.threads == 0 { return None; }
         let speed = policy.visits_per_second;

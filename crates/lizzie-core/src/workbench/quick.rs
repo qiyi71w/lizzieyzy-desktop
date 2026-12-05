@@ -417,7 +417,7 @@ impl Workbench {
                 .engines
                 .foreground()
                 .and_then(|f| self.engines.profile_of(f))
-                .or_else(|| engines.default_index().and_then(|i| engines.engines.get(i)))
+                .or_else(|| self.record_default_index().and_then(|i| engines.engines.get(i)))
                 .ok_or("AnalysisEngineCommandHelper.noDefaultEngine"),
         }
     }

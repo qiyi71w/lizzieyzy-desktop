@@ -353,6 +353,9 @@ fn a_category_already_set_is_kept_whatever_the_engine_reports() {
     let world = World::new(GOM2026_RULES);
     let mut wb = workbench(dir.path(), &world);
     new_record(&mut wb, GameType::Gomoku, GomokuRule::Renju);
+    // A record with a move stays a Gomoku record whatever engine starts (an empty one would
+    // follow a Go engine).
+    wb.edit(EditCommand::Play { point: Point { x: 7, y: 7 }, color: None }).unwrap();
     let user = Some(CategoryChoice {
         category: EngineCategory::Go,
         source: CategorySource::User,
@@ -389,6 +392,9 @@ fn an_unidentified_go_engine_on_a_gomoku_record_gets_its_start_up_rules_once_it_
     .unwrap();
     let mut wb = workbench(dir.path(), &world);
     new_record(&mut wb, GameType::Gomoku, GomokuRule::Freestyle);
+    // A record with a move stays a Gomoku record whatever engine starts (an empty one would
+    // follow a Go engine).
+    wb.edit(EditCommand::Play { point: Point { x: 7, y: 7 }, color: None }).unwrap();
     let id = start(&mut wb, &world, katagomo(None));
     let e = entry(&wb);
     assert_eq!(

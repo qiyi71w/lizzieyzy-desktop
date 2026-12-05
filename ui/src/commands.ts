@@ -10,6 +10,7 @@ import { confirm, message } from "./dialogs";
 import { openDiagnostics } from "./diagnostics";
 import { openJavaImport } from "./javaImport";
 import { product, productIn, t, tIn } from "./i18n";
+import { categoryMismatchReason } from "./engine/category";
 import { consoleVisible, toggleConsole } from "./engine/console";
 import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
@@ -83,7 +84,8 @@ function engineSettings(page: EngineSettingsPage): CommandEntry {
 }
 
 export const COMMANDS: Record<string, CommandEntry> = {
-  "analysis.toggle": { run: () => run({ type: "ToggleAnalysis" }) },
+  // 继续分析 waits while the foreground engine is of another 引擎类别 than the record (棋类不符).
+  "analysis.toggle": { run: () => run({ type: "ToggleAnalysis" }), disabledReason: categoryMismatchReason },
   // 分析 > 清除Lizzie缓存 / 清除分析信息 (Menu.java:3533-3583); Shift+A is the 全局 cache item.
   "menu.clearAllLizzieCache": { run: () => run({ type: "ClearAnalysisCache", scope: "All" }) },
   "menu.clearThisLizzieCache": { run: () => run({ type: "ClearAnalysisCache", scope: "Current" }) },
