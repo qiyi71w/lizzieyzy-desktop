@@ -313,16 +313,18 @@ saved=null;ROOM='';
 pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Result<(), ApiError> {
     let url = page_url(&url).ok_or_else(not_yike)?;
     // The window draws its own title bar: bounds left past a screen's edge, or on a screen taken
-    // away, come back onto one (`WindowPlacement::fit`) where it can be seen and moved.
+    // away, come back onto one (`WindowPlacement::fit`) where it can be seen and moved, and Java's
+    // default bounds are cut to a screen too small for them.
+    let areas = super::work_areas(&app.available_monitors().unwrap_or_default());
     let saved = app.state::<State>().workbench.lock().unwrap().persisted().yike_browser;
-    let saved = saved.map(|p| p.fit(&super::work_areas(&app.available_monitors().unwrap_or_default())));
+    let bounds = saved.map(|p| p.fit(&areas)).or_else(|| fitted_default(&app, &areas));
     forget_address(&app);
     if let Some(window) = app.get_window(BROWSER) {
         if let Some(page) = app.get_webview(PAGE) {
             page.navigate(url).map_err(failed)?;
         }
         let _ = window.set_title(&title);
-        place(&window, saved);
+        place(&window, bounds);
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -330,7 +332,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     }
     // The saved size goes in at creation: set on the built frameless window, Windows measures the
     // frame with the creation-time inset and the content grows by the difference.
-    let (width, height) = opening_size(&app, saved);
+    let (width, height) = opening_size(&app, bounds);
     let mut builder = WindowBuilder::new(&app, BROWSER)
         .grounded(&app)
         .title(title)
@@ -347,7 +349,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
     }
     let window = builder.build().map_err(failed)?;
-    if let Some(p) = saved {
+    if let Some(p) = bounds {
         let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
         // Its normal bounds until it is moved or resized, also when it opens maximized.
         app.state::<State>().workbench.lock().unwrap().track_yike_browser(p);
@@ -388,7 +390,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     });
     // Closed maximized, it opens maximized over its normal bounds, maximized before it shows so
     // that it does not show normal first.
-    if saved.is_some_and(|p| p.maximized) {
+    if bounds.is_some_and(|p| p.maximized) {
         let _ = window.maximize();
     }
     window.show().map_err(failed)?;
@@ -406,9 +408,27 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
 const DEFAULT_POSITION: (f64, f64) = (-5.0, 0.0);
 const DEFAULT_SIZE: (f64, f64) = (1240.0, 750.0);
 
-/// BF `setFrameSize` (645-651): the placement saved when the window last closed, or Java's
-/// default. A window closed maximized is still maximized over the normal bounds the desktop keeps
-/// for it; otherwise saved maximized bounds are set as its normal ones first, which 还原 returns to.
+/// Java's default bounds on a screen too small for them, in physical pixels at the primary
+/// display's scale: cut to the work area and moved onto it (`WindowPlacement::fit`). `None` where
+/// they fit, so Java's default position stands.
+fn fitted_default(app: &AppHandle, areas: &[[i32; 4]]) -> Option<WindowPlacement> {
+    let scale = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
+    let px = |v: f64| (v * scale).round();
+    let default = WindowPlacement {
+        x: px(DEFAULT_POSITION.0) as i32,
+        y: px(DEFAULT_POSITION.1) as i32,
+        width: px(DEFAULT_SIZE.0) as u32,
+        height: px(DEFAULT_SIZE.1) as u32,
+        maximized: false,
+    };
+    let fitted = default.fit(areas);
+    ((fitted.width, fitted.height) != (default.width, default.height)).then_some(fitted)
+}
+
+/// BF `setFrameSize` (645-651): the placement saved when the window last closed (or Java's default
+/// cut to a small screen), else Java's default. A window closed maximized is still maximized over
+/// the normal bounds the desktop keeps for it; otherwise saved maximized bounds are set as its
+/// normal ones first, which 还原 returns to.
 fn place(window: &Window, saved: Option<WindowPlacement>) {
     let maximized = window.is_maximized().unwrap_or(false);
     let reopen_maximized = saved.is_some_and(|p| p.maximized);
@@ -433,8 +453,9 @@ fn place(window: &Window, saved: Option<WindowPlacement>) {
     }
 }
 
-/// The content size a new window opens at, in logical pixels: the saved one at the scale of the
-/// display its saved position is on (the primary display when it is on none), or Java's default.
+/// The content size a new window opens at, in logical pixels: that of its opening bounds at the
+/// scale of the display their position is on (the primary display when it is on none), or Java's
+/// default.
 fn opening_size(app: &AppHandle, saved: Option<WindowPlacement>) -> (f64, f64) {
     let Some(p) = saved else { return DEFAULT_SIZE };
     let scale = app
