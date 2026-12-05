@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use lizzie_core::api::{EditCommand, ZhiziConnection};
+use lizzie_core::api::{EditCommand, FlashTarget, ZhiziConnection};
 use lizzie_core::cloud::{Catalog, CloudSettings, Provider};
 use lizzie_core::engine::cloud::{CloudConnector, CloudStartFailure, SocketCredentials};
 use lizzie_core::engine::runtime::DownReason;
@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::{self, accept, Message};
 use workbench::Bench;
 
-const COMMANDS: &str = "name\nversion\nlist_commands\nboardsize\nclear_board\nkomi\nplay\nundo\nkata-get-rules\nkata-set-rules\nkata-analyze\nlz-analyze\nstop";
+const COMMANDS: &str = "name\nversion\nlist_commands\nboardsize\nclear_board\nkomi\nplay\nundo\nset_position\nkata-get-rules\nkata-set-rules\nkata-analyze\nlz-analyze\nstop";
 const GO_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"}"#;
 
 /// What the service runs for one start: KataGo for `--engine-type go`, else KataGomo (Caro2024
@@ -75,7 +75,7 @@ impl Engine {
             "kata-analyze" | "lz-analyze" => {
                 self.analysing = true;
                 out.push(format!(
-                    "={id}\ninfo move H8 visits 5 edgeVisits 5 utility 0.1 winrate 0.6 scoreMean 20 scoreLead 20 \
+                    "={id}\ninfo move H8 visits 100000 edgeVisits 100000 utility 0.1 winrate 0.6 scoreMean 20 scoreLead 20 \
                      scoreStdev 0 prior 0.4 lcb 0.58 utilityLcb 0.1 order 0 pv H8\n"
                 ));
                 return;
@@ -496,4 +496,49 @@ fn a_weight_the_service_has_no_file_for_fails_the_start_once() {
             b.finish();
         }
     }
+}
+
+/// 闪电分析 borrowing the 智子 engine, its weight `renju`: the rule changed to 无禁手 between two
+/// of its searches leaves the weight not for the record, and from then on the engine searches
+/// nothing more for the run, which ends with that reason; nothing of it is stored. The rule back,
+/// 闪电分析 borrows the engine again.
+#[test]
+fn a_rule_the_borrowed_weight_is_not_for_ends_a_flash_analysis_mid_run() {
+    let s = service();
+    let mut b = s.bench();
+    b.open("(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi];B[ih];W[ii];B[jh];W[gh])");
+    activate(&mut b, "renju");
+    settled(&mut b, &s, |_, s| analysing(s));
+    let searches = |s: &Service| s.latest().iter().filter(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")).count();
+    let rule = |b: &mut Bench, rule| {
+        let document = b.wb.document().id;
+        b.wb.edit(EditCommand::ApplyGomokuRules { document, rule, draw_bias: 0 }).unwrap();
+    };
+    assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    assert!(b.pump_until(Duration::from_secs(10), |_| searches(&s) >= 2), "{:?}", s.latest());
+    rule(&mut b, GomokuRule::Freestyle);
+    let at = searches(&s);
+    let mut outcome = None;
+    assert!(
+        b.pump_until(Duration::from_secs(10), |wb| {
+            let v = wb.view(false);
+            outcome = outcome.take().or(v.flash_outcome);
+            v.flash.is_none()
+        }),
+        "{:?}",
+        s.latest()
+    );
+    b.pump_until(Duration::from_millis(500), |_| false);
+    assert_eq!(searches(&s), at, "{:?}", s.latest());
+    assert!(
+        matches!(&outcome, Some(lizzie_core::api::FlashOutcome::Failed { message_key, .. }) if message_key == "product.zhiziWeightMismatchPaused"),
+        "{outcome:?}"
+    );
+    assert_eq!(b.wb.view(false).problems.analyzed, 0);
+    // Renju again: borrowed again.
+    rule(&mut b, GomokuRule::Renju);
+    settled(&mut b, &s, |wb, _| wb.view(false).engine.mismatch.is_none());
+    assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    assert!(b.pump_until(Duration::from_secs(10), |_| searches(&s) > at), "{:?}", s.latest());
+    b.finish();
 }

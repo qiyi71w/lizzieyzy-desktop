@@ -288,7 +288,12 @@ impl Workbench {
             let Some(node) = node else { return self.whole_game_pass_done(); };
             let mut target = self.analysis_target(); target.node = node;
             let rules = self.quick_lease_rules();
-            if self.engines.lease_search(lease, &target, u64::from(visits), rules.as_deref()) { return; }
+            match self.borrowed_search(lease, &target, u64::from(visits), rules.as_deref(), false) {
+                Ok(true) => return,
+                Ok(false) => {}
+                // 棋类不符 since the session started: it ends as a start on such an engine is refused.
+                Err(refusal) => return self.whole_game_finish(State::Failed, refusal),
+            }
             // Refused nodes remain missing and are retried by the next of the three stage passes.
             if let Some(s) = self.whole_game.session.as_mut() { s.pass_clean = false; }
         }
