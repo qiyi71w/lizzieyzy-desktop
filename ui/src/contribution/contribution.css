@@ -4,14 +4,6 @@
 .contribution-settings-body {
   width: min(600px, 92vw);
 }
-.contribution-path {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-/* The name takes the first line's room left of a switch, so the switch stays at the row's end. */
-.contribution-path > .ds-row-text {
-  flex: 1 1 0;
-}
 /* A path field fills the line left of its buttons, so the fields start and the buttons end on
    one line in every path row. */
 .contribution-path > .ds-row-control:not(:has(> .ds-switch)) {

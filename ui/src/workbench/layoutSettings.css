@@ -304,15 +304,10 @@
   .engine-dialog > .layout-settings > .layout-settings-pane {
     padding: 0 14px 16px;
   }
-  .layout-settings-pane .ds-row {
-    flex-wrap: wrap;
-  }
   /* Under the text the controls may take the row's width: long labels wrap inside their buttons
      and the slider spans the row, so nothing reaches past the dialog. */
   .layout-settings-pane .ds-row-control {
-    margin-left: auto;
     min-width: 0;
-    max-width: 100%;
   }
   .layout-settings-pane .ds-row-control > button {
     height: auto;
@@ -343,9 +338,6 @@
   max-width: 100%;
 }
 @container layout-save-as (max-width: 30em) {
-  .layout-save-as .ds-row {
-    flex-wrap: wrap;
-  }
   .layout-save-as .ds-row-control {
     flex: 1 1 100%;
     min-width: 0;

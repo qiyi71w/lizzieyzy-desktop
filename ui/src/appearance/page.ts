@@ -1191,7 +1191,8 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
   const pureBackground = check("settings.theme.usePureBackground", pureBackgroundLabel);
   const pureBackgroundColor = colorControl("settings.theme.pureBackgroundColor", false, false, product("themeFieldColor", pureBackgroundLabel));
   const backgroundPath = pathControl("settings.theme.backgroundImage", redraw);
-  row(assets, "config.theme.background-image", t("ConfigDialog2.modern.theme.backgroundImage"), assetHint, labelled(pureBackground, pureBackgroundLabel), pureBackgroundColor.root, backgroundPath.root);
+  // The path, then the colour 纯色背景 uses, then its switch, which ends the row as every switch does.
+  row(assets, "config.theme.background-image", t("ConfigDialog2.modern.theme.backgroundImage"), assetHint, backgroundPath.root, pureBackgroundColor.root, labelled(pureBackground, pureBackgroundLabel));
   // 棋盘 and 棋子: thumbnails of the pictures the program ships, 纯色 and 其他图片… over the paths,
   // which stay editable for typing a path.
   let pureBoard = false;

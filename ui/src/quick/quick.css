@@ -207,17 +207,9 @@
 /* 引擎命令 and 规则: the name (and 自动生成 / 选择引擎) on the first line, then the command, the
    generated config, the example and the hint, or the two rule choices, each on the whole line
    under them. */
-.analysis-settings-command-row,
-.analysis-settings-wide-row {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
 :is(.analysis-settings-command-row, .analysis-settings-wide-row) > :not(.ds-row-text, .ds-row-control) {
   flex: 1 1 100%;
   min-width: 0;
-}
-.analysis-settings-wide-row > .ds-row-control:empty {
-  display: none;
 }
 .analysis-settings-command-row > .engine-hint {
   overflow-wrap: anywhere;

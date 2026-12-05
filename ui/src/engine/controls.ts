@@ -227,6 +227,59 @@ export function switchRow(host: ParentNode, title: string, sub: string, checked:
   return { row: r, input: box };
 }
 
+/** Puts the fields of `r` (built by row or switchRow) on a line of their own under its name, for a
+ *  setting that reads as a sentence with several fields (限制我的用时, AI认输条件). Each field stays
+ *  with the text before it and with its unit after it: text between two fields is the earlier
+ *  field's unit up to its first comma or enumeration mark (手, / moves,), or else its first word
+ *  when that word has one or two letters and a space after it (Korean 수), and leads to the later
+ *  field after that. The line breaks only between these parts; a switch stays at the end of the
+ *  name's line. Each field keeps the text elements the row named it by; the later field's
+ *  element then holds only its lead-in, so its name no longer carries the earlier field's unit. */
+export function fieldsUnderName(r: HTMLElement): void {
+  const end = r.querySelector<HTMLElement>(":scope > .ds-row-control")!;
+  const from = end.querySelector<HTMLElement>(":scope > .ds-row-fields") ?? end;
+  const items = [...from.children];
+  const unit = (el: Element | undefined) => !!el?.classList.contains("ds-row-unit");
+  const line = document.createElement("span");
+  line.className = "ds-row-line";
+  const open = () => line.appendChild(document.createElement("span"));
+  let part: HTMLSpanElement | null = null;
+  let lead = false; // `part` holds only the text before its field
+  for (const [at, el] of items.entries()) {
+    if (!unit(el)) {
+      if (!part || !lead) part = open();
+      part.append(el);
+      lead = false;
+      continue;
+    }
+    if (!part || lead) {
+      (part ??= open()).append(el);
+      lead = true;
+      continue;
+    }
+    const text = el.textContent ?? "";
+    const fieldNext = at + 1 < items.length && !unit(items[at + 1]);
+    const cut = fieldNext ? text.search(/[,，、;；]/) + 1 || (/^\S{1,2}\s/.exec(text)?.[0].length ?? 0) : text.length;
+    if (cut === text.length) {
+      part.append(el);
+      continue;
+    }
+    if (cut > 0) {
+      // The element keeps the text leading to the next field, which that field is named by.
+      const head = document.createElement("span");
+      head.className = el.className;
+      head.textContent = text.slice(0, cut);
+      el.textContent = text.slice(cut);
+      part.append(head);
+    }
+    part = open();
+    part.append(el);
+    lead = true;
+  }
+  if (from !== end) from.remove();
+  r.append(line);
+}
+
 /** A segmented control: `inputs` are the radios in `choices` order, `value()` the checked
  *  choice's value. */
 export interface Segmented<T extends string> { el: HTMLSpanElement; inputs: HTMLInputElement[]; value: () => T }
