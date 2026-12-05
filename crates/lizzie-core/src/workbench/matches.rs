@@ -1147,6 +1147,11 @@ impl Workbench {
             r.setup_deadline = None;
             r.started = Instant::now();
             self.match_rules_publish(rules::RulesPhase::Playing, confirmed);
+            // A Gomoku position the rules have already ended (当前局面续弈 after a five or two
+            // passes in a row) has no game left to play: it ends so before any move or search.
+            if self.match_rule_ended() {
+                return;
+            }
             self.sync_engine();
             self.match_dispatch();
         }
