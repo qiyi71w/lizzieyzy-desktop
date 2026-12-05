@@ -40,6 +40,7 @@ pub mod kifu_web;
 pub mod layout;
 pub mod ogs_kifu;
 pub mod online;
+pub mod openings;
 pub mod play;
 pub mod quick_links;
 pub mod readboard;

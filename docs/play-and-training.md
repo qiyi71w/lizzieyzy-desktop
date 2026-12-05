@@ -229,6 +229,29 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     clicking one plays nothing. If Black's engine chooses one, nothing is played: the game (and a
     batch) stops without a result and a message names the move number, the point, the kind of
     forbidden move and the rule. Such a game is not saved automatically.
+  - <a id="opening-library"></a>**Opening library** (开局库): on a Gomoku record the **New game**
+    dialogs have an **Opening library** row (**No opening library** (不用开局库) or a library) and
+    each game starts from an opening picked at random from it; the row is not used with **Continue
+    from the current position**. The **New engine game** dialog's **Load opening** (加载开局) box
+    offers **None** (不用), **Opening library: …** (开局库：…) and **SGF files…** (SGF 文件…, the
+    existing SGF openings), with **Random** (随机) or **In order** (按顺序); in order, each opening
+    is played twice with the engines swapping colours. Only libraries whose rule is the record's
+    can be chosen. Libraries are managed in **Config > Play & Controls > Opening library** (综合设置 >
+    对局与操作 > 开局库, tagged as Gomoku only): a table of name, rule, number of openings and source,
+    **Import…** (导入…), **Delete** (删除) and **View license** (查看许可); importing and deleting apply
+    at once. Two formats can be imported: KataGomo text (UTF-8, one opening per line as the board
+    size followed by the moves in GTP coordinates, `#` comments, blank lines, CRLF and a BOM
+    allowed) and SGF (each game's main line is one opening, its rule from `RU`). A file that names
+    no rule asks for one. Every opening must be on a square 15–20 board, start with Black on an empty
+    board, alternate colours, and contain no pass, occupied or off-board point, no forbidden move
+    under Renju and no five in a row; one bad opening rejects the whole file with its line or game
+    number, and nothing is imported. Imported libraries are kept in `opening-libraries.json` in the
+    configuration directory.
+  - Built-in library: **KataGomo five-move openings** (KataGomo 五手开局), 982 Renju openings on a
+    15×15 board, cannot be deleted. It is KataGomo's `cpp/configs/openings/renju5_982.txt`
+    (branch `Gom2026`, commit `9e65ca4124fe9d53be233fd41a94f7619b831497`), Copyright 2019 David J
+    Wu ("lightvector") and/or other authors, shipped with its MIT-style license, which **View
+    license** shows.
 - <a id="coach"></a>**AI Coach** (HumanSL; the menu bar's **AI Coach** button, **Game > New game >
   AI Coach**, function search): a game against KataGo's human-imitation (HumanSL) network on the
   main board. The setup dialog follows Java: **Training mode** (训练方式) (**Live feedback** (边下边提醒),

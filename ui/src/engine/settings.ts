@@ -13,6 +13,7 @@ import { buildDisplaySettings } from "../display/settingsPage";
 import { buildStoneSoundSettings } from "../sound/settingsCard";
 import { beginPanelDraft } from "../workbench/panelDraft";
 import { tagGameTypeSettings } from "../availability/settingTags";
+import { buildOpeningLibrarySettings } from "../openings/settingsGroup";
 
 registerProduct({
   ZhCn: { settingsSearch: "搜索设置", settingsNoMatch: "没有匹配的设置" },
@@ -236,6 +237,8 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   const displayRows = buildDisplaySettings(form, play, { analysis: analysisRows, play: playRows, interaction });
   // 落子声 (this product's own card) after 鼠标交互与坐标格式.
   const stoneSounds = buildStoneSoundSettings(play);
+  // 开局库 (仅五子棋) closes the page.
+  const openingLibraries = buildOpeningLibrarySettings(play);
   // 高级与性能 (3238-3278): Java order 对局时后台计算, 快速切换, Lizzie 缓存, 空棋盘停止计算, 首次启动智能测速,
   // 网络代理. Java's 五子棋无提子规则 is not here: Gomoku is a record of its own 棋类.
   groupTitle(advanced, t("ConfigDialog2.modern.advanced.title"), t("ConfigDialog2.modern.advanced.subtitle"));
@@ -350,6 +353,7 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   onOpened?.(body);
   await dialog.closed;
   stoneSounds.closed();
+  openingLibraries.closed();
   for (const page of registered) page.closed?.();
   if (!handedOver) await run({ type: "HoldAnalysis", held: false });
 }

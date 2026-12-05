@@ -69,6 +69,8 @@ struct Run {
     previous: [Option<NodeAnalysisView>; 2],
     opening_scores: Vec<(u32, MatchScoreView)>,
     opening: Option<usize>,
+    /// 加载开局 开局库 on a Gomoku record (when not SGF 文件…): the games start from its openings.
+    library: Option<std::sync::Arc<crate::openings::OpeningLibrary>>,
     fixed: Option<(GameRecord, NodeId)>,
     turn: Option<Turn>,
     next_request: u64,
@@ -378,6 +380,16 @@ impl Workbench {
                 if let Some(refusal) = profiles.iter().find_map(|p| self.category_refusal(p)) {
                     return Ok(refusal);
                 }
+                // 加载开局 开局库: only a Gomoku record has one to start from.
+                let library = match settings.opening_library.as_deref() {
+                    Some(id) if !settings.sgf_start && self.doc.record.game_type() == GameType::Gomoku => {
+                        match self.opening_library_for(id) {
+                            Ok(library) => Some(library),
+                            Err(refusal) => return Ok(refusal),
+                        }
+                    }
+                    _ => None,
+                };
                 settings.first = MatchIdentity {
                     commands: profiles[0].command.clone(),
                     name: profiles[0].name.clone(),
@@ -537,6 +549,7 @@ impl Workbench {
                     started: Instant::now(),
                     setup_deadline: Some(Instant::now() + MATCH_STARTUP),
                     folder,
+                    library,
                     timestamp,
                     outcome: None,
                     komi_pending: None,
@@ -782,22 +795,33 @@ impl Workbench {
     fn match_prepare_board(&mut self) {
         let r = self.matches.run.as_ref().unwrap();
         let fixed = r.fixed.clone();
+        // An 开局库 in order plays each opening twice (its two games exchange colours).
         let opening = if r.settings.sgf_start {
             Some(if r.settings.sgf_random {
                 self.match_random(self.matches.openings.len())
             } else {
                 (r.ordinal as usize - 1) % self.matches.openings.len()
             })
+        } else if let Some(library) = &r.library {
+            Some(if r.settings.sgf_random {
+                self.match_random(library.openings.len())
+            } else {
+                (r.ordinal as usize - 1) / 2 % library.openings.len()
+            })
         } else {
             None
         };
-        let source = opening
-            .map(|i| {
-                let record = self.matches.openings[i].1.clone();
-                let end = crate::browse::navigate(&record, ROOT, crate::browse::Navigation::Last);
-                (record, end)
-            })
-            .or(fixed);
+        let library_opening = r.library.as_ref().zip(opening).map(|(library, i)| library.openings[i].clone());
+        let source = match library_opening {
+            Some(_) => None,
+            None => opening
+                .map(|i| {
+                    let record = self.matches.openings[i].1.clone();
+                    let end = crate::browse::navigate(&record, ROOT, crate::browse::Navigation::Last);
+                    (record, end)
+                })
+                .or(fixed),
+        };
         let black_index = r.sides[side_index(r.first_is_black, Stone::Black)].index;
         let black = &self.config.engine.engines[black_index as usize];
         let empty_size = crate::record::BoardSize {
@@ -805,7 +829,10 @@ impl Workbench {
             height: black.height,
         };
         let size = source.as_ref().map_or(empty_size, |(r, _)| r.size);
-        self.reopen_empty_board(size, true);
+        match &library_opening {
+            Some(o) => self.play_opening(o, true),
+            None => self.reopen_empty_board(size, true),
+        }
         if let Some((rec, end)) = source {
             let pos = rec.position(ROOT);
             for (n, stone) in pos.stones.iter().enumerate() {
@@ -900,7 +927,7 @@ impl Workbench {
         self.match_foreground();
         self.sync_engine();
     }
-    fn match_random(&self, count: usize) -> usize {
+    pub(super) fn match_random(&self, count: usize) -> usize {
         use std::hash::{BuildHasher, Hasher};
         let hash = std::collections::hash_map::RandomState::new().build_hasher().finish();
         (hash % count.max(1) as u64) as usize
@@ -1917,7 +1944,10 @@ impl Workbench {
             return false;
         };
         r.ordinal += 1;
-        if r.values.exchange_colors {
+        if r.library.is_some() && !r.settings.sgf_start && !r.settings.sgf_random {
+            // An 开局库 in order: the second game of each opening exchanges colours.
+            r.first_is_black = r.ordinal % 2 == 1;
+        } else if r.values.exchange_colors {
             r.first_is_black = !r.first_is_black;
         }
         self.matches.next += 1;

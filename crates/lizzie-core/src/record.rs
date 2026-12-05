@@ -25,7 +25,7 @@ mod rules;
 
 pub use edit::{Applied, EditError, MarkTool, StoneChange, Transform};
 pub use gomoku::{ForbiddenKind, ForbiddenPoint, RuleResult};
-pub use rules::{GameRules, GameType, GomokuRule, PlayRules};
+pub use rules::{GameRules, GameType, GomokuRule, PlayRules, GOMOKU_SIZES};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

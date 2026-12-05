@@ -455,13 +455,14 @@ impl Workbench {
             let (center, radius) = interval(sigma);
             lines.push(format!("{}{:.2}% ± {:.2}%", text(key), center * 100.0, radius * 100.0));
         }
-        if run.settings.sgf_start {
+        let openings = if run.settings.sgf_start {
+            Some(self.matches.openings.len())
+        } else {
+            run.library.as_ref().map(|l| l.openings.len())
+        };
+        if let Some(count) = openings {
             lines.push(String::new());
-            lines.push(format!(
-                "{}{}",
-                text("EngineGameInfo.sgfStartNumber"),
-                self.matches.openings.len()
-            ));
+            lines.push(format!("{}{}", text("EngineGameInfo.sgfStartNumber"), count));
             for (index, score) in &run.opening_scores {
                 lines.push(format!(
                     "{}{}{}:\n{}: {}{}{}{}{}{}   {}: {}{}{}{}{}{}",

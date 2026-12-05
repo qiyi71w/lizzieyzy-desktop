@@ -1,0 +1,14 @@
+Built-in opening library (开局库) for Renju
+
+Copied without transformation from KataGomo (https://github.com/hzyhhzy/KataGomo),
+branch Gom2026, commit 9e65ca4124fe9d53be233fd41a94f7619b831497:
+  cpp/configs/openings/renju5_982.txt -> renju5_982.txt
+    sha256 d9fbe2c5c4325ed0ff21d0cfeace76f4483c71517809f9c1e0fc91ab7a977cc4
+  LICENSE -> LICENSE-KataGomo.txt
+    sha256 f81d8b1bf34bdc67dee8690266b2f2559e48f16aabb87db5e408046af0d06dbc
+
+renju5_982.txt holds 982 Renju five-move openings on a 15x15 board, one per line
+("15 <five GTP moves>", Black first, column I skipped), with KataGomo's comments.
+Its licence is the repository's MIT-style licence in LICENSE-KataGomo.txt; the
+program shows that text (and this copyright notice) under 综合设置 > 对局与操作 >
+开局库 > 查看许可.

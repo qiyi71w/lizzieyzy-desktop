@@ -575,6 +575,9 @@ pub struct GameSettings {
     pub resign_percent: f64,
     /// `ui.disable-wrn-in-game`: 对局时不使用分析广度拓展 (KataGo `analysisWideRootNoise` 0).
     pub disable_wrn: bool,
+    /// 开局库 of a game on a Gomoku record (an [`crate::openings::OpeningLibrary`] id): a new game
+    /// (not 当前局面续弈) starts from one of its openings picked at random. `None`: 不用开局库.
+    pub opening_library: Option<String>,
     pub random_start: RandomStartSettings,
 }
 
@@ -603,6 +606,7 @@ impl Default for GameSettings {
             resign_start_move: 150,
             resign_move: 2,
             resign_percent: 5.0,
+            opening_library: None,
             disable_wrn: true,
             random_start: RandomStartSettings::default(),
         }
@@ -2443,6 +2447,11 @@ impl Storage {
             resources_dir: data_dir.join("resources"),
             save_dir: data_dir.join("save"),
         }
+    }
+
+    /// The imported 开局库, beside the settings file.
+    pub fn opening_libraries_file(&self) -> PathBuf {
+        self.config_file.with_file_name("opening-libraries.json")
     }
 }
 

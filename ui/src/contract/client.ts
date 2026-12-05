@@ -3,7 +3,7 @@
 // query only reads it.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, Language, LogsStatus, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -185,6 +185,24 @@ export function stoneSoundFile(path: string): Promise<ArrayBuffer> {
 export function chooseStoneSound(title: string, filter: string): Promise<string | null> {
   nativeDialog();
   return invoke<string | null>("stone_sound_choose", { title, filter });
+}
+
+/** 开局库 导入…: the system chooser titled `title` with a text and SGF filter named `filter`; null
+ *  when cancelled. */
+export function chooseOpeningLibrary(title: string, filter: string): Promise<string | null> {
+  nativeDialog();
+  return invoke<string | null>("opening_library_choose", { title, filter });
+}
+
+/** Imports the library file at `path` (OpeningLibrary Import), with `rule` for a file that names
+ *  none. */
+export function importOpeningLibrary(path: string, rule: GomokuRule | null): Promise<CommandResult> {
+  return invoke<CommandResult>("import_opening_library", { path, rule });
+}
+
+/** 查看许可: the built-in 开局库's licence text. */
+export function openingLibraryLicense(): Promise<string> {
+  return invoke<string>("opening_library_license");
 }
 
 /** The window is closing with 自动存档 on: answer with `Recovery { op: ExitAutoSave }`. */

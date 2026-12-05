@@ -99,9 +99,12 @@ test("the spec's greyed features are in the table; 规则 and the analyses that 
   }
 });
 
-test("the Go-only settings carry their tag in every language", () => {
-  assert.deepEqual(Object.keys(SETTING_GAME_TYPES).sort(), ["config.kifu.read-komi", "config.pv.remove-dead", "config.theme.score-blunders", "config.theme.score-color"]);
-  for (const target of Object.keys(SETTING_GAME_TYPES)) assert.ok(catalog.entries.some((e) => e.id === target), target);
+test("the settings of one 棋类 carry their tag in every language", () => {
+  const of = (gameType: string) => Object.keys(SETTING_GAME_TYPES).filter((target) => SETTING_GAME_TYPES[target] === gameType).sort();
+  assert.deepEqual(of("Go"), ["config.kifu.read-komi", "config.pv.remove-dead", "config.theme.score-blunders", "config.theme.score-color"]);
+  for (const target of of("Go")) assert.ok(catalog.entries.some((e) => e.id === target), target);
+  // 开局库 is a group of this product's own, not one of Java's setting rows.
+  assert.deepEqual(of("Gomoku"), ["config.play.opening-library"]);
   for (const language of LANGUAGES) {
     for (const key of ["goOnlyTag", "gomokuOnlyTag"]) assert.notEqual(productIn(language, key), key, `${key} in ${language}`);
   }

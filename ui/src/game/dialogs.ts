@@ -13,6 +13,7 @@ import { javaDouble } from "../workbench/paint";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
 import { gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
+import { gameLibraryRow } from "../openings/library";
 import "./game.css";
 
 registerProduct({
@@ -312,6 +313,7 @@ export async function openNewGame(): Promise<void> {
   const side = select([t("NewGameDialog.playBlack"), t("NewGameDialog.playWhite")], g.playBlack ? 0 : 1, "game.side");
   row(body, t("NewGameDialog.chooseBlackWhite"), "", side);
   const { cont, handicap, free } = handicapRows(body, g);
+  const library = gomokuRecord() ? gameLibraryRow(body, g.openingLibrary, cont) : null;
   const komi = komiRow(body, engine);
   const myTimes = myTime(body, g);
   // The four AI time choices (chkTimeGroup), then the KataGo visit limits.
@@ -376,6 +378,7 @@ export async function openNewGame(): Promise<void> {
       showBlack: black.checked,
       showWhite: white.checked,
       autoSave: autoSave.checked,
+      openingLibrary: library ? library.value() : now.openingLibrary,
     };
     await komi.drawBias();
     const result = await game({ type: "Start", kind: "Genmove", settings, autoplay: null, engine: chosenEngine(engine) });
@@ -404,6 +407,7 @@ export async function openNewAnaGame(): Promise<void> {
   const side = select([t("NewGameDialog.playBlack"), t("NewGameDialog.playWhite")], g.playBlack ? 0 : 1, "game.side");
   row(body, t("NewGameDialog.chooseBlackWhite"), "", side);
   const { cont, handicap, free } = handicapRows(body, g);
+  const library = gomokuRecord() ? gameLibraryRow(body, g.openingLibrary, cont) : null;
   const komi = komiRow(body, engine);
   const myTimes = myTime(body, g);
   // 落子条件: each switch and its field (the field holds the toolbar text even while off).
@@ -483,6 +487,7 @@ export async function openNewAnaGame(): Promise<void> {
       showBlack: black.checked,
       showWhite: white.checked,
       autoSave: autoSave.checked,
+      openingLibrary: library ? library.value() : now.openingLibrary,
     };
     await komi.drawBias();
     const result = await game({ type: "Start", kind: "Analysis", settings, autoplay, engine: chosenEngine(engine) });

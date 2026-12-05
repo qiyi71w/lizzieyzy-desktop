@@ -38,6 +38,7 @@ mod strength;
 mod online;
 mod matches;
 mod panels;
+mod openings;
 mod ogs_kifu;
 mod play;
 mod quick;
@@ -271,6 +272,8 @@ pub struct Workbench {
     /// 和棋归属 of this session (GLOSSARY.md): −10…+10, 0 at start. It belongs to no record and
     /// is never saved.
     draw_bias: i8,
+    /// The imported 开局库 in import order (the built-in one is [`crate::openings::builtin`]).
+    opening_libraries: Vec<Arc<crate::openings::OpeningLibrary>>,
     next_doc: u64,
     /// Java `Board.isPkBoard` with `isPkBoardKataB` / `isPkBoardKataW`: the document that is an
     /// engine game and the side whose engine gives its score curve. It applies to that document
@@ -498,6 +501,7 @@ impl Workbench {
         store.reset(1);
         let mut secondary_store = AnalysisStore::default();
         secondary_store.reset(1);
+        let opening_libraries = crate::openings::load(&storage.opening_libraries_file());
         Workbench {
             storage,
             config,
@@ -523,6 +527,7 @@ impl Workbench {
             cursor: ROOT,
             komi: DEFAULT_KOMI,
             draw_bias: 0,
+            opening_libraries,
             next_doc: 2,
             pk_board: None,
             kata_board: None,
@@ -1508,6 +1513,7 @@ impl Workbench {
                 region: self.config.region,
                 tracking: self.config.tracking,
                 game: self.config.game.clone(),
+                opening_libraries: self.opening_libraries_view(),
                 autoplay: crate::api::AutoPlayView {
                     enabled: self.play_autoplay_enabled(),
                     settings: self.persisted.autoplay,

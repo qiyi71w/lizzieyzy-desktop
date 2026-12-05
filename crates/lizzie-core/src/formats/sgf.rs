@@ -110,20 +110,22 @@ fn validate_structural_newlines(chars: &[char], start: usize) -> Result<(), SgfE
     Ok(())
 }
 
-/// Splits SGF text into structural events. Literal `\n` / `\r\n` sequences in structural
-/// whitespace are accepted like Java `normalizeStructuralNewlines`; other escapes outside property
-/// values fail the read.
+/// Splits the first game tree of SGF text into structural events. Literal `\n` / `\r\n`
+/// sequences in structural whitespace are accepted like Java `normalizeStructuralNewlines`; other
+/// escapes outside property values fail the read.
 fn tokenize(text: &str) -> Result<Vec<Event>, SgfError> {
     let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
     // Skip anything before the first game tree.
-    while i < chars.len() && chars[i] != '(' {
-        i += 1;
-    }
-    if i == chars.len() {
+    let Some(start) = chars.iter().position(|&c| c == '(') else {
         return Err(SgfError("no game tree".into()));
-    }
-    validate_structural_newlines(&chars, i)?;
+    };
+    tokenize_tree(&chars, start).map(|(events, _)| events)
+}
+
+/// The events of the game tree opening at `chars[start]` (a `(`), and the index after it.
+fn tokenize_tree(chars: &[char], start: usize) -> Result<(Vec<Event>, usize), SgfError> {
+    let mut i = start;
+    validate_structural_newlines(chars, i)?;
     let mut events = Vec::new();
     let mut depth = 0usize;
     let mut ident = String::new();
@@ -151,8 +153,8 @@ fn tokenize(text: &str) -> Result<Vec<Event>, SgfError> {
                 events.push(Event::Close);
                 i += 1;
                 if depth == 0 {
-                    // Only the first game tree is read.
-                    return Ok(events);
+                    // A game tree ends here.
+                    return Ok((events, i));
                 }
             }
             ';' => {
@@ -226,7 +228,7 @@ fn tokenize(text: &str) -> Result<Vec<Event>, SgfError> {
     for _ in 0..depth {
         events.push(Event::Close);
     }
-    Ok(events)
+    Ok((events, i))
 }
 
 /// `SZ[19]` or `SZ[w:h]`; missing, malformed or smaller than 2 falls back to 19
@@ -278,8 +280,8 @@ fn gomoku_rule_of(ru: &str) -> Option<GomokuRule> {
         })
 }
 
-/// The 棋类 (and 五子棋规则) the root node declares: `GM[4]` is Gomoku, anything else Go.
-fn game(events: &[Event]) -> (GameType, GomokuRule) {
+/// Whether the root node declares `GM[4]`, and the 五子棋规则 its `RU` names (if any).
+fn declared_game(events: &[Event]) -> (bool, Option<GomokuRule>) {
     let mut seen_node = false;
     let (mut gm, mut ru) = (None, None);
     for e in events {
@@ -292,10 +294,14 @@ fn game(events: &[Event]) -> (GameType, GomokuRule) {
             _ => {}
         }
     }
-    if gm.is_some_and(|v| v.trim() == "4") {
-        (GameType::Gomoku, ru.and_then(|v| gomoku_rule_of(v)).unwrap_or_default())
-    } else {
-        (GameType::Go, GomokuRule::default())
+    (gm.is_some_and(|v| v.trim() == "4"), ru.and_then(|v| gomoku_rule_of(v)))
+}
+
+/// The 棋类 (and 五子棋规则) the root node declares: `GM[4]` is Gomoku, anything else Go.
+fn game(events: &[Event]) -> (GameType, GomokuRule) {
+    match declared_game(events) {
+        (true, rule) => (GameType::Gomoku, rule.unwrap_or_default()),
+        (false, _) => (GameType::Go, GomokuRule::default()),
     }
 }
 
@@ -720,4 +726,66 @@ pub fn read_go(text: &str) -> Result<GameRecord, SgfError> {
     let text = text.trim_start_matches('\u{feff}');
     let events = tokenize(text)?;
     Builder::new(board_size(&events), (GameType::Go, GomokuRule::default())).run(events)
+}
+
+/// One move of a main line as written, unchecked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LineMove {
+    Play(Stone, Point),
+    Pass(Stone),
+    /// A value that is no point of the board, as written.
+    Invalid(Stone, String),
+}
+
+/// The main line of one game tree: its board, the 五子棋规则 a `GM[4]` root names in `RU`, whether
+/// any of its nodes places or removes stones (`AB`, `AW`, `AE`), and its moves as written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MainLine {
+    pub size: BoardSize,
+    pub rule: Option<GomokuRule>,
+    pub setup: bool,
+    pub moves: Vec<LineMove>,
+}
+
+/// The main line (the first variation at every branch) of each game tree of an SGF collection,
+/// in file order. Nothing is played: every move stays as written for the caller to check.
+pub fn main_lines(text: &str) -> Result<Vec<MainLine>, SgfError> {
+    let chars: Vec<char> = text.trim_start_matches('\u{feff}').chars().collect();
+    let mut lines = Vec::new();
+    let mut at = 0;
+    while let Some(start) = chars[at..].iter().position(|&c| c == '(').map(|k| at + k) {
+        let (events, end) = tokenize_tree(&chars, start)?;
+        lines.push(main_line(&events));
+        at = end;
+    }
+    if lines.is_empty() {
+        return Err(SgfError("no game tree".into()));
+    }
+    Ok(lines)
+}
+
+/// Every tree opened before the first one closes is the first variation of the one before, so
+/// the main line runs from the root to the first `)`.
+fn main_line(events: &[Event]) -> MainLine {
+    let size = board_size(events);
+    let (gomoku, rule) = declared_game(events);
+    let mut line = MainLine { size, rule: rule.filter(|_| gomoku), setup: false, moves: Vec::new() };
+    for e in events {
+        match e {
+            Event::Close => break,
+            Event::Prop(id, values) if id == "B" || id == "W" => {
+                let color = if id == "B" { Stone::Black } else { Stone::White };
+                for v in values {
+                    line.moves.push(match action_value(v, size) {
+                        ActionValue::Point(p) => LineMove::Play(color, p),
+                        ActionValue::Pass => LineMove::Pass(color),
+                        ActionValue::Invalid => LineMove::Invalid(color, v.trim().to_string()),
+                    });
+                }
+            }
+            Event::Prop(id, _) if matches!(id.as_str(), "AB" | "AW" | "AE") => line.setup = true,
+            _ => {}
+        }
+    }
+    line
 }

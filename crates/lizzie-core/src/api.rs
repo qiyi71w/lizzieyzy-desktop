@@ -17,6 +17,7 @@ mod kifu_list;
 mod matches;
 mod readboard;
 mod ogs_kifu;
+mod openings;
 mod online;
 mod recovery;
 mod resources;
@@ -39,6 +40,7 @@ pub use humansl::*;
 pub use humansl_settings::*;
 pub use kifu_list::*;
 pub use matches::*;
+pub use openings::*;
 pub use readboard::*;
 pub use ogs_kifu::*;
 pub use online::*;
@@ -753,6 +755,8 @@ pub enum Command {
     },
     /// 引擎对战.
     Match { op: MatchCommand },
+    /// 开局库: import and delete libraries.
+    OpeningLibrary { op: OpeningLibraryCommand },
     /// 本局规则详情 (a click on the rules caption, Shift+D): the text of the rules the caption
     /// shows; `Unchanged` when it shows no 本局规则. Only reads the frozen record.
     InspectMatchRules,
@@ -1145,6 +1149,10 @@ pub enum CommandResult {
     ContributionPassword { state: SshPasswordState },
     /// 已配置引擎… candidates ([`ContributionCommand::SavedEngines`]).
     ContributionSavedEngines { candidates: Vec<SavedEngineCandidate> },
+    /// [`OpeningLibraryCommand::Import`] of a file that names no 五子棋规则, without one.
+    OpeningLibraryNeedsRule,
+    /// [`OpeningLibraryCommand::Import`] found `problem`; nothing was imported.
+    OpeningLibraryRejected { problem: OpeningProblem },
     /// [`ContributionCommand::Qualify`].
     ContributionQualification { qualification: ContributionQualification },
     StrengthImportFailed { detail: String },
@@ -1480,6 +1488,8 @@ pub struct SettingsView {
     pub tracking: crate::settings::TrackingSettings,
     /// 人机对弈 dialog settings.
     pub game: crate::settings::GameSettings,
+    /// 开局库: the built-in library, then the imported ones.
+    pub opening_libraries: Vec<OpeningLibraryView>,
     /// 自动落子 (a 分析模式 game's or 棋盘同步工具's).
     pub autoplay: AutoPlayView,
     pub matches: MatchSettingsView,

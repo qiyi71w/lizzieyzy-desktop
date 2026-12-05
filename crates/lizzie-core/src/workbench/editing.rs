@@ -12,7 +12,7 @@ use crate::api::{ApiError, CommandResult, EditCommand, EditTarget, EditingView, 
 use crate::browse::{self, Navigation};
 use crate::record::{
     Applied, BoardSize, DocumentEdit, EditError, GameRecord, GameType, GomokuRule, NodeId, NodeKind, PlayRules, Point,
-    Stone, ROOT,
+    Stone, GOMOKU_SIZES, ROOT,
 };
 use crate::settings::EditSettings;
 
@@ -26,8 +26,6 @@ pub const SETUP_ENGINE_RUNNING: &str = "LizzieFrame.setupModeEngineNotReady";
 pub const NOT_SQUARE: &str = "SpinAndMirror.noneSquareError";
 /// 棋类 changes only on a record without moves and setup stones.
 pub const GAME_TYPE_NEEDS_EMPTY_RECORD: &str = "product.gameTypeNeedsEmptyRecord";
-/// Board sizes a new Gomoku record may have, each way.
-const GOMOKU_SIZES: std::ops::RangeInclusive<u16> = 15..=20;
 /// Board size of a new Gomoku record.
 const GOMOKU_DEFAULT_SIZE: BoardSize = BoardSize { width: 15, height: 15 };
 

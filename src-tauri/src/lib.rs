@@ -22,6 +22,7 @@ mod matches;
 mod ogs_kifu;
 mod on_top;
 mod online;
+mod openings;
 mod online_kifu;
 mod owned;
 mod output;
@@ -1238,6 +1239,11 @@ async fn run_command(
         }
         Command::Match { op } => {
             let result = shared.workbench.lock().unwrap().engine_match(op)?;
+            publish(&app, &shared);
+            Ok(result)
+        }
+        Command::OpeningLibrary { op } => {
+            let result = shared.workbench.lock().unwrap().opening_library(op)?;
             publish(&app, &shared);
             Ok(result)
         }
@@ -2745,6 +2751,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         dispatch_command,
         matches::open_match_openings,
         matches::write_match_winrate,
+        openings::opening_library_choose,
+        openings::import_opening_library,
+        openings::opening_library_license,
         appearance::appearance_catalog,
         appearance::appearance_images,
         appearance::appearance_choose_image,
@@ -2818,6 +2827,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         dispatch_command,
         matches::open_match_openings,
         matches::write_match_winrate,
+        openings::opening_library_choose,
+        openings::import_opening_library,
+        openings::opening_library_license,
         appearance::appearance_catalog,
         appearance::appearance_images,
         appearance::appearance_choose_image,

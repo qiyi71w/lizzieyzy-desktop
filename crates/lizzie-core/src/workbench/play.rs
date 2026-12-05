@@ -395,6 +395,17 @@ impl Workbench {
         if let Some(refusal) = profile.and_then(|p| self.category_refusal(p)) {
             return Ok(refusal);
         }
+        // 开局库: a new game on a Gomoku record starts from one of its openings; a Go record has
+        // no library to start from.
+        let library = match settings.opening_library.as_deref() {
+            Some(id) if !settings.continue_play && self.doc.record.game_type() == GameType::Gomoku => {
+                match self.opening_library_for(id) {
+                    Ok(library) => Some(library),
+                    Err(refusal) => return Ok(refusal),
+                }
+            }
+            _ => None,
+        };
         if self.queue_after_current(GameCommand::Start { kind, settings: settings.clone(), autoplay, engine }) {
             return Ok(CommandResult::Done);
         }
@@ -425,7 +436,13 @@ impl Workbench {
         let human = if settings.play_black { Stone::Black } else { Stone::White };
         let size = self.doc.record.size;
         match (kind, settings.continue_play) {
-            (_, false) => self.reopen_empty_board(size, false),
+            (_, false) => match library {
+                Some(library) => {
+                    let opening = library.openings[self.match_random(library.openings.len())].clone();
+                    self.play_opening(&opening, false);
+                }
+                None => self.reopen_empty_board(size, false),
+            },
             // `board.clear` + `setlist(moveList)`: a new record with the moves up to here.
             (GameKind::Genmove, true) => self.replay_to_new_board(),
             (GameKind::Analysis, true) => {}

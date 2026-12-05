@@ -37,6 +37,9 @@ pub enum GomokuRule {
     Caro,
 }
 
+/// Board sizes, each way, a new Gomoku record or an opening may have.
+pub const GOMOKU_SIZES: std::ops::RangeInclusive<u16> = 15..=20;
+
 /// What the foreground engine's rules allow beyond the record's own when a stone is placed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayRules {

@@ -19,6 +19,7 @@ import { engineIdentity as identity, matchValues } from "./state";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
 import { gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
+import { matchOpeningRow } from "../openings/library";
 import { locateControl } from "../search/highlight";
 import "./match.css";
 
@@ -329,7 +330,23 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     (e: unknown) => message(t("Message.title"), errorText(e), "error"),
   ));
   chooseSgf.dataset.key = "match.chooseSgf";
-  const sgf = toggle(body, t("NewEngineGameDialog.lblsgf").trim(), "", cfg.sgfStart, "match.sgfStart", random, chooseSgf);
+  // 加载开局: a Gomoku record chooses 不用, an 开局库 or SGF 文件… in one list with 随机 | 按顺序; a
+  // Go record keeps 加载开局SGF's switch with 顺序/随机 and 多选SGF. Each choice is saved as it
+  // changes.
+  const saveOpening = () => {
+    const now = state.view?.settings.matches;
+    if (!now || !loadOpening) return;
+    const v = loadOpening.value();
+    if (v.kind !== "none") f.continuePlay.checked = false;
+    openingRows();
+    void run(matchValues({
+      settings: { sgfStart: v.kind === "sgf", sgfRandom: loadOpening.random(), openingLibrary: v.kind === "library" ? v.id : null },
+      session: sharedSession(f, now.session),
+    }));
+  };
+  const loadOpening = gomoku ? matchOpeningRow(body, { sgfStart: cfg.sgfStart, sgfRandom: cfg.sgfRandom, library: cfg.openingLibrary }, chooseSgf, saveOpening) : null;
+  const sgf = loadOpening ? null : toggle(body, t("NewEngineGameDialog.lblsgf").trim(), "", cfg.sgfStart, "match.sgfStart", random, chooseSgf);
+  const sgfOn = () => (loadOpening ? loadOpening.value().kind === "sgf" : sgf!.checked);
   groupTitle(body, product("matchGroupOptions"));
   const ponder = toggle(body, t("NewEngineGameDialog.checkBoxAllowPonder"), "", cfg.ponder, "match.ponder");
   const f: SharedFields = { black, white, timeOn, timeBlack, timeWhite, visitsOn, visitsBlack, visitsWhite, firstOn, firstBlack, firstWhite, batchOn, batch, continuePlay };
@@ -348,8 +365,8 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   };
   const openingRows = () => {
     const fixed = f.continuePlay.checked;
-    chooseSgf.disabled = random.disabled = fixed || !sgf.checked;
-    handicap.disabled = gomoku || fixed || sgf.checked;
+    if (sgf) chooseSgf.disabled = random.disabled = fixed || !sgf.checked;
+    handicap.disabled = gomoku || fixed || sgfOn();
     handicapRow.classList.toggle("disabled", handicap.disabled);
   };
   function modeChanged(): void {
@@ -376,21 +393,30 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   // 当前局面续弈 and 加载开局SGF exclude each other; 加载开局SGF, 顺序/随机 and 允许后台计算 are
   // saved as they change.
   f.continuePlay.onchange = () => {
-    const clearSgf = f.continuePlay.checked && sgf.checked;
-    if (clearSgf) sgf.checked = false;
+    const clearSgf = f.continuePlay.checked && (loadOpening ? loadOpening.value().kind !== "none" : sgf!.checked);
+    if (clearSgf) {
+      if (loadOpening) loadOpening.set({ kind: "none" });
+      else sgf!.checked = false;
+    }
     openingRows();
     const now = state.view?.settings.matches;
-    if (now) void run(matchValues({ settings: clearSgf ? { sgfStart: false } : {}, session: sharedSession(f, now.session) }));
+    const cleared = loadOpening ? { sgfStart: false, openingLibrary: null } : { sgfStart: false };
+    if (now) void run(matchValues({ settings: clearSgf ? cleared : {}, session: sharedSession(f, now.session) }));
   };
-  sgf.onchange = () => {
-    if (sgf.checked) f.continuePlay.checked = false;
-    openingRows();
-    const now = state.view?.settings.matches;
-    if (now) void run(matchValues({ settings: { sgfStart: sgf.checked }, session: sharedSession(f, now.session) }));
-  };
+  if (sgf) {
+    sgf.onchange = () => {
+      if (sgf.checked) f.continuePlay.checked = false;
+      openingRows();
+      const now = state.view?.settings.matches;
+      if (now) void run(matchValues({ settings: { sgfStart: sgf.checked }, session: sharedSession(f, now.session) }));
+    };
+  }
   random.onchange = () => void run(matchValues({ settings: { sgfRandom: random.selectedIndex === 1 } }));
   ponder.onchange = () => void run(matchValues({ settings: { ponder: ponder.checked } }));
-  if (f.continuePlay.checked) sgf.checked = false;
+  if (f.continuePlay.checked) {
+    if (loadOpening) loadOpening.set({ kind: "none" });
+    else sgf!.checked = false;
+  }
   openingRows();
   modeChanged();
 
@@ -436,7 +462,7 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
       await message(t("Message.title"), blackChoice.note || t("NewAnaGameDialog.noEngineHint"));
       return;
     }
-    if (sgf.checked) {
+    if (sgfOn()) {
       if (now.openings.length === 0) {
         await message(t("Message.title"), t("NewEngineGameDialog.message"));
         return;
@@ -477,6 +503,7 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     const base = now.settings;
     const firstMode = TIME_MODES[modeB.selectedIndex] ?? "Fixed";
     const secondMode = TIME_MODES[modeW.selectedIndex] ?? "Fixed";
+    const chosen = loadOpening?.value();
     const settings: MatchSettings = {
       ...base,
       ...resign.read(base),
@@ -486,7 +513,9 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
       handicap: Math.max(0, handicapValue),
       rules: rules.rules(),
       rulesChoice: rules.choice(),
-      sgfStart: sgf.checked,
+      sgfStart: sgfOn(),
+      sgfRandom: loadOpening ? loadOpening.random() : base.sgfRandom,
+      openingLibrary: chosen?.kind === "library" ? chosen.id : loadOpening ? null : base.openingLibrary,
       ponder: ponder.checked,
       firstTimeMode: firstMode,
       secondTimeMode: secondMode,

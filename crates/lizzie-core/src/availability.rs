@@ -420,6 +420,8 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::Batch { .. }
         | C::Game { .. }
         | C::Match { .. }
+        // 开局库 management: settings, kept whatever the open record's 棋类 (仅五子棋 tag).
+        | C::OpeningLibrary { .. }
         | C::InspectMatchRules
         | C::SetCaptureSettings { .. }
         | C::SetTsumegoButtonShown { .. }

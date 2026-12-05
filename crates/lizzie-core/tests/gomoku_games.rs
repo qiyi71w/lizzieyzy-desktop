@@ -18,14 +18,14 @@ use std::time::{Duration, Instant};
 
 use lizzie_core::api::{
     CommandResult, EditCommand, GameCommand, GameEnd, GameKind, GamePhase, MatchCommand, MatchEnd, MatchPhase,
-    MatchSessionSettings, OpenSource,
+    MatchSessionSettings, OpenSource, OpeningLibraryCommand,
 };
 use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
-use lizzie_core::engine::gtp::LaunchSpec;
+use lizzie_core::engine::gtp::{self, LaunchSpec};
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
-use lizzie_core::record::{ForbiddenKind, NodeKind, Point, RecordFormat, Stone};
+use lizzie_core::record::{ForbiddenKind, GomokuRule, NodeKind, Point, RecordFormat, Stone};
 use lizzie_core::settings::{AutoPlaySettings, GameSettings, MatchSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
@@ -506,4 +506,127 @@ fn an_engine_that_resigns_loses_the_engine_game() {
     let outcome = b.wb.view(false).match_outcome.expect("the resignation ends the game");
     assert_eq!((outcome.end, outcome.winner, outcome.result.as_str()), (MatchEnd::Resigned, Some(Stone::White), "W+R"));
     assert_eq!(b.result(), "W+R");
+}
+
+// ---------------------------------------------------------------- 开局库
+
+const RENJU_EMPTY: &str = "(;GM[4]FF[4]RU[Gomoku Renju]SZ[15])";
+const FREESTYLE_EMPTY: &str = "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[15])";
+
+impl Bench {
+    /// Imports `text` (KataGomo's format) as a library of `rule`; its id.
+    fn import_library(&mut self, text: &str, rule: GomokuRule) -> String {
+        let import = OpeningLibraryCommand::Import { file_name: "mine.txt".into(), bytes: text.as_bytes().to_vec(), rule: Some(rule) };
+        assert_eq!(self.wb.opening_library(import).unwrap(), CommandResult::Done);
+        self.wb.inspect().settings.opening_libraries.last().unwrap().id.clone()
+    }
+
+    /// The record's moves up to the cursor as GTP vertices, Black first, after the size: a line of
+    /// KataGomo's opening format.
+    fn board_line(&self) -> String {
+        let rec = &self.wb.document().record;
+        let mut line = rec.size.width.to_string();
+        for n in rec.path_to(self.wb.cursor()) {
+            if let NodeKind::Move { point, .. } = rec.node(n).kind {
+                line.push(' ');
+                line.push_str(&gtp::vertex(rec.size, point));
+            }
+        }
+        line
+    }
+}
+
+fn library_game(library: &str) -> GameSettings {
+    GameSettings { play_black: true, continue_play: false, auto_save: false, opening_library: Some(library.into()), ..GameSettings::default() }
+}
+
+/// The openings of KataGomo `renju5_982.txt` as written (comments dropped).
+fn renju_982() -> Vec<String> {
+    include_str!("../resources/openings/renju5_982.txt")
+        .lines()
+        .map(|l| l.split('#').next().unwrap().split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+#[test]
+fn a_game_with_the_built_in_library_starts_from_one_of_its_openings() {
+    let openings = renju_982();
+    assert_eq!(openings.len(), 982);
+    let mut b = Bench::new(vec![katagomo("one", "KataGomo")]);
+    b.open(RENJU_EMPTY);
+    let builtin = b.wb.inspect().settings.opening_libraries[0].id.clone();
+    assert_eq!(b.game(GameKind::Genmove, library_game(&builtin), None), CommandResult::Done);
+    assert_eq!(b.game_phase(), Some(GamePhase::Playing));
+    let line = b.board_line();
+    assert!(openings.contains(&line), "{line} is an opening of the library");
+    // Five moves: the engine (White) moves next.
+    assert!(b.held.iter().any(|(_, _, c)| c == "genmove W"), "{:?}", b.held);
+}
+
+#[test]
+fn each_game_picks_its_library_opening_at_random() {
+    let mut b = Bench::new(vec![katagomo("one", "KataGomo")]);
+    b.open(FREESTYLE_EMPTY);
+    let library = b.import_library("15 H8 J9\n15 A1 B2\n", GomokuRule::Freestyle);
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..40 {
+        assert_eq!(b.game(GameKind::Genmove, library_game(&library), None), CommandResult::Done);
+        assert_eq!(b.game_phase(), Some(GamePhase::Playing));
+        seen.insert(b.board_line());
+        b.wb.game(GameCommand::End).unwrap();
+        b.serve();
+        if seen.len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["15 A1 B2", "15 H8 J9"]);
+}
+
+#[test]
+fn a_library_of_another_rule_than_the_records_cannot_be_used() {
+    let mut b = Bench::new(vec![katagomo("one", "Engine 1"), katagomo("two", "Engine 2")]);
+    b.open(FREESTYLE_EMPTY);
+    let builtin = b.wb.inspect().settings.opening_libraries[0].id.clone();
+    let refused = CommandResult::Refused { message_key: "product.openingLibraryRuleMismatch".into() };
+    assert_eq!(b.game(GameKind::Genmove, library_game(&builtin), None), refused);
+    assert!(b.wb.inspect().game.is_none());
+    let start = MatchCommand::Start {
+        settings: MatchSettings { opening_library: Some(builtin.clone()), ..MatchSettings::default() },
+        session: MatchSessionSettings { continue_position: false, ..genmove_match() },
+        first_engine: 0,
+        second_engine: 1,
+    };
+    assert_eq!(b.wb.engine_match(start).unwrap(), refused);
+    assert!(b.wb.inspect().engine_match.is_none());
+    // On a 有禁手 record the built-in library fits.
+    b.open(RENJU_EMPTY);
+    assert_eq!(b.game(GameKind::Genmove, library_game(&builtin), None), CommandResult::Done);
+}
+
+#[test]
+fn an_engine_match_in_library_order_plays_each_opening_twice_exchanging_colours() {
+    let mut b = Bench::new(vec![katagomo("one", "Engine 1"), katagomo("two", "Engine 2")]);
+    b.open(FREESTYLE_EMPTY);
+    let library = b.import_library("15 H8 J9 H9\n15 A1 B2 A2\n", GomokuRule::Freestyle);
+    // 交换黑白 off: the order of the library exchanges the colours of each opening's two games.
+    let session = MatchSessionSettings { batch_enabled: true, batch_limit: 4, continue_position: false, ..genmove_match() };
+    let settings = MatchSettings { opening_library: Some(library), sgf_random: false, ..MatchSettings::default() };
+    let start = MatchCommand::Start { settings, session, first_engine: 0, second_engine: 1 };
+    assert_eq!(b.wb.engine_match(start).unwrap(), CommandResult::Done);
+    b.serve();
+    let expected = [("15 H8 J9 H9", "Engine 1"), ("15 H8 J9 H9", "Engine 2"), ("15 A1 B2 A2", "Engine 1"), ("15 A1 B2 A2", "Engine 2")];
+    for (n, (opening, black)) in expected.into_iter().enumerate() {
+        assert_eq!(b.match_phase(), Some(MatchPhase::Playing), "game {}", n + 1);
+        assert_eq!(b.board_line(), opening, "game {}", n + 1);
+        assert_eq!(b.wb.document().record.info.black, black, "game {}", n + 1);
+        assert_eq!(b.wb.inspect().engine_match.unwrap().first_is_black, black == "Engine 1");
+        // White to move after three moves: it resigns.
+        assert!(b.held.iter().any(|(_, _, c)| c == "genmove W"), "{:?}", b.held);
+        b.genmove("resign");
+        b.wb.engine_tick(Instant::now() + Duration::from_secs(1));
+        b.serve();
+    }
+    let outcome = b.wb.view(false).match_outcome.expect("the batch ended");
+    assert!(outcome.batch_finished);
 }

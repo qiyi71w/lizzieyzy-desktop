@@ -122,6 +122,8 @@ fn generate() -> String {
         lizzie_core::settings::MatchTimeMode, lizzie_core::settings::MatchIdentity,
         lizzie_core::settings::MatchResignPolicy, lizzie_core::settings::MatchSettings,
         lizzie_core::settings::MatchOpeningParameters,
+        lizzie_core::api::OpeningLibraryCommand, lizzie_core::api::OpeningLibraryView,
+        lizzie_core::api::OpeningProblem, lizzie_core::api::OpeningPlace, lizzie_core::api::OpeningFault,
         HumanSlCommand, HumanSlPhase, HumanSlStartupStage, HumanSlSide, HumanSlAnalysisDisplay,
         HumanSlView, HumanSlNotice, HumanSlResult,
         HumanSlContinuation, HumanSlDecision, HumanSlFeedbackView, HumanSlLastMove, HumanSlHintView,
