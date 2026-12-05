@@ -408,9 +408,11 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
 const DEFAULT_POSITION: (f64, f64) = (-5.0, 0.0);
 const DEFAULT_SIZE: (f64, f64) = (1240.0, 750.0);
 
-/// Java's default bounds on a screen too small for them, in physical pixels at the primary
-/// display's scale: cut to the work area and moved onto it (`WindowPlacement::fit`). `None` where
-/// they fit, so Java's default position stands.
+/// Java's default bounds fitted onto the work area (`WindowPlacement::fit`), in physical pixels at
+/// the primary display's scale: moved off a panel along the screen's edge and cut to a screen too
+/// small for them. Java's default reaches 5 px past the left edge, into the frame's border; it
+/// keeps that overhang against the work area's left edge. `None` where Java's default fits as it
+/// is.
 fn fitted_default(app: &AppHandle, areas: &[[i32; 4]]) -> Option<WindowPlacement> {
     let scale = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
     let px = |v: f64| (v * scale).round();
@@ -421,14 +423,16 @@ fn fitted_default(app: &AppHandle, areas: &[[i32; 4]]) -> Option<WindowPlacement
         height: px(DEFAULT_SIZE.1) as u32,
         maximized: false,
     };
-    let fitted = default.fit(areas);
-    ((fitted.width, fitted.height) != (default.width, default.height)).then_some(fitted)
+    let overhang = -default.x;
+    let fitted = WindowPlacement { x: 0, ..default }.fit(areas);
+    let fitted = WindowPlacement { x: fitted.x - overhang, ..fitted };
+    (fitted != default).then_some(fitted)
 }
 
-/// BF `setFrameSize` (645-651): the placement saved when the window last closed (or Java's default
-/// cut to a small screen), else Java's default. A window closed maximized is still maximized over
-/// the normal bounds the desktop keeps for it; otherwise saved maximized bounds are set as its
-/// normal ones first, which 还原 returns to.
+/// BF `setFrameSize` (645-651): the placement saved when the window last closed (or Java's
+/// default fitted onto the work area), else Java's default. A window closed maximized is still
+/// maximized over the normal bounds the desktop keeps for it; otherwise saved maximized bounds are
+/// set as its normal ones first, which 还原 returns to.
 fn place(window: &Window, saved: Option<WindowPlacement>) {
     let maximized = window.is_maximized().unwrap_or(false);
     let reopen_maximized = saved.is_some_and(|p| p.maximized);
