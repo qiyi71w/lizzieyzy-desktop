@@ -245,8 +245,12 @@ Opening, browsing, saving, exporting and editing game records.
     **Clear board** and `Ctrl+Home` keep the open record's game type, rule and size. A Gomoku
     record's rule can change in the **Gomoku rule** (五子棋规则) panel (**Rules** (规则),
     `Shift+D`), except while **Whole-game deep analysis** (整盘精析) runs or is paused; its moves
-    stay as they are, and the analysis made under the old rule is dropped. Its game type stays:
-    another game type means a new record. See [Interface](interface.md#menus-toolbars-and-dialogs).
+    stay as they are, and the analysis made under the old rule (the secondary engine's included,
+    whatever the layout) is dropped. **OK** in the panel changes nothing when another record was
+    opened while the panel was up. Undo and redo that bring back a record of another rule or game
+    type drop the other one's analysis the same way, and a Go record brought back has its own
+    rules (`RU`) again. Its game type stays: another game type means a new record. See
+    [Interface](interface.md#menus-toolbars-and-dialogs).
   - The Gomoku rule decides which five in a row wins: Freestyle five or more; Standard exactly
     five; Renju exactly five for Black and five or more for White; Caro five or more, except
     that exactly five with an opposing stone at both ends does not win (the board edge is not a

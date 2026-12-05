@@ -1358,14 +1358,25 @@ impl Workbench {
         self.secondary_store.reset(self.doc.id);
     }
 
-    /// Java's `clearBestMovesAfter(start)` for a changed analysis context (komi, manual rules,
-    /// a Gomoku record's rule or game type): the secondary engine's results only go in 双引擎模式;
-    /// otherwise they are kept and saved.
-    pub(super) fn clear_best_moves(&mut self) {
+    /// Java's `clearBestMovesAfter(start)` for a changed analysis context (komi, manual rules):
+    /// the secondary engine's results only go in 双引擎模式; otherwise they are kept and saved.
+    fn clear_best_moves(&mut self) {
         self.store.reset(self.doc.id);
         if self.double_engine() {
             self.secondary_store.reset(self.doc.id);
         }
+    }
+
+    /// The open record's 棋类 or 五子棋规则 changed (`SetGameType`, `SetGomokuRule`, or an undo or
+    /// redo that brings back a record of another one): every stored result was made under the
+    /// other game or rule, so both stores drop theirs whatever the layout (the secondary store is
+    /// saved and shown in any layout); a search still under way under it no longer counts; and the
+    /// session rules are the record's own again, as when it was opened.
+    pub(super) fn game_rules_changed(&mut self) {
+        self.store.reset(self.doc.id);
+        self.secondary_store.reset(self.doc.id);
+        let declared = self.doc.record.info.rules.clone();
+        self.publish_record_rules(declared.as_deref());
     }
 
     /// The stores a 清除 menu item applies to: the secondary engine's only in 双引擎模式

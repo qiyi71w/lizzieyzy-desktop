@@ -478,12 +478,10 @@ impl Workbench {
                     if applied.changed {
                         self.refresh_pv_captures();
                         self.end_unavailable_features();
-                        // A new game: the session rules are the new game's, as when the record
-                        // was opened (a Go record's own `RU`, a Gomoku record none), and the
-                        // other game's results no longer count.
-                        self.clear_best_moves();
-                        let declared = self.doc.record.info.rules.clone();
-                        self.publish_record_rules(declared.as_deref());
+                        // A new game: the other game's results and searches no longer count,
+                        // and the session rules are the new game's, as when the record was
+                        // opened (a Go record's own `RU`, a Gomoku record none).
+                        self.game_rules_changed();
                         // The engines' komi channel and rule follow the record's game.
                         self.sync_engine();
                     }
@@ -499,10 +497,8 @@ impl Workbench {
                 }
                 let applied = self.edit_op(DocumentEdit::SetGomokuRule { rule })?;
                 if applied.changed {
-                    // Like a manual Go rules choice: results under the old rule no longer count.
-                    self.clear_best_moves();
-                    self.rules_revision += 1;
-                    self.pending_prompt = None;
+                    // Results and searches under the old rule no longer count.
+                    self.game_rules_changed();
                     // A Gomoku engine takes the new rule at once.
                     self.sync_engine();
                 }
@@ -639,8 +635,12 @@ impl Workbench {
 
     /// Opens a kept record of this document again at its kept position. Ids and stamps stay unique
     /// across the switch, so analysis and engine state of the record being left cannot attach to
-    /// it. Its komi becomes the game komi again, as Java's reload of the kept SGF sets it.
+    /// it. Its komi becomes the game komi again, as Java's reload of the kept SGF sets it. A kept
+    /// record of another 棋类 or 五子棋规则 (kept before the empty record's game type or the rule
+    /// changed) brings its own game and rules back: no result of the other one is kept for the
+    /// nodes the two share.
     fn reinstate(&mut self, kept: EditState) {
+        let before = self.doc.record.rules();
         let mut record = (*kept.record).clone();
         record.resume_after(&self.doc.record);
         self.doc.record = Arc::new(record);
@@ -650,6 +650,10 @@ impl Workbench {
             self.komi = komi;
             self.reset_analysis();
             self.limit_stop = None;
+        }
+        if self.doc.record.rules() != before {
+            self.refresh_pv_captures();
+            self.game_rules_changed();
         }
         self.retain_valid_analysis();
         let cursor = Some(kept.cursor)

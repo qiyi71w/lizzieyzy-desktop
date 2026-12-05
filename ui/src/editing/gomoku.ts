@@ -298,10 +298,12 @@ let openPanel: HTMLElement | null = null;
 /** 五子棋规则 (规则, Shift+D and 引擎规则 on a Gomoku record): the four rules, each with its
  *  explanation, then 和棋归属 (the toolbar's value) and a note. 确定 applies the rule to the record
  *  and the draw bias to the session; 取消 drops both. No engine is needed: the rule is the
- *  record's. */
+ *  record's. A record opened while the panel is up (a dropped file) is not the panel's: 确定 then
+ *  applies nothing. */
 export async function openGomokuRules(): Promise<void> {
   const view = state.view;
   if (!view || openPanel) return;
+  const doc = view.document.id;
   const rule = view.document.gomoku_rule;
   const bias = view.draw_bias;
   const body = document.createElement("div");
@@ -320,6 +322,7 @@ export async function openGomokuRules(): Promise<void> {
   const ok = primaryButton(product("ok"), async () => {
     const chosen = rules.value();
     await dialog.close();
+    if (state.view?.document.id !== doc) return;
     if (chosen !== state.view?.document.gomoku_rule) await edit({ op: "SetGomokuRule", rule: chosen });
     if (draft !== state.view?.draw_bias) await run({ type: "SetDrawBias", value: draft });
   });

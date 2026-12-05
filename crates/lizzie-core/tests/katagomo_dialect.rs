@@ -14,11 +14,13 @@
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{BatchMode, CommandResult, EditCommand, FlashTarget, KataEstimateMode, OpenSource};
+use lizzie_core::browse::Navigation;
 use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use lizzie_core::engine::gtp::{parse_info, Dialect, LaunchSpec};
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
+use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::{BoardSize, GameType, GomokuRule, Point, RecordFormat};
 use lizzie_core::settings::{AnalysisEngineSettings, PvVisitsMode, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
@@ -905,4 +907,254 @@ fn the_gomoku_rule_is_refused_while_whole_game_analysis_runs_or_is_paused() {
     assert_eq!(wb.view(false).document.gomoku_rule, GomokuRule::Renju);
     assert!(wb.stop_whole_game_analysis());
     assert_eq!(set(&mut wb), CommandResult::Done, "free again once it ends");
+}
+
+// ------------------------------------------------------------------ early review R-B2
+
+/// A Freestyle record whose root and two moves carry the secondary engine's (`LZOP2`, `LZ2`)
+/// and the primary engine's (`LZ`) analysis.
+const FREESTYLE_ANALYSED: &str = "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[15]\
+    LZOP2[b6 50.0 80 0.5 1.0\nmove H8 visits 80 winrate 5000 scoreMean 0.5 pv H8]\
+    ;B[hh]LZ2[b6 40.0 100 1.0 2.0\nmove G7 visits 100 winrate 6000 scoreMean 1.0 pv G7]\
+    ;W[hi]LZ[kata 70.0 300 3.0 1.0\nmove G6 visits 300 winrate 3000 scoreMean -3.0 pv G6]\
+    LZ2[b6 45.0 200 -2.0 1.5\nmove G6 visits 200 winrate 5500 scoreMean -2.0 pv G6])";
+
+/// Every node's primary and secondary analysis in the double-engine layout, root first.
+fn shown_in_double_layout(wb: &mut Workbench) -> Vec<(bool, bool)> {
+    wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
+    wb.navigate(Navigation::First);
+    let mut shown = Vec::new();
+    loop {
+        let v = wb.view(false);
+        let secondary = v.secondary.as_ref().is_some_and(|s| s.analysis.is_some());
+        shown.push((v.analysis.is_some(), secondary));
+        let at = v.position.node;
+        wb.navigate(Navigation::Forward(1));
+        if wb.view(false).position.node == at {
+            return shown;
+        }
+    }
+}
+
+#[test]
+fn a_gomoku_rule_change_drops_both_engines_results_whatever_the_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, FREESTYLE_ANALYSED);
+    let saved = wb.record_text("test");
+    assert_eq!(
+        (saved.matches("LZ2[").count(), saved.matches("LZOP2[").count()),
+        (2, 1),
+        "{saved}"
+    );
+    // The same rule again keeps everything.
+    assert_eq!(
+        wb.edit(EditCommand::SetGomokuRule {
+            rule: GomokuRule::Freestyle
+        })
+        .unwrap(),
+        CommandResult::Unchanged
+    );
+    assert_eq!(wb.record_text("test"), saved);
+
+    // Single-engine layout: Renju drops the primary and the secondary engine's Freestyle results.
+    assert_eq!(
+        wb.edit(EditCommand::SetGomokuRule {
+            rule: GomokuRule::Renju
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+    let saved = wb.record_text("test");
+    assert!(saved.contains("RU[Gomoku Renju]"), "{saved}");
+    for tag in ["LZ[", "LZ2[", "LZOP2["] {
+        assert!(!saved.contains(tag), "{tag} saved: {saved}");
+    }
+    assert_eq!(
+        shown_in_double_layout(&mut wb),
+        [(false, false); 3],
+        "shown after the change"
+    );
+    // Reopened, nothing of the old rule comes back.
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, &saved);
+    assert_eq!(
+        shown_in_double_layout(&mut wb),
+        [(false, false); 3],
+        "shown after reopening"
+    );
+}
+
+#[test]
+fn undo_and_redo_across_gomoku_rules_take_no_result_of_the_other_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Freestyle);
+    let id = start(&mut wb, &world, identified_gomoku());
+    let play = |wb: &mut Workbench, x| {
+        wb.edit(EditCommand::Play {
+            point: Point { x, y: 7 },
+            color: None,
+        })
+        .unwrap();
+    };
+    play(&mut wb, 7);
+    serve(&mut wb, &world, id);
+    play(&mut wb, 8);
+    serve(&mut wb, &world, id);
+    // Freestyle: the first move's result, then the second move removed (undo keeps both moves).
+    wb.navigate(Navigation::Back(1));
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, H8);
+    assert!(wb.view(false).analysis.is_some());
+    wb.navigate(Navigation::Last);
+    serve(&mut wb, &world, id);
+    assert_eq!(
+        wb.edit(EditCommand::DeleteMove { confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    serve(&mut wb, &world, id);
+    // Renju: the first move's own result.
+    wb.edit(EditCommand::SetGomokuRule {
+        rule: GomokuRule::Renju,
+    })
+    .unwrap();
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, H8);
+    assert!(wb.view(false).analysis.is_some(), "the Renju result shows");
+
+    // Undo brings back the Freestyle record: neither the stored Renju result of the first move
+    // nor a late line of the Renju search is taken for it.
+    wb.edit(EditCommand::UndoEdit).unwrap();
+    assert_eq!(wb.view(false).document.gomoku_rule, GomokuRule::Freestyle);
+    out(&mut wb, id, H8);
+    wb.navigate(Navigation::Back(1));
+    assert!(
+        wb.view(false).analysis.is_none(),
+        "a Renju result on the Freestyle record"
+    );
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, H8);
+    assert!(wb.view(false).analysis.is_some(), "the Freestyle result shows");
+
+    // Redo brings back Renju: the same the other way round.
+    wb.edit(EditCommand::RedoEdit).unwrap();
+    assert_eq!(wb.view(false).document.gomoku_rule, GomokuRule::Renju);
+    out(&mut wb, id, H8);
+    assert!(
+        wb.view(false).analysis.is_none(),
+        "a Freestyle result on the Renju record"
+    );
+    let saved = wb.record_text("test");
+    assert!(!saved.contains("LZ["), "{saved}");
+}
+
+#[test]
+fn the_gomoku_rule_leaves_a_go_record_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(KATAGO_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    open(
+        &mut wb,
+        "(;SZ[19]KM[7.5];B[pd]LZ[kata 70.0 300 3.0 1.0\nmove C3 visits 300 winrate 3000 scoreMean -3.0 pv C3])",
+    );
+    let saved = wb.record_text("test");
+    let revision = wb.view(false).document.revision;
+    assert_eq!(
+        wb.edit(EditCommand::SetGomokuRule {
+            rule: GomokuRule::Renju
+        })
+        .unwrap(),
+        CommandResult::Unchanged
+    );
+    let v = wb.view(false);
+    assert_eq!((v.document.game_type, v.document.revision), (GameType::Go, revision));
+    assert_eq!(wb.record_text("test"), saved, "the Go record's analysis and rules stay");
+}
+
+#[test]
+fn undo_and_redo_across_a_game_type_change_publish_the_restored_records_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(KATAGO_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, "(;SZ[15]RU[Japanese];B[hh])");
+    let go = Some(CategoryChoice {
+        category: EngineCategory::Go,
+        source: CategorySource::Rules,
+    });
+    let id = start(&mut wb, &world, katagomo(go));
+    assert!(world
+        .log(id)
+        .iter()
+        .any(|c| c.starts_with("kata-set-rules") && c.contains("TERRITORY")));
+    wb.navigate(Navigation::Last);
+    assert_eq!(
+        wb.edit(EditCommand::DeleteMove { confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetGameType {
+            game_type: GameType::Gomoku
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+    serve(&mut wb, &world, id);
+    wb.view(false);
+
+    // Undo: the Go record with its move and its Japanese rules, which the Go engine is given.
+    let from = world.log(id).len();
+    wb.edit(EditCommand::UndoEdit).unwrap();
+    serve(&mut wb, &world, id);
+    assert_eq!(wb.view(false).document.game_type, GameType::Go);
+    let since = world.log(id)[from..].to_vec();
+    assert!(
+        since
+            .iter()
+            .any(|c| c.starts_with("kata-set-rules") && c.contains("TERRITORY")),
+        "{since:?}"
+    );
+    let rules = wb.view(false).engine.session_rules.expect("the record's rules");
+    assert!(rules.rules.contains("TERRITORY"), "{}", rules.rules);
+
+    // Redo: the empty Gomoku record again; no Go rules are sent or asked about.
+    let from = world.log(id).len();
+    wb.edit(EditCommand::RedoEdit).unwrap();
+    serve(&mut wb, &world, id);
+    let v = wb.view(false);
+    assert_eq!(v.document.game_type, GameType::Gomoku);
+    assert!(v.rules_prompt.is_none(), "{:?}", v.rules_prompt);
+    assert!(v.engine.session_rules.is_none(), "{:?}", v.engine.session_rules);
+    let since = world.log(id)[from..].to_vec();
+    assert!(!since.iter().any(|c| c.starts_with("kata-set-rules")), "{since:?}");
+}
+
+#[test]
+fn quick_analysis_answers_of_the_old_rule_are_not_stored_after_a_rule_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _) = with_analysis_engine(dir.path(), &world, true);
+    open(&mut wb, RENJU);
+    let worker = *world.workers().last().expect("an analysis process");
+    let renju = queries(&world, worker);
+    assert_eq!(renju.len(), 3);
+    wb.edit(EditCommand::SetGomokuRule {
+        rule: GomokuRule::Freestyle,
+    })
+    .unwrap();
+    for q in &renju {
+        answer_query(&mut wb, worker, q, "A1");
+    }
+    wb.navigate(Navigation::First);
+    for _ in 0..4 {
+        assert!(
+            wb.view(false).analysis.is_none(),
+            "a Renju answer stored on the Freestyle record"
+        );
+        wb.navigate(Navigation::Forward(1));
+    }
+    assert!(!wb.record_text("test").contains("LZ["));
 }

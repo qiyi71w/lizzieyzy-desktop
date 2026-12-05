@@ -195,7 +195,8 @@ impl GameRecord {
                 Ok(Applied::content(None))
             }
             DocumentEdit::SetGomokuRule { rule } => {
-                if self.gomoku_rule == *rule {
+                // Only a Gomoku record has a 五子棋规则; a Go record stays as it is.
+                if self.game_type != super::GameType::Gomoku || self.gomoku_rule == *rule {
                     return Ok(Applied::unchanged(None));
                 }
                 self.gomoku_rule = *rule;
