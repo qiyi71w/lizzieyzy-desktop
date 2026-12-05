@@ -214,7 +214,8 @@ Opening, browsing, saving, exporting and editing game records.
     dialog open with the field marked and **Invalid number!** (无效的数字) under it until the field
     is edited), **Set board size** (设置棋盘大小) (`Ctrl+I`; the **Other** (其他) width and height
     fields show, on one line, only while **Other** is chosen; **Other** sizes are remembered),
-    **New board** (新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
+    the toolbar's **New empty board** (新建空白棋盘), the records of **File > New board** (文件 >
+    新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
     (新的棋盘?) prompt with **Do not show again**, Cancel
     by default), **Clear board** `Ctrl+Home` without asking, **Exchange white/black** (交换黑白)
     and the rotations / mirrors (`Ctrl+Shift+Alt+Right`, `Ctrl+Alt+arrows`; rotation needs a
@@ -235,3 +236,12 @@ Opening, browsing, saving, exporting and editing game records.
     undo, redo, save slots and recovery keep them, and opening another record takes that
     record's own. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则) setting is not
     part of this client.
+  - A new record is a Go or a Gomoku record from the start: **File > New board** offers a 19 × 19
+    Go record and a 15 × 15 Gomoku record of each rule (**Renju** (有禁手), **Freestyle** (无禁手),
+    **Standard** (无禁手六不胜), **Caro**), and its **Other board size** (其他棋盘大小) opens **Set
+    board size**, where **Game type** (棋类) **Gomoku** (五子棋) takes a rule and 15 to 20 lines (a
+    Gomoku record opened from a file keeps whatever size it has). The toolbar's **New empty board**,
+    **Clear board** and `Ctrl+Home` keep the open record's game type, rule and size. A Gomoku
+    record's rule can change at any time in the **Gomoku rule** (五子棋规则) panel (**Rules** (规则),
+    `Shift+D`); its moves stay as they are. Its game type stays: another game type means a new
+    record. See [Interface](interface.md#menus-toolbars-and-dialogs).

@@ -1445,6 +1445,15 @@ impl Workbench {
         Ok(true)
     }
 
+    /// 和棋归属: the session's draw bias, held to −10…+10. It stays with the session (no record
+    /// carries it and nothing saves it), so a restart starts again at 0. Whether it changed.
+    pub fn set_draw_bias(&mut self, value: i32) -> bool {
+        let value = value.clamp(-10, 10) as i8;
+        let changed = value != self.draw_bias;
+        self.draw_bias = value;
+        changed
+    }
+
     /// Every komi change of the game: the document records it and the stored analysis of the
     /// game is discarded (`clearBestMovesAfter(start)`).
     pub(super) fn apply_komi(&mut self, komi: f64) -> bool {

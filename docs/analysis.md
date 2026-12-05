@@ -590,7 +590,9 @@ and rules.
   their name (`Japanese`) whichever way it is set. The same comparison names the engine game's
   **Match rules** and the Fox rules.
 - <a id="rules-panel"></a>Rules panel (**KataGo rule settings** (KataGo规则设置); `Shift+D` without
-  **Match rules** to show, and **Set engine rules (KataGo)** (引擎规则(KataGo)) in the menu), top down:
+  **Match rules** to show, and **Set engine rules (KataGo)** (引擎规则(KataGo)) in the menu; on a
+  Gomoku record these open the **Gomoku rule** (五子棋规则) panel instead, see
+  [Interface](interface.md#menus-toolbars-and-dialogs)), top down:
   **Classic rules** (典型规则), a list of the seven rule sets (each with its komi in brackets) and
   **Custom** (自定义), the current one selected; **Komi** (贴目), a stepper (0.5 steps) starting at the
   game komi and holding the komi of the current game (`The current game's komi. New-game komi is

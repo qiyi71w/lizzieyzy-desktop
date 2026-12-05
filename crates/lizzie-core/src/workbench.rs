@@ -264,6 +264,9 @@ pub struct Workbench {
     doc: Document,
     cursor: NodeId,
     komi: f64,
+    /// 和棋归属 of this session (GLOSSARY.md): −10…+10, 0 at start. It belongs to no record and
+    /// is never saved.
+    draw_bias: i8,
     next_doc: u64,
     /// Java `Board.isPkBoard` with `isPkBoardKataB` / `isPkBoardKataW`: the document that is an
     /// engine game and the side whose engine gives its score curve. It applies to that document
@@ -506,6 +509,7 @@ impl Workbench {
             },
             cursor: ROOT,
             komi: DEFAULT_KOMI,
+            draw_bias: 0,
             next_doc: 2,
             pk_board: None,
             kata_board: None,
@@ -1496,6 +1500,7 @@ impl Workbench {
             },
             recent_files: self.config.recent_files.iter().rev().cloned().collect(),
             komi: self.komi,
+            draw_bias: self.draw_bias,
             engine: self.engine_view(rules),
             full_trace: self.diagnostics.full_trace(),
             fox: self.fox_view(),

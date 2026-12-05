@@ -1,11 +1,16 @@
-// 编辑棋局信息 (GameInfoDialog.java) and 设置棋盘大小 (SetBoardSize.java). Both send one Edit command
-// and close; the record itself changes only in Rust.
+// 编辑棋局信息 (GameInfoDialog.java) and 设置棋盘大小 (SetBoardSize.java), which also makes a new
+// record of the other game type (文件 > 新建 > 其他棋盘大小…). Both send Edit commands and close; the
+// record itself changes only in Rust.
 import { state } from "../app";
+import type { EditCommand, EditTarget, GameType } from "../contract/generated";
 import { icon } from "../design/icons";
+import { stepper } from "../design/stepper";
 import { formPanel } from "../dialogs";
-import { button, footer, primaryButton, row } from "../engine/controls";
+import { button, footer, groupTitle, primaryButton, row, segmented } from "../engine/controls";
 import { product, t } from "../i18n";
 import { javaDouble } from "../workbench/paint";
+import { ruleChoices } from "./gomoku";
+import { GOMOKU_SIZE, gomokuSizeOk } from "./newRecord";
 import { edit } from "./state";
 import "./chrome.css";
 
@@ -115,19 +120,35 @@ function sizeValue(text: string): number | null {
   return /^[+-]?\d+$/.test(s) ? Number.parseInt(s, 10) : null;
 }
 
-/** 设置棋盘大小 (SetBoardSize.java): 19x19 / 15x15 / 13x13 / 9x9 / 其他 as one segmented control,
- *  then 其他's width x height fields on one line, shown only for 其他 (Java disables them; a preset
- *  has no use for them). The current size is preselected; a non-standard current size fills the
- *  其他 fields, otherwise they show the saved other size. 确定 (the default button) checks 其他
- *  (checkMove: both at least 2, else both fields turn red with "无效的数字") and sends the size
- *  (applyChange 255-265). */
+/** 设置棋盘大小 replaces the record without asking (SetBoardSize.applyChange); a new record of a
+ *  game type does too, its 确定 being the answer to the question NewRecord asks. */
+async function replaceRecord(op: (confirmed: EditTarget | null) => EditCommand): Promise<void> {
+  const r = await edit(op(null));
+  if (r?.type === "NeedsEditConfirmation") await edit(op(r.target));
+}
+
+/** 设置棋盘大小 (SetBoardSize.java), also 文件 > 新建 > 其他棋盘大小…: 棋类 first (围棋 / 五子棋,
+ *  the open record's preselected), then that game type's rows.
+ *  - 围棋: 19x19 / 15x15 / 13x13 / 9x9 / 其他 as one segmented control, then 其他's width x height
+ *    fields on one line, shown only for 其他 (Java disables them; a preset has no use for them).
+ *    The current size is preselected; a non-standard current size fills the 其他 fields, otherwise
+ *    they show the saved other size. 确定 (the default button) checks 其他 (checkMove: both at
+ *    least 2, else both fields turn red with "无效的数字") and sends the size (applyChange
+ *    255-265); on a Gomoku record it makes a new Go record of that size instead.
+ *  - 五子棋: the four 五子棋规则 with their explanations (the record's preselected) and the size,
+ *    15–20 lines (the record's, else 15); another size turns the field red with the reason under
+ *    it. 确定 makes a new Gomoku record of that rule and size. */
 export function openBoardSize(): void {
   const view = state.view;
   if (!view) return;
   const { width: w, height: h } = view.document.size;
+  const gameNow = view.document.game_type;
   const current = w === h && STANDARD.includes(w) ? w : null;
   const body = document.createElement("div");
   body.className = "modal-body board-size";
+  const game = segmented<GameType>("boardGame", [["Go", product("gameGo")], ["Gomoku", product("gameGomoku")]], gameNow);
+  for (const radio of game.inputs) radio.closest("label")!.dataset.key = `boardSize.game.${radio.value}`;
+  row(body, product("gameType"), "", game.el);
   const presets = document.createElement("div");
   presets.className = "ds-row board-size-presets";
   const seg = document.createElement("span");
@@ -165,10 +186,34 @@ export function openBoardSize(): void {
   const height = field(current === null ? h : view.settings.edit.otherSizeHeight, t("MoreEngines.lblHeight"));
   const otherRow = row(body, t("SetBoardSize.rdoOther"), "", width, "x", height);
   otherRow.classList.add("board-size-other");
+  // 五子棋's rows: the rules, then the size.
+  const rulesTitle = groupTitle(body, product("gomokuRule"));
+  const rules = ruleChoices(body, view.document.gomoku_rule, "boardSize.rule", product("gomokuRule"));
+  const lines = field(w === h && gomokuSizeOk(w) ? w : GOMOKU_SIZE.min, product("boardLines"));
+  lines.min = String(GOMOKU_SIZE.min);
+  lines.max = String(GOMOKU_SIZE.max);
+  lines.dataset.key = "boardSize.lines";
+  const linesRow = row(body, product("boardLines"), product("boardLinesSub"), stepper(lines), product("linesUnit"));
+  linesRow.classList.add("board-size-lines");
+  const linesError = document.createElement("span");
+  linesError.className = "ds-row-sub game-info-error";
+  linesError.id = "boardSize-lines-error";
+  linesError.textContent = product("gomokuSizeError");
+  linesError.hidden = true;
+  linesRow.querySelector(".ds-row-text")!.append(linesError);
+  lines.addEventListener("input", () => {
+    lines.classList.remove("invalid");
+    linesError.hidden = true;
+    lines.removeAttribute("aria-invalid");
+  });
   const sync = () => {
-    otherRow.hidden = !other.checked;
+    const go = game.value() === "Go";
+    presets.hidden = !go;
+    otherRow.hidden = !go || !other.checked;
+    for (const el of [rulesTitle, rules.list, linesRow]) el.hidden = go;
   };
   radios.forEach((r) => (r.onchange = sync));
+  game.inputs.forEach((r) => (r.onchange = sync));
   // Choosing 其他 puts the focus on its first field, ready for the size.
   other.addEventListener("change", () => {
     if (other.checked) width.focus();
@@ -181,6 +226,21 @@ export function openBoardSize(): void {
   cancel.dataset.key = "boardSize.cancel";
   footer(body, { primary: ok, cancel });
   const apply = async () => {
+    if (game.value() === "Gomoku") {
+      const n = sizeValue(lines.value);
+      if (n === null || !gomokuSizeOk(n)) {
+        lines.classList.add("invalid");
+        lines.setAttribute("aria-invalid", "true");
+        lines.setAttribute("aria-describedby", linesError.id);
+        linesError.hidden = false;
+        lines.focus();
+        return;
+      }
+      const rule = rules.value();
+      await dialog.close();
+      await replaceRecord((confirmed) => ({ op: "NewRecord", game_type: "Gomoku", gomoku_rule: rule, size: { width: n, height: n }, confirmed }));
+      return;
+    }
     let size: [number, number];
     if (other.checked) {
       const x = sizeValue(width.value);
@@ -198,7 +258,8 @@ export function openBoardSize(): void {
       size = [n, n];
     }
     await dialog.close();
-    await edit({ op: "SetBoardSize", width: size[0], height: size[1] });
+    if (gameNow === "Go") await edit({ op: "SetBoardSize", width: size[0], height: size[1] });
+    else await replaceRecord((confirmed) => ({ op: "NewRecord", game_type: "Go", gomoku_rule: "Freestyle", size: { width: size[0], height: size[1] }, confirmed }));
   };
   // getRootPane().setDefaultButton(okButton): Enter anywhere in the dialog but on 取消 applies.
   body.addEventListener("keydown", (e) => {
