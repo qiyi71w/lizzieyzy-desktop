@@ -617,21 +617,23 @@ impl Attempt {
     }
 }
 
-/// Watches the service's stderr for its answer to a weight it has no file for
-/// (`err:no_weight_file`), which may come split over packets.
+/// Watches the service's output for its answer to a weight it has no file for
+/// (`err:no_weight_file`), which may come split over packets. The live service sends it on
+/// stdout after its client banner on stderr; each stream is followed on its own.
 #[derive(Default)]
-struct MissingWeight(Vec<u8>);
+struct MissingWeight { stdout: Vec<u8>, stderr: Vec<u8> }
 
 impl MissingWeight {
     const ANSWER: &[u8] = b"err:no_weight_file";
 
-    fn seen(&mut self, bytes: &[u8]) -> bool {
-        self.0.extend_from_slice(bytes);
-        if self.0.windows(Self::ANSWER.len()).any(|w| w == Self::ANSWER) {
+    fn seen(&mut self, stdout: bool, bytes: &[u8]) -> bool {
+        let tail = if stdout { &mut self.stdout } else { &mut self.stderr };
+        tail.extend_from_slice(bytes);
+        if tail.windows(Self::ANSWER.len()).any(|w| w == Self::ANSWER) {
             return true;
         }
-        let keep = self.0.len().saturating_sub(Self::ANSWER.len() - 1);
-        self.0.drain(..keep);
+        let keep = tail.len().saturating_sub(Self::ANSWER.len() - 1);
+        tail.drain(..keep);
         false
     }
 }
@@ -688,8 +690,14 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
                 continue;
             }
             // Startup diagnostics are intentionally not forwarded: remote errors may echo tokens.
+            Packet::Stdout(bytes) => {
+                if missing.seen(true, &bytes) {
+                    return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
+                }
+                continue;
+            }
             Packet::Stderr(bytes) => {
-                if missing.seen(&bytes) {
+                if missing.seen(false, &bytes) {
                     return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
                 }
                 output.emit(EngineInput::Stderr("Cloud engine is preparing".into()));
@@ -815,10 +823,15 @@ async fn run_zhizi(
                             return Some(Ending::Lost("Cloud engine heartbeat connection failed"));
                         }
                     }
-                    Some(Packet::Stdout(bytes)) => protocol.stdout.feed(&bytes, output, false, &protocol.secrets),
+                    Some(Packet::Stdout(bytes)) => {
+                        protocol.stdout.feed(&bytes, output, false, &protocol.secrets);
+                        if missing.seen(true, &bytes) {
+                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight: weight.into() }));
+                        }
+                    }
                     Some(Packet::Stderr(bytes)) => {
                         protocol.stderr.feed(&bytes, output, true, &protocol.secrets);
-                        if missing.seen(&bytes) {
+                        if missing.seen(false, &bytes) {
                             return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight: weight.into() }));
                         }
                     }

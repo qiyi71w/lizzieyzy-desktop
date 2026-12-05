@@ -96,6 +96,10 @@ struct State {
     /// Weights the service has no file for: a start with one answers `err:no_weight_file` after
     /// `ready` and closes, as the live service does for bigboard and caro.
     missing: Vec<&'static str>,
+    /// That answer in the live service's shape: its client banner on stderr, then
+    /// `Something error happens...` / `err:no_weight_file` on stdout (the GTP console of the
+    /// live run shows them as engine output). Otherwise all of it on stderr.
+    missing_on_stdout: bool,
 }
 
 /// A loopback 智子 service: a socket request records the launch arguments, then each Socket.IO
@@ -106,14 +110,15 @@ struct Service {
 }
 
 fn service() -> Service {
-    service_missing(&[])
+    service_missing(&[], false)
 }
 
-/// A service that has no file for `missing`.
-fn service_missing(missing: &[&'static str]) -> Service {
+/// A service that has no file for `missing`, answering on stdout as the live one does when
+/// `on_stdout`.
+fn service_missing(missing: &[&'static str], on_stdout: bool) -> Service {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let state = Arc::new(Mutex::new(State { missing: missing.to_vec(), ..State::default() }));
+    let state = Arc::new(Mutex::new(State { missing: missing.to_vec(), missing_on_stdout: on_stdout, ..State::default() }));
     let shared = state.clone();
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -138,12 +143,12 @@ fn serve(stream: TcpStream, state: &Mutex<State>) {
             Err(_) => return,
         }
     }
-    let (mut engine, missing) = {
+    let (mut engine, missing, on_stdout) = {
         let mut s = state.lock().unwrap();
         s.connections += 1;
         let args = s.starts.last().map_or("", String::as_str);
         let missing = s.missing.iter().any(|w| args.ends_with(&format!(" {w}")));
-        (Engine::new(s.connections, args), missing)
+        (Engine::new(s.connections, args), missing, s.missing_on_stdout)
     };
     for text in ["40{\"sid\":\"fixture\"}", "42[\"ready\"]"] {
         if ws.send(Message::Text(text.into())).is_err() {
@@ -151,9 +156,19 @@ fn serve(stream: TcpStream, state: &Mutex<State>) {
         }
     }
     if missing {
-        // The live service's words, the last of them split over two packets.
-        for text in ["ikatago version:  1.7.1\nSomething error happens...\n", "err:no_wei", "ght_file\n"] {
-            let _ = ws.send(Message::Text(format!("42{}", json!(["stderr", text])).into()));
+        let packets: &[(&str, &str)] = if on_stdout {
+            &[
+                ("stderr", "ikatago version:  1.7.1\n"),
+                ("stderr", "DEBUG Platform: [all] User: [zz-fixture]\n"),
+                ("stdout", "Something error happens...\n"),
+                ("stdout", "err:no_weight_file\n"),
+            ]
+        } else {
+            // All on stderr, the last line split over two packets.
+            &[("stderr", "ikatago version:  1.7.1\nSomething error happens...\n"), ("stderr", "err:no_wei"), ("stderr", "ght_file\n")]
+        };
+        for (event, text) in packets {
+            let _ = ws.send(Message::Text(format!("42{}", json!([event, text])).into()));
         }
         let _ = ws.close(None);
         let _ = ws.flush();
@@ -452,30 +467,33 @@ fn renju_survives_a_service_list_of_go_weights_only() {
 
 /// The service has no file for the weight (`err:no_weight_file` after `ready`, then it closes):
 /// the start fails once, naming the weight, and is not rebuilt; nothing of 智子 is left running,
-/// so 断开智子引擎 is free. A Go start is answered the same way.
+/// so 断开智子引擎 is free. A Go start is answered the same way; the answer counts on stderr and
+/// in the live service's shape, on stdout.
 #[test]
 fn a_weight_the_service_has_no_file_for_fails_the_start_once() {
-    for (record, weight) in [(CARO_15, "caro"), (GO_19, "40b")] {
-        let s = service_missing(&["caro", "40b"]);
-        let mut b = s.bench();
-        b.open(record);
-        activate(&mut b, weight);
-        assert!(
-            b.pump_until(Duration::from_secs(10), |wb| wb.view(false).engine.down.is_some()),
-            "{weight}: {:?}",
-            s.starts()
-        );
-        // Long enough for a rebuilt session to have connected again.
-        b.pump_until(Duration::from_millis(1500), |_| false);
-        let down = b.wb.view(false).engine.down.unwrap();
-        assert_eq!(
-            down.reason,
-            DownReason::Cloud { failure: CloudStartFailure::MissingWeight { weight: weight.into() } },
-            "{weight}"
-        );
-        assert_eq!((s.starts().len(), s.connections()), (1, 1), "{weight}: one start, no reconnect");
-        assert!(b.wb.view(false).engine.foreground.is_none(), "{weight}");
-        assert_eq!(b.wb.disconnect_zhizi(), ZhiziConnection::Disconnected, "{weight}");
-        b.finish();
+    for on_stdout in [false, true] {
+        for (record, weight) in [(CARO_15, "caro"), (GO_19, "40b")] {
+            let s = service_missing(&["caro", "40b"], on_stdout);
+            let mut b = s.bench();
+            b.open(record);
+            activate(&mut b, weight);
+            assert!(
+                b.pump_until(Duration::from_secs(10), |wb| wb.view(false).engine.down.is_some()),
+                "{weight} on_stdout={on_stdout}: {:?}",
+                s.starts()
+            );
+            // Long enough for a rebuilt session to have connected again.
+            b.pump_until(Duration::from_millis(1500), |_| false);
+            let down = b.wb.view(false).engine.down.unwrap();
+            assert_eq!(
+                down.reason,
+                DownReason::Cloud { failure: CloudStartFailure::MissingWeight { weight: weight.into() } },
+                "{weight} on_stdout={on_stdout}"
+            );
+            assert_eq!((s.starts().len(), s.connections()), (1, 1), "{weight} on_stdout={on_stdout}: one start, no reconnect");
+            assert!(b.wb.view(false).engine.foreground.is_none(), "{weight} on_stdout={on_stdout}");
+            assert_eq!(b.wb.disconnect_zhizi(), ZhiziConnection::Disconnected, "{weight} on_stdout={on_stdout}");
+            b.finish();
+        }
     }
 }
