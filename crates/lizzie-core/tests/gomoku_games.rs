@@ -29,9 +29,12 @@ use lizzie_core::record::{DrawReason, ForbiddenKind, GomokuRule, NodeKind, Point
 use lizzie_core::settings::{AutoPlaySettings, GameSettings, MatchSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
+/// Each process's lines received and not yet answered.
+type Pending = Arc<Mutex<Vec<(InstanceId, Vec<String>)>>>;
+
 /// The lines each process received and not yet answered, and the program each was launched as.
 #[derive(Clone, Default)]
-struct World(Arc<Mutex<Vec<(InstanceId, Vec<String>)>>>, Arc<Mutex<HashMap<InstanceId, String>>>);
+struct World(Pending, Arc<Mutex<HashMap<InstanceId, String>>>);
 impl World {
     fn take(&self, id: InstanceId) -> Vec<String> {
         std::mem::take(&mut self.0.lock().unwrap().iter_mut().find(|p| p.0 == id).unwrap().1)

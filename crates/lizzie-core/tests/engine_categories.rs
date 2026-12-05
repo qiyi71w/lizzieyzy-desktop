@@ -234,7 +234,7 @@ fn start_up_loads_the_default_engine_of_the_category_the_record_needed_at_the_la
     assert_eq!(world.started(), [KATAGOMO]);
     let id = world.engine(KATAGOMO);
     serve(&mut wb, &world, id);
-    assert_eq!(record(&mut wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 0));
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 0));
     assert_eq!(wb.view(false).record_followed, None, "no notice at start-up");
     assert!(analyses(&world.log(id)) > 0, "it analyses the record it made");
 
@@ -355,7 +355,7 @@ fn a_record_of_another_category_pauses_the_analysis_until_the_default_engine_tak
     assert_eq!(log.len(), before);
     let refused = wb.toggle_analysis().unwrap_err();
     assert_eq!(refused.message, "product.categoryMismatchPaused", "继续分析 is refused");
-    assert_eq!(record(&mut wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 3), "the record stays");
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 3), "the record stays");
 
     // 换用「KataGomo」: it analyses the record, which is still as it was.
     assert!(wb.switch_engine(1).unwrap());
@@ -365,7 +365,7 @@ fn a_record_of_another_category_pauses_the_analysis_until_the_default_engine_tak
     assert_eq!(v.engine.mismatch, None);
     assert!(analyses(&world.log(gomo)) > 0);
     assert_eq!(v.record_followed, None);
-    assert_eq!(record(&mut wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 3));
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 3));
 
     // Back to a Go record with the Go engine: it analyses again.
     assert!(wb.switch_engine(0).unwrap());
@@ -417,17 +417,17 @@ fn an_empty_record_follows_an_engine_of_another_category_once_it_is_ready_and_ba
     wb.start_engines();
     let go = world.engine(KATAGO);
     serve(&mut wb, &world, go);
-    assert_eq!(record(&mut wb), (GameType::Go, None, 19, 19, 0));
+    assert_eq!(record(&wb), (GameType::Go, None, 19, 19, 0));
     wb.view(false);
 
     // A KataGomo entry not identified yet: the record stays until it is ready, then becomes a
     // Gomoku record under the engine's rule at the size the entry has after identification.
     assert!(wb.switch_engine(1).unwrap());
-    assert_eq!(record(&mut wb).0, GameType::Go);
+    assert_eq!(record(&wb).0, GameType::Go);
     let gomo = world.engine(KATAGOMO);
     serve(&mut wb, &world, gomo);
     assert_eq!(wb.config().engine.engines[1].category, gomoku(CategorySource::Basicrule));
-    assert_eq!(record(&mut wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 0), "{:?}", world.log(gomo));
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 0), "{:?}", world.log(gomo));
     let v = wb.view(false);
     assert_eq!(
         v.record_followed,
@@ -446,7 +446,7 @@ fn an_empty_record_follows_an_engine_of_another_category_once_it_is_ready_and_ba
 
     // Back to the running Go engine: a Go record at once.
     assert!(wb.switch_engine(0).unwrap());
-    assert_eq!(record(&mut wb), (GameType::Go, None, 19, 19, 0));
+    assert_eq!(record(&wb), (GameType::Go, None, 19, 19, 0));
     assert_eq!(
         wb.view(false).record_followed,
         Some(RecordFollowedView { game_type: GameType::Go, gomoku_rule: None, width: 19, height: 19, engine: "KataGo".into() })
@@ -480,7 +480,7 @@ fn a_record_changed_before_the_engine_is_ready_does_not_follow_it() {
     wb.edit(EditCommand::Play { point: Point { x: 3, y: 3 }, color: None }).unwrap();
     let gomo = world.engine(KATAGOMO);
     serve(&mut wb, &world, gomo);
-    assert_eq!(record(&mut wb), (GameType::Go, None, 19, 19, 1));
+    assert_eq!(record(&wb), (GameType::Go, None, 19, 19, 1));
     let v = wb.view(false);
     assert_eq!(v.record_followed, None);
     assert_eq!(v.engine.mismatch.map(|m| (m.record, m.engine)), Some((EngineCategory::Go, EngineCategory::Gomoku)));

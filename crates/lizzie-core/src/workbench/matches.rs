@@ -819,14 +819,14 @@ impl Workbench {
             } else {
                 (r.ordinal as usize - 1) % self.matches.openings.len()
             })
-        } else if let Some(library) = &r.library {
-            Some(if r.settings.sgf_random {
-                self.match_random(library.openings.len())
-            } else {
-                (r.ordinal as usize - 1) / 2 % library.openings.len()
-            })
         } else {
-            None
+            r.library.as_ref().map(|library| {
+                if r.settings.sgf_random {
+                    self.match_random(library.openings.len())
+                } else {
+                    (r.ordinal as usize - 1) / 2 % library.openings.len()
+                }
+            })
         };
         let library_opening = r.library.as_ref().zip(opening).map(|(library, i)| library.openings[i].clone());
         let source = match library_opening {

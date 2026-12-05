@@ -43,7 +43,7 @@ impl Opening {
 
     /// The colour of the `n`th move (from 0).
     pub fn color(n: usize) -> Stone {
-        if n % 2 == 0 {
+        if n.is_multiple_of(2) {
             Stone::Black
         } else {
             Stone::White

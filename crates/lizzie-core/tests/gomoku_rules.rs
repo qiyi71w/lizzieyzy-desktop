@@ -163,11 +163,14 @@ fn which_fives_win_under_each_rule() {
     }
 }
 
+/// A case: its name, the board's rows, and Black's 禁手点 with their kind.
+type ForbiddenCase = (&'static str, [&'static str; 15], &'static [(u16, u16, ForbiddenKind)]);
+
 /// Black's 禁手点 under 有禁手, the whole board each time (Gom2026 `ForbiddenPointFinder`; RIF 3,
 /// 9.2 and 9.3 for the definitions the comments name).
 #[test]
 fn renju_forbidden_points_for_black() {
-    let cases: Vec<(&str, [&str; 15], &[(u16, u16, ForbiddenKind)])> = vec![
+    let cases: Vec<ForbiddenCase> = vec![
         (
             "double_three",
             // two open threes through (7,7)

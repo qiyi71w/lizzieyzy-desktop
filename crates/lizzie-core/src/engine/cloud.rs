@@ -826,13 +826,13 @@ async fn run_zhizi(
                     Some(Packet::Stdout(bytes)) => {
                         protocol.stdout.feed(&bytes, output, false, &protocol.secrets);
                         if missing.seen(true, &bytes) {
-                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight: weight.into() }));
+                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
                         }
                     }
                     Some(Packet::Stderr(bytes)) => {
                         protocol.stderr.feed(&bytes, output, true, &protocol.secrets);
                         if missing.seen(false, &bytes) {
-                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight: weight.into() }));
+                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
                         }
                     }
                     Some(Packet::Closed | Packet::Refused { .. }) | None => return Some(Ending::Lost("Cloud engine disconnected; rebuilding the current position")),
