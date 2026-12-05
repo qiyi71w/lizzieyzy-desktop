@@ -195,6 +195,7 @@ fn generate() -> String {
     }
     out.push_str(&rule_constants());
     out.push_str(&availability_constants());
+    out.push_str(&zhizi_weight_constants());
     out.truncate(out.trim_end().len());
     out.push('\n');
     out
@@ -221,6 +222,23 @@ fn availability_constants() -> String {
     format!(
         "\n/** 功能可用性表: each feature's function ids and the 棋类 it is unavailable on, with the reason (a product message key). */\n\
          export const FEATURE_AVAILABILITY: ReadonlyArray<{{ readonly feature: string; readonly functions: ReadonlyArray<string>; readonly unavailable: Readonly<Partial<Record<GameType, string>>> }}> = {};\n",
+        serde_json::to_string(&rows).unwrap(),
+    )
+}
+
+/// The 智子 weights known by name and what each is for: 智子模型's 适用范围 and 不适用 marks
+/// (`lizzie_core::cloud::WEIGHT_SCOPES`); the UI keeps no copy of its own.
+fn zhizi_weight_constants() -> String {
+    use lizzie_core::cloud::WEIGHT_SCOPES;
+    let rows: Vec<serde_json::Value> = WEIGHT_SCOPES
+        .iter()
+        .map(|(name, scope)| {
+            serde_json::json!({ "name": name, "category": scope.category, "rule": scope.rule, "lines": scope.lines })
+        })
+        .collect();
+    format!(
+        "\n/** The 智子 weights known by name: the 引擎类别, the one 五子棋规则 (or any) and the square board sizes (inclusive lines, or any) each is for. */\n\
+         export const ZHIZI_WEIGHT_SCOPES: ReadonlyArray<{{ readonly name: string; readonly category: EngineCategory; readonly rule: GomokuRule | null; readonly lines: readonly [number, number] | null }}> = {};\n",
         serde_json::to_string(&rows).unwrap(),
     )
 }

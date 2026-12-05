@@ -101,7 +101,7 @@ export type EngineKomi = "followRules" | { "fixed": number };
 
 export type EngineCategory = "Go" | "Gomoku" | "Caro";
 
-export type CategorySource = "User" | "Sixwinrule" | "Basicrule" | "Rules";
+export type CategorySource = "User" | "Sixwinrule" | "Basicrule" | "Rules" | "Weight";
 
 export type CategoryChoice = { category: EngineCategory, source: CategorySource, };
 
@@ -752,9 +752,14 @@ record: EngineCategory,
 engine: EngineCategory, 
 /**
  * The record needs this 默认引擎 (its position in the engine list and name); `None` when no
- * entry has the category.
+ * other entry has the category.
  */
-default_index: number | null, default_name: string | null, };
+default_index: number | null, default_name: string | null, 
+/**
+ * The categories agree, but the foreground engine is a 智子 engine whose weight (named here)
+ * is not for the record's 五子棋规则 or board size.
+ */
+weight: string | null, };
 
 export type RecordFollowedView = { game_type: GameType, 
 /**
@@ -5406,3 +5411,6 @@ export const MATCH_RULE_OPTIONS: ReadonlyArray<{ readonly id: string; readonly r
 
 /** 功能可用性表: each feature's function ids and the 棋类 it is unavailable on, with the reason (a product message key). */
 export const FEATURE_AVAILABILITY: ReadonlyArray<{ readonly feature: string; readonly functions: ReadonlyArray<string>; readonly unavailable: Readonly<Partial<Record<GameType, string>>> }> = [{"feature":"AiCoach","functions":["game.ai-coach","menu.newHumanSlGame","humansl.training-mode"],"unavailable":{"Gomoku":"gomokuUnavailableAiCoach"}},{"feature":"AiCommentary","functions":["analysis.commentary"],"unavailable":{"Gomoku":"gomokuUnavailableCommentary"}},{"feature":"OnlineKifu","functions":["toolbar.online-kifu","menu.foxKifu","fox.after-get","menu.tencentKifu","tencent.after-get","menu.ogsKifu","ogs.after-get","menu.yikeLive","menu.yikeLiveWeb","menu.yikeRoom"],"unavailable":{"Gomoku":"gomokuUnavailableOnline"}},{"feature":"FoxAi","functions":["Fox.title"],"unavailable":{"Gomoku":"gomokuUnavailableFoxAi"}},{"feature":"StrengthEstimate","functions":["menu.playerStrengthEstimate","strength.phase-bounds"],"unavailable":{"Gomoku":"gomokuUnavailableStrength"}},{"feature":"Tsumego","functions":["game.tsumego","menu.captureTsumeGo"],"unavailable":{"Gomoku":"gomokuUnavailableTsumego"}},{"feature":"KataEstimate","functions":["menu.kataEstimate","kataEstimate.Close","kataEstimate.Hide","kataEstimate.Main","kataEstimate.Sub","kataEstimate.Both","menu.kataEstimateSaveState","menu.kataEstimateByTransparentSmall","kataEstimate.Transparent","kataEstimate.TransparentNotOnLive","kataEstimate.BigBelow","kataEstimate.BySize","menu.kataEstimateInPureNet","pureEstimate.Small","pureEstimate.Transparent","pureEstimate.TransparentNotOnLive","pureEstimate.BigBelow","pureEstimate.BySize","menu.useMovesOwnership","menu.useKataEstimateShortcut"],"unavailable":{"Gomoku":"gomokuUnavailableEstimate"}},{"feature":"FinalScore","functions":["menu.scoreGame"],"unavailable":{"Gomoku":"gomokuUnavailableScore"}},{"feature":"Hawkeye","functions":["analysis.bad-moves"],"unavailable":{"Gomoku":"gomokuUnavailableHawkeye"}},{"feature":"Contribution","functions":["Menu.contributeMenu","menu.kataGoDistributedTraining","menu.kataGoTrainingSettings","menu.kataGoOfficialWebsite"],"unavailable":{"Gomoku":"gomokuUnavailableContribution"}},{"feature":"Ladder","functions":["menu.continueLadder"],"unavailable":{"Gomoku":"gomokuUnavailableLadder"}}];
+
+/** The 智子 weights known by name: the 引擎类别, the one 五子棋规则 (or any) and the square board sizes (inclusive lines, or any) each is for. */
+export const ZHIZI_WEIGHT_SCOPES: ReadonlyArray<{ readonly name: string; readonly category: EngineCategory; readonly rule: GomokuRule | null; readonly lines: readonly [number, number] | null }> = [{"category":"Gomoku","lines":[15,15],"name":"renju","rule":"Renju"},{"category":"Gomoku","lines":[15,15],"name":"freestyle","rule":"Freestyle"},{"category":"Gomoku","lines":[15,15],"name":"standard","rule":"Standard"},{"category":"Gomoku","lines":[16,20],"name":"bigboard","rule":null},{"category":"Caro","lines":[15,20],"name":"caro","rule":null},{"category":"Go","lines":null,"name":"20b","rule":null},{"category":"Go","lines":null,"name":"10b384t","rule":null},{"category":"Go","lines":null,"name":"10b512t","rule":null},{"category":"Go","lines":null,"name":"11b768t","rule":null},{"category":"Go","lines":null,"name":"18bnbt","rule":null},{"category":"Go","lines":null,"name":"28bnbt","rule":null},{"category":"Go","lines":null,"name":"fdx","rule":null},{"category":"Go","lines":null,"name":"40b","rule":null},{"category":"Go","lines":null,"name":"60b","rule":null}];

@@ -1844,9 +1844,10 @@ impl Engines {
             cloud_recovery: false,
         };
         // A remote engine's command runs on its host as written: no local paths, thread policy
-        // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`).
+        // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`). A cloud engine
+        // starts as an engine of the entry's 引擎类别.
         let (spec, check) = if let Some(cloud) = &profile.cloud {
-            (LaunchSpec { cloud: Some(cloud.clone()), ..LaunchSpec::default() }, None)
+            (LaunchSpec { cloud: Some(cloud.for_category(profile.engine_category())), ..LaunchSpec::default() }, None)
         } else if let Some(ssh) = &profile.ssh {
             if profile.command.trim().is_empty() {
                 return Err(Box::new(fail("empty command".into())));

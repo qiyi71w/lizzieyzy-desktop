@@ -2546,9 +2546,12 @@ pub struct CategoryMismatchView {
     /// The foreground engine's.
     pub engine: crate::engine::dialect::EngineCategory,
     /// The record needs this 默认引擎 (its position in the engine list and name); `None` when no
-    /// entry has the category.
+    /// other entry has the category.
     pub default_index: Option<u32>,
     pub default_name: Option<String>,
+    /// The categories agree, but the foreground engine is a 智子 engine whose weight (named here)
+    /// is not for the record's 五子棋规则 or board size.
+    pub weight: Option<String>,
 }
 
 /// An empty record became another game to follow the foreground engine's 引擎类别: what it is now

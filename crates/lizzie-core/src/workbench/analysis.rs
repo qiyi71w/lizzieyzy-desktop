@@ -24,6 +24,8 @@ use crate::api::{
 };
 use crate::browse::Navigation;
 use crate::display::{self, BoardOverlayView};
+use crate::cloud::WeightScope;
+use crate::engine::cloud::CloudProvider;
 use crate::engine::dialect::{CategoryChoice, EngineCategory};
 use crate::engine::gtp::InfoLine;
 use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineSettings, EngineStartup};
@@ -43,6 +45,9 @@ use crate::viewpoint::{ShownValues, Viewpoint};
 /// Why the analysis cannot be resumed while the foreground engine's 引擎类别 is not the one the
 /// open record needs (棋类不符).
 pub(super) const CATEGORY_MISMATCH: &str = "product.categoryMismatchPaused";
+/// Why the analysis cannot be resumed while the foreground 智子 engine's weight is not for the
+/// open record (its rule or size).
+pub(super) const WEIGHT_MISMATCH: &str = "product.zhiziWeightMismatchPaused";
 
 /// What a rules decision is about: the session rules revision, the foreground engine and the
 /// 双引擎模式 secondary engine taking part (`SessionRulesSynchronizer` checks both endpoints).
@@ -1294,8 +1299,11 @@ impl Workbench {
         // `underPonder` ponders).
         let running = !self.paused && self.limit_stop.is_none() && self.side_hold.is_none();
         // 棋类不符 holds the analysis until the engine and the record match.
-        if self.category_mismatch(self.engines.foreground()) {
-            return Err(ApiError::new(ErrorKind::Unavailable, CATEGORY_MISMATCH));
+        let fg = self.engines.foreground();
+        if self.category_mismatch(fg) {
+            let record = EngineCategory::of_record(&self.doc.record);
+            let weight = fg.is_some_and(|f| self.known_category(f).is_none_or(|c| c == record));
+            return Err(ApiError::new(ErrorKind::Unavailable, if weight { WEIGHT_MISMATCH } else { CATEGORY_MISMATCH }));
         }
         self.paused = running;
         if !running && self.benchmark_running() {
@@ -1554,11 +1562,27 @@ impl Workbench {
             .or_else(|| (self.engines.phase(id) == Some(Phase::Ready)).then_some(EngineCategory::Go))
     }
 
-    /// 棋类不符: engine `id` is known to be of another 引擎类别 than the open record needs. It does
-    /// not analyse the record until they match; the record stays as it is.
+    /// 棋类不符: engine `id` is known to be of another 引擎类别 than the open record needs, or it is
+    /// a 智子 engine whose weight is known not to be for the record ([`Self::weight_mismatch`]).
+    /// It does not analyse the record until they match; the record stays as it is.
     pub(super) fn category_mismatch(&self, id: Option<InstanceId>) -> bool {
-        id.and_then(|id| self.known_category(id))
-            .is_some_and(|category| category != EngineCategory::of_record(&self.doc.record))
+        id.is_some_and(|id| {
+            self.known_category(id).is_some_and(|category| category != EngineCategory::of_record(&self.doc.record))
+                || self.weight_mismatch(id).is_some()
+        })
+    }
+
+    /// The weight of 智子 engine `id` and its scope, when this program knows the weight.
+    fn zhizi_weight(&self, id: InstanceId) -> Option<(&str, WeightScope)> {
+        let launch = self.engines.profile_of(id)?.cloud.as_ref().filter(|c| c.provider == CloudProvider::Zhizi)?;
+        let weight = crate::cloud::kata_weight(&launch.args);
+        Some((weight, crate::cloud::weight_scope(weight)?))
+    }
+
+    /// The weight of 智子 engine `id` when it is known not to be for the open record (another
+    /// game, rule or board size). A weight this program does not know is never in the way.
+    pub(super) fn weight_mismatch(&self, id: InstanceId) -> Option<&str> {
+        self.zhizi_weight(id).filter(|(_, scope)| !scope.fits(&self.doc.record)).map(|(weight, _)| weight)
     }
 
     /// An empty record follows engine `instance` (chosen as the foreground engine while that
@@ -1589,7 +1613,8 @@ impl Workbench {
                 EngineCategory::Go => (GameType::Go, record.gomoku_rule()),
                 EngineCategory::Caro => (GameType::Gomoku, GomokuRule::Caro),
                 EngineCategory::Gomoku => {
-                    (GameType::Gomoku, self.engines.gomoku_rule(instance).unwrap_or(GomokuRule::Freestyle))
+                    let rule = self.engines.gomoku_rule(instance).or_else(|| self.zhizi_weight(instance)?.1.rule);
+                    (GameType::Gomoku, rule.unwrap_or(GomokuRule::Freestyle))
                 }
             }
         };
@@ -2515,12 +2540,19 @@ impl Workbench {
             zhizi: self.zhizi_connection(),
             mismatch: fg.filter(|&f| self.category_mismatch(Some(f))).and_then(|f| {
                 let record = EngineCategory::of_record(&self.doc.record);
-                let default = self.config.engine.default_index_of(record);
+                let engine = self.known_category(f)?;
+                let own = self.engines.profile_of(f).map(|p| p.id.as_str());
+                let default = self
+                    .config
+                    .engine
+                    .default_index_of(record)
+                    .filter(|&i| Some(self.config.engine.engines[i].id.as_str()) != own);
                 Some(CategoryMismatchView {
                     record,
-                    engine: self.known_category(f)?,
+                    engine,
                     default_index: default.map(|i| i as u32),
                     default_name: default.map(|i| self.config.engine.engines[i].name.clone()),
+                    weight: self.weight_mismatch(f).filter(|_| engine == record).map(str::to_owned),
                 })
             }),
         }

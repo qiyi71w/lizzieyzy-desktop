@@ -88,6 +88,8 @@ export function messageText(message: string, other: (message: string) => string 
     "product.nvidiaRuntimeMissing": nvidiaRuntimeMissingText(),
     // 继续分析 while the foreground engine is of another 引擎类别 than the record (engine/category.ts).
     "product.categoryMismatchPaused": product("categoryMismatchPaused"),
+    // … or the foreground 智子 engine's weight is not for the record (智子模型不适用).
+    "product.zhiziWeightMismatchPaused": product("zhiziWeightMismatchPaused"),
   };
   const cut = message.indexOf("\n");
   const key = cut < 0 ? message : message.slice(0, cut);

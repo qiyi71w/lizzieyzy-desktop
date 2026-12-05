@@ -1,0 +1,391 @@
+//! 智子 as a Gomoku engine: the weight chosen in 智子模型 decides the entry's 引擎类别 and the
+//! engine type the service starts, a weight known not to be for the open record pauses the
+//! analysis as 棋类不符 does, a weight this program does not know never does, and a rule change
+//! reaches the running engine as its rule command alone. The workbench talks through the product
+//! `CloudConnector` to a loopback Socket.IO service; the engine behind it answers as KataGomo
+//! (or KataGo) according to the engine type the start was asked for.
+
+#[allow(dead_code)]
+#[path = "cloud_transport/workbench.rs"]
+mod workbench;
+
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use lizzie_core::api::EditCommand;
+use lizzie_core::cloud::{CloudSettings, Provider};
+use lizzie_core::engine::cloud::{CloudConnector, SocketCredentials};
+use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+use lizzie_core::engine::profile::EngineProfile;
+use lizzie_core::record::GomokuRule;
+use lizzie_core::workbench::Workbench;
+use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::{self, accept, Message};
+use workbench::Bench;
+
+const COMMANDS: &str = "name\nversion\nlist_commands\nboardsize\nclear_board\nkomi\nplay\nundo\nkata-get-rules\nkata-set-rules\nkata-analyze\nlz-analyze\nstop";
+const GO_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":true,"tax":"NONE","whiteHandicapBonus":"0"}"#;
+
+/// What the service runs for one start: KataGo for `--engine-type go`, else KataGomo (Caro2024
+/// for the `caro` weight) starting with the weight's rule.
+struct Engine {
+    connection: usize,
+    game: String,
+    analysing: bool,
+}
+
+impl Engine {
+    fn new(connection: usize, args: &str) -> Engine {
+        let option = |name: &str| {
+            let words: Vec<&str> = args.split_whitespace().collect();
+            words.windows(2).find(|w| w[0] == name).map_or(String::new(), |w| w[1].to_string())
+        };
+        let game = match (option("--engine-type").as_str(), option("--kata-weight").as_str()) {
+            ("go", _) => "go".to_string(),
+            (_, "caro") => "caro".to_string(),
+            (_, "renju") => "RENJU".to_string(),
+            (_, "standard") => "STANDARD".to_string(),
+            _ => "FREESTYLE".to_string(),
+        };
+        Engine { connection, game, analysing: false }
+    }
+
+    fn command(&mut self, line: &str, out: &mut Vec<String>) {
+        if std::mem::take(&mut self.analysing) {
+            out.push("\n".into());
+        }
+        let (id, command) = line.split_once(' ').expect("numbered command");
+        let name = command.split_whitespace().next().unwrap();
+        let reply = match name {
+            "name" => "KataGo".to_string(),
+            "version" => "1.16.0".to_string(),
+            "list_commands" => COMMANDS.to_string(),
+            "kata-get-rules" => match self.game.as_str() {
+                "go" => GO_RULES.to_string(),
+                "caro" => r#"{"sixwinrule":"SIXWINRULE_ALWAYS","vcnrule":"NOVC","firstpasswin":false,"maxmoves":0}"#.into(),
+                rule => format!(r#"{{"basicrule":"{rule}","vcnrule":"NOVC","firstpasswin":false,"maxmoves":0}}"#),
+            },
+            "freestyle" | "standard" | "renju" if self.game != "go" && self.game != "caro" => {
+                self.game = name.to_ascii_uppercase();
+                String::new()
+            }
+            "kata-analyze" | "lz-analyze" => {
+                self.analysing = true;
+                out.push(format!(
+                    "={id}\ninfo move H8 visits 5 edgeVisits 5 utility 0.1 winrate 0.6 scoreMean 20 scoreLead 20 \
+                     scoreStdev 0 prior 0.4 lcb 0.58 utilityLcb 0.1 order 0 pv H8\n"
+                ));
+                return;
+            }
+            _ => String::new(),
+        };
+        out.push(format!("={id}{}{reply}\n\n", if reply.is_empty() { "" } else { " " }));
+    }
+}
+
+#[derive(Default)]
+struct State {
+    /// The launch arguments of each socket request, in order.
+    starts: Vec<String>,
+    connections: usize,
+    /// Every command line received, with its connection.
+    log: Vec<(usize, String)>,
+}
+
+/// A loopback 智子 service: a socket request records the launch arguments, then each Socket.IO
+/// session (Engine.IO open, namespace connect, `ready`) runs the engine they asked for.
+struct Service {
+    url: String,
+    state: Arc<Mutex<State>>,
+}
+
+fn service() -> Service {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let state = Arc::new(Mutex::new(State::default()));
+    let shared = state.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let state = shared.clone();
+            thread::spawn(move || serve(stream, &state));
+        }
+    });
+    Service { url, state }
+}
+
+fn serve(stream: TcpStream, state: &Mutex<State>) {
+    let Ok(mut ws) = accept(stream) else { return };
+    let open = "0{\"sid\":\"fixture\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000}";
+    if ws.send(Message::Text(open.into())).is_err() {
+        return;
+    }
+    loop {
+        match ws.read() {
+            Ok(Message::Text(text)) if text.starts_with("40") => break,
+            Ok(_) => {}
+            Err(_) => return,
+        }
+    }
+    let mut engine = {
+        let mut s = state.lock().unwrap();
+        s.connections += 1;
+        Engine::new(s.connections, s.starts.last().map_or("", String::as_str))
+    };
+    for text in ["40{\"sid\":\"fixture\"}", "42[\"ready\"]"] {
+        if ws.send(Message::Text(text.into())).is_err() {
+            return;
+        }
+    }
+    ws.get_mut().set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+    loop {
+        let mut out = Vec::new();
+        match ws.read() {
+            Ok(Message::Text(text)) => {
+                if let Some(event) = text.strip_prefix("42") {
+                    let event: Value = serde_json::from_str(event).unwrap();
+                    if event[0] == "stdin" {
+                        for line in event[1].as_str().unwrap().lines().filter(|l| !l.trim().is_empty()) {
+                            state.lock().unwrap().log.push((engine.connection, line.to_string()));
+                            engine.command(line, &mut out);
+                        }
+                    }
+                }
+            }
+            Ok(Message::Close(_)) => return,
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(_) => return,
+        }
+        for text in out {
+            if ws.send(Message::Text(format!("42{}", json!(["stdout", text])).into())).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+impl Service {
+    fn bench(&self) -> Bench {
+        let (url, state) = (self.url.clone(), self.state.clone());
+        let connector = CloudConnector::new(Arc::new(move |_, args| {
+            state.lock().unwrap().starts.push(args.to_string());
+            Ok(SocketCredentials {
+                socket_url: url.clone(),
+                token: "fixture-token".into(),
+            })
+        }));
+        workbench::bench_with(connector)
+    }
+
+    fn starts(&self) -> Vec<String> {
+        self.state.lock().unwrap().starts.clone()
+    }
+
+    fn connections(&self) -> usize {
+        self.state.lock().unwrap().connections
+    }
+
+    /// The commands (without their ids) the latest engine received.
+    fn latest(&self) -> Vec<String> {
+        let s = self.state.lock().unwrap();
+        s.log
+            .iter()
+            .filter(|(c, _)| *c == s.connections)
+            .map(|(_, line)| line.split_once(' ').unwrap().1.to_string())
+            .collect()
+    }
+}
+
+fn args(weight: &str) -> String {
+    format!("--platform all --engine-type go --gpu-type 1x --kata-name katago-TENSORRT --kata-weight {weight}")
+}
+
+/// 一键启用 with `weight` chosen in 智子模型 (the dialog's plans all name `--engine-type go`).
+fn activate(b: &mut Bench, weight: &str) {
+    let settings = CloudSettings {
+        provider: Provider::Zhizi,
+        identifier: "fixture-account".into(),
+        args: args(weight),
+        ..CloudSettings::default()
+    };
+    b.wb.activate_cloud(b.wb.cloud_ticket(), settings, true).unwrap();
+}
+
+fn zhizi_entry(wb: &Workbench) -> EngineProfile {
+    wb.config().engine.engines.iter().find(|p| p.cloud.is_some()).unwrap().clone()
+}
+
+fn analysing(s: &Service) -> bool {
+    s.latest().iter().any(|c| c.starts_with("kata-analyze"))
+}
+
+/// The foreground engine is ready and has been given its position (no command of its own left
+/// unanswered, so nothing more is on its way).
+fn settled(b: &mut Bench, s: &Service, also: impl Fn(&mut Workbench, &Service) -> bool) {
+    assert!(
+        b.pump_until(Duration::from_secs(10), |wb| workbench::ready(wb) && also(wb, s)),
+        "{:?} {:?}",
+        s.starts(),
+        s.latest()
+    );
+    // Whatever the engine was still sending arrives.
+    b.pump_until(Duration::from_millis(300), |_| false);
+}
+
+const RENJU_15: &str = "(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi];B[ih])";
+const FREESTYLE_17: &str = "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[17];B[ii];W[ij])";
+const CARO_15: &str = "(;GM[4]FF[4]RU[Caro]SZ[15];B[hh];W[hi])";
+const GO_19: &str = "(;SZ[19];B[pd];W[dd])";
+
+/// A Gomoku weight starts the service's Gomoku engine with that weight, and the entry is a
+/// Gomoku engine: it gets the record's rule command, never KataGo rules, and analyses.
+#[test]
+fn a_gomoku_weight_starts_a_gomoku_engine_with_that_weight() {
+    let s = service();
+    let mut b = s.bench();
+    b.open(RENJU_15);
+    activate(&mut b, "renju");
+    settled(&mut b, &s, |_, s| analysing(s));
+
+    let starts = s.starts();
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let words: Vec<&str> = starts[0].split_whitespace().collect();
+    assert!(words.windows(2).any(|w| w == ["--engine-type", "gomoku"]), "{starts:?}");
+    assert!(words.windows(2).any(|w| w == ["--kata-weight", "renju"]), "{starts:?}");
+    assert!(!words.contains(&"go"), "one engine type: {starts:?}");
+
+    let entry = zhizi_entry(&b.wb);
+    assert_eq!(
+        entry.category,
+        Some(CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::Weight })
+    );
+    assert_eq!((entry.width, entry.height), (15, 15));
+    let log = s.latest();
+    assert!(log.iter().any(|c| c == "renju"), "{log:?}");
+    assert!(!log.iter().any(|c| c.starts_with("kata-set-rules")), "{log:?}");
+    let v = b.wb.view(false);
+    assert_eq!(v.engine.mismatch, None);
+    assert!(v.engine.analysing);
+    b.finish();
+}
+
+/// The `caro` weight makes the entry a Caro engine, the Caro group's default engine, started as
+/// a Gomoku engine type; a Go weight leaves a Go entry and its start exactly as they were.
+#[test]
+fn a_caro_weight_entry_is_a_caro_engine_and_a_go_weight_stays_go() {
+    let s = service();
+    let mut b = s.bench();
+    b.open(CARO_15);
+    activate(&mut b, "caro");
+    settled(&mut b, &s, |_, s| analysing(s));
+    let entry = zhizi_entry(&b.wb);
+    assert_eq!(entry.engine_category(), EngineCategory::Caro);
+    let settings = &b.wb.config().engine;
+    let caro = settings.default_index_for(EngineCategory::Caro).map(|i| settings.engines[i].id.clone());
+    assert_eq!(caro, Some(entry.id.clone()), "the Caro default engine");
+    assert!(s.starts()[0].contains("--engine-type gomoku"), "{:?}", s.starts());
+    assert!(!s.latest().iter().any(|c| matches!(c.as_str(), "freestyle" | "standard" | "renju")), "Caro takes no rule command");
+    assert_eq!(b.wb.view(false).engine.mismatch, None);
+
+    // Back to a Go weight on a Go record: the entry is unidentified as any Go entry and starts
+    // with the saved arguments as they are.
+    b.open(GO_19);
+    activate(&mut b, "10b512t");
+    settled(&mut b, &s, |_, s| s.connections() == 2 && analysing(s));
+    assert_eq!(s.starts()[1], args("10b512t"));
+    let entry = zhizi_entry(&b.wb);
+    assert_eq!(entry.category, Some(CategoryChoice { category: EngineCategory::Go, source: CategorySource::Rules }));
+    assert!(s.latest().iter().any(|c| c == "komi 7.5"), "spoken to as a Go engine: {:?}", s.latest());
+    assert_eq!(b.wb.view(false).engine.mismatch, None);
+    b.finish();
+}
+
+/// A known weight that is not for the record's rule or size pauses the analysis as 棋类不符 does
+/// (the record stays, 继续分析 is refused) and says which weight; a weight this program does not
+/// know never does, nor does a known weight that is.
+#[test]
+fn a_weight_not_for_the_record_pauses_and_an_unknown_weight_never_does() {
+    let s = service();
+    let mut b = s.bench();
+    b.open(FREESTYLE_17);
+    activate(&mut b, "renju");
+    settled(&mut b, &s, |wb, _| wb.view(false).engine.mismatch.is_some());
+    let v = b.wb.view(false);
+    let mismatch = v.engine.mismatch.clone().unwrap();
+    assert_eq!(mismatch.weight.as_deref(), Some("renju"));
+    assert_eq!((mismatch.record, mismatch.engine), (EngineCategory::Gomoku, EngineCategory::Gomoku));
+    assert_eq!(mismatch.default_index, None, "no other Gomoku engine to switch to");
+    assert!(!v.engine.analysing);
+    assert!(!analysing(&s), "no analysis of a record the weight is not for: {:?}", s.latest());
+    let refused = b.wb.toggle_analysis().unwrap_err();
+    assert_eq!(refused.message, "product.zhiziWeightMismatchPaused");
+    assert_eq!(b.wb.document().record.size.width, 17, "the record stays");
+
+    // A weight this program does not know: started in the record's category, never paused.
+    activate(&mut b, "gomoku-exp-0412");
+    settled(&mut b, &s, |_, s| s.connections() == 2 && analysing(s));
+    assert!(s.starts()[1].contains("--engine-type gomoku --gpu-type 1x --kata-name katago-TENSORRT --kata-weight gomoku-exp-0412"), "{:?}", s.starts());
+    assert_eq!(zhizi_entry(&b.wb).engine_category(), EngineCategory::Gomoku);
+    assert_eq!(b.wb.view(false).engine.mismatch, None);
+
+    // bigboard is for every rule on 16–20 lines.
+    activate(&mut b, "bigboard");
+    settled(&mut b, &s, |_, s| s.connections() == 3 && analysing(s));
+    assert_eq!(b.wb.view(false).engine.mismatch, None);
+    let entry = zhizi_entry(&b.wb);
+    assert_eq!((entry.width, entry.height), (17, 17));
+    b.finish();
+}
+
+/// Within one engine, switching between Renju, Freestyle and Standard sends the rule command
+/// and nothing that rebuilds or restarts it: no new service start, connection, board or rules.
+#[test]
+fn switching_the_rule_sends_only_the_rule_command_without_a_restart() {
+    let s = service();
+    let mut b = s.bench();
+    b.open("(;GM[4]FF[4]RU[Gomoku Renju]SZ[18];B[ii];W[ij])");
+    activate(&mut b, "bigboard");
+    settled(&mut b, &s, |_, s| analysing(s) && s.latest().iter().any(|c| c == "renju"));
+    for (rule, command) in [(GomokuRule::Freestyle, "freestyle"), (GomokuRule::Standard, "standard"), (GomokuRule::Renju, "renju")] {
+        let before = s.latest().len();
+        b.wb.edit(EditCommand::ApplyGomokuRules {
+            document: b.wb.document().id,
+            rule,
+            draw_bias: 0,
+        })
+        .unwrap();
+        settled(&mut b, &s, |_, s| s.latest()[before..].iter().any(|c| c == command));
+        let sent: Vec<String> = s.latest()[before..].to_vec();
+        let names: Vec<&str> = sent.iter().filter_map(|c| c.split_whitespace().next()).collect();
+        assert!(
+            names.iter().all(|n| matches!(*n, "stop" | "kata-analyze") || *n == command),
+            "only {command} and the analysis around it: {sent:?}"
+        );
+        assert_eq!(names.iter().filter(|n| **n == command).count(), 1, "{sent:?}");
+        assert_eq!((s.starts().len(), s.connections()), (1, 1), "no restart");
+        let v = b.wb.view(false);
+        assert_eq!(v.engine.mismatch, None);
+        assert!(v.engine.analysing);
+    }
+    b.finish();
+}
+
+/// A Gomoku weight chosen on a Go record makes the entry a Gomoku engine, which is 棋类不符 with
+/// the Go record: the card offers the Go default engine rather than blaming the weight.
+#[test]
+fn a_gomoku_weight_on_a_go_record_is_a_category_mismatch() {
+    let s = service();
+    let mut b = s.bench();
+    b.open(GO_19);
+    activate(&mut b, "standard");
+    settled(&mut b, &s, |wb, _| wb.view(false).engine.mismatch.is_some());
+    let mismatch = b.wb.view(false).engine.mismatch.unwrap();
+    assert_eq!((mismatch.record, mismatch.engine, mismatch.weight), (EngineCategory::Go, EngineCategory::Gomoku, None));
+    assert!(!analysing(&s), "{:?}", s.latest());
+    assert_eq!(b.wb.toggle_analysis().unwrap_err().message, "product.categoryMismatchPaused");
+    b.finish();
+}

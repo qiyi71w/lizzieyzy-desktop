@@ -1228,10 +1228,12 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
   // LizzieFrame.statusEngineName: a cloud engine shows only its provider (compactDisplayNameForCommand).
   const cloud = fg ? v?.settings.engine.engines[fg.index]?.cloud?.provider : undefined;
   const engineName = cloud === "Zhizi" ? t("RemoteCompute.zhizi") : cloud === "Custom" ? t("RemoteCompute.custom") : fg?.name ?? t("LizzieFrame.noEngineText");
-  // 棋类不符: the engine's name and the state; the section above says which and offers the way out.
+  // 棋类不符 (or 智子模型不适用): the engine's name and the state; the section above says which and
+  // offers the way out.
   const mismatch = v?.engine.mismatch;
   if (fg && mismatch) {
-    return { lines: [engineName, product("categoryMismatchTitle"), hint], live: false, speed: "", details: { kind: "mismatch", mismatch, engine: fg.name } };
+    const title = product(mismatch.weight === null ? "categoryMismatchTitle" : "zhiziWeightMismatchTitle");
+    return { lines: [engineName, title, hint], live: false, speed: "", details: { kind: "mismatch", mismatch, engine: fg.name } };
   }
   const status = v?.engine.status ?? "Paused";
   const space = status === "AutoAnalyzing" ? [] : [t(status === "Analyzing" ? "LizzieFrame.status.spaceToPause" : "LizzieFrame.status.spaceToResume")];

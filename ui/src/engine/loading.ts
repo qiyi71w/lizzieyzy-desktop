@@ -6,14 +6,16 @@
 // so none is shown. For an engine that failed it shows why, until it is closed or another engine
 // takes the seat; every new failure shows it again. When the record and the foreground engine are
 // of different 引擎类别 (棋类不符, the analysis paused) it says which and offers the record's default
-// engine and 引擎设置.
+// engine and 引擎设置; when the chosen 智子模型 is not for the record (智子模型不适用) it names the
+// weight and offers 智子模型.
 //
 // The elements stay while their state does and only their texts change, so the focus stays on
 // 查看 GTP 控制台 while lines arrive; Enter and Space on its buttons are theirs (activation), not
 // the workbench's shortcuts.
-import { run } from "../app";
+import { run, state } from "../app";
 import type { CategoryMismatchView, DownReason, EngineDownView, EngineStartupView } from "../contract/generated";
 import { cloudStartText } from "../cloud/service";
+import { recordText, scopeText } from "../cloud/weights";
 import { closeBox } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { openEngineSettings } from "../setup/dialog";
@@ -152,6 +154,8 @@ type Parts = {
   reason: HTMLElement;
   /** 棋类不符's 换用「…」. */
   switchTo: HTMLButtonElement;
+  /** 棋类不符's 引擎设置… (智子模型… when the weight is what does not fit). */
+  settings: HTMLButtonElement;
 };
 
 let card: HTMLElement | null = null;
@@ -176,6 +180,7 @@ function build(root: HTMLElement, kind: LoadingDetails["kind"]): Parts {
     tuning: el("span", "engine-loading-tuning", "engine.loading.tuning"),
     reason: el("div", "engine-loading-reason", "engine.loading.reason"),
     switchTo: el("button", "ds-link", "engine.mismatch.switch"),
+    settings: el("button", "ds-link", "engine.mismatch.settings"),
   };
   const head = el("div", "engine-loading-head");
   if (kind === "loading") {
@@ -185,15 +190,9 @@ function build(root: HTMLElement, kind: LoadingDetails["kind"]): Parts {
     p.tuning.textContent = product("engineLoadingTuning");
     root.replaceChildren(p.title, head, p.line, p.tuning);
   } else if (kind === "mismatch") {
-    const title = product("categoryMismatchTitle");
-    root.setAttribute("aria-label", title);
-    p.title.textContent = title;
-    const settings = el("button", "ds-link", "engine.mismatch.settings");
-    settings.type = p.switchTo.type = "button";
-    settings.textContent = settings.title = `${product("engineSettingsTitle")}…`;
-    settings.onclick = () => void openEngineSettings("engines");
+    p.settings.type = p.switchTo.type = "button";
     const actions = el("div", "engine-loading-actions");
-    actions.append(p.switchTo, settings);
+    actions.append(p.switchTo, p.settings);
     root.replaceChildren(p.title, p.reason, actions);
   } else {
     const close = closeBox(() => {
@@ -243,8 +242,20 @@ export function showLoadingDetails(details: LoadingDetails | null, at: LoadingPl
     window.clearInterval(timer);
     timer = undefined;
     const m = details.mismatch;
-    const line = product("categoryMismatchLine", categoryName(m.record), details.engine, categoryName(m.engine));
-    setText(p.reason, m.default_index === null ? `${line}${product("categoryMismatchNone", categoryName(m.record))}` : line);
+    const record = state.view?.document;
+    // 智子模型不适用: the categories agree, the chosen weight is not for the record.
+    const weight = m.weight !== null && record ? m.weight : null;
+    const title = weight !== null ? product("zhiziWeightMismatchTitle") : product("categoryMismatchTitle");
+    if (p.title.textContent !== title) p.title.textContent = title;
+    if (card.getAttribute("aria-label") !== title) card.setAttribute("aria-label", title);
+    let line: string;
+    if (weight !== null && record) {
+      line = product("zhiziWeightMismatchLine", weight, scopeText(weight), recordText(record));
+    } else {
+      line = product("categoryMismatchLine", categoryName(m.record), details.engine, categoryName(m.engine));
+      if (m.default_index === null) line += product("categoryMismatchNone", categoryName(m.record));
+    }
+    setText(p.reason, line);
     const index = m.default_index;
     p.switchTo.hidden = index === null;
     if (index !== null) {
@@ -252,6 +263,9 @@ export function showLoadingDetails(details: LoadingDetails | null, at: LoadingPl
       if (p.switchTo.textContent !== text) p.switchTo.textContent = p.switchTo.title = text;
       p.switchTo.onclick = () => void run({ type: "SwitchEngine", index });
     }
+    const settings = `${weight !== null ? t("RemoteCompute.weightModel") : product("engineSettingsTitle")}…`;
+    if (p.settings.textContent !== settings) p.settings.textContent = p.settings.title = settings;
+    p.settings.onclick = () => void openEngineSettings(weight !== null ? "remote" : "engines");
   } else {
     window.clearInterval(timer);
     timer = undefined;

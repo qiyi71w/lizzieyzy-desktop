@@ -455,6 +455,36 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     **Trust new key and retry** for a changed key, which trusts only the key shown there and
     refreshes again; an unreadable file is only explained. The saved list stays, so **Enable Zhizi
     Cloud** still starts with it.
+  - The **Zhizi model** list is a list rather than a drop-down: each row is a weight from the
+    service's list with what it is for under it. The program knows the Gomoku weights by name:
+    `renju`, `freestyle` and `standard` are for 15×15 records of that rule (`15 lines · Renju`
+    and so on), `bigboard` for 16×16 to 20×20 Gomoku records of any rule except Caro
+    (`16–20 lines · any rule`) and `caro` for 15×15 to 20×20 Caro records (`15–20 lines · Caro`);
+    the KataGo weights it knows say `Go`. Any other name says `Unknown weight, not checked`. A
+    row that is not for the open record carries **Not applicable** (不适用), whose tooltip names
+    the record; choosing such a weight puts a line under the list saying that the analysis
+    pauses while it is in use. Arrow keys, Home and End move the choice in the focused list.
+  - The chosen weight decides the Zhizi entry's engine category when Zhizi is enabled: a Gomoku
+    weight makes it a Gomoku engine and `caro` a Caro engine, so the entry is grouped and chosen
+    as a default with the other engines of that category (the entry's **Game type** note says
+    `Set by the Zhizi model chosen in Remote Compute`); a known KataGo weight leaves a Go
+    entry, identified at its start as before; for a weight the program does not know, the entry
+    takes the open record's category unless its category was chosen by hand. A Gomoku or Caro
+    Zhizi entry asks the service for `--engine-type gomoku` with the chosen `--kata-weight`, in
+    place of the plan's `--engine-type go`; a Go entry starts with the plan's arguments as they
+    are. A Gomoku weight chosen while a record of another size is open sets the entry to a size
+    the weight plays (15×15, or 16×16 for `bigboard`).
+  - A known weight that is not for the open record pauses the analysis like a game type
+    mismatch: the card above the status panel says **Zhizi model doesn't fit, analysis paused**
+    (智子模型不适用，已暂停分析), names the weight, what it is for and the record, and offers
+    **Zhizi model…** (智子模型…), which opens this page. **Resume analysis** is unavailable
+    meanwhile. A weight the program does not know never pauses it. A Gomoku weight on a Go record
+    (or a KataGo weight on a Gomoku record) is the usual game type mismatch.
+  - Changing the record's rule between Freestyle, Standard and Renju sends the running Zhizi
+    engine the rule command alone; it is not restarted. Choosing another weight restarts it.
+  - Gomoku on Zhizi works with on-demand and membership plans alike and uses the same sign-in and
+    billing as Go. These Gomoku paths were exercised against a local fake service; the membership
+    path has not been verified against the real service.
   - Remember-token and remember-password choices are independent. Secrets use the native
     credential store, with a visible session-only fallback when it is unavailable; neither is
     written to `config.json`. Logout clears the account credentials. A custom link can itself

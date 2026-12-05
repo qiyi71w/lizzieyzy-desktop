@@ -3,6 +3,7 @@ use super::Workbench;
 use crate::api::{ApiError, EngineScope, ErrorKind, ZhiziConnection};
 use crate::cloud::{CloudSettings, Provider};
 use crate::engine::cloud::{CloudLaunch, CloudProvider};
+use crate::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use crate::engine::profile::{new_profile_id, EngineKomi, EngineProfile, EngineSettings};
 use crate::engine::runtime::{InstanceId, Phase};
 
@@ -111,6 +112,9 @@ impl Workbench {
         profile.preload = false;
         profile.width = self.doc.record.size.width;
         profile.height = self.doc.record.size.height;
+        if provider == CloudProvider::Zhizi {
+            self.zhizi_weight_category(&mut profile, &settings.args);
+        }
         profile.komi = EngineKomi::FollowRules;
         profile.initial_command.clear();
         let id = profile.id.clone();
@@ -238,6 +242,33 @@ impl Workbench {
         self.drain_engine_events();
         self.sync_engine();
         ZhiziConnection::Disconnected
+    }
+
+    /// A 智子 entry plays its chosen weight's game: a weight this program knows decides the
+    /// 引擎类别 (and a board size the weight plays); for another weight the open record's game
+    /// does, unless the user chose the category. A Go entry is left unidentified as before, so
+    /// its engine is spoken to and identified as any Go engine.
+    fn zhizi_weight_category(&self, profile: &mut EngineProfile, args: &str) {
+        let record = EngineCategory::of_record(&self.doc.record);
+        let scope = crate::cloud::weight_scope(crate::cloud::kata_weight(args));
+        let category = match (scope, profile.category) {
+            (Some(scope), _) => scope.category,
+            (None, Some(chosen)) if chosen.source == CategorySource::User => chosen.category,
+            (None, _) => record,
+        };
+        if category.is_go() {
+            if !profile.engine_category().is_go() {
+                profile.category = None;
+            }
+            return;
+        }
+        if profile.engine_category() != category {
+            profile.category = Some(CategoryChoice { category, source: CategorySource::Weight });
+        }
+        if let Some(scope) = scope {
+            let size = scope.board(self.doc.record.size);
+            (profile.width, profile.height) = (size.width, size.height);
+        }
     }
 }
 

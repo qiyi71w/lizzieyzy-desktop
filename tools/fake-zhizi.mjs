@@ -31,6 +31,7 @@
 // milliseconds (in order), like a network between them; when the --engine process exits, the
 // close follows its last output. --stdin-log appends every engine
 // input line, with the time it arrived, to a JSON-lines file ({"t": epoch ms, "line": "..."}).
+// Each engine start's launch arguments (engine type, plan, model) are logged as `START <args>`.
 //
 // Only Node built-ins are used; runs on Linux and Windows with Node 20+.
 
@@ -333,6 +334,7 @@ async function route(req, url) {
     if (opts.scenario === "token-error") fail(500, "failed_to_insert_socket_io_token");
     const token = crypto.randomBytes(24).toString("hex");
     socketTokens.set(token, { account: a, args: body.args });
+    log(`START ${body.args.trim()}`);
     return { token, socketIOURL: `http://${requestHost(req)}${opts.namespace}` };
   }
   if (method === "GET" && path === "/api/cluster/account/connectAccount/fetch") {

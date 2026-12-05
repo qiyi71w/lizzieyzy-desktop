@@ -356,11 +356,89 @@
 }
 .rc-weight-row {
   display: flex;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
 }
-.rc-weight-row > select {
+/* 智子模型 names a list taller than one line: the name stands at its top. */
+.rc-plan > .rc-plan-label.rc-weight-label {
+  align-self: start;
+  padding-top: 7px;
+}
+/* 智子模型: one row per weight as the engine list draws its entries, its entry text over what the
+   weight is for, 不适用 at the end of that second line. The list scrolls past about eight rows. */
+.rc-weight-field {
   flex: 1;
+  min-width: 0;
+}
+.rc-weight-list {
+  max-height: calc((var(--ds-size) * 2.6 + 12px) * 8);
+  overflow: auto;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-menu);
+  background: var(--ds-raised);
+}
+.rc-weight-list:focus-visible {
+  outline: 2px solid var(--ds-ring);
+  outline-offset: 1px;
+}
+.rc-weight-list.disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.rc-weight-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ds-line);
+}
+.rc-weight-item:last-child {
+  border-bottom: 0;
+}
+.rc-weight-item:hover {
+  background: var(--ds-hover);
+}
+.rc-weight-item.selected {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+}
+.rc-weight-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rc-weight-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rc-weight-item.selected .rc-weight-name {
+  font-weight: 600;
+}
+.rc-weight-line > .setup-tag {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.rc-weight-scope {
+  min-width: 0;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  overflow-wrap: anywhere;
+}
+.rc-weight-item.selected .rc-weight-scope {
+  color: inherit;
+}
+/* The chosen weight is not for the open record: what using it does, under the list. */
+.rc-weight-note {
+  margin: 6px 0 0;
+  color: var(--ds-warning-text);
+  font-size: var(--ds-size-s);
+  overflow-wrap: anywhere;
 }
 .rc-official {
   grid-column: 2;

@@ -345,6 +345,7 @@ fn a_record_of_another_category_pauses_the_analysis_until_the_default_engine_tak
             engine: EngineCategory::Go,
             default_index: Some(1),
             default_name: Some("KataGomo".into()),
+            weight: None,
         })
     );
     assert!(!v.engine.analysing);

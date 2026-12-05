@@ -46,6 +46,9 @@ pub enum CategorySource {
     Basicrule,
     /// The engine answered `kata-get-rules` with neither field.
     Rules,
+    /// The 智子模型 chosen in 远程算力: a 智子 entry plays its weight's game (the open record's
+    /// for a weight this program does not know). The next choice there replaces it.
+    Weight,
 }
 
 /// An entry's 引擎类别 and its source. An entry without one has not been identified yet: its

@@ -21,6 +21,10 @@ registerProduct({
     categoryMismatchSwitch: "换用「{0}」",
     categoryMismatchPaused: "运行中的引擎与当前棋谱的棋类不符，换用相符的引擎后才能继续分析。",
     categoryMismatchShort: "棋类不符，已暂停",
+    zhiziWeightMismatchTitle: "智子模型不适用，已暂停分析",
+    zhiziWeightMismatchLine: "「{0}」只适用于{1}，当前棋谱是{2}。",
+    zhiziWeightMismatchPaused: "所选的智子模型不适用于当前棋谱，换用适用的模型后才能继续分析。",
+    categoryWeight: "按远程算力里所选的智子模型",
     recordFollowedGomoku: "空棋盘已改为五子棋 · {0} · {1} 路，跟随引擎「{2}」。",
     recordFollowedGo: "空棋盘已改为围棋 · {0} 路，跟随引擎「{1}」。",
   },
@@ -37,6 +41,10 @@ registerProduct({
     categoryMismatchSwitch: "改用「{0}」",
     categoryMismatchPaused: "執行中的引擎與目前棋譜的棋類不符，改用相符的引擎後才能繼續分析。",
     categoryMismatchShort: "棋類不符，已暫停",
+    zhiziWeightMismatchTitle: "智子模型不適用，已暫停分析",
+    zhiziWeightMismatchLine: "「{0}」只適用於{1}，目前的棋譜是{2}。",
+    zhiziWeightMismatchPaused: "所選的智子模型不適用於目前的棋譜，改用適用的模型後才能繼續分析。",
+    categoryWeight: "依遠端計算裡所選的智子模型",
     recordFollowedGomoku: "空棋盤已改為五子棋 · {0} · {1} 路，跟隨引擎「{2}」。",
     recordFollowedGo: "空棋盤已改為圍棋 · {0} 路，跟隨引擎「{1}」。",
   },
@@ -53,6 +61,10 @@ registerProduct({
     categoryMismatchSwitch: "Switch to “{0}”",
     categoryMismatchPaused: "The running engine doesn't match this record's game type. Switch to a matching engine to continue the analysis.",
     categoryMismatchShort: "Game type mismatch, paused",
+    zhiziWeightMismatchTitle: "Zhizi model doesn't fit, analysis paused",
+    zhiziWeightMismatchLine: "“{0}” is only for {1}; this record is {2}.",
+    zhiziWeightMismatchPaused: "The chosen Zhizi model doesn't fit this record. Choose a model that fits to continue the analysis.",
+    categoryWeight: "Set by the Zhizi model chosen in Remote Compute",
     recordFollowedGomoku: "The empty board is now Gomoku · {0} · {1} lines, following “{2}”.",
     recordFollowedGo: "The empty board is now Go · {0} lines, following “{1}”.",
   },
@@ -69,6 +81,10 @@ registerProduct({
     categoryMismatchSwitch: "「{0}」に切り替え",
     categoryMismatchPaused: "実行中のエンジンはこの棋譜の種類に合いません。合うエンジンに切り替えると解析を続けられます。",
     categoryMismatchShort: "種類が合わず一時停止中",
+    zhiziWeightMismatchTitle: "Zhizi モデルが合わないため解析を一時停止中",
+    zhiziWeightMismatchLine: "「{0}」は{1}専用です。この棋譜は{2}です。",
+    zhiziWeightMismatchPaused: "選択中の Zhizi モデルはこの棋譜に合いません。合うモデルに切り替えると解析を続けられます。",
+    categoryWeight: "リモートコンピューティングで選んだ Zhizi モデルによる",
     recordFollowedGomoku: "空の盤面を五目並べ・{0}・{1} 路に変更しました（エンジン「{2}」に合わせました）。",
     recordFollowedGo: "空の盤面を囲碁・{0} 路に変更しました（エンジン「{1}」に合わせました）。",
   },
@@ -85,6 +101,10 @@ registerProduct({
     categoryMismatchSwitch: "「{0}」(으)로 전환",
     categoryMismatchPaused: "실행 중인 엔진이 이 기보의 게임 종류와 맞지 않습니다. 맞는 엔진으로 전환해야 분석을 계속할 수 있습니다.",
     categoryMismatchShort: "게임 종류가 맞지 않아 일시 중지",
+    zhiziWeightMismatchTitle: "Zhizi 모델이 맞지 않아 분석 일시 중지",
+    zhiziWeightMismatchLine: "「{0}」은(는) {1} 전용이고 이 기보는 {2}입니다.",
+    zhiziWeightMismatchPaused: "선택한 Zhizi 모델이 이 기보에 맞지 않습니다. 맞는 모델로 바꿔야 분석을 계속할 수 있습니다.",
+    categoryWeight: "원격 컴퓨팅에서 고른 Zhizi 모델에 따름",
     recordFollowedGomoku: "빈 판을 오목 · {0} · {1}줄로 바꿨습니다. 엔진 「{2}」에 맞췄습니다.",
     recordFollowedGo: "빈 판을 바둑 · {0}줄로 바꿨습니다. 엔진 「{1}」에 맞췄습니다.",
   },
@@ -101,6 +121,10 @@ registerProduct({
     categoryMismatchSwitch: "เปลี่ยนไปใช้ “{0}”",
     categoryMismatchPaused: "เอนจินที่ทำงานอยู่ไม่ตรงกับประเภทเกมของบันทึกนี้ เปลี่ยนไปใช้เอนจินที่ตรงกันจึงจะวิเคราะห์ต่อได้",
     categoryMismatchShort: "ประเภทเกมไม่ตรงกัน หยุดชั่วคราว",
+    zhiziWeightMismatchTitle: "โมเดล Zhizi ไม่ตรงกัน หยุดวิเคราะห์ชั่วคราว",
+    zhiziWeightMismatchLine: "“{0}” ใช้ได้กับ {1} เท่านั้น บันทึกนี้เป็น{2}",
+    zhiziWeightMismatchPaused: "โมเดล Zhizi ที่เลือกใช้กับบันทึกนี้ไม่ได้ เปลี่ยนไปใช้โมเดลที่ตรงกันจึงจะวิเคราะห์ต่อได้",
+    categoryWeight: "ตั้งตามโมเดล Zhizi ที่เลือกในคอมพิวเตอร์ระยะไกล",
     recordFollowedGomoku: "เปลี่ยนกระดานว่างเป็นโกะโมกุ · {0} · {1} เส้น ตามเอนจิน “{2}” แล้ว",
     recordFollowedGo: "เปลี่ยนกระดานว่างเป็นโกะ · {0} เส้น ตามเอนจิน “{1}” แล้ว",
   },
@@ -122,12 +146,14 @@ export function categoryName(category: EngineCategory): string {
 /** Where an entry's category came from, or that it has none yet. */
 export function categoryNote(choice: CategoryChoice | undefined): string {
   if (!choice) return product("categoryUnknown");
-  return product({ User: "categoryUser", Sixwinrule: "categorySixwinrule", Basicrule: "categoryBasicrule", Rules: "categoryRules" }[choice.source]);
+  return product({ User: "categoryUser", Sixwinrule: "categorySixwinrule", Basicrule: "categoryBasicrule", Rules: "categoryRules", Weight: "categoryWeight" }[choice.source]);
 }
 
-/** Why 继续分析 is unavailable: 棋类不符 holds the analysis. */
+/** Why 继续分析 is unavailable: 棋类不符 (or 智子模型不适用) holds the analysis. */
 export function categoryMismatchReason(): { key: string; product: true } | null {
-  return state.view?.engine.mismatch ? { key: "categoryMismatchPaused", product: true } : null;
+  const mismatch = state.view?.engine.mismatch;
+  if (!mismatch) return null;
+  return { key: mismatch.weight === null ? "categoryMismatchPaused" : "zhiziWeightMismatchPaused", product: true };
 }
 
 /** The notice an empty record gives when it followed an engine into another game. */

@@ -17,6 +17,7 @@ import {
   requestOwner, withKataWeight, zhiziDisplayName, type AccountOutcome,
 } from "./service";
 import { icon } from "../design/icons";
+import { weightList, type WeightOption } from "./weights";
 import type { SetupCard, SetupContext } from "../setup/card";
 import { button, el } from "./window";
 import "./cloud.css";
@@ -193,7 +194,6 @@ function createCenter(initial: WorkbenchView): Center {
   const owner = requestOwner();
   const writes = requestOwner(false);
   let overviewSeq = 0, catalogSeq = 0, operationSeq = 0;
-  let weightOptions: { name: string; confirmed: boolean }[] = [];
   /** The engine switch in progress (switchPrimaryEngine's monitor), armed before its command is
    *  sent; `receipt` is the seat and view boundary the committed command reported, `seen` each
    *  profile's latest foreground engine failure the views showed meanwhile (a failure is in one
@@ -294,17 +294,17 @@ function createCenter(initial: WorkbenchView): Center {
   presetSelect.dataset.key = "remote.preset";
   presetSelect.title = t("RemoteCompute.connectionModeDescription");
   PRESETS.forEach((preset, i) => presetSelect.append(new Option(preset.label(), String(i))));
-  const weightSelect = el("select");
-  weightSelect.id = "rc-weight";
-  weightSelect.dataset.key = "remote.weight";
+  // 智子模型: a list of the weights, each with what it is for (weights.ts).
+  const weights = weightList(() => update());
   // The list's refresh, an icon beside it; its tooltip names the list.
   const refreshWeightsButton = button("", "rc-icon-button", "remote.refreshWeights", () => void refreshCatalog(true));
   refreshWeightsButton.append(icon("refresh"));
   refreshWeightsButton.title = t("RemoteCompute.refreshWeightsTip");
   refreshWeightsButton.setAttribute("aria-label", t("RemoteCompute.refreshWeights"));
   const officialButton = button(t("RemoteCompute.weightUseOfficial"), "rc-link rc-official", "remote.officialWeight", () => {
-    if (!weightOptions.some((w) => w.name.toLowerCase() === DEFAULT_WEIGHT)) return;
-    weightSelect.value = weightOptions.find((w) => w.name.toLowerCase() === DEFAULT_WEIGHT)!.name;
+    const official = weights.options().find((w) => w.name.toLowerCase() === DEFAULT_WEIGHT);
+    if (!official) return;
+    weights.value = official.name;
     status(t("RemoteCompute.status.weightOfficialSelected"), true);
     update();
   });
@@ -312,13 +312,13 @@ function createCenter(initial: WorkbenchView): Center {
   // The names are no labels, so a click on them or beside a list does not open it.
   const presetLabel = el("span", "rc-plan-label", t("RemoteCompute.connectionMode"));
   presetLabel.id = `${presetSelect.id}-label`; presetSelect.setAttribute("aria-labelledby", presetLabel.id);
-  const weightLabelNode = el("span", "rc-plan-label", t("RemoteCompute.weightModel"));
-  weightLabelNode.id = `${weightSelect.id}-label`; weightSelect.setAttribute("aria-labelledby", weightLabelNode.id);
-  weightSelect.setAttribute("aria-description", t("RemoteCompute.weightModelDescription"));
+  const weightLabelNode = el("span", "rc-plan-label rc-weight-label", t("RemoteCompute.weightModel"));
+  weightLabelNode.id = `${weights.list.id}-label`; weights.list.setAttribute("aria-labelledby", weightLabelNode.id);
+  weights.list.setAttribute("aria-description", t("RemoteCompute.weightModelDescription"));
   const weightRow = el("div", "rc-weight-row");
-  weightRow.append(weightSelect, refreshWeightsButton);
+  weightRow.append(weights.element, refreshWeightsButton);
   plan.append(presetLabel, presetSelect, weightLabelNode, weightRow, officialButton);
-  presetSelect.onchange = weightSelect.onchange = () => update();
+  presetSelect.onchange = () => update();
   // The refused SSH server of the model refresh: the reason and, for a changed key, its trust.
   const hostKeyNote = el("div", "rc-note rc-host-key");
   hostKeyNote.dataset.key = "remote.hostKey";
@@ -402,26 +402,22 @@ function createCenter(initial: WorkbenchView): Center {
   root.append(header, zhiziPage, customPage, footer);
 
   // ---- drafts derived from the controls ------------------------------------------------------
-  const selectedWeight = () => weightSelect.value || DEFAULT_WEIGHT;
+  const selectedWeight = () => weights.value || DEFAULT_WEIGHT;
   const currentArgs = () => withKataWeight(PRESETS[Number(presetSelect.value)]?.args ?? PRESETS[0].args, selectedWeight());
-  const selectedUnconfirmed = () => weightOptions.find((w) => w.name === weightSelect.value)?.confirmed === false;
+  const selectedUnconfirmed = () => weights.options().find((w) => w.name === weights.value)?.confirmed === false;
 
   /** populateWeightOptions: confirmed entries plus the remembered one, preferred selected. */
   function populateWeights(catalog: CloudCatalog, preferredWeight: string) {
     const requested = selectableWeight(preferredWeight) ? preferredWeight.trim() : catalog.defaultWeight;
     const preferred = resolveWeight(catalog, requested);
-    weightSelect.replaceChildren();
-    weightOptions = [];
+    const options: WeightOption[] = [];
     for (const w of catalog.weights) {
       const isPreferred = w.name.toLowerCase() === preferred.toLowerCase();
       if (!selectableWeight(w.name) || (!confirmedWeight(w) && !isPreferred)) continue;
       const label = weightLabel(w, w.name === catalog.defaultWeight);
-      const option = new Option(label, w.name);
-      option.title = w.description ? `${label} - ${w.description}` : label;
-      weightSelect.append(option);
-      weightOptions.push({ name: w.name, confirmed: confirmedWeight(w) });
+      options.push({ name: w.name, label, title: w.description ? `${label} - ${w.description}` : label, confirmed: confirmedWeight(w) });
     }
-    weightSelect.value = weightOptions.find((w) => w.name === preferred)?.name ?? weightOptions[0]?.name ?? "";
+    weights.setOptions(options, options.find((w) => w.name === preferred)?.name ?? options[0]?.name ?? "");
   }
 
   function selectPreset(args: string) {
@@ -542,14 +538,13 @@ function createCenter(initial: WorkbenchView): Center {
     refreshAccountButton.setAttribute("aria-label", refreshAccountText);
     refreshAccountButton.disabled = usageButton.disabled = creditButton.disabled = paymentButton.disabled = !accountIdle;
 
-    weightSelect.disabled = busy || catalogRefreshing || weightOptions.length === 0;
+    weights.disabled = busy || catalogRefreshing || weights.options().length === 0;
+    weights.render(view.document);
     refreshWeightsButton.disabled = busy || catalogRefreshing;
     hostKeyNote.hidden = !hostKeyRefusal;
     if (hostKeyRefusal) setText(hostKeyText, remoteFailureText(hostKeyRefusal));
     trustHostKeyButton.hidden = hostKeyRefusal?.type !== "HostKeyChanged";
     trustHostKeyButton.disabled = busy || catalogRefreshing;
-    const selectedWeightOption = weightSelect.selectedOptions[0];
-    weightSelect.title = selectedWeightOption?.title ?? "";
     officialButton.hidden = !selectedUnconfirmed();
     officialButton.disabled = busy;
 
@@ -1025,6 +1020,8 @@ function createCenter(initial: WorkbenchView): Center {
         billing: part(billing),
         current: { ...part(currentLabel), idle: dot.classList.contains("rc-dot-idle"), error: dot.classList.contains("rc-dot-error") },
         status: part(statusLabel),
+        // 智子模型: its rows (what each weight is for, 不适用) and the line under it.
+        weights: { ...weights.report(), column: box(zhiziAction) },
         // The model refresh's host key refusal beside the model list, null while none is shown.
         hostKey: hostKeyNote.hidden ? null : {
           ...part(hostKeyText), note: box(hostKeyNote), column: box(zhiziAction),

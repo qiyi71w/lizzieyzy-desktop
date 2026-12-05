@@ -51,6 +51,25 @@ impl fmt::Debug for CloudLaunch {
     }
 }
 
+impl CloudLaunch {
+    /// The launch of an entry of `category`: a 智子 engine of the Gomoku or Caro category starts
+    /// with `--engine-type gomoku` in place of the saved launch's engine type (the 远程算力 plans
+    /// name `go`); a Go one starts as saved.
+    pub fn for_category(&self, category: super::dialect::EngineCategory) -> CloudLaunch {
+        let mut launch = self.clone();
+        if self.provider == CloudProvider::Zhizi && !category.is_go() {
+            let mut words: Vec<&str> = self.args.split_whitespace().collect();
+            match words.iter().position(|w| *w == "--engine-type") {
+                Some(at) if at + 1 < words.len() => words[at + 1] = "gomoku",
+                Some(_) => words.push("gomoku"),
+                None => words.extend(["--engine-type", "gomoku"]),
+            }
+            launch.args = words.join(" ");
+        }
+        launch
+    }
+}
+
 /// Implementations must supply a sanitized message, never a response body or request URL.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CloudConnectError {
