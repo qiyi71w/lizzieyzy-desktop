@@ -470,7 +470,7 @@ fn declared_rules_hold_both_engines_until_both_confirm_or_the_user_continues() {
     assert_eq!(analyses(&sent_a) + analyses(&sent_b), 0, "{sent_a:?} {sent_b:?}");
     let prompt = wb.view(false).rules_prompt.expect("asked about the secondary engine");
     assert_eq!(prompt.failure, "TARGET_MISMATCH");
-    assert!(prompt.observed.unwrap().starts_with("ko=SIMPLE, scoring=AREA"));
+    assert_eq!((prompt.observed_key, prompt.secondary), (Some("LizzieFrame.currentRules.chinese"), true));
     assert!(wb.answer_rules_prompt(prompt.prompt, true));
     let (sent_a, sent_b) = (
         answer_all_with(&mut wb, &world, a, JAPANESE),

@@ -1932,8 +1932,8 @@ pub struct WorkbenchView {
     pub human_sl_continuation: Option<HumanSlContinuation>,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
-    /// The session rules could not be applied to the foreground engine; ask whether to analyse
-    /// with the engine's current rules (`KifuRules.failurePrompt`), once.
+    /// The session rules could not be applied to an engine taking part; ask whether to analyse
+    /// with the engines' current rules, once.
     pub rules_prompt: Option<RulesPromptView>,
     pub java_import: JavaImportView,
     /// Engine resources (auto setup); present when changed since the previous view, and in full
@@ -1999,6 +1999,9 @@ pub enum ImportReason {
     NotChosen,
     /// Java keeps the key but no longer uses it.
     Obsolete,
+    /// Java still uses it, but this product deliberately does not carry it over (an approved
+    /// product decision, e.g. the Swing look or 新对局's own komi).
+    NotCarriedOver,
     /// Java's own bookkeeping (a one-time migration marker, first-start or machine marker, a window
     /// left open), not a setting.
     JavaState,
@@ -2365,10 +2368,16 @@ pub enum ImportFailure {
 pub struct RulesPromptView {
     /// Answer with [`Command::AnswerRulesPrompt`].
     pub prompt: u64,
-    /// The declared rules (the SGF `RU` text, or the chosen rules' fields).
-    pub target: String,
-    /// The engine's reported rules (`fieldSummary`), if any.
-    pub observed: Option<String>,
+    /// The rules as the record writes them (SGF `RU`); `None` for rules chosen in the rules panel.
+    pub declared: Option<String>,
+    /// The declared rules' name (`LizzieFrame.currentRules.*` or a rule set's short name, as the
+    /// board names rules with the game's komi); `None` when the declaration is no rules KataGo
+    /// reads.
+    pub target_key: Option<&'static str>,
+    /// The name of the rules the engine that could not take them reports now, if it reported any.
+    pub observed_key: Option<&'static str>,
+    /// That engine is 双引擎模式's secondary engine.
+    pub secondary: bool,
     /// `SessionRulesSynchronizer.Failure` name.
     pub failure: String,
 }

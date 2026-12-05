@@ -1693,17 +1693,6 @@ const JAVA_UNUSED: &[&str] = &[
     "ui.board-width", "ui.board-height", "ui.board-position-proportion",
     // Read only when the contribution window opens; no control writes it.
     "ui.contribute-hide-result",
-    // Swing Look&Feel choice; not carried over by approved decision (no Swing look here).
-    "ui.use-java-looks",
-    // 新对局's komi; not carried over by approved decision (the dialogs start from the chosen
-    // engine's 新局贴目, ADR 0005).
-    "ui.new-game-komi",
-    // 经典配色 (Morandi palette off); not carried over by approved decision (外观模式 replaces
-    // Java's palettes). The Morandi palette itself is read with the appearance (java-soft).
-    "ui.use-morandi-colors",
-    // 显示拓展/隐藏详细工具栏按钮; not carried over by approved decision (this product leaves out
-    // the 详细工具栏).
-    "ui.show-detailed-toolbar-menu",
     // Written by earlier Java versions and no longer read by the fixed one, which keeps them in
     // config.txt: the Zen 形势判断 (removed in 04a3cc38, replaced by KataGo's), the auto setup's
     // weight name (6846db3a, read from the weight file's header since) and 搜索线程数's text
@@ -1711,6 +1700,20 @@ const JAVA_UNUSED: &[&str] = &[
     "ui.estimate-area", "ui.estimate-command", "ui.estimate-threshold", "ui.load-estimate-engine",
     "ui.use-estimate-command", "ui.use-zen-estimate", "leelaz.estimate-engine-ssh-info",
     "ui.katago-auto-setup-weight-name", "ui.txt-kata-engine-threads",
+];
+
+/// Keys the fixed Java program still uses, left out by an approved product decision. Reported as
+/// not carried over, so the report does not claim Java no longer uses them.
+const NOT_CARRIED_OVER: &[&str] = &[
+    // Swing Look&Feel choice (no Swing look here).
+    "ui.use-java-looks",
+    // 新对局's komi (the dialogs start from the chosen engine's 新局贴目, ADR 0005).
+    "ui.new-game-komi",
+    // 经典配色 (Morandi palette off; 外观模式 replaces Java's palettes). The Morandi palette itself
+    // is read with the appearance (java-soft).
+    "ui.use-morandi-colors",
+    // 显示拓展/隐藏详细工具栏按钮 (this product leaves out the 详细工具栏).
+    "ui.show-detailed-toolbar-menu",
 ];
 
 /// The 搜索线程数 switches Java reads only to give a saved engine its thread policy once
@@ -2236,8 +2239,8 @@ impl Reader<'_> {
         }
     }
 
-    /// A Java key with no setting here: Java no longer uses it, it is Java's own bookkeeping, or
-    /// its feature is not in this product yet.
+    /// A Java key with no setting here: Java no longer uses it, this product leaves it out by
+    /// decision, it is Java's own bookkeeping, or its feature is not in this product yet.
     fn leftover(&mut self, name: String, v: &Value) {
         if name == "ui.no-capture" {
             // 五子棋无提子规则: no setting here, a Gomoku record never captures. Turned on, the
@@ -2250,6 +2253,8 @@ impl Reader<'_> {
             }
         } else if JAVA_UNUSED.contains(&name.as_str()) {
             self.obsolete(name);
+        } else if NOT_CARRIED_OVER.contains(&name.as_str()) {
+            self.not_carried_over(name);
         } else if JAVA_STATE.contains(&name.as_str()) {
             let it = self.item(name, ImportStatus::NotMigrated);
             it.reason = Some(ImportReason::JavaState);
@@ -2261,6 +2266,11 @@ impl Reader<'_> {
     fn obsolete(&mut self, name: String) {
         let it = self.item(name, ImportStatus::NotMigrated);
         it.reason = Some(ImportReason::Obsolete);
+    }
+
+    fn not_carried_over(&mut self, name: String) {
+        let it = self.item(name, ImportStatus::NotMigrated);
+        it.reason = Some(ImportReason::NotCarriedOver);
     }
 
     fn game_value(&mut self, name: String, target: ImportTarget, field: &'static str, value: Option<Value>, raw: &Value) {
@@ -3337,9 +3347,10 @@ impl Reader<'_> {
                         // 32–34 place the three 详细工具栏 panels (ToolbarPositionConfig), which this
                         // product leaves out by approved decision. 50 is the flag of the 左移/右移
                         // buttons, which are never shown and never read. Neither is carried over.
-                        for index in [32, 33, 34, 50] {
-                            self.obsolete(format!("{name}[{index}]"));
+                        for index in [32, 33, 34] {
+                            self.not_carried_over(format!("{name}[{index}]"));
                         }
+                        self.obsolete(format!("{name}[50]"));
                     }
                     // Window bounds and the tables' column pixels follow Java's own scaling,
                     // fonts and layout.

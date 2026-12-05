@@ -96,9 +96,7 @@ LOCALES = {
 #   Korean, Japanese, Chinese and Thai strings. They take the zh-CN meaning, the term table and the
 #   menu and button names that language's interface shows; commands, parameter names, proper names,
 #   file names, keys and ranges stay as written. A menu path or help page this product does not have
-#   is left out: 超级鹰眼's help page (the Help menu has no manual), and 不再提示's 主界面设置 (the check
-#   box is shared by the new board and replace file prompts, which 设置's items switch back on, and
-#   by the analysis limit notice, which nothing switches back on, so no one place fits all three).
+#   is left out: 超级鹰眼's help page (the Help menu has no manual).
 #   Names follow what the interface shows: Korean and Thai 켜짐/เปิด beside 꺼짐/ปิด, Korean 듀얼엔진모드
 #   as its menu item reads, Thai ตัวเลือกแรก (first choice) for best move and เอนจิน for engine;
 #   serverUrl stays as written and the Japanese engine game tip keeps Leela Zero. The
@@ -106,6 +104,9 @@ LOCALES = {
 #   contribution config note named Contribute_example.cfg (Korean) or allowance_example.cfg (Thai)
 #   for contribute_example.cfg. The Korean games note ends in a space: off Windows the
 #   contribution settings append gamesTip2 to it directly.
+# - 不再提示: the check box the new board prompt, the replace file prompt and the analysis limit
+#   notice share names 设置 in every language, where this product's items turn all three back on.
+#   Java named 显示 > 主界面设置 (Korean named no place), which held only the first two.
 #
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
 # behaviour this product does not have yet, with the term corrections above applied to it (the
@@ -136,6 +137,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineGameInfo.elo100Wr": "胜率 100% 时无法计算 elo",
         "LizzieConfig.lblUseScoreDiffPercent": "胜率差的百分比",
         "SetLeelaEngines.lblResign": "认输胜率(%,默认-1,范围-1到30):",
+        # 不再提示 (see above).
+        "LizzieFrame.noNoticeAgain": "不再提示 (可在[菜单-设置]中再次打开)",
     },
     "ZhTw": {
         "ConfigDialog2.modern.proxy.subtitle": "選擇來自應用程式的網路請求如何使用代理",
@@ -199,6 +202,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "RemoteCompute.invalidLinkMessage": "請貼上相容 KaTrain 的 ws:// 或 wss:// 遠端引擎連結。",
         "RemoteCompute.oneClickEnable": "一鍵啟用",
         "SetLeelaEngines.lblResign": "認輸勝率(%,預設-1,範圍-1到30):",
+        # 不再提示 (see above).
+        "LizzieFrame.noNoticeAgain": "不再提示 (可在[選單-設定]中再次開啟)",
     },
     "EnUs": {
         "ConfigDialog2.modern.proxy.subtitle": "Choose how network requests from the app use a proxy",
@@ -455,7 +460,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "FunctionSearch.description.menu.shutdownCurrentEngine2": "Locate Shut down current engine to stop the selected comparison engine; complete the shutdown at the original control.",
         "FunctionSearch.description.menu.shutdownOtherEngine": "Locate Shut down other engines to stop engines other than the selected primary engine; complete the shutdown at the original control.",
         "LizzieFrame.display.down": "Engine failed to load",
-        "LizzieFrame.noNoticeAgain": "Do not show again",
+        "LizzieFrame.noNoticeAgain": "Do not show again (turn it back on in the Settings menu)",
         "LizzieFrame.saveAndLoad.btnDeleteAll": "Delete all",
         "MatchRules.details.title": "Match rule details",
         "Menu.checkUpdate": "Check for updates",
@@ -609,6 +614,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SetLeelaEngines.lblResign": "投了勝率 (%,初期値 -1、範囲 -1 ～ 30):",
         "SGFParse.blackTop10": "黒 ミスマッチ(上位 10):",
         "SGFParse.whiteTop10": "白 ミスマッチ(上位 10):",
+        # 不再提示 (see above).
+        "LizzieFrame.noNoticeAgain": "次回から表示しない (上部メニューの「設定」で再度表示できます)",
     },
     "KoKr": {
         "AnalysisFrame.concentration": "집중:",
@@ -894,7 +901,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.commands.keyJ": "J|다음 수 힌트 전환(차이 표시/원 표시/숨기기)",
         "LizzieFrame.commands.keyU": "u|AI 후보 수 목록 표시/닫기",
         "LizzieFrame.commands.keyV": "v|놓아보기 시작/종료",
-        "LizzieFrame.noNoticeAgain": "다시 표시하지 않음",
+        "LizzieFrame.noNoticeAgain": "다시 표시하지 않음 (\"설정\" 메뉴에서 다시 켤 수 있음)",
         "LizzieFrame.passInGameTip": "대국이 끝났으면 \"대국 > 계가\"로 승패를 판정하세요.",
         "LizzieFrame.replaceFileNotice": "참고: 원래 파일을 남겨 두려면 \"파일 > 다른 이름으로 저장\"을 사용하세요.",
         "LizzieFrame.setParamsWarning": "현재 엔진은 Leela/Sai가 아니며 작동하지 않을 수 있습니다.",
@@ -1436,7 +1443,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.commands.keyF": "f|สลับแสดงตาเดินแนะนำ AI บนกระดาน",
         "LizzieFrame.commands.keyShiftF": "shift+f|สลับแสดง AI รูปแบบต่างๆ ของตาเดินแนะนำเมื่อวางเมาส์เหนือ",
         "LizzieFrame.commands.mouseWheelScroll": "ล้อเมาส์|เลิกทำ/ทำซ้ำ",
-        "LizzieFrame.noNoticeAgain": "ไม่ต้องแสดงอีก",
+        "LizzieFrame.noNoticeAgain": "ไม่ต้องแสดงอีก (เปิดอีกครั้งได้ที่เมนู \"การตั้งค่า\")",
         "LizzieFrame.passInGameTip": "หากเกมจบแล้ว ให้ใช้ \"เกม > คะแนนสุดท้าย\" เพื่อตัดสินผลแพ้ชนะ",
         "LizzieFrame.replaceFileNotice": "เคล็ดลับ: หากต้องการเก็บไฟล์เดิมไว้ ให้ใช้ \"ไฟล์ > บันทึกเป็น\"",
         "LizzieFrame.saveAndLoad.chkZoomImage": "ขยายกระดานย่อขนาดเมื่อวางเมาส์",

@@ -1276,7 +1276,7 @@ fn java_keys_without_a_setting_say_why() {
     let java = tmp.path().join("java");
     std::fs::create_dir_all(&java).unwrap();
     let config = json!({
-        "ui": { "first-time-load": false, "use-factor": true, "always-gtp": "sometimes" },
+        "ui": { "first-time-load": false, "use-factor": true, "always-gtp": "sometimes", "use-java-looks": true },
         "leelaz": { "engine-settings-list": [], "engine-command": "old-katago gtp" },
     });
     std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
@@ -1288,6 +1288,8 @@ fn java_keys_without_a_setting_say_why() {
     // Java reads the older engine keys only without `engine-settings-list`.
     assert_eq!(reason("leelaz.engine-command"), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
     assert_eq!(reason("ui.use-factor"), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
+    // Java still uses the Swing look; this product leaves it out by decision.
+    assert_eq!(reason("ui.use-java-looks"), (ImportStatus::NotMigrated, Some(ImportReason::NotCarriedOver)));
     assert_eq!(reason("ui.first-time-load"), (ImportStatus::NotMigrated, Some(ImportReason::JavaState)));
     assert_eq!(reason("persist:first-time-factor"), (ImportStatus::NotMigrated, Some(ImportReason::JavaState)));
     assert_eq!(
@@ -2693,9 +2695,9 @@ fn appearance_import_applies_defaults_styles_fonts_and_owned_images() {
     let p = preview(&mut wb, &java);
     assert_eq!(item(&p.items,"ui.custom-board-image").status, ImportStatus::Imported);
     assert_eq!(item(&p.items,"ui.custom-window-background-image").status, ImportStatus::Incompatible);
-    // 经典配色 keeps the default theme and is reported as before.
+    // 经典配色 keeps the default theme: Java uses it, this product leaves it out by decision.
     let morandi = item(&p.items,"ui.use-morandi-colors");
-    assert_eq!((morandi.status, morandi.reason), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
+    assert_eq!((morandi.status, morandi.reason), (ImportStatus::NotMigrated, Some(ImportReason::NotCarriedOver)));
     assert!(!p.items.iter().any(|i| i.key.starts_with("file:theme")), "a theme/ folder without theme folders holds no theme");
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let s = wb.view(true).settings;
@@ -3458,7 +3460,7 @@ fn human_engine_game_imports_java_dialog_values_and_reports_each_key() {
             let row = item(&p.items, &format!("{section}.{key}"));
             if key == "new-game-komi" {
                 // The 新对局 dialogs start from the chosen engine's 新局贴目 (ADR 0005).
-                assert_eq!((row.status, row.reason), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
+                assert_eq!((row.status, row.reason), (ImportStatus::NotMigrated, Some(ImportReason::NotCarriedOver)));
                 continue;
             }
             assert_eq!(row.status, ImportStatus::Imported, "{section}.{key}");
@@ -3625,11 +3627,12 @@ fn autoplay_imports_toolbar_slots_with_java_empty_and_checkbox_restore_semantics
             assert_eq!(row.status, ImportStatus::Imported);
             assert_eq!(row.target, Some(ImportTarget::AutoPlay));
         }
-        // The 详细工具栏 panel places and the hidden 左移/右移 flag are reported as no longer used.
+        // The 详细工具栏 panel places are left out by decision; the hidden 左移/右移 flag is no
+        // longer used.
         assert!(p.items.iter().all(|i| i.key != "persist:ui-persist.toolbar-parameter"));
-        for index in [32, 33, 34, 50] {
+        for (index, reason) in [(32, ImportReason::NotCarriedOver), (33, ImportReason::NotCarriedOver), (34, ImportReason::NotCarriedOver), (50, ImportReason::Obsolete)] {
             let row = item(&p.items, &format!("persist:ui-persist.toolbar-parameter[{index}]"));
-            assert_eq!((row.status, row.reason), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
+            assert_eq!((row.status, row.reason), (ImportStatus::NotMigrated, Some(reason)), "{index}");
         }
         wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
         let a = wb.persisted().autoplay;
@@ -4083,7 +4086,7 @@ fn bottom_toolbar_buttons_import_by_value() {
         assert_eq!((row.status, row.target), (ImportStatus::Imported, Some(ImportTarget::BottomButtons)), "{key}");
     }
     let row = item(&p.items, "ui.show-detailed-toolbar-menu");
-    assert_eq!((row.status, row.reason), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
+    assert_eq!((row.status, row.reason), (ImportStatus::NotMigrated, Some(ImportReason::NotCarriedOver)));
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let expected = BottomButtonSettings {
         live: false, kata_estimate: false, batch_open: false, open_file: true, save_file: true,

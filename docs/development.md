@@ -22,19 +22,21 @@ Starting every binary together makes the timing-sensitive tests fail. It reports
 binary with its output and exits non-zero, like `cargo test --no-fail-fast`.
 
 Every pull request and every push to `main` runs `.github/workflows/checks.yml` on Ubuntu:
-`npm run build` (TypeScript, then the frontend bundle the Rust build embeds), `npm test` and
-`node tools/cargo-test.mjs --locked`, plus actionlint with shellcheck over the workflows. The Rust
-tests include the contract test, so a pull request that changes the Rust types without
-regenerating `ui/src/contract/generated.ts` fails there, as does one whose `Cargo.lock` no longer
-matches the manifests.
+`npm run build` (TypeScript, then the frontend bundle the Rust build embeds), `npm test`,
+`node tools/cargo-test.mjs --locked` and `cargo clippy --workspace --all-targets --locked`, plus
+actionlint with shellcheck over the workflows. The Rust tests include the contract test, so a pull
+request that changes the Rust types without regenerating `ui/src/contract/generated.ts` fails
+there, as does one whose `Cargo.lock` no longer matches the manifests. A clippy error fails the
+run; clippy warnings are reported without failing it.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
-window or menu calls it makes); the main window keeps `core:default`. **Online kifu** (在线棋谱)
-and the Yike web window's toolbar, which draw their own title bars, list besides `listen` and
-`emit-to` the window commands their bars use: the title, the maximized and fullscreen state,
-minimize, maximize and restore (also by double click), close, dragging and edge resizing, and for
-**Online kifu** also show, unminimize and focus, which bring it forward at a tab. `devtools.json` lets
+window or menu calls it makes); the main window keeps `core:default`. **Online kifu** (在线棋谱),
+**AI Commentary** (AI 解说) and the Yike web window's toolbar, which draw their own title bars, list
+besides `listen` and `emit-to` the window commands their bars use: the title, the maximized and
+fullscreen state, minimize, maximize and restore (also by double click), close, dragging and edge
+resizing, and for **Online kifu** also show, unminimize and focus, which bring it forward at a
+tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. A child page that starts calling another `@tauri-apps/api` function (a window method,

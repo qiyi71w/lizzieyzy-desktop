@@ -33,6 +33,7 @@ registerProduct({
     engineListEmpty: "还没有引擎，点「{0}」添加。", engineBoard: "棋盘", engineBoardSize: "棋盘大小", enginePreloadSub: "程序启动时在后台一起启动这个引擎",
     engineNewGameKomi: "新局贴目", engineKomiFollow: "跟随规则", engineKomiFixed: "固定值", engineKomiFollowSub: "按所选典型规则：{0}", engineKomiFollowNone: "没有选中典型规则，新局用 {0}", engineKomiFixedSub: "新局总用这个贴目，不随规则变化",
     engineRemote: "远程", engineSsh: "远程引擎（SSH）", engineSshSub: "通过 SSH 在另一台电脑上运行引擎",
+    engineChooserSearch: "搜索名称或命令行", engineChooserNoMatch: "没有匹配的引擎",
     engineStartup: "程序启动时自动加载", engineStartupSub: "选择后立即保存，不受「{0}」影响",
     engineStartupDefault: "默认引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不加载", engineStartupManual: "手动",
     engineGroupCommand: "程序与命令行", engineGroupLoad: "加载", engineGripHint: "拖动调整顺序；也可按 {0}+↑／{0}+↓ 移动所选引擎",
@@ -50,6 +51,7 @@ registerProduct({
     engineListEmpty: "還沒有引擎，按「{0}」加入。", engineBoard: "棋盤", engineBoardSize: "棋盤大小", enginePreloadSub: "程式啟動時在背景一併啟動這個引擎",
     engineNewGameKomi: "新局貼目", engineKomiFollow: "跟隨規則", engineKomiFixed: "固定值", engineKomiFollowSub: "依所選典型規則：{0}", engineKomiFollowNone: "沒有選中典型規則，新局用 {0}", engineKomiFixedSub: "新局一律用這個貼目，不隨規則變化",
     engineRemote: "遠端", engineSsh: "遠端引擎（SSH）", engineSshSub: "透過 SSH 在另一台電腦上執行引擎",
+    engineChooserSearch: "搜尋名稱或命令列", engineChooserNoMatch: "沒有符合的引擎",
     engineStartup: "程式啟動時自動載入", engineStartupSub: "選擇後立即儲存，不受「{0}」影響",
     engineStartupDefault: "預設引擎", engineStartupLast: "上次的引擎", engineStartupEmpty: "不載入", engineStartupManual: "手動",
     engineGroupCommand: "程式與命令列", engineGroupLoad: "載入", engineGripHint: "拖曳調整順序；也可按 {0}+↑／{0}+↓ 移動所選引擎",
@@ -67,6 +69,7 @@ registerProduct({
     engineListEmpty: "No engines yet. Click {0} to add one.", engineBoard: "Board", engineBoardSize: "Board size", enginePreloadSub: "Starts this engine in the background when the app starts",
     engineNewGameKomi: "New-game komi", engineKomiFollow: "Follow rules", engineKomiFixed: "Fixed", engineKomiFollowSub: "From the selected classic rules: {0}", engineKomiFollowNone: "No classic rules selected, so new games use {0}", engineKomiFixedSub: "New games always use this komi, whatever the rules",
     engineRemote: "Remote", engineSsh: "Remote engine (SSH)", engineSshSub: "Runs the engine on another computer over SSH",
+    engineChooserSearch: "Search names or commands", engineChooserNoMatch: "No matching engines",
     engineStartup: "Load at startup", engineStartupSub: "Saved as soon as you choose, without {0}",
     engineStartupDefault: "Default engine", engineStartupLast: "Last engine", engineStartupEmpty: "Don't load", engineStartupManual: "Manual",
     engineGroupCommand: "Program and command", engineGroupLoad: "Loading", engineGripHint: "Drag to reorder, or press {0}+↑ / {0}+↓ to move the selected engine",
@@ -84,6 +87,7 @@ registerProduct({
     engineListEmpty: "エンジンはまだありません。「{0}」で追加します。", engineBoard: "碁盤", engineBoardSize: "碁盤のサイズ", enginePreloadSub: "アプリの起動時にこのエンジンもバックグラウンドで起動します",
     engineNewGameKomi: "新しい対局のコミ", engineKomiFollow: "ルールに従う", engineKomiFixed: "固定", engineKomiFollowSub: "選択中のルール：{0}", engineKomiFollowNone: "ルールが選ばれていないため、新しい対局のコミは {0} です", engineKomiFixedSub: "新しい対局は、ルールにかかわらず常にこのコミを使います",
     engineRemote: "リモート", engineSsh: "リモートエンジン（SSH）", engineSshSub: "SSH で別のコンピューター上のエンジンを動かします",
+    engineChooserSearch: "名前またはコマンドで検索", engineChooserNoMatch: "一致するエンジンはありません",
     engineStartup: "起動時に読み込むエンジン", engineStartupSub: "選ぶとすぐに保存されます（「{0}」は不要）",
     engineStartupDefault: "デフォルトエンジン", engineStartupLast: "前回のエンジン", engineStartupEmpty: "読み込まない", engineStartupManual: "手動",
     engineGroupCommand: "プログラムとコマンド", engineGroupLoad: "読み込み", engineGripHint: "ドラッグで並べ替えます。{0}+↑／{0}+↓ でも選択中のエンジンを移動できます",
@@ -101,6 +105,7 @@ registerProduct({
     engineListEmpty: "아직 엔진이 없습니다. 「{0}」을(를) 눌러 추가하세요.", engineBoard: "바둑판", engineBoardSize: "바둑판 크기", enginePreloadSub: "앱을 시작할 때 이 엔진도 백그라운드에서 시작합니다",
     engineNewGameKomi: "새 대국 덤", engineKomiFollow: "규칙 따름", engineKomiFixed: "고정", engineKomiFollowSub: "선택한 전통 규칙: {0}", engineKomiFollowNone: "선택한 전통 규칙이 없어 새 대국 덤은 {0}입니다", engineKomiFixedSub: "새 대국은 규칙과 상관없이 항상 이 덤을 씁니다",
     engineRemote: "원격", engineSsh: "원격 엔진(SSH)", engineSshSub: "SSH로 다른 컴퓨터에서 엔진을 실행합니다",
+    engineChooserSearch: "이름 또는 명령어 검색", engineChooserNoMatch: "일치하는 엔진이 없습니다",
     engineStartup: "앱 시작 시 자동 로드", engineStartupSub: "선택하면 바로 저장됩니다(「{0}」 불필요)",
     engineStartupDefault: "기본 엔진", engineStartupLast: "지난번 엔진", engineStartupEmpty: "로드 안 함", engineStartupManual: "수동",
     engineGroupCommand: "프로그램과 명령어", engineGroupLoad: "로드", engineGripHint: "끌어서 순서를 바꿉니다. {0}+↑/{0}+↓로 선택한 엔진을 옮길 수도 있습니다",
@@ -118,6 +123,7 @@ registerProduct({
     engineListEmpty: "ยังไม่มีเอนจิน คลิก “{0}” เพื่อเพิ่ม", engineBoard: "กระดาน", engineBoardSize: "ขนาดกระดาน", enginePreloadSub: "เริ่มเอนจินนี้เบื้องหลังเมื่อเปิดโปรแกรม",
     engineNewGameKomi: "โคมิของเกมใหม่", engineKomiFollow: "ตามกฎ", engineKomiFixed: "คงที่", engineKomiFollowSub: "ตามกฎคลาสสิกที่เลือก: {0}", engineKomiFollowNone: "ไม่ได้เลือกกฎคลาสสิก เกมใหม่จึงใช้โคมิ {0}", engineKomiFixedSub: "เกมใหม่ใช้โคมินี้เสมอ ไม่ว่าจะใช้กฎใด",
     engineRemote: "ระยะไกล", engineSsh: "เอนจินระยะไกล (SSH)", engineSshSub: "เรียกใช้เอนจินบนคอมพิวเตอร์อีกเครื่องผ่าน SSH",
+    engineChooserSearch: "ค้นหาชื่อหรือคำสั่ง", engineChooserNoMatch: "ไม่พบเอนจินที่ตรงกัน",
     engineStartup: "โหลดอัตโนมัติเมื่อเปิดโปรแกรม", engineStartupSub: "บันทึกทันทีที่เลือก ไม่ต้องกด “{0}”",
     engineStartupDefault: "เอนจินเริ่มต้น", engineStartupLast: "เอนจินครั้งล่าสุด", engineStartupEmpty: "ไม่โหลด", engineStartupManual: "เลือกเอง",
     engineGroupCommand: "โปรแกรมและคำสั่ง", engineGroupLoad: "การโหลด", engineGripHint: "ลากเพื่อจัดลำดับ หรือกด {0}+↑ / {0}+↓ เพื่อย้ายเอนจินที่เลือก",
@@ -138,18 +144,30 @@ function setText(el: HTMLElement, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
 
-/** Shows an entry's tags in `at` (默认, 预加载, 远程: `remote` as the core reads the entry),
- *  replacing them only when they change, as `setText` writes. */
-function showTags(at: HTMLElement, entry: EngineProfile, remote: boolean): void {
-  const want = ([[entry.isDefault, t("MoreEngines.column7"), "default"], [entry.preload, t("MoreEngines.column3"), ""], [remote, product("engineRemote"), ""]] as const)
-    .filter(([on]) => on);
-  if (want.length === at.children.length && want.every(([, text], i) => at.children[i].textContent === text)) return;
-  at.replaceChildren(...want.map(([, text, tone]) => {
+/** Shows an entry's tags in `at` (默认, 预加载, 远程: `remote` as the core reads the entry, then
+ *  `extra` as neutral tags), replacing them only when they change, as `setText` writes. */
+function showTags(at: HTMLElement, entry: EngineProfile, remote: boolean, extra: string[] = []): void {
+  const want: [on: boolean, text: string, tone: string][] = [
+    [entry.isDefault, t("MoreEngines.column7"), "default"], [entry.preload, t("MoreEngines.column3"), ""], [remote, product("engineRemote"), ""],
+    ...extra.map((text): [boolean, string, string] => [true, text, ""]),
+  ];
+  const shown = want.filter(([on]) => on);
+  if (shown.length === at.children.length && shown.every(([, text], i) => at.children[i].textContent === text)) return;
+  at.replaceChildren(...shown.map(([, text, tone]) => {
     const tag = document.createElement("span");
     tag.className = `setup-tag ${tone}`.trim();
     tag.textContent = text;
     return tag;
   }));
+}
+
+/** An entry's board size and new-game komi as tags where they differ from the usual 19×19 and a
+ *  komi that follows the rules (Java's 宽, 高 and 贴目 columns). */
+function boardTags(entry: EngineProfile): string[] {
+  const tags: string[] = [];
+  if (entry.width !== 19 || entry.height !== 19) tags.push(`${entry.width}×${entry.height}`);
+  if (entry.komi !== "followRules") tags.push(`${t("MoreEngines.lblKomi")} ${entry.komi.fixed}`);
+  return tags;
 }
 
 /** A weight file as the list names it: its network and training steps
@@ -519,7 +537,7 @@ export function engineListCard(): SetupCard {
   cfg.name = benchmark.name = "engine-thread-source";
   cfg.dataset.key = "engine.thread.cfg"; benchmark.dataset.key = "engine.thread.benchmark";
   const cfgLabel = document.createElement("label"); cfgLabel.append(cfg, t("EngineThreadPolicy.cfg"));
-  const benchmarkLabel = document.createElement("label"); const benchmarkText = document.createTextNode(""); benchmarkLabel.append(benchmark, benchmarkText);
+  const benchmarkLabel = document.createElement("label"); benchmarkLabel.append(benchmark, t("EngineThreadPolicy.benchmark"));
   const threadSource = document.createElement("span"); threadSource.className = "ds-seg"; threadSource.setAttribute("role", "radiogroup"); threadSource.append(cfgLabel, benchmarkLabel);
   const benchmarkButton = button(t("EngineThreadPolicy.startBenchmark"), async () => {
     const entry = engines[selected]; if (!entry) return;
@@ -527,9 +545,14 @@ export function engineListCard(): SetupCard {
     await openEngineSettings("performance", { engineId: entry.id });
   });
   benchmarkButton.dataset.key = "engine.performance";
-  // 按引擎设置线程: CFG or the benchmark's recommendation; what the choice means under the name.
-  const policyRow = row(fields, t("EngineThreadPolicy.settings"), "", threadSource, benchmarkButton);
-  const policyStatus = document.createElement("span"); policyStatus.className = "ds-row-sub engine-thread-status"; policyRow.firstElementChild!.append(policyStatus);
+  // 按引擎设置线程: CFG or the benchmark's recommendation at the row's end; under the name, what the
+  // choice means, then the recommendation's state with the button that measures it.
+  const policyRow = row(fields, t("EngineThreadPolicy.settings"), "", threadSource);
+  const policyStatus = document.createElement("span"); policyStatus.className = "ds-row-sub engine-thread-status";
+  const benchmarkState = document.createElement("span"); benchmarkState.id = "engine-thread-benchmark-state";
+  benchmark.setAttribute("aria-describedby", benchmarkState.id);
+  const benchmarkLine = document.createElement("span"); benchmarkLine.className = "ds-row-sub engine-thread-benchmark"; benchmarkLine.append(benchmarkState, benchmarkButton);
+  policyRow.firstElementChild!.append(policyStatus, benchmarkLine);
   const selectSource = async (source: "CFG" | "BENCHMARK") => {
     const entry = engines[selected]; if (!entry) return;
     await run({ type: "Tuning", op: { type: "SetThreadSource", engine_id: entry.id, source } });
@@ -604,11 +627,11 @@ export function engineListCard(): SetupCard {
     const local = !!entry && !!draftReading?.files;
     const remoteManaged = !!entry && !!draftReading?.remote;
     policyRow.hidden = !entry || (!local && !remoteManaged && !!command.value.trim() && !/katago/i.test(command.value));
-    threadSource.hidden = benchmarkButton.hidden = remoteManaged;
+    threadSource.hidden = benchmarkLine.hidden = remoteManaged;
     cfg.checked = !local || policy?.source !== "BENCHMARK"; benchmark.checked = local && policy?.source === "BENCHMARK";
     cfg.disabled = !local;
     benchmark.disabled = !local || (recommendation <= 0 && policy?.source !== "BENCHMARK");
-    benchmarkText.data = recommendation > 0 ? t("EngineThreadPolicy.benchmarkWithThreads").replace("%d", String(recommendation)) : t("EngineThreadPolicy.benchmarkNotDetected");
+    setText(benchmarkState, recommendation > 0 ? t("EngineThreadPolicy.benchmarkWithThreads").replace("%d", String(recommendation)) : t("EngineThreadPolicy.benchmarkNotDetected"));
     setText(benchmarkButton, recommendation > 0 ? t("EngineThreadPolicy.rerunBenchmark") : t("EngineThreadPolicy.startBenchmark"));
     // A benchmark is a setup task: while another one runs it waits, as the window's navigation does.
     benchmarkButton.disabled = !entry || !local || setupBusy();
@@ -1208,24 +1231,149 @@ export function engineListCard(): SetupCard {
   };
 }
 
+/** The rows 选择引擎's list shows before it scrolls; a longer catalog gets the filter. */
+const CHOOSER_ROWS = 10;
+
 /** ChooseMoreEngine (and loadEngine at a manual start): picks a catalog entry for the foreground
- *  engine, or with `secondary` for the 双引擎模式 secondary slot (ChooseMoreEngine.createDialog(2)). */
+ *  engine, or with `secondary` for the 双引擎模式 secondary slot (ChooseMoreEngine.createDialog(2)).
+ *  Each entry is its 序号, name and tags (默认, 预加载, 远程, a board size or fixed komi) over its
+ *  summary, as 引擎列表 shows it. As in Java's table no entry is chosen at first: a press chooses
+ *  one, a double press or Enter loads it. A catalog longer than the list shows gets a filter on
+ *  names, summaries and commands that keeps each entry's 序号. */
 export async function chooseEngine(manual = false, secondary = false): Promise<void> {
-  const engines = state.view?.engine.engines ?? [];
+  const engines = state.view?.settings.engine.engines ?? [];
+  // The command lines as the engine menu shows them, credentials masked: what the list shows and
+  // the filter matches. The profiles' own commands are only read (the summaries, the tags).
+  const shownCommands = state.view?.engine.engines.map((entry) => entry.command) ?? [];
+  const title = manual ? t("loadEngine.title") : t("ChooseMoreEngine.title");
   const body = document.createElement("div"); body.className = "engine-chooser";
-  const select = document.createElement("select"); select.size = Math.min(16, Math.max(3, engines.length));
-  // Each item keeps its entry's identity: the list may regroup while the chooser is open.
-  const ids = state.view?.settings.engine.engines.map((entry) => entry.id) ?? [];
-  engines.forEach((engine, index) => { const option = new Option(`[${index + 1}] ${engine.name}    ${engine.command}`, ids[index] ?? ""); select.add(option); });
-  body.append(select);
-  const dialog = formPanel(manual ? t("loadEngine.title") : t("ChooseMoreEngine.title"), body);
-  const load = async () => {
-    const index = state.view?.settings.engine.engines.findIndex((entry) => entry.id === select.value) ?? -1;
-    if (select.selectedIndex < 0 || index < 0) return;
-    await run(secondary ? { type: "SwitchSecondaryEngine", index } : { type: "SwitchEngine", index });
-    await dialog.close();
+  const list = document.createElement("div");
+  list.className = "engine-chooser-list"; list.id = "engine-chooser-list"; list.dataset.key = "engine.chooser.list";
+  list.setAttribute("role", "listbox"); list.setAttribute("aria-label", title); list.tabIndex = 0;
+  const empty = document.createElement("p");
+  empty.className = "engine-chooser-empty"; empty.textContent = product("engineChooserNoMatch"); empty.hidden = true;
+
+  let selected = -1;
+  let loading = false;
+  /** Set once the filter has been typed in: from then on the list always has a choice to load. */
+  let filtered = false;
+  const rows = engines.map((entry, index) => {
+    const item = document.createElement("div");
+    item.className = "engine-chooser-item"; item.id = `engine-chooser-${index}`; item.dataset.key = `engine.chooser.row.${index}`;
+    item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false");
+    const number = document.createElement("span"); number.className = "engine-chooser-index"; number.textContent = String(index + 1);
+    const text = document.createElement("span"); text.className = "engine-list-item-text";
+    const top = document.createElement("span"); top.className = "engine-list-item-line";
+    const label = document.createElement("span"); label.className = "engine-list-item-name";
+    label.textContent = label.title = entry.name;
+    const marks = document.createElement("span"); marks.className = "engine-list-tags";
+    top.append(label, marks);
+    const command = shownCommands[index] ?? entry.command;
+    const line = document.createElement("span"); line.className = "engine-list-item-sum"; line.title = command;
+    text.append(top, line);
+    item.append(number, text);
+    item.onclick = () => choose(index);
+    item.ondblclick = () => { choose(index); void load(); };
+    return { entry, command, item, line, marks, haystack: "" };
+  });
+  list.append(...rows.map((row) => row.item), empty);
+
+  const field = engines.length > CHOOSER_ROWS ? input("", "search") : null;
+  const count = document.createElement("span"); count.className = "engine-chooser-count";
+  if (field) {
+    field.placeholder = product("engineChooserSearch"); field.dataset.key = "engine.chooser.search";
+    field.setAttribute("aria-label", product("engineChooserSearch"));
+    // The field drives the list (↑/↓, Enter): assistive technology hears the chosen entry from it.
+    field.setAttribute("role", "combobox"); field.setAttribute("aria-controls", list.id);
+    field.setAttribute("aria-expanded", "true"); field.setAttribute("aria-autocomplete", "list");
+    const search = document.createElement("label"); search.className = "settings-search";
+    search.append(icon("search"), field, count);
+    body.append(search);
+  }
+  body.append(list);
+  const primary = primaryButton(manual ? t("loadEngine.ok") : t("ChooseMoreEngine.ok"), () => void load());
+  footer(body, { primary, cancel: button(t("loadEngine.noEngine"), () => void dialog.close()) });
+
+  const choose = (index: number) => {
+    if (selected >= 0) { rows[selected].item.classList.remove("selected"); rows[selected].item.setAttribute("aria-selected", "false"); }
+    selected = index;
+    primary.disabled = index < 0;
+    const owners = field ? [list, field] : [list];
+    if (index < 0) { for (const owner of owners) owner.removeAttribute("aria-activedescendant"); return; }
+    const { item } = rows[index];
+    item.classList.add("selected"); item.setAttribute("aria-selected", "true");
+    for (const owner of owners) owner.setAttribute("aria-activedescendant", item.id);
+    item.scrollIntoView({ block: "nearest" });
   };
-  select.ondblclick = load;
-  footer(body, { primary: primaryButton(manual ? t("loadEngine.ok") : t("ChooseMoreEngine.ok"), load), cancel: button(t("loadEngine.noEngine"), () => dialog.close()) });
+  /** Shows the entries the filter matches; once the filter has been used, the choice goes to the
+   *  first shown entry when the filter leaves out the chosen one (or none was chosen), so Enter
+   *  loads what the list shows. */
+  const filter = () => {
+    const query = field?.value.trim().toLocaleLowerCase() ?? "";
+    let shown = 0;
+    for (const row of rows) {
+      row.item.hidden = !!query && !row.haystack.includes(query);
+      if (!row.item.hidden) shown++;
+    }
+    empty.hidden = shown > 0;
+    count.textContent = query ? `${shown} / ${rows.length}` : String(rows.length);
+    if (selected >= 0 && !rows[selected].item.hidden) return;
+    choose(filtered ? rows.findIndex((row) => !row.item.hidden) : -1);
+  };
+  /** An entry's summary and tags, as the core's reading of its command (null before it answers)
+   *  gives them, and the text the filter matches. */
+  const show = (row: (typeof rows)[number], reading: CommandReading | null) => {
+    const { text, command: raw } = summary({ ...row.entry, command: row.command }, reading?.files);
+    setText(row.line, text); row.line.classList.toggle("engine-list-command", raw);
+    showTags(row.marks, row.entry, !!reading?.remote, boardTags(row.entry));
+    row.haystack = `${row.entry.name}\n${text}\n${row.command}`.toLocaleLowerCase();
+  };
+  for (const row of rows) {
+    show(row, null);
+    void readEngineCommand(row.entry).catch(() => null).then((reading) => { show(row, reading); filter(); });
+  }
+  filter();
+
+  /** ↑/↓ (and in the list Home/End) move the choice among the shown entries; Enter loads it. */
+  const keys = (e: KeyboardEvent, ends: boolean) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") { e.preventDefault(); void load(); return; }
+    const shown = rows.flatMap((row, index) => (row.item.hidden ? [] : [index]));
+    const at = shown.indexOf(selected);
+    const to = e.key === "ArrowDown" ? shown[at < 0 ? 0 : Math.min(at + 1, shown.length - 1)]
+      : e.key === "ArrowUp" ? shown[Math.max(at - 1, 0)]
+      : ends && e.key === "Home" ? shown[0]
+      : ends && e.key === "End" ? shown.at(-1)
+      : undefined;
+    if (to === undefined) return;
+    e.preventDefault();
+    choose(to);
+  };
+  list.addEventListener("keydown", (e) => keys(e, true));
+  field?.addEventListener("keydown", (e) => keys(e, false));
+  // While the filter narrows the list it keeps the height it had when typing began, so the dialog
+  // does not shrink under the typing. Measured then, not at opening: a chooser opened at start-up
+  // is built before the window has laid out.
+  field?.addEventListener("input", () => {
+    if (!list.style.height) list.style.height = `${list.getBoundingClientRect().height}px`;
+    filtered = true;
+    filter();
+  });
+
+  const dialog = formPanel(title, body);
+  const load = async () => {
+    if (selected < 0 || loading) return;
+    // The chosen row keeps its entry's identity: the list may regroup while the chooser is open.
+    const id = rows[selected].entry.id;
+    const index = state.view?.settings.engine.engines.findIndex((entry) => entry.id === id) ?? -1;
+    if (index < 0) return;
+    loading = true;
+    try {
+      await run(secondary ? { type: "SwitchSecondaryEngine", index } : { type: "SwitchEngine", index });
+      await dialog.close();
+    } finally { loading = false; }
+  };
+  // The filter takes the focus where there is one, else the list.
+  if (!field) list.focus();
   await dialog.closed;
 }

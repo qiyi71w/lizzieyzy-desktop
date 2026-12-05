@@ -6,7 +6,7 @@ import type { AiTimeMode, AiTimeSettings, AutoPlaySettings, GameCommand, GameSet
 import { icon } from "../design/icons";
 import { formPanel, message } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
-import { button, footer, groupTitle, primaryButton, row, segmented, switchRow } from "../engine/controls";
+import { button, fieldsUnderName, footer, groupTitle, primaryButton, row, segmented, switchRow } from "../engine/controls";
 import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { javaDouble } from "../workbench/paint";
@@ -165,6 +165,7 @@ function myTime(host: HTMLElement, g: GameSettings) {
   const byo = select([t("Byoyomi.none"), "10", "15", "20", "30", "40", "60", "120"], g.myByoyomiSeconds, "game.myByoyomiSeconds");
   const times = select(["1", "2", "3", "5", "10", "20"], g.myByoyomiTimes, "game.myByoyomiTimes");
   const limit = toggle(host, t("Byoyomi.newGame.limitMyTime"), "", g.limitMyTime, "game.limitMyTime", t("Byoyomi.newGame.saveTime"), save, t("Byoyomi.newGame.byoyomi"), byo, t("Byoyomi.newGame.byoyomiTimes"), times);
+  fieldsUnderName(limit.closest<HTMLElement>(".ds-row")!);
   save.onchange = () => {
     if (save.selectedIndex === 0 && byo.selectedIndex === 0) {
       void message(t("Message.title"), t("Byoyomi.emptyTimeHint"));
@@ -442,7 +443,7 @@ export async function openNewAnaGame(): Promise<void> {
   const resignPercent = field(String(g.resignPercent), "game.resignPercent");
   startMove.inputMode = resignMove.inputMode = "numeric";
   resignPercent.inputMode = "decimal";
-  row(body, t("NewAnaGameDialog.resign"), "", t("NewAnaGameDialog.resign0"), startMove, t("NewAnaGameDialog.resign1"), resignMove, t("NewAnaGameDialog.resign2"), resignPercent, "%");
+  fieldsUnderName(row(body, t("NewAnaGameDialog.resign"), "", t("NewAnaGameDialog.resign0"), startMove, t("NewAnaGameDialog.resign1"), resignMove, t("NewAnaGameDialog.resign2"), resignPercent, "%"));
   const wrn = toggle(body, t("NewAnaGameDialog.lblDisableWRNInGame"), "", g.disableWrn, "game.disableWrn");
   const playMode = toggle(body, t("NewAnaGameDialog.chkUsePlayMode"), "", g.usePlayMode, "game.usePlayMode");
   const { black, white } = shownSides(body, g);

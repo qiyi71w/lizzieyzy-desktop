@@ -161,10 +161,14 @@ them from its settings folder in the next step; *Help > Import settings from Liz
 the same import later. The guide then sets up an engine (it can download the recommended engine
 and weight in the background), the rules, the look, the win-rate graph and analysis habits. No
 engine starts by itself while the guide is in progress (imported engines included); finishing,
-skipping or closing it starts the startup engine, and the Help import starts it at once. The preview lists every Java setting and
-what happens to it: imported, not compatible (for example Java window positions), not imported
-(with the reason: no longer used by LizzieYzy Next, LizzieYzy Next's own bookkeeping, or not yet
-available here), and which current settings it would replace. Making the preview reads the Java
+skipping or closing it starts the startup engine, and the Help import starts it at once. The preview
+shows what needs attention (engines or files it cannot bring, values it cannot use, credentials,
+settings whose feature is not available here yet) and which current settings it would replace. When
+the import is confirmed, what happened to every Java setting is written to the log (**Help >
+Diagnostics and Logs**): imported, not compatible (for example Java window positions), or not
+imported, with its reason, for example: no longer used by LizzieYzy Next; intentionally not carried
+over to LizzieYzy Next 2 (a setting Java still uses for something this app does its own way, such as
+the Swing look); LizzieYzy Next's own bookkeeping; or not yet available here. Making the preview reads the Java
 files and changes nothing. Nothing is written until you confirm, and a failed or cancelled import
 leaves the current settings as they were.
 

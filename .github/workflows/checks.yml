@@ -1,7 +1,8 @@
 name: Checks
 
 # Pull requests and the default branch: TypeScript, the UI tests, the Rust tests (including the
-# contract test that fails while ui/src/contract/generated.ts is out of date), and the workflows.
+# contract test that fails while ui/src/contract/generated.ts is out of date), clippy, and the
+# workflows.
 on:
   pull_request:
   push:
@@ -33,6 +34,8 @@ jobs:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
       # tsc, then the frontend bundle that src-tauri embeds when it compiles (frontendDist).
@@ -40,6 +43,8 @@ jobs:
       - run: npm test
       # --locked: a Cargo.lock that no longer matches the manifests fails instead of being updated.
       - run: node tools/cargo-test.mjs --locked
+      # Clippy's deny-by-default lints fail the run; its warnings are reported without failing it.
+      - run: cargo clippy --workspace --all-targets --locked
 
   workflows:
     name: Workflow lint

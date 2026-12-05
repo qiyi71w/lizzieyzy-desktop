@@ -175,7 +175,8 @@ Stone sound files chosen in **Config** (综合设置) are copied, when the setti
 plus `.wav` or `.mp3`), and `config.json` names the copies with the names of the chosen files.
 Files named that way are the program's copies: one no settings name any more is removed. Other
 files put in `sounds/` are copied like any chosen file and never removed. Choosing the original
-file again writes a damaged copy anew. The stone sound volume and files are this client's own: importing LizzieYzy Next
+file again writes a missing or damaged copy anew, and every sound using that copy plays it again
+without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next
 settings and **Help > Clear all personal data** (帮助 > 清除所有个人数据) leave them as they are.
 **Contribute** (跑谱贡献) runs KataGo in `contribution/` of the data directory (its downloaded
 models and finished-game SGFs stay there) and **Save all games** (保存所有棋谱) writes to

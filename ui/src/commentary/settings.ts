@@ -338,6 +338,9 @@ export function openSettings(host: Host): SettingsDialog {
   pages.append(connectionPage, preferencesPage);
 
   document.body.append(overlay);
+  // The overlay covers the window bar, the only way to move this window: one reaching past its
+  // screen's work area comes back on screen first, as the windows' shared dialogs do.
+  void invoke("keep_on_screen");
 
   // ------------------------------------------------------------- state helpers
   const setStatus = (text: string) => {

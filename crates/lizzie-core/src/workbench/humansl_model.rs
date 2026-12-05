@@ -1,7 +1,12 @@
 //! Java HumanSL model discovery: dedicated model paths only, never analysis weights.
 use super::{resources::HUMAN_SL_MODEL, Workbench};
-use crate::api::{HumanSlModelStatus, HumanSlModelView, HumanSlSettingsView};
-use crate::engine::rules::Recognition;
+use crate::api::{
+    HumanSlEngineOption, HumanSlModelStatus, HumanSlModelView, HumanSlRulesView, HumanSlSettingsView,
+};
+use crate::engine::command_line::{named_file, CommandFile};
+use crate::engine::profile::EngineProfile;
+use crate::engine::rules::RuleSet;
+use crate::humansl::handicap;
 use crate::resources::{self as r, Model};
 use std::{
     path::{Path, PathBuf},
@@ -80,10 +85,11 @@ impl Workbench {
         valid
     }
 
-    /// The settings part of the view; `rules` are [`Workbench::foreground_rules`] and
-    /// `new_game_komi` the foreground engine's 新局贴目 ([`Workbench::foreground_new_game_komi`]).
-    pub(super) fn human_sl_settings_view(&self, rules: Option<Recognition>, new_game_komi: f64) -> HumanSlSettingsView {
+    /// The settings part of the view; `new_game_komi` is the foreground engine's 新局贴目
+    /// ([`Workbench::foreground_new_game_komi`]).
+    pub(super) fn human_sl_settings_view(&self, new_game_komi: f64) -> HumanSlSettingsView {
         let path = self.human_sl_model_path();
+        let coach = self.human_sl_rules();
         HumanSlSettingsView {
             model: HumanSlModelView {
                 status: if path.is_some() {
@@ -95,8 +101,52 @@ impl Workbench {
             },
             training: self.config.human_sl.training.clone().normalized(),
             advanced_visible: self.config.human_sl.advanced_visible,
-            even_komi: self.human_sl_even_komi(rules, new_game_komi),
+            even_komi: self.human_sl_even_komi(coach.set, new_game_komi),
             handicap_komi: crate::humansl::HANDICAP_KOMI,
+            max_handicap: handicap::max_handicap(self.doc.record.size),
+            rules: HumanSlRulesView {
+                caption_key: coach.set.map_or_else(|| coach.rules.summary_key(), RuleSet::caption_key),
+                source: coach.source,
+                bonus: (0..=handicap::MAX_HANDICAP)
+                    .map(|stones| coach.rules.white_handicap_bonus(stones.into()) as u8)
+                    .collect(),
+                record_bonus: Some(self.handicap_stones(self.cursor))
+                    .filter(|&stones| stones >= 2)
+                    .map(|stones| coach.rules.white_handicap_bonus(stones)),
+            },
+            engine: self
+                .config
+                .human_sl
+                .engine
+                .clone()
+                .filter(|id| self.config.engine.engines.iter().any(|p| &p.id == id)),
+            engines: self
+                .config
+                .engine
+                .engines
+                .iter()
+                .filter(|p| !p.id.is_empty())
+                .map(engine_option)
+                .collect(),
+            follow: self.analysis_source(None).ok().map(engine_option),
         }
     }
+}
+
+/// `profile` as the setup lists it: a remote engine is unavailable and names no weights.
+fn engine_option(profile: &EngineProfile) -> HumanSlEngineOption {
+    let remote = profile.is_remote_managed();
+    HumanSlEngineOption {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        remote,
+        weight: if remote { None } else { weight_name(&profile.command) },
+    }
+}
+
+/// The file name of the weights `command` names.
+fn weight_name(command: &str) -> Option<String> {
+    let file = named_file(command, CommandFile::Model)?;
+    let name = file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path);
+    (!name.is_empty()).then(|| name.to_string())
 }

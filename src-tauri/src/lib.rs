@@ -1881,6 +1881,48 @@ fn restored_config(
     }
 }
 
+/// The main window's bounds at start (`LizzieFrame` constructor): the saved ones, else the
+/// configured size centred on the primary display, fitted onto the displays' work areas
+/// (`fitWindowBounds`). A window that opened past a work area's edge would put the buttons of
+/// its in-window dialogs out of reach, with its own bar covered by the dialog. `None`: the
+/// configured size and centring fit as they are.
+fn opening_placement(
+    app: &AppHandle,
+    config: &tauri::utils::config::WindowConfig,
+    saved: Option<WindowPlacement>,
+) -> Option<WindowPlacement> {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let areas = work_areas(&monitors);
+    if let Some(p) = saved {
+        return Some(p.fit(&areas));
+    }
+    let screen = app.primary_monitor().ok().flatten().or_else(|| monitors.into_iter().next())?;
+    let scale = screen.scale_factor();
+    let (width, height) = ((config.width * scale).round() as u32, (config.height * scale).round() as u32);
+    let (at, size) = (screen.position(), screen.size());
+    let centred = WindowPlacement {
+        x: at.x + (size.width as i32 - width as i32) / 2,
+        y: at.y + (size.height as i32 - height as i32) / 2,
+        width,
+        height,
+        maximized: false,
+    };
+    let fitted = centred.fit(&areas);
+    (fitted != centred).then_some(fitted)
+}
+
+/// The work areas (x, y, width, height) of `monitors` in physical pixels, as
+/// [`WindowPlacement::fit`] takes them.
+pub(crate) fn work_areas(monitors: &[tauri::Monitor]) -> Vec<[i32; 4]> {
+    monitors
+        .iter()
+        .map(|m| {
+            let work = m.work_area();
+            [work.position.x, work.position.y, work.size.width as i32, work.size.height as i32]
+        })
+        .collect()
+}
+
 /// Window close and application Quit share the same save barrier, the exit automatic save and
 /// window persistence (`Lizzie.shutdown`: running saves first, then `saveAutoGame(1)`).
 /// Capture placement before the window is destroyed, not in the final RunEvent::Exit.
@@ -2184,7 +2226,16 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
     let mut builder = WebviewWindowBuilder::new(&app, "commentary", WebviewUrl::App("commentary.html".into()))
         .grounded(&app)
         .title(title).inner_size(width, height).min_inner_size(760.0_f64.min(width), 540.0_f64.min(height))
-        .resizable(true).always_on_top(false).decorations(true).disable_drag_drop_handler();
+        .resizable(true).always_on_top(false).disable_drag_drop_handler();
+    // The page's window bar is the title bar, as on the main window and 在线棋谱.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        builder = builder.decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    }
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(|_| ApiError::new(ErrorKind::Unavailable, "Teacher.error.generic"))?;
     }
@@ -2286,6 +2337,34 @@ fn window_button_layout() -> String {
     }
     #[cfg(not(target_os = "linux"))]
     String::new()
+}
+
+/// Moves the calling window back onto the work area it overlaps most, cut to it where larger
+/// ([`WindowPlacement::fit`]), when its content reaches past it. A page that draws its own window
+/// bar asks as an in-window dialog opens: the dialog covers that bar, so a window left partly off
+/// the screen could neither show the dialog's buttons nor be moved. The content is what shows:
+/// Windows counts invisible resize borders into the outer bounds, which reach past the work area
+/// of a window lying against its edge or snapped to it. Maximized, full-screen and minimized
+/// windows stay as they are.
+#[tauri::command]
+fn keep_on_screen(window: tauri::Window) {
+    let still = |state: tauri::Result<bool>| state.unwrap_or(true);
+    if still(window.is_maximized()) || still(window.is_fullscreen()) || still(window.is_minimized()) {
+        return;
+    }
+    let (Ok(outer), Ok(at), Ok(size)) = (window.outer_position(), window.inner_position(), window.inner_size()) else {
+        return;
+    };
+    let now = WindowPlacement { x: at.x, y: at.y, width: size.width, height: size.height, maximized: false };
+    let fitted = now.fit(&work_areas(&window.available_monitors().unwrap_or_default()));
+    if fitted == now {
+        return;
+    }
+    if (fitted.width, fitted.height) != (now.width, now.height) {
+        let _ = window.set_size(tauri::PhysicalSize::new(fitted.width, fitted.height));
+    }
+    // The frame moves with the content.
+    let _ = window.set_position(PhysicalPosition::new(outer.x + fitted.x - at.x, outer.y + fitted.y - at.y));
 }
 
 /// Whether a dialog's cancel button comes before its affirmative one, as GTK's own dialogs order
@@ -2502,6 +2581,7 @@ pub fn run() {
             // move; Linux also resize), so the desktop's own decorations are left out. macOS keeps
             // its window buttons over the page's bar (titleBarStyle Overlay).
             let config = &app.config().app.windows[0];
+            let placement = opening_placement(app.handle(), config, placement);
             // Windows: the saved content size goes in at creation. Set on the built window, tao
             // still measures the frame with the creation-time caption inset, and the content grows
             // by the difference once the shadow inset applies (30 px at 96 DPI, every start).
@@ -2787,6 +2867,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         read_clipboard_text,
         write_clipboard_text,
         window_button_layout,
+        keep_on_screen,
         gtk_cancel_first,
         online_kifu::open_online_kifu,
         online_kifu::online_kifu_request,
@@ -2863,6 +2944,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         read_clipboard_text,
         write_clipboard_text,
         window_button_layout,
+        keep_on_screen,
         gtk_cancel_first,
         online_kifu::open_online_kifu,
         online_kifu::online_kifu_request,

@@ -37,8 +37,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   **View** keeps what the board and the graphs show, with **Show name in board**
   (棋盘下方显示黑白名字) and **Append candidate info to comment** (记录选点信息到评论中). **Show
   confirm dialog in creating new board** (显示清空棋盘提示对话框) and **Confirm before overwriting
-  a file when saving** (显示覆盖文件提示对话框) are in **Settings** (设置), **Starting position setup**
-  (起始局面设置) is in **Edit** (编辑), and **Edit game info** (编辑棋局信息) and **Set board size**
+  a file when saving** (显示覆盖文件提示对话框) are in **Settings** (设置), together with this
+  product's **Notice when an analysis limit is reached** (达到分析限制时提示), which turns the
+  analysis limit notice back on (Java had no switch for it); **Starting position setup**
+  (起始局面设置) is in **Edit** (编辑); and **Edit game info** (编辑棋局信息) and **Set board size**
   (设置棋盘大小) are in **Game** (棋局). While an engine game runs, only the engine list,
   **Restart current engine** and **Shut down engine** are disabled; the rest of the engine menu
   stays usable (Java disabled the whole menu).
@@ -70,6 +72,17 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   chosen when the record is created. **OK** (确定) gives the record the chosen rule (saved with it as
   `RU`) and sets the draw bias; **Cancel** (取消) and the close box change nothing. There is no
   per-rule editing and no startup rule: the rule belongs to the record.
+- The main window opens where it was when the program last closed, at that size, maximized if it
+  was. As in Java, bounds that reach past the work area of the screen they overlap most (a window
+  left partly off the screen, a screen taken away, a lower resolution or a larger scale) are moved
+  onto it and cut to it where larger, so the window and its dialogs show whole; the first start's
+  default size is fitted the same way. The floating boards and the Yike web window, which also
+  draw their own title bar, open fitted the same way, as do the windows a layout places. A window
+  drawing its own title bar (the main window, **Online kifu** (在线棋谱), **AI Commentary** (AI 解说)
+  and the Yike web window)
+  that reaches past its screen's work area when a dialog opens over it is moved back onto it, as
+  the dialog leaves that bar unusable until it closes (in Java the dialogs were windows of their
+  own); maximized and full-screen windows stay as they are.
 - On macOS the menus are in the system menu bar at the top of the screen, a change from Java,
   which keeps them inside the window. They have the same items in the same order, with check
   marks and enabled states kept current, after the application menu (**About LizzieYzy Next 2**
@@ -513,7 +526,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   show their group beside a KataGo engine in front. **Game controller** still follows the game
   state while shown, and **Tsumego** (死活) has its own item. This product adds items, on by
   default and not part of the import, for the row's controls Java gave no switch: **AI Coach**,
-  **AI Commentary** (AI 解说), **Komi** (the field alone), and **Online kifu** (在线棋谱),
+  **AI Commentary**, **Komi** (the field alone), and **Online kifu**,
   **Strength** (棋力评估) and **Setup**, which also need **Basic buttons(Separated only)** on;
   a capsule whose controls are all hidden takes no room. **Combine/separate toolbar buttons**
   puts a ▲ button first in the row that switches it to **Combined in menu** (the same setting as
@@ -666,7 +679,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     otherwise, so the interface looks as it did. Changing **Appearance** or **Interface theme**,
     from **View > Appearance theme** (显示 > 外观主题) or on the page, leaves the theme's file as it
     is. Every window follows at once and opens on the chosen colours' ground. The windows that
-    draw their own title bar (the main window, **Online kifu** and the Yike web window) show it in
+    draw their own title bar (the main window, **Online kifu**, **AI Commentary** and the Yike web
+    window) show it in
     the theme's colours on every platform, including Windows 10; the native title bars of the
     other windows and system dialogs follow **Appearance** (macOS title bars not yet checked on a
     Mac).

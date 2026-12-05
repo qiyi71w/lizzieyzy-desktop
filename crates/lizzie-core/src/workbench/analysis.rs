@@ -732,8 +732,10 @@ impl Workbench {
         if self.rules_prompted == Some(key) {
             return;
         }
-        let (target, failure, engine) = match &self.session_rules {
-            SessionRules::Invalid { raw } => (raw.clone(), "INVALID_DECLARATION", fg),
+        let komi = self.komi;
+        let name = |rules: &KataRules| Recognition::of(rules, komi).caption_key();
+        let (declared, target_key, failure, engine) = match &self.session_rules {
+            SessionRules::Invalid { raw } => (Some(raw.clone()), None, "INVALID_DECLARATION", fg),
             SessionRules::Valid { raw, rules, .. } => {
                 let failed = [Some(fg), secondary].into_iter().flatten().find_map(|id| {
                     match self.engines.rules_outcome(id, rules, self.rules_revision) {
@@ -742,7 +744,7 @@ impl Workbench {
                     }
                 });
                 match failed {
-                    Some((id, f)) => (raw.clone().unwrap_or_else(|| rules.field_summary()), f, id),
+                    Some((id, f)) => (raw.clone(), Some(name(rules)), f, id),
                     None => return,
                 }
             }
@@ -751,30 +753,47 @@ impl Workbench {
         self.rules_prompted = Some(key);
         self.next_prompt += 1;
         self.pending_prompt = Some((self.next_prompt, key));
+        // An AI 陪练 start waiting on a question this one replaces waits on this one.
+        if let Some(held) = &mut self.human_sl.held {
+            held.prompt = self.next_prompt;
+        }
         self.rules_prompt = Some(RulesPromptView {
             prompt: self.next_prompt,
-            target,
-            observed: self.engines.confirmed_rules(engine).map(KataRules::field_summary),
+            declared,
+            target_key,
+            observed_key: self.engines.confirmed_rules(engine).map(name),
+            secondary: engine != fg,
             failure: failure.to_string(),
         });
     }
 
     /// YES: analyse with the engines' current rules for this target and engines. NO: pause; for
-    /// an automatically restarted engine still being restored, its restore fails instead.
+    /// an automatically restarted engine still being restored, its restore fails instead. An AI
+    /// 陪练 start waiting on the question goes on after a YES or says why not. Whether anything
+    /// changed.
     pub fn answer_rules_prompt(&mut self, prompt: u64, accept: bool) -> bool {
-        let Some((_, key)) = self.pending_prompt.take_if(|(id, _)| *id == prompt) else {
-            return false;
-        };
-        if self.rules_key() != Some(key) {
-            return false; // another document, rules or engine since the question
+        let key = self.pending_prompt.take_if(|(id, _)| *id == prompt).map(|(_, key)| key);
+        // Not when another document, rules or engine came since the question.
+        let answered = key.is_some() && key == self.rules_key();
+        if answered {
+            if accept {
+                self.rules_override = key;
+            } else if !self.restart_rules_declined() {
+                self.paused = true;
+            }
+            self.sync_engine();
         }
-        if accept {
-            self.rules_override = Some(key);
-        } else if !self.restart_rules_declined() {
-            self.paused = true;
+        self.human_sl_rules_answered(prompt, answered, accept) || answered
+    }
+
+    /// Asks about the session rules the engines could not take once more, also after a NO, unless
+    /// the question is still open: AI 陪练 from the current position starts only once they are
+    /// settled.
+    pub(super) fn ask_rules_again(&mut self) {
+        if self.pending_prompt.is_none() {
+            self.rules_prompted = None;
+            self.check_rules_prompt();
         }
-        self.sync_engine();
-        true
     }
 
     /// Publishes the session rules of a newly adopted document: an SGF's root `RU`
@@ -1939,11 +1958,18 @@ impl Workbench {
             .collect()
     }
 
+    /// The analysis limit notice (达到分析限制时提示): its own 不再提示 turns it off, 设置's item turns
+    /// it back on. Turned back on, the next limit stop shows it again, even in an engine start that
+    /// already showed it.
     pub fn set_ponder_limit_tips(&mut self, enabled: bool) -> Result<bool, ApiError> {
         if self.config.engine.analysis.show_ponder_limited_tips == enabled {
             return Ok(false);
         }
         self.commit_config(|c| c.engine.analysis.show_ponder_limited_tips = enabled)?;
+        if enabled {
+            self.limit_tip_shown = false;
+            self.secondary_limit_tip_shown = false;
+        }
         Ok(true)
     }
 
@@ -2417,8 +2443,8 @@ impl Workbench {
     }
 
     /// The foreground engine's limit stops the analysis of this node, the secondary engine's
-    /// too (it resumes when the position changes); the notice is shown once per engine start,
-    /// never for 空棋盘停止计算.
+    /// too (it resumes when the position changes); while turned on, the notice is shown once per
+    /// engine start and once more after it is turned back on, never for 空棋盘停止计算.
     fn check_limits(&mut self, visits: u64, elapsed: std::time::Duration) {
         let empty = self.stops_at_empty_board();
         if !empty && !self.limit_reached(visits, elapsed) {
@@ -2434,7 +2460,8 @@ impl Workbench {
     }
 
     /// The secondary engine's own limit stops only its analysis of this node (Java `leelaz2`
-    /// stops itself; the stop is not mirrored back), with the notice once per choice.
+    /// stops itself; the stop is not mirrored back), with the notice once per choice and once
+    /// more after it is turned back on.
     fn check_secondary_limits(&mut self, visits: u64, elapsed: std::time::Duration) {
         let empty = self.stops_at_empty_board();
         if !empty && !self.limit_reached(visits, elapsed) {

@@ -28,6 +28,9 @@ Changes of the newer release that are not followed:
   [Engine resource sources](engines.md#engine-resource-sources).
 - A click on the rules caption does not open a menu of rule sets (Java `RulesQuickMenu`); the
   rule sets are in the reworked rules panel. See [rules panel](analysis.md#rules-panel).
+- When the engine cannot take a record's rules, the question names both rules as the rules
+  caption does and says why in a sentence; Java showed KataGo's rule fields and the failure's
+  internal name. See [Rules](analysis.md).
 - A chosen rule set does not override every engine's komi for new games (Java
   `RulePreset.newGameKomi`): each engine entry's **New-game komi** (新局贴目) on the **Engine list**
   (引擎列表) page either follows the chosen rules or keeps a fixed komi, and the **New game** (新对局)
@@ -61,7 +64,7 @@ they carry are placed in the existing interface instead:
   after the step buttons (Java `BottomToolbarNavigation.visibleComponents`). See
   [the bottom bar](interface.md#bottom-bar).
 
-Two additions that are not part of the newer release's changes:
+Additions that are not part of the newer release's changes:
 
 - Engine games show the game's own rules in the rules caption and in **Match rule details**
   (本局规则详情). Java has had them since the reference commit (Java `MatchRulesDetailsDialog`) and
@@ -70,6 +73,11 @@ Two additions that are not part of the newer release's changes:
 - An engine game's **Match rules** (本局规则) choices start with the rules panel's three Chinese
   rule sets (2027, its draw-to-first-pass variant, and 2002); Java's list has a single Chinese
   entry (Java `MatchRuleOption.CHINESE`). See [Engine games](play-and-training.md#engine-games).
+- **AI Coach** no longer uses the **Deep analysis settings** (精析设置): it runs the running
+  engine's entry, or another entry of the **Engine list** chosen under **More settings > Engine**
+  (更多设置 > 引擎), and plays under the running engine's rules, fixed when the game starts; Java
+  runs the **Deep analysis settings** command and asks under their rules. See
+  [AI Coach](play-and-training.md#coach).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;
@@ -138,8 +146,12 @@ translated, with menu paths and button names written as that language's interfac
 and simplified Chinese corrects three labels that still held English (`% of winDiff`, `default`,
 `win`). Commands, parameters, file names and product names stay as they are, and those a
 translation had changed are restored (`analysis.cfg`, `contribute_example.cfg`,
-`playoutDoublingAdvantage`). Where the Chinese text names a menu item or help page this product
-does not have, the translation leaves it out. The Thai KataGo rules dialog's apply button reads
+`playoutDoublingAdvantage`). Where the Chinese text names a help page this product does not have,
+the translation leaves it out. The do-not-show-again check box of the new board and replace file
+prompts and of the analysis limit notice says in every language, simplified Chinese included, that
+**Settings** (设置) turns it back on: **Do not show again (turn it back on in the Settings menu)**
+(不再提示 (可在[菜单-设置]中再次打开)); Java's text pointed to `Menu-View-Main panel settings`, which
+held only the two prompts' switches. The Thai KataGo rules dialog's apply button reads
 `นำไปใช้` ("apply") instead of `สมัคร` ("sign up"), as the diagnostics dialog's button does, and
 the Thai shortcut list no longer contains the English word `toggle`. This is not a full
 retranslation, and the Japanese, Korean, Thai and traditional Chinese wording has not been reviewed

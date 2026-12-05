@@ -406,14 +406,31 @@ fn zhizi_reads_its_socket_url_as_socket_io_client_java_does() {
 
 /// How a 智子 startup ends whose namespace CONNECT the service answers with `44/zhizi-ns,{data}`,
 /// the socket address carrying `query`; the events up to it, and the number of socket token
-/// requests.
+/// requests. Every attempt meets the same answer: the listener stays bound until the startup has
+/// ended, so a retry never reaches a port the system handed to another test meanwhile.
 fn refusal(data: &str, query: &str) -> (CloudStartFailure, Vec<EngineInput>, usize) {
     let packet = format!("44/zhizi-ns,{data}");
-    let (url, peer) = server(move |mut peer| {
-        peer.send(Message::Text("0{\"sid\":\"fixture\"}".into())).unwrap();
-        assert_eq!(text(&mut peer), "40/zhizi-ns,");
-        peer.send(Message::Text(packet.into())).unwrap();
-        let _ = peer.read();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (done, finished) = mpsc::channel::<()>();
+    let peer = thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        while finished.try_recv().is_err() {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+                    stream.set_write_timeout(Some(Duration::from_secs(8))).unwrap();
+                    let mut peer = accept(stream).unwrap();
+                    peer.send(Message::Text("0{\"sid\":\"fixture\"}".into())).unwrap();
+                    assert_eq!(text(&mut peer), "40/zhizi-ns,");
+                    peer.send(Message::Text(packet.clone().into())).unwrap();
+                    let _ = peer.read();
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(5)),
+                Err(error) => panic!("fixture accept failed: {error}"),
+            }
+        }
     });
     let calls = Arc::new(Mutex::new(0)); let observed = calls.clone();
     let socket_url = format!("{url}/zhizi-ns{query}");
@@ -422,7 +439,9 @@ fn refusal(data: &str, query: &str) -> (CloudStartFailure, Vec<EngineInput>, usi
         Ok(SocketCredentials { socket_url: socket_url.clone(), token: "private-socket-token".into() })
     }));
     let events = engine.until(|event| matches!(event, EngineInput::CloudStartFailed(_)));
-    engine.stop(); peer.join().unwrap();
+    engine.stop();
+    let _ = done.send(());
+    peer.join().unwrap();
     let Some(EngineInput::CloudStartFailed(reason)) = events.last() else { panic!("{events:?}") };
     let calls = *calls.lock().unwrap();
     (reason.clone(), events, calls)
@@ -808,9 +827,11 @@ fn invalid_or_unreachable_manual_proxy_never_falls_through_to_the_destination() 
     for provider in [CloudProvider::Custom, CloudProvider::Zhizi] {
         let destination = TcpListener::bind("127.0.0.1:0").unwrap();
         destination.set_nonblocking(true).unwrap();
-        let unavailable = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = unavailable.local_addr().unwrap().port();
-        drop(unavailable);
+        // Bound but never listening: connecting is refused, and the port stays taken, so the
+        // system cannot hand it to a listener another test binds meanwhile.
+        let unavailable = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        unavailable.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
+        let port = unavailable.local_addr().unwrap().as_socket().unwrap().port();
         for settings in [manual_proxy(0), manual_proxy(port), NetworkSettings {
             proxy_mode: ProxyMode::Manual, proxy_host: "private-user:private-password@127.0.0.1/private-proxy".into(), proxy_port: 80,
         }] {

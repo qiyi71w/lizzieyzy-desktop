@@ -284,24 +284,66 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   highlight, Enter, Space or a click on a row picks that level and closes the table, and Escape, the
   close box or **Close** close it without changing the level), colour (random, black or white), **AI
   thinking time** (AI 思考时间) (**Natural** (自然), **Fast** (快), **Slow** (慢)), and under **More
-  settings** handicap (0–9); **Start from current position** (从当前局面开始) (only when the current
-  position has moves) continues the current record in a new variation, otherwise a new record is
-  started. The komi is not a choice: an even game takes the even-game komi of the rules the
-  foreground KataGo plays (7 under the 2027 rules, 6.5 under Japanese rules); when KataGo has
-  reported no rules of a known rule set, it takes the foreground engine's **New-game komi** if the
-  current record is a handicap game, and the current
-  komi otherwise. A coach game with handicap stones of its own gives the player Black with komi 0.5.
-  The dialog shows the komi and the colour as fixed, with the reason. The last started settings are
-  remembered (a komi saved by earlier versions is ignored, and saved settings with a handicap come
-  back with Black). The AI's moves come from a separate `katago analysis` process with
-  `-human-model`, started from the **Deep analysis settings** (精析设置) analysis command (a Windows
-  TensorRT engine uses the installed CUDA package instead); the game starts only after that process
-  answered a real HumanSL request, with Java's loading stages shown meanwhile. When the command
-  lacks a part, the dialog names the first one in Java's order and links to **KataGo auto
-  setup** (KataGo 一键设置) (its **Weights** (权重管理) page for the weight, the overview otherwise),
-  closing the dialog first: no engine to run (no engine set up, or **KataGo auto setup**'s engine
-  file gone), the analysis config (an engine's `analysis.cfg` that cannot be created beside its
-  config, or the one an installed engine's command names), or the weight file an installed engine's
+  settings** the **Engine** (引擎), the **Rules** (规则), the **Handicap** (让子) and the **Komi**.
+  **Engine** offers **Follow the running engine** (跟随运行中的引擎), the default, and each entry of
+  the **Engine list** by its number and name; the row names the entry followed and the weights the
+  choice runs, such as `Now [1]KataGo · Weights: kata1-b18c384nbt.bin.gz`. Following runs the
+  analysis command made from the running engine's entry, else the default engine's. Remote engines
+  (SSH, remote compute, or a command that starts `ssh`) are listed as unavailable, since the
+  HumanSL model is a file of this computer. The choice is remembered with the last started game; an
+  entry removed since then follows the running engine again. Unlike Java, AI Coach does not use the
+  **Deep analysis settings** (精析设置): neither their analysis command, their remote engine nor
+  their rules. **Rules** is not a choice: it names the coach rules, fixed when the game starts, by
+  the name the board's rules caption gives them: the rules the running engine reported (`The
+  running engine's rules; change them in KataGo rule settings`, see the [rules
+  panel](analysis.md#rules-panel)); before the engine reported any, the rules applied at KataGo
+  startup; without either, the 2027 Chinese rules, which the row says. The AI's moves, **Live
+  feedback**, the review and the final count all use them (Java asked under the analysis rules,
+  read again for every request, and Tromp-Taylor without any). **Handicap** offers **No handicap**
+  (不让子), **Black first** (让先) and 2 to 9 stones. With **Black first** the player takes Black and
+  moves first, and no stone is placed. Stones go where GTP's fixed handicap places them (on the
+  fourth line from 13×13, the third below): odd square boards from 9×9 take up to nine stones, 7×7
+  and even square boards up to four, and smaller or non-square boards only **Black first**. The
+  dialog disables the rest and says how many the board takes, and a remembered handicap larger than
+  that is lowered to it. Earlier versions placed stones on 19×19 only, so a handicap game on another
+  board started without stones (Java does the same). **Start from current position** (从当前局面开始)
+  (only when the current position has moves) continues the current record in a new variation, with
+  no handicap and the record's komi (the **Handicap** is disabled and the colour can be chosen);
+  otherwise a new record is started. When the engine has not taken the record's rules and the rules
+  question was not answered with going on under the engine's rules, starting from the current
+  position asks that question again and waits: **Use engine's rules** (按引擎规则继续) starts the
+  game under the engine's rules at that position, and **Don't go on** (不继续) does not start it.
+  When the rules or engine change meanwhile and the engine asks again, the start waits for the new
+  question and an answer to the earlier one is ignored; when they change without a new question,
+  answering the earlier one does not start the game. A change of record or position does not start
+  it either. Whenever the start ends without a game, the dialog says why. Without a running
+  engine, or while it is still confirming the rules, the
+  start is refused with `AI Coach did not start: the engine has not confirmed the current rules
+  yet. …`. The komi is not
+  a choice: an even game takes the komi of the rule set the coach rules are (7 under the 2027 rules,
+  6.5 under Japanese rules; the chosen rule set's for the startup rules); when they are no rule set,
+  it takes the foreground engine's **New-game komi** if the current record is a handicap game, and
+  the current komi otherwise. A coach game with a handicap, **Black first** included, gives the
+  player Black with komi 0.5. With handicap stones, White's compensation for them follows the coach
+  rules (KataGo's `whiteHandicapBonus`), and the komi row says what it is: `White also gets 4 points
+  for the handicap stones` for four stones under Chinese rules, `White gets no points for the
+  handicap stones` under Japanese rules. **Black first** places no stone and gives no such points.
+  From the current position of a handicap record the row adds White's compensation for the record's
+  stones, also when it is none. The dialog shows the komi and the colour as fixed, with the reason. The last started
+  settings are remembered (a komi saved by earlier versions is ignored, and saved settings with a
+  handicap come back with Black). The AI's moves come from a separate `katago analysis` process
+  with `-human-model`, made from the chosen **Engine** (a Windows TensorRT engine uses the installed
+  CUDA package instead); the game starts only after that process answered a real HumanSL request,
+  with Java's loading stages shown meanwhile. A remote engine is refused before anything starts (and
+  before the HumanSL model is downloaded), also when following a running engine that is remote; Java
+  ran the **Deep analysis settings** remote command on this computer, where its paths usually do not
+  exist. A chosen entry that is not a KataGo command line (no `gtp` mode) is refused as not KataGo,
+  and a chosen engine that does not become ready says that AI Coach needs KataGo 1.15 or later, with
+  the engine's output behind **Details** (查看详情). When the command lacks a part, the dialog names
+  the first one in Java's order and links to **KataGo auto setup** (KataGo 一键设置) (its **Weights**
+  (权重管理) page for the weight, the overview otherwise), closing the dialog first: no engine to run
+  (no engine set up, or **KataGo auto setup**'s engine file gone), the analysis config (an engine's
+  `analysis.cfg` that cannot be created beside its config), or the weight file an installed engine's
   command names. An engine set up for play only still gets its `analysis.cfg` made from KataGo's
   example and starts. As in Java, only commands of an engine **KataGo auto setup** installed are
   checked for files; a command of your own runs as written (its paths may be the engine's own, such

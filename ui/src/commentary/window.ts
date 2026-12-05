@@ -7,6 +7,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { Command, CommentaryView, Mode } from "../contract/generated";
 import { format, setLanguage, t } from "../i18n";
 import { icon } from "../design/icons";
+import { mountWindowBar, setWindowTitle } from "../chrome/windowBar";
 import { stepper } from "../design/stepper";
 import { markdownToHtml } from "./markdown";
 import {
@@ -231,7 +232,13 @@ function mount(): (payload: CommentaryPayload) => void {
   }
   composer.append(prompt, footer);
   root.append(header, reader, composer);
-  document.body.append(root);
+  // The window bar is the title bar, as on the main window and 在线棋谱: the mark, the title, the
+  // drag region and, where the system does not draw them, the window buttons and resize edges.
+  const bar = el("div", "window-bar");
+  document.body.append(bar, root);
+  void mountWindowBar(bar);
+  const title = t("Teacher.title");
+  setWindowTitle({ text: title, game: { players: [title], result: "", file: "", fileLeftOut: false }, detail: [] });
 
   // ------------------------------------------------------------- actions
   const showLocal = (text: string, tone: Tone) => {

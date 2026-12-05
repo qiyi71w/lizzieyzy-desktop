@@ -50,7 +50,12 @@ record's saved analysis is unchanged.
   icons and keeps its width when switching states. `Space` pauses
   and resumes for this session only (never saved); opening another record ends the pause (a
   paused **Batch analyze** (批量分析) stays paused, the pause being the batch record's). Time
-  and visit limits stop the current position once and resume on the next one. Raising or
+  and visit limits stop the current position once and resume on the next one. While
+  **Settings > Notice when an analysis limit is reached** (设置 > 达到分析限制时提示) is ticked (the
+  default), the first limit stop after an engine starts shows the `Ponder Stopped` notice. Its
+  **Do not show again (turn it back on in the Settings menu)** (不再提示 (可在[菜单-设置]中再次打开))
+  unticks that item, and no notice is shown, after engine restarts too, until it is ticked again;
+  then the next limit stop shows the notice again. Raising or
   unticking a limit (on the top toolbar or in **Config** (综合设置)) lets a search a limit stopped go on
   at once when its visits and the time since it began are within the new limits; the resumed search
   stops again at the new limit. A stop by **Stop analysis on an empty board** (空棋盘停止计算) is not
@@ -600,8 +605,13 @@ record's saved analysis is unchanged.
   Not yet available: the settings checkbox that shows Hawk eye as an independent window (with the
   settings dialog) and the engine-game hint.
 - Rules: an SGF record's `RU` is applied to KataGo (`kata-set-rules`) before analysis. When the
-  engine cannot confirm it, a dialog asks whether to continue with the engine's current rules
-  (no pauses analysis). The rules caption names the rules KataGo reports together with the game
+  engine cannot confirm it, a dialog (`The engine cannot use the record's rules`; for rules chosen
+  in the rules panel, `The engine cannot use the chosen rules`) names those rules and the
+  engine's current rules as the rules caption names them, says why in a sentence, and asks
+  whether to go on with the engine's rules: **Use engine's rules** (按引擎规则继续) does, **Don't
+  go on** (不继续) pauses analysis. Java showed KataGo's rule fields and the failure's internal
+  name instead. The rules caption
+  names the rules KataGo reports together with the game
   komi. The core keeps one table of rule sets, each KataGo rules with the komi that belongs to
   them, in this order: **Chinese 2027** (中国规则 2027) (komi 7), its **Chinese 2027, a draw goes to
   whoever passed first** (中国规则 2027 · 平局时最先放弃着手一方胜) variant (Chinese rules with the button, komi 7),

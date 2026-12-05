@@ -69,12 +69,15 @@ pub(super) fn request_close(app: &AppHandle, board: IndependentBoard) {
 /// size there is GDK's frame extents, which hold no measurement before GTK's first configure.
 const BOARD_FRAMED: bool = cfg!(not(target_os = "linux"));
 
-/// Puts the window's outer bounds at `p`; tao sizes the content, so a `framed` window's size is
-/// `p`'s less its frame.
+/// Puts the window's outer bounds at `p`, moved onto the work area it overlaps most and cut to it
+/// where larger (`WindowPlacement::fit`): the boards and the main window draw their own title bars,
+/// so bounds recorded on a screen since taken away would leave them where they cannot be seen or
+/// moved. tao sizes the content, so a `framed` window's size is `p`'s less its frame.
 fn set_outer(window: &WebviewWindow, p: WindowPlacement, framed: bool) -> Result<(), ApiError> {
     let fail = |e: tauri::Error| ApiError::new(ErrorKind::Unavailable, format!("placing a layout window failed: {e}"));
     if p.maximized { return window.maximize().map_err(fail); }
     window.unmaximize().map_err(fail)?;
+    let p = p.fit(&super::work_areas(&window.available_monitors().unwrap_or_default()));
     let (mut width, mut height) = (p.width, p.height);
     if framed {
         let outer = window.outer_size().map_err(fail)?;

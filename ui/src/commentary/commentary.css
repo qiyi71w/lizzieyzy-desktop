@@ -1,20 +1,25 @@
 /* AI 解说 window (TeacherDialog) and its settings dialog (TeacherSettingsDialog). The base controls
    are design/base.css and the dialog frame design/dialog.css; this sheet states only what differs.
 
-   The window is a reading surface: a --ds-chrome strip with the mode switch and 设置, the reader on
-   --ds-panel (context row, page tabs, the commentary in a readable measure, the status line) and the
-   follow-up composer under a hairline. */
+   The window is a reading surface under the window bar (chrome/windowBar.css): a --ds-chrome strip
+   with the mode switch and 设置, the reader on --ds-panel (context row, page tabs, the commentary
+   in a readable measure, the status line) and the follow-up composer under a hairline. */
 html,
 body {
   overflow: hidden;
+}
+body {
+  display: flex;
+  flex-direction: column;
 }
 #tc-root [hidden],
 .ts-overlay [hidden] {
   display: none;
 }
 #tc-root {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--ds-panel);
@@ -27,7 +32,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 16px;
+  /* Under the window bar on the same surface: close to it above, the hairline below. */
+  padding: 2px 16px 8px;
   border-bottom: 1px solid var(--ds-line);
   background: var(--ds-chrome);
 }
