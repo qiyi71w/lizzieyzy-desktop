@@ -425,8 +425,16 @@ fn fitted_default(app: &AppHandle, monitors: &[tauri::Monitor], areas: &[[i32; 4
         height: px(DEFAULT_SIZE.1) as u32,
         maximized: false,
     };
+    if areas.is_empty() {
+        return None;
+    }
     let fitted = WindowPlacement { x: 0, ..default }.fit(areas);
-    let screen_edge = monitors.iter().any(|m| m.position().x == fitted.x && m.work_area().position.x == fitted.x);
+    // The screen whose work area the window went onto: fitted, its top left corner lies in it.
+    let screen_edge = monitors.iter().any(|m| {
+        let work = m.work_area();
+        let (left, top) = (work.position.x, work.position.y);
+        left == fitted.x && m.position().x == left && (top..top + work.size.height as i32).contains(&fitted.y)
+    });
     let fitted = if screen_edge { WindowPlacement { x: fitted.x + default.x, ..fitted } } else { fitted };
     (fitted != default).then_some(fitted)
 }
@@ -460,12 +468,13 @@ fn place(window: &Window, saved: Option<WindowPlacement>) {
 }
 
 /// The content size a new window opens at, in logical pixels: that of its opening bounds at the
-/// scale of the display their position is on (the primary display when it is on none), or Java's
-/// default.
+/// scale of the display their centre is on (the primary display when it is on none), or Java's
+/// default. The centre, as a corner can reach past the display the window lies on.
 fn opening_size(app: &AppHandle, saved: Option<WindowPlacement>) -> (f64, f64) {
     let Some(p) = saved else { return DEFAULT_SIZE };
+    let (cx, cy) = (f64::from(p.x) + f64::from(p.width) / 2.0, f64::from(p.y) + f64::from(p.height) / 2.0);
     let scale = app
-        .monitor_from_point(f64::from(p.x), f64::from(p.y))
+        .monitor_from_point(cx, cy)
         .ok()
         .flatten()
         .or_else(|| app.primary_monitor().ok().flatten())
