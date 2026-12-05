@@ -38,11 +38,6 @@
   flex: none;
   width: calc(var(--ds-size) * 16.5);
 }
-/* A choice longer than its column is cut at the column's edge. WebKitGTK counts the chosen text of
-   a select as overflow of the dialog's body, which then scrolls sideways (with its footer). */
-.match-sides :is(.ds-row-control, .ds-row-fields) > select {
-  overflow: clip;
-}
 /* A row's name keeps about 7em here, not the 10em of design/dialog.css: with 10em, the name, both
    columns and the switch place are wider than the row at the default size, and the columns and
    switches slide past the row's end and away from their heads. A longer name wraps. */
@@ -59,6 +54,7 @@
   flex: 0 1 auto;
   width: auto;
   min-width: calc(var(--ds-size) * 16.5);
+  max-width: none;
 }
 .match-slot {
   flex: none;
@@ -98,13 +94,18 @@
 .match-sides {
   container-type: inline-size;
 }
+/* Wider than 46.5em, a row keeps its controls beside its name, in the columns under their heads:
+   the columns' boxes give way to their width rather than the row wrapping (a long engine name in
+   选择引擎). A sentence row's fields always take the line under its name; 更多设置 (match-config)
+   has no columns and its rows wrap as every grouped row does. */
+.match-dialog:not(.match-config) .ds-row:not(:has(> .ds-row-line)) {
+  flex-wrap: nowrap;
+}
 @container match-dialog (max-width: 46.5em) {
-  .match-dialog .ds-row {
+  .match-dialog:not(.match-config) .ds-row:not(:has(> .ds-row-line)) {
     flex-wrap: wrap;
   }
   .match-dialog .ds-row-control {
-    margin-left: auto;
-    max-width: 100%;
     white-space: normal;
   }
   .match-side-head > span:not(.match-slot),
@@ -144,7 +145,7 @@
 .match-resign {
   margin-top: 12px;
 }
-.match-resign :is(.ds-row-control, .ds-row-fields) > input {
+.match-resign .ds-row-line input {
   width: calc(var(--ds-size) * 4.5);
 }
 .match-dialog .ds-row.disabled .ds-row-title {
@@ -230,13 +231,16 @@
 .match-params-status[hidden] {
   display: none;
 }
+/* As in 引擎对局: wider than 32em, rows keep their controls beside their names, in the columns;
+   narrower, they wrap as every grouped row does. */
+.match-params .ds-row {
+  flex-wrap: nowrap;
+}
 @container match-params (max-width: 32em) {
   .match-params .ds-row {
     flex-wrap: wrap;
   }
   .match-params .ds-row-control {
-    margin-left: auto;
-    max-width: 100%;
     white-space: normal;
   }
   .match-params-head > span,

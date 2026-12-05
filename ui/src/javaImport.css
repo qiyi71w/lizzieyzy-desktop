@@ -25,10 +25,6 @@
   user-select: text;
 }
 /* A folder row: its name and buttons, then the path (or the folders found) on the whole line. */
-.java-import-wide {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
 .java-import-wide > :last-child {
   flex: 1 1 100%;
   min-width: 0;

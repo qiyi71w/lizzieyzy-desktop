@@ -517,7 +517,7 @@ export function engineListCard(): SetupCard {
   cfg.name = benchmark.name = "engine-thread-source";
   cfg.dataset.key = "engine.thread.cfg"; benchmark.dataset.key = "engine.thread.benchmark";
   const cfgLabel = document.createElement("label"); cfgLabel.append(cfg, t("EngineThreadPolicy.cfg"));
-  const benchmarkLabel = document.createElement("label"); const benchmarkText = document.createTextNode(""); benchmarkLabel.append(benchmark, benchmarkText);
+  const benchmarkLabel = document.createElement("label"); benchmarkLabel.append(benchmark, t("EngineThreadPolicy.benchmark"));
   const threadSource = document.createElement("span"); threadSource.className = "ds-seg"; threadSource.setAttribute("role", "radiogroup"); threadSource.append(cfgLabel, benchmarkLabel);
   const benchmarkButton = button(t("EngineThreadPolicy.startBenchmark"), async () => {
     const entry = engines[selected]; if (!entry) return;
@@ -525,9 +525,14 @@ export function engineListCard(): SetupCard {
     await openEngineSettings("performance", { engineId: entry.id });
   });
   benchmarkButton.dataset.key = "engine.performance";
-  // 按引擎设置线程: CFG or the benchmark's recommendation; what the choice means under the name.
-  const policyRow = row(fields, t("EngineThreadPolicy.settings"), "", threadSource, benchmarkButton);
-  const policyStatus = document.createElement("span"); policyStatus.className = "ds-row-sub engine-thread-status"; policyRow.firstElementChild!.append(policyStatus);
+  // 按引擎设置线程: CFG or the benchmark's recommendation at the row's end; under the name, what the
+  // choice means, then the recommendation's state with the button that measures it.
+  const policyRow = row(fields, t("EngineThreadPolicy.settings"), "", threadSource);
+  const policyStatus = document.createElement("span"); policyStatus.className = "ds-row-sub engine-thread-status";
+  const benchmarkState = document.createElement("span"); benchmarkState.id = "engine-thread-benchmark-state";
+  benchmark.setAttribute("aria-describedby", benchmarkState.id);
+  const benchmarkLine = document.createElement("span"); benchmarkLine.className = "ds-row-sub engine-thread-benchmark"; benchmarkLine.append(benchmarkState, benchmarkButton);
+  policyRow.firstElementChild!.append(policyStatus, benchmarkLine);
   const selectSource = async (source: "CFG" | "BENCHMARK") => {
     const entry = engines[selected]; if (!entry) return;
     await run({ type: "Tuning", op: { type: "SetThreadSource", engine_id: entry.id, source } });
@@ -601,11 +606,11 @@ export function engineListCard(): SetupCard {
     const local = !!entry && !!draftReading?.files;
     const remoteManaged = !!entry && !!draftReading?.remote;
     policyRow.hidden = !entry || (!local && !remoteManaged && !!command.value.trim() && !/katago/i.test(command.value));
-    threadSource.hidden = benchmarkButton.hidden = remoteManaged;
+    threadSource.hidden = benchmarkLine.hidden = remoteManaged;
     cfg.checked = !local || policy?.source !== "BENCHMARK"; benchmark.checked = local && policy?.source === "BENCHMARK";
     cfg.disabled = !local;
     benchmark.disabled = !local || (recommendation <= 0 && policy?.source !== "BENCHMARK");
-    benchmarkText.data = recommendation > 0 ? t("EngineThreadPolicy.benchmarkWithThreads").replace("%d", String(recommendation)) : t("EngineThreadPolicy.benchmarkNotDetected");
+    setText(benchmarkState, recommendation > 0 ? t("EngineThreadPolicy.benchmarkWithThreads").replace("%d", String(recommendation)) : t("EngineThreadPolicy.benchmarkNotDetected"));
     setText(benchmarkButton, recommendation > 0 ? t("EngineThreadPolicy.rerunBenchmark") : t("EngineThreadPolicy.startBenchmark"));
     // A benchmark is a setup task: while another one runs it waits, as the window's navigation does.
     benchmarkButton.disabled = !entry || !local || setupBusy();

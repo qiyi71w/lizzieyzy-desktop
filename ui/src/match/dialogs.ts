@@ -10,7 +10,7 @@ import type { MatchCommand, MatchIntervention, MatchSessionSettings, MatchSettin
 import { icon } from "../design/icons";
 import { ask, closeBox, formPanel, message } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
-import { button, footer, groupNote, groupTitle, primaryButton, row, segmented, switchRow } from "../engine/controls";
+import { button, fieldsUnderName, footer, groupNote, groupTitle, primaryButton, row, segmented, switchRow } from "../engine/controls";
 import { composeMatchRules } from "../engine/rules";
 import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
@@ -511,7 +511,7 @@ function resignRows(host: HTMLElement, cfg: MatchSettings) {
     const min = field(String(p.minMove), `match.${key}MinMove`, "int");
     const moves = field(String(p.consecutiveMoves), `match.${key}ResignMoves`, "int");
     const rate = field(javaDouble(p.winrate), `match.${key}ResignWinrate`, "double");
-    row(rows, named(label), "", t("EnginePkConfig.lblresignSettingConsistent"), min, t("EnginePkConfig.lblresignSetting2"), moves, t("EnginePkConfig.lblresignSetting3"), rate, "%");
+    fieldsUnderName(row(rows, named(label), "", t("EnginePkConfig.lblresignSettingConsistent"), min, t("EnginePkConfig.lblresignSetting2"), moves, t("EnginePkConfig.lblresignSetting3"), rate, "%"));
     return (keep: MatchSettings["firstResign"]) => ({ minMove: intOr(min, keep.minMove), consecutiveMoves: intOr(moves, keep.consecutiveMoves), winrate: doubleOr(rate, keep.winrate) });
   };
   const black = side(t("EnginePkConfig.lblresignSettingBlack"), cfg.firstResign, "black");
@@ -547,6 +547,7 @@ async function openEnginePkConfig(): Promise<void> {
   const randomMoves = field(s.randomMoves > 0 ? String(s.randomMoves) : "", "match.randomMoves", "int");
   const randomDiff = field(javaDouble(s.randomWinrateDiff), "match.randomWinrate", "double");
   const randomOn = toggle(body, t("EnginePkConfig.chkRandomMove"), "", s.randomMovesEnabled, "match.randomMovesOn", randomMoves, t("EnginePkConfig.lblRandomWinrate"), randomDiff, "%");
+  fieldsUnderName(randomOn.closest<HTMLElement>(".ds-row")!);
   const visitsPercent = field(javaDouble(cfg.randomVisitsPercent), "match.randomVisits", "double");
   const visitsOn = toggle(body, t("EnginePkConfig.chkRandomMoveVists"), "", cfg.checkRandomVisits, "match.randomVisitsOn", visitsPercent, "%");
   groupTitle(body, named(t("EnginePkConfig.lblChooseBestMoves")));

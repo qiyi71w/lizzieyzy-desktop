@@ -178,20 +178,38 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
     nav.append(item); navItems.set(key, item);
   }
   body.append(find, nav);
-  // Numeric analysis fields (addInputRow / addToggleInputRow): checked with 保存设置. A limit's
-  // switch shares the row with its value and stands before it, so the value ends on the line of
-  // the other fields; locating the row reaches both.
+  // Numeric analysis fields (addInputRow / addToggleInputRow): checked with 保存设置. A limit is a
+  // switch row: its value, then the switch that ends the row as every switch does; locating the
+  // row reaches both.
   const inputs: HTMLInputElement[] = [];
-  const inputRow = (host: ParentNode, target: string, title: string, sub: string, unit: string, control: HTMLInputElement, toggle?: HTMLInputElement) => {
-    if (toggle) { toggle.classList.add("ds-switch"); toggle.title = sub; toggle.setAttribute("aria-label", title); }
-    row(host, title, sub, ...(toggle ? [toggle] : []), control, unit).dataset.settingTarget = target;
+  const inputRow = (host: ParentNode, target: string, title: string, sub: string, unit: string, control: HTMLInputElement) => {
+    row(host, title, sub, control, unit).dataset.settingTarget = target;
     inputs.push(control);
   };
-  const numberRow = (host: ParentNode, target: string, key: keyof AnalysisSettings, title: string, sub: string, unit: string, toggle?: HTMLInputElement) => {
+  const numberField = (key: keyof AnalysisSettings, title: string, sub: string) => {
     const control = input(settings[key] as number, "number"); control.dataset.key = `settings.analysis.${key}`; control.min = "0"; control.step = "1"; control.required = true;
     control.title = sub; control.setAttribute("aria-label", title);
     control.oninput = () => { Object.assign(settings, { [key]: Number(control.value) }); };
-    inputRow(host, target, title, sub, unit, control, toggle);
+    return control;
+  };
+  const numberRow = (host: ParentNode, target: string, key: keyof AnalysisSettings, title: string, sub: string, unit: string) => {
+    inputRow(host, target, title, sub, unit, numberField(key, title, sub));
+  };
+  /** A limit's row; the switch carries `switchKey` and enables the value (ConfigDialog2.java:1777-1794).
+   *  Switching it off with a value the field refuses puts back the saved value, so a disabled field,
+   *  which 保存设置 no longer checks, never sends one. */
+  const limitRow = (host: ParentNode, target: string, key: keyof AnalysisSettings, switchKey: string, title: string, sub: string, unit: string, checked: boolean) => {
+    const control = numberField(key, title, sub);
+    const saved = String(settings[key]);
+    const r = switchRow(host, title, sub, checked, control, unit);
+    r.row.dataset.settingTarget = target; r.input.dataset.key = switchKey;
+    control.disabled = !checked;
+    r.input.onchange = () => {
+      if (!r.input.checked && !control.checkValidity()) { control.value = saved; control.dispatchEvent(new Event("input")); }
+      control.disabled = !r.input.checked;
+    };
+    inputs.push(control);
+    return r.input;
   };
   // 分析与胜率曲线 after its display toggles (ConfigDialog2.java:3041-3061), then 实况分析限制 (3063-3086).
   const analysisRows = document.createDocumentFragment();
@@ -202,10 +220,8 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   numberRow(analysisRows, "config.analysis.suggestion-limit", "limitMaxSuggestion", t("ConfigDialog2.modern.analysis.suggestionLimit"), t("ConfigDialog2.modern.analysis.suggestionLimitSub"), t("ConfigDialog2.modern.unit.items"));
   numberRow(analysisRows, "config.analysis.variation-limit", "limitBranchLength", t("ConfigDialog2.modern.analysis.variationLimit"), t("ConfigDialog2.modern.analysis.variationLimitSub"), t("ConfigDialog2.modern.unit.moves"));
   groupTitle(analysisRows, t("ConfigDialog2.modern.analysis.liveLimits"), t("ConfigDialog2.modern.analysis.liveLimitsSub"));
-  const time = input("", "checkbox"); time.checked = settings.limitTime; time.dataset.key = "settings.analysis.limitTime";
-  numberRow(analysisRows, "config.analysis.limit-time", "maxAnalyzeTimeSeconds", t("ConfigDialog2.modern.analysis.limitTime"), t("ConfigDialog2.modern.analysis.limitTimeSub"), t("ConfigDialog2.modern.unit.seconds"), time);
-  const visits = input("", "checkbox"); visits.checked = settings.limitPlayout; visits.dataset.key = "settings.analysis.limitPlayout";
-  numberRow(analysisRows, "config.analysis.limit-visits", "limitPlayouts", t("ConfigDialog2.modern.analysis.limitVisits"), t("ConfigDialog2.modern.analysis.limitVisitsSub"), t("ConfigDialog2.modern.unit.visits"), visits);
+  const time = limitRow(analysisRows, "config.analysis.limit-time", "maxAnalyzeTimeSeconds", "settings.analysis.limitTime", t("ConfigDialog2.modern.analysis.limitTime"), t("ConfigDialog2.modern.analysis.limitTimeSub"), t("ConfigDialog2.modern.unit.seconds"), settings.limitTime);
+  const visits = limitRow(analysisRows, "config.analysis.limit-visits", "limitPlayouts", "settings.analysis.limitPlayout", t("ConfigDialog2.modern.analysis.limitVisits"), t("ConfigDialog2.modern.analysis.limitVisitsSub"), t("ConfigDialog2.modern.unit.visits"), settings.limitPlayout);
   // 对局与操作 (3162-3203) and 鼠标交互与坐标格式 > 落子矩形, 右键行为 (3205-3220, 1194-1221, 1430-1496,
   // 6650-6690, 6819-6826).
   const edit = state.view.settings.edit;

@@ -10,7 +10,7 @@
 import { run, state } from "../app";
 import type { CoordinateStyle, DisplaySettings, PvVisitsMode } from "../contract/generated";
 import { product, registerProduct, t } from "../i18n";
-import { groupTitle, input, row, switchBox, switchRow } from "../engine/controls";
+import { groupTitle, input, row, switchRow } from "../engine/controls";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { panelDraft } from "../workbench/panelDraft";
 import { decimalOnly, fieldValue, openInfoOrderDialog, parseJavaInt } from "./dialogs";
@@ -265,11 +265,8 @@ export function buildDisplaySettings(engine: HTMLElement, play: HTMLElement, sha
   ], s.scoreLeadWithKomi ? 1 : 0);
   // 设置低计算量阈值 (Menu.java:690-723): any Java int, negative ones too.
   const nextMoveVisits = text(engine, "menu.minPlayoutsForNextMove", "nextMoveMinPlayouts", product("settingsNextMoveVisits"), product("settingsNextMoveVisitsSub"), String(s.nextMoveMinPlayouts), t("ConfigDialog2.modern.unit.visits"), /[^0-9-]+/g);
-  // 推荐点 > 延迟显示 (SetDelayShowCandidates): the switch, then the seconds it enables, which end
-  // on the line of the other fields.
-  const delayOn = switchBox(s.delayCandidates);
-  delayOn.dataset.key = "settings.display.delayCandidates";
-  delayOn.setAttribute("aria-label", product("settingsDelayCandidates"));
+  // 推荐点 > 延迟显示 (SetDelayShowCandidates): the seconds, then the switch that enables them and
+  // ends the row as every switch does.
   const delaySeconds = input(javaDouble(s.delayCandidatesSeconds));
   delaySeconds.dataset.key = "settings.display.delayCandidatesSeconds";
   delaySeconds.inputMode = "decimal";
@@ -277,8 +274,11 @@ export function buildDisplaySettings(engine: HTMLElement, play: HTMLElement, sha
   delaySeconds.title = product("settingsDelayCandidatesSub");
   delaySeconds.disabled = !s.delayCandidates;
   decimalOnly(delaySeconds);
+  const delay = switchRow(engine, product("settingsDelayCandidates"), product("settingsDelayCandidatesSub"), s.delayCandidates, delaySeconds, t("ConfigDialog2.modern.unit.seconds"));
+  delay.row.dataset.settingTarget = "menu.setCandidatesDelay";
+  const delayOn = delay.input;
+  delayOn.dataset.key = "settings.display.delayCandidates";
   delayOn.onchange = () => (delaySeconds.disabled = !delayOn.checked);
-  row(engine, product("settingsDelayCandidates"), product("settingsDelayCandidatesSub"), delayOn, delaySeconds, t("ConfigDialog2.modern.unit.seconds")).dataset.settingTarget = "menu.setCandidatesDelay";
   // 推荐点 > 自定义顺序 (SuggestionInfoOrderSettings): its own dialog, saved by its own 确定.
   const infoOrder = document.createElement("button");
   infoOrder.type = "button";

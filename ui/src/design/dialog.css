@@ -92,7 +92,8 @@
 }
 
 /* ---- form dialogs (formPanel): the title stays, the module's body under it scrolls, and the
-   body's footer stays at its foot. No wider than 综合设置 (DESIGN.md Dialogs). */
+   body's footer stays at its foot. At most 860px wide; only 综合设置 goes wider (engine.css,
+   DESIGN.md Dialogs). */
 :where(.engine-dialog) {
   display: flex;
   flex-direction: column;
@@ -180,10 +181,14 @@
   line-height: 1.45;
   white-space: normal;
 }
+/* A row is its name and its controls on one line. The controls keep their full width and the name
+   takes the rest, its words wrapping; once the name would get narrower than its minimum, the
+   controls go under it as a whole, at the end (DESIGN.md Dialogs 不换行基准). */
 :where(.ds-row) {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   min-height: 46px;
   padding: 9px 14px;
   border: 1px solid var(--ds-line);
@@ -203,9 +208,10 @@
 :where(.ds-row[hidden]) {
   display: none;
 }
-/* The name keeps room for a short phrase on one line; long fields wrap before it does. */
+/* The name grows from nothing, so the controls' own width decides the line, and keeps room for a
+   short phrase on one line. */
 :where(.ds-row-text) {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: min(10em, 35%);
   display: flex;
   flex-direction: column;
@@ -222,8 +228,8 @@
   line-height: 1.45;
   white-space: pre-line;
 }
-/* The controls wrap before they get narrower than their widest part, so they never cover the
-   row's text. */
+/* The controls take their full width beside the name or, failing that, a line of their own at the
+   row's end; only controls wider than the whole row wrap among themselves. */
 :where(.ds-row-control) {
   flex: 0 1 auto;
   display: inline-flex;
@@ -232,6 +238,8 @@
   flex-wrap: wrap;
   gap: 6px 8px;
   min-width: min-content;
+  max-width: 100%;
+  margin-left: auto;
   color: var(--ds-text-2);
   white-space: nowrap;
 }
@@ -247,6 +255,40 @@
   justify-content: flex-end;
   gap: 6px 8px;
   min-width: 0;
+}
+/* A control column left empty (its fields moved under the name, or none shown) takes no place. */
+:where(.ds-row-control:empty) {
+  display: none;
+}
+/* A sentence with fields (controls.ts fieldsUnderName): a line of its own under the name, broken
+   only between one field with its text and the next. A part wider than the whole line breaks its
+   own text instead of running past the row; its fields keep their width. */
+:where(.ds-row-line) {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+  color: var(--ds-text-2);
+}
+:where(.ds-row-line > span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+:where(.ds-row-line > span > .ds-row-unit) {
+  white-space: normal;
+}
+:where(.ds-row-line > span > :is(input, select)) {
+  flex: none;
+}
+:where(.ds-row-line input:is([inputmode="numeric"], [inputmode="decimal"])) {
+  width: calc(var(--ds-size) * 5);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 :where(.ds-row-control label) {
   display: inline-flex;
@@ -267,8 +309,19 @@
 :where(.ds-row-unit) {
   min-width: calc(var(--ds-size) * 2);
 }
+/* A select is as wide as its longest choice, at most 20 base sizes: a longer choice (an engine's
+   name) is cut at the box's edge rather than pushing the row's controls under its name. Cut, not
+   left to run on: WebKitGTK counts a select's chosen text as overflow of the scrolling body, which
+   would then scroll sideways. */
 :where(:is(.ds-row-control, .ds-row-fields) > select) {
   min-width: calc(var(--ds-size) * 8.5 + 8px);
+  max-width: calc(var(--ds-size) * 20);
+  overflow: clip;
+}
+/* ...and narrower still, down to its least width, before it would run past its row (a long engine
+   name in the smallest window). */
+:where(.ds-row-control:has(> select)) {
+  min-width: 0;
 }
 /* A note after a group, for what applies to its rows as a whole. */
 :where(.ds-note) {

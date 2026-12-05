@@ -5,8 +5,6 @@
   margin-top: 14px;
 }
 .appearance-card .ds-row:has(.appearance-path, .appearance-tiles, .appearance-ui-list, .appearance-preview, .appearance-blunder-table) {
-  flex-wrap: wrap;
-  row-gap: 8px;
   padding-block: 8px 10px;
 }
 .appearance-card .ds-row:has(.appearance-path, .appearance-tiles, .appearance-ui-list, .appearance-preview, .appearance-blunder-table) > .ds-row-control {
@@ -20,6 +18,11 @@
   align-items: center;
   gap: 6px;
   white-space: nowrap;
+}
+/* A switch with its text that ends a row's controls stays at the row's end, also on a line of its
+   own once the controls wrap (背景图片's 纯色背景 in a narrow window). */
+.appearance-card .ds-row-control > .appearance-check:last-child:has(> .ds-switch) {
+  margin-left: auto;
 }
 /* A switch stays on one line with the field it turns on and that field's unit, also in a switch
    row (棋子阴影大小); the row's text wraps instead. */
