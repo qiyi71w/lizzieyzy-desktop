@@ -88,8 +88,11 @@ pub enum EditCommand {
     /// The current record's 棋类: refused (`product.gameTypeNeedsEmptyRecord`) once it holds a
     /// move or a setup stone.
     SetGameType { game_type: GameType },
-    /// The current record's 五子棋规则; the moves stay as they are.
-    SetGomokuRule { rule: GomokuRule },
+    /// The 五子棋规则 panel's 确定 for the record `document` it was opened on: that record's
+    /// 五子棋规则 (its moves stay as they are) and the session's 和棋归属 (held to −10…+10), as
+    /// one step. When `document` is no longer the open record (another one was opened meanwhile,
+    /// perhaps before its view arrived) neither changes: `Unchanged`. A Go record keeps its rules.
+    ApplyGomokuRules { document: u64, rule: GomokuRule, draw_bias: i32 },
     /// 交换黑白 / 旋转 / 翻转.
     Transform { transform: Transform },
     /// 起始局面设置模式 on or off. Turning it on with moves in the record asks first (the position

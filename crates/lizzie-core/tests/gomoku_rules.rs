@@ -633,11 +633,20 @@ fn the_position_view_lists_forbidden_points_while_black_is_to_play_under_renju()
     wb.navigate(lizzie_core::browse::Navigation::Last);
     // Another 五子棋规则: none, at once; back to 有禁手: there again.
     for rule in [Freestyle, Standard, Caro] {
-        wb.edit(lizzie_core::api::EditCommand::SetGomokuRule { rule }).unwrap();
+        wb.edit(lizzie_core::api::EditCommand::ApplyGomokuRules {
+            document: wb.document().id,
+            rule,
+            draw_bias: 0,
+        })
+        .unwrap();
         assert!(wb.view(false).position.forbidden_points.is_empty(), "{rule:?}");
     }
-    wb.edit(lizzie_core::api::EditCommand::SetGomokuRule { rule: Renju })
-        .unwrap();
+    wb.edit(lizzie_core::api::EditCommand::ApplyGomokuRules {
+        document: wb.document().id,
+        rule: Renju,
+        draw_bias: 0,
+    })
+    .unwrap();
     assert_eq!(wb.view(false).position.forbidden_points, expected);
     // A Go record with the same stones has none.
     let mut go = showing(dir.path(), &format!("(;SZ[15]{DOUBLE_THREE_MOVES})"));
@@ -665,8 +674,12 @@ fn the_position_view_shows_how_the_rules_ended_the_game() {
     let six = "(;GM[4]RU[Gomoku Standard]SZ[15];B[eh];W[aa];B[fh];W[oa];B[gh];W[ao];B[ih];W[oo];B[jh];W[ha];B[hh])";
     let mut wb = showing(dir.path(), six);
     assert_eq!(wb.view(false).position.rule_result, None);
-    wb.edit(lizzie_core::api::EditCommand::SetGomokuRule { rule: Freestyle })
-        .unwrap();
+    wb.edit(lizzie_core::api::EditCommand::ApplyGomokuRules {
+        document: wb.document().id,
+        rule: Freestyle,
+        draw_bias: 0,
+    })
+    .unwrap();
     assert_eq!(wb.view(false).position.rule_result, won);
     // A full board without a five is a draw; Go never ends by these rules.
     let pos = full_board_without_five();

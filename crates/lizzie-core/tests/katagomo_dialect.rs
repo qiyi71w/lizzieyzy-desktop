@@ -443,7 +443,14 @@ fn the_rule_command_and_the_draw_bias_follow_the_record_and_leave_console_settin
 
     let mark = |world: &World| world.log(id).len();
     let since = |world: &World, from: usize| world.log(id)[from..].to_vec();
-    let rule = |wb: &mut Workbench, rule| wb.edit(EditCommand::SetGomokuRule { rule }).unwrap();
+    let rule = |wb: &mut Workbench, rule| {
+        wb.edit(EditCommand::ApplyGomokuRules {
+            document: wb.document().id,
+            rule,
+            draw_bias: 0,
+        })
+        .unwrap()
+    };
 
     let from = mark(&world);
     rule(&mut wb, GomokuRule::Renju);
@@ -787,8 +794,10 @@ fn a_gomoku_rule_change_drops_the_old_rules_results() {
     out(&mut wb, id, H8);
     assert!(wb.view(false).analysis.is_some(), "the Freestyle result shows");
 
-    wb.edit(EditCommand::SetGomokuRule {
+    wb.edit(EditCommand::ApplyGomokuRules {
+        document: wb.document().id,
         rule: GomokuRule::Renju,
+        draw_bias: 0,
     })
     .unwrap();
     assert!(wb.view(false).analysis.is_none(), "the stored Freestyle result is gone");
@@ -803,8 +812,10 @@ fn a_gomoku_rule_change_drops_the_old_rules_results() {
     out(&mut wb, id, H8);
     assert!(wb.view(false).analysis.is_some(), "the Renju result shows");
     // Choosing the rule the record already has keeps it.
-    wb.edit(EditCommand::SetGomokuRule {
+    wb.edit(EditCommand::ApplyGomokuRules {
+        document: wb.document().id,
         rule: GomokuRule::Renju,
+        draw_bias: 0,
     })
     .unwrap();
     assert!(wb.view(false).analysis.is_some(), "the same rule again drops nothing");
@@ -896,8 +907,10 @@ fn the_gomoku_rule_is_refused_while_whole_game_analysis_runs_or_is_paused() {
         message_key: "WholeGameAnalysis.conflict.analysis".into(),
     };
     let set = |wb: &mut Workbench| {
-        wb.edit(EditCommand::SetGomokuRule {
+        wb.edit(EditCommand::ApplyGomokuRules {
+            document: wb.document().id,
             rule: GomokuRule::Freestyle,
+            draw_bias: 0,
         })
         .unwrap()
     };
@@ -950,8 +963,10 @@ fn a_gomoku_rule_change_drops_both_engines_results_whatever_the_layout() {
     );
     // The same rule again keeps everything.
     assert_eq!(
-        wb.edit(EditCommand::SetGomokuRule {
-            rule: GomokuRule::Freestyle
+        wb.edit(EditCommand::ApplyGomokuRules {
+            document: wb.document().id,
+            rule: GomokuRule::Freestyle,
+            draw_bias: 0,
         })
         .unwrap(),
         CommandResult::Unchanged
@@ -960,8 +975,10 @@ fn a_gomoku_rule_change_drops_both_engines_results_whatever_the_layout() {
 
     // Single-engine layout: Renju drops the primary and the secondary engine's Freestyle results.
     assert_eq!(
-        wb.edit(EditCommand::SetGomokuRule {
-            rule: GomokuRule::Renju
+        wb.edit(EditCommand::ApplyGomokuRules {
+            document: wb.document().id,
+            rule: GomokuRule::Renju,
+            draw_bias: 0,
         })
         .unwrap(),
         CommandResult::Done
@@ -1018,8 +1035,10 @@ fn undo_and_redo_across_gomoku_rules_take_no_result_of_the_other_rule() {
     );
     serve(&mut wb, &world, id);
     // Renju: the first move's own result.
-    wb.edit(EditCommand::SetGomokuRule {
+    wb.edit(EditCommand::ApplyGomokuRules {
+        document: wb.document().id,
         rule: GomokuRule::Renju,
+        draw_bias: 0,
     })
     .unwrap();
     serve(&mut wb, &world, id);
@@ -1064,8 +1083,10 @@ fn the_gomoku_rule_leaves_a_go_record_alone() {
     let saved = wb.record_text("test");
     let revision = wb.view(false).document.revision;
     assert_eq!(
-        wb.edit(EditCommand::SetGomokuRule {
-            rule: GomokuRule::Renju
+        wb.edit(EditCommand::ApplyGomokuRules {
+            document: wb.document().id,
+            rule: GomokuRule::Renju,
+            draw_bias: 0,
         })
         .unwrap(),
         CommandResult::Unchanged
@@ -1141,8 +1162,10 @@ fn quick_analysis_answers_of_the_old_rule_are_not_stored_after_a_rule_change() {
     let worker = *world.workers().last().expect("an analysis process");
     let renju = queries(&world, worker);
     assert_eq!(renju.len(), 3);
-    wb.edit(EditCommand::SetGomokuRule {
+    wb.edit(EditCommand::ApplyGomokuRules {
+        document: wb.document().id,
         rule: GomokuRule::Freestyle,
+        draw_bias: 0,
     })
     .unwrap();
     for q in &renju {
@@ -1157,4 +1180,85 @@ fn quick_analysis_answers_of_the_old_rule_are_not_stored_after_a_rule_change() {
         wb.navigate(Navigation::Forward(1));
     }
     assert!(!wb.record_text("test").contains("LZ["));
+}
+
+// ------------------------------------------------------------------ early review R-B3
+
+/// What the 五子棋规则 panel's 确定 sends for the record `document` it was opened on: the
+/// chosen rule and 和棋归属, as one command.
+fn panel_commit(wb: &mut Workbench, document: u64, rule: GomokuRule, draw_bias: i32) -> CommandResult {
+    wb.edit(EditCommand::ApplyGomokuRules {
+        document,
+        rule,
+        draw_bias,
+    })
+    .unwrap()
+}
+
+const GO_ANALYSED: &str =
+    "(;SZ[19]KM[7.5];B[pd]LZ[kata 70.0 300 3.0 1.0\nmove C3 visits 300 winrate 3000 scoreMean -3.0 pv C3]\
+    LZ2[b6 45.0 200 -2.0 1.5\nmove C3 visits 200 winrate 5500 scoreMean -2.0 pv C3])";
+
+#[test]
+fn the_gomoku_rule_panels_commit_changes_nothing_once_another_record_is_open() {
+    for b in [FREESTYLE_ANALYSED, GO_ANALYSED] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new(GOM2026_RULES);
+        let mut wb = workbench(dir.path(), &world);
+        // The panel is opened on the Renju record A; B is adopted before its view reaches it.
+        open(&mut wb, RENJU);
+        let a = wb.view(false).document.id;
+        open(&mut wb, b);
+        let v = wb.view(false);
+        assert_ne!(v.document.id, a);
+        let before = (
+            v.document.game_type,
+            v.document.gomoku_rule,
+            v.document.revision,
+            v.draw_bias,
+        );
+        let saved = wb.record_text("test");
+        assert_eq!(
+            panel_commit(&mut wb, a, GomokuRule::Caro, 5),
+            CommandResult::Unchanged,
+            "{b}"
+        );
+        let v = wb.view(false);
+        assert_eq!(
+            (
+                v.document.game_type,
+                v.document.gomoku_rule,
+                v.document.revision,
+                v.draw_bias
+            ),
+            before,
+            "{b}"
+        );
+        assert_eq!(
+            wb.record_text("test"),
+            saved,
+            "B's rule and both engines' analysis stay: {b}"
+        );
+        let shown = shown_in_double_layout(&mut wb);
+        assert!(
+            shown.iter().any(|&(p, s)| p || s),
+            "B's analysis still shows: {shown:?}"
+        );
+        // Saved and reopened, B is the same.
+        let dir = tempfile::tempdir().unwrap();
+        let mut again = workbench(dir.path(), &world);
+        open(&mut again, &saved);
+        assert_eq!(again.record_text("test"), saved);
+        assert_eq!(shown_in_double_layout(&mut again), shown);
+    }
+    // Committed for the record that is open, it applies.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, FREESTYLE_ANALYSED);
+    let b = wb.view(false).document.id;
+    assert_eq!(panel_commit(&mut wb, b, GomokuRule::Caro, 5), CommandResult::Done);
+    let v = wb.view(false);
+    assert_eq!((v.document.gomoku_rule, v.draw_bias), (GomokuRule::Caro, 5));
+    assert!(!wb.record_text("test").contains("LZ2["), "the old rule's analysis goes");
 }

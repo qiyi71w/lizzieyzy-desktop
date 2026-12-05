@@ -490,7 +490,12 @@ impl Workbench {
                 Err(EditError::GameTypeNeedsEmptyRecord) => refused(GAME_TYPE_NEEDS_EMPTY_RECORD),
                 Err(e) => Err(ApiError::new(ErrorKind::InvalidArgument, e.to_string())),
             },
-            EditCommand::SetGomokuRule { rule } => {
+            EditCommand::ApplyGomokuRules { document, rule, draw_bias } => {
+                // Checked under the lock this command runs in: a record adopted after the panel
+                // opened is not the panel's, whatever view the page still shows.
+                if document != self.doc.id {
+                    return done(false);
+                }
                 // As the 五子棋规则 panel's entries: a whole-game session holds the rules.
                 if self.whole_game_active() {
                     return refused(super::flash::WHOLE_GAME_CONFLICT);
@@ -499,10 +504,14 @@ impl Workbench {
                 if applied.changed {
                     // Results and searches under the old rule no longer count.
                     self.game_rules_changed();
-                    // A Gomoku engine takes the new rule at once.
+                }
+                // A changed draw bias syncs the engines itself; a Gomoku engine takes a new rule
+                // at once.
+                let bias = self.set_draw_bias(draw_bias);
+                if applied.changed && !bias {
                     self.sync_engine();
                 }
-                done(applied.changed)
+                done(applied.changed || bias)
             }
             EditCommand::Transform { transform } => match self.apply_edit(DocumentEdit::Transform(transform)) {
                 Ok(applied) => {

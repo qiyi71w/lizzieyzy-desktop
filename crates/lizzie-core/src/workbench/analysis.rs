@@ -1367,7 +1367,7 @@ impl Workbench {
         }
     }
 
-    /// The open record's 棋类 or 五子棋规则 changed (`SetGameType`, `SetGomokuRule`, or an undo or
+    /// The open record's 棋类 or 五子棋规则 changed (`SetGameType`, `ApplyGomokuRules`, or an undo or
     /// redo that brings back a record of another one): every stored result was made under the
     /// other game or rule, so both stores drop theirs whatever the layout (the secondary store is
     /// saved and shown in any layout); a search still under way under it no longer counts; and the

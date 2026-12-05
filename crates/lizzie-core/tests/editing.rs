@@ -994,7 +994,8 @@ fn a_gomoku_record_places_stones_without_removing_any() {
     assert_eq!(play(&mut wb, "ba"), CommandResult::Unchanged);
     // Clearing the board, and 新建空白棋盘 (the toolbar icon, 清空棋盘 in the bottom bar), keep the
     // record's 棋类, 五子棋规则 and size.
-    edit(&mut wb, EditCommand::SetGomokuRule { rule: GomokuRule::Caro });
+    let doc = wb.document().id;
+    edit(&mut wb, EditCommand::ApplyGomokuRules { document: doc, rule: GomokuRule::Caro, draw_bias: 0 });
     edit(&mut wb, EditCommand::ClearBoard);
     let v = wb.view(false);
     assert_eq!((v.document.game_type, v.document.gomoku_rule, v.document.size.width), (GameType::Gomoku, GomokuRule::Caro, 15));
@@ -1018,7 +1019,8 @@ fn the_game_type_changes_only_on_an_empty_record_and_the_gomoku_rule_any_time() 
     play(&mut wb, "hi");
     let before = wb.view(false);
     // The rule changes the record (it is saved with it) but not its moves.
-    assert_eq!(edit(&mut wb, EditCommand::SetGomokuRule { rule: GomokuRule::Standard }), CommandResult::Done);
+    let doc = wb.document().id;
+    assert_eq!(edit(&mut wb, EditCommand::ApplyGomokuRules { document: doc, rule: GomokuRule::Standard, draw_bias: 0 }), CommandResult::Done);
     let after = wb.view(false);
     assert_eq!(after.document.gomoku_rule, GomokuRule::Standard);
     assert!(after.document.revision > before.document.revision);

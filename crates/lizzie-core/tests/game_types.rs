@@ -118,7 +118,8 @@ fn undo_and_redo_carry_the_game_type_and_the_rule() {
     wb.navigate(lizzie_core::browse::Navigation::Last);
     let delete = EditCommand::DeleteMove { confirmed: None };
     assert_eq!(edit(&mut wb, delete), CommandResult::Done);
-    assert_eq!(edit(&mut wb, EditCommand::SetGomokuRule { rule: GomokuRule::Caro }), CommandResult::Done);
+    let doc = wb.document().id;
+    assert_eq!(edit(&mut wb, EditCommand::ApplyGomokuRules { document: doc, rule: GomokuRule::Caro, draw_bias: 0 }), CommandResult::Done);
     assert_eq!(shown(&mut wb), (GameType::Gomoku, GomokuRule::Caro, None));
     edit(&mut wb, EditCommand::UndoEdit);
     assert_eq!(shown(&mut wb), with_move);

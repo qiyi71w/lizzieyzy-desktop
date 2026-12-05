@@ -460,7 +460,7 @@ fn edit_feature(op: &EditCommand) -> Option<Feature> {
         | E::SetBoardSize { .. }
         | E::NewRecord { .. }
         | E::SetGameType { .. }
-        | E::SetGomokuRule { .. }
+        | E::ApplyGomokuRules { .. }
         | E::Transform { .. }
         | E::SetSetupMode { .. }
         | E::SetupStone { .. }

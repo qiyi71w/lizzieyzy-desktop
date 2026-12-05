@@ -1,7 +1,7 @@
 // The Gomoku parts of the record controls: the 五子棋规则 panel (规则, Shift+D and 引擎规则 on a
 // Gomoku record), the rule choice it shares with the board size dialog, and the 和棋归属 marker the
 // panel and the toolbar show beside their steppers (GLOSSARY.md 五子棋规则, 和棋归属).
-import { run, state } from "../app";
+import { state } from "../app";
 import type { GomokuRule } from "../contract/generated";
 import { icon } from "../design/icons";
 import { stepper } from "../design/stepper";
@@ -297,9 +297,10 @@ let openPanel: HTMLElement | null = null;
 
 /** 五子棋规则 (规则, Shift+D and 引擎规则 on a Gomoku record): the four rules, each with its
  *  explanation, then 和棋归属 (the toolbar's value) and a note. 确定 applies the rule to the record
- *  and the draw bias to the session; 取消 drops both. No engine is needed: the rule is the
- *  record's. A record opened while the panel is up (a dropped file) is not the panel's: 确定 then
- *  applies nothing. */
+ *  and the draw bias to the session as one command for the record the panel was opened on; the
+ *  core applies neither when another record is open by then (a file dropped meanwhile), even
+ *  one whose view has not arrived yet. 取消 drops both. No engine is needed: the rule is the
+ *  record's. */
 export async function openGomokuRules(): Promise<void> {
   const view = state.view;
   if (!view || openPanel) return;
@@ -322,9 +323,8 @@ export async function openGomokuRules(): Promise<void> {
   const ok = primaryButton(product("ok"), async () => {
     const chosen = rules.value();
     await dialog.close();
-    if (state.view?.document.id !== doc) return;
-    if (chosen !== state.view?.document.gomoku_rule) await edit({ op: "SetGomokuRule", rule: chosen });
-    if (draft !== state.view?.draw_bias) await run({ type: "SetDrawBias", value: draft });
+    if (chosen === rule && draft === bias) return;
+    await edit({ op: "ApplyGomokuRules", document: doc, rule: chosen, draw_bias: draft });
   });
   const cancel = button(product("cancel"), () => void dialog.close());
   cancel.dataset.key = "gomokuRules.cancel";
