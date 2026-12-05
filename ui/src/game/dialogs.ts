@@ -1,7 +1,7 @@
 // 人机对弈 dialogs: 新对局(Genmove模式) (NewGameDialog.java), 新对局(分析模式) (NewAnaGameDialog.java),
 // 修改AI用时 (SetAiTimes.java) and 设置随机开局 (SetAnaGameRandomStart.java). Each holds a draft of the
 // saved settings; 确定 sends one Game command and Rust owns the game and the saved values.
-import { run, state } from "../app";
+import { run, runWhenSent, state } from "../app";
 import type { AiTimeMode, AiTimeSettings, AutoPlaySettings, GameCommand, GameSettings, HumanSlContinuation, KataTimeType } from "../contract/generated";
 import { icon } from "../design/icons";
 import { formPanel, message } from "../dialogs";
@@ -131,10 +131,20 @@ async function noEngine(engine: HTMLSelectElement): Promise<void> {
   await message(t("Message.title"), note || t("NewAnaGameDialog.noEngineHint"));
 }
 
-/** The engine to switch to first (switchEngine when the choice is not the current engine). */
-function chosenEngine(el: HTMLSelectElement): number | null {
-  const index = chosenEntry(el);
-  return index === state.view?.engine.foreground?.index ? null : index;
+/** Starts the game when its turn comes, on the entry chosen in `el` where the list has it then
+ *  (switchEngine first when it is not the current engine): an entry identified meanwhile moved to
+ *  its 引擎类别's group, and one removed is refused rather than replaced by whatever took its
+ *  place. True when the game started. */
+async function startGame(el: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">): Promise<boolean> {
+  let gone = false;
+  const result = await runWhenSent(() => {
+    const index = chosenEntry(el);
+    gone = index < 0;
+    if (gone) return null;
+    return { type: "Game", op: { ...start, engine: index === state.view?.engine.foreground?.index ? null : index } };
+  });
+  if (gone) await message(t("Message.title"), product("chosenEngineGone"));
+  return !!result && result.type !== "Refused";
 }
 
 /** 贴目: the 新局贴目 of the engine chosen in `engine` (its fixed komi, else the komi following the
@@ -382,8 +392,7 @@ export async function openNewGame(): Promise<void> {
       openingLibrary: library ? library.value() : now.openingLibrary,
     };
     await komi.drawBias();
-    const result = await game({ type: "Start", kind: "Genmove", settings, autoplay: null, engine: chosenEngine(engine) });
-    started = !!result && result.type !== "Refused";
+    started = await startGame(engine, { type: "Start", kind: "Genmove", settings, autoplay: null });
     if (started) await dialog.close();
   }, () => void dialog.close());
   await dialog.closed;
@@ -491,8 +500,7 @@ export async function openNewAnaGame(): Promise<void> {
       openingLibrary: library ? library.value() : now.openingLibrary,
     };
     await komi.drawBias();
-    const result = await game({ type: "Start", kind: "Analysis", settings, autoplay, engine: chosenEngine(engine) });
-    started = !!result && result.type !== "Refused";
+    started = await startGame(engine, { type: "Start", kind: "Analysis", settings, autoplay });
     if (started) await dialog.close();
   }, () => void dialog.close());
   await dialog.closed;

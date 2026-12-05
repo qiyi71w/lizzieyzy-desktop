@@ -13,6 +13,7 @@ import { button, footer, primaryButton, row, switchRow } from "../engine/control
 import { editAnalysisRules } from "../engine/rules";
 import { editRemoteEngine, stagePassword } from "../engine/remote";
 import { scanChooserText } from "../engine/scan";
+import { entryIndex } from "../engine/category";
 import { format, product, t } from "../i18n";
 import "./quick.css";
 
@@ -109,8 +110,8 @@ function jbutton(label: string, key: string, action: () => void): HTMLButtonElem
 }
 
 /** 选择引擎 (chooseSavedEngineCommand, java:529-563): a JOptionPane input dialog over the saved
- *  engines; resolves to the chosen index, or null. */
-async function chooseEngine(): Promise<number | null> {
+ *  engines; resolves to the chosen entry's id, or null. */
+async function chooseEngine(): Promise<string | null> {
   const engines = state.view?.settings.engine.engines ?? [];
   if (!engines.length) {
     await message(t("Message.title"), t("AnalysisSettings.noSavedEngines"));
@@ -124,13 +125,13 @@ async function chooseEngine(): Promise<number | null> {
   select.dataset.key = "analysisSettings.engineChoice";
   engines.forEach((engine, k) => {
     const option = document.createElement("option");
-    option.value = String(k);
+    option.value = engine.id;
     option.textContent = engine.name.trim() || `Engine ${k + 1}`;
     select.append(option);
   });
   body.append(caption, select);
   queueMicrotask(() => select.focus());
-  return (await ask(t("NewAnaGameDialog.chooseEngine"), body, product("ok"), product("cancel"))) ? Number(select.value) : null;
+  return (await ask(t("NewAnaGameDialog.chooseEngine"), body, product("ok"), product("cancel"))) ? select.value : null;
 }
 
 /** The lblHint2 HTML: the engine's name stressed and the link to KataGo's analysis engine
@@ -231,8 +232,13 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
     }
   });
   const engineButton = jbutton(t("NewAnaGameDialog.chooseEngine"), "chooseEngine", async () => {
-    const index = await chooseEngine();
-    if (index !== null) take(await generate(index, false));
+    const id = await chooseEngine();
+    if (id === null) return;
+    // Where the entry stands now: one identified while the chooser was open moved to its 引擎类别's
+    // group; one removed is refused rather than replaced by whatever took its place.
+    const index = entryIndex(id);
+    if (index < 0) await message(t("Message.title"), product("chosenEngineGone"));
+    else take(await generate(index, false));
   });
   // The command row: 自动生成 and 选择引擎 at its end, then the command, the generated config, the
   // example and the hint on lines of their own under its name.

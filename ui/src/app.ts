@@ -127,7 +127,16 @@ const TIMED_REFUSALS: Record<string, true> = {
 
 /** Sends a command after the previously issued ones. Errors are shown, not thrown. */
 export function run(command: Command): Promise<CommandResult | null> {
+  return runWhenSent(() => command);
+}
+
+/** [`run`] for a command made when its turn comes: one naming list entries by position reads
+ *  them then, after the commands before it changed the list. `build` answering null sends
+ *  nothing and resolves null. */
+export function runWhenSent(build: () => Command | null): Promise<CommandResult | null> {
   const next = queue.then(async () => {
+    const command = build();
+    if (!command) return null;
     try {
       const result = await dispatch(command);
       if (result.type === "Refused") {
