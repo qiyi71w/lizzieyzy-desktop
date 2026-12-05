@@ -302,6 +302,9 @@ pub struct MatchOutcomeView {
     pub games_dir: String,
     pub batch: bool,
     pub end: MatchEnd,
+    /// The game got past its start (its engines set up, also when the rules had already ended
+    /// its position): false for a start that failed, which leaves the 引擎对局 form to retry.
+    pub started: bool,
     pub winner: Option<Stone>,
     pub result: String,
     pub batch_finished: bool,

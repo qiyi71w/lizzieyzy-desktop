@@ -16,6 +16,7 @@ import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { engineIdentity as identity, matchValues } from "./state";
+import { startProgress } from "./start";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
 import { chosenEntry, chosenId, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
@@ -443,14 +444,12 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   else if (locate === "pda") locateControl(pdaFirst, pdaRow);
   subscribe(() => {
     if (!pending) return;
-    const phase = state.view?.engine_match?.phase;
-    // A game whose position the rules have already ended finishes as it starts: its end comes
-    // without a Playing phase.
-    if (phase === "Playing" || phase === "Paused" || (!phase && state.view?.match_outcome)) {
+    const progress = startProgress(seen, state.view?.engine_match?.phase, state.view?.match_outcome);
+    if (progress === "started") {
       pending = false;
       void dialog.close();
-    } else if (phase) seen = true;
-    else if (seen) {
+    } else if (progress === "seen") seen = true;
+    else if (progress === "failed") {
       // StartObserver.startFailed: the failure message comes as the match's notice.
       pending = false;
       ok.disabled = false;

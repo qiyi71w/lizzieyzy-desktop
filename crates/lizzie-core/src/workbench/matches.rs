@@ -1762,6 +1762,7 @@ impl Workbench {
                 .into_owned(),
             batch: r.values.batch_enabled,
             end,
+            started,
             winner,
             result: result.clone(),
             batch_finished: r.stop_batch || r.ordinal >= r.limit,

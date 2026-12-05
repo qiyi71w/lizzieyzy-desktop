@@ -2975,7 +2975,12 @@ export type MatchRulesUnverified = { name: string, commands: string, side: Stone
 
 export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove" | "CategoryMismatch";
 
-export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, unrestored: Array<UnrestoredReason>, 
+export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, 
+/**
+ * The game got past its start (its engines set up, also when the rules had already ended
+ * its position): false for a start that failed, which leaves the 引擎对局 form to retry.
+ */
+started: boolean, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, unrestored: Array<UnrestoredReason>, 
 /**
  * [`MatchEnd::ForbiddenMove`]: the move that was refused.
  */

@@ -564,7 +564,8 @@ fn an_engine_game_stops_at_its_move_limit() {
 
 /// 当前局面续弈 from a position the rules have already ended (two passes in a row, a five): the
 /// engine game ends with that result before any engine is asked for a move or a search, in both
-/// modes, and the record's last move stays.
+/// modes, alone or as a batch's first game, and the record's last move stays. It counts as a game
+/// that started (the 引擎对局 form closes), unlike a start that failed.
 #[test]
 fn an_engine_game_continuing_an_ended_position_ends_at_once_without_a_search() {
     let passed = BLACK_FOUR.replace(")", ";B[];W[])");
@@ -578,19 +579,24 @@ fn an_engine_game_continuing_an_ended_position_ends_at_once_without_a_search() {
         ..genmove_match()
     };
     for session in [genmove_match(), analysis] {
-        for (record, end, re) in [(&passed, MatchEnd::Draw, "0"), (&five, MatchEnd::Five, "B+")] {
-            let mut b = Bench::new(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")]);
-            b.open(record);
-            let moves = b.moves();
-            b.sent.clear();
-            assert_eq!(b.start_match(session.clone()), CommandResult::Done);
-            let label = format!("{:?} {re}", session.kind);
-            let outcome = b.wb.view(false).match_outcome.unwrap_or_else(|| panic!("{label}: the game ends at once"));
-            assert_eq!((outcome.end, outcome.result.as_str()), (end, re), "{label}");
-            assert_eq!((b.moves(), b.result().as_str()), (moves, re), "{label}: the last move stays");
-            let asked: Vec<String> =
-                b.all_sent().into_iter().filter(|c| c.starts_with("genmove") || c.contains("analyze")).collect();
-            assert!(asked.is_empty() && b.held.is_empty(), "{label}: no move or search asked for: {asked:?}");
+        for games in [1, 2] {
+            for (record, end, re) in [(&passed, MatchEnd::Draw, "0"), (&five, MatchEnd::Five, "B+")] {
+                let mut b = Bench::new(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")]);
+                b.open(record);
+                let moves = b.moves();
+                b.sent.clear();
+                let session = MatchSessionSettings { batch_enabled: games > 1, batch_limit: games, ..session.clone() };
+                assert_eq!(b.start_match(session.clone()), CommandResult::Done);
+                let label = format!("{:?} {re} of {games}", session.kind);
+                let outcome = b.wb.view(false).match_outcome.unwrap_or_else(|| panic!("{label}: the game ends at once"));
+                assert_eq!((outcome.end, outcome.result.as_str()), (end, re), "{label}");
+                assert!(outcome.started, "{label}: the game started");
+                assert_eq!(outcome.batch_finished, games == 1, "{label}");
+                assert_eq!((b.moves(), b.result().as_str()), (moves, re), "{label}: the last move stays");
+                let asked: Vec<String> =
+                    b.all_sent().into_iter().filter(|c| c.starts_with("genmove") || c.contains("analyze")).collect();
+                assert!(asked.is_empty() && b.held.is_empty(), "{label}: no move or search asked for: {asked:?}");
+            }
         }
     }
 }
@@ -835,6 +841,7 @@ fn an_engine_game_participant_found_to_be_of_another_category_once_ready_ends_it
     let outcome = b.wb.view(false).match_outcome.expect("the engine game ended once its engine was ready");
     assert_eq!((outcome.result.as_str(), outcome.winner), ("", None));
     assert_eq!(outcome.end, MatchEnd::CategoryMismatch);
+    assert!(!outcome.started, "a failed start: the 引擎对局 form stays to choose again");
     assert_eq!(outcome.category_stop.map(|s| (s.engine, s.engine_category)), Some(("KataGomo new".into(), EngineCategory::Gomoku)));
     assert!(outcome.batch_finished, "the batch stops: the same engine would be refused again");
     assert_eq!(b.result(), "");
