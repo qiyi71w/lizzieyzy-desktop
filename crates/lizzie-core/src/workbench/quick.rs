@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::analysis::{fill_pv_captures, node_analysis, AnalysisStore};
+use super::analysis::{fill_pv_captures, node_analysis, AnalysisStore, BorrowRefusal};
 use super::resources::QUICK_MODEL;
 use super::Workbench;
 use crate::api::{
@@ -31,7 +31,7 @@ use crate::engine::profile::EngineProfile;
 use crate::engine::runtime::{InstanceId, LaunchError, LeaseAvailability, LeaseFailure, Phase, RulesOutcome, RuntimeEvent};
 use crate::engine::ssh::SshSettings;
 use crate::formats::ReadError;
-use crate::record::{GameRecord, NodeId, RecordFormat, Stone, ROOT};
+use crate::record::{GameRecord, GameType, NodeId, RecordFormat, Stone, ROOT};
 use crate::resources as r;
 use crate::settings::{AnalysisEngineSettings, PvVisitsMode};
 
@@ -122,6 +122,9 @@ pub(super) struct Query {
     pub(super) node: NodeId,
     pub(super) stamp: u64,
     pub(super) komi: f64,
+    /// The 和棋归属 a borrowed engine searched a Gomoku record with ([`Target::draw_bias`](crate::engine::runtime::Target::draw_bias));
+    /// `None` for an analysis process, whose query carries none.
+    pub(super) draw_bias: Option<i8>,
     pub(super) rules_rev: u64,
     pub(super) to_play: Stone,
 }
@@ -242,10 +245,12 @@ impl Workbench {
         if !borrow {
             return Readiness::Ready;
         }
-        match self.engines.lease_availability() {
-            LeaseAvailability::Available => Readiness::Ready,
-            LeaseAvailability::EngineNotReady | LeaseAvailability::ExistingLease => Readiness::Wait,
-            _ => Readiness::Stop,
+        // 棋类不符 waits for an engine of the record's 棋类.
+        match self.borrow_availability() {
+            Ok(()) => Readiness::Ready,
+            Err(BorrowRefusal::Lease(LeaseAvailability::EngineNotReady | LeaseAvailability::ExistingLease))
+            | Err(BorrowRefusal::Mismatch(_)) => Readiness::Wait,
+            Err(BorrowRefusal::Lease(_)) => Readiness::Stop,
         }
     }
 
@@ -788,7 +793,7 @@ impl Workbench {
             // `shouldReplaceAutomaticQuickAnalysisEngine`: borrowing the foreground ends the idle
             // analysis process.
             self.quick_drop_warm();
-            match self.engines.begin_lease() {
+            match self.begin_borrow() {
                 Ok(lease) => {
                     self.quick.task.as_mut().unwrap().attempt = Some(Attempt::Lease {
                         lease,
@@ -877,6 +882,7 @@ impl Workbench {
                     node,
                     stamp: n.stamp,
                     komi,
+                    draw_bias: None,
                     rules_rev,
                     to_play: n.to_play,
                 },
@@ -996,12 +1002,20 @@ impl Workbench {
         self.store_background_result(doc, q, line, borrowed);
     }
 
+    /// A borrowed search of a Gomoku record asked for under another 和棋归属 than the session's
+    /// now: not the record's result, like the foreground engine's own (`RuntimeEvent::Analysis`).
+    pub(super) fn draw_bias_stale(&self, q: &Query) -> bool {
+        q.draw_bias.is_some_and(|b| self.doc.record.game_type() == GameType::Gomoku && b != self.draw_bias)
+    }
+
     /// Stores a quick or flash analysis result where it was asked for, if that still applies; a
     /// stored result is replaced only by one with more visits unless 总是覆盖 is set. Its
     /// playouts are the root's visits when reported; a borrowed search also takes the root's own
     /// winrate and score (`AnalysisEngine.parseResult`, `completeRemoteGtpJob`).
     pub(super) fn store_background_result(&mut self, doc: u64, q: &Query, line: InfoLine, borrowed: bool) {
-        if doc != self.doc.id || doc != self.store.doc() || q.komi != self.komi || q.rules_rev != self.rules_revision {
+        if doc != self.doc.id || doc != self.store.doc() || q.komi != self.komi || q.rules_rev != self.rules_revision
+            || self.draw_bias_stale(q)
+        {
             return;
         }
         let rec = self.doc.record.clone();
@@ -1078,6 +1092,7 @@ impl Workbench {
                 node,
                 stamp,
                 komi,
+                draw_bias,
                 rules_rev,
                 to_play,
                 line,
@@ -1088,6 +1103,7 @@ impl Workbench {
                         node,
                         stamp,
                         komi,
+                        draw_bias: Some(draw_bias),
                         rules_rev,
                         to_play,
                     };

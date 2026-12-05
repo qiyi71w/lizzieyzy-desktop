@@ -430,6 +430,8 @@ pub enum RuntimeEvent {
         node: NodeId,
         stamp: u64,
         komi: f64,
+        /// The 和棋归属 a Gomoku record's position was searched with (0 for other records).
+        draw_bias: i8,
         rules_rev: u64,
         to_play: Stone,
         line: InfoLine,
@@ -4798,6 +4800,7 @@ fn lease_result(lease: u64, s: LeaseSearch, continued: bool) -> Option<RuntimeEv
         node: s.request.key.node,
         stamp: s.request.key.stamp,
         komi: f64::from_bits(s.request.key.komi_bits),
+        draw_bias: s.request.key.draw_bias,
         rules_rev: s.request.key.rules_rev,
         to_play: s.request.to_play,
         line,

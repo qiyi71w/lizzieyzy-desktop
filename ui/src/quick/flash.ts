@@ -36,8 +36,10 @@ export async function requestFlash(command: Command, retry: (kept: AnalysisEngin
     }
     return false;
   }
-  // AnalysisSettings.reuseStatus.* (showFlashAnalysisReuseUnavailable) and the conflicts.
-  await message(t("Message.title"), t(result.message_key));
+  // AnalysisSettings.reuseStatus.* (showFlashAnalysisReuseUnavailable), the conflicts, and a
+  // foreground engine paused for 棋类不符 (product.*).
+  const key = result.message_key;
+  await message(t("Message.title"), key.startsWith("product.") ? product(key.slice("product.".length)) : t(key));
   return false;
 }
 

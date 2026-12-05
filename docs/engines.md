@@ -325,7 +325,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   **Game type mismatch, analysis paused** (棋类不符，已暂停分析), names both, and offers
   **Switch to "<engine>"** (换用「…」), the default engine of the record's category (or says that
   the list has none), and **Engine settings…** (引擎设置…). **Resume analysis** (继续分析) in the
-  bottom bar is unavailable meanwhile, with the reason in its tooltip. The analysis resumes by
+  bottom bar is unavailable meanwhile, with the reason in its tooltip. Analyses that would borrow
+  the running engine (**Reuse current foreground engine** (复用当前前台引擎), and the other cases
+  that borrow it) do not use it either: automatic quick analysis waits, and **Flash analysis**
+  (闪电分析) and **Whole-game deep analysis** (整盘精析) say the analysis is paused. The analysis resumes by
   itself once the categories match again (another engine, another record, or the entry's
   category changed). In the dual-engine layout a compare engine of another category pauses only
   that engine; its strip says so.

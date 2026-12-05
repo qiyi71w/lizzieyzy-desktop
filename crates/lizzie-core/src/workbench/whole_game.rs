@@ -6,13 +6,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::analysis::{fill_pv_captures, node_analysis};
-use super::flash::reuse_status_key;
 use super::quick::{AnalysisPurpose, Query, RulesSignature};
 use super::Workbench;
 use crate::api::{ApiError, WholeGameAnalysisView, WholeGameState as State};
 use crate::engine::gtp::InfoLine;
 use crate::engine::kata_analysis::{self, QueryOptions, Response};
-use crate::engine::runtime::{InstanceId, LeaseAvailability, RuntimeEvent};
+use crate::engine::runtime::{InstanceId, RuntimeEvent};
 use crate::record::{GameRecord, NodeId, ROOT};
 use crate::settings::{PvVisitsMode, WholeGameSettings};
 
@@ -171,8 +170,7 @@ impl Workbench {
         self.quick_cancel();
         self.discard_analysis_process();
         if borrow && !self.quick_releasing() {
-            let availability = self.engines.lease_availability();
-            if availability != LeaseAvailability::Available { return Ok(Err(reuse_status_key(availability))); }
+            if let Err(refusal) = self.borrow_availability() { return Ok(Err(refusal.key())); }
         }
         let save_failed = self.commit_config(|c| c.whole_game = WholeGameSettings { deep_visits: visits }).is_err();
         self.whole_game.next += 1;
@@ -203,7 +201,7 @@ impl Workbench {
         }
         if s.engine.is_some() { self.whole_game.session = Some(s); return; }
         let engine = if s.borrowed {
-            match self.engines.begin_lease() {
+            match self.begin_borrow() {
                 Ok(lease) => Some(Engine::Lease { lease, instance: self.engines.foreground(), queue: VecDeque::new(), ready: false }),
                 Err(_) => None,
             }
@@ -268,7 +266,7 @@ impl Workbench {
                         let id = format!("whole{}-{}-{}-{n}", s.id, s.deep as u8, s.attempts);
                         sent &= self.engines.worker_send(*instance, &kata_analysis::query(&id, &s.record, n, &options));
                         let node = s.record.node(n);
-                        queries.insert(id, Query { node: n, stamp: node.stamp, komi: s.komi, rules_rev: s.rules_rev, to_play: node.to_play });
+                        queries.insert(id, Query { node: n, stamp: node.stamp, komi: s.komi, draw_bias: None, rules_rev: s.rules_rev, to_play: node.to_play });
                     }
                 }
                 Engine::Lease { queue, .. } => *queue = missing.into(),
@@ -307,7 +305,8 @@ impl Workbench {
     fn whole_game_store(&mut self, q: &Query, line: InfoLine, borrowed: bool) {
         let Some(s) = self.whole_game.session.as_ref() else { return };
         if !self.whole_game_matches(s) || self.doc.id != self.store.doc() || !self.doc.record.contains(q.node)
-            || self.doc.record.node(q.node).stamp != q.stamp || q.komi != self.komi || q.rules_rev != self.rules_revision { return; }
+            || self.doc.record.node(q.node).stamp != q.stamp || q.komi != self.komi || q.rules_rev != self.rules_revision
+            || self.draw_bias_stale(q) { return; }
         if self.whole_game_has(q.node, if s.deep { s.visits } else { 32 }, s.deep && s.ownership) { return; }
         let name = super::exporting::java_text(self.active_language, "AnalysisEngine.wholeGameDeepAnalyze");
         let (visits, winrate, score) = (line.root_visits, line.root_winrate, line.root_score_lead);
@@ -411,9 +410,9 @@ impl Workbench {
                 if let Some(Engine::Lease { ready, .. }) = self.whole_game.session.as_mut().and_then(|s| s.engine.as_mut()) { *ready = true; }
                 self.whole_game_lease_next();
             }
-            RuntimeEvent::LeaseResult { lease: l, doc, node, stamp, komi, rules_rev, to_play, line, .. } if lease == Some(l) => {
+            RuntimeEvent::LeaseResult { lease: l, doc, node, stamp, komi, draw_bias, rules_rev, to_play, line, .. } if lease == Some(l) => {
                 if self.whole_game.session.as_ref().is_some_and(|s| s.doc == doc) {
-                    self.whole_game_store(&Query { node, stamp, komi, rules_rev, to_play }, line, true);
+                    self.whole_game_store(&Query { node, stamp, komi, draw_bias: Some(draw_bias), rules_rev, to_play }, line, true);
                     if let Some(s) = self.whole_game.session.as_mut() { s.answered += 1; }
                 }
                 self.whole_game_lease_next();

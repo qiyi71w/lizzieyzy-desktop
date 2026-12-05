@@ -177,6 +177,9 @@ export function run(command: Command): Promise<CommandResult | null> {
           "product.gameTypeNeedsEmptyRecord": product("gameTypeNeedsEmptyRecord"),
           // A game or engine match with an engine of another 引擎类别 than the record needs.
           "product.playCategoryMismatch": product("playCategoryMismatch"),
+          // 闪电分析 / 整盘精析 borrowing a foreground engine paused for 棋类不符.
+          "product.categoryMismatchPaused": product("categoryMismatchPaused"),
+          "product.zhiziWeightMismatchPaused": product("zhiziWeightMismatchPaused"),
           // 开局库: another rule than the record's, deleted meanwhile, the built-in one deleted.
           "product.openingLibraryRuleMismatch": product("openingLibraryRuleMismatch"),
           "product.openingLibraryMissing": product("openingLibraryMissing"),

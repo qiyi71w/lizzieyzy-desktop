@@ -10,6 +10,7 @@ use lizzie_core::api::{AnalysisStatus, FlashTarget, OnlineCommand, OnlineJob, Op
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
 use lizzie_core::online::HttpReply;
@@ -1328,4 +1329,45 @@ fn restarting_the_engine_during_a_borrowed_quick_analysis_leaves_the_new_process
         sent.iter().any(|c| c.starts_with("kata-analyze") && !c.contains("maxmoves")),
         "{sent:?}"
     );
+}
+
+/// 棋类不符 holds the foreground engine's analysis: automatic quick analysis does not borrow it
+/// to search a record of another 棋类 either, and borrows the engine of the record's 棋类 once
+/// it runs.
+#[test]
+fn quick_analysis_does_not_borrow_a_foreground_engine_of_another_category() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_analysis_engine_settings(analysis_settings(true), "", false)
+        .unwrap()
+        .unwrap();
+    let fg = with_engine(&mut wb, &world);
+    open(&mut wb, "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[15];B[hh];W[hi];B[ih];W[ii])");
+    let sent = serve(&mut wb, &world, fg, 20, true);
+    wb.engine_tick(Instant::now() + Duration::from_secs(5));
+    let sent: Vec<String> = sent.into_iter().chain(serve(&mut wb, &world, fg, 20, true)).collect();
+    let v = wb.view(false);
+    assert!(v.engine.mismatch.is_some());
+    assert!(!sent.iter().any(|c| c.starts_with("kata-analyze")), "{sent:?}");
+    assert_eq!(v.problems.analyzed, 0);
+    let katagomo = EngineProfile {
+        name: "KataGomo".into(),
+        command: "/opt/katagomo gtp".into(),
+        width: 15,
+        height: 15,
+        category: Some(CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::User }),
+        ..EngineProfile::default()
+    };
+    let katago = EngineProfile { name: "KataGo".into(), command: "/opt/katago gtp".into(), ..EngineProfile::default() };
+    wb.save_engine_settings(vec![katago, katagomo], EngineStartup::Default).unwrap();
+    assert!(wb.switch_engine(1).unwrap());
+    let gomo = world.engine("/opt/katagomo");
+    let mut sent = serve(&mut wb, &world, gomo, 20, true);
+    // An engine switch ends the waiting task, as on a Go record; the next move starts it again.
+    assert!(wb.navigate(Navigation::Forward(1)));
+    wb.engine_tick(Instant::now() + Duration::from_secs(5));
+    sent.extend(serve(&mut wb, &world, gomo, 20, true));
+    assert!(sent.iter().any(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")), "{sent:?}");
+    assert!(analysed_moves(&mut wb) > 0);
 }

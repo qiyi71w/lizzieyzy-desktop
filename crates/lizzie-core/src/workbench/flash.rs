@@ -257,10 +257,9 @@ impl Workbench {
     fn flash_begin(&mut self, id: u64, target: FlashTarget, plan: Vec<(NodeId, u64)>) -> Result<(), String> {
         let borrow = self.analysis_borrow(AnalysisPurpose::Manual).is_some();
         if borrow {
-            let availability = self.engines.lease_availability();
-            if availability != LeaseAvailability::Available {
+            if let Err(refusal) = self.borrow_availability() {
                 self.sync_engine();
-                return Err(reuse_status_key(availability));
+                return Err(refusal.key());
             }
         }
         // Positions edited or removed since the run was asked for are not searched.
@@ -278,7 +277,7 @@ impl Workbench {
         let total = nodes.len() as u32;
         let rules = self.quick_rules_signature();
         let engine = if borrow {
-            let lease = self.engines.begin_lease().map_err(reuse_status_key)?;
+            let lease = self.begin_borrow().map_err(|r| r.key())?;
             Engine::Lease {
                 lease,
                 queue: plan.into(),
@@ -658,6 +657,7 @@ impl Workbench {
                 node,
                 stamp,
                 komi,
+                draw_bias,
                 rules_rev,
                 to_play,
                 line,
@@ -676,6 +676,7 @@ impl Workbench {
                             node,
                             stamp,
                             komi,
+                            draw_bias: Some(draw_bias),
                             rules_rev,
                             to_play,
                         };

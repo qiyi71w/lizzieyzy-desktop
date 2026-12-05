@@ -49,6 +49,25 @@ pub(super) const CATEGORY_MISMATCH: &str = "product.categoryMismatchPaused";
 /// open record (its rule or size).
 pub(super) const WEIGHT_MISMATCH: &str = "product.zhiziWeightMismatchPaused";
 
+/// Why the foreground engine is not lent to the open record's background analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BorrowRefusal {
+    /// The runtime does not lend it now ([`Engines::lease_availability`](crate::engine::runtime::Engines::lease_availability)).
+    Lease(LeaseAvailability),
+    /// Paused for 棋类不符: its search would be of another game; the key says which kind.
+    Mismatch(&'static str),
+}
+
+impl BorrowRefusal {
+    /// The message key a refused manual analysis reports.
+    pub(super) fn key(self) -> String {
+        match self {
+            BorrowRefusal::Lease(availability) => super::flash::reuse_status_key(availability),
+            BorrowRefusal::Mismatch(key) => key.to_string(),
+        }
+    }
+}
+
 /// What a rules decision is about: the session rules revision, the foreground engine and the
 /// 双引擎模式 secondary engine taking part (`SessionRulesSynchronizer` checks both endpoints).
 pub(super) type RulesKey = (u64, InstanceId, Option<InstanceId>);
@@ -1299,11 +1318,8 @@ impl Workbench {
         // `underPonder` ponders).
         let running = !self.paused && self.limit_stop.is_none() && self.side_hold.is_none();
         // 棋类不符 holds the analysis until the engine and the record match.
-        let fg = self.engines.foreground();
-        if self.category_mismatch(fg) {
-            let record = EngineCategory::of_record(&self.doc.record);
-            let weight = fg.is_some_and(|f| self.known_category(f).is_none_or(|c| c == record));
-            return Err(ApiError::new(ErrorKind::Unavailable, if weight { WEIGHT_MISMATCH } else { CATEGORY_MISMATCH }));
+        if let Some(key) = self.mismatch_key(self.engines.foreground()) {
+            return Err(ApiError::new(ErrorKind::Unavailable, key));
         }
         self.paused = running;
         if !running && self.benchmark_running() {
@@ -1570,6 +1586,34 @@ impl Workbench {
             self.known_category(id).is_some_and(|category| category != EngineCategory::of_record(&self.doc.record))
                 || self.weight_mismatch(id).is_some()
         })
+    }
+
+    /// Why engine `id` holds its analysis for 棋类不符 ([`Self::category_mismatch`]): another
+    /// 引擎类别, else a 智子 weight not for the record.
+    pub(super) fn mismatch_key(&self, id: Option<InstanceId>) -> Option<&'static str> {
+        let id = id.filter(|&id| self.category_mismatch(Some(id)))?;
+        let record = EngineCategory::of_record(&self.doc.record);
+        Some(if self.known_category(id).is_none_or(|c| c == record) { WEIGHT_MISMATCH } else { CATEGORY_MISMATCH })
+    }
+
+    /// Whether the foreground engine is lent to search the open record for automatic quick
+    /// analysis, 闪电分析 and 整盘精析: the runtime lends it, and it is not held for 棋类不符
+    /// (its search would be of another game). Batch analysis borrows for records of their own
+    /// 棋类 and asks the runtime alone.
+    pub(super) fn borrow_availability(&self) -> Result<(), BorrowRefusal> {
+        match self.engines.lease_availability() {
+            LeaseAvailability::Available => match self.mismatch_key(self.engines.foreground()) {
+                Some(key) => Err(BorrowRefusal::Mismatch(key)),
+                None => Ok(()),
+            },
+            other => Err(BorrowRefusal::Lease(other)),
+        }
+    }
+
+    /// Borrows the foreground engine for the open record ([`Self::borrow_availability`]).
+    pub(super) fn begin_borrow(&mut self) -> Result<u64, BorrowRefusal> {
+        self.borrow_availability()?;
+        self.engines.begin_lease().map_err(BorrowRefusal::Lease)
     }
 
     /// The weight of 智子 engine `id` and its scope, when this program knows the weight.
