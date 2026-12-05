@@ -31,8 +31,7 @@ LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)
 - 以下部分只对本地替身做过测试，没有连接真实服务：使用官方账号和客户端的野狐 AI 直连，弈客 Socket.IO
   房间和 huanle 直播，独立部署服务上的自建算力，以及智子 VIP 包月的启动和付费订单。
 - Leela Zero / Sai 选项和 KataGoPda 对话框尚未用对应引擎运行过。
-- 五子棋：棋盘同步工具还没有对真实五子棋棋盘窗口验证过。智子云算力的服务器目前没有 bigboard 和 caro
-  权重，选这两种权重启动会失败。
+- 五子棋：智子云算力的服务器目前没有 bigboard 和 caro 权重，选这两种权重启动会失败。
 - macOS 客户端工作集增长和 GTK 原生打开延迟仍超出性能预算。
 
 ## 文档
