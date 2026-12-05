@@ -323,7 +323,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     commands (`vcfb`, `vctw`, `novc`, …), `mm` (maximum moves) and `fpw` (first pass wins) are set
     only there: syncing the position, browsing and sending the record's rule never change them.
     A rule typed in the console (`renju` and so on) lasts until the record's rule changes or the
-    engine restarts.
+    engine restarts. `komi <value>` typed in the console on a Gomoku record sets the draw bias, as
+    the toolbar does (rounded to a whole number and held to −10 to +10); the record's komi stays.
 - An engine that has not been identified yet is a Go engine until its first `kata-get-rules`
   answer. When it starts on a Gomoku record, its start-up `komi` is already the draw bias, and
   KataGo start-up rules wait for that answer: a Go engine gets them right after it, a KataGomo
