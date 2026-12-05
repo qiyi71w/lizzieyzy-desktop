@@ -250,6 +250,10 @@ available again. Board synchronization and **Web Viewer** stay available.
   program started. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
+- On a Gomoku record (五子棋棋谱) the synced moves capture nothing, whatever the board size; what the
+  helper can read is up to the helper. Syncing a Gomoku board from another program has not been
+  checked against a real Gomoku board window yet: the helper's board selection needs the visible
+  desktop and a person to frame the board.
 - GMA (the helper's engine auto-play; KataGo with `kata-genmove_analyze` only, otherwise
   `This mode only supports KataGo`, which Java showed in Chinese in every language): each move
   reads the engine's pondering, time and visit parameters, sets the

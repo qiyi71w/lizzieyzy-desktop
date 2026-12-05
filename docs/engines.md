@@ -369,7 +369,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   before. The analysis engine command is generated from the engine's GTP command as for KataGo
   (`gtp` becomes `analysis`).
 - These protocols follow KataGomo's source (`Gom2026` and `Caro2024`) and are covered with
-  scripted engines; a run with a real KataGomo build is not part of this release's checks yet.
+  scripted engines. KataGomo's official `Gomoku_20250206` Windows build (TensorRT, RTX 50
+  package) was also run with the program: identification as a Gomoku engine, the three rule
+  commands, the draw rate and draw bias, a game against it to its end, an engine game between two
+  of its entries and **Batch analyze**. It is a KataGo 1.12.4 build: it refuses `boardsize 19` in
+  its 15-line binaries, ownership and `rootInfo`, and the `playoutDoublingAdvantagePla` parameter,
+  so an entry not yet identified answers a few of the Go start-up commands with an error before it
+  reports its category; this does no harm. A move on a Renju forbidden point is taken as an
+  ordinary move by the engine (it does not lose), so its evaluation of such a position is that of
+  the stones alone.
 
 ## Remote and cloud engines
 
@@ -496,8 +504,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   - Changing the record's rule between Freestyle, Standard and Renju sends the running Zhizi
     engine the rule command alone; it is not restarted. Choosing another weight restarts it.
   - Gomoku on Zhizi works with on-demand and membership plans alike and uses the same sign-in and
-    billing as Go. These Gomoku paths were exercised against a local fake service; the membership
-    path has not been verified against the real service.
+    billing as Go. An on-demand session on the real service has been run with `renju` (start,
+    analysis with the draw rate, a rule change, a change to `freestyle`, disconnecting); the
+    membership path has been exercised against a local fake service only.
   - Remember-token and remember-password choices are independent. Secrets use the native
     credential store, with a visible session-only fallback when it is unavailable; neither is
     written to `config.json`. Logout clears the account credentials. A custom link can itself

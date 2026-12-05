@@ -223,7 +223,9 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     follows the existing win-rate thresholds only (no score condition), and resignation and
     timeouts write `B+R` / `W+R` / `B+T` / `W+T` as on a Go record. An engine game counts a full
     board as a draw (`_和棋` in the file name, `Draw: n` in the batch summary) and its graph's
-    second line is the scoring engine's draw rate.
+    second line is the scoring engine's draw rate. KataGomo engines pass once neither side can
+    still make five, so an engine game that is heading for a draw goes on passing until the move
+    limit and ends there without a result.
   - Forbidden points (禁手点, **Renju** (有禁手), Black to play): during a game or an engine game
     the board shows no move preview over them and their tooltip says Black cannot play there;
     clicking one plays nothing. If Black's engine chooses one, nothing is played: the game (and a
