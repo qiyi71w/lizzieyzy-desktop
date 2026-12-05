@@ -480,27 +480,36 @@ impl GameRecord {
     }
 
     /// How the record's rules have ended the game by `id` (see [`GameRules::result`]): the first
-    /// winning five or the first two passes in a row (a draw) on the way there, else a draw when
-    /// the board at `id` is full. Moves after the end do not change it (editing goes on). `None`
-    /// while the game goes on, and always for Go.
+    /// end on the way there decides — a winning five, a full board, or each side passing once in a
+    /// row (two adjacent moves, nodes without a move such as a `PL` one between them not counting).
+    /// Moves after the end do not change it (editing goes on). `None` while the game goes on, and
+    /// always for Go.
     pub fn rule_result(&self, id: NodeId) -> Option<RuleResult> {
         let rules = self.rules();
         if rules == GameRules::Go {
             return None;
         }
         let mut pos = self.start_position();
-        let mut passed = false;
+        // The side whose pass was the last move, if the last move was a pass.
+        let mut passed: Option<Stone> = None;
         for n in self.path_to(id) {
             let node = self.node(n);
             pos.enter(node, rules);
-            match node.kind {
-                NodeKind::Move { color, point } if rules.five(&pos, point) => return Some(RuleResult::Win { winner: color }),
-                NodeKind::Pass { .. } if passed => return Some(RuleResult::Draw { reason: DrawReason::TwoPasses }),
-                _ => {}
+            if let Some(color) = node.kind.action_color() {
+                match node.kind {
+                    NodeKind::Move { point, .. } if rules.five(&pos, point) => return Some(RuleResult::Win { winner: color }),
+                    NodeKind::Pass { .. } if passed == Some(color.opposite()) => {
+                        return Some(RuleResult::Draw { reason: DrawReason::TwoPasses });
+                    }
+                    _ => {}
+                }
+                passed = matches!(node.kind, NodeKind::Pass { .. }).then_some(color);
             }
-            passed = matches!(node.kind, NodeKind::Pass { .. });
+            if let Some(full) = rules.result(&pos, None) {
+                return Some(full);
+            }
         }
-        rules.result(&pos, None)
+        None
     }
 }
 

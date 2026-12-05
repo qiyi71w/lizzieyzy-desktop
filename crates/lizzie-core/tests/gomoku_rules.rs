@@ -682,22 +682,7 @@ fn the_position_view_shows_how_the_rules_ended_the_game() {
     .unwrap();
     assert_eq!(wb.view(false).position.rule_result, won);
     // A full board without a five is a draw; Go never ends by these rules.
-    let pos = full_board_without_five();
-    let setup = |color: Stone| {
-        (0..225)
-            .filter(|&k| k != 224 && pos.stones[k] == Some(color))
-            .map(|k| {
-                format!(
-                    "[{}{}]",
-                    (b'a' + (k % 15) as u8) as char,
-                    (b'a' + (k / 15) as u8) as char
-                )
-            })
-            .collect::<String>()
-    };
-    let last = pos.stones[224].unwrap();
-    let last = if last == Stone::Black { "B" } else { "W" };
-    let full = format!("SZ[15]AB{}AW{};{last}[oo]", setup(Stone::Black), setup(Stone::White));
+    let full = full_board_record();
     let mut wb = showing(dir.path(), &format!("(;GM[4]RU[Gomoku Renju]{full})"));
     assert_eq!(wb.view(false).position.rule_result, Some(RuleResult::Draw { reason: DrawReason::FullBoard }));
     assert_eq!(
@@ -723,17 +708,61 @@ fn the_position_view_shows_how_the_rules_ended_the_game() {
 fn two_passes_in_a_row_are_a_draw_and_one_pass_is_a_move() {
     let dir = tempfile::tempdir().unwrap();
     let two_passes = Some(RuleResult::Draw { reason: DrawReason::TwoPasses });
-    for rule in ["Freestyle", "Standard", "Renju", "Caro"] {
-        let sgf = format!("(;GM[4]RU[Gomoku {rule}]SZ[15];B[hh];W[];B[ii];W[];B[])");
+    for rule in [Freestyle, Standard, Renju, Caro] {
+        let ru = match rule {
+            Freestyle => "Gomoku Freestyle",
+            Standard => "Gomoku Standard",
+            Renju => "Gomoku Renju",
+            Caro => "Caro",
+        };
+        let sgf = format!("(;GM[4]RU[{ru}]SZ[15];B[hh];W[];B[ii];W[];B[])");
         let mut wb = showing(dir.path(), &sgf);
-        assert_eq!(wb.view(false).position.rule_result, two_passes, "{rule}");
+        assert_eq!(wb.view(false).document.gomoku_rule, rule, "{ru} is read as {rule:?}");
+        assert_eq!(wb.view(false).position.rule_result, two_passes, "{rule:?}");
         wb.navigate(lizzie_core::browse::Navigation::Back(1));
-        assert_eq!(wb.view(false).position.rule_result, None, "{rule}: pass, move, pass is no draw");
+        assert_eq!(wb.view(false).position.rule_result, None, "{rule:?}: pass, move, pass is no draw");
         wb.navigate(lizzie_core::browse::Navigation::Last);
         // A move after the draw is played; the line keeps its result.
         let played = wb.edit(lizzie_core::api::EditCommand::Play { point: at(3, 3), color: None }).unwrap();
-        assert_eq!(played, lizzie_core::api::CommandResult::Done, "{rule}");
-        assert_eq!(wb.view(false).position.rule_result, two_passes, "{rule}");
+        assert_eq!(played, lizzie_core::api::CommandResult::Done, "{rule:?}");
+        assert_eq!(wb.view(false).position.rule_result, two_passes, "{rule:?}");
     }
     assert_eq!(showing(dir.path(), "(;GM[1]SZ[19];B[pd];W[];B[])").view(false).position.rule_result, None, "Go");
+}
+
+/// The draw needs each side to pass once in a row: the same side passing twice is no draw, and a
+/// node that only sets who plays next (`PL`) between the two passes does not part them.
+#[test]
+fn two_passes_in_a_row_are_one_by_each_side_counting_moves_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut same_side = showing(dir.path(), "(;GM[4]RU[Gomoku Freestyle]SZ[15];B[hh];W[ii];B[];B[])");
+    assert_eq!(same_side.view(false).position.rule_result, None, "Black passing twice");
+    let mut across_pl = showing(dir.path(), "(;GM[4]RU[Gomoku Freestyle]SZ[15];B[hh];B[];PL[W];W[])");
+    assert_eq!(across_pl.view(false).position.rule_result, Some(RuleResult::Draw { reason: DrawReason::TwoPasses }));
+}
+
+/// The first end on the way decides: two passes after a full board leave it a full-board draw.
+#[test]
+fn passes_after_a_full_board_keep_the_full_board_draw() {
+    let dir = tempfile::tempdir().unwrap();
+    let full = full_board_record();
+    let next = if full.ends_with("B[oo]") { ["W", "B"] } else { ["B", "W"] };
+    let mut wb = showing(dir.path(), &format!("(;GM[4]RU[Gomoku Freestyle]{full};{}[];{}[])", next[0], next[1]));
+    let full_board = Some(RuleResult::Draw { reason: DrawReason::FullBoard });
+    assert_eq!(wb.view(false).position.rule_result, full_board, "after both passes");
+    wb.navigate(lizzie_core::browse::Navigation::Back(2));
+    assert_eq!(wb.view(false).position.rule_result, full_board, "at the full board");
+}
+
+/// `SZ[15]`, every point but the last set up, then the last move filling the board without a five.
+fn full_board_record() -> String {
+    let pos = full_board_without_five();
+    let setup = |color: Stone| {
+        (0..225)
+            .filter(|&k| k != 224 && pos.stones[k] == Some(color))
+            .map(|k| format!("[{}{}]", (b'a' + (k % 15) as u8) as char, (b'a' + (k / 15) as u8) as char))
+            .collect::<String>()
+    };
+    let last = if pos.stones[224] == Some(Stone::Black) { "B" } else { "W" };
+    format!("SZ[15]AB{}AW{};{last}[oo]", setup(Stone::Black), setup(Stone::White))
 }

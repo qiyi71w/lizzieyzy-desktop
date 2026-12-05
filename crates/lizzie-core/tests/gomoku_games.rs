@@ -562,6 +562,39 @@ fn an_engine_game_stops_at_its_move_limit() {
     assert_eq!((outcome.end, outcome.result.as_str()), (MatchEnd::MaxMoves, ""));
 }
 
+/// 当前局面续弈 from a position the rules have already ended (two passes in a row, a five): the
+/// engine game ends with that result before any engine is asked for a move or a search, in both
+/// modes, and the record's last move stays.
+#[test]
+fn an_engine_game_continuing_an_ended_position_ends_at_once_without_a_search() {
+    let passed = BLACK_FOUR.replace(")", ";B[];W[])");
+    let five = BLACK_FOUR.replace(")", ";B[hl])");
+    let analysis = MatchSessionSettings {
+        kind: GameKind::Analysis,
+        time_enabled: false,
+        visits_enabled: true,
+        first_visits: 10,
+        second_visits: 10,
+        ..genmove_match()
+    };
+    for session in [genmove_match(), analysis] {
+        for (record, end, re) in [(&passed, MatchEnd::Draw, "0"), (&five, MatchEnd::Five, "B+")] {
+            let mut b = Bench::new(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")]);
+            b.open(record);
+            let moves = b.moves();
+            b.sent.clear();
+            assert_eq!(b.start_match(session.clone()), CommandResult::Done);
+            let label = format!("{:?} {re}", session.kind);
+            let outcome = b.wb.view(false).match_outcome.unwrap_or_else(|| panic!("{label}: the game ends at once"));
+            assert_eq!((outcome.end, outcome.result.as_str()), (end, re), "{label}");
+            assert_eq!((b.moves(), b.result().as_str()), (moves, re), "{label}: the last move stays");
+            let asked: Vec<String> =
+                b.all_sent().into_iter().filter(|c| c.starts_with("genmove") || c.contains("analyze")).collect();
+            assert!(asked.is_empty() && b.held.is_empty(), "{label}: no move or search asked for: {asked:?}");
+        }
+    }
+}
+
 #[test]
 fn a_black_engines_forbidden_point_stops_the_engine_game_without_a_result() {
     let mut b = Bench::new(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")]);
