@@ -1,10 +1,12 @@
 // 智子模型 as a list (远程算力's 一键启用): each weight's 适用范围 from the core's table of known
 // weights, the 不适用 mark for a weight that is not for the open record, and the line under the
 // list when such a weight is chosen. The core pauses the analysis on the same terms (智子模型不适用);
-// a weight the table does not name is not checked.
-import type { DocumentView, GomokuRule } from "../contract/generated";
-import { ZHIZI_WEIGHT_SCOPES } from "../contract/generated";
-import { product, registerProduct } from "../i18n";
+// a weight the table does not name is not checked. The Gomoku weights the service starts without
+// listing them (the core's `UNLISTED_SERVICE_WEIGHTS`, measured against the real service) are
+// offered besides its list; the core keeps them in the launch the same way (`Catalog::resolve_weight`).
+import type { DocumentView, GomokuRule } from "../contract/generated.ts";
+import { ZHIZI_UNLISTED_WEIGHTS, ZHIZI_WEIGHT_SCOPES } from "../contract/generated.ts";
+import { product, registerProduct } from "../i18n/index.ts";
 
 registerProduct({
   ZhCn: {
@@ -16,6 +18,7 @@ registerProduct({
     zhiziNotApplicableNote: "「{0}」只适用于{1}，当前棋谱是{2}。用它时分析会暂停。",
     zhiziRecordGomoku: "五子棋 · {0} · {1} 路",
     zhiziRecordGo: "围棋 · {0} 路",
+    zhiziUnlisted: "服务器列表未列出",
   },
   ZhTw: {
     zhiziScopeLines: "{0} 路 · {1}",
@@ -26,6 +29,7 @@ registerProduct({
     zhiziNotApplicableNote: "「{0}」只適用於{1}，目前的棋譜是{2}。使用它時分析會暫停。",
     zhiziRecordGomoku: "五子棋 · {0} · {1} 路",
     zhiziRecordGo: "圍棋 · {0} 路",
+    zhiziUnlisted: "伺服器清單未列出",
   },
   EnUs: {
     zhiziScopeLines: "{0} lines · {1}",
@@ -36,6 +40,7 @@ registerProduct({
     zhiziNotApplicableNote: "“{0}” is only for {1}; the current record is {2}. The analysis pauses while it is in use.",
     zhiziRecordGomoku: "Gomoku · {0} · {1} lines",
     zhiziRecordGo: "Go · {0} lines",
+    zhiziUnlisted: "Not in the server's list",
   },
   JaJp: {
     zhiziScopeLines: "{0} 路・{1}",
@@ -46,6 +51,7 @@ registerProduct({
     zhiziNotApplicableNote: "「{0}」は{1}専用です。現在の棋譜は{2}です。使用中は解析が一時停止します。",
     zhiziRecordGomoku: "五目並べ・{0}・{1} 路",
     zhiziRecordGo: "囲碁・{0} 路",
+    zhiziUnlisted: "サーバーの一覧にない",
   },
   KoKr: {
     zhiziScopeLines: "{0}줄 · {1}",
@@ -56,6 +62,7 @@ registerProduct({
     zhiziNotApplicableNote: "「{0}」은(는) {1} 전용이고 현재 기보는 {2}입니다. 사용하는 동안 분석이 일시 중지됩니다.",
     zhiziRecordGomoku: "오목 · {0} · {1}줄",
     zhiziRecordGo: "바둑 · {0}줄",
+    zhiziUnlisted: "서버 목록에 없음",
   },
   ThTh: {
     zhiziScopeLines: "{0} เส้น · {1}",
@@ -66,6 +73,7 @@ registerProduct({
     zhiziNotApplicableNote: "“{0}” ใช้ได้กับ {1} เท่านั้น บันทึกปัจจุบันเป็น{2} ระหว่างใช้จะหยุดวิเคราะห์ชั่วคราว",
     zhiziRecordGomoku: "โกะโมกุ · {0} · {1} เส้น",
     zhiziRecordGo: "โกะ · {0} เส้น",
+    zhiziUnlisted: "ไม่อยู่ในรายการของเซิร์ฟเวอร์",
   },
 });
 
@@ -77,6 +85,20 @@ const RULE_KEYS: Record<GomokuRule, string> = { Freestyle: "ruleFreestyle", Stan
 export function weightScope(name: string): Scope | undefined {
   const lower = name.trim().toLowerCase();
   return ZHIZI_WEIGHT_SCOPES.find((s) => s.name === lower);
+}
+
+/** The weight of the core's `UNLISTED_SERVICE_WEIGHTS` that `name` names, in its spelling there
+ *  (the core's `unlisted_service_weight`). */
+export function unlistedServiceWeight(name: string): string | undefined {
+  const lower = name.trim().toLowerCase();
+  return ZHIZI_UNLISTED_WEIGHTS.find((w) => w === lower);
+}
+
+/** The weights of `UNLISTED_SERVICE_WEIGHTS` that `listed` (the service's list) leaves out, in
+ *  that order. */
+export function unlistedWeights(listed: readonly { name: string }[]): string[] {
+  const names = new Set(listed.map((w) => w.name.trim().toLowerCase()));
+  return ZHIZI_UNLISTED_WEIGHTS.filter((w) => !names.has(w));
 }
 
 /** What a weight is for: 「15 路 · 有禁手」, 「16–20 路 · 各规则」, 「15–20 路 · Caro」, 围棋, or that it

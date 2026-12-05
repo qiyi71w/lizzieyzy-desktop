@@ -46,6 +46,20 @@ pub fn weight_scope(name: &str) -> Option<WeightScope> {
     WEIGHT_SCOPES.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, scope)| *scope)
 }
 
+/// The Gomoku weights the 智子 service starts (`--engine-type gomoku`) though its list of models
+/// (`query-server`) does not name them, as measured against the real service (serverVersion
+/// 8.0.1, December 2026): `renju`, `freestyle` and `standard` start and analyse with a draw rate;
+/// `bigboard` and `caro` answer `err:no_weight_file`. 智子模型 offers these besides the service's
+/// list and a launch keeps them; any other weight counts only when the service lists it.
+pub const UNLISTED_SERVICE_WEIGHTS: &[&str] = &["renju", "freestyle", "standard"];
+
+/// The weight of [`UNLISTED_SERVICE_WEIGHTS`] that `name` names, in its spelling there; `None`
+/// for any other weight.
+pub fn unlisted_service_weight(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    UNLISTED_SERVICE_WEIGHTS.iter().copied().find(|known| known.eq_ignore_ascii_case(name))
+}
+
 impl WeightScope {
     /// Whether it analyses `record`: the record needs its category, has its rule and is a board
     /// of its sizes.

@@ -14,9 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use lizzie_core::api::EditCommand;
-use lizzie_core::cloud::{CloudSettings, Provider};
-use lizzie_core::engine::cloud::{CloudConnector, SocketCredentials};
+use lizzie_core::api::{EditCommand, ZhiziConnection};
+use lizzie_core::cloud::{Catalog, CloudSettings, Provider};
+use lizzie_core::engine::cloud::{CloudConnector, CloudStartFailure, SocketCredentials};
+use lizzie_core::engine::runtime::DownReason;
 use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use lizzie_core::engine::profile::EngineProfile;
 use lizzie_core::record::GomokuRule;
@@ -92,6 +93,9 @@ struct State {
     connections: usize,
     /// Every command line received, with its connection.
     log: Vec<(usize, String)>,
+    /// Weights the service has no file for: a start with one answers `err:no_weight_file` after
+    /// `ready` and closes, as the live service does for bigboard and caro.
+    missing: Vec<&'static str>,
 }
 
 /// A loopback 智子 service: a socket request records the launch arguments, then each Socket.IO
@@ -102,9 +106,14 @@ struct Service {
 }
 
 fn service() -> Service {
+    service_missing(&[])
+}
+
+/// A service that has no file for `missing`.
+fn service_missing(missing: &[&'static str]) -> Service {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let state = Arc::new(Mutex::new(State::default()));
+    let state = Arc::new(Mutex::new(State { missing: missing.to_vec(), ..State::default() }));
     let shared = state.clone();
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -129,15 +138,26 @@ fn serve(stream: TcpStream, state: &Mutex<State>) {
             Err(_) => return,
         }
     }
-    let mut engine = {
+    let (mut engine, missing) = {
         let mut s = state.lock().unwrap();
         s.connections += 1;
-        Engine::new(s.connections, s.starts.last().map_or("", String::as_str))
+        let args = s.starts.last().map_or("", String::as_str);
+        let missing = s.missing.iter().any(|w| args.ends_with(&format!(" {w}")));
+        (Engine::new(s.connections, args), missing)
     };
     for text in ["40{\"sid\":\"fixture\"}", "42[\"ready\"]"] {
         if ws.send(Message::Text(text.into())).is_err() {
             return;
         }
+    }
+    if missing {
+        // The live service's words, the last of them split over two packets.
+        for text in ["ikatago version:  1.7.1\nSomething error happens...\n", "err:no_wei", "ght_file\n"] {
+            let _ = ws.send(Message::Text(format!("42{}", json!(["stderr", text])).into()));
+        }
+        let _ = ws.close(None);
+        let _ = ws.flush();
+        return;
     }
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(5))).unwrap();
     loop {
@@ -388,4 +408,74 @@ fn a_gomoku_weight_on_a_go_record_is_a_category_mismatch() {
     assert!(!analysing(&s), "{:?}", s.latest());
     assert_eq!(b.wb.toggle_analysis().unwrap_err().message, "product.categoryMismatchPaused");
     b.finish();
+}
+
+/// The service's list of models names only Go weights (as the live service's `query-server`
+/// does): a refresh keeps renju, which the service starts without listing it, and the engine
+/// starts with it; bigboard and caro (the service has no file for them) and Go weights resolve
+/// against the list exactly as before.
+#[test]
+fn renju_survives_a_service_list_of_go_weights_only() {
+    let catalog = Catalog::from_server(&json!({
+        "serverVersion": "8.0.1",
+        "defaultKataWeight": "10b512t",
+        "supportKataWeights": ["10b384t", "10b512t", "11b768t"],
+    }))
+    .unwrap();
+    for (asked, kept) in [("renju", "renju"), ("RENJU", "renju"), ("Freestyle", "freestyle"), ("standard", "standard")] {
+        assert_eq!(catalog.resolve_args(&args(asked)), args(kept), "{asked}");
+    }
+    // Unlisted and not started by the service: its default, like any retired weight.
+    for asked in ["bigboard", "caro", "28bnbt", "gomoku-exp-0412"] {
+        assert_eq!(catalog.resolve_args(&args(asked)), args("10b512t"), "{asked}");
+    }
+    assert_eq!(catalog.resolve_args(&args("10B384T")), args("10b384t"));
+
+    let s = service();
+    let mut b = s.bench();
+    b.open(RENJU_15);
+    let settings = CloudSettings {
+        provider: Provider::Zhizi,
+        identifier: "fixture-account".into(),
+        args: catalog.resolve_args(&args("renju")),
+        catalog,
+        ..CloudSettings::default()
+    };
+    b.wb.activate_cloud(b.wb.cloud_ticket(), settings, true).unwrap();
+    settled(&mut b, &s, |_, s| analysing(s));
+    let starts = s.starts();
+    assert!(starts[0].contains("--engine-type gomoku") && starts[0].contains("--kata-weight renju"), "{starts:?}");
+    assert_eq!(zhizi_entry(&b.wb).engine_category(), EngineCategory::Gomoku);
+    assert_eq!(b.wb.view(false).engine.mismatch, None);
+    b.finish();
+}
+
+/// The service has no file for the weight (`err:no_weight_file` after `ready`, then it closes):
+/// the start fails once, naming the weight, and is not rebuilt; nothing of 智子 is left running,
+/// so 断开智子引擎 is free. A Go start is answered the same way.
+#[test]
+fn a_weight_the_service_has_no_file_for_fails_the_start_once() {
+    for (record, weight) in [(CARO_15, "caro"), (GO_19, "40b")] {
+        let s = service_missing(&["caro", "40b"]);
+        let mut b = s.bench();
+        b.open(record);
+        activate(&mut b, weight);
+        assert!(
+            b.pump_until(Duration::from_secs(10), |wb| wb.view(false).engine.down.is_some()),
+            "{weight}: {:?}",
+            s.starts()
+        );
+        // Long enough for a rebuilt session to have connected again.
+        b.pump_until(Duration::from_millis(1500), |_| false);
+        let down = b.wb.view(false).engine.down.unwrap();
+        assert_eq!(
+            down.reason,
+            DownReason::Cloud { failure: CloudStartFailure::MissingWeight { weight: weight.into() } },
+            "{weight}"
+        );
+        assert_eq!((s.starts().len(), s.connections()), (1, 1), "{weight}: one start, no reconnect");
+        assert!(b.wb.view(false).engine.foreground.is_none(), "{weight}");
+        assert_eq!(b.wb.disconnect_zhizi(), ZhiziConnection::Disconnected, "{weight}");
+        b.finish();
+    }
 }

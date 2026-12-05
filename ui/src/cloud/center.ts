@@ -17,7 +17,7 @@ import {
   requestOwner, withKataWeight, zhiziDisplayName, type AccountOutcome,
 } from "./service";
 import { icon } from "../design/icons";
-import { weightList, type WeightOption } from "./weights";
+import { unlistedWeights, weightList, type WeightOption } from "./weights";
 import type { SetupCard, SetupContext } from "../setup/card";
 import { button, el } from "./window";
 import "./cloud.css";
@@ -406,7 +406,8 @@ function createCenter(initial: WorkbenchView): Center {
   const currentArgs = () => withKataWeight(PRESETS[Number(presetSelect.value)]?.args ?? PRESETS[0].args, selectedWeight());
   const selectedUnconfirmed = () => weights.options().find((w) => w.name === weights.value)?.confirmed === false;
 
-  /** populateWeightOptions: confirmed entries plus the remembered one, preferred selected. */
+  /** populateWeightOptions: confirmed entries plus the remembered one, preferred selected; then
+   *  the Gomoku and Caro weights the service's list leaves out. */
   function populateWeights(catalog: CloudCatalog, preferredWeight: string) {
     const requested = selectableWeight(preferredWeight) ? preferredWeight.trim() : catalog.defaultWeight;
     const preferred = resolveWeight(catalog, requested);
@@ -416,6 +417,10 @@ function createCenter(initial: WorkbenchView): Center {
       if (!selectableWeight(w.name) || (!confirmedWeight(w) && !isPreferred)) continue;
       const label = weightLabel(w, w.name === catalog.defaultWeight);
       options.push({ name: w.name, label, title: w.description ? `${label} - ${w.description}` : label, confirmed: confirmedWeight(w) });
+    }
+    for (const name of unlistedWeights(catalog.weights)) {
+      const label = `${name} · ${product("zhiziUnlisted")}`;
+      options.push({ name, label, title: label, confirmed: true });
     }
     weights.setOptions(options, options.find((w) => w.name === preferred)?.name ?? options[0]?.name ?? "");
   }
@@ -764,8 +769,8 @@ function createCenter(initial: WorkbenchView): Center {
       applyReply(outcome.reply);
       if (outcome.reply.result.type === "Catalog") {
         const catalog = outcome.reply.result.catalog;
-        const retired = !catalog.weights.some((w) => w.name.toLowerCase() === preferred.toLowerCase());
         const resolved = resolveWeight(catalog, preferred);
+        const retired = resolved.toLowerCase() !== preferred.toLowerCase();
         populateWeights(catalog, resolved);
         status(retired
           ? format(t("RemoteCompute.status.weightsRefreshedRetired"), catalog.weights.length, preferred, weightName(resolved))

@@ -464,6 +464,19 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     row that is not for the open record carries **Not applicable** (不适用), whose tooltip names
     the record; choosing such a weight puts a line under the list saying that the analysis
     pauses while it is in use. Arrow keys, Home and End move the choice in the focused list.
+  - The Gomoku weights the service starts are offered whether or not its model list names them
+    (the service currently lists only its KataGo weights). Which ones are offered this way was
+    established by starting them on the real service: `renju`, `freestyle` and `standard`. The
+    service has no `bigboard` or `caro` weight at present, so those two appear only if its list
+    names them. Weights added this way follow the service's own rows, marked `Not in the
+    server's list` (服务器列表未列出). A refresh of the list keeps one of them chosen instead of
+    replacing it with the service's default, which it still does for any other weight the
+    service does not list.
+  - When the service has no file for the chosen weight, the start fails and is not retried: the
+    engine is left stopped and the failure says **The Zhizi service has no weight “caro”.
+    Choose another one in Zhizi model.** (智子服务没有「caro」这个权重，请在智子模型中换一个。),
+    with the weight's name. Nothing of Zhizi is left connected, so another weight can be enabled
+    at once. This applies to Go and Gomoku starts alike.
   - The chosen weight decides the Zhizi entry's engine category when Zhizi is enabled: a Gomoku
     weight makes it a Gomoku engine and `caro` a Caro engine, so the entry is grouped and chosen
     as a default with the other engines of that category (the entry's **Game type** note says

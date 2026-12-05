@@ -2833,6 +2833,7 @@ fn masked_cloud(failure: CloudStartFailure) -> CloudStartFailure {
     match failure {
         CloudStartFailure::Token { key } => CloudStartFailure::Token { key: sanitize(&key) },
         CloudStartFailure::Refused { detail } => CloudStartFailure::Refused { detail: sanitize(&detail) },
+        CloudStartFailure::MissingWeight { weight } => CloudStartFailure::MissingWeight { weight: sanitize(&weight) },
         other => other,
     }
 }

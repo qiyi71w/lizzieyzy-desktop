@@ -227,9 +227,10 @@ fn availability_constants() -> String {
 }
 
 /// The 智子 weights known by name and what each is for: 智子模型's 适用范围 and 不适用 marks
-/// (`lizzie_core::cloud::WEIGHT_SCOPES`); the UI keeps no copy of its own.
+/// (`lizzie_core::cloud::WEIGHT_SCOPES`), and the Gomoku weights offered besides the service's
+/// list (`UNLISTED_SERVICE_WEIGHTS`); the UI keeps no copy of its own.
 fn zhizi_weight_constants() -> String {
-    use lizzie_core::cloud::WEIGHT_SCOPES;
+    use lizzie_core::cloud::{UNLISTED_SERVICE_WEIGHTS, WEIGHT_SCOPES};
     let rows: Vec<serde_json::Value> = WEIGHT_SCOPES
         .iter()
         .map(|(name, scope)| {
@@ -238,8 +239,11 @@ fn zhizi_weight_constants() -> String {
         .collect();
     format!(
         "\n/** The 智子 weights known by name: the 引擎类别, the one 五子棋规则 (or any) and the square board sizes (inclusive lines, or any) each is for. */\n\
-         export const ZHIZI_WEIGHT_SCOPES: ReadonlyArray<{{ readonly name: string; readonly category: EngineCategory; readonly rule: GomokuRule | null; readonly lines: readonly [number, number] | null }}> = {};\n",
+         export const ZHIZI_WEIGHT_SCOPES: ReadonlyArray<{{ readonly name: string; readonly category: EngineCategory; readonly rule: GomokuRule | null; readonly lines: readonly [number, number] | null }}> = {};\n\
+         \n/** The Gomoku weights the 智子 service starts though its list of models does not name them (measured against the real service). */\n\
+         export const ZHIZI_UNLISTED_WEIGHTS: ReadonlyArray<string> = {};\n",
         serde_json::to_string(&rows).unwrap(),
+        serde_json::to_string(UNLISTED_SERVICE_WEIGHTS).unwrap(),
     )
 }
 
