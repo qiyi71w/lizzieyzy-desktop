@@ -81,6 +81,7 @@ fn listed_commands() -> Vec<(Command, &'static str)> {
                     from_current: false,
                     advanced_visible: false,
                     stop_batch: false,
+                    engine: None,
                 },
             },
             "gomokuUnavailableAiCoach",
