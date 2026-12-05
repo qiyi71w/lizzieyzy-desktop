@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lizzie_core::api::{
-    CommandResult, EditCommand, GameCommand, GameEnd, GameKind, GamePhase, MatchCommand, MatchEnd, MatchPhase,
-    MatchSessionSettings, OpenSource, OpeningLibraryCommand,
+    CategoryStopView, Command, CommandResult, EditCommand, GameCommand, GameEnd, GameKind, GamePhase, MatchCommand,
+    MatchEnd, MatchPhase, MatchSessionSettings, OpenSource, OpeningLibraryCommand,
 };
 use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use lizzie_core::engine::gtp::{self, LaunchSpec};
@@ -29,14 +29,18 @@ use lizzie_core::record::{ForbiddenKind, GomokuRule, NodeKind, Point, RecordForm
 use lizzie_core::settings::{AutoPlaySettings, GameSettings, MatchSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
+/// The lines each process received and not yet answered, and the program each was launched as.
 #[derive(Clone, Default)]
-struct World(Arc<Mutex<Vec<(InstanceId, Vec<String>)>>>);
+struct World(Arc<Mutex<Vec<(InstanceId, Vec<String>)>>>, Arc<Mutex<HashMap<InstanceId, String>>>);
 impl World {
     fn take(&self, id: InstanceId) -> Vec<String> {
         std::mem::take(&mut self.0.lock().unwrap().iter_mut().find(|p| p.0 == id).unwrap().1)
     }
     fn ids(&self) -> Vec<InstanceId> {
         self.0.lock().unwrap().iter().map(|p| p.0).collect()
+    }
+    fn program(&self, id: InstanceId) -> String {
+        self.1.lock().unwrap().get(&id).cloned().unwrap_or_default()
     }
 }
 struct Io(World, InstanceId);
@@ -49,8 +53,9 @@ impl EngineIo for Io {
 }
 struct Launch(World);
 impl Launcher for Launch {
-    fn launch(&self, id: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
         self.0 .0.lock().unwrap().push((id, Vec::new()));
+        self.0 .1.lock().unwrap().insert(id, spec.program.clone());
         Ok(Box::new(Io(self.0.clone(), id)))
     }
 }
@@ -89,6 +94,14 @@ struct Bench {
     /// Every command each process received, in order.
     sent: HashMap<InstanceId, Vec<String>>,
     streams: Vec<InstanceId>,
+    /// `kata-get-rules` answers by program (KataGomo's by default).
+    rules: HashMap<String, &'static str>,
+    /// The program whose start-up stops after its `kata-get-rules` answer (its category is known,
+    /// it is not ready yet) until [`Bench::resume`].
+    stall: Option<String>,
+    stalled: Option<InstanceId>,
+    /// Lines a stalled process received, answered once it resumes.
+    backlog: Vec<String>,
     _dir: tempfile::TempDir,
 }
 
@@ -104,7 +117,18 @@ impl Bench {
         );
         wb.set_auto_quick_analyze(false).unwrap();
         wb.save_engine_settings(profiles, EngineStartup::Default).unwrap();
-        let mut b = Bench { wb, world, held: Vec::new(), sent: HashMap::new(), streams: Vec::new(), _dir: dir };
+        let mut b = Bench {
+            wb,
+            world,
+            held: Vec::new(),
+            sent: HashMap::new(),
+            streams: Vec::new(),
+            rules: HashMap::new(),
+            stall: None,
+            stalled: None,
+            backlog: Vec::new(),
+            _dir: dir,
+        };
         b.wb.start_engines();
         b.serve();
         b
@@ -124,7 +148,13 @@ impl Bench {
         loop {
             let mut any = false;
             for id in self.world.ids() {
-                for line in self.world.take(id) {
+                if self.stalled == Some(id) {
+                    let lines = self.world.take(id);
+                    self.backlog.extend(lines);
+                    continue;
+                }
+                let mut lines = self.world.take(id).into_iter();
+                while let Some(line) = lines.next() {
                     any = true;
                     let (gtp, cmd) = line.split_once(' ').unwrap();
                     self.sent.entry(id).or_default().push(cmd.to_string());
@@ -141,21 +171,41 @@ impl Bench {
                         self.streams.push(id);
                         continue;
                     }
+                    let program = self.world.program(id);
                     let text = match cmd.split(' ').next().unwrap() {
                         "name" => "KataGo",
                         "version" => "1.12.4",
                         "list_commands" => KATAGOMO_COMMANDS,
-                        "kata-get-rules" => GOM2026_RULES,
+                        "kata-get-rules" => self.rules.get(&program).copied().unwrap_or(GOM2026_RULES),
                         "kata-get-param" => "0",
                         _ => "",
                     };
                     self.reply(id, gtp, text);
+                    if cmd == "kata-get-rules" && self.stall.as_deref() == Some(program.as_str()) {
+                        self.stall = None;
+                        self.stalled = Some(id);
+                        self.backlog.extend(lines.by_ref());
+                    }
                 }
             }
             if !any {
                 return;
             }
         }
+    }
+
+    /// The stalled process answers what it was sent meanwhile, and from now on.
+    fn resume(&mut self) {
+        let Some(id) = self.stalled.take() else { return };
+        let mut lines = std::mem::take(&mut self.backlog);
+        lines.extend(self.world.take(id));
+        self.world.0.lock().unwrap().iter_mut().find(|p| p.0 == id).unwrap().1 = lines;
+        self.serve();
+    }
+
+    /// The commands sent to the process launched as `program`.
+    fn sent_to(&self, program: &str) -> Vec<String> {
+        self.sent.iter().filter(|(id, _)| self.world.program(**id) == program).flat_map(|(_, s)| s.clone()).collect()
     }
 
     /// The engine asked for a move answers `vertex`.
@@ -652,4 +702,154 @@ fn a_game_or_match_on_a_deleted_library_is_refused_even_after_another_import() {
     // The new library, chosen, is used.
     assert_eq!(b.game(GameKind::Genmove, library_game(&new), None), CommandResult::Done);
     assert_eq!(b.board_line(), "15 A1 B2 A2");
+}
+
+// ---------------------------------------------------------------- 引擎类别 known only once ready
+
+/// KataGo's answer to `kata-get-rules`: no basic rule, so a Go engine.
+const KATAGO_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
+/// A Go record with two moves (Black to play), so that the record does not follow a newly
+/// started engine.
+const GO_RECORD: &str = "(;GM[1]FF[4]SZ[19];B[pd];W[dp])";
+
+/// An entry whose 引擎类别 is not known yet (it counts as Go until its engine reports one).
+fn unidentified(id: &str, name: &str) -> EngineProfile {
+    EngineProfile { id: id.into(), name: name.into(), command: format!("/opt/{id} gtp"), ..EngineProfile::default() }
+}
+
+fn entry_names(b: &Bench) -> Vec<String> {
+    b.wb.inspect().settings.engine.engines.iter().map(|e| e.name.clone()).collect()
+}
+
+#[test]
+fn a_game_engine_found_to_be_of_another_category_once_ready_ends_the_game_unplayed() {
+    let mut b = Bench::new(vec![katago("go"), unidentified("new", "KataGomo new")]);
+    b.open(GO_RECORD);
+    // Not identified yet, the entry counts as Go and may start a game on a Go record; the engine
+    // (Black) would move first.
+    let start = GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(false), autoplay: None, engine: Some(1) };
+    assert_eq!(b.wb.game(start).unwrap(), CommandResult::Done);
+    b.serve();
+    // Starting, it reported a Gomoku engine (basicrule).
+    let entry = b.wb.inspect().settings.engine.engines.iter().find(|e| e.id == "new").unwrap().category;
+    assert_eq!(entry.map(|c| c.category), Some(EngineCategory::Gomoku));
+    assert!(b.held.is_empty(), "no move is asked for: {:?}", b.held);
+    let outcome = b.wb.view(false).game_outcome.expect("the game ended once its engine was ready");
+    assert_eq!(outcome.result, None);
+    assert_eq!(outcome.end, GameEnd::CategoryMismatch);
+    let stop = CategoryStopView {
+        engine: "KataGomo new".into(),
+        engine_category: EngineCategory::Gomoku,
+        record_category: EngineCategory::Go,
+    };
+    assert_eq!(outcome.category_stop, Some(stop));
+    assert_eq!(b.result(), "");
+    assert!(b.game_phase().is_none_or(|p| p == GamePhase::Ending), "{:?}", b.game_phase());
+}
+
+#[test]
+fn a_game_engine_found_to_be_of_the_records_category_plays_as_usual() {
+    let mut b = Bench::new(vec![katago("go"), unidentified("new", "KataGo new")]);
+    b.rules.insert("/opt/new".into(), KATAGO_RULES);
+    b.open(GO_RECORD);
+    let start = GameCommand::Start { kind: GameKind::Genmove, settings: genmove_game(false), autoplay: None, engine: Some(1) };
+    assert_eq!(b.wb.game(start).unwrap(), CommandResult::Done);
+    b.serve();
+    assert_eq!(b.game_phase(), Some(GamePhase::Playing));
+    assert!(b.held.iter().any(|(_, _, c)| c == "genmove B"), "the engine moves first: {:?}", b.held);
+}
+
+#[test]
+fn an_engine_game_participant_found_to_be_of_another_category_once_ready_ends_it_unplayed() {
+    let mut b = Bench::new(vec![katago("go"), unidentified("new", "KataGomo new")]);
+    b.open(GO_RECORD);
+    assert_eq!(b.start_match(MatchSessionSettings { batch_enabled: true, batch_limit: 2, ..genmove_match() }), CommandResult::Done);
+    assert!(b.held.is_empty(), "no move is asked for: {:?}", b.held);
+    assert!(!b.all_sent().iter().any(|c| c.starts_with("genmove")), "{:?}", b.all_sent());
+    // The Gomoku engine is given no KataGo rules for the Go game.
+    assert!(!b.sent_to("/opt/new").iter().any(|c| c.starts_with("kata-set-rules")), "{:?}", b.sent_to("/opt/new"));
+    let outcome = b.wb.view(false).match_outcome.expect("the engine game ended once its engine was ready");
+    assert_eq!((outcome.result.as_str(), outcome.winner), ("", None));
+    assert_eq!(outcome.end, MatchEnd::CategoryMismatch);
+    assert_eq!(outcome.category_stop.map(|s| (s.engine, s.engine_category)), Some(("KataGomo new".into(), EngineCategory::Gomoku)));
+    assert!(outcome.batch_finished, "the batch stops: the same engine would be refused again");
+    assert_eq!(b.result(), "");
+}
+
+#[test]
+fn an_engine_game_keeps_its_participants_when_one_moves_to_another_group() {
+    let small = EngineProfile { name: "KataGo 13".into(), width: 13, height: 13, ..katago("small") };
+    let mut b = Bench::new(vec![katago("go"), unidentified("new", "KataGomo new"), small]);
+    b.open(GO_RECORD);
+    // The second participant stops starting up once its category is known.
+    b.stall = Some("/opt/new".into());
+    assert_eq!(b.start_match(genmove_match()), CommandResult::Done);
+    // Reported Gomoku: its entry moved behind the Go group.
+    assert_eq!(entry_names(&b), ["KataGo", "KataGo 13", "KataGomo new"]);
+    let m = b.wb.inspect().engine_match.expect("the engine game is starting");
+    assert_eq!((m.first_name.as_str(), m.second_name.as_str()), ("KataGo", "KataGomo new"));
+    // Its entry is where the list has it now, not where it was chosen.
+    assert_eq!((m.first_engine, m.second_engine), (0, 2));
+    b.resume();
+    assert!(b.held.is_empty(), "no move is asked for: {:?}", b.held);
+    let outcome = b.wb.view(false).match_outcome.expect("the engine game ended once its engine was ready");
+    // The stop names the participant chosen, not the entry now at its old place.
+    assert_eq!(outcome.category_stop.map(|s| s.engine), Some("KataGomo new".into()));
+}
+
+#[test]
+fn the_rule_panel_changing_only_the_draw_bias_works_in_a_game_as_the_toolbar_does() {
+    let mut b = Bench::new(vec![katagomo("one", "KataGomo")]);
+    b.open(BLACK_FOUR);
+    assert_eq!(b.game(GameKind::Genmove, genmove_game(true), None), CommandResult::Done);
+    panel_draw_bias_in(&mut b);
+    assert_eq!(b.game_phase(), Some(GamePhase::Playing));
+}
+
+#[test]
+fn the_rule_panel_changing_only_the_draw_bias_works_in_an_engine_game_as_the_toolbar_does() {
+    let mut b = Bench::new(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")]);
+    b.open(BLACK_FOUR);
+    assert_eq!(b.start_match(genmove_match()), CommandResult::Done);
+    panel_draw_bias_in(&mut b);
+    assert_eq!(b.match_phase(), Some(MatchPhase::Playing));
+}
+
+/// In a running game: the 五子棋规则 panel keeping 有禁手 sets 和棋归属 as the toolbar does (both
+/// through the game's gate, as the application sends them), a changed rule is still refused, and
+/// a commit for another record changes nothing.
+fn panel_draw_bias_in(b: &mut Bench) {
+    let doc = b.wb.inspect().document.id;
+    let komi = |b: &Bench, value: i32| b.all_sent().iter().filter(|c| **c == format!("komi {value}")).count();
+    let panel = |b: &mut Bench, document: u64, rule: GomokuRule, draw_bias: i32| {
+        let op = EditCommand::ApplyGomokuRules { document, rule, draw_bias };
+        let r = match b.wb.game_gate(&Command::Edit { op: op.clone() }) {
+            Some(refusal) => refusal,
+            None => b.wb.edit(op).unwrap(),
+        };
+        b.serve();
+        r
+    };
+    let toolbar = |b: &mut Bench, value: i32| {
+        assert_eq!(b.wb.game_gate(&Command::SetDrawBias { value }), None, "the toolbar is not held by the game");
+        assert!(b.wb.set_draw_bias(value));
+        b.serve();
+    };
+    let before = komi(b, 4);
+    assert_eq!(panel(b, doc, GomokuRule::Renju, 4), CommandResult::Done);
+    assert_eq!(b.wb.inspect().draw_bias, 4);
+    let by_panel = komi(b, 4) - before;
+    // The toolbar's entry: the same value, sent to the engines the same way.
+    let before = komi(b, -2);
+    toolbar(b, -2);
+    assert_eq!(b.wb.inspect().draw_bias, -2);
+    assert_eq!(komi(b, -2) - before, by_panel, "the panel and the toolbar reach the engines alike");
+    assert_eq!(panel(b, doc, GomokuRule::Renju, 4), CommandResult::Done);
+    assert_eq!(b.wb.inspect().draw_bias, 4);
+    // Changing the rule waits for the game to end.
+    assert!(matches!(panel(b, doc, GomokuRule::Freestyle, 4), CommandResult::Refused { .. }));
+    assert_eq!(b.wb.document().record.gomoku_rule(), GomokuRule::Renju);
+    // The panel of a record no longer open changes nothing.
+    assert_eq!(panel(b, doc + 1000, GomokuRule::Renju, 6), CommandResult::Unchanged);
+    assert_eq!(b.wb.inspect().draw_bias, 4);
 }

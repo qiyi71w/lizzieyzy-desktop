@@ -2755,7 +2755,7 @@ show_black: boolean, show_white: boolean,
  */
 pure_net: boolean, clock: GameClockView | null, };
 
-export type GameEnd = "EngineResigned" | "HumanResigned" | "HumanTimeout" | "Completed" | "Terminated" | "Retired" | "Five" | "Draw" | "ForbiddenMove";
+export type GameEnd = "EngineResigned" | "HumanResigned" | "HumanTimeout" | "Completed" | "Terminated" | "Retired" | "Five" | "Draw" | "ForbiddenMove" | "CategoryMismatch";
 
 export type GameOutcomeView = { game: number, end: GameEnd, 
 /**
@@ -2769,9 +2769,15 @@ saved: string | null,
 /**
  * [`GameEnd::ForbiddenMove`]: the move that was refused.
  */
-forbidden: ForbiddenMoveView | null, };
+forbidden: ForbiddenMoveView | null, 
+/**
+ * [`GameEnd::CategoryMismatch`]: the engine and the categories.
+ */
+category_stop: CategoryStopView | null, };
 
 export type ForbiddenMoveView = { move_number: number, point: Point, kind: ForbiddenKind, };
+
+export type CategoryStopView = { engine: string, engine_category: EngineCategory, record_category: EngineCategory, };
 
 export type GameNotice = { message_key: string, prefix: string | null, };
 
@@ -2961,13 +2967,17 @@ score_side: Stone | null, };
 
 export type MatchRulesUnverified = { name: string, commands: string, side: Stone | null, reason_key: string, };
 
-export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove";
+export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove" | "CategoryMismatch";
 
 export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, unrestored: Array<UnrestoredReason>, 
 /**
  * [`MatchEnd::ForbiddenMove`]: the move that was refused.
  */
-forbidden: ForbiddenMoveView | null, };
+forbidden: ForbiddenMoveView | null, 
+/**
+ * [`MatchEnd::CategoryMismatch`]: the participant and the categories.
+ */
+category_stop: CategoryStopView | null, };
 
 export type MatchNotice = { message_key: string, arguments: Array<string>, 
 /**

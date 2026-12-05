@@ -864,6 +864,9 @@ export function engineListCard(): SetupCard {
    *  an entry not saved yet stays under the entry it was added under (at the top once that is gone). */
   const adopt = (view: WorkbenchView | null) => {
     if (!view) return;
+    // The selected entry stays selected where the list has it now: an entry identified meanwhile
+    // moves to its 引擎类别's group.
+    const kept = engines[selected]?.id;
     engines = view.settings.engine.engines.map((entry) => ({ ...entry }));
     if (fresh) {
       const after = fresh.after;
@@ -871,7 +874,8 @@ export function engineListCard(): SetupCard {
     }
     published = JSON.stringify(view.settings.engine.engines);
     takeStartup(view.settings.engine.startup);
-    selected = Math.min(selected, engines.length - 1);
+    const at = kept ? engines.findIndex((entry) => entry.id === kept) : -1;
+    selected = at >= 0 ? at : Math.min(selected, engines.length - 1);
     if (selected < 0 && engines.length) selected = 0;
   };
   /** The selected entry was saved elsewhere while the fields hold a draft of it (`draft`, made
@@ -1210,12 +1214,14 @@ export async function chooseEngine(manual = false, secondary = false): Promise<v
   const engines = state.view?.engine.engines ?? [];
   const body = document.createElement("div"); body.className = "engine-chooser";
   const select = document.createElement("select"); select.size = Math.min(16, Math.max(3, engines.length));
-  engines.forEach((engine, index) => { const option = new Option(`[${index + 1}] ${engine.name}    ${engine.command}`, String(index)); select.add(option); });
+  // Each item keeps its entry's identity: the list may regroup while the chooser is open.
+  const ids = state.view?.settings.engine.engines.map((entry) => entry.id) ?? [];
+  engines.forEach((engine, index) => { const option = new Option(`[${index + 1}] ${engine.name}    ${engine.command}`, ids[index] ?? ""); select.add(option); });
   body.append(select);
   const dialog = formPanel(manual ? t("loadEngine.title") : t("ChooseMoreEngine.title"), body);
   const load = async () => {
-    if (select.selectedIndex < 0) return;
-    const index = Number(select.value);
+    const index = state.view?.settings.engine.engines.findIndex((entry) => entry.id === select.value) ?? -1;
+    if (select.selectedIndex < 0 || index < 0) return;
     await run(secondary ? { type: "SwitchSecondaryEngine", index } : { type: "SwitchEngine", index });
     await dialog.close();
   };

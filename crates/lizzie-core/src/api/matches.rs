@@ -287,6 +287,9 @@ pub enum MatchEnd {
     Draw,
     /// The black engine chose a 禁手点: nothing was played and no result written.
     ForbiddenMove,
+    /// A participant, once ready, was found to be of another 引擎类别 than the record needs:
+    /// nothing was asked of it, no result written, the batch stops.
+    CategoryMismatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -304,6 +307,8 @@ pub struct MatchOutcomeView {
     pub unrestored: Vec<UnrestoredReason>,
     /// [`MatchEnd::ForbiddenMove`]: the move that was refused.
     pub forbidden: Option<super::ForbiddenMoveView>,
+    /// [`MatchEnd::CategoryMismatch`]: the participant and the categories.
+    pub category_stop: Option<super::CategoryStopView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

@@ -12,15 +12,15 @@ use std::time::{Duration, Instant};
 
 use super::{SaveJob, Workbench};
 use crate::api::{
-    ApiError, Command, CommandResult, EditCommand, ErrorKind, ForbiddenMoveView, GameClockView, GameCommand, GameEnd,
-    GameKind, GameNotice, GameOutcomeView, GamePhase, GameView, HawkeyeCommand, NodeAnalysisView, RecoveryCommand,
-    ResourceCommand, TuningCommand,
+    ApiError, CategoryStopView, Command, CommandResult, EditCommand, ErrorKind, ForbiddenMoveView, GameClockView,
+    GameCommand, GameEnd, GameKind, GameNotice, GameOutcomeView, GamePhase, GameView, HawkeyeCommand,
+    NodeAnalysisView, RecoveryCommand, ResourceCommand, TuningCommand,
 };
 use crate::engine::dialect::EngineCategory;
 use crate::engine::profile::EngineProfile;
-use crate::engine::runtime::{GenmoveReply, LeaseAvailability, Phase, RuntimeEvent};
+use crate::engine::runtime::{GenmoveReply, InstanceId, LeaseAvailability, Phase, RuntimeEvent};
 use crate::play::{self, ClockTick, EngineClock, HumanClock};
-use crate::record::{DocumentEdit, GameRecord, GameType, Node, NodeId, NodeKind, Point, RuleResult, Stone, ROOT};
+use crate::record::{DocumentEdit, GameRecord, GameRules, GameType, Node, NodeId, NodeKind, Point, RuleResult, Stone, ROOT};
 use crate::settings::{AiTimeMode, AiTimeSettings, AutoPlaySettings, GameSettings};
 
 /// `AnalysisSettings.reuseStatus.play_mode`: another mode was refused during a game.
@@ -196,6 +196,25 @@ impl Workbench {
         (profile.engine_category() != EngineCategory::of_record(&self.doc.record)).then(|| refused(CATEGORY_MISMATCH))
     }
 
+    /// Game engine `id`, ready, turned out to be of another 引擎类别 than the record needs (its
+    /// entry was not identified when the game was chosen, so it counted as Go): what stops the
+    /// game before anything is asked of it.
+    pub(super) fn category_stop(&self, id: InstanceId) -> Option<CategoryStopView> {
+        let record = EngineCategory::of_record(&self.doc.record);
+        let engine = self.known_category(id).filter(|&c| c != record)?;
+        Some(CategoryStopView {
+            engine: self.engines.profile_of(id).map(|p| p.name.clone()).unwrap_or_default(),
+            engine_category: engine,
+            record_category: record,
+        })
+    }
+
+    /// The 五子棋规则 panel's commit keeping the record's rule: it only sets 和棋归属, as the
+    /// toolbar does, so a game lets it run (the command itself checks the record it was meant for).
+    pub(super) fn draw_bias_only(&self, op: &EditCommand) -> bool {
+        matches!(op, EditCommand::ApplyGomokuRules { rule, .. } if self.doc.record.rules() == GameRules::Gomoku(*rule))
+    }
+
     /// `color` playing at `point` from the current node would be a 禁手点 of the record's rules
     /// (Black under 有禁手): that move, where and why.
     pub(super) fn forbidden_move(&self, color: Stone, point: Point) -> Option<ForbiddenMoveView> {
@@ -242,6 +261,7 @@ impl Workbench {
             | EditCommand::NewRecord { .. }
             | EditCommand::ClearBoard
             | EditCommand::SetBoardSize { .. } => None,
+            _ if self.draw_bias_only(op) => None,
             _ => Some(refused(PLAY_MODE)),
         }
     }
@@ -633,6 +653,15 @@ impl Workbench {
         let Some(fg) = self.engines.game_instance(res).filter(|&f| self.engines.phase(f) == Some(Phase::Ready)) else {
             return;
         };
+        // An engine known only now to be of another 引擎类别 plays no game on this record.
+        if let Some(stop) = self.category_stop(fg) {
+            self.log(true, format!("the game's engine is of another category: {stop:?}"));
+            self.game_end(GameEnd::CategoryMismatch, None);
+            if let Some(outcome) = self.play.outcome.as_mut() {
+                outcome.category_stop = Some(stop);
+            }
+            return;
+        }
         let settings = s.settings.clone();
         let katago = self.engines.is_katago(fg);
         let readable = katago && self.engines.has_command(fg, "kata-get-param");
@@ -853,7 +882,8 @@ impl Workbench {
             let _ = self.edit_document(DocumentEdit::SetResult { result: r.clone() });
         }
         let _ = self.edit_document(DocumentEdit::SetAsMain { node: self.cursor });
-        let saved = (auto_save && !matches!(end, GameEnd::Retired | GameEnd::ForbiddenMove)).then(|| self.queue_game_save());
+        let saved = (auto_save && !matches!(end, GameEnd::Retired | GameEnd::ForbiddenMove | GameEnd::CategoryMismatch))
+            .then(|| self.queue_game_save());
         if raw_net {
             self.engines.stop_raw_net();
         }
@@ -867,7 +897,7 @@ impl Workbench {
                 self.log(true, format!("saving the auto play sides failed: {}", e.message));
             }
         }
-        self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None });
+        self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None, category_stop: None });
         self.play_give_back();
         self.sync_engine();
     }

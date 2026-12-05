@@ -17,7 +17,7 @@ import { product, registerProduct, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { engineIdentity as identity, matchValues } from "./state";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
-import { gameEngineSelect } from "../engine/category";
+import { chosenEntry, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
 import { matchOpeningRow } from "../openings/library";
 import { locateControl } from "../search/highlight";
@@ -388,8 +388,8 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     });
   }
   modeB.onchange = modeW.onchange = enableRows;
-  black.onchange = () => void run(matchValues({ settings: { first: identity(black.selectedIndex) } }));
-  white.onchange = () => void run(matchValues({ settings: { second: identity(white.selectedIndex) } }));
+  black.onchange = () => void run(matchValues({ settings: { first: identity(chosenEntry(black)) } }));
+  white.onchange = () => void run(matchValues({ settings: { second: identity(chosenEntry(white)) } }));
   // 当前局面续弈 and 加载开局SGF exclude each other; 加载开局SGF, 顺序/随机 and 允许后台计算 are
   // saved as they change.
   f.continuePlay.onchange = () => {
@@ -458,7 +458,9 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   async function apply(): Promise<void> {
     const now = state.view?.settings.matches;
     if (!now) return;
-    if (black.selectedIndex < 0 || white.selectedIndex < 0) {
+    // The chosen entries where the list has them now (an entry identified meanwhile moved).
+    const [first, second] = [chosenEntry(black), chosenEntry(white)];
+    if (first < 0 || second < 0) {
       await message(t("Message.title"), blackChoice.note || t("NewAnaGameDialog.noEngineHint"));
       return;
     }
@@ -507,8 +509,8 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     const settings: MatchSettings = {
       ...base,
       ...resign.read(base),
-      first: identity(black.selectedIndex),
-      second: identity(white.selectedIndex),
+      first: identity(first),
+      second: identity(second),
       komi: komiValue,
       handicap: Math.max(0, handicapValue),
       rules: rules.rules(),
@@ -526,7 +528,7 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     };
     ok.disabled = true;
     await drawBias?.apply();
-    const r = await match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: black.selectedIndex, second_engine: white.selectedIndex });
+    const r = await match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: first, second_engine: second });
     if (r && r.type !== "Refused") {
       pending = true;
       seen = !!state.view?.engine_match;

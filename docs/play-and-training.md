@@ -212,11 +212,16 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     every engine, but only those of the record's engine category (Gomoku, or Caro on a **Caro**
     record) can be chosen; the others are greyed out with their category, and a note under the box
     says why. An engine whose category is not known yet counts as a Go engine. Starting with an
-    engine of another category (also by **Continue** or a key) is refused with a message.
+    engine of another category (also by **Continue** or a key) is refused with a message. An
+    engine not identified yet that turns out, once started, to be of another category than the
+    record (on any record, Go included) plays nothing: the game or engine game (and its batch)
+    stops before it is asked anything, without a result, and a message names the engine and both
+    categories.
   - Settings: there is no komi, handicap or match rules; **Draw bias** (和棋归属) takes the
     **Komi** row and is the same session value as the toolbar's and the **Gomoku rule** (五子棋规则)
     panel's. The engines get the record's rule and the draw bias through their Gomoku commands
-    before their first move, never Go rules or komi.
+    before their first move, never Go rules or komi. During a game the panel's **OK** with the rule
+    unchanged sets the draw bias as the toolbar does; changing the rule waits for the game to end.
   - End of a game: five in a row (as the record's rule counts it) wins at once (`RE` `B+` / `W+`),
     a full board is a draw (`RE` `0`), and a message says which. A pass is recorded and the game
     goes on: two passes do not end a Gomoku engine game, the move limit still does. Resignation

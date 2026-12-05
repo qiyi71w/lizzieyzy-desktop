@@ -884,6 +884,9 @@ pub enum GameEnd {
     Draw,
     /// The black engine chose a 禁手点 of a 有禁手 record: nothing was played, no result written.
     ForbiddenMove,
+    /// The engine, once ready, was found to be of another 引擎类别 than the record needs (its entry
+    /// was not identified when the game began): nothing was asked of it, no result written.
+    CategoryMismatch,
 }
 
 /// The 禁手点 an engine chose for Black, which ended its game without a result: the move it would
@@ -893,6 +896,15 @@ pub struct ForbiddenMoveView {
     pub move_number: u32,
     pub point: crate::record::Point,
     pub kind: crate::record::ForbiddenKind,
+}
+
+/// A game's engine found, once ready, to be of another 引擎类别 than the record needs: its entry's
+/// name, the category it reported and the one the record needs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct CategoryStopView {
+    pub engine: String,
+    pub engine_category: crate::engine::dialect::EngineCategory,
+    pub record_category: crate::engine::dialect::EngineCategory,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -905,6 +917,8 @@ pub struct GameOutcomeView {
     pub saved: Option<String>,
     /// [`GameEnd::ForbiddenMove`]: the move that was refused.
     pub forbidden: Option<ForbiddenMoveView>,
+    /// [`GameEnd::CategoryMismatch`]: the engine and the categories.
+    pub category_stop: Option<CategoryStopView>,
 }
 
 /// A Java message of 人机对弈 (`message_key` text, `prefix` before it when set, e.g. the engine

@@ -10,6 +10,7 @@ import { plainJava } from "../engine/tuningText";
 import { product, t } from "../i18n";
 import { openNewAnaGame, openNewGame, openSetAiTime } from "./dialogs";
 import { forbiddenStopText, gomokuEndText } from "./gomokuEnd";
+import { categoryStopText } from "../engine/category";
 
 function game(op: GameCommand) {
   return run({ type: "Game", op });
@@ -115,11 +116,13 @@ let endTold: number | null = null;
 
 registerViewHandler((view) => {
   for (const n of view.game_notices) void message(t("Message.title"), noticeText(n));
-  // A Gomoku game ended by its rules (five, full board) or stopped on the engine's 禁手点.
+  // A Gomoku game ended by its rules (five, full board) or stopped on the engine's 禁手点, or a
+  // game whose engine, once started, reported another 引擎类别.
   const o = view.game_outcome;
-  if (o && o.game !== endTold && (o.end === "Five" || o.end === "Draw" || o.end === "ForbiddenMove")) {
+  if (o && o.game !== endTold && (o.end === "Five" || o.end === "Draw" || o.end === "ForbiddenMove" || o.end === "CategoryMismatch")) {
     endTold = o.game;
-    if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, product("gomokuTheEngine")), "warning");
+    if (o.category_stop) void message(t("Message.title"), categoryStopText(o.category_stop), "warning");
+    else if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, product("gomokuTheEngine")), "warning");
     else void message(t("Message.title"), gomokuEndText(o.result?.startsWith("B") ? "Black" : o.result?.startsWith("W") ? "White" : null));
   }
   // Utils.playByoyomi: assets/sound/<n>.wav; playback failures are ignored.
