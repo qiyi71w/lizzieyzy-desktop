@@ -214,7 +214,8 @@ Opening, browsing, saving, exporting and editing game records.
     dialog open with the field marked and **Invalid number!** (无效的数字) under it until the field
     is edited), **Set board size** (设置棋盘大小) (`Ctrl+I`; the **Other** (其他) width and height
     fields show, on one line, only while **Other** is chosen; **Other** sizes are remembered),
-    **New board** (新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
+    the toolbar's **New empty board** (新建空白棋盘), the records of **File > New board** (文件 >
+    新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
     (新的棋盘?) prompt with **Do not show again**, Cancel
     by default), **Clear board** `Ctrl+Home` without asking, **Exchange white/black** (交换黑白)
     and the rotations / mirrors (`Ctrl+Shift+Alt+Right`, `Ctrl+Alt+arrows`; rotation needs a
@@ -224,8 +225,46 @@ Opening, browsing, saving, exporting and editing game records.
     ends.
   - Every edit of saved content raises the document revision, so edits made while a save runs
     stay unsaved, and analysis is kept for every position an edit did not change.
-  - **Use no-capture rules for Gomoku** (五子棋无提子规则)
-    (**Config > Advanced** (综合设置 > 高级选项), asks **Gomoku?** (五子棋?) when switched on, off by
-    default): moves capture nothing and a point without liberties is a normal move; records
-    opened while it is on are read the same way. Positions already placed keep their stones when
-    it is switched; it is not a Gomoku rule set (no five-in-a-row detection).
+  - A record is a Go or a Gomoku record. An SGF record with `GM[4]` (from a file, the clipboard,
+    a save slot or recovery) opens as a Gomoku record: its moves capture nothing and a point
+    without liberties is an ordinary move; only an occupied point is refused. Its Gomoku rule
+    comes from `RU`: `Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju` or `Caro`, also
+    `freestyle`, `standard` or `renju`, in any letter case; without `RU`, or with another value,
+    it is Freestyle. Saving writes `GM[4]` and the rule's `RU` back. Every other record (another
+    or no `GM`, GIB files, records from Fox, Tencent, OGS, Yike and other links) is a Go record,
+    read, played and saved as before (no `GM[1]` is added); a `GM[4]` such a link sends is not
+    saved or exported with it, so the file opens again as Go. The game type and rule belong to
+    the record, so undo, redo, save slots and recovery keep them, and opening another record
+    takes that record's own. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则)
+    setting is not part of this client.
+  - A new record is a Go or a Gomoku record from the start: **File > New board** offers a 19 × 19
+    Go record and a 15 × 15 Gomoku record of each rule (**Renju** (有禁手), **Freestyle** (无禁手),
+    **Standard** (无禁手六不胜), **Caro**), and its **Other board size** (其他棋盘大小) opens **Set
+    board size**, where **Game type** (棋类) **Gomoku** (五子棋) takes a rule and 15 to 20 lines (a
+    Gomoku record opened from a file keeps whatever size it has). The toolbar's **New empty board**,
+    **Clear board** and `Ctrl+Home` keep the open record's game type, rule and size. A Gomoku
+    record's rule can change in the **Gomoku rule** (五子棋规则) panel (**Rules** (规则),
+    `Shift+D`), except while **Whole-game deep analysis** (整盘精析) runs or is paused; its moves
+    stay as they are, and the analysis made under the old rule (the secondary engine's included,
+    whatever the layout) is dropped. **OK** in the panel changes nothing when another record was
+    opened while the panel was up. Undo and redo that bring back a record of another rule or game
+    type drop the other one's analysis the same way, and a Go record brought back has its own
+    rules (`RU`) again. Its game type stays: another game type means a new record. See
+    [Interface](interface.md#menus-toolbars-and-dialogs).
+  - The Gomoku rule decides which five in a row wins: Freestyle five or more; Standard exactly
+    five; Renju exactly five for Black and five or more for White; Caro five or more, except
+    that exactly five with an opposing stone at both ends does not win (the board edge is not a
+    block). A full board without a winning five is a draw. Browsing and editing go on after a
+    five; the five does not stop further moves.
+  - Renju forbidden points (禁手点): in a Renju record with Black to play, the main board, the
+    floating main board, both dual-engine boards and the ReadBoard float board (for the position
+    each shows) mark every point where Black would make a double three, a double four (also two
+    fours on one line) or an overline with a translucent red square. A move that makes
+    a five is never forbidden, even when it also makes one of these. A three counts only when the
+    move that turns it into a straight four is itself allowed, judged the same way again for
+    every three that move makes, as in the International Rules of Renju (article 9.3). The
+    squares are hidden while a candidate's variation or a stone review shows other stones.
+    Outside a game, resting the pointer on a marked point shows `A forbidden move for Black here
+    (double three)` (or double four, overline) beside it; **Show placement rectangle** still
+    shows its square there, and the move can still be played or edited. Changing the rule updates
+    the squares at once; White to play, the other rules and Go records have none.

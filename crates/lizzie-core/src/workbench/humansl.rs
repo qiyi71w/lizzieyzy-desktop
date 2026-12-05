@@ -556,12 +556,16 @@ impl Workbench {
     /// up for play only gets its `analysis.cfg` made beside its config and is not reported; when
     /// that file cannot be made, the analysis config is what is missing. A remote engine (SSH,
     /// 远程算力, or a command that starts `ssh`) is refused: the HumanSL model is a file of this
-    /// computer.
+    /// computer. An entry identified as a Gomoku or Caro engine is refused as not KataGo, whatever
+    /// its command looks like; one not identified yet is spoken to as Go.
     fn human_sl_base(&self, entry: Option<usize>, profile: &EngineProfile) -> Result<String, &'static str> {
         if profile.is_remote_managed() {
             return Err(REMOTE_ENGINE);
         }
-        let base = match self.generate_analysis_command(entry.map(|at| at as u32)) {
+        if !profile.engine_category().is_go() {
+            return Err(ENGINE_UNSUPPORTED);
+        }
+        let base = match self.generate_analysis_command(entry.map(|_| profile.id.as_str())) {
             Ok((command, _)) => command,
             Err("AnalysisEngineCommandHelper.generateConfigFailed") => {
                 return Err(self.missing_program_or_config(&profile.command))
@@ -1434,7 +1438,10 @@ impl Workbench {
                     op: MatchCommand::Start { .. }
                 }
                 | Command::Edit {
-                    op: EditCommand::NewBoard { .. } | EditCommand::ClearBoard | EditCommand::SetBoardSize { .. }
+                    op: EditCommand::NewBoard { .. }
+                        | EditCommand::NewRecord { .. }
+                        | EditCommand::ClearBoard
+                        | EditCommand::SetBoardSize { .. }
                 }
         );
         if defer {

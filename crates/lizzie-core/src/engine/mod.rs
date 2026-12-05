@@ -7,6 +7,7 @@
 //! - [`kata_analysis`]: the KataGo analysis engine's JSON queries and answers.
 //! - [`analysis_command`]: the analysis engine's command line.
 //! - [`rules`]: KataGo rules values.
+//! - [`dialect`]: 引擎类别 and what the session says to an engine of each (KataGomo).
 //! - [`runtime`]: instances, command confirmation, request ownership, foreground lease, analysis
 //!   processes and exit.
 //! - [`process`]: the OS process launcher.
@@ -18,6 +19,7 @@ pub mod analysis_command;
 pub mod benchmark;
 pub mod cloud;
 pub mod command_line;
+pub mod dialect;
 pub mod diagnosis;
 pub mod gtp;
 pub mod gtp_config;

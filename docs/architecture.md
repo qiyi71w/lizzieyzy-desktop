@@ -35,6 +35,7 @@ Edits that ask first (delete with following moves, new board, setup mode, starti
 conversion) answer `NeedsEditConfirmation` with an `EditTarget` (document, revision, current
 node); the confirmed command carries that target back and does nothing once any of them has
 changed. Menus, toolbars, keys, context menus and automation all send the same `Edit` command.
-Record readers take the no-capture setting when a read starts (`formats::read_file` /
-`formats::parse`) and place each move as Java does while reading; each node keeps the rule it
-was placed with, so switching the setting never changes existing positions.
+Every record carries its game type (Go or Gomoku) and Gomoku rule, changed only through the
+document edit operation; one rules seam (`GameRules`) decides whether a move is legal and which
+stones it removes. Readers take the game type from what they read (`GM` in SGF; GIB and online
+sources are always Go) and place each move as Java does while reading.

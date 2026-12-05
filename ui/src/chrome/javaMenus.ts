@@ -15,6 +15,10 @@
 //   switches are in 设置, followed by this product's 达到分析限制时提示 (Java had no switch to turn the
 //   analysis limit notice back on once its 不再提示 was ticked);
 // - 起始局面设置 is in 编辑, after 交替落子; 编辑棋局信息 and 设置棋盘大小 are in 棋局, before 修改AI用时.
+// 文件 > 新建 (Java's item, which made an empty board of the current kind) is this product's
+// submenu of new records (NEW_RECORD_MENU): a Go record, a Gomoku record of each rule and
+// 其他棋盘大小… (设置棋盘大小 with its 棋类 and 五子棋规则); it keeps Java's id, so function search
+// still leads to it.
 // 显示 > 外观主题 > 外观模式 is this product's own submenu;
 // 窗口 > 面板 > 编辑面板布局… is this product's own item (the panel arrangement's edit mode);
 // 窗口 > 布局 is this product's list of layouts (GLOSSARY.md 布局, ADR 0002) in place of Java's
@@ -53,9 +57,47 @@ export const JAVA_MENUS: TopMenu[] = [
   "key": "Menu.fileMenu",
   "items": [
    {
-    "t": "item",
+    "t": "submenu",
     "key": "Menu.newBoard",
-    "id": "files.new"
+    "id": "files.new",
+    "items": [
+     {
+      "t": "item",
+      "key": "product.newGoRecord",
+      "id": "files.new-go"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "item",
+      "key": "product.newGomokuRenju",
+      "id": "files.new-gomoku-renju"
+     },
+     {
+      "t": "item",
+      "key": "product.newGomokuFreestyle",
+      "id": "files.new-gomoku-freestyle"
+     },
+     {
+      "t": "item",
+      "key": "product.newGomokuStandard",
+      "id": "files.new-gomoku-standard"
+     },
+     {
+      "t": "item",
+      "key": "product.newGomokuCaro",
+      "id": "files.new-gomoku-caro"
+     },
+     {
+      "t": "sep"
+     },
+     {
+      "t": "item",
+      "key": "product.newOtherSize",
+      "id": "files.new-other-size"
+     }
+    ]
    },
    {
     "t": "item",
@@ -2139,3 +2181,7 @@ export const JAVA_MENUS: TopMenu[] = [
   ]
  }
 ];
+
+/** 文件 > 新建's items (editing/newRecord.ts NEW_RECORD_ITEMS, then 其他棋盘大小…), also the list of
+ *  the toolbar's 新建 arrow. */
+export const NEW_RECORD_MENU: MenuNode[] = JAVA_MENUS[0].items.flatMap((node) => (node.t === "submenu" && node.id === "files.new" ? (node.items ?? []) : []));

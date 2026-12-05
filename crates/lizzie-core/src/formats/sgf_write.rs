@@ -6,6 +6,9 @@
 //! - The root carries `CA[UTF-8]` (files are always written as UTF-8), the game information
 //!   (`HA` when non-zero, `KM`, players, ranks, result, date, rules), `SZ`, this product's `AP`
 //!   and its setup materialised from the root position as `AB`/`AW`, followed by `PL`.
+//! - A Gomoku record starts its root with `GM[4]` (replacing a `GM` read with it) and writes its
+//!   五子棋规则 as `RU` (`Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju`, `Caro`). A Go
+//!   record writes no `GM` of its own: only one read with it is retained.
 //! - Every snapshot writes the side to play it was given at import or by the user as an explicit
 //!   `PL`; a later snapshot writes its setup as the change from its parent like Java
 //!   `appendSetupStoneDelta`: `AE` for every changed point that held a stone, then `AB`/`AW` for
@@ -32,7 +35,7 @@
 
 use std::fmt::Write as _;
 
-use crate::record::{BoardSize, GameRecord, MarkKind, NodeId, NodeKind, Point, Property, Stone, ROOT};
+use crate::record::{BoardSize, GameRecord, GameType, MarkKind, NodeId, NodeKind, Point, Property, Stone, ROOT};
 
 /// Properties the record holds in its own fields; they are written from those fields.
 const MODELLED: &[&str] = &[
@@ -202,6 +205,17 @@ fn write_children(out: &mut String, rec: &GameRecord, mut id: NodeId, opts: &Opt
 
 fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
     let info = &rec.info;
+    // A Gomoku record states its 棋类 and 五子棋规则; a Go record writes neither a `GM` of its
+    // own nor anything but the `RU` it holds. A `GM` read in that contradicts the record's 棋类
+    // (a Gomoku record's own, or a `GM[4]` a Go-only source sent) is not written back, so the
+    // file opens again as the same 棋类.
+    let gomoku = (rec.game_type() == GameType::Gomoku).then(|| rec.gomoku_rule());
+    if gomoku.is_some() {
+        prop(out, "GM", "4");
+    }
+    let own_gm = |p: &Property| {
+        p.id != "GM" || (gomoku.is_none() && p.values.first().is_none_or(|v| v.trim() != "4"))
+    };
     prop(out, "CA", "UTF-8");
     if info.handicap != 0 {
         prop(out, "HA", &info.handicap.to_string());
@@ -219,7 +233,11 @@ fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
             prop(out, id, value);
         }
     }
-    if let Some(rules) = info.rules.as_deref().filter(|r| !r.is_empty()) {
+    let rules = match gomoku {
+        Some(rule) => Some(super::sgf::gomoku_rule_name(rule)),
+        None => info.rules.as_deref().filter(|r| !r.is_empty()),
+    };
+    if let Some(rules) = rules {
         prop(out, "RU", rules);
     }
     let size = rec.size;
@@ -240,9 +258,11 @@ fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
             }
             write_retained(
                 out,
-                root.properties
-                    .iter()
-                    .filter(|p| (opts.analysis.is_none() || !p.id.starts_with("LZ")) && p.id != "DZ"),
+                root.properties.iter().filter(|p| {
+                    (opts.analysis.is_none() || !p.id.starts_with("LZ"))
+                        && p.id != "DZ"
+                        && own_gm(p)
+                }),
                 ROOT_MODELLED,
             );
         }
@@ -259,7 +279,7 @@ fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
             };
             write_retained(
                 out,
-                root.properties.iter().filter(|p| match p.id.as_str() {
+                root.properties.iter().filter(|p| own_gm(p)).filter(|p| match p.id.as_str() {
                     "LZ" | "LZ2" => false,
                     "LZOP" => opaque(&root_analysis, crate::formats::saved_analysis::PRIMARY),
                     "LZOP2" => opaque(&root_secondary, crate::formats::saved_analysis::SECONDARY),

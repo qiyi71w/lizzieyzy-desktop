@@ -9,7 +9,8 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, sgf, sgf_write};
 use lizzie_core::record::{
-    GameRecord, MarkKind, MarkTool, NodeId, NodeKind, Point, RecordFormat, Stone, StoneChange, Transform, ROOT,
+    GameRecord, GameType, GomokuRule, MarkKind, MarkTool, NodeId, NodeKind, Point, RecordFormat, Stone, StoneChange,
+    Transform, ROOT,
 };
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::{OpenOrigin, Workbench};
@@ -29,9 +30,9 @@ fn opened(dir: &std::path::Path, text: &str) -> Workbench {
     wb
 }
 
-/// Opens `text` the way the platform adapter reads a file: with the `no-capture` setting.
+/// Opens `text` the way the platform adapter reads a file.
 fn open(wb: &mut Workbench, text: &str) {
-    let read = formats::parse(RecordFormat::Sgf, text, wb.config().edit.no_capture);
+    let read = formats::parse(RecordFormat::Sgf, text);
     let t = wb.begin_open(OpenOrigin::File {
         path: "/x.sgf".into(),
         source: lizzie_core::api::OpenSource::Drop,
@@ -628,7 +629,7 @@ fn edits_during_a_save_stay_unsaved() {
     let v = wb.view(false);
     assert!(v.document.unsaved, "the later edits are not in the file");
     assert_eq!(v.document.saved_revision, Some(1));
-    assert_eq!(line(&formats::read_file(&path, false).unwrap().1, ROOT), ["B[ee]"]);
+    assert_eq!(line(&formats::read_file(&path).unwrap().1, ROOT), ["B[ee]"]);
 }
 
 #[test]
@@ -964,50 +965,121 @@ fn letters_continue_after_the_first_character_of_any_label() {
 }
 
 #[test]
-fn no_capture_places_stones_without_removing_any_and_keeps_earlier_positions() {
+fn a_gomoku_record_places_stones_without_removing_any() {
     let dir = tempfile::tempdir().unwrap();
-    // Black surrounds a white stone on the edge; the last black move would capture it.
-    let text = "(;SZ[9];B[ba];W[aa];B[ab])";
-    let mut wb = opened(dir.path(), text);
+    // Black surrounds a white stone on the edge; in a Go record the last black move captures it.
+    let mut wb = opened(dir.path(), "(;SZ[15];B[ba];W[aa];B[ab])");
     wb.navigate(Navigation::Last);
-    assert_eq!(wb.view(false).position.stones[0], None, "normal rules capture");
-
-    let mut settings = wb.config().edit.clone();
-    settings.no_capture = true;
-    wb.set_edit_settings(settings).unwrap();
-    assert_eq!(
-        wb.view(false).position.stones[0],
-        None,
-        "turning it on leaves positions as they were placed"
-    );
-    // White into the corner it was taken from: a suicide under normal rules, a stone that stays
-    // here, and nothing more is captured.
-    let corner = EditCommand::Play {
-        point: p("aa"),
-        color: Some(Stone::White),
+    assert_eq!(wb.view(false).position.stones[0], None, "a Go record captures");
+    let new_gomoku = |confirmed| EditCommand::NewRecord {
+        game_type: GameType::Gomoku,
+        gomoku_rule: GomokuRule::Renju,
+        size: None,
+        confirmed,
     };
-    assert_eq!(edit(&mut wb, corner), CommandResult::Done);
+    let target = asked(&mut wb, new_gomoku(None));
+    assert_eq!(edit(&mut wb, new_gomoku(Some(target))), CommandResult::Done);
     let v = wb.view(false);
-    assert_eq!(v.position.stones[0], Some(Stone::White));
-    assert_eq!((v.position.black_captures, v.position.white_captures), (1, 0));
-    // The setting is saved and a record read while it is on removes nothing either.
-    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&wb.storage().config_file).unwrap()).unwrap();
-    assert_eq!(saved["edit"]["noCapture"], true);
-    open(&mut wb, text);
-    wb.navigate(Navigation::Last);
+    assert_eq!((v.document.game_type, v.document.gomoku_rule), (GameType::Gomoku, GomokuRule::Renju));
+    for (at, color) in [("ba", Stone::Black), ("aa", Stone::White), ("ab", Stone::Black)] {
+        assert_eq!(edit(&mut wb, EditCommand::Play { point: p(at), color: Some(color) }), CommandResult::Done);
+    }
+    let v = wb.view(false);
+    assert_eq!(v.position.stones[0], Some(Stone::White), "nothing is captured");
+    assert_eq!((v.position.black_captures, v.position.white_captures), (0, 0));
+    // A point without liberties is an ordinary empty point; only an occupied one is refused.
+    let mut wb = opened(dir.path(), "(;GM[4]SZ[15]PL[W]AB[ba][ab])");
+    assert_eq!(edit(&mut wb, EditCommand::Play { point: p("aa"), color: None }), CommandResult::Done);
     assert_eq!(wb.view(false).position.stones[0], Some(Stone::White));
-    // An occupied point is still refused.
     assert_eq!(play(&mut wb, "ba"), CommandResult::Unchanged);
-    // Reading follows the setting move by move (`BoardHistoryList.place`): a white stone without
-    // liberties is read, and a later move on its point is skipped instead of overwriting it.
-    open(&mut wb, "(;SZ[9]AB[ba][ab];W[aa])");
-    wb.navigate(Navigation::Last);
+    // Clearing the board, and 新建空白棋盘 (the toolbar icon, 清空棋盘 in the bottom bar), keep the
+    // record's 棋类, 五子棋规则 and size.
+    let doc = wb.document().id;
+    edit(&mut wb, EditCommand::ApplyGomokuRules { document: doc, rule: GomokuRule::Caro, draw_bias: 0 });
+    edit(&mut wb, EditCommand::ClearBoard);
     let v = wb.view(false);
-    assert_eq!((v.position.move_number, v.position.stones[0]), (1, Some(Stone::White)));
-    open(&mut wb, "(;SZ[9];B[ba];W[aa];B[ab];B[aa])");
-    wb.navigate(Navigation::Last);
+    assert_eq!((v.document.game_type, v.document.gomoku_rule, v.document.size.width), (GameType::Gomoku, GomokuRule::Caro, 15));
+    play(&mut wb, "hh");
+    let target = asked(&mut wb, EditCommand::NewBoard { confirmed: None });
+    assert_eq!(edit(&mut wb, EditCommand::NewBoard { confirmed: Some(target) }), CommandResult::Done);
     let v = wb.view(false);
-    assert_eq!((v.position.move_number, v.position.stones[0]), (3, Some(Stone::White)));
+    assert_eq!((v.document.game_type, v.document.gomoku_rule, v.document.size.width), (GameType::Gomoku, GomokuRule::Caro, 15));
+    assert_eq!(v.position.move_number, 0);
+}
+
+#[test]
+fn the_game_type_changes_only_on_an_empty_record_and_the_gomoku_rule_any_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = opened(dir.path(), "(;SZ[15]C[note])");
+    assert_eq!(wb.view(false).document.game_type, GameType::Go);
+    let to = |game_type| EditCommand::SetGameType { game_type };
+    assert_eq!(edit(&mut wb, to(GameType::Gomoku)), CommandResult::Done);
+    assert_eq!(wb.view(false).document.game_type, GameType::Gomoku);
+    play(&mut wb, "hh");
+    play(&mut wb, "hi");
+    let before = wb.view(false);
+    // The rule changes the record (it is saved with it) but not its moves.
+    let doc = wb.document().id;
+    assert_eq!(edit(&mut wb, EditCommand::ApplyGomokuRules { document: doc, rule: GomokuRule::Standard, draw_bias: 0 }), CommandResult::Done);
+    let after = wb.view(false);
+    assert_eq!(after.document.gomoku_rule, GomokuRule::Standard);
+    assert!(after.document.revision > before.document.revision);
+    assert_eq!((after.position.node, &after.position.stones), (before.position.node, &before.position.stones));
+    assert_eq!(rec(&wb).node(ROOT).children.len(), 1);
+    // Moves keep the 棋类.
+    let refused = CommandResult::Refused { message_key: "product.gameTypeNeedsEmptyRecord".into() };
+    assert_eq!(edit(&mut wb, to(GameType::Go)), refused);
+    assert_eq!(wb.view(false).document.game_type, GameType::Gomoku);
+    // So do setup stones, read or placed.
+    let mut wb = opened(dir.path(), "(;GM[4]SZ[15]AB[aa])");
+    assert_eq!(edit(&mut wb, to(GameType::Go)), refused);
+    let mut wb = opened(dir.path(), "(;SZ[15])");
+    edit(&mut wb, EditCommand::SetSetupMode { enabled: true, confirmed: None });
+    edit(&mut wb, EditCommand::SetupStone { point: p("dd"), stone: Some(Stone::White) });
+    assert_eq!(edit(&mut wb, to(GameType::Gomoku)), refused);
+}
+
+#[test]
+fn a_new_gomoku_record_has_15_to_20_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = opened(dir.path(), "(;SZ[9])");
+    let new = |game_type, size: Option<u16>| EditCommand::NewRecord {
+        game_type,
+        gomoku_rule: GomokuRule::Freestyle,
+        size: size.map(|n| lizzie_core::record::BoardSize { width: n, height: n }),
+        confirmed: None,
+    };
+    for n in [14, 21] {
+        assert!(wb.edit(new(GameType::Gomoku, Some(n))).is_err(), "{n} lines");
+        assert_eq!(wb.view(false).document.size.width, 9, "the open record stays");
+    }
+    for n in [15, 20] {
+        assert_eq!(edit(&mut wb, new(GameType::Gomoku, Some(n))), CommandResult::Done);
+        let d = wb.view(false).document;
+        assert_eq!((d.game_type, d.size.width, d.size.height), (GameType::Gomoku, n, n));
+    }
+    edit(&mut wb, new(GameType::Gomoku, None));
+    assert_eq!(wb.view(false).document.size.width, 15, "Gomoku's own default");
+    edit(&mut wb, new(GameType::Go, None));
+    let d = wb.view(false).document;
+    assert_eq!((d.game_type, d.size.width), (GameType::Go, 19));
+}
+
+#[test]
+fn a_settings_file_with_the_removed_no_capture_key_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = opened(dir.path(), "(;SZ[9])");
+    let mut settings = wb.config().edit.clone();
+    settings.allow_drag = !settings.allow_drag;
+    wb.set_edit_settings(settings.clone()).unwrap();
+    let file = wb.storage().config_file.clone();
+    let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    saved["edit"]["noCapture"] = true.into();
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let mut wb = opened(dir.path(), "(;SZ[9];B[ba];W[aa];B[ab])");
+    assert_eq!(wb.config().edit, settings, "the other settings load as saved");
+    wb.navigate(Navigation::Last);
+    assert_eq!(wb.view(false).position.stones[0], None, "a Go record captures as always");
 }
 
 #[test]

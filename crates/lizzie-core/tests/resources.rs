@@ -832,6 +832,39 @@ fn weight_import_identifies_header_uniquely_and_inventory_uses_recorded_digest()
     assert_eq!(parse_weight_header(b"net 0 19 19 \n"), None);
 }
 #[test]
+fn weight_import_takes_onnx_by_extension_only() {
+    let temp = TempDir::new().unwrap();
+    let c = catalog();
+    let store = ResourceStore::new(temp.path().join("resources"));
+    // Not a gzip file and no KataGo header: only the name decides.
+    let source = temp.path().join("gomoku 15x15.onnx");
+    fs::write(&source, b"onnx bytes").unwrap();
+    let first = store.import_weight(&c, &source, &cancelled(false)).unwrap();
+    let second = store.import_weight(&c, &source, &cancelled(false)).unwrap();
+    assert_eq!(first.path, store.weights_dir().join("gomoku 15x15.onnx"));
+    assert_eq!(second.path, store.weights_dir().join("gomoku 15x15-1.onnx"));
+    assert_eq!(fs::read(&second.path).unwrap(), b"onnx bytes");
+    assert_eq!(first.model_name, None);
+    let listed: Vec<PathBuf> = store.inventory().unwrap().weights.into_iter().map(|w| w.path).collect();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.contains(&first.path) && listed.contains(&second.path));
+    for name in ["model.onnx.gz", "model.zip", "model.onnx.bak", "model.bin"] {
+        let rejected = temp.path().join(name);
+        fs::write(&rejected, b"bytes").unwrap();
+        assert!(
+            matches!(store.import_weight(&c, &rejected, &cancelled(false)), Err(ResourceError::Invalid(_))),
+            "{name}"
+        );
+    }
+    assert_eq!(store.inventory().unwrap().weights.len(), 2, "a refused file is not copied");
+    // HumanSL models stay KataGo weights.
+    let human = c.model("humansl-b18c384nbt-v0").unwrap();
+    assert!(matches!(
+        store.import_human_sl_model(human, &source, &cancelled(false)),
+        Err(ResourceError::Invalid(key)) if key == "AutoSetup.importHumanSlModelInvalid"
+    ));
+}
+#[test]
 fn official_strongest_and_html_table_preserve_integrity_and_metadata() {
     let name = "kata1-tf3-b11c768-s12002M-d6304M";
     let json = serde_json::json!({"name": name, "model_file": format!("{OFFICIAL_MODEL_PREFIX}{name}.bin.gz"), "model_file_sha256": "a".repeat(64), "model_file_bytes": 262017809, "created_at": "2026-09-25T00:00:00Z"});

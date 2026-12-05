@@ -31,7 +31,9 @@ use self::classify::{
 use self::remote::{RemoteContext, WindowKind};
 use super::protocol::{self, FloatBoardGeometry, Inbound, LastMoveSource, Outbound, PlayConfig, StartSize, SyncPlatform};
 use super::HelperInput;
-use crate::record::{BoardSize, GameRecord, NodeId, NodeKind, Point, Position, Property, Setup, Stone, ROOT};
+use crate::record::{
+    BoardSize, GameRecord, NodeId, NodeKind, PlayRules, Point, Position, Property, Setup, Stone, ROOT,
+};
 
 /// `PENDING_LOCAL_MOVE_ACK_TIMEOUT_MS`: a sent `place` that no frame confirmed is rolled back.
 pub const PENDING_LOCAL_MOVE_ACK_TIMEOUT: Duration = Duration::from_millis(3000);
@@ -186,8 +188,6 @@ pub struct HostContext {
     pub gma_restore_pending: bool,
     /// `Leelaz.canArmReadBoardGma()`.
     pub can_arm_gma: bool,
-    /// 五子棋无提子规则 (`Config.noCapture`).
-    pub no_capture: bool,
     /// `Leelaz.canSuicidal`: multi-stone suicide is legal.
     pub allow_suicide: bool,
     /// `floatBoard.isVisible()`: the float board window is on the screen now.
@@ -1252,7 +1252,7 @@ impl ReadBoardSession {
         };
         let mut pos = Position { size, stones, black_captures: black, white_captures: white };
         let before = pos.stones.clone();
-        pos.enter(n);
+        pos.enter(n, rec.rules());
         for (i, number) in numbers.iter_mut().enumerate() {
             if before[i] != pos.stones[i] {
                 *number = 0;
@@ -1715,7 +1715,7 @@ impl ReadBoardSession {
     /// main end into the frame.
     fn try_single_move_recovery(&mut self, c: &mut Call<'_>, start: &NodeView, codes: &[u8]) -> bool {
         let rec = c.board.record();
-        let Some((point, color)) = find_single_move_capture(rec.size, &start.stones, codes) else {
+        let Some((point, color)) = find_single_move_capture(rec.rules(), rec.size, &start.stones, codes) else {
             return false;
         };
         if !self.can_apply_single_move(rec, start, point, color, codes, c.ctx) {
@@ -1740,8 +1740,8 @@ impl ReadBoardSession {
         true
     }
 
-    /// `canApplySingleMoveRecovery`: legal under the current rules (ko, suicide, no-capture) and
-    /// equal to the frame.
+    /// `canApplySingleMoveRecovery`: legal under the record's 棋类规则 (for Go ko and suicide too)
+    /// and equal to the frame.
     fn can_apply_single_move(
         &self,
         rec: &GameRecord,
@@ -1755,22 +1755,12 @@ impl ReadBoardSession {
         if start.stones[size.index(point)].is_some() {
             return false;
         }
-        let mut pos = Position { size, stones: start.stones.clone(), black_captures: 0, white_captures: 0 };
-        let suicide = if ctx.no_capture {
-            pos.put(color, point);
-            0
-        } else {
-            pos.play(color, point)
-        };
-        if let Some(parent) = rec.parent(start.id) {
-            if self.view(rec, parent).stones == pos.stones {
-                return false;
-            }
-        }
-        let suicide_refused = if ctx.allow_suicide { suicide == 1 } else { suicide > 0 };
-        if suicide_refused {
+        let pos = Position { size, stones: start.stones.clone(), black_captures: 0, white_captures: 0 };
+        let before = rec.parent(start.id).map(|parent| self.view(rec, parent).stones);
+        let play = PlayRules { allow_suicide: ctx.allow_suicide };
+        let Some(pos) = rec.rules().try_play(&pos, before.as_deref(), color, point, play) else {
             return false;
-        }
+        };
         !has_diff(size, codes, &pos.stones, self.ignore_point())
     }
 

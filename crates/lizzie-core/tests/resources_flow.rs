@@ -282,10 +282,11 @@ fn reinstalling_the_package_in_use_checks_the_new_files() {
         ..EngineProfile::default()
     };
     wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
-    let engines = wb.config().engine.engines.clone();
     wb.start_engines();
     let id = gtp.0.lock().unwrap()[0].0;
     gtp.answer(&mut wb, id);
+    // Taken once the engine started: its first start writes the entry's 引擎类别.
+    let engines = wb.config().engine.engines.clone();
     let seat = |wb: &mut Workbench| {
         let engine = wb.view(false).engine;
         let f = engine.foreground.expect("a foreground engine");

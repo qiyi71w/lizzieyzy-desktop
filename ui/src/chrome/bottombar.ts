@@ -5,7 +5,8 @@
 // available yet. 工具栏 > 底部工具栏 shows or hides the bar; the mode is the core's window
 // presentation setting. This product leaves out Java's 详细工具栏.
 import { navigate, run, state, subscribe, unavailable } from "../app";
-import { COMMANDS } from "../commands";
+import { COMMANDS, reasonText } from "../commands";
+import { bottomBarReason, moreId, type BottomBarName } from "./bottombarFunctions";
 import { rankMarkLit, toggleCoordinates, toggleMoveNumbers, toggleMoveRank } from "../display/commands";
 import { toggleRawNet } from "../display/state";
 import "../editing/commands";
@@ -21,6 +22,7 @@ import { locatePopupItem, menuOpen, openPopupMenu } from "./menubar";
 import { bottomButtonShown, type BottomButton } from "./bottomButtons";
 import { onAppearanceChange } from "../appearance/state";
 import { icon, type IconName } from "../design/icons";
+import { categoryMismatchReason } from "../engine/category";
 
 registerProduct({
   ZhCn: { stepFirstMove: "跳到第一手", stepLastMove: "跳到最后一手" },
@@ -146,7 +148,8 @@ export function toolbarKeys(bar: HTMLElement, name: string, overflow: { panel: H
 }
 
 interface Item {
-  name: string;
+  /** Its button name; 更多 is the only button that is not in BOTTOM_BAR_FUNCTIONS. */
+  name: BottomBarName | "moreActionsButton";
   /** The label's resource key; for an `icon` button, Java's own glyph label. */
   key: string;
   cls?: string;
@@ -280,15 +283,22 @@ let overflowed: Item[] = [];
 /** Set while a layout must show 更多 although every button fits. */
 let showMore = false;
 
-const moreId = (item: Item) => `bottombar.more.${item.name}`;
+/** 功能可用性表: why the button and its 更多 item cannot be used on the open record, or null. 继续分析
+ *  also waits while the foreground engine is of another 引擎类别 than the record (棋类不符). */
+const typedReason = (item: Item) =>
+  item.name === "moreActionsButton" ? null
+    : bottomBarReason(item.name, state.view?.document.game_type) ?? (item.name === "analyse" ? categoryMismatchReason() : null);
+/** The tooltips of buttons now showing the table's reason instead. */
+const ownTitles = new Map<HTMLElement, string>();
 
 // moreActionsPopup's items (rebuildMoreActionsPopup, BottomToolbar.java:533-559): each one shows its
 // button's current text and clicks the button, so a disabled button's item is disabled too. A button
 // with its own popup opens it over 更多.
 for (const item of ITEMS) {
-  COMMANDS[moreId(item)] = {
+  COMMANDS[moreId(item.name)] = {
     label: () => elements.get(item)?.textContent ?? t(item.key),
     enabled: item.enabled,
+    disabledReason: () => typedReason(item),
     run: () => {
       if (item.popup) openPopupMenu(elements.get(MORE)!, item.popup, true);
       else if (item.run) item.run();
@@ -298,7 +308,7 @@ for (const item of ITEMS) {
 }
 
 function moreItems(extra: Item[]): MenuNode[] {
-  return [...new Set([...overflowed, ...extra])].map((item) => ({ t: "item", key: item.key, id: moreId(item) }));
+  return [...new Set([...overflowed, ...extra])].map((item) => ({ t: "item", key: item.key, id: moreId(item.name) }));
 }
 
 /** 更多: the buttons that did not fit, above the button (BottomToolbar.java:1085-1095). */
@@ -320,7 +330,7 @@ export function locateHiddenButton(id: string): boolean {
     layoutBottomBar(host);
     showMore = false;
   }
-  return locatePopupItem(more, moreItems([item]), moreId(item));
+  return locatePopupItem(more, moreItems([item]), moreId(item.name));
 }
 
 const elements = new Map<Item, HTMLElement>();
@@ -398,7 +408,8 @@ export function buildBottomBar(host: HTMLElement): void {
       elements.set(item, b); host.append(b); continue;
     }
     if (item.name === "downloadWeightButton") b.dataset.key = "weights.download";
-    if (item.run) b.onclick = item.run;
+    const press = item.run;
+    if (press) b.onclick = () => void (typedReason(item) || press());
     else {
       b.classList.add("unavailable");
       b.title = product("unavailable");
@@ -439,6 +450,20 @@ export function buildBottomBar(host: HTMLElement): void {
       const off = !item.enabled();
       el.classList.toggle("match-off", off);
       el.setAttribute("aria-disabled", String(off));
+    }
+    for (const [item, el] of elements) {
+      const reason = typedReason(item);
+      if (!reason && !ownTitles.has(el)) continue;
+      el.classList.toggle("disabled", reason !== null);
+      el.setAttribute("aria-disabled", String(reason !== null));
+      if (reason) {
+        if (!ownTitles.has(el)) ownTitles.set(el, el.title);
+        const text = reasonText(reason);
+        if (el.title !== text) el.title = text;
+      } else {
+        el.title = ownTitles.get(el)!;
+        ownTitles.delete(el);
+      }
     }
     // LizzieFrame.tryPlay / clearTryPlay: "恢复" while trying, "试下" otherwise.
     const trying = state.view?.editing.trying ?? false;

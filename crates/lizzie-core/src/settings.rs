@@ -575,6 +575,9 @@ pub struct GameSettings {
     pub resign_percent: f64,
     /// `ui.disable-wrn-in-game`: 对局时不使用分析广度拓展 (KataGo `analysisWideRootNoise` 0).
     pub disable_wrn: bool,
+    /// 开局库 of a game on a Gomoku record (an [`crate::openings::OpeningLibrary`] id): a new game
+    /// (not 当前局面续弈) starts from one of its openings picked at random. `None`: 不用开局库.
+    pub opening_library: Option<String>,
     pub random_start: RandomStartSettings,
 }
 
@@ -603,6 +606,7 @@ impl Default for GameSettings {
             resign_start_move: 150,
             resign_move: 2,
             resign_percent: 5.0,
+            opening_library: None,
             disable_wrn: true,
             random_start: RandomStartSettings::default(),
         }
@@ -1507,9 +1511,6 @@ pub struct EditSettings {
     /// 设置棋盘大小 "其他" width and height (`other-size-width` / `-height`, default 21).
     pub other_size_width: u16,
     pub other_size_height: u16,
-    /// 五子棋无提子规则 (`no-capture`, default off): stones placed or read while it is on remove
-    /// nothing (`Board.place`, `BoardHistoryList.place`).
-    pub no_capture: bool,
     /// 显示落子矩形 (`show-move-rect`, default 仅对局时).
     pub move_rect: MoveRect,
     /// 启用点击棋子回看 (`enable-click-review`, default off): holding a stone shows the position
@@ -1549,7 +1550,6 @@ impl Default for EditSettings {
             show_markup_tools: false,
             other_size_width: 21,
             other_size_height: 21,
-            no_capture: false,
             move_rect: MoveRect::OnPlay,
             click_review: false,
             painting_color: PaintingColor::Blue,
@@ -2487,6 +2487,11 @@ impl Storage {
             resources_dir: data_dir.join("resources"),
             save_dir: data_dir.join("save"),
         }
+    }
+
+    /// The imported 开局库, beside the settings file.
+    pub fn opening_libraries_file(&self) -> PathBuf {
+        self.config_file.with_file_name("opening-libraries.json")
     }
 }
 

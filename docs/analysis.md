@@ -3,6 +3,39 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
+On a Gomoku record (五子棋棋谱), **Kata Position** (Kata形势), **Final score** (终局点目), **Hawk Eye**
+(超级鹰眼), **Continue ladder** (自动补完征子) and **Contribute** (跑谱贡献) are unavailable: their menu
+items and toolbar and bottom-bar buttons are greyed out with the reason as their tooltip, function
+search lists them as unavailable with the same reason, and their shortcuts show it instead of
+acting. Opening a Gomoku record, or making the empty record a Gomoku one, closes the **Hawk Eye**
+windows, ends **Final score** and turns **Kata Position** off. **Problem moves**, **Rules** (规则),
+automatic, batch and flash analysis stay available. Going back to a Go record makes everything
+available again. In **Config** (综合设置), **Read komi from the SGF** (读取棋谱贴目), **Remove dead stones in
+variations** (变化图中去掉死子), **Consider both winrate and score** (同时考虑胜率与目数) and **Score line
+color** (目数曲线颜色) carry a **Go only** (仅围棋) tag; they stay editable.
+
+A Gomoku or Caro engine (KataGomo) reports no score lead: what it puts in the score fields
+(`scoreLead` / `scoreMean` of `kata-analyze` and `lz-analyze`, `drawrate` of the analysis engine)
+is the **Draw rate** (和棋率), the chance it gives the position of ending in a draw, 0–100 % and the
+same for both sides. Every place that shows Go's score lead shows the draw rate instead; the win
+rate stays the engine's own, which counts half of the draws for each side:
+
+- the **Winrate bar** (胜率条) shows `Draw rate 18.0%` where the score label stands, and the previous
+  move's draw-rate change (`Draw rate -0.9%`) after its win-rate change; on a line too narrow for
+  all of them the draw-rate change, then the previous move, give way to the draw rate;
+- the win-rate graph draws the draw rate as its second line, on the win rate's 0–100 % scale: the
+  25 / 50 / 75 % labels on the left read both lines and there is no score scale; the line is
+  never area-filled, the score line's setting shows or hides it, and the readout shows
+  `Draw rate 18.0%`;
+- the candidate lists' score column is headed **Draw rate** (和棋率), and the candidates on the board
+  show it as their third line;
+- the title reads Black's win rate, the draw rate and the visits (`[54.2 18.0 1.3k]`).
+
+The big win-rate window is unchanged. Saved analysis (`LZ`, `LZOP` and the secondary engine's
+tags) keeps the draw rate where Go analysis keeps the score lead, as Java LizzieYzy writes KataGomo
+analysis, and reads it back as the draw rate because the record is a Gomoku one (`GM[4]`); a Go
+record's saved analysis is unchanged.
+
 ## Analysis display
 
 - Analysis: candidates on the board (win rate, visits, score lead), the variation shown when
@@ -600,7 +633,9 @@ and rules.
   their name (`Japanese`) whichever way it is set. The same comparison names the engine game's
   **Match rules** and the Fox rules.
 - <a id="rules-panel"></a>Rules panel (**KataGo rule settings** (KataGo规则设置); `Shift+D` without
-  **Match rules** to show, and **Set engine rules (KataGo)** (引擎规则(KataGo)) in the menu), top down:
+  **Match rules** to show, and **Set engine rules (KataGo)** (引擎规则(KataGo)) in the menu; on a
+  Gomoku record these open the **Gomoku rule** (五子棋规则) panel instead, see
+  [Interface](interface.md#menus-toolbars-and-dialogs)), top down:
   **Classic rules** (典型规则), a list of the seven rule sets (each with its komi in brackets) and
   **Custom** (自定义), the current one selected; **Komi** (贴目), a stepper (0.5 steps) starting at the
   game komi and holding the komi of the current game (`The current game's komi. New-game komi is

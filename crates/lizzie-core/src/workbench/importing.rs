@@ -258,7 +258,6 @@ impl Workbench {
 
         let previous_analysis = self.config.engine.analysis.clone();
         let previous_update = self.config.update;
-        let captures_changed = self.config.edit.no_capture != config.edit.no_capture;
         self.config = config;
         self.reload_appearance_theme();
         self.logging_replaced();
@@ -267,13 +266,12 @@ impl Workbench {
         self.persisted = persisted;
         self.analysis_settings_changed(&previous_analysis);
         self.engines.set_pv_visits(self.config.display.pv_visits != PvVisitsMode::Off);
-        if captures_changed && previous_analysis.limit_branch_length == self.config.engine.analysis.limit_branch_length {
-            self.refresh_pv_captures();
-        }
         // The imported engine list, start-up choice and Kata形势 take over, as after a start
         // (none starts while the first-use guide is in progress: its end starts them).
         self.estimate = super::information::EstimateSession::starting(self.config.display.kata_estimate);
         self.apply_estimate();
+        // 超级鹰眼 and Kata形势 imported as shown stay off on a record whose 棋类 cannot use them.
+        self.end_unavailable_features();
         self.shutdown_engines(EngineScope::All);
         self.start_engines_outside_guide();
 

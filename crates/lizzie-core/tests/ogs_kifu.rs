@@ -97,7 +97,7 @@ fn serve_at(wb: &mut Workbench, http: &mut Script, base: &str) -> Vec<OgsKifuJob
     let mut served = Vec::new();
     for task in wb.take_ogs_kifu_tasks() {
         if let OgsKifuTask::Fetch(job) = task {
-            let reply = fetch(&job.request, base, http, job.no_capture);
+            let reply = fetch(&job.request, base, http);
             wb.ogs_kifu_reply(&job, reply);
             served.push(job);
         }
@@ -318,7 +318,6 @@ fn a_username_is_matched_exactly_and_an_id_is_looked_up_directly() {
         },
         BASE,
         &mut http,
-        false,
     ) else {
         panic!("found")
     };
@@ -339,7 +338,7 @@ fn a_username_is_matched_exactly_and_an_id_is_looked_up_directly() {
             json!({"id": 12, "username": "Alice"}).to_string(),
         )
         .reply(games_url(12, 1), 200, page(41, vec![game(99, "白")]));
-    let Reply::Found { player, page: first } = fetch(&Request::Search { query: "12".into() }, BASE, &mut http, false)
+    let Reply::Found { player, page: first } = fetch(&Request::Search { query: "12".into() }, BASE, &mut http)
     else {
         panic!("found")
     };
@@ -365,14 +364,14 @@ fn a_username_is_matched_exactly_and_an_id_is_looked_up_directly() {
         json!({"results": []}).to_string(),
     );
     assert!(matches!(
-        fetch(&Request::Search { query: "012".into() }, BASE, &mut http, false),
+        fetch(&Request::Search { query: "012".into() }, BASE, &mut http),
         Reply::NoPlayer
     ));
 }
 
 #[test]
 fn each_failure_has_its_own_class() {
-    let search = |http: &mut Script| fetch(&Request::Search { query: "alice".into() }, BASE, http, false);
+    let search = |http: &mut Script| fetch(&Request::Search { query: "alice".into() }, BASE, http);
     let by_name = format!("{BASE}players/?username=alice");
     // No reply at all: a network error.
     assert!(matches!(
@@ -409,7 +408,7 @@ fn each_failure_has_its_own_class() {
     ));
     let mut http = Script::default().reply(format!("{BASE}players/999/"), 404, "{\"detail\":\"Not found.\"}");
     assert!(matches!(
-        fetch(&Request::Search { query: "999".into() }, BASE, &mut http, false),
+        fetch(&Request::Search { query: "999".into() }, BASE, &mut http),
         Reply::NoPlayer
     ));
     // An ID reply without a positive id is unusable, never another player.
@@ -419,7 +418,7 @@ fn each_failure_has_its_own_class() {
         json!({"id": 0, "username": "bad"}).to_string(),
     );
     assert!(matches!(
-        fetch(&Request::Search { query: "12".into() }, BASE, &mut http, false),
+        fetch(&Request::Search { query: "12".into() }, BASE, &mut http),
         Reply::Failed(OgsFailure::Unavailable)
     ));
     // A game list without its count, or a game without an id, is unusable; a 429 on a page too.
@@ -435,7 +434,6 @@ fn each_failure_has_its_own_class() {
             },
             BASE,
             http,
-            false,
         )
     };
     assert!(matches!(
@@ -465,7 +463,6 @@ fn a_record_reply_must_be_sgf_text_within_the_size_limit() {
             &Request::Record { game: "7".into() },
             BASE,
             &mut Script::default().reply(url, status, body),
-            false,
         )
     };
     let Reply::Record(Ok(rec)) = record(200, SGF.into()) else {
@@ -788,7 +785,7 @@ fn closing_the_window_cancels_its_request_and_late_replies_change_nothing() {
             json!({"results": [{"id": 5, "username": "bob"}]}).to_string(),
         )
         .reply(games_url(5, 1), 200, page(1, vec![game(501, "w")]));
-    let late = fetch(&job.request, BASE, &mut http, false);
+    let late = fetch(&job.request, BASE, &mut http);
     assert!(!wb.ogs_kifu_reply(job, late), "a late reply changes nothing");
     let after = wb.inspect();
     assert_eq!(after.ogs_kifu, closed.ogs_kifu);
@@ -817,7 +814,6 @@ fn closing_the_window_cancels_its_request_and_late_replies_change_nothing() {
         &job.request,
         BASE,
         &mut Script::default().reply(format!("{BASE}games/101/sgf"), 200, SGF),
-        false,
     );
     assert!(!wb.ogs_kifu_reply(job, late));
     let after = wb.view(false);
@@ -852,7 +848,7 @@ fn another_open_ends_the_windows_download_and_its_late_reply_changes_nothing() {
         assert_eq!(page_rows(&shown).len(), 2, "the list stays");
 
         let mut http = Script::default().reply(format!("{BASE}games/101/sgf"), status, body);
-        let late = fetch(&job.request, BASE, &mut http, false);
+        let late = fetch(&job.request, BASE, &mut http);
         assert!(!wb.ogs_kifu_reply(job, late), "{status}");
         let after = wb.view(false);
         assert_eq!(wb.document().id, doc);
@@ -940,7 +936,7 @@ fn stopping_open_online_link_ends_its_ogs_import() {
     let late = |wb: &mut Workbench, job: &OgsKifuJob, status: u16| {
         let body = if status == 200 { SGF } else { "" };
         let mut http = Script::default().reply(format!("{BASE}games/424242/sgf"), status, body);
-        let reply = fetch(&job.request, BASE, &mut http, false);
+        let reply = fetch(&job.request, BASE, &mut http);
         wb.ogs_kifu_reply(job, reply)
     };
 
@@ -1027,7 +1023,7 @@ fn requests_are_built_from_the_api_root_only() {
         200,
         page(41, vec![]),
     );
-    let Reply::Page(p) = fetch(&Request::Page { player: alice, page: 2 }, API, &mut http, false) else {
+    let Reply::Page(p) = fetch(&Request::Page { player: alice, page: 2 }, API, &mut http) else {
         panic!("a page")
     };
     assert_eq!((p.page, p.pages), (2, 3));

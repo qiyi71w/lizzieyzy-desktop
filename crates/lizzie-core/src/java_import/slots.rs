@@ -101,11 +101,10 @@ pub(super) fn read(source: &JavaSource, r: &mut Reader) -> Vec<JavaSlot> {
             return Vec::new();
         }
     };
-    // Java saved and replays its slots under its own `ui.no-capture` (`BoardHistoryList.place`).
-    let no_capture = r.mapped.no_capture.unwrap_or(false);
+    // Each slot is read like any SGF: its `GM` decides its 棋类.
     entries(&save)
         .into_iter()
-        .map(|e| read_slot(source, e, no_capture))
+        .map(|e| read_slot(source, e))
         .collect()
 }
 
@@ -158,7 +157,7 @@ fn find(source: &JavaSource, name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn read_slot(source: &JavaSource, e: Entry, no_capture: bool) -> JavaSlot {
+fn read_slot(source: &JavaSource, e: Entry) -> JavaSlot {
     let mut view = ImportSlotView {
         key: format!("save:{}", e.file),
         auto: e.auto,
@@ -188,7 +187,7 @@ fn read_slot(source: &JavaSource, e: Entry, no_capture: bool) -> JavaSlot {
         Ok(b) => b,
         Err(err) => return unreadable(view, format!("{}: {err}", sgf_path.display())),
     };
-    let record = match formats::parse(RecordFormat::Sgf, &formats::decode(&bytes), no_capture) {
+    let record = match formats::parse(RecordFormat::Sgf, &formats::decode(&bytes)) {
         Ok(r) => r,
         Err(err) => return unreadable(view, format!("save/{sgf_name}: {err}")),
     };

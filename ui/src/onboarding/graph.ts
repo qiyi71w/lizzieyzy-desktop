@@ -37,7 +37,7 @@ function sampleGame(): { nodes: Map<number, TreeNodeView>; history: Map<number, 
       node: n, move_number: n, to_play: toPlay, visits: 800,
       winrate: toPlay === "Black" ? black.winrate : 100 - black.winrate,
       score_lead: toPlay === "Black" ? black.score_lead : -black.score_lead,
-      black, as_candidate: { ...mover, shown: black, side_to_move: mover }, score_stdev: null,
+      black, as_candidate: { ...mover, shown: black, side_to_move: mover }, score_stdev: null, draw_rate: null,
     });
   }
   return { nodes, history };

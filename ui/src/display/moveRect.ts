@@ -16,6 +16,11 @@ export function rectPointer(board: RectBoard, point: Point | null): boolean {
   return true;
 }
 
+/** The intersection under the pointer on `board`, whether or not its square shows. */
+export function pointerOn(board: RectBoard): Point | null {
+  return pointers[board];
+}
+
 /** shouldShowRect: 始终; 仅对局时 in a game against the engine, once it is loaded, on the human's
  *  turn; never while scoring (isInScoreMode). */
 function shown(v: WorkbenchView): boolean {
@@ -32,8 +37,11 @@ function shown(v: WorkbenchView): boolean {
   }
 }
 
-/** The square `board` shows, for its scene. */
+/** The square `board` shows, for its scene. In a game or an engine match a 禁手点 gets none:
+ *  Black cannot play there. */
 export function moveRect(v: WorkbenchView, board: RectBoard): { point: Point; black: boolean } | null {
   const point = pointers[board];
-  return point && shown(v) ? { point, black: v.position.to_play === "Black" } : null;
+  if (!point || !shown(v)) return null;
+  if ((v.game || v.engine_match) && v.position.forbidden_points.some((f) => f.point.x === point.x && f.point.y === point.y)) return null;
+  return { point, black: v.position.to_play === "Black" };
 }

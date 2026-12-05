@@ -51,6 +51,25 @@ impl fmt::Debug for CloudLaunch {
     }
 }
 
+impl CloudLaunch {
+    /// The launch of an entry of `category`: a 智子 engine of the Gomoku or Caro category starts
+    /// with `--engine-type gomoku` in place of the saved launch's engine type (the 远程算力 plans
+    /// name `go`); a Go one starts as saved.
+    pub fn for_category(&self, category: super::dialect::EngineCategory) -> CloudLaunch {
+        let mut launch = self.clone();
+        if self.provider == CloudProvider::Zhizi && !category.is_go() {
+            let mut words: Vec<&str> = self.args.split_whitespace().collect();
+            match words.iter().position(|w| *w == "--engine-type") {
+                Some(at) if at + 1 < words.len() => words[at + 1] = "gomoku",
+                Some(_) => words.push("gomoku"),
+                None => words.extend(["--engine-type", "gomoku"]),
+            }
+            launch.args = words.join(" ");
+        }
+        launch
+    }
+}
+
 /// Implementations must supply a sanitized message, never a response body or request URL.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CloudConnectError {
@@ -78,6 +97,9 @@ pub enum CloudStartFailure {
     Disconnected,
     /// Connected, but the engine did not report `ready` within 60 seconds.
     NotReady,
+    /// The service has no file for the weight the launch names: after `ready` it reported
+    /// `err:no_weight_file` and closed. The same launch fails the same way, so it is not rebuilt.
+    MissingWeight { weight: String },
 }
 
 impl fmt::Display for CloudStartFailure {
@@ -89,6 +111,7 @@ impl fmt::Display for CloudStartFailure {
             Self::Refused { .. } => "Cloud service refused the engine session",
             Self::Disconnected => "Cloud engine disconnected before it was ready",
             Self::NotReady => "Cloud engine did not become ready in time",
+            Self::MissingWeight { .. } => "Cloud service has no file for the chosen weight",
         })
     }
 }
@@ -262,6 +285,8 @@ const READY: Duration = Duration::from_secs(60);
 /// session must open within it, else the attempt ends as a connection failure.
 const OPEN: Duration = Duration::from_secs(30);
 const WATCHDOG: Duration = Duration::from_secs(20);
+/// How long a session whose write failed is still read for what had already arrived.
+const DRAIN: Duration = Duration::from_millis(500);
 
 async fn run(
     connector: CloudConnector,
@@ -594,8 +619,29 @@ impl Attempt {
     }
 }
 
+/// Watches the service's output for its answer to a weight it has no file for
+/// (`err:no_weight_file`), which may come split over packets. The live service sends it on
+/// stdout after its client banner on stderr; each stream is followed on its own.
+#[derive(Default)]
+struct MissingWeight { stdout: Vec<u8>, stderr: Vec<u8> }
+
+impl MissingWeight {
+    const ANSWER: &[u8] = b"err:no_weight_file";
+
+    fn seen(&mut self, stdout: bool, bytes: &[u8]) -> bool {
+        let tail = if stdout { &mut self.stdout } else { &mut self.stderr };
+        tail.extend_from_slice(bytes);
+        if tail.windows(Self::ANSWER.len()).any(|w| w == Self::ANSWER) {
+            return true;
+        }
+        let keep = tail.len().saturating_sub(Self::ANSWER.len() - 1);
+        tail.drain(..keep);
+        false
+    }
+}
+
 /// A cancellation also ends in `Err`; the caller checks for it first.
-async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, secrets: Vec<String>, output: &Output, cancel: &mut watch::Receiver<bool>) -> Result<(Socket, SocketIo), Attempt> {
+async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, secrets: Vec<String>, weight: &str, output: &Output, cancel: &mut watch::Receiver<bool>) -> Result<(Socket, SocketIo), Attempt> {
     let start = Instant::now();
     let (open_by, deadline) = (start + OPEN, start + READY);
     let socket = tokio::select! {
@@ -615,6 +661,7 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
     // socket.io-client holds a namespace's events until its CONNECT is answered: `ready` counts
     // once both have come, in either order.
     let (mut opened, mut connected, mut ready) = (false, false, false);
+    let mut missing = MissingWeight::default();
     loop {
         let limit = if opened { deadline } else { open_by };
         let message = tokio::select! {
@@ -645,7 +692,16 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
                 continue;
             }
             // Startup diagnostics are intentionally not forwarded: remote errors may echo tokens.
-            Packet::Stderr(_) => {
+            Packet::Stdout(bytes) => {
+                if missing.seen(true, &bytes) {
+                    return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
+                }
+                continue;
+            }
+            Packet::Stderr(bytes) => {
+                if missing.seen(false, &bytes) {
+                    return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
+                }
                 output.emit(EngineInput::Stderr("Cloud engine is preparing".into()));
                 continue;
             }
@@ -690,6 +746,7 @@ async fn run_zhizi(
     cancel: &mut watch::Receiver<bool>,
     endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
 ) -> Option<Ending> {
+    let weight = crate::cloud::kata_weight(&launch.args).to_string();
     let mut ready = None;
     for attempt in 0..3 {
         if *cancel.borrow() { return None; }
@@ -711,7 +768,7 @@ async fn run_zhizi(
                     let encoded: Vec<String> = secrets.iter().map(|secret| form_urlencoded::byte_serialize(secret.as_bytes()).collect::<String>())
                         .filter(|encoded| !secrets.contains(encoded)).collect();
                     secrets.extend(encoded);
-                    zhizi_ready(client, url, namespace, secrets, output, cancel).await
+                    zhizi_ready(client, url, namespace, secrets, &weight, output, cancel).await
                 }
                 // The service gave an address this transport cannot use.
                 None => Err(Attempt { fatal: true, reason: CloudStartFailure::Token { key: "invalid_response".into() } }),
@@ -738,6 +795,7 @@ async fn run_zhizi(
     }
     let (mut socket, mut protocol) = ready?;
     let mut watchdog = Watchdog::default();
+    let mut missing = MissingWeight::default();
     loop {
         let deadline = watchdog.deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(86400));
         tokio::select! {
@@ -748,6 +806,10 @@ async fn run_zhizi(
                     watchdog.command(&line);
                     let payload = protocol.event(&json!(["stdin", format!("{}\n", line.trim_end_matches(['\r', '\n']))]));
                     if send(&mut socket, Message::Text(payload.into()), cancel).await.is_err() {
+                        if *cancel.borrow() { return None; }
+                        if drained_missing(&mut socket, &mut protocol, &mut missing, output, cancel).await {
+                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
+                        }
                         if *cancel.borrow() { return None; }
                         return Some(Ending::Lost("Cloud engine connection failed; rebuilding the current position"));
                     }
@@ -764,15 +826,63 @@ async fn run_zhizi(
                     Some(Packet::Ping(payload)) => {
                         if send(&mut socket, Message::Text(format!("3{payload}").into()), cancel).await.is_err() {
                             if *cancel.borrow() { return None; }
+                            if drained_missing(&mut socket, &mut protocol, &mut missing, output, cancel).await {
+                                return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
+                            }
+                            if *cancel.borrow() { return None; }
                             return Some(Ending::Lost("Cloud engine heartbeat connection failed"));
                         }
                     }
-                    Some(Packet::Stdout(bytes)) => protocol.stdout.feed(&bytes, output, false, &protocol.secrets),
-                    Some(Packet::Stderr(bytes)) => protocol.stderr.feed(&bytes, output, true, &protocol.secrets),
+                    Some(Packet::Stdout(bytes)) => {
+                        if engine_output(&mut protocol, &mut missing, output, true, &bytes) {
+                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
+                        }
+                    }
+                    Some(Packet::Stderr(bytes)) => {
+                        if engine_output(&mut protocol, &mut missing, output, false, &bytes) {
+                            return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
+                        }
+                    }
                     Some(Packet::Closed | Packet::Refused { .. }) | None => return Some(Ending::Lost("Cloud engine disconnected; rebuilding the current position")),
                     _ => {},
                 }
             }
+        }
+    }
+}
+
+/// Hands a session's engine output on and watches it for the missing-weight answer: whether
+/// that answer has now come.
+fn engine_output(protocol: &mut SocketIo, missing: &mut MissingWeight, output: &Output, stdout: bool, bytes: &[u8]) -> bool {
+    let lines = if stdout { &mut protocol.stdout } else { &mut protocol.stderr };
+    lines.feed(bytes, output, !stdout, &protocol.secrets);
+    missing.seen(stdout, bytes)
+}
+
+/// A write failed: the service may have answered and closed before it, its answer already
+/// here but not read (writes are handled before reads). Reads what had arrived, for at most
+/// [`DRAIN`] and until the stream ends or fails, as the session would have; returns whether it
+/// held the missing-weight answer. Cancellation ends it at once.
+async fn drained_missing(
+    socket: &mut Socket,
+    protocol: &mut SocketIo,
+    missing: &mut MissingWeight,
+    output: &Output,
+    cancel: &mut watch::Receiver<bool>,
+) -> bool {
+    let until = Instant::now() + DRAIN;
+    loop {
+        let message = tokio::select! {
+            biased;
+            _ = cancel.changed() => return false,
+            _ = tokio::time::sleep_until(until) => return false,
+            message = socket.next() => message,
+        };
+        match message.and_then(Result::ok).and_then(|message| protocol.packet(message)) {
+            Some(Packet::Stdout(bytes)) => if engine_output(protocol, missing, output, true, &bytes) { return true; },
+            Some(Packet::Stderr(bytes)) => if engine_output(protocol, missing, output, false, &bytes) { return true; },
+            Some(Packet::Closed | Packet::Refused { .. }) | None => return false,
+            _ => {},
         }
     }
 }

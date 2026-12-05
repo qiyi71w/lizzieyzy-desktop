@@ -16,6 +16,7 @@
 
 mod analysis;
 mod appearance;
+mod availability;
 mod auto_analysis;
 mod batch;
 mod commentary;
@@ -37,6 +38,7 @@ mod strength;
 mod online;
 mod matches;
 mod panels;
+mod openings;
 mod ogs_kifu;
 mod play;
 mod quick;
@@ -76,8 +78,8 @@ pub use update::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep
 
 use crate::api::{
     ApiError, DocumentView, EngineFailureView, EngineNotice, ErrorKind, ExportKind, LastAction, LogsStatus,
-    OpenOutcome, OpenSource, PendingOpen, PositionView, RulesPromptView, SaveOutcome, SettingsView, StoneSound,
-    TreeNodeKind, TreeNodeView, TreeView, WorkbenchView,
+    OpenOutcome, OpenSource, PendingOpen, PositionView, RecordFollowedView, RulesPromptView, SaveOutcome, SettingsView,
+    StoneSound, TreeNodeKind, TreeNodeView, TreeView, WorkbenchView,
 };
 use crate::browse::{self, Navigation};
 use crate::engine::profile::AnalysisSettings;
@@ -251,6 +253,9 @@ pub struct Workbench {
     /// file does not hold them yet: until it does, a write of the persist file (which no longer
     /// keeps the old sizes and 排列) writes both files as one change.
     layouts_unsaved: std::cell::Cell<bool>,
+    /// The settings hold a change the settings file does not have yet (an engine's reported
+    /// 引擎类别, written once that engine is ready); any write of the settings file includes it.
+    config_unsaved: std::cell::Cell<bool>,
     /// GTP 控制台's latest normal (not maximized) bounds this session, written when it is hidden
     /// or at exit ([`Workbench::record_gtp_console`]).
     gtp_console_normal: Option<crate::settings::WindowPlacement>,
@@ -264,6 +269,11 @@ pub struct Workbench {
     doc: Document,
     cursor: NodeId,
     komi: f64,
+    /// 和棋归属 of this session (GLOSSARY.md): −10…+10, 0 at start. It belongs to no record and
+    /// is never saved.
+    draw_bias: i8,
+    /// The imported 开局库 in import order (the built-in one is [`crate::openings::builtin`]).
+    opening_libraries: crate::openings::Imported,
     next_doc: u64,
     /// Java `Board.isPkBoard` with `isPkBoardKataB` / `isPkBoardKataW`: the document that is an
     /// engine game and the side whose engine gives its score curve. It applies to that document
@@ -307,6 +317,11 @@ pub struct Workbench {
     /// A newly started foreground engine whose profile komi applies to a still empty game once
     /// it is ready (`Leelaz.firstLoad`).
     start_komi: Option<(InstanceId, f64)>,
+    /// The foreground engine an empty record follows once it is ready: the instance, the document
+    /// that was open when it was chosen, and whether the change is told (not at start-up).
+    follow_engine: Option<(InstanceId, u64, bool)>,
+    /// The empty record followed the engine into another 棋类 or 五子棋规则: told once.
+    record_followed: Option<RecordFollowedView>,
     /// A limit stopped the analysis of this position (document, node).
     limit_stop: Option<(u64, NodeId)>,
     /// The foreground search a limit (not 空棋盘停止计算) stopped: its visits and when it began
@@ -446,6 +461,9 @@ impl Workbench {
             config.onboarding = settings::Onboarding::InProgress { step: settings::OnboardingStep::Welcome, import: None };
         }
         config.commentary.preferences = config.commentary.preferences.normalized();
+        // The engine list stands grouped by 引擎类别, one default per category, also when the
+        // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.
+        crate::engine::profile::EngineSettings::group(&mut config.engine.engines);
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
         let persisted: Persisted = settings::load_json(&storage.persist_file);
@@ -483,12 +501,14 @@ impl Workbench {
         store.reset(1);
         let mut secondary_store = AnalysisStore::default();
         secondary_store.reset(1);
+        let opening_libraries = crate::openings::load(&storage.opening_libraries_file());
         Workbench {
             storage,
             config,
             persisted,
             persist_reset: None,
             layouts_unsaved: std::cell::Cell::new(upgraded),
+            config_unsaved: std::cell::Cell::new(false),
             gtp_console_normal: None,
             active_language,
             active_frame_font_size,
@@ -506,6 +526,8 @@ impl Workbench {
             },
             cursor: ROOT,
             komi: DEFAULT_KOMI,
+            draw_bias: 0,
+            opening_libraries,
             next_doc: 2,
             pk_board: None,
             kata_board: None,
@@ -528,6 +550,8 @@ impl Workbench {
             priority_at: None,
             komi_changed: false,
             start_komi: None,
+            follow_engine: None,
+            record_followed: None,
             limit_stop: None,
             limit_search: None,
             analyze_black: true,
@@ -623,6 +647,7 @@ impl Workbench {
         self.settings_file_writable()?;
         settings::save_json(&self.storage.config_file, config).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
         self.layouts_unsaved.set(false);
+        self.config_unsaved.set(false);
         Ok(())
     }
 
@@ -631,6 +656,7 @@ impl Workbench {
         self.settings_file_writable()?;
         settings::save_both(&self.storage, config, persisted).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
         self.layouts_unsaved.set(false);
+        self.config_unsaved.set(false);
         Ok(())
     }
 
@@ -874,10 +900,10 @@ impl Workbench {
         }
     }
 
-    /// Reads clipboard text synchronously into the same commit path as files; `no_capture` is
-    /// the `ui.no-capture` setting when the read starts, as for files.
-    pub fn read_clipboard_record(text: &str, no_capture: bool) -> Result<(RecordFormat, GameRecord), ReadError> {
-        formats::parse(RecordFormat::Sgf, text, no_capture).map(|r| (RecordFormat::Sgf, r))
+    /// Reads clipboard text synchronously into the same commit path as files; its `GM` decides
+    /// its 棋类, as for files.
+    pub fn read_clipboard_record(text: &str) -> Result<(RecordFormat, GameRecord), ReadError> {
+        formats::parse(RecordFormat::Sgf, text).map(|r| (RecordFormat::Sgf, r))
     }
 
     // ---------------------------------------------------------------- saving
@@ -1374,6 +1400,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice.take();
+        v.record_followed = self.record_followed.take();
         v.flash_outcome = self.take_flash_outcome();
         v.rules_prompt = self.rules_prompt.take();
         (v.resources, v.official_weights) = self.take_resources_view(full);
@@ -1402,6 +1429,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice;
+        v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
         let resources = self.resources_view();
@@ -1485,6 +1513,7 @@ impl Workbench {
                 region: self.config.region,
                 tracking: self.config.tracking,
                 game: self.config.game.clone(),
+                opening_libraries: self.opening_libraries_view(),
                 autoplay: crate::api::AutoPlayView {
                     enabled: self.play_autoplay_enabled(),
                     settings: self.persisted.autoplay,
@@ -1496,6 +1525,7 @@ impl Workbench {
             },
             recent_files: self.config.recent_files.iter().rev().cloned().collect(),
             komi: self.komi,
+            draw_bias: self.draw_bias,
             engine: self.engine_view(rules),
             full_trace: self.diagnostics.full_trace(),
             fox: self.fox_view(),
@@ -1521,6 +1551,7 @@ impl Workbench {
             comment_with_analysis: self.comment_with_analysis(),
             engine_failures: Vec::new(),
             engine_notice: None,
+            record_followed: None,
             rules_prompt: None,
             java_import: self.java_import_view(),
             resources: None,
@@ -1581,6 +1612,8 @@ impl Workbench {
             origin_name: self.doc.origin_name.clone(),
             size: rec.size,
             info: rec.info.clone(),
+            game_type: rec.game_type(),
+            gomoku_rule: rec.gomoku_rule(),
             revision: self.doc.revision,
             saved_revision: self.doc.saved_revision,
             unsaved: self.doc.unsaved(),
@@ -1592,6 +1625,7 @@ impl Workbench {
         let node = rec.node(self.cursor);
         let pos = rec.position(self.cursor);
         let last_action = last_action(node.kind);
+        let forbidden_points = rec.rules().forbidden_points(&pos, node.to_play);
         PositionView {
             document: self.doc.id,
             node: self.cursor,
@@ -1614,6 +1648,8 @@ impl Workbench {
                 NodeKind::Move { color, .. } => Some(color),
                 _ => None,
             }),
+            forbidden_points,
+            rule_result: rec.rule_result(self.cursor),
         }
     }
 }

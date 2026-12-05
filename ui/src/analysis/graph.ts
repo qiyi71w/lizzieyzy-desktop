@@ -14,6 +14,7 @@ import { belowBaselineFill, cssColor, graphBackground, sameRgba, THEME_DEFAULT, 
 import { stagePalette } from "../design/stage";
 import { javaStage } from "../design/theme";
 import { labelsYield, readoutKind, readoutSpan } from "./axisReadout";
+import { drawRateName, drawRateText } from "./drawRate";
 
 registerProduct({
   ZhCn: { graphMove: "第{0}手", graphNamed: "{0}（{1}）" },
@@ -41,7 +42,7 @@ export interface GraphScene {
    *  playing each side, whether a game is being played (EngineGameSnapshot.playing) and the side
    *  whose engine gives the score line (`PkBoardView.score_side`: whiteKataScoreMode, else
    *  blackKataScoreMode); null for the single-engine graph. */
-  engineGame: { playing: boolean; black: string; white: string; scoreSide: Stone | null } | null;
+  engineGame: { playing: boolean; black: string; white: string; scoreSide: Stone | null; drawRate: boolean } | null;
   /** A 胜率 panel is shown, reading the current move's values: the graph leaves the current
    *  move's readout to it. */
   panelShown: boolean;
@@ -96,8 +97,12 @@ export interface GraphReport {
   pointCount: number;
   winrateRenderable: boolean;
   scoreRenderable: boolean;
-  /** The midline's scale label while one curve shows: "50%" for the win rate, "0" for the score
-   *  lead; null with both curves or none (each curve then labels its own scale). */
+  /** The second curve is a Gomoku engine's 和棋率 on the win rate's 0–100% scale, in the score
+   *  lead's place (its own scale, labels and fill left out). */
+  drawRate: boolean;
+  /** The midline's scale label while one curve shows: "50%" for the win rate (or the draw rate),
+   *  "0" for the score lead; null with both curves or none (each curve then labels its own
+   *  scale). */
   chip: string | null;
   /** The dashed midline marks a curve's baseline (any curve shows). */
   baseline: boolean;
@@ -113,7 +118,7 @@ export interface GraphReport {
   /** Win-rate strokes drawn as dashed miss-colour bridges over unanalysed moves (under the 25 limit). */
   missSegments: number;
   numMoves: number;
-  /** The score scale used, or null while no score line is drawn. */
+  /** The score scale used, or null while no score line is drawn (the draw rate has none). */
   maxScoreLead: number | null;
   scorePointCount: number;
   /** Win-rate anchors, the current move's fallback included. */
@@ -130,10 +135,11 @@ export interface GraphReport {
   /** Black's current win rate (one decimal, no unit), as the current readout reads it; null in an
    *  engine game, whose readout is in `engineGame`. */
   currentText: string | null;
-  /** The current score lead (formatScoreLead), as the current readout reads it. */
+  /** The current score lead (formatScoreLead) or draw rate ("18.0%"), as the current readout
+   *  reads it. */
   currentScoreText: string | null;
   hoverNode: number | null;
-  /** The hovered move's win rate and score lead, as the hover readout reads it. */
+  /** The hovered move's win rate and score lead (or draw rate), as the hover readout reads it. */
   hoverText: string | null;
   hoverScoreText: string | null;
   /** The readout drawn on the axis strip (one at a time), in graph-canvas coordinates: the
@@ -506,17 +512,27 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   const engineScoreSide = eg ? eg.scoreSide : null;
   let scoreAvailable = engineScoreSide !== null;
   if (!eg) for (const p of s.history.values()) if (p.black.score_lead !== null) { scoreAvailable = true; break; }
+  // A Gomoku engine reports a 和棋率 and no score: it takes the score line's place, on the win
+  // rate's scale (in an engine game on a Gomoku record, the score side's engine's, once it gave
+  // one: a Genmove game has none).
+  let drawRate = false;
+  if (eg?.drawRate) scoreAvailable = false;
+  if (eg ? eg.drawRate && engineScoreSide !== null : !scoreAvailable) for (const p of s.history.values()) if (p.draw_rate !== null) { scoreAvailable = drawRate = true; break; }
   const winrateRenderable = d.winrateLine && !s.suppressed;
   const scoreRenderable = d.scoreLeadLine && scoreAvailable && !s.suppressed;
   const renderable = Number(winrateRenderable) + Number(scoreRenderable);
-  const chip = renderable !== 1 ? null : winrateRenderable ? "50%" : "0";
+  /** The 0–100% scale shows: the win rate's, which the draw rate shares. */
+  const percentScale = winrateRenderable || (drawRate && scoreRenderable);
+  const chip = renderable !== 1 ? null : percentScale ? "50%" : "0";
   const baselineActive = renderable > 0;
-  // No area fill while an engine game is on the board (WinrateGraph.java:629-633).
-  const fillEnabled = d.winrateGraphFill && renderable === 1 && !eg;
+  // No area fill while an engine game is on the board (WinrateGraph.java:629-633); a draw rate
+  // alone is not filled either (its side of the midline names no side ahead).
+  const fillEnabled = d.winrateGraphFill && renderable === 1 && !eg && !(drawRate && scoreRenderable);
   const report: GraphReport = {
     pointCount: 0,
     winrateRenderable,
     scoreRenderable,
+    drawRate,
     chip,
     baseline: baselineActive,
     fill: fillEnabled,
@@ -592,7 +608,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
       [quarterY(3), baselineY, quarterY(1)].forEach((y, k) => {
         if (k === 1 || quarters) rows.push({ y, text: texts[k], color, right });
       });
-    if (winrateRenderable) add(["75%", "50%", "25%"], p.graphLabel, false);
+    if (percentScale) add(["75%", "50%", "25%"], p.graphLabel, false);
     if (maxScore !== null) {
       const half = compactNumber(maxScore / 2);
       add([t("WinrateGraph.scoreLeadBlackPrefix") + half, "0", t("WinrateGraph.scoreLeadWhitePrefix") + half], p.graphScoreText, winrateRenderable);
@@ -622,7 +638,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   };
   /** Nothing to plot along: the grid and scales. */
   const bare = () => {
-    scaleLabels(scoreRenderable ? d.initialMaxScoreLead : null);
+    scaleLabels(scoreRenderable && !drawRate ? d.initialMaxScoreLead : null);
     flush();
     return { report, hits: null };
   };
@@ -856,11 +872,12 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   let markerIndex = -1;
   let markerMean = 0;
   const convert = (v: number) => (v > maxScore ? maxScore : v < 0 && Math.abs(v) > maxScore ? -maxScore : v);
-  /** scoreLeadAnchorY with the clamped lead, kept inside the plot. */
-  const SY = (v: number) => Math.max(posy, Math.min(plotBottom - 1, baselineY - jInt((convert(v) * height) / 2 / Math.max(1, maxScore))));
+  /** scoreLeadAnchorY with the clamped lead, kept inside the plot; a draw rate stands on the win
+   *  rate's scale. */
+  const SY = (v: number) => (drawRate ? WY(v) : Math.max(posy, Math.min(plotBottom - 1, baselineY - jInt((convert(v) * height) / 2 / Math.max(1, maxScore)))));
   /** Score points no stroke reaches, drawn as single points. */
   const scoreDots: number[][] = [];
-  if (d.scoreLeadLine && scoreAvailable) {
+  if (d.scoreLeadLine && scoreAvailable && !drawRate) {
     // setMaxScoreLead: the initial scale, widened by the current line's largest lead (root included).
     for (let n: number | null = end; n !== null; n = parentOf(nodes, n)) {
       const lead = Math.abs(s.history.get(n)?.score_lead ?? 0);
@@ -876,7 +893,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     let lastMean = -500;
     let lastJoined = false;
     while (parentOf(nodes, node) !== null) {
-      const lead = s.history.get(node)?.black.score_lead ?? null;
+      const lead = (drawRate ? s.history.get(node)?.draw_rate : s.history.get(node)?.black.score_lead) ?? null;
       if (lead !== null) {
         report.scorePointCount++;
         if (node === cur || (node === curParent && !(curPoint && curPoint.visits > 0))) {
@@ -903,15 +920,16 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     }
     if (lastMean > -500 && !lastJoined) scoreDots.push([X(lastOkMove), SY(lastMean)]);
   }
-  if (eg && d.scoreLeadLine && engineScoreSide !== null) {
-    // WinrateGraph.java:1170-1415: Black's lead from the scoring engine's positions only, every
-    // second node back from the line end, joined under the 25-move limit; the earliest one runs
-    // flat back to the start. While a game is played, an unanalysed position at the end reads the
-    // lead two moves back.
+  if (eg && d.scoreLeadLine && scoreAvailable && engineScoreSide !== null) {
+    // WinrateGraph.java:1170-1415: Black's lead (or the 和棋率, which has no side) from the
+    // scoring engine's positions only, every second node back from the line end, joined under the
+    // 25-move limit; the earliest one runs flat back to the start. While a game is played, an
+    // unanalysed position at the end reads the lead two moves back.
     const white = engineScoreSide === "White";
     /** blackPerspectiveScoreMean: 0 without a result. */
     const blackLead = (n: number) => {
       const point = s.history.get(n);
+      if (drawRate) return point?.draw_rate ?? 0;
       const lead = point?.score_lead ?? 0;
       return point?.to_play === "White" ? -lead : lead;
     };
@@ -1133,7 +1151,8 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     currentParts.push({ text: `${report.currentText}%`, font: valueFont, color: p.graphText });
   }
   if (curScoreMoveNum >= 0) {
-    report.currentScoreText = formatScoreLead(drawCurScore);
+    report.currentScoreText = drawRate ? drawRateText(drawCurScore) : formatScoreLead(drawCurScore);
+    if (drawRate) currentParts.push({ text: drawRateName(), font: labelFont, color: p.graphLabel });
     currentParts.push({ text: report.currentScoreText, font: valueFont, color: p.graphScoreText });
   }
   const hoverParts: ChipPart[] = [];
@@ -1148,7 +1167,8 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
       hoverParts.push({ text: `${report.hoverText}%`, font: valueFont, color: p.graphText });
     }
     if (mScoreMoveNum >= 0) {
-      report.hoverScoreText = formatScoreLead(drawHoverScore);
+      report.hoverScoreText = drawRate ? drawRateText(drawHoverScore) : formatScoreLead(drawHoverScore);
+      if (drawRate) hoverParts.push({ text: drawRateName(), font: labelFont, color: p.graphLabel });
       hoverParts.push({ text: report.hoverScoreText, font: valueFont, color: p.graphScoreText });
     }
   }
@@ -1235,10 +1255,10 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
       legend.push([elide(g, product("graphNamed", t("GameInfoDialog.black"), eg.black), nameWidth), LINE]);
       legend.push([elide(g, product("graphNamed", t("GameInfoDialog.white"), eg.white), nameWidth), theme.engineWhite]);
     }
-    if (scoreRenderable) legend.push([product("graphNamed", t("WinrateGraph.legendScoreLead"), engineScoreSide === "White" ? t("GameInfoDialog.white") : t("GameInfoDialog.black")), SCORE]);
+    if (scoreRenderable) legend.push([product("graphNamed", drawRate ? drawRateName() : t("WinrateGraph.legendScoreLead"), engineScoreSide === "White" ? t("GameInfoDialog.white") : t("GameInfoDialog.black")), SCORE]);
   } else {
     if (winrateRenderable) legend.push([t("WinrateGraph.legendWinrate"), LINE]);
-    if (scoreRenderable) legend.push([t("WinrateGraph.legendScoreLead"), SCORE]);
+    if (scoreRenderable) legend.push([drawRate ? drawRateName() : t("WinrateGraph.legendScoreLead"), SCORE]);
   }
   const legendWidths = legend.map(([label]) => stringWidth(g, label));
   const layouts = [{ w: 2 * CHIP_PAD + legendWidths.reduce((sum, w) => sum + 16 + w, 0) + 10 * Math.max(0, legend.length - 1), h: labelH + 6, stacked: false }];

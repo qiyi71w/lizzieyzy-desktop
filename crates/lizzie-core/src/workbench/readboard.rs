@@ -790,7 +790,6 @@ impl Workbench {
             gma_in_flight: gma.in_flight() || gma.restoring(),
             gma_restore_pending: gma.restoring(),
             can_arm_gma: self.gma_can_arm(),
-            no_capture: self.config.edit.no_capture,
             allow_suicide: self.play_rules().allow_suicide,
             float_board_shown: self.readboard.float.visible && self.readboard.float.geometry.is_some(),
             float_edit_mode: self.readboard.float.edit_mode,
@@ -872,9 +871,11 @@ impl Workbench {
         let ownership = self.estimate.state.shown.then(|| {
             self.store.ownership(rec, node).or_else(|| rec.parent(node).and_then(|p| self.store.ownership(rec, p))).cloned()
         });
+        let pos = rec.position(node);
         FloatSceneView {
             node,
-            stones: rec.position(node).stones,
+            forbidden_points: rec.rules().forbidden_points(&pos, n.to_play),
+            stones: pos.stones,
             last_action: super::last_action(n.kind),
             to_play: n.to_play,
             snapshot: n.kind == NodeKind::Snapshot,

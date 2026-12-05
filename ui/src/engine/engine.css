@@ -345,6 +345,15 @@
   padding: 10px 12px;
   color: var(--ds-text-3);
 }
+/* A category's title above its entries, a table header (DESIGN.md Tables). */
+.engine-list-group {
+  padding: 6px 10px 4px;
+  border-bottom: 1px solid var(--ds-line);
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+  font-weight: 600;
+}
 /* The grip: pressed and dragged at once. While an entry is dragged it fades and a 2px line with a
    dot at each end marks where it lands (DESIGN.md: the layout editor's insertion line). */
 .engine-list-grip {

@@ -17,9 +17,8 @@ fn matches_java_goldens() {
     for case in &cases {
         let name = case["name"].as_str().expect("name");
         let input = case["input"].as_str().expect("input");
-        let no_capture = case["noCapture"].as_bool().expect("noCapture");
         let expected = case["output"].as_str().expect("output");
-        let actual = normalize(input, no_capture);
+        let actual = normalize(input);
         if actual != expected {
             failures.push(format!("{name}\n  expected: {expected}\n  actual:   {actual}"));
         }
@@ -41,7 +40,7 @@ fn deeply_nested_record_keeps_its_main_line() {
     }
     sgf.push_str(&")".repeat(depth + 1));
 
-    let normalized = normalize(&sgf, false);
+    let normalized = normalize(&sgf);
 
     assert!(normalized.starts_with("(;GM[1]FF[4]CA[UTF-8]SZ[19];B[aa];W[bb];B[aa]"));
     assert_eq!(normalized.matches(';').count(), depth + 1);

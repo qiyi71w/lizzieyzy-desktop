@@ -66,11 +66,14 @@ impl Default for MatchSessionSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type")]
 pub enum MatchCommand {
+    /// 引擎对局's 确定: Black's and White's entries by id. An entry no longer in the list is
+    /// refused (`product.chosenEngineGone`); the list regroups when an entry's 引擎类别 becomes
+    /// known, so only the id names the entry chosen.
     Start {
         settings: MatchSettings,
         session: MatchSessionSettings,
-        first_engine: u32,
-        second_engine: u32,
+        first_engine: String,
+        second_engine: String,
     },
     StartToolbar,
     Stop,
@@ -142,6 +145,8 @@ pub struct MatchScoreView {
     pub second_white_wins: u32,
     pub double_passes: u32,
     pub max_moves: u32,
+    /// Gomoku games that filled the board without a winning five.
+    pub draws: u32,
     pub total_seconds: f64,
     pub first_visits: f64,
     pub second_visits: f64,
@@ -279,6 +284,15 @@ pub enum MatchEnd {
     MaxMoves,
     UserStopped,
     Retired,
+    /// A winning five on a Gomoku record.
+    Five,
+    /// A Gomoku board full without a winning five.
+    Draw,
+    /// The black engine chose a 禁手点: nothing was played and no result written.
+    ForbiddenMove,
+    /// A participant, once ready, was found to be of another 引擎类别 than the record needs:
+    /// nothing was asked of it, no result written, the batch stops.
+    CategoryMismatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -288,12 +302,21 @@ pub struct MatchOutcomeView {
     pub games_dir: String,
     pub batch: bool,
     pub end: MatchEnd,
+    /// The game got past its start (its engines set up, also when the rules had already ended
+    /// its position): false for a start that failed, which leaves the 引擎对局 form to retry.
+    pub started: bool,
     pub winner: Option<Stone>,
     pub result: String,
     pub batch_finished: bool,
     pub score: MatchScoreView,
     pub saved_paths: Vec<String>,
     pub unrestored: Vec<UnrestoredReason>,
+    /// [`MatchEnd::ForbiddenMove`]: the move that was refused.
+    pub forbidden: Option<super::ForbiddenMoveView>,
+    /// [`MatchEnd::CategoryMismatch`]: the participant and the categories.
+    pub category_stop: Option<super::CategoryStopView>,
+    /// [`MatchEnd::Draw`]: why the Gomoku game is a draw.
+    pub draw: Option<crate::record::DrawReason>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

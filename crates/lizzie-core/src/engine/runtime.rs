@@ -23,13 +23,14 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::diagnosis::{HostSystem, StartupDiagnosis};
+use super::dialect::{CategoryChoice, EngineCategory, KomiChannel};
 use super::gtp::{self, Dialect, Frame, Framer, InfoLine, LaunchSpec};
 use super::profile::{CustomPdaMode, CustomPdaSettings, EngineProfile};
 use super::raw_net::{self, RawNetMode, RawNetView};
 use super::rules::KataRules;
 use super::ssh::{RemoteFailure, SshSettings};
 use crate::diagnostics::{DiagnosticModule, Diagnostics, TraceScope};
-use crate::record::{BoardSize, GameRecord, NodeId, NodeKind, Point, Stone, ROOT};
+use crate::record::{BoardSize, GameRecord, GameType, GomokuRule, NodeId, NodeKind, Point, Stone, ROOT};
 use crate::resources::Catalog;
 
 mod game;
@@ -265,6 +266,9 @@ pub struct Target {
     pub node: NodeId,
     pub record: Arc<GameRecord>,
     pub komi: f64,
+    /// The session's 和棋归属, which the `komi` channel carries for a Gomoku record or a Gomoku /
+    /// Caro engine ([`EngineCategory::komi`]).
+    pub draw_bias: i8,
     pub rules: Option<KataRules>,
     /// Generation of the session rules this position is analysed under; results of another
     /// generation are not this target's.
@@ -306,8 +310,15 @@ impl Target {
             node: self.node,
             stamp: self.record.node(self.node).stamp,
             komi_bits: self.komi.to_bits(),
+            // A Go record's position does not depend on it.
+            draw_bias: if self.record.game_type() == GameType::Gomoku { self.draw_bias } else { 0 },
             rules_rev: self.rules_rev,
         }
+    }
+
+    /// What the `komi` channel carries to an engine of `category` for this position.
+    fn komi_for(&self, category: EngineCategory) -> KomiChannel {
+        category.komi(self.record.game_type(), self.komi, self.draw_bias)
     }
 }
 
@@ -317,6 +328,7 @@ struct TargetKey {
     node: NodeId,
     stamp: u64,
     komi_bits: u64,
+    draw_bias: i8,
     rules_rev: u64,
 }
 
@@ -371,6 +383,8 @@ pub enum RuntimeEvent {
         /// The node's stamp when the request was made.
         stamp: u64,
         komi: f64,
+        /// The 和棋归属 the request was made with.
+        draw_bias: i8,
         rules_rev: u64,
         to_play: Stone,
         engine_name: String,
@@ -381,6 +395,9 @@ pub enum RuntimeEvent {
     /// The engine answered `kata-get-rules` or refused session rules: whether analysis may run
     /// can have changed.
     Rules { instance: InstanceId },
+    /// The engine of an entry without a 引擎类别 reported its category ([`CategoryChoice::detect`]);
+    /// it is spoken to in that category's dialect from now on. The entry `profile` takes it.
+    Category { instance: InstanceId, profile: String, choice: CategoryChoice },
     /// The engine confirmed a new value of a [`KataParam`].
     KataParams { instance: InstanceId },
     /// The foreground KataGo answered a numSearchThreads request
@@ -413,6 +430,8 @@ pub enum RuntimeEvent {
         node: NodeId,
         stamp: u64,
         komi: f64,
+        /// The 和棋归属 a Gomoku record's position was searched with (0 for other records).
+        draw_bias: i8,
         rules_rev: u64,
         to_play: Stone,
         line: InfoLine,
@@ -769,6 +788,14 @@ struct Instance {
     confirmed_rules: Option<KataRules>,
     /// Session rules sent to it and how that went.
     rules_request: Option<RulesRequest>,
+    /// The rule command a Gomoku engine was last given ([`EngineCategory::rule_command`]).
+    rule_command: Option<&'static str>,
+    /// The basic rule a Gomoku engine reported (`kata-get-rules`).
+    reported_rule: Option<GomokuRule>,
+    /// Start-up KataGo rules and the 选点重点研究 probe, held back from an engine not identified
+    /// yet while a Gomoku record was open: sent once it turns out to be a Go engine.
+    deferred_rules: Option<KataRules>,
+    deferred_probe: bool,
     raw_mode: RawNetMode,
     raw_revision: u64,
     raw_requested: Option<(TargetKey, u64)>,
@@ -951,6 +978,10 @@ const BOARD_COMMANDS: [&str; 16] = [
 #[derive(Clone, Debug)]
 pub struct Bootstrap {
     pub komi: f64,
+    /// The open record's 棋类 and the session's 和棋归属: the start-up `komi` is the draw bias for
+    /// a Gomoku record or a Gomoku / Caro engine.
+    pub game_type: GameType,
+    pub draw_bias: i8,
     /// Rules applied to KataGo at start-up (`auto-load-kata-rules`).
     pub rules: Option<KataRules>,
     /// PDA and WRN set on KataGo after start-up (`autoload-kata-engine-pda` / `-wrn`); the PDA
@@ -1163,6 +1194,11 @@ impl Instance {
         self.commands.iter().any(|c| c == command)
     }
 
+    /// Its entry's 引擎类别; Go while the entry has none.
+    fn category(&self) -> EngineCategory {
+        self.profile.category.map_or(EngineCategory::Go, |c| c.category)
+    }
+
     /// Leela Zero and Sai take `lz-setoption` (the Leela 引擎参数 window, `SetLeelaEngines`).
     /// Pachi, which Java counts as Leela for analysis, is not one of them.
     fn takes_lz_options(&self) -> bool {
@@ -1203,10 +1239,11 @@ impl Instance {
             .take(2)
             .filter_map(|s| s.parse().ok())
             .collect();
-        self.kind == EngineKind::KataGo && v.len() == 2 && (v[0] > 1 || v[1] > 10)
+        self.kind == EngineKind::KataGo && self.category().is_go() && v.len() == 2 && (v[0] > 1 || v[1] > 10)
     }
 
-    /// `supportRootInfo`: KataGo 1.16.4 and later report `rootInfo`.
+    /// `supportRootInfo`: KataGo 1.16.4 and later report `rootInfo`. KataGomo refuses the
+    /// argument whatever version it reports.
     fn supports_root_info(&self) -> bool {
         let v: Vec<u32> = self
             .version
@@ -1220,7 +1257,9 @@ impl Instance {
             v.get(1).copied().unwrap_or(0),
             v.get(2).copied().unwrap_or(0),
         );
-        self.kind == EngineKind::KataGo && (major > 1 || (major == 1 && (minor > 16 || (minor == 16 && patch >= 4))))
+        self.kind == EngineKind::KataGo
+            && self.category().is_go()
+            && (major > 1 || (major == 1 && (minor > 16 || (minor == 16 && patch >= 4))))
     }
 
     fn request(&self, n: u64) -> Option<Request> {
@@ -1394,6 +1433,18 @@ impl Engines {
 
     pub fn phase(&self, id: InstanceId) -> Option<Phase> {
         self.get(id).map(|i| i.phase)
+    }
+
+    /// The 五子棋规则 a Gomoku or Caro engine plays now: Caro for a Caro engine; for a Gomoku
+    /// engine the basic rule it was last given, else the one it reported. `None` for a Go engine
+    /// or a Gomoku engine that told none.
+    pub fn gomoku_rule(&self, id: InstanceId) -> Option<GomokuRule> {
+        let inst = self.get(id)?;
+        match inst.category() {
+            EngineCategory::Go => None,
+            EngineCategory::Caro => Some(GomokuRule::Caro),
+            EngineCategory::Gomoku => inst.rule_command.and_then(super::dialect::basic_rule).or(inst.reported_rule),
+        }
     }
 
     /// GTP `name` and `version` answers and the kind decided from them.
@@ -1697,8 +1748,12 @@ impl Engines {
         args
     }
 
-    /// The stream options for `inst`: what it can report of what is wanted.
+    /// The stream options for `inst`: what it can report of what is wanted. A Gomoku or Caro
+    /// engine is never asked for ownership.
     fn options_for(&self, inst: &Instance) -> StreamOptions {
+        if !inst.category().is_go() {
+            return StreamOptions { ownership: false, moves_ownership: false, ..self.options };
+        }
         StreamOptions { moves_ownership: self.options.moves_ownership && inst.supports_moves_ownership(), ..self.options }
     }
 
@@ -1791,9 +1846,10 @@ impl Engines {
             cloud_recovery: false,
         };
         // A remote engine's command runs on its host as written: no local paths, thread policy
-        // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`).
+        // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`). A cloud engine
+        // starts as an engine of the entry's 引擎类别.
         let (spec, check) = if let Some(cloud) = &profile.cloud {
-            (LaunchSpec { cloud: Some(cloud.clone()), ..LaunchSpec::default() }, None)
+            (LaunchSpec { cloud: Some(cloud.for_category(profile.engine_category())), ..LaunchSpec::default() }, None)
         } else if let Some(ssh) = &profile.ssh {
             if profile.command.trim().is_empty() {
                 return Err(Box::new(fail("empty command".into())));
@@ -1893,6 +1949,10 @@ impl Engines {
             sent: HashMap::new(),
             confirmed_rules: None,
             rules_request: None,
+            rule_command: None,
+            reported_rule: None,
+            deferred_rules: None,
+            deferred_probe: false,
             raw_mode: RawNetMode::Off,
             raw_revision: 0,
             raw_requested: None,
@@ -2909,13 +2969,26 @@ impl Engines {
         self.fence_last(id);
     }
 
-    /// Sends `kata-set-rules` and the confirming `kata-get-rules` once per requested rules value,
-    /// again for a later request of rules that failed; an engine without the commands fails at
-    /// once (`OPERATION_REJECTED`). A new komi of the same game goes first
+    /// Gives the engine the rules `target` is analysed under, in its category's dialect.
+    ///
+    /// A Gomoku engine takes the record's rule as a basic-rule command whenever it differs from
+    /// the one it was last given ([`EngineCategory::rule_command`]): `renju` and the like change
+    /// only the basic rule, so the VCN rule, `mm` and `fpw` set in the GTP console stay. A Gomoku
+    /// or Caro engine takes no KataGo rules (`OPERATION_REJECTED`).
+    ///
+    /// A Go engine gets `kata-set-rules` and the confirming `kata-get-rules` once per requested
+    /// rules value, again for a later request of rules that failed; an engine without the
+    /// commands fails at once (`OPERATION_REJECTED`). A new komi of the same game goes first
     /// (`RulesQuickSwitch.apply`), so the engine never holds the new rules with the old komi; when
     /// its board is unknown (an earlier position was refused) the position, with its komi, is set
     /// up first, unless it is the refused one.
     fn request_rules(&mut self, id: InstanceId, target: &Target) {
+        let Some(inst) = self.get_mut(id) else { return };
+        let category = inst.category();
+        if let Some(command) = category.rule_command(&target.record).filter(|c| inst.rule_command != Some(*c)) {
+            inst.rule_command = Some(command);
+            self.send(id, command, Purpose::Setup);
+        }
         let Some(rules) = &target.rules else { return };
         let Some(inst) = self.get_mut(id) else { return };
         let rev = target.rules_rev;
@@ -2929,13 +3002,18 @@ impl Engines {
             sent.rev = rev;
             return;
         }
-        if inst.kind != EngineKind::KataGo || !inst.has("kata-set-rules") || !inst.has("kata-get-rules") {
+        if inst.kind != EngineKind::KataGo
+            || !category.is_go()
+            || !inst.has("kata-set-rules")
+            || !inst.has("kata-get-rules")
+        {
             inst.rules_request = request(RulesOutcome::Failed("OPERATION_REJECTED"));
             return;
         }
         inst.rules_request = request(RulesOutcome::Pending);
         let key = target.key();
-        let komi = target.komi.to_bits();
+        let komi = target.komi_for(category);
+        let komi_bits = komi.value().to_bits();
         if inst.board.is_none() && inst.rejected.is_some() && inst.rejected != Some(key) {
             let (commands, board) = rebuild_commands(inst, target);
             inst.board = Some(board);
@@ -2943,11 +3021,11 @@ impl Engines {
             for c in commands {
                 self.send(id, &c, Purpose::Sync);
             }
-        } else if let Some(board) = inst.board.as_mut().filter(|b| b.doc == target.doc && b.komi_bits != komi) {
-            board.komi_bits = komi;
+        } else if let Some(board) = inst.board.as_mut().filter(|b| b.doc == target.doc && b.komi_bits != komi_bits) {
+            board.komi_bits = komi_bits;
             // It syncs this position: a refusal is this target's, which is then not tried again.
             inst.syncing = Some(key);
-            self.send(id, &format!("komi {}", komi_text(target.komi)), Purpose::Sync);
+            self.send(id, &format!("komi {}", komi.text()), Purpose::Sync);
         }
         self.send(
             id,
@@ -3155,6 +3233,7 @@ impl Engines {
             node: request.key.node,
             stamp: request.key.stamp,
             komi: f64::from_bits(request.key.komi_bits),
+            draw_bias: request.key.draw_bias,
             rules_rev: request.key.rules_rev,
             to_play: request.to_play,
             engine_name: inst.display_name(),
@@ -3197,10 +3276,11 @@ impl Engines {
                     node: request.key.node,
                     stamp: request.key.stamp,
                     komi: f64::from_bits(request.key.komi_bits),
+                    draw_bias: request.key.draw_bias,
                     rules_rev: request.key.rules_rev,
                     to_play: request.to_play,
                     engine_name: inst.display_name(),
-                    line: gtp::parse_info(&line, dialect, request.size),
+                    line: gtp::parse_info(&line, dialect, inst.category(), request.size),
                     elapsed: request.started.elapsed(),
                 });
             }
@@ -3309,7 +3389,18 @@ impl Engines {
                         events.push(RuntimeEvent::Rules { instance: id });
                     }
                     Some(Purpose::GetRules) => {
-                        let observed = if ok { KataRules::parse(&text) } else { None };
+                        // An entry without a 引擎类别 takes the one its engine reports, once.
+                        let detected = if ok && inst.profile.category.is_none() { CategoryChoice::detect(&text) } else { None };
+                        if let Some(choice) = detected {
+                            inst.profile.category = Some(choice);
+                            events.push(RuntimeEvent::Category { instance: id, profile: inst.profile.id.clone(), choice });
+                        }
+                        // A Gomoku or Caro engine's rules are no KataGo rules.
+                        let go = inst.category().is_go();
+                        if ok && inst.category() == EngineCategory::Gomoku {
+                            inst.reported_rule = super::dialect::reported_basic_rule(&text).or(inst.reported_rule);
+                        }
+                        let observed = if ok && go { KataRules::parse(&text) } else { None };
                         if let Some(r) = inst.rules_request.as_mut().filter(|r| r.outcome == RulesOutcome::Pending) {
                             r.outcome = match &observed {
                                 None => RulesOutcome::Failed("UNCONFIRMED"),
@@ -3321,6 +3412,20 @@ impl Engines {
                             inst.confirmed_rules = observed;
                         }
                         events.push(RuntimeEvent::Rules { instance: id });
+                        let deferred = inst.deferred_rules.take().filter(|_| go);
+                        let probe = std::mem::take(&mut inst.deferred_probe) && go;
+                        if let Some(rules) = &deferred {
+                            self.send(id, &format!("kata-set-rules {}", rules.to_gtp_argument()), Purpose::Setup);
+                            self.send(id, "kata-get-rules", Purpose::GetRules);
+                        }
+                        if probe {
+                            self.send_focus_probe(id);
+                        }
+                        // The engine is ready once these are answered too.
+                        let inst = self.get_mut(id).unwrap();
+                        if (deferred.is_some() || probe) && inst.ready_fence.is_some() {
+                            inst.ready_fence = inst.next_id.checked_sub(1);
+                        }
                     }
                     Some(Purpose::RawNet) => {
                         if let Some(raw) = inst.raw_request.as_mut().filter(|r| r.id == n) {
@@ -3379,11 +3484,14 @@ impl Engines {
     }
 
     /// After `list_commands`: komi, board size, the profile's initial commands, start-up rules
-    /// and the rules query; the answer to the last of them marks the engine ready.
+    /// and the rules query; the answer to the last of them marks the engine ready. The `komi`
+    /// channel and the start-up rules follow the entry's 引擎类别 ([`EngineCategory`]).
     fn boot_setup(&mut self, id: InstanceId) {
         let Some(inst) = self.get_mut(id) else { return };
         let boot = inst.boot.take().unwrap_or(Bootstrap {
             komi: 7.5,
+            game_type: GameType::Go,
+            draw_bias: 0,
             rules: None,
             pda: None,
             pda_side: None,
@@ -3393,7 +3501,9 @@ impl Engines {
         });
         inst.custom_pda = boot.custom_pda.clone();
         let (w, h) = (inst.profile.width.max(1), inst.profile.height.max(1));
-        let mut cmds = vec![format!("komi {}", komi_text(boot.komi))];
+        let category = inst.category();
+        let komi = category.komi(boot.game_type, boot.komi, boot.draw_bias);
+        let mut cmds = vec![format!("komi {}", komi.text())];
         cmds.push(if w == h || !inst.has("rectangular_boardsize") {
             format!("boardsize {w}")
         } else {
@@ -3440,9 +3550,16 @@ impl Engines {
                 }
             }
         }
+        // An engine not identified yet that starts on a Gomoku record gets the KataGo start-up
+        // rules and the focus probe only once it reports Go rules.
+        let await_category = inst.profile.category.is_none() && boot.game_type != GameType::Go && inst.has("kata-get-rules");
         if katago && inst.has("kata-set-rules") {
-            if let Some(r) = &boot.rules {
-                cmds.push(format!("kata-set-rules {}", r.to_gtp_argument()));
+            if let Some(r) = boot.rules.filter(|_| category.is_go()) {
+                if await_category {
+                    inst.deferred_rules = Some(r);
+                } else {
+                    cmds.push(format!("kata-set-rules {}", r.to_gtp_argument()));
+                }
             }
         }
         let get_rules = katago && inst.has("kata-get-rules");
@@ -3467,20 +3584,31 @@ impl Engines {
             self.get_mut(id).unwrap().pda_queries = 2;
         }
         // 选点重点研究's capability probe (`Leelaz.startMoveFocusProbe…`), part of every start-up
-        // so neither a paused start nor an engine switch skips it: an empty-board analysis with
-        // a zero-probability focus, stopped at once. Its lines are attributed to no request.
-        let probe = katago && self.get(id).is_some_and(|i| !i.no_analyze && i.has("kata-analyze"));
-        if probe {
-            let interval = self.get(id).map_or(self.interval_centisec, |i| self.interval_of(i));
-            let args = format!("{interval} rootInfo true focus pass 0");
-            if let Some(n) = self.send(id, &format!("kata-analyze {args}"), Purpose::FocusProbe) {
-                self.get_mut(id).unwrap().focus_probe = Some((n, args));
+        // so neither a paused start nor an engine switch skips it.
+        if katago && category.is_go() {
+            if await_category {
+                self.get_mut(id).unwrap().deferred_probe = true;
+            } else {
+                self.send_focus_probe(id);
             }
-            self.send(id, "stop", Purpose::Setup);
         }
         let inst = self.get_mut(id).unwrap();
         inst.ready_fence = inst.next_id.checked_sub(1);
         inst.board = None;
+    }
+
+    /// The focus probe: an empty-board analysis with a zero-probability focus, stopped at once.
+    /// Its lines are attributed to no request.
+    fn send_focus_probe(&mut self, id: InstanceId) {
+        if !self.get(id).is_some_and(|i| !i.no_analyze && i.has("kata-analyze")) {
+            return;
+        }
+        let interval = self.get(id).map_or(self.interval_centisec, |i| self.interval_of(i));
+        let args = format!("{interval} rootInfo true focus pass 0");
+        if let Some(n) = self.send(id, &format!("kata-analyze {args}"), Purpose::FocusProbe) {
+            self.get_mut(id).unwrap().focus_probe = Some((n, args));
+        }
+        self.send(id, "stop", Purpose::Setup);
     }
 
     // -------------------------------------------------------------------- foreground lease
@@ -3614,6 +3742,15 @@ impl Engines {
         self.lease.as_ref().filter(|l| l.id == lease)?.captured_rules.clone()
     }
 
+    /// The rule command a borrowed Gomoku engine needs for `target`'s record, noted as given; its
+    /// seat's own record rule goes back with the next sync once the lease ends.
+    fn lease_rule_command(&mut self, id: InstanceId, target: &Target) -> Option<String> {
+        let inst = self.get_mut(id)?;
+        let command = inst.category().rule_command(&target.record).filter(|c| inst.rule_command != Some(*c))?;
+        inst.rule_command = Some(command);
+        Some(command.to_string())
+    }
+
     /// Whether lease `lease` is ready for a search. A failed 整盘速览 attempt is not: it reports
     /// the finished search's result before its failure, and nothing more is written until the
     /// engine is given back.
@@ -3628,17 +3765,24 @@ impl Engines {
 
     /// A finite search of `target` on the borrowed engine: its position, `rules` (a
     /// `kata-set-rules` argument) when given, then `kata-analyze … 1 maxmoves 1 rootInfo true`
-    /// stopped once the root has `visits` visits. Everything is written at once.
+    /// stopped once the root has `visits` visits. Everything is written at once. A Gomoku or Caro
+    /// engine takes its dialect's rule command instead of `rules` and no `rootInfo`.
     pub fn lease_search(&mut self, lease: u64, target: &Target, visits: u64, rules: Option<&str>) -> bool {
+        let id = match self.lease.as_ref() {
+            Some(l) => l.instance,
+            None => return false,
+        };
+        let Some(category) = self.get(id).map(Instance::category) else { return false };
+        let rules = rules.filter(|_| category.is_go());
         // Rules are changed only when the engine's own can be put back.
         if !self.lease_idle(lease)
             || (rules.is_some() && self.lease.as_ref().is_some_and(|l| l.captured_rules.is_none()))
         {
             return false;
         }
-        let id = self.lease.as_ref().unwrap().instance;
         let Some(inst) = self.get(id) else { return false };
-        let (commands, board) = sync_commands(inst, target);
+        let (mut commands, board) = sync_commands(inst, target);
+        commands.extend(self.lease_rule_command(id, target));
         self.get_mut(id).unwrap().board = Some(board);
         for c in commands {
             self.send(id, &c, Purpose::Lease);
@@ -3647,7 +3791,7 @@ impl Engines {
             self.send(id, &format!("kata-set-rules {r}"), Purpose::Lease);
         }
         let to_play = target.record.node(target.node).to_play;
-        let Some(n) = self.send(id, &lease_analyze_command(to_play), Purpose::Lease) else {
+        let Some(n) = self.send(id, &lease_analyze_command(to_play, category), Purpose::Lease) else {
             return false;
         };
         let l = self.lease.as_mut().unwrap();
@@ -3679,13 +3823,18 @@ impl Engines {
     /// not hold them from this lease already. A refused setup fails the search
     /// ([`RuntimeEvent::LeaseSearchFailed`]).
     pub fn lease_overview_search(&mut self, lease: u64, target: &Target, visits: u64, rules: Option<&str>) -> bool {
+        let id = match self.lease.as_ref() {
+            Some(l) => l.instance,
+            None => return false,
+        };
+        let Some(category) = self.get(id).map(Instance::category) else { return false };
+        let rules = rules.filter(|_| category.is_go());
         if !self.lease_idle(lease)
             || (rules.is_some() && self.lease.as_ref().is_some_and(|l| l.captured_rules.is_none()))
         {
             return false;
         }
         let l = self.lease.as_ref().unwrap();
-        let id = l.instance;
         let (positioned, held) = l
             .overview
             .as_ref()
@@ -3695,8 +3844,9 @@ impl Engines {
             .board
             .as_ref()
             .filter(|_| positioned)
-            .and_then(|have| forward_plays(have, target));
+            .and_then(|have| forward_plays(have, target, target.komi_for(category).value()));
         let (mut commands, board) = forward.unwrap_or_else(|| rebuild_commands(inst, target));
+        commands.extend(self.lease_rule_command(id, target));
         let rules = rules.filter(|r| held.as_deref() != Some(*r));
         if let Some(r) = rules {
             commands.push(format!("kata-set-rules {r}"));
@@ -3714,7 +3864,7 @@ impl Engines {
         ov.positioned = true;
         ov.pending = commands.into();
         ov.prepared = Some(Prepared {
-            command: lease_analyze_command(to_play),
+            command: lease_analyze_command(to_play, category),
             request: Request {
                 key: target.key(),
                 to_play,
@@ -3748,6 +3898,25 @@ impl Engines {
             .and_then(|l| l.overview.as_mut())
         {
             ov.follow = follow;
+        }
+    }
+
+    /// Takes back 整盘速览's searches of lease `lease` that are not written yet: the position its
+    /// search in flight follows ([`Self::lease_overview_follow`]), and the search a setup or the
+    /// replay to a position further ahead waits to write. That attempt ends as failed once the
+    /// answers in flight are in ([`RuntimeEvent::LeaseSearchFailed`]); a search in flight stops
+    /// at its visits.
+    pub fn lease_overview_withdraw(&mut self, lease: u64) {
+        if let Some(ov) = self
+            .lease
+            .as_mut()
+            .filter(|l| l.id == lease && !l.releasing)
+            .and_then(|l| l.overview.as_mut())
+        {
+            ov.follow = None;
+            if ov.prepared.take().is_some() {
+                ov.failed = true;
+            }
         }
     }
 
@@ -3852,10 +4021,11 @@ impl Engines {
         if follow.rules_rev != search.request.key.rules_rev {
             return false;
         }
+        let category = self.get(id).map_or(EngineCategory::Go, Instance::category);
         let Some((mut plays, board)) = self
             .get(id)
             .and_then(|i| i.board.as_ref())
-            .and_then(|have| forward_plays(have, &follow))
+            .and_then(|have| forward_plays(have, &follow, follow.komi_for(category).value()))
             .filter(|(plays, _)| !plays.is_empty())
         else {
             return false;
@@ -3875,7 +4045,7 @@ impl Engines {
             for p in &plays[1..] {
                 written &= self.send(id, p, Purpose::Lease).is_some();
             }
-            let analyze = self.send(id, &lease_analyze_command(to_play), Purpose::Lease);
+            let analyze = self.send(id, &lease_analyze_command(to_play, category), Purpose::Lease);
             Ok(LeaseSearch {
                 // GTP ids start at 1: an unwritten search matches no answer.
                 analyze: analyze.unwrap_or(0),
@@ -3888,7 +4058,7 @@ impl Engines {
         } else {
             plays.remove(0);
             Err(Prepared {
-                command: lease_analyze_command(to_play),
+                command: lease_analyze_command(to_play, category),
                 request,
                 target_visits: visits,
             })
@@ -4108,6 +4278,7 @@ impl Engines {
         match frame {
             Frame::Header { id: n } => matches!(self.get(id).and_then(|i| i.waiting.get(n)), Some(Purpose::Lease)),
             Frame::Info { id: n, line } => {
+                let category = self.get(id).map_or(EngineCategory::Go, Instance::category);
                 let l = self.lease.as_mut().unwrap();
                 let finished = l.overview.as_ref().and_then(|o| o.finished.as_ref()).map(|s| s.analyze);
                 // A search 整盘速览 ended by moving on still reports until its stream ends.
@@ -4118,7 +4289,7 @@ impl Engines {
                 } else {
                     return false;
                 };
-                let info = gtp::parse_info(line, Dialect::Kata, s.request.size);
+                let info = gtp::parse_info(line, Dialect::Kata, category, s.request.size);
                 let total = reported_visits(&info);
                 let accepted = !s.failed && !info.candidates.is_empty();
                 s.last_activity = now;
@@ -4623,9 +4794,11 @@ fn color_letter(c: Stone) -> &'static str {
 }
 
 /// The command of a borrowed engine's finite search (Java's silent remote form): reports every
-/// centisecond, within 整盘速览's cap of 10 (`GtpAnalysisProtocol.overviewCommand`).
-fn lease_analyze_command(to_play: Stone) -> String {
-    format!("kata-analyze {} 1 maxmoves 1 rootInfo true", color_letter(to_play))
+/// centisecond, within 整盘速览's cap of 10 (`GtpAnalysisProtocol.overviewCommand`). KataGomo
+/// refuses `rootInfo`.
+fn lease_analyze_command(to_play: Stone, category: EngineCategory) -> String {
+    let root_info = if category.is_go() { " rootInfo true" } else { "" };
+    format!("kata-analyze {} 1 maxmoves 1{root_info}", color_letter(to_play))
 }
 
 /// The root visits a report gives, else its candidates' visits together.
@@ -4646,6 +4819,7 @@ fn lease_result(lease: u64, s: LeaseSearch, continued: bool) -> Option<RuntimeEv
         node: s.request.key.node,
         stamp: s.request.key.stamp,
         komi: f64::from_bits(s.request.key.komi_bits),
+        draw_bias: s.request.key.draw_bias,
         rules_rev: s.request.key.rules_rev,
         to_play: s.request.to_play,
         line,
@@ -4661,7 +4835,8 @@ struct Wanted {
     board: EngineBoard,
 }
 
-fn wanted(target: &Target) -> Wanted {
+/// What the engine must hold for `target`, with `komi` on the `komi` channel.
+fn wanted(target: &Target, komi: f64) -> Wanted {
     let rec = &target.record;
     let path = rec.path_to(target.node);
     let anchor_at = path
@@ -4677,7 +4852,7 @@ fn wanted(target: &Target) -> Wanted {
     let board = EngineBoard {
         doc: target.doc,
         size: rec.size,
-        komi_bits: target.komi.to_bits(),
+        komi_bits: komi.to_bits(),
         anchor: rec.node(anchor).stamp,
         actions: actions.iter().map(|&n| rec.node(n).stamp).collect(),
     };
@@ -4697,7 +4872,8 @@ fn play_command(rec: &GameRecord, n: NodeId) -> String {
 /// else rebuilds: board size, `clear_board`, komi, the anchor position, then the moves. Nodes are
 /// compared by stamp, so an edited anchor or replayed moves are synced again.
 fn sync_commands(inst: &Instance, target: &Target) -> (Vec<String>, EngineBoard) {
-    let want = wanted(target);
+    let komi = target.komi_for(inst.category());
+    let want = wanted(target, komi.value());
     let rec = &target.record;
     if let Some(have) = &inst.board {
         if have == &want.board {
@@ -4716,7 +4892,7 @@ fn sync_commands(inst: &Instance, target: &Target) -> (Vec<String>, EngineBoard)
                 .count();
             let mut cmds: Vec<String> = std::iter::repeat_n("undo".to_string(), have.actions.len() - common).collect();
             if have.komi_bits != want.board.komi_bits {
-                cmds.push(format!("komi {}", komi_text(target.komi)));
+                cmds.push(format!("komi {}", komi.text()));
             }
             cmds.extend(want.actions[common..].iter().map(|&n| play_command(rec, n)));
             return (cmds, want.board);
@@ -4727,7 +4903,7 @@ fn sync_commands(inst: &Instance, target: &Target) -> (Vec<String>, EngineBoard)
 
 /// The commands that rebuild `target` whatever the engine holds (see [`sync_commands`]).
 fn rebuild_commands(inst: &Instance, target: &Target) -> (Vec<String>, EngineBoard) {
-    rebuild(inst, target, wanted(target))
+    rebuild(inst, target, wanted(target, target.komi_for(inst.category()).value()))
 }
 
 fn rebuild(inst: &Instance, target: &Target, want: Wanted) -> (Vec<String>, EngineBoard) {
@@ -4740,7 +4916,7 @@ fn rebuild(inst: &Instance, target: &Target, want: Wanted) -> (Vec<String>, Engi
         format!("rectangular_boardsize {w} {h}")
     });
     cmds.push("clear_board".to_string());
-    cmds.push(format!("komi {}", komi_text(target.komi)));
+    cmds.push(format!("komi {}", target.komi_for(inst.category()).text()));
     let pos = rec.position(want.anchor);
     let stones: Vec<String> = pos
         .stones
@@ -4766,10 +4942,10 @@ fn rebuild(inst: &Instance, target: &Target, want: Wanted) -> (Vec<String>, Engi
 }
 
 /// The moves from what the engine holds to `target` when `target` only plays on from it: same
-/// document, size, komi and anchor, and its actions extend the held ones
+/// document, size, komi (`komi` on the channel) and anchor, and its actions extend the held ones
 /// (`collectRemoteGtpAdvanceCommands`). `None` when it would need anything else.
-fn forward_plays(have: &EngineBoard, target: &Target) -> Option<(Vec<String>, EngineBoard)> {
-    let want = wanted(target);
+fn forward_plays(have: &EngineBoard, target: &Target, komi: f64) -> Option<(Vec<String>, EngineBoard)> {
+    let want = wanted(target, komi);
     let b = &want.board;
     let extends = have.doc == b.doc
         && have.size == b.size

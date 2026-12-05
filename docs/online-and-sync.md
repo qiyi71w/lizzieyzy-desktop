@@ -3,6 +3,13 @@
 Online record sources, live games, **Fox AI direct connection** (野狐 AI 直连), the board
 synchronization tool and **Web Viewer** (Web 旁观).
 
+On a Gomoku record (五子棋棋谱), the online record sources (**Fox** (野狐), **Tencent** (腾讯), OGS and
+**Yike** (弈客), the toolbar's **Online kifu** (在线棋谱) button included) and **Fox AI direct connection**
+are unavailable, since they only have Go games: their menu items and the toolbar button are greyed
+out with the reason as their tooltip, function search lists them as unavailable with the same
+reason, and their shortcuts show it instead of acting. Going back to a Go record makes them
+available again. Board synchronization and **Web Viewer** stay available.
+
 ## Online records
 
 - **Online kifu** (在线棋谱) is one window for getting records from the web, with the program's own
@@ -243,6 +250,11 @@ synchronization tool and **Web Viewer** (Web 旁观).
   program started. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
+- On a Gomoku record (五子棋棋谱) the synced moves capture nothing, whatever the board size; what the
+  helper can read is up to the helper. A 15×15 Gomoku board in another window syncs with the
+  helper's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**
+  (框选1路线) over the board's outer lines: the record stays 15×15 and the stones match the
+  window's, including a stone that Go would capture.
 - GMA (the helper's engine auto-play; KataGo with `kata-genmove_analyze` only, otherwise
   `This mode only supports KataGo`, which Java showed in Chinese in every language): each move
   reads the engine's pondering, time and visit parameters, sets the
@@ -296,8 +308,10 @@ synchronization tool and **Web Viewer** (Web 旁观).
   the shown position; they are added to the open record as side branches, never the main line (a
   position without continuation first gets an end placeholder, removed again when nothing was played
   there). The desktop and every viewer follow them and the foreground engine analyses them. While it
-  runs, desktop moves and **Komi** (贴目) changes are refused with Java's 3-second hint, desktop
-  browsing waits, and the GTP console, switching, restarting or closing the foreground engine (also
+  runs, desktop moves and **Komi** (贴目) changes are refused with Java's 3-second hint (on a Gomoku
+  record the **Gomoku rule** (五子棋规则) panel may still change the **Draw bias** (和棋归属), as the
+  toolbar may, but not the rule), desktop browsing waits, and the GTP console, switching, restarting
+  or closing the foreground engine (also
   through **Remote Compute** or applying a settings import), saving the engine list and modes that
   take the engine (games against AI, **AI Coach**, engine games, flash/automatic/whole-game
   analysis, batch, tracking, benchmark, **Contribute**, GMA) are refused; in **Double engine mode**

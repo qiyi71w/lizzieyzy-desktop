@@ -1,0 +1,123 @@
+/* 综合设置 > 对局与操作 > 开局库: the table of libraries, its buttons and the file formats, then the
+   built-in library's row. */
+.opening-table-wrap {
+  max-height: min(240px, 30vh);
+  overflow: auto;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-menu);
+  background: var(--ds-raised);
+}
+.opening-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+.opening-table th,
+.opening-table td {
+  height: 24px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--ds-line);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.opening-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.opening-table th {
+  position: sticky;
+  top: 0;
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  font-weight: 400;
+}
+/* 规则 and 开局数 by their content; 名称 and 来源 share the rest, 名称 first. */
+.opening-table th:nth-child(1) { width: 34%; }
+.opening-table th:nth-child(2) { width: calc(var(--ds-size) * 7); }
+.opening-table th:nth-child(3) { width: calc(var(--ds-size) * 5.5); }
+.opening-table :is(th, td):nth-child(3) { text-align: right; }
+.opening-table tbody tr:hover {
+  background: var(--ds-hover);
+}
+.opening-table tbody tr.selected {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+}
+.opening-table:focus-visible {
+  outline: 2px solid var(--ds-ring);
+  outline-offset: -2px;
+}
+.opening-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  margin: 8px 2px 0;
+}
+.opening-actions > button {
+  flex: none;
+}
+.opening-formats {
+  flex: 1 1 16em;
+  margin: 0 0 0 4px;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+}
+.opening-status {
+  margin: 6px 2px 0;
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+}
+.opening-status:empty {
+  display: none;
+}
+.opening-libraries > .ds-row {
+  margin-top: 12px;
+}
+/* 仅五子棋 after the group's title: the row tag's size, not the title's weight. */
+.ds-group-title > .game-type-tag {
+  font-weight: 400;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+/* 查看许可: the licence text as written, in a read-only box that scrolls. */
+.opening-license {
+  max-width: min(560px, 80vw);
+  max-height: min(380px, 60vh);
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius);
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  font-family: var(--ds-font);
+  font-size: var(--ds-size-s);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.opening-rule > p {
+  margin: 0 0 10px;
+  max-width: 34em;
+}
+/* 新对局 开局库: a library's name with its rule and count is long, so in a narrow dialog the box
+   goes under the row's name and description rather than past the dialog's edge. */
+.opening-game-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.opening-game-row > .ds-row-text {
+  flex: 1 1 12em;
+}
+.opening-game-row > .ds-row-control {
+  margin-left: auto;
+  max-width: 100%;
+}
+.opening-game-row select {
+  max-width: 100%;
+}

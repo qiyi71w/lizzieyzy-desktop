@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::record::{BoardSize, GameRecord, NodeId, NodeKind, Point, Property, Stone, ROOT};
+use crate::record::{BoardSize, GameRecord, GameType, GomokuRule, NodeId, NodeKind, Point, Property, Stone, ROOT};
 
 const B: Stone = Stone::Black;
 const W: Stone = Stone::White;
@@ -62,7 +62,7 @@ impl SyncBoard for Board {
     fn place_for_sync(&mut self, color: Stone, point: Point) -> Option<NodeId> {
         let end = self.main_end();
         let mut pos = self.rec.position(end);
-        if !self.rec.size.contains(point) || pos.at(point).is_some() || pos.play(color, point) > 0 {
+        if !self.rec.size.contains(point) || pos.at(point).is_some() || self.rec.rules().play(&mut pos, color, point) > 0 {
             return None;
         }
         let id = self.rec.push_child(end, NodeKind::Move { color, point });
@@ -382,6 +382,22 @@ fn a_capture_by_one_marked_move_is_replayed() {
     assert_eq!(h.b.main_line(), [(W, p(0, 0)), (B, p(1, 0)), (W, p(4, 4)), (B, p(0, 1))]);
     assert_eq!(h.b.stone(0, 0), None);
     assert_eq!(h.b.cursor, h.b.main_end());
+    assert!(h.b.rebuilt.is_empty());
+}
+
+#[test]
+fn a_marked_move_in_a_gomoku_record_removes_nothing() {
+    // The frame of `a_capture_by_one_marked_move_is_replayed`, but the helper still shows the
+    // surrounded white stone: in a Gomoku record that is the plain next move.
+    let mut h = Harness::new();
+    h.b.rec = GameRecord::empty_game(GameType::Gomoku, GomokuRule::Freestyle, BoardSize { width: 5, height: 5 }, 7.5);
+    h.b.play(W, 0, 0);
+    h.b.play(B, 1, 0);
+    h.b.play(W, 4, 4);
+    let events = h.frame(&["21000", "30000", "00000", "00000", "00002"]);
+    assert!(decisions(&events).is_empty());
+    assert_eq!(h.b.main_line(), [(W, p(0, 0)), (B, p(1, 0)), (W, p(4, 4)), (B, p(0, 1))]);
+    assert_eq!(h.b.stone(0, 0), Some(W));
     assert!(h.b.rebuilt.is_empty());
 }
 

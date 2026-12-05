@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::dialect::EngineCategory;
 use crate::record::{BoardSize, Point};
 
 /// `Utils.splitCommand`: tokens separated by single spaces; `'…'` and `"…"` group text, and a
@@ -421,6 +422,9 @@ pub struct CandidateLine {
     pub winrate: f64,
     pub score_lead: Option<f64>,
     pub score_stdev: Option<f64>,
+    /// 和棋率, 0–100 (the same for both sides): a Gomoku or Caro engine's `scoreLead` /
+    /// `scoreMean` (GTP) or `drawrate` (analysis JSON). `None` from a Go engine.
+    pub draw_rate: Option<f64>,
     pub prior: f64,
     pub lcb: Option<f64>,
     pub order: u32,
@@ -458,11 +462,17 @@ fn ownership_after(toks: &[&str], tag: &str, points: usize) -> Option<Vec<f64>> 
     Some(values)
 }
 
-pub fn parse_info(line: &str, dialect: Dialect, size: BoardSize) -> InfoLine {
+/// One analysis line of `dialect` (`kata-analyze`, `lz-analyze` and the like) from an engine of
+/// `category`. Every kind of line comes through here. A Gomoku or Caro engine (KataGomo) puts the
+/// draw rate (0–100) in `scoreLead` and `scoreMean`: it is read as the draw rate, the score stays
+/// empty, and neither `scoreStdev` nor ownership is read from it.
+pub fn parse_info(line: &str, dialect: Dialect, category: EngineCategory, size: BoardSize) -> InfoLine {
     let points = size.width as usize * size.height as usize;
+    let go = category.is_go();
+    let kata_ownership = dialect == Dialect::Kata && go;
     // The root ownership follows the last candidate (or `rootInfo`); a candidate's own is
     // `movesOwnership`, a different tag.
-    let ownership = (dialect == Dialect::Kata)
+    let ownership = kata_ownership
         .then(|| ownership_after(&line.split_whitespace().collect::<Vec<_>>(), "ownership", points))
         .flatten();
     let (infos, root) = match line.split_once(" rootInfo ") {
@@ -481,7 +491,7 @@ pub fn parse_info(line: &str, dialect: Dialect, size: BoardSize) -> InfoLine {
         Dialect::Leela011 => 1.0,
     };
     let root_winrate = root_value("winrate").map(|w| w * scale);
-    let root_score_lead = root_value("scoreLead");
+    let root_score_lead = root_value("scoreLead").filter(|_| go);
     let mut candidates = Vec::new();
     for chunk in infos.split("info ").filter(|c| !c.trim().is_empty()) {
         let toks: Vec<&str> = chunk.split_whitespace().collect();
@@ -499,6 +509,7 @@ pub fn parse_info(line: &str, dialect: Dialect, size: BoardSize) -> InfoLine {
             winrate: 0.0,
             score_lead: None,
             score_stdev: None,
+            draw_rate: None,
             prior: 0.0,
             lcb: None,
             order: 0,
@@ -527,10 +538,12 @@ pub fn parse_info(line: &str, dialect: Dialect, size: BoardSize) -> InfoLine {
                 "visits" => c.visits = v.parse().unwrap_or(0),
                 "edgeVisits" => edge = v.parse().ok(),
                 "winrate" => c.winrate = num().unwrap_or(0.0) * scale,
-                "scoreLead" => c.score_lead = num(),
-                "scoreMean" if c.score_lead.is_none() => c.score_lead = num(),
+                "scoreLead" if go => c.score_lead = num(),
+                "scoreMean" if go && c.score_lead.is_none() => c.score_lead = num(),
+                "scoreLead" => c.draw_rate = num(),
+                "scoreMean" if c.draw_rate.is_none() => c.draw_rate = num(),
                 "areas" if dialect == Dialect::Sai => c.score_lead = num().map(|x| x / 10000.0),
-                "scoreStdev" => c.score_stdev = num(),
+                "scoreStdev" if go => c.score_stdev = num(),
                 "prior" => c.prior = num().unwrap_or(0.0) * scale,
                 "lcb" => c.lcb = num().map(|x| x * scale),
                 "order" => c.order = v.parse().unwrap_or(0),
@@ -543,7 +556,7 @@ pub fn parse_info(line: &str, dialect: Dialect, size: BoardSize) -> InfoLine {
         c.point = p;
         c.pv_visits = pv_visits;
         c.allocation_visits = edge.unwrap_or(c.visits);
-        if dialect == Dialect::Kata {
+        if kata_ownership {
             c.ownership = ownership_after(&toks, "movesOwnership", points);
         }
         candidates.push(c);
@@ -582,6 +595,7 @@ pub fn parse_leela011_summary(line: &str, size: BoardSize) -> Option<CandidateLi
         winrate: winrate.trim().parse().ok()?,
         score_lead: None,
         score_stdev: None,
+        draw_rate: None,
         prior: prior.trim().parse().ok()?,
         lcb: None,
         order: 0,

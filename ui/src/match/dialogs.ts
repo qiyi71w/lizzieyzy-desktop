@@ -16,7 +16,11 @@ import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { engineIdentity as identity, matchValues } from "./state";
+import { StartWatch } from "./start";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
+import { chosenEntry, chosenId, gameEngineSelect } from "../engine/category";
+import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
+import { matchOpeningRow } from "../openings/library";
 import { locateControl } from "../search/highlight";
 import "./match.css";
 
@@ -98,11 +102,6 @@ function leadingDouble(text: string): number | null {
 function leadingInt(text: string): number | null {
   const m = /^\s*([+-]?\d+)/.exec(text);
   return m ? Number.parseInt(m[1], 10) : null;
-}
-
-/** The engine boxes' items: "[n]name" of each configured engine (EngineManager.java:4432). */
-function engineItems(): string[] {
-  return (state.view?.engine.engines ?? []).map((e, k) => `[${k + 1}]${e.name}`);
 }
 
 /** The toolbar values the dialog edits in place (Java hosts the toolbar's own components). */
@@ -207,14 +206,21 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   if (v.game) await run({ type: "Game", op: { type: "End" } });
   const m = (state.view ?? v).settings.matches;
   dialogOpen = true;
-  const items = engineItems();
-  const black = select(items, m.first_engine, "match.engineBlack");
-  const white = select(items, m.second_engine, "match.engineWhite");
-  // A dialog with both on one engine moves 白 to the next entry (or the previous at the end).
-  if (black.selectedIndex === white.selectedIndex && items.length > 1) {
+  // The engine boxes: "[n]name" of each configured engine (EngineManager.java:4432), those of
+  // another 引擎类别 than the record needs greyed.
+  const blackChoice = gameEngineSelect("match.engineBlack", m.first_engine);
+  const black = blackChoice.select;
+  const white = gameEngineSelect("match.engineWhite", m.second_engine).select;
+  // A dialog with both on one engine moves 白 to the next entry that can play (or the previous at
+  // the end).
+  if (black.selectedIndex >= 0 && black.selectedIndex === white.selectedIndex) {
     const b = black.selectedIndex;
-    white.selectedIndex = b <= items.length - 2 ? b + 1 : b - 1 >= 0 ? b - 1 : b;
-    void run(matchValues({ settings: { second: identity(white.selectedIndex) } }));
+    const playable = [...white.options].map((o, k) => (o.disabled || k === b ? -1 : k)).filter((k) => k >= 0);
+    const other = playable.find((k) => k > b) ?? playable.at(-1);
+    if (other !== undefined) {
+      white.selectedIndex = other;
+      void run(matchValues({ settings: { second: identity(white.selectedIndex) } }));
+    }
   }
   const s = m.session;
   const cfg = m.settings;
@@ -290,14 +296,19 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   const pdaRow = row(sides, t("NewEngineGameDialog.lblOpeningPda"), "", pdaFirst, pdaSecond, el("span", "match-slot"));
   wrnRow.title = pdaRow.title = openingTip;
 
+  // Why some engines are greyed (another 引擎类别 than the record needs), under the side columns.
+  if (blackChoice.note) groupNote(body, blackChoice.note).dataset.key = "match.engineNote";
   // 认输预置: hidden in Genmove mode, where the note takes its place.
   const resignHint = groupNote(body, t("EnginePkConfig.lblresignGenmove"));
   const resign = resignRows(body, cfg);
 
-  // 贴目 / 让子, 本局规则, 多盘, 当前局面续弈 / 加载开局SGF with 顺序/随机 and 多选SGF.
+  // 贴目 / 让子, 本局规则, 多盘, 当前局面续弈 / 加载开局SGF with 顺序/随机 and 多选SGF. A Gomoku game
+  // has neither komi, handicap nor KataGo rules: its rule is the record's and 和棋归属 (the
+  // session's) takes the komi's place.
   groupTitle(body, product("matchGroupGame"));
+  const gomoku = gomokuRecord();
   const komi = field(javaDouble(cfg.komi), "match.komi", "komi");
-  row(body, t("NewEngineGameDialog.komi"), "", komi);
+  const komiRow = row(body, t("NewEngineGameDialog.komi"), "", komi);
   const handicap = field(String(cfg.handicap), "match.handicap", "int");
   const handicapRow = row(body, t("NewEngineGameDialog.handicap"), "", handicap);
   // Picking rules fills in their komi, which stays editable; a handicap game (as the start counts
@@ -308,7 +319,9 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     const text = javaDouble(option.komi);
     if (komi.value !== text) komi.value = text;
   });
-  row(body, t("NewEngineGameDialog.matchRules"), "", rules.el);
+  const rulesRow = row(body, t("NewEngineGameDialog.matchRules"), "", rules.el);
+  const drawBias = gomoku ? drawBiasRow(body, "match.drawBias") : null;
+  komiRow.hidden = handicapRow.hidden = rulesRow.hidden = gomoku;
   const batch = field(shown(s.batchLimit), "match.batch", "int");
   const batchOn = toggle(body, t("NewEngineGameDialog.lblBatchGame").trim(), "", s.batchEnabled, "match.batchOn", batch);
   const continuePlay = toggle(body, t("NewEngineGameDialog.lblContinue"), "", s.continuePosition, "match.continue");
@@ -318,7 +331,23 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     (e: unknown) => message(t("Message.title"), errorText(e), "error"),
   ));
   chooseSgf.dataset.key = "match.chooseSgf";
-  const sgf = toggle(body, t("NewEngineGameDialog.lblsgf").trim(), "", cfg.sgfStart, "match.sgfStart", random, chooseSgf);
+  // 加载开局: a Gomoku record chooses 不用, an 开局库 or SGF 文件… in one list with 随机 | 按顺序; a
+  // Go record keeps 加载开局SGF's switch with 顺序/随机 and 多选SGF. Each choice is saved as it
+  // changes.
+  const saveOpening = () => {
+    const now = state.view?.settings.matches;
+    if (!now || !loadOpening) return;
+    const v = loadOpening.value();
+    if (v.kind !== "none") f.continuePlay.checked = false;
+    openingRows();
+    void run(matchValues({
+      settings: { sgfStart: v.kind === "sgf", sgfRandom: loadOpening.random(), openingLibrary: v.kind === "library" ? v.id : null },
+      session: sharedSession(f, now.session),
+    }));
+  };
+  const loadOpening = gomoku ? matchOpeningRow(body, { sgfStart: cfg.sgfStart, sgfRandom: cfg.sgfRandom, library: cfg.openingLibrary }, chooseSgf, saveOpening) : null;
+  const sgf = loadOpening ? null : toggle(body, t("NewEngineGameDialog.lblsgf").trim(), "", cfg.sgfStart, "match.sgfStart", random, chooseSgf);
+  const sgfOn = () => (loadOpening ? loadOpening.value().kind === "sgf" : sgf!.checked);
   groupTitle(body, product("matchGroupOptions"));
   const ponder = toggle(body, t("NewEngineGameDialog.checkBoxAllowPonder"), "", cfg.ponder, "match.ponder");
   const f: SharedFields = { black, white, timeOn, timeBlack, timeWhite, visitsOn, visitsBlack, visitsWhite, firstOn, firstBlack, firstWhite, batchOn, batch, continuePlay };
@@ -337,8 +366,8 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   };
   const openingRows = () => {
     const fixed = f.continuePlay.checked;
-    chooseSgf.disabled = random.disabled = fixed || !sgf.checked;
-    handicap.disabled = fixed || sgf.checked;
+    if (sgf) chooseSgf.disabled = random.disabled = fixed || !sgf.checked;
+    handicap.disabled = gomoku || fixed || sgfOn();
     handicapRow.classList.toggle("disabled", handicap.disabled);
   };
   function modeChanged(): void {
@@ -360,36 +389,50 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     });
   }
   modeB.onchange = modeW.onchange = enableRows;
-  black.onchange = () => void run(matchValues({ settings: { first: identity(black.selectedIndex) } }));
-  white.onchange = () => void run(matchValues({ settings: { second: identity(white.selectedIndex) } }));
+  black.onchange = () => void run(matchValues({ settings: { first: identity(chosenEntry(black)) } }));
+  white.onchange = () => void run(matchValues({ settings: { second: identity(chosenEntry(white)) } }));
   // 当前局面续弈 and 加载开局SGF exclude each other; 加载开局SGF, 顺序/随机 and 允许后台计算 are
   // saved as they change.
   f.continuePlay.onchange = () => {
-    const clearSgf = f.continuePlay.checked && sgf.checked;
-    if (clearSgf) sgf.checked = false;
+    const clearSgf = f.continuePlay.checked && (loadOpening ? loadOpening.value().kind !== "none" : sgf!.checked);
+    if (clearSgf) {
+      if (loadOpening) loadOpening.set({ kind: "none" });
+      else sgf!.checked = false;
+    }
     openingRows();
     const now = state.view?.settings.matches;
-    if (now) void run(matchValues({ settings: clearSgf ? { sgfStart: false } : {}, session: sharedSession(f, now.session) }));
+    const cleared = loadOpening ? { sgfStart: false, openingLibrary: null } : { sgfStart: false };
+    if (now) void run(matchValues({ settings: clearSgf ? cleared : {}, session: sharedSession(f, now.session) }));
   };
-  sgf.onchange = () => {
-    if (sgf.checked) f.continuePlay.checked = false;
-    openingRows();
-    const now = state.view?.settings.matches;
-    if (now) void run(matchValues({ settings: { sgfStart: sgf.checked }, session: sharedSession(f, now.session) }));
-  };
+  if (sgf) {
+    sgf.onchange = () => {
+      if (sgf.checked) f.continuePlay.checked = false;
+      openingRows();
+      const now = state.view?.settings.matches;
+      if (now) void run(matchValues({ settings: { sgfStart: sgf.checked }, session: sharedSession(f, now.session) }));
+    };
+  }
   random.onchange = () => void run(matchValues({ settings: { sgfRandom: random.selectedIndex === 1 } }));
   ponder.onchange = () => void run(matchValues({ settings: { ponder: ponder.checked } }));
-  if (f.continuePlay.checked) sgf.checked = false;
+  if (f.continuePlay.checked) {
+    if (loadOpening) loadOpening.set({ kind: "none" });
+    else sgf!.checked = false;
+  }
   openingRows();
   modeChanged();
 
   // pendingEngineGameStart: accepted, waiting for the first move; closing it stops the start.
-  let pending = false;
-  /** The accepted start has shown its match, so its disappearing means the start failed. */
-  let seen = false;
+  const watch = new StartWatch({
+    started: () => void dialog.close(),
+    // StartObserver.startFailed: the failure message comes as the match's notice.
+    failed: () => {
+      ok.disabled = false;
+    },
+  });
+  const sight = () => ({ phase: state.view?.engine_match?.phase, outcome: state.view?.match_outcome });
   const dialog = formPanel(t("NewEngineGameDialog.title"), body, async () => {
-    if (pending) {
-      pending = false;
+    if (watch.pending) {
+      watch.pending = false;
       await match({ type: "Stop" });
     }
     return true;
@@ -404,28 +447,17 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   footer(body, { start: [more], primary: ok, cancel });
   if (locate === "wrn") locateControl(wrnFirst, wrnRow);
   else if (locate === "pda") locateControl(pdaFirst, pdaRow);
-  subscribe(() => {
-    if (!pending) return;
-    const phase = state.view?.engine_match?.phase;
-    if (phase === "Playing" || phase === "Paused") {
-      pending = false;
-      void dialog.close();
-    } else if (phase) seen = true;
-    else if (seen) {
-      // StartObserver.startFailed: the failure message comes as the match's notice.
-      pending = false;
-      ok.disabled = false;
-    }
-  });
+  subscribe(() => watch.view(sight()));
 
   async function apply(): Promise<void> {
     const now = state.view?.settings.matches;
     if (!now) return;
-    if (black.selectedIndex < 0 || white.selectedIndex < 0) {
-      await message(t("Message.title"), t("NewAnaGameDialog.noEngineHint"));
+    // Something chosen in both boxes (the start names them by id).
+    if (chosenEntry(black) < 0 || chosenEntry(white) < 0) {
+      await message(t("Message.title"), blackChoice.note || t("NewAnaGameDialog.noEngineHint"));
       return;
     }
-    if (sgf.checked) {
+    if (sgfOn()) {
       if (now.openings.length === 0) {
         await message(t("Message.title"), t("NewEngineGameDialog.message"));
         return;
@@ -466,16 +498,17 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     const base = now.settings;
     const firstMode = TIME_MODES[modeB.selectedIndex] ?? "Fixed";
     const secondMode = TIME_MODES[modeW.selectedIndex] ?? "Fixed";
+    const chosen = loadOpening?.value();
     const settings: MatchSettings = {
       ...base,
       ...resign.read(base),
-      first: identity(black.selectedIndex),
-      second: identity(white.selectedIndex),
       komi: komiValue,
       handicap: Math.max(0, handicapValue),
       rules: rules.rules(),
       rulesChoice: rules.choice(),
-      sgfStart: sgf.checked,
+      sgfStart: sgfOn(),
+      sgfRandom: loadOpening ? loadOpening.random() : base.sgfRandom,
+      openingLibrary: chosen?.kind === "library" ? chosen.id : loadOpening ? null : base.openingLibrary,
       ponder: ponder.checked,
       firstTimeMode: firstMode,
       secondTimeMode: secondMode,
@@ -485,16 +518,14 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
       opening,
     };
     ok.disabled = true;
-    const r = await match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: black.selectedIndex, second_engine: white.selectedIndex });
-    if (r && r.type !== "Refused") {
-      pending = true;
-      seen = !!state.view?.engine_match;
-      const phase = state.view?.engine_match?.phase;
-      if (phase === "Playing" || phase === "Paused") {
-        pending = false;
-        await dialog.close();
-      }
-    } else ok.disabled = false;
+    await drawBias?.apply();
+    // The core finds both entries by id (they hold the identities saved with the settings): an
+    // entry identified meanwhile moved to its 引擎类别's group, and one removed is refused
+    // (product.chosenEngineGone) rather than replaced by whatever took its place.
+    await watch.submit(
+      () => match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: chosenId(black)!, second_engine: chosenId(white)! }),
+      sight,
+    );
   }
   await dialog.closed;
   dialogOpen = false;

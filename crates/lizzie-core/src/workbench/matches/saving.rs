@@ -13,6 +13,7 @@ impl Workbench {
             "Leelaz.white" => java_text(language, "Leelaz.white"),
             "Leelaz.win" => java_text(language, "Leelaz.win"),
             "Leelaz.result" => java_text(language, "Leelaz.result"),
+            "ScoreResult.draw" => java_text(language, "ScoreResult.draw"),
             "SGFParse.seconds" => java_text(language, "SGFParse.seconds"),
             "SGFParse.black" => java_text(language, "SGFParse.black"),
             "SGFParse.white" => java_text(language, "SGFParse.white"),
@@ -402,12 +403,14 @@ impl Workbench {
             String::new(),
             text("EngineGameInfo.timeVisitsTips"),
             String::new(),
+            // A Gomoku batch also counts its draws (full boards), as `和棋: n`.
             format!(
-                "{}{} {}{}",
+                "{}{} {}{}{}",
                 text("EngineGameInfo.doublePassGame"),
                 score.double_passes,
                 text("EngineGameInfo.outOfMoveGame"),
-                score.max_moves
+                score.max_moves,
+                if score.draws > 0 { format!(" {}: {}", text("ScoreResult.draw"), score.draws) } else { String::new() }
             ),
             String::new(),
         ]);
@@ -452,13 +455,14 @@ impl Workbench {
             let (center, radius) = interval(sigma);
             lines.push(format!("{}{:.2}% ± {:.2}%", text(key), center * 100.0, radius * 100.0));
         }
-        if run.settings.sgf_start {
+        let openings = if run.settings.sgf_start {
+            Some(self.matches.openings.len())
+        } else {
+            run.library.as_ref().map(|l| l.openings.len())
+        };
+        if let Some(count) = openings {
             lines.push(String::new());
-            lines.push(format!(
-                "{}{}",
-                text("EngineGameInfo.sgfStartNumber"),
-                self.matches.openings.len()
-            ));
+            lines.push(format!("{}{}", text("EngineGameInfo.sgfStartNumber"), count));
             for (index, score) in &run.opening_scores {
                 lines.push(format!(
                     "{}{}{}:\n{}: {}{}{}{}{}{}   {}: {}{}{}{}{}{}",

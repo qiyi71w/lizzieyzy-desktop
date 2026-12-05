@@ -20,7 +20,8 @@ import "./quick.css";
  *  the Java string extraction (run() shows SaveAnalysisEngineSettings' commandRequired itself). */
 function commandHelperText(key: string): string {
   const texts: Record<string, string> = {
-    "AnalysisEngineCommandHelper.noEngineSelected": t("AnalysisEngineCommandHelper.noEngineSelected"),
+    // 选择引擎 on an entry removed while the chooser was open.
+    "product.chosenEngineGone": product("chosenEngineGone"),
     "AnalysisEngineCommandHelper.noDefaultEngine": t("AnalysisEngineCommandHelper.noDefaultEngine"),
     "AnalysisEngineCommandHelper.emptyCommand": t("AnalysisEngineCommandHelper.emptyCommand"),
     "AnalysisEngineCommandHelper.missingGtp": t("AnalysisEngineCommandHelper.missingGtp"),
@@ -60,12 +61,12 @@ function reuseTargetText(): string {
 
 type Generated = { command: string; generatedConfig: string | null } | { refused: string };
 
-/** GenerateAnalysisCommand: the analysis command from an engine profile (null: the current one).
- *  The display resolution falls back silently (resolveAnalysisEngineCommandForDisplay); the
- *  buttons show a refusal like Utils.showMsg. */
-async function generate(index: number | null, quiet: boolean): Promise<Generated | null> {
+/** GenerateAnalysisCommand: the analysis command from the entry with this id (null: the current
+ *  engine). The display resolution falls back silently (resolveAnalysisEngineCommandForDisplay);
+ *  the buttons show a refusal like Utils.showMsg. */
+async function generate(engine: string | null, quiet: boolean): Promise<Generated | null> {
   try {
-    const result = await dispatch({ type: "GenerateAnalysisCommand", index });
+    const result = await dispatch({ type: "GenerateAnalysisCommand", engine });
     if (result.type === "AnalysisCommand") return { command: result.command, generatedConfig: result.generated_config };
     if (result.type === "Refused") {
       if (!quiet) await message(t("Message.title"), commandHelperText(result.message_key), "warning");
@@ -109,8 +110,8 @@ function jbutton(label: string, key: string, action: () => void): HTMLButtonElem
 }
 
 /** 选择引擎 (chooseSavedEngineCommand, java:529-563): a JOptionPane input dialog over the saved
- *  engines; resolves to the chosen index, or null. */
-async function chooseEngine(): Promise<number | null> {
+ *  engines; resolves to the chosen entry's id, or null. */
+async function chooseEngine(): Promise<string | null> {
   const engines = state.view?.settings.engine.engines ?? [];
   if (!engines.length) {
     await message(t("Message.title"), t("AnalysisSettings.noSavedEngines"));
@@ -124,13 +125,13 @@ async function chooseEngine(): Promise<number | null> {
   select.dataset.key = "analysisSettings.engineChoice";
   engines.forEach((engine, k) => {
     const option = document.createElement("option");
-    option.value = String(k);
+    option.value = engine.id;
     option.textContent = engine.name.trim() || `Engine ${k + 1}`;
     select.append(option);
   });
   body.append(caption, select);
   queueMicrotask(() => select.focus());
-  return (await ask(t("NewAnaGameDialog.chooseEngine"), body, product("ok"), product("cancel"))) ? Number(select.value) : null;
+  return (await ask(t("NewAnaGameDialog.chooseEngine"), body, product("ok"), product("cancel"))) ? select.value : null;
 }
 
 /** The lblHint2 HTML: the engine's name stressed and the link to KataGo's analysis engine
@@ -231,8 +232,10 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
     }
   });
   const engineButton = jbutton(t("NewAnaGameDialog.chooseEngine"), "chooseEngine", async () => {
-    const index = await chooseEngine();
-    if (index !== null) take(await generate(index, false));
+    // The core finds the entry by id: one identified while the chooser was open moved to its
+    // 引擎类别's group; one removed is refused rather than replaced by whatever took its place.
+    const id = await chooseEngine();
+    if (id !== null) take(await generate(id, false));
   });
   // The command row: 自动生成 and 选择引擎 at its end, then the command, the generated config, the
   // example and the hint on lines of their own under its name.

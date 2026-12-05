@@ -364,12 +364,12 @@ impl ResourceStore {
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or_else(|| invalid("Unsupported weight file"))?;
-        if !meta.is_file() || !supported_weight(name) {
-            return Err(invalid("Unsupported weight file; expected .bin.gz or .txt.gz"));
-        }
+        let extension = weight_extension_len(name)
+            .filter(|_| meta.is_file())
+            .ok_or_else(|| invalid("Unsupported weight file; expected .bin.gz, .txt.gz or .onnx"))?;
         let directory = self.weights_dir();
         fs::create_dir_all(&directory)?;
-        let target = unique_weight_target(&directory, name);
+        let target = unique_weight_target(&directory, name, extension);
         let staged = sibling_path(&target, "importing");
         let result = (|| -> ResourceResult<InstalledWeight> {
             copy_file(source, &staged, cancel)?;
@@ -400,7 +400,7 @@ impl ResourceStore {
         let name = source.file_name().and_then(|n| n.to_str())
             .ok_or_else(|| invalid("AutoSetup.importHumanSlModelInvalid"))?;
         let meta = fs::metadata(source)?;
-        if !meta.is_file() || !supported_weight(name) {
+        if !meta.is_file() || !supported_human_sl_model(name) {
             return Err(invalid("AutoSetup.importHumanSlModelInvalid"));
         }
         let official = name.eq_ignore_ascii_case(&model.file_name);
@@ -763,16 +763,28 @@ fn modified_nanos(meta: &fs::Metadata) -> u128 {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos())
 }
+/// Weight files: KataGo's `.bin.gz`/`.txt.gz` and KataGomo's `.onnx`, by name only.
+const WEIGHT_EXTENSIONS: [&str; 3] = [".bin.gz", ".txt.gz", ".onnx"];
+/// The byte length of `name`'s weight extension, matched without case.
+fn weight_extension_len(name: &str) -> Option<usize> {
+    let name = name.to_ascii_lowercase();
+    WEIGHT_EXTENSIONS.iter().find(|ext| name.ends_with(*ext)).map(|ext| ext.len())
+}
 fn supported_weight(name: &str) -> bool {
-    let name = name.to_lowercase();
+    weight_extension_len(name).is_some()
+}
+/// HumanSL models are KataGo weights only.
+fn supported_human_sl_model(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
     name.ends_with(".bin.gz") || name.ends_with(".txt.gz")
 }
-fn unique_weight_target(directory: &Path, name: &str) -> PathBuf {
+/// `name` keeps its weight extension (`extension` bytes long); a taken name gets `-1`, `-2`, ... .
+fn unique_weight_target(directory: &Path, name: &str, extension: usize) -> PathBuf {
     let target = directory.join(name);
     if !target.exists() {
         return target;
     }
-    let (stem, suffix) = name.split_at(name.len() - 7);
+    let (stem, suffix) = name.split_at(name.len() - extension);
     for index in 1..1000 {
         let path = directory.join(format!("{stem}-{index}{suffix}"));
         if !path.exists() {

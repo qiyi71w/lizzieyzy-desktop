@@ -16,16 +16,19 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use super::Workbench;
 use crate::api::{
-    AnalysisScope, AnalysisStatus, ApiError, CandidateView, CommandResult, ConsoleLineKind, ConsoleLineView, EngineEntryView,
-    EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineStartupView, EngineState, EngineView, ErrorKind,
-    ForegroundEngineView, HistoryPoint, NodeAnalysisView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView,
-    SessionRulesView,
+    AnalysisScope, AnalysisStatus, ApiError, CandidateView, CategoryMismatchView, CommandResult, ConsoleLineKind,
+    ConsoleLineView, EngineEntryView, EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView,
+    EngineStartupView, EngineState, EngineView, ErrorKind, ForegroundEngineView, HistoryPoint, NodeAnalysisView,
+    RecordFollowedView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView, SessionRulesView,
     ClickReviewView,
 };
 use crate::browse::Navigation;
 use crate::display::{self, BoardOverlayView};
+use crate::cloud::WeightScope;
+use crate::engine::cloud::CloudProvider;
+use crate::engine::dialect::{CategoryChoice, EngineCategory};
 use crate::engine::gtp::InfoLine;
-use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineStartup};
+use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineSettings, EngineStartup};
 use crate::engine::rules::{KataRules, Recognition, RuleSet};
 use crate::engine::cloud::CloudStartFailure;
 use crate::engine::diagnosis::diagnose_output;
@@ -34,10 +37,36 @@ use crate::engine::runtime::{
     Bootstrap, CheckedLaunch, ConsoleKind, DownReason, EngineFailure, EngineInput, InstanceId, LaunchCheck, LeaseAvailability,
     ModelIdentity, ModelLookup, Phase, RulesOutcome, RuntimeEvent, Target, UserCommandError,
 };
-use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, Point, Position, Stone, ROOT};
+use crate::record::{BoardSize, DocumentEdit, GameRecord, GameType, GomokuRule, NodeId, NodeKind, Point, Stone, ROOT};
 use crate::sanitize::sanitize;
 use crate::layout::Format;
 use crate::viewpoint::{ShownValues, Viewpoint};
+
+/// Why the analysis cannot be resumed while the foreground engine's 引擎类别 is not the one the
+/// open record needs (棋类不符).
+pub(super) const CATEGORY_MISMATCH: &str = "product.categoryMismatchPaused";
+/// Why the analysis cannot be resumed while the foreground 智子 engine's weight is not for the
+/// open record (its rule or size).
+pub(super) const WEIGHT_MISMATCH: &str = "product.zhiziWeightMismatchPaused";
+
+/// Why the foreground engine is not lent to the open record's background analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BorrowRefusal {
+    /// The runtime does not lend it now ([`Engines::lease_availability`](crate::engine::runtime::Engines::lease_availability)).
+    Lease(LeaseAvailability),
+    /// Paused for 棋类不符: its search would be of another game; the key says which kind.
+    Mismatch(&'static str),
+}
+
+impl BorrowRefusal {
+    /// The message key a refused manual analysis reports.
+    pub(super) fn key(self) -> String {
+        match self {
+            BorrowRefusal::Lease(availability) => super::flash::reuse_status_key(availability),
+            BorrowRefusal::Mismatch(key) => key.to_string(),
+        }
+    }
+}
 
 /// What a rules decision is about: the session rules revision, the foreground engine and the
 /// 双引擎模式 secondary engine taking part (`SessionRulesSynchronizer` checks both endpoints).
@@ -333,6 +362,7 @@ impl AnalysisStore {
                 pda,
                 wrn,
                 header_slots: 0,
+                stdev_slot: None,
             };
             self.metadata.insert(node, metadata);
         }
@@ -420,7 +450,7 @@ impl AnalysisStore {
 
     pub(super) fn payload(&self, rec: &GameRecord, node: NodeId) -> Option<String> {
         let a = self.get(rec, node)?;
-        Some(crate::formats::saved_analysis::write(a, rec.size,
+        Some(crate::formats::saved_analysis::write(a, rec.size, rec.game_type(),
             self.metadata.get(&node).copied().unwrap_or_default(), self.ownership(rec, node)))
     }
 
@@ -450,6 +480,7 @@ impl AnalysisStore {
                 rec.size,
                 node.to_play,
                 rec.info.komi,
+                rec.game_type(),
                 max,
                 settings.limit_branch_length,
             ) {
@@ -483,7 +514,7 @@ pub(super) fn node_analysis(
     line: InfoLine,
 ) -> Option<(NodeAnalysisView, Option<Vec<f64>>)> {
     let best = line.candidates.first()?;
-    let (winrate, score_lead, score_stdev) = (best.winrate, best.score_lead, best.score_stdev);
+    let (winrate, score_lead, score_stdev, draw_rate) = (best.winrate, best.score_lead, best.score_stdev, best.draw_rate);
     let visits = line.candidates.iter().map(|c| c.visits).sum();
     let ownership = line.ownership.map(|o| black_ownership(o, to_play));
     let view = NodeAnalysisView {
@@ -495,6 +526,7 @@ pub(super) fn node_analysis(
         winrate,
         score_lead,
         score_stdev,
+        draw_rate,
         komi,
         candidates: line
             .candidates
@@ -506,6 +538,7 @@ pub(super) fn node_analysis(
                 winrate: c.winrate,
                 score_lead: c.score_lead,
                 score_stdev: c.score_stdev,
+                draw_rate: c.draw_rate,
                 prior: c.prior,
                 lcb: c.lcb,
                 order: c.order,
@@ -523,13 +556,14 @@ pub(super) fn node_analysis(
     Some((view, ownership))
 }
 
-/// Plays every candidate's variation out from `base` (`Branch`, at most `limit` moves; 0 = the
-/// whole variation): what each move captures; nothing under `no-capture`. Whether the board
-/// removes them (变化图中去掉死子, `removeDeadChainInVariation`) is the drawing's choice, so a kept
-/// (frozen) preview follows that setting at once (`withSimulation`).
-pub(super) fn fill_pv_captures(result: &mut NodeAnalysisView, base: &Position, limit: u32, capture: bool) {
+/// Plays every candidate's variation out from `node` of `record` (`Branch`, at most `limit`
+/// moves; 0 = the whole variation): what each move captures under the record's 棋类规则. Whether
+/// the board removes them (变化图中去掉死子, `removeDeadChainInVariation`) is the drawing's choice,
+/// so a kept (frozen) preview follows that setting at once (`withSimulation`).
+pub(super) fn fill_pv_captures(result: &mut NodeAnalysisView, record: &GameRecord, node: NodeId, limit: u32) {
+    let (base, rules) = (record.position(node), record.rules());
     for c in &mut result.candidates {
-        c.pv_captures = display::pv_captures(base, result.to_play, &c.pv, limit, capture);
+        c.pv_captures = display::pv_captures(&base, rules, result.to_play, &c.pv, limit);
     }
 }
 
@@ -565,6 +599,10 @@ impl Workbench {
             .collect();
         if let Some(i) = startup {
             let _ = self.switch_engine_inner(i as u32, fallback.is_none(), true);
+            // The record the program starts with follows its engine without a word.
+            if let Some(follow) = &mut self.follow_engine {
+                follow.2 = false;
+            }
         }
         for i in preload {
             let profile = self.config.engine.engines[i].clone();
@@ -622,6 +660,7 @@ impl Workbench {
             node: self.cursor,
             record: self.doc.record.clone(),
             komi: self.komi,
+            draw_bias: self.draw_bias,
             rules: if self.match_active() { self.match_rules() } else { self.target_rules().cloned() },
             rules_rev: self.rules_revision,
         }
@@ -644,11 +683,12 @@ impl Workbench {
     }
 
     /// The secondary engine whose rules take part: 双引擎模式 with a secondary engine that has
-    /// started up (one still loading does not hold back the foreground engine).
+    /// started up (one still loading does not hold back the foreground engine) and plays the
+    /// record's game (one of another 引擎类别 only stops itself).
     fn rules_secondary(&self) -> Option<InstanceId> {
-        self.engines
-            .secondary()
-            .filter(|&s| self.double_engine() && self.engines.phase(s) == Some(Phase::Ready))
+        self.engines.secondary().filter(|&s| {
+            self.double_engine() && self.engines.phase(s) == Some(Phase::Ready) && !self.category_mismatch(Some(s))
+        })
     }
 
     fn rules_key(&self) -> Option<RulesKey> {
@@ -680,12 +720,13 @@ impl Workbench {
 
     /// Asks once per (rules target, engines) when the declared rules cannot be applied
     /// (`offerContinueAfterRulesFailure` / `requestLifecycleRulesOverride`); a secondary engine
-    /// that cannot apply them asks too (`rulesFailure = mirrorRules`).
+    /// that cannot apply them asks too (`rulesFailure = mirrorRules`). An engine of another
+    /// 引擎类别 than the record needs does not analyse it anyway (棋类不符 says so).
     fn check_rules_prompt(&mut self) {
         let Some(key @ (_, fg, secondary)) = self.rules_key() else {
             return;
         };
-        if self.engines.phase(fg) != Some(Phase::Ready) || self.rules_permit_analysis() {
+        if self.engines.phase(fg) != Some(Phase::Ready) || self.rules_permit_analysis() || self.category_mismatch(Some(fg)) {
             return;
         }
         if self.rules_prompted == Some(key) {
@@ -756,8 +797,10 @@ impl Workbench {
     }
 
     /// Publishes the session rules of a newly adopted document: an SGF's root `RU`
-    /// (`publishExternalRules`); other formats declare none.
+    /// (`publishExternalRules`); other formats declare none, nor does a Gomoku record, whose `RU`
+    /// is its 五子棋规则.
     pub(super) fn publish_record_rules(&mut self, declared: Option<&str>) {
+        let declared = declared.filter(|_| self.doc.record.game_type() == GameType::Go);
         self.session_rules = match declared {
             None => SessionRules::Unspecified,
             Some(raw) => match KataRules::parse(raw).filter(KataRules::has_required_fields) {
@@ -781,6 +824,7 @@ impl Workbench {
     /// mode. A waiting analysis engine warm-up decides again on the changed state.
     pub(super) fn sync_engine(&mut self) {
         self.warmup_review();
+        self.flash_withdraw_unwritten();
         let hold = self.analysis_hold || self.search_threads_restoring();
         if self.fox_holds_engine() || self.fox_owns_board() {
             self.engines.want_secondary(None, false);
@@ -839,7 +883,8 @@ impl Workbench {
         // A running quick analysis leaves the foreground engine idle until it ends; a ReadBoard
         // GMA hand keeps it following the position without analysing (its moves come from
         // `kata-genmove_analyze`), as does the engine's own pondering after a hand. Armed GMA
-        // alone does not stop the analysis.
+        // alone does not stop the analysis. An engine of another 引擎类别 than the record needs
+        // (棋类不符) follows the position without analysing.
         let gma_holds = self.gma_holds_analysis();
         let free = !hold
             && !self.benchmark_running()
@@ -849,7 +894,8 @@ impl Workbench {
             && !self.whole_game_holds_foreground()
             && !self.batch_holds_foreground()
             && !gma_holds
-            && self.rules_permit_analysis();
+            && self.rules_permit_analysis()
+            && !self.category_mismatch(self.engines.foreground());
         let analyse = free && !self.paused && self.limit_stop.is_none();
         // Turning Kata形势 on searches this position for its estimate even while the user's
         // pause or a limit stops the analysis; the search stops again once it has arrived.
@@ -857,8 +903,9 @@ impl Workbench {
         let target = self.analysis_target();
         self.sync_search(analyse);
         if self.double_engine() {
-            self.engines
-                .want_secondary(Some(target.clone()), analyse && self.secondary_limit_stop.is_none());
+            // The secondary engine of another 引擎类别 alone stops.
+            let secondary = self.secondary_limit_stop.is_none() && !self.category_mismatch(self.engines.secondary());
+            self.engines.want_secondary(Some(target.clone()), analyse && secondary);
         } else {
             self.engines.want_secondary(None, false);
         }
@@ -877,6 +924,8 @@ impl Workbench {
         let p = &s.kata_params;
         Bootstrap {
             komi: self.komi,
+            game_type: self.doc.record.game_type(),
+            draw_bias: self.draw_bias,
             rules,
             pda: p.auto_load_pda_value.filter(|_| p.auto_load_pda),
             wrn: p.auto_load_wrn_value.filter(|_| p.auto_load_wrn),
@@ -893,11 +942,18 @@ impl Workbench {
         self.doc.format.is_none() && !rec.has_children_of_root() && rec.node(ROOT).setup.is_empty()
     }
 
-    /// `Board.reopenOnlyBoard` / `clear`: a new empty game of `size` replaces the open one; a
-    /// running game ends first. A clear that is not an engine game's own also ends a 在线同步
-    /// follow, its first game included (`clearBoardState(false)` → `urlSgfStopSyncAction`,
-    /// Board.java:5493-5525).
+    /// `Board.reopenOnlyBoard` / `clear`: a new empty game of `size` and of the open record's
+    /// 棋类 and 五子棋规则 replaces the open one (see [`Self::reopen_empty_game`]).
     pub(super) fn reopen_empty_board(&mut self, size: BoardSize, engine_game: bool) {
+        let (game_type, rule) = (self.doc.record.game_type(), self.doc.record.gomoku_rule());
+        self.reopen_empty_game(game_type, rule, size, engine_game);
+    }
+
+    /// A new empty game of `game_type` (with `rule`) and `size` replaces the open one; a running
+    /// game ends first. A clear that is not an engine game's own also ends a 在线同步 follow, its
+    /// first game included (`clearBoardState(false)` → `urlSgfStopSyncAction`,
+    /// Board.java:5493-5525).
+    pub(super) fn reopen_empty_game(&mut self, game_type: GameType, rule: GomokuRule, size: BoardSize, engine_game: bool) {
         self.play_document_closing();
         if !engine_game {
             self.online_stop();
@@ -906,7 +962,7 @@ impl Workbench {
         self.next_doc += 1;
         self.doc = super::Document {
             id,
-            record: Arc::new(GameRecord::empty(size, self.komi)),
+            record: Arc::new(GameRecord::empty_game(game_type, rule, size, self.komi)),
             format: None,
             path: None,
             revision: 0,
@@ -1002,12 +1058,15 @@ impl Workbench {
             self.engine_notice = Some(EngineNotice::SameEngine);
             return Ok(true);
         }
-        // An engine's board size applies to a new empty game (`reopenOnlyBoard`).
+        // An engine's board size applies to a new empty game (`reopenOnlyBoard`). An entry known
+        // to be of another 引擎类别 changes the empty game once its engine is ready, game and size
+        // together ([`Self::follow_engine_ready`]).
         let size = BoardSize {
             width: profile.width,
             height: profile.height,
         };
-        if self.game_is_empty() && size != self.doc.record.size {
+        let other_game = profile.category.is_some_and(|c| c.category != EngineCategory::of_record(&self.doc.record));
+        if self.game_is_empty() && size != self.doc.record.size && !other_game {
             self.reopen_empty_board(size, false);
         }
         // The engine's komi (`engine_komi`) becomes the game komi unless the user chose it
@@ -1046,6 +1105,11 @@ impl Workbench {
         self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
         let arrived = self.engines.last_foreground_profile() != Some(profile.id.as_str());
         self.engines.set_foreground(Some(instance), keep);
+        // An empty record follows the engine's 引擎类别 once it is ready, at once when it is.
+        self.follow_engine = Some((instance, self.doc.id, true));
+        if self.engines.phase(instance) == Some(Phase::Ready) {
+            self.follow_engine_ready(instance);
+        }
         self.estimate.auto_open =
             (estimate_on_switch && arrived && profile.kata_estimate_on_switch).then_some(instance);
         self.estimate_auto_open();
@@ -1257,13 +1321,13 @@ impl Workbench {
         }
         if self.engines.foreground().is_none() {
             // Java retries the unavailable primary engine; when that is the entry that failed,
-            // it is a retry, not a switch.
-            if let Some(i) = self
-                .config
-                .engine
-                .startup_index()
-                .or(self.config.engine.default_index())
-            {
+            // it is a retry, not a switch. With 默认引擎 at start-up that is the open record's
+            // category's default engine.
+            let startup = match self.config.engine.startup {
+                EngineStartup::Default => self.record_default_index(),
+                _ => self.config.engine.startup_index(),
+            };
+            if let Some(i) = startup.or_else(|| self.record_default_index()) {
                 let failed = self.engines.foreground_failure().map(|p| p.id.as_str());
                 let retry = failed.is_some() && failed == self.config.engine.engines.get(i).map(|p| p.id.as_str());
                 return self.switch_engine_with(i as u32, !retry);
@@ -1273,6 +1337,10 @@ impl Workbench {
         // A position 分析 黑 / 白 holds resumes like a limit stop (`togglePonder` with
         // `underPonder` ponders).
         let running = !self.paused && self.limit_stop.is_none() && self.side_hold.is_none();
+        // 棋类不符 holds the analysis until the engine and the record match.
+        if let Some(key) = self.mismatch_key(self.engines.foreground()) {
+            return Err(ApiError::new(ErrorKind::Unavailable, key));
+        }
         self.paused = running;
         if !running && self.benchmark_running() {
             self.stop_benchmark();
@@ -1287,6 +1355,12 @@ impl Workbench {
         self.side_hold = None;
         self.sync_engine();
         Ok(true)
+    }
+
+    /// GLOSSARY 默认引擎 while no engine runs: the default engine of the 引擎类别 the open record
+    /// needs (the Go category's when that one has no entry).
+    pub(super) fn record_default_index(&self) -> Option<usize> {
+        self.config.engine.default_index_for(EngineCategory::of_record(&self.doc.record))
     }
 
     /// Java enables pondering when H is turned on; switching H off resumes the same analysis
@@ -1372,6 +1446,18 @@ impl Workbench {
         }
     }
 
+    /// The open record's 棋类 or 五子棋规则 changed (`SetGameType`, `ApplyGomokuRules`, or an undo or
+    /// redo that brings back a record of another one): every stored result was made under the
+    /// other game or rule, so both stores drop theirs whatever the layout (the secondary store is
+    /// saved and shown in any layout); a search still under way under it no longer counts; and the
+    /// session rules are the record's own again, as when it was opened.
+    pub(super) fn game_rules_changed(&mut self) {
+        self.store.reset(self.doc.id);
+        self.secondary_store.reset(self.doc.id);
+        let declared = self.doc.record.info.rules.clone();
+        self.publish_record_rules(declared.as_deref());
+    }
+
     /// The stores a 清除 menu item applies to: the secondary engine's only in 双引擎模式
     /// (`isDoubleEngineMode`), as for `clearBestMovesAfter`.
     fn cleared_stores(&mut self) -> impl Iterator<Item = &mut AnalysisStore> + '_ {
@@ -1454,6 +1540,203 @@ impl Workbench {
         }
         self.sync_engine();
         Ok(true)
+    }
+
+    /// 和棋归属: the session's draw bias, held to −10…+10. It stays with the session (no record
+    /// carries it and nothing saves it), so a restart starts again at 0. A changed value goes to
+    /// the engines at once. Whether it changed.
+    pub fn set_draw_bias(&mut self, value: i32) -> bool {
+        let value = value.clamp(-10, 10) as i8;
+        let changed = value != self.draw_bias;
+        self.draw_bias = value;
+        if changed {
+            self.sync_engine();
+        }
+        changed
+    }
+
+    /// The engine of entry `profile` reported its 引擎类别 on its first start: the entry keeps it
+    /// unless it has one already (the user's choice is never replaced), and a Gomoku or Caro entry
+    /// still at the default 19×19 becomes 15×15. The entry moves to its category's group.
+    ///
+    /// The settings file is written once the engine is ready (or failed, or the application
+    /// exits), not here: the report arrives while the engine is still starting, and a write here
+    /// (which waits for the disk) would hold back the engine's start-up sync behind it.
+    fn engine_category_reported(&mut self, profile: &str, choice: CategoryChoice) {
+        let Some(i) = self.config.engine.engines.iter().position(|p| p.id == profile && p.category.is_none()) else {
+            return;
+        };
+        let entry = &mut self.config.engine.engines[i];
+        entry.category = Some(choice);
+        if !choice.category.is_go() && (entry.width, entry.height) == (19, 19) {
+            (entry.width, entry.height) = (15, 15);
+        }
+        EngineSettings::group(&mut self.config.engine.engines);
+        self.config_unsaved.set(true);
+        // Its engine is spoken to in its category from now on: whether it may analyse the open
+        // record is decided before it is ready to.
+        self.sync_engine();
+    }
+
+    /// Writes the settings when they hold a change not written yet (an engine's reported
+    /// category, [`Self::engine_category_reported`]).
+    fn save_unsaved_config(&mut self) {
+        if self.config_unsaved.replace(false) {
+            if let Err(e) = self.save_config() {
+                self.log(true, format!("engine category not saved: {}", e.message));
+            }
+        }
+    }
+
+    /// The 引擎类别 engine `id` is known to have: its entry's, or Go once it is ready without one
+    /// (an engine that reports no rules is a Go engine); `None` while it may still report one.
+    pub(super) fn known_category(&self, id: InstanceId) -> Option<EngineCategory> {
+        let profile = self.engines.profile_of(id)?;
+        profile
+            .category
+            .map(|c| c.category)
+            .or_else(|| (self.engines.phase(id) == Some(Phase::Ready)).then_some(EngineCategory::Go))
+    }
+
+    /// 棋类不符: engine `id` is known to be of another 引擎类别 than the open record needs, or it is
+    /// a 智子 engine whose weight is known not to be for the record ([`Self::weight_mismatch`]).
+    /// It does not analyse the record until they match; the record stays as it is.
+    pub(super) fn category_mismatch(&self, id: Option<InstanceId>) -> bool {
+        id.is_some_and(|id| {
+            self.known_category(id).is_some_and(|category| category != EngineCategory::of_record(&self.doc.record))
+                || self.weight_mismatch(id).is_some()
+        })
+    }
+
+    /// Why engine `id` holds its analysis for 棋类不符 ([`Self::category_mismatch`]): another
+    /// 引擎类别, else a 智子 weight not for the record.
+    pub(super) fn mismatch_key(&self, id: Option<InstanceId>) -> Option<&'static str> {
+        let id = id.filter(|&id| self.category_mismatch(Some(id)))?;
+        let record = EngineCategory::of_record(&self.doc.record);
+        Some(if self.known_category(id).is_none_or(|c| c == record) { WEIGHT_MISMATCH } else { CATEGORY_MISMATCH })
+    }
+
+    /// Whether the foreground engine is lent to search the open record for automatic quick
+    /// analysis, 闪电分析 and 整盘精析: the runtime lends it, and it is not held for 棋类不符
+    /// ([`Self::borrow_mismatch`]). Batch analysis borrows for records of their own 棋类 and asks
+    /// the runtime alone.
+    pub(super) fn borrow_availability(&self) -> Result<(), BorrowRefusal> {
+        match self.engines.lease_availability() {
+            LeaseAvailability::Available => self.borrow_mismatch().map_err(BorrowRefusal::Mismatch),
+            other => Err(BorrowRefusal::Lease(other)),
+        }
+    }
+
+    /// The foreground engine is held for 棋类不符, so a search of it would be of another game:
+    /// checked before it is borrowed and again before each search while it is (a rule changed
+    /// meanwhile). `Err` holds the reason's key.
+    pub(super) fn borrow_mismatch(&self) -> Result<(), &'static str> {
+        match self.mismatch_key(self.engines.foreground()) {
+            Some(key) => Err(key),
+            None => Ok(()),
+        }
+    }
+
+    /// Borrows the foreground engine for the open record ([`Self::borrow_availability`]).
+    pub(super) fn begin_borrow(&mut self) -> Result<u64, BorrowRefusal> {
+        self.borrow_availability()?;
+        self.engines.begin_lease().map_err(BorrowRefusal::Lease)
+    }
+
+    /// Starts a search of the borrowed foreground engine for the open record (整盘速览's own
+    /// protocol when `overview`): every borrowed search of automatic quick analysis, 闪电分析 and
+    /// 整盘精析 goes through here. `Err`: held for 棋类不符 ([`Self::borrow_mismatch`]), nothing
+    /// searched; `Ok(false)`: the runtime did not start it.
+    pub(super) fn borrowed_search(
+        &mut self,
+        lease: u64,
+        target: &Target,
+        visits: u64,
+        rules: Option<&str>,
+        overview: bool,
+    ) -> Result<bool, &'static str> {
+        self.borrow_mismatch()?;
+        Ok(if overview {
+            self.engines.lease_overview_search(lease, target, visits, rules)
+        } else {
+            self.engines.lease_search(lease, target, visits, rules)
+        })
+    }
+
+    /// The weight of 智子 engine `id` and its scope, when this program knows the weight.
+    fn zhizi_weight(&self, id: InstanceId) -> Option<(&str, WeightScope)> {
+        let launch = self.engines.profile_of(id)?.cloud.as_ref().filter(|c| c.provider == CloudProvider::Zhizi)?;
+        let weight = crate::cloud::kata_weight(&launch.args);
+        Some((weight, crate::cloud::weight_scope(weight)?))
+    }
+
+    /// The weight of 智子 engine `id` when it is known not to be for the open record (another
+    /// game, rule or board size). A weight this program does not know is never in the way.
+    pub(super) fn weight_mismatch(&self, id: InstanceId) -> Option<&str> {
+        self.zhizi_weight(id).filter(|(_, scope)| !scope.fits(&self.doc.record)).map(|(weight, _)| weight)
+    }
+
+    /// An empty record follows engine `instance` (chosen as the foreground engine while that
+    /// record was open) now that it is ready and still the foreground engine: another 引擎类别 makes
+    /// it that category's game (a Gomoku engine's current rule, Caro for a Caro engine, a Go
+    /// record for a Go engine), and it takes the entry's board size as it is now (an entry first
+    /// identified as Gomoku has just become 15×15). A record changed meanwhile (a move, another
+    /// record) stays. Returns whether the record changed.
+    fn follow_engine_ready(&mut self, instance: InstanceId) -> bool {
+        let Some((_, doc, told)) = self.follow_engine.take_if(|(i, _, _)| *i == instance) else {
+            return false;
+        };
+        if doc != self.doc.id || !self.game_is_empty() || self.engines.foreground() != Some(instance) {
+            return false;
+        }
+        let (Some(category), Some(profile)) = (self.known_category(instance), self.engines.profile_of(instance)) else {
+            return false;
+        };
+        let Some(entry) = self.config.engine.index_of(&profile.id).map(|i| &self.config.engine.engines[i]) else {
+            return false;
+        };
+        let size = BoardSize { width: entry.width, height: entry.height };
+        let record = &self.doc.record;
+        let (game_type, rule) = if category == EngineCategory::of_record(record) {
+            (record.game_type(), record.gomoku_rule())
+        } else {
+            match category {
+                EngineCategory::Go => (GameType::Go, record.gomoku_rule()),
+                EngineCategory::Caro => (GameType::Gomoku, GomokuRule::Caro),
+                EngineCategory::Gomoku => {
+                    let rule = self.engines.gomoku_rule(instance).or_else(|| self.zhizi_weight(instance)?.1.rule);
+                    (GameType::Gomoku, rule.unwrap_or(GomokuRule::Freestyle))
+                }
+            }
+        };
+        let followed = game_type != record.game_type() || (game_type == GameType::Gomoku && rule != record.gomoku_rule());
+        if !followed && size == record.size {
+            return false;
+        }
+        let engine = self.engines.display_name(instance).unwrap_or_default();
+        self.reopen_empty_game(game_type, rule, size, false);
+        if followed && told {
+            self.record_followed = Some(RecordFollowedView {
+                game_type,
+                gomoku_rule: (game_type == GameType::Gomoku).then_some(rule),
+                width: size.width,
+                height: size.height,
+                engine,
+            });
+        }
+        true
+    }
+
+    /// Exit: the 引擎类别 the open record needs is the one whose default engine the next start
+    /// loads (启动方式 默认引擎). Written only when it changes.
+    pub fn remember_exit_category(&mut self) {
+        let category = EngineCategory::of_record(&self.doc.record);
+        if category != self.config.engine.last_category {
+            if let Err(e) = self.commit_config(|c| c.engine.last_category = category) {
+                self.log(true, format!("engine category of the exit not saved: {}", e.message));
+            }
+        }
+        self.save_unsaved_config();
     }
 
     /// Every komi change of the game: the document records it and the stored analysis of the
@@ -1618,8 +1901,9 @@ impl Workbench {
         self.chosen_rule_set.get(&self.config.engine)
     }
 
-    /// GtpConsolePane send. Like Java, `komi <v>` sets the game komi and `undo` steps back in
-    /// the record; other board-changing commands are refused.
+    /// GtpConsolePane send. Like Java, `komi <v>` sets the game komi (on a Gomoku record, whose
+    /// engines' `komi` is the 和棋归属, the draw bias, rounded and held to −10…+10) and `undo`
+    /// steps back in the record; other board-changing commands are refused.
     pub fn send_gtp(&mut self, command: &str) -> Result<Option<&'static str>, ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() {
             let words: Vec<_> = command.split_whitespace().collect();
@@ -1632,8 +1916,15 @@ impl Workbench {
         match (words.next(), words.next()) {
             (Some("komi"), Some(v)) => {
                 if let Ok(k) = v.parse::<f64>() {
-                    self.set_komi(k)?;
-                    return Ok(None);
+                    if self.doc.record.game_type() != GameType::Go {
+                        if k.is_finite() {
+                            self.set_draw_bias(k.round() as i32);
+                            return Ok(None);
+                        }
+                    } else {
+                        self.set_komi(k)?;
+                        return Ok(None);
+                    }
                 }
             }
             (Some("undo"), None) => {
@@ -1740,10 +2031,9 @@ impl Workbench {
     /// Plays the variations of stored analysis out again under the current length and rules.
     pub(super) fn refresh_pv_captures(&mut self) {
         let length = self.config.engine.analysis.limit_branch_length;
-        let capture = !self.config.edit.no_capture;
         let record = self.doc.record.clone();
         for (node, (_, result)) in self.store.nodes.iter_mut().chain(self.secondary_store.nodes.iter_mut()) {
-            fill_pv_captures(result, &record.position(*node), length, capture);
+            fill_pv_captures(result, &record, *node, length);
         }
     }
 
@@ -1770,11 +2060,8 @@ impl Workbench {
                 engines[i].id = id;
             }
         }
-        let mut seen_default = false;
-        for e in &mut engines {
-            e.is_default &= !seen_default;
-            seen_default |= e.is_default;
-        }
+        // Grouped by 引擎类别, one default per category.
+        EngineSettings::group(&mut engines);
         let old = self.config.engine.engines.clone();
         if old == engines && self.config.engine.startup == startup && cloud.is_none() {
             return Ok(false);
@@ -1796,8 +2083,11 @@ impl Workbench {
         let secondary_profile = self.secondary_profile();
         let (mut restart_fg, mut restart_secondary) = (None, None);
         for (instance, id, _) in self.engines.running() {
-            // `EngineManager.isSameEngine` also compares the SSH connection.
-            let launch = |p: &EngineProfile| (p.command.clone(), p.initial_command.clone(), p.width, p.height, p.ssh.clone(), p.cloud.clone());
+            // `EngineManager.isSameEngine` also compares the SSH connection; another 引擎类别 is
+            // another dialect, which a process speaks from its start.
+            let launch = |p: &EngineProfile| {
+                (p.command.clone(), p.initial_command.clone(), p.width, p.height, p.ssh.clone(), p.cloud.clone(), p.category)
+            };
             let before = old.iter().find(|p| p.id == id).map(launch);
             let after = engines.iter().position(|p| p.id == id);
             let changed = after.is_none() || before != after.map(|a| launch(&engines[a]));
@@ -1941,6 +2231,11 @@ impl Workbench {
                     if let Some((name, version, _)) = self.engines.identity(instance) {
                         self.log(false, format!("engine ready: {name} {version}"));
                     }
+                    // An empty record follows the engine first: the engine's komi then applies to
+                    // the record it now is.
+                    if self.follow_engine_ready(instance) {
+                        self.sync_engine();
+                    }
                     if let Some((_, komi)) = self.start_komi.take_if(|(i, _)| *i == instance) {
                         if self.game_is_empty() {
                             self.apply_komi(komi);
@@ -1948,12 +2243,16 @@ impl Workbench {
                     }
                     self.estimate_auto_open();
                     self.readboard_engine_ready(instance);
+                    // After its start-up sync went out (see engine_category_reported).
+                    self.save_unsaved_config();
                 }
                 RuntimeEvent::Rules { .. } => {}
+                RuntimeEvent::Category { profile, choice, .. } => self.engine_category_reported(&profile, choice),
                 RuntimeEvent::Synced { .. } => {}
                 RuntimeEvent::RawNet { .. } => {}
                 RuntimeEvent::Pondering { .. } => self.foreground_pondered(),
                 RuntimeEvent::Failed(f) => {
+                    self.save_unsaved_config();
                     // A secondary engine that fails while starting gives its seat back to the
                     // one it replaced, when that one still runs.
                     if let Some((_, previous)) = self.secondary_fallback.take_if(|(new, _)| *new == f.instance) {
@@ -1974,6 +2273,7 @@ impl Workbench {
                     node,
                     stamp,
                     komi,
+                    draw_bias,
                     rules_rev,
                     to_play,
                     engine_name,
@@ -1987,8 +2287,14 @@ impl Workbench {
                     if !secondary && Some(instance) != self.engines.foreground() {
                         continue;
                     }
+                    // A Gomoku record's results belong to the 和棋归属 they were searched with.
+                    let session_bias = self.draw_bias;
+                    let bias_stale = |rec: &GameRecord| rec.game_type() == GameType::Gomoku && draw_bias != session_bias;
                     // 批量分析's record has its own store and run.
                     if !secondary && Some(doc) == self.batch_doc_id() {
+                        if self.batch_record().is_some_and(|r| bias_stale(&r)) {
+                            continue;
+                        }
                         let progress = line.candidates.iter().map(|c| c.visits).sum();
                         if self.batch_foreground_result(
                             instance,
@@ -2008,10 +2314,15 @@ impl Workbench {
                     }
                     if doc != self.doc.id
                         || komi != self.komi
+                        || bias_stale(&self.doc.record)
                         || doc != self.store.doc
                         || rules_rev != self.rules_revision
+                        || (!self.match_active() && self.category_mismatch(Some(instance)))
                     {
-                        continue; // another document, a komi or rules that no longer apply
+                        // another document, a komi or rules that no longer apply, or an engine
+                        // of another 引擎类别 searching before its category paused it (棋类不符;
+                        // an engine game's engines are chosen by the game, ticket 09)
+                        continue;
                     }
                     if !self.doc.record.contains(node) || self.doc.record.node(node).stamp != stamp {
                         continue; // the node was removed or edited since the request
@@ -2054,7 +2365,7 @@ impl Workbench {
                     if replace {
                         let mut result = result;
                         let limit = self.config.engine.analysis.limit_branch_length;
-                        fill_pv_captures(&mut result, &rec.position(node), limit, !self.config.edit.no_capture);
+                        fill_pv_captures(&mut result, rec, node, limit);
                         store.update(node, stamp, result, ownership, shown, &tracked_points);
                         store.made_with(node, pda, wrn);
                     } else if let Some(ownership) = ownership {
@@ -2263,6 +2574,7 @@ impl Workbench {
                 ready: self.engines.complete(s),
                 analysing: self.engines.analysing_by(s, here.0, here.1),
                 stopped_by_limit: self.secondary_limit_stop == Some(here),
+                mismatch: self.category_mismatch(Some(s)),
             })
         });
         let (lease, unrestored) = self.lease_view();
@@ -2325,6 +2637,23 @@ impl Workbench {
             custom_pda: self.custom_pda_view(),
             priority_points: self.priority_points_at(self.cursor).to_vec(),
             zhizi: self.zhizi_connection(),
+            mismatch: fg.filter(|&f| self.category_mismatch(Some(f))).and_then(|f| {
+                let record = EngineCategory::of_record(&self.doc.record);
+                let engine = self.known_category(f)?;
+                let own = self.engines.profile_of(f).map(|p| p.id.as_str());
+                let default = self
+                    .config
+                    .engine
+                    .default_index_of(record)
+                    .filter(|&i| Some(self.config.engine.engines[i].id.as_str()) != own);
+                Some(CategoryMismatchView {
+                    record,
+                    engine,
+                    default_index: default.map(|i| i as u32),
+                    default_name: default.map(|i| self.config.engine.engines[i].name.clone()),
+                    weight: self.weight_mismatch(f).filter(|_| engine == record).map(str::to_owned),
+                })
+            }),
         }
     }
 
@@ -2402,6 +2731,7 @@ impl Workbench {
                 winrate: c.winrate,
                 score_lead: c.score_lead,
                 score_stdev: c.score_stdev,
+                draw_rate: c.draw_rate,
                 prior: c.prior,
                 lcb: c.lcb,
                 order: c.order,
@@ -2423,6 +2753,7 @@ impl Workbench {
             winrate: s.winrate,
             score_lead: s.score_lead,
             score_stdev: s.score_stdev,
+            draw_rate: s.draw_rate,
             komi: s.komi,
             candidates,
             black: vp.black(s.winrate, s.score_lead, s.to_play, s.komi),
@@ -2499,6 +2830,7 @@ impl Workbench {
                     black: vp.black(a.winrate, a.score_lead, a.to_play, a.komi),
                     as_candidate: vp.as_candidate(a.winrate, a.score_lead, a.to_play, a.komi),
                     score_stdev: a.score_stdev,
+                    draw_rate: a.draw_rate,
                 })
             })
             .collect()
@@ -2537,7 +2869,7 @@ impl Workbench {
             ranks,
             rank_corner: display::shows_ranks(s) && (s.move_rank == 0 || s.move_rank > 1),
             ranks_after_numbers: rank_override,
-            next_move: display::next_move_info(rec, node, s, self.config.edit.no_capture,
+            next_move: display::next_move_info(rec, node, s,
                 self.config.engine.analysis.limit_branch_length, analysis),
             info_order_sample: display::info_order_sample(s, rec.node(node).to_play, self.komi),
         }
@@ -2600,6 +2932,7 @@ fn masked_cloud(failure: CloudStartFailure) -> CloudStartFailure {
     match failure {
         CloudStartFailure::Token { key } => CloudStartFailure::Token { key: sanitize(&key) },
         CloudStartFailure::Refused { detail } => CloudStartFailure::Refused { detail: sanitize(&detail) },
+        CloudStartFailure::MissingWeight { weight } => CloudStartFailure::MissingWeight { weight: sanitize(&weight) },
         other => other,
     }
 }

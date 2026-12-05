@@ -142,7 +142,7 @@ pub(super) struct BatchFlow {
     failures: Vec<BatchFailure>,
     /// The end notice waiting for the batch's saves.
     pending_notice: Option<Option<&'static str>>,
-    reads: Vec<(u64, PathBuf, bool)>,
+    reads: Vec<(u64, PathBuf)>,
     next_read: u64,
     /// Numbers each 批量精析 request round, so a reply of an earlier round is never taken for
     /// a later one on a kept process.
@@ -228,6 +228,7 @@ impl Workbench {
             node: d.cursor,
             record: d.record.clone(),
             komi: d.komi,
+            draw_bias: self.draw_bias,
             rules: d.rules.clone(),
             rules_rev: 0,
         })
@@ -554,7 +555,7 @@ impl Workbench {
         let path = PathBuf::from(&self.batch.queue.front().expect("a queued record").path);
         self.batch.next_read += 1;
         let ticket = self.batch.next_read;
-        self.batch.reads.push((ticket, path, self.config.edit.no_capture));
+        self.batch.reads.push((ticket, path));
         ticket
     }
 
@@ -572,8 +573,8 @@ impl Workbench {
         }
     }
 
-    /// Reads for the adapter to run off the lock: ticket, file and the `ui.no-capture` rule.
-    pub fn take_batch_reads(&mut self) -> Vec<(u64, PathBuf, bool)> {
+    /// Reads for the adapter to run off the lock: ticket and file.
+    pub fn take_batch_reads(&mut self) -> Vec<(u64, PathBuf)> {
         std::mem::take(&mut self.batch.reads)
     }
 
@@ -791,7 +792,6 @@ impl Workbench {
         elapsed: Duration,
     ) -> bool {
         let limit = self.config.engine.analysis.limit_branch_length;
-        let capture = !self.config.edit.no_capture;
         let shown = self.suggestion_limit();
         let Some((mut result, ownership)) = node_analysis(node, to_play, komi, engine_name, line) else {
             return false;
@@ -811,7 +811,7 @@ impl Workbench {
         }
         let visits = result.visits;
         let first = result.candidates.first().map_or(0, |c| c.visits);
-        fill_pv_captures(&mut result, &d.record.position(node), limit, capture);
+        fill_pv_captures(&mut result, &d.record, node, limit);
         // Not the shown document: nothing of it is tracked.
         d.store.update(node, stamp, result, ownership, shown, &[]);
         d.store.made_with(node, pda, wrn);
@@ -1021,6 +1021,7 @@ impl Workbench {
                 node,
                 record: d.record.clone(),
                 komi: d.komi,
+                draw_bias: self.draw_bias,
                 rules: d.rules.clone(),
                 rules_rev: 0,
             };
@@ -1250,6 +1251,7 @@ impl Workbench {
                 node,
                 stamp,
                 komi,
+                draw_bias,
                 rules_rev,
                 to_play,
                 line,
@@ -1266,6 +1268,7 @@ impl Workbench {
                             node,
                             stamp,
                             komi,
+                            draw_bias: Some(draw_bias),
                             rules_rev,
                             to_play,
                         },

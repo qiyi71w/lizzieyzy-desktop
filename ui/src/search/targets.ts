@@ -25,6 +25,7 @@ import { kataRevealed } from "../engine/kataParams";
 import { revealTopGroup, TOP_GROUP_OF } from "../chrome/topGroups";
 import { kataGoCustom } from "../engine/customPda";
 import { clearHighlight, highlight } from "./highlight";
+import { gameTypeReason } from "../availability";
 
 /** The image settings' dependency: only the plain-colour choices turn an image path off (any
  *  theme, 默认 included, edits its images). */
@@ -220,8 +221,10 @@ function entryReason(id: string): Reason | null {
       if (!engine) return NO_ENGINE;
       return id.includes("avoid") && engine.katago ? CONTEXT : null;
     case "engine.rules":
-      // rulesUnavailableReason (LizzieFrame.java:13144-13151)
+      // rulesUnavailableReason (LizzieFrame.java:13144-13151); a Gomoku record's 五子棋规则 panel
+      // needs no engine.
       if (wholeGameActive()) return ANALYSIS_CONFLICT;
+      if (view.document.game_type === "Gomoku") return null;
       if (!engine) return NO_ENGINE;
       return engine.katago ? null : NOT_KATAGO;
     case "engine.parameters":
@@ -294,6 +297,9 @@ function unavailableReason(m: FunctionMatch, kind: DestinationKind | null, absen
   if (!state.view) return { key: "FunctionSearch.unavailable.application" };
   if (dialogOpen(search ?? undefined)) return { key: "FunctionSearch.unavailable.modal" };
   if (absent) return UNAVAILABLE;
+  // 功能可用性表: a function the open record's 棋类 cannot use, with its reason.
+  const typed = gameTypeReason(m.id);
+  if (typed) return typed;
   if (kind === "context") return state.view.settings.edit.showRightMenu ? null : CONTEXT;
   if (kind === "toolbar" && !revealsMarkup(m.id) && !KATA_GROUPS[m.id] && !TOP_GROUP_OF[m.id] && groupHidden(toolbarControl(m.id)!)) return TOOLBAR;
   const reason = entryReason(m.id);

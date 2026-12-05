@@ -35,8 +35,6 @@ pub enum OgsKifuTask {
 pub struct OgsKifuJob {
     pub id: u64,
     pub request: Request,
-    /// `ui.no-capture` when the request started (a record is read with it).
-    pub no_capture: bool,
 }
 
 /// What the window's current request is for.
@@ -135,7 +133,6 @@ impl Workbench {
         f.tasks.push(OgsKifuTask::Fetch(OgsKifuJob {
             id,
             request,
-            no_capture: self.config.edit.no_capture,
         }));
         id
     }

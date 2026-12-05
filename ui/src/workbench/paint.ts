@@ -8,6 +8,7 @@ import type {
   DisplaySettings,
   EstimateStyle,
   FocusView,
+  ForbiddenPoint,
   LastAction,
   Mark,
   MoveRank,
@@ -29,7 +30,8 @@ import { BOARD_COPY_CONTEXT, drawBoardLight, drawHighlightedPicture, drawHoverGl
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
 import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
 import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
-import { komiText, lead as leadOf, previousMove } from "./wording";
+import { drawRateChange, komiText, lead as leadOf, previousMove } from "./wording";
+import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
 
 const COLS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
@@ -309,6 +311,11 @@ export interface BoardScene {
   priority: Point[];
   /** 显示落子矩形: the empty point under the pointer and the side to play (drawmoveblock). */
   moveRect: { point: Point; black: boolean } | null;
+  /** 禁手点 of the position shown (有禁手, Black to play; the core lists them, empty otherwise). */
+  forbidden: ForbiddenPoint[];
+  /** Hovering a 禁手点 says what playing there would be (replay and editing) or, in a game or an
+   *  engine match (`true`), that Black cannot play there. */
+  forbiddenRefused: boolean;
   /** 点击棋子回看 shows (BoardRenderer.java:313-326): its 落子评价 marks, or only the last move's
    *  mark (drawLastMoveMark). The scene then holds the reviewed position. */
   review: "ranks" | "last" | null;
@@ -363,6 +370,8 @@ export interface BoardReport {
   moveRect: Point | null;
   /** The click review drawn: its position's node marks ("ranks" / "last"). */
   review: BoardScene["review"];
+  /** The 禁手点 squares drawn. */
+  forbidden: Point[];
   /** The coach marks drawn: the hint's area and the marked point. */
   coach: CoachMarks | null;
 }
@@ -967,10 +976,14 @@ function grid(g: CanvasRenderingContext2D, geo: BoardGeom, ox: number, oy: numbe
   }
 }
 
-/** Star points of the standard sizes (BoardStylePainter). */
+/** Star points of the standard sizes (BoardStylePainter). 15 lines take the 4-4 points and the
+ *  centre (BoardStylePainter.standardStarPoints, the Renju board), 20 lines the four 4-4 points
+ *  (an even board has no centre point); other sizes have none. */
 function hoshi(cols: number, rows: number): [number, number][] {
   if (cols !== rows) return [];
   const n = cols;
+  if (n === 15) return [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]];
+  if (n === 20) return [[3, 3], [16, 3], [3, 16], [16, 16]];
   const pts = n === 19 ? [3, 9, 15] : n === 13 ? [3, 6, 9] : n === 9 ? [2, 4, 6] : [];
   const out: [number, number][] = [];
   for (const a of pts) for (const b of pts) if (!(n === 9 && (a === 4) !== (b === 4))) out.push([a, b]);
@@ -1431,6 +1444,27 @@ export interface OwnershipLayer {
   source: "rawNet" | "estimate" | "candidate";
 }
 
+/** The 禁手点 squares (DESIGN 棋盘归棋盘规则: the board's own red, #f00 as its last-move mark): 72% of
+ *  the grid wide with slightly rounded corners, a light fill so the grid lines still show, and a
+ *  darker edge that keeps the square readable on light and dark boards. */
+function drawForbidden(g: CanvasRenderingContext2D, s: BoardScene, X: (x: number) => number, Y: (y: number) => number, sq: number, report: BoardReport) {
+  const side = i((sq * 72) / 100), half = side / 2, radius = Math.max(1, sq * 0.06);
+  g.save();
+  g.fillStyle = "rgba(255,0,0,0.3)";
+  g.strokeStyle = "rgba(160,0,0,0.6)";
+  g.lineWidth = 1;
+  for (const f of s.forbidden) {
+    if (s.stones[f.point.y * s.cols + f.point.x]) continue;
+    const x = X(f.point.x) + 0.5 - half, y = Y(f.point.y) + 0.5 - half;
+    g.beginPath();
+    g.roundRect(x, y, side, side, radius);
+    g.fill();
+    g.stroke();
+    report.forbidden.push(f.point);
+  }
+  g.restore();
+}
+
 /** BoardRenderer.drawScore (BoardRenderer.java:4765-4796): a red dot on neutral and 不计入 points,
  *  a square of the owner's colour on every other point, stones included. */
 function drawScoreMarks(g: CanvasRenderingContext2D, score: ScoreView, X: (x: number) => number, Y: (y: number) => number, sq: number, cols: number): { neutral: number; black: number; white: number } {
@@ -1727,12 +1761,13 @@ function drawCandidateLabels(g: CanvasRenderingContext2D, geo: BoardGeom, shown:
     // Config.bestColor, the reverse of best-move-color (BoardRenderer.java:2686-2689).
     const maxColor = k === 0 ? look.bestColor : fraction > 0.375 ? "#f00" : "rgb(100,255,235)";
     const canMax = d.suggestionMaxRed && !(hovered && branch);
-    // 总是显示黑胜率 / 目差显示 are applied by the core (`shown`).
+    // 总是显示黑胜率 / 目差显示 are applied by the core (`shown`). A Gomoku engine's 和棋率 (the
+    // same for both sides) takes the score's line.
     const roundedWinrate = Math.round(c.shown.winrate * 10) / 10;
     const texts = [
       roundedWinrate.toFixed(1),
       playouts(c.visits),
-      c.score_lead === null ? "" : d.scoreAsDiff ? scoreDiff(c.score_lead - maxScore) : round1(c.shown.score_lead ?? c.score_lead),
+      c.draw_rate !== null ? c.draw_rate.toFixed(1) : c.score_lead === null ? "" : d.scoreAsDiff ? scoreDiff(c.score_lead - maxScore) : round1(c.shown.score_lead ?? c.score_lead),
     ];
     const colors = [
       canMax && c.winrate === maxWinrate ? maxColor : normal,
@@ -1742,7 +1777,7 @@ function drawCandidateLabels(g: CanvasRenderingContext2D, geo: BoardGeom, shown:
     const fields: number[] = [];
     if (d.suggestionWinrate) fields.push(0);
     if (d.suggestionPlayouts) fields.push(1);
-    if (d.suggestionScore && c.score_lead !== null) fields.push(2);
+    if (d.suggestionScore && (c.score_lead !== null || c.draw_rate !== null)) fields.push(2);
     if (!defaultOrder) fields.sort((a, b) => d.suggestionInfoOrder[a] - d.suggestionInfoOrder[b]);
     drawSuggestionText(g, geo, x, y, texts, colors, fields, defaultOrder, roundedWinrate, c.visits);
     report.candidates.push({ x: c.point!.x, y: c.point!.y, texts: fields.map((f) => texts[f]), badge });
@@ -1955,6 +1990,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     selecting: null,
     tracked: [],
     moveRect: null,
+    forbidden: [],
     review: null,
     coach: null,
   };
@@ -2042,6 +2078,9 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     const highlight = look.highlight && !layers.float;
     for (const p of shadowed) drawStone(g, px(p), py(p), r, stones[p] === "Black", p % cols, i(p / cols), false, highlight);
   }
+  // 禁手点: a translucent square of the board's red on each, under the 落子矩形; not while a
+  // variation shows other stones.
+  if (s.forbidden.length && !preview) drawForbidden(g, s, X, Y, sq, report);
   // drawmoveblock (BoardRenderer.java:1390-1408), composited after the stones and any shown
   // variation (renderImages 1880): a square 46% of the grid wide in the colour to play, on a point
   // empty in the current position.
@@ -3114,6 +3153,10 @@ export interface StatScene {
   /** Black's lead from the same node as `black` (the board difference under 盘面). */
   lead: number | null;
   leadWithKomi: boolean;
+  /** 和棋率 (0–100) from the same node as `black`, a Gomoku or Caro engine's, in the lead's
+   *  place; and its change with the last move (core `last_move`). */
+  draw: number | null;
+  drawChange: number | null;
   /** isKataStyle: a KataGo engine or KataGo data. */
   kata: boolean;
   /** 1-based candidate rank of the last move (lastMoveMatchCandidteNo). */
@@ -3149,9 +3192,10 @@ export interface StatReport {
  *  "黑 99.2%"), with the move number between them
  *  (when it moved here from the captured panel and fits), the black/white bar with its centre
  *  tick and, under it, the last move's change from the win rate before it (gain or loss colour,
- *  pointing to the win rate now); then the score lead at the left and the last move's rank and
- *  changes at the right, a loss in the loss colour. Unknown values are left out instead of being
- *  drawn as zero. `report.text` is Java's line of the same values. */
+ *  pointing to the win rate now); then the score lead (a Gomoku engine's 和棋率 in its place) at
+ *  the left and the last move's rank and changes at the right, a loss in the loss colour. Unknown
+ *  values are left out instead of being drawn as zero. `report.text` is Java's line of the same
+ *  values. */
 export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): StatReport {
   const { w, h } = r;
   const report: StatReport = { text: "", bar: null, change: null, moveNumber: false, note: false, noteLacks: null, headline: null, headlineLines: 0, winratesLeftOut: false, boxes: [] };
@@ -3161,7 +3205,10 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
   // who leads (MoveStatusText.lead): "白领先 7.3 目", "均势".
   let lead: Figure[] = [];
   let leadText = "";
-  if (s.kata && s.lead !== null && s.leadWithKomi) {
+  if (s.draw !== null) {
+    lead = [{ name: drawRateName(), value: drawRateText(s.draw) }];
+    leadText = `${drawRateName()} ${drawRateText(s.draw)}`;
+  } else if (s.kata && s.lead !== null && s.leadWithKomi) {
     lead = [{ name: nameOf(t("LizzieFrame.scoreLeadWithKomi")), value: s.lead.toFixed(1) }];
     leadText = `${t("LizzieFrame.scoreLeadWithKomi")}${s.lead.toFixed(1)}`;
   } else if (s.kata && s.lead !== null) {
@@ -3180,7 +3227,9 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
   // `LizzieFrame.drawMoveStatistics`: `validLastWinrate && validWinrate`), worded by
   // MoveStatusText.previousMove: its rank only when it was a candidate, the score when known.
   const prev = s.change === null ? null : previousMove(s.matched, s.change, s.kata ? s.scoreChange : null, { name: t("LizzieFrame.status.previousMove"), pts: t("LizzieFrame.pts") });
-  report.text = [leadText, prev?.text].filter(Boolean).join(" ");
+  // A draw-rate change is neither a gain nor a loss for the mover: it keeps the text colour.
+  const drawChange = prev && s.drawChange !== null ? { name: drawRateName(), value: drawRateChange(s.drawChange) } : null;
+  report.text = [leadText, prev?.text, drawChange && `${drawChange.name} ${drawChange.value}`].filter(Boolean).join(" ");
 
   const family = panelFont();
   const ui = panelFont("ui");
@@ -3191,6 +3240,7 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
   if (prev) {
     last.push({ name: prev.name, value: prev.winrate.value, ...(prev.winrate.loss ? { color: p.loss } : {}) });
     if (prev.score) last.push({ name: "", value: prev.score.value, ...(prev.score.loss ? { color: p.loss } : {}) });
+    if (drawChange) last.push(drawChange);
   }
   const moveNumber: Figure[] = [{ name: nameOf(t("BottomToolbar.move")), value: String(s.moveNumber) }];
   // Headline row, 6 px, the bar, 8 px (the change marker), the note row; the scale follows the
@@ -3213,8 +3263,11 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
     return { k, headline, label, body, barH, rowH1, gap1, rowH3, total, lines };
   };
   let z = rows(true);
-  const notesW = figuresWidth(g, lead, z.label, z.body, family) + figuresWidth(g, last, z.label, z.body, family) + (lead.length ? 12 : 0);
-  const note = z.total <= h - 2 && notesW <= room;
+  const notesW = () => figuresWidth(g, lead, z.label, z.body, family) + figuresWidth(g, last, z.label, z.body, family) + (lead.length ? 12 : 0);
+  // A line with the draw rate gives way from its end where it is too wide (the draw-rate change,
+  // then the previous move), so the draw rate itself stays shown.
+  if (s.draw !== null) while (last.length && notesW() > room) last.pop();
+  const note = z.total <= h - 2 && notesW() <= room;
   if (!note) {
     report.noteLacks = z.total > h - 2 ? "height" : "width";
     z = rows(false);

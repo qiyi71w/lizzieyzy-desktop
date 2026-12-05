@@ -7,6 +7,7 @@ import { COMMANDS, reasonText, type CommandEntry } from "../commands";
 import type { DisplaySettings, EngineState } from "../contract/generated";
 import { chooseEngine } from "../engine/catalog";
 import { isChinese, product, t } from "../i18n";
+import { gameTypeReason } from "../availability";
 import { JAVA_MENUS, type MenuNode, type TopMenu } from "./javaMenus";
 
 /** A catalog node other than a separator. */
@@ -210,15 +211,18 @@ export function customLayoutRow(id: string): number | null {
 }
 
 /** A catalog item or submenu as it shows now; null while its command hides it (a menu-open
- *  listener's setVisible(false)). */
+ *  listener's setVisible(false)). A function the open record's 棋类 cannot use (功能可用性表) is
+ *  disabled with the reason as its tooltip, a submenu with all it holds. */
 function catalogRow(node: CatalogNode, uid: string): Row | null {
   const tip = tooltip(node.key);
+  const typed = gameTypeReason(node.id ?? node.key);
   const base = { node, uid, key: node.key, text: label(node), checked: false, danger: node.id !== undefined && DANGER.has(node.id) };
   if (node.t === "submenu" || node.key === "Menu.openRecent") {
     const children = node.key === "Menu.openRecent" ? recentItems() : (node.items ?? []);
     // A submenu with nothing in the catalog leads to nothing this client has; 最近打开 may be empty.
     const empty = children.length === 0 && node.key !== "Menu.openRecent";
-    return { ...base, t: "submenu", children, enabled: !empty && !matchLocked(node), unavailable: empty, title: empty ? product("unavailable") : tip };
+    const title = empty ? product("unavailable") : typed ? reasonText(typed) : tip;
+    return { ...base, t: "submenu", children, enabled: !empty && !typed && !matchLocked(node), unavailable: empty, title };
   }
   const recent = node.id?.startsWith(RECENT) ? node.id.slice(RECENT.length) : null;
   const command: CommandEntry | undefined = recent
@@ -226,7 +230,7 @@ function catalogRow(node: CatalogNode, uid: string): Row | null {
     : (COMMANDS[node.id ?? ""] ?? COMMANDS[node.key]);
   if (command?.visible && !command.visible()) return null;
   const kind = node.t === "check" || node.t === "radio" ? node.t : "item";
-  const reason = command?.disabledReason?.() ?? null;
+  const reason = typed ?? command?.disabledReason?.() ?? null;
   return {
     ...base,
     t: kind,

@@ -8,6 +8,7 @@
 
 use serde_json::{json, Map, Value};
 
+use super::dialect;
 use super::gtp::{self, CandidateLine, InfoLine};
 use crate::record::{GameRecord, NodeId, NodeKind, Point, Stone, ROOT};
 
@@ -30,8 +31,11 @@ fn color(c: Stone) -> &'static str {
     }
 }
 
-/// The query for the position at `node`, as one JSON line.
+/// The query for the position at `node`, as one JSON line. A Gomoku record's query carries its own
+/// rule in KataGomo's form ([`dialect::analysis_rules`]) in place of `options.rules`, and neither
+/// komi nor an ownership request; KataGomo reads `includePVVisits` as KataGo does.
 pub fn query(id: &str, rec: &GameRecord, node: NodeId, options: &QueryOptions) -> String {
+    let gomoku_rules = dialect::analysis_rules(rec);
     let path = rec.path_to(node);
     let anchor_at = path
         .iter()
@@ -65,17 +69,26 @@ pub fn query(id: &str, rec: &GameRecord, node: NodeId, options: &QueryOptions) -
     q.insert("id".into(), json!(id));
     q.insert("maxVisits".into(), json!(options.max_visits));
     q.insert("includePVVisits".into(), json!(options.pv_visits));
-    q.insert("includeOwnership".into(), json!(options.ownership));
-    q.insert(
-        "includeMovesOwnership".into(),
-        json!(options.ownership && options.moves_ownership),
-    );
+    if gomoku_rules.is_none() {
+        q.insert("includeOwnership".into(), json!(options.ownership));
+        q.insert(
+            "includeMovesOwnership".into(),
+            json!(options.ownership && options.moves_ownership),
+        );
+    }
     if !stones.is_empty() {
         q.insert("initialStones".into(), Value::Array(stones));
     }
     q.insert("initialPlayer".into(), json!(color(rec.node(anchor).to_play)));
-    q.insert("rules".into(), options.rules.clone());
-    q.insert("komi".into(), json!(options.komi));
+    match gomoku_rules {
+        Some(rules) => {
+            q.insert("rules".into(), rules);
+        }
+        None => {
+            q.insert("rules".into(), options.rules.clone());
+            q.insert("komi".into(), json!(options.komi));
+        }
+    }
     q.insert("boardXSize".into(), json!(size.width));
     q.insert("boardYSize".into(), json!(size.height));
     let turns = moves.len();
@@ -153,6 +166,8 @@ pub fn parse(text: &str, size: crate::record::BoardSize) -> Response {
                     .or_else(|| m.get("scoreMean"))
                     .and_then(Value::as_f64),
                 score_stdev: m.get("scoreStdev").and_then(Value::as_f64),
+                // KataGomo's draw rate (a fraction, like the win rate); KataGo never reports it.
+                draw_rate: m.get("drawrate").and_then(percent),
                 prior: m.get("prior").and_then(percent).unwrap_or(0.0),
                 lcb: m.get("lcb").and_then(percent),
                 order: m.get("order").and_then(Value::as_u64).unwrap_or(0) as u32,

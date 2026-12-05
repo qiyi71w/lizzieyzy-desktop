@@ -102,9 +102,9 @@ GN[g]LZOP[root analysis\nmove ee]\
 #[test]
 fn saved_records_reopen_with_the_same_meaning() {
     let rich = sgf::read(RICH).unwrap();
-    let (_, review19) = formats::read_file(&fixture("review-19x19-zh.sgf"), false).unwrap();
-    let (_, review9) = formats::read_file(&fixture("review-9x9.sgf"), false).unwrap();
-    let (_, gib) = formats::read_file(&fixture("handicap-2.gib"), false).unwrap();
+    let (_, review19) = formats::read_file(&fixture("review-19x19-zh.sgf")).unwrap();
+    let (_, review9) = formats::read_file(&fixture("review-9x9.sgf")).unwrap();
+    let (_, gib) = formats::read_file(&fixture("handicap-2.gib")).unwrap();
     let rect = sgf::read("(;SZ[5:7]AB[aa]AW[ea]PL[W];W[eg];B[])").unwrap();
     for (name, rec) in [
         ("rich", rich),
@@ -285,7 +285,7 @@ fn save_writes_the_own_file_under_its_own_name() {
     })
     .unwrap();
     save(&mut wb, &path);
-    assert_eq!(formats::read_file(&own, false).unwrap().1.node(ROOT).comment, "edited");
+    assert_eq!(formats::read_file(&own).unwrap().1.node(ROOT).comment, "edited");
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "(;C[other])");
     let v = wb.view(false);
     assert_eq!(v.document.path.as_deref(), Some(own.to_str().unwrap()));
@@ -320,7 +320,7 @@ fn open_file(wb: &mut Workbench, path: &str) {
         path: path.to_string(),
         source: OpenSource::Drop,
     });
-    assert!(wb.complete_open(t, formats::read_file(std::path::Path::new(path), false)));
+    assert!(wb.complete_open(t, formats::read_file(std::path::Path::new(path))));
 }
 
 /// Runs a save the way the platform adapter does.
@@ -407,7 +407,7 @@ fn save_as_of_a_gib_makes_the_written_sgf_the_document_file() {
         std::fs::read(&gib).unwrap(),
         std::fs::read(fixture("handicap-2.gib")).unwrap()
     );
-    let (format, reopened) = formats::read_file(&written, false).unwrap();
+    let (format, reopened) = formats::read_file(&written).unwrap();
     assert_eq!(format, RecordFormat::Sgf);
     assert_same_meaning(&before, &reopened);
 }
@@ -446,7 +446,7 @@ fn a_receipt_confirms_only_the_captured_revision_of_its_document() {
     assert_eq!(v.document.saved_revision, Some(1));
     assert!(v.document.unsaved, "the later edit is still unsaved");
     assert!(matches!(v.save_outcome, Some(SaveOutcome::Saved { revision: 1, .. })));
-    assert_eq!(formats::read_file(&path, false).unwrap().1.node(ROOT).comment, "one");
+    assert_eq!(formats::read_file(&path).unwrap().1.node(ROOT).comment, "one");
     // An edit that changes nothing does not create a new revision.
     assert!(!wb
         .edit_document(DocumentEdit::SetComment {
@@ -477,7 +477,7 @@ fn a_komi_change_is_unsaved_content_until_written() {
     formats::write_record_file(&job.path, &job.text).unwrap();
     wb.complete_save(job.ticket, Ok(()));
     assert!(!wb.view(false).document.unsaved);
-    assert_eq!(formats::read_file(&path, false).unwrap().1.info.komi, komi + 1.0);
+    assert_eq!(formats::read_file(&path).unwrap().1.info.komi, komi + 1.0);
 }
 
 #[test]
@@ -491,7 +491,7 @@ fn switching_documents_while_saving_leaves_the_new_document_untouched() {
     let job = wb.begin_save(dir.path().join("elsewhere").to_str().unwrap(), AP);
     // Another record is opened before the write finishes, then edited.
     let t = wb.begin_open(OpenOrigin::Clipboard);
-    wb.complete_open(t, Workbench::read_clipboard_record("(;SZ[9];B[ee])", false));
+    wb.complete_open(t, Workbench::read_clipboard_record("(;SZ[9];B[ee])"));
     wb.edit_document(DocumentEdit::SetComment {
         node: ROOT,
         comment: "c".into(),
@@ -561,7 +561,7 @@ fn java_saved_analysis_feeds_displays_and_round_trips_through_save() {
         ;B[ee]LZ[b11 44.0 200 1.2 0.7 0.5 rootVisits=200\nmove C3 visits 150 winrate 5600 prior 3000 scoreMean 1.2 pv C3]\
         ;AB[aa]LZOP[LeelaZero 60.0 1.3k\nmove C7 visits 900 winrate 4000 pv C7])");
     let ticket = wb.begin_open(OpenOrigin::Clipboard);
-    wb.complete_open(ticket, Workbench::read_clipboard_record(&text, false));
+    wb.complete_open(ticket, Workbench::read_clipboard_record(&text));
     wb.set_append_winrate_to_comment(false).unwrap();
     wb.set_kata_estimate(KataEstimateMode::Both).unwrap();
     let view = wb.view(false);
@@ -603,7 +603,7 @@ fn java_saved_analysis_feeds_displays_and_round_trips_through_save() {
     assert_eq!(saved.matches("LZOP[").count(), 2, "{saved}");
     assert_eq!(saved.matches("LZ[").count(), 1, "{saved}");
     let ticket = wb.begin_open(OpenOrigin::Clipboard);
-    wb.complete_open(ticket, Workbench::read_clipboard_record(&saved, false));
+    wb.complete_open(ticket, Workbench::read_clipboard_record(&saved));
     assert_eq!(wb.view(false).analysis.unwrap().candidates[0].pv_visits, [100, 40]);
     assert_eq!(wb.begin_save("again.sgf", AP).text, saved);
 }
@@ -616,7 +616,7 @@ fn a_save_writes_the_root_dz_of_what_the_record_is_now() {
     let mut wb = workbench(dir.path());
     let open = |wb: &mut Workbench, text: &str| {
         let ticket = wb.begin_open(OpenOrigin::Clipboard);
-        wb.complete_open(ticket, Workbench::read_clipboard_record(text, false));
+        wb.complete_open(ticket, Workbench::read_clipboard_record(text));
     };
     let dz = |wb: &mut Workbench| -> Vec<String> {
         let saved = sgf::read(&wb.begin_save("marks.sgf", AP).text).unwrap();
@@ -653,7 +653,7 @@ fn normal_save_mixes_java_comments_before_capturing_the_revision() {
     let ticket = wb.begin_open(OpenOrigin::Clipboard);
     wb.complete_open(ticket, Workbench::read_clipboard_record("(;SZ[9]KM[7.5]C[root note]\
         LZOP[b11 45.0 120 1.5 0.8 0 rootVisits=120\nmove E5 visits 100 winrate 5500 scoreMean 1.5 pv E5]\
-        ;B[ee]C[first]LZ[b11 44.0 200 1.2 0.7 0.5 rootVisits=200\nmove C3 visits 150 winrate 5600 scoreMean 1.2 pv C3])", false));
+        ;B[ee]C[first]LZ[b11 44.0 200 1.2 0.7 0.5 rootVisits=200\nmove C3 visits 150 winrate 5600 scoreMean 1.2 pv C3])"));
     assert!(wb.view(false).settings.append_winrate_to_comment);
     let first = wb.document().record.main_child(ROOT).unwrap();
     let job = wb.begin_save("comments.sgf", AP);
@@ -701,7 +701,6 @@ fn changing_komi_drops_imported_analysis_without_resurrecting_read_in_tags() {
                     "(;SZ[9]LZOP[b11 45 100 1.5 0.8\nmove E5 visits 100 winrate 5500 scoreMean 1.5 pv E5]\
         ;B[ee]LZ[b11 40 120 2 1\nmove C3 visits 120 winrate 6000 scoreMean 2 pv C3]{SECONDARY})"
                 ),
-                false,
             ),
         );
     };
@@ -736,7 +735,7 @@ fn legacy_saved_candidates_keep_java_scales_limits_and_side_to_move_ownership() 
     let ticket = wb.begin_open(OpenOrigin::Clipboard);
     wb.complete_open(ticket, Workbench::read_clipboard_record(&format!("(;SZ[9]KM[7.5]PL[W]\
         LZOP[b11 65.0 12.3k\nmove C3 visits 100 winrate 3456 prior 0.25 scoreMean -3.25 scoreStdev 9 order 3 edgeVisits 120 pv C3 D4 E5 pvVisits 100 50 40 info \
-        move D4 visits 50 winrate 5000 pv D4 ownership {ownership}])"), false));
+        move D4 visits 50 winrate 5000 pv D4 ownership {ownership}])")));
     wb.set_kata_estimate(KataEstimateMode::Both).unwrap();
     let view = wb.view(false);
     let a = view.analysis.unwrap();
@@ -778,7 +777,7 @@ fn legacy_saved_candidates_keep_java_scales_limits_and_side_to_move_ownership() 
 
 fn open_text(wb: &mut Workbench, text: &str) {
     let ticket = wb.begin_open(OpenOrigin::Clipboard);
-    assert!(wb.complete_open(ticket, Workbench::read_clipboard_record(text, false)));
+    assert!(wb.complete_open(ticket, Workbench::read_clipboard_record(text)));
 }
 
 /// A saved slot's breadth: `None` for no saved analysis, `Some(None)` for an unknown breadth.

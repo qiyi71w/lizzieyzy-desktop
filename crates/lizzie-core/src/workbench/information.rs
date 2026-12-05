@@ -11,6 +11,7 @@ use crate::api::{
 use crate::engine::runtime::{InstanceId, Phase};
 use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, Stone, ROOT};
 use crate::scoring::Marks;
+use crate::availability::Feature;
 use crate::settings::{KataEstimateState, ProblemListSettings, ProblemSort};
 
 /// Kata形势 this session (`Config.showKataGoEstimate*`, `isHiddenKataEstimate`).
@@ -117,7 +118,7 @@ impl Workbench {
     /// remembered. An engine that is not KataGo leaves it as it is.
     pub(super) fn estimate_auto_open(&mut self) {
         let Some(instance) = self.estimate.auto_open else { return };
-        if self.engines.foreground() != Some(instance) {
+        if self.engines.foreground() != Some(instance) || self.feature_off(Feature::KataEstimate) {
             self.estimate.auto_open = None;
             return;
         }
@@ -189,6 +190,18 @@ impl Workbench {
         true
     }
 
+    /// Kata形势 off as `.` turns it off: not remembered, and the search only for the estimate ends.
+    pub(super) fn estimate_off(&mut self) {
+        self.estimate.auto_open = None;
+        if !self.estimate.state.shown {
+            return;
+        }
+        let was = self.estimate.state;
+        self.estimate.state.shown = false;
+        self.estimate.hidden = false;
+        self.estimate_turned(was);
+    }
+
     /// Display settings changes that act on Kata形势: choosing a square style turns it on for a
     /// KataGo engine (`Menu.java:2388-2389`), and 记忆评估显示状态 writes the state (or, turned
     /// off, clears it) at once (`Menu.java:2357-2371`).
@@ -196,6 +209,7 @@ impl Workbench {
         let now = &self.config.display;
         if now.kata_estimate_style != previous.kata_estimate_style
             && !self.estimate.state.shown
+            && !self.feature_off(Feature::KataEstimate)
             && self.engines.foreground().is_some_and(|f| self.engines.is_katago(f))
         {
             self.toggle_kata_estimate();
@@ -325,6 +339,8 @@ impl Workbench {
                 .score_lead
                 .zip(after.score_lead)
                 .map(|(b, a)| opponent(before, b, -b) - a),
+            // The same for both sides: how the draw rate moved.
+            draw_rate: before.draw_rate.zip(after.draw_rate).map(|(b, a)| a - b),
         })
     }
 
@@ -513,11 +529,8 @@ impl Workbench {
     pub fn score(&mut self, op: ScoreCommand) -> Result<bool, ApiError> {
         match op {
             ScoreCommand::Toggle => {
-                if let Some(s) = self.scoring.take() {
-                    // `endFinalScore`.
-                    if s.resume {
-                        self.paused = false;
-                    }
+                if self.scoring.is_some() {
+                    self.score_end();
                 } else {
                     // `startFinalScore`.
                     let resume = !self.paused && self.engines.foreground().is_some();
@@ -527,8 +540,8 @@ impl Workbench {
                         marks: self.fresh_marks(),
                         resume,
                     });
+                    self.sync_engine();
                 }
-                self.sync_engine();
                 Ok(true)
             }
             ScoreCommand::Point { point } => {
@@ -563,6 +576,16 @@ impl Workbench {
                 self.edit_document(DocumentEdit::SetResult { result: view.result })
             }
         }
+    }
+
+    /// `endFinalScore`: scoring ends and analysis resumes if it ran when scoring began. Nothing
+    /// happens outside scoring.
+    pub(super) fn score_end(&mut self) {
+        let Some(s) = self.scoring.take() else { return };
+        if s.resume {
+            self.paused = false;
+        }
+        self.sync_engine();
     }
 
     /// The count of the current position: the session's marks, or none after the position

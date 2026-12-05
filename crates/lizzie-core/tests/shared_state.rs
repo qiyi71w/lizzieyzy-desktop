@@ -357,8 +357,8 @@ fn write(dir: &Path, name: &str, text: &str) -> String {
 fn deliver_reads(wb: &mut Workbench) -> usize {
     let reads = wb.take_batch_reads();
     let n = reads.len();
-    for (ticket, path, no_capture) in reads {
-        assert!(wb.complete_batch_read(ticket, formats::read_file(&path, no_capture)));
+    for (ticket, path) in reads {
+        assert!(wb.complete_batch_read(ticket, formats::read_file(&path)));
     }
     n
 }

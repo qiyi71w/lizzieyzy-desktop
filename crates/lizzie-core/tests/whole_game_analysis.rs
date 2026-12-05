@@ -1,13 +1,14 @@
 //! WholeGameAnalysisSession's public behavior with controlled analysis/GTP processes.
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use lizzie_core::api::{EditCommand, FlashTarget, OpenSource, WholeGameState as State};
+use lizzie_core::api::{CommandResult, EditCommand, FlashOutcome, FlashTarget, OpenSource, WholeGameState as State};
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
+use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
-use lizzie_core::record::{DocumentEdit, RecordFormat};
+use lizzie_core::record::{DocumentEdit, GomokuRule, RecordFormat};
 use lizzie_core::settings::{AnalysisEngineSettings, Storage, WholeGameSettings};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 use serde_json::{json, Value};
@@ -574,4 +575,149 @@ fn a_consistently_slow_reporting_engine_completes_the_deep_phase() {
         output_at(&mut wb, fg, &info(10_000), start + Duration::from_secs(12));
     }
     assert_eq!(wb.view(false).whole_game.state, State::Complete);
+}
+
+const GOMOKU: &str = "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[15];B[hh];W[hi];B[ih];W[ii])";
+fn katagomo() -> EngineProfile {
+    let category = Some(CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::User });
+    EngineProfile { id: "gomo".into(), name: "KataGomo".into(), command: "/opt/katagomo gtp".into(), width: 15, height: 15, category, ..EngineProfile::default() }
+}
+/// Which nodes of the main line have a stored result, from the root.
+fn analysed(wb: &mut Workbench) -> Vec<bool> {
+    wb.navigate(Navigation::First);
+    let mut seen = vec![wb.view(false).analysis.is_some()];
+    while wb.navigate(Navigation::Forward(1)) { seen.push(wb.view(false).analysis.is_some()); }
+    seen
+}
+/// The record as it would be saved.
+fn saved_text(wb: &mut Workbench, dir: &std::path::Path) -> String {
+    wb.begin_save(dir.join("saved.sgf").to_str().unwrap(), "test").text
+}
+
+/// 棋类不符 holds the foreground engine's own analysis, and 整盘精析 and 闪电分析 do not borrow it
+/// either; with an engine of the record's 棋类 they borrow it as before.
+#[test]
+fn a_foreground_engine_of_another_category_is_not_borrowed_until_a_matching_one_runs() {
+    let dir = tempfile::tempdir().unwrap(); let world = World::default(); let mut wb = make(dir.path(), &world);
+    let katago = EngineProfile { id: "go".into(), name: "KataGo".into(), command: "/opt/katago gtp".into(), ..EngineProfile::default() };
+    wb.save_engine_settings(vec![katago, katagomo()], EngineStartup::Default).unwrap();
+    wb.start_engines(); let fg = world.0.lock().unwrap().last().unwrap().id; serve(&mut wb, &world, fg, 0);
+    borrow(&mut wb); open(&mut wb, GOMOKU); serve(&mut wb, &world, fg, 0);
+    assert!(wb.view(false).engine.mismatch.is_some());
+    assert_eq!(wb.start_whole_game_analysis(1000).unwrap(), Err("product.categoryMismatchPaused".into()));
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Err("product.categoryMismatchPaused".into()));
+    let sent = serve(&mut wb, &world, fg, 1000);
+    assert!(!sent.iter().any(|c| c.starts_with("kata-analyze")), "{sent:?}");
+    assert!(analysed(&mut wb).iter().all(|a| !a));
+    // The record's own 棋类: borrowed and searched.
+    assert!(wb.switch_engine(1).unwrap());
+    let gomo = world.0.lock().unwrap().last().unwrap().id; serve(&mut wb, &world, gomo, 0);
+    assert_eq!(wb.view(false).engine.mismatch, None);
+    start(&mut wb);
+    let sent = serve(&mut wb, &world, gomo, 1000);
+    assert!(sent.iter().any(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")), "{sent:?}");
+    assert_eq!(wb.view(false).whole_game.state, State::Complete);
+}
+
+/// A borrowed search's answer that arrives after 和棋归属 changed was searched for the earlier one:
+/// it is not kept (in the view nor in the saved record); results kept before the change stay and
+/// searches made after it are kept.
+#[test]
+fn a_borrowed_answer_for_an_earlier_draw_bias_is_not_kept() {
+    for flash in [false, true] {
+        let dir = tempfile::tempdir().unwrap(); let world = World::default(); let mut wb = make(dir.path(), &world);
+        wb.save_engine_settings(vec![katagomo()], EngineStartup::Default).unwrap();
+        wb.start_engines(); let fg = world.0.lock().unwrap().last().unwrap().id; serve(&mut wb, &world, fg, 0);
+        borrow(&mut wb); open(&mut wb, GOMOKU); serve(&mut wb, &world, fg, 0);
+        if flash { assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true)); } else { start(&mut wb); }
+        // Every command is answered up to the second finite search, which is left open.
+        let (mut searches, mut held) = (0, None);
+        while held.is_none() {
+            let pending = world.take(fg); assert!(!pending.is_empty(), "the second search is asked for");
+            for line in pending {
+                if held.is_none() && line.contains("maxmoves") { searches += 1; if searches == 2 { held = Some(line); continue; } }
+                if held.is_some() { world.0.lock().unwrap().iter_mut().find(|p| p.id == fg).unwrap().sent.push(line); continue; }
+                reply(&mut wb, fg, &line, 1000);
+            }
+        }
+        let before = analysed(&mut wb);
+        assert_eq!(before.iter().filter(|a| **a).count(), 1, "the first answer is kept: {before:?}");
+        let saved = saved_text(&mut wb, dir.path());
+        assert!(wb.set_draw_bias(3));
+        reply(&mut wb, fg, &held.unwrap(), 1000);
+        // Its finishing `stop` hands the result over.
+        for line in world.take(fg) { reply(&mut wb, fg, &line, 1000); }
+        assert_eq!(analysed(&mut wb), before, "flash: {flash}");
+        let stale = saved_text(&mut wb, dir.path());
+        assert_eq!(stale, saved, "flash: {flash}");
+        // Searches asked for after the change are kept.
+        serve(&mut wb, &world, fg, 1000);
+        assert!(analysed(&mut wb).iter().filter(|a| **a).count() > 1, "flash: {flash}");
+        // Reopened, the record saved after the stale answer has only the earlier result.
+        open(&mut wb, &stale);
+        assert_eq!(analysed(&mut wb), before, "flash: {flash}");
+    }
+}
+
+/// A rule that makes the borrowed engine 棋类不符 mid-run (a Gomoku engine, the record made Caro
+/// between two of its searches): automatic quick analysis and 闪电分析 send no search from then
+/// on and store nothing; the rule back, the engine is borrowed again. 整盘精析 holds the rules
+/// while it runs.
+#[test]
+fn a_rule_change_that_mismatches_the_borrowed_engine_stops_its_searches() {
+    for mode in ["quick", "flash", "whole"] {
+        let dir = tempfile::tempdir().unwrap(); let world = World::default(); let mut wb = make(dir.path(), &world);
+        wb.save_engine_settings(vec![katagomo()], EngineStartup::Default).unwrap();
+        wb.start_engines(); let fg = world.0.lock().unwrap().last().unwrap().id; serve(&mut wb, &world, fg, 0);
+        borrow(&mut wb);
+        if mode == "quick" { wb.set_auto_quick_analyze(true).unwrap(); }
+        open(&mut wb, GOMOKU);
+        if mode != "quick" {
+            serve(&mut wb, &world, fg, 0);
+            if mode == "flash" { assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true)); } else { start(&mut wb); }
+        }
+        // Every command is answered up to the second finite search, which is left open.
+        let (mut searches, mut held, mut idle) = (0, None, 0);
+        while held.is_none() {
+            let pending = world.take(fg);
+            if pending.is_empty() {
+                idle += 1; assert!(idle < 5, "{mode}: the second search is asked for");
+                wb.engine_tick(Instant::now() + Duration::from_secs(5)); continue;
+            }
+            for line in pending {
+                if held.is_none() && line.contains("maxmoves") { searches += 1; if searches == 2 { held = Some(line); continue; } }
+                if held.is_some() { world.0.lock().unwrap().iter_mut().find(|p| p.id == fg).unwrap().sent.push(line); continue; }
+                reply(&mut wb, fg, &line, 1000);
+            }
+        }
+        let doc = wb.view(false).document.id;
+        let rules = |rule| EditCommand::ApplyGomokuRules { document: doc, rule, draw_bias: 0 };
+        let changed = wb.edit(rules(GomokuRule::Caro)).unwrap();
+        if mode == "whole" {
+            assert_eq!(changed, CommandResult::Refused { message_key: "WholeGameAnalysis.conflict.analysis".into() });
+            continue;
+        }
+        assert!(wb.view(false).engine.mismatch.is_some(), "{mode}");
+        reply(&mut wb, fg, &held.unwrap(), 1000);
+        let mut sent = serve(&mut wb, &world, fg, 1000);
+        for _ in 0..3 { wb.engine_tick(Instant::now() + Duration::from_secs(30)); sent.extend(serve(&mut wb, &world, fg, 1000)); }
+        let v = wb.view(false);
+        if mode == "flash" {
+            // The run ends as 闪电分析 refuses to start on such an engine.
+            assert!(v.flash.is_none(), "{:?}", v.flash);
+            assert!(matches!(&v.flash_outcome, Some(FlashOutcome::Failed { message_key, .. }) if message_key == "product.categoryMismatchPaused"), "{:?}", v.flash_outcome);
+        } else {
+            assert!(v.quick.running, "automatic quick analysis waits: {:?}", v.quick);
+        }
+        assert!(!sent.iter().any(|c| c.contains("maxmoves")), "{mode}: {sent:?}");
+        assert!(analysed(&mut wb).iter().all(|a| !a), "{mode}");
+        // The rule back: the engine is borrowed again.
+        wb.edit(rules(GomokuRule::Freestyle)).unwrap();
+        assert_eq!(wb.view(false).engine.mismatch, None, "{mode}");
+        let mut sent = serve(&mut wb, &world, fg, 1000);
+        if mode == "flash" { assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true)); } else { wb.navigate(Navigation::Forward(1)); }
+        for _ in 0..3 { sent.extend(serve(&mut wb, &world, fg, 1000)); wb.engine_tick(Instant::now() + Duration::from_secs(30)); }
+        assert!(sent.iter().any(|c| c.contains("maxmoves")), "{mode}: {sent:?}");
+        assert!(analysed(&mut wb).iter().any(|a| *a), "{mode}");
+    }
 }

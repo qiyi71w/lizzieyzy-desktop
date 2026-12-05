@@ -10,6 +10,8 @@ import { contributionText } from "./contribution/text";
 import { errorText } from "./errorText";
 import { players, type PlayerWords } from "./workbench/wording";
 import "./ogskifu/text";
+import { isUnavailableRefusal } from "./availability/table";
+import "./availability/text";
 import { followStoneSounds, playStoneSound } from "./sound/stoneSounds";
 
 /** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
@@ -21,6 +23,17 @@ registerProduct({
   JaJp: { fileNotFound: "ファイルが見つかりません：\n{0}" },
   KoKr: { fileNotFound: "파일을 찾을 수 없습니다:\n{0}" },
   ThTh: { fileNotFound: "ไม่พบไฟล์:\n{0}" },
+});
+
+/** 棋类 changes only on a record without moves and setup stones (the core's
+ *  GAME_TYPE_NEEDS_EMPTY_RECORD). */
+registerProduct({
+  ZhCn: { gameTypeNeedsEmptyRecord: "棋谱中已有落子或摆子，棋类不能再改。要换棋类，请新建棋谱。" },
+  ZhTw: { gameTypeNeedsEmptyRecord: "棋譜中已有落子或擺子，棋類不能再改。要換棋類，請新建棋譜。" },
+  EnUs: { gameTypeNeedsEmptyRecord: "This game record already has moves or setup stones, so its game type can't change. To switch game types, create a new game record." },
+  JaJp: { gameTypeNeedsEmptyRecord: "この棋譜にはすでに着手か配置した石があるため、ゲームの種類は変更できません。種類を変えるには新しい棋譜を作成してください。" },
+  KoKr: { gameTypeNeedsEmptyRecord: "이 기보에는 이미 착수나 배치한 돌이 있어 게임 종류를 바꿀 수 없습니다. 종류를 바꾸려면 새 기보를 만드세요." },
+  ThTh: { gameTypeNeedsEmptyRecord: "บันทึกหมากนี้มีการเดินหรือหมากที่วางไว้แล้ว จึงเปลี่ยนประเภทเกมไม่ได้ หากต้องการเปลี่ยนประเภทเกม ให้สร้างบันทึกหมากใหม่" },
 });
 
 export const APP_TITLE = "LizzieYzy Next 2";
@@ -160,10 +173,25 @@ export function run(command: Command): Promise<CommandResult | null> {
           "EngineGameParameters.invalidWrn": t("EngineGameParameters.invalidWrn"),
           "EngineGameParameters.invalidPda": t("EngineGameParameters.invalidPda"),
           "EngineGameParameters.rejected": t("EngineGameParameters.rejected"),
+          // 棋类 of a record that already has moves or setup stones.
+          "product.gameTypeNeedsEmptyRecord": product("gameTypeNeedsEmptyRecord"),
+          // A game or engine match with an engine of another 引擎类别 than the record needs.
+          "product.playCategoryMismatch": product("playCategoryMismatch"),
+          // A game, engine match or analysis command naming an entry removed meanwhile.
+          "product.chosenEngineGone": product("chosenEngineGone"),
+          // 闪电分析 / 整盘精析 borrowing a foreground engine paused for 棋类不符.
+          "product.categoryMismatchPaused": product("categoryMismatchPaused"),
+          "product.zhiziWeightMismatchPaused": product("zhiziWeightMismatchPaused"),
+          // 开局库: another rule than the record's, deleted meanwhile, the built-in one deleted.
+          "product.openingLibraryRuleMismatch": product("openingLibraryRuleMismatch"),
+          "product.openingLibraryMissing": product("openingLibraryMissing"),
+          "product.openingLibraryBuiltin": product("openingLibraryBuiltin"),
         };
-        // 跑谱贡献 refusals: Java keys and the product's unsupported-package text.
-        if (TIMED_REFUSALS[result.message_key]) timedMessage(t(result.message_key), 3);
-        else void message(t("Message.title"), messages[result.message_key] ?? contributionText(result.message_key), "warning");
+        // 跑谱贡献 refusals: Java keys and the product's unsupported-package text. A feature the
+        // record's 棋类 cannot use: the 功能可用性表's reason.
+        const key = result.message_key;
+        if (TIMED_REFUSALS[key]) timedMessage(t(key), 3);
+        else void message(t("Message.title"), messages[key] ?? (isUnavailableRefusal(key) ? product(key.slice("product.".length)) : contributionText(key)), "warning");
       }
       return result;
     } catch (e) {

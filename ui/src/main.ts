@@ -40,13 +40,15 @@ import { onRegionUiChange, regionDrag, selectionClicked, selectionDragged, selec
 import { bindReplayHost, finishReplayBranch, replayLength, replaying, type ReplayTarget } from "./display/replay";
 import { autoplayReport, autoReplayLength, bindAutoplayHost, subAutoplayLength, subWheeled } from "./display/autoplay";
 import { bindClickReview, clickReviewReport, pointerAt, reviewScene } from "./display/clickReview";
-import { moveRect, rectPointer } from "./display/moveRect";
+import { moveRect, pointerOn, rectPointer } from "./display/moveRect";
+import { forbiddenAt, forbiddenText, showBoardTip, type ShownTip } from "./display/forbidden";
 import { paintingKey, paintingOpen, paintingReport } from "./display/painting";
 import { sameAnalysis, sameHistory } from "./workbench/viewEquality";
 import { consoleReport, startConsole } from "./engine/console";
 import { downTitle, loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
+import { gomokuRulesReport } from "./editing/gomoku";
 import { handleDisplayKey } from "./display/keys";
 import { handleInfoKey } from "./analysis/infoCommands";
 import { openAutoAnalysis } from "./quick/autoAnalysis";
@@ -187,6 +189,9 @@ let presentationFor = "";
  *  node but changes them (Java rebuilds the board for SpinAndMirror). */
 let positionStones = "";
 let boardReport: BoardReport | null = null;
+/** The 禁手点 tip the main board shows (text and client box), and what it was made from. */
+let forbiddenTip: ShownTip | null = null;
+let forbiddenTipKey = "null";
 let subReport: SubBoardReport | null = null;
 let statReport: StatReport | null = null;
 let capturedReport: CapturedReport | null = null;
@@ -1222,14 +1227,20 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
   if (fg?.startup) return { lines: [t("LizzieFrame.display.loading"), hint], live: null, speed: "", details: { kind: "loading", startup: fg.startup } };
   // LizzieFrame.statusEngineName: a cloud engine shows only its provider (compactDisplayNameForCommand).
   const cloud = fg ? v?.settings.engine.engines[fg.index]?.cloud?.provider : undefined;
+  const engineName = cloud === "Zhizi" ? t("RemoteCompute.zhizi") : cloud === "Custom" ? t("RemoteCompute.custom") : fg?.name ?? t("LizzieFrame.noEngineText");
+  // 棋类不符 (or 智子模型不适用): the engine's name and the state; the section above says which and
+  // offers the way out.
+  const mismatch = v?.engine.mismatch;
+  if (fg && mismatch) {
+    const title = product(mismatch.weight === null ? "categoryMismatchTitle" : "zhiziWeightMismatchTitle");
+    return { lines: [engineName, title, hint], live: false, speed: "", details: { kind: "mismatch", mismatch, engine: fg.name } };
+  }
   const status = v?.engine.status ?? "Paused";
   const space = status === "AutoAnalyzing" ? [] : [t(status === "Analyzing" ? "LizzieFrame.status.spaceToPause" : "LizzieFrame.status.spaceToResume")];
   return {
     lines: [
       // weightText: 跑谱贡献中 while the contribution runs (LizzieFrame.java:7548-7553).
-      v?.contribution?.active
-        ? t("LizzieFrame.weightText.contributing")
-        : cloud === "Zhizi" ? t("RemoteCompute.zhizi") : cloud === "Custom" ? t("RemoteCompute.custom") : fg?.name ?? t("LizzieFrame.noEngineText"),
+      v?.contribution?.active ? t("LizzieFrame.weightText.contributing") : engineName,
       t(STATUS_KEYS[status]),
       ...space,
       hint,
@@ -1305,10 +1316,31 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     // 优先分析此点 (LizzieFrame.priorityMoveCoords) belongs to the current position only.
     priority: at ? [] : v.engine.priority_points,
     moveRect: null,
+    forbidden: at ? at.forbidden_points : pos.forbidden_points,
+    // In a game or an engine match a 禁手点 cannot be played: its tip says so.
+    forbiddenRefused: !!v.game || !!v.engine_match,
     review: null,
     // The coach marks go on the main board only (BoardRenderer: boardIndex 0).
     coach: null,
   };
+}
+
+/** The main board's 禁手点 tip (`geo` null: the board is not shown): while the pointer rests on a
+ *  禁手点 the board draws, beside that intersection. */
+function mainForbiddenTip(scene: BoardScene, geo: BoardGeom | null) {
+  const f = geo && !scene.preview ? forbiddenAt(scene.forbidden, pointerOn("main")) : null;
+  const tip = f && geo
+    ? {
+      text: forbiddenText(f.kind, scene.forbiddenRefused),
+      x: geo.x + geo.margin + f.point.x * geo.square,
+      y: geo.y + (geo.marginY ?? geo.margin) + f.point.y * (geo.squareY ?? geo.square),
+      clear: geo.square / 2,
+    }
+    : null;
+  const key = JSON.stringify(tip);
+  if (key === forbiddenTipKey) return;
+  forbiddenTipKey = key;
+  forbiddenTip = showBoardTip($("main"), tip);
 }
 
 /** mainOwnership for the float board's main-line end (FloatBoardRenderer.drawEstimate): 纯网络's
@@ -1480,6 +1512,7 @@ function render() {
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);
   }
+  mainForbiddenTip(scene, floating ? null : mainGeom(v, P.board));
   // The sub boards and panels follow the current position, never a review.
   if (dual) {
     renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
@@ -1558,9 +1591,11 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
           black: engineMatch ? sideName(engineMatch, true) : players.black || t("GameInfoDialog.black"),
           white: engineMatch ? sideName(engineMatch, false) : players.white || t("GameInfoDialog.white"),
           scoreSide: pkBoard?.score_side ?? null,
+          // A Gomoku engine's score line is its 和棋率.
+          drawRate: v.document.game_type === "Gomoku",
         }
       : null;
-  const engineSig = engineGame ? `${engineGame.playing}:${engineGame.black}:${engineGame.white}:${engineGame.scoreSide}` : "";
+  const engineSig = engineGame ? `${engineGame.playing}:${engineGame.black}:${engineGame.white}:${engineGame.scoreSide}:${engineGame.drawRate}` : "";
   // The 胜率 panel (统计条) as it shows: in whichever column and layout mode places it, not hidden,
   // with room to draw (paintStat draws nothing narrower than 10 or lower than 5) and with the win
   // rates drawn (paintStat leaves them out where they do not fit, the bar alone remaining). While
@@ -1813,7 +1848,8 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     rightReport = paintBoard(prepare($("board2"), d.right), mainGeom(v, d.right), d.right, scene);
   // drawPonderingStateForExtraMode2 (LizzieFrame.java:6663-6719): each engine's name and 思考
   // state, then its visits and side-to-move win rate for this node when it has a result. The
-  // secondary strip shows the secondary engine's own 思考 state (Java read the primary's).
+  // secondary strip shows the secondary engine's own 思考 state (Java read the primary's), or that
+  // it is of another 引擎类别 than the record (棋类不符: it alone is paused).
   const fg = v.engine.foreground;
   const se = v.engine.secondary;
   const name = (text: string) => (text.length > 15 ? text.substring(0, 10) : text);
@@ -1821,7 +1857,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
   const result = (a: NodeAnalysisView | null | undefined) =>
     a && a.candidates.length ? `${t("LizzieFrame.visits")}${playouts(a.visits)} ${t("LizzieFrame.winrate")}${a.winrate.toFixed(1)}%` : null;
   const text1 = `${t("LizzieFrame.mainEngine")}${name(fg?.name ?? "")} ${pondering(v.engine.analysing)}${t("LizzieFrame.display.space")}`;
-  const text2 = se ? `${t("LizzieFrame.subEngine")}${name(se.name)} ${pondering(se.analysing)}` : t("LizzieFrame.subEngine");
+  const text2 = se ? `${t("LizzieFrame.subEngine")}${name(se.name)} ${se.mismatch ? product("categoryMismatchShort") : pondering(se.analysing)}` : t("LizzieFrame.subEngine");
   const result1 = result(v.analysis);
   const result2 = result(s?.analysis);
   if (!changed("dualStatus", `${size}:${d.size}:${text1}:${text2}:${result1}:${result2}`)) return;
@@ -1940,6 +1976,8 @@ function uiReport() {
     })(captionBox, state.view),
     /** The 规则面板 while it is open (engine/rules.ts rulesPanelReport). */
     rulesPanel: rulesPanelReport(),
+    /** The 五子棋规则 panel while it is open (editing/gomoku.ts gomokuRulesReport). */
+    gomokuRules: gomokuRulesReport(),
     /** 初始化设置 while it is open (onboarding/guide.ts guideReport). */
     onboarding: guideReport(),
     graphPointCount: graphReport?.pointCount ?? 0,
@@ -2011,6 +2049,8 @@ function uiReport() {
     comment: $("commentText").textContent,
     moveField: $<HTMLInputElement>("moveInput").value,
     bottomBar: [...document.querySelectorAll<HTMLElement>("#bottombar .bb")].filter((b) => b.style.display !== "none").map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    /** The notices above the bottom bar shown now (整盘精析's, an empty record following its engine). */
+    barNotices: [...document.querySelectorAll<HTMLElement>(".bar-notice")].map((n) => n.textContent),
     /** The top toolbar: one row or not, the controls its 更多 holds and whether that panel is open. */
     topToolbar: topToolbarReport(),
     editing: {
@@ -2128,6 +2168,8 @@ function uiReport() {
       },
       /** The hovered variation is the 下一手 详细 one (actual move + next position's best PV). */
       nextMovePreview: boardReport?.preview?.order === -1,
+      /** The 禁手点 tip shown on the main board: its text and client box. */
+      forbiddenTip,
       /** Candidates kept beyond 最大候选点数 by lastTimeUnlimited ("x,y"). */
       keptBeyondLimit: [...keptPoints(state.view?.analysis ?? null)],
       tree: {

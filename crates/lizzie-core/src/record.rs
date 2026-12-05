@@ -20,8 +20,12 @@
 //! a changed node from the one they were made for.
 
 mod edit;
+mod gomoku;
+mod rules;
 
-pub use edit::{Applied, EditError, MarkTool, PlayRules, StoneChange, Transform};
+pub use edit::{Applied, EditError, MarkTool, StoneChange, Transform};
+pub use gomoku::{DrawReason, ForbiddenKind, ForbiddenPoint, RuleResult};
+pub use rules::{GameRules, GameType, GomokuRule, PlayRules, GOMOKU_SIZES};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -51,7 +55,7 @@ pub struct Point {
     pub y: u16,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct BoardSize {
     pub width: u16,
     pub height: u16,
@@ -162,9 +166,6 @@ pub struct Node {
     pub stamp: u64,
     /// Still part of the record (not removed).
     pub live: bool,
-    /// The move was placed without removing any stone (Java `no-capture`, 五子棋无提子规则, in
-    /// force when it was placed or read): its position keeps every stone.
-    pub no_capture: bool,
     /// 分支内从1开始显示 was on when the node was created (read or played): as a later sibling
     /// it starts its own move numbers at 1 (`BoardHistoryNode.addOrGoto`,
     /// `Menu.moveNumberInBranchTips`). Display only; not saved.
@@ -220,13 +221,22 @@ pub struct GameRecord {
     /// [`Node::branch_numbers_from_one`] of the nodes created from now on.
     branch_numbers_from_one: bool,
     root_carry: RootCarry,
+    /// 棋类 and 五子棋规则 (the latter used by Gomoku records only); changed through
+    /// [`DocumentEdit::SetGameType`] and [`DocumentEdit::SetGomokuRule`] only.
+    game_type: GameType,
+    gomoku_rule: GomokuRule,
 }
 
 pub const ROOT: NodeId = 0;
 
 impl GameRecord {
-    /// Empty record: one root snapshot, Black to play (Java `BoardData.empty`).
+    /// Empty Go record: one root snapshot, Black to play (Java `BoardData.empty`).
     pub fn empty(size: BoardSize, komi: f64) -> GameRecord {
+        GameRecord::empty_game(GameType::Go, GomokuRule::default(), size, komi)
+    }
+
+    /// Empty record of `game_type` (and `gomoku_rule`, for Gomoku).
+    pub fn empty_game(game_type: GameType, gomoku_rule: GomokuRule, size: BoardSize, komi: f64) -> GameRecord {
         GameRecord {
             size,
             info: GameInfo {
@@ -248,13 +258,35 @@ impl GameRecord {
                 properties: Vec::new(),
                 stamp: 0,
                 live: true,
-                no_capture: false,
                 branch_numbers_from_one: true,
             }],
             next_stamp: 1,
             branch_numbers_from_one: true,
             root_carry: RootCarry::default(),
+            game_type,
+            gomoku_rule,
         }
+    }
+
+    /// 棋类 of the record.
+    pub fn game_type(&self) -> GameType {
+        self.game_type
+    }
+
+    /// 五子棋规则 of the record (meaningful for a Gomoku record).
+    pub fn gomoku_rule(&self) -> GomokuRule {
+        self.gomoku_rule
+    }
+
+    /// The 棋类规则 every move of the record follows.
+    pub fn rules(&self) -> GameRules {
+        GameRules::new(self.game_type, self.gomoku_rule)
+    }
+
+    /// No move or pass and no setup stone anywhere: its 棋类 may still change.
+    pub fn is_empty(&self) -> bool {
+        self.nodes()
+            .all(|(_, n)| !n.kind.is_action() && n.setup.add_black.is_empty() && n.setup.add_white.is_empty())
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
@@ -358,7 +390,6 @@ impl GameRecord {
             properties: Vec::new(),
             stamp,
             live: true,
-            no_capture: false,
             branch_numbers_from_one: self.branch_numbers_from_one,
         });
         self.nodes[parent as usize].children.push(id);
@@ -383,7 +414,6 @@ impl GameRecord {
                 properties: Vec::new(),
                 stamp: u64::MAX,
                 live: false,
-                no_capture: false,
                 branch_numbers_from_one: false,
             });
         }
@@ -441,11 +471,45 @@ impl GameRecord {
 
     /// Replays the static setup and real moves from the root to `id`.
     pub fn position(&self, id: NodeId) -> Position {
+        let rules = self.rules();
         let mut pos = self.start_position();
         for n in self.path_to(id) {
-            pos.enter(self.node(n));
+            pos.enter(self.node(n), rules);
         }
         pos
+    }
+
+    /// How the record's rules have ended the game by `id` (see [`GameRules::result`]): the first
+    /// end on the way there decides — a winning five, a full board, or each side passing once in a
+    /// row (two adjacent moves, nodes without a move such as a `PL` one between them not counting).
+    /// Moves after the end do not change it (editing goes on). `None` while the game goes on, and
+    /// always for Go.
+    pub fn rule_result(&self, id: NodeId) -> Option<RuleResult> {
+        let rules = self.rules();
+        if rules == GameRules::Go {
+            return None;
+        }
+        let mut pos = self.start_position();
+        // The side whose pass was the last move, if the last move was a pass.
+        let mut passed: Option<Stone> = None;
+        for n in self.path_to(id) {
+            let node = self.node(n);
+            pos.enter(node, rules);
+            if let Some(color) = node.kind.action_color() {
+                match node.kind {
+                    NodeKind::Move { point, .. } if rules.five(&pos, point) => return Some(RuleResult::Win { winner: color }),
+                    NodeKind::Pass { .. } if passed == Some(color.opposite()) => {
+                        return Some(RuleResult::Draw { reason: DrawReason::TwoPasses });
+                    }
+                    _ => {}
+                }
+                passed = matches!(node.kind, NodeKind::Pass { .. }).then_some(color);
+            }
+            if let Some(full) = rules.result(&pos, None) {
+                return Some(full);
+            }
+        }
+        None
     }
 }
 
@@ -474,6 +538,16 @@ pub enum DocumentEdit {
     /// The handicap of a new game (`GameInfo.setHandicap`), saved as `HA`.
     SetHandicap {
         handicap: u32,
+    },
+    /// The record's 棋类; refused ([`EditError::GameTypeNeedsEmptyRecord`]) unless the record
+    /// [`is_empty`](GameRecord::is_empty). A `GM` the record was read with goes, so the saved
+    /// file states the new 棋类.
+    SetGameType {
+        game_type: GameType,
+    },
+    /// The record's 五子棋规则; the moves stay as they are.
+    SetGomokuRule {
+        rule: GomokuRule,
     },
     /// A stone on `at`'s position (`Board.place`). `alternate`: the colour is the side to play
     /// (交替落子), so a click on the main continuation's point follows it.
@@ -665,21 +739,17 @@ impl Position {
         self.stones[i] = s;
     }
 
-    /// Puts `color` at `p` without removing anything (`no-capture`).
+    /// Puts `color` at `p` without removing anything, like a setup stone.
     pub fn put(&mut self, color: Stone, p: Point) {
         self.set(p, Some(color));
     }
 
-    /// The step into `node` from its parent's position: its setup, then its move (placed without
-    /// removing anything when it was placed under `no-capture`).
-    pub(crate) fn enter(&mut self, node: &Node) {
+    /// The step into `node` from its parent's position: its setup, then its move under the
+    /// record's `rules`.
+    pub(crate) fn enter(&mut self, node: &Node, rules: GameRules) {
         self.apply_setup(&node.setup);
         if let NodeKind::Move { color, point } = node.kind {
-            if node.no_capture {
-                self.set(point, Some(color));
-            } else {
-                self.play(color, point);
-            }
+            rules.play(self, color, point);
         }
     }
 
@@ -692,82 +762,6 @@ impl Position {
         }
         for &p in &setup.clear {
             self.set(p, None);
-        }
-    }
-
-    fn neighbours(size: BoardSize, p: Point) -> impl Iterator<Item = Point> {
-        [
-            (p.x.checked_sub(1), Some(p.y)),
-            (p.x.checked_add(1), Some(p.y)),
-            (Some(p.x), p.y.checked_sub(1)),
-            (Some(p.x), p.y.checked_add(1)),
-        ]
-        .into_iter()
-        .filter_map(move |c| match c {
-            (Some(x), Some(y)) if size.contains(Point { x, y }) => Some(Point { x, y }),
-            _ => None,
-        })
-    }
-
-    /// The chain containing `p` if it has no liberty.
-    fn dead_chain(&self, p: Point) -> Option<Vec<Point>> {
-        let color = self.at(p)?;
-        let mut seen = vec![false; self.size.area()];
-        let mut stack = vec![p];
-        let mut chain = Vec::new();
-        seen[self.size.index(p)] = true;
-        while let Some(q) = stack.pop() {
-            chain.push(q);
-            for n in Self::neighbours(self.size, q) {
-                match self.at(n) {
-                    None => return None,
-                    Some(c) if c == color && !seen[self.size.index(n)] => {
-                        seen[self.size.index(n)] = true;
-                        stack.push(n);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Some(chain)
-    }
-
-    /// Places a stone and removes the opponent chains it captures, then its own chain if that has
-    /// no liberty left (Java `BoardHistoryList.place`, `Board.removeDeadChain` on the four
-    /// neighbours and on the point). Returns the number of own stones removed (a suicide).
-    pub fn play(&mut self, color: Stone, p: Point) -> usize {
-        let mut captured = Vec::new();
-        self.place(color, p, &mut captured);
-        let count = captured.len() as u32;
-        match color {
-            Stone::Black => self.black_captures += count,
-            Stone::White => self.white_captures += count,
-        }
-        match self.dead_chain(p) {
-            Some(own) => {
-                for &q in &own {
-                    self.set(q, None);
-                }
-                own.len()
-            }
-            None => 0,
-        }
-    }
-
-    /// Puts `color` at `p` (whatever was there) and removes the opponent chains left without a
-    /// liberty, appending their points to `captured` (`Branch`, `removeDeadChain`).
-    pub fn place(&mut self, color: Stone, p: Point, captured: &mut Vec<Point>) {
-        self.set(p, Some(color));
-        let neighbours: Vec<Point> = Self::neighbours(self.size, p).collect();
-        for n in neighbours {
-            if self.at(n) == Some(color.opposite()) {
-                if let Some(chain) = self.dead_chain(n) {
-                    for &q in &chain {
-                        self.set(q, None);
-                    }
-                    captured.extend(chain);
-                }
-            }
         }
     }
 }

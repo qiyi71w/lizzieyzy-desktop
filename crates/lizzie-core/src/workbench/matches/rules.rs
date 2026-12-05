@@ -234,6 +234,10 @@ impl RulesSnapshot {
     /// The game's snapshot from its participants. A preparing game shows idle sides, as Java
     /// publishes nothing between the start and the decision.
     pub(super) fn of(run: &Run, phase: RulesPhase, confirmed: bool) -> Option<RulesSnapshot> {
+        // A Gomoku game plays its record's rule: it has no KataGo 本局规则.
+        if !run.go {
+            return None;
+        }
         let target = KataRules::parse(&run.settings.rules)?;
         let side = |stone| {
             let index = side_index(run.first_is_black, stone);

@@ -13,11 +13,13 @@ mod tuning;
 
 use lizzie_core::api::*;
 use lizzie_core::browse::Navigation;
+use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use lizzie_core::engine::profile::{AnalysisSettings, EngineKomi, EngineProfile, EngineStartup};
 use lizzie_core::engine::raw_net::{RawNetMode, RawNetView};
 use lizzie_core::function_search::{FunctionMatch, FunctionTarget, MatchLevel, SettingsSection};
 use lizzie_core::record::{
-    BoardSize, GameInfo, Mark, MarkKind, MarkTool, Point, RecordFormat, Stone, StoneChange, Transform,
+    BoardSize, DrawReason, ForbiddenKind, ForbiddenPoint, GameInfo, GameType, GomokuRule, Mark, MarkKind, MarkTool, Point,
+    RecordFormat, RuleResult, Stone, StoneChange, Transform,
 };
 use lizzie_core::display::{BoardOverlayView, MoveNumberLabel, MoveRank, NextMoveInfo, NextMoveVerdict, RankMark};
 use lizzie_core::settings::{
@@ -39,13 +41,14 @@ fn generate() -> String {
     // u64 values are serialised as JSON numbers.
     let cfg = Config::default().with_large_int("number");
     let mut decls = decls![&cfg;
-        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
-        Navigation, OpenSource, EngineProfile, EngineKomi, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
+        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, GameType, GomokuRule, ForbiddenKind, ForbiddenPoint, DrawReason, RuleResult, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
+        Navigation, OpenSource, EngineProfile, EngineKomi, EngineCategory, CategorySource, CategoryChoice, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
         Command, CommandResult, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,
         OpenOutcome, SaveOutcome, PendingOpen, EngineSettingsView, SettingsView, StoneSound,
         lizzie_core::settings::StoneSoundSettings, lizzie_core::settings::CustomStoneSound,
         EngineState, EngineEntryView, ForegroundEngineView, EngineStartupView, EngineDownView, lizzie_core::engine::runtime::DownReason, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
+        lizzie_core::api::CategoryMismatchView, lizzie_core::api::RecordFollowedView,
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,
         WorkbenchView, LogsStatus, JavaImportView, ImportStatus, ImportReason, ImportTarget, ImportItemView,
@@ -103,7 +106,8 @@ fn generate() -> String {
         FoxCommand, FoxReplaceChoice, FoxView, FoxClockView, FoxSubmissionView, FoxStartOutcome,
         lizzie_core::api::GameCommand, lizzie_core::api::GameKind, lizzie_core::api::GamePhase,
         lizzie_core::api::GameClockView, lizzie_core::api::GameView, lizzie_core::api::GameEnd,
-        lizzie_core::api::GameOutcomeView, lizzie_core::api::GameNotice, lizzie_core::api::AutoPlayView,
+        lizzie_core::api::GameOutcomeView, lizzie_core::api::ForbiddenMoveView, lizzie_core::api::CategoryStopView,
+        lizzie_core::api::GameNotice, lizzie_core::api::AutoPlayView,
         lizzie_core::settings::GameSettings, lizzie_core::settings::AiTimeSettings,
         lizzie_core::settings::AiTimeMode, lizzie_core::settings::KataTimeType,
         lizzie_core::settings::RandomStartSettings, lizzie_core::settings::AutoPlaySettings,
@@ -120,6 +124,8 @@ fn generate() -> String {
         lizzie_core::settings::MatchTimeMode, lizzie_core::settings::MatchIdentity,
         lizzie_core::settings::MatchResignPolicy, lizzie_core::settings::MatchSettings,
         lizzie_core::settings::MatchOpeningParameters,
+        lizzie_core::api::OpeningLibraryCommand, lizzie_core::api::OpeningLibraryView,
+        lizzie_core::api::OpeningProblem, lizzie_core::api::OpeningPlace, lizzie_core::api::OpeningFault,
         HumanSlCommand, HumanSlPhase, HumanSlStartupStage, HumanSlSide, HumanSlAnalysisDisplay,
         HumanSlView, HumanSlNotice, HumanSlResult,
         HumanSlContinuation, HumanSlDecision, HumanSlFeedbackView, HumanSlLastMove, HumanSlHintView,
@@ -192,9 +198,57 @@ fn generate() -> String {
         out.push_str("\n\n");
     }
     out.push_str(&rule_constants());
+    out.push_str(&availability_constants());
+    out.push_str(&zhizi_weight_constants());
     out.truncate(out.trim_end().len());
     out.push('\n');
     out
+}
+
+/// 功能可用性表 (`lizzie_core::availability::TABLE`): the menus, toolbars and function search grey
+/// a feature's entries with its reason from this, by function id; the UI keeps no copy of its own.
+fn availability_constants() -> String {
+    use lizzie_core::availability::TABLE;
+    let rows: Vec<serde_json::Value> = TABLE
+        .iter()
+        .map(|row| {
+            let unavailable: serde_json::Map<String, serde_json::Value> = row
+                .unavailable
+                .iter()
+                .map(|(game_type, reason)| {
+                    let key = serde_json::to_value(game_type).unwrap().as_str().unwrap().to_string();
+                    (key, serde_json::Value::from(*reason))
+                })
+                .collect();
+            serde_json::json!({ "feature": format!("{:?}", row.feature), "functions": row.functions, "unavailable": unavailable })
+        })
+        .collect();
+    format!(
+        "\n/** 功能可用性表: each feature's function ids and the 棋类 it is unavailable on, with the reason (a product message key). */\n\
+         export const FEATURE_AVAILABILITY: ReadonlyArray<{{ readonly feature: string; readonly functions: ReadonlyArray<string>; readonly unavailable: Readonly<Partial<Record<GameType, string>>> }}> = {};\n",
+        serde_json::to_string(&rows).unwrap(),
+    )
+}
+
+/// The 智子 weights known by name and what each is for: 智子模型's 适用范围 and 不适用 marks
+/// (`lizzie_core::cloud::WEIGHT_SCOPES`), and the Gomoku weights offered besides the service's
+/// list (`UNLISTED_SERVICE_WEIGHTS`); the UI keeps no copy of its own.
+fn zhizi_weight_constants() -> String {
+    use lizzie_core::cloud::{UNLISTED_SERVICE_WEIGHTS, WEIGHT_SCOPES};
+    let rows: Vec<serde_json::Value> = WEIGHT_SCOPES
+        .iter()
+        .map(|(name, scope)| {
+            serde_json::json!({ "name": name, "category": scope.category, "rule": scope.rule, "lines": scope.lines })
+        })
+        .collect();
+    format!(
+        "\n/** The 智子 weights known by name: the 引擎类别, the one 五子棋规则 (or any) and the square board sizes (inclusive lines, or any) each is for. */\n\
+         export const ZHIZI_WEIGHT_SCOPES: ReadonlyArray<{{ readonly name: string; readonly category: EngineCategory; readonly rule: GomokuRule | null; readonly lines: readonly [number, number] | null }}> = {};\n\
+         \n/** The Gomoku weights the 智子 service starts though its list of models does not name them (measured against the real service). */\n\
+         export const ZHIZI_UNLISTED_WEIGHTS: ReadonlyArray<string> = {};\n",
+        serde_json::to_string(&rows).unwrap(),
+        serde_json::to_string(UNLISTED_SERVICE_WEIGHTS).unwrap(),
+    )
 }
 
 /// The core's rules presets, rule sets and engine-game rules choices, for the rules editor's 典型规则

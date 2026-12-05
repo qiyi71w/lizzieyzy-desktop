@@ -297,6 +297,12 @@ fn imports_basic_settings_and_reports_every_other_java_setting() {
     }
     let shown = serde_json::to_string(&report).unwrap();
     assert!(SECRETS.iter().all(|s| !shown.contains(s)));
+    // 五子棋无提子规则 is not taken over; the report says where Gomoku went.
+    let no_capture = item(&report.items, "ui.no-capture");
+    assert_eq!(
+        (no_capture.status, no_capture.reason, no_capture.target),
+        (ImportStatus::NotMigrated, Some(ImportReason::GomokuRecord), None)
+    );
 
     let c = saved_config(&product);
     assert_eq!(c.ui.language, Language::EnUs);
@@ -384,15 +390,8 @@ fn imports_basic_settings_and_reports_every_other_java_setting() {
     assert_eq!((c.engine.engines[1].width, c.engine.engines[1].height), (9, 19));
     let e = &c.edit;
     assert_eq!(
-        (
-            e.allow_double_click,
-            e.allow_drag,
-            e.show_right_menu,
-            e.show_new_board_hint,
-            e.show_markup_tools,
-            e.no_capture
-        ),
-        (false, true, false, false, true, true)
+        (e.allow_double_click, e.allow_drag, e.show_right_menu, e.show_new_board_hint, e.show_markup_tools),
+        (false, true, false, false, true)
     );
     assert_eq!(
         (c.live.always_goto_last, c.live.open_html_on_live),

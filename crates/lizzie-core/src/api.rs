@@ -17,6 +17,7 @@ mod kifu_list;
 mod matches;
 mod readboard;
 mod ogs_kifu;
+mod openings;
 mod online;
 mod recovery;
 mod resources;
@@ -39,6 +40,7 @@ pub use humansl::*;
 pub use humansl_settings::*;
 pub use kifu_list::*;
 pub use matches::*;
+pub use openings::*;
 pub use readboard::*;
 pub use ogs_kifu::*;
 pub use online::*;
@@ -407,6 +409,11 @@ pub enum Command {
     SetKomi {
         komi: f64,
     },
+    /// 和棋归属 (toolbar stepper, 五子棋规则 panel): the session's draw bias, clamped to −10…+10.
+    /// Not part of the record and not saved.
+    SetDrawBias {
+        value: i32,
+    },
     /// 规则面板 确定 (`Workbench::set_kata_rules`): KataGo takes `rules` (JSON object or preset
     /// name) and, outside a handicap game, the game `komi`; `rule_set` is the rule set the panel
     /// shows as chosen (自定义: none). `auto_load` (启动时自动应用) makes the rules KataGo's startup
@@ -654,12 +661,13 @@ pub enum Command {
         edited: bool,
     },
     /// 精析设置 > 选择引擎, and opening the dialog while the command is not customized: the
-    /// analysis command made from engine `index` (`None`: the foreground engine, else the default
-    /// one) by turning `gtp` into `analysis` and its config into the `analysis.cfg` beside it,
-    /// which is created from KataGo's example when missing (`AnalysisEngineCommandHelper`).
-    /// Answers `AnalysisCommand` or `Refused` with the helper's message key.
+    /// analysis command made from the entry with id `engine` (`None`: the foreground engine, else
+    /// the default one) by turning `gtp` into `analysis` and its config into the `analysis.cfg`
+    /// beside it, which is created from KataGo's example when missing (`AnalysisEngineCommandHelper`).
+    /// Answers `AnalysisCommand` or `Refused` with the helper's message key, or
+    /// `product.chosenEngineGone` when the entry is no longer in the list.
     GenerateAnalysisCommand {
-        index: Option<u32>,
+        engine: Option<String>,
     },
     /// 快速曲线轻量模型 > 自动使用.
     SetQuickModelEnabled {
@@ -748,6 +756,8 @@ pub enum Command {
     },
     /// 引擎对战.
     Match { op: MatchCommand },
+    /// 开局库: import and delete libraries.
+    OpeningLibrary { op: OpeningLibraryCommand },
     /// 本局规则详情 (a click on the rules caption, Shift+D): the text of the rules the caption
     /// shows; `Unchanged` when it shows no 本局规则. Only reads the frozen record.
     InspectMatchRules,
@@ -783,13 +793,15 @@ pub enum GameKind {
 #[serde(tag = "type")]
 pub enum GameCommand {
     /// The 新对局 dialog's 确定: `settings` (and for 分析模式 the 落子条件 `autoplay`) are saved,
-    /// engine `engine` becomes the foreground engine when it is another one, and the game is
-    /// accepted; it starts once the engine is ready and set up.
+    /// the entry with id `engine` becomes the foreground engine when it is another one, and the
+    /// game is accepted; it starts once the engine is ready and set up. An entry no longer in the
+    /// list is refused (`product.chosenEngineGone`): the list regroups when an entry's 引擎类别
+    /// becomes known, so only the id names the entry chosen.
     Start {
         kind: GameKind,
         settings: crate::settings::GameSettings,
         autoplay: Option<crate::settings::AutoPlaySettings>,
-        engine: Option<u32>,
+        engine: Option<String>,
     },
     /// 人机续弈 from the current position. `human` plays that colour; `None` (Enter / Alt+Enter)
     /// lets the engine play the side to move now.
@@ -869,16 +881,49 @@ pub enum GameEnd {
     Terminated,
     /// The engine was lost or did not confirm its restore.
     Retired,
+    /// A Gomoku record's rules ended it: a winning five (`B+` / `W+`).
+    Five,
+    /// A Gomoku board filled up without a winning five (`0`).
+    Draw,
+    /// The black engine chose a 禁手点 of a 有禁手 record: nothing was played, no result written.
+    ForbiddenMove,
+    /// The engine, once ready, was found to be of another 引擎类别 than the record needs (its entry
+    /// was not identified when the game began): nothing was asked of it, no result written.
+    CategoryMismatch,
+}
+
+/// The 禁手点 an engine chose for Black, which ended its game without a result: the move it would
+/// have been, where and why it is forbidden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct ForbiddenMoveView {
+    pub move_number: u32,
+    pub point: crate::record::Point,
+    pub kind: crate::record::ForbiddenKind,
+}
+
+/// A game's engine found, once ready, to be of another 引擎类别 than the record needs: its entry's
+/// name, the category it reported and the one the record needs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct CategoryStopView {
+    pub engine: String,
+    pub engine_category: crate::engine::dialect::EngineCategory,
+    pub record_category: crate::engine::dialect::EngineCategory,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct GameOutcomeView {
     pub game: u64,
     pub end: GameEnd,
-    /// `RE` written by the game (B+R, W+R, B+T, W+T).
+    /// `RE` written by the game (B+R, W+R, B+T, W+T; B+, W+ and 0 on a Gomoku record).
     pub result: Option<String>,
     /// Where the finished game is saved (自动保存棋谱), once the save is under way.
     pub saved: Option<String>,
+    /// [`GameEnd::ForbiddenMove`]: the move that was refused.
+    pub forbidden: Option<ForbiddenMoveView>,
+    /// [`GameEnd::CategoryMismatch`]: the engine and the categories.
+    pub category_stop: Option<CategoryStopView>,
+    /// [`GameEnd::Draw`]: why the Gomoku game is a draw.
+    pub draw: Option<crate::record::DrawReason>,
 }
 
 /// A Java message of 人机对弈 (`message_key` text, `prefix` before it when set, e.g. the engine
@@ -1123,6 +1168,10 @@ pub enum CommandResult {
     ContributionPassword { state: SshPasswordState },
     /// 已配置引擎… candidates ([`ContributionCommand::SavedEngines`]).
     ContributionSavedEngines { candidates: Vec<SavedEngineCandidate> },
+    /// [`OpeningLibraryCommand::Import`] of a file that names no 五子棋规则, without one.
+    OpeningLibraryNeedsRule,
+    /// [`OpeningLibraryCommand::Import`] found `problem`; nothing was imported.
+    OpeningLibraryRejected { problem: OpeningProblem },
     /// [`ContributionCommand::Qualify`].
     ContributionQualification { qualification: ContributionQualification },
     StrengthImportFailed { detail: String },
@@ -1230,6 +1279,10 @@ pub struct DocumentView {
     pub origin_name: Option<String>,
     pub size: BoardSize,
     pub info: GameInfo,
+    /// 棋类 of the record.
+    pub game_type: crate::record::GameType,
+    /// 五子棋规则 of the record (what a Gomoku record follows; kept for a Go record too).
+    pub gomoku_rule: crate::record::GomokuRule,
     /// Content version; every content change increases it.
     pub revision: u64,
     /// The revision known to be the content of the file at `path` (read from it or confirmed
@@ -1300,6 +1353,13 @@ pub struct PositionView {
     pub next_moves: Vec<Point>,
     /// Colour of the first move child; the next-move rings use it.
     pub next_color: Option<Stone>,
+    /// 禁手点 of the position, row by row: where Black, to play under 有禁手, would make a double
+    /// three, a double four or an overline. Empty with White to play, under any other rules and
+    /// for Go.
+    pub forbidden_points: Vec<crate::record::ForbiddenPoint>,
+    /// How the record's rules have ended the game by this position (a winning five, or a full
+    /// board); `None` while it goes on, and always for Go.
+    pub rule_result: Option<crate::record::RuleResult>,
 }
 
 /// The position a click review shows (`Board.mouseOnNode`, drawn by `BoardRenderer.java:313-326`):
@@ -1447,6 +1507,8 @@ pub struct SettingsView {
     pub tracking: crate::settings::TrackingSettings,
     /// 人机对弈 dialog settings.
     pub game: crate::settings::GameSettings,
+    /// 开局库: the built-in library, then the imported ones.
+    pub opening_libraries: Vec<OpeningLibraryView>,
     /// 自动落子 (a 分析模式 game's or 棋盘同步工具's).
     pub autoplay: AutoPlayView,
     pub matches: MatchSettingsView,
@@ -1762,6 +1824,8 @@ pub struct WorkbenchView {
     pub recent_files: Vec<String>,
     /// Current session komi (toolbar komi field).
     pub komi: f64,
+    /// 和棋归属 of this session, −10…+10 (0 at start); not part of the record.
+    pub draw_bias: i8,
     pub engine: EngineView,
     /// The scopes of the running 完整日志 session; empty while none runs.
     pub full_trace: Vec<crate::diagnostics::TraceScope>,
@@ -1817,6 +1881,8 @@ pub struct WorkbenchView {
     pub engine_failures: Vec<EngineFailureView>,
     /// A notice about analysis, once.
     pub engine_notice: Option<EngineNotice>,
+    /// The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
+    pub record_followed: Option<RecordFollowedView>,
     /// The running 人机对弈 (also while it gives the engine back).
     pub game: Option<GameView>,
     pub fox: FoxView,
@@ -1939,6 +2005,9 @@ pub enum ImportReason {
     /// Java's own bookkeeping (a one-time migration marker, first-start or machine marker, a window
     /// left open), not a setting.
     JavaState,
+    /// Java's 五子棋无提子规则 was on: this product has no such setting, Gomoku is a record of its
+    /// own 棋类.
+    GomokuRecord,
 }
 
 /// One Java setting in the import preview / report. Credential values are never included.
@@ -2043,8 +2112,6 @@ pub enum ImportTarget {
     MarkupTools,
     /// `ui.other-size-width` / `ui.other-size-height`.
     OtherBoardSize,
-    /// `ui.no-capture`.
-    NoCapture,
     /// `ui.show-move-rect`.
     MoveRect,
     /// `ui.enable-click-review`.
@@ -2414,6 +2481,8 @@ pub struct SecondaryEngineView {
     pub analysing: bool,
     /// An analysis limit stopped its analysis of the current node.
     pub stopped_by_limit: bool,
+    /// Its 引擎类别 is not the one the open record needs: it does not analyse until they match.
+    pub mismatch: bool,
 }
 
 /// 双引擎模式's right board (Java `boardRenderer2`): the secondary engine's stored results for the
@@ -2519,6 +2588,37 @@ pub struct EngineView {
     /// The 主/对比智子引擎 connections, whatever engine or account is chosen (远程算力's status
     /// line and 断开智子引擎).
     pub zhizi: ZhiziConnection,
+    /// The foreground engine's 引擎类别 is not the one the open record needs: the analysis is paused
+    /// until they match (another engine or another record); the record stays as it is.
+    pub mismatch: Option<CategoryMismatchView>,
+}
+
+/// 棋类不符: the open record and the foreground engine, and the engine that would match.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct CategoryMismatchView {
+    /// The 引擎类别 the record needs.
+    pub record: crate::engine::dialect::EngineCategory,
+    /// The foreground engine's.
+    pub engine: crate::engine::dialect::EngineCategory,
+    /// The record needs this 默认引擎 (its position in the engine list and name); `None` when no
+    /// other entry has the category.
+    pub default_index: Option<u32>,
+    pub default_name: Option<String>,
+    /// The categories agree, but the foreground engine is a 智子 engine whose weight (named here)
+    /// is not for the record's 五子棋规则 or board size.
+    pub weight: Option<String>,
+}
+
+/// An empty record became another game to follow the foreground engine's 引擎类别: what it is now
+/// and the engine it follows.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct RecordFollowedView {
+    pub game_type: crate::record::GameType,
+    /// Its 五子棋规则 when it is a Gomoku record.
+    pub gomoku_rule: Option<crate::record::GomokuRule>,
+    pub width: u16,
+    pub height: u16,
+    pub engine: String,
 }
 
 /// Java `ZhiziEngineConnections.State`: no 智子 engine runs (`Disconnected`), one keeps its
@@ -2542,6 +2642,9 @@ pub struct CandidateView {
     pub winrate: f64,
     pub score_lead: Option<f64>,
     pub score_stdev: Option<f64>,
+    /// 和棋率, 0–100, the same for both sides: reported by a Gomoku or Caro engine, where the
+    /// score is absent; `None` from a Go engine.
+    pub draw_rate: Option<f64>,
     pub prior: f64,
     pub lcb: Option<f64>,
     pub order: u32,
@@ -2550,7 +2653,7 @@ pub struct CandidateView {
     /// KataGo `pvVisits`, one count per reported variation move; empty when absent.
     pub pv_visits: Vec<u64>,
     /// For each `pv` move, the stones it captures when played out from the node's position
-    /// (`Branch`; none under no-capture); the board removes them with `remove-dead-in-variation`.
+    /// (`Branch`; none in a Gomoku record); the board removes them with `remove-dead-in-variation`.
     pub pv_captures: Vec<Vec<Point>>,
     /// Win rate and score lead as the board and the candidate table show them (总是显示黑胜率,
     /// 目差显示); set by the view projection.
@@ -2644,6 +2747,8 @@ pub struct MoveChange {
     pub winrate: f64,
     /// Points (KataGo).
     pub score: Option<f64>,
+    /// 和棋率 change, percentage points (Gomoku or Caro engine).
+    pub draw_rate: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -2723,6 +2828,8 @@ pub struct NodeAnalysisView {
     /// The best candidate's score lead, side to move (KataGo).
     pub score_lead: Option<f64>,
     pub score_stdev: Option<f64>,
+    /// The best candidate's 和棋率, 0–100 (Gomoku or Caro engine).
+    pub draw_rate: Option<f64>,
     pub komi: f64,
     /// In `order`.
     pub candidates: Vec<CandidateView>,
@@ -2748,6 +2855,8 @@ pub struct HistoryPoint {
     pub as_candidate: crate::viewpoint::AsCandidate,
     /// The best candidate's score uncertainty (KataGo), for the actual-move row's 目数标准差.
     pub score_stdev: Option<f64>,
+    /// The best candidate's 和棋率, 0–100 (Gomoku or Caro engine).
+    pub draw_rate: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

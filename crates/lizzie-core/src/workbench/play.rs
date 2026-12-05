@@ -12,17 +12,21 @@ use std::time::{Duration, Instant};
 
 use super::{SaveJob, Workbench};
 use crate::api::{
-    ApiError, Command, CommandResult, EditCommand, ErrorKind, GameClockView, GameCommand, GameEnd, GameKind,
-    GameNotice, GameOutcomeView, GamePhase, GameView, HawkeyeCommand, NodeAnalysisView, RecoveryCommand, ResourceCommand,
-    TuningCommand,
+    ApiError, CategoryStopView, Command, CommandResult, EditCommand, ErrorKind, ForbiddenMoveView, GameClockView,
+    GameCommand, GameEnd, GameKind, GameNotice, GameOutcomeView, GamePhase, GameView, HawkeyeCommand,
+    NodeAnalysisView, RecoveryCommand, ResourceCommand, TuningCommand,
 };
-use crate::engine::runtime::{GenmoveReply, LeaseAvailability, Phase, RuntimeEvent};
+use crate::engine::dialect::EngineCategory;
+use crate::engine::profile::EngineProfile;
+use crate::engine::runtime::{GenmoveReply, InstanceId, LeaseAvailability, Phase, RuntimeEvent};
 use crate::play::{self, ClockTick, EngineClock, HumanClock};
-use crate::record::{DocumentEdit, GameRecord, Node, NodeId, NodeKind, Point, Stone, ROOT};
+use crate::record::{DocumentEdit, GameRecord, GameRules, GameType, Node, NodeId, NodeKind, Point, RuleResult, Stone, ROOT};
 use crate::settings::{AiTimeMode, AiTimeSettings, AutoPlaySettings, GameSettings};
 
 /// `AnalysisSettings.reuseStatus.play_mode`: another mode was refused during a game.
 pub const PLAY_MODE: &str = "AnalysisSettings.reuseStatus.play_mode";
+/// A game or an engine match asked for with an engine of another 引擎类别 than the record needs.
+pub const CATEGORY_MISMATCH: &str = "product.playCategoryMismatch";
 /// `LizzieFrame.openFileFailed.inGame`.
 pub const OPEN_IN_GAME: &str = "LizzieFrame.openFileFailed.inGame";
 /// `LizzieFrame.waitEngineLoadingHint`.
@@ -30,6 +34,8 @@ const WAIT_ENGINE: &str = "LizzieFrame.waitEngineLoadingHint";
 /// `DesktopTimeControl.websocketAdvancedUnsupported`: the 自建算力 engine takes no advanced or
 /// KataGo clock.
 const WEBSOCKET_CLOCK: &str = "DesktopTimeControl.websocketAdvancedUnsupported";
+/// A command naming a list entry (by id) that is no longer in the list.
+pub(super) const ENGINE_GONE: &str = "product.chosenEngineGone";
 const TICK: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +192,50 @@ impl Workbench {
         self.doc.record.node(self.cursor).to_play
     }
 
+    /// An engine of entry `profile` cannot play a game on the open record: its 引擎类别 (Go while
+    /// it has none) is not the one the record needs.
+    pub(super) fn category_refusal(&self, profile: &EngineProfile) -> Option<CommandResult> {
+        (profile.engine_category() != EngineCategory::of_record(&self.doc.record)).then(|| refused(CATEGORY_MISMATCH))
+    }
+
+    /// Game engine `id`, ready, turned out to be of another 引擎类别 than the record needs (its
+    /// entry was not identified when the game was chosen, so it counted as Go): what stops the
+    /// game before anything is asked of it.
+    pub(super) fn category_stop(&self, id: InstanceId) -> Option<CategoryStopView> {
+        let record = EngineCategory::of_record(&self.doc.record);
+        let engine = self.known_category(id).filter(|&c| c != record)?;
+        Some(CategoryStopView {
+            engine: self.engines.profile_of(id).map(|p| p.name.clone()).unwrap_or_default(),
+            engine_category: engine,
+            record_category: record,
+        })
+    }
+
+    /// The 五子棋规则 panel's commit keeping the record's rule: it only sets 和棋归属, as the
+    /// toolbar does, so a game lets it run (the command itself checks the record it was meant for).
+    pub(super) fn draw_bias_only(&self, op: &EditCommand) -> bool {
+        matches!(op, EditCommand::ApplyGomokuRules { rule, .. } if self.doc.record.rules() == GameRules::Gomoku(*rule))
+    }
+
+    /// `color` playing at `point` from the current node would be a 禁手点 of the record's rules
+    /// (Black under 有禁手): that move, where and why.
+    pub(super) fn forbidden_move(&self, color: Stone, point: Point) -> Option<ForbiddenMoveView> {
+        let rec = &self.doc.record;
+        let kind = rec.rules().forbidden(&rec.position(self.cursor), color, point)?;
+        Some(ForbiddenMoveView { move_number: rec.node(self.cursor).move_number + 1, point, kind })
+    }
+
+    /// How the record's rules have ended the game at the current node (Gomoku: a winning five, a
+    /// full board or two passes in a row), as the game's end and its `RE`.
+    pub(super) fn rule_end(&self) -> Option<(RuleResult, String)> {
+        let result = self.doc.record.rule_result(self.cursor)?;
+        let re = match result {
+            RuleResult::Win { winner } => format!("{}+", color_sgf(winner)),
+            RuleResult::Draw { .. } => "0".to_string(),
+        };
+        Some((result, re))
+    }
+
     /// A refusal for an editing command during a game; `None` lets it run.
     pub(super) fn play_edit_refusal(&self, op: &EditCommand) -> Option<CommandResult> {
         let s = self.play.session.as_ref()?;
@@ -197,6 +247,10 @@ impl Workbench {
                 Step::Playing if matches!(op, EditCommand::Play { color: Some(c), .. } if *c != s.human) => {
                     Some(CommandResult::Unchanged)
                 }
+                // The human's 禁手点 is not played (the board says why on hovering it).
+                Step::Playing if matches!(op, EditCommand::Play { point, .. } if self.forbidden_move(s.human, *point).is_some()) => {
+                    Some(CommandResult::Unchanged)
+                }
                 Step::Playing => None,
             },
             // Comments and marks leave the game alone; a new board replaces the record, which ends
@@ -206,13 +260,16 @@ impl Workbench {
             | EditCommand::ClearMarks
             | EditCommand::ClearEditCache
             | EditCommand::NewBoard { .. }
+            | EditCommand::NewRecord { .. }
             | EditCommand::ClearBoard
             | EditCommand::SetBoardSize { .. } => None,
+            _ if self.draw_bias_only(op) => None,
             _ => Some(refused(PLAY_MODE)),
         }
     }
 
-    /// What a command does instead while a game runs or gives its engine back; `None` lets it
+    /// What a command does instead while a game runs or gives its engine back, or when the open
+    /// record's 棋类 cannot use its feature (功能可用性表); `None` lets it
     /// run. Opening another record is refused (`LizzieFrame.openFileFailed.inGame`), browsing is
     /// ignored (`navigateHistoryNoRefresh`), Space ends the game (`togglePonderMannul`), and
     /// commands that would change or borrow the game's engine are refused as play mode. An ended
@@ -228,6 +285,7 @@ impl Workbench {
             ];
             return parts.into_iter().flatten().find_map(|part| self.game_gate(&part));
         }
+        if let Some(result) = self.availability_gate(command) { return Some(result); }
         if let Some(result) = self.web_trial_gate(command) { return Some(result); }
         if let Some(result) = self.readboard_gate(command) { return Some(result); }
         if let Some(result) = self.fox_gate(command) { return Some(result); }
@@ -339,19 +397,46 @@ impl Workbench {
         kind: GameKind,
         settings: GameSettings,
         autoplay: Option<AutoPlaySettings>,
-        engine: Option<u32>,
+        engine: Option<String>,
     ) -> Result<CommandResult, ApiError> {
         if !settings.komi.is_finite() || !settings.resign_percent.is_finite() || ![0, 2, 3, 4, 5, 6, 7, 8, 9].contains(&settings.handicap) {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "game settings"));
         }
+        // The chosen entry where the list has it now; a removed one is not replaced by another.
+        let index = match engine.as_deref() {
+            Some(id) => match self.config.engine.index_of(id) {
+                Some(i) => Some(i as u32),
+                None => return Ok(refused(ENGINE_GONE)),
+            },
+            None => None,
+        };
         let conditions = autoplay.unwrap_or(self.persisted.autoplay);
         if kind == GameKind::Analysis && !settings.pure_net && !conditions.has_condition() {
             return Ok(refused("NewAnaGameDialog.wrongAiMoveSettings"));
         }
-        if kind == GameKind::Genmove && self.websocket_refuses_clock(engine, &settings.ai_time) {
+        if kind == GameKind::Genmove && self.websocket_refuses_clock(index, &settings.ai_time) {
             return Ok(refused(WEBSOCKET_CLOCK));
         }
-        if self.queue_after_current(GameCommand::Start { kind, settings: settings.clone(), autoplay, engine }) {
+        // The engine chosen, or the one in front, must be of the category the record needs.
+        let profile = match index {
+            Some(index) => self.config.engine.engines.get(index as usize),
+            None => self.engines.foreground().and_then(|f| self.engines.profile_of(f)),
+        };
+        if let Some(refusal) = profile.and_then(|p| self.category_refusal(p)) {
+            return Ok(refusal);
+        }
+        // 开局库: a new game on a Gomoku record starts from one of its openings; a Go record has
+        // no library to start from.
+        let library = match settings.opening_library.as_deref() {
+            Some(id) if !settings.continue_play && self.doc.record.game_type() == GameType::Gomoku => {
+                match self.opening_library_for(id) {
+                    Ok(library) => Some(library),
+                    Err(refusal) => return Ok(refusal),
+                }
+            }
+            _ => None,
+        };
+        if self.queue_after_current(GameCommand::Start { kind, settings: settings.clone(), autoplay, engine: engine.clone() }) {
             return Ok(CommandResult::Done);
         }
         if let Some(refusal) = self.foreground_mode_conflict() {
@@ -362,7 +447,9 @@ impl Workbench {
             self.persisted.autoplay = a;
             self.save_persisted()?;
         }
-        if let Some(index) = engine {
+        // switchEngine when the choice is not the engine in front.
+        let in_front = self.engines.foreground().and_then(|f| self.engines.profile_of(f)).map(|p| p.id.as_str());
+        if let Some(index) = index.filter(|_| in_front != engine.as_deref()) {
             self.switch_engine_with(index, false)?;
         }
         let Some(fg) = self.engines.foreground() else {
@@ -381,19 +468,29 @@ impl Workbench {
         let human = if settings.play_black { Stone::Black } else { Stone::White };
         let size = self.doc.record.size;
         match (kind, settings.continue_play) {
-            (_, false) => self.reopen_empty_board(size, false),
+            (_, false) => match library {
+                Some(library) => {
+                    let opening = library.openings[self.match_random(library.openings.len())].clone();
+                    self.play_opening(&opening, false);
+                }
+                None => self.reopen_empty_board(size, false),
+            },
             // `board.clear` + `setlist(moveList)`: a new record with the moves up to here.
             (GameKind::Genmove, true) => self.replay_to_new_board(),
             (GameKind::Analysis, true) => {}
         }
-        self.komi_changed = true;
-        self.start_komi = None;
-        self.apply_komi(settings.komi);
+        // A Gomoku game has no komi: its engine takes the session's 和棋归属 (the engine dialect).
+        let go = self.doc.record.game_type() == GameType::Go;
+        if go {
+            self.komi_changed = true;
+            self.start_komi = None;
+            self.apply_komi(settings.komi);
+        }
         let me = super::exporting::java_text(self.active_language, "NewAnaGameDialog.me");
         let engine_name = self.engines.engine_name(fg).unwrap_or_default();
         let (black, white) = if human == Stone::Black { (me, engine_name) } else { (engine_name, me) };
         let _ = self.edit_document(DocumentEdit::SetPlayers { black, white });
-        let handicap = (!settings.continue_play && settings.handicap >= 2).then_some(settings.handicap);
+        let handicap = (go && !settings.continue_play && settings.handicap >= 2).then_some(settings.handicap);
         self.begin_session(kind, human, reservation, settings.clone(), (settings.show_black, settings.show_white), handicap);
         Ok(CommandResult::Done)
     }
@@ -402,6 +499,9 @@ impl Workbench {
     fn game_continue(&mut self, kind: GameKind, human: Option<Stone>) -> Result<CommandResult, ApiError> {
         if kind == GameKind::Genmove && self.websocket_refuses_clock(None, &self.config.game.ai_time) {
             return Ok(refused(WEBSOCKET_CLOCK));
+        }
+        if let Some(refusal) = self.engines.foreground().and_then(|f| self.engines.profile_of(f)).and_then(|p| self.category_refusal(p)) {
+            return Ok(refusal);
         }
         if self.queue_after_current(GameCommand::Continue { kind, human }) {
             return Ok(CommandResult::Done);
@@ -565,6 +665,15 @@ impl Workbench {
         let Some(fg) = self.engines.game_instance(res).filter(|&f| self.engines.phase(f) == Some(Phase::Ready)) else {
             return;
         };
+        // An engine known only now to be of another 引擎类别 plays no game on this record.
+        if let Some(stop) = self.category_stop(fg) {
+            self.log(true, format!("the game's engine is of another category: {stop:?}"));
+            self.game_end(GameEnd::CategoryMismatch, None);
+            if let Some(outcome) = self.play.outcome.as_mut() {
+                outcome.category_stop = Some(stop);
+            }
+            return;
+        }
         let settings = s.settings.clone();
         let katago = self.engines.is_katago(fg);
         let readable = katago && self.engines.has_command(fg, "kata-get-param");
@@ -683,8 +792,37 @@ impl Workbench {
         if s.kind == GameKind::Analysis && s.settings.pure_net && !self.engines.raw_net_active() {
             s.raw_net = self.engines.toggle_raw_net(false);
         }
+        // A Gomoku position the rules have already ended has no game left to play.
+        if self.play_rule_end() {
+            return;
+        }
         self.sync_engine();
         self.request_engine_move();
+    }
+
+    /// The record's rules ended the game at the current node (a Gomoku five, full board or two
+    /// passes in a row): the game ends with that result. Whether it did.
+    fn play_rule_end(&mut self) -> bool {
+        let Some((result, re)) = self.rule_end() else { return false };
+        let (end, draw) = match result {
+            RuleResult::Win { .. } => (GameEnd::Five, None),
+            RuleResult::Draw { reason } => (GameEnd::Draw, Some(reason)),
+        };
+        self.game_end(end, Some(re));
+        if let Some(outcome) = self.play.outcome.as_mut() {
+            outcome.draw = draw;
+        }
+        true
+    }
+
+    /// The engine chose a 禁手点 for Black (its rules are not the record's): nothing is played and
+    /// the game ends without a result, saying which move it was and why.
+    fn play_forbidden(&mut self, forbidden: ForbiddenMoveView) {
+        self.log(true, format!("the engine chose a forbidden point: {forbidden:?}"));
+        self.game_end(GameEnd::ForbiddenMove, None);
+        if let Some(outcome) = self.play.outcome.as_mut() {
+            outcome.forbidden = Some(forbidden);
+        }
     }
 
     fn game_pause(&mut self) -> CommandResult {
@@ -759,7 +897,8 @@ impl Workbench {
             let _ = self.edit_document(DocumentEdit::SetResult { result: r.clone() });
         }
         let _ = self.edit_document(DocumentEdit::SetAsMain { node: self.cursor });
-        let saved = (auto_save && end != GameEnd::Retired).then(|| self.queue_game_save());
+        let saved = (auto_save && !matches!(end, GameEnd::Retired | GameEnd::ForbiddenMove | GameEnd::CategoryMismatch))
+            .then(|| self.queue_game_save());
         if raw_net {
             self.engines.stop_raw_net();
         }
@@ -773,7 +912,7 @@ impl Workbench {
                 self.log(true, format!("saving the auto play sides failed: {}", e.message));
             }
         }
-        self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved });
+        self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None, category_stop: None, draw: None });
         self.play_give_back();
         self.sync_engine();
     }
@@ -859,15 +998,20 @@ impl Workbench {
 
     // -------------------------------------------------------------------- moves
 
-    /// After the human's move: the clock's period starts again and, in a Genmove game, the engine
-    /// is asked for its move; the first pass shows how to count the game.
+    /// After the human's move: a Gomoku five or full board ends the game; otherwise the clock's
+    /// period starts again and, in a Genmove game, the engine is asked for its move. The first pass
+    /// of a Go game shows how to count the game (a Gomoku pass is just a move).
     pub(super) fn play_after_human(&mut self) {
+        if self.play_rule_end() {
+            return;
+        }
         let passed = matches!(self.doc.record.node(self.cursor).kind, NodeKind::Pass { .. });
+        let go = self.doc.record.game_type() == GameType::Go;
         let Some(s) = self.play.session.as_mut() else { return };
         if let Some(c) = s.clock.as_mut() {
             c.moved();
         }
-        if passed && !s.passed {
+        if passed && go && !s.passed {
             s.passed = true;
             self.play.notices.push(notice("LizzieFrame.passInGameTip"));
         }
@@ -978,12 +1122,17 @@ impl Workbench {
     }
 
     fn engine_played(&mut self, game: u64, request: u64, point: Option<Point>, color: Stone) {
+        if let Some(forbidden) = point.and_then(|p| self.forbidden_move(color, p)) {
+            self.play_forbidden(forbidden);
+            return;
+        }
         match self.commit_engine_move(point, color) {
             Some(n) => {
                 // The engine board keeps its move while the position follows it; then the move
                 // is the node's.
                 self.follow_engine_move(n);
                 self.engine_move_committed(game, request, self.doc.record.node(n).stamp);
+                self.play_rule_end();
             }
             None => {
                 self.log(true, "the engine's move is not legal here".into());
@@ -1091,8 +1240,15 @@ impl Workbench {
     }
 
     fn auto_move(&mut self, point: Option<Point>, color: Stone, game: bool) {
+        if let Some(forbidden) = point.filter(|_| game).and_then(|p| self.forbidden_move(color, p)) {
+            self.play_forbidden(forbidden);
+            return;
+        }
         let Some(node) = self.commit_engine_move(point, color) else { return };
         self.move_to(node);
+        if game && self.play_rule_end() {
+            return;
+        }
         if !game && !self.config.game.play_ponder {
             // `nameCmd` after an automatic move when the next side is the user's.
             let a = &self.persisted.autoplay;

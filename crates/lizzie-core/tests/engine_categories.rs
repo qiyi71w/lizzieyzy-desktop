@@ -1,0 +1,488 @@
+//! 引擎类别 through the public `Workbench` with controlled processes: each category has its own
+//! 默认引擎; start-up with 默认引擎 loads the default engine of the category the record needed at
+//! the last exit; a record of another category than the foreground engine pauses that engine's
+//! analysis without being changed (in 双引擎模式 only the engine that does not match stops), and an
+//! empty record follows a newly chosen engine of another category once that engine is ready.
+//!
+//! The scripted engines answer as KataGo and KataGomo do: `kata-get-rules` is KataGo's rules JSON
+//! for the Go engine and Gom2026's (`basicrule` `RENJU`) for the Gomoku engine.
+
+use std::sync::{Arc, Mutex};
+
+use lizzie_core::api::{CategoryMismatchView, EditCommand, OpenSource, RecordFollowedView};
+use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+use lizzie_core::engine::gtp::LaunchSpec;
+use lizzie_core::engine::profile::{EngineProfile, EngineSettings, EngineStartup};
+use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::formats;
+use lizzie_core::layout::{Format, LayoutId};
+use lizzie_core::record::{GameType, GomokuRule, Point, RecordFormat};
+use lizzie_core::settings::Storage;
+use lizzie_core::workbench::{OpenOrigin, Workbench};
+
+const KATAGO: &str = "/opt/katago";
+const KATAGOMO: &str = "/opt/katagomo";
+const KATAGO_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
+const GOM2026_RULES: &str = r#"{"basicrule":"RENJU","firstpasswin":false,"maxmoves":0,"vcnrule":"NOVC"}"#;
+const COMMANDS: &str = "name\nversion\nlist_commands\nboardsize\nclear_board\nkomi\nplay\nundo\nkata-get-rules\nkata-set-rules\nlz-analyze\nkata-analyze\nstop";
+const RENJU_GAME: &str = "(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi];B[ih])";
+
+#[derive(Default)]
+struct Proc {
+    program: String,
+    pending: Vec<String>,
+    log: Vec<String>,
+}
+
+#[derive(Clone, Default)]
+struct World(Arc<Mutex<Vec<(InstanceId, Proc)>>>);
+
+impl World {
+    fn take(&self, id: InstanceId) -> (String, Vec<String>) {
+        let mut w = self.0.lock().unwrap();
+        let p = &mut w.iter_mut().find(|p| p.0 == id).unwrap().1;
+        (p.program.clone(), std::mem::take(&mut p.pending))
+    }
+    /// The latest process of `program`.
+    fn engine(&self, program: &str) -> InstanceId {
+        self.0.lock().unwrap().iter().rev().find(|p| p.1.program == program).map(|p| p.0).unwrap()
+    }
+    fn started(&self) -> Vec<String> {
+        self.0.lock().unwrap().iter().map(|p| p.1.program.clone()).collect()
+    }
+    fn log(&self, id: InstanceId) -> Vec<String> {
+        self.0.lock().unwrap().iter().find(|p| p.0 == id).map(|p| p.1.log.clone()).unwrap_or_default()
+    }
+}
+
+struct FakeIo(World, InstanceId);
+
+impl EngineIo for FakeIo {
+    fn send(&mut self, line: &str) -> std::io::Result<()> {
+        let mut w = self.0 .0.lock().unwrap();
+        let p = &mut w.iter_mut().find(|p| p.0 == self.1).unwrap().1;
+        p.pending.push(line.to_string());
+        let command = match line.split_once(' ') {
+            Some((n, rest)) if n.parse::<u64>().is_ok() => rest,
+            _ => line,
+        };
+        p.log.push(command.to_string());
+        Ok(())
+    }
+    fn terminate(self: Box<Self>) {}
+}
+
+struct FakeLauncher(World);
+
+impl Launcher for FakeLauncher {
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+        self.0 .0.lock().unwrap().push((id, Proc { program: spec.program.clone(), ..Proc::default() }));
+        Ok(Box::new(FakeIo(self.0.clone(), id)))
+    }
+}
+
+fn out(wb: &mut Workbench, id: InstanceId, line: &str) {
+    wb.engine_input(id, EngineInput::Stdout(line.to_string()));
+}
+
+/// Answers every outstanding command of `id` as KataGo or KataGomo (by its program); an analysis
+/// request gets its header only.
+fn serve(wb: &mut Workbench, world: &World, id: InstanceId) {
+    loop {
+        let (program, pending) = world.take(id);
+        if pending.is_empty() {
+            return;
+        }
+        for line in pending {
+            // A blank line ends an analysis stream before the next answer.
+            out(wb, id, "");
+            let (n, cmd) = line.split_once(' ').unwrap();
+            let reply = match cmd.split(' ').next().unwrap() {
+                "name" => "KataGo",
+                "version" => "1.12.4",
+                "list_commands" => COMMANDS,
+                "kata-get-rules" if program == KATAGOMO => GOM2026_RULES,
+                "kata-get-rules" => KATAGO_RULES,
+                "kata-analyze" | "lz-analyze" => {
+                    out(wb, id, &format!("={n}"));
+                    continue;
+                }
+                _ => "",
+            };
+            out(wb, id, &format!("={n} {reply}"));
+            out(wb, id, "");
+        }
+    }
+}
+
+fn storage(dir: &std::path::Path) -> Storage {
+    Storage::in_dirs(&dir.join("config"), &dir.join("data"))
+}
+
+fn workbench(dir: &std::path::Path, world: &World) -> Workbench {
+    let mut wb = Workbench::new(storage(dir), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb
+}
+
+fn write_config(dir: &std::path::Path, json: &str) {
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    std::fs::write(dir.join("config/config.json"), json).unwrap();
+}
+
+fn katago() -> EngineProfile {
+    EngineProfile { id: "go".into(), name: "KataGo".into(), command: format!("{KATAGO} gtp"), ..EngineProfile::default() }
+}
+
+/// A KataGomo entry not identified yet (at the default 19×19).
+fn katagomo() -> EngineProfile {
+    EngineProfile { id: "gomo".into(), name: "KataGomo".into(), command: format!("{KATAGOMO} gtp"), ..EngineProfile::default() }
+}
+
+fn gomoku(choice: CategorySource) -> Option<CategoryChoice> {
+    Some(CategoryChoice { category: EngineCategory::Gomoku, source: choice })
+}
+
+fn open(wb: &mut Workbench, text: &str) {
+    let t = wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
+    assert!(wb.complete_open(t, formats::parse(RecordFormat::Sgf, text).map(|r| (RecordFormat::Sgf, r))));
+}
+
+/// Analysis requests (`kata-analyze B …` / `W …`), not KataGo's start-up 选点重点研究 probe.
+fn analyses(log: &[String]) -> usize {
+    log.iter().filter(|c| c.starts_with("kata-analyze B") || c.starts_with("kata-analyze W")).count()
+}
+
+/// The record's game, rule (for a Gomoku record), size and number of moves (as the acceptance
+/// channel sees it: nothing told once is taken).
+fn record(wb: &Workbench) -> (GameType, Option<GomokuRule>, u16, u16, usize) {
+    let v = wb.inspect();
+    let d = &v.document;
+    let rule = (d.game_type == GameType::Gomoku).then_some(d.gomoku_rule);
+    let moves = v.tree.map_or(0, |t| t.nodes.len().saturating_sub(1));
+    (d.game_type, rule, d.size.width, d.size.height, moves)
+}
+
+#[test]
+fn each_category_has_its_own_default_engine() {
+    let entry = |id: &str, category: Option<EngineCategory>, is_default: bool| EngineProfile {
+        id: id.into(),
+        is_default,
+        category: category.map(|category| CategoryChoice { category, source: CategorySource::User }),
+        ..EngineProfile::default()
+    };
+    let mut s = EngineSettings {
+        engines: vec![
+            entry("go1", None, false),
+            entry("go2", Some(EngineCategory::Go), true),
+            entry("gomo1", Some(EngineCategory::Gomoku), false),
+            entry("gomo2", Some(EngineCategory::Gomoku), true),
+        ],
+        ..EngineSettings::default()
+    };
+    let id = |s: &EngineSettings, i: Option<usize>| i.map(|i| s.engines[i].id.clone());
+    assert_eq!(id(&s, s.default_index_of(EngineCategory::Go)).as_deref(), Some("go2"), "the checked one");
+    assert_eq!(id(&s, s.default_index_of(EngineCategory::Gomoku)).as_deref(), Some("gomo2"));
+    assert_eq!(s.default_index_of(EngineCategory::Caro), None, "no Caro entry");
+    assert_eq!(id(&s, s.default_index_for(EngineCategory::Caro)).as_deref(), Some("go2"), "Caro falls back to Go");
+    s.engines[3].is_default = false;
+    assert_eq!(id(&s, s.default_index_of(EngineCategory::Gomoku)).as_deref(), Some("gomo1"), "unchecked: the first");
+    EngineSettings::make_default(&mut s.engines, 2);
+    assert_eq!(
+        s.engines.iter().map(|e| e.is_default).collect::<Vec<_>>(),
+        [false, true, true, false],
+        "making a Gomoku entry the default leaves the Go default alone"
+    );
+}
+
+#[test]
+fn saving_the_catalog_groups_it_by_category_with_one_default_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let gomo = |id: &str, is_default: bool| EngineProfile { id: id.into(), is_default, category: gomoku(CategorySource::User), ..katagomo() };
+    let go = |id: &str, is_default: bool| EngineProfile { id: id.into(), is_default, ..katago() };
+    wb.save_engine_settings(vec![gomo("c", true), go("a", false), gomo("d", true), go("b", true)], EngineStartup::Empty)
+        .unwrap();
+    let saved: Vec<(String, bool)> = wb.config().engine.engines.iter().map(|e| (e.id.clone(), e.is_default)).collect();
+    assert_eq!(
+        saved,
+        [("a".into(), false), ("b".into(), true), ("c".into(), true), ("d".into(), false)]
+    );
+}
+
+#[test]
+fn start_up_loads_the_default_engine_of_the_category_the_record_needed_at_the_last_exit() {
+    let entries = r#"[{"id":"go","name":"KataGo","command":"/opt/katago gtp","isDefault":true},
+        {"id":"gomo","name":"KataGomo","command":"/opt/katagomo gtp","width":15,"height":15,"isDefault":true,"category":{"category":"Gomoku","source":"Basicrule"}}]"#;
+    let start = |config: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(dir.path(), config);
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        wb.start_engines();
+        (dir, world, wb)
+    };
+
+    // First start (no category remembered): Go.
+    let (_d, world, _) = start(&format!(r#"{{"engine":{{"engines":{entries}}}}}"#));
+    assert_eq!(world.started(), [KATAGO]);
+
+    // A Gomoku record at the last exit: the Gomoku default, and the empty record the program
+    // starts with becomes a Gomoku record under the engine's rule, without a word.
+    let (_d, world, mut wb) = start(&format!(r#"{{"engine":{{"engines":{entries},"lastCategory":"Gomoku"}}}}"#));
+    assert_eq!(world.started(), [KATAGOMO]);
+    let id = world.engine(KATAGOMO);
+    serve(&mut wb, &world, id);
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 0));
+    assert_eq!(wb.view(false).record_followed, None, "no notice at start-up");
+    assert!(analyses(&world.log(id)) > 0, "it analyses the record it made");
+
+    // A category without an entry: the Go default.
+    let (_d, world, _) = start(&format!(r#"{{"engine":{{"engines":{entries},"lastCategory":"Caro"}}}}"#));
+    assert_eq!(world.started(), [KATAGO]);
+}
+
+#[test]
+fn the_category_the_open_record_needs_at_exit_is_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, RENJU_GAME);
+    wb.remember_exit_category();
+    assert_eq!(workbench(dir.path(), &world).config().engine.last_category, EngineCategory::Gomoku);
+    open(&mut wb, "(;GM[4]RU[Caro]SZ[15];B[hh])");
+    wb.remember_exit_category();
+    assert_eq!(workbench(dir.path(), &world).config().engine.last_category, EngineCategory::Caro);
+    open(&mut wb, "(;SZ[19];B[pd])");
+    wb.remember_exit_category();
+    assert_eq!(workbench(dir.path(), &world).config().engine.last_category, EngineCategory::Go);
+}
+
+#[test]
+fn the_default_engine_of_an_imported_java_profile_is_the_go_default() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let config = serde_json::json!({
+        "ui": { "default-engine": 1, "autoload-default": true },
+        "leelaz": { "engine-settings-list": [
+            { "name": "KataGo", "command": "/opt/katago gtp", "isDefault": false },
+            { "name": "KataGomo", "command": "/opt/katagomo gtp", "isDefault": true },
+        ] },
+    });
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let product = tmp.path().join("product");
+    // This product last exited on a Gomoku record: an imported catalog has no Gomoku entry yet.
+    write_config(&product, r#"{"engine":{"lastCategory":"Gomoku"}}"#);
+    let world = World::default();
+    let mut wb = workbench(&product, &world);
+    let candidate = lizzie_core::java_import::read(&lizzie_core::java_import::JavaSource::new(&java, None)).unwrap();
+    let preview = wb.preview_java_import(candidate);
+    wb.apply_java_import(preview.id, &[], false, false, true, None).unwrap().unwrap();
+    let s = &wb.config().engine;
+    assert!(s.engines.iter().all(|e| e.category.is_none()), "imported entries are not identified yet");
+    let default = s.default_index_of(EngineCategory::Go).map(|i| s.engines[i].name.as_str());
+    assert_eq!(default, Some("KataGomo"));
+    assert_eq!(s.startup_index().map(|i| s.engines[i].name.as_str()), Some("KataGomo"));
+}
+
+#[test]
+fn an_upgraded_single_default_engine_is_the_go_default() {
+    // Settings from before engine categories: one default, no category anywhere.
+    let dir = tempfile::tempdir().unwrap();
+    write_config(
+        dir.path(),
+        r#"{"engine":{"engines":[{"id":"go","name":"KataGo","command":"/opt/katago gtp"},
+            {"id":"gomo","name":"KataGomo","command":"/opt/katagomo gtp","isDefault":true}]}}"#,
+    );
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let s = &wb.config().engine;
+    assert_eq!((s.default_index_of(EngineCategory::Go), s.last_category), (Some(1), EngineCategory::Go));
+    wb.start_engines();
+    assert_eq!(world.started(), [KATAGOMO], "the one default starts as before");
+}
+
+#[test]
+fn a_settings_file_listing_categories_out_of_order_loads_grouped() {
+    let dir = tempfile::tempdir().unwrap();
+    write_config(
+        dir.path(),
+        r#"{"engine":{"engines":[{"id":"caro","name":"Caro","command":"/opt/caro gtp","category":{"category":"Caro","source":"Sixwinrule"}},
+            {"id":"gomo","name":"KataGomo","command":"/opt/katagomo gtp","isDefault":true,"category":{"category":"Gomoku","source":"Basicrule"}},
+            {"id":"go","name":"KataGo","command":"/opt/katago gtp"},
+            {"id":"gomo2","name":"KataGomo 2","command":"/opt/katagomo gtp","isDefault":true,"category":{"category":"Gomoku","source":"User"}}]}}"#,
+    );
+    let world = World::default();
+    let wb = workbench(dir.path(), &world);
+    let listed: Vec<_> = wb.config().engine.engines.iter().map(|e| (e.id.as_str(), e.is_default)).collect();
+    assert_eq!(listed, [("go", false), ("gomo", true), ("gomo2", false), ("caro", false)]);
+}
+
+#[test]
+fn a_record_of_another_category_pauses_the_analysis_until_the_default_engine_takes_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let gomo = EngineProfile { category: gomoku(CategorySource::Basicrule), width: 15, height: 15, ..katagomo() };
+    wb.save_engine_settings(vec![katago(), gomo], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let go = world.engine(KATAGO);
+    serve(&mut wb, &world, go);
+    assert!(analyses(&world.log(go)) > 0);
+    assert_eq!(wb.view(false).engine.mismatch, None);
+
+    open(&mut wb, RENJU_GAME);
+    serve(&mut wb, &world, go);
+    let before = world.log(go).len();
+    serve(&mut wb, &world, go);
+    let v = wb.view(false);
+    assert_eq!(
+        v.engine.mismatch,
+        Some(CategoryMismatchView {
+            record: EngineCategory::Gomoku,
+            engine: EngineCategory::Go,
+            default_index: Some(1),
+            default_name: Some("KataGomo".into()),
+            weight: None,
+        })
+    );
+    assert!(!v.engine.analysing);
+    let log = world.log(go);
+    let since_open = log.iter().rposition(|c| c.starts_with("boardsize 15")).unwrap_or_else(|| panic!("{log:?}"));
+    assert_eq!(analyses(&log[since_open..]), 0, "no analysis of the Gomoku record: {log:?}");
+    assert_eq!(log.len(), before);
+    let refused = wb.toggle_analysis().unwrap_err();
+    assert_eq!(refused.message, "product.categoryMismatchPaused", "继续分析 is refused");
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 3), "the record stays");
+
+    // 换用「KataGomo」: it analyses the record, which is still as it was.
+    assert!(wb.switch_engine(1).unwrap());
+    let gomo = world.engine(KATAGOMO);
+    serve(&mut wb, &world, gomo);
+    let v = wb.view(false);
+    assert_eq!(v.engine.mismatch, None);
+    assert!(analyses(&world.log(gomo)) > 0);
+    assert_eq!(v.record_followed, None);
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 3));
+
+    // Back to a Go record with the Go engine: it analyses again.
+    assert!(wb.switch_engine(0).unwrap());
+    let analysed = analyses(&world.log(go));
+    open(&mut wb, "(;SZ[19];B[pd];W[dp])");
+    serve(&mut wb, &world, go);
+    assert_eq!(wb.view(false).engine.mismatch, None);
+    assert!(analyses(&world.log(go)) > analysed, "{:?}", world.log(go));
+}
+
+#[test]
+fn in_double_engine_mode_only_the_engine_of_another_category_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let gomo = EngineProfile { category: gomoku(CategorySource::Basicrule), width: 15, height: 15, ..katagomo() };
+    wb.save_engine_settings(vec![katago(), gomo], EngineStartup::Empty).unwrap();
+    open(&mut wb, RENJU_GAME);
+    assert!(wb.switch_engine(1).unwrap());
+    let gomo = world.engine(KATAGOMO);
+    serve(&mut wb, &world, gomo);
+    assert!(wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
+    assert!(wb.switch_secondary_engine(0).unwrap());
+    let go = world.engine(KATAGO);
+    for _ in 0..3 {
+        serve(&mut wb, &world, go);
+        serve(&mut wb, &world, gomo);
+    }
+    let v = wb.view(false);
+    assert_eq!(v.engine.mismatch, None, "the foreground engine matches");
+    assert!(v.engine.analysing);
+    let secondary = v.engine.secondary.unwrap();
+    assert!(secondary.mismatch && !secondary.analysing);
+    assert_eq!(analyses(&world.log(go)), 0, "{:?}", world.log(go));
+    let analysed = analyses(&world.log(gomo));
+    wb.edit(EditCommand::Play { point: Point { x: 9, y: 9 }, color: None }).unwrap();
+    serve(&mut wb, &world, gomo);
+    serve(&mut wb, &world, go);
+    assert!(analyses(&world.log(gomo)) > analysed, "the foreground engine goes on");
+    assert_eq!(analyses(&world.log(go)), 0);
+}
+
+#[test]
+fn an_empty_record_follows_an_engine_of_another_category_once_it_is_ready_and_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![katago(), katagomo()], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let go = world.engine(KATAGO);
+    serve(&mut wb, &world, go);
+    assert_eq!(record(&wb), (GameType::Go, None, 19, 19, 0));
+    wb.view(false);
+
+    // A KataGomo entry not identified yet: the record stays until it is ready, then becomes a
+    // Gomoku record under the engine's rule at the size the entry has after identification.
+    assert!(wb.switch_engine(1).unwrap());
+    assert_eq!(record(&wb).0, GameType::Go);
+    let gomo = world.engine(KATAGOMO);
+    serve(&mut wb, &world, gomo);
+    assert_eq!(wb.config().engine.engines[1].category, gomoku(CategorySource::Basicrule));
+    assert_eq!(record(&wb), (GameType::Gomoku, Some(GomokuRule::Renju), 15, 15, 0), "{:?}", world.log(gomo));
+    let v = wb.view(false);
+    assert_eq!(
+        v.record_followed,
+        Some(RecordFollowedView {
+            game_type: GameType::Gomoku,
+            gomoku_rule: Some(GomokuRule::Renju),
+            width: 15,
+            height: 15,
+            engine: "KataGomo".into(),
+        })
+    );
+    assert_eq!(v.engine.mismatch, None);
+    assert_eq!(wb.view(false).record_followed, None, "told once");
+    serve(&mut wb, &world, gomo);
+    assert!(analyses(&world.log(gomo)) > 0);
+
+    // Back to the running Go engine: a Go record at once.
+    assert!(wb.switch_engine(0).unwrap());
+    assert_eq!(record(&wb), (GameType::Go, None, 19, 19, 0));
+    assert_eq!(
+        wb.view(false).record_followed,
+        Some(RecordFollowedView { game_type: GameType::Go, gomoku_rule: None, width: 19, height: 19, engine: "KataGo".into() })
+    );
+}
+
+#[test]
+fn a_reported_category_is_in_the_settings_file_once_its_engine_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![katagomo()], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let gomo = world.engine(KATAGOMO);
+    serve(&mut wb, &world, gomo);
+    let reloaded = workbench(dir.path(), &World::default());
+    let entry = &reloaded.config().engine.engines[0];
+    assert_eq!((entry.category, entry.width, entry.height), (gomoku(CategorySource::Basicrule), 15, 15));
+}
+
+#[test]
+fn a_record_changed_before_the_engine_is_ready_does_not_follow_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![katago(), katagomo()], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let go = world.engine(KATAGO);
+    serve(&mut wb, &world, go);
+    assert!(wb.switch_engine(1).unwrap());
+    wb.edit(EditCommand::Play { point: Point { x: 3, y: 3 }, color: None }).unwrap();
+    let gomo = world.engine(KATAGOMO);
+    serve(&mut wb, &world, gomo);
+    assert_eq!(record(&wb), (GameType::Go, None, 19, 19, 1));
+    let v = wb.view(false);
+    assert_eq!(v.record_followed, None);
+    assert_eq!(v.engine.mismatch.map(|m| (m.record, m.engine)), Some((EngineCategory::Go, EngineCategory::Gomoku)));
+    assert_eq!(analyses(&world.log(gomo)), 0, "{:?}", world.log(gomo));
+}

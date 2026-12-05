@@ -6,6 +6,7 @@
 import { dispatch, isApiError } from "../contract/client";
 import type { CloudCatalog, CloudCommand, CloudFailure, CloudReply, CloudStartFailure, Command, CommandResult, Weight } from "../contract/generated";
 import { format, product, registerProduct, t } from "../i18n";
+import { unlistedServiceWeight } from "./weights";
 
 // Why the 智子 engine did not start (ZhiziGtpTransport's startup messages, which Java wrote in
 // Chinese only).
@@ -15,36 +16,42 @@ registerProduct({
     cloudStartDisconnected: "智子云算力在准备好之前断开了连接，请稍后重试。",
     cloudStartRefused: "智子云算力拒绝了连接，请检查账号和套餐。",
     cloudStartRefusedDetail: "智子云算力拒绝了连接：{0}",
+    cloudStartMissingWeight: "智子服务没有「{0}」这个权重，请在智子模型中换一个。",
   },
   ZhTw: {
     cloudStartNotReady: "智子雲算力 60 秒內沒有準備好，請稍後重試。",
     cloudStartDisconnected: "智子雲算力在準備好之前中斷了連線，請稍後重試。",
     cloudStartRefused: "智子雲算力拒絕了連線，請檢查帳號和方案。",
     cloudStartRefusedDetail: "智子雲算力拒絕了連線：{0}",
+    cloudStartMissingWeight: "智子服務沒有「{0}」這個權重，請在智子模型中換一個。",
   },
   EnUs: {
     cloudStartNotReady: "Zhizi Cloud was not ready within 60 seconds. Try again later.",
     cloudStartDisconnected: "Zhizi Cloud closed the connection before it was ready. Try again later.",
     cloudStartRefused: "Zhizi Cloud refused the connection. Check the account and plan.",
     cloudStartRefusedDetail: "Zhizi Cloud refused the connection: {0}",
+    cloudStartMissingWeight: "The Zhizi service has no weight “{0}”. Choose another one in Zhizi model.",
   },
   JaJp: {
     cloudStartNotReady: "Zhizi Cloud は 60 秒以内に準備できませんでした。しばらくしてから再試行してください。",
     cloudStartDisconnected: "Zhizi Cloud は準備が整う前に接続を切断しました。しばらくしてから再試行してください。",
     cloudStartRefused: "Zhizi Cloud が接続を拒否しました。アカウントとプランを確認してください。",
     cloudStartRefusedDetail: "Zhizi Cloud が接続を拒否しました：{0}",
+    cloudStartMissingWeight: "Zhizi サービスには「{0}」という重みがありません。Zhizi モデルで別の重みを選んでください。",
   },
   KoKr: {
     cloudStartNotReady: "Zhizi Cloud가 60초 안에 준비되지 않았습니다. 잠시 후 다시 시도하세요.",
     cloudStartDisconnected: "Zhizi Cloud가 준비되기 전에 연결을 끊었습니다. 잠시 후 다시 시도하세요.",
     cloudStartRefused: "Zhizi Cloud가 연결을 거부했습니다. 계정과 요금제를 확인하세요.",
     cloudStartRefusedDetail: "Zhizi Cloud가 연결을 거부했습니다: {0}",
+    cloudStartMissingWeight: "Zhizi 서비스에는 「{0}」 가중치가 없습니다. Zhizi 모델에서 다른 가중치를 선택하세요.",
   },
   ThTh: {
     cloudStartNotReady: "Zhizi Cloud ไม่พร้อมภายใน 60 วินาที กรุณาลองใหม่ภายหลัง",
     cloudStartDisconnected: "Zhizi Cloud ตัดการเชื่อมต่อก่อนที่จะพร้อม กรุณาลองใหม่ภายหลัง",
     cloudStartRefused: "Zhizi Cloud ปฏิเสธการเชื่อมต่อ กรุณาตรวจสอบบัญชีและแพ็กเกจ",
     cloudStartRefusedDetail: "Zhizi Cloud ปฏิเสธการเชื่อมต่อ: {0}",
+    cloudStartMissingWeight: "บริการ Zhizi ไม่มีน้ำหนัก “{0}” กรุณาเลือกน้ำหนักอื่นใน โมเดล Zhizi",
   },
 });
 
@@ -229,9 +236,11 @@ export function confirmedWeight(weight: Weight): boolean {
   return weight.source === "OFFICIAL_DOCUMENTED" || weight.source === "BUILT_IN_CURRENT" || weight.source === "SERVER_CAPABILITIES";
 }
 
-/** ZhiziEngineCatalog.resolveSupportedWeight. */
+/** ZhiziEngineCatalog.resolveSupportedWeight, keeping a Gomoku or Caro weight the service's list
+ *  leaves out (the core's `Catalog::resolve_weight`). */
 export function resolveWeight(catalog: CloudCatalog, requested: string): string {
-  return catalog.weights.find((w) => w.name.toLowerCase() === requested.trim().toLowerCase())?.name ?? catalog.defaultWeight;
+  return catalog.weights.find((w) => w.name.toLowerCase() === requested.trim().toLowerCase())?.name
+    ?? unlistedServiceWeight(requested) ?? catalog.defaultWeight;
 }
 
 /** The 智子模型 entry text (RemoteComputeDialog.WeightItem.displayLabel). */
@@ -315,6 +324,7 @@ export function cloudStartText(f: CloudStartFailure, args: string): string {
     case "Refused": return withVipHint(f.detail ? product("cloudStartRefusedDetail", f.detail) : product("cloudStartRefused"), args);
     case "Disconnected": return product("cloudStartDisconnected");
     case "NotReady": return product("cloudStartNotReady");
+    case "MissingWeight": return product("cloudStartMissingWeight", f.weight);
   }
 }
 

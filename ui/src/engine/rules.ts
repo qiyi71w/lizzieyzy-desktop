@@ -3,10 +3,11 @@
 // 自定义 (KataRulesEditor.java:59-111, 199-233, shared with SetAnalysisRules).
 import { registerViewHandler, run, state } from "../app";
 import { ruleSetOf } from "../contract/client";
-import { KATA_RULE_PRESETS, RULE_SETS, type WorkbenchView } from "../contract/generated";
+import { KATA_RULE_PRESETS, RULE_SETS, type WholeGameState, type WorkbenchView } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { formPanel, message } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
+import { openGomokuRules } from "../editing/gomoku";
 import { javaDouble } from "../workbench/paint";
 import { button, footer, groupNote, groupTitle, input, primaryButton, row, segmented, switchRow } from "./controls";
 
@@ -166,14 +167,24 @@ export function sameRules(json: string, rules: Rules): boolean {
 /** The 规则面板 while it is open, for the acceptance report. */
 let openPanel: HTMLElement | null = null;
 
+/** The whole-game states that hold the rules (Java isWholeGameAnalysisStartingOrRunning). */
+const WHOLE_GAME_SESSION: readonly WholeGameState[] = ["Preparing", "Baseline", "Deep", "Pausing", "Paused"];
+
 /** 规则面板 (SetKataRules, Shift+D and 引擎规则 in the menu). Top down: 典型规则, the rule sets
  *  (RULE_SETS) and 自定义 as one list; 贴目 and 启动时自动应用; the seven rules under 逐项设置.
  *  Picking a rule set fills the rules and the komi and turns 启动时自动应用 on (RulesQuickSwitch);
  *  自定义 changes nothing. After any change the list shows the rule set the rules and komi are, as
  *  the core recognises it, else 自定义. 确定 applies it all as one command and closes once KataGo
- *  confirmed the rules, staying with the failure otherwise; 取消 discards the draft. */
+ *  confirmed the rules, staying with the failure otherwise; 取消 discards the draft. A Gomoku
+ *  record's rule is its own: the same entries open its 五子棋规则 panel instead, refused while a
+ *  whole-game session exists as the menu and function search refuse it (quick/wholeGame.ts). */
 export async function openRules(): Promise<void> {
   const view = state.view;
+  if (view?.document.game_type === "Gomoku") {
+    if (WHOLE_GAME_SESSION.includes(view.whole_game.state)) { await message(t("Message.title"), t("WholeGameAnalysis.conflict.analysis")); return; }
+    await openGomokuRules();
+    return;
+  }
   if (!view?.engine.foreground?.ready) { await message(t("Message.title"), t("LizzieFrame.setParamNoEngineHint")); return; }
   if (!view.engine.foreground.katago) { await message(t("Message.title"), t("SetKataRules.notKataGoHint")); return; }
   const engine = view.engine.foreground.index;

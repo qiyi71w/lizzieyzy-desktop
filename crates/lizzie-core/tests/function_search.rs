@@ -35,14 +35,14 @@ fn java_strings() -> serde_json::Value {
 fn browse_preserves_java_id_order_and_unique_words_results() {
     assert_eq!(function_search::categories().len(), 6);
     let browse = function_search::search("", Language::EnUs);
-    // Java's 360 functions less the three approved exceptions the product does not offer and the
-    // 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
+    // Java's 360 functions less the three approved exceptions the product does not offer, 五子棋无提子规则
+    // (a record's 棋类 here) and the 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
     // the newer Java's three 自定义内容 items, this product's eight 自定义内容 items for controls Java
     // gave no switch, the later upstream's 棋盘坐标 row, the newer Java commit's OGS棋谱, this
     // product's eight settings found inside their dialogs and windows, the 引擎设置 window's 引擎包
-    // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, and 设置's
-    // 达到分析限制时提示.
+    // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, 对局与操作's 开局库, and
+    // 设置's 达到分析限制时提示.
     assert_eq!(browse.len(), 379);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
@@ -550,4 +550,17 @@ fn cross_locale_aggregate_distance_uses_the_worst_token_distance() {
     ]);
     assert_eq!(search.search("first second", Language::EnUs)[0].id, "a-root");
     assert_eq!(search.search("first second", Language::ZhCn)[0].id, "z-active");
+}
+
+/// 综合设置 > 对局与操作 > 开局库 (this product's group, tagged 仅五子棋) is a 对局与操作 setting found by
+/// the name the group shows, in every language.
+#[test]
+fn the_opening_library_group_is_found_by_its_name() {
+    for (language, name) in [(Language::ZhCn, "开局库"), (Language::ZhTw, "開局庫"), (Language::EnUs, "Opening library"),
+        (Language::JaJp, "開局ライブラリ"), (Language::KoKr, "오프닝 라이브러리"), (Language::ThTh, "คลังหมากเปิด")] {
+        let found = function_search::search(name, language);
+        let entry = found.iter().find(|m| m.id == "config.play.opening-library");
+        assert!(entry.is_some_and(|m| m.target == FunctionTarget::Setting && m.section == Some(SettingsSection::Play)),
+            "{name} must find the 开局库 group: {:?}", found.iter().map(|m| &m.id).collect::<Vec<_>>());
+    }
 }

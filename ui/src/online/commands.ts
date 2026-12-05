@@ -36,6 +36,7 @@ import {
 } from "./model";
 import { openOnlineWindow } from "./open";
 import { onlineText } from "./text";
+import { refuseUnavailable } from "../availability";
 
 const online = (op: OnlineCommand) => run({ type: "Online", op });
 
@@ -261,8 +262,10 @@ export const LIVE_MENU: MenuNode[] = [
  *  handled before this). */
 export function handleOnlineKey(e: KeyboardEvent): boolean {
   if (e.ctrlKey || e.altKey || e.metaKey) return false;
-  if (e.code === "KeyO" && e.shiftKey) COMMANDS["menu.yikeLive"].run();
-  else if (e.code === "KeyQ") COMMANDS["files.url"].run();
+  // 弈客直播 on a record whose 棋类 cannot use it says why instead (功能可用性表).
+  if (e.code === "KeyO" && e.shiftKey) {
+    if (!refuseUnavailable("menu.yikeLive")) COMMANDS["menu.yikeLive"].run();
+  } else if (e.code === "KeyQ") COMMANDS["files.url"].run();
   else return false;
   return true;
 }

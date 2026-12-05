@@ -124,8 +124,14 @@ pub struct MatchSettings {
     /// with the same rules apart; `None` for 自定义.
     pub rules_choice: Option<String>,
     pub ponder: bool,
+    /// 加载开局 SGF 文件…: the games start from the openings loaded from SGF files.
     pub sgf_start: bool,
+    /// 随机 (else 按顺序) for the SGF openings and for an 开局库.
     pub sgf_random: bool,
+    /// 加载开局 开局库 on a Gomoku record (an [`crate::openings::OpeningLibrary`] id), when not
+    /// `sgf_start`: each game starts from one of its openings, at random or in order; in order,
+    /// each opening is played twice, the engines exchanging colours.
+    pub opening_library: Option<String>,
     pub first_time_mode: MatchTimeMode,
     pub second_time_mode: MatchTimeMode,
     pub advanced_time: bool,
@@ -153,6 +159,7 @@ impl Default for MatchSettings {
             ponder: false,
             sgf_start: false,
             sgf_random: true,
+            opening_library: None,
             first_time_mode: MatchTimeMode::Fixed,
             second_time_mode: MatchTimeMode::Fixed,
             advanced_time: false,

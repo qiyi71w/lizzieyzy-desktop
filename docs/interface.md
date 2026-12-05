@@ -44,6 +44,34 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (设置棋盘大小) are in **Game** (棋局). While an engine game runs, only the engine list,
   **Restart current engine** and **Shut down engine** are disabled; the rest of the engine menu
   stays usable (Java disabled the whole menu).
+- **File > New board** (文件 > 新建) is a submenu of new records, a change from Java's single
+  item: **Go game record** (围棋棋谱, 19 × 19), then a Gomoku record of each rule, 15 × 15:
+  **Gomoku · Renju** (五子棋 · 有禁手), **Gomoku · Freestyle** (五子棋 · 无禁手), **Gomoku ·
+  Standard** (五子棋 · 无禁手六不胜) and **Gomoku · Caro** (五子棋 · Caro), then **Other board
+  size** (其他棋盘大小), which opens **Set board size**. The top toolbar's **New empty board**
+  (新建空白棋盘) icon has an arrow beside it with the same list; the icon itself, the bottom bar's
+  **Clear board** (清空棋盘) and `Ctrl+Home` still make an empty record of the open record's game
+  type, Gomoku rule and size. Each new record asks first, as **New empty board** does, while the
+  record has moves and **Show confirm dialog in creating new board** is on. Function search's
+  **New board** entry locates the submenu.
+- **Set board size** (`Ctrl+I`, the toolbar's **Goban** (棋盘), **Other board size**) starts with
+  **Game type** (棋类): **Go** (围棋) or **Gomoku** (五子棋), the open record's chosen. **Go** keeps
+  the sizes as before. **Gomoku** shows the four **Gomoku rule** (五子棋规则) choices, each with a
+  line saying what wins or is forbidden, and the size, 15 to 20 lines (the open record's when it is
+  one of those, else 15); another size keeps the dialog open with the field marked and `A Gomoku
+  board has 15 to 20 lines.` under it. **Confirm** (确定) makes a new empty record of that game type,
+  rule and size without asking, as **Set board size** always did; a Go size on a Go record changes
+  the board size as before.
+- On a Gomoku record the toolbar's **Rules** (规则), `Shift+D` and the engine menu's **Set engine
+  rules (KataGo)** open the **Gomoku rule** panel instead of the KataGo rules panel; on a Go record
+  they open the KataGo rules panel as before. The panel needs no engine. It lists the four rules,
+  each with its line (**Freestyle**: six or more in a row also wins; **Standard**: only exactly
+  five wins; **Renju**: Black may not make a double three, double four or overline; **Caro**: a
+  five blocked at both ends by the opponent does not win), the record's chosen; then **Draw bias**
+  (和棋归属), the same value as the toolbar's; and a note that the game type and board size are
+  chosen when the record is created. **OK** (确定) gives the record the chosen rule (saved with it as
+  `RU`) and sets the draw bias; **Cancel** (取消) and the close box change nothing. There is no
+  per-rule editing and no startup rule: the rule belongs to the record.
 - The main window opens where it was when the program last closed, at that size, maximized if it
   was. As in Java, bounds that reach past the work area of the screen they overlap most (a window
   left partly off the screen, a screen taken away, a lower resolution or a larger scale) are moved
@@ -189,8 +217,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   gives; the Thai texts this client adds to Java's are machine translations no Thai speaker has
   reviewed yet), and the editing toggles (**Enable double click finding move** (启用双击找子),
   **Enable drag stone** (启用拖动棋子), **Enable click stone review** (启用点击棋子回看), **Show
-  placement rectangle** (显示落子矩形), **Show confirm dialog in creating new board**, **Markup
-  Tools** (标记工具), **Use no-capture rules for Gomoku** (五子棋无提子规则)). A setting that cannot
+  placement rectangle** (显示落子矩形), **Show confirm dialog in creating new board** and **Markup
+  Tools** (标记工具)). A setting that cannot
   be saved is reported in the interface language, with the system's reason on its own line, and
   left unchanged.
 - **Config > Play & Controls** (综合设置 > 对局与操作) ends with **Stone sounds** (落子声), a group
@@ -513,7 +541,15 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   outside, `Esc`, `Tab` or the focus leaving both **More** and the panel closes it (a button that
   opens a popup leaves it open under the popup, and closing the popup returns to that button).
   Function search opens the panel for a control it
-  holds. **Goban** opens **Set board size**. The optional groups add the **Limit** (限制):
+  holds. **Goban** opens **Set board size**. On a Gomoku record **Komi**'s place holds **Draw
+  bias** (shown and hidden by the same **Komi** item): a stepper from −10 to +10 (default 0;
+  arrows, `Up`/`Down` or a typed whole number, held to the range) followed by a mark of whom a
+  draw counts for while the engine searches: `Even` (各半) at 0, otherwise the favoured side's stone
+  and its share of a draw, 50 + 5n % for White above 0 and 50 − 5n % for Black below it (+4 shows
+  the white stone and `70%`, −4 the black stone and `70%`). Its tooltip says what it means, that
+  it only changes the engine's move choice, not the win rates shown, that
+  it is not saved in the game record and that it is 0 again after a restart. It is a setting of the
+  session, kept when another record opens. The optional groups add the **Limit** (限制):
   **Time** (时间) / **V** (计算) / **Candidates** (候选点) fields, **Analyze** (分析): **B** / **W**
   and **Candidate** **Winrate** (胜率) / **Visits** / **Score** (目数) to the row. The limit
   fields write **Config**'s analysis limits on every edit (digits only; an empty field keeps the
@@ -709,7 +745,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     / **Chinese classic markers and coordinates** (中式古棋盘（角标/中文坐标）) (corner markers
     instead of star points, Chinese numerals counted from the nearer edge as coordinates) and a
     custom board image (scaled to cover the main board under a light shade; the sub board keeps
-    the theme's board) with its **Restore default board background** (恢复默认棋盘背景) entry.
+    the theme's board) with its **Restore default board background** (恢复默认棋盘背景) entry. The
+    star points follow the board size: 9, 13 and 19 lines as before, 15 lines the four 4-4 points
+    and the centre (the Renju board, as Java draws 15 lines), 20 lines the four 4-4 points; other
+    sizes have none.
     **Appearance** (**Match System** (跟随系统) / **Light** (浅色) / **Dark** (深色), default
     **Light**; also on **Theme** and in function search) applies at once; **Match System**
     switches with the system's light or dark setting while the program runs. The

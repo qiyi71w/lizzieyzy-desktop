@@ -22,6 +22,7 @@ mod matches;
 mod ogs_kifu;
 mod on_top;
 mod online;
+mod openings;
 mod online_kifu;
 mod owned;
 mod output;
@@ -268,8 +269,8 @@ pub fn publish(app: &AppHandle, shared: &Shared) {
             finish_save(app, shared, job.ticket, Err("save worker stopped".into()));
         }
     }
-    for (ticket, path, no_capture) in batch_reads {
-        read_batch_record(app, ticket, path, no_capture);
+    for (ticket, path) in batch_reads {
+        read_batch_record(app, ticket, path);
     }
     if let Some(command) = deferred {
         let app = app.clone();
@@ -414,12 +415,11 @@ fn start_open(app: &AppHandle, shared: &State, path: String, source: OpenSource)
 /// Reads record file `path` on its own thread and hands it to the open request `ticket`
 /// (files, 存档与读档 slots).
 pub(crate) fn read_record(app: &AppHandle, shared: &State, ticket: u64, path: PathBuf) {
-    let no_capture = shared.workbench.lock().unwrap().config().edit.no_capture;
     publish(app, shared);
     let app = app.clone();
     let shared = shared.clone();
     std::thread::spawn(move || {
-        let result = formats::read_file(&path, no_capture);
+        let result = formats::read_file(&path);
         if let Err(e) = &result {
             shared.log.warn(&format!(
                 "open failed ({}): {}",
@@ -439,11 +439,11 @@ pub(crate) fn read_record(app: &AppHandle, shared: &State, ticket: u64, path: Pa
 }
 
 /// Reads a queued batch record on its own thread and hands it to the batch.
-fn read_batch_record(app: &AppHandle, ticket: u64, path: PathBuf, no_capture: bool) {
+fn read_batch_record(app: &AppHandle, ticket: u64, path: PathBuf) {
     let app = app.clone();
     std::thread::spawn(move || {
         let shared = app.state::<State>().inner().clone();
-        let result = formats::read_file(&path, no_capture);
+        let result = formats::read_file(&path);
         if let Err(e) = &result {
             shared.log.warn(&format!(
                 "batch read failed ({}): {}",
@@ -693,11 +693,8 @@ async fn run_command(
                 PasteDecision::Ignore => Ok(CommandResult::Unchanged),
                 PasteDecision::Confirm => Ok(CommandResult::NeedsConfirmation),
                 PasteDecision::Proceed => {
-                    let (ticket, no_capture) = {
-                        let mut wb = shared.workbench.lock().unwrap();
-                        (wb.begin_open(OpenOrigin::Clipboard), wb.config().edit.no_capture)
-                    };
-                    let result = Workbench::read_clipboard_record(&text, no_capture);
+                    let ticket = shared.workbench.lock().unwrap().begin_open(OpenOrigin::Clipboard);
+                    let result = Workbench::read_clipboard_record(&text);
                     if let Err(e) = &result {
                         shared
                             .log
@@ -954,6 +951,10 @@ async fn run_command(
                     Ok(changed_refused(&app, &shared, error.message)),
                 other => Ok(changed(&app, &shared, other?)),
             }
+        }
+        Command::SetDrawBias { value } => {
+            let done = shared.workbench.lock().unwrap().set_draw_bias(value);
+            Ok(changed(&app, &shared, done))
         }
         Command::SetKataRules { rules, komi, rule_set, auto_load } => {
             let result = shared.workbench.lock().unwrap().set_kata_rules(&rules, komi, rule_set.as_deref(), auto_load)?;
@@ -1241,6 +1242,11 @@ async fn run_command(
             publish(&app, &shared);
             Ok(result)
         }
+        Command::OpeningLibrary { op } => {
+            let result = shared.workbench.lock().unwrap().opening_library(op)?;
+            publish(&app, &shared);
+            Ok(result)
+        }
         Command::HumanSl { op } => {
             let result = shared.workbench.lock().unwrap().human_sl(op)?;
             publish(&app, &shared);
@@ -1464,8 +1470,8 @@ async fn run_command(
                 },
             })
         }
-        Command::GenerateAnalysisCommand { index } => {
-            let generated = shared.workbench.lock().unwrap().generate_analysis_command(index);
+        Command::GenerateAnalysisCommand { engine } => {
+            let generated = shared.workbench.lock().unwrap().generate_analysis_command(engine.as_deref());
             Ok(match generated {
                 Ok((command, generated_config)) => CommandResult::AnalysisCommand {
                     command,
@@ -2784,6 +2790,8 @@ pub fn run() {
                 // their processes, so none is left behind.
                 let shared = app.state::<State>().inner().clone();
                 shared.workbench.lock().unwrap().shutdown_strength();
+                // The next start's 默认引擎 is of the category the open record needs now.
+                shared.workbench.lock().unwrap().remember_exit_category();
                 // Only this run's own helper is asked to quit and stopped; the target window is
                 // left as it is.
                 shared.workbench.lock().unwrap().readboard_shutdown();
@@ -2823,6 +2831,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         dispatch_command,
         matches::open_match_openings,
         matches::write_match_winrate,
+        openings::opening_library_choose,
+        openings::import_opening_library,
+        openings::opening_library_license,
         appearance::appearance_catalog,
         appearance::appearance_images,
         appearance::appearance_choose_image,
@@ -2897,6 +2908,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         dispatch_command,
         matches::open_match_openings,
         matches::write_match_winrate,
+        openings::opening_library_choose,
+        openings::import_opening_library,
+        openings::opening_library_license,
         appearance::appearance_catalog,
         appearance::appearance_images,
         appearance::appearance_choose_image,

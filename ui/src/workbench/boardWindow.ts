@@ -13,6 +13,7 @@ import { appMenuKey } from "../appMenuKey";
 import { product, registerProduct, setLanguage } from "../i18n";
 import { INDEPENDENT_DATA_EVENT, INDEPENDENT_INPUT_EVENT, INDEPENDENT_LABELS, INDEPENDENT_PICTURE_EVENT, type IndependentInput, type IndependentPayload, type KeyInit } from "./independentModel";
 import { boardGeom, selectRange, SUB_MARGIN_RATIO, type BoardGeom } from "./layout";
+import { forbiddenAt, forbiddenText, showBoardTip } from "../display/forbidden";
 import { loadImages, paintBoard, paintSubBoard, prepare, type NamesReport } from "./paint";
 import { onAppearanceChange, syncAppearance } from "../appearance/state";
 import { icon } from "../design/icons";
@@ -88,6 +89,16 @@ export function bootBoardWindow(): void {
    *  drawing, even no names, so the main window drops what a closed one reported. */
   let drawnNames: NamesReport | null = null;
   let namesSent: string | null = null;
+  /** The intersection under the pointer (null: off the grid or outside the window). */
+  let hovered: Point | null = null;
+  /** The 禁手点 tip, as on the main board: while the pointer rests on a 禁手点 it draws. */
+  const showTip = () => {
+    const s = data?.board === "Main" ? data.scene : null;
+    const f = s && geo && !s.preview ? forbiddenAt(s.forbidden, hovered) : null;
+    showBoardTip(document.body, f && s && geo
+      ? { text: forbiddenText(f.kind, s.forbiddenRefused), x: geo.x + geo.margin + f.point.x * geo.square, y: geo.y + geo.margin + f.point.y * geo.square, clear: geo.square / 2 }
+      : null);
+  };
   const size = () => ({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight });
 
   const render = () => {
@@ -114,6 +125,7 @@ export function bootBoardWindow(): void {
       geo = boardGeom(r, data.scene.cols, data.scene.rows, SUB_MARGIN_RATIO);
       paintSubBoard(prepare(canvas, r), geo, r, data.scene);
     }
+    showTip();
   };
 
   /** The intersection under a window point (BoardRenderer.convertScreenToCoordinates). */
@@ -182,6 +194,8 @@ export function bootBoardWindow(): void {
   document.documentElement.addEventListener("mouseleave", () => {
     document.body.classList.remove("over");
     send({ type: "leave" });
+    hovered = null;
+    showTip();
   });
   /** The press of a region selection (Alt, or a lit region button): it drags the selection, not
    *  the window (IndependentMainBoard.mousePressed / mouseDragged / mouseReleased). */
@@ -225,6 +239,11 @@ export function bootBoardWindow(): void {
     }
     if (data.board === "Main" && geo) {
       send({ type: "hover", fx: (e.clientX - geo.x - geo.margin) / geo.square, fy: (e.clientY - geo.y - geo.margin) / geo.square, pressed: e.buttons !== 0 });
+      const point = pointAt(e.clientX, e.clientY);
+      if (point?.x !== hovered?.x || point?.y !== hovered?.y) {
+        hovered = point;
+        showTip();
+      }
     }
   });
   window.addEventListener("mouseup", (e) => {

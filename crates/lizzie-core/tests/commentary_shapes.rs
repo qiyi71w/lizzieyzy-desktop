@@ -236,6 +236,7 @@ fn replayed(game: &str, candidate: &str) -> Position {
         winrate: 60.0,
         score_lead: Some(3.0),
         score_stdev: None,
+        draw_rate: None,
         komi: 7.5,
         candidates: vec![CandidateView {
             point: Some(candidate),
@@ -244,6 +245,7 @@ fn replayed(game: &str, candidate: &str) -> Position {
             winrate: 60.0,
             score_lead: Some(3.0),
             score_stdev: None,
+            draw_rate: None,
             prior: 0.5,
             lcb: None,
             order: 0,

@@ -440,8 +440,8 @@ fn analysis_process_failure(run: AnalysisRun, answered: bool, on_stdout: bool, l
     assert!(wb.complete_open(t, Ok((RecordFormat::Sgf, sgf::read(RECORD).unwrap()))));
     answer_all(&mut wb, &world, fg);
     let deliver_reads = |wb: &mut Workbench| {
-        for (ticket, path, no_capture) in wb.take_batch_reads() {
-            assert!(wb.complete_batch_read(ticket, formats::read_file(&path, no_capture)));
+        for (ticket, path) in wb.take_batch_reads() {
+            assert!(wb.complete_batch_read(ticket, formats::read_file(&path)));
         }
     };
     match run {

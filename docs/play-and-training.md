@@ -3,6 +3,13 @@
 Games against engines, **AI Coach** (AI 陪练), **Strength estimate** (棋力评估), **AI Commentary** (AI 解说)
 and life-and-death problems.
 
+On a Gomoku record (五子棋棋谱), **AI Coach**, **AI Commentary**, **Strength estimate** and the
+life-and-death problems (**Tsumego frame** (死活题) and **Capture Tsumego** (抓取死活题)) are
+unavailable: their menu items and toolbar buttons are greyed out with the reason as their tooltip,
+function search lists them as unavailable with the same reason, and their shortcuts show it
+instead of acting. Opening a Gomoku record, or making the empty record a Gomoku one, closes the
+**AI Commentary** window; going back to a Go record makes everything available again.
+
 ## Games
 
 - Games against AI (**Game** (棋局) menu, `N` / `Alt+N`, the toolbar's **New game** (新对局) button):
@@ -200,6 +207,64 @@ and life-and-death problems.
   is set. **Game parameters** is a modal panel (Java's is not): the game goes on and the board stays
   visible behind it, and an applied revision goes on after the panel is closed. Its menu item stays
   in **Game**, disabled with the reason, where Java hides it without an analysis-mode game.
+- <a id="gomoku-games"></a>Gomoku games (games against AI and engine games on a Gomoku record (五子棋棋谱)):
+  - Engines: the engine boxes of both **New game** dialogs and the **New engine game** dialog list
+    every engine, but only those of the record's engine category (Gomoku, or Caro on a **Caro**
+    record) can be chosen; the others are greyed out with their category, and a note under the box
+    says why. An engine whose category is not known yet counts as a Go engine. Starting with an
+    engine of another category (also by **Continue** or a key) is refused with a message. An
+    engine not identified yet that turns out, once started, to be of another category than the
+    record (on any record, Go included) plays nothing: the game or engine game (and its batch)
+    stops before it is asked anything, without a result, and a message names the engine and both
+    categories.
+  - Settings: there is no komi, handicap or match rules; **Draw bias** (和棋归属) takes the
+    **Komi** row and is the same session value as the toolbar's and the **Gomoku rule** (五子棋规则)
+    panel's. The engines get the record's rule and the draw bias through their Gomoku commands
+    before their first move, never Go rules or komi. During a game the panel's **OK** with the rule
+    unchanged sets the draw bias as the toolbar does; changing the rule waits for the game to end.
+  - End of a game: five in a row (as the record's rule counts it) wins at once (`RE` `B+` / `W+`);
+    a full board, or both sides passing in a row (two passes one after the other), is a draw
+    (`RE` `0`), and a message says which. A single pass is recorded as a move and the game goes on;
+    the engine game's move limit still applies. The first of these ends on a record's path decides
+    (passes after a full board leave it a full-board draw); the board does not mark the end while
+    you review or edit, and moves can still be added. A game or engine game started with
+    **Continue from the current position** from a position that has already ended this way ends at
+    once with that result, without asking an engine for a move. Resignation follows the existing
+    win-rate thresholds only (no score condition), and resignation and timeouts write `B+R` /
+    `W+R` / `B+T` / `W+T` as on a Go record. An engine game counts both kinds of draw (`_Draw` in
+    the file name, written in the interface language; `Draw: n` in the batch summary, not as
+    two-pass games) and its graph's second line is the scoring engine's draw rate. KataGomo engines
+    pass once neither side can still make five, so an engine game heading for a draw ends as a
+    draw on the first two passes in a row (one by each side; a single side passing twice is not a
+    draw).
+  - Forbidden points (禁手点, **Renju** (有禁手), Black to play): during a game or an engine game
+    the board shows no move preview over them and their tooltip says Black cannot play there;
+    clicking one plays nothing. If Black's engine chooses one, nothing is played: the game (and a
+    batch) stops without a result and a message names the move number, the point, the kind of
+    forbidden move and the rule. Such a game is not saved automatically.
+  - <a id="opening-library"></a>**Opening library** (开局库): on a Gomoku record the **New game**
+    dialogs have an **Opening library** row (**No opening library** (不用开局库) or a library) and
+    each game starts from an opening picked at random from it; the row is not used with **Continue
+    from the current position**. The **New engine game** dialog's **Load opening** (加载开局) box
+    offers **None** (不用), **Opening library: …** (开局库：…) and **SGF files…** (SGF 文件…, the
+    existing SGF openings), with **Random** (随机) or **In order** (按顺序); in order, each opening
+    is played twice with the engines swapping colours. Only libraries whose rule is the record's
+    can be chosen. Libraries are managed in **Config > Play & Controls > Opening library** (综合设置 >
+    对局与操作 > 开局库, tagged as Gomoku only): a table of name, rule, number of openings and source,
+    **Import…** (导入…), **Delete** (删除) and **View license** (查看许可); importing and deleting apply
+    at once. Two formats can be imported: KataGomo text (UTF-8, one opening per line as the board
+    size followed by the moves in GTP coordinates, `#` comments, blank lines, CRLF and a BOM
+    allowed) and SGF (each game's main line is one opening, its rule from `RU`). A file that names
+    no rule asks for one. Every opening must be on a square 15–20 board, start with Black on an empty
+    board, alternate colours, and contain no pass, occupied or off-board point, no forbidden move
+    under Renju and no five in a row; one bad opening rejects the whole file with its line or game
+    number, and nothing is imported. Imported libraries are kept in `opening-libraries.json` in the
+    configuration directory.
+  - Built-in library: **KataGomo five-move openings** (KataGomo 五手开局), 982 Renju openings on a
+    15×15 board, cannot be deleted. It is KataGomo's `cpp/configs/openings/renju5_982.txt`
+    (branch `Gom2026`, commit `9e65ca4124fe9d53be233fd41a94f7619b831497`), Copyright 2019 David J
+    Wu ("lightvector") and/or other authors, shipped with its MIT-style license, which **View
+    license** shows.
 - <a id="coach"></a>**AI Coach** (HumanSL; the menu bar's **AI Coach** button, **Game > New game >
   AI Coach**, function search): a game against KataGo's human-imitation (HumanSL) network on the
   main board. The setup dialog follows Java: **Training mode** (训练方式) (**Live feedback** (边下边提醒),

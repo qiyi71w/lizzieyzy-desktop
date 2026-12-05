@@ -3,14 +3,15 @@
 // catalog command; the others keep their Java look and report that the capability is not
 // available yet.
 import { registerViewHandler, run, state, unavailable } from "../app";
-import { COMMANDS } from "../commands";
+import { COMMANDS, reasonText } from "../commands";
+import { gameTypeReason } from "../availability";
 import { rankMarkLit, setCandidateSide } from "../display/commands";
 import { boardUi, onBoardUiChange } from "../display/state";
 import { choosePlacement, placementLit } from "../editing/commands";
 import { editing, markupToolsShown, onEditingChange } from "../editing/state";
 import { product, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
-import type { MenuNode } from "./javaMenus";
+import { NEW_RECORD_MENU, type MenuNode } from "./javaMenus";
 import { menuOpen, openPopupMenu } from "./menubar";
 import { TOOLBAR_ITEM, toolbarKeys } from "./bottombar";
 import { FLASH_MENU } from "../quick/flash";
@@ -34,6 +35,7 @@ import { stepper } from "../design/stepper";
 import { buildAiCoachButton } from "../humansl/commands";
 import { buildCommentaryButton } from "../commentary/commands";
 import { onlineKifuTarget } from "../online/kifuEntry";
+import { drawBiasField, drawBiasText, drawLeanMark, gomokuRecord } from "../editing/gomoku";
 
 const updaters: (() => void)[] = [];
 
@@ -176,6 +178,31 @@ function marked(el: HTMLElement, command: string | undefined, tip: string): HTML
     el.classList.add("unavailable");
     el.onclick = unavailable;
   }
+  return el;
+}
+
+/** 功能可用性表: while the open record's 棋类 cannot use function `id`, its control is disabled
+ *  (off ink, aria-disabled, a press does nothing) and its tooltip gives the reason; its own
+ *  tooltip comes back with the record that can use it. */
+function typed(el: HTMLElement, id: string): HTMLElement {
+  const press = el.onclick;
+  el.onclick = (e) => {
+    if (!gameTypeReason(id)) press?.call(el, e);
+  };
+  let ownTitle: string | null = null;
+  updaters.push(() => {
+    const reason = gameTypeReason(id);
+    el.classList.toggle("disabled", reason !== null);
+    el.setAttribute("aria-disabled", String(reason !== null));
+    if (reason) {
+      ownTitle ??= el.title;
+      const text = reasonText(reason);
+      if (el.title !== text) el.title = text;
+    } else if (ownTitle !== null) {
+      el.title = ownTitle;
+      ownTitle = null;
+    }
+  });
   return el;
 }
 
@@ -685,11 +712,48 @@ function pdaSideButtons(): HTMLElement[] {
 /** 贴目: typed in, or stepped by 0.5 with the arrows, ↑ / ↓ and the wheel; Enter or leaving the
  *  field sets it. */
 function komiField(): HTMLElement {
-  const control = document.createElement("input"); control.id = "komiField"; control.className = "tb-input";
+  const control = document.createElement("input"); control.id = "komiField"; control.className = "tb-input"; control.dataset.key = "toolbar.komi";
   control.type = "number"; control.step = "0.5"; control.setAttribute("aria-label", t("Menu.komi"));
   control.onchange = () => { if (control.value.trim() && Number.isFinite(Number(control.value))) void run({ type: "SetKomi", komi: Number(control.value) }); };
   control.onkeydown = (event) => { if (event.key === "Enter") control.blur(); };
   return stepper(control, { titles: [t("Accessibility.increaseKomi"), t("Accessibility.decreaseKomi")] });
+}
+
+/** 和棋归属 in 贴目's place on a Gomoku record: the session's draw bias (−10…+10), typed in or
+ *  stepped by 1, then the side a draw counts for with its share of a draw (各半 at 0). Its tooltip
+ *  says what it does. */
+function drawBiasGroup(): HTMLElement {
+  const lean = drawLeanMark("toolbar.draw-lean");
+  const shown = () => state.view?.draw_bias ?? 0;
+  const { field, box } = drawBiasField("toolbar.draw-bias", shown, (n) => {
+    lean.set(n);
+    void run({ type: "SetDrawBias", value: n });
+  });
+  field.id = "drawBiasField";
+  field.className = "tb-input";
+  field.setAttribute("aria-label", product("drawBias"));
+  field.onkeydown = (event) => { if (event.key === "Enter") field.blur(); };
+  const g = group("draw-bias", label(product("drawBias")), box, lean.el);
+  g.dataset.key = "toolbar.draw-bias-group";
+  g.title = product("drawBiasTip");
+  updaters.push(() => {
+    const value = shown();
+    if (document.activeElement !== field && field.value !== drawBiasText(value)) field.value = drawBiasText(value);
+    if (document.activeElement !== field) lean.set(value);
+  });
+  return g;
+}
+
+/** The arrow beside 新建空白棋盘: 文件 > 新建's list of new records below it. The icon itself makes a
+ *  record of the open record's game type, rule and size. */
+function newRecordButton(): HTMLElement {
+  const tip = product("newRecordKinds");
+  const b = iconButton("chevron-down", tip, undefined, "more");
+  b.classList.remove("unavailable");
+  b.title = tip;
+  b.dataset.key = "toolbar.new-record-kinds";
+  b.onclick = () => openPopupMenu(b, NEW_RECORD_MENU);
+  return b;
 }
 
 /** The search features button (Menu.java:8660-8685): the search icon and the title, which
@@ -796,6 +860,8 @@ function clockLabel(): HTMLElement {
 function onlineKifuButton(): HTMLElement {
   const b = pill(t("OnlineKifu.title"), "", "toolbar.online-kifu");
   const tip = () => {
+    // A greyed button's tooltip is its reason (`typed`).
+    if (gameTypeReason("toolbar.online-kifu")) return;
     const text = onlineKifuTarget();
     if (b.title !== text) b.title = text;
   };
@@ -803,7 +869,7 @@ function onlineKifuButton(): HTMLElement {
   // The window changes the platform: the tip is read again whenever the pointer or focus arrives.
   b.addEventListener("pointerenter", tip);
   b.addEventListener("focus", tip);
-  return b;
+  return typed(b, "toolbar.online-kifu");
 }
 
 /** btnDoubleMenu (Menu.java:7534-7550, 8259): first in the row while its 自定义内容 choice is on.
@@ -1018,13 +1084,14 @@ export function buildToolbar(host: HTMLElement): void {
       capsule(
         basic,
         iconButton("new-file", t("Menu.btnNewFile.toolTipText"), "files.new"),
+        newRecordButton(),
         iconButton("open", t("Menu.btnOpen.toolTipText"), "files.open"),
         iconButton("save", t("Menu.btnSave.toolTipText"), "files.save"),
       ),
       capsule(
         basic,
         flashButton(),
-        iconButton("hawkeye", t("Menu.btnHawkeye.toolTipText"), "analysis.bad-moves"),
+        typed(iconButton("hawkeye", t("Menu.btnHawkeye.toolTipText"), "analysis.bad-moves"), "analysis.bad-moves"),
         rankMarkButton(),
         at("toolbar.change-turn", iconButton("swap-turn", t("Menu.btnChangeTurn.toolTipText"), "toolbar.change-turn")),
         iconButton("set-main", t("Menu.btnSetMain.toolTipText"), "menu.setAsMain"),
@@ -1048,12 +1115,13 @@ export function buildToolbar(host: HTMLElement): void {
       capsule(shownGroup("showGameControls"), ...gameControls()),
       filledCapsule(
         null,
-        ...showWhile(shownGroup("showAiCoach"), buildAiCoachButton()),
-        ...showWhile(shownGroup("showCommentary"), buildCommentaryButton()),
+        ...showWhile(shownGroup("showAiCoach"), typed(buildAiCoachButton(), "game.ai-coach")),
+        ...showWhile(shownGroup("showCommentary"), typed(buildCommentaryButton(), "analysis.commentary")),
       ),
       filledCapsule(
         null,
-        ...showWhile(shownGroup("showKomi"), group("komi", label(t("Menu.komi")), komiField())),
+        ...showWhile(() => topGroupShown("showKomi") && !gomokuRecord(), group("komi", label(t("Menu.komi")), komiField())),
+        ...showWhile(() => topGroupShown("showKomi") && gomokuRecord(), drawBiasGroup()),
         kataGroup("Pda"),
         customPdaGroup(),
         pdaMoreButton(),
@@ -1098,7 +1166,7 @@ export function buildToolbar(host: HTMLElement): void {
 function strengthButton(): HTMLElement {
   const b = pill(t("Menu.playerStrengthEstimateButton"), "", "menu.playerStrengthEstimate");
   b.title = t("Menu.playerStrengthEstimate");
-  return b;
+  return typed(b, "menu.playerStrengthEstimate");
 }
 
 /** Menu.tsumeGoBtn: 死活题, shown while 自定义工具栏 > 死活 is on (show-tsume-go-menu). */
@@ -1109,7 +1177,7 @@ function tsumegoButton(): HTMLElement {
     const display = state.view?.settings.tsumego.showButton === false ? "none" : "";
     if (b.style.display !== display) b.style.display = display;
   });
-  return b;
+  return typed(b, "game.tsumego");
 }
 
 /** The komi field shows the current game komi (txtKomi: String.valueOf(double), so 6 is "6.0");

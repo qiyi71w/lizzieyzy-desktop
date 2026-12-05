@@ -13,7 +13,7 @@ use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::layout::{Format, LayoutId};
-use lizzie_core::record::{NodeKind, Point, RecordFormat, ROOT};
+use lizzie_core::record::{GomokuRule, NodeKind, Point, RecordFormat, ROOT};
 use lizzie_core::settings::{AutoAnalysisSettings, Storage};
 use lizzie_core::web_board::{parse_client_message, ClientMessage, TRIAL_IDLE};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
@@ -765,4 +765,96 @@ fn messages_java_ignores_are_not_read() {
             y: 5
         })
     );
+}
+
+/// A desktop command the way the desktop dispatches it: the game gate first, then, in a lock of
+/// its own, the edit.
+fn dispatch_edit(wb: &mut Workbench, op: EditCommand) -> CommandResult {
+    let command = Command::Edit { op };
+    if let Some(result) = wb.game_gate(&command) {
+        return result;
+    }
+    let Command::Edit { op } = command else { unreachable!() };
+    wb.edit(op).unwrap()
+}
+
+const FREESTYLE_ANALYSED: &str = "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[15]\
+    ;B[hh]LZ[kata 40.0 100 1.0 2.0\nmove G7 visits 100 winrate 6000 scoreMean 1.0 pv G7]\
+    ;W[hi]LZ[kata 70.0 300 3.0 1.0\nmove G6 visits 300 winrate 3000 scoreMean -3.0 pv G6])";
+
+#[test]
+fn during_a_trial_on_a_gomoku_record_the_rule_panel_sets_the_draw_bias_but_not_the_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, _, _) = sharing(dir.path(), FREESTYLE_ANALYSED);
+    assert_eq!(enter(&mut wb, "a", Instant::now()), None);
+    assert!(trial_active(&mut wb));
+    let a = wb.document().id;
+    let revision = wb.document().revision;
+    let saved = wb.record_text("test");
+    assert!(saved.contains("LZ["), "{saved}");
+
+    // The rule kept, only 和棋归属 changed: it applies, as from the toolbar.
+    let keep = EditCommand::ApplyGomokuRules {
+        document: a,
+        rule: GomokuRule::Freestyle,
+        draw_bias: 5,
+    };
+    assert_eq!(dispatch_edit(&mut wb, keep), CommandResult::Done);
+    let v = wb.view(false);
+    assert_eq!((v.document.gomoku_rule, v.draw_bias), (GomokuRule::Freestyle, 5));
+    assert_eq!(wb.document().revision, revision);
+    assert_eq!(wb.record_text("test"), saved, "the record and its analysis stay");
+    assert!(trial_active(&mut wb));
+
+    // Another rule is a record change: refused, nothing changes.
+    let change = EditCommand::ApplyGomokuRules {
+        document: a,
+        rule: GomokuRule::Caro,
+        draw_bias: -2,
+    };
+    assert_eq!(
+        dispatch_edit(&mut wb, change),
+        CommandResult::Refused {
+            message_key: "LizzieFrame.webTrialDesktopBlocked".into()
+        }
+    );
+    let v = wb.view(false);
+    assert_eq!((v.document.gomoku_rule, v.draw_bias), (GomokuRule::Freestyle, 5));
+    assert_eq!(wb.record_text("test"), saved);
+}
+
+#[test]
+fn a_rule_panel_commit_let_through_during_a_trial_leaves_a_record_adopted_meanwhile_alone() {
+    for b in [
+        "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[15];B[hh]LZ[kata 40.0 100 1.0 2.0\nmove G7 visits 100 winrate 6000 scoreMean 1.0 pv G7])",
+        "(;SZ[9];B[ee]LZ[kata 70.0 300 3.0 1.0\nmove C3 visits 300 winrate 3000 scoreMean -3.0 pv C3])",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut wb, _, _) = sharing(dir.path(), FREESTYLE_ANALYSED);
+        assert_eq!(enter(&mut wb, "a", Instant::now()), None);
+        let a = wb.document().id;
+        let keep = Command::Edit {
+            op: EditCommand::ApplyGomokuRules {
+                document: a,
+                rule: GomokuRule::Freestyle,
+                draw_bias: 5,
+            },
+        };
+        // The gate lets A's commit through; B is adopted before the edit takes the lock.
+        assert_eq!(wb.game_gate(&keep), None, "{b}");
+        open(&mut wb, b);
+        let v = wb.view(false);
+        let before = (v.document.id, v.document.game_type, v.document.gomoku_rule, v.document.revision, v.draw_bias);
+        let saved = wb.record_text("test");
+        let Command::Edit { op } = keep else { unreachable!() };
+        assert_eq!(wb.edit(op).unwrap(), CommandResult::Unchanged, "{b}");
+        let v = wb.view(false);
+        assert_eq!(
+            (v.document.id, v.document.game_type, v.document.gomoku_rule, v.document.revision, v.draw_bias),
+            before,
+            "{b}"
+        );
+        assert_eq!(before.4, 0, "{b}");
+        assert_eq!(wb.record_text("test"), saved, "{b}");
+    }
 }

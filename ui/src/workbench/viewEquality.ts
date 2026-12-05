@@ -34,6 +34,7 @@ const CANDIDATE: Fields<CandidateView> = {
   winrate: same,
   score_lead: same,
   score_stdev: same,
+  draw_rate: same,
   prior: same,
   lcb: same,
   order: same,
@@ -56,6 +57,7 @@ const ANALYSIS: Fields<NodeAnalysisView> = {
   winrate: same,
   score_lead: same,
   score_stdev: same,
+  draw_rate: same,
   komi: same,
   candidates: sameCandidates,
   black: sameShown,
@@ -69,6 +71,7 @@ const HISTORY_POINT: Fields<HistoryPoint> = {
   winrate: same,
   score_lead: same,
   score_stdev: same,
+  draw_rate: same,
   black: sameShown,
   as_candidate: (a, b) => a.winrate === b.winrate && a.score_lead === b.score_lead && sameShown(a.shown, b.shown) && sameShown(a.side_to_move, b.side_to_move),
 };

@@ -114,7 +114,10 @@ impl Match {
     fn command(&mut self, op: MatchCommand) -> CommandResult {
         self.wb.engine_match(op).unwrap()
     }
+    /// An engine game of the list's first two entries.
     fn start(&mut self, values: MatchSessionSettings) {
+        let id = |k: usize| self.wb.config().engine.engines[k].id.clone();
+        let (first_engine, second_engine) = (id(0), id(1));
         assert_eq!(
             self.command(MatchCommand::Start {
                 settings: MatchSettings {
@@ -122,8 +125,8 @@ impl Match {
                     ..MatchSettings::default()
                 },
                 session: values,
-                first_engine: 0,
-                second_engine: 1,
+                first_engine,
+                second_engine,
             }),
             CommandResult::Done
         );
@@ -701,8 +704,8 @@ fn winrate_confirmation_fences_successor_and_opening_is_replayed() {
             ..MatchSettings::default()
         },
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     m.serve(&|_, _| None);
     assert_eq!(m.wb.document().record.node(m.wb.cursor()).move_number, 2);
@@ -753,8 +756,8 @@ fn a_match_opening_at_a_mid_game_setup_keeps_its_stones_and_side_to_play_for_the
         m.command(MatchCommand::Start {
             settings: MatchSettings { rules: "chinese".into(), sgf_start: from_file, sgf_random: false, ..MatchSettings::default() },
             session,
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         let sent = m.serve(&|_, _| None);
         let rec = m.wb.document().record.clone();
@@ -800,8 +803,8 @@ fn unverifiable_rules_require_consent_and_verified_mismatch_is_not_consent() {
             ..MatchSettings::default()
         },
         session: genmove(),
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     // Both engines claim to accept the overlay but still report Chinese rules.
     m.serve(&|_, _| None);
@@ -832,8 +835,8 @@ fn territory_match_rules_keep_their_name_whatever_friendly_pass_says() {
                 ..MatchSettings::default()
             },
             session: genmove(),
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         let view = m.wb.inspect().engine_match.unwrap();
         assert_eq!(view.rules_target_name, name);
@@ -1026,8 +1029,8 @@ fn analysis_intervention_uses_current_candidates_while_previous_candidates_are_s
     m.command(MatchCommand::Start {
         settings,
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     m.serve(&|_, _| None);
     let first = m.world.ids()[0];
@@ -1112,8 +1115,8 @@ fn a_batch_folder_must_not_resolve_to_the_parent_directory() {
                 batch_name: folder.into(),
                 ..batch()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         assert!(result.is_err(), "{folder}");
         assert!(m.world.ids().is_empty(), "reject before starting either participant");
@@ -1216,8 +1219,8 @@ fn spec_04_previous_only_first_candidate_means_the_move_actually_played() {
                 auto_save: false,
                 ..MatchSessionSettings::default()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         m.serve(&|_, _| None);
         let first = m.world.ids()[0];
@@ -1297,14 +1300,26 @@ fn spec_05_enabled_zero_max_moves_uses_board_area_times_two() {
 }
 
 #[test]
-fn spec_06_filling_a_no_capture_board_ends_immediately_in_both_modes() {
-    // EngineManager.java:10250–10292 scopes full-board detection to no-capture;
-    // Leelaz.java:5944,8932 checks it immediately after committing the filling move.
+fn spec_06_filling_a_gomoku_board_ends_immediately_in_both_modes() {
+    // EngineManager.java:10250–10292 scopes full-board detection to no-capture, here a record
+    // whose moves never capture (Gomoku); Leelaz.java:5944,8932 checks it immediately after
+    // committing the filling move. A Gomoku game needs Gomoku engines (引擎类别), and a full board
+    // without a five is a draw (`RE[0]`, the gomoku spec's 胜负与终局) where Java ended it as out of
+    // moves.
+    let gomoku = |id: &str, name: &str| EngineProfile {
+        id: id.into(),
+        name: name.into(),
+        command: "/opt/katagomo gtp".into(),
+        category: Some(lizzie_core::engine::dialect::CategoryChoice {
+            category: lizzie_core::engine::dialect::EngineCategory::Gomoku,
+            source: lizzie_core::engine::dialect::CategorySource::User,
+        }),
+        ..EngineProfile::default()
+    };
     for kind in [GameKind::Genmove, GameKind::Analysis] {
-        let mut m = Match::new();
-        let mut edit = m.wb.config().edit.clone();
-        edit.no_capture = true;
-        m.wb.set_edit_settings(edit).unwrap();
+        let mut m = Match::with_profiles(None, vec![gomoku("one", "First"), gomoku("two", "Second")]);
+        let to_gomoku = EditCommand::SetGameType { game_type: lizzie_core::record::GameType::Gomoku };
+        assert_eq!(m.wb.edit(to_gomoku).unwrap(), CommandResult::Done);
         m.command(MatchCommand::ReplaceOpenings {
             files: vec![MatchOpeningFile {
                 path: "almost-full.sgf".into(),
@@ -1327,8 +1342,8 @@ fn spec_06_filling_a_no_capture_board_ends_immediately_in_both_modes() {
                 auto_save: false,
                 ..MatchSessionSettings::default()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         });
         m.serve(&|_, _| None);
         let first = m.world.ids()[0];
@@ -1341,7 +1356,8 @@ fn spec_06_filling_a_no_capture_board_ends_immediately_in_both_modes() {
             m.wb.view(false)
                 .match_outcome
                 .expect("filling move is terminal immediately");
-        assert_eq!(outcome.end, MatchEnd::MaxMoves);
+        assert_eq!((outcome.end, outcome.result.as_str()), (MatchEnd::Draw, "0"));
+        assert_eq!(m.wb.document().record.info.result, "0");
         assert_eq!(m.wb.document().record.node(m.wb.cursor()).move_number, 1);
         assert_eq!(m.phase(), None);
         assert!(!m.held.iter().any(|(_, _, command)| command.starts_with("genmove")));
@@ -1364,15 +1380,15 @@ fn spec_06_filling_a_no_capture_board_ends_immediately_in_both_modes() {
             ..MatchSettings::default()
         },
         session: genmove(),
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     m.serve(&|_, _| None);
     m.finish_turn("pass");
     assert_eq!(
         m.phase(),
         Some(MatchPhase::Playing),
-        "normal-capture games do not use the no-capture full-board rule"
+        "Go games do not use the full-board rule"
     );
 }
 
@@ -1398,7 +1414,7 @@ fn spec_07_saved_match_records_include_java_match_rules_sections() {
         .iter()
         .find(|job| job.path.extension().is_some_and(|extension| extension == "sgf"))
         .unwrap();
-    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text, false).unwrap();
+    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text).unwrap();
     let expected = concat!(
         "Match rules\nTarget: Chinese\nconfirmed\n",
         "Black: First (/opt/katago gtp)\nStatus: confirmed\n",
@@ -1439,7 +1455,7 @@ fn saved_match_records_and_summaries_mask_credentials_in_engine_commands() {
     for (what, text) in [("sgf", &sgf.text), ("summary", &summary.text)] {
         assert!(!text.contains(MARK), "{what} holds a credential: {text}");
     }
-    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text, false).unwrap();
+    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text).unwrap();
     let root = &record.node(ROOT).comment;
     assert!(root.contains(&format!("Black: First ({masked})\nStatus: confirmed\n")), "{root}");
     assert!(root.contains(&format!("White: Second ({plain})\nStatus: confirmed\n")), "{root}");
@@ -1473,7 +1489,7 @@ fn match_rules_keep_windows_and_unc_paths_in_engine_commands_as_typed() {
     let jobs = m.wb.take_background_saves();
     let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
     let summary = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "txt")).unwrap();
-    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text, false).unwrap();
+    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text).unwrap();
     let root = &record.node(ROOT).comment;
     assert!(root.contains(&shown), "the saved block is the details text: {root}");
     assert!(!sgf.text.contains(MARK) && !summary.text.contains(MARK));
@@ -1506,7 +1522,7 @@ fn match_rules_mask_values_between_escaped_quotes_and_behind_escaped_percent_sig
         m.finish_turn("resign");
         let jobs = m.wb.take_background_saves();
         let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
-        let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text, false).unwrap();
+        let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text).unwrap();
         let root = &record.node(ROOT).comment;
         assert!(root.contains(&shown), "the saved block is the details text: {root}");
         for text in [&shown, &sgf.text] {
@@ -1630,8 +1646,8 @@ fn a_fixed_handicap_is_set_only_on_a_nineteen_line_match_board() {
         let start = MatchCommand::Start {
             settings,
             session: genmove(),
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         };
         assert_eq!(m.command(start), CommandResult::Done);
         m.serve(&|_, _| None);
@@ -2100,8 +2116,8 @@ fn start_analysis(m: &mut Match, opening: MatchOpeningParameters, values: MatchS
             ..MatchSettings::default()
         },
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     })
 }
 
@@ -2199,8 +2215,8 @@ fn a_genmove_match_leaves_breadth_and_aggressiveness_alone() {
             ..MatchSettings::default()
         },
         session: genmove(),
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     };
     assert_eq!(m.command(start), CommandResult::Done);
     let sent = m.serve(&|_, _| None);
@@ -3313,8 +3329,8 @@ fn start_with_rules_choice(m: &mut Match, id: &str, values: MatchSessionSettings
             ..MatchSettings::default()
         },
         session: values,
-        first_engine: 0,
-        second_engine: 1,
+        first_engine: "one".into(),
+        second_engine: "two".into(),
     });
     assert_eq!(result, CommandResult::Done, "{id}");
     let kept = KeptRules::default();
@@ -3377,7 +3393,7 @@ fn the_first_pass_draw_rule_set_sends_the_button_and_is_named_by_its_short_name(
         .iter()
         .find(|j| j.path.extension().is_some_and(|e| e == "sgf"))
         .unwrap();
-    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text, false).unwrap();
+    let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text).unwrap();
     assert!(
         record
             .node(ROOT)

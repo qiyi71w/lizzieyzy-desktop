@@ -13,7 +13,8 @@ registerProduct(WEIGHT_TEXT);
 /** katagotraining's 最新 marker (Java's AutoSetup.recommendedLatest reads 最新推荐 in Chinese and is
  *  no recommendation); what to do when the official list cannot load; the page head's engine (the
  *  running engine, else the default engine); the KataGo 1.17 requirement of Transformer weights and
- *  the quick-curve model; the table's 架构 column and a weight's 架构 and 来源 in its details. */
+ *  the quick-curve model; the table's 架构 column and a weight's 架构 and 来源 in its details; the
+ *  files 导入自定义权重 takes (Java's AutoSetup.importWeightFilter names KataGo's two only). */
 registerProduct({
   ZhCn: {
     setupLatestNetwork: "最新", setupRemoteRetry: "检查网络或网络代理设置后，点刷新按钮重试。",
@@ -21,6 +22,7 @@ registerProduct({
     wtTransformer117: "该 Transformer 权重需要 KataGo 1.17 或更高版本。", wtRequires117: "需要 KataGo 1.17 或更高版本。",
     wtNoWeightTarget: "没有可替换权重的引擎条目。请先在「{0}」或「{1}」中添加引擎。",
     wtArchitecture: "架构", wtArchitectureFact: "架构 {0}", wtSource: "来源：{0}",
+    wtImportTypes: "权重文件 (*.bin.gz, *.txt.gz, *.onnx)",
   },
   ZhTw: {
     setupLatestNetwork: "最新", setupRemoteRetry: "檢查網路或網路代理設定後，點重新整理按鈕重試。",
@@ -28,6 +30,7 @@ registerProduct({
     wtTransformer117: "此 Transformer 權重需要 KataGo 1.17 或更新版本。", wtRequires117: "需要 KataGo 1.17 或更新版本。",
     wtNoWeightTarget: "沒有可替換權重的引擎條目。請先在「{0}」或「{1}」中新增引擎。",
     wtArchitecture: "架構", wtArchitectureFact: "架構 {0}", wtSource: "來源：{0}",
+    wtImportTypes: "權重檔 (*.bin.gz, *.txt.gz, *.onnx)",
   },
   EnUs: {
     setupLatestNetwork: "Latest", setupRemoteRetry: "Check the network or the proxy setting, then refresh to try again.",
@@ -35,6 +38,7 @@ registerProduct({
     wtTransformer117: "This Transformer weight requires KataGo 1.17 or later.", wtRequires117: "Requires KataGo 1.17 or later.",
     wtNoWeightTarget: "No engine profile can have its weight replaced. Add an engine in “{0}” or “{1}” first.",
     wtArchitecture: "Architecture", wtArchitectureFact: "Architecture {0}", wtSource: "Source: {0}",
+    wtImportTypes: "Weight files (*.bin.gz, *.txt.gz, *.onnx)",
   },
   JaJp: {
     setupLatestNetwork: "最新", setupRemoteRetry: "ネットワークまたはプロキシの設定を確認してから、更新ボタンで再試行してください。",
@@ -42,6 +46,7 @@ registerProduct({
     wtTransformer117: "この Transformer ウェイトには KataGo 1.17 以降が必要です。", wtRequires117: "KataGo 1.17 以降が必要です。",
     wtNoWeightTarget: "ウェイトを置き換えられるエンジンプロファイルがありません。先に「{0}」または「{1}」でエンジンを追加してください。",
     wtArchitecture: "アーキテクチャ", wtArchitectureFact: "アーキテクチャ {0}", wtSource: "提供元：{0}",
+    wtImportTypes: "ウェイト ファイル (*.bin.gz、*.txt.gz、*.onnx)",
   },
   KoKr: {
     setupLatestNetwork: "최신", setupRemoteRetry: "네트워크 또는 프록시 설정을 확인한 뒤 새로 고침 버튼으로 다시 시도하세요.",
@@ -49,6 +54,7 @@ registerProduct({
     wtTransformer117: "이 Transformer 가중치는 KataGo 1.17 이상이 필요합니다.", wtRequires117: "KataGo 1.17 이상이 필요합니다.",
     wtNoWeightTarget: "가중치를 바꿀 수 있는 엔진 프로필이 없습니다. 먼저 “{0}” 또는 “{1}”에서 엔진을 추가하세요.",
     wtArchitecture: "아키텍처", wtArchitectureFact: "아키텍처 {0}", wtSource: "출처: {0}",
+    wtImportTypes: "가중치 파일(*.bin.gz, *.txt.gz, *.onnx)",
   },
   ThTh: {
     setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง",
@@ -56,6 +62,7 @@ registerProduct({
     wtTransformer117: "โมเดล Transformer นี้ต้องใช้ KataGo 1.17 หรือใหม่กว่า", wtRequires117: "ต้องใช้ KataGo 1.17 หรือใหม่กว่า",
     wtNoWeightTarget: "ไม่มีโปรไฟล์เอนจินที่เปลี่ยนโมเดลได้ โปรดเพิ่มเอนจินใน “{0}” หรือ “{1}” ก่อน",
     wtArchitecture: "สถาปัตยกรรม", wtArchitectureFact: "สถาปัตยกรรม {0}", wtSource: "ที่มา: {0}",
+    wtImportTypes: "ไฟล์โมเดล (*.bin.gz, *.txt.gz, *.onnx)",
   },
 });
 
@@ -256,7 +263,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     const use = starts(action("setup.weight.use", t("AutoSetup.useWeight"), () => chosen?.path ? planWeight(chosen.path, chosen.usedBy) : undefined, replaceable && !!chosen?.path));
     if (chosen?.path && !replaceable) use.title = noTarget;
     const importWeight = starts(action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }, "setup.weight.import")));
-    importWeight.title = t("AutoSetup.importWeightFilter");
+    importWeight.title = product("wtImportTypes");
     // The selected weight's next step: download it, or use it once it is here and no profile does.
     (!download.disabled ? download : !use.disabled && !chosen?.usedBy.length ? use : null)?.classList.add("primary");
     actions(details, download, use, importWeight);

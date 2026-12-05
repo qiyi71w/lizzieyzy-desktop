@@ -60,29 +60,35 @@ export function deleteWithPrompt(branch: boolean): Promise<void> {
   );
 }
 
-/** LizzieFrame.newEmptyBoard: "新的棋盘?" with "不再提示", Cancel as the default option. The check
- *  box takes effect when toggled, whichever button closes the dialog. */
+/** LizzieFrame.newEmptyBoard's question: "新的棋盘?" with "不再提示", Cancel as the default option.
+ *  The check box takes effect when toggled, whichever button closes the dialog. */
+function confirmNewBoard(): Promise<boolean> {
+  const body = document.createElement("div");
+  body.className = "new-board-prompt";
+  const label = document.createElement("div");
+  label.textContent = t("LizzieFrame.confirmNewBoard");
+  const box = document.createElement("label");
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.dataset.key = "noNoticeAgain";
+  check.onchange = () => {
+    const settings = state.view?.settings.edit;
+    if (settings) void run({ type: "SetEditSettings", settings: { ...settings, showNewBoardHint: !check.checked } });
+  };
+  box.append(check, document.createTextNode(t("LizzieFrame.noNoticeAgain")));
+  body.append(label, box);
+  return ask(t("LizzieFrame.confirmNewBoardTitle"), body, t("LizzieFrame.confirm"), t("LizzieFrame.cancel"), true);
+}
+
+/** 新建空白棋盘 (LizzieFrame.newEmptyBoard): an empty record of the open record's game type, rule
+ *  and size, asking first as confirmNewBoard says. */
 export function newBoardWithPrompt(): Promise<void> {
-  return editWithPrompt(
-    (confirmed) => ({ op: "NewBoard", confirmed }),
-    () => {
-      const body = document.createElement("div");
-      body.className = "new-board-prompt";
-      const label = document.createElement("div");
-      label.textContent = t("LizzieFrame.confirmNewBoard");
-      const box = document.createElement("label");
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.dataset.key = "noNoticeAgain";
-      check.onchange = () => {
-        const settings = state.view?.settings.edit;
-        if (settings) void run({ type: "SetEditSettings", settings: { ...settings, showNewBoardHint: !check.checked } });
-      };
-      box.append(check, document.createTextNode(t("LizzieFrame.noNoticeAgain")));
-      body.append(label, box);
-      return ask(t("LizzieFrame.confirmNewBoardTitle"), body, t("LizzieFrame.confirm"), t("LizzieFrame.cancel"), true);
-    },
-  );
+  return editWithPrompt((confirmed) => ({ op: "NewBoard", confirmed }), confirmNewBoard);
+}
+
+/** 文件 > 新建's records: a new empty record `op` makes, asking first as 新建空白棋盘 does. */
+export function newRecordWithPrompt(op: (confirmed: EditTarget | null) => EditCommand): Promise<void> {
+  return editWithPrompt(op, confirmNewBoard);
 }
 
 /** LizzieFrame.confirmStartingPositionConversion (YES_NO, warning). */

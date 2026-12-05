@@ -89,6 +89,8 @@ enum Engine {
         /// is searched in place of stopping, `following` the one the engine was told of.
         overview: bool,
         following: Option<(NodeId, u64)>,
+        /// Why the run stopped searching, when the engine became 棋类不符 during it.
+        refusal: Option<&'static str>,
     },
 }
 
@@ -257,10 +259,9 @@ impl Workbench {
     fn flash_begin(&mut self, id: u64, target: FlashTarget, plan: Vec<(NodeId, u64)>) -> Result<(), String> {
         let borrow = self.analysis_borrow(AnalysisPurpose::Manual).is_some();
         if borrow {
-            let availability = self.engines.lease_availability();
-            if availability != LeaseAvailability::Available {
+            if let Err(refusal) = self.borrow_availability() {
                 self.sync_engine();
-                return Err(reuse_status_key(availability));
+                return Err(refusal.key());
             }
         }
         // Positions edited or removed since the run was asked for are not searched.
@@ -278,13 +279,14 @@ impl Workbench {
         let total = nodes.len() as u32;
         let rules = self.quick_rules_signature();
         let engine = if borrow {
-            let lease = self.engines.begin_lease().map_err(reuse_status_key)?;
+            let lease = self.begin_borrow().map_err(|r| r.key())?;
             Engine::Lease {
                 lease,
                 queue: plan.into(),
                 ending: None,
                 overview: self.flash_overview(target),
                 following: None,
+                refusal: None,
             }
         } else {
             let command = self.tuned_analysis_command(&self.analysis_command_base(false));
@@ -546,11 +548,16 @@ impl Workbench {
         };
         let rules = self.quick_lease_rules();
         let visits = self.flash_visits();
-        let started = if overview {
-            self.engines
-                .lease_overview_search(lease, &target, visits, rules.as_deref())
-        } else {
-            self.engines.lease_search(lease, &target, visits, rules.as_deref())
+        let started = match self.borrowed_search(lease, &target, visits, rules.as_deref(), overview) {
+            Ok(started) => started,
+            // A rule changed during the run made the engine 棋类不符: the run ends as a start on
+            // it is refused.
+            Err(refusal) => {
+                if let Some(Run { engine: Engine::Lease { refusal: r, .. }, .. }) = self.flash.run.as_mut() {
+                    *r = Some(refusal);
+                }
+                return self.flash_lease_end(false);
+            }
         };
         if !started {
             return self.flash_lease_end(false);
@@ -587,7 +594,9 @@ impl Workbench {
     /// Tells 整盘速览's search in flight which position comes next, so that the moves to it
     /// replace `stop`.
     fn flash_lease_follow(&mut self) {
-        let next = self.flash_lease_position();
+        // An engine held for 棋类不符 is told of no next position: the search in flight stops and
+        // the next dispatch ends the run.
+        let next = if self.borrow_mismatch().is_ok() { self.flash_lease_position() } else { None };
         let following = next.as_ref().map(|t| (t.node, t.record.node(t.node).stamp));
         let Some(Run {
             engine: Engine::Lease {
@@ -601,6 +610,26 @@ impl Workbench {
         *f = following;
         let lease = *lease;
         self.engines.lease_overview_follow(lease, next);
+    }
+
+    /// 整盘速览's searches not written yet are withdrawn once the engine is held for 棋类不符 (a
+    /// rule or 棋类 changed since they were asked for, [`Self::borrow_mismatch`]): the position
+    /// named for after the search in flight, and the search a setup or replay waits to write
+    /// ([`Engines::lease_overview_withdraw`](crate::engine::runtime::Engines::lease_overview_withdraw)).
+    /// The run then ends with that reason, through its next dispatch
+    /// ([`Self::borrowed_search`]) or the withdrawn search failing. Called on every change the
+    /// engine is told of.
+    pub(super) fn flash_withdraw_unwritten(&mut self) {
+        let Some(Run { engine: Engine::Lease { overview: true, ending: None, .. }, .. }) = self.flash.run.as_ref() else {
+            return;
+        };
+        let Err(key) = self.borrow_mismatch() else { return };
+        let Some(Run { engine: Engine::Lease { lease, refusal, .. }, .. }) = self.flash.run.as_mut() else {
+            return;
+        };
+        *refusal = Some(key);
+        let lease = *lease;
+        self.engines.lease_overview_withdraw(lease);
     }
 
     /// A search ended: when 整盘速览 continued with the position it followed, that one is
@@ -658,6 +687,7 @@ impl Workbench {
                 node,
                 stamp,
                 komi,
+                draw_bias,
                 rules_rev,
                 to_play,
                 line,
@@ -676,6 +706,7 @@ impl Workbench {
                             node,
                             stamp,
                             komi,
+                            draw_bias: Some(draw_bias),
                             rules_rev,
                             to_play,
                         };
@@ -712,9 +743,13 @@ impl Workbench {
                         self.flash_completed(&run);
                     } else {
                         // A refused or lost search, or an end the run did not ask for.
+                        let refusal = match run.engine {
+                            Engine::Lease { refusal, .. } => refusal,
+                            Engine::Process { .. } => None,
+                        };
                         self.flash.outcome = Some(FlashOutcome::Failed {
                             run: run.id,
-                            message_key: REQUEST_DISPATCH_FAILED.into(),
+                            message_key: refusal.unwrap_or(REQUEST_DISPATCH_FAILED).into(),
                         });
                     }
                 }

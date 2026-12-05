@@ -251,7 +251,7 @@ impl Bench {
     /// Opens `text` as the review record, as a dropped file would be.
     fn open_sgf(&mut self, text: &str) {
         let format = lizzie_core::record::RecordFormat::Sgf;
-        let read = lizzie_core::formats::parse(format, text, false);
+        let read = lizzie_core::formats::parse(format, text);
         let ticket = self.wb.begin_open(lizzie_core::workbench::OpenOrigin::Clipboard);
         assert!(self.wb.complete_open(ticket, read.map(|r| (format, r))));
         self.serve(&|_, _| None);
@@ -305,8 +305,8 @@ fn engine_match() -> Command {
                 exchange_colors: false,
                 ..MatchSessionSettings::default()
             },
-            first_engine: 0,
-            second_engine: 1,
+            first_engine: "one".into(),
+            second_engine: "two".into(),
         },
     }
 }
@@ -776,8 +776,8 @@ fn ai_coach_during_a_batch_asks_then_stops_it(mode: BatchMode, borrow: bool) {
         .collect();
     assert_eq!(b.wb.open_batch(mode, files, OpenSource::Chooser), Ok(true));
     let deliver = |b: &mut Bench| {
-        for (ticket, path, no_capture) in b.wb.take_batch_reads() {
-            assert!(b.wb.complete_batch_read(ticket, lizzie_core::formats::read_file(&path, no_capture)));
+        for (ticket, path) in b.wb.take_batch_reads() {
+            assert!(b.wb.complete_batch_read(ticket, lizzie_core::formats::read_file(&path)));
         }
     };
     deliver(&mut b);

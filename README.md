@@ -18,6 +18,7 @@ LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)
 | 分析 | 本地 GTP 引擎分析、双引擎模式、自动快速分析、闪电分析、自动分析、批量分析、整盘精析、问题手、超级鹰眼、规则 | [分析](docs/analysis.md) |
 | 引擎 | 引擎列表与参数、SSH 远程引擎、远程算力云引擎、GTP 控制台、引擎与模型下载、跑谱贡献 | [引擎](docs/engines.md) |
 | 对弈与训练 | 人机对弈、引擎对战、AI 陪练（HumanSL）、棋力评估、AI 解说、死活题 | [对弈与训练](docs/play-and-training.md) |
+| 五子棋与 Caro | 五子棋 / Caro 棋谱（有禁手、无禁手、Caro 规则），KataGomo 引擎分析、对弈和引擎对战，和棋率，开局库，智子云五子棋权重 | [引擎：五子棋与 Caro](docs/engines.md#gomoku-and-caro-engines-katagomo)、[对弈与训练](docs/play-and-training.md) |
 | 在线与同步 | 野狐、腾讯和 OGS 棋谱，弈客直播，野狐 AI 直连，棋盘同步工具（Windows），Web 旁观 | [在线棋谱与棋盘同步](docs/online-and-sync.md) |
 | 设置与数据 | 导入 LizzieYzy Next 设置、数据目录、凭据存储 | [设置、数据与 LizzieYzy Next 导入](docs/settings-and-data.md) |
 | 安装包 | Windows、macOS 和 Linux 安装包，程序内更新 | [安装](docs/installing.md)、[更新](docs/updates.md) |
@@ -30,6 +31,7 @@ LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)
 - 以下部分只对本地替身做过测试，没有连接真实服务：使用官方账号和客户端的野狐 AI 直连，弈客 Socket.IO
   房间和 huanle 直播，独立部署服务上的自建算力，以及智子 VIP 包月的启动和付费订单。
 - Leela Zero / Sai 选项和 KataGoPda 对话框尚未用对应引擎运行过。
+- 五子棋：智子云算力的服务器目前没有 bigboard 和 caro 权重，选这两种权重启动会失败。
 - macOS 客户端工作集增长和 GTK 原生打开延迟仍超出性能预算。
 
 ## 文档
