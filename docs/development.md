@@ -22,11 +22,12 @@ Starting every binary together makes the timing-sensitive tests fail. It reports
 binary with its output and exits non-zero, like `cargo test --no-fail-fast`.
 
 Every pull request and every push to `main` runs `.github/workflows/checks.yml` on Ubuntu:
-`npm run build` (TypeScript, then the frontend bundle the Rust build embeds), `npm test` and
-`node tools/cargo-test.mjs --locked`, plus actionlint with shellcheck over the workflows. The Rust
-tests include the contract test, so a pull request that changes the Rust types without
-regenerating `ui/src/contract/generated.ts` fails there, as does one whose `Cargo.lock` no longer
-matches the manifests.
+`npm run build` (TypeScript, then the frontend bundle the Rust build embeds), `npm test`,
+`node tools/cargo-test.mjs --locked` and `cargo clippy --workspace --all-targets --locked`, plus
+actionlint with shellcheck over the workflows. The Rust tests include the contract test, so a pull
+request that changes the Rust types without regenerating `ui/src/contract/generated.ts` fails
+there, as does one whose `Cargo.lock` no longer matches the manifests. A clippy error fails the
+run; clippy warnings are reported without failing it.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the

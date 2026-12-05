@@ -435,12 +435,11 @@ fn saving_the_layout_list_is_one_write_and_applies_the_selection() {
     assert_eq!((s.current, s.custom[1].window), (LayoutId::Custom(a), Some(placement(10, 20))));
     assert!(s.built_in.iter().find(|x| x.format == Format::Min).unwrap().modified);
 
-    // Broken drafts: a duplicate id, an id given before, an empty name, an invalid definition, a
-    // selection not in the list.
+    // Broken drafts: a duplicate id, an empty name, an invalid definition, a selection not in the
+    // list.
     let mut broken = Vec::new();
     let base = draft(&mut wb, LayoutId::Custom(a));
     let mut x = base.clone(); x.custom.push(x.custom[0].clone()); broken.push(x);
-    let mut x = base.clone(); x.custom.remove(2); x.custom.push(lizzie_core::layout::CustomLayout { id: next, ..base.custom[2].clone() }); x.custom.last_mut().unwrap().id = 1.min(next - 1).max(1); broken.push(x);
     let mut x = base.clone(); x.custom[0].name = " ".into(); broken.push(x);
     let mut x = base.clone(); x.custom[0].definition.sizes.board_position_proportion = 12; broken.push(x);
     let mut x = base.clone(); x.selected = LayoutId::Custom(12345); broken.push(x);
@@ -457,6 +456,12 @@ fn saving_the_layout_list_is_one_write_and_applies_the_selection() {
     let s = wb.view(false).settings.layouts;
     assert_eq!(s.current, built_in(Format::Default));
     assert_eq!(s.custom.len(), 2);
+    // A layout brought back under a deleted layout's id is refused.
+    let mut x = draft(&mut wb, built_in(Format::Default));
+    x.custom.push(base.custom.iter().find(|c| c.id == a).unwrap().clone());
+    let before = wb.view(false).settings.layouts;
+    assert!(wb.save_layouts(x).is_err());
+    assert_eq!(wb.view(false).settings.layouts, before);
     // A deleted layout's id is not given again.
     wb.save_layout_as("D".into(), Format::Default.initial(), false).unwrap();
     assert!(wb.view(false).settings.layouts.custom.iter().all(|c| c.id != a));
