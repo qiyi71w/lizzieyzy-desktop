@@ -24,6 +24,11 @@ function signed(change: number): string {
   return `${digits === "0.0" ? "" : change > 0 ? "+" : "-"}${digits}`;
 }
 
+/** A 和棋率 change in percentage points: "+0.9%", "-0.9%", no sign when it rounds to 0.0. */
+export function drawRateChange(change: number): string {
+  return `${signed(change)}%`;
+}
+
 /** The words of the previous move: LizzieFrame.status.previousMove and LizzieFrame.pts. */
 export interface PreviousMoveWords {
   name: string;

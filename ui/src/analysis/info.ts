@@ -11,6 +11,7 @@ import { playouts, type OwnershipLayer, type StatScene } from "../workbench/pain
 import { matchPlaying, matchUi, sideName } from "../match/state";
 import { sameOwnership } from "../workbench/viewEquality";
 import { titleGame, type TitleGame } from "../workbench/wording";
+import { drawRateName, drawRateText } from "./drawRate";
 
 /** The ownership the main board draws: 纯网络's while it is on (shouldShowHeatmapFor suppresses
  *  Kata形势), else Kata形势 on the main board, the hovered candidate's own with 按选点显示评估
@@ -84,8 +85,9 @@ export function layerSignature(board: LayerBoard, layer: OwnershipLayer | null):
 
 /** drawMoveStatistics' inputs: the core's win-rate reading (the current node, else the last
  *  analysed position before it: previous, then the one before, LizzieFrame.java:8739-8770) with
- *  the lead of the same position; the last move's change (core `last_move`, from the same earlier
- *  position, only while the current node is analysed) and its candidate rank. */
+ *  the lead (or a Gomoku engine's 和棋率) of the same position; the last move's change (core
+ *  `last_move`, from the same earlier position, only while the current node is analysed) and its
+ *  candidate rank. */
 export function statScene(v: WorkbenchView, history: Map<number, HistoryPoint>, parentOf: (node: number) => number | undefined): StatScene {
   const analysed = (node: number | undefined) => {
     const p = node === undefined ? undefined : history.get(node);
@@ -106,6 +108,8 @@ export function statScene(v: WorkbenchView, history: Map<number, HistoryPoint>, 
     scoreChange: change?.score ?? null,
     lead,
     leadWithKomi: v.settings.display.scoreLeadWithKomi,
+    draw: shown?.draw_rate ?? null,
+    drawChange: change?.draw_rate ?? null,
     kata: !!v.engine.foreground?.katago || lead !== null,
     matched: v.statistics.moves.find((m) => m.node === node)?.matched ?? null,
     moveNumber: v.position.move_number,
@@ -240,15 +244,19 @@ function mainTitle(v: WorkbenchView, version: string, history: Map<number, Histo
   // 窗口标题显示胜率 (show-title-wr, LizzieFrame.java:10966-11020) off drops the bracketed values; a
   // game in play mode drops them too, and a game without values shows "[ ---   ---   --- ] ".
   const shown = v.settings.panels.showWinrateInTitle && !v.game?.play_mode;
-  const values = !shown ? null : a && a.visits > 0 ? { black: a.black, visits: a.visits } : previous && previous.visits > 0 ? previous : null;
+  const values = !shown ? null : a && a.visits > 0 ? { black: a.black, visits: a.visits, draw_rate: a.draw_rate } : previous && previous.visits > 0 ? previous : null;
   const lead = values?.black.score_lead ?? null;
-  const numbers = values ? `${values.black.winrate.toFixed(1)}${lead === null ? "" : ` ${lead.toFixed(1)}`} ${playouts(values.visits)}` : "";
+  // A Gomoku engine's 和棋率 takes the lead's place: 胜率 和棋率 计算量.
+  const draw = values?.draw_rate ?? null;
+  const second = draw !== null ? draw.toFixed(1) : lead !== null ? lead.toFixed(1) : null;
+  const numbers = values ? `${values.black.winrate.toFixed(1)}${second === null ? "" : ` ${second}`} ${playouts(values.visits)}` : "";
   // The bare values named for the pointer: 黑方胜率 30.8% · 黑领先 -1.0 · 计算量 143k. With 盘面 the
   // lead is the board difference (Viewpoint::lead) and takes the status bar's 盘面 label.
   const label = (text: string) => text.replace(/[:：]\s*$/, "");
   const leadLabel = t(v.settings.display.scoreLeadWithKomi ? "LizzieFrame.scoreLeadWithKomi" : "LizzieFrame.scoreLeadJustScore");
+  const secondTip = draw !== null ? `${drawRateName()} ${drawRateText(draw)}` : lead !== null ? `${label(leadLabel)} ${lead.toFixed(1)}` : "";
   const detailTip = values
-    ? [`${t("WinrateGraph.legendWinrate")} ${values.black.winrate.toFixed(1)}%`, lead === null ? "" : `${label(leadLabel)} ${lead.toFixed(1)}`, `${label(t("LizzieFrame.visits"))} ${playouts(values.visits)}`].filter(Boolean).join(" · ")
+    ? [`${t("WinrateGraph.legendWinrate")} ${values.black.winrate.toFixed(1)}%`, secondTip, `${label(t("LizzieFrame.visits"))} ${playouts(values.visits)}`].filter(Boolean).join(" · ")
     : "";
   const prefix = values ? `[${numbers}]` : shown && v.game ? "[ ---   ---   --- ]" : "";
   const foreground = v.engine.foreground;

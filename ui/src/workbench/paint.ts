@@ -30,7 +30,8 @@ import { BOARD_COPY_CONTEXT, drawBoardLight, drawHighlightedPicture, drawHoverGl
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
 import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
 import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
-import { komiText, lead as leadOf, previousMove } from "./wording";
+import { drawRateChange, komiText, lead as leadOf, previousMove } from "./wording";
+import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
 
 const COLS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
@@ -1759,12 +1760,13 @@ function drawCandidateLabels(g: CanvasRenderingContext2D, geo: BoardGeom, shown:
     // Config.bestColor, the reverse of best-move-color (BoardRenderer.java:2686-2689).
     const maxColor = k === 0 ? look.bestColor : fraction > 0.375 ? "#f00" : "rgb(100,255,235)";
     const canMax = d.suggestionMaxRed && !(hovered && branch);
-    // 总是显示黑胜率 / 目差显示 are applied by the core (`shown`).
+    // 总是显示黑胜率 / 目差显示 are applied by the core (`shown`). A Gomoku engine's 和棋率 (the
+    // same for both sides) takes the score's line.
     const roundedWinrate = Math.round(c.shown.winrate * 10) / 10;
     const texts = [
       roundedWinrate.toFixed(1),
       playouts(c.visits),
-      c.score_lead === null ? "" : d.scoreAsDiff ? scoreDiff(c.score_lead - maxScore) : round1(c.shown.score_lead ?? c.score_lead),
+      c.draw_rate !== null ? c.draw_rate.toFixed(1) : c.score_lead === null ? "" : d.scoreAsDiff ? scoreDiff(c.score_lead - maxScore) : round1(c.shown.score_lead ?? c.score_lead),
     ];
     const colors = [
       canMax && c.winrate === maxWinrate ? maxColor : normal,
@@ -1774,7 +1776,7 @@ function drawCandidateLabels(g: CanvasRenderingContext2D, geo: BoardGeom, shown:
     const fields: number[] = [];
     if (d.suggestionWinrate) fields.push(0);
     if (d.suggestionPlayouts) fields.push(1);
-    if (d.suggestionScore && c.score_lead !== null) fields.push(2);
+    if (d.suggestionScore && (c.score_lead !== null || c.draw_rate !== null)) fields.push(2);
     if (!defaultOrder) fields.sort((a, b) => d.suggestionInfoOrder[a] - d.suggestionInfoOrder[b]);
     drawSuggestionText(g, geo, x, y, texts, colors, fields, defaultOrder, roundedWinrate, c.visits);
     report.candidates.push({ x: c.point!.x, y: c.point!.y, texts: fields.map((f) => texts[f]), badge });
@@ -3124,6 +3126,10 @@ export interface StatScene {
   /** Black's lead from the same node as `black` (the board difference under 盘面). */
   lead: number | null;
   leadWithKomi: boolean;
+  /** 和棋率 (0–100) from the same node as `black`, a Gomoku or Caro engine's, in the lead's
+   *  place; and its change with the last move (core `last_move`). */
+  draw: number | null;
+  drawChange: number | null;
   /** isKataStyle: a KataGo engine or KataGo data. */
   kata: boolean;
   /** 1-based candidate rank of the last move (lastMoveMatchCandidteNo). */
@@ -3159,9 +3165,10 @@ export interface StatReport {
  *  "黑 99.2%"), with the move number between them
  *  (when it moved here from the captured panel and fits), the black/white bar with its centre
  *  tick and, under it, the last move's change from the win rate before it (gain or loss colour,
- *  pointing to the win rate now); then the score lead at the left and the last move's rank and
- *  changes at the right, a loss in the loss colour. Unknown values are left out instead of being
- *  drawn as zero. `report.text` is Java's line of the same values. */
+ *  pointing to the win rate now); then the score lead (a Gomoku engine's 和棋率 in its place) at
+ *  the left and the last move's rank and changes at the right, a loss in the loss colour. Unknown
+ *  values are left out instead of being drawn as zero. `report.text` is Java's line of the same
+ *  values. */
 export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): StatReport {
   const { w, h } = r;
   const report: StatReport = { text: "", bar: null, change: null, moveNumber: false, note: false, noteLacks: null, headline: null, headlineLines: 0, winratesLeftOut: false, boxes: [] };
@@ -3171,7 +3178,10 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
   // who leads (MoveStatusText.lead): "白领先 7.3 目", "均势".
   let lead: Figure[] = [];
   let leadText = "";
-  if (s.kata && s.lead !== null && s.leadWithKomi) {
+  if (s.draw !== null) {
+    lead = [{ name: drawRateName(), value: drawRateText(s.draw) }];
+    leadText = `${drawRateName()} ${drawRateText(s.draw)}`;
+  } else if (s.kata && s.lead !== null && s.leadWithKomi) {
     lead = [{ name: nameOf(t("LizzieFrame.scoreLeadWithKomi")), value: s.lead.toFixed(1) }];
     leadText = `${t("LizzieFrame.scoreLeadWithKomi")}${s.lead.toFixed(1)}`;
   } else if (s.kata && s.lead !== null) {
@@ -3190,7 +3200,9 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
   // `LizzieFrame.drawMoveStatistics`: `validLastWinrate && validWinrate`), worded by
   // MoveStatusText.previousMove: its rank only when it was a candidate, the score when known.
   const prev = s.change === null ? null : previousMove(s.matched, s.change, s.kata ? s.scoreChange : null, { name: t("LizzieFrame.status.previousMove"), pts: t("LizzieFrame.pts") });
-  report.text = [leadText, prev?.text].filter(Boolean).join(" ");
+  // A draw-rate change is neither a gain nor a loss for the mover: it keeps the text colour.
+  const drawChange = prev && s.drawChange !== null ? { name: drawRateName(), value: drawRateChange(s.drawChange) } : null;
+  report.text = [leadText, prev?.text, drawChange && `${drawChange.name} ${drawChange.value}`].filter(Boolean).join(" ");
 
   const family = panelFont();
   const ui = panelFont("ui");
@@ -3201,6 +3213,7 @@ export function paintStat(g: CanvasRenderingContext2D, r: Rect, s: StatScene): S
   if (prev) {
     last.push({ name: prev.name, value: prev.winrate.value, ...(prev.winrate.loss ? { color: p.loss } : {}) });
     if (prev.score) last.push({ name: "", value: prev.score.value, ...(prev.score.loss ? { color: p.loss } : {}) });
+    if (drawChange) last.push(drawChange);
   }
   const moveNumber: Figure[] = [{ name: nameOf(t("BottomToolbar.move")), value: String(s.moveNumber) }];
   // Headline row, 6 px, the bar, 8 px (the change marker), the note row; the scale follows the

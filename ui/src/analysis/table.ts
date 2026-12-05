@@ -14,6 +14,7 @@ import { actualParts, bindColumnResize, cellBackground, layoutColumns, MIN_COLUM
 import { autoReplayed, setAutoReplayed } from "../display/autoplay";
 import { replayLength, stopReplayOf } from "../display/replay";
 import { changeFromBest, lossLevel, withChange } from "../workbench/wording";
+import { drawRateName } from "./drawRate";
 
 /** One row of a table model (`data2`), as Java's MoveData. */
 interface TableRow {
@@ -28,6 +29,8 @@ interface TableRow {
   /** Side to move, as reported; the actual row's differences use these. */
   winrate: number;
   score: number | null;
+  /** 和棋率 (a Gomoku or Caro engine's), the same for both sides; shown in the score's column. */
+  draw: number | null;
   /** The main table's values (总是显示黑胜率, 目差显示). */
   shown: ShownValues;
   /** The 独立选点列表's values (side to move, 盘面). */
@@ -184,6 +187,7 @@ function candidateRow(c: CandidateView): TableRow {
     allocation: c.allocation_visits,
     winrate: c.winrate,
     score: c.score_lead,
+    draw: c.draw_rate,
     shown: c.shown,
     sideToMove: c.side_to_move,
     lcb: c.lcb,
@@ -216,6 +220,7 @@ function buildRows(v: WorkbenchView, table: Table): TableRow[] {
     allocation: visits,
     winrate: h.as_candidate.winrate,
     score: h.as_candidate.score_lead,
+    draw: h.draw_rate,
     shown: h.as_candidate.shown,
     sideToMove: h.as_candidate.side_to_move,
     // Java's -10000 (lcb, the outside move's policy): no value.
@@ -598,14 +603,17 @@ export function mainTableLeastWidth(): number {
 }
 
 /** The main 选点列表 (getRowCount / getValueAt, LizzieFrame.java:14725-14916): at most 20 rows;
- *  the coordinate column stays hidden and the 目数 column shows with score data only. */
+ *  the coordinate column stays hidden and the 目数 column shows with score data only, a Gomoku
+ *  engine's 和棋率 in its place. */
 export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
   const hasScore = !!v.analysis?.candidates.some((c) => c.score_lead !== null);
-  const columns = hasScore ? 5 : 4;
-  const structure = `${host.clientWidth}:${columns}:${t("AnalysisFrame.column1")}:${appearance()?.theme.uiFontName}`;
+  const hasDraw = !hasScore && !!v.analysis?.candidates.some((c) => c.draw_rate !== null);
+  const columns = hasScore || hasDraw ? 5 : 4;
+  const structure = `${host.clientWidth}:${columns}:${hasDraw}:${t("AnalysisFrame.column1")}:${appearance()?.theme.uiFontName}`;
   if (mainStructure !== structure) {
     mainStructure = structure;
     const allHeads = MAIN_HEADS.map((k) => t(k));
+    if (hasDraw) allHeads[4] = drawRateName();
     const heads = allHeads.slice(0, columns);
     const table = document.createElement("table");
     const colgroup = document.createElement("colgroup");
@@ -622,13 +630,14 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
       table.style.width = `${widths.reduce((s, w) => s + w, 0)}px`;
       [...colgroup.children].forEach((col, k) => ((col as HTMLElement).style.width = `${widths[k]}px`));
     };
-    // Java writes the widths only while the score column shows (Config.persist).
-    const report = () => void invoke("set_main_list_columns", { columns: hasScore ? mainWidths : null });
+    // Java writes the widths only while the score column shows (Config.persist); the 和棋率
+    // column is the same column.
+    const report = () => void invoke("set_main_list_columns", { columns: columns === 5 ? mainWidths : null });
     let content = { fit: [] as number[], least: [] as number[] };
     // 序号 is dragged no wider than its one-line content (mainLayout keeps it there too).
     bindColumnResize(headRow, () => mainWidths, apply, (widths) => {
       // A hidden 目数 column keeps the width it had (listTableColum5Width).
-      mainPreferred = hasScore ? widths : [...widths, (mainPreferred ?? content.fit)[4]];
+      mainPreferred = columns === 5 ? widths : [...widths, (mainPreferred ?? content.fit)[4]];
       apply(widths);
       report();
     }, (column) => (column === 0 ? content.fit[0] : Infinity));
@@ -676,6 +685,7 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
       const shown = r.shown.score_lead;
       cells.push(shown === null ? "--" : withChange(shown, changes[k].score));
     }
+    if (hasDraw) cells.push(r.draw === null ? "--" : r.draw.toFixed(1));
     return cells;
   });
   const coloured = colourCells(v, "main", mainRows, mainCells, 3, changes);
@@ -742,7 +752,7 @@ const SORT_KEYS: Record<number, (r: TableRow) => number | null> = {
   4: (r) => r.visits,
   5: (r) => r.visits,
   6: (r) => r.prior,
-  7: (r) => r.score,
+  7: (r) => r.score ?? r.draw,
   8: (r) => r.stdev,
 };
 
@@ -767,16 +777,19 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
       r.prior === null ? "--" : r.prior.toFixed(2),
     ];
     if (nine) {
-      const shown = r.sideToMove.score_lead;
-      cells.push(shown === null ? "--" : withChange(shown, changes[k].score), r.stdev === null ? "--" : r.stdev.toFixed(1));
+      // A Gomoku engine's 和棋率 in the 目数 column; it has no uncertainty.
+      const shown = r.sideToMove.score_lead ?? r.draw;
+      const change = r.sideToMove.score_lead === null ? 0 : changes[k].score;
+      cells.push(shown === null ? "--" : withChange(shown, change), r.stdev === null ? "--" : r.stdev.toFixed(1));
     }
     return cells;
   }));
+  const draws = rows.some((r) => r.draw !== null);
   const headers = [
     t("AnalysisFrame.column1"), t("AnalysisFrame.column2"), t("AnalysisFrame.column3"), t("AnalysisFrame.column4"),
     t("AnalysisFrame.column5"), t("AnalysisFrame.column6"), t("AnalysisFrame.column7"),
   ];
-  if (nine) headers.push(t("AnalysisFrame.column8"), t("AnalysisFrame.column9"));
+  if (nine) headers.push(draws ? drawRateName() : t("AnalysisFrame.column8"), t("AnalysisFrame.column9"));
   // paintBottomPanel (AnalysisFrame.java:485-555): the candidates themselves, no actual row.
   const analysis = id === "sub" ? v.secondary?.analysis ?? null : v.analysis;
   const best = analysis?.candidates ?? [];
@@ -832,8 +845,9 @@ export function tablesReport() {
     // rowMiddles: each body row's vertical middle in the window, where a probe's click lands on it.
     // actualLevel: the actual row's loss level (5 the best), null without one; actualOverflow:
     // whether each of its cells is wider than its column. leastWidth: mainTableLeastWidth;
-    // sideways: whether the list is wider than its host and scrolls sideways.
-    main: { rows: mainCells, selectedRow: selection.main.selected, clickedRow: selection.main.click, columns: mainWidths, actualLevel: actualLevel.main, actualOverflow: [...document.querySelectorAll<HTMLTableCellElement>("#table tbody tr.actual td")].map((td) => td.scrollWidth > td.clientWidth), rowMiddles: [...document.querySelectorAll<HTMLTableRowElement>("#table tbody tr")].map((row) => { const box = row.getBoundingClientRect(); return Math.round(box.top + box.height / 2); }), leastWidth: leastFor?.width ?? null, sideways: !!list && list.scrollWidth > list.clientWidth },
+    // sideways: whether the list is wider than its host and scrolls sideways; heads: the header
+    // row as drawn.
+    main: { rows: mainCells, heads: [...document.querySelectorAll<HTMLTableCellElement>("#table thead th")].map((th) => th.textContent ?? ""), selectedRow: selection.main.selected, clickedRow: selection.main.click, columns: mainWidths, actualLevel: actualLevel.main, actualOverflow: [...document.querySelectorAll<HTMLTableCellElement>("#table tbody tr.actual td")].map((td) => td.scrollWidth > td.clientWidth), rowMiddles: [...document.querySelectorAll<HTMLTableRowElement>("#table tbody tr")].map((row) => { const box = row.getBoundingClientRect(); return Math.round(box.top + box.height / 2); }), leastWidth: leastFor?.width ?? null, sideways: !!list && list.scrollWidth > list.clientWidth },
     frame: { rows: frames.frame.cells, selectedRow: selection.frame.selected, clickedRow: selection.frame.click, sort: frames.frame.sort, actualLevel: actualLevel.frame },
     sub: { rows: frames.sub.cells, selectedRow: selection.sub.selected, clickedRow: selection.sub.click, sort: frames.sub.sort, actualLevel: actualLevel.sub },
   };

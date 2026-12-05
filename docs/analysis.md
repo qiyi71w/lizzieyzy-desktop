@@ -14,6 +14,27 @@ available again. In **Config** (综合设置), **Read komi from the SGF** (读�
 variations** (变化图中去掉死子), **Consider both winrate and score** (同时考虑胜率与目数) and **Score line
 color** (目数曲线颜色) carry a **Go only** (仅围棋) tag; they stay editable.
 
+A Gomoku or Caro engine (KataGomo) reports no score lead: what it puts in the score fields
+(`scoreLead` / `scoreMean` of `kata-analyze` and `lz-analyze`, `drawrate` of the analysis engine)
+is the **Draw rate** (和棋率), the chance it gives the position of ending in a draw, 0–100 % and the
+same for both sides. Every place that shows Go's score lead shows the draw rate instead; the win
+rate stays the engine's own, which counts half of the draws for each side:
+
+- the **Winrate bar** (胜率条) shows `Draw rate 18.0%` where the score label stands, and the previous
+  move's draw-rate change (`Draw rate -0.9%`) after its win-rate change;
+- the win-rate graph draws the draw rate as its second line, on the win rate's 0–100 % scale: the
+  25 / 50 / 75 % labels on the left read both lines and there is no score scale; the line is
+  never area-filled, the score line's setting shows or hides it, and the readout shows
+  `Draw rate 18.0%`;
+- the candidate lists' score column is headed **Draw rate** (和棋率), and the candidates on the board
+  show it as their third line;
+- the title reads Black's win rate, the draw rate and the visits (`[54.2 18.0 1.3k]`).
+
+The big win-rate window is unchanged. Saved analysis (`LZ`, `LZOP` and the secondary engine's
+tags) keeps the draw rate where Go analysis keeps the score lead, as Java LizzieYzy writes KataGomo
+analysis, and reads it back as the draw rate because the record is a Gomoku one (`GM[4]`); a Go
+record's saved analysis is unchanged.
+
 ## Analysis display
 
 - Analysis: candidates on the board (win rate, visits, score lead), the variation shown when
