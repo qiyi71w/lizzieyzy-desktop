@@ -48,7 +48,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   onto it and cut to it where larger, so the window and its dialogs show whole; the first start's
   default size is fitted the same way. The floating boards and the Yike web window, which also
   draw their own title bar, open fitted the same way, as do the windows a layout places. A window
-  drawing its own title bar (the main window, **Online kifu** (在线棋谱) and the Yike web window)
+  drawing its own title bar (the main window, **Online kifu** (在线棋谱), **AI Commentary** (AI 解说)
+  and the Yike web window)
   that reaches past its screen's work area when a dialog opens over it is moved back onto it, as
   the dialog leaves that bar unusable until it closes (in Java the dialogs were windows of their
   own); maximized and full-screen windows stay as they are.
@@ -495,7 +496,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   show their group beside a KataGo engine in front. **Game controller** still follows the game
   state while shown, and **Tsumego** (死活) has its own item. This product adds items, on by
   default and not part of the import, for the row's controls Java gave no switch: **AI Coach**,
-  **AI Commentary** (AI 解说), **Komi** (the field alone), and **Online kifu** (在线棋谱),
+  **AI Commentary**, **Komi** (the field alone), and **Online kifu**,
   **Strength** (棋力评估) and **Setup**, which also need **Basic buttons(Separated only)** on;
   a capsule whose controls are all hidden takes no room. **Combine/separate toolbar buttons**
   puts a ▲ button first in the row that switches it to **Combined in menu** (the same setting as
@@ -640,7 +641,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     otherwise, so the interface looks as it did. Changing **Appearance** or **Interface theme**,
     from **View > Appearance theme** (显示 > 外观主题) or on the page, leaves the theme's file as it
     is. Every window follows at once and opens on the chosen colours' ground. The windows that
-    draw their own title bar (the main window, **Online kifu** and the Yike web window) show it in
+    draw their own title bar (the main window, **Online kifu**, **AI Commentary** and the Yike web
+    window) show it in
     the theme's colours on every platform, including Windows 10; the native title bars of the
     other windows and system dialogs follow **Appearance** (macOS title bars not yet checked on a
     Mac).
