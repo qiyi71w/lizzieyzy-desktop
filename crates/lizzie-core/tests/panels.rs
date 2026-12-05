@@ -421,6 +421,25 @@ fn placement(x: i32, y: i32, width: u32, height: u32) -> WindowPlacement {
     WindowPlacement { x, y, width, height, maximized: false }
 }
 
+/// Java `LizzieFrameWindowBoundsTest`, and a display taken away.
+#[test]
+fn main_window_opens_fitted_onto_a_displays_work_area() {
+    let laptop = [[0, 0, 1280, 760]];
+    assert_eq!(placement(321, 159, 1065, 700).fit(&laptop), placement(215, 60, 1065, 700), "moved up and left onto it");
+    assert_eq!(placement(-200, -100, 1800, 1000).fit(&laptop), placement(0, 0, 1280, 760), "larger: cut to it");
+    assert_eq!(placement(107, 10, 1065, 700).fit(&[[0, 0, 1280, 672]]), placement(107, 0, 1065, 672), "kept above the taskbar");
+    let fits = placement(40, 30, 1000, 700);
+    assert_eq!(fits.fit(&laptop), fits, "bounds that fit stay");
+    let west = placement(-1700, 100, 1200, 700);
+    assert_eq!(west.fit(&[[0, 0, 1280, 760], [-1920, 0, 1920, 1040]]), west, "the display it overlaps most");
+    // The reported case: dragged down until only the bar showed, then reopened.
+    let low = WindowPlacement { maximized: true, ..placement(100, 1900, 1500, 900) };
+    assert_eq!(low.fit(&[[0, 0, 2560, 1392]]), WindowPlacement { maximized: true, ..placement(100, 492, 1500, 900) });
+    assert_eq!(placement(2500, 300, 1500, 900).fit(&[[0, 0, 1920, 1040]]), placement(420, 140, 1500, 900),
+        "its display taken away: onto the nearest one");
+    assert_eq!(placement(2500, 300, 1500, 900).fit(&[]), placement(2500, 300, 1500, 900), "no display known: as it is");
+}
+
 #[test]
 fn gtp_console_opens_at_its_saved_bounds_only_while_they_show_on_a_screen() {
     let screens = [[0, 0, 1920, 1080], [1920, 0, 2560, 1440]];

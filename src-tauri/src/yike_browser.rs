@@ -312,7 +312,10 @@ saved=null;ROOM='';
 #[tauri::command]
 pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Result<(), ApiError> {
     let url = page_url(&url).ok_or_else(not_yike)?;
+    // The window draws its own title bar: bounds left past a screen's edge, or on a screen taken
+    // away, come back onto one (`WindowPlacement::fit`) where it can be seen and moved.
     let saved = app.state::<State>().workbench.lock().unwrap().persisted().yike_browser;
+    let saved = saved.map(|p| p.fit(&super::work_areas(&app.available_monitors().unwrap_or_default())));
     forget_address(&app);
     if let Some(window) = app.get_window(BROWSER) {
         if let Some(page) = app.get_webview(PAGE) {

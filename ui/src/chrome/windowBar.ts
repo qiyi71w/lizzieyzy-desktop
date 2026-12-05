@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { os } from "../design/theme";
+import { whileBlocked } from "../dialogs";
 import { product, registerProduct } from "../i18n";
 import { titleGameText, type TitleGame } from "../workbench/wording";
 import "./windowBar.css";
@@ -308,6 +309,9 @@ export async function mountWindowBar(host: HTMLElement, { toBottom = true }: Win
   host.toggleAttribute("data-tauri-drag-region", true);
   title.toggleAttribute("data-tauri-drag-region", true);
   titleDetail.toggleAttribute("data-tauri-drag-region", true);
+  // A dialog over the page leaves the bar inert: the window comes back on screen, where the
+  // dialog's buttons show and the bar moves it again once the dialog closes.
+  whileBlocked(() => void invoke("keep_on_screen"));
   if (os === "windows") host.append(windowButtons(["minimize", "maximize", "close"], false));
   if (os === "linux") {
     document.documentElement.dataset.frame = "own";

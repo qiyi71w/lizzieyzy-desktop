@@ -1875,6 +1875,48 @@ fn restored_config(
     }
 }
 
+/// The main window's bounds at start (`LizzieFrame` constructor): the saved ones, else the
+/// configured size centred on the primary display, fitted onto the displays' work areas
+/// (`fitWindowBounds`). A window that opened past a work area's edge would put the buttons of
+/// its in-window dialogs out of reach, with its own bar covered by the dialog. `None`: the
+/// configured size and centring fit as they are.
+fn opening_placement(
+    app: &AppHandle,
+    config: &tauri::utils::config::WindowConfig,
+    saved: Option<WindowPlacement>,
+) -> Option<WindowPlacement> {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let areas = work_areas(&monitors);
+    if let Some(p) = saved {
+        return Some(p.fit(&areas));
+    }
+    let screen = app.primary_monitor().ok().flatten().or_else(|| monitors.into_iter().next())?;
+    let scale = screen.scale_factor();
+    let (width, height) = ((config.width * scale).round() as u32, (config.height * scale).round() as u32);
+    let (at, size) = (screen.position(), screen.size());
+    let centred = WindowPlacement {
+        x: at.x + (size.width as i32 - width as i32) / 2,
+        y: at.y + (size.height as i32 - height as i32) / 2,
+        width,
+        height,
+        maximized: false,
+    };
+    let fitted = centred.fit(&areas);
+    (fitted != centred).then_some(fitted)
+}
+
+/// The work areas (x, y, width, height) of `monitors` in physical pixels, as
+/// [`WindowPlacement::fit`] takes them.
+pub(crate) fn work_areas(monitors: &[tauri::Monitor]) -> Vec<[i32; 4]> {
+    monitors
+        .iter()
+        .map(|m| {
+            let work = m.work_area();
+            [work.position.x, work.position.y, work.size.width as i32, work.size.height as i32]
+        })
+        .collect()
+}
+
 /// Window close and application Quit share the same save barrier, the exit automatic save and
 /// window persistence (`Lizzie.shutdown`: running saves first, then `saveAutoGame(1)`).
 /// Capture placement before the window is destroyed, not in the final RunEvent::Exit.
@@ -2282,6 +2324,33 @@ fn window_button_layout() -> String {
     String::new()
 }
 
+/// Moves the calling window back onto the work area it overlaps most, cut to it where larger
+/// ([`WindowPlacement::fit`]), when it reaches past it. A page that draws its own window bar asks
+/// as an in-window dialog opens: the dialog covers that bar, so a window left partly off the
+/// screen could neither show the dialog's buttons nor be moved. Maximized, full-screen and
+/// minimized windows stay as they are.
+#[tauri::command]
+fn keep_on_screen(window: tauri::Window) {
+    let still = |state: tauri::Result<bool>| state.unwrap_or(true);
+    if still(window.is_maximized()) || still(window.is_fullscreen()) || still(window.is_minimized()) {
+        return;
+    }
+    let (Ok(at), Ok(outer), Ok(inner)) = (window.outer_position(), window.outer_size(), window.inner_size()) else {
+        return;
+    };
+    let now = WindowPlacement { x: at.x, y: at.y, width: outer.width, height: outer.height, maximized: false };
+    let fitted = now.fit(&work_areas(&window.available_monitors().unwrap_or_default()));
+    if fitted == now {
+        return;
+    }
+    if (fitted.width, fitted.height) != (now.width, now.height) {
+        // The size set is the content's: the frame comes off the fitted outer size.
+        let (dw, dh) = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
+        let _ = window.set_size(tauri::PhysicalSize::new(fitted.width.saturating_sub(dw).max(1), fitted.height.saturating_sub(dh).max(1)));
+    }
+    let _ = window.set_position(PhysicalPosition::new(fitted.x, fitted.y));
+}
+
 /// Whether a dialog's cancel button comes before its affirmative one, as GTK's own dialogs order
 /// them on this desktop: cancel first (GNOME's order) unless `gtk-alternative-button-order` asks
 /// for the affirmative-first one. Only Linux asks; the page knows macOS and Windows itself.
@@ -2496,6 +2565,7 @@ pub fn run() {
             // move; Linux also resize), so the desktop's own decorations are left out. macOS keeps
             // its window buttons over the page's bar (titleBarStyle Overlay).
             let config = &app.config().app.windows[0];
+            let placement = opening_placement(app.handle(), config, placement);
             // Windows: the saved content size goes in at creation. Set on the built window, tao
             // still measures the frame with the creation-time caption inset, and the content grows
             // by the difference once the shadow inset applies (30 px at 96 DPI, every start).
@@ -2776,6 +2846,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         read_clipboard_text,
         write_clipboard_text,
         window_button_layout,
+        keep_on_screen,
         gtk_cancel_first,
         online_kifu::open_online_kifu,
         online_kifu::online_kifu_request,
@@ -2849,6 +2920,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         read_clipboard_text,
         write_clipboard_text,
         window_button_layout,
+        keep_on_screen,
         gtk_cancel_first,
         online_kifu::open_online_kifu,
         online_kifu::online_kifu_request,
