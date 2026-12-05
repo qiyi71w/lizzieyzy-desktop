@@ -126,13 +126,15 @@ function set(sound: StoneSound, slot: Slot | null): void {
   for (const listener of listeners) listener();
 }
 
-/** Follows the committed settings: loads each configured file whose path changed, and each sound
- *  in `renewed` (its file was just chosen again, so its copy may have been written anew). */
+/** Follows the committed settings: loads each configured file whose path changed, and each file
+ *  a sound in `renewed` uses (its file was just chosen again, so its copy may have been written
+ *  anew; other sounds sharing that copy load it again too). */
 export function followStoneSounds(settings: StoneSoundSettings, renewed: ReadonlySet<StoneSound> = new Set()): void {
+  const rewritten = new Set([...renewed].map((sound) => customSound(settings, sound)?.path).filter((path) => !!path));
   for (const sound of STONE_SOUNDS) {
     const path = customSound(settings, sound)?.path ?? "";
     const slot = slots.get(sound);
-    if ((slot?.path ?? "") === path && !renewed.has(sound)) continue;
+    if ((slot?.path ?? "") === path && !rewritten.has(path)) continue;
     if (!path) {
       set(sound, null);
       continue;
