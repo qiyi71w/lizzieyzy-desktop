@@ -2176,8 +2176,12 @@ impl Workbench {
                         || bias_stale(&self.doc.record)
                         || doc != self.store.doc
                         || rules_rev != self.rules_revision
+                        || (!self.match_active() && self.category_mismatch(Some(instance)))
                     {
-                        continue; // another document, a komi or rules that no longer apply
+                        // another document, a komi or rules that no longer apply, or an engine
+                        // of another 引擎类别 searching before its category paused it (棋类不符;
+                        // an engine game's engines are chosen by the game, ticket 09)
+                        continue;
                     }
                     if !self.doc.record.contains(node) || self.doc.record.node(node).stamp != stamp {
                         continue; // the node was removed or edited since the request

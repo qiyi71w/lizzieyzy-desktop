@@ -2425,10 +2425,6 @@ impl Engines {
                 self.stop_stream(id);
             }
             Some((target, analyse)) => {
-                // An engine of another 引擎类别 than the record needs follows the position without
-                // analysing it (棋类不符), also as it turns ready, before the session hears of the
-                // category it reported.
-                let analyse = analyse && self.get(id).unwrap().category() == EngineCategory::of_record(&target.record);
                 let key = target.key();
                 self.request_rules(id, &target);
                 let inst = self.get(id).unwrap();
