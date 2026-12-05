@@ -444,7 +444,9 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   subscribe(() => {
     if (!pending) return;
     const phase = state.view?.engine_match?.phase;
-    if (phase === "Playing" || phase === "Paused") {
+    // A game whose position the rules have already ended finishes as it starts: its end comes
+    // without a Playing phase.
+    if (phase === "Playing" || phase === "Paused" || (!phase && state.view?.match_outcome)) {
       pending = false;
       void dialog.close();
     } else if (phase) seen = true;
