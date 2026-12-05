@@ -222,15 +222,16 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     panel's. The engines get the record's rule and the draw bias through their Gomoku commands
     before their first move, never Go rules or komi. During a game the panel's **OK** with the rule
     unchanged sets the draw bias as the toolbar does; changing the rule waits for the game to end.
-  - End of a game: five in a row (as the record's rule counts it) wins at once (`RE` `B+` / `W+`),
-    a full board is a draw (`RE` `0`), and a message says which. A pass is recorded and the game
-    goes on: two passes do not end a Gomoku engine game, the move limit still does. Resignation
-    follows the existing win-rate thresholds only (no score condition), and resignation and
-    timeouts write `B+R` / `W+R` / `B+T` / `W+T` as on a Go record. An engine game counts a full
-    board as a draw (`_和棋` in the file name, `Draw: n` in the batch summary) and its graph's
-    second line is the scoring engine's draw rate. KataGomo engines pass once neither side can
-    still make five, so an engine game that is heading for a draw goes on passing until the move
-    limit and ends there without a result.
+  - End of a game: five in a row (as the record's rule counts it) wins at once (`RE` `B+` / `W+`);
+    a full board, or both sides passing in a row (two passes one after the other), is a draw
+    (`RE` `0`), and a message says which. A single pass is recorded as a move and the game goes on;
+    the engine game's move limit still applies. Reviewing or editing the record shows the position
+    as ended after a five or such a draw, and moves can still be added. Resignation follows the
+    existing win-rate thresholds only (no score condition), and resignation and timeouts write
+    `B+R` / `W+R` / `B+T` / `W+T` as on a Go record. An engine game counts both kinds of draw (`_和棋`
+    in the file name, `Draw: n` in the batch summary, not as two-pass games) and its graph's second
+    line is the scoring engine's draw rate. KataGomo engines pass once neither side can still make
+    five, so an engine game heading for a draw ends as a draw on the first two passes in a row.
   - Forbidden points (禁手点, **Renju** (有禁手), Black to play): during a game or an engine game
     the board shows no move preview over them and their tooltip says Black cannot play there;
     clicking one plays nothing. If Black's engine chooses one, nothing is played: the game (and a

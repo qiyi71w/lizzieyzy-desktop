@@ -25,7 +25,9 @@ export type ForbiddenKind = "DoubleThree" | "DoubleFour" | "Overline";
 
 export type ForbiddenPoint = { point: Point, kind: ForbiddenKind, };
 
-export type RuleResult = { "kind": "Win", winner: Stone, } | { "kind": "Draw" };
+export type DrawReason = "FullBoard" | "TwoPasses";
+
+export type RuleResult = { "kind": "Win", winner: Stone, } | { "kind": "Draw", reason: DrawReason, };
 
 export type RecordFormat = "Sgf" | "Gib";
 
@@ -2773,7 +2775,11 @@ forbidden: ForbiddenMoveView | null,
 /**
  * [`GameEnd::CategoryMismatch`]: the engine and the categories.
  */
-category_stop: CategoryStopView | null, };
+category_stop: CategoryStopView | null, 
+/**
+ * [`GameEnd::Draw`]: why the Gomoku game is a draw.
+ */
+draw: DrawReason | null, };
 
 export type ForbiddenMoveView = { move_number: number, point: Point, kind: ForbiddenKind, };
 
@@ -2977,7 +2983,11 @@ forbidden: ForbiddenMoveView | null,
 /**
  * [`MatchEnd::CategoryMismatch`]: the participant and the categories.
  */
-category_stop: CategoryStopView | null, };
+category_stop: CategoryStopView | null, 
+/**
+ * [`MatchEnd::Draw`]: why the Gomoku game is a draw.
+ */
+draw: DrawReason | null, };
 
 export type MatchNotice = { message_key: string, arguments: Array<string>, 
 /**

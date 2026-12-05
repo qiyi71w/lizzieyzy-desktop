@@ -922,6 +922,8 @@ pub struct GameOutcomeView {
     pub forbidden: Option<ForbiddenMoveView>,
     /// [`GameEnd::CategoryMismatch`]: the engine and the categories.
     pub category_stop: Option<CategoryStopView>,
+    /// [`GameEnd::Draw`]: why the Gomoku game is a draw.
+    pub draw: Option<crate::record::DrawReason>,
 }
 
 /// A Java message of 人机对弈 (`message_key` text, `prefix` before it when set, e.g. the engine

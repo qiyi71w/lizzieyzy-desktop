@@ -25,7 +25,7 @@ use lizzie_core::engine::gtp::{self, LaunchSpec};
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
-use lizzie_core::record::{ForbiddenKind, GomokuRule, NodeKind, Point, RecordFormat, Stone};
+use lizzie_core::record::{DrawReason, ForbiddenKind, GomokuRule, NodeKind, Point, RecordFormat, Stone};
 use lizzie_core::settings::{AutoPlaySettings, GameSettings, MatchSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
@@ -338,6 +338,7 @@ fn a_full_board_without_a_five_is_a_draw() {
     b.play(2, 2);
     let outcome = b.wb.view(false).game_outcome.expect("the full board ends the game");
     assert_eq!((outcome.end, outcome.result.as_deref()), (GameEnd::Draw, Some("0")));
+    assert_eq!(outcome.draw, Some(DrawReason::FullBoard));
     assert_eq!(b.result(), "0");
 }
 
@@ -373,20 +374,31 @@ fn resignations_and_timeouts_write_their_results() {
 }
 
 #[test]
-fn passes_are_moves_that_do_not_end_a_gomoku_game() {
+fn two_passes_in_a_row_end_a_gomoku_game_as_a_draw_and_a_single_pass_does_not() {
     let mut b = Bench::new(vec![katagomo("one", "KataGomo")]);
     b.open(BLACK_FOUR);
     b.game(GameKind::Genmove, genmove_game(true), None);
     let before = b.moves();
+    // A pass, then a move: no two passes in a row.
     assert_eq!(b.wb.edit(EditCommand::Pass).unwrap(), CommandResult::Done);
     b.serve();
-    b.genmove("pass");
-    assert_eq!(b.moves(), before + 2, "both passes are recorded");
-    assert_eq!(b.game_phase(), Some(GamePhase::Playing));
-    assert_eq!(b.result(), "");
+    b.genmove("A1");
+    assert_eq!(b.game_phase(), Some(GamePhase::Playing), "one pass is a move");
     let notices = b.wb.view(false).game_notices;
     assert!(!notices.iter().any(|n| n.message_key == "LizzieFrame.passInGameTip"), "no Go counting tip: {notices:?}");
-    assert_eq!(b.play(0, 14), CommandResult::Done, "the game goes on");
+    // The human passes and the engine answers with a pass.
+    assert_eq!(b.wb.edit(EditCommand::Pass).unwrap(), CommandResult::Done);
+    b.serve();
+    assert_eq!(b.game_phase(), Some(GamePhase::Playing), "one pass is a move");
+    b.genmove("pass");
+    assert_eq!(b.moves(), before + 4, "the passes are recorded");
+    let outcome = b.wb.view(false).game_outcome.expect("two passes in a row end the game");
+    assert_eq!((outcome.end, outcome.result.as_deref()), (GameEnd::Draw, Some("0")));
+    assert_eq!(outcome.draw, Some(DrawReason::TwoPasses));
+    assert_eq!(b.result(), "0");
+    assert!(b.held.is_empty(), "no move is asked for after the draw");
+    let saved = b.wb.begin_save("/tmp/unused.sgf", "test").text;
+    assert!(saved.contains("RE[0]"), "{saved}");
 }
 
 #[test]
@@ -515,16 +527,33 @@ fn an_engine_game_white_five_is_a_white_win_and_each_engine_has_the_records_rule
 }
 
 #[test]
-fn an_engine_game_goes_on_after_two_passes_and_stops_at_its_move_limit() {
+fn an_engine_game_ends_as_a_draw_on_two_passes_in_a_row_and_goes_on_after_one() {
+    let mut b = Bench::new(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")]);
+    b.open(BLACK_FOUR);
+    b.start_match(MatchSessionSettings { max_moves_enabled: true, max_moves: 20, ..genmove_match() });
+    b.genmove("pass");
+    b.genmove("A1");
+    b.genmove("pass");
+    assert_eq!(b.match_phase(), Some(MatchPhase::Playing), "one pass ends no Gomoku game");
+    b.genmove("pass");
+    assert_eq!(b.moves(), 4);
+    let outcome = b.wb.view(false).match_outcome.expect("two passes in a row end the game");
+    assert_eq!((outcome.end, outcome.result.as_str(), outcome.winner), (MatchEnd::Draw, "0", None));
+    assert_eq!(outcome.draw, Some(DrawReason::TwoPasses));
+    assert_eq!(outcome.score.draws, 1);
+    assert_eq!(outcome.score.double_passes, 0, "not counted as a Go double pass");
+    assert_eq!(b.result(), "0");
+}
+
+#[test]
+fn an_engine_game_stops_at_its_move_limit() {
     let mut b = Bench::new(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")]);
     b.open(BLACK_FOUR);
     b.start_match(MatchSessionSettings { max_moves_enabled: true, max_moves: 3, ..genmove_match() });
     b.genmove("pass");
-    b.genmove("pass");
-    assert_eq!(b.match_phase(), Some(MatchPhase::Playing), "two passes end no Gomoku game");
-    assert!(!b.held.is_empty(), "the next move is asked for");
     b.genmove("A1");
     b.genmove("C1");
+    b.genmove("pass");
     assert_eq!(b.moves(), 4);
     // The move after the limit is not played.
     b.genmove("E1");

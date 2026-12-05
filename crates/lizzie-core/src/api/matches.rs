@@ -312,6 +312,8 @@ pub struct MatchOutcomeView {
     pub forbidden: Option<super::ForbiddenMoveView>,
     /// [`MatchEnd::CategoryMismatch`]: the participant and the categories.
     pub category_stop: Option<super::CategoryStopView>,
+    /// [`MatchEnd::Draw`]: why the Gomoku game is a draw.
+    pub draw: Option<crate::record::DrawReason>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

@@ -225,13 +225,13 @@ impl Workbench {
         Some(ForbiddenMoveView { move_number: rec.node(self.cursor).move_number + 1, point, kind })
     }
 
-    /// How the record's rules have ended the game at the current node (Gomoku: a winning five or a
-    /// full board), as the game's end and its `RE`.
+    /// How the record's rules have ended the game at the current node (Gomoku: a winning five, a
+    /// full board or two passes in a row), as the game's end and its `RE`.
     pub(super) fn rule_end(&self) -> Option<(RuleResult, String)> {
         let result = self.doc.record.rule_result(self.cursor)?;
         let re = match result {
             RuleResult::Win { winner } => format!("{}+", color_sgf(winner)),
-            RuleResult::Draw => "0".to_string(),
+            RuleResult::Draw { .. } => "0".to_string(),
         };
         Some((result, re))
     }
@@ -800,15 +800,18 @@ impl Workbench {
         self.request_engine_move();
     }
 
-    /// The record's rules ended the game at the current node (a Gomoku five or full board): the
-    /// game ends with that result. Whether it did.
+    /// The record's rules ended the game at the current node (a Gomoku five, full board or two
+    /// passes in a row): the game ends with that result. Whether it did.
     fn play_rule_end(&mut self) -> bool {
         let Some((result, re)) = self.rule_end() else { return false };
-        let end = match result {
-            RuleResult::Win { .. } => GameEnd::Five,
-            RuleResult::Draw => GameEnd::Draw,
+        let (end, draw) = match result {
+            RuleResult::Win { .. } => (GameEnd::Five, None),
+            RuleResult::Draw { reason } => (GameEnd::Draw, Some(reason)),
         };
         self.game_end(end, Some(re));
+        if let Some(outcome) = self.play.outcome.as_mut() {
+            outcome.draw = draw;
+        }
         true
     }
 
@@ -909,7 +912,7 @@ impl Workbench {
                 self.log(true, format!("saving the auto play sides failed: {}", e.message));
             }
         }
-        self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None, category_stop: None });
+        self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None, category_stop: None, draw: None });
         self.play_give_back();
         self.sync_engine();
     }

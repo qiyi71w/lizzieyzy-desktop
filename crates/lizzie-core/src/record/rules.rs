@@ -6,13 +6,14 @@
 //!
 //! Go keeps the fixed Java rules (`Board.place`, `BoardHistoryList.place`, `removeDeadChain`,
 //! `violatesKoRule`); its games end by counting or resignation, never by these rules, and it has
-//! no 禁手点. Gomoku places a stone on any empty point and never removes one; a winning five or a
-//! full board ends the game, and under 有禁手 Black has 禁手点 ([`super::gomoku`]).
+//! no 禁手点. Gomoku places a stone on any empty point and never removes one; a winning five, a
+//! full board or two passes in a row ([`GameRecord::rule_result`](super::GameRecord::rule_result))
+//! end the game, and under 有禁手 Black has 禁手点 ([`super::gomoku`]).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::gomoku::{self, ForbiddenKind, ForbiddenPoint, RuleResult};
+use super::gomoku::{self, DrawReason, ForbiddenKind, ForbiddenPoint, RuleResult};
 use super::{BoardSize, Point, Position, Stone};
 
 /// 棋类 of a record.
@@ -79,7 +80,8 @@ impl GameRules {
 
     /// How these rules end the game at `pos`, reached by a move at `last` (`None`: no move, such
     /// as a pass or setup stones): the mover wins with a winning five, a full board without one is
-    /// a draw. `None` while the game goes on, and always for Go.
+    /// a draw. `None` while the game goes on, and always for Go. Two passes in a row are a draw
+    /// too: the record's path tells them ([`GameRecord::rule_result`](super::GameRecord::rule_result)).
     pub fn result(self, pos: &Position, last: Option<Point>) -> Option<RuleResult> {
         let GameRules::Gomoku(_) = self else {
             return None;
@@ -87,7 +89,7 @@ impl GameRules {
         if let Some(p) = last.filter(|&p| self.five(pos, p)) {
             return pos.at(p).map(|winner| RuleResult::Win { winner });
         }
-        pos.stones.iter().all(Option::is_some).then_some(RuleResult::Draw)
+        pos.stones.iter().all(Option::is_some).then_some(RuleResult::Draw { reason: DrawReason::FullBoard })
     }
 
     /// Why `color` may not play at the empty point `p` of `pos`: Black's 禁手点 under 有禁手. `None`
