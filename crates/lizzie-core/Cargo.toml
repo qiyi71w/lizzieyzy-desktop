@@ -45,3 +45,5 @@ semver = "1"
 tempfile = "3"
 # The SSH transport test reads the algorithms its in-process russh server reports it negotiated.
 log = "0.4"
+# The cloud transport test holds a bound, never-listening port as an unreachable proxy.
+socket2 = "0.6"
