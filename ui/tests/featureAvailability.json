@@ -1,5 +1,7 @@
 {
  "toolbarOnly": [
+  "toolbar.draw-bias",
+  "toolbar.new-record-kinds",
   "toolbar.online-kifu"
  ],
  "everywhere": [
@@ -180,6 +182,12 @@
   "engine.select-secondary",
   "engine.setup",
   "files.new",
+  "files.new-go",
+  "files.new-gomoku-caro",
+  "files.new-gomoku-freestyle",
+  "files.new-gomoku-renju",
+  "files.new-gomoku-standard",
+  "files.new-other-size",
   "files.open",
   "files.recent",
   "files.save",
@@ -441,6 +449,7 @@
   "toolbar.candidate-info",
   "toolbar.candidate-sides",
   "toolbar.change-turn",
+  "toolbar.draw-bias",
   "toolbar.force-allow",
   "toolbar.force-allow-options",
   "toolbar.force-avoid",
@@ -457,6 +466,7 @@
   "toolbar.markup-square",
   "toolbar.markup-tools",
   "toolbar.markup-triangle",
+  "toolbar.new-record-kinds",
   "toolbar.painting",
   "toolbar.time-limit",
   "toolbar.visit-limit",

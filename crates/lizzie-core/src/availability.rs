@@ -351,6 +351,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::SaveInitSettings { .. }
         | C::SetKomi { .. }
         | C::SetKataRules { .. }
+        | C::SetDrawBias { .. }
         | C::SaveStartupRules { .. }
         | C::SetKataParam { .. }
         | C::SetKataPdaSide { .. }
