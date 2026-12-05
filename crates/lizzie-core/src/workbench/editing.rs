@@ -478,6 +478,12 @@ impl Workbench {
                     if applied.changed {
                         self.refresh_pv_captures();
                         self.end_unavailable_features();
+                        // A new game: the session rules are the new game's, as when the record
+                        // was opened (a Go record's own `RU`, a Gomoku record none), and the
+                        // other game's results no longer count.
+                        self.clear_best_moves();
+                        let declared = self.doc.record.info.rules.clone();
+                        self.publish_record_rules(declared.as_deref());
                         // The engines' komi channel and rule follow the record's game.
                         self.sync_engine();
                     }
@@ -487,8 +493,16 @@ impl Workbench {
                 Err(e) => Err(ApiError::new(ErrorKind::InvalidArgument, e.to_string())),
             },
             EditCommand::SetGomokuRule { rule } => {
+                // As the 五子棋规则 panel's entries: a whole-game session holds the rules.
+                if self.whole_game_active() {
+                    return refused(super::flash::WHOLE_GAME_CONFLICT);
+                }
                 let applied = self.edit_op(DocumentEdit::SetGomokuRule { rule })?;
                 if applied.changed {
+                    // Like a manual Go rules choice: results under the old rule no longer count.
+                    self.clear_best_moves();
+                    self.rules_revision += 1;
+                    self.pending_prompt = None;
                     // A Gomoku engine takes the new rule at once.
                     self.sync_engine();
                 }

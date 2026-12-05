@@ -13,14 +13,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use lizzie_core::api::{BatchMode, EditCommand, FlashTarget, KataEstimateMode, OpenSource};
+use lizzie_core::api::{BatchMode, CommandResult, EditCommand, FlashTarget, KataEstimateMode, OpenSource};
 use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
 use lizzie_core::engine::gtp::{parse_info, Dialect, LaunchSpec};
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::record::{BoardSize, GameType, GomokuRule, Point, RecordFormat};
-use lizzie_core::settings::{AnalysisEngineSettings, Storage};
+use lizzie_core::settings::{AnalysisEngineSettings, PvVisitsMode, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 #[derive(Default)]
@@ -699,4 +699,210 @@ fn batch_flash_analysis_asks_with_each_records_rule_and_no_komi() {
     for q in &qs {
         assert_katagomo_query(q, "FREESTYLE");
     }
+}
+
+// ------------------------------------------------------------------ early review R-B
+
+/// A workbench with only the analysis engine configured.
+fn analysis_only(dir: &std::path::Path, world: &World, pv_visits: PvVisitsMode) -> Workbench {
+    let mut wb = workbench(dir, world);
+    let settings = AnalysisEngineSettings {
+        command: ANALYSIS.into(),
+        ..AnalysisEngineSettings::default()
+    };
+    wb.save_analysis_engine_settings(settings, "", true).unwrap().unwrap();
+    let mut display = wb.config().display.clone();
+    display.pv_visits = pv_visits;
+    wb.set_display_settings(display).unwrap();
+    wb
+}
+
+/// Answers a query as KataGo's analysis engine does: `pvVisits` only when asked for.
+fn answer_query(wb: &mut Workbench, worker: InstanceId, q: &serde_json::Value, best: &str) {
+    let mut info = serde_json::json!({"move": best, "visits": 20, "winrate": 0.5, "scoreLead": 0.5, "prior": 0.2, "order": 0, "pv": [best]});
+    if q["includePVVisits"] == true {
+        info["pvVisits"] = serde_json::json!([20]);
+    }
+    let reply = serde_json::json!({"id": q["id"], "moveInfos": [info], "rootInfo": {"visits": 20, "winrate": 0.5}});
+    out(wb, worker, &reply.to_string());
+}
+
+#[test]
+fn analysis_engine_queries_ask_for_pv_visits_as_the_display_setting_says() {
+    // A Go record: `includePVVisits` false while 显示 PV 访问次数 is off, true while it is on, and
+    // the variation then shows the visits KataGo answered.
+    for (mode, wanted) in [(PvVisitsMode::Off, false), (PvVisitsMode::AllMoves, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new(KATAGO_RULES);
+        let mut wb = analysis_only(dir.path(), &world, mode);
+        open(&mut wb, "(;FF[4]SZ[19]KM[7.5];B[pd];W[dp];B[pp])");
+        assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+        let worker = *world.workers().last().expect("an analysis process");
+        let qs = queries(&world, worker);
+        assert!(!qs.is_empty());
+        for q in &qs {
+            assert_eq!(q["includePVVisits"], serde_json::json!(wanted), "{mode:?}: {q}");
+            answer_query(&mut wb, worker, q, "D16");
+        }
+        wb.navigate(lizzie_core::browse::Navigation::Last);
+        let a = wb.view(false).analysis.expect("a flash result");
+        assert_eq!(!a.candidates[0].pv_visits.is_empty(), wanted, "{mode:?}");
+    }
+    // Gom2026's analysis engine reads `includePVVisits` too (`cpp/command/analysis.cpp`): a
+    // Gomoku record's query carries it the same way.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = analysis_only(dir.path(), &world, PvVisitsMode::AllMoves);
+    open(&mut wb, RENJU);
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    let worker = *world.workers().last().expect("an analysis process");
+    for q in queries(&world, worker) {
+        assert_eq!(q["includePVVisits"], serde_json::json!(true), "{q}");
+        assert_katagomo_query(&q, "RENJU");
+    }
+}
+
+fn identified_gomoku() -> EngineProfile {
+    EngineProfile {
+        width: 15,
+        height: 15,
+        ..katagomo(Some(CategoryChoice {
+            category: EngineCategory::Gomoku,
+            source: CategorySource::Basicrule,
+        }))
+    }
+}
+
+const H8: &str = "info move H8 visits 10 winrate 0.6 scoreLead 0.1 prior 0.2 order 0 pv H8";
+
+#[test]
+fn a_gomoku_rule_change_drops_the_old_rules_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Freestyle);
+    let id = start(&mut wb, &world, identified_gomoku());
+    out(&mut wb, id, H8);
+    assert!(wb.view(false).analysis.is_some(), "the Freestyle result shows");
+
+    wb.edit(EditCommand::SetGomokuRule {
+        rule: GomokuRule::Renju,
+    })
+    .unwrap();
+    assert!(wb.view(false).analysis.is_none(), "the stored Freestyle result is gone");
+    // A line of the Freestyle search arriving after the change is not taken.
+    out(&mut wb, id, H8);
+    assert!(
+        wb.view(false).analysis.is_none(),
+        "a late Freestyle line shows as Renju's"
+    );
+    // The Renju search's result shows.
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, H8);
+    assert!(wb.view(false).analysis.is_some(), "the Renju result shows");
+    // Choosing the rule the record already has keeps it.
+    wb.edit(EditCommand::SetGomokuRule {
+        rule: GomokuRule::Renju,
+    })
+    .unwrap();
+    assert!(wb.view(false).analysis.is_some(), "the same rule again drops nothing");
+    out(&mut wb, id, H8);
+    assert!(wb.view(false).analysis.is_some());
+}
+
+#[test]
+fn changing_the_game_type_publishes_the_new_games_session_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, "(;SZ[15]RU[Japanese])");
+    assert!(wb.view(false).engine.session_rules.is_none(), "no engine yet");
+    assert_eq!(
+        wb.edit(EditCommand::SetGameType {
+            game_type: GameType::Gomoku
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+    let id = start(&mut wb, &world, identified_gomoku());
+    let v = wb.view(false);
+    assert!(v.rules_prompt.is_none(), "no Go rules question: {:?}", v.rules_prompt);
+    assert!(
+        v.engine.session_rules.is_none(),
+        "Japanese still holds: {:?}",
+        v.engine.session_rules
+    );
+    assert!(!v.engine.paused);
+    let log = world.log(id);
+    assert!(
+        log.iter().any(|c| c.starts_with("kata-analyze B")),
+        "it analyses at once: {log:?}"
+    );
+    assert!(!log.iter().any(|c| c.starts_with("kata-set-rules")), "{log:?}");
+
+    // Back to Go: the record's Japanese rules are the session's again.
+    wb.edit(EditCommand::SetGameType {
+        game_type: GameType::Go,
+    })
+    .unwrap();
+    let rules = wb.view(false).engine.session_rules.expect("the Go session rules");
+    assert!(
+        rules.rules.contains("\"ko\":\"SIMPLE\"") && rules.rules.contains("TERRITORY"),
+        "{}",
+        rules.rules
+    );
+}
+
+#[test]
+fn console_komi_on_a_gomoku_record_sets_the_draw_bias() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Renju);
+    let id = start(&mut wb, &world, identified_gomoku());
+    out(&mut wb, id, H8);
+    let komi = wb.view(false).komi;
+    let from = world.log(id).len();
+    assert_eq!(wb.send_gtp("komi 8").unwrap(), None);
+    serve(&mut wb, &world, id);
+    let v = wb.view(false);
+    assert_eq!((v.draw_bias, v.komi), (8, komi), "the draw bias, not the record's komi");
+    assert!(v.analysis.is_some(), "the stored analysis stays");
+    assert_eq!(komis(&world.log(id)[from..]), ["komi 8"], "{:?}", world.log(id));
+    wb.send_gtp("komi 15").unwrap();
+    assert_eq!(wb.view(false).draw_bias, 10, "held to +10");
+    wb.send_gtp("komi -12.5").unwrap();
+    assert_eq!(wb.view(false).draw_bias, -10, "held to -10");
+    assert_eq!(wb.view(false).komi, komi);
+
+    // A Go record: the console's komi is the game komi, as before.
+    new_record(&mut wb, GameType::Go, GomokuRule::Freestyle);
+    let bias = wb.view(false).draw_bias;
+    wb.send_gtp("komi 6.5").unwrap();
+    let v = wb.view(false);
+    assert_eq!((v.komi, v.draw_bias), (6.5, bias));
+}
+
+#[test]
+fn the_gomoku_rule_is_refused_while_whole_game_analysis_runs_or_is_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _) = with_analysis_engine(dir.path(), &world, false);
+    open(&mut wb, RENJU);
+    assert_eq!(wb.start_whole_game_analysis(1000).unwrap(), Ok(true));
+    let refused = CommandResult::Refused {
+        message_key: "WholeGameAnalysis.conflict.analysis".into(),
+    };
+    let set = |wb: &mut Workbench| {
+        wb.edit(EditCommand::SetGomokuRule {
+            rule: GomokuRule::Freestyle,
+        })
+        .unwrap()
+    };
+    assert_eq!(set(&mut wb), refused, "running");
+    assert!(wb.pause_whole_game_analysis());
+    assert_eq!(set(&mut wb), refused, "paused");
+    assert_eq!(wb.view(false).document.gomoku_rule, GomokuRule::Renju);
+    assert!(wb.stop_whole_game_analysis());
+    assert_eq!(set(&mut wb), CommandResult::Done, "free again once it ends");
 }

@@ -242,9 +242,10 @@ Opening, browsing, saving, exporting and editing game records.
     board size**, where **Game type** (棋类) **Gomoku** (五子棋) takes a rule and 15 to 20 lines (a
     Gomoku record opened from a file keeps whatever size it has). The toolbar's **New empty board**,
     **Clear board** and `Ctrl+Home` keep the open record's game type, rule and size. A Gomoku
-    record's rule can change at any time in the **Gomoku rule** (五子棋规则) panel (**Rules** (规则),
-    `Shift+D`); its moves stay as they are. Its game type stays: another game type means a new
-    record. See [Interface](interface.md#menus-toolbars-and-dialogs).
+    record's rule can change in the **Gomoku rule** (五子棋规则) panel (**Rules** (规则),
+    `Shift+D`), except while **Whole-game deep analysis** (整盘精析) runs or is paused; its moves
+    stay as they are, and the analysis made under the old rule is dropped. Its game type stays:
+    another game type means a new record. See [Interface](interface.md#menus-toolbars-and-dialogs).
   - The Gomoku rule decides which five in a row wins: Freestyle five or more; Standard exactly
     five; Renju exactly five for Black and five or more for White; Caro five or more, except
     that exactly five with an opposing stone at both ends does not win (the board edge is not a

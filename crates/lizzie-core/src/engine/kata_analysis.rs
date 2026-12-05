@@ -33,7 +33,7 @@ fn color(c: Stone) -> &'static str {
 
 /// The query for the position at `node`, as one JSON line. A Gomoku record's query carries its own
 /// rule in KataGomo's form ([`dialect::analysis_rules`]) in place of `options.rules`, and neither
-/// komi nor an ownership request.
+/// komi nor an ownership request; KataGomo reads `includePVVisits` as KataGo does.
 pub fn query(id: &str, rec: &GameRecord, node: NodeId, options: &QueryOptions) -> String {
     let gomoku_rules = dialect::analysis_rules(rec);
     let path = rec.path_to(node);
@@ -68,6 +68,7 @@ pub fn query(id: &str, rec: &GameRecord, node: NodeId, options: &QueryOptions) -
     let mut q = Map::new();
     q.insert("id".into(), json!(id));
     q.insert("maxVisits".into(), json!(options.max_visits));
+    q.insert("includePVVisits".into(), json!(options.pv_visits));
     if gomoku_rules.is_none() {
         q.insert("includeOwnership".into(), json!(options.ownership));
         q.insert(

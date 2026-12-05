@@ -1358,9 +1358,10 @@ impl Workbench {
         self.secondary_store.reset(self.doc.id);
     }
 
-    /// Java's `clearBestMovesAfter(start)` for a changed analysis context (komi, manual rules):
-    /// the secondary engine's results only go in 双引擎模式; otherwise they are kept and saved.
-    fn clear_best_moves(&mut self) {
+    /// Java's `clearBestMovesAfter(start)` for a changed analysis context (komi, manual rules,
+    /// a Gomoku record's rule or game type): the secondary engine's results only go in 双引擎模式;
+    /// otherwise they are kept and saved.
+    pub(super) fn clear_best_moves(&mut self) {
         self.store.reset(self.doc.id);
         if self.double_engine() {
             self.secondary_store.reset(self.doc.id);
@@ -1645,8 +1646,9 @@ impl Workbench {
         self.chosen_rule_set.get(&self.config.engine)
     }
 
-    /// GtpConsolePane send. Like Java, `komi <v>` sets the game komi and `undo` steps back in
-    /// the record; other board-changing commands are refused.
+    /// GtpConsolePane send. Like Java, `komi <v>` sets the game komi (on a Gomoku record, whose
+    /// engines' `komi` is the 和棋归属, the draw bias, rounded and held to −10…+10) and `undo`
+    /// steps back in the record; other board-changing commands are refused.
     pub fn send_gtp(&mut self, command: &str) -> Result<Option<&'static str>, ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() {
             let words: Vec<_> = command.split_whitespace().collect();
@@ -1659,8 +1661,15 @@ impl Workbench {
         match (words.next(), words.next()) {
             (Some("komi"), Some(v)) => {
                 if let Ok(k) = v.parse::<f64>() {
-                    self.set_komi(k)?;
-                    return Ok(None);
+                    if self.doc.record.game_type() != GameType::Go {
+                        if k.is_finite() {
+                            self.set_draw_bias(k.round() as i32);
+                            return Ok(None);
+                        }
+                    } else {
+                        self.set_komi(k)?;
+                        return Ok(None);
+                    }
                 }
             }
             (Some("undo"), None) => {
