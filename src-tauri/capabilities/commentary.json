@@ -1,7 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "commentary",
-  "description": "AI commentary window events and close control",
+  "description": "AI 解说 (TeacherDialog): hears the commentary the main window relays and reports its input, and as its own title bar shows its title and moves, resizes, minimizes, maximizes and closes the window",
   "windows": ["commentary"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-emit-to", "core:window:allow-close", "core:window:allow-set-focus"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-emit-to",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-title",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize"
+  ]
 }

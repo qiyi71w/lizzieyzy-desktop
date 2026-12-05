@@ -31,11 +31,12 @@ run; clippy warnings are reported without failing it.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
-window or menu calls it makes); the main window keeps `core:default`. **Online kifu** (在线棋谱)
-and the Yike web window's toolbar, which draw their own title bars, list besides `listen` and
-`emit-to` the window commands their bars use: the title, the maximized and fullscreen state,
-minimize, maximize and restore (also by double click), close, dragging and edge resizing, and for
-**Online kifu** also show, unminimize and focus, which bring it forward at a tab. `devtools.json` lets
+window or menu calls it makes); the main window keeps `core:default`. **Online kifu** (在线棋谱),
+**AI Commentary** (AI 解说) and the Yike web window's toolbar, which draw their own title bars, list
+besides `listen` and `emit-to` the window commands their bars use: the title, the maximized and
+fullscreen state, minimize, maximize and restore (also by double click), close, dragging and edge
+resizing, and for **Online kifu** also show, unminimize and focus, which bring it forward at a
+tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. A child page that starts calling another `@tauri-apps/api` function (a window method,

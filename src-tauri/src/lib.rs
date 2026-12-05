@@ -2220,7 +2220,16 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
     let mut builder = WebviewWindowBuilder::new(&app, "commentary", WebviewUrl::App("commentary.html".into()))
         .grounded(&app)
         .title(title).inner_size(width, height).min_inner_size(760.0_f64.min(width), 540.0_f64.min(height))
-        .resizable(true).always_on_top(false).decorations(true).disable_drag_drop_handler();
+        .resizable(true).always_on_top(false).disable_drag_drop_handler();
+    // The page's window bar is the title bar, as on the main window and 在线棋谱.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        builder = builder.decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    }
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(|_| ApiError::new(ErrorKind::Unavailable, "Teacher.error.generic"))?;
     }
