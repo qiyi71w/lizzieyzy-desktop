@@ -16,17 +16,17 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use super::Workbench;
 use crate::api::{
-    AnalysisScope, AnalysisStatus, ApiError, CandidateView, CommandResult, ConsoleLineKind, ConsoleLineView, EngineEntryView,
-    EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView, EngineStartupView, EngineState, EngineView, ErrorKind,
-    ForegroundEngineView, HistoryPoint, NodeAnalysisView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView,
-    SessionRulesView,
+    AnalysisScope, AnalysisStatus, ApiError, CandidateView, CategoryMismatchView, CommandResult, ConsoleLineKind,
+    ConsoleLineView, EngineEntryView, EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView,
+    EngineStartupView, EngineState, EngineView, ErrorKind, ForegroundEngineView, HistoryPoint, NodeAnalysisView,
+    RecordFollowedView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView, SessionRulesView,
     ClickReviewView,
 };
 use crate::browse::Navigation;
 use crate::display::{self, BoardOverlayView};
-use crate::engine::dialect::CategoryChoice;
+use crate::engine::dialect::{CategoryChoice, EngineCategory};
 use crate::engine::gtp::InfoLine;
-use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineStartup};
+use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineSettings, EngineStartup};
 use crate::engine::rules::{KataRules, Recognition, RuleSet};
 use crate::engine::cloud::CloudStartFailure;
 use crate::engine::diagnosis::diagnose_output;
@@ -39,6 +39,10 @@ use crate::record::{BoardSize, DocumentEdit, GameRecord, GameType, GomokuRule, N
 use crate::sanitize::sanitize;
 use crate::layout::Format;
 use crate::viewpoint::{ShownValues, Viewpoint};
+
+/// Why the analysis cannot be resumed while the foreground engine's 引擎类别 is not the one the
+/// open record needs (棋类不符).
+pub(super) const CATEGORY_MISMATCH: &str = "product.categoryMismatchPaused";
 
 /// What a rules decision is about: the session rules revision, the foreground engine and the
 /// 双引擎模式 secondary engine taking part (`SessionRulesSynchronizer` checks both endpoints).
@@ -571,6 +575,10 @@ impl Workbench {
             .collect();
         if let Some(i) = startup {
             let _ = self.switch_engine_inner(i as u32, fallback.is_none(), true);
+            // The record the program starts with follows its engine without a word.
+            if let Some(follow) = &mut self.follow_engine {
+                follow.2 = false;
+            }
         }
         for i in preload {
             let profile = self.config.engine.engines[i].clone();
@@ -651,11 +659,12 @@ impl Workbench {
     }
 
     /// The secondary engine whose rules take part: 双引擎模式 with a secondary engine that has
-    /// started up (one still loading does not hold back the foreground engine).
+    /// started up (one still loading does not hold back the foreground engine) and plays the
+    /// record's game (one of another 引擎类别 only stops itself).
     fn rules_secondary(&self) -> Option<InstanceId> {
-        self.engines
-            .secondary()
-            .filter(|&s| self.double_engine() && self.engines.phase(s) == Some(Phase::Ready))
+        self.engines.secondary().filter(|&s| {
+            self.double_engine() && self.engines.phase(s) == Some(Phase::Ready) && !self.category_mismatch(Some(s))
+        })
     }
 
     fn rules_key(&self) -> Option<RulesKey> {
@@ -687,12 +696,13 @@ impl Workbench {
 
     /// Asks once per (rules target, engines) when the declared rules cannot be applied
     /// (`offerContinueAfterRulesFailure` / `requestLifecycleRulesOverride`); a secondary engine
-    /// that cannot apply them asks too (`rulesFailure = mirrorRules`).
+    /// that cannot apply them asks too (`rulesFailure = mirrorRules`). An engine of another
+    /// 引擎类别 than the record needs does not analyse it anyway (棋类不符 says so).
     fn check_rules_prompt(&mut self) {
         let Some(key @ (_, fg, secondary)) = self.rules_key() else {
             return;
         };
-        if self.engines.phase(fg) != Some(Phase::Ready) || self.rules_permit_analysis() {
+        if self.engines.phase(fg) != Some(Phase::Ready) || self.rules_permit_analysis() || self.category_mismatch(Some(fg)) {
             return;
         }
         if self.rules_prompted == Some(key) {
@@ -829,7 +839,8 @@ impl Workbench {
         // A running quick analysis leaves the foreground engine idle until it ends; a ReadBoard
         // GMA hand keeps it following the position without analysing (its moves come from
         // `kata-genmove_analyze`), as does the engine's own pondering after a hand. Armed GMA
-        // alone does not stop the analysis.
+        // alone does not stop the analysis. An engine of another 引擎类别 than the record needs
+        // (棋类不符) follows the position without analysing.
         let gma_holds = self.gma_holds_analysis();
         let free = !hold
             && !self.benchmark_running()
@@ -839,7 +850,8 @@ impl Workbench {
             && !self.whole_game_holds_foreground()
             && !self.batch_holds_foreground()
             && !gma_holds
-            && self.rules_permit_analysis();
+            && self.rules_permit_analysis()
+            && !self.category_mismatch(self.engines.foreground());
         let analyse = free && !self.paused && self.limit_stop.is_none();
         // Turning Kata形势 on searches this position for its estimate even while the user's
         // pause or a limit stops the analysis; the search stops again once it has arrived.
@@ -847,8 +859,9 @@ impl Workbench {
         let target = self.analysis_target();
         self.sync_search(analyse);
         if self.double_engine() {
-            self.engines
-                .want_secondary(Some(target.clone()), analyse && self.secondary_limit_stop.is_none());
+            // The secondary engine of another 引擎类别 alone stops.
+            let secondary = self.secondary_limit_stop.is_none() && !self.category_mismatch(self.engines.secondary());
+            self.engines.want_secondary(Some(target.clone()), analyse && secondary);
         } else {
             self.engines.want_secondary(None, false);
         }
@@ -1001,12 +1014,15 @@ impl Workbench {
             self.engine_notice = Some(EngineNotice::SameEngine);
             return Ok(true);
         }
-        // An engine's board size applies to a new empty game (`reopenOnlyBoard`).
+        // An engine's board size applies to a new empty game (`reopenOnlyBoard`). An entry known
+        // to be of another 引擎类别 changes the empty game once its engine is ready, game and size
+        // together ([`Self::follow_engine_ready`]).
         let size = BoardSize {
             width: profile.width,
             height: profile.height,
         };
-        if self.game_is_empty() && size != self.doc.record.size {
+        let other_game = profile.category.is_some_and(|c| c.category != EngineCategory::of_record(&self.doc.record));
+        if self.game_is_empty() && size != self.doc.record.size && !other_game {
             self.reopen_empty_board(size, false);
         }
         // The engine's komi (`engine_komi`) becomes the game komi unless the user chose it
@@ -1045,6 +1061,11 @@ impl Workbench {
         self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
         let arrived = self.engines.last_foreground_profile() != Some(profile.id.as_str());
         self.engines.set_foreground(Some(instance), keep);
+        // An empty record follows the engine's 引擎类别 once it is ready, at once when it is.
+        self.follow_engine = Some((instance, self.doc.id, true));
+        if self.engines.phase(instance) == Some(Phase::Ready) {
+            self.follow_engine_ready(instance);
+        }
         self.estimate.auto_open =
             (estimate_on_switch && arrived && profile.kata_estimate_on_switch).then_some(instance);
         self.estimate_auto_open();
@@ -1256,13 +1277,13 @@ impl Workbench {
         }
         if self.engines.foreground().is_none() {
             // Java retries the unavailable primary engine; when that is the entry that failed,
-            // it is a retry, not a switch.
-            if let Some(i) = self
-                .config
-                .engine
-                .startup_index()
-                .or(self.config.engine.default_index())
-            {
+            // it is a retry, not a switch. With 默认引擎 at start-up that is the open record's
+            // category's default engine.
+            let startup = match self.config.engine.startup {
+                EngineStartup::Default => self.record_default_index(),
+                _ => self.config.engine.startup_index(),
+            };
+            if let Some(i) = startup.or_else(|| self.record_default_index()) {
                 let failed = self.engines.foreground_failure().map(|p| p.id.as_str());
                 let retry = failed.is_some() && failed == self.config.engine.engines.get(i).map(|p| p.id.as_str());
                 return self.switch_engine_with(i as u32, !retry);
@@ -1272,6 +1293,10 @@ impl Workbench {
         // A position 分析 黑 / 白 holds resumes like a limit stop (`togglePonder` with
         // `underPonder` ponders).
         let running = !self.paused && self.limit_stop.is_none() && self.side_hold.is_none();
+        // 棋类不符 holds the analysis until the engine and the record match.
+        if self.category_mismatch(self.engines.foreground()) {
+            return Err(ApiError::new(ErrorKind::Unavailable, CATEGORY_MISMATCH));
+        }
         self.paused = running;
         if !running && self.benchmark_running() {
             self.stop_benchmark();
@@ -1286,6 +1311,12 @@ impl Workbench {
         self.side_hold = None;
         self.sync_engine();
         Ok(true)
+    }
+
+    /// GLOSSARY 默认引擎 while no engine runs: the default engine of the 引擎类别 the open record
+    /// needs (the Go category's when that one has no entry).
+    pub(super) fn record_default_index(&self) -> Option<usize> {
+        self.config.engine.default_index_for(EngineCategory::of_record(&self.doc.record))
     }
 
     /// Java enables pondering when H is turned on; switching H off resumes the same analysis
@@ -1482,7 +1513,7 @@ impl Workbench {
 
     /// The engine of entry `profile` reported its 引擎类别 on its first start: the entry keeps it
     /// unless it has one already (the user's choice is never replaced), and a Gomoku or Caro entry
-    /// still at the default 19×19 becomes 15×15.
+    /// still at the default 19×19 becomes 15×15. The entry moves to its category's group.
     fn engine_category_reported(&mut self, profile: &str, choice: CategoryChoice) {
         let Some(i) = self.config.engine.engines.iter().position(|p| p.id == profile && p.category.is_none()) else {
             return;
@@ -1493,9 +1524,91 @@ impl Workbench {
             if !choice.category.is_go() && (entry.width, entry.height) == (19, 19) {
                 (entry.width, entry.height) = (15, 15);
             }
+            EngineSettings::group(&mut c.engine.engines);
         });
         if let Err(e) = saved {
             self.log(true, format!("engine category not saved: {}", e.message));
+        }
+        // Its engine is spoken to in its category from now on: whether it may analyse the open
+        // record is decided before it is ready to.
+        self.sync_engine();
+    }
+
+    /// The 引擎类别 engine `id` is known to have: its entry's, or Go once it is ready without one
+    /// (an engine that reports no rules is a Go engine); `None` while it may still report one.
+    fn known_category(&self, id: InstanceId) -> Option<EngineCategory> {
+        let profile = self.engines.profile_of(id)?;
+        profile
+            .category
+            .map(|c| c.category)
+            .or_else(|| (self.engines.phase(id) == Some(Phase::Ready)).then_some(EngineCategory::Go))
+    }
+
+    /// 棋类不符: engine `id` is known to be of another 引擎类别 than the open record needs. It does
+    /// not analyse the record until they match; the record stays as it is.
+    pub(super) fn category_mismatch(&self, id: Option<InstanceId>) -> bool {
+        id.and_then(|id| self.known_category(id))
+            .is_some_and(|category| category != EngineCategory::of_record(&self.doc.record))
+    }
+
+    /// An empty record follows engine `instance` (chosen as the foreground engine while that
+    /// record was open) now that it is ready and still the foreground engine: another 引擎类别 makes
+    /// it that category's game (a Gomoku engine's current rule, Caro for a Caro engine, a Go
+    /// record for a Go engine), and it takes the entry's board size as it is now (an entry first
+    /// identified as Gomoku has just become 15×15). A record changed meanwhile (a move, another
+    /// record) stays. Returns whether the record changed.
+    fn follow_engine_ready(&mut self, instance: InstanceId) -> bool {
+        let Some((_, doc, told)) = self.follow_engine.take_if(|(i, _, _)| *i == instance) else {
+            return false;
+        };
+        if doc != self.doc.id || !self.game_is_empty() || self.engines.foreground() != Some(instance) {
+            return false;
+        }
+        let (Some(category), Some(profile)) = (self.known_category(instance), self.engines.profile_of(instance)) else {
+            return false;
+        };
+        let Some(entry) = self.config.engine.index_of(&profile.id).map(|i| &self.config.engine.engines[i]) else {
+            return false;
+        };
+        let size = BoardSize { width: entry.width, height: entry.height };
+        let record = &self.doc.record;
+        let (game_type, rule) = if category == EngineCategory::of_record(record) {
+            (record.game_type(), record.gomoku_rule())
+        } else {
+            match category {
+                EngineCategory::Go => (GameType::Go, record.gomoku_rule()),
+                EngineCategory::Caro => (GameType::Gomoku, GomokuRule::Caro),
+                EngineCategory::Gomoku => {
+                    (GameType::Gomoku, self.engines.gomoku_rule(instance).unwrap_or(GomokuRule::Freestyle))
+                }
+            }
+        };
+        let followed = game_type != record.game_type() || (game_type == GameType::Gomoku && rule != record.gomoku_rule());
+        if !followed && size == record.size {
+            return false;
+        }
+        let engine = self.engines.display_name(instance).unwrap_or_default();
+        self.reopen_empty_game(game_type, rule, size, false);
+        if followed && told {
+            self.record_followed = Some(RecordFollowedView {
+                game_type,
+                gomoku_rule: (game_type == GameType::Gomoku).then_some(rule),
+                width: size.width,
+                height: size.height,
+                engine,
+            });
+        }
+        true
+    }
+
+    /// Exit: the 引擎类别 the open record needs is the one whose default engine the next start
+    /// loads (启动方式 默认引擎). Written only when it changes.
+    pub fn remember_exit_category(&mut self) {
+        let category = EngineCategory::of_record(&self.doc.record);
+        if category != self.config.engine.last_category {
+            if let Err(e) = self.commit_config(|c| c.engine.last_category = category) {
+                self.log(true, format!("engine category of the exit not saved: {}", e.message));
+            }
         }
     }
 
@@ -1813,11 +1926,8 @@ impl Workbench {
                 engines[i].id = id;
             }
         }
-        let mut seen_default = false;
-        for e in &mut engines {
-            e.is_default &= !seen_default;
-            seen_default |= e.is_default;
-        }
+        // Grouped by 引擎类别, one default per category.
+        EngineSettings::group(&mut engines);
         let old = self.config.engine.engines.clone();
         if old == engines && self.config.engine.startup == startup && cloud.is_none() {
             return Ok(false);
@@ -1987,6 +2097,11 @@ impl Workbench {
                     if let Some((name, version, _)) = self.engines.identity(instance) {
                         self.log(false, format!("engine ready: {name} {version}"));
                     }
+                    // An empty record follows the engine first: the engine's komi then applies to
+                    // the record it now is.
+                    if self.follow_engine_ready(instance) {
+                        self.sync_engine();
+                    }
                     if let Some((_, komi)) = self.start_komi.take_if(|(i, _)| *i == instance) {
                         if self.game_is_empty() {
                             self.apply_komi(komi);
@@ -2065,8 +2180,12 @@ impl Workbench {
                         || bias_stale(&self.doc.record)
                         || doc != self.store.doc
                         || rules_rev != self.rules_revision
+                        || (!self.match_active() && self.category_mismatch(Some(instance)))
                     {
-                        continue; // another document, a komi or rules that no longer apply
+                        // another document, a komi or rules that no longer apply, or an engine
+                        // of another 引擎类别 searching before its category paused it (棋类不符;
+                        // an engine game's engines are chosen by the game, ticket 09)
+                        continue;
                     }
                     if !self.doc.record.contains(node) || self.doc.record.node(node).stamp != stamp {
                         continue; // the node was removed or edited since the request
@@ -2317,6 +2436,7 @@ impl Workbench {
                 ready: self.engines.complete(s),
                 analysing: self.engines.analysing_by(s, here.0, here.1),
                 stopped_by_limit: self.secondary_limit_stop == Some(here),
+                mismatch: self.category_mismatch(Some(s)),
             })
         });
         let (lease, unrestored) = self.lease_view();
@@ -2379,6 +2499,16 @@ impl Workbench {
             custom_pda: self.custom_pda_view(),
             priority_points: self.priority_points_at(self.cursor).to_vec(),
             zhizi: self.zhizi_connection(),
+            mismatch: fg.filter(|&f| self.category_mismatch(Some(f))).and_then(|f| {
+                let record = EngineCategory::of_record(&self.doc.record);
+                let default = self.config.engine.default_index_of(record);
+                Some(CategoryMismatchView {
+                    record,
+                    engine: self.known_category(f)?,
+                    default_index: default.map(|i| i as u32),
+                    default_name: default.map(|i| self.config.engine.engines[i].name.clone()),
+                })
+            }),
         }
     }
 

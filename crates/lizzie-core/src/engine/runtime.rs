@@ -30,7 +30,7 @@ use super::raw_net::{self, RawNetMode, RawNetView};
 use super::rules::KataRules;
 use super::ssh::{RemoteFailure, SshSettings};
 use crate::diagnostics::{DiagnosticModule, Diagnostics, TraceScope};
-use crate::record::{BoardSize, GameRecord, GameType, NodeId, NodeKind, Point, Stone, ROOT};
+use crate::record::{BoardSize, GameRecord, GameType, GomokuRule, NodeId, NodeKind, Point, Stone, ROOT};
 use crate::resources::Catalog;
 
 mod game;
@@ -788,6 +788,8 @@ struct Instance {
     rules_request: Option<RulesRequest>,
     /// The rule command a Gomoku engine was last given ([`EngineCategory::rule_command`]).
     rule_command: Option<&'static str>,
+    /// The basic rule a Gomoku engine reported (`kata-get-rules`).
+    reported_rule: Option<GomokuRule>,
     /// Start-up KataGo rules and the 选点重点研究 probe, held back from an engine not identified
     /// yet while a Gomoku record was open: sent once it turns out to be a Go engine.
     deferred_rules: Option<KataRules>,
@@ -1431,6 +1433,18 @@ impl Engines {
         self.get(id).map(|i| i.phase)
     }
 
+    /// The 五子棋规则 a Gomoku or Caro engine plays now: Caro for a Caro engine; for a Gomoku
+    /// engine the basic rule it was last given, else the one it reported. `None` for a Go engine
+    /// or a Gomoku engine that told none.
+    pub fn gomoku_rule(&self, id: InstanceId) -> Option<GomokuRule> {
+        let inst = self.get(id)?;
+        match inst.category() {
+            EngineCategory::Go => None,
+            EngineCategory::Caro => Some(GomokuRule::Caro),
+            EngineCategory::Gomoku => inst.rule_command.and_then(super::dialect::basic_rule).or(inst.reported_rule),
+        }
+    }
+
     /// GTP `name` and `version` answers and the kind decided from them.
     pub fn identity(&self, id: InstanceId) -> Option<(String, String, EngineKind)> {
         self.get(id).map(|i| (i.gtp_name.clone(), i.version.clone(), i.kind))
@@ -1933,6 +1947,7 @@ impl Engines {
             confirmed_rules: None,
             rules_request: None,
             rule_command: None,
+            reported_rule: None,
             deferred_rules: None,
             deferred_probe: false,
             raw_mode: RawNetMode::Off,
@@ -3379,6 +3394,9 @@ impl Engines {
                         }
                         // A Gomoku or Caro engine's rules are no KataGo rules.
                         let go = inst.category().is_go();
+                        if ok && inst.category() == EngineCategory::Gomoku {
+                            inst.reported_rule = super::dialect::reported_basic_rule(&text).or(inst.reported_rule);
+                        }
                         let observed = if ok && go { KataRules::parse(&text) } else { None };
                         if let Some(r) = inst.rules_request.as_mut().filter(|r| r.outcome == RulesOutcome::Pending) {
                             r.outcome = match &observed {

@@ -77,8 +77,8 @@ pub use update::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep
 
 use crate::api::{
     ApiError, DocumentView, EngineFailureView, EngineNotice, ErrorKind, ExportKind, LastAction, LogsStatus,
-    OpenOutcome, OpenSource, PendingOpen, PositionView, RulesPromptView, SaveOutcome, SettingsView, StoneSound,
-    TreeNodeKind, TreeNodeView, TreeView, WorkbenchView,
+    OpenOutcome, OpenSource, PendingOpen, PositionView, RecordFollowedView, RulesPromptView, SaveOutcome, SettingsView,
+    StoneSound, TreeNodeKind, TreeNodeView, TreeView, WorkbenchView,
 };
 use crate::browse::{self, Navigation};
 use crate::engine::profile::AnalysisSettings;
@@ -311,6 +311,11 @@ pub struct Workbench {
     /// A newly started foreground engine whose profile komi applies to a still empty game once
     /// it is ready (`Leelaz.firstLoad`).
     start_komi: Option<(InstanceId, f64)>,
+    /// The foreground engine an empty record follows once it is ready: the instance, the document
+    /// that was open when it was chosen, and whether the change is told (not at start-up).
+    follow_engine: Option<(InstanceId, u64, bool)>,
+    /// The empty record followed the engine into another 棋类 or 五子棋规则: told once.
+    record_followed: Option<RecordFollowedView>,
     /// A limit stopped the analysis of this position (document, node).
     limit_stop: Option<(u64, NodeId)>,
     /// The foreground search a limit (not 空棋盘停止计算) stopped: its visits and when it began
@@ -450,6 +455,9 @@ impl Workbench {
             config.onboarding = settings::Onboarding::InProgress { step: settings::OnboardingStep::Welcome, import: None };
         }
         config.commentary.preferences = config.commentary.preferences.normalized();
+        // The engine list stands grouped by 引擎类别, one default per category, also when the
+        // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.
+        crate::engine::profile::EngineSettings::group(&mut config.engine.engines);
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
         let persisted: Persisted = settings::load_json(&storage.persist_file);
@@ -533,6 +541,8 @@ impl Workbench {
             priority_at: None,
             komi_changed: false,
             start_komi: None,
+            follow_engine: None,
+            record_followed: None,
             limit_stop: None,
             limit_search: None,
             analyze_black: true,
@@ -1379,6 +1389,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice.take();
+        v.record_followed = self.record_followed.take();
         v.flash_outcome = self.take_flash_outcome();
         v.rules_prompt = self.rules_prompt.take();
         (v.resources, v.official_weights) = self.take_resources_view(full);
@@ -1407,6 +1418,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice;
+        v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
         let resources = self.resources_view();
@@ -1527,6 +1539,7 @@ impl Workbench {
             comment_with_analysis: self.comment_with_analysis(),
             engine_failures: Vec::new(),
             engine_notice: None,
+            record_followed: None,
             rules_prompt: None,
             java_import: self.java_import_view(),
             resources: None,

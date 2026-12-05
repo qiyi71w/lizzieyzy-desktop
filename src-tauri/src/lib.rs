@@ -2704,6 +2704,8 @@ pub fn run() {
                 // their processes, so none is left behind.
                 let shared = app.state::<State>().inner().clone();
                 shared.workbench.lock().unwrap().shutdown_strength();
+                // The next start's 默认引擎 is of the category the open record needs now.
+                shared.workbench.lock().unwrap().remember_exit_category();
                 // Only this run's own helper is asked to quit and stopped; the target window is
                 // left as it is.
                 shared.workbench.lock().unwrap().readboard_shutdown();

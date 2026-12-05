@@ -655,7 +655,12 @@ priority_points: Array<Point>,
  * The 主/对比智子引擎 connections, whatever engine or account is chosen (远程算力's status
  * line and 断开智子引擎).
  */
-zhizi: ZhiziConnection, };
+zhizi: ZhiziConnection, 
+/**
+ * The foreground engine's 引擎类别 is not the one the open record needs: the analysis is paused
+ * until they match (another engine or another record); the record stays as it is.
+ */
+mismatch: CategoryMismatchView | null, };
 
 export type AnalysisStatus = "AutoAnalyzing" | "Analyzing" | "Paused";
 
@@ -735,6 +740,27 @@ candidates: Array<CandidateView>,
  * under 盘面); set by the view projection.
  */
 black: ShownValues, };
+
+export type CategoryMismatchView = { 
+/**
+ * The 引擎类别 the record needs.
+ */
+record: EngineCategory, 
+/**
+ * The foreground engine's.
+ */
+engine: EngineCategory, 
+/**
+ * The record needs this 默认引擎 (its position in the engine list and name); `None` when no
+ * entry has the category.
+ */
+default_index: number | null, default_name: string | null, };
+
+export type RecordFollowedView = { game_type: GameType, 
+/**
+ * Its 五子棋规则 when it is a Gomoku record.
+ */
+gomoku_rule: GomokuRule | null, width: number, height: number, engine: string, };
 
 export type HistoryPoint = { node: number, move_number: number, to_play: Stone, visits: number, 
 /**
@@ -958,6 +984,10 @@ engine_failures: Array<EngineFailureView>,
  * A notice about analysis, once.
  */
 engine_notice: EngineNotice | null, 
+/**
+ * The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
+ */
+record_followed: RecordFollowedView | null, 
 /**
  * The running 人机对弈 (also while it gives the engine back).
  */
@@ -2113,7 +2143,11 @@ analysing: boolean,
 /**
  * An analysis limit stopped its analysis of the current node.
  */
-stopped_by_limit: boolean, };
+stopped_by_limit: boolean, 
+/**
+ * Its 引擎类别 is not the one the open record needs: it does not analyse until they match.
+ */
+mismatch: boolean, };
 
 export type SecondaryView = { 
 /**

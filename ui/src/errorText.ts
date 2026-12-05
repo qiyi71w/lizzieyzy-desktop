@@ -86,6 +86,8 @@ export function messageText(message: string, other: (message: string) => string 
     // A benchmark or the GTP configuration of a packaged NVIDIA engine without its runtime, with
     // the missing files as detail.
     "product.nvidiaRuntimeMissing": nvidiaRuntimeMissingText(),
+    // 继续分析 while the foreground engine is of another 引擎类别 than the record (engine/category.ts).
+    "product.categoryMismatchPaused": product("categoryMismatchPaused"),
   };
   const cut = message.indexOf("\n");
   const key = cut < 0 ? message : message.slice(0, cut);
