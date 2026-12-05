@@ -24,6 +24,7 @@ use crate::api::{
 };
 use crate::browse::Navigation;
 use crate::display::{self, BoardOverlayView};
+use crate::engine::dialect::CategoryChoice;
 use crate::engine::gtp::InfoLine;
 use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineStartup};
 use crate::engine::rules::{KataRules, Recognition, RuleSet};
@@ -623,6 +624,7 @@ impl Workbench {
             node: self.cursor,
             record: self.doc.record.clone(),
             komi: self.komi,
+            draw_bias: self.draw_bias,
             rules: if self.match_active() { self.match_rules() } else { self.target_rules().cloned() },
             rules_rev: self.rules_revision,
         }

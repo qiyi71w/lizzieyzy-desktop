@@ -68,6 +68,12 @@ komi: EngineKomi, isDefault: boolean,
  */
 kataEstimateOnSwitch: boolean, 
 /**
+ * 引擎类别 (围棋 / 五子棋 / Caro) and where it came from: written when the engine's first start
+ * identifies it (its `kata-get-rules` answer), never over a category already set; `None`
+ * until then, while the engine is spoken to as a Go engine.
+ */
+category?: CategoryChoice, 
+/**
  * Written by engine resource setup: this client's resource store owns the command, as long
  * as the command is still the one it wrote (Java `BundledKataGoProfile`).
  */
@@ -92,6 +98,12 @@ ssh?: SshSettings,
 cloud?: CloudLaunch, };
 
 export type EngineKomi = "followRules" | { "fixed": number };
+
+export type EngineCategory = "Go" | "Gomoku" | "Caro";
+
+export type CategorySource = "User" | "Sixwinrule" | "Basicrule" | "Rules";
+
+export type CategoryChoice = { category: EngineCategory, source: CategorySource, };
 
 export type EngineStartup = "Default" | "Last" | "Empty" | "Manual";
 
