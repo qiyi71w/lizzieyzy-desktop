@@ -686,25 +686,96 @@
   outline-offset: -2px;
 }
 
-/* 选择引擎 (ChooseMoreEngine): the catalog as a list box, drawn as one group. */
-.engine-chooser select {
-  display: block;
-  width: min(820px, 85vw);
-  height: auto;
-  padding: 4px;
-  border-color: var(--ds-line);
-  border-radius: var(--ds-radius-menu);
-  background-color: var(--ds-raised);
-  background-image: none;
+/* 选择引擎 (ChooseMoreEngine, loadEngine): the entries as 引擎列表 draws them (one group surface,
+   hairlines between entries, the chosen one in accent), each with its 序号 in place of the grip;
+   a filter above them once they outnumber the rows the list shows. Only the list scrolls: the
+   title, the filter and the footer stay, and the list takes the height left, up to ten entries. */
+.engine-chooser {
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 88vw);
+  overflow: hidden;
+}
+.engine-chooser > .settings-search {
+  flex: none;
+}
+.engine-chooser-count {
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.engine-chooser option {
-  padding: 3px 6px;
-  border-radius: var(--ds-radius-s);
+.engine-chooser-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  /* Ten entries: padding, the name's 22px line, the summary's line and the hairline. */
+  max-height: calc(10 * (36px + var(--ds-size-s) * 1.45));
+  overflow: auto;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-menu);
+  background: var(--ds-raised);
 }
-.engine-chooser option:checked {
-  background: linear-gradient(var(--ds-accent-soft), var(--ds-accent-soft));
+.engine-chooser-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  padding: 6px 12px 6px 4px;
+  border-bottom: 1px solid var(--ds-line);
+  user-select: none;
+}
+.engine-chooser-item[hidden] {
+  display: none;
+}
+/* The last entry the filter leaves shown meets the group's own edge. */
+.engine-chooser-item:not(:has(~ .engine-chooser-item:not([hidden]))) {
+  border-bottom: 0;
+}
+.engine-chooser-item:hover {
+  background: var(--ds-hover);
+}
+.engine-chooser-item.selected {
+  background: var(--ds-accent-soft);
   color: var(--ds-accent-text);
+}
+.engine-chooser-item.selected .engine-list-item-name {
+  font-weight: 600;
+}
+/* The name keeps room to be recognized; tags that do not fit beside it (as many as five, at a
+   narrow window or a large interface font) wrap within their group rather than push it out, the
+   name staying on the first line's baseline with the 序号. */
+.engine-chooser-item .engine-list-item-line {
+  align-items: baseline;
+}
+.engine-chooser-item .engine-list-item-name {
+  min-width: min(6em, 50%);
+}
+.engine-chooser-item .engine-list-tags {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  margin-left: auto;
+}
+.engine-chooser-item.selected .engine-list-item-sum {
+  color: inherit;
+}
+/* 序号: right-aligned on the name's line. */
+.engine-chooser-index {
+  min-width: 2.2em;
+  padding-right: 10px;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  text-align: right;
+}
+.engine-chooser-item.selected .engine-chooser-index {
+  color: inherit;
+}
+.engine-chooser-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--ds-text-3);
 }
 
 /* 选择引擎类型 (GetEngineLine): the prompt, the types in the footer. */

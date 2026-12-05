@@ -128,6 +128,20 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   engine: **Restart current engine** starts it again. During an engine game the
   list's changes are refused with a
   message; the list keeps the saved engines and the page keeps the selection and any draft.
+- Choosing an engine: with **Load at startup** on **Manual**, each start that finds engines and
+  none running opens **Choose engine** (选择要加载的引擎); with more than 20 engines the engine
+  menu (and the secondary engine's menu in the dual-engine layout) ends in **More engine**
+  (更多引擎), which opens **Choose an engine** (选择要切换的引擎) for any of them. Both list every
+  engine as the engine list shows it: its number, name and tags (**Default**, **Preload**,
+  **Remote**, and a board size other than 19×19 or a fixed komi, such as `13×13` or `Komi 6.5`)
+  over its summary. As in Java no engine is chosen at first: click one to choose it, double-click
+  it or press `Enter` to load it; `↑` / `↓`, `Home` / `End` move the choice. **No Engine**
+  (不加载引擎) or `Esc` closes without loading. In a short window only the list scrolls; the
+  buttons stay in view. Command lines show credentials masked, as the engine menu does. With more
+  than ten engines a search field above the list filters them by name, summary or command line as
+  you type and shows how many match; each keeps its number. A chosen engine that still matches
+  stays chosen; otherwise the first match is chosen, also after clearing the field, and `↑` / `↓`
+  and `Enter` work from the field. `No matching engines` shows when none match.
 - **Automatically check that engines are alive** (自动检测引擎是否存活) (**Config > Advanced >
   Logging and analysis refresh** (综合设置 > 高级选项 > 日志与分析刷新), on by default, Java's
   `ui.auto-check-engine-alive`): when the foreground engine's process ends unexpectedly after it
