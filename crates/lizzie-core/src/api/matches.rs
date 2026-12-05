@@ -142,6 +142,8 @@ pub struct MatchScoreView {
     pub second_white_wins: u32,
     pub double_passes: u32,
     pub max_moves: u32,
+    /// Gomoku games that filled the board without a winning five.
+    pub draws: u32,
     pub total_seconds: f64,
     pub first_visits: f64,
     pub second_visits: f64,
@@ -279,6 +281,12 @@ pub enum MatchEnd {
     MaxMoves,
     UserStopped,
     Retired,
+    /// A winning five on a Gomoku record.
+    Five,
+    /// A Gomoku board full without a winning five.
+    Draw,
+    /// The black engine chose a 禁手点: nothing was played and no result written.
+    ForbiddenMove,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -294,6 +302,8 @@ pub struct MatchOutcomeView {
     pub score: MatchScoreView,
     pub saved_paths: Vec<String>,
     pub unrestored: Vec<UnrestoredReason>,
+    /// [`MatchEnd::ForbiddenMove`]: the move that was refused.
+    pub forbidden: Option<super::ForbiddenMoveView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

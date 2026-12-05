@@ -12,6 +12,7 @@ import { messageNoModal, openEngineGameDialog, openManual, reviseBatchLimit } fr
 import { parameterFailures, parametersPanelOpen } from "./parameters";
 import { openingLocateReason } from "../search/locateRules";
 import { matchActive, matchUi, sideName } from "./state";
+import { forbiddenStopText } from "../game/gomokuEnd";
 
 function match(op: MatchCommand) {
   return run({ type: "Match", op });
@@ -95,6 +96,8 @@ function batchEndText(o: MatchOutcomeView, m: MatchView): string {
   let passAndMove = "";
   if (s.double_passes > 0) passAndMove = `${t("EngineGameInfo.doublePassGame")}${s.double_passes}`;
   if (s.max_moves > 0) passAndMove += `${passAndMove ? " " : ""}${t("EngineGameInfo.outOfMoveGame")}${s.max_moves}`;
+  // A Gomoku batch also counts its full-board draws.
+  if (s.draws > 0) passAndMove += `${passAndMove ? " " : ""}${t("ScoreResult.draw")}: ${s.draws}`;
   return `${t("EngineGameInfo.batchGameEndAndScore")}${m.first_name}   ${firstWins(s)}:${secondWins(s)}   ${m.second_name}${passAndMove ? " " : ""}${passAndMove},${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}`;
 }
 
@@ -103,6 +106,7 @@ function gameEndText(o: MatchOutcomeView, m: MatchView): string {
   let text = t("EngineGameInfo.gameFinished");
   if (o.end === "MaxMoves") text += t("EngineGameInfo.finishedByMoves");
   else if (o.end === "DoublePass") text += t("EngineGameInfo.finishedByDoublePass");
+  else if (o.end === "Draw") text += product("gomokuDrawShort");
   else if (o.winner === "White") text += `${t("GameInfoDialog.white")}(${sideName(m, false)})${t("EngineGameInfo.finishedWin")}`;
   else text += `${t("GameInfoDialog.black")}(${sideName(m, true)})${t("EngineGameInfo.finishedWin")}`;
   if (state.view?.settings.matches.session.autoSave) text += `,${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}`;
@@ -125,7 +129,9 @@ function outcome(o: MatchOutcomeView): void {
     if (o.batch && o.ordinal > 1) messageNoModal(batchEndText(o, m));
   } else if (o.end !== "Retired") {
     if (o.batch) matchUi.pkTitle = batchTitle(o.score, o.ordinal, m.first_name, m.second_name);
-    if (o.batch_finished) messageNoModal(o.batch ? batchEndText(o, m) : gameEndText(o, m));
+    // Black's engine chose a 禁手点: the game (and a batch) stopped without a result.
+    if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, sideName(m, true)), "warning");
+    if (o.batch_finished && (o.batch || !o.forbidden)) messageNoModal(o.batch ? batchEndText(o, m) : gameEndText(o, m));
   }
   for (const reason of o.unrestored) void message(t("Message.title"), unrestoredText(reason), "warning");
 }

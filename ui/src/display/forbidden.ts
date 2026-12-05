@@ -1,6 +1,6 @@
 // 禁手点 on the board: the core lists them for the position shown (有禁手, Black to play); the
-// board paints a translucent red square on each, and outside a game hovering one says what
-// playing there would be. The move preview under the pointer stays as it is.
+// board paints a translucent red square on each, and hovering one says what playing there would
+// be (replay and editing) or that Black cannot play there (a game, where the click is refused).
 import type { ForbiddenKind, ForbiddenPoint, Point } from "../contract/generated";
 import { product, registerProduct } from "../i18n";
 import "./forbidden.css";
@@ -10,44 +10,57 @@ registerProduct({
     forbiddenDoubleThree: "黑方下在这里是禁手（三三）",
     forbiddenDoubleFour: "黑方下在这里是禁手（四四）",
     forbiddenOverline: "黑方下在这里是禁手（长连）",
+    forbiddenRefusedDoubleThree: "黑方不能下在这里：禁手（三三）",
+    forbiddenRefusedDoubleFour: "黑方不能下在这里：禁手（四四）",
+    forbiddenRefusedOverline: "黑方不能下在这里：禁手（长连）",
   },
   ZhTw: {
     forbiddenDoubleThree: "黑方下在這裡是禁手（三三）",
     forbiddenDoubleFour: "黑方下在這裡是禁手（四四）",
     forbiddenOverline: "黑方下在這裡是禁手（長連）",
+    forbiddenRefusedDoubleThree: "黑方不能下在這裡：禁手（三三）",
+    forbiddenRefusedDoubleFour: "黑方不能下在這裡：禁手（四四）",
+    forbiddenRefusedOverline: "黑方不能下在這裡：禁手（長連）",
   },
   EnUs: {
     forbiddenDoubleThree: "A forbidden move for Black here (double three)",
     forbiddenDoubleFour: "A forbidden move for Black here (double four)",
     forbiddenOverline: "A forbidden move for Black here (overline)",
+    forbiddenRefusedDoubleThree: "Black cannot play here: forbidden move (double three)",
+    forbiddenRefusedDoubleFour: "Black cannot play here: forbidden move (double four)",
+    forbiddenRefusedOverline: "Black cannot play here: forbidden move (overline)",
   },
   JaJp: {
     forbiddenDoubleThree: "黒がここに打つと禁手です（三三）",
     forbiddenDoubleFour: "黒がここに打つと禁手です（四四）",
     forbiddenOverline: "黒がここに打つと禁手です（長連）",
+    forbiddenRefusedDoubleThree: "黒はここに打てません：禁手（三三）",
+    forbiddenRefusedDoubleFour: "黒はここに打てません：禁手（四四）",
+    forbiddenRefusedOverline: "黒はここに打てません：禁手（長連）",
   },
   KoKr: {
     forbiddenDoubleThree: "흑이 여기에 두면 금수입니다(삼삼)",
     forbiddenDoubleFour: "흑이 여기에 두면 금수입니다(사사)",
     forbiddenOverline: "흑이 여기에 두면 금수입니다(장목)",
+    forbiddenRefusedDoubleThree: "흑은 여기에 둘 수 없습니다: 금수(삼삼)",
+    forbiddenRefusedDoubleFour: "흑은 여기에 둘 수 없습니다: 금수(사사)",
+    forbiddenRefusedOverline: "흑은 여기에 둘 수 없습니다: 금수(장목)",
   },
   // A non-breaking hyphen (U+2011) keeps a wrapped tip from splitting the kind's name.
   ThTh: {
     forbiddenDoubleThree: "ถ้าฝ่ายดำเดินตรงนี้จะเป็นตาต้องห้าม (สาม\u2011สาม)",
     forbiddenDoubleFour: "ถ้าฝ่ายดำเดินตรงนี้จะเป็นตาต้องห้าม (สี่\u2011สี่)",
     forbiddenOverline: "ถ้าฝ่ายดำเดินตรงนี้จะเป็นตาต้องห้าม (เรียงเกินห้า)",
+    forbiddenRefusedDoubleThree: "ฝ่ายดำเดินตรงนี้ไม่ได้: ตาต้องห้าม (สาม\u2011สาม)",
+    forbiddenRefusedDoubleFour: "ฝ่ายดำเดินตรงนี้ไม่ได้: ตาต้องห้าม (สี่\u2011สี่)",
+    forbiddenRefusedOverline: "ฝ่ายดำเดินตรงนี้ไม่ได้: ตาต้องห้าม (เรียงเกินห้า)",
   },
 });
 
-const KEYS: Record<ForbiddenKind, string> = {
-  DoubleThree: "forbiddenDoubleThree",
-  DoubleFour: "forbiddenDoubleFour",
-  Overline: "forbiddenOverline",
-};
-
-/** What playing at a 禁手点 of this kind would be. */
-export function forbiddenText(kind: ForbiddenKind): string {
-  return product(KEYS[kind]);
+/** What playing at a 禁手点 of this kind would be, or (`refused`: in a game, where the click does
+ *  not play) that Black cannot play there. */
+export function forbiddenText(kind: ForbiddenKind, refused = false): string {
+  return product(`forbidden${refused ? "Refused" : ""}${kind}`);
 }
 
 /** The 禁手点 the board shows at `point`, or null. */

@@ -2746,17 +2746,23 @@ show_black: boolean, show_white: boolean,
  */
 pure_net: boolean, clock: GameClockView | null, };
 
-export type GameEnd = "EngineResigned" | "HumanResigned" | "HumanTimeout" | "Completed" | "Terminated" | "Retired";
+export type GameEnd = "EngineResigned" | "HumanResigned" | "HumanTimeout" | "Completed" | "Terminated" | "Retired" | "Five" | "Draw" | "ForbiddenMove";
 
 export type GameOutcomeView = { game: number, end: GameEnd, 
 /**
- * `RE` written by the game (B+R, W+R, B+T, W+T).
+ * `RE` written by the game (B+R, W+R, B+T, W+T; B+, W+ and 0 on a Gomoku record).
  */
 result: string | null, 
 /**
  * Where the finished game is saved (自动保存棋谱), once the save is under way.
  */
-saved: string | null, };
+saved: string | null, 
+/**
+ * [`GameEnd::ForbiddenMove`]: the move that was refused.
+ */
+forbidden: ForbiddenMoveView | null, };
+
+export type ForbiddenMoveView = { move_number: number, point: Point, kind: ForbiddenKind, };
 
 export type GameNotice = { message_key: string, prefix: string | null, };
 
@@ -2913,7 +2919,11 @@ export type MatchOpeningFile = { path: string, bytes: Array<number>, };
 
 export type MatchPhase = "Starting" | "Playing" | "Paused" | "Ending" | "BetweenGames";
 
-export type MatchScoreView = { first_black_wins: number, first_white_wins: number, second_black_wins: number, second_white_wins: number, double_passes: number, max_moves: number, total_seconds: number, first_visits: number, second_visits: number, };
+export type MatchScoreView = { first_black_wins: number, first_white_wins: number, second_black_wins: number, second_white_wins: number, double_passes: number, max_moves: number, 
+/**
+ * Gomoku games that filled the board without a winning five.
+ */
+draws: number, total_seconds: number, first_visits: number, second_visits: number, };
 
 export type MatchView = { id: number, game: number, phase: MatchPhase, kind: GameKind, batch: boolean, ordinal: number, batch_limit: number, completed_games: number, first_engine: number, second_engine: number, first_name: string, second_name: string, first_is_black: boolean, score: MatchScoreView, thinking_side: Stone | null, thinking_engine: number | null, manual_moves: boolean, can_play_now: boolean, can_toggle_manual: boolean, can_resign: boolean, rules: string, rules_consent_required: boolean, rules_unverified: Array<MatchRulesUnverified>, 
 /**
@@ -2937,9 +2947,13 @@ score_side: Stone | null, };
 
 export type MatchRulesUnverified = { name: string, commands: string, side: Stone | null, reason_key: string, };
 
-export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired";
+export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove";
 
-export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, unrestored: Array<UnrestoredReason>, };
+export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, unrestored: Array<UnrestoredReason>, 
+/**
+ * [`MatchEnd::ForbiddenMove`]: the move that was refused.
+ */
+forbidden: ForbiddenMoveView | null, };
 
 export type MatchNotice = { message_key: string, arguments: Array<string>, 
 /**

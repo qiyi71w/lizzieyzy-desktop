@@ -42,7 +42,7 @@ export interface GraphScene {
    *  playing each side, whether a game is being played (EngineGameSnapshot.playing) and the side
    *  whose engine gives the score line (`PkBoardView.score_side`: whiteKataScoreMode, else
    *  blackKataScoreMode); null for the single-engine graph. */
-  engineGame: { playing: boolean; black: string; white: string; scoreSide: Stone | null } | null;
+  engineGame: { playing: boolean; black: string; white: string; scoreSide: Stone | null; drawRate: boolean } | null;
   /** A 胜率 panel is shown, reading the current move's values: the graph leaves the current
    *  move's readout to it. */
   panelShown: boolean;
@@ -501,9 +501,11 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
   let scoreAvailable = engineScoreSide !== null;
   if (!eg) for (const p of s.history.values()) if (p.black.score_lead !== null) { scoreAvailable = true; break; }
   // A Gomoku engine reports a 和棋率 and no score: it takes the score line's place, on the win
-  // rate's scale.
+  // rate's scale (in an engine game on a Gomoku record, the score side's engine's, once it gave
+  // one: a Genmove game has none).
   let drawRate = false;
-  if (!eg && !scoreAvailable) for (const p of s.history.values()) if (p.draw_rate !== null) { scoreAvailable = drawRate = true; break; }
+  if (eg?.drawRate) scoreAvailable = false;
+  if (eg ? eg.drawRate && engineScoreSide !== null : !scoreAvailable) for (const p of s.history.values()) if (p.draw_rate !== null) { scoreAvailable = drawRate = true; break; }
   const winrateRenderable = d.winrateLine && !s.suppressed;
   const scoreRenderable = d.scoreLeadLine && scoreAvailable && !s.suppressed;
   const renderable = Number(winrateRenderable) + Number(scoreRenderable);
@@ -906,15 +908,16 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
     }
     if (lastMean > -500 && !lastJoined) scoreDots.push([X(lastOkMove), SY(lastMean)]);
   }
-  if (eg && d.scoreLeadLine && engineScoreSide !== null) {
-    // WinrateGraph.java:1170-1415: Black's lead from the scoring engine's positions only, every
-    // second node back from the line end, joined under the 25-move limit; the earliest one runs
-    // flat back to the start. While a game is played, an unanalysed position at the end reads the
-    // lead two moves back.
+  if (eg && d.scoreLeadLine && scoreAvailable && engineScoreSide !== null) {
+    // WinrateGraph.java:1170-1415: Black's lead (or the 和棋率, which has no side) from the
+    // scoring engine's positions only, every second node back from the line end, joined under the
+    // 25-move limit; the earliest one runs flat back to the start. While a game is played, an
+    // unanalysed position at the end reads the lead two moves back.
     const white = engineScoreSide === "White";
     /** blackPerspectiveScoreMean: 0 without a result. */
     const blackLead = (n: number) => {
       const point = s.history.get(n);
+      if (drawRate) return point?.draw_rate ?? 0;
       const lead = point?.score_lead ?? 0;
       return point?.to_play === "White" ? -lead : lead;
     };
@@ -1240,7 +1243,7 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
       legend.push([elide(g, product("graphNamed", t("GameInfoDialog.black"), eg.black), nameWidth), LINE]);
       legend.push([elide(g, product("graphNamed", t("GameInfoDialog.white"), eg.white), nameWidth), theme.engineWhite]);
     }
-    if (scoreRenderable) legend.push([product("graphNamed", t("WinrateGraph.legendScoreLead"), engineScoreSide === "White" ? t("GameInfoDialog.white") : t("GameInfoDialog.black")), SCORE]);
+    if (scoreRenderable) legend.push([product("graphNamed", drawRate ? drawRateName() : t("WinrateGraph.legendScoreLead"), engineScoreSide === "White" ? t("GameInfoDialog.white") : t("GameInfoDialog.black")), SCORE]);
   } else {
     if (winrateRenderable) legend.push([t("WinrateGraph.legendWinrate"), LINE]);
     if (scoreRenderable) legend.push([drawRate ? drawRateName() : t("WinrateGraph.legendScoreLead"), SCORE]);

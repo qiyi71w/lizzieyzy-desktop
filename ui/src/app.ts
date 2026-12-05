@@ -175,6 +175,8 @@ export function run(command: Command): Promise<CommandResult | null> {
           "EngineGameParameters.rejected": t("EngineGameParameters.rejected"),
           // 棋类 of a record that already has moves or setup stones.
           "product.gameTypeNeedsEmptyRecord": product("gameTypeNeedsEmptyRecord"),
+          // A game or engine match with an engine of another 引擎类别 than the record needs.
+          "product.playCategoryMismatch": product("playCategoryMismatch"),
         };
         // 跑谱贡献 refusals: Java keys and the product's unsupported-package text. A feature the
         // record's 棋类 cannot use: the 功能可用性表's reason.

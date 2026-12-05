@@ -105,7 +105,7 @@ fn generate() -> String {
         FoxCommand, FoxReplaceChoice, FoxView, FoxClockView, FoxSubmissionView, FoxStartOutcome,
         lizzie_core::api::GameCommand, lizzie_core::api::GameKind, lizzie_core::api::GamePhase,
         lizzie_core::api::GameClockView, lizzie_core::api::GameView, lizzie_core::api::GameEnd,
-        lizzie_core::api::GameOutcomeView, lizzie_core::api::GameNotice, lizzie_core::api::AutoPlayView,
+        lizzie_core::api::GameOutcomeView, lizzie_core::api::ForbiddenMoveView, lizzie_core::api::GameNotice, lizzie_core::api::AutoPlayView,
         lizzie_core::settings::GameSettings, lizzie_core::settings::AiTimeSettings,
         lizzie_core::settings::AiTimeMode, lizzie_core::settings::KataTimeType,
         lizzie_core::settings::RandomStartSettings, lizzie_core::settings::AutoPlaySettings,

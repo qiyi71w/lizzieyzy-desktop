@@ -7,8 +7,9 @@ import type { GameClockView, GameCommand, GameKind, GameNotice, Stone } from "..
 import { message } from "../dialogs";
 import { setCandidates } from "../display/state";
 import { plainJava } from "../engine/tuningText";
-import { t } from "../i18n";
+import { product, t } from "../i18n";
 import { openNewAnaGame, openNewGame, openSetAiTime } from "./dialogs";
+import { forbiddenStopText, gomokuEndText } from "./gomokuEnd";
 
 function game(op: GameCommand) {
   return run({ type: "Game", op });
@@ -109,9 +110,18 @@ function noticeText(n: GameNotice): string {
 /** The game whose candidate boxes were set: the dialog's 显示黑/白 when it starts
  *  (toolbar.setChkShowBlack/White), both shown again once it is over (stopAiPlayingAndPolicy). */
 let candidatesFor: number | null = null;
+/** The game whose Gomoku end was told (a view keeps the last outcome). */
+let endTold: number | null = null;
 
 registerViewHandler((view) => {
   for (const n of view.game_notices) void message(t("Message.title"), noticeText(n));
+  // A Gomoku game ended by its rules (five, full board) or stopped on the engine's 禁手点.
+  const o = view.game_outcome;
+  if (o && o.game !== endTold && (o.end === "Five" || o.end === "Draw" || o.end === "ForbiddenMove")) {
+    endTold = o.game;
+    if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, product("gomokuTheEngine")), "warning");
+    else void message(t("Message.title"), gomokuEndText(o.result?.startsWith("B") ? "Black" : o.result?.startsWith("W") ? "White" : null));
+  }
   // Utils.playByoyomi: assets/sound/<n>.wav; playback failures are ignored.
   for (const n of view.byoyomi_voices) void new Audio(`/assets/sound/${n}.wav`).play().catch(() => undefined);
   const g = view.game;

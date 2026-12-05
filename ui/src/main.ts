@@ -1315,8 +1315,8 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     priority: at ? [] : v.engine.priority_points,
     moveRect: null,
     forbidden: at ? at.forbidden_points : pos.forbidden_points,
-    // In a game the 禁手点 explanation and refusal belong to the game itself.
-    forbiddenTips: !v.game,
+    // In a game or an engine match a 禁手点 cannot be played: its tip says so.
+    forbiddenRefused: !!v.game || !!v.engine_match,
     review: null,
     // The coach marks go on the main board only (BoardRenderer: boardIndex 0).
     coach: null,
@@ -1324,12 +1324,12 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
 }
 
 /** The main board's 禁手点 tip (`geo` null: the board is not shown): while the pointer rests on a
- *  禁手点 the board draws, outside a game, beside that intersection. */
+ *  禁手点 the board draws, beside that intersection. */
 function mainForbiddenTip(scene: BoardScene, geo: BoardGeom | null) {
-  const f = geo && scene.forbiddenTips && !scene.preview ? forbiddenAt(scene.forbidden, pointerOn("main")) : null;
+  const f = geo && !scene.preview ? forbiddenAt(scene.forbidden, pointerOn("main")) : null;
   const tip = f && geo
     ? {
-      text: forbiddenText(f.kind),
+      text: forbiddenText(f.kind, scene.forbiddenRefused),
       x: geo.x + geo.margin + f.point.x * geo.square,
       y: geo.y + (geo.marginY ?? geo.margin) + f.point.y * (geo.squareY ?? geo.square),
       clear: geo.square / 2,
@@ -1589,9 +1589,11 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
           black: engineMatch ? sideName(engineMatch, true) : players.black || t("GameInfoDialog.black"),
           white: engineMatch ? sideName(engineMatch, false) : players.white || t("GameInfoDialog.white"),
           scoreSide: pkBoard?.score_side ?? null,
+          // A Gomoku engine's score line is its 和棋率.
+          drawRate: v.document.game_type === "Gomoku",
         }
       : null;
-  const engineSig = engineGame ? `${engineGame.playing}:${engineGame.black}:${engineGame.white}:${engineGame.scoreSide}` : "";
+  const engineSig = engineGame ? `${engineGame.playing}:${engineGame.black}:${engineGame.white}:${engineGame.scoreSide}:${engineGame.drawRate}` : "";
   // The 胜率 panel (统计条) as it shows: in whichever column and layout mode places it, not hidden,
   // with room to draw (paintStat draws nothing narrower than 10 or lower than 5) and with the win
   // rates drawn (paintStat leaves them out where they do not fit, the bar alone remaining). While

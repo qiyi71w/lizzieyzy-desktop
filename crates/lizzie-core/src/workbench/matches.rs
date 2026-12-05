@@ -11,7 +11,7 @@ use super::{SaveJob, Workbench};
 use crate::api::*;
 use crate::engine::profile::EngineProfile;
 use crate::engine::runtime::{Bootstrap, GenmoveReply, InstanceId, LeaseFailure, LeelaOption, Phase, RuntimeEvent};
-use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
+use crate::record::{DocumentEdit, GameRecord, GameType, NodeId, NodeKind, Point, RecordFormat, RuleResult, Stone, ROOT};
 use crate::settings::{MatchIdentity, MatchSettings, MatchTimeMode};
 
 /// EngineManager.java:77–78,3385–3436: shared readiness/setup deadline.
@@ -96,10 +96,20 @@ struct Run {
     /// The node being decided, the time a parameter revision took from its move and the elapsed
     /// time of its latest result: the move keeps its time across a revision.
     move_time: (NodeId, Duration, Duration),
+    /// A Go game: 本局规则 (KataGo rules overlaid, read back and given back), komi and handicap
+    /// belong to it. A Gomoku game's rule is its record's, which the engine dialect gives each
+    /// engine, and the session's 和棋归属 takes the komi's place.
+    go: bool,
+    /// The 禁手点 the black engine chose, for the outcome of the game it ends.
+    forbidden: Option<ForbiddenMoveView>,
 }
 impl Run {
-    /// Whether the game's rules let it start, once both sides answered.
+    /// Whether the game's rules let it start, once both sides answered. A Gomoku game asks the
+    /// engines nothing about KataGo rules.
     fn rules_admission(&self) -> rules::Admission {
+        if !self.go {
+            return rules::Admission::Confirmed;
+        }
         let black = side_index(self.first_is_black, Stone::Black);
         let target = crate::engine::rules::KataRules::parse(&self.settings.rules);
         rules::admission(target.as_ref(), &self.sides[black].rules, &self.sides[1 - black].rules)
@@ -168,7 +178,8 @@ fn record_outcome(score: &mut MatchScoreView, end: MatchEnd, winner: Option<Ston
     match end {
         MatchEnd::DoublePass => score.double_passes += 1,
         MatchEnd::MaxMoves => score.max_moves += 1,
-        MatchEnd::Resigned => {
+        MatchEnd::Draw => score.draws += 1,
+        MatchEnd::Resigned | MatchEnd::Five => {
             if let Some(winner) = winner {
                 match (side_index(first_black, winner), winner) {
                     (0, Stone::Black) => score.first_black_wins += 1,
@@ -261,7 +272,7 @@ impl Workbench {
         self.engines.foreground() == Some(mover)
     }
     pub(super) fn match_rules(&self) -> Option<crate::engine::rules::KataRules> {
-        let r = self.matches.run.as_ref()?;
+        let r = self.matches.run.as_ref().filter(|r| r.go)?;
         if !matches!(r.phase, MatchPhase::Playing | MatchPhase::Paused) {
             return None;
         }
@@ -270,10 +281,11 @@ impl Workbench {
     pub(super) fn match_edit_refusal(&self, op: &EditCommand) -> Option<CommandResult> {
         let run = self.matches.run.as_ref()?;
         match op {
-            EditCommand::Play { color, .. }
+            EditCommand::Play { color, point }
                 if run.manual && run.phase == MatchPhase::Playing && color.is_none_or(|c| c == self.match_side()) =>
             {
-                None
+                // A 禁手点 is not played by hand either.
+                self.forbidden_move(self.match_side(), *point).map(|_| CommandResult::Unchanged)
             }
             EditCommand::Pass if run.manual && run.phase == MatchPhase::Playing => None,
             EditCommand::SetComment { .. } | EditCommand::ToggleMark { .. } | EditCommand::ClearMarks => None,
@@ -361,6 +373,10 @@ impl Workbench {
                             .cloned()
                             .ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, "match participant"))?,
                     );
+                }
+                // Both engines must be of the category the record needs.
+                if let Some(refusal) = profiles.iter().find_map(|p| self.category_refusal(p)) {
+                    return Ok(refusal);
                 }
                 settings.first = MatchIdentity {
                     commands: profiles[0].command.clone(),
@@ -529,6 +545,8 @@ impl Workbench {
                     failed: Vec::new(),
                     parameters,
                     move_time: (ROOT, Duration::ZERO, Duration::ZERO),
+                    go: self.doc.record.game_type() == GameType::Go,
+                    forbidden: None,
                 });
                 self.persisted.matches.batch_name.clear();
                 self.match_prepare_board();
@@ -686,7 +704,9 @@ impl Workbench {
         .iter()
         .all(|v| v.is_finite())
             || ![0, 2, 3, 4, 5, 6, 7, 8, 9].contains(&s.handicap)
-            || (s.handicap > 0 && (self.doc.record.size.width != 19 || self.doc.record.size.height != 19))
+            || (s.handicap > 0
+                && self.doc.record.game_type() == GameType::Go
+                && (self.doc.record.size.width != 19 || self.doc.record.size.height != 19))
         {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "match settings"));
         }
@@ -824,10 +844,11 @@ impl Workbench {
                 }
             }
         } else {
-            let handicap = self.matches.run.as_ref().unwrap().settings.handicap;
+            let r = self.matches.run.as_ref().unwrap();
+            let handicap = r.settings.handicap;
             // Java Board.setupFixedHandicap: only on the 19x19 board actually used; any other
-            // size starts without handicap stones or HA.
-            if handicap >= 2 && size.width == 19 && size.height == 19 {
+            // size starts without handicap stones or HA. A Gomoku game has none.
+            if r.go && handicap >= 2 && size.width == 19 && size.height == 19 {
                 // Java Board.setupFixedHandicap's standard 19x19 star points.
                 let points = [
                     (15, 3),
@@ -860,14 +881,17 @@ impl Workbench {
         let r = self.matches.run.as_mut().unwrap();
         r.doc = self.doc.id;
         r.opening = opening;
-        let komi = r.settings.komi;
+        let (komi, go) = (r.settings.komi, r.go);
         let black = side_index(r.first_is_black, Stone::Black);
         let names = (r.sides[black].name.clone(), r.sides[1 - black].name.clone());
         // EngineManager.java:2918: the game's board is an engine game from its start; the
         // engine-game clear dropped the kata marks (Board.java:5485-5486), set again at its end.
         self.pk_board = Some((self.doc.id, None));
-        self.komi_changed = true;
-        self.apply_komi(komi);
+        // A Gomoku game keeps its record's komi: its engines take the 和棋归属 instead.
+        if go {
+            self.komi_changed = true;
+            self.apply_komi(komi);
+        }
         let _ = self.edit_document(DocumentEdit::SetPlayers {
             black: names.0,
             white: names.1,
@@ -914,8 +938,11 @@ impl Workbench {
             let mut captures = Vec::new();
             let mut awaiting = Vec::new();
             let mut commands = Vec::new();
-            let can_query = self.engines.has_command(id, "kata-get-rules");
-            let can_set = self.engines.has_command(id, "kata-set-rules");
+            // A Gomoku game's rule is its record's, given by the engine dialect: no KataGo rules
+            // are read, overlaid or given back.
+            let go = self.matches.run.as_ref().unwrap().go;
+            let can_query = go && self.engines.has_command(id, "kata-get-rules");
+            let can_set = go && self.engines.has_command(id, "kata-set-rules");
             // An engine without the query gets no rules (MatchRulesPrepareState: the overlay
             // needs both commands); what it reported before stays its last observation.
             let last_known = self.engines.confirmed_rules(id).cloned();
@@ -1376,8 +1403,11 @@ impl Workbench {
             self.match_end(MatchEnd::Resigned, Some(turn.side.opposite()));
             return;
         }
-        let board_full = self.match_board_full();
-        if self.doc.record.node(node).move_number > self.match_max_moves() || board_full {
+        if let Some((end, winner)) = self.match_rule_end() {
+            self.match_end(end, winner);
+            return;
+        }
+        if self.doc.record.node(node).move_number > self.match_max_moves() {
             self.match_end(MatchEnd::MaxMoves, None);
             return;
         }
@@ -1398,14 +1428,30 @@ impl Workbench {
         }
     }
 
-    /// EngineManager.java:10250–10292: a full board ends the game only where moves never remove
-    /// stones (Java's no-capture; here a record whose 棋类规则 capture nothing).
-    fn match_board_full(&self) -> bool {
+    /// How the record's rules end the game at the current node: a Gomoku five (its maker wins) or
+    /// full board (a draw). Java ended a full no-capture board as out of moves.
+    fn match_rule_end(&self) -> Option<(MatchEnd, Option<Stone>)> {
+        self.rule_end().map(|(result, _)| match result {
+            RuleResult::Win { winner } => (MatchEnd::Five, Some(winner)),
+            RuleResult::Draw => (MatchEnd::Draw, None),
+        })
+    }
+    /// Two passes in a row end a Go game; a Gomoku pass is just a move.
+    fn match_double_pass(&self) -> bool {
         let rec = &self.doc.record;
-        !rec.rules().captures() && rec.position(self.cursor).stones.iter().all(Option::is_some)
+        rec.game_type() == GameType::Go
+            && matches!(rec.node(self.cursor).kind, NodeKind::Pass { .. })
+            && rec.parent(self.cursor).is_some_and(|p| matches!(rec.node(p).kind, NodeKind::Pass { .. }))
     }
     fn match_commit(&mut self, point: Option<Point>, side: Stone, request: Option<(u64, u64)>) {
-        let double_pass = point.is_none() && matches!(self.doc.record.node(self.cursor).kind, NodeKind::Pass { .. });
+        // The black engine chose a 禁手点 (its rules are not the record's): nothing is played and
+        // the game ends without a result.
+        if let Some(forbidden) = point.and_then(|p| self.forbidden_move(side, p)) {
+            self.log(true, format!("the black engine chose a forbidden point: {forbidden:?}"));
+            self.matches.run.as_mut().unwrap().forbidden = Some(forbidden);
+            self.match_end(MatchEnd::ForbiddenMove, None);
+            return;
+        }
         let edit = match point {
             Some(point) => DocumentEdit::Play {
                 at: self.cursor,
@@ -1431,11 +1477,11 @@ impl Workbench {
         if self.sounds_on() {
             self.sounds.push(super::step_sound(&self.doc.record, node));
         }
-        if self.match_board_full() {
-            self.match_end(MatchEnd::MaxMoves, None);
+        if let Some((end, winner)) = self.match_rule_end() {
+            self.match_end(end, winner);
             return;
         }
-        if double_pass {
+        if self.match_double_pass() {
             self.match_end(MatchEnd::DoublePass, None);
             return;
         }
@@ -1444,16 +1490,9 @@ impl Workbench {
         self.match_dispatch();
     }
     pub(super) fn match_after_manual(&mut self) {
-        let is_pass = matches!(self.doc.record.node(self.cursor).kind, NodeKind::Pass { .. });
-        let double = is_pass
-            && self
-                .doc
-                .record
-                .parent(self.cursor)
-                .is_some_and(|p| matches!(self.doc.record.node(p).kind, NodeKind::Pass { .. }));
-        if self.match_board_full() {
-            self.match_end(MatchEnd::MaxMoves, None);
-        } else if double {
+        if let Some((end, winner)) = self.match_rule_end() {
+            self.match_end(end, winner);
+        } else if self.match_double_pass() {
             self.match_end(MatchEnd::DoublePass, None);
         } else {
             self.match_foreground();
@@ -1613,13 +1652,18 @@ impl Workbench {
         r.komi_pending = None;
         r.komi_in_flight = None;
         r.komi_awaiting.clear();
-        if matches!(end, MatchEnd::UserStopped | MatchEnd::Retired) {
+        // A refused 禁手点 would recur with the same engines: the batch stops with the game.
+        let unfinished = matches!(end, MatchEnd::UserStopped | MatchEnd::Retired | MatchEnd::ForbiddenMove);
+        if unfinished {
             r.stop_batch = true;
         }
-        let result = winner.map_or_else(String::new, |side| {
-            format!("{}+R", if side == Stone::Black { "B" } else { "W" })
-        });
-        if started && !matches!(end, MatchEnd::UserStopped | MatchEnd::Retired) {
+        let result = match (end, winner) {
+            (MatchEnd::Draw, _) => "0".to_string(),
+            (MatchEnd::Five, Some(side)) => format!("{}+", if side == Stone::Black { "B" } else { "W" }),
+            (_, Some(side)) => format!("{}+R", if side == Stone::Black { "B" } else { "W" }),
+            (_, None) => String::new(),
+        };
+        if started && !unfinished {
             r.completed += 1;
             let score = &mut r.score;
             score.total_seconds += r.sides.iter().map(|p| p.seconds).sum::<f64>();
@@ -1629,7 +1673,7 @@ impl Workbench {
             score.first_visits += r.sides[0].visits;
             score.second_visits += r.sides[1].visits;
             record_outcome(score, end, winner, r.first_is_black);
-            if let Some(opening) = r.opening.filter(|_| end == MatchEnd::Resigned) {
+            if let Some(opening) = r.opening.filter(|_| matches!(end, MatchEnd::Resigned | MatchEnd::Five | MatchEnd::Draw)) {
                 let at = r
                     .opening_scores
                     .iter()
@@ -1638,7 +1682,7 @@ impl Workbench {
                         r.opening_scores.push((opening as u32, MatchScoreView::default()));
                         r.opening_scores.len() - 1
                     });
-                if end == MatchEnd::Resigned {
+                if matches!(end, MatchEnd::Resigned | MatchEnd::Five | MatchEnd::Draw) {
                     record_outcome(&mut r.opening_scores[at].1, end, winner, r.first_is_black);
                 }
             }
@@ -1662,13 +1706,12 @@ impl Workbench {
             score: r.score.clone(),
             saved_paths: Vec::new(),
             unrestored: Vec::new(),
+            forbidden: r.forbidden.take(),
         });
         for p in &r.sides {
             self.engines.cancel_genmove(p.reservation);
         }
-        let save = started
-            && !matches!(end, MatchEnd::UserStopped | MatchEnd::Retired)
-            && (r.values.auto_save || r.values.batch_enabled);
+        let save = started && !unfinished && (r.values.auto_save || r.values.batch_enabled);
         // A start that never played leaves no engine game (EngineManager.java:5310); a played
         // game keeps the marks with its scoring side (`changeEngIcoForEndPk`, 15801-15805).
         let r = self.matches.run.as_ref().unwrap();
@@ -1905,12 +1948,14 @@ impl Workbench {
         self.match_setup();
         true
     }
+    /// SetKomi during a game: a Go game's engines take the new komi between moves. A Gomoku game
+    /// has no komi (its engines take the 和棋归属, which goes to them as it changes).
     pub(super) fn match_revise_komi(&mut self, value: f64) -> bool {
         let Some(r) = self
             .matches
             .run
             .as_mut()
-            .filter(|r| matches!(r.phase, MatchPhase::Playing | MatchPhase::Paused))
+            .filter(|r| r.go && matches!(r.phase, MatchPhase::Playing | MatchPhase::Paused))
         else {
             return false;
         };
@@ -1957,7 +2002,7 @@ impl Workbench {
             .sides
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.rules.unsupported_confirmation())
+            .filter(|(_, p)| r.go && p.rules.unsupported_confirmation())
             .map(|(index, p)| {
                 let identity = if index == 0 {
                     &r.settings.first
@@ -2081,6 +2126,7 @@ impl Workbench {
         let result = match end {
             MatchEnd::DoublePass => text("EngineManager.doublePassFileName"),
             MatchEnd::MaxMoves => text("EngineManager.outOfMoveFileName"),
+            MatchEnd::Draw => format!("_{}", text("ScoreResult.draw")),
             _ => {
                 let side = winner.unwrap();
                 format!(
