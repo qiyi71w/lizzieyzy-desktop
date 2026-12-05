@@ -206,11 +206,16 @@ fn write_children(out: &mut String, rec: &GameRecord, mut id: NodeId, opts: &Opt
 fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
     let info = &rec.info;
     // A Gomoku record states its 棋类 and 五子棋规则; a Go record writes neither a `GM` of its
-    // own nor anything but the `RU` it holds.
+    // own nor anything but the `RU` it holds. A `GM` read in that contradicts the record's 棋类
+    // (a Gomoku record's own, or a `GM[4]` a Go-only source sent) is not written back, so the
+    // file opens again as the same 棋类.
     let gomoku = (rec.game_type() == GameType::Gomoku).then(|| rec.gomoku_rule());
     if gomoku.is_some() {
         prop(out, "GM", "4");
     }
+    let own_gm = |p: &Property| {
+        p.id != "GM" || (gomoku.is_none() && p.values.first().is_none_or(|v| v.trim() != "4"))
+    };
     prop(out, "CA", "UTF-8");
     if info.handicap != 0 {
         prop(out, "HA", &info.handicap.to_string());
@@ -256,7 +261,7 @@ fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
                 root.properties.iter().filter(|p| {
                     (opts.analysis.is_none() || !p.id.starts_with("LZ"))
                         && p.id != "DZ"
-                        && (gomoku.is_none() || p.id != "GM")
+                        && own_gm(p)
                 }),
                 ROOT_MODELLED,
             );
@@ -274,7 +279,7 @@ fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
             };
             write_retained(
                 out,
-                root.properties.iter().filter(|p| gomoku.is_none() || p.id != "GM").filter(|p| match p.id.as_str() {
+                root.properties.iter().filter(|p| own_gm(p)).filter(|p| match p.id.as_str() {
                     "LZ" | "LZ2" => false,
                     "LZOP" => opaque(&root_analysis, crate::formats::saved_analysis::PRIMARY),
                     "LZOP2" => opaque(&root_secondary, crate::formats::saved_analysis::SECONDARY),

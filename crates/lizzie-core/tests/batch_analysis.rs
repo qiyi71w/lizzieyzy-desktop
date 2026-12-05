@@ -11,7 +11,7 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, sgf};
-use lizzie_core::record::{DocumentEdit, Point, RecordFormat, ROOT};
+use lizzie_core::record::{DocumentEdit, GameType, GomokuRule, Point, RecordFormat, Stone, ROOT};
 use lizzie_core::settings::{AnalysisEngineSettings, AutoAnalysisSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
@@ -1182,4 +1182,39 @@ fn a_one_shot_region_of_the_open_record_does_not_reach_the_batch_searches() {
     let searches: Vec<&String> = batch.iter().filter(|c| c.starts_with("kata-analyze")).collect();
     assert!(!searches.is_empty());
     assert!(searches.iter().all(|c| !c.contains("allow")), "{searches:?}");
+}
+
+#[test]
+fn batch_records_keep_their_own_game_type_and_rule() {
+    // Black's last move surrounds White's corner stone: a capture in Go, nothing in Gomoku.
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, world, fg) = setup(dir.path(), false);
+    let games = dir.path().join("games");
+    std::fs::create_dir(&games).unwrap();
+    let g = write(&games, "g.sgf", "(;GM[4]RU[Gomoku Renju]SZ[15];B[ba];W[aa];B[ab])");
+    let o = write(&games, "o.sgf", "(;SZ[15];B[ba];W[aa];B[ab])");
+    assert_eq!(wb.open_batch(BatchMode::Ordinary, vec![g, o], OpenSource::Chooser), Ok(true));
+    assert_eq!(deliver_reads(&mut wb), 1);
+    assert_eq!(wb.start_batch_ordinary(ordinary()).unwrap(), Ok(true));
+    let mut copies = Vec::new();
+    for _ in 0..2 {
+        deliver_reads(&mut wb);
+        serve(&mut wb, &world, fg, 10);
+        copies.extend(write_saves(&mut wb, None));
+    }
+    assert!(wb.view(false).batch.notice.expect("the end is reported").failures.is_empty());
+    assert_eq!(wb.document().record.game_type(), GameType::Go, "the open record is untouched");
+    let read = |stem: &str| {
+        let path = copies.iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with(stem)).unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        let rec = sgf::read(&text).unwrap();
+        let end = rec.line_end(ROOT);
+        (rec.game_type(), rec.gomoku_rule(), rec.position(end).stones[0], text)
+    };
+    let (kind, rule, corner, text) = read("g_");
+    assert_eq!((kind, rule, corner), (GameType::Gomoku, GomokuRule::Renju, Some(Stone::White)), "{text}");
+    assert!(text.contains("GM[4]") && text.contains("RU[Gomoku Renju]") && text.contains("LZ["), "{text}");
+    let (kind, _, corner, text) = read("o_");
+    assert_eq!((kind, corner), (GameType::Go, None), "{text}");
+    assert!(!text.contains("GM[4]"), "{text}");
 }

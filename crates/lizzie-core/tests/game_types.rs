@@ -1,7 +1,7 @@
 //! 棋类 and 五子棋规则 of a record: how SGF states them (`GM`, `RU`), how every read-in path takes
 //! them from the record it reads, and how they travel with undo/redo and saving.
 
-use lizzie_core::api::{CommandResult, EditCommand, OpenSource};
+use lizzie_core::api::{CommandResult, CommentLabels, EditCommand, ExportKind, OnlineCommand, OnlineJob, OpenSource};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, gib, sgf, sgf_write};
@@ -159,5 +159,38 @@ fn every_read_in_path_takes_the_rules_from_the_record_it_reads() {
         let t = wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
         assert!(wb.complete_open(t, formats::parse(RecordFormat::Sgf, text).map(|r| (RecordFormat::Sgf, r))));
         assert_eq!(wb.view(false).document.game_type, expect);
+    }
+}
+
+#[test]
+fn a_go_only_source_record_stays_go_after_saving_and_exporting() {
+    // A plain link is a Go-only source: its `GM[4]` neither makes it Gomoku when read nor when the
+    // saved or exported file is opened again.
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    wb.online(OnlineCommand::Open { url: "https://example.com/a.sgf".into(), refresh_seconds: 0 }).unwrap();
+    let [OnlineJob::Get { request, .. }] = wb.take_online_jobs()[..] else { panic!("one read") };
+    let body = "(;GM[4]SZ[15]AB[ba]AW[aa];B[ab])".to_string();
+    assert!(wb.online_http(request, lizzie_core::online::HttpReply::Ok { status: 200, body }));
+    assert_eq!(wb.view(false).document.game_type, GameType::Go);
+    let labels = CommentLabels {
+        black: String::new(),
+        white: String::new(),
+        winrate: String::new(),
+        lead: String::new(),
+        lead_with_komi: String::new(),
+        stdev: String::new(),
+        playouts: String::new(),
+        komi: String::new(),
+        pda: String::new(),
+        wrn: String::new(),
+    };
+    let saved = wb.begin_save(dir.path().join("s.sgf").to_str().unwrap(), AP).text;
+    let exported = wb.export_text(ExportKind::Raw, &labels);
+    for (name, text) in [("save", saved), ("raw export", exported)] {
+        let rec = sgf::read(&text).unwrap();
+        assert_eq!(rec.game_type(), GameType::Go, "{name}: {text}");
+        let end = rec.line_end(lizzie_core::record::ROOT);
+        assert_eq!(rec.position(end).stones[0], None, "{name}: the white stone is captured");
     }
 }

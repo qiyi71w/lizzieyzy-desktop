@@ -231,11 +231,12 @@ Opening, browsing, saving, exporting and editing game records.
     comes from `RU`: `Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju` or `Caro`, also
     `freestyle`, `standard` or `renju`, in any letter case; without `RU`, or with another value,
     it is Freestyle. Saving writes `GM[4]` and the rule's `RU` back. Every other record (another
-    or no `GM`, GIB files, records from Fox, Tencent, OGS and Yike) is a Go record, read, played
-    and saved as before (no `GM[1]` is added). The game type and rule belong to the record, so
-    undo, redo, save slots and recovery keep them, and opening another record takes that
-    record's own. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则) setting is not
-    part of this client.
+    or no `GM`, GIB files, records from Fox, Tencent, OGS, Yike and other links) is a Go record,
+    read, played and saved as before (no `GM[1]` is added); a `GM[4]` such a link sends is not
+    saved or exported with it, so the file opens again as Go. The game type and rule belong to
+    the record, so undo, redo, save slots and recovery keep them, and opening another record
+    takes that record's own. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则)
+    setting is not part of this client.
   - A new record is a Go or a Gomoku record from the start: **File > New board** offers a 19 × 19
     Go record and a 15 × 15 Gomoku record of each rule (**Renju** (有禁手), **Freestyle** (无禁手),
     **Standard** (无禁手六不胜), **Caro**), and its **Other board size** (其他棋盘大小) opens **Set
