@@ -303,8 +303,10 @@ available again. Board synchronization and **Web Viewer** stay available.
   the shown position; they are added to the open record as side branches, never the main line (a
   position without continuation first gets an end placeholder, removed again when nothing was played
   there). The desktop and every viewer follow them and the foreground engine analyses them. While it
-  runs, desktop moves and **Komi** (贴目) changes are refused with Java's 3-second hint, desktop
-  browsing waits, and the GTP console, switching, restarting or closing the foreground engine (also
+  runs, desktop moves and **Komi** (贴目) changes are refused with Java's 3-second hint (on a Gomoku
+  record the **Gomoku rule** (五子棋规则) panel may still change the **Draw bias** (和棋归属), as the
+  toolbar may, but not the rule), desktop browsing waits, and the GTP console, switching, restarting
+  or closing the foreground engine (also
   through **Remote Compute** or applying a settings import), saving the engine list and modes that
   take the engine (games against AI, **AI Coach**, engine games, flash/automatic/whole-game
   analysis, batch, tracking, benchmark, **Contribute**, GMA) are refused; in **Double engine mode**
