@@ -438,6 +438,13 @@ fn main_window_opens_fitted_onto_a_displays_work_area() {
     assert_eq!(placement(2500, 300, 1500, 900).fit(&[[0, 0, 1920, 1040]]), placement(420, 140, 1500, 900),
         "its display taken away: onto the nearest one");
     assert_eq!(placement(2500, 300, 1500, 900).fit(&[]), placement(2500, 300, 1500, 900), "no display known: as it is");
+    // The work area the bounds went onto, also where another one overlaps it: a panel takes the
+    // left 48 px of one screen, and a smaller screen without one overlaps it from x = 48.
+    let default = placement(0, 0, 1240, 750);
+    let (panel, other) = ([48, 0, 1652, 1100], [48, 0, 800, 600]);
+    assert_eq!(default.fit_onto(&[panel, other]), (placement(48, 0, 1240, 750), Some(0)));
+    assert_eq!(default.fit_onto(&[other, panel]), (placement(48, 0, 1240, 750), Some(1)), "whatever the order");
+    assert_eq!(default.fit_onto(&[]), (default, None));
 }
 
 #[test]

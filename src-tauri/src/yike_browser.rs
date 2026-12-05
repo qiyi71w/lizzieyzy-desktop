@@ -318,7 +318,10 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     let monitors = app.available_monitors().unwrap_or_default();
     let areas = super::work_areas(&monitors);
     let saved = app.state::<State>().workbench.lock().unwrap().persisted().yike_browser;
-    let bounds = saved.map(|p| p.fit(&areas)).or_else(|| fitted_default(&app, &monitors, &areas));
+    // The bounds to open at, and the screen whose work area they went onto.
+    let opening = saved.map(|p| p.fit_onto(&areas)).or_else(|| fitted_default(&app, &monitors, &areas));
+    let bounds = opening.map(|(p, _)| p);
+    let screen = opening.and_then(|(_, index)| index).and_then(|index| monitors.get(index));
     forget_address(&app);
     if let Some(window) = app.get_window(BROWSER) {
         if let Some(page) = app.get_webview(PAGE) {
@@ -333,7 +336,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     }
     // The saved size goes in at creation: set on the built frameless window, Windows measures the
     // frame with the creation-time inset and the content grows by the difference.
-    let (width, height) = opening_size(&app, bounds);
+    let (width, height) = opening_size(&app, bounds, screen);
     let mut builder = WindowBuilder::new(&app, BROWSER)
         .grounded(&app)
         .title(title)
@@ -409,13 +412,17 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
 const DEFAULT_POSITION: (f64, f64) = (-5.0, 0.0);
 const DEFAULT_SIZE: (f64, f64) = (1240.0, 750.0);
 
-/// Java's default bounds fitted onto the work area (`WindowPlacement::fit`), in physical pixels at
-/// the primary display's scale: moved off a panel along the screen's edge and cut to a screen too
-/// small for them. Java's default reaches 5 px past the screen's left edge, into the frame's
-/// border; it keeps that overhang where the work area starts at a screen's left edge, and lies
-/// against the work area where a panel takes that edge. `None` where Java's default fits as it
-/// is.
-fn fitted_default(app: &AppHandle, monitors: &[tauri::Monitor], areas: &[[i32; 4]]) -> Option<WindowPlacement> {
+/// Java's default bounds fitted onto the work area (`WindowPlacement::fit_onto`), in physical
+/// pixels at the primary display's scale, with the index of that work area: moved off a panel
+/// along the screen's edge and cut to a screen too small for them. Java's default reaches 5 px
+/// past the screen's left edge, into the frame's border; it keeps that overhang where the work
+/// area it went onto starts at its screen's left edge, and lies against the work area where a
+/// panel takes that edge. `None` where Java's default fits as it is, or no screen is known.
+fn fitted_default(
+    app: &AppHandle,
+    monitors: &[tauri::Monitor],
+    areas: &[[i32; 4]],
+) -> Option<(WindowPlacement, Option<usize>)> {
     let scale = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
     let px = |v: f64| (v * scale).round();
     let default = WindowPlacement {
@@ -428,15 +435,11 @@ fn fitted_default(app: &AppHandle, monitors: &[tauri::Monitor], areas: &[[i32; 4
     if areas.is_empty() {
         return None;
     }
-    let fitted = WindowPlacement { x: 0, ..default }.fit(areas);
-    // The screen whose work area the window went onto: fitted, its top left corner lies in it.
-    let screen_edge = monitors.iter().any(|m| {
-        let work = m.work_area();
-        let (left, top) = (work.position.x, work.position.y);
-        left == fitted.x && m.position().x == left && (top..top + work.size.height as i32).contains(&fitted.y)
-    });
+    let (fitted, target) = WindowPlacement { x: 0, ..default }.fit_onto(areas);
+    let screen_edge = target
+        .is_some_and(|i| areas[i][0] == fitted.x && monitors.get(i).is_some_and(|m| m.position().x == fitted.x));
     let fitted = if screen_edge { WindowPlacement { x: fitted.x + default.x, ..fitted } } else { fitted };
-    (fitted != default).then_some(fitted)
+    (fitted != default).then_some((fitted, target))
 }
 
 /// BF `setFrameSize` (645-651): the placement saved when the window last closed (or Java's
@@ -468,17 +471,14 @@ fn place(window: &Window, saved: Option<WindowPlacement>) {
 }
 
 /// The content size a new window opens at, in logical pixels: that of its opening bounds at the
-/// scale of the display their centre is on (the primary display when it is on none), or Java's
-/// default. The centre, as a corner can reach past the display the window lies on.
-fn opening_size(app: &AppHandle, saved: Option<WindowPlacement>) -> (f64, f64) {
-    let Some(p) = saved else { return DEFAULT_SIZE };
-    let (cx, cy) = (f64::from(p.x) + f64::from(p.width) / 2.0, f64::from(p.y) + f64::from(p.height) / 2.0);
-    let scale = app
-        .monitor_from_point(cx, cy)
-        .ok()
-        .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten())
-        .map_or(1.0, |m| m.scale_factor());
+/// scale of `screen`, the one whose work area they went onto (the primary display without one), or
+/// Java's default.
+fn opening_size(app: &AppHandle, bounds: Option<WindowPlacement>, screen: Option<&tauri::Monitor>) -> (f64, f64) {
+    let Some(p) = bounds else { return DEFAULT_SIZE };
+    let scale = screen
+        .map(|m| m.scale_factor())
+        .or_else(|| app.primary_monitor().ok().flatten().map(|m| m.scale_factor()))
+        .unwrap_or(1.0);
     (f64::from(p.width) / scale, f64::from(p.height) / scale)
 }
 
