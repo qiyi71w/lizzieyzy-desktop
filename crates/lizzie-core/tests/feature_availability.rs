@@ -337,3 +337,51 @@ fn running_features_end_when_the_record_becomes_gomoku() {
     let v = wb.view(false);
     assert!(v.hawkeye.is_some() && v.score.is_some() && v.commentary.open && v.kata_estimate.state.shown);
 }
+
+/// Imports Java settings that open 超级鹰眼 and show Kata形势.
+fn import_java_showing_hawkeye_and_estimate(wb: &mut Workbench, root: &std::path::Path) {
+    let java = root.join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let ui = serde_json::json!({ "ui": { "show-badmoves-frame": true, "show-katago-estimate": true } });
+    std::fs::write(java.join("config.txt"), ui.to_string()).unwrap();
+    let candidate = lizzie_core::java_import::read(&lizzie_core::java_import::JavaSource::new(&java, None)).unwrap();
+    let preview = wb.preview_java_import(candidate);
+    wb.apply_java_import(preview.id, &[], false, false, true, None)
+        .unwrap()
+        .unwrap();
+}
+
+#[test]
+fn imported_settings_do_not_bring_back_features_a_gomoku_record_cannot_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    new_record(&mut wb, GameType::Gomoku);
+    import_java_showing_hawkeye_and_estimate(&mut wb, dir.path());
+    let v = wb.view(false);
+    assert!(v.hawkeye.is_none(), "超级鹰眼 stays closed");
+    assert!(!v.kata_estimate.state.shown, "Kata形势 stays off");
+    // On a Go record the same import opens them.
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    import_java_showing_hawkeye_and_estimate(&mut wb, dir.path());
+    let v = wb.view(false);
+    assert!(v.hawkeye.is_some() && v.kata_estimate.state.shown);
+}
+
+#[cfg(unix)]
+#[test]
+fn hawkeye_closes_on_a_gomoku_record_even_when_the_settings_cannot_be_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let config_dir = dir.path().join("config");
+    let mut wb = workbench(dir.path());
+    assert!(wb.hawkeye(HawkeyeCommand::Toggle).unwrap());
+    assert!(wb.view(false).hawkeye.is_some());
+    let set = |mode| std::fs::set_permissions(&config_dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    set(0o555);
+    open(&mut wb, "(;GM[4]RU[Renju]SZ[15];B[hh])");
+    set(0o755);
+    let v = wb.view(false);
+    assert_eq!(v.document.game_type, GameType::Gomoku);
+    assert!(v.hawkeye.is_none(), "超级鹰眼 closes although remembering that failed");
+}

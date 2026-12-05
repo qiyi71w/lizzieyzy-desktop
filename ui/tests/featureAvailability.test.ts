@@ -12,6 +12,7 @@ import { FEATURE_AVAILABILITY } from "../src/contract/generated.ts";
 import { JAVA_MENUS, type MenuNode } from "../src/chrome/javaMenus.ts";
 import { unavailableReason } from "../src/availability/table.ts";
 import { SETTING_GAME_TYPES } from "../src/availability/settingTags.ts";
+import { BOTTOM_BAR_FUNCTIONS, bottomBarReason, moreId, type BottomBarName } from "../src/chrome/bottombarFunctions.ts";
 import { productIn } from "../src/i18n/index.ts";
 import "../src/availability/text.ts";
 
@@ -25,8 +26,12 @@ interface Judgements {
 const judgements = JSON.parse(readFileSync(new URL("./featureAvailability.json", import.meta.url), "utf8")) as Judgements;
 const catalog = JSON.parse(readFileSync(new URL("../../crates/lizzie-core/src/function_search/catalog.json", import.meta.url), "utf8")) as { entries: { id: string }[] };
 
+const BOTTOM_BAR = Object.keys(BOTTOM_BAR_FUNCTIONS) as BottomBarName[];
+
 /** Every command and menu item: function search's targets, the menus' items and submenus (by
- *  Java action id, or resource key where Java gave none) and the toolbar-only controls. */
+ *  Java action id, or resource key where Java gave none), the toolbar-only controls, and each
+ *  bottom-bar button with its 更多 item: by the function it performs, or by its own 更多 id
+ *  where it performs none. */
 function functions(): Set<string> {
   const ids = new Set<string>(catalog.entries.map((e) => e.id));
   const walk = (items: MenuNode[]) => {
@@ -38,6 +43,7 @@ function functions(): Set<string> {
   };
   for (const menu of JAVA_MENUS) walk(menu.items);
   for (const id of judgements.toolbarOnly) ids.add(id);
+  for (const name of BOTTOM_BAR) ids.add(BOTTOM_BAR_FUNCTIONS[name] ?? moreId(name));
   return ids;
 }
 
@@ -71,6 +77,16 @@ test("on a Gomoku record the table's functions are unavailable with their reason
     }
   }
   for (const id of everywhere) assert.equal(unavailableReason(id, "Gomoku"), null, id);
+});
+
+test("each bottom-bar button and its 更多 item give the core's reason on a Gomoku record and none on a Go record", () => {
+  const coreReason = (id: string | null) => FEATURE_AVAILABILITY.find((row) => id !== null && row.functions.includes(id))?.unavailable.Gomoku ?? null;
+  for (const name of BOTTOM_BAR) {
+    assert.equal(bottomBarReason(name, "Go"), null, name);
+    assert.equal(bottomBarReason(name, "Gomoku")?.key ?? null, coreReason(BOTTOM_BAR_FUNCTIONS[name]), name);
+  }
+  // The greyed features the bar reaches: 超级鹰眼, Kata形势 and 终局点目.
+  for (const name of ["badMoves", "kataEstimate", "finalScore"] as const) assert.ok(bottomBarReason(name, "Gomoku"), name);
 });
 
 test("the spec's greyed features are in the table; 规则 and the analyses that read only win rates are not", () => {
