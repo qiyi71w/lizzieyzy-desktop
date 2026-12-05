@@ -16,6 +16,7 @@
 
 mod analysis;
 mod appearance;
+mod availability;
 mod auto_analysis;
 mod batch;
 mod commentary;

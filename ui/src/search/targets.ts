@@ -25,6 +25,7 @@ import { kataRevealed } from "../engine/kataParams";
 import { revealTopGroup, TOP_GROUP_OF } from "../chrome/topGroups";
 import { kataGoCustom } from "../engine/customPda";
 import { clearHighlight, highlight } from "./highlight";
+import { gameTypeReason } from "../availability";
 
 /** The image settings' dependency: only the plain-colour choices turn an image path off (any
  *  theme, 默认 included, edits its images). */
@@ -296,6 +297,9 @@ function unavailableReason(m: FunctionMatch, kind: DestinationKind | null, absen
   if (!state.view) return { key: "FunctionSearch.unavailable.application" };
   if (dialogOpen(search ?? undefined)) return { key: "FunctionSearch.unavailable.modal" };
   if (absent) return UNAVAILABLE;
+  // 功能可用性表: a function the open record's 棋类 cannot use, with its reason.
+  const typed = gameTypeReason(m.id);
+  if (typed) return typed;
   if (kind === "context") return state.view.settings.edit.showRightMenu ? null : CONTEXT;
   if (kind === "toolbar" && !revealsMarkup(m.id) && !KATA_GROUPS[m.id] && !TOP_GROUP_OF[m.id] && groupHidden(toolbarControl(m.id)!)) return TOOLBAR;
   const reason = entryReason(m.id);

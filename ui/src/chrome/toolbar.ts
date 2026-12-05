@@ -3,7 +3,8 @@
 // catalog command; the others keep their Java look and report that the capability is not
 // available yet.
 import { registerViewHandler, run, state, unavailable } from "../app";
-import { COMMANDS } from "../commands";
+import { COMMANDS, reasonText } from "../commands";
+import { gameTypeReason } from "../availability";
 import { rankMarkLit, setCandidateSide } from "../display/commands";
 import { boardUi, onBoardUiChange } from "../display/state";
 import { choosePlacement, placementLit } from "../editing/commands";
@@ -177,6 +178,31 @@ function marked(el: HTMLElement, command: string | undefined, tip: string): HTML
     el.classList.add("unavailable");
     el.onclick = unavailable;
   }
+  return el;
+}
+
+/** 功能可用性表: while the open record's 棋类 cannot use function `id`, its control is disabled
+ *  (off ink, aria-disabled, a press does nothing) and its tooltip gives the reason; its own
+ *  tooltip comes back with the record that can use it. */
+function typed(el: HTMLElement, id: string): HTMLElement {
+  const press = el.onclick;
+  el.onclick = (e) => {
+    if (!gameTypeReason(id)) press?.call(el, e);
+  };
+  let ownTitle: string | null = null;
+  updaters.push(() => {
+    const reason = gameTypeReason(id);
+    el.classList.toggle("disabled", reason !== null);
+    el.setAttribute("aria-disabled", String(reason !== null));
+    if (reason) {
+      ownTitle ??= el.title;
+      const text = reasonText(reason);
+      if (el.title !== text) el.title = text;
+    } else if (ownTitle !== null) {
+      el.title = ownTitle;
+      ownTitle = null;
+    }
+  });
   return el;
 }
 
@@ -834,6 +860,8 @@ function clockLabel(): HTMLElement {
 function onlineKifuButton(): HTMLElement {
   const b = pill(t("OnlineKifu.title"), "", "toolbar.online-kifu");
   const tip = () => {
+    // A greyed button's tooltip is its reason (`typed`).
+    if (gameTypeReason("toolbar.online-kifu")) return;
     const text = onlineKifuTarget();
     if (b.title !== text) b.title = text;
   };
@@ -841,7 +869,7 @@ function onlineKifuButton(): HTMLElement {
   // The window changes the platform: the tip is read again whenever the pointer or focus arrives.
   b.addEventListener("pointerenter", tip);
   b.addEventListener("focus", tip);
-  return b;
+  return typed(b, "toolbar.online-kifu");
 }
 
 /** btnDoubleMenu (Menu.java:7534-7550, 8259): first in the row while its 自定义内容 choice is on.
@@ -1063,7 +1091,7 @@ export function buildToolbar(host: HTMLElement): void {
       capsule(
         basic,
         flashButton(),
-        iconButton("hawkeye", t("Menu.btnHawkeye.toolTipText"), "analysis.bad-moves"),
+        typed(iconButton("hawkeye", t("Menu.btnHawkeye.toolTipText"), "analysis.bad-moves"), "analysis.bad-moves"),
         rankMarkButton(),
         at("toolbar.change-turn", iconButton("swap-turn", t("Menu.btnChangeTurn.toolTipText"), "toolbar.change-turn")),
         iconButton("set-main", t("Menu.btnSetMain.toolTipText"), "menu.setAsMain"),
@@ -1087,8 +1115,8 @@ export function buildToolbar(host: HTMLElement): void {
       capsule(shownGroup("showGameControls"), ...gameControls()),
       filledCapsule(
         null,
-        ...showWhile(shownGroup("showAiCoach"), buildAiCoachButton()),
-        ...showWhile(shownGroup("showCommentary"), buildCommentaryButton()),
+        ...showWhile(shownGroup("showAiCoach"), typed(buildAiCoachButton(), "game.ai-coach")),
+        ...showWhile(shownGroup("showCommentary"), typed(buildCommentaryButton(), "analysis.commentary")),
       ),
       filledCapsule(
         null,
@@ -1138,7 +1166,7 @@ export function buildToolbar(host: HTMLElement): void {
 function strengthButton(): HTMLElement {
   const b = pill(t("Menu.playerStrengthEstimateButton"), "", "menu.playerStrengthEstimate");
   b.title = t("Menu.playerStrengthEstimate");
-  return b;
+  return typed(b, "menu.playerStrengthEstimate");
 }
 
 /** Menu.tsumeGoBtn: 死活题, shown while 自定义工具栏 > 死活 is on (show-tsume-go-menu). */
@@ -1149,7 +1177,7 @@ function tsumegoButton(): HTMLElement {
     const display = state.view?.settings.tsumego.showButton === false ? "none" : "";
     if (b.style.display !== display) b.style.display = display;
   });
-  return b;
+  return typed(b, "game.tsumego");
 }
 
 /** The komi field shows the current game komi (txtKomi: String.valueOf(double), so 6 is "6.0");

@@ -106,6 +106,12 @@ impl Workbench {
             self.refresh_commentary();
         }
     }
+    /// The window's close: a running request ends and the window's text is dropped.
+    pub(super) fn commentary_close(&mut self) {
+        self.commentary.cancel();
+        self.commentary.open = false;
+        self.commentary.clear();
+    }
     fn refresh_commentary(&mut self) {
         if self.commentary.request.is_some() || !self.commentary.output.is_empty() {
             return;
@@ -183,11 +189,7 @@ impl Workbench {
                 self.commentary.open = true;
                 self.refresh_commentary();
             }
-            CommentaryCommand::Close => {
-                self.commentary.cancel();
-                self.commentary.open = false;
-                self.commentary.clear();
-            }
+            CommentaryCommand::Close => self.commentary_close(),
             CommentaryCommand::Stop => self.commentary.cancel(),
             CommentaryCommand::SetWriteToSgf { enabled } => self.commentary.write_to_sgf = enabled,
             CommentaryCommand::ReloadKnowledge => commentary::knowledge::reload(),

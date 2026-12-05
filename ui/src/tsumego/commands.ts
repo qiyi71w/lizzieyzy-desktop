@@ -7,6 +7,7 @@ import { COMMANDS, type CommandEntry } from "../commands";
 import type { CapturedProblem } from "../contract/generated";
 import { edit } from "../editing/state";
 import { openCaptureFrame, openTsumego, startCapture } from "./dialogs";
+import { refuseUnavailable } from "../availability";
 
 Object.assign(COMMANDS, {
   "game.tsumego": { run: openTsumego },
@@ -19,12 +20,15 @@ Object.assign(COMMANDS, {
 } satisfies Record<string, CommandEntry>);
 
 /** Shift+E opens 死活题, Shift+T starts the capture; Ctrl and Alt with E / T belong to other
- *  features first (Input.java:330-337, 642-651). */
+ *  features first (Input.java:330-337, 642-651). On a record whose 棋类 cannot use them they say
+ *  why instead (功能可用性表). */
 export function handleTsumegoKey(e: KeyboardEvent): boolean {
   if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (e.code === "KeyE") openTsumego();
-  else if (e.code === "KeyT") void startCapture();
-  else return false;
+  if (e.code === "KeyE") {
+    if (!refuseUnavailable("game.tsumego")) openTsumego();
+  } else if (e.code === "KeyT") {
+    if (!refuseUnavailable("menu.captureTsumeGo")) void startCapture();
+  } else return false;
   return true;
 }
 

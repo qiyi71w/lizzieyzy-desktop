@@ -225,6 +225,12 @@ body {
 .tb-pill.unavailable {
   color: var(--ds-text-off);
 }
+/* A button the open record's 棋类 cannot use (功能可用性表): the off ink and no wash under the
+   pointer; its tooltip gives the reason. */
+.tb-icon.disabled {
+  color: var(--ds-text-off);
+  background-color: transparent;
+}
 
 /* Text segments. */
 .tb-pill {
@@ -255,6 +261,9 @@ body {
 .tb-pill.disabled {
   color: var(--ds-text-off);
   background-color: transparent;
+}
+.tb-pill.disabled > .icon {
+  color: currentColor;
 }
 /* 结束对局, 认输: the danger ink, and its wash under the pointer */
 .tb-pill.danger {
@@ -693,6 +702,13 @@ body {
 }
 .bb.unavailable {
   color: var(--ds-text-off);
+}
+/* A button the open record's 棋类 cannot use (功能可用性表): the off ink and no wash under the
+   pointer; its tooltip gives the reason. */
+.bb.disabled {
+  color: var(--ds-text-off);
+  background-color: transparent;
+  font-weight: normal;
 }
 /* The step buttons around the move field */
 .bb.nav {

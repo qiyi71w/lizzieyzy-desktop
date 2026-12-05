@@ -260,6 +260,11 @@
   background: var(--ds-danger-soft);
   color: var(--ds-danger-text);
 }
+/* 仅围棋 / 仅五子棋 after a 综合设置 row's name: neutral, kept on one line. */
+.ds-row-title > .game-type-tag {
+  white-space: nowrap;
+  vertical-align: 1px;
+}
 /* 指定的引擎配置 on the acceleration page. */
 .setup-chip {
   margin: 8px 0 0;

@@ -10,6 +10,8 @@ import { contributionText } from "./contribution/text";
 import { errorText } from "./errorText";
 import { players, type PlayerWords } from "./workbench/wording";
 import "./ogskifu/text";
+import { isUnavailableRefusal } from "./availability/table";
+import "./availability/text";
 import { followStoneSounds, playStoneSound } from "./sound/stoneSounds";
 
 /** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
@@ -174,9 +176,11 @@ export function run(command: Command): Promise<CommandResult | null> {
           // 棋类 of a record that already has moves or setup stones.
           "product.gameTypeNeedsEmptyRecord": product("gameTypeNeedsEmptyRecord"),
         };
-        // 跑谱贡献 refusals: Java keys and the product's unsupported-package text.
-        if (TIMED_REFUSALS[result.message_key]) timedMessage(t(result.message_key), 3);
-        else void message(t("Message.title"), messages[result.message_key] ?? contributionText(result.message_key), "warning");
+        // 跑谱贡献 refusals: Java keys and the product's unsupported-package text. A feature the
+        // record's 棋类 cannot use: the 功能可用性表's reason.
+        const key = result.message_key;
+        if (TIMED_REFUSALS[key]) timedMessage(t(key), 3);
+        else void message(t("Message.title"), messages[key] ?? (isUnavailableRefusal(key) ? product(key.slice("product.".length)) : contributionText(key)), "warning");
       }
       return result;
     } catch (e) {

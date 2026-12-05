@@ -12,6 +12,7 @@ import { resourceCommand, resourceView } from "../setup/dialog";
 import { buildDisplaySettings } from "../display/settingsPage";
 import { buildStoneSoundSettings } from "../sound/settingsCard";
 import { beginPanelDraft } from "../workbench/panelDraft";
+import { tagGameTypeSettings } from "../availability/settingTags";
 
 registerProduct({
   ZhCn: { settingsSearch: "搜索设置", settingsNoMatch: "没有匹配的设置" },
@@ -278,6 +279,7 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
     pages[key]?.prepend(title);
   }
   scroller.append(noMatch, ...Object.values(pages));
+  tagGameTypeSettings(scroller);
   body.append(scroller);
   showPage(section in pages ? section : "engine");
   const dialog = formPanel(t("Menu.comprehensiveSettings"), body);

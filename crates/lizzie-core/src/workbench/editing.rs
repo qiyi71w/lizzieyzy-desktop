@@ -145,7 +145,8 @@ impl Workbench {
     }
 
     /// Another record was adopted or a new board started: setup mode ends and the undo cache is
-    /// emptied (`setHistory`, `clearBoardState` → `cleanedittemp`).
+    /// emptied (`setHistory`, `clearBoardState` → `cleanedittemp`), and a running feature the
+    /// record's 棋类 cannot use ends.
     pub(super) fn reset_editing(&mut self) {
         self.commentary_document_changed();
         self.web_board_document_replaced();
@@ -153,6 +154,7 @@ impl Workbench {
         self.priority_points.clear();
         self.priority_engine = None;
         self.priority_at = None;
+        self.end_unavailable_features();
     }
 
     pub fn setup_mode(&self) -> bool {
@@ -475,6 +477,7 @@ impl Workbench {
                 Ok(applied) => {
                     if applied.changed {
                         self.refresh_pv_captures();
+                        self.end_unavailable_features();
                     }
                     done(applied.changed)
                 }
@@ -634,6 +637,8 @@ impl Workbench {
             .unwrap_or(ROOT);
         self.land(cursor);
         self.readboard_history_overwritten();
+        // The kept record may be of another 棋类 (kept before the empty record changed it).
+        self.end_unavailable_features();
     }
 
     /// `LizzieFrame.tryPlay`: a shown ReadBoard float board leaves its edit mode (back to the main
