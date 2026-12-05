@@ -1667,11 +1667,18 @@ impl Workbench {
             .collect()
     }
 
+    /// The analysis limit notice (达到分析限制时提示): its own 不再提示 turns it off, 设置's item turns
+    /// it back on. Turned back on, the next limit stop shows it again, even in an engine start that
+    /// already showed it.
     pub fn set_ponder_limit_tips(&mut self, enabled: bool) -> Result<bool, ApiError> {
         if self.config.engine.analysis.show_ponder_limited_tips == enabled {
             return Ok(false);
         }
         self.commit_config(|c| c.engine.analysis.show_ponder_limited_tips = enabled)?;
+        if enabled {
+            self.limit_tip_shown = false;
+            self.secondary_limit_tip_shown = false;
+        }
         Ok(true)
     }
 
@@ -2125,8 +2132,8 @@ impl Workbench {
     }
 
     /// The foreground engine's limit stops the analysis of this node, the secondary engine's
-    /// too (it resumes when the position changes); the notice is shown once per engine start,
-    /// never for 空棋盘停止计算.
+    /// too (it resumes when the position changes); while turned on, the notice is shown once per
+    /// engine start and once more after it is turned back on, never for 空棋盘停止计算.
     fn check_limits(&mut self, visits: u64, elapsed: std::time::Duration) {
         let empty = self.stops_at_empty_board();
         if !empty && !self.limit_reached(visits, elapsed) {
@@ -2142,7 +2149,8 @@ impl Workbench {
     }
 
     /// The secondary engine's own limit stops only its analysis of this node (Java `leelaz2`
-    /// stops itself; the stop is not mirrored back), with the notice once per choice.
+    /// stops itself; the stop is not mirrored back), with the notice once per choice and once
+    /// more after it is turned back on.
     fn check_secondary_limits(&mut self, visits: u64, elapsed: std::time::Duration) {
         let empty = self.stops_at_empty_board();
         if !empty && !self.limit_reached(visits, elapsed) {

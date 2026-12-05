@@ -12,7 +12,8 @@
 //   below), 浮动棋盘模式, 主棋盘/界面位置, 黑白胜率大字 and 重置界面位置, and 主界面设置's 放大小棋盘,
 //   放大胜率图, 显示评论/问题手面板顶部控制条 and 总在最前; 显示 keeps what the board and graphs show,
 //   with 主界面设置's 棋盘下方显示黑白名字 and 记录选点信息到评论中; 主界面设置's two confirmation
-//   switches are in 设置;
+//   switches are in 设置, followed by this product's 达到分析限制时提示 (Java had no switch to turn the
+//   analysis limit notice back on once its 不再提示 was ticked);
 // - 起始局面设置 is in 编辑, after 交替落子; 编辑棋局信息 and 设置棋盘大小 are in 棋局, before 修改AI用时.
 // 显示 > 外观主题 > 外观模式 is this product's own submenu;
 // 窗口 > 面板 > 编辑面板布局… is this product's own item (the panel arrangement's edit mode);
@@ -1987,6 +1988,11 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "check",
     "key": "Menu.showReplaceFileConfirmDialog",
     "id": "menu.showReplaceFileConfirmDialog"
+   },
+   {
+    "t": "check",
+    "key": "Menu.showPonderLimitTips",
+    "id": "menu.showPonderLimitTips"
    },
    {
     "t": "sep"

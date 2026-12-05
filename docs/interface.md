@@ -37,8 +37,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   **View** keeps what the board and the graphs show, with **Show name in board**
   (棋盘下方显示黑白名字) and **Append candidate info to comment** (记录选点信息到评论中). **Show
   confirm dialog in creating new board** (显示清空棋盘提示对话框) and **Confirm before overwriting
-  a file when saving** (显示覆盖文件提示对话框) are in **Settings** (设置), **Starting position setup**
-  (起始局面设置) is in **Edit** (编辑), and **Edit game info** (编辑棋局信息) and **Set board size**
+  a file when saving** (显示覆盖文件提示对话框) are in **Settings** (设置), together with this
+  product's **Notice when an analysis limit is reached** (达到分析限制时提示), which turns the
+  analysis limit notice back on (Java had no switch for it); **Starting position setup**
+  (起始局面设置) is in **Edit** (编辑); and **Edit game info** (编辑棋局信息) and **Set board size**
   (设置棋盘大小) are in **Game** (棋局). While an engine game runs, only the engine list,
   **Restart current engine** and **Shut down engine** are disabled; the rest of the engine menu
   stays usable (Java disabled the whole menu).

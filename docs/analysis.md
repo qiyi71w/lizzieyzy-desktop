@@ -17,7 +17,12 @@ and rules.
   icons and keeps its width when switching states. `Space` pauses
   and resumes for this session only (never saved); opening another record ends the pause (a
   paused **Batch analyze** (批量分析) stays paused, the pause being the batch record's). Time
-  and visit limits stop the current position once and resume on the next one. Raising or
+  and visit limits stop the current position once and resume on the next one. While
+  **Settings > Notice when an analysis limit is reached** (设置 > 达到分析限制时提示) is ticked (the
+  default), the first limit stop after an engine starts shows the `Ponder Stopped` notice. Its
+  **Do not show again (turn it back on in the Settings menu)** (不再提示 (可在[菜单-设置]中再次打开))
+  unticks that item, and no notice is shown, after engine restarts too, until it is ticked again;
+  then the next limit stop shows the notice again. Raising or
   unticking a limit (on the top toolbar or in **Config** (综合设置)) lets a search a limit stopped go on
   at once when its visits and the time since it began are within the new limits; the resumed search
   stops again at the new limit. A stop by **Stop analysis on an empty board** (空棋盘停止计算) is not

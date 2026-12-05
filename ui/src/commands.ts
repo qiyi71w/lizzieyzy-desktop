@@ -124,6 +124,11 @@ export const COMMANDS: Record<string, CommandEntry> = {
     run: () => run({ type: "SetReplaceFileHint", enabled: !state.view?.settings.replace_file_hint }),
     checked: () => state.view?.settings.replace_file_hint ?? true,
   },
+  // This product's own: Java had no switch for the analysis limit notice once its 不再提示 was ticked.
+  "menu.showPonderLimitTips": {
+    run: () => run({ type: "SetPonderLimitTips", enabled: !state.view?.settings.engine.analysis.showPonderLimitedTips }),
+    checked: () => state.view?.settings.engine.analysis.showPonderLimitedTips ?? true,
+  },
   "menu.pasteSgf": { run: pasteRecord },
   "menu.loadKomi": {
     run: () => run({ type: "SetReadKomi", enabled: !state.view?.settings.read_komi }),
