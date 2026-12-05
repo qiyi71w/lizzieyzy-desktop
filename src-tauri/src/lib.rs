@@ -2325,30 +2325,31 @@ fn window_button_layout() -> String {
 }
 
 /// Moves the calling window back onto the work area it overlaps most, cut to it where larger
-/// ([`WindowPlacement::fit`]), when it reaches past it. A page that draws its own window bar asks
-/// as an in-window dialog opens: the dialog covers that bar, so a window left partly off the
-/// screen could neither show the dialog's buttons nor be moved. Maximized, full-screen and
-/// minimized windows stay as they are.
+/// ([`WindowPlacement::fit`]), when its content reaches past it. A page that draws its own window
+/// bar asks as an in-window dialog opens: the dialog covers that bar, so a window left partly off
+/// the screen could neither show the dialog's buttons nor be moved. The content is what shows:
+/// Windows counts invisible resize borders into the outer bounds, which reach past the work area
+/// of a window lying against its edge or snapped to it. Maximized, full-screen and minimized
+/// windows stay as they are.
 #[tauri::command]
 fn keep_on_screen(window: tauri::Window) {
     let still = |state: tauri::Result<bool>| state.unwrap_or(true);
     if still(window.is_maximized()) || still(window.is_fullscreen()) || still(window.is_minimized()) {
         return;
     }
-    let (Ok(at), Ok(outer), Ok(inner)) = (window.outer_position(), window.outer_size(), window.inner_size()) else {
+    let (Ok(outer), Ok(at), Ok(size)) = (window.outer_position(), window.inner_position(), window.inner_size()) else {
         return;
     };
-    let now = WindowPlacement { x: at.x, y: at.y, width: outer.width, height: outer.height, maximized: false };
+    let now = WindowPlacement { x: at.x, y: at.y, width: size.width, height: size.height, maximized: false };
     let fitted = now.fit(&work_areas(&window.available_monitors().unwrap_or_default()));
     if fitted == now {
         return;
     }
     if (fitted.width, fitted.height) != (now.width, now.height) {
-        // The size set is the content's: the frame comes off the fitted outer size.
-        let (dw, dh) = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
-        let _ = window.set_size(tauri::PhysicalSize::new(fitted.width.saturating_sub(dw).max(1), fitted.height.saturating_sub(dh).max(1)));
+        let _ = window.set_size(tauri::PhysicalSize::new(fitted.width, fitted.height));
     }
-    let _ = window.set_position(PhysicalPosition::new(fitted.x, fitted.y));
+    // The frame moves with the content.
+    let _ = window.set_position(PhysicalPosition::new(outer.x + fitted.x - at.x, outer.y + fitted.y - at.y));
 }
 
 /// Whether a dialog's cancel button comes before its affirmative one, as GTK's own dialogs order
