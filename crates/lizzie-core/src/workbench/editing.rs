@@ -475,6 +475,8 @@ impl Workbench {
                 Ok(applied) => {
                     if applied.changed {
                         self.refresh_pv_captures();
+                        // The engines' komi channel and rule follow the record's game.
+                        self.sync_engine();
                     }
                     done(applied.changed)
                 }
@@ -483,6 +485,10 @@ impl Workbench {
             },
             EditCommand::SetGomokuRule { rule } => {
                 let applied = self.edit_op(DocumentEdit::SetGomokuRule { rule })?;
+                if applied.changed {
+                    // A Gomoku engine takes the new rule at once.
+                    self.sync_engine();
+                }
                 done(applied.changed)
             }
             EditCommand::Transform { transform } => match self.apply_edit(DocumentEdit::Transform(transform)) {

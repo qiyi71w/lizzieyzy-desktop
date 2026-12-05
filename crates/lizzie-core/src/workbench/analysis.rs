@@ -738,8 +738,10 @@ impl Workbench {
     }
 
     /// Publishes the session rules of a newly adopted document: an SGF's root `RU`
-    /// (`publishExternalRules`); other formats declare none.
+    /// (`publishExternalRules`); other formats declare none, nor does a Gomoku record, whose `RU`
+    /// is its 五子棋规则.
     pub(super) fn publish_record_rules(&mut self, declared: Option<&str>) {
+        let declared = declared.filter(|_| self.doc.record.game_type() == GameType::Go);
         self.session_rules = match declared {
             None => SessionRules::Unspecified,
             Some(raw) => match KataRules::parse(raw).filter(KataRules::has_required_fields) {
@@ -859,6 +861,8 @@ impl Workbench {
         let p = &s.kata_params;
         Bootstrap {
             komi: self.komi,
+            game_type: self.doc.record.game_type(),
+            draw_bias: self.draw_bias,
             rules,
             pda: p.auto_load_pda_value.filter(|_| p.auto_load_pda),
             wrn: p.auto_load_wrn_value.filter(|_| p.auto_load_wrn),
@@ -1446,12 +1450,35 @@ impl Workbench {
     }
 
     /// 和棋归属: the session's draw bias, held to −10…+10. It stays with the session (no record
-    /// carries it and nothing saves it), so a restart starts again at 0. Whether it changed.
+    /// carries it and nothing saves it), so a restart starts again at 0. A changed value goes to
+    /// the engines at once. Whether it changed.
     pub fn set_draw_bias(&mut self, value: i32) -> bool {
         let value = value.clamp(-10, 10) as i8;
         let changed = value != self.draw_bias;
         self.draw_bias = value;
+        if changed {
+            self.sync_engine();
+        }
         changed
+    }
+
+    /// The engine of entry `profile` reported its 引擎类别 on its first start: the entry keeps it
+    /// unless it has one already (the user's choice is never replaced), and a Gomoku or Caro entry
+    /// still at the default 19×19 becomes 15×15.
+    fn engine_category_reported(&mut self, profile: &str, choice: CategoryChoice) {
+        let Some(i) = self.config.engine.engines.iter().position(|p| p.id == profile && p.category.is_none()) else {
+            return;
+        };
+        let saved = self.commit_config(|c| {
+            let entry = &mut c.engine.engines[i];
+            entry.category = Some(choice);
+            if !choice.category.is_go() && (entry.width, entry.height) == (19, 19) {
+                (entry.width, entry.height) = (15, 15);
+            }
+        });
+        if let Err(e) = saved {
+            self.log(true, format!("engine category not saved: {}", e.message));
+        }
     }
 
     /// Every komi change of the game: the document records it and the stored analysis of the
@@ -1786,8 +1813,11 @@ impl Workbench {
         let secondary_profile = self.secondary_profile();
         let (mut restart_fg, mut restart_secondary) = (None, None);
         for (instance, id, _) in self.engines.running() {
-            // `EngineManager.isSameEngine` also compares the SSH connection.
-            let launch = |p: &EngineProfile| (p.command.clone(), p.initial_command.clone(), p.width, p.height, p.ssh.clone(), p.cloud.clone());
+            // `EngineManager.isSameEngine` also compares the SSH connection; another 引擎类别 is
+            // another dialect, which a process speaks from its start.
+            let launch = |p: &EngineProfile| {
+                (p.command.clone(), p.initial_command.clone(), p.width, p.height, p.ssh.clone(), p.cloud.clone(), p.category)
+            };
             let before = old.iter().find(|p| p.id == id).map(launch);
             let after = engines.iter().position(|p| p.id == id);
             let changed = after.is_none() || before != after.map(|a| launch(&engines[a]));
@@ -1940,6 +1970,7 @@ impl Workbench {
                     self.readboard_engine_ready(instance);
                 }
                 RuntimeEvent::Rules { .. } => {}
+                RuntimeEvent::Category { profile, choice, .. } => self.engine_category_reported(&profile, choice),
                 RuntimeEvent::Synced { .. } => {}
                 RuntimeEvent::RawNet { .. } => {}
                 RuntimeEvent::Pondering { .. } => self.foreground_pondered(),
@@ -1964,6 +1995,7 @@ impl Workbench {
                     node,
                     stamp,
                     komi,
+                    draw_bias,
                     rules_rev,
                     to_play,
                     engine_name,
@@ -1977,8 +2009,14 @@ impl Workbench {
                     if !secondary && Some(instance) != self.engines.foreground() {
                         continue;
                     }
+                    // A Gomoku record's results belong to the 和棋归属 they were searched with.
+                    let session_bias = self.draw_bias;
+                    let bias_stale = |rec: &GameRecord| rec.game_type() == GameType::Gomoku && draw_bias != session_bias;
                     // 批量分析's record has its own store and run.
                     if !secondary && Some(doc) == self.batch_doc_id() {
+                        if self.batch_record().is_some_and(|r| bias_stale(&r)) {
+                            continue;
+                        }
                         let progress = line.candidates.iter().map(|c| c.visits).sum();
                         if self.batch_foreground_result(
                             instance,
@@ -1998,6 +2036,7 @@ impl Workbench {
                     }
                     if doc != self.doc.id
                         || komi != self.komi
+                        || bias_stale(&self.doc.record)
                         || doc != self.store.doc
                         || rules_rev != self.rules_revision
                     {

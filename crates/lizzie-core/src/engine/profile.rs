@@ -29,6 +29,12 @@ pub struct EngineProfile {
     /// Kata形势 turns on when this entry becomes the foreground engine (start-up load or a
     /// switch, not a restart of the same entry or a game's engine) and turns out to be KataGo.
     pub kata_estimate_on_switch: bool,
+    /// 引擎类别 (围棋 / 五子棋 / Caro) and where it came from: written when the engine's first start
+    /// identifies it (its `kata-get-rules` answer), never over a category already set; `None`
+    /// until then, while the engine is spoken to as a Go engine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub category: Option<super::dialect::CategoryChoice>,
     /// Written by engine resource setup: this client's resource store owns the command, as long
     /// as the command is still the one it wrote (Java `BundledKataGoProfile`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,6 +87,7 @@ impl Default for EngineProfile {
             komi: EngineKomi::FollowRules,
             is_default: false,
             kata_estimate_on_switch: false,
+            category: None,
             managed: None,
             thread_policy: None,
             gtp_configuration: None,

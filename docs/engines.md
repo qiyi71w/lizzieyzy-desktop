@@ -292,6 +292,52 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   The private protocol is covered with controlled engines; acceptance by a real KataGoPda
   binary remains unverified.
 
+## Gomoku and Caro engines (KataGomo)
+
+- KataGomo engines are configured like any other GTP engine (command line with `gtp`, weights,
+  config). Each engine entry has an engine category: Go, Gomoku or Caro. An entry without one
+  takes the category its engine reports on its first start, from the `kata-get-rules` answer the
+  program already asks for at start-up: rules with `sixwinrule` are Caro (KataGomo's `Caro2024`
+  build; this wins when an answer has both fields), rules with `basicrule` are Gomoku
+  (`Gom2026`), any other rules are Go. The category is saved with the entry and never replaced
+  afterwards, also not when the engine later reports something else; a category set on the entry
+  (by the user) stays as it is. An entry first identified as Gomoku or Caro whose board size is
+  still the default 19×19 becomes 15×15. An engine that does not answer `kata-get-rules` (Leela
+  Zero and similar) stays without a category and is a Go engine. Changing an entry's category
+  restarts its running engine, which then speaks the new category's protocol.
+- The program speaks to a Go engine exactly as before. A Gomoku or Caro engine is spoken to as
+  KataGomo expects:
+  - Rules: it never gets KataGo rules (`kata-set-rules`), not even the start-up rules the KataGo
+    rules panel applies at every start; KataGomo would reset its own settings with them.
+    A Gomoku engine gets the open record's rule as `freestyle`, `standard` or `renju` when it
+    starts and whenever the record's rule changes; these change only the basic rule. A Caro engine
+    gets no rule command. While the record is a Caro record, a Gomoku engine is not given a rule.
+  - `komi` carries the **Draw bias** (和棋归属) (−10 to +10, sent as a whole number such as
+    `komi 8`), sent at start-up and again whenever it changes. A Gomoku record never sends a Go
+    komi, whichever engine analyses it.
+  - Analysis requests never ask for ownership (**Kata Position** (Kata形势) asks a Go engine for
+    it) nor for `rootInfo` or a focus, which KataGomo refuses; any ownership it reports is
+    ignored. Its `scoreLead` / `scoreMean` values are not a score: the score of its candidates
+    and of the position stays empty. Win rates are the engine's own.
+  - Commands typed in the **GTP console** (GTP 控制台) reach the engine as usual. KataGomo's VCN
+    commands (`vcfb`, `vctw`, `novc`, …), `mm` (maximum moves) and `fpw` (first pass wins) are set
+    only there: syncing the position, browsing and sending the record's rule never change them.
+    A rule typed in the console (`renju` and so on) lasts until the record's rule changes or the
+    engine restarts.
+- An engine that has not been identified yet is a Go engine until its first `kata-get-rules`
+  answer. When it starts on a Gomoku record, its start-up `komi` is already the draw bias, and
+  KataGo start-up rules wait for that answer: a Go engine gets them right after it, a KataGomo
+  engine never.
+- Automatic quick analysis, **Flash analysis** (闪电分析) and **Batch deep analysis** (批量精析)
+  ask the analysis engine about a Gomoku record with that record's rule in the form
+  KataGomo's analysis engine reads (`{"basicrule":"FREESTYLE"}`, `"STANDARD"`, `"RENJU"`, or
+  `{"sixwinrule":"SIXWINRULE_ALWAYS"}` for a Caro record), without `komi` and without ownership,
+  whatever **Use current engine rules** (使用当前引擎规则) or specified rules say; Go records are asked as
+  before. The analysis engine command is generated from the engine's GTP command as for KataGo
+  (`gtp` becomes `analysis`).
+- These protocols follow KataGomo's source (`Gom2026` and `Caro2024`) and are covered with
+  scripted engines; a run with a real KataGomo build is not part of this release's checks yet.
+
 ## Remote and cloud engines
 
 - <a id="remote-engines"></a>Remote (SSH) engines: the engine list's **Remote** group (the **Remote

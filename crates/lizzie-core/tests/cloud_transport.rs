@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use lizzie_core::api::{FlashOutcome, FlashTarget, GameCommand, TrackingUnavailable, WholeGameState};
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::cloud::{CloudConnectError, CloudConnector, CloudLaunch, CloudProvider, CloudStartFailure, SocketCredentials, SocketTokenSource};
+use lizzie_core::engine::dialect::EngineCategory;
 use lizzie_core::engine::gtp::{parse_info, Dialect, Frame, Framer};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, FocusCapability};
 use lizzie_core::engine::ssh::SshSettings;
@@ -188,7 +189,7 @@ fn custom_queries_preserve_rectangular_position_rules_parameters_and_analysis_de
     for command in ["1 rectangular_boardsize 9 7", "2 komi 6.5", "3 kata-set-rules japanese", "4 set_position B A1 W H6", "5 play B pass", "6 play W D4", "7 kata-set-param playoutDoublingAdvantage 1.25", "8 kata-set-param analysisWideRootNoise 0.2", "9 kata-analyze W 5 ownership true rootInfo true pvVisits true"] { engine.send(command); }
     let events = engine.until(|event| matches!(event, EngineInput::Stdout(line) if line.starts_with("info move")));
     let line = events.iter().find_map(|event| match event { EngineInput::Stdout(line) if line.starts_with("info move") => Some(line), _ => None }).unwrap();
-    let info = parse_info(line, Dialect::Kata, BoardSize { width: 9, height: 7 });
+    let info = parse_info(line, Dialect::Kata, EngineCategory::Go, BoardSize { width: 9, height: 7 });
     assert_eq!(info.root_visits, Some(40)); assert!((info.root_winrate.unwrap() - 55.0).abs() < 1e-9);
     assert_eq!(info.root_score_lead, Some(1.25)); assert_eq!(info.ownership.as_ref().unwrap().len(), 63);
     assert_eq!(info.candidates[0].allocation_visits, 23); assert_eq!(info.candidates[0].pv_visits, vec![30,17]);
