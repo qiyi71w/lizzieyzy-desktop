@@ -4168,7 +4168,7 @@ useKey: boolean, keyPath: string, };
 
 export type RemoteFailure = { "type": "Connect", detail: string, } | { "type": "Authentication" } | { "type": "PasswordMissing", account: string, } | { "type": "HostKeyChanged", host: string, port: number, trusted: string, offered: string, } | { "type": "KnownHostsUnreadable", host: string, port: number, path: string, detail: string, } | { "type": "Ended", status: number | null, signal: string | null, } | { "type": "Lost", detail: string, };
 
-export type CloudStartFailure = { "type": "Token", key: string, } | { "type": "Unreachable" } | { "type": "Refused", detail: string, } | { "type": "Disconnected" } | { "type": "NotReady" };
+export type CloudStartFailure = { "type": "Token", key: string, } | { "type": "Unreachable" } | { "type": "Refused", detail: string, } | { "type": "Disconnected" } | { "type": "NotReady" } | { "type": "MissingWeight", weight: string, };
 
 export type StartupDiagnosis = { "type": "PathTooLong" } | { "type": "OldOnnxRuntime", loaded: string, } | { "type": "MacOsTooOld", minimum: string, actual: string, } | { "type": "NvidiaRuntimeMissing", missing: Array<string>, };
 
@@ -5428,3 +5428,6 @@ export const FEATURE_AVAILABILITY: ReadonlyArray<{ readonly feature: string; rea
 
 /** The 智子 weights known by name: the 引擎类别, the one 五子棋规则 (or any) and the square board sizes (inclusive lines, or any) each is for. */
 export const ZHIZI_WEIGHT_SCOPES: ReadonlyArray<{ readonly name: string; readonly category: EngineCategory; readonly rule: GomokuRule | null; readonly lines: readonly [number, number] | null }> = [{"category":"Gomoku","lines":[15,15],"name":"renju","rule":"Renju"},{"category":"Gomoku","lines":[15,15],"name":"freestyle","rule":"Freestyle"},{"category":"Gomoku","lines":[15,15],"name":"standard","rule":"Standard"},{"category":"Gomoku","lines":[16,20],"name":"bigboard","rule":null},{"category":"Caro","lines":[15,20],"name":"caro","rule":null},{"category":"Go","lines":null,"name":"20b","rule":null},{"category":"Go","lines":null,"name":"10b384t","rule":null},{"category":"Go","lines":null,"name":"10b512t","rule":null},{"category":"Go","lines":null,"name":"11b768t","rule":null},{"category":"Go","lines":null,"name":"18bnbt","rule":null},{"category":"Go","lines":null,"name":"28bnbt","rule":null},{"category":"Go","lines":null,"name":"fdx","rule":null},{"category":"Go","lines":null,"name":"40b","rule":null},{"category":"Go","lines":null,"name":"60b","rule":null}];
+
+/** The Gomoku weights the 智子 service starts though its list of models does not name them (measured against the real service). */
+export const ZHIZI_UNLISTED_WEIGHTS: ReadonlyArray<string> = ["renju","freestyle","standard"];
