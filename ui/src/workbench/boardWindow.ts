@@ -94,9 +94,9 @@ export function bootBoardWindow(): void {
   /** The 禁手点 tip, as on the main board: while the pointer rests on a 禁手点 it draws. */
   const showTip = () => {
     const s = data?.board === "Main" ? data.scene : null;
-    const f = s && geo && s.forbiddenTips && !s.preview ? forbiddenAt(s.forbidden, hovered) : null;
-    showBoardTip(document.body, f && geo
-      ? { text: forbiddenText(f.kind), x: geo.x + geo.margin + f.point.x * geo.square, y: geo.y + geo.margin + f.point.y * geo.square, clear: geo.square / 2 }
+    const f = s && geo && !s.preview ? forbiddenAt(s.forbidden, hovered) : null;
+    showBoardTip(document.body, f && s && geo
+      ? { text: forbiddenText(f.kind, s.forbiddenRefused), x: geo.x + geo.margin + f.point.x * geo.square, y: geo.y + geo.margin + f.point.y * geo.square, clear: geo.square / 2 }
       : null);
   };
   const size = () => ({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight });

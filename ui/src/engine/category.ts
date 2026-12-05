@@ -6,6 +6,7 @@ import { registerViewHandler, state } from "../app";
 import type { CategoryChoice, EngineCategory, RecordFollowedView } from "../contract/generated";
 import { product, registerProduct } from "../i18n";
 import { barNotice } from "../chrome/barNotice";
+import { canPlay, firstPlayable, recordCategory } from "./gameCategory";
 
 registerProduct({
   ZhCn: {
@@ -27,6 +28,9 @@ registerProduct({
     categoryWeight: "按远程算力里所选的智子模型",
     recordFollowedGomoku: "空棋盘已改为五子棋 · {0} · {1} 路，跟随引擎「{2}」。",
     recordFollowedGo: "空棋盘已改为围棋 · {0} 路，跟随引擎「{1}」。",
+    playEngineOther: "{0}（{1}引擎）",
+    playEngineNote: "当前棋谱是{0}，只能用{0}引擎对局；其他引擎已置灰。",
+    playCategoryMismatch: "这个引擎与当前棋谱的棋类不符，不能用它对局。换用相符的引擎后再开始。",
   },
   ZhTw: {
     categoryBasicrule: "引擎啟動時回報 basicrule",
@@ -47,6 +51,9 @@ registerProduct({
     categoryWeight: "依遠端計算裡所選的智子模型",
     recordFollowedGomoku: "空棋盤已改為五子棋 · {0} · {1} 路，跟隨引擎「{2}」。",
     recordFollowedGo: "空棋盤已改為圍棋 · {0} 路，跟隨引擎「{1}」。",
+    playEngineOther: "{0}（{1}引擎）",
+    playEngineNote: "目前的棋譜是{0}，只能用{0}引擎對局；其他引擎已設為灰色。",
+    playCategoryMismatch: "這個引擎與目前棋譜的棋類不符，不能用它對局。改用相符的引擎後再開始。",
   },
   EnUs: {
     categoryBasicrule: "The engine reported basicrule at startup",
@@ -67,6 +74,9 @@ registerProduct({
     categoryWeight: "Set by the Zhizi model chosen in Remote Compute",
     recordFollowedGomoku: "The empty board is now Gomoku · {0} · {1} lines, following “{2}”.",
     recordFollowedGo: "The empty board is now Go · {0} lines, following “{1}”.",
+    playEngineOther: "{0} ({1} engine)",
+    playEngineNote: "This record is {0}, so only {0} engines can play it; the others are greyed out.",
+    playCategoryMismatch: "This engine doesn't match the record's game type, so it can't play this game. Switch to a matching engine, then start again.",
   },
   JaJp: {
     categoryBasicrule: "起動時にエンジンが basicrule を報告",
@@ -87,6 +97,9 @@ registerProduct({
     categoryWeight: "リモートコンピューティングで選んだ Zhizi モデルによる",
     recordFollowedGomoku: "空の盤面を五目並べ・{0}・{1} 路に変更しました（エンジン「{2}」に合わせました）。",
     recordFollowedGo: "空の盤面を囲碁・{0} 路に変更しました（エンジン「{1}」に合わせました）。",
+    playEngineOther: "{0}（{1}のエンジン）",
+    playEngineNote: "この棋譜は{0}なので、{0}のエンジンだけが対局できます。ほかのエンジンはグレー表示です。",
+    playCategoryMismatch: "このエンジンは棋譜の種類に合わないため、対局に使えません。合うエンジンに切り替えてから始めてください。",
   },
   KoKr: {
     categoryBasicrule: "시작할 때 엔진이 basicrule을 보고함",
@@ -107,6 +120,9 @@ registerProduct({
     categoryWeight: "원격 컴퓨팅에서 고른 Zhizi 모델에 따름",
     recordFollowedGomoku: "빈 판을 오목 · {0} · {1}줄로 바꿨습니다. 엔진 「{2}」에 맞췄습니다.",
     recordFollowedGo: "빈 판을 바둑 · {0}줄로 바꿨습니다. 엔진 「{1}」에 맞췄습니다.",
+    playEngineOther: "{0} ({1} 엔진)",
+    playEngineNote: "이 기보는 {0} 기보라서 {0} 엔진만 대국할 수 있습니다. 다른 엔진은 회색으로 표시됩니다.",
+    playCategoryMismatch: "이 엔진은 기보의 게임 종류와 맞지 않아 대국에 쓸 수 없습니다. 맞는 엔진으로 전환한 뒤 다시 시작하세요.",
   },
   ThTh: {
     categoryBasicrule: "เอนจินรายงาน basicrule ตอนเริ่มทำงาน",
@@ -127,6 +143,9 @@ registerProduct({
     categoryWeight: "ตั้งตามโมเดล Zhizi ที่เลือกในคอมพิวเตอร์ระยะไกล",
     recordFollowedGomoku: "เปลี่ยนกระดานว่างเป็นโกะโมกุ · {0} · {1} เส้น ตามเอนจิน “{2}” แล้ว",
     recordFollowedGo: "เปลี่ยนกระดานว่างเป็นโกะ · {0} เส้น ตามเอนจิน “{1}” แล้ว",
+    playEngineOther: "{0} (เอนจิน{1})",
+    playEngineNote: "บันทึกนี้เป็น{0} จึงเล่นได้เฉพาะเอนจิน{0} เอนจินอื่นเป็นสีเทา",
+    playCategoryMismatch: "เอนจินนี้ไม่ตรงกับประเภทเกมของบันทึก จึงใช้เล่นเกมนี้ไม่ได้ เปลี่ยนไปใช้เอนจินที่ตรงกันแล้วเริ่มใหม่",
   },
 });
 
@@ -162,6 +181,30 @@ export function recordFollowedText(f: RecordFollowedView): string {
   if (f.game_type === "Go") return product("recordFollowedGo", lines, f.engine);
   const rule = { Freestyle: "ruleFreestyle", Standard: "ruleStandard", Renju: "ruleRenju", Caro: "ruleCaro" }[f.gomoku_rule ?? "Freestyle"];
   return product("recordFollowedGomoku", product(rule), lines, f.engine);
+}
+
+/** A game's engine box (人机对弈, 引擎对战) on the open record: every entry as "[n]name"; an entry of
+ *  another 引擎类别 than the record needs stays listed, greyed, its category after its name. It
+ *  starts on `preferred` when that one can play, else on the first that can (none: nothing chosen).
+ *  `note` says why entries are greyed, or that the list has no engine that can play ("" when every
+ *  entry can). */
+export function gameEngineSelect(key: string, preferred: number): { select: HTMLSelectElement; note: string } {
+  const v = state.view!;
+  const entries = v.settings.engine.engines;
+  const required = recordCategory(v.document.game_type, v.document.gomoku_rule);
+  const select = document.createElement("select");
+  select.dataset.key = key;
+  entries.forEach((entry, k) => {
+    const o = document.createElement("option");
+    const label = `[${k + 1}]${entry.name}`;
+    o.disabled = !canPlay(entry, required);
+    o.textContent = o.disabled ? product("playEngineOther", label, categoryName(entryCategory(entry.category))) : label;
+    select.append(o);
+  });
+  select.selectedIndex = firstPlayable(entries, required, preferred);
+  const usable = entries.filter((e) => canPlay(e, required)).length;
+  const note = usable === entries.length ? "" : usable === 0 ? product("categoryMismatchNone", categoryName(required)) : product("playEngineNote", categoryName(required));
+  return { select, note };
 }
 
 // Above the bottom bar, as the notice of a finished whole-game analysis; it goes by itself.

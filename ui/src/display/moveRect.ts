@@ -37,8 +37,11 @@ function shown(v: WorkbenchView): boolean {
   }
 }
 
-/** The square `board` shows, for its scene. */
+/** The square `board` shows, for its scene. In a game or an engine match a 禁手点 gets none:
+ *  Black cannot play there. */
 export function moveRect(v: WorkbenchView, board: RectBoard): { point: Point; black: boolean } | null {
   const point = pointers[board];
-  return point && shown(v) ? { point, black: v.position.to_play === "Black" } : null;
+  if (!point || !shown(v)) return null;
+  if ((v.game || v.engine_match) && v.position.forbidden_points.some((f) => f.point.x === point.x && f.point.y === point.y)) return null;
+  return { point, black: v.position.to_play === "Black" };
 }

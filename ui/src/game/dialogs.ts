@@ -11,6 +11,8 @@ import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { javaDouble } from "../workbench/paint";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
+import { gameEngineSelect } from "../engine/category";
+import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
 import "./game.css";
 
 registerProduct({
@@ -113,10 +115,19 @@ function choice(host: HTMLElement, group: string, checked: boolean, key: string,
   return box;
 }
 
-/** 选择引擎: "[n]name" of every configured engine, the current one selected. */
-function engineSelect(): HTMLSelectElement {
+/** 选择引擎: "[n]name" of every configured engine, the current one selected; an engine of another
+ *  引擎类别 than the record needs is greyed and the row says why. */
+function engineSelect(host: HTMLElement, label: string): HTMLSelectElement {
   const v = state.view!;
-  return select(v.engine.engines.map((e, k) => `[${k + 1}]${e.name}`), v.engine.foreground?.index ?? 0, "game.engine");
+  const { select, note } = gameEngineSelect("game.engine", v.engine.foreground?.index ?? 0);
+  row(host, label, note, select);
+  return select;
+}
+
+/** 确定 with no engine chosen: the list is empty, or none of its engines fits the record. */
+async function noEngine(engine: HTMLSelectElement): Promise<void> {
+  const note = engine.closest(".ds-row")?.querySelector(".ds-row-sub")?.textContent;
+  await message(t("Message.title"), note || t("NewAnaGameDialog.noEngineHint"));
 }
 
 /** The engine to switch to first (switchEngine when the choice is not the current engine). */
@@ -125,8 +136,13 @@ function chosenEngine(el: HTMLSelectElement): number | null {
 }
 
 /** 贴目: the 新局贴目 of the engine chosen in `engine` (its fixed komi, else the komi following the
- *  rules gives), again whenever another engine is chosen. */
-function newGameKomi(engine: HTMLSelectElement): HTMLInputElement {
+ *  rules gives), again whenever another engine is chosen; `text()` is what it holds. A Gomoku
+ *  record has no komi: 和棋归属 (the session's) takes its row and `text()` is null. */
+function komiRow(host: HTMLElement, engine: HTMLSelectElement): { text: () => string | null; drawBias: () => Promise<unknown> } {
+  if (gomokuRecord()) {
+    const bias = drawBiasRow(host, "game.drawBias");
+    return { text: () => null, drawBias: bias.apply };
+  }
   const komiOf = () => {
     const settings = state.view!.settings.engine;
     const komi = settings.engines[engine.selectedIndex]?.komi ?? "followRules";
@@ -134,7 +150,8 @@ function newGameKomi(engine: HTMLSelectElement): HTMLInputElement {
   };
   const komi = field(komiOf(), "game.komi", "komi");
   engine.addEventListener("change", () => { komi.value = komiOf(); });
-  return komi;
+  row(host, t("NewGameDialog.Komi"), "", komi);
+  return { text: () => komi.value, drawBias: async () => null };
 }
 
 /** 限制我的用时 with 保留时间 / 读秒 / 次数; both "无" is refused as Byoyomi.emptyTimeHint. Returns
@@ -229,14 +246,15 @@ function autoSaveText(): string {
   return `${t("NewAnaGameDialog.chkAutoSaveDirectory")}${separator}${t("NewAnaGameDialog.chkAutoSaveFolder")}`;
 }
 
-/** 当前局面续弈, 让子 and 自由让子; 当前局面续弈 disables 让子. */
+/** 当前局面续弈, 让子 and 自由让子; 当前局面续弈 disables 让子. A Gomoku game has no handicap. */
 function handicapRows(host: HTMLElement, g: GameSettings) {
   const cont = toggle(host, t("NewGameDialog.ContinuePlay"), "", g.continuePlay, "game.continuePlay");
   const handicap = select(HANDICAPS.map(String), HANDICAPS.indexOf(g.handicap), "game.handicap");
-  row(host, t("NewGameDialog.Handicap"), "", handicap);
+  const handicapRow = row(host, t("NewGameDialog.Handicap"), "", handicap);
   const free = toggle(host, t("NewGameDialog.useFreeHandicap"), "", g.freeHandicap, "game.freeHandicap");
   cont.addEventListener("change", () => (handicap.disabled = cont.checked));
   handicap.disabled = cont.checked;
+  if (gomokuRecord()) handicapRow.hidden = free.closest<HTMLElement>(".ds-row")!.hidden = true;
   return { cont, handicap, free };
 }
 
@@ -290,13 +308,11 @@ export async function openNewGame(): Promise<void> {
   const a = g.aiTime;
   const body = document.createElement("div");
   body.className = "game-dialog";
-  const engine = engineSelect();
-  row(body, t("NewAnaGameDialog.chooseEngine"), "", engine);
+  const engine = engineSelect(body, t("NewAnaGameDialog.chooseEngine"));
   const side = select([t("NewGameDialog.playBlack"), t("NewGameDialog.playWhite")], g.playBlack ? 0 : 1, "game.side");
   row(body, t("NewGameDialog.chooseBlackWhite"), "", side);
   const { cont, handicap, free } = handicapRows(body, g);
-  const komi = newGameKomi(engine);
-  row(body, t("NewGameDialog.Komi"), "", komi);
+  const komi = komiRow(body, engine);
   const myTimes = myTime(body, g);
   // The four AI time choices (chkTimeGroup), then the KataGo visit limits.
   groupTitle(body, t("SetAiTimes.title"));
@@ -329,7 +345,7 @@ export async function openNewGame(): Promise<void> {
   const dialog = formPanel(t("NewGameDialog.title"), body);
   okCancel(body, t("NewGameDialog.okButton"), async () => {
     if (engine.selectedIndex < 0) {
-      await message(t("Message.title"), t("NewAnaGameDialog.noEngineHint"));
+      await noEngine(engine);
       return;
     }
     const mode: AiTimeMode = owned.checked ? "EngineOwned" : adv.checked ? "Advanced" : kata.checked ? "KataGo" : "Fixed";
@@ -341,14 +357,15 @@ export async function openNewGame(): Promise<void> {
       if (n === null) return;
       fixedSeconds = n;
     }
-    const komiText = komi.value.trim();
+    // A Gomoku game keeps the saved komi (it plays without one).
+    const komiText = komi.text()?.trim() ?? null;
     const settings: GameSettings = {
       ...now,
       playBlack: side.selectedIndex === 0,
       continuePlay: cont.checked,
       handicap: HANDICAPS[handicap.selectedIndex] ?? 0,
       freeHandicap: free.checked,
-      komi: /^[+-]?(\d+\.?\d*|\.\d+)$/.test(komiText) ? Number(komiText) : 7.5,
+      komi: komiText === null ? now.komi : /^[+-]?(\d+\.?\d*|\.\d+)$/.test(komiText) ? Number(komiText) : 7.5,
       ...myTimes(),
       aiTime: { ...kataPanel.read(now.aiTime), mode, fixedSeconds, advanced: advText.value },
       kataLimits: limits.checked,
@@ -360,6 +377,7 @@ export async function openNewGame(): Promise<void> {
       showWhite: white.checked,
       autoSave: autoSave.checked,
     };
+    await komi.drawBias();
     const result = await game({ type: "Start", kind: "Genmove", settings, autoplay: null, engine: chosenEngine(engine) });
     started = !!result && result.type !== "Refused";
     if (started) await dialog.close();
@@ -382,13 +400,11 @@ export async function openNewAnaGame(): Promise<void> {
   const auto = v.settings.autoplay.settings;
   const body = document.createElement("div");
   body.className = "game-dialog";
-  const engine = engineSelect();
-  row(body, t("NewAnaGameDialog.chooseEngine"), "", engine);
+  const engine = engineSelect(body, t("NewAnaGameDialog.chooseEngine"));
   const side = select([t("NewGameDialog.playBlack"), t("NewGameDialog.playWhite")], g.playBlack ? 0 : 1, "game.side");
   row(body, t("NewGameDialog.chooseBlackWhite"), "", side);
   const { cont, handicap, free } = handicapRows(body, g);
-  const komi = newGameKomi(engine);
-  row(body, t("NewGameDialog.Komi"), "", komi);
+  const komi = komiRow(body, engine);
   const myTimes = myTime(body, g);
   // 落子条件: each switch and its field (the field holds the toolbar text even while off).
   groupTitle(body, t("SetAiTimes.title"));
@@ -428,7 +444,7 @@ export async function openNewAnaGame(): Promise<void> {
   const dialog = formPanel(t("NewAnaGameDialog.title"), body);
   okCancel(body, t("NewAnaGameDialog.okButton"), async () => {
     if (engine.selectedIndex < 0) {
-      await message(t("Message.title"), t("NewAnaGameDialog.noEngineHint"));
+      await noEngine(engine);
       return;
     }
     const now = state.view?.settings.game ?? g;
@@ -447,13 +463,14 @@ export async function openNewAnaGame(): Promise<void> {
       firstPlayoutsEnabled: firstVisits > 0 && useFirst.checked,
       firstPlayouts: firstVisits > 0 ? firstVisits : -1,
     };
+    const komiText = komi.text();
     const settings: GameSettings = {
       ...now,
       playBlack,
       continuePlay: cont.checked,
       handicap: HANDICAPS[handicap.selectedIndex] ?? 0,
       freeHandicap: free.checked,
-      komi: leadingDouble(komi.value) ?? 7.5,
+      komi: komiText === null ? now.komi : leadingDouble(komiText) ?? 7.5,
       ...myTimes(),
       aiTime: { ...now.aiTime, fixedSeconds: seconds > 0 ? seconds : now.aiTime.fixedSeconds },
       playPonder: ponder.checked,
@@ -467,6 +484,7 @@ export async function openNewAnaGame(): Promise<void> {
       showWhite: white.checked,
       autoSave: autoSave.checked,
     };
+    await komi.drawBias();
     const result = await game({ type: "Start", kind: "Analysis", settings, autoplay, engine: chosenEngine(engine) });
     started = !!result && result.type !== "Refused";
     if (started) await dialog.close();

@@ -1300,9 +1300,21 @@ fn spec_05_enabled_zero_max_moves_uses_board_area_times_two() {
 fn spec_06_filling_a_gomoku_board_ends_immediately_in_both_modes() {
     // EngineManager.java:10250–10292 scopes full-board detection to no-capture, here a record
     // whose moves never capture (Gomoku); Leelaz.java:5944,8932 checks it immediately after
-    // committing the filling move.
+    // committing the filling move. A Gomoku game needs Gomoku engines (引擎类别), and a full board
+    // without a five is a draw (`RE[0]`, the gomoku spec's 胜负与终局) where Java ended it as out of
+    // moves.
+    let gomoku = |id: &str, name: &str| EngineProfile {
+        id: id.into(),
+        name: name.into(),
+        command: "/opt/katagomo gtp".into(),
+        category: Some(lizzie_core::engine::dialect::CategoryChoice {
+            category: lizzie_core::engine::dialect::EngineCategory::Gomoku,
+            source: lizzie_core::engine::dialect::CategorySource::User,
+        }),
+        ..EngineProfile::default()
+    };
     for kind in [GameKind::Genmove, GameKind::Analysis] {
-        let mut m = Match::new();
+        let mut m = Match::with_profiles(None, vec![gomoku("one", "First"), gomoku("two", "Second")]);
         let to_gomoku = EditCommand::SetGameType { game_type: lizzie_core::record::GameType::Gomoku };
         assert_eq!(m.wb.edit(to_gomoku).unwrap(), CommandResult::Done);
         m.command(MatchCommand::ReplaceOpenings {
@@ -1341,7 +1353,8 @@ fn spec_06_filling_a_gomoku_board_ends_immediately_in_both_modes() {
             m.wb.view(false)
                 .match_outcome
                 .expect("filling move is terminal immediately");
-        assert_eq!(outcome.end, MatchEnd::MaxMoves);
+        assert_eq!((outcome.end, outcome.result.as_str()), (MatchEnd::Draw, "0"));
+        assert_eq!(m.wb.document().record.info.result, "0");
         assert_eq!(m.wb.document().record.node(m.wb.cursor()).move_number, 1);
         assert_eq!(m.phase(), None);
         assert!(!m.held.iter().any(|(_, _, command)| command.starts_with("genmove")));

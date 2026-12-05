@@ -207,6 +207,28 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   is set. **Game parameters** is a modal panel (Java's is not): the game goes on and the board stays
   visible behind it, and an applied revision goes on after the panel is closed. Its menu item stays
   in **Game**, disabled with the reason, where Java hides it without an analysis-mode game.
+- <a id="gomoku-games"></a>Gomoku games (games against AI and engine games on a Gomoku record (五子棋棋谱)):
+  - Engines: the engine boxes of both **New game** dialogs and the **New engine game** dialog list
+    every engine, but only those of the record's engine category (Gomoku, or Caro on a **Caro**
+    record) can be chosen; the others are greyed out with their category, and a note under the box
+    says why. An engine whose category is not known yet counts as a Go engine. Starting with an
+    engine of another category (also by **Continue** or a key) is refused with a message.
+  - Settings: there is no komi, handicap or match rules; **Draw bias** (和棋归属) takes the
+    **Komi** row and is the same session value as the toolbar's and the **Gomoku rule** (五子棋规则)
+    panel's. The engines get the record's rule and the draw bias through their Gomoku commands
+    before their first move, never Go rules or komi.
+  - End of a game: five in a row (as the record's rule counts it) wins at once (`RE` `B+` / `W+`),
+    a full board is a draw (`RE` `0`), and a message says which. A pass is recorded and the game
+    goes on: two passes do not end a Gomoku engine game, the move limit still does. Resignation
+    follows the existing win-rate thresholds only (no score condition), and resignation and
+    timeouts write `B+R` / `W+R` / `B+T` / `W+T` as on a Go record. An engine game counts a full
+    board as a draw (`_和棋` in the file name, `Draw: n` in the batch summary) and its graph's
+    second line is the scoring engine's draw rate.
+  - Forbidden points (禁手点, **Renju** (有禁手), Black to play): during a game or an engine game
+    the board shows no move preview over them and their tooltip says Black cannot play there;
+    clicking one plays nothing. If Black's engine chooses one, nothing is played: the game (and a
+    batch) stops without a result and a message names the move number, the point, the kind of
+    forbidden move and the rule. Such a game is not saved automatically.
 - <a id="coach"></a>**AI Coach** (HumanSL; the menu bar's **AI Coach** button, **Game > New game >
   AI Coach**, function search): a game against KataGo's human-imitation (HumanSL) network on the
   main board. The setup dialog follows Java: **Training mode** (训练方式) (**Live feedback** (边下边提醒),

@@ -874,16 +874,33 @@ pub enum GameEnd {
     Terminated,
     /// The engine was lost or did not confirm its restore.
     Retired,
+    /// A Gomoku record's rules ended it: a winning five (`B+` / `W+`).
+    Five,
+    /// A Gomoku board filled up without a winning five (`0`).
+    Draw,
+    /// The black engine chose a 禁手点 of a 有禁手 record: nothing was played, no result written.
+    ForbiddenMove,
+}
+
+/// The 禁手点 an engine chose for Black, which ended its game without a result: the move it would
+/// have been, where and why it is forbidden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct ForbiddenMoveView {
+    pub move_number: u32,
+    pub point: crate::record::Point,
+    pub kind: crate::record::ForbiddenKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct GameOutcomeView {
     pub game: u64,
     pub end: GameEnd,
-    /// `RE` written by the game (B+R, W+R, B+T, W+T).
+    /// `RE` written by the game (B+R, W+R, B+T, W+T; B+, W+ and 0 on a Gomoku record).
     pub result: Option<String>,
     /// Where the finished game is saved (自动保存棋谱), once the save is under way.
     pub saved: Option<String>,
+    /// [`GameEnd::ForbiddenMove`]: the move that was refused.
+    pub forbidden: Option<ForbiddenMoveView>,
 }
 
 /// A Java message of 人机对弈 (`message_key` text, `prefix` before it when set, e.g. the engine

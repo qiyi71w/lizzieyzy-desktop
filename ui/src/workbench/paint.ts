@@ -313,8 +313,9 @@ export interface BoardScene {
   moveRect: { point: Point; black: boolean } | null;
   /** 禁手点 of the position shown (有禁手, Black to play; the core lists them, empty otherwise). */
   forbidden: ForbiddenPoint[];
-  /** Hovering a 禁手点 says what playing there would be (replay and editing; not in a game). */
-  forbiddenTips: boolean;
+  /** Hovering a 禁手点 says what playing there would be (replay and editing) or, in a game or an
+   *  engine match (`true`), that Black cannot play there. */
+  forbiddenRefused: boolean;
   /** 点击棋子回看 shows (BoardRenderer.java:313-326): its 落子评价 marks, or only the last move's
    *  mark (drawLastMoveMark). The scene then holds the reviewed position. */
   review: "ranks" | "last" | null;

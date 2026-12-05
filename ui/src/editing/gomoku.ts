@@ -1,7 +1,7 @@
 // The Gomoku parts of the record controls: the 五子棋规则 panel (规则, Shift+D and 引擎规则 on a
 // Gomoku record), the rule choice it shares with the board size dialog, and the 和棋归属 marker the
-// panel and the toolbar show beside their steppers (GLOSSARY.md 五子棋规则, 和棋归属).
-import { state } from "../app";
+// panel, the toolbar and the game dialogs show beside their steppers (GLOSSARY.md 五子棋规则, 和棋归属).
+import { run, state } from "../app";
 import type { GomokuRule } from "../contract/generated";
 import { icon } from "../design/icons";
 import { stepper } from "../design/stepper";
@@ -290,6 +290,24 @@ export function drawBiasField(key: string, current: () => number, apply: (value:
     apply(n);
   });
   return { field, box: stepper(field, { format: drawBiasText }) };
+}
+
+/** 和棋归属 in a game dialog on a Gomoku record (in place of 贴目): the session's value, which the
+ *  game's engines take. `value()` reads the draft; `apply()` makes it the session's value (the
+ *  toolbar's), when it changed, before the game starts. */
+export function drawBiasRow(host: HTMLElement, key: string): { value: () => number; apply: () => Promise<unknown> } {
+  let draft = state.view?.draw_bias ?? 0;
+  const lean = drawLeanMark(`${key}Lean`);
+  lean.set(draft);
+  const { box } = drawBiasField(key, () => draft, (n) => {
+    draft = n;
+    lean.set(n);
+  });
+  row(host, product("drawBias"), product("drawBiasSub"), box, lean.el);
+  return {
+    value: () => draft,
+    apply: async () => (draft !== state.view?.draw_bias ? run({ type: "SetDrawBias", value: draft }) : null),
+  };
 }
 
 /** The 五子棋规则 panel while it is open, for the acceptance report. */
