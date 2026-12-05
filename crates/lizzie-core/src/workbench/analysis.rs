@@ -1554,7 +1554,7 @@ impl Workbench {
 
     /// The 引擎类别 engine `id` is known to have: its entry's, or Go once it is ready without one
     /// (an engine that reports no rules is a Go engine); `None` while it may still report one.
-    fn known_category(&self, id: InstanceId) -> Option<EngineCategory> {
+    pub(super) fn known_category(&self, id: InstanceId) -> Option<EngineCategory> {
         let profile = self.engines.profile_of(id)?;
         profile
             .category

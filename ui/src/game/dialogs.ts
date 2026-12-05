@@ -11,7 +11,7 @@ import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { javaDouble } from "../workbench/paint";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
-import { gameEngineSelect } from "../engine/category";
+import { chosenEntry, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
 import { gameLibraryRow } from "../openings/library";
 import "./game.css";
@@ -133,7 +133,8 @@ async function noEngine(engine: HTMLSelectElement): Promise<void> {
 
 /** The engine to switch to first (switchEngine when the choice is not the current engine). */
 function chosenEngine(el: HTMLSelectElement): number | null {
-  return el.selectedIndex === state.view?.engine.foreground?.index ? null : el.selectedIndex;
+  const index = chosenEntry(el);
+  return index === state.view?.engine.foreground?.index ? null : index;
 }
 
 /** 贴目: the 新局贴目 of the engine chosen in `engine` (its fixed komi, else the komi following the
@@ -146,7 +147,7 @@ function komiRow(host: HTMLElement, engine: HTMLSelectElement): { text: () => st
   }
   const komiOf = () => {
     const settings = state.view!.settings.engine;
-    const komi = settings.engines[engine.selectedIndex]?.komi ?? "followRules";
+    const komi = settings.engines[chosenEntry(engine)]?.komi ?? "followRules";
     return javaDouble(komi === "followRules" ? settings.rules_komi : komi.fixed);
   };
   const komi = field(komiOf(), "game.komi", "komi");
@@ -346,7 +347,7 @@ export async function openNewGame(): Promise<void> {
   const autoSave = toggle(body, t("NewAnaGameDialog.lblAutoSave"), autoSaveText(), g.autoSave, "game.autoSave");
   const dialog = formPanel(t("NewGameDialog.title"), body);
   okCancel(body, t("NewGameDialog.okButton"), async () => {
-    if (engine.selectedIndex < 0) {
+    if (chosenEntry(engine) < 0) {
       await noEngine(engine);
       return;
     }
@@ -447,7 +448,7 @@ export async function openNewAnaGame(): Promise<void> {
   const autoSave = toggle(body, t("NewAnaGameDialog.lblAutoSave"), autoSaveText(), g.autoSave, "game.autoSave");
   const dialog = formPanel(t("NewAnaGameDialog.title"), body);
   okCancel(body, t("NewAnaGameDialog.okButton"), async () => {
-    if (engine.selectedIndex < 0) {
+    if (chosenEntry(engine) < 0) {
       await noEngine(engine);
       return;
     }

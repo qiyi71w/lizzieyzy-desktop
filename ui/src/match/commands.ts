@@ -13,6 +13,7 @@ import { parameterFailures, parametersPanelOpen } from "./parameters";
 import { openingLocateReason } from "../search/locateRules";
 import { matchActive, matchUi, sideName } from "./state";
 import { forbiddenStopText } from "../game/gomokuEnd";
+import { categoryStopText } from "../engine/category";
 
 function match(op: MatchCommand) {
   return run({ type: "Match", op });
@@ -127,6 +128,9 @@ function outcome(o: MatchOutcomeView): void {
   if (o.end === "UserStopped") {
     // A manual stop reports only a batch that had passed its first game.
     if (o.batch && o.ordinal > 1) messageNoModal(batchEndText(o, m));
+  } else if (o.category_stop) {
+    // A participant, once started, reported another 引擎类别: nothing was played.
+    void message(t("Message.title"), categoryStopText(o.category_stop), "warning");
   } else if (o.end !== "Retired") {
     if (o.batch) matchUi.pkTitle = batchTitle(o.score, o.ordinal, m.first_name, m.second_name);
     // Black's engine chose a 禁手点: the game (and a batch) stopped without a result.

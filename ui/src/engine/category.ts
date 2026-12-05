@@ -3,7 +3,7 @@
 // record and the foreground engine are of different categories: the analysis is paused) and the
 // notice an empty record gives when it follows a newly chosen engine into its category.
 import { registerViewHandler, state } from "../app";
-import type { CategoryChoice, EngineCategory, RecordFollowedView } from "../contract/generated";
+import type { CategoryChoice, CategoryStopView, EngineCategory, RecordFollowedView } from "../contract/generated";
 import { product, registerProduct } from "../i18n";
 import { barNotice } from "../chrome/barNotice";
 import { canPlay, firstPlayable, recordCategory } from "./gameCategory";
@@ -31,6 +31,7 @@ registerProduct({
     playEngineOther: "{0}（{1}引擎）",
     playEngineNote: "当前棋谱是{0}，只能用{0}引擎对局；其他引擎已置灰。",
     playCategoryMismatch: "这个引擎与当前棋谱的棋类不符，不能用它对局。换用相符的引擎后再开始。",
+    playCategoryStopped: "「{0}」启动后识别为{1}引擎，当前棋谱是{2}，不能用它对局。对局已停止，没有记录胜负。请换用{2}引擎后重新开始。",
   },
   ZhTw: {
     categoryBasicrule: "引擎啟動時回報 basicrule",
@@ -54,6 +55,7 @@ registerProduct({
     playEngineOther: "{0}（{1}引擎）",
     playEngineNote: "目前的棋譜是{0}，只能用{0}引擎對局；其他引擎已設為灰色。",
     playCategoryMismatch: "這個引擎與目前棋譜的棋類不符，不能用它對局。改用相符的引擎後再開始。",
+    playCategoryStopped: "「{0}」啟動後識別為{1}引擎，目前的棋譜是{2}，不能用它對局。對局已停止，沒有記錄勝負。請改用{2}引擎後重新開始。",
   },
   EnUs: {
     categoryBasicrule: "The engine reported basicrule at startup",
@@ -77,6 +79,7 @@ registerProduct({
     playEngineOther: "{0} ({1} engine)",
     playEngineNote: "This record is {0}, so only {0} engines can play it; the others are greyed out.",
     playCategoryMismatch: "This engine doesn't match the record's game type, so it can't play this game. Switch to a matching engine, then start again.",
+    playCategoryStopped: "“{0}” turned out to be a {1} engine when it started, but this record is {2}, so it can't play this game. The game has stopped without a result. Choose a {2} engine and start again.",
   },
   JaJp: {
     categoryBasicrule: "起動時にエンジンが basicrule を報告",
@@ -100,6 +103,7 @@ registerProduct({
     playEngineOther: "{0}（{1}のエンジン）",
     playEngineNote: "この棋譜は{0}なので、{0}のエンジンだけが対局できます。ほかのエンジンはグレー表示です。",
     playCategoryMismatch: "このエンジンは棋譜の種類に合わないため、対局に使えません。合うエンジンに切り替えてから始めてください。",
+    playCategoryStopped: "「{0}」は起動後に{1}のエンジンと判明しました。この棋譜は{2}なので対局に使えません。対局を止めました。勝敗は記録しません。{2}のエンジンを選んで始め直してください。",
   },
   KoKr: {
     categoryBasicrule: "시작할 때 엔진이 basicrule을 보고함",
@@ -123,6 +127,7 @@ registerProduct({
     playEngineOther: "{0} ({1} 엔진)",
     playEngineNote: "이 기보는 {0} 기보라서 {0} 엔진만 대국할 수 있습니다. 다른 엔진은 회색으로 표시됩니다.",
     playCategoryMismatch: "이 엔진은 기보의 게임 종류와 맞지 않아 대국에 쓸 수 없습니다. 맞는 엔진으로 전환한 뒤 다시 시작하세요.",
+    playCategoryStopped: "「{0}」은(는) 시작 후 {1} 엔진으로 확인되었습니다. 이 기보는 {2} 기보라서 대국에 쓸 수 없습니다. 대국을 멈췄으며 승패는 기록하지 않습니다. {2} 엔진을 골라 다시 시작하세요.",
   },
   ThTh: {
     categoryBasicrule: "เอนจินรายงาน basicrule ตอนเริ่มทำงาน",
@@ -146,6 +151,7 @@ registerProduct({
     playEngineOther: "{0} (เอนจิน{1})",
     playEngineNote: "บันทึกนี้เป็น{0} จึงเล่นได้เฉพาะเอนจิน{0} เอนจินอื่นเป็นสีเทา",
     playCategoryMismatch: "เอนจินนี้ไม่ตรงกับประเภทเกมของบันทึก จึงใช้เล่นเกมนี้ไม่ได้ เปลี่ยนไปใช้เอนจินที่ตรงกันแล้วเริ่มใหม่",
+    playCategoryStopped: "“{0}” เริ่มทำงานแล้วพบว่าเป็นเอนจิน{1} แต่บันทึกนี้เป็น{2} จึงใช้เล่นเกมนี้ไม่ได้ เกมหยุดแล้วโดยไม่บันทึกผล โปรดเลือกเอนจิน{2}แล้วเริ่มใหม่",
   },
 });
 
@@ -187,7 +193,7 @@ export function recordFollowedText(f: RecordFollowedView): string {
  *  another 引擎类别 than the record needs stays listed, greyed, its category after its name. It
  *  starts on `preferred` when that one can play, else on the first that can (none: nothing chosen).
  *  `note` says why entries are greyed, or that the list has no engine that can play ("" when every
- *  entry can). */
+ *  entry can). Each option keeps its entry's identity for [`chosenEntry`]. */
 export function gameEngineSelect(key: string, preferred: number): { select: HTMLSelectElement; note: string } {
   const v = state.view!;
   const entries = v.settings.engine.engines;
@@ -199,12 +205,27 @@ export function gameEngineSelect(key: string, preferred: number): { select: HTML
     const label = `[${k + 1}]${entry.name}`;
     o.disabled = !canPlay(entry, required);
     o.textContent = o.disabled ? product("playEngineOther", label, categoryName(entryCategory(entry.category))) : label;
+    o.dataset.id = entry.id;
     select.append(o);
   });
   select.selectedIndex = firstPlayable(entries, required, preferred);
   const usable = entries.filter((e) => canPlay(e, required)).length;
   const note = usable === entries.length ? "" : usable === 0 ? product("categoryMismatchNone", categoryName(required)) : product("playEngineNote", categoryName(required));
   return { select, note };
+}
+
+/** Where the entry chosen in a [`gameEngineSelect`] box stands in the list now (-1: none chosen,
+ *  or it is gone). The list is grouped by 引擎类别, so an entry identified while the box is open
+ *  moves, and the box's position would name another entry. */
+export function chosenEntry(select: HTMLSelectElement): number {
+  const id = select.selectedOptions[0]?.dataset.id;
+  return id === undefined ? -1 : (state.view?.settings.engine.engines.findIndex((e) => e.id === id) ?? -1);
+}
+
+/** A game or engine game stopped because its engine, once started, reported another 引擎类别
+ *  than the record needs. */
+export function categoryStopText(stop: CategoryStopView): string {
+  return product("playCategoryStopped", stop.engine, categoryName(stop.engine_category), categoryName(stop.record_category));
 }
 
 // Above the bottom bar, as the notice of a finished whole-game analysis; it goes by itself.
