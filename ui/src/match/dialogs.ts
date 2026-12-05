@@ -16,7 +16,7 @@ import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { engineIdentity as identity, matchValues } from "./state";
-import { startProgress } from "./start";
+import { StartWatch } from "./start";
 import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
 import { chosenEntry, chosenId, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
@@ -422,12 +422,17 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   modeChanged();
 
   // pendingEngineGameStart: accepted, waiting for the first move; closing it stops the start.
-  let pending = false;
-  /** The accepted start has shown its match, so its disappearing means the start failed. */
-  let seen = false;
+  const watch = new StartWatch({
+    started: () => void dialog.close(),
+    // StartObserver.startFailed: the failure message comes as the match's notice.
+    failed: () => {
+      ok.disabled = false;
+    },
+  });
+  const sight = () => ({ phase: state.view?.engine_match?.phase, outcome: state.view?.match_outcome });
   const dialog = formPanel(t("NewEngineGameDialog.title"), body, async () => {
-    if (pending) {
-      pending = false;
+    if (watch.pending) {
+      watch.pending = false;
       await match({ type: "Stop" });
     }
     return true;
@@ -442,19 +447,7 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   footer(body, { start: [more], primary: ok, cancel });
   if (locate === "wrn") locateControl(wrnFirst, wrnRow);
   else if (locate === "pda") locateControl(pdaFirst, pdaRow);
-  subscribe(() => {
-    if (!pending) return;
-    const progress = startProgress(seen, state.view?.engine_match?.phase, state.view?.match_outcome);
-    if (progress === "started") {
-      pending = false;
-      void dialog.close();
-    } else if (progress === "seen") seen = true;
-    else if (progress === "failed") {
-      // StartObserver.startFailed: the failure message comes as the match's notice.
-      pending = false;
-      ok.disabled = false;
-    }
-  });
+  subscribe(() => watch.view(sight()));
 
   async function apply(): Promise<void> {
     const now = state.view?.settings.matches;
@@ -529,16 +522,10 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     // The core finds both entries by id (they hold the identities saved with the settings): an
     // entry identified meanwhile moved to its 引擎类别's group, and one removed is refused
     // (product.chosenEngineGone) rather than replaced by whatever took its place.
-    const r = await match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: chosenId(black)!, second_engine: chosenId(white)! });
-    if (r && r.type !== "Refused") {
-      pending = true;
-      seen = !!state.view?.engine_match;
-      const phase = state.view?.engine_match?.phase;
-      if (phase === "Playing" || phase === "Paused") {
-        pending = false;
-        await dialog.close();
-      }
-    } else ok.disabled = false;
+    await watch.submit(
+      () => match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: chosenId(black)!, second_engine: chosenId(white)! }),
+      sight,
+    );
   }
   await dialog.closed;
   dialogOpen = false;
