@@ -24,6 +24,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -144,6 +145,39 @@ function readboardDirectory(archive) {
   return top;
 }
 
+/**
+ * Adds `dir` to an AppImage as `<resource dir>/<name>` (`usr/lib/<product>/` in the AppDir),
+ * copied with its permissions and links: the AppImage is unpacked and packed again with the
+ * appimagetool of the Tauri CLI's AppImage plugin and the AppImage's own runtime.
+ */
+function addToAppImage(appImage, dir, name) {
+  const plugin = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "tauri", "linuxdeploy-plugin-appimage.AppImage");
+  if (!fs.existsSync(plugin)) fail(`${plugin} is missing (the Tauri CLI downloads it to make an AppImage)`);
+  const work = fs.mkdtempSync(path.join(path.dirname(appImage), ".add-"));
+  const quiet = { stdio: ["ignore", "ignore", "inherit"] };
+  run(appImage, ["--appimage-extract"], { cwd: work, ...quiet });
+  const appDir = path.join(work, "squashfs-root");
+  const resourceDir = path.join(appDir, "usr", "lib", config.productName);
+  fs.mkdirSync(resourceDir, { recursive: true });
+  run("cp", ["-a", dir, path.join(resourceDir, name)]);
+  const offset = Number(run(appImage, ["--appimage-offset"]).trim());
+  const runtime = Buffer.alloc(offset);
+  const fd = fs.openSync(appImage, "r");
+  fs.readSync(fd, runtime, 0, offset, 0);
+  fs.closeSync(fd);
+  fs.writeFileSync(path.join(work, "runtime"), runtime);
+  const tool = path.join(work, "appimagetool");
+  fs.mkdirSync(tool);
+  run(plugin, ["--appimage-extract"], { cwd: tool, ...quiet });
+  const packed = path.join(work, path.basename(appImage));
+  run(path.join(tool, "squashfs-root", "appimagetool-prefix", "AppRun"), ["--no-appstream", "--runtime-file", path.join(work, "runtime"), appDir, packed], {
+    ...quiet,
+    env: { ...process.env, ARCH: triple.split("-")[0] },
+  });
+  fs.renameSync(packed, appImage);
+  fs.rmSync(work, { recursive: true, force: true });
+}
+
 const options = parseArgs(process.argv.slice(2));
 const triple = options.target ?? HOST_TRIPLES[`${process.platform}-${process.arch}`];
 const platform = PLATFORMS[triple];
@@ -167,7 +201,7 @@ if (signing && !updatePubkey) fail("signing updates needs the update public key:
 const releaseDir = path.join(root, "target", options.target ?? "", "release");
 const bundleDir = path.join(releaseDir, "bundle");
 // Bundle directories keep files from earlier builds; start empty so only this build is collected.
-for (const kind of [...platform.bundles, "macos"]) fs.rmSync(path.join(bundleDir, kind), { recursive: true, force: true });
+for (const kind of [...platform.bundles, "appimage_deb", "macos"]) fs.rmSync(path.join(bundleDir, kind), { recursive: true, force: true });
 
 // Windows packages carry the helper as a resource directory `readboard/` (next to the program).
 const readboardDir = platform.os === "windows" ? readboardDirectory(await readboardArchive()) : null;
@@ -186,19 +220,28 @@ if (platform.readboardJava) {
   }
 }
 const resources = {};
-const resource = (dir, target) => (resources[`${dir.split(path.sep).join("/")}/`] = `${target}/`);
-if (readboardDir) resource(readboardDir, "readboard");
-if (readboardJava) resource(readboardJava.dir, "readboard_java");
+if (readboardDir) resources[`${readboardDir.split(path.sep).join("/")}/`] = "readboard/";
+if (readboardJava) resources[`${readboardJava.dir}/`] = "readboard_java/";
 
 // The macOS update package is made from the app bundle; without `app` among the requested
 // bundles the Tauri CLI deletes it once the dmg is made.
 const bundles = signing && platform.os === "macos" ? ["app", ...platform.bundles] : platform.bundles;
-const tauriArgs = ["build", "--ci", "--bundles", bundles.join(",")];
-if (options.target) tauriArgs.push("--target", options.target);
-if (options.identity === "acceptance") tauriArgs.push("--config", ACCEPTANCE_CONFIG, "--features", "acceptance");
-if (Object.keys(resources).length) tauriArgs.push("--config", JSON.stringify({ bundle: { resources } }));
-if (options.updatePubkey) tauriArgs.push("--config", JSON.stringify({ plugins: { updater: { pubkey: updatePubkey } } }));
-run(process.execPath, [tauriCli, ...tauriArgs], { stdio: "inherit" });
+// linuxdeploy, which makes the AppImage, resolves and rewrites the libraries of every ELF file in
+// the AppDir and stops at the tool's Java runtime (its libraries find libjvm.so through the java
+// launcher, not their search path). The AppImage is bundled from the same build without the
+// resource instead, and readboard_java/ is added to it unchanged afterwards.
+const appImageLater = Boolean(readboardJava) && bundles.includes("appimage");
+const shared = [];
+if (options.target) shared.push("--target", options.target);
+if (options.identity === "acceptance") shared.push("--config", ACCEPTANCE_CONFIG, "--features", "acceptance");
+if (options.updatePubkey) shared.push("--config", JSON.stringify({ plugins: { updater: { pubkey: updatePubkey } } }));
+const resourceArgs = Object.keys(resources).length ? ["--config", JSON.stringify({ bundle: { resources } })] : [];
+const built = appImageLater ? bundles.filter((b) => b !== "appimage") : bundles;
+run(process.execPath, [tauriCli, "build", "--ci", "--bundles", built.join(","), ...shared, ...resourceArgs], { stdio: "inherit" });
+if (appImageLater) {
+  run(process.execPath, [tauriCli, "bundle", "--ci", "--bundles", "appimage", ...shared], { stdio: "inherit" });
+  addToAppImage(single(path.join(bundleDir, "appimage"), ".AppImage"), readboardJava.dir, "readboard_java");
+}
 
 fs.mkdirSync(options.out, { recursive: true });
 const assets = [];

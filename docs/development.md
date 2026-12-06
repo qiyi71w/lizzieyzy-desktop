@@ -225,9 +225,12 @@ AppImage), where the program finds it. `tools/package.mjs` prepares it afresh fo
 SHA-256 of the jar and each help document, and the runtime (Temurin version, JDK archive with its
 size and SHA-256, and the `jlink` modules). `--readboard-java-cache <dir>` sets the download
 cache; `tools/packaging/build-linux.sh` keeps it in the Docker volume
-`lizzieyzy-tauri-readboard-java-cache`. The runtime keeps its executable permissions in both
-packages, also when the AppImage runs with `--appimage-extract-and-run`. The Windows packages do
-not carry it.
+`lizzieyzy-tauri-readboard-java-cache`. linuxdeploy, which makes the AppImage, rewrites the
+libraries of every program in it and cannot handle the Java runtime, so the script makes the
+AppImage without the directory and then adds it unchanged, packing the AppImage again with the
+Tauri CLI's appimagetool and the AppImage's own runtime. The runtime keeps its executable
+permissions in both packages, also when the AppImage runs with `--appimage-extract-and-run`. The
+Windows packages do not carry it.
 
 `--identity acceptance` builds the same program as *LizzieYzy Next 2 Acceptance*: identifier
 `cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next2-acceptance`, its own
