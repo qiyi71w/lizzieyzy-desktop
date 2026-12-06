@@ -5,10 +5,12 @@ import type { Command, CommandResult } from "../contract/generated";
 
 export type Outcome = { ok: true; result: CommandResult } | { ok: false; message: string };
 
-/** A refusal's Java key or an error's message (a Teacher.* key or safe English detail). */
-export async function send(command: Command): Promise<Outcome> {
+/** A refusal's Java key or an error's message (a Teacher.* key or safe English detail).
+ *  `record`: the record the window showed, for the commands that read the open record (开始, a
+ *  follow-up question); the others name none. */
+export async function send(command: Command, record: number | null = null): Promise<Outcome> {
   try {
-    const result = await dispatch(command, null);
+    const result = await dispatch(command, record);
     if (result.type === "Refused") return { ok: false, message: result.message_key };
     return { ok: true, result };
   } catch (e) {

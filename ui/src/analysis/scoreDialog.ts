@@ -2,6 +2,7 @@
 // owns the marks, the count and the result; this window shows them in Java's words. It is
 // non-modal: the board stays usable for marking dead stones and 不计入 points.
 import { run, state, subscribe } from "../app";
+import { OTHER_RECORD } from "../contract/client";
 import { setDisplay } from "../commands";
 import type { Point, ScoreView } from "../contract/generated";
 import { icon } from "../design/icons";
@@ -126,15 +127,18 @@ function leave() {
 }
 
 /** 确定: the result goes into the game info (RE, written by the core as SGF B+3.5 or 0 for a
- *  draw), Java's tip names it in the dialog's words, and the window hides while scoring goes on. */
+ *  draw), Java's tip names it in the dialog's words, and the window hides while scoring goes on.
+ *  The result is that of the record the window shows: with another record open by then nothing
+ *  is written and nothing is said. */
 async function confirmResult() {
-  const score = state.view?.score;
-  if (!score) return;
+  const view = state.view;
+  const score = view?.score;
+  if (!view || !score) return;
   const text = scoreLines(score).result;
   visible = false;
   refresh();
-  const result = await run({ type: "Score", op: { type: "Confirm" } });
-  if (result && result.type !== "Refused") await message(t("Message.title"), `${t("ScoreResult.addResultTip")}${text}`);
+  const result = await run({ type: "Score", op: { type: "Confirm" } }, view.document.id);
+  if (result && result.type !== "Refused" && result !== OTHER_RECORD) await message(t("Message.title"), `${t("ScoreResult.addResultTip")}${text}`);
 }
 
 /** packAndPosition (ScoreResult.java:97-134) inside the window: right of the board, else left of

@@ -3,6 +3,7 @@
 // query only reads it.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
@@ -60,15 +61,20 @@ export function lastReplaced(): RecordReplaced | null {
   return replaced;
 }
 
+/** What a command sent for a record is answered when another record is open by then: it did
+ *  nothing. To a caller that does not ask it is an `Unchanged` like any other; a dialog compares
+ *  its answer with this one (`===`) and closes without a word, undoing what its opening did. */
+export const OTHER_RECORD: CommandResult = Object.freeze({ type: "Unchanged" });
+
 /** Sends `command` for the record `document`: the one a dialog was opened on, or the one the
  *  page shows (app.ts shownRecord). A command that acts on the open record does nothing, and
- *  answers `Unchanged`, when the core has another record open by then; commands of no record
+ *  answers `OTHER_RECORD`, when the core has another record open by then; commands of no record
  *  (settings, engines, layouts) run whatever is open. Null names no record. */
 export async function dispatch(command: Command, document: number | null): Promise<CommandResult> {
   if (chooses(command)) nativeDialog();
   const reply = await invoke<CommandReply>("dispatch_command", { command, document });
   if (reply.replaced) replaced = reply.replaced;
-  return reply.result;
+  return reply.other_record ? OTHER_RECORD : reply.result;
 }
 
 export function searchFunctions(query: string, language: Language): Promise<FunctionMatch[]> {
@@ -117,9 +123,30 @@ declare global {
   }
 }
 
+/** The acceptance channel's `view_hold` fault (acceptance.rs): while on, what this window is
+ *  handed through the returned function (the main window its views, a floating board its scenes)
+ *  waits and reaches `handler` in order once off, as a page slower than the core would take it.
+ *  Only acceptance builds send the event. */
+export function holdable<T>(handler: (value: T) => void): (value: T) => void {
+  let waiting: T[] | null = null;
+  void getCurrentWebviewWindow().listen<boolean>("acceptance-view-hold", (e) => {
+    if (e.payload) waiting ??= [];
+    else {
+      const kept = waiting;
+      waiting = null;
+      kept?.forEach(handler);
+    }
+  });
+  return (value) => {
+    if (waiting) waiting.push(value);
+    else handler(value);
+  };
+}
+
 /** Views come over the channel, or as web messages carrying their JSON where the adapter posts
  *  them that way (WebView2: `ViewSink` in `src-tauri/src/lib.rs`). */
-export async function onView(handler: (view: WorkbenchView) => void): Promise<UnlistenFn> {
+export async function onView(take: (view: WorkbenchView) => void): Promise<UnlistenFn> {
+  const handler = holdable(take);
   const channel = new Channel<WorkbenchView>();
   channel.onmessage = handler;
   const webview = window.chrome?.webview;

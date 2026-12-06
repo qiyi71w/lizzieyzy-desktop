@@ -3,6 +3,7 @@
 // the frame and the captured problem; these windows hold only their drafts.
 import { invoke } from "@tauri-apps/api/core";
 import { run, shownRecord, state } from "../app";
+import { OTHER_RECORD } from "../contract/client";
 import { errorText } from "../errorText";
 import type { CaptureSettings, TsumegoAttacker, TsumegoFrameSettings, TsumegoKoThreat, TsumegoToPlay } from "../contract/generated";
 import { closeBox, formPanel, message } from "../dialogs";
@@ -207,10 +208,11 @@ export function openTsumego(): void {
 }
 
 /** 确定: build the frame, end insert mode (Menu.clearInsert), then one message per side whose ko
- *  threats found no room (Tsumego.buildCoverWall). */
+ *  threats found no room (Tsumego.buildCoverWall). With another record open by then nothing was
+ *  framed and that record keeps its way of placing stones. */
 async function frame(settings: TsumegoFrameSettings, record: number | null): Promise<void> {
   const result = await edit({ op: "FrameTsumego", settings }, record);
-  if (!result || result.type === "Refused") return;
+  if (!result || result.type === "Refused" || result === OTHER_RECORD) return;
   choosePlacement("alternate", false);
   if (result.type !== "TsumegoFramed") return;
   for (const color of result.no_room) {
@@ -301,9 +303,18 @@ async function openCaptureSettings(): Promise<void> {
 
 let macHintShown = false;
 
+/** The record shown when the capture running now, or the last one, was started. */
+let captureRecord: number | null = null;
+
+/** The record a captured problem is loaded into: the one its capture was started on. */
+export function capturedFor(): number | null {
+  return captureRecord;
+}
+
 /** LizzieFrame.startCaptureTsumeGo: the instructions window hides and the full-screen overlay opens
  *  over a picture of the screen (Rust minimizes the main window first and restores it after). */
 export async function startCapture(): Promise<void> {
+  captureRecord = shownRecord();
   closeCaptureFrame();
   if (document.documentElement.dataset.os === "mac" && !macHintShown) {
     macHintShown = true;

@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { run, state } from "../app";
+import { run, sendingFor, shownRecord, state } from "../app";
 import { selecting } from "../analysis/region";
 import type { IndependentBoard, PanelSettings, SlotThumbnail, WorkbenchView } from "../contract/generated";
 import { language, t } from "../i18n";
@@ -187,6 +187,15 @@ function setFlag(change: Partial<PanelSettings>): void {
   if (p) void run({ type: "SetPanelSettings", settings: { ...p, ...change } });
 }
 
+/** Runs `action`, what an input from a floating window does, with the commands it issues sent
+ *  for the record that window showed: its scenes arrive after the main window's views, so it may
+ *  still show the record that was open before. While both show the same record that is the one
+ *  the main window sends for (app.ts shownRecord). */
+function forRecordOf(input: IndependentInput, action: () => void): void {
+  const same = input.record === null || input.record === state.view?.document.id;
+  sendingFor(same ? shownRecord() : input.record, action);
+}
+
 /** Listens to the windows. `board` handles the pointer input the workbench owns (hover, presses,
  *  wheel, entering and leaving); keys go to the workbench's own key handling. */
 export async function startIndependent(board: (input: IndependentInput) => void, schedule: () => void): Promise<void> {
@@ -222,15 +231,17 @@ export async function startIndependent(board: (input: IndependentInput) => void,
       }
       case "key":
         // InputIndependentMainBoard / InputIndependentSubboard: the frame's own key handling.
-        keySource = input.board;
-        try {
-          document.dispatchEvent(new KeyboardEvent(input.kind, { ...input.init, bubbles: true, cancelable: true }));
-        } finally {
-          keySource = null;
-        }
+        forRecordOf(input, () => {
+          keySource = input.board;
+          try {
+            document.dispatchEvent(new KeyboardEvent(input.kind, { ...input.init, bubbles: true, cancelable: true }));
+          } finally {
+            keySource = null;
+          }
+        });
         break;
       default:
-        board(input);
+        forRecordOf(input, () => board(input));
     }
     schedule();
   });

@@ -4,7 +4,8 @@
 // (简体, 繁體) 中国规则 2002, Japanese and Korean 日本规则, others 不指定. 下一步 applies them as the
 // 规则面板's 确定 does when a KataGo is ready, going on once KataGo read them back, else only saves
 // them for the next engine start.
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
+import { OTHER_RECORD } from "../contract/client";
 import { RULE_SETS, type Language, type WorkbenchView } from "../contract/generated";
 import { groupNote, groupTitle } from "../engine/controls";
 import { sameRules, type Rules } from "../engine/rules";
@@ -49,6 +50,8 @@ export function rulesSummary(id: string): string {
 
 export function rulesStep(ctx: GuideContext): Step {
   const element = el("section", "ob-page");
+  // The record shown when the page was built: 下一步 applies the rules to that record's session.
+  const record = shownRecord();
   pageHead(element, product("obRulesTitle"), product("obRulesLead"));
   const listName = groupTitle(element, t("SetKataRules.lblClassicRules").replace(/[:：]\s*$/, ""));
   listName.id = "guide-rules-name";
@@ -138,12 +141,16 @@ export function rulesStep(ctx: GuideContext): Step {
         const applied = view!.engine.session_rules;
         if (savedRules() === chosen && applied?.status === "Confirmed" && sameRules(applied.rules, set.rules)) return true;
         status.textContent = "";
-        const result = await run({ type: "SetKataRules", rules: JSON.stringify(set.rules), komi: set.komi, rule_set: set.id, auto_load: true });
-        if (result?.type !== "RulesApplied") {
-          status.textContent = t("SetKataRules.status.setFailed");
-          return false;
+        const result = await run({ type: "SetKataRules", rules: JSON.stringify(set.rules), komi: set.komi, rule_set: set.id, auto_load: true }, record);
+        // Another record was opened under the guide: nothing was applied to it, and the rules
+        // are only saved for the next engine start, as without an engine.
+        if (result !== OTHER_RECORD) {
+          if (result?.type !== "RulesApplied") {
+            status.textContent = t("SetKataRules.status.setFailed");
+            return false;
+          }
+          return readBack(result.after, result.instance, set.rules);
         }
-        return readBack(result.after, result.instance, set.rules);
       }
       status.textContent = "";
       const result = await run({ type: "SaveStartupRules", rule_set: set ? set.id : null });

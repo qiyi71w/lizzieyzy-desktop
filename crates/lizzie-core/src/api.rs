@@ -1253,6 +1253,9 @@ pub struct CommandReply {
     /// The command made a new record in place of the one that was open (a new board or record,
     /// a framed problem, a game on a new board).
     pub replaced: Option<RecordReplaced>,
+    /// `result` is the `Unchanged` of a command that did nothing because the record it was sent
+    /// for is no longer the open one ([`crate::workbench::Workbench::record_gate`]).
+    pub other_record: bool,
 }
 
 /// The record a command made in place of the open one. Until a view with `seq > after` arrives,

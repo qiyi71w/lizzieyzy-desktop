@@ -182,7 +182,9 @@ pub fn copy_image(app: &AppHandle, shared: &State, png: &str) -> Result<CommandR
 
 // ------------------------------------------------------------------ 存档与读档
 
-pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand) -> Result<CommandResult, ApiError> {
+/// `record`: the record a save into a slot is held to (`Workbench::command_record`); with
+/// another record open by now nothing is written.
+pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand, record: Option<u64>) -> Result<CommandResult, ApiError> {
     let exit = matches!(op, RecoveryCommand::ExitAutoSave { .. });
     // Automatic saves fail quietly into the log, as Java's `saveAutoGame` does; a dialog every
     // minute would block the user. The panel's own operations report their failure.
@@ -193,7 +195,10 @@ pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand) -> Result<
         // automatic slot without closing anything.
         return Ok(CommandResult::Unchanged);
     }
-    let step = shared.workbench.lock().unwrap().recovery_command(op, &application(app));
+    let step = match shared.open_record(record) {
+        Some(mut wb) => wb.recovery_command(op, &application(app)),
+        None => return Ok(CommandResult::Unchanged),
+    };
     if claimed {
         finish_exit_save(app, shared, step.as_ref().err().map(|e| e.message.as_str()));
     }

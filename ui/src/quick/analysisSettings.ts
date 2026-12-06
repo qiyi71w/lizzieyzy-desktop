@@ -2,7 +2,7 @@
 // three untitled groups: the engine command, the visits and rules, the engine's switches. The
 // dialog edits a draft of `settings.analysis_engine`; 确定 saves it, 取消 or Escape discards it.
 import { invoke } from "@tauri-apps/api/core";
-import { run, state } from "../app";
+import { run, shownRecord, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import { dispatch } from "../contract/client";
 import { errorText } from "../errorText";
@@ -182,6 +182,8 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
   const fromError = options.redo === true || options.resume !== undefined;
   const view = state.view;
   if (!view) return null;
+  // 确定并重新计算 runs the last flash analysis again on the record shown now only.
+  const record = shownRecord();
   const batch = options.batch ?? view.batch.running?.mode === "Flash";
   const saved: AnalysisEngineSettings = { ...view.settings.analysis_engine };
   // resolveAnalysisEngineCommandForDisplay: a command that follows the managed engine is
@@ -366,7 +368,7 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
     if (kept) await options.resume?.(kept);
   });
   // 确定并重新计算: the last flash analysis runs again with the new settings.
-  redo.onclick = () => save(() => run({ type: "RedoFlashAnalysis" }));
+  redo.onclick = () => save(() => run({ type: "RedoFlashAnalysis" }, record));
   await dialog.closed;
   return kept;
 }

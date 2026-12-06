@@ -3,7 +3,7 @@
 // non-modal end messages (Utils.showMsgNoModal). Each holds a draft; committed values come from
 // the settings view and every change is one Match command. Rust owns the match.
 import { run, shownRecord, state, subscribe } from "../app";
-import { openMatchOpenings } from "../contract/client";
+import { openMatchOpenings, OTHER_RECORD } from "../contract/client";
 import { errorText } from "../errorText";
 import { MATCH_RULE_OPTIONS } from "../contract/generated";
 import type { MatchCommand, MatchIntervention, MatchSessionSettings, MatchSettings, MatchTimeMode } from "../contract/generated";
@@ -528,7 +528,7 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     await watch.submit(
       async () => {
         const r = await match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: chosenId(black)!, second_engine: chosenId(white)! }, record);
-        dropped = r?.type === "Unchanged" && shownRecord() !== record;
+        dropped = r === OTHER_RECORD;
         return r;
       },
       sight,

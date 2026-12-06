@@ -152,6 +152,24 @@ export function sendingFor(record: number | null, action: () => void): void {
   }
 }
 
+/** Resolves once the page shows another record than `record`. A command answered `OTHER_RECORD`
+ *  (contract/client.ts) tells that the core has another record open: its view is here or on its
+ *  way, and what a dialog undoes as it closes reads that record's state, not the one it was
+ *  opened on. */
+export function anotherRecordShown(record: number | null): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const shows = () => state.view?.document.id !== record;
+  if (shows()) resolve();
+  else {
+    const stop = registerViewHandler(() => {
+      if (!shows()) return;
+      stop();
+      resolve();
+    });
+  }
+  return promise;
+}
+
 /** Sends a command after the previously issued ones, for `record` (the record shown now unless
  *  the caller took it earlier, as a dialog does when it opens). Errors are shown, not thrown. */
 export function run(command: Command, record: number | null = shownRecord()): Promise<CommandResult | null> {

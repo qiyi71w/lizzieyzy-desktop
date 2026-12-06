@@ -2,7 +2,7 @@
 // RulesQuickMenu.java and RulesQuickSwitch.java), and the rules editor of 精析规则 and 本局规则's
 // 自定义 (KataRulesEditor.java:59-111, 199-233, shared with SetAnalysisRules).
 import { registerViewHandler, run, shownRecord, state } from "../app";
-import { ruleSetOf } from "../contract/client";
+import { OTHER_RECORD, ruleSetOf } from "../contract/client";
 import { KATA_RULE_PRESETS, RULE_SETS, type WholeGameState, type WorkbenchView } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { formPanel, message } from "../dialogs";
@@ -275,6 +275,9 @@ export async function openRules(): Promise<void> {
 
   const dialog = formPanel(t("SetKataRules.title"), body);
   const apply = primaryButton(t("SetKataRules.btnApply"), async () => {
+    // Another record is shown by now: the panel was opened on one that is gone, whatever engine
+    // is in front.
+    if (shownRecord() !== record) { void dialog.close(); return; }
     if (!state.view?.engine.foreground?.ready || state.view.engine.foreground.index !== engine) { await message(t("Message.title"), t("LizzieFrame.setParamNoEngineHint")); return; }
     const k = komiValue();
     if (!Number.isFinite(k)) { komi.classList.add("invalid"); komi.focus(); return; }
@@ -288,7 +291,7 @@ export async function openRules(): Promise<void> {
     // Pressed, 确定 applies; a panel closed meanwhile is not touched again.
     if (openPanel !== body) return;
     // The panel's record is no longer the open one: nothing was applied.
-    if (result?.type === "Unchanged" && shownRecord() !== record) { void dialog.close(); return; }
+    if (result === OTHER_RECORD) { void dialog.close(); return; }
     if (result?.type !== "RulesApplied") return;
     // SetKataRules.watchEngineRulesStatus: closed once the engine that took the rules reads them
     // back. Only the views after the core took them tell; that engine going away fails them,

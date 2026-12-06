@@ -4,7 +4,7 @@
 // this module holds only the window and its 隐藏界面.
 import { registerViewHandler, run, shownRecord, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
-import { dispatch } from "../contract/client";
+import { dispatch, OTHER_RECORD } from "../contract/client";
 import { errorText } from "../errorText";
 import type { AnalysisEngineSettings, Command, FlashOutcome, FlashTarget, WorkbenchView } from "../contract/generated";
 import { confirm, formPanel, message, setOwnerDisabled } from "../dialogs";
@@ -21,7 +21,7 @@ const COMMAND_MISSING = "LizzieFrame.analysisCommandMissing";
 /** flashAnalyzeGame's start, for the record `record` it was asked on: a refusal is explained like
  *  Java (Utils.showMsg); a missing command offers 精析设置 (in its BATCH context for 批量精析),
  *  whose 确定 runs `retry` (resumeFlashAnalysisAfterSettings). Resolves true once the analysis
- *  started. */
+ *  started; with another record open by then nothing starts and nothing is said. */
 export async function requestFlash(command: Command, retry: (kept: AnalysisEngineSettings) => Promise<void>, batch = false, record: number | null = shownRecord()): Promise<boolean> {
   let result;
   try {
@@ -30,6 +30,7 @@ export async function requestFlash(command: Command, retry: (kept: AnalysisEngin
     await message(t("Message.title"), errorText(e), "error");
     return false;
   }
+  if (result === OTHER_RECORD) return false;
   if (result.type !== "Refused") return true;
   if (result.message_key === COMMAND_MISSING) {
     if (await confirm(t("LizzieFrame.analysisCommandMissingTitle"), t("LizzieFrame.analysisCommandMissing"))) {
