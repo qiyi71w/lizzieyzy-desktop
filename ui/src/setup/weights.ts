@@ -226,9 +226,10 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     let tableWrap: HTMLElement | null = null;
     if (rows.length || tab === "custom") {
       // Progress updates re-render the page several times a second; the table (about a thousand
-      // rows) is rebuilt only when Rust sends a new official table, the few custom rows change, or
-      // a profile is renamed (使用中 names them).
-      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, ...w.usedBy].join("\t")).join("\n");
+      // rows) is rebuilt only when Rust sends a new official table, the few custom rows change (a
+      // file replaced at the same path can name another model, or none, once its header is read
+      // again), or a profile is renamed (使用中 names them).
+      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, w.name, w.architecture, ...w.usedBy].join("\t")).join("\n");
       const names = JSON.stringify((state.view?.settings.engine.engines ?? []).map((e) => [e.id, e.name]));
       if (table?.source !== source || table.selected !== selected || table.names !== names) table = { source, selected, names, wrap: weightTable(rows, selected, (id) => { selected = id; render(); }) };
       tableWrap = table.wrap; catalog.append(tableWrap);
