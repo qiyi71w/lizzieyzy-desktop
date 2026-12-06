@@ -201,7 +201,12 @@ export type CommandReply = { result: CommandResult,
  * The command made a new record in place of the one that was open (a new board or record,
  * a framed problem, a game on a new board).
  */
-replaced: RecordReplaced | null, };
+replaced: RecordReplaced | null, 
+/**
+ * `result` is the `Unchanged` of a command that did nothing because the record it was sent
+ * for is no longer the open one ([`crate::workbench::Workbench::record_gate`]).
+ */
+other_record: boolean, };
 
 export type RecordReplaced = { document: number, after: number, };
 

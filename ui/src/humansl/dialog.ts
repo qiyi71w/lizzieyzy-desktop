@@ -4,6 +4,7 @@
 // holds 更多设置, 开始对局 and 取消. The dialog holds the draft only: the core owns the opponents,
 // the session and saves the settings once a game started; the model download is a resource job.
 import { registerViewHandler, run, shownRecord, state } from "../app";
+import { OTHER_RECORD } from "../contract/client";
 import type { HumanSlNotice, HumanSlStartupStage, HumanSlTrainingSettings, Pace, ResourceOutcome, TrainingMode } from "../contract/generated";
 import { icon } from "../design/icons";
 import { footer, groupTitle, row, segmented, switchRow } from "../engine/controls";
@@ -871,7 +872,7 @@ export function openHumanSlDialog(locateMode = false): void {
     }, record);
     if (current !== dialog) return;
     // Another record was opened under the dialog: nothing started, and the dialog goes.
-    if (result?.type === "Unchanged" && shownRecord() !== record) {
+    if (result === OTHER_RECORD) {
       dispose();
       return;
     }

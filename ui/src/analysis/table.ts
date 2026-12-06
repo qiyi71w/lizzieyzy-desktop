@@ -813,6 +813,7 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
       });
   }
   return {
+    document: v.document.id,
     headers,
     sorted: frames[id].sort in SORT_KEYS ? frames[id].sort : null,
     widths,

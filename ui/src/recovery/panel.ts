@@ -4,7 +4,7 @@
 // its name, time and actions, the last one adding a slot. Every change comes back as a new
 // `recovery` projection and the panel is rebuilt from it, like Java rebuilding the panel after each
 // action.
-import { registerViewHandler, run, saveFileName, state } from "../app";
+import { registerViewHandler, run, saveFileName, shownRecord, state } from "../app";
 import { recoveryThumbnail } from "../contract/client";
 import type { RecoveryCommand, SlotRef, SlotView } from "../contract/generated";
 import { chooseSave, confirm } from "../dialogs";
@@ -128,9 +128,11 @@ function nameField(key: string, value: string, enabled = true): HTMLInputElement
   return el;
 }
 
-async function send(op: RecoveryCommand): Promise<void> {
+/** `record`: the record a save into a slot was asked on, taken before its question and its
+ *  picture; the other commands belong to no record. */
+async function send(op: RecoveryCommand, record: number | null = null): Promise<void> {
   drafts.clear();
-  await run({ type: "Recovery", op });
+  await run({ type: "Recovery", op }, record);
 }
 
 /** Load button or a click on the picture: open the slot's record, then hide the panel. */
@@ -236,9 +238,11 @@ function slotCell(s: SlotView): HTMLElement {
     button(t("LizzieFrame.saveAndLoad.load"), `${key}.load`, () => load(s.slot)),
     button(t("LizzieFrame.saveAndLoad.save"), `${key}.save`, async () => {
       if (s.slot.type !== "Manual") return;
+      const record = shownRecord();
+      const name = saveFileName();
       // JOptionPane YES_NO_OPTION: 存档已存在,是否覆盖?
       if (!(await chooseSave(t("LizzieFrame.warning"), t("LizzieFrame.recordExists"), product("yes"), product("no")))) return;
-      await send({ type: "OverwriteSlot", index: s.slot.index, name: saveFileName(), thumbnail: await slotThumbnail() });
+      await send({ type: "OverwriteSlot", index: s.slot.index, name, thumbnail: await slotThumbnail() }, record);
     }, !auto),
     del,
   );
@@ -262,7 +266,9 @@ function slotCell(s: SlotView): HTMLElement {
 function newCell(index: number): HTMLElement {
   const name = nameField("recovery.new.name", "");
   const create = async () => {
-    await send({ type: "NewSlot", name: name.value.length > 0 ? name.value : saveFileName(), thumbnail: await slotThumbnail() });
+    const record = shownRecord();
+    const slotName = name.value.length > 0 ? name.value : saveFileName();
+    await send({ type: "NewSlot", name: slotName, thumbnail: await slotThumbnail() }, record);
   };
   const big = button(t("LizzieFrame.saveAndLoad.newRecord"), "recovery.new.image", create);
   big.classList.add("rc-new");

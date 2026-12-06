@@ -6,7 +6,7 @@ import { run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { CapturedProblem } from "../contract/generated";
 import { edit } from "../editing/state";
-import { openCaptureFrame, openTsumego, startCapture } from "./dialogs";
+import { captureRecord, openCaptureFrame, openTsumego, startCapture } from "./dialogs";
 import { refuseUnavailable } from "../availability";
 
 Object.assign(COMMANDS, {
@@ -33,10 +33,11 @@ export function handleTsumegoKey(e: KeyboardEvent): boolean {
 }
 
 // CaptureTsumeGo.processStoneData: the stones are placed, then 死活题 opens to frame them. A
-// cancelled capture shows the instructions again.
+// cancelled capture shows the instructions again. The problem replaces the record its capture was
+// started on; with another record open by then it is dropped.
 void listen<CapturedProblem | null>("tsumego-capture-done", async (e) => {
   if (!e.payload) return;
-  const result = await edit({ op: "LoadCapturedProblem", problem: e.payload });
+  const result = await edit({ op: "LoadCapturedProblem", problem: e.payload }, captureRecord);
   if (result?.type === "Done") openTsumego();
 });
 void listen("tsumego-capture-cancelled", () => openCaptureFrame());

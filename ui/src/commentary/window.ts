@@ -66,7 +66,9 @@ export function bootCommentary(): void {
 function mount(): (payload: CommentaryPayload) => void {
   const self = getCurrentWebviewWindow();
   type Op = Extract<Command, { type: "Commentary" }>["op"];
-  const commentary = (op: Op) => send({ type: "Commentary", op });
+  // 开始 and a follow-up question are for the record this window shows: with another one open in
+  // the core by then they do nothing.
+  const commentary = (op: Op) => send({ type: "Commentary", op }, op.type === "Start" || op.type === "Ask" ? documentId : null);
 
   let v: CommentaryView | null = null;
   let mode: Mode = "Next";

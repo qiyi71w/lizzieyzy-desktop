@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { run, state } from "../app";
+import { run, sendingForWindow, state } from "../app";
 import { selecting } from "../analysis/region";
 import type { IndependentBoard, PanelSettings, SlotThumbnail, WorkbenchView } from "../contract/generated";
 import { language, t } from "../i18n";
@@ -222,15 +222,17 @@ export async function startIndependent(board: (input: IndependentInput) => void,
       }
       case "key":
         // InputIndependentMainBoard / InputIndependentSubboard: the frame's own key handling.
-        keySource = input.board;
-        try {
-          document.dispatchEvent(new KeyboardEvent(input.kind, { ...input.init, bubbles: true, cancelable: true }));
-        } finally {
-          keySource = null;
-        }
+        sendingForWindow(input.record, () => {
+          keySource = input.board;
+          try {
+            document.dispatchEvent(new KeyboardEvent(input.kind, { ...input.init, bubbles: true, cancelable: true }));
+          } finally {
+            keySource = null;
+          }
+        });
         break;
       default:
-        board(input);
+        sendingForWindow(input.record, () => board(input));
     }
     schedule();
   });

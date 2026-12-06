@@ -12,6 +12,7 @@ import type { IndependentBoard, Point, SlotThumbnail } from "../contract/generat
 import { appMenuKey } from "../appMenuKey";
 import { product, registerProduct, setLanguage } from "../i18n";
 import { INDEPENDENT_DATA_EVENT, INDEPENDENT_INPUT_EVENT, INDEPENDENT_LABELS, INDEPENDENT_PICTURE_EVENT, type IndependentInput, type IndependentPayload, type KeyInit } from "./independentModel";
+import { holdable } from "../contract/client";
 import { boardGeom, selectRange, SUB_MARGIN_RATIO, type BoardGeom } from "./layout";
 import { forbiddenAt, forbiddenText, showBoardTip } from "../display/forbidden";
 import { loadImages, paintBoard, paintSubBoard, prepare, type NamesReport } from "./paint";
@@ -51,7 +52,10 @@ export function bootBoardWindow(): void {
   document.head.append(style);
   const self = getCurrentWebviewWindow();
   const board: IndependentBoard = self.label === INDEPENDENT_LABELS.Sub ? "Sub" : "Main";
-  const send = (input: Record<string, unknown> & { type: string }) => void emitTo("main", INDEPENDENT_INPUT_EVENT, { board, ...input } as IndependentInput);
+  // Every input names the record of the scene the window shows: the main window sends what the
+  // input does for that record, not for one it shows by then.
+  const send = (input: Record<string, unknown> & { type: string }) =>
+    void emitTo("main", INDEPENDENT_INPUT_EVENT, { board, record: data?.shows.document ?? null, ...input } as IndependentInput);
 
   const canvas = document.createElement("canvas");
   canvas.id = "board";
@@ -278,11 +282,12 @@ export function bootBoardWindow(): void {
 
   // The theme images decode before they reach the painters: their arrival repaints.
   onAppearanceChange(render);
-  void self.listen<IndependentPayload>(INDEPENDENT_DATA_EVENT, (e) => {
-    data = e.payload;
+  const take = holdable((payload: IndependentPayload) => {
+    data = payload;
     void syncAppearance(data.appearance, data.theme, data.themeFilesRevision);
     render();
-  }).then(async () => {
+  });
+  void self.listen<IndependentPayload>(INDEPENDENT_DATA_EVENT, (e) => take(e.payload)).then(async () => {
     await Promise.all([
       loadImages(["board.png", "heatmap.png"]),
       document.fonts.load('12px "Lizzie Winrate"'),

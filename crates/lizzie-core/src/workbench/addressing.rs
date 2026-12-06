@@ -7,13 +7,15 @@
 
 use super::Workbench;
 use crate::api::{
-    Command, CommandResult, GameCommand, HumanSlCommand, MatchCommand, RecordReplaced,
+    Command, CommandReply, CommandResult, CommentaryCommand, GameCommand, HumanSlCommand, MatchCommand,
+    RecordReplaced, RecoveryCommand, StrengthCommand,
 };
 
 /// Whether `command` acts on the open record: it changes the record, its browsing position or
-/// its analysis results, reads the record into a file or the clipboard, or starts something on
-/// it (a game, an analysis run over a range of its moves). Every command is judged here; a new
-/// one that acts on the open record belongs in the first arm.
+/// its analysis results, reads the record into a file, a slot, the clipboard or a request to a
+/// service, or starts something on it (a game, an analysis run over a range of its moves).
+/// Every command is judged here; a new one that acts on the open record belongs in the first
+/// arm.
 ///
 /// Stopping, pausing and answering what already runs, and the moves of a running game, are not
 /// held to a record: no other record is opened while a game runs, and what runs can always end.
@@ -82,6 +84,40 @@ fn addresses_record(command: &Command) -> bool {
             | HumanSlCommand::AbortThen { .. }
             | HumanSlCommand::ReviewFrom { .. } => false,
         },
+        // 存档与读档 writes the open record into a slot; what names its slot, the panel's
+        // settings and the automatic saves (the record open at their moment) are of no record.
+        C::Recovery { op } => match op {
+            RecoveryCommand::NewSlot { .. } | RecoveryCommand::OverwriteSlot { .. } => true,
+            RecoveryCommand::RenameSlot { .. }
+            | RecoveryCommand::LoadSlot { .. }
+            | RecoveryCommand::DeleteSlot { .. }
+            | RecoveryCommand::DeleteAllSlots
+            | RecoveryCommand::SetSettings { .. }
+            | RecoveryCommand::AutoSave { .. }
+            | RecoveryCommand::ExitAutoSave { .. } => false,
+        },
+        // AI 讲解 sends the open record's positions to the service and writes its comments.
+        C::Commentary { op } => match op {
+            CommentaryCommand::Start { .. } | CommentaryCommand::Ask { .. } => true,
+            CommentaryCommand::Open
+            | CommentaryCommand::Close
+            | CommentaryCommand::Stop
+            | CommentaryCommand::SetWriteToSgf { .. }
+            | CommentaryCommand::SavePreferences { .. }
+            | CommentaryCommand::ReloadKnowledge => false,
+        },
+        // 棋力评估's 开始计算 prepares the open record's game; its resumption after the model
+        // download names no record and is held to the game it was asked for by the core.
+        C::Strength { op } => match op {
+            StrengthCommand::RunHumanSl { .. } => true,
+            StrengthCommand::Report
+            | StrengthCommand::SelectModel { .. }
+            | StrengthCommand::ImportModel { .. }
+            | StrengthCommand::SetBackground { .. }
+            | StrengthCommand::CancelHumanSl
+            | StrengthCommand::PreviewPhases { .. }
+            | StrengthCommand::SetPhaseBounds { .. } => false,
+        },
         // Opening replaces whatever is open; the rest belongs to no record, names the record
         // itself (超级鹰眼's jumps, 野狐 start, a rules prompt's answer) or ends what runs.
         C::CloudAccount { .. }
@@ -93,9 +129,7 @@ fn addresses_record(command: &Command) -> bool {
         | C::OpenCloudLink { .. }
         | C::Fox { .. }
         | C::Online { .. }
-        | C::Strength { .. }
         | C::ReadBoard { .. }
-        | C::Commentary { .. }
         | C::CommentaryConnection { .. }
         | C::FoxKifu { .. }
         | C::TencentKifu { .. }
@@ -114,7 +148,6 @@ fn addresses_record(command: &Command) -> bool {
         | C::ExportImage { .. }
         | C::ExportImageTo { .. }
         | C::CopyImage { .. }
-        | C::Recovery { .. }
         | C::SetReadKomi { .. }
         | C::SetAppendWinrateToComment { .. }
         | C::SetLanguage { .. }
@@ -249,5 +282,16 @@ impl Workbench {
         self.made
             .filter(|&(from, made)| from == document && made == self.doc.id)
             .map(|(_, made)| RecordReplaced { document: made, after: self.seq })
+    }
+
+    /// What the sender of a command is answered. `result`: what the command ended with;
+    /// `record`: the record it was held to ([`Self::command_record`]); `open`: the record that
+    /// was open when it began. The sender is told when `result` is the `Unchanged` of a command
+    /// whose record is no longer the open one (`other_record`): its dialog closes without a
+    /// word, where an `Unchanged` on its own record leaves it as it is.
+    pub fn reply(&self, result: CommandResult, record: Option<u64>, open: u64) -> CommandReply {
+        let replaced = self.replacement_of(open);
+        let other_record = result == CommandResult::Unchanged && replaced.is_none() && !self.is_open_record(record);
+        CommandReply { result, replaced, other_record }
     }
 }

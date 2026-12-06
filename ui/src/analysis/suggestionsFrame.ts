@@ -8,6 +8,7 @@
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { appMenuKey } from "../appMenuKey";
+import { holdable } from "../contract/client";
 import { applyTypeSizes, onThemeChange, token } from "../design/theme";
 import { GRAPH_FONT } from "../workbench/paint";
 
@@ -37,6 +38,8 @@ export interface FrameBar {
 }
 
 export interface FramePayload {
+  /** The record the rows are of (`DocumentView.id`); the window's input names it. */
+  document: number;
   headers: string[];
   /** The column the rows are sorted by (descending), null in the engine's order. */
   sorted: number | null;
@@ -62,7 +65,10 @@ export interface FramePayload {
   frameFontSize: number;
 }
 
-export type FrameInput =
+/** What the window reports, with the record it showed then (null before its first payload). */
+export type FrameInput = FrameAction & { record: number | null };
+
+export type FrameAction =
   | { type: "ready" }
   | { type: "hover"; row: number }
   | { type: "leave" }
@@ -295,7 +301,7 @@ export function bootFrame(): void {
 
   const self = getCurrentWebviewWindow();
   const inputEvent = self.label === SUB_FRAME_LABEL ? SUB_FRAME_INPUT_EVENT : FRAME_INPUT_EVENT;
-  const send = (input: FrameInput) => void emitTo("main", inputEvent, input);
+  const send = (action: FrameAction) => void emitTo("main", inputEvent, { ...action, record: data?.document ?? null } satisfies FrameInput);
 
   const applyWidths = (w: number[]) => {
     widths = w;
@@ -516,8 +522,8 @@ export function bootFrame(): void {
   };
 
   // Only the rows sent to this window: the global listener would take the other window's too.
-  void self.listen<FramePayload>(FRAME_DATA_EVENT, (e) => {
-    data = e.payload;
+  const take = holdable((payload: FramePayload) => {
+    data = payload;
     const root = document.documentElement.style;
     // The session's 界面字体大小 sizes the type scale, Config.menuHeight the rows; a font the theme
     // names replaces the interface face in the list.
@@ -527,7 +533,8 @@ export function bootFrame(): void {
     if (face) root.setProperty("--af-ui-font", face);
     else root.removeProperty("--af-ui-font");
     render();
-  }).then(() => send({ type: "ready" }));
+  });
+  void self.listen<FramePayload>(FRAME_DATA_EVENT, (e) => take(e.payload)).then(() => send({ type: "ready" }));
   window.addEventListener("resize", () => {
     place();
     relayout();

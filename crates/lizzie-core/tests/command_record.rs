@@ -4,7 +4,8 @@
 //! switch, a click before the new record's view arrived); commands of no record run regardless.
 
 use lizzie_core::api::{
-    AnalysisScope, Command, CommandResult, EditCommand, FlashTarget, GameCommand, OpenSource, RecordReplaced,
+    AnalysisScope, Command, CommandResult, CommentaryCommand, CommentaryMode, ConnectionCommand, EditCommand,
+    FlashTarget, GameCommand, OpenSource, RecordReplaced, RecoveryCommand, SlotRef, StrengthCommand,
 };
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
@@ -12,7 +13,7 @@ use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::record::{Point, RecordFormat, ROOT};
 use lizzie_core::settings::Storage;
-use lizzie_core::workbench::{OpenOrigin, Workbench};
+use lizzie_core::workbench::{OpenOrigin, RecoveryStep, Workbench};
 
 struct NoEngines;
 
@@ -60,6 +61,15 @@ fn send(wb: &mut Workbench, command: Command, document: Option<u64>) -> CommandR
         Command::SetKomi { komi } => done(wb.set_komi(komi).unwrap()),
         Command::Navigate { nav } => done(wb.navigate(nav)),
         Command::SetDisplaySettings { settings } => done(wb.set_display_settings(settings).unwrap()),
+        Command::Recovery { op } => match wb.recovery_command(op, "test").unwrap() {
+            RecoveryStep::Changed(changed) => done(changed),
+            RecoveryStep::Load { ticket, .. } => CommandResult::OpenStarted { ticket },
+        },
+        // The clipboard holds `PASTED`.
+        Command::PasteRecord { confirmed } => match wb.begin_paste(PASTED, confirmed) {
+            Ok(ticket) => CommandResult::OpenStarted { ticket },
+            Err(answer) => answer,
+        },
         other => panic!("not run in these tests: {other:?}"),
     }
 }
@@ -224,4 +234,129 @@ fn the_sender_is_told_the_record_its_own_command_made() {
     // A record read meanwhile is not the one that command made.
     open(&mut wb, RECORD_A);
     assert_eq!(wb.replacement_of(b), None);
+}
+
+const PASTED: &str = "(;SZ[13]PB[Pasted];B[cc])";
+
+#[test]
+fn the_sender_is_told_when_its_command_did_nothing_because_another_record_is_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, a, b) = a_then_b(dir.path());
+    // A dialog's command for A ended `Unchanged` with B open: its record is gone.
+    assert!(wb.reply(CommandResult::Unchanged, Some(a), b).other_record);
+    // `Unchanged` on the record the command was sent for is an answer like any other, and so
+    // is that of a command of no record or of a sender that names none.
+    assert!(!wb.reply(CommandResult::Unchanged, Some(b), b).other_record);
+    assert!(!wb.reply(CommandResult::Unchanged, None, b).other_record);
+    assert!(!wb.reply(CommandResult::NeedsConfirmation, Some(b), b).other_record);
+
+    // A command that made a record in place of its own is told of that record instead.
+    assert_eq!(send(&mut wb, Command::Edit { op: EditCommand::ClearBoard }, Some(b)), CommandResult::Done);
+    let made = wb.document().id;
+    let reply = wb.reply(CommandResult::Unchanged, Some(b), b);
+    assert_eq!((reply.replaced.map(|r| r.document), reply.other_record), (Some(made), false));
+}
+
+#[test]
+fn a_paste_registers_its_read_on_the_record_it_was_decided_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, a, b) = a_then_b(dir.path());
+    let paste = |confirmed| Command::PasteRecord { confirmed };
+    // A file is being read when the paste sent for A arrives with B open.
+    let reading = wb.begin_open(OpenOrigin::File { path: "/y.sgf".into(), source: OpenSource::Drop });
+    assert_eq!(send(&mut wb, paste(true), Some(a)), CommandResult::Unchanged);
+    assert!(wb.is_current_open(reading), "no read was registered over the one that waits");
+    assert_eq!(wb.document().id, b);
+
+    // On the open record the paste asks first, then registers its read: the one read that
+    // waits from then on.
+    assert_eq!(send(&mut wb, paste(false), Some(b)), CommandResult::NeedsConfirmation);
+    assert!(wb.is_current_open(reading));
+    let CommandResult::OpenStarted { ticket } = send(&mut wb, paste(true), Some(b)) else { panic!("the paste starts") };
+    assert!(wb.is_current_open(ticket) && !wb.is_current_open(reading));
+    assert!(wb.complete_open(ticket, Workbench::read_clipboard_record(PASTED)));
+    assert_eq!(wb.view(false).document.info.black, "Pasted");
+}
+
+#[test]
+fn a_slot_is_written_only_from_the_record_its_save_was_asked_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, a, b) = a_then_b(dir.path());
+    let new_slot = |name: &str| Command::Recovery { op: RecoveryCommand::NewSlot { name: name.into(), thumbnail: None } };
+    let overwrite = |name: &str| Command::Recovery { op: RecoveryCommand::OverwriteSlot { index: 1, name: name.into(), thumbnail: None } };
+
+    // 新建存档 was pressed on A; B was opened while its picture was taken.
+    assert_eq!(send(&mut wb, new_slot("from A"), Some(a)), CommandResult::Unchanged);
+    assert!(wb.view(false).recovery.slots.is_empty(), "no slot holds B under A's name");
+
+    // On the record shown the slot is written as before.
+    assert_eq!(send(&mut wb, new_slot("from B"), Some(b)), CommandResult::Done);
+    let written = wb.view(false).recovery;
+    assert_eq!((written.slots.len(), written.slots[0].name.as_str()), (1, "from B"));
+
+    // 保存 on that slot was confirmed for B after another record was opened.
+    let c = open(&mut wb, RECORD_A);
+    assert_eq!(send(&mut wb, overwrite("stale"), Some(b)), CommandResult::Unchanged);
+    assert_eq!(wb.view(false).recovery, written, "the slot keeps B, its name, time and position");
+    assert_eq!(send(&mut wb, overwrite("from C"), Some(c)), CommandResult::Done);
+    assert_eq!(wb.view(false).recovery.slots[0].name, "from C");
+
+    // What names its slot, the panel's settings and the automatic saves belong to no record.
+    let settings = wb.config().recovery.clone();
+    for op in [
+        RecoveryCommand::RenameSlot { index: 1, name: "renamed".into() },
+        RecoveryCommand::LoadSlot { slot: SlotRef::Manual { index: 1 } },
+        RecoveryCommand::DeleteSlot { slot: SlotRef::Manual { index: 1 } },
+        RecoveryCommand::DeleteAllSlots,
+        RecoveryCommand::SetSettings { settings },
+        RecoveryCommand::AutoSave { thumbnail: None },
+        RecoveryCommand::ExitAutoSave { thumbnail: None },
+    ] {
+        let command = Command::Recovery { op };
+        assert_eq!(wb.record_gate(&command, Some(a)), None, "{command:?}");
+    }
+    assert_eq!(send(&mut wb, Command::Recovery { op: RecoveryCommand::DeleteSlot { slot: SlotRef::Manual { index: 1 } } }, Some(a)), CommandResult::Done);
+    assert!(wb.view(false).recovery.slots.is_empty());
+}
+
+#[test]
+fn a_commentary_or_strength_run_starts_only_on_the_record_its_window_showed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (wb, a, b) = a_then_b(dir.path());
+    let held = [
+        // AI 讲解's 开始 and a follow-up question read the open record and write its comments.
+        Command::Commentary { op: CommentaryCommand::Start { mode: CommentaryMode::Whole, first: 1, last: 1 } },
+        Command::Commentary { op: CommentaryCommand::Ask { question: "why here?".into() } },
+        // 棋力评估's 开始计算 prepares the open record's game.
+        Command::Strength { op: StrengthCommand::RunHumanSl { resume: false } },
+        // 整盘精析 and 确定并重新计算 start an analysis of the open record.
+        Command::StartWholeGameAnalysis { visits: 500 },
+        Command::RedoFlashAnalysis,
+    ];
+    for command in &held {
+        assert_eq!(wb.record_gate(command, Some(a)), Some(CommandResult::Unchanged), "{command:?}");
+        assert_eq!(wb.record_gate(command, Some(b)), None, "sent for the open record: {command:?}");
+        assert_eq!(wb.record_gate(command, None), None, "sent for no record: {command:?}");
+    }
+    // The windows' other commands (opening and closing, the connection, preferences, stopping,
+    // the report and its model) run whatever record their window showed.
+    let preferences = wb.config().commentary.preferences.clone();
+    let free = [
+        Command::Commentary { op: CommentaryCommand::Open },
+        Command::Commentary { op: CommentaryCommand::Close },
+        Command::Commentary { op: CommentaryCommand::Stop },
+        Command::Commentary { op: CommentaryCommand::SetWriteToSgf { enabled: false } },
+        Command::Commentary { op: CommentaryCommand::SavePreferences { preferences } },
+        Command::Commentary { op: CommentaryCommand::ReloadKnowledge },
+        Command::CommentaryConnection { op: ConnectionCommand::ForgetApiKey },
+        Command::Strength { op: StrengthCommand::Report },
+        Command::Strength { op: StrengthCommand::SelectModel { id: "x".into() } },
+        Command::Strength { op: StrengthCommand::SetBackground { enabled: true } },
+        Command::Strength { op: StrengthCommand::CancelHumanSl },
+        Command::Strength { op: StrengthCommand::PreviewPhases { bounds: [50, 150] } },
+        Command::Strength { op: StrengthCommand::SetPhaseBounds { bounds: [50, 150] } },
+    ];
+    for command in &free {
+        assert_eq!(wb.record_gate(command, Some(a)), None, "{command:?}");
+    }
 }

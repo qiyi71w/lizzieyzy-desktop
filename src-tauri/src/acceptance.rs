@@ -3,7 +3,8 @@
 //!
 //! - `{"command": <Command>}` → `{"result": <CommandResult>}` or `{"error": <ApiError>}`; the
 //!   same [`crate::dispatch`] the UI uses. With `"document": <id>` the command is sent for that
-//!   record, as the page sends its own.
+//!   record, as the page sends its own; one that did nothing because another record is open is
+//!   answered `{"result": {"type": "Unchanged"}, "other_record": true}`.
 //! - `{"query": "view"}` → `{"view": <WorkbenchView>}` (full view).
 //! - `{"query": "ui"}` → `{"ui": <object>}`: the page's own report of focus, title, dialogs and
 //!   visible text, collected through the `acceptance-probe` event.
@@ -13,6 +14,10 @@
 //! - `{"fault": "window_capture", "enabled": <bool>}` → the same object: while enabled, 布局设置's
 //!   使用当前窗口位置 answers 3 s late, as a slow window system would (the page is told through
 //!   the `acceptance-window-capture` event).
+//! - `{"fault": "view_hold", "enabled": <bool>, "window": <label>}` → the same object: while
+//!   enabled, the window `window` (the main one when left out; `independent-main` for 浮动主棋盘)
+//!   keeps what it is handed, views or scenes, and takes them in order once disabled, as a page
+//!   slower than the core would (the window is told through the `acceptance-view-hold` event).
 //!
 //! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every 棋盘同步工具 line in and out (and each
 //! launch, stop, end and exit) is appended to it as `<ms since epoch>\t<helper>\t<kind>\t<text>`.
@@ -99,6 +104,7 @@ struct Request {
     query: Option<String>,
     fault: Option<String>,
     enabled: Option<bool>,
+    window: Option<String>,
 }
 
 #[tauri::command]
@@ -117,6 +123,7 @@ fn handle(app: &AppHandle, line: &str) -> Value {
     if let Some(command) = req.command {
         let result = tauri::async_runtime::block_on(crate::dispatch(app.clone(), shared, command, req.document, None));
         return match result {
+            Ok(r) if r.other_record => json!({ "result": r.result, "other_record": true }),
             Ok(r) => json!({ "result": r.result }),
             Err(e) => json!({ "error": e }),
         };
@@ -129,6 +136,11 @@ fn handle(app: &AppHandle, line: &str) -> Value {
     if let (Some(fault @ "window_capture"), Some(enabled)) = (req.fault.as_deref(), req.enabled) {
         let _ = app.emit_to("main", "acceptance-window-capture", enabled);
         return json!({ "fault": fault, "enabled": enabled });
+    }
+    if let (Some(fault @ "view_hold"), Some(enabled)) = (req.fault.as_deref(), req.enabled) {
+        let window = req.window.as_deref().unwrap_or("main");
+        let _ = app.emit_to(window, "acceptance-view-hold", enabled);
+        return json!({ "fault": fault, "enabled": enabled, "window": window });
     }
     match req.query.as_deref() {
         Some("view") => json!({ "view": shared.workbench.lock().unwrap().inspect() }),

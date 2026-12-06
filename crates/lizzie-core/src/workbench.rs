@@ -917,6 +917,18 @@ impl Workbench {
         }
     }
 
+    /// 粘贴 of the clipboard `text`: what [`Self::paste_decision`] says, and a text that is read
+    /// is registered as an open request in the same step, so that the record the decision was
+    /// made on is the one the read replaces. `Ok`: the request's ticket; `Err`: what the command
+    /// is answered when nothing is read.
+    pub fn begin_paste(&mut self, text: &str, confirmed: bool) -> Result<u64, crate::api::CommandResult> {
+        match self.paste_decision(text, confirmed) {
+            PasteDecision::Ignore => Err(crate::api::CommandResult::Unchanged),
+            PasteDecision::Confirm => Err(crate::api::CommandResult::NeedsConfirmation),
+            PasteDecision::Proceed => Ok(self.begin_open(OpenOrigin::Clipboard)),
+        }
+    }
+
     /// Reads clipboard text synchronously into the same commit path as files; its `GM` decides
     /// its 棋类, as for files.
     pub fn read_clipboard_record(text: &str) -> Result<(RecordFormat, GameRecord), ReadError> {

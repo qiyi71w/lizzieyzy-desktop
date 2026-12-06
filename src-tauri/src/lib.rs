@@ -54,7 +54,7 @@ use lizzie_core::engine::process::{ProcessLauncher, ProcessWaiter};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::settings::{FramePlacement, Persisted, Storage, WindowPlacement};
-use lizzie_core::workbench::{OpenOrigin, PasteDecision, SaveJob, SavePlan, Workbench};
+use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder,
@@ -647,11 +647,12 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
+    let record = Workbench::command_record(&command, document);
     let (open, gate) = {
         let mut wb = shared.workbench.lock().unwrap();
         // The record the command was sent for decides before anything else.
         if let Some(result) = wb.record_gate(&command, document) {
-            return Ok(CommandReply { result, replaced: None });
+            return Ok(CommandReply { result, replaced: None, other_record: true });
         }
         // A running game decides next what conflicting commands do.
         (wb.document().id, wb.game_gate(&command))
@@ -662,15 +663,13 @@ pub async fn dispatch(
             result
         }
         None => {
-            let record = Workbench::command_record(&command, document);
             let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
             result?
         }
     };
-    let replaced = shared.workbench.lock().unwrap().replacement_of(open);
-    Ok(CommandReply { result, replaced })
+    Ok(shared.workbench.lock().unwrap().reply(result, record, open))
 }
 
 /// `record`: the record the command is held to (`Workbench::command_record`). The arms of the
@@ -740,23 +739,22 @@ async fn run_command(
         }
         Command::PasteRecord { confirmed } => {
             let text = app.clipboard().read_text().unwrap_or_default();
-            let decision = open_record!(shared, record).paste_decision(&text, confirmed);
-            match decision {
-                PasteDecision::Ignore => Ok(CommandResult::Unchanged),
-                PasteDecision::Confirm => Ok(CommandResult::NeedsConfirmation),
-                PasteDecision::Proceed => {
-                    let ticket = shared.workbench.lock().unwrap().begin_open(OpenOrigin::Clipboard);
-                    let result = Workbench::read_clipboard_record(&text);
-                    if let Err(e) = &result {
-                        shared
-                            .log
-                            .warn(&format!("clipboard record failed: {}", logging::read_error(e)));
-                    }
-                    shared.workbench.lock().unwrap().complete_open(ticket, result);
-                    publish(&app, &shared);
-                    Ok(CommandResult::OpenStarted { ticket })
-                }
+            // Decided and registered under one lock: a record adopted in between would be the
+            // one the pasted record replaces.
+            let begun = open_record!(shared, record).begin_paste(&text, confirmed);
+            let ticket = match begun {
+                Ok(ticket) => ticket,
+                Err(answer) => return Ok(answer),
+            };
+            let result = Workbench::read_clipboard_record(&text);
+            if let Err(e) = &result {
+                shared
+                    .log
+                    .warn(&format!("clipboard record failed: {}", logging::read_error(e)));
             }
+            shared.workbench.lock().unwrap().complete_open(ticket, result);
+            publish(&app, &shared);
+            Ok(CommandResult::OpenStarted { ticket })
         }
         Command::SaveRecord {
             confirmed,
@@ -787,7 +785,7 @@ async fn run_command(
         Command::ExportImage { png } => output::export_image(&app, &shared, png).await,
         Command::ExportImageTo { path, png } => output::export_image_to(&shared, path, png).await,
         Command::CopyImage { png } => output::copy_image(&app, &shared, &png),
-        Command::Recovery { op } => output::recovery(&app, &shared, op),
+        Command::Recovery { op } => output::recovery(&app, &shared, op, record),
         Command::Navigate { nav } => {
             let moved = open_record!(shared, record).navigate(nav);
             Ok(changed(&app, &shared, moved))
@@ -1322,7 +1320,7 @@ async fn run_command(
         Command::Strength { op } => {
             // A phases preview only answers the dialog's draft; it changes nothing to publish.
             let preview = matches!(op, lizzie_core::api::StrengthCommand::PreviewPhases { .. });
-            let result = shared.workbench.lock().unwrap().strength(op)?;
+            let result = open_record!(shared, record).strength(op)?;
             if !preview {
                 publish(&app, &shared);
             }
@@ -1344,7 +1342,7 @@ async fn run_command(
         Command::Commentary { op } => {
             let opened = matches!(&op, lizzie_core::api::CommentaryCommand::Open);
             let closed = matches!(&op, lizzie_core::api::CommentaryCommand::Close);
-            let result = shared.workbench.lock().unwrap().commentary(op)?;
+            let result = open_record!(shared, record).commentary(op)?;
             publish(&app, &shared);
             if closed { commentary::closed(&app, &shared); }
             if opened {

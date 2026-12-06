@@ -77,8 +77,9 @@ export interface HawkeyePayload {
 /** A window's input. */
 export type HawkeyeInput =
   | { type: "ready" }
-  /** A core command (navigation, side boxes, settings, table export). */
-  | { type: "run"; command: Command }
+  /** A core command (navigation, side boxes, settings, table export), with the record the window
+   *  showed then (null before its first payload). */
+  | { type: "run"; command: Command; record: number | null }
   /** Y, Q (MoveListFrame key listeners), arrows / Space the main window handles like its own keys. */
   | { type: "key"; code: string }
   /** The sort column (sortnum) and the 详细列表's laid-out column widths. */
