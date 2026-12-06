@@ -116,6 +116,9 @@ takes a capital letter (`Engine settings`). The Id column is the term's id in th
 | `black` | `黑` | `黑` | `Black` | `黒` | `흑` | `ดำ` |
 | `white` | `白` | `白` | `White` | `白` | `백` | `ขาว` |
 | `candidate` | `选点` | `選點` | `candidate` | `候補手` | `후보 수` | `ตาเดินแนะนำ` |
+| `engine-entry` | `引擎条目` | `引擎條目` | `engine entry` | `エンジン項目` | `엔진 항목` | `เอนจินในรายการ` |
+| `stone-sound` | `落子声` | `落子聲` | `stone sounds` | `着手音` | `착수 소리` | `เสียงวางหมาก` |
+| `layout` | `布局` | `佈局` | `layout` | `レイアウト` | `레이아웃` | `เค้าโครง` |
 
 A toolbar button may keep a shorter name than the full term: the top toolbar's **Setup** (一键设置)
 button opens KataGo auto setup.

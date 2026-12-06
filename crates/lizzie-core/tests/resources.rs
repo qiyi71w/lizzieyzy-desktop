@@ -848,11 +848,11 @@ fn weight_import_takes_onnx_by_extension_only() {
     let listed: Vec<PathBuf> = store.inventory().unwrap().weights.into_iter().map(|w| w.path).collect();
     assert_eq!(listed.len(), 2);
     assert!(listed.contains(&first.path) && listed.contains(&second.path));
-    for name in ["model.onnx.gz", "model.zip", "model.onnx.bak", "model.bin"] {
+    for name in ["model.onnx.gz", "model.zip", "model.onnx.bak", "model.bin", "model"] {
         let rejected = temp.path().join(name);
         fs::write(&rejected, b"bytes").unwrap();
         assert!(
-            matches!(store.import_weight(&c, &rejected, &cancelled(false)), Err(ResourceError::Invalid(_))),
+            matches!(store.import_weight(&c, &rejected, &cancelled(false)), Err(ResourceError::UnsupportedWeight)),
             "{name}"
         );
     }

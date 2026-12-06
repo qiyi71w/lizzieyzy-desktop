@@ -553,10 +553,12 @@ impl Workbench {
                         "AutoSetup.humanSlModelIncomplete",
                     r::ResourceError::Integrity { .. } => task.integrity_key,
                     r::ResourceError::Intercepted(_) => "AutoSetup.httpsIntercepted",
+                    r::ResourceError::UnsupportedWeight => "AutoSetup.weightUnsupported",
                     _ => "AutoSetup.failed",
                 };
                 let text = safe_detail(&e.to_string(), &self.resources.store);
-                if matches!(e, r::ResourceError::Intercepted(_)) {
+                // The key says it all in the interface's language; the core's English goes to the log.
+                if matches!(e, r::ResourceError::Intercepted(_) | r::ResourceError::UnsupportedWeight) {
                     logged = Some(text);
                     ("failed", key, String::new())
                 } else {

@@ -119,6 +119,11 @@ LOCALES = {
 #   notice share names 设置 in every language, where this product's items turn all three back on.
 #   Java named 显示 > 主界面设置 (Korean named no place), which held only the first two.
 #
+# Engine entries: strings that call a row of the engine list an engine profile (engine profile,
+# 引擎 profile, エンジンプロファイル, 엔진 프로필, โปรไฟล์เอนจิน) take the term table's engine entry
+# (引擎条目). The 引擎设置 search description said it opens engine profiles (引擎配置档案); it opens
+# 引擎设置.
+#
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
 # behaviour this product does not have yet, with the term corrections above applied to it (the
 # Japanese, Korean and Thai "move focus"); each goes when its feature follows the fixed commit.
@@ -154,6 +159,13 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "RemoteCompute.error.vipHint": "当前账号可能未开通 VIP 包月，或暂时没有可用的 VIP 算力节点。请在“连接方式”中切换到“按量 1x”，或检查智子账号套餐。",
         "RemoteCompute.payment.providerNotice": "算力服务与支付由智子提供，本软件不保存支付信息。",
         "SetAnaGameRandomStart.lblWinrate.text": "胜率不低于首选",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "创建或选择 TensorRT 引擎条目。需要组件已修复，并且已有权重和 GTP 配置。",
+        "AutoSetup.enableTensorRtTooltip": "创建或选择 TensorRT 引擎条目。需要组件已修复，并且已有权重和 GTP 配置。",
+        "AutoSetup.repairTensorRtAccessibleDescription": "补齐或升级 NVIDIA 运行库、TensorRT 引擎和 HumanSL CUDA companion，不会改变任何引擎条目。",
+        "AutoSetup.repairTensorRtTooltip": "补齐或升级 NVIDIA 运行库、TensorRT 引擎和 HumanSL CUDA companion，不会改变任何引擎条目。",
+        "AutoSetup.tensorRtRepairConfirmMessage": "将下载或升级约 %s 的 TensorRT 组件，不会改变当前引擎条目。\n\n%s",
+        "FunctionSearch.description.engine.configuration": "打开引擎设置，配置可用引擎。",
     },
     "ZhTw": {
         "ConfigDialog2.modern.proxy.subtitle": "選擇來自應用程式的網路請求如何使用代理",
@@ -222,6 +234,13 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         # Wrong statements (see above).
         "RemoteCompute.payment.providerNotice": "算力服務與支付由智子提供，本軟體不儲存支付資訊。",
         "SetAnaGameRandomStart.lblWinrate.text": "勝率不低於首選",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "建立或選擇 TensorRT 引擎條目。需要元件已修復，並且已有權重和 GTP 設定。",
+        "AutoSetup.enableTensorRtTooltip": "建立或選擇 TensorRT 引擎條目。需要元件已修復，並且已有權重和 GTP 設定。",
+        "AutoSetup.repairTensorRtAccessibleDescription": "補齊或升級 NVIDIA 執行庫、TensorRT 引擎和 HumanSL CUDA companion，不會改變任何引擎條目。",
+        "AutoSetup.repairTensorRtTooltip": "補齊或升級 NVIDIA 執行庫、TensorRT 引擎和 HumanSL CUDA companion，不會改變任何引擎條目。",
+        "AutoSetup.tensorRtRepairConfirmMessage": "將下載或升級約 %s 的 TensorRT 元件，不會改變目前引擎條目。\n\n%s",
+        "FunctionSearch.description.engine.configuration": "開啟引擎設定，設定可用的引擎。",
     },
     "EnUs": {
         "ConfigDialog2.modern.proxy.subtitle": "Choose how network requests from the app use a proxy",
@@ -522,6 +541,13 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineGameInfo.outOfMoveGame": "Games over the move limit:",
         "RemoteCompute.error.vipHint": "This account may not have VIP monthly access, or no VIP worker is available. Switch Connection mode to On-demand 1x, or check the Zhizi plan.",
         "RemoteCompute.payment.providerNotice": "Compute service and payment are provided by Zhizi. This app does not store payment details.",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "Create or select the TensorRT engine entry. Requires repaired components, a weight, and a GTP config.",
+        "AutoSetup.enableTensorRtTooltip": "Create or select the TensorRT engine entry. Requires repaired components, a weight, and a GTP config.",
+        "AutoSetup.repairTensorRtAccessibleDescription": "Download or repair NVIDIA runtime, TensorRT engine, and HumanSL CUDA companion without changing engine entries.",
+        "AutoSetup.repairTensorRtTooltip": "Download or repair NVIDIA runtime, TensorRT engine, and HumanSL CUDA companion without changing engine entries.",
+        "AutoSetup.tensorRtRepairConfirmMessage": "This downloads or upgrades about %s of TensorRT components. It will not change your current engine entry.\n\n%s",
+        "FunctionSearch.description.engine.configuration": "Open engine settings to configure available engines.",
     },
     "JaJp": {
         "ConfigDialog2.modern.proxy.subtitle": "アプリからのネットワーク リクエストでプロキシを使用する方法を選択します",
@@ -643,6 +669,13 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.noNoticeAgain": "次回から表示しない (上部メニューの「設定」で再度表示できます)",
         # Wrong statements (see above).
         "RemoteCompute.payment.providerNotice": "コンピュートサービスと決済は智子が提供します。このアプリは決済情報を保存しません。",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "TensorRT エンジン項目を作成または選択します。修復済みコンポーネント、ウェイト、GTP 設定が必要です。",
+        "AutoSetup.enableTensorRtTooltip": "TensorRT エンジン項目を作成または選択します。修復済みコンポーネント、ウェイト、GTP 設定が必要です。",
+        "AutoSetup.repairTensorRtAccessibleDescription": "NVIDIA ランタイム、TensorRT エンジン、HumanSL CUDA companion を補完または更新します。エンジン項目は変更しません。",
+        "AutoSetup.repairTensorRtTooltip": "NVIDIA ランタイム、TensorRT エンジン、HumanSL CUDA companion を補完または更新します。エンジン項目は変更しません。",
+        "AutoSetup.tensorRtRepairConfirmMessage": "約 %s の TensorRT コンポーネントをダウンロードまたは更新します。現在のエンジン項目は変更しません。\n\n%s",
+        "FunctionSearch.description.engine.configuration": "エンジン設定を開き、使用可能なエンジンを設定します。",
     },
     "KoKr": {
         "AnalysisFrame.concentration": "집중:",
@@ -965,6 +998,13 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineGameInfo.finishedByMoves": " 수 제한 초과",
         "EngineGameInfo.outOfMoveGame": "수 제한 초과 대국:",
         "RemoteCompute.payment.providerNotice": "연산 서비스와 결제는 Zhizi가 제공합니다. 이 앱은 결제 정보를 저장하지 않습니다.",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "TensorRT 엔진 항목을 만들거나 선택합니다. 복구된 구성 요소, 가중치, GTP 구성이 필요합니다.",
+        "AutoSetup.enableTensorRtTooltip": "TensorRT 엔진 항목을 만들거나 선택합니다. 복구된 구성 요소, 가중치, GTP 구성이 필요합니다.",
+        "AutoSetup.repairTensorRtAccessibleDescription": "NVIDIA 런타임, TensorRT 엔진, HumanSL CUDA companion을 보완하거나 업그레이드하며 엔진 항목은 바꾸지 않습니다.",
+        "AutoSetup.repairTensorRtTooltip": "NVIDIA 런타임, TensorRT 엔진, HumanSL CUDA companion을 보완하거나 업그레이드합니다. 엔진 항목은 변경하지 않습니다.",
+        "AutoSetup.tensorRtRepairConfirmMessage": "약 %s의 TensorRT 구성 요소를 다운로드하거나 업그레이드합니다. 현재 엔진 항목은 변경하지 않습니다.\n\n%s",
+        "FunctionSearch.description.engine.configuration": "엔진 설정을 열어 사용할 엔진을 설정합니다.",
     },
     "ThTh": {
         "AnalysisFrame.concentration": "ความเข้มข้น:",
@@ -1433,7 +1473,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AnalysisSettings.example": "ตัวอย่าง:katago analysis -model model.bin.gz -config analysis.cfg -quit-without-waiting",
         "AnalysisSettings.lblHint2": "<html>การวิเคราะห์แฟลชใช้ <font color=\"red\">KataGo เครื่องมือวิเคราะห์</font> แตกต่างจากเอนจิน gtp คลิก <b><a href=\"https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md\"><font color=\"blue\">ที่นี่</font></a></b> เพื่อรับข้อมูลเพิ่มเติม</html>",
         "AutoSetup.humanSlModelMissing": "ไม่ได้ติดตั้ง ดาวน์โหลดเฉพาะเมื่อต้องการเล่นเกมกับ HumanSL ตามระดับขั้น โมเดลนี้ไม่ได้รวมอยู่ในแพ็คเกจที่เผยแพร่",
-        "AutoSetup.repairTensorRtTooltip": "ดาวน์โหลดหรือซ่อมรันไทม์ NVIDIA เอนจิน TensorRT และ HumanSL CUDA companion โดยไม่เปลี่ยนโปรไฟล์เอนจิน",
+        "AutoSetup.repairTensorRtTooltip": "ดาวน์โหลดหรือซ่อมรันไทม์ NVIDIA เอนจิน TensorRT และ HumanSL CUDA companion โดยไม่เปลี่ยนเอนจินในรายการ",
         "BoardRenderer.noPureNetWinrate": "ไม่มีอัตราชนะของโครงข่ายล้วน",
         "BoardRenderer.pureNetWhiteWinrate": "โครงข่ายล้วน: อัตราชนะของขาว",
         "BoardRenderer.pureNetWinrate": "อัตราชนะของโครงข่ายล้วน:",
@@ -1524,6 +1564,12 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineGameInfo.finishedByMoves": " เกินจำนวนตาเดินสูงสุด",
         "EngineGameInfo.outOfMoveGame": "เกมที่เกินจำนวนตาเดินสูงสุด:",
         "RemoteCompute.payment.providerNotice": "บริการประมวลผลและการชำระเงินให้บริการโดย Zhizi แอปนี้ไม่เก็บข้อมูลการชำระเงิน",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "สร้างหรือเลือกเอนจิน TensorRT ในรายการเอนจิน ต้องมีส่วนประกอบที่ซ่อมแล้ว ไฟล์น้ำหนัก และการตั้งค่า GTP",
+        "AutoSetup.enableTensorRtTooltip": "สร้างหรือเลือกเอนจิน TensorRT ในรายการเอนจิน ต้องมีคอมโพเนนต์ที่ซ่อมแล้ว ไฟล์น้ำหนัก และ GTP config",
+        "AutoSetup.repairTensorRtAccessibleDescription": "ดาวน์โหลดหรือซ่อมรันไทม์ NVIDIA เอนจิน TensorRT และ HumanSL CUDA companion โดยไม่เปลี่ยนเอนจินในรายการ",
+        "AutoSetup.tensorRtRepairConfirmMessage": "จะดาวน์โหลดหรืออัปเกรดคอมโพเนนต์ TensorRT ประมาณ %s และจะไม่เปลี่ยนเอนจินในรายการที่ใช้อยู่\n\n%s",
+        "FunctionSearch.description.engine.configuration": "เปิดการตั้งค่าเอนจินเพื่อตั้งค่าเอนจินที่ใช้งานได้",
     },
 }
 
