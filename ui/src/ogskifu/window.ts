@@ -196,7 +196,7 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
   async function command(op: OgsKifuCommand): Promise<void> {
     const cmd: Command = { type: "OgsKifu", op };
     try {
-      await dispatch(cmd);
+      await dispatch(cmd, null);
     } catch (e) {
       if (isApiError(e)) setText(status, errorText(e));
     }

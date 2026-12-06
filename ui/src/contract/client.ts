@@ -3,7 +3,7 @@
 // query only reads it.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -51,9 +51,24 @@ function chooses(command: Command): boolean {
   }
 }
 
-export function dispatch(command: Command): Promise<CommandResult> {
+let replaced: RecordReplaced | null = null;
+
+/** The record the last command of this page that replaced the open one made (a new board, a
+ *  game on a new board), and the view number it holds until: views up to `after` may still show
+ *  the record that was replaced. */
+export function lastReplaced(): RecordReplaced | null {
+  return replaced;
+}
+
+/** Sends `command` for the record `document`: the one a dialog was opened on, or the one the
+ *  page shows (app.ts shownRecord). A command that acts on the open record does nothing, and
+ *  answers `Unchanged`, when the core has another record open by then; commands of no record
+ *  (settings, engines, layouts) run whatever is open. Null names no record. */
+export async function dispatch(command: Command, document: number | null): Promise<CommandResult> {
   if (chooses(command)) nativeDialog();
-  return invoke<CommandResult>("dispatch_command", { command });
+  const reply = await invoke<CommandReply>("dispatch_command", { command, document });
+  if (reply.replaced) replaced = reply.replaced;
+  return reply.result;
 }
 
 export function searchFunctions(query: string, language: Language): Promise<FunctionMatch[]> {

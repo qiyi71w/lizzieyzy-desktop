@@ -93,7 +93,7 @@ function failureText(outcome: Extract<StrengthManualOutcome, { type: "Failed" }>
 async function startRun(resume: boolean): Promise<boolean | "download"> {
   let result;
   try {
-    result = await dispatch({ type: "Strength", op: { type: "RunHumanSl", resume } });
+    result = await dispatch({ type: "Strength", op: { type: "RunHumanSl", resume } }, null);
   } catch (e) {
     await message(t("Message.title"), errorText(e), "error");
     return false;
@@ -114,7 +114,7 @@ async function startRun(resume: boolean): Promise<boolean | "download"> {
 async function downloadPrompt(): Promise<string> {
   let bytes: number | null = null;
   try {
-    const result = await dispatch({ type: "Strength", op: { type: "Report" } });
+    const result = await dispatch({ type: "Strength", op: { type: "Report" } }, null);
     if (result.type === "Strength") bytes = result.context.human_style_download;
   } catch {
     // The size is then unknown, as size() says.

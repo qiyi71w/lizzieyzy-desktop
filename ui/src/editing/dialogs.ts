@@ -49,11 +49,14 @@ function parseDouble(text: string): number | null {
 /** LizzieFrame.editGameInfo (LizzieFrame.java:3866-3879) → GameInfoDialog: one group of rows,
  *  黑 / 白 beside their stones, 贴目 / 让子, each field at its row's end, and 确定. Names and komi
  *  are editable, the handicap is read-only. Apply sends names and komi (GameInfoDialog.apply
- *  259-306); a komi that does not parse leaves the dialog open, as Java's NumberFormatException
+ *  259-306) for the record the dialog was opened on: with another record open by then nothing
+ *  changes. A komi that does not parse leaves the dialog open, as Java's NumberFormatException
  *  does, with the field marked invalid and "无效的数字" under 贴目 until the field is edited. */
 export function openGameInfo(): void {
-  const info = state.view?.document.info;
-  if (!info) return;
+  const view = state.view;
+  if (!view) return;
+  const record = view.document.id;
+  const info = view.document.info;
   const body = document.createElement("div");
   body.className = "modal-body game-info";
   const field = (id: string, text: string, value: string, name: Node | string = text) => {
@@ -104,7 +107,7 @@ export function openGameInfo(): void {
       return;
     }
     await dialog.close();
-    await edit({ op: "SetGameInfo", black: black.value, white: white.value, komi: value });
+    await edit({ op: "SetGameInfo", black: black.value, white: white.value, komi: value }, record);
   });
   const cancel = button(product("cancel"), () => void dialog.close());
   cancel.dataset.key = "gameInfo.cancel";
@@ -120,11 +123,12 @@ function sizeValue(text: string): number | null {
   return /^[+-]?\d+$/.test(s) ? Number.parseInt(s, 10) : null;
 }
 
-/** 设置棋盘大小 replaces the record without asking (SetBoardSize.applyChange); a new record of a
- *  game type does too, its 确定 being the answer to the question NewRecord asks. */
-async function replaceRecord(op: (confirmed: EditTarget | null) => EditCommand): Promise<void> {
-  const r = await edit(op(null));
-  if (r?.type === "NeedsEditConfirmation") await edit(op(r.target));
+/** 设置棋盘大小 replaces the record `record` it was opened on without asking
+ *  (SetBoardSize.applyChange); a new record of a game type does too, its 确定 being the answer to
+ *  the question NewRecord asks. */
+async function replaceRecord(op: (confirmed: EditTarget | null) => EditCommand, record: number): Promise<void> {
+  const r = await edit(op(null), record);
+  if (r?.type === "NeedsEditConfirmation") await edit(op(r.target), record);
 }
 
 /** 设置棋盘大小 (SetBoardSize.java), also 文件 > 新建 > 其他棋盘大小…: 棋类 first (围棋 / 五子棋,
@@ -141,6 +145,7 @@ async function replaceRecord(op: (confirmed: EditTarget | null) => EditCommand):
 export function openBoardSize(): void {
   const view = state.view;
   if (!view) return;
+  const record = view.document.id;
   const { width: w, height: h } = view.document.size;
   const gameNow = view.document.game_type;
   const current = w === h && STANDARD.includes(w) ? w : null;
@@ -238,7 +243,7 @@ export function openBoardSize(): void {
       }
       const rule = rules.value();
       await dialog.close();
-      await replaceRecord((confirmed) => ({ op: "NewRecord", game_type: "Gomoku", gomoku_rule: rule, size: { width: n, height: n }, confirmed }));
+      await replaceRecord((confirmed) => ({ op: "NewRecord", game_type: "Gomoku", gomoku_rule: rule, size: { width: n, height: n }, confirmed }), record);
       return;
     }
     let size: [number, number];
@@ -258,8 +263,8 @@ export function openBoardSize(): void {
       size = [n, n];
     }
     await dialog.close();
-    if (gameNow === "Go") await edit({ op: "SetBoardSize", width: size[0], height: size[1] });
-    else await replaceRecord((confirmed) => ({ op: "NewRecord", game_type: "Go", gomoku_rule: "Freestyle", size: { width: size[0], height: size[1] }, confirmed }));
+    if (gameNow === "Go") await edit({ op: "SetBoardSize", width: size[0], height: size[1] }, record);
+    else await replaceRecord((confirmed) => ({ op: "NewRecord", game_type: "Go", gomoku_rule: "Freestyle", size: { width: size[0], height: size[1] }, confirmed }), record);
   };
   // getRootPane().setDefaultButton(okButton): Enter anywhere in the dialog but on 取消 applies.
   body.addEventListener("keydown", (e) => {

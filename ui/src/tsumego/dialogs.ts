@@ -2,7 +2,7 @@
 // (CaptureTsumeGoSettings.java), and LizzieFrame.startCaptureTsumeGo. Rust owns the saved choices,
 // the frame and the captured problem; these windows hold only their drafts.
 import { invoke } from "@tauri-apps/api/core";
-import { run, state } from "../app";
+import { run, shownRecord, state } from "../app";
 import { errorText } from "../errorText";
 import type { CaptureSettings, TsumegoAttacker, TsumegoFrameSettings, TsumegoKoThreat, TsumegoToPlay } from "../contract/generated";
 import { closeBox, formPanel, message } from "../dialogs";
@@ -137,11 +137,14 @@ function radios<T extends string>(name: string, value: T, choices: [T, string][]
   return { el: seg.el, get: seg.value };
 }
 
-/** LizzieFrame.openTsumego: an open 死活题 window is replaced by a new one with the saved choices. */
+/** LizzieFrame.openTsumego: an open 死活题 window is replaced by a new one with the saved choices.
+ *  确定 frames the record shown when the window opened; with another record open by then it does
+ *  nothing. */
 export function openTsumego(): void {
   closeTsumego();
   const saved = state.view?.settings.tsumego.frame;
   if (!saved) return;
+  const record = shownRecord();
   const { box, body } = windowBox(t("TsumeGoFrame.title"), "tsumego-frame", closeTsumego);
   box.dataset.name = "tsumego.frame";
   // 先手方, 进攻方, 添加劫材 and 墙面间距 as one group of rows.
@@ -181,7 +184,7 @@ export function openTsumego(): void {
       wallDistance: parseJavaInt(wall.value) ?? 0,
     };
     closeTsumego();
-    void frame(settings);
+    void frame(settings, record);
   });
   confirm.dataset.key = "tsumego.confirm";
   const cancel = button(t("TsumeGoFrame.btnCancel"), closeTsumego);
@@ -205,8 +208,8 @@ export function openTsumego(): void {
 
 /** 确定: build the frame, end insert mode (Menu.clearInsert), then one message per side whose ko
  *  threats found no room (Tsumego.buildCoverWall). */
-async function frame(settings: TsumegoFrameSettings): Promise<void> {
-  const result = await edit({ op: "FrameTsumego", settings });
+async function frame(settings: TsumegoFrameSettings, record: number | null): Promise<void> {
+  const result = await edit({ op: "FrameTsumego", settings }, record);
   if (!result || result.type === "Refused") return;
   choosePlacement("alternate", false);
   if (result.type !== "TsumegoFramed") return;

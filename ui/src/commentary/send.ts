@@ -8,7 +8,7 @@ export type Outcome = { ok: true; result: CommandResult } | { ok: false; message
 /** A refusal's Java key or an error's message (a Teacher.* key or safe English detail). */
 export async function send(command: Command): Promise<Outcome> {
   try {
-    const result = await dispatch(command);
+    const result = await dispatch(command, null);
     if (result.type === "Refused") return { ok: false, message: result.message_key };
     return { ok: true, result };
   } catch (e) {

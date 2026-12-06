@@ -1,7 +1,7 @@
 // StartAnaDialog (the automatic analysis and the two batch variants), SetDiffAnalyze and
 // AutoAnalyzeMenu. Drafts only; Rust owns the run. The dialogs are grouped rows
 // (engine/controls.ts): untitled groups of fields and switches, the buttons in the footer.
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { AutoAnalysisSettings, WorkbenchView } from "../contract/generated";
 import { closeBox, formPanel, message } from "../dialogs";
@@ -89,6 +89,8 @@ async function openDiff(draft: AutoAnalysisSettings): Promise<void> {
 export async function openAutoAnalysis(batch = false): Promise<void> {
   const saved = state.view?.settings.auto_analysis;
   if (!saved) return;
+  // The moves are typed for the record shown now: 开始分析 starts on that record only.
+  const record = shownRecord();
   const draft = { ...saved };
   const body = document.createElement("div"); body.className = "auto-analysis-dialog";
   const moves = group(body);
@@ -111,7 +113,7 @@ export async function openAutoAnalysis(batch = false): Promise<void> {
   let started = false;
   const begin = primaryButton(t("StartAnaDialog.startAnalyze"), async () => {
     const settings: AutoAnalysisSettings = { ...draft, startMove: integer(start), endMove: integer(end), timeSeconds: integer(time), visits: integer(visits), firstVisits: integer(first), timeEnabled: integer(time) > 0, visitsEnabled: integer(visits) > 0, firstVisitsEnabled: integer(first) > 0, black: black.checked, white: white.checked, allBranches: branches.checked, diffEnable: diff.checked, exitByPause: pause.checked, autoSave: save ? save.checked : draft.autoSave };
-    const result = await run(batch ? { type: "Batch", op: { type: "StartOrdinary", settings } } : { type: "StartAutoAnalysis", settings });
+    const result = await run(batch ? { type: "Batch", op: { type: "StartOrdinary", settings } } : { type: "StartAutoAnalysis", settings }, record);
     if (!result || result.type === "Refused") return;
     started = true;
     await dialog.close();

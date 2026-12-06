@@ -1,7 +1,7 @@
 // 人机对弈 dialogs: 新对局(Genmove模式) (NewGameDialog.java), 新对局(分析模式) (NewAnaGameDialog.java),
 // 修改AI用时 (SetAiTimes.java) and 设置随机开局 (SetAnaGameRandomStart.java). Each holds a draft of the
 // saved settings; 确定 sends one Game command and Rust owns the game and the saved values.
-import { run, state } from "../app";
+import { run, shownRecord, state } from "../app";
 import type { AiTimeMode, AiTimeSettings, AutoPlaySettings, GameCommand, GameSettings, HumanSlContinuation, KataTimeType } from "../contract/generated";
 import { icon } from "../design/icons";
 import { formPanel, message } from "../dialogs";
@@ -131,18 +131,18 @@ async function noEngine(engine: HTMLSelectElement): Promise<void> {
   await message(t("Message.title"), note || t("NewAnaGameDialog.noEngineHint"));
 }
 
-/** Starts the game on the entry chosen in `engine`, by id: the core switches to it when it is not
- *  the engine in front and refuses one removed meanwhile (product.chosenEngineGone). True when
- *  the game started. */
-async function startGame(engine: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">): Promise<boolean> {
-  const result = await game({ ...start, engine: chosenId(engine) });
+/** Starts the game on the entry chosen in `engine`, by id, on the record `record` the dialog was
+ *  opened on: the core switches to the entry when it is not the engine in front and refuses one
+ *  removed meanwhile (product.chosenEngineGone). True when the game started. */
+async function startGame(engine: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">, record: number | null): Promise<boolean> {
+  const result = await run({ type: "Game", op: { ...start, engine: chosenId(engine) } }, record);
   return !!result && result.type !== "Refused";
 }
 
 /** 贴目: the 新局贴目 of the engine chosen in `engine` (its fixed komi, else the komi following the
  *  rules gives), again whenever another engine is chosen; `text()` is what it holds. A Gomoku
  *  record has no komi: 和棋归属 (the session's) takes its row and `text()` is null. */
-function komiRow(host: HTMLElement, engine: HTMLSelectElement): { text: () => string | null; drawBias: () => Promise<unknown> } {
+function komiRow(host: HTMLElement, engine: HTMLSelectElement): { text: () => string | null; drawBias: (record: number | null) => Promise<unknown> } {
   if (gomokuRecord()) {
     const bias = drawBiasRow(host, "game.drawBias");
     return { text: () => null, drawBias: bias.apply };
@@ -308,6 +308,7 @@ export async function openNewGame(): Promise<void> {
   if (!v) return;
   const leave = await enterNewGame("NewGame");
   if (!leave) return;
+  const record = shownRecord();
   let started = false;
   const g = v.settings.game;
   const a = g.aiTime;
@@ -384,8 +385,8 @@ export async function openNewGame(): Promise<void> {
       autoSave: autoSave.checked,
       openingLibrary: library ? library.value() : now.openingLibrary,
     };
-    await komi.drawBias();
-    started = await startGame(engine, { type: "Start", kind: "Genmove", settings, autoplay: null });
+    await komi.drawBias(record);
+    started = await startGame(engine, { type: "Start", kind: "Genmove", settings, autoplay: null }, record);
     if (started) await dialog.close();
   }, () => void dialog.close());
   await dialog.closed;
@@ -401,6 +402,7 @@ export async function openNewAnaGame(): Promise<void> {
   if (!v) return;
   const leave = await enterNewGame("NewAnalysisGame");
   if (!leave) return;
+  const record = shownRecord();
   let started = false;
   const g = v.settings.game;
   const auto = v.settings.autoplay.settings;
@@ -492,8 +494,8 @@ export async function openNewAnaGame(): Promise<void> {
       autoSave: autoSave.checked,
       openingLibrary: library ? library.value() : now.openingLibrary,
     };
-    await komi.drawBias();
-    started = await startGame(engine, { type: "Start", kind: "Analysis", settings, autoplay });
+    await komi.drawBias(record);
+    started = await startGame(engine, { type: "Start", kind: "Analysis", settings, autoplay }, record);
     if (started) await dialog.close();
   }, () => void dialog.close());
   await dialog.closed;

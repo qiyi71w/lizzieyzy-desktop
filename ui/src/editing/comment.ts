@@ -49,9 +49,9 @@ export function commitComment(): void {
   const text = s.area.value.endsWith("\n") ? s.area.value.slice(0, -1) : s.area.value;
   s.area.remove();
   s.view.style.display = "";
-  // Node ids belong to their document; a draft of a document no longer shown has no target.
+  // Node ids belong to their document: the draft goes to the record it was begun on.
   if (text !== s.original && state.view?.document.id === s.document) {
-    void edit({ op: "SetComment", node: s.node, comment: text });
+    void edit({ op: "SetComment", node: s.node, comment: text }, s.document);
   }
 }
 

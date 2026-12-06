@@ -3,7 +3,7 @@
 // 贴目 group behind 更多设置, the status row and the download and preparation panel; the footer
 // holds 更多设置, 开始对局 and 取消. The dialog holds the draft only: the core owns the opponents,
 // the session and saves the settings once a game started; the model download is a resource job.
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
 import type { HumanSlNotice, HumanSlStartupStage, HumanSlTrainingSettings, Pace, ResourceOutcome, TrainingMode } from "../contract/generated";
 import { icon } from "../design/icons";
 import { footer, groupTitle, row, segmented, switchRow } from "../engine/controls";
@@ -368,6 +368,7 @@ export function openHumanSlDialog(locateMode = false): void {
   const view = state.view;
   if (!view) return;
   const saved = view.settings.human_sl;
+  const record = shownRecord();
   const previous = document.activeElement as HTMLElement | null;
 
   let phase: Phase = "idle";
@@ -861,8 +862,13 @@ export function openHumanSlDialog(locateMode = false): void {
         // 引擎: the chosen entry, or null to follow the running engine.
         engine: saved.engines[engine.selectedIndex - 1]?.id ?? null,
       },
-    });
+    }, record);
     if (current !== dialog) return;
+    // Another record was opened under the dialog: nothing started, and the dialog goes.
+    if (result?.type === "Unchanged" && shownRecord() !== record) {
+      dispose();
+      return;
+    }
     if (result?.type === "NeedsBatchStop") {
       const body = document.createElement("div");
       body.textContent = product("humanSlStopBatch");

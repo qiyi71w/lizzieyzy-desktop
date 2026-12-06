@@ -2,7 +2,8 @@
 //! `LIZZIEYZY_TAURI_ACCEPTANCE_PORT` is set. Loopback, newline-delimited JSON:
 //!
 //! - `{"command": <Command>}` → `{"result": <CommandResult>}` or `{"error": <ApiError>}`; the
-//!   same [`crate::dispatch`] the UI uses.
+//!   same [`crate::dispatch`] the UI uses. With `"document": <id>` the command is sent for that
+//!   record, as the page sends its own.
 //! - `{"query": "view"}` → `{"view": <WorkbenchView>}` (full view).
 //! - `{"query": "ui"}` → `{"ui": <object>}`: the page's own report of focus, title, dialogs and
 //!   visible text, collected through the `acceptance-probe` event.
@@ -94,6 +95,7 @@ pub fn layout_place_fails() -> bool {
 #[derive(Deserialize)]
 struct Request {
     command: Option<Command>,
+    document: Option<u64>,
     query: Option<String>,
     fault: Option<String>,
     enabled: Option<bool>,
@@ -113,9 +115,9 @@ fn handle(app: &AppHandle, line: &str) -> Value {
     };
     let shared = app.state::<State>().inner().clone();
     if let Some(command) = req.command {
-        let result = tauri::async_runtime::block_on(crate::dispatch(app.clone(), shared, command, None));
+        let result = tauri::async_runtime::block_on(crate::dispatch(app.clone(), shared, command, req.document, None));
         return match result {
-            Ok(r) => json!({ "result": r }),
+            Ok(r) => json!({ "result": r.result }),
             Err(e) => json!({ "error": e }),
         };
     }

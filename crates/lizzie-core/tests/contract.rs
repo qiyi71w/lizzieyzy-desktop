@@ -43,7 +43,7 @@ fn generate() -> String {
     let mut decls = decls![&cfg;
         Stone, Point, BoardSize, MarkKind, Mark, GameInfo, GameType, GomokuRule, ForbiddenKind, ForbiddenPoint, DrawReason, RuleResult, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
         Navigation, OpenSource, EngineProfile, EngineKomi, EngineCategory, CategorySource, CategoryChoice, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
-        Command, CommandResult, ErrorKind, ApiError,
+        Command, CommandResult, CommandReply, RecordReplaced, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,
         OpenOutcome, SaveOutcome, PendingOpen, EngineSettingsView, SettingsView, StoneSound,
         lizzie_core::settings::StoneSoundSettings, lizzie_core::settings::CustomStoneSound,
