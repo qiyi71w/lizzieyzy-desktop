@@ -238,11 +238,11 @@ function slotCell(s: SlotView): HTMLElement {
     button(t("LizzieFrame.saveAndLoad.load"), `${key}.load`, () => load(s.slot)),
     button(t("LizzieFrame.saveAndLoad.save"), `${key}.save`, async () => {
       if (s.slot.type !== "Manual") return;
+      // The record is the one the question is asked on; the name is read once it is answered.
       const record = shownRecord();
-      const name = saveFileName();
       // JOptionPane YES_NO_OPTION: 存档已存在,是否覆盖?
       if (!(await chooseSave(t("LizzieFrame.warning"), t("LizzieFrame.recordExists"), product("yes"), product("no")))) return;
-      await send({ type: "OverwriteSlot", index: s.slot.index, name, thumbnail: await slotThumbnail() }, record);
+      await send({ type: "OverwriteSlot", index: s.slot.index, name: saveFileName(), thumbnail: await slotThumbnail() }, record);
     }, !auto),
     del,
   );
