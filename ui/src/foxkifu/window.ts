@@ -383,7 +383,7 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
   async function command(op: FoxKifuCommand): Promise<void> {
     const cmd: Command = { type: "FoxKifu", op };
     try {
-      const result = await dispatch(cmd);
+      const result = await dispatch(cmd, null);
       if (result.type === "Refused") await show(coreText(result.message_key));
     } catch (e) {
       if (isApiError(e)) await show(errorText(e));

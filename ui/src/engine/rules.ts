@@ -1,7 +1,7 @@
 // The KataGo rules dialogs: the 规则面板 (SetKataRules.java:98-145, its rule sets those of
 // RulesQuickMenu.java and RulesQuickSwitch.java), and the rules editor of 精析规则 and 本局规则's
 // 自定义 (KataRulesEditor.java:59-111, 199-233, shared with SetAnalysisRules).
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
 import { ruleSetOf } from "../contract/client";
 import { KATA_RULE_PRESETS, RULE_SETS, type WholeGameState, type WorkbenchView } from "../contract/generated";
 import { stepper } from "../design/stepper";
@@ -174,10 +174,12 @@ const WHOLE_GAME_SESSION: readonly WholeGameState[] = ["Preparing", "Baseline", 
  *  (RULE_SETS) and 自定义 as one list; 贴目 and 启动时自动应用; the seven rules under 逐项设置.
  *  Picking a rule set fills the rules and the komi and turns 启动时自动应用 on (RulesQuickSwitch);
  *  自定义 changes nothing. After any change the list shows the rule set the rules and komi are, as
- *  the core recognises it, else 自定义. 确定 applies it all as one command and closes once KataGo
- *  confirmed the rules, staying with the failure otherwise; 取消 discards the draft. A Gomoku
- *  record's rule is its own: the same entries open its 五子棋规则 panel instead, refused while a
- *  whole-game session exists as the menu and function search refuse it (quick/wholeGame.ts). */
+ *  the core recognises it, else 自定义. 确定 applies it all as one command, for the record the
+ *  panel was opened on, and closes once KataGo confirmed the rules, staying with the failure
+ *  otherwise; with another record open by then nothing is applied and the panel closes. 取消
+ *  discards the draft. A Gomoku record's rule is its own: the same entries open its 五子棋规则
+ *  panel instead, refused while a whole-game session exists as the menu and function search
+ *  refuse it (quick/wholeGame.ts). */
 export async function openRules(): Promise<void> {
   const view = state.view;
   if (view?.document.game_type === "Gomoku") {
@@ -188,6 +190,7 @@ export async function openRules(): Promise<void> {
   if (!view?.engine.foreground?.ready) { await message(t("Message.title"), t("LizzieFrame.setParamNoEngineHint")); return; }
   if (!view.engine.foreground.katago) { await message(t("Message.title"), t("SetKataRules.notKataGoHint")); return; }
   const engine = view.engine.foreground.index;
+  const record = view.document.id;
   let initial: Rules = {};
   try { const parsed: unknown = JSON.parse(view.engine.rules ?? "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) initial = { ...parsed }; } catch { /* No confirmed rules response: leave choices unset, like Java. */ }
   const body = document.createElement("div"); body.className = "engine-rules rules-panel";
@@ -281,9 +284,12 @@ export async function openRules(): Promise<void> {
     const ruleSet = customPicked ? null : await ruleSetOf(JSON.stringify(requested), k);
     select(ruleSet);
     status.textContent = "";
-    const result = await run({ type: "SetKataRules", rules: JSON.stringify(requested), komi: k, rule_set: ruleSet, auto_load: auto.input.checked });
+    const result = await run({ type: "SetKataRules", rules: JSON.stringify(requested), komi: k, rule_set: ruleSet, auto_load: auto.input.checked }, record);
     // Pressed, 确定 applies; a panel closed meanwhile is not touched again.
-    if (openPanel !== body || result?.type !== "RulesApplied") return;
+    if (openPanel !== body) return;
+    // The panel's record is no longer the open one: nothing was applied.
+    if (result?.type === "Unchanged" && shownRecord() !== record) { void dialog.close(); return; }
+    if (result?.type !== "RulesApplied") return;
     // SetKataRules.watchEngineRulesStatus: closed once the engine that took the rules reads them
     // back. Only the views after the core took them tell; that engine going away fails them,
     // and an engine started after it answers for itself, not for this 确定.

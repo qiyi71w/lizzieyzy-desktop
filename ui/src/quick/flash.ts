@@ -2,7 +2,7 @@
 // WaitForAnalysis): the four entries, the move-range dialog, the progress window and the notices
 // a run ends with; the progress window also follows a running 批量精析. The core owns the runs;
 // this module holds only the window and its 隐藏界面.
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import { dispatch } from "../contract/client";
 import { errorText } from "../errorText";
@@ -18,13 +18,14 @@ import "./quick.css";
 
 const COMMAND_MISSING = "LizzieFrame.analysisCommandMissing";
 
-/** flashAnalyzeGame's start: a refusal is explained like Java (Utils.showMsg); a missing command
- *  offers 精析设置 (in its BATCH context for 批量精析), whose 确定 runs `retry`
- *  (resumeFlashAnalysisAfterSettings). Resolves true once the analysis started. */
-export async function requestFlash(command: Command, retry: (kept: AnalysisEngineSettings) => Promise<void>, batch = false): Promise<boolean> {
+/** flashAnalyzeGame's start, for the record `record` it was asked on: a refusal is explained like
+ *  Java (Utils.showMsg); a missing command offers 精析设置 (in its BATCH context for 批量精析),
+ *  whose 确定 runs `retry` (resumeFlashAnalysisAfterSettings). Resolves true once the analysis
+ *  started. */
+export async function requestFlash(command: Command, retry: (kept: AnalysisEngineSettings) => Promise<void>, batch = false, record: number | null = shownRecord()): Promise<boolean> {
   let result;
   try {
-    result = await dispatch(command);
+    result = await dispatch(command, record);
   } catch (e) {
     await message(t("Message.title"), errorText(e), "error");
     return false;
@@ -42,8 +43,8 @@ export async function requestFlash(command: Command, retry: (kept: AnalysisEngin
   return false;
 }
 
-export async function startFlash(target: FlashTarget): Promise<void> {
-  await requestFlash({ type: "StartFlashAnalysis", target }, () => startFlash(target));
+export async function startFlash(target: FlashTarget, record: number | null = shownRecord()): Promise<void> {
+  await requestFlash({ type: "StartFlashAnalysis", target }, () => startFlash(target, record), false, record);
 }
 
 /** Utils.parseTextToInt with the dialog's own rule that an empty field means "from the first /
@@ -58,6 +59,8 @@ function rangeValue(text: string, previous: number): number {
  *  footer with 取消. */
 async function openPartGame(): Promise<void> {
   const range = state.view?.settings.flash_range ?? { startMove: -1, endMove: -1 };
+  // The range is typed for the record shown now: 开始分析 starts on that record only.
+  const record = shownRecord();
   const panel = document.createElement("div");
   panel.className = "flash-part";
   const field = (value: number, key: string, name: string) => {
@@ -85,7 +88,7 @@ async function openPartGame(): Promise<void> {
       end_move: rangeValue(end.value, range.endMove),
     };
     await dialog.close();
-    await startFlash(target);
+    await startFlash(target, record);
   };
   for (const input of [start, end]) {
     input.addEventListener("keydown", (e) => {

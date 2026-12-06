@@ -66,7 +66,7 @@ type Generated = { command: string; generatedConfig: string | null } | { refused
  *  the buttons show a refusal like Utils.showMsg. */
 async function generate(engine: string | null, quiet: boolean): Promise<Generated | null> {
   try {
-    const result = await dispatch({ type: "GenerateAnalysisCommand", engine });
+    const result = await dispatch({ type: "GenerateAnalysisCommand", engine }, null);
     if (result.type === "AnalysisCommand") return { command: result.command, generatedConfig: result.generated_config };
     if (result.type === "Refused") {
       if (!quiet) await message(t("Message.title"), commandHelperText(result.message_key), "warning");

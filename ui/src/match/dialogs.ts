@@ -2,7 +2,7 @@
 // 更多设置), 人工干预 (Manual.java), 修改多盘引擎对局数 (Menu.java:3121-3147) and the
 // non-modal end messages (Utils.showMsgNoModal). Each holds a draft; committed values come from
 // the settings view and every change is one Match command. Rust owns the match.
-import { run, state, subscribe } from "../app";
+import { run, shownRecord, state, subscribe } from "../app";
 import { openMatchOpenings } from "../contract/client";
 import { errorText } from "../errorText";
 import { MATCH_RULE_OPTIONS } from "../contract/generated";
@@ -33,8 +33,8 @@ registerProduct({
   ThTh: { matchGroupGame: "เกม", matchGroupOptions: "ตัวเลือก", matchGroupKifu: "บันทึกหมาก", matchGroupRandomMove: "เดินสุ่ม", matchMoveMethod: "วิธีเดินหมาก", matchCandidatesOf: "แสดงตัวเลือกของตา", matchOpeningFailed: "ยืนยันพารามิเตอร์เริ่มต้นไม่ได้ จึงไม่สามารถเริ่มเกมเอนจินได้ {0}" },
 });
 
-function match(op: MatchCommand) {
-  return run({ type: "Match", op });
+function match(op: MatchCommand, record: number | null = shownRecord()) {
+  return run({ type: "Match", op }, record);
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
@@ -206,6 +206,8 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   if (v.game) await run({ type: "Game", op: { type: "End" } });
   const m = (state.view ?? v).settings.matches;
   dialogOpen = true;
+  // The record the dialog is opened on: its 确定 starts the match on that record only.
+  const record = shownRecord();
   // The engine boxes: "[n]name" of each configured engine (EngineManager.java:4432), those of
   // another 引擎类别 than the record needs greyed.
   const blackChoice = gameEngineSelect("match.engineBlack", m.first_engine);
@@ -518,14 +520,24 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
       opening,
     };
     ok.disabled = true;
-    await drawBias?.apply();
+    await drawBias?.apply(record);
     // The core finds both entries by id (they hold the identities saved with the settings): an
     // entry identified meanwhile moved to its 引擎类别's group, and one removed is refused
     // (product.chosenEngineGone) rather than replaced by whatever took its place.
+    let dropped = false;
     await watch.submit(
-      () => match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: chosenId(black)!, second_engine: chosenId(white)! }),
+      async () => {
+        const r = await match({ type: "Start", settings, session: sharedSession(f, now.session), first_engine: chosenId(black)!, second_engine: chosenId(white)! }, record);
+        dropped = r?.type === "Unchanged" && shownRecord() !== record;
+        return r;
+      },
       sight,
     );
+    // Another record was opened while the dialog was open: nothing started; the dialog closes.
+    if (dropped) {
+      watch.pending = false;
+      await dialog.close();
+    }
   }
   await dialog.closed;
   dialogOpen = false;

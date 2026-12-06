@@ -14,6 +14,7 @@
 //! opened meanwhile is not touched. Adapters complete saves in the order they started (one
 //! serial writer, like Java `SgfSaveQueue`).
 
+mod addressing;
 mod analysis;
 mod appearance;
 mod availability;
@@ -275,6 +276,9 @@ pub struct Workbench {
     /// The imported 开局库 in import order (the built-in one is [`crate::openings::builtin`]).
     opening_libraries: crate::openings::Imported,
     next_doc: u64,
+    /// The last record made here in place of another (`from`, `made`): a new board or game, not
+    /// a record that was read ([`Self::replacement_of`]).
+    made: Option<(u64, u64)>,
     /// Java `Board.isPkBoard` with `isPkBoardKataB` / `isPkBoardKataW`: the document that is an
     /// engine game and the side whose engine gives its score curve. It applies to that document
     /// only; every replacement of the document (new board, opened record) has a new id, which is
@@ -529,6 +533,7 @@ impl Workbench {
             draw_bias: 0,
             opening_libraries,
             next_doc: 2,
+            made: None,
             pk_board: None,
             kata_board: None,
             next_ticket: 1,

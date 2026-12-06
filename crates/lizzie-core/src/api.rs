@@ -1246,6 +1246,24 @@ pub enum CommandResult {
     MatchRulesDetails { text: String },
 }
 
+/// What one command sent by the page is answered with.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct CommandReply {
+    pub result: CommandResult,
+    /// The command made a new record in place of the one that was open (a new board or record,
+    /// a framed problem, a game on a new board).
+    pub replaced: Option<RecordReplaced>,
+}
+
+/// The record a command made in place of the open one. Until a view with `seq > after` arrives,
+/// the page sends its commands for `document`: the views it holds may still show the record
+/// that was replaced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct RecordReplaced {
+    pub document: u64,
+    pub after: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum ErrorKind {
     InvalidArgument,

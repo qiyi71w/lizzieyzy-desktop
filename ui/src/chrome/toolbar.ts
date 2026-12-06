@@ -2,7 +2,7 @@
 // chooses (chrome/topGroups.ts; Menu.java:8251-9931). Items this client implements run their
 // catalog command; the others keep their Java look and report that the capability is not
 // available yet.
-import { registerViewHandler, run, state, unavailable } from "../app";
+import { registerViewHandler, run, shownRecord, state, unavailable } from "../app";
 import { COMMANDS, reasonText } from "../commands";
 import { gameTypeReason } from "../availability";
 import { rankMarkLit, setCandidateSide } from "../display/commands";
@@ -719,12 +719,29 @@ export function pdaSideButtonsShown(): boolean {
   return pdaSideEls.some((b) => b.getClientRects().length > 0);
 }
 
+/** A toolbar field's draft belongs to the record shown when it was begun: the returned function
+ *  gives that record as the field commits (the record shown now when nothing was typed first). */
+function draftRecord(field: HTMLInputElement): () => number | null {
+  let begun: number | null | undefined;
+  field.addEventListener("input", () => { if (begun === undefined) begun = shownRecord(); });
+  field.addEventListener("blur", () => { begun = undefined; });
+  return () => {
+    const record = begun === undefined ? shownRecord() : begun;
+    begun = undefined;
+    return record;
+  };
+}
+
 /** 贴目: typed in, or stepped by 0.5 with the arrows, ↑ / ↓ and the wheel; Enter or leaving the
- *  field sets it. */
+ *  field sets it, on the record shown when it was typed. */
 function komiField(): HTMLElement {
   const control = document.createElement("input"); control.id = "komiField"; control.className = "tb-input"; control.dataset.key = "toolbar.komi";
   control.type = "number"; control.step = "0.5"; control.setAttribute("aria-label", t("Menu.komi"));
-  control.onchange = () => { if (control.value.trim() && Number.isFinite(Number(control.value))) void run({ type: "SetKomi", komi: Number(control.value) }); };
+  const record = draftRecord(control);
+  control.onchange = () => {
+    const typedFor = record();
+    if (control.value.trim() && Number.isFinite(Number(control.value))) void run({ type: "SetKomi", komi: Number(control.value) }, typedFor);
+  };
   control.onkeydown = (event) => { if (event.key === "Enter") control.blur(); };
   return stepper(control, { titles: [t("Accessibility.increaseKomi"), t("Accessibility.decreaseKomi")] });
 }
@@ -737,8 +754,9 @@ function drawBiasGroup(): HTMLElement {
   const shown = () => state.view?.draw_bias ?? 0;
   const { field, box } = drawBiasField("toolbar.draw-bias", shown, (n) => {
     lean.set(n);
-    void run({ type: "SetDrawBias", value: n });
+    void run({ type: "SetDrawBias", value: n }, record());
   });
+  const record = draftRecord(field);
   field.id = "drawBiasField";
   field.className = "tb-input";
   field.setAttribute("aria-label", product("drawBias"));

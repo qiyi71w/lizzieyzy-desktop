@@ -960,6 +960,7 @@ impl Workbench {
         }
         let id = self.next_doc;
         self.next_doc += 1;
+        self.made = Some((self.doc.id, id));
         self.doc = super::Document {
             id,
             record: Arc::new(GameRecord::empty_game(game_type, rule, size, self.komi)),

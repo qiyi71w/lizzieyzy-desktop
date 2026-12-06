@@ -3,6 +3,7 @@
 // closes on a click outside, the wheel, Escape or window changes, the focus going back where it
 // was. Board input stays blocked while it is open and for Java's 200 ms after it closes
 // (`isShowingRightMenu` is reset by a 200 ms timer in popupMenuWillBecomeInvisible).
+import { sendingFor, shownRecord } from "../app";
 import { bindMenuRows, menuKey } from "../chrome/menuKeys";
 import { icon, type IconName } from "../design/icons";
 import { product } from "../i18n";
@@ -49,11 +50,13 @@ export function closeContextMenu(): void {
   if (lost && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
 }
 
-/** Opens the popup with its top-left corner at the client point, kept inside the window. */
+/** Opens the popup with its top-left corner at the client point, kept inside the window. Its
+ *  items act on the record shown now, also when another one is shown by the time one is chosen. */
 export function openContextMenu(clientX: number, clientY: number, entries: ContextEntry[]): void {
   const before = menu ? focusBefore : document.activeElement;
   closeContextMenu();
   focusBefore = before;
+  const record = shownRecord();
   const list = document.createElement("div");
   list.className = "dropdown context-menu";
   const keys: string[] = [];
@@ -93,7 +96,7 @@ export function openContextMenu(clientX: number, clientY: number, entries: Conte
       row.addEventListener("click", (e) => {
         e.stopPropagation();
         closeContextMenu();
-        action();
+        sendingFor(record, action);
       });
     } else {
       row.classList.add("disabled", "unavailable");

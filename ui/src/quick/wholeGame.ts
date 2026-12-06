@@ -66,7 +66,7 @@ async function updateHint(): Promise<void> {
   hint.classList.toggle("invalid", !valid());
   hint.textContent = valid() ? t("WholeGameAnalysis.visits.hint") : t("WholeGameAnalysis.visits.invalid");
   if (!valid() || !draft) return;
-  const result = await dispatch({ type: "EstimateWholeGameAnalysis", visits: visits() });
+  const result = await dispatch({ type: "EstimateWholeGameAnalysis", visits: visits() }, null);
   if (generation !== estimateGeneration || !draft) return;
   if (result.type === "WholeGameEstimate" && result.millis !== null) hint.textContent = format(t("WholeGameAnalysis.visits.estimate"), formatWholeGameDuration(result.millis));
 }
