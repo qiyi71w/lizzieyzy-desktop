@@ -224,9 +224,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     when it holds another,
     including after a GTP console write the engine accepted: another side, or an empty value (or
     none), which returns KataGo to favouring the side to move. The program always sends ordinary
-    KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it,
-    and neither does an entry whose engine category is Gomoku or Caro (see
-    [Gomoku and Caro engines](#gomoku-and-caro-engines-katagomo)).
+    KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
+    An entry whose engine category is Gomoku or Caro is not sent it when it starts or when it
+    takes the seat again (see [Gomoku and Caro engines](#gomoku-and-caro-engines-katagomo)).
     While the PDA is unavailable (GMA, an engine match, another holder) the segments are
     disabled. In GMA or while another holder has the engine, a side changed in the **Set KataGo
     engine parameters** (设置KataGo引擎高级参数) window is refused with the same notice, saving
@@ -371,10 +371,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   - `komi` carries the **Draw bias** (和棋归属) (−10 to +10, sent as a whole number such as
     `komi 8`), sent at start-up and again whenever it changes. A Gomoku record never sends a Go
     komi, whichever engine analyses it.
-  - It is not given the PDA side: the `kata-set-param playoutDoublingAdvantagePla` that an
-    ordinary KataGo gets when it starts and when it takes the seat again is a Go parameter
-    KataGomo answers with an error, so an entry whose category is Gomoku or Caro is not sent it.
-    An entry not identified yet still gets it, as a Go engine does (see below).
+  - The PDA side is not sent automatically: the `kata-set-param playoutDoublingAdvantagePla`
+    that an ordinary KataGo gets when it starts and when it takes the seat again is a Go
+    parameter KataGomo answers with an error, so an entry whose category is Gomoku or Caro does
+    not get it at those two moments. An entry not identified yet still gets it, as a Go engine
+    does (see below).
   - Analysis requests never ask for ownership (**Kata Position** asks a Go engine for
     it) nor for `rootInfo` or a focus, which KataGomo refuses; any ownership it reports is
     ignored. Its `scoreLead` / `scoreMean` values are not a score: the score of its candidates

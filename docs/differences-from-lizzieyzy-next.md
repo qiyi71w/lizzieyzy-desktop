@@ -203,9 +203,9 @@ also differs from Java's.
   wrote `변수` ("variable"); they write `매개변수` ("parameter"), as the term table's game
   parameters do.
 - On a Gomoku record, an engine game's draw in Japanese, in the batch end message, the saved
-  summary and the file name, reads `引き分け`; Java used the Go result word `持碁`
-  (`ScoreResult.draw`), which Go results keep. The other languages are unchanged, and the SGF
-  result stays `RE[0]`.
+  summary and the file name, reads `引き分け`. Java has no Gomoku records; this client's earlier
+  Gomoku support wrote `持碁` there, Java's Go result word (`ScoreResult.draw`), which Go results
+  keep. The other languages are unchanged, and the SGF result stays `RE[0]`.
 - Java text that called an engine list row an engine profile follows the term table's engine
   entry, in all six languages: the TensorRT button tooltips, screen reader descriptions and
   repair confirmation on the NVIDIA speed page (`AutoSetup.enableTensorRtTooltip`,
