@@ -149,7 +149,10 @@ function readboardDirectory(archive) {
 /**
  * Adds `dir` to an AppImage as `<resource dir>/<name>` (`usr/lib/<product>/` in the AppDir),
  * copied with its permissions and links: the AppImage is unpacked and packed again with the
- * appimagetool of the Tauri CLI's AppImage plugin and the AppImage's own runtime.
+ * appimagetool of the Tauri CLI's AppImage plugin and the AppImage's own runtime. Unpacking
+ * creates every directory as 0700; the AppDir is made readable (and its directories enterable)
+ * by everyone again before packing, since the packed image keeps these modes and is mounted for
+ * other users than the one who packed it.
  */
 function addToAppImage(appImage, dir, name) {
   const plugin = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "tauri", "linuxdeploy-plugin-appimage.AppImage");
@@ -161,6 +164,7 @@ function addToAppImage(appImage, dir, name) {
   const resourceDir = path.join(appDir, "usr", "lib", config.productName);
   fs.mkdirSync(resourceDir, { recursive: true });
   run("cp", ["-a", dir, path.join(resourceDir, name)]);
+  run("chmod", ["-R", "a+rX", appDir]);
   const offset = Number(run(appImage, ["--appimage-offset"]).trim());
   const runtime = Buffer.alloc(offset);
   const fd = fs.openSync(appImage, "r");
