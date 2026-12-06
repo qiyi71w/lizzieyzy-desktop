@@ -125,12 +125,14 @@ impl Workbench {
     /// Toolbar 激进度's 黑方／白方: the side the 激进度 favours is saved, and a changed side reaches
     /// the foreground ordinary KataGo at once; a `KataGoPda` engine keeps its own (its 激进度
     /// belongs to its own window). With a nonzero 激进度 every stored result gives way, as they
-    /// favour the other side. A refusal is returned as its message key and changes nothing.
+    /// favour the other side. A refusal is returned as its message key and changes nothing. Nor
+    /// does a side chosen while a Gomoku or Caro engine is in the foreground: the side is a Go
+    /// KataGo parameter, so it is neither sent nor saved.
     pub fn set_kata_pda_side(&mut self, side: Stone) -> Result<Option<&'static str>, ApiError> {
         if let Some(refusal) = self.kata_param_refusal(KataParam::Pda) {
             return Ok(Some(refusal));
         }
-        if !self.pda_side_due(side) {
+        if self.pda_side_foreign() || !self.pda_side_due(side) {
             return Ok(None);
         }
         if self.config.engine.kata_params.pda_side != side {
@@ -138,6 +140,11 @@ impl Workbench {
         }
         self.send_pda_side(side);
         Ok(None)
+    }
+
+    /// The foreground engine is a Gomoku or Caro engine, which takes no 激进度 side.
+    fn pda_side_foreign(&self) -> bool {
+        self.engines.foreground().is_some_and(|f| !self.engines.speaks_go(f))
     }
 
     /// Whether choosing the 激进度 side `side` changes anything: it is not the saved side, or the
@@ -194,7 +201,7 @@ impl Workbench {
         let (pda, wrn) = (edit.pda.map(finite), finite(edit.wrn));
         let side = edit
             .pda_side
-            .filter(|&s| pda.is_some() && !engine_game && self.pda_side_due(s));
+            .filter(|&s| pda.is_some() && !engine_game && !self.pda_side_foreign() && self.pda_side_due(s));
         // A changed side the engine cannot take now is refused like the toolbar's, before anything
         // is saved: the window stays open with its draft and nothing shows a side the engine lacks.
         if let Some(refusal) = side.and_then(|_| self.kata_param_refusal(KataParam::Pda)) {

@@ -10,6 +10,7 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { BatchCommand, Command, WorkbenchView } from "../contract/generated";
 import { message } from "../dialogs";
+import { analysisUnfitText } from "../engine/category";
 import { language, t } from "../i18n";
 import { openAutoAnalysis, openFlashBatchSetup } from "../quick/autoAnalysis";
 import { BATCH_DATA_EVENT, BATCH_INPUT_EVENT, BATCH_LABEL, type BatchButton, type BatchInput, type BatchPayload, type BatchReport } from "./model";
@@ -97,9 +98,11 @@ function showNotice(v: WorkbenchView): void {
   if (!n || n.id === lastNotice) return;
   lastNotice = n.id;
   const failures = n.failures.map((f) => `${noticeText(f.message_key)}: ${f.path}`);
-  // A batch that ended on an unreadable record names it in its own line only.
-  const lines = n.failures.some((f) => f.message_key === n.message_key) ? failures : [noticeText(n.message_key), ...failures];
-  void message(t("Message.title"), lines.join("\n"), n.failures.length > 0 ? "warning" : "info");
+  // A batch that ended on an unreadable record names it in its own line only. One the analysis
+  // engine does not analyse says why (棋类不符, or its rules were refused) in place of the key.
+  const end = n.unfit ? analysisUnfitText(n.unfit) : noticeText(n.message_key);
+  const lines = n.failures.some((f) => f.message_key === n.message_key) ? failures : [end, ...failures];
+  void message(t("Message.title"), lines.join("\n"), n.failures.length > 0 || n.unfit ? "warning" : "info");
 }
 
 // ------------------------------------------------------------------ 进度表 window

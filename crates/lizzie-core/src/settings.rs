@@ -147,6 +147,10 @@ pub struct AnalysisEngineSettings {
     /// The command was written by the user rather than generated (`analysis-engine-command-customized`):
     /// a command that is not customized follows a managed engine.
     pub command_customized: bool,
+    /// The engine entry (its id) 选择引擎 made a customized `command` from, while the command is
+    /// still the one made: the analysis engine then has that entry's 引擎类别. `None` for a
+    /// command the user wrote or changed, and for one saved before this was recorded.
+    pub command_source: Option<String>,
     /// 单步计算量 (`analysis-max-visits`, at least 1): a request searches one more visit.
     pub max_visits: u32,
     /// 使用当前引擎规则 (`analysis-use-current-rules`) versus 使用指定规则 (`analysis-specific-rules`).
@@ -175,6 +179,7 @@ impl Default for AnalysisEngineSettings {
         AnalysisEngineSettings {
             command: DEFAULT_ANALYSIS_COMMAND.to_string(),
             command_customized: false,
+            command_source: None,
             max_visits: 1,
             use_current_rules: true,
             specific_rules: String::new(),

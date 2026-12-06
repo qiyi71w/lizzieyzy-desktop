@@ -23,7 +23,7 @@ use std::collections::{HashMap, VecDeque};
 use super::analysis::AnalysisStore;
 use super::quick::{AnalysisPurpose, Query, RulesSignature};
 use super::Workbench;
-use crate::api::{ApiError, FlashAnalysisView, FlashOutcome, FlashTarget};
+use crate::api::{AnalysisUnfit, ApiError, FlashAnalysisView, FlashOutcome, FlashTarget};
 use crate::browse::Navigation;
 use crate::engine::cloud::CloudProvider;
 use crate::engine::kata_analysis::{self, Response};
@@ -264,6 +264,12 @@ impl Workbench {
                 return Err(refusal.key());
             }
         }
+        // An analysis process of another 引擎类别 than the record needs is not started (棋类不符).
+        if let Some(unfit) = (!borrow).then(|| self.analysis_category_mismatch(false, &self.doc.record)).flatten() {
+            self.flash.outcome = Some(FlashOutcome::Unfit { run: id, unfit });
+            self.sync_engine();
+            return Ok(());
+        }
         // Positions edited or removed since the run was asked for are not searched.
         let rec = self.doc.record.clone();
         let plan: Vec<(NodeId, u64)> = plan
@@ -464,11 +470,12 @@ impl Workbench {
                     None => return,
                 }
             }
-            Response::Error { id, message } => {
+            Response::Error { id, message, rules } => {
                 let ours = id.is_some_and(|id| queries.contains_key(&id));
                 self.log(true, format!("flash analysis error: {message}"));
                 if ours {
-                    self.flash_request_failed();
+                    let unfit = self.analysis_rules_refused(false, rules);
+                    self.flash_request_failed(unfit);
                 }
                 return;
             }
@@ -478,7 +485,7 @@ impl Workbench {
         // `requestStillTargetsCurrentGame`: an answer under other rules settings ends the run
         // as a failed request (`finishFailedRequestDispatch`); nothing of it is stored.
         if run.rules != signature {
-            return self.flash_request_failed();
+            return self.flash_request_failed(false);
         }
         run.done += 1;
         let doc = run.doc;
@@ -503,15 +510,30 @@ impl Workbench {
 
     /// The process rejected a query (`finishFailedRequestDispatch`): the run ends with
     /// requestDispatchFailed, its answers so far stay, the process stays for reuse and the
-    /// foreground engine analyses again unless the user paused it.
-    fn flash_request_failed(&mut self) {
+    /// foreground engine analyses again unless the user paused it. `unfit`: it refused the
+    /// record's rules as an engine of another 棋类 may ([`Workbench::analysis_rules_refused`]); the
+    /// run ends with that reason, the process ends and automatic quick analysis does not ask it
+    /// the same again.
+    fn flash_request_failed(&mut self, unfit: bool) {
         let run = self.flash.run.take().unwrap();
         if let Engine::Process { instance, command, .. } = run.engine {
-            self.keep_analysis_process(instance, command);
+            if unfit {
+                self.engines.terminate(instance);
+                self.analysis_refusal_noted(run.doc, false);
+            } else {
+                self.keep_analysis_process(instance, command);
+            }
         }
-        self.flash.outcome = Some(FlashOutcome::Failed {
-            run: run.id,
-            message_key: REQUEST_DISPATCH_FAILED.into(),
+        self.flash.outcome = Some(if unfit {
+            FlashOutcome::Unfit {
+                run: run.id,
+                unfit: AnalysisUnfit::RulesRefused,
+            }
+        } else {
+            FlashOutcome::Failed {
+                run: run.id,
+                message_key: REQUEST_DISPATCH_FAILED.into(),
+            }
         });
         self.sync_engine();
     }

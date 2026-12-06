@@ -106,8 +106,9 @@ pub fn query(id: &str, rec: &GameRecord, node: NodeId, options: &QueryOptions) -
 pub enum Response {
     /// The final answer to query `id`.
     Result { id: String, line: InfoLine },
-    /// The engine rejected query `id` (or a line it could not attribute, `id: None`).
-    Error { id: Option<String>, message: String },
+    /// The engine rejected query `id` (or a line it could not attribute, `id: None`); `rules`:
+    /// it could not read the query's rules (`"field":"rules"`).
+    Error { id: Option<String>, message: String, rules: bool },
     /// Anything else: warnings, partial results, text that is not JSON.
     Other,
 }
@@ -134,6 +135,7 @@ pub fn parse(text: &str, size: crate::record::BoardSize) -> Response {
         return Response::Error {
             id,
             message: e.as_str().map_or_else(|| e.to_string(), str::to_string),
+            rules: o.get("field").and_then(Value::as_str) == Some("rules"),
         };
     }
     if o.get("isDuringSearch").and_then(Value::as_bool) == Some(true) {

@@ -655,7 +655,9 @@ pub enum Command {
     /// showed when it opened; `edited` is set once 自动生成 / 选择引擎 changed the command. A command
     /// becomes customized when it differs from what was shown, or was edited, unless the current
     /// engine is reused. Answers `Refused { AnalysisSettings.commandRequired }` for an empty
-    /// command without reuse; `command_customized` in `settings` is ignored.
+    /// command without reuse; `command_customized` in `settings` is ignored. `command_source` in
+    /// `settings` names the entry 选择引擎 made the command from; it is kept only while the
+    /// command is the one that entry makes (or the saved one it was kept for).
     SaveAnalysisEngineSettings {
         settings: crate::settings::AnalysisEngineSettings,
         shown_command: String,
@@ -1571,6 +1573,25 @@ pub struct QuickAnalysisView {
     pub retrying: bool,
     /// The task borrows the foreground engine instead of running an analysis process.
     pub borrowed: bool,
+    /// The analysis engine does not analyse this record, so no task runs or retries until the
+    /// record or 精析设置 changes.
+    pub unfit: Option<AnalysisUnfit>,
+}
+
+/// Why 精析设置's analysis engine (its own process) does not analyse a record.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "type")]
+pub enum AnalysisUnfit {
+    /// 棋类不符: its command was made from the engine entry `name`, of 引擎类别 `engine`, and the
+    /// record needs `record`. It is not started.
+    Category {
+        record: crate::engine::dialect::EngineCategory,
+        engine: crate::engine::dialect::EngineCategory,
+        name: String,
+    },
+    /// Its command is the user's own, and it refused the record's rules: it may be an engine of
+    /// another 棋类.
+    RulesRefused,
 }
 
 /// A manual flash analysis in progress (`WaitForAnalysis`).
@@ -1593,9 +1614,13 @@ pub struct FlashAnalysisView {
 pub enum FlashOutcome {
     /// Every position was answered (分析完毕).
     Completed { run: u64 },
-    /// Stopped with the Java resource key of the explanation
-    /// (`AnalysisEngine.requestDispatchFailed`, `AnalysisEngine.foregroundRestoreFailed`).
+    /// Stopped with the key of the explanation (`AnalysisEngine.requestDispatchFailed`,
+    /// `AnalysisEngine.foregroundRestoreFailed`, `AnalysisSettings.reuseStatus.*`, or the
+    /// `product.*` reason a borrowed foreground engine is held for).
     Failed { run: u64, message_key: String },
+    /// The analysis engine does not analyse the record: not started (棋类不符), or stopped because
+    /// it refused the record's rules. Nothing of it is stored.
+    Unfit { run: u64, unfit: AnalysisUnfit },
     /// The analysis process failed (reported in `engine_failures`); 精析设置 opens with
     /// 确定并重新计算 (`AnalysisSettings(true, true)`).
     EngineFailed { run: u64 },

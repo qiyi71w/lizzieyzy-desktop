@@ -2856,9 +2856,11 @@ impl Engines {
     }
 
     /// The toolbar's and the 引擎参数 window's 激进度 side ([`pda_side_command`]) to the foreground
-    /// engine, as [`Self::set_kata_param`] sends the 激进度. Returns whether the command was sent.
+    /// engine, as [`Self::set_kata_param`] sends the 激进度. The side is a Go KataGo parameter: a
+    /// Gomoku or Caro engine gets none, as at start-up and when it takes the seat again
+    /// ([`Self::sync_pda_side`]). Returns whether the command was sent.
     pub fn set_kata_pda_side(&mut self, side: Stone) -> bool {
-        if !self.set_search_param(&pda_side_command(side), true) {
+        if !self.foreground.is_some_and(|f| self.speaks_go(f)) || !self.set_search_param(&pda_side_command(side), true) {
             return false;
         }
         if let Some(inst) = self.foreground.and_then(|f| self.get_mut(f)) {
@@ -2866,6 +2868,12 @@ impl Engines {
             inst.pda_side.get_or_insert(None);
         }
         true
+    }
+
+    /// Whether instance `id` is spoken to as a Go engine: its entry's 引擎类别 is 围棋, or it is
+    /// not identified yet.
+    pub fn speaks_go(&self, id: InstanceId) -> bool {
+        self.get(id).is_some_and(|i| i.category().is_go())
     }
 
     /// Before running instance `id` takes the foreground seat again (fast engine change, a

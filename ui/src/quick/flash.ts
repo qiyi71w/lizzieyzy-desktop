@@ -9,6 +9,7 @@ import { errorText } from "../errorText";
 import type { AnalysisEngineSettings, Command, FlashOutcome, FlashTarget, WorkbenchView } from "../contract/generated";
 import { confirm, formPanel, message, setOwnerDisabled } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
+import { analysisUnfitText } from "../engine/category";
 import { button, footer, groupNote, primaryButton, row } from "../engine/controls";
 import { toggleConsole } from "../engine/console";
 import { product, t } from "../i18n";
@@ -224,6 +225,11 @@ function outcome(o: FlashOutcome): void {
       if (shown?.key === runKey(o.run)) hideWindow();
       // AnalysisEngine.requestDispatchFailed / foregroundRestoreFailed / reuseStatus.*.
       void message(t("Message.title"), failureText(o.message_key), "warning");
+      return;
+    case "Unfit":
+      if (shown?.key === runKey(o.run)) hideWindow();
+      // The analysis engine does not analyse this record: 棋类不符, or it refused the rules.
+      void message(t("Message.title"), analysisUnfitText(o.unfit), "warning");
       return;
     case "EngineFailed":
       if (shown?.key === runKey(o.run)) hideWindow();
