@@ -48,7 +48,7 @@ import { consoleReport, startConsole } from "./engine/console";
 import { downTitle, loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
-import { gomokuRulesReport } from "./editing/gomoku";
+import { gomokuRecord, gomokuRulesReport } from "./editing/gomoku";
 import { handleDisplayKey } from "./display/keys";
 import { handleInfoKey } from "./analysis/infoCommands";
 import { openAutoAnalysis } from "./quick/autoAnalysis";
@@ -1552,13 +1552,16 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   if (P.shown.sub && changed("sub", `${at(P.sub)}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${subCandidate}:${sub.length}:${over}:${subFrozen?.revision}:${layerSignature("sub", sub.ownership)}`))
     subReport = paintSubBoard(prepare($("sub"), P.sub), boardGeom(P.sub, cols, rows, SUB_MARGIN_RATIO), P.sub, sub);
   const ai = v.statistics;
-  if (P.shown.captured && changed("captured", `${at(P.captured)}:${docSig}:${v.komi}:${v.engine.analysing}:${v.engine.rules_key}:${v.match_rules_caption}:${ai.ai_score_black}:${ai.ai_score_white}`)) {
+  // A Gomoku record shows the session's 和棋归属 where a Go record shows its komi.
+  const drawBias = gomokuRecord() ? v.draw_bias : null;
+  if (P.shown.captured && changed("captured", `${at(P.captured)}:${docSig}:${v.komi}:${drawBias}:${v.engine.analysing}:${v.engine.rules_key}:${v.match_rules_caption}:${ai.ai_score_black}:${ai.ai_score_white}`)) {
     capturedReport = paintCaptured(prepare($("captured"), P.captured), P.captured, {
       toPlay: pos.to_play,
       blackCaptures: pos.black_captures,
       whiteCaptures: pos.white_captures,
       moveNumber: pos.move_number,
       komi: v.komi,
+      drawBias,
       analysing: v.engine.analysing,
       rules: capturedCaption(v),
       aiScoreBlack: ai.ai_score_black,

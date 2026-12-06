@@ -1,10 +1,12 @@
-// How the main window writes five of its figures, following the current Java (next-2026-11-19.1):
+// How the main window writes six of its figures, following the current Java (next-2026-11-19.1):
 // the lead under the win-rate bar and the previous move's change beside it (MoveStatusText.lead,
 // MoveStatusText.previousMove), the actual move's cells in both candidate lists with the loss
 // level they are coloured by (CandidateTableText, CandidateTableStyle), the players in the window
-// title (LizzieFrame.setPlayers / setResult, MainWindowTitle.join) and the komi of the game panel
-// (InfoPanelText.komi). Plain functions of their inputs: the callers pass the interface words, so
-// this module imports nothing and its tests run without a window.
+// title (LizzieFrame.setPlayers / setResult, MainWindowTitle.join), the player names held to a
+// length and the figures of the game panel (LizzieFrame.drawCaptured, InfoPanelText.komi). Plain
+// functions of their inputs: the callers pass the interface words, so this module needs no window
+// and its tests run without one.
+import { drawLean } from "../editing/newRecord.ts";
 
 /** One decimal as the tables and panels write it. */
 const tenth = (v: number) => v.toFixed(1);
@@ -94,9 +96,46 @@ export function players(black: string, white: string, result: string, words: Pla
 }
 
 // The pieces of `players`, which the window bar lays out apart and the system title joins: each
-// side "[黑] X" and "vs [白] Y", then the result.
+// side "[黑] X" and "vs [白] Y", then the result. The names are held to NAME_LIMIT (limitName), so
+// a record with a huge name costs the title no more than one with a long name.
 function playerSides(black: string, white: string, words: PlayerWords): string[] {
-  return [`[${words.black}] ${black}`, `vs [${words.white}] ${white}`.trimEnd()];
+  return [`[${words.black}] ${limitName(black)}`, `vs [${words.white}] ${limitName(white)}`.trimEnd()];
+}
+
+export const ELLIPSIS = "…";
+/** Grapheme boundaries: a cut never splits a letter from its marks, a surrogate pair or an emoji
+ *  sequence. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** How much of a player's name the window shows, in UTF-16 units, under the board and in the
+ *  title: more than either has room for, so a longer name always ends in "…", and a record with
+ *  a huge name costs no more to show. A first character longer than that (only made-up text has
+ *  one; real characters are a few units) is cut at the limit too, between code points. */
+export const NAME_LIMIT = 1000;
+
+/** Where whole characters of `name` end, in order, up to NAME_LIMIT; when the first character
+ *  runs past the limit, the limit (one unit less where that would split a surrogate pair). A
+ *  boundary only depends on the text before it and the code point after it, so the text up to the
+ *  limit and two units more is segmented. */
+export function nameEnds(name: string): number[] {
+  const ends: number[] = [];
+  for (const s of GRAPHEMES.segment(name.slice(0, NAME_LIMIT + 2))) {
+    const end = s.index + s.segment.length;
+    if (end > NAME_LIMIT) {
+      // A high surrogate just before the limit would be split from its pair.
+      if (ends.length === 0) ends.push(name.charCodeAt(NAME_LIMIT - 1) >= 0xd800 && name.charCodeAt(NAME_LIMIT - 1) <= 0xdbff ? NAME_LIMIT - 1 : NAME_LIMIT);
+      break;
+    }
+    ends.push(end);
+  }
+  return ends;
+}
+
+/** `name` as it is when it is at most NAME_LIMIT units long, else its longest start of whole
+ *  characters within the limit (nameEnds), without trailing blanks, and "…". */
+export function limitName(name: string): string {
+  if (name.length <= NAME_LIMIT) return name;
+  const ends = nameEnds(name);
+  return name.slice(0, ends[ends.length - 1]).trim() + ELLIPSIS;
 }
 
 function resultText(result: string, words: PlayerWords): string {
@@ -168,4 +207,57 @@ export function komiText(komi: number): string {
   const digits = first + rest;
   const point = 1 + Number(power);
   return point <= 0 ? `${sign}0.${"0".repeat(-point)}${digits}` : `${sign}${digits.padEnd(point, "0")}`;
+}
+
+/** One figure of the game panel: its name and value, and on a 和棋归属 that leans, the stone of
+ *  the side a draw counts for, drawn before the value. */
+export interface PanelFigure {
+  name: string;
+  value: string;
+  stone?: "Black" | "White";
+}
+
+/** The game panel's figures: each side's beside its stone and below it, and the one in the
+ *  middle under the move number or rules. */
+export interface GamePanel {
+  black: { beside: PanelFigure[]; below: PanelFigure[] };
+  white: { beside: PanelFigure[]; below: PanelFigure[] };
+  middle: PanelFigure;
+}
+
+/** The words of the game panel's figures: LizzieFrame.captures, LizzieFrame.AIscore and Menu.komi
+ *  without their colons, and 和棋归属 with its 各半. */
+export interface GamePanelWords {
+  captures: string;
+  aiScore: string;
+  komi: string;
+  drawBias: string;
+  drawEven: string;
+}
+
+/** What the game panel shows: each side's captures and AI总评分 (null when none of its moves is
+ *  evaluated), the komi, and the 和棋归属 on a Gomoku record (null on a Go record). */
+export interface GamePanelFacts {
+  blackCaptures: number;
+  whiteCaptures: number;
+  aiScoreBlack: number | null;
+  aiScoreWhite: number | null;
+  komi: number;
+  drawBias: number | null;
+}
+
+/** The game panel's figures (LizzieFrame.drawCaptured): each side's 提子 beside its stone, its
+ *  AI总评分 below it when it has one, and 贴目 in the middle. A Gomoku record has neither captures
+ *  nor komi: its sides show only their AI总评分, and the middle shows 和棋归属 as the toolbar's
+ *  marker writes it, 各半 at 0, else the side a draw counts for (its stone) and that side's share. */
+export function gamePanel(f: GamePanelFacts, words: GamePanelWords): GamePanel {
+  const gomoku = f.drawBias !== null;
+  const side = (captures: number, score: number | null) => ({
+    beside: gomoku ? [] : [{ name: words.captures, value: String(captures) }],
+    below: score === null ? [] : [{ name: words.aiScore, value: tenth(score) }],
+  });
+  const lean = f.drawBias === null ? null : drawLean(f.drawBias);
+  const middle: PanelFigure =
+    f.drawBias === null ? { name: words.komi, value: komiText(f.komi) } : lean ? { name: words.drawBias, value: `${lean.percent}%`, stone: lean.side } : { name: words.drawBias, value: words.drawEven };
+  return { black: side(f.blackCaptures, f.aiScoreBlack), white: side(f.whiteCaptures, f.aiScoreWhite), middle };
 }
