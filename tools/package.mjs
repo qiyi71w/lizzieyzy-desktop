@@ -4,13 +4,16 @@
 //
 //   node tools/package.mjs [--identity formal|acceptance] [--target <rust triple>]
 //                          [--out <dir>] [--update-pubkey <file>] [--allow-dirty]
+//                          [--readboard-java-cache <dir>]
 //
 // Windows x64: NSIS installer and portable zip, both carrying the board synchronization helper
 // (qiyi71w/readboard, pinned below) as `readboard/` next to the program. macOS arm64/x64: dmg
 // (build each architecture with its --target on a Mac). Linux x64: deb and AppImage (build on
-// Ubuntu 24.04, see tools/packaging/build-linux.sh). The acceptance identity uses its own
-// application identifier, binary and package names and contains the acceptance channel; the
-// formal identity never does.
+// Ubuntu 24.04, see tools/packaging/build-linux.sh), both carrying 棋盘同步工具(简易版) as the
+// resource directory `readboard_java/` made by tools/readboard-java.mjs (its downloads kept in
+// --readboard-java-cache, by default target/readboard_java/cache). The acceptance identity uses
+// its own application identifier, binary and package names and contains the acceptance channel;
+// the formal identity never does.
 //
 // Update signing (docs/updates.md): --update-pubkey builds the update public key into the
 // program. When the Tauri CLI's private key variables are set (TAURI_SIGNING_PRIVATE_KEY or
@@ -25,16 +28,18 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { prepareReadboardJava } from "./readboard-java.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tauriDir = path.join(root, "src-tauri");
 const ACCEPTANCE_CONFIG = path.join(tauriDir, "tauri.acceptance.conf.json");
 
+// `readboardJava`: the platform's packages carry 棋盘同步工具(简易版) (tools/readboard-java.mjs).
 const PLATFORMS = {
   "x86_64-pc-windows-msvc": { os: "windows", arch: "x64", bundles: ["nsis"] },
   "aarch64-apple-darwin": { os: "macos", arch: "arm64", bundles: ["dmg"] },
   "x86_64-apple-darwin": { os: "macos", arch: "x64", bundles: ["dmg"] },
-  "x86_64-unknown-linux-gnu": { os: "linux", arch: "x64", bundles: ["deb", "appimage"] },
+  "x86_64-unknown-linux-gnu": { os: "linux", arch: "x64", bundles: ["deb", "appimage"], readboardJava: true },
 };
 const HOST_TRIPLES = {
   "win32-x64": "x86_64-pc-windows-msvc",
@@ -57,7 +62,7 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-  const options = { identity: "formal", target: null, out: path.join(root, "target", "packages"), updatePubkey: null, allowDirty: false };
+  const options = { identity: "formal", target: null, out: path.join(root, "target", "packages"), updatePubkey: null, allowDirty: false, readboardJavaCache: undefined };
   for (let i = 0; i < argv.length; i++) {
     const value = () => argv[++i] ?? fail(`${argv[i - 1]} needs a value`);
     switch (argv[i]) {
@@ -66,6 +71,7 @@ function parseArgs(argv) {
       case "--out": options.out = path.resolve(value()); break;
       case "--update-pubkey": options.updatePubkey = path.resolve(value()); break;
       case "--allow-dirty": options.allowDirty = true; break;
+      case "--readboard-java-cache": options.readboardJavaCache = path.resolve(value()); break;
       default: fail(`unknown argument ${argv[i]}`);
     }
   }
@@ -165,6 +171,24 @@ for (const kind of [...platform.bundles, "macos"]) fs.rmSync(path.join(bundleDir
 
 // Windows packages carry the helper as a resource directory `readboard/` (next to the program).
 const readboardDir = platform.os === "windows" ? readboardDirectory(await readboardArchive()) : null;
+// Linux packages carry 棋盘同步工具(简易版) as the resource directory `readboard_java/`, made afresh
+// for this target from the pinned inputs.
+let readboardJava = null;
+if (platform.readboardJava) {
+  try {
+    readboardJava = await prepareReadboardJava({
+      target: triple,
+      out: path.join(root, "target", "readboard_java", triple, "readboard_java"),
+      cache: options.readboardJavaCache,
+    });
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
+}
+const resources = {};
+const resource = (dir, target) => (resources[`${dir.split(path.sep).join("/")}/`] = `${target}/`);
+if (readboardDir) resource(readboardDir, "readboard");
+if (readboardJava) resource(readboardJava.dir, "readboard_java");
 
 // The macOS update package is made from the app bundle; without `app` among the requested
 // bundles the Tauri CLI deletes it once the dmg is made.
@@ -172,10 +196,7 @@ const bundles = signing && platform.os === "macos" ? ["app", ...platform.bundles
 const tauriArgs = ["build", "--ci", "--bundles", bundles.join(",")];
 if (options.target) tauriArgs.push("--target", options.target);
 if (options.identity === "acceptance") tauriArgs.push("--config", ACCEPTANCE_CONFIG, "--features", "acceptance");
-if (readboardDir) {
-  const source = `${readboardDir.split(path.sep).join("/")}/`;
-  tauriArgs.push("--config", JSON.stringify({ bundle: { resources: { [source]: "readboard/" } } }));
-}
+if (Object.keys(resources).length) tauriArgs.push("--config", JSON.stringify({ bundle: { resources } }));
 if (options.updatePubkey) tauriArgs.push("--config", JSON.stringify({ plugins: { updater: { pubkey: updatePubkey } } }));
 run(process.execPath, [tauriCli, ...tauriArgs], { stdio: "inherit" });
 
@@ -263,7 +284,10 @@ const manifest = {
   },
   update: { pubkey: updatePubkey || null, signed: signing },
   assets,
-  bundled: readboardDir ? { readboard: { version: READBOARD.version, asset: READBOARD.asset, size: READBOARD.size, sha256: READBOARD.sha256 } } : {},
+  bundled: {
+    ...(readboardDir && { readboard: { version: READBOARD.version, asset: READBOARD.asset, size: READBOARD.size, sha256: READBOARD.sha256 } }),
+    ...(readboardJava && { readboardJava: readboardJava.bundled }),
+  },
 };
 fs.writeFileSync(path.join(options.out, `${assetPrefix}.manifest.json`), JSON.stringify(manifest, null, 2) + "\n");
 fs.writeFileSync(path.join(options.out, `${assetPrefix}.sha256`), assets.map((a) => `${a.sha256}  ${a.file}\n`).join(""));

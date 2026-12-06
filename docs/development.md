@@ -217,6 +217,18 @@ Downloads are kept in the cache (by default `target/readboard_java/cache/`) and 
 SHA-256 before every use; the jar is never modified. The runtime is made on the target platform
 itself; so far only `x86_64-unknown-linux-gnu` has a pinned JDK.
 
+The Linux deb and AppImage carry this directory as the resource `readboard_java/` (installed
+by the deb as `/usr/lib/LizzieYzy Next 2/readboard_java/`, and at the same place inside the
+AppImage), where the program finds it. `tools/package.mjs` prepares it afresh for the target into
+`target/readboard_java/<rust triple>/readboard_java/` and records it in the manifest under
+`bundled.readboardJava`: the tool's version, its source (repository, commit, path), the size and
+SHA-256 of the jar and each help document, and the runtime (Temurin version, JDK archive with its
+size and SHA-256, and the `jlink` modules). `--readboard-java-cache <dir>` sets the download
+cache; `tools/packaging/build-linux.sh` keeps it in the Docker volume
+`lizzieyzy-tauri-readboard-java-cache`. The runtime keeps its executable permissions in both
+packages, also when the AppImage runs with `--appimage-extract-and-run`. The Windows packages do
+not carry it.
+
 `--identity acceptance` builds the same program as *LizzieYzy Next 2 Acceptance*: identifier
 `cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next2-acceptance`, its own
 install location, package name and data directories, and the acceptance channel compiled in
@@ -240,9 +252,10 @@ release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
 `tools/packaging/build-linux.sh` on `ubuntu-24.04`. Each platform's packages, `.sha256` and
 `.manifest.json` are kept as a workflow artifact (`packages-<os>-<arch>`) for 14 days.
 
-- Pull requests that change the workflow, `tools/package.mjs`, `tools/packaging/`,
-  `src-tauri/tauri.conf.json`, `package.json` or `package-lock.json`, and manual runs (*Run
-  workflow* on the Actions page, on any branch or tag), only build.
+- Pull requests that change the workflow, `tools/package.mjs`, `tools/readboard-java.mjs`,
+  `tools/readboard-java/`, `tools/packaging/`, `src-tauri/tauri.conf.json`, `package.json` or
+  `package-lock.json`, and manual runs (*Run workflow* on the Actions page, on any branch or
+  tag), only build.
 - Pushing a tag `v<version>` releases: the tag must match `version` in `src-tauri/tauri.conf.json`.
   After every platform has built, the workflow checks the packages against their `.sha256` files
   and that the tag still points to the built commit, then creates a draft pre-release for the tag

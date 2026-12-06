@@ -30,17 +30,19 @@ if [[ -n "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]]; then
     -e TAURI_SIGNING_PRIVATE_KEY_PATH=/keys/update.key -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
 fi
 
-# Named volumes keep downloaded crates, npm packages and Tauri's bundling tools between builds.
+# Named volumes keep downloaded crates, npm packages, Tauri's bundling tools and the pinned inputs
+# of 棋盘同步工具(简易版) (jar, help documents, Temurin JDK) between builds.
 docker run --rm \
   -v "$input:/in:ro" -v "$out:/out" "${keys[@]}" \
   -v lizzieyzy-tauri-cargo-registry:/usr/local/cargo/registry \
   -v lizzieyzy-tauri-npm-cache:/root/.npm \
   -v lizzieyzy-tauri-tauri-cache:/root/.cache/tauri \
+  -v lizzieyzy-tauri-readboard-java-cache:/cache/readboard_java \
   "$image" bash -euo pipefail -c '
     git clone -q /in/source.bundle /src
     cd /src
     git checkout -q --detach "$0"
     npm ci --no-audit --no-fund
-    node tools/package.mjs --out /out "${@:2}"
+    node tools/package.mjs --out /out --readboard-java-cache /cache/readboard_java "${@:2}"
     chown -R "$1" /out
   ' "$commit" "$(id -u):$(id -g)" "${args[@]}" "$@"
