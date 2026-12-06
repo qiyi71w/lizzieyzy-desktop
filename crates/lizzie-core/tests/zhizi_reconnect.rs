@@ -1,8 +1,9 @@
 //! A 智子 session lost after it was established, through the public `Workbench` against a
 //! loopback service: it is reconnected at most three times in a row after 1, 2 and 4 seconds,
-//! analysis output starts the count again, a session lost once more is reported as an engine
-//! that failed to start, and 断开智子引擎 ends a reconnection whether it waits or connects. A
-//! service that cannot be reached at all is still rebuilt once with three attempts.
+//! analysis output (a borrowed search's result included) starts the count again, a session lost
+//! once more is reported as an engine that failed to start, and 断开智子引擎 ends a reconnection
+//! whether it waits or connects. A service that cannot be reached at all is still rebuilt once
+//! with three attempts.
 //!
 //! The launcher records the wait each launch asks for. Unless a test honours it, the transport
 //! connects at once, so the intervals are read exactly and cost no time.
@@ -14,19 +15,23 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use lizzie_core::api::{EngineFailureView, ZhiziConnection};
+use lizzie_core::api::{EngineFailureView, FlashOutcome, FlashTarget, OpenSource, ZhiziConnection};
 use lizzie_core::cloud::{CloudSettings, Provider};
 use lizzie_core::engine::cloud::{CloudConnector, CloudStartFailure, SocketCredentials};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::formats::sgf;
+use lizzie_core::record::RecordFormat;
 use lizzie_core::settings::Storage;
-use lizzie_core::workbench::Workbench;
+use lizzie_core::workbench::{OpenOrigin, Workbench};
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::{accept, Message};
 
-const KATA: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nkata-analyze\nkata-set-rules\nkata-get-rules\ngenmove\nstop";
+const KATA: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\nkata-analyze\nkata-set-rules\nkata-get-rules\ngenmove\nstop";
 const RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
 const INFO: &str = "info move Q16 visits 50 winrate 0.6 scoreLead 1.5 prior 0.2 order 0 pv Q16 D4 rootInfo visits 50\n";
+/// The answer to a borrowed engine's finite search, enough visits for any budget.
+const RESULT: &str = "info move K10 visits 1000000 winrate 0.6 scoreLead 1.5 prior 0.2 order 0 pv K10 rootInfo visits 1000000 winrate 0.6 scoreLead 1.5\n";
 const WAIT: Duration = Duration::from_secs(10);
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -56,6 +61,8 @@ struct Service {
     flap: Arc<AtomicBool>,
     /// `kata-analyze` is answered with an analysis line.
     analysis: Arc<AtomicBool>,
+    /// A borrowed engine's finite search (`maxmoves 1`) is answered with its result.
+    borrowed: Arc<AtomicBool>,
     /// Bumped to end every session open now.
     generation: Arc<AtomicU64>,
 }
@@ -69,10 +76,18 @@ fn service() -> Service {
         mode: Arc::default(),
         flap: Arc::default(),
         analysis: Arc::default(),
+        borrowed: Arc::default(),
         generation: Arc::default(),
     };
-    let (count, open, mode, flap, analysis, generation) =
-        (s.connections.clone(), s.open.clone(), s.mode.clone(), s.flap.clone(), s.analysis.clone(), s.generation.clone());
+    let (count, open, mode, flap, analysis, borrowed, generation) = (
+        s.connections.clone(),
+        s.open.clone(),
+        s.mode.clone(),
+        s.flap.clone(),
+        s.analysis.clone(),
+        s.borrowed.clone(),
+        s.generation.clone(),
+    );
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { return };
@@ -82,13 +97,14 @@ fn service() -> Service {
                 continue;
             }
             open.fetch_add(1, Ordering::SeqCst);
-            let (open, flap, analysis, generation) = (open.clone(), flap.clone(), analysis.clone(), generation.clone());
+            let (open, flap, analysis, borrowed, generation) =
+                (open.clone(), flap.clone(), analysis.clone(), borrowed.clone(), generation.clone());
             thread::spawn(move || {
                 if mode == SILENT {
                     let mut buf = [0u8; 1024];
                     while matches!(stream.read(&mut buf), Ok(n) if n > 0) {}
                 } else {
-                    serve_engine(stream, flap.load(Ordering::SeqCst), &analysis, &generation);
+                    serve_engine(stream, flap.load(Ordering::SeqCst), &analysis, &borrowed, &generation);
                 }
                 open.fetch_sub(1, Ordering::SeqCst);
             });
@@ -97,7 +113,7 @@ fn service() -> Service {
     s
 }
 
-fn serve_engine(stream: std::net::TcpStream, flap: bool, analysis: &AtomicBool, generation: &AtomicU64) {
+fn serve_engine(stream: std::net::TcpStream, flap: bool, analysis: &AtomicBool, borrowed: &AtomicBool, generation: &AtomicU64) {
     let born = generation.load(Ordering::SeqCst);
     let Ok(mut ws) = accept(stream) else { return };
     let handshake = "0{\"sid\":\"fixture\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000}";
@@ -139,8 +155,13 @@ fn serve_engine(stream: std::net::TcpStream, flap: bool, analysis: &AtomicBool, 
         for line in event[1].as_str().unwrap_or_default().lines() {
             let Some((n, cmd)) = line.split_once(' ') else { continue };
             let Some(mut answer) = gtp_answer(n, cmd) else { continue };
-            if cmd.starts_with("kata-analyze") && analysis.load(Ordering::SeqCst) {
-                answer.push_str(INFO);
+            if cmd.starts_with("kata-analyze") {
+                let finite = cmd.contains("maxmoves 1");
+                if finite && borrowed.load(Ordering::SeqCst) {
+                    answer.push_str(RESULT);
+                } else if !finite && analysis.load(Ordering::SeqCst) {
+                    answer.push_str(INFO);
+                }
             }
             let out = serde_json::to_string(&serde_json::json!(["stdout", answer])).unwrap();
             if ws.send(Message::Text(format!("42{out}").into())).is_err() {
@@ -356,6 +377,35 @@ fn analysis_output_after_a_reconnection_starts_the_count_again() {
     assert!(b.until(|b| b.vacated()));
     assert_eq!(b.waits(), [0, 1, 2, 4, 1, 2, 4]);
     b.assert_start_failure();
+}
+
+/// The third reconnection in a row is paused and only lends its engine to 整盘速览: the
+/// results of the borrowed searches start the count again like its own analysis would.
+#[test]
+fn a_borrowed_search_result_after_a_reconnection_starts_the_count_again() {
+    let mut b = Bench::connected(false);
+    let ticket = b.wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
+    assert!(b.wb.complete_open(ticket, Ok((RecordFormat::Sgf, sgf::read("(;SZ[19];B[pd];W[dd])").unwrap()))));
+    // The engine never analyses on its own account.
+    assert!(b.wb.toggle_analysis().unwrap());
+    b.lose_and_reconnect(2);
+    b.lose_and_reconnect(3);
+    b.lose_and_reconnect(4);
+
+    b.service.borrowed.store(true, Ordering::SeqCst);
+    assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    assert!(b.wb.inspect().flash.expect("a flash run").borrowed);
+    assert!(
+        b.until(|b| b.wb.inspect().flash.is_none()),
+        "the run ends and the engine is given back: {:?}",
+        b.wb.inspect().flash
+    );
+    assert!(matches!(b.wb.inspect().flash_outcome, Some(FlashOutcome::Completed { .. })), "{:?}", b.wb.inspect().flash_outcome);
+
+    // A fourth loss in a row would have ended it; this one is a first loss again.
+    b.lose_and_reconnect(5);
+    assert_eq!(b.waits(), [0, 1, 2, 4, 1]);
+    assert!(b.failures().is_empty(), "reconnections are quiet");
 }
 
 #[test]

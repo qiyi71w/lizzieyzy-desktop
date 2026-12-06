@@ -19,10 +19,10 @@
 //!
 //! A 智子 session lost after it was established is reconnected whatever that setting says, at
 //! most three times in a row, after 1, 2 and 4 seconds; a reconnection that produced an accepted
-//! analysis line or a legal game move starts the count again. The engine is starting while it
-//! waits and connects, so ending it (断开智子引擎 included) ends the reconnection. A session
-//! lost again after the third reconnection is reported as an engine that failed to start and
-//! its seat stays empty. (Java reconnects at once and without a limit.)
+//! analysis line, the result of a borrowed search or a legal game move starts the count again.
+//! The engine is starting while it waits and connects, so ending it (断开智子引擎 included) ends
+//! the reconnection. A session lost again after the third reconnection is reported as an engine
+//! that failed to start and its seat stays empty. (Java reconnects at once and without a limit.)
 //!
 //! A participant of an engine match that ends retires the match (unchanged); once the match is
 //! retired the participant starts again. Its failures to start are logged without the ordinary
@@ -51,7 +51,8 @@ pub(super) struct RestartFlow {
     /// many were made in a row before it.
     due: Option<(String, Option<usize>)>,
     /// The instance the newest reconnection of a lost 智子 session started and how many were
-    /// made in a row with it, until it produces an accepted analysis line or a legal game move.
+    /// made in a row with it, until it produces an accepted analysis line, the result of a
+    /// borrowed search or a legal game move.
     reconnection: Option<(InstanceId, usize)>,
     /// Replacements of match participants until they are ready: a failure to start is logged, not
     /// shown (Java's deferred participant recovery marks the engine not loaded, silently).
@@ -251,6 +252,15 @@ impl Workbench {
     pub(super) fn restart_proven(&mut self, instance: InstanceId) {
         self.restart.unproven.remove(&instance);
         self.restart.reconnection.take_if(|(i, _)| *i == instance);
+    }
+
+    /// A search of the engine lease `lease` borrowed ended with a result: a 智子 session lost
+    /// after it is reconnected as a first loss. The admission of an automatic restart is not
+    /// touched.
+    pub(super) fn restart_lease_produced(&mut self, lease: u64) {
+        if let Some(instance) = self.engines.lease_instance(lease) {
+            self.restart.reconnection.take_if(|(i, _)| *i == instance);
+        }
     }
 
     /// The record took a game engine's move: the engine board holds it, and the engine proved

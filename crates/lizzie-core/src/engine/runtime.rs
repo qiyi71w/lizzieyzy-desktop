@@ -3859,6 +3859,11 @@ impl Engines {
         self.lease.as_ref().is_some_and(|l| l.id == lease)
     }
 
+    /// The engine lease `lease` borrowed, while it is out.
+    pub fn lease_instance(&self, lease: u64) -> Option<InstanceId> {
+        self.lease.as_ref().filter(|l| l.id == lease).map(|l| l.instance)
+    }
+
     /// The `kata-get-rules` answer lease `lease` captured from the engine it took (Java
     /// `sharedForegroundOriginalRules`), once captured.
     pub fn lease_captured_rules(&self, lease: u64) -> Option<String> {
