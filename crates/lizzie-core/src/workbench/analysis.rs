@@ -2432,6 +2432,11 @@ impl Workbench {
         let mut changed = false;
         for ev in events {
             changed = true;
+            // A borrowed search's result is its engine's output whether or not the borrower
+            // still stores it.
+            if let RuntimeEvent::LeaseResult { lease, .. } = &ev {
+                self.restart_lease_produced(*lease);
+            }
             let Some(ev) = self
                 .search_threads_event(ev)
                 .and_then(|ev| self.contribution_event(ev))
