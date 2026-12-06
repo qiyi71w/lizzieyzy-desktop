@@ -3,12 +3,28 @@
 // changes (the catalog's defaultModelId and its entry are updated by the recommended-weight CI).
 // Free of the app's modules, so a unit test runs it on catalog entries: the text comes in as `text`
 // (the i18n `product`, after these words are registered).
-import type { Model } from "../contract/generated";
+import type { InstalledWeight, Model } from "../contract/generated";
 
 /** Looks a product text up by key with its arguments (i18n `product`). */
 export type Text = (key: string, ...args: string[]) => string;
 /** The parts of a catalog model these words read. */
 export type CardModel = Pick<Model, "architecture" | "displayFamily" | "tier">;
+/** A weight's architecture as the catalog writes it: a Transformer, else a residual net. */
+export type Architecture = "transformer" | "residual";
+
+/** A custom weight's architecture, when the file tells it: the model name read from a KataGo
+ *  weight's header (a Transformer by its tflrs or kata1-tf2/tf3 name, else a residual net). A file
+ *  that tells nothing, such as an .onnx model, has none: the page names no architecture it cannot
+ *  back, and its file name is no basis. */
+export function customArchitecture(weight: Pick<InstalledWeight, "modelName">): Architecture | null {
+  if (weight.modelName == null) return null;
+  return /tflrs|^kata1-tf[23]-b\d+c\d+-/i.test(weight.modelName) ? "transformer" : "residual";
+}
+
+/** The weight table's architecture badge (TF, CNN); none for a weight without an architecture. */
+export function architectureBadge(architecture: Architecture | null): string | null {
+  return architecture ? architecture === "transformer" ? "TF" : "CNN" : null;
+}
 
 /** The catalog's purpose tiers (after the model family in a row's name, so two models of one
  *  family read apart), a card's 推荐 mark, and each tier's trade-off in words that name no family.

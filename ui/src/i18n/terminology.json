@@ -118,6 +118,18 @@
   {
    "id": "candidate",
    "supplementary": true
+  },
+  {
+   "id": "engine-entry",
+   "supplementary": true
+  },
+  {
+   "id": "stone-sound",
+   "supplementary": true
+  },
+  {
+   "id": "layout",
+   "supplementary": true
   }
  ],
  "languages": {
@@ -159,9 +171,47 @@
     "board-lead": "盘面",
     "black": "黑",
     "white": "白",
-    "candidate": "选点"
+    "candidate": "选点",
+    "engine-entry": "引擎条目",
+    "stone-sound": "落子声",
+    "layout": "布局"
    },
-   "forbidden": [],
+   "forbidden": [
+    {
+     "pattern": "引擎配置|引擎 ?profile",
+     "replacement": "引擎条目",
+     "term": "engine-entry",
+     "note": "a row of the engine list; 引擎配置文件 (a KataGo .cfg) and the title 确认引擎配置 (the setup action) are right",
+     "exceptKeys": [
+      "setupPlanTitle",
+      "pdaDynamicNote",
+      "ContributeSettings.configTip",
+      "LizzieFrame.aboutAnalyzeGenmoveInfo",
+      "Fox.pdaUnknown",
+      "FunctionSearch.aliases.engine.configuration"
+     ]
+    },
+    {
+     "pattern": "落子音效",
+     "replacement": "落子声",
+     "term": "stone-sound",
+     "exceptKeys": [
+      "FunctionSearch.aliases.menu.playSound"
+     ]
+    },
+    {
+     "pattern": "布局模式",
+     "replacement": "布局",
+     "term": "layout",
+     "note": "Menu.layoutMode names Java's menu in the Java settings import; function search keeps the old name findable, and the catalog's layoutModeMenu texts are no longer shown",
+     "exceptKeys": [
+      "Menu.layoutMode",
+      "FunctionSearch.aliases.menu.layouts",
+      "FunctionSearch.aliases.menu.layoutModeMenu",
+      "FunctionSearch.description.menu.layoutModeMenu"
+     ]
+    }
+   ],
    "typos": [
     {
      "pattern": "Crtl",
@@ -212,9 +262,41 @@
     "board-lead": "盤面",
     "black": "黑",
     "white": "白",
-    "candidate": "選點"
+    "candidate": "選點",
+    "engine-entry": "引擎條目",
+    "stone-sound": "落子聲",
+    "layout": "佈局"
    },
    "forbidden": [
+    {
+     "pattern": "引擎配置|引擎 ?profile",
+     "replacement": "引擎條目",
+     "term": "engine-entry",
+     "note": "a row of the engine list; 引擎配置檔案 (a KataGo .cfg) is right",
+     "exceptKeys": [
+      "ContributeSettings.configTip",
+      "LizzieFrame.aboutAnalyzeGenmoveInfo"
+     ]
+    },
+    {
+     "pattern": "落子音效",
+     "replacement": "落子聲",
+     "term": "stone-sound",
+     "exceptKeys": [
+      "FunctionSearch.aliases.menu.playSound"
+     ]
+    },
+    {
+     "pattern": "佈局模式|布局模式",
+     "replacement": "佈局",
+     "term": "layout",
+     "note": "Menu.layoutMode names Java's menu in the Java settings import; function search keeps the old name findable",
+     "exceptKeys": [
+      "Menu.layoutMode",
+      "FunctionSearch.aliases.menu.layouts",
+      "FunctionSearch.aliases.menu.layoutModeMenu"
+     ]
+    },
     {
      "pattern": "Gtp控制檯|GTP控制檯",
      "replacement": "GTP 控制檯",
@@ -289,9 +371,33 @@
     "board-lead": "board lead",
     "black": "Black",
     "white": "White",
-    "candidate": "candidate"
+    "candidate": "candidate",
+    "engine-entry": "engine entry",
+    "stone-sound": "stone sounds",
+    "layout": "layout"
    },
    "forbidden": [
+    {
+     "pattern": "[Ee]ngine profiles?",
+     "replacement": "engine entry",
+     "term": "engine-entry",
+     "note": "a row of the engine list; profile alone is not ruled out",
+     "exceptKeys": [
+      "FunctionSearch.aliases.engine.configuration"
+     ]
+    },
+    {
+     "pattern": "[Ll]ayout mode",
+     "replacement": "layout",
+     "term": "layout",
+     "note": "Menu.layoutMode names Java's menu in the Java settings import; function search keeps the old name findable, and the catalog's layoutModeMenu texts are no longer shown",
+     "exceptKeys": [
+      "Menu.layoutMode",
+      "FunctionSearch.aliases.menu.layouts",
+      "FunctionSearch.aliases.menu.layoutModeMenu",
+      "FunctionSearch.description.menu.layoutModeMenu"
+     ]
+    },
     {
      "pattern": "Flash_Analyze",
      "replacement": "Flash analysis",
@@ -473,9 +579,20 @@
     "board-lead": "盤面",
     "black": "黒",
     "white": "白",
-    "candidate": "候補手"
+    "candidate": "候補手",
+    "engine-entry": "エンジン項目",
+    "stone-sound": "着手音",
+    "layout": "レイアウト"
    },
    "forbidden": [
+    {
+     "pattern": "エンジンプロファイル",
+     "replacement": "エンジン項目",
+     "term": "engine-entry",
+     "exceptKeys": [
+      "FunctionSearch.aliases.engine.configuration"
+     ]
+    },
     {
      "pattern": "一括分析",
      "replacement": "一括解析",
@@ -547,9 +664,20 @@
     "board-lead": "반면",
     "black": "흑",
     "white": "백",
-    "candidate": "후보 수"
+    "candidate": "후보 수",
+    "engine-entry": "엔진 항목",
+    "stone-sound": "착수 소리",
+    "layout": "레이아웃"
    },
    "forbidden": [
+    {
+     "pattern": "엔진 ?프로필",
+     "replacement": "엔진 항목",
+     "term": "engine-entry",
+     "exceptKeys": [
+      "FunctionSearch.aliases.engine.configuration"
+     ]
+    },
     {
      "pattern": "비짓",
      "replacement": "방문 수",
@@ -660,9 +788,20 @@
     "board-lead": "กระดาน",
     "black": "ดำ",
     "white": "ขาว",
-    "candidate": "ตาเดินแนะนำ"
+    "candidate": "ตาเดินแนะนำ",
+    "engine-entry": "เอนจินในรายการ",
+    "stone-sound": "เสียงวางหมาก",
+    "layout": "เค้าโครง"
    },
    "forbidden": [
+    {
+     "pattern": "โปรไฟล์เอนจิน",
+     "replacement": "เอนจินในรายการ",
+     "term": "engine-entry",
+     "exceptKeys": [
+      "FunctionSearch.aliases.engine.configuration"
+     ]
+    },
     {
      "pattern": "เครื่องยนต์",
      "replacement": "เอนจิน",

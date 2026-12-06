@@ -363,10 +363,10 @@ impl ResourceStore {
         let name = source
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or_else(|| invalid("Unsupported weight file"))?;
+            .ok_or(ResourceError::UnsupportedWeight)?;
         let extension = weight_extension_len(name)
             .filter(|_| meta.is_file())
-            .ok_or_else(|| invalid("Unsupported weight file; expected .bin.gz, .txt.gz or .onnx"))?;
+            .ok_or(ResourceError::UnsupportedWeight)?;
         let directory = self.weights_dir();
         fs::create_dir_all(&directory)?;
         let target = unique_weight_target(&directory, name, extension);
