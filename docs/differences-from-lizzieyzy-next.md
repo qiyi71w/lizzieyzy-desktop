@@ -87,12 +87,16 @@ the **Yike live** (弈客直播) list's **Status** (状态) column; the network 
 
 Board synchronization offers one tool per platform: Windows only the **Board synchronization
 tool** (棋盘同步工具), macOS and Linux only the **Board synchronization tool(Simplified)**
-(棋盘同步工具(简易版)), which runs on a Java runtime shipped with the program. Java also listed the
-simplified tool on Windows, beside the native one (Java `Menu.readBoardJava`,
-`BottomToolbar.syncBoardJava`). Its name has its own traditional Chinese and Thai translation; Java
+(棋盘同步工具(简易版)), which runs on a Java runtime shipped with the program. Java offered the
+simplified tool on every platform, on Windows beside the native one (Java `Menu.readBoardJava`,
+`BottomToolbar.syncBoardJava`), until LizzieYzy Next removed it in June 2026
+(`b76103d104fd21c986e8f55860d82b1bc756c1ad`). Since then LizzieYzy Next offers only the native
+tool on Windows and no board synchronization tool on macOS and Linux. This client offers the
+simplified tool as it was before the removal (`f718484e95d803247ea9a15b14e36de83595fa66`), on
+macOS and Linux only. Its name has its own traditional Chinese and Thai translation; Java
 showed it in simplified Chinese in traditional Chinese. In a Linux Wayland session the tool is
 started with one Java argument more than Java gave it, `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`,
-so that its **Two-Way Sync** clicks reach native Wayland windows. See
+so that its **Two-Way Sync** (双向同步) clicks reach native Wayland windows. See
 [board synchronization](online-and-sync.md#board-synchronization) and
 [ADR 0007](adr/0007-simplified-board-sync-on-macos-and-linux.md).
 

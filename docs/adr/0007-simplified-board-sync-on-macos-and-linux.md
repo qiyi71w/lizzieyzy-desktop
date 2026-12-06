@@ -17,4 +17,4 @@
 - 打包：macOS 与 Linux 安装包因附带运行时变大；运行时和 jar 随应用内更新一并替换，不另设更新通道。固定输入（jar、帮助文档、Temurin 归档）按大小和 SHA-256 校验。
 - 简易版不接收原生工具的日志契约参数，核心不向它询问版本、不声明托管更新；它不发浮动棋盘，也没有一键平台同步和后台模式。
 - 工具自己的设置写在用户数据目录的 `readboard_java/`，升级后保留。
-- 运行时用 Temurin 25；在 Linux 的 Wayland 会话中（`XDG_SESSION_TYPE=wayland` 或存在 `WAYLAND_DISPLAY`），启动命令比 Java 版多一个 JVM 参数 `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`：在 Ubuntu 24.04 GNOME 46 的 Wayland 会话里，按 Java 版参数启动时工具能截取原生 Wayland 窗口，但双向同步的点击只能落到 XWayland 窗口；Temurin 25 加这个参数后经桌面的远程桌面授权，点击能落到 Wayland 窗口。X11 会话与 macOS 的参数与 Java 版相同（该参数在 GNOME X11 会话里也会触发远程桌面授权，因此不加），jar 不变。
+- 运行时用 Temurin 25；在 Linux 的 Wayland 会话中（`XDG_SESSION_TYPE` 为 `wayland`，或 `WAYLAND_DISPLAY` 非空），启动命令比 Java 版多一个 JVM 参数 `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`：在 Ubuntu 24.04 GNOME 46 的 Wayland 会话里，按 Java 版参数启动时工具能截取原生 Wayland 窗口，但双向同步的点击只能落到 XWayland 窗口；Temurin 25 加这个参数后经桌面的远程桌面授权，点击能落到 Wayland 窗口。X11 会话与 macOS 的参数与 Java 版相同（该参数在 GNOME X11 会话里也会触发远程桌面授权，因此不加），jar 不变。

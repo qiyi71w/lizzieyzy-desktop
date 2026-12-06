@@ -265,7 +265,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   the record's moves as with the Windows tool, and with **Two-Way Sync** (双向同步) a move played
   here is clicked on that board. **Auto Play** (自动落子) with a colour lets the engine play that
   colour's moves with the tool's time and visit limits; they are clicked on the board like a move
-  played here. The tool reads only what is visible on the screen: it has no platform
+  played here. The tool reads only what is visible on the screen: it has no float board, platform
   choice, background reading, logging or update of its own. It keeps its settings (**Two-Way Sync**
   among them, saved when its window closes) in `readboard_java/` of the data directory, where its
   help documents are copied. When its files are missing the menu says so and names the folders
@@ -273,7 +273,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   [platform verification](platform-status.md) for where it has been verified.
 - **Board synchronization tool(Simplified)** in a Linux Wayland session: the tool is an X11
   program and runs through XWayland. When the program runs in a Wayland session
-  (`XDG_SESSION_TYPE` is `wayland` or `WAYLAND_DISPLAY` is set), it starts the tool with one Java
+  (`XDG_SESSION_TYPE` is `wayland` or `WAYLAND_DISPLAY` is not empty), it starts the tool with one Java
   argument the Java version did not give, `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, so that
   the tool reads the screen and clicks through the desktop's remote desktop permission; without
   it, clicks for **Two-Way Sync** and **Auto Play** reach only other X11 programs, not native
@@ -304,7 +304,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   and data access); their English names were not checked.
 - On a Gomoku record the synced moves capture nothing, whatever the board size; what the
   helper can read is up to the helper. A 15×15 Gomoku board in another window syncs with the
-  helper's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**
+  Windows tool's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**
   (框选1路线) over the board's outer lines: the record stays 15×15 and the stones match the
   window's, including a stone that Go would capture.
 - GMA (the Windows helper's engine auto-play; KataGo with `kata-genmove_analyze` only, otherwise

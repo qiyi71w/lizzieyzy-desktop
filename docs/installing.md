@@ -110,8 +110,9 @@ and uses the system's GTK, Wayland and graphics libraries. It needs FUSE to moun
 prints "Cannot mount AppImage"; run it with `--appimage-extract-and-run` instead.
 
 Both packages carry the **Board synchronization tool(Simplified)** with its own Java runtime
-(about 65 MB of the download); no Java needs to be installed. In a Wayland session its first
-**Select Board** (框选棋盘) asks for GNOME's **Remote Desktop** permission: see
+(about 65 MB of the download); no Java needs to be installed. In a Wayland session on Ubuntu 24.04
+with GNOME 46 its first **Select Board** (框选棋盘) asks for GNOME's **Remote Desktop** permission;
+other desktops and newer GNOME versions have not been tried. See
 [board synchronization](online-and-sync.md#board-synchronization).
 
 Packages are built on Ubuntu 24.04 and need at least its system libraries (glibc 2.39).

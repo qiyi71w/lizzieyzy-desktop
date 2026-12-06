@@ -317,7 +317,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Entries this client does not provide yet, or that the current state refuses (no engine, no
   KataGo, no edit to restore, a whole-game analysis running, switching, restarting or closing
   engines during an engine game, …), are marked **Unavailable** with their
-  reason and cannot be opened. `Ctrl+K` from the **Independent main board** (浮动主棋盘) window
+  reason and cannot be opened. `Ctrl+K` from the **Independent main board** window
   gives the main window the keyboard for the bar; `Esc` or **Cancel** then gives the keyboard
   back to the **Independent main board** window. While the bar or
   any other dialog is open, the workbench shortcuts and the floating

@@ -223,7 +223,7 @@ pinned for `x86_64-unknown-linux-gnu`,
 `aarch64-apple-darwin` and `x86_64-apple-darwin`. It is Temurin 25 rather than 21 because only
 its `java.awt.Robot` can click through the desktop's RemoteDesktop portal
 (`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, which the program gives the tool in a Linux
-Wayland session): that is what lets **Two-Way Sync** click native Wayland windows (see
+Wayland session): that is what lets **Two-Way Sync** (双向同步) click native Wayland windows (see
 [board synchronization](online-and-sync.md#board-synchronization)).
 
 The macOS dmg, the Linux deb and the AppImage carry this directory as the resource
