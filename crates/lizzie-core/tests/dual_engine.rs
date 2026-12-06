@@ -664,10 +664,10 @@ fn a_pda_side_change_leaves_the_secondary_engines_results() {
     wb.navigate(Navigation::Forward(1));
     serve_katago(&mut wb, &world, a);
     serve_katago(&mut wb, &world, b);
-    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
     let sent_a = serve_katago(&mut wb, &world, a);
     let sent_b = serve_katago(&mut wb, &world, b);
-    assert!(sent_a.iter().any(|c| c == "kata-set-param playoutDoublingAdvantagePla WHITE"), "{sent_a:?}");
+    assert!(sent_a.iter().any(|c| c == "kata-set-param playoutDoublingAdvantagePla BLACK"), "{sent_a:?}");
     assert!(!sent_b.iter().any(|c| c.contains("playoutDoublingAdvantagePla")), "{sent_b:?}");
     wb.navigate(Navigation::Back(1));
     serve_katago(&mut wb, &world, a);

@@ -33,40 +33,16 @@ pub(crate) fn tensorrt_without_cache(profile: &EngineProfile, spec: &LaunchSpec)
     !cached
 }
 
-/// KataGo's `homeDataDir`: an `-override-config` entry, else the `-config` file's key, else its
+/// KataGo's `homeDataDir`: as the launch sets it ([`LaunchSpec::katago_setting`]), else its
 /// default (`KataGoData` beside the executable on Windows, `~/.katago` elsewhere; homedata.cpp).
 /// A relative folder is taken from the engine's working directory, as KataGo does.
 fn home_data_dir(spec: &LaunchSpec) -> Option<PathBuf> {
-    let from_overrides = spec
-        .args
-        .windows(2)
-        .filter(|w| w[0] == "-override-config" || w[0] == "--override-config")
-        .flat_map(|w| w[1].split(','))
-        .find_map(|item| value_of(item, "homeDataDir"));
-    let from_config = || {
-        let at = spec.args.iter().position(|a| a == "-config" || a == "--config")?;
-        let text = std::fs::read_to_string(relative(spec, Path::new(spec.args.get(at + 1)?))).ok()?;
-        text.lines().find_map(|line| value_of(line.split('#').next().unwrap_or(""), "homeDataDir"))
-    };
-    if let Some(dir) = from_overrides.or_else(from_config) {
-        return Some(relative(spec, Path::new(&dir)));
+    if let Some(dir) = spec.katago_setting("homeDataDir") {
+        return Some(spec.resolve(Path::new(&dir)));
     }
     if cfg!(windows) {
         Some(Path::new(&spec.program).parent()?.join("KataGoData"))
     } else {
         Some(PathBuf::from(std::env::var_os("HOME")?).join(".katago"))
-    }
-}
-
-/// `key = value` when `item` sets `key`.
-fn value_of(item: &str, key: &str) -> Option<String> {
-    let (k, v) = item.split_once('=')?;
-    (k.trim() == key && !v.trim().is_empty()).then(|| v.trim().to_string())
-}
-
-fn relative(spec: &LaunchSpec, path: &Path) -> PathBuf {
-    match &spec.working_dir {
-        Some(dir) if path.is_relative() => dir.join(path),
-        _ => path.to_path_buf(),
     }
 }

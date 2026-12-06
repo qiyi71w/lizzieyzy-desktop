@@ -1,4 +1,4 @@
-use lizzie_core::sanitize::{sanitize, FAILURE_MARKER};
+use lizzie_core::sanitize::{sanitize, sanitize_log, FAILURE_MARKER};
 
 // Observable PersistenceSanitizerTest expectations. Java-only ExportSanitizer
 // object/URL policy tests are out of scope; Utils.splitCommand assertions are
@@ -19,6 +19,33 @@ fn quoted_flags_and_control_characters_use_launch_argument_boundaries() {
             )]);
         }
     }
+}
+
+/// A log without timestamps (JSON lines, say) is exported line by line: the one line that fails
+/// closed becomes the marker, the lines around it are still masked and kept, and so are their line
+/// endings. As one text the same log is all marker.
+#[test]
+fn a_log_line_that_fails_closed_costs_only_that_line() {
+    let failing = format!("2 DEBUG opaque=%{}3DCANARY", "25".repeat(64));
+    let first = "1 INFO plink -pw FIRST_SECRET -P 22";
+    let last = "3 WARN plink -pw LAST_SECRET -P 22";
+    let log = format!("{first}\r\n{failing}\n{last}");
+    assert_eq!(sanitize(&log), FAILURE_MARKER);
+    let out = sanitize_log(&log);
+    assert_eq!(out, format!("1 INFO plink -pw <redacted> -P 22\r\n{FAILURE_MARKER}\n3 WARN plink -pw <redacted> -P 22"));
+    assert_eq!(sanitize_log(&format!("{first}\n\n")), "1 INFO plink -pw <redacted> -P 22\n\n");
+}
+
+/// A timestamped log entry that runs over several lines is masked as one, so a value broken across
+/// them stays masked whole; the entry that fails closed is the marker alone.
+#[test]
+fn a_log_entry_over_several_lines_is_masked_as_one() {
+    let failing = format!("1796522204 DEBUG opaque=%{}3DCANARY\nnext line of it", "25".repeat(64));
+    let log = format!("1796522202 PANIC plink -pw CANARY\nSUFFIX -P 22\r\n1796522203 INFO ok\n{failing}\n1796522205 INFO -pw LAST");
+    assert_eq!(
+        sanitize_log(&log),
+        format!("1796522202 PANIC plink -pw <redacted> -P 22\r\n1796522203 INFO ok\n{FAILURE_MARKER}\n1796522205 INFO -pw <redacted>")
+    );
 }
 
 #[test]

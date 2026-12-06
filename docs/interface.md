@@ -249,7 +249,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   the next session; while one runs its scopes are locked, and a restart never resumes it.
   Like Java, each full log rolls over at 10 MB or on a new day into `logs/archive/`
   (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
-  Diagnostics exports include the active files.
+  Diagnostics exports include the active files. Each exported log passes the credential filter
+  entry by entry: a timestamped line with the lines that follow it is one entry, and a log without
+  timestamps (JSON lines) goes line by line. An entry the filter cannot handle is replaced by
+  `[redaction-failed]` and the rest of the log is kept.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
   of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite

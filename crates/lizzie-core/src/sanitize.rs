@@ -219,6 +219,53 @@ pub fn sanitize(text: &str) -> String {
     }
 }
 
+/// [`sanitize`] applied to each entry of a log on its own, line endings kept: an entry that cannot
+/// be sanitized becomes [`FAILURE_MARKER`] alone instead of the whole log, whose size alone can
+/// exhaust the bounds (Java's export sanitizes record by record). An entry is a line that starts
+/// with a timestamp (`opens_entry`) and the lines after it that do not, so a value broken across
+/// its lines is masked whole; before the first timestamp, as in a log of JSON lines, every line is
+/// an entry.
+pub fn sanitize_log(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut push = |entry: &str| {
+        let body = entry.trim_end_matches(['\n', '\r']);
+        out.push_str(&sanitize(body));
+        out.push_str(&entry[body.len()..]);
+    };
+    let (mut start, mut at, mut dated) = (0, 0, false);
+    for line in text.split_inclusive('\n') {
+        let opens = opens_entry(line);
+        if at > start && (opens || !dated) {
+            push(&text[start..at]);
+            start = at;
+        }
+        dated |= opens;
+        at += line.len();
+    }
+    if at > start {
+        push(&text[start..at]);
+    }
+    out
+}
+
+/// `line` starts a timestamped log entry: seconds or milliseconds since 1970 and a space (this
+/// product's logs), or a date and time (`2026-12-05 10:05` or `2026-12-05T10:05`, Java's and the
+/// board synchronization helper's).
+fn opens_entry(line: &str) -> bool {
+    let b = line.as_bytes();
+    let digits = b.iter().take_while(|c| c.is_ascii_digit()).count();
+    if digits >= 9 && b.get(digits) == Some(&b' ') {
+        return true;
+    }
+    b.len() >= 16
+        && b[..16].iter().enumerate().all(|(i, &c)| match i {
+            4 | 7 => c == b'-',
+            10 => c == b' ' || c == b'T',
+            13 => c == b':',
+            _ => c.is_ascii_digit(),
+        })
+}
+
 fn sanitize_canonical(safe: &mut Cow<'_, str>) -> Result<(), ()> {
     PATTERNS.command.apply(safe)?;
     if let Some(redacted) = redact_percent_encoded_credentials(safe)? {

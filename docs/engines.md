@@ -214,22 +214,42 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   - PDA **Black** (黑方) / **White** (白方) (`playoutDoublingAdvantagePla`, this product's; Java leaves
     it to KataGo, which gives the PDA to the side to move, so its bias changes sides with every
     move): while the toolbar's **PDA** is ticked with a nonzero value, two segments after its `...`
-    choose the side the PDA favours whichever side is to move (default **Black**). Choosing the
+    choose the side the PDA favours whichever side is to move. The default is **White**: the PDA
+    is mostly used in handicap games, where White gives the stones. A side saved by an earlier
+    version, whose default was **Black**, reads as **White** once; a side chosen afterwards is
+    kept. Choosing the
     other side sends `kata-set-param playoutDoublingAdvantagePla BLACK|WHITE` at once, without a
     restart; with a nonzero PDA the foreground engine's stored results give way (the **Double
     engine mode** secondary engine keeps its side and its results). The choice is saved with the other
     KataGo parameters and every ordinary KataGo gets it first when it starts, so it also decides
-    which side KataGo's own moves favour in a game against the AI. An engine kept running (fast
+    which side KataGo's own moves favour in a game against the AI; a game never changes it. When
+    a game against the AI starts while the engine's PDA is positive and the side the engine
+    accepted is the human's colour, the AI plays cautiously, as if the human were the stronger,
+    and a message window that leaves the board usable says so once, for example `PDA favors
+    Black, the side you play, so the AI will play cautiously. To have the AI play to win, choose
+    White next to PDA on the toolbar.` While the toolbar does not show these segments (the **PDA**
+    group hidden, or the toolbar's PDA off after a GTP console write set the engine's) the message
+    points to **Set engine parameters** (引擎参数) instead. A Genmove game says nothing when the
+    engine's configuration sets `dynamicPlayoutDoublingAdvantageCapPerOppLead`: KataGo then
+    chooses its own moves with its dynamic PDA, which favours the side behind whatever side is
+    chosen, and only its analysis uses the toolbar's PDA and side. The program sees that setting
+    in `-override-config` and in the `-config` files of an engine started on this computer (a
+    later file over an earlier one); it does not see KataGo's own `default_gtp.cfg` of a command
+    without `-config`, a file the config `@include`s, or an SSH engine's configuration, so such an
+    engine's Genmove game still gets the message. An engine kept running (fast
     engine change, **Preload**) that takes the seat again gets the current side before it analyses
     when it holds another,
     including after a GTP console write the engine accepted: another side, or an empty value (or
-    none), which returns KataGo to favouring the side to move. The program always sends ordinary
+    none), which returns KataGo to favouring the side to move. Choosing the lit segment, or the
+    same side in the window, gives the foreground engine that side when such a console write
+    left it holding the other. The message checks the PDA the engine holds, including one an
+    accepted console `kata-set-param` or `kata-set-params` set. The program always sends ordinary
     KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
     While the PDA is unavailable (GMA, an engine match, another holder) the segments are
     disabled. In GMA or while another holder has the engine, a side changed in the **Set KataGo
     engine parameters** (设置KataGo引擎高级参数) window is refused with the same notice, saving
     nothing; during an engine match the window locks the side with its rows (see below).
-  - The engine menu's **Set engine parameters** (引擎参数) (`Alt+D`) or the toolbar's **Params**
+  - The engine menu's **Set engine parameters** (`Alt+D`) or the toolbar's **Params**
     (参数) opens **Set KataGo engine parameters** (without a loaded engine: Java's "no engine"
     hint). The rows start from the values the engine reports (as the toolbar shows them when they
     are the same value). **Confirm** (确定) applies only what was changed since the window opened:
