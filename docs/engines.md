@@ -423,8 +423,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `{"sixwinrule":"SIXWINRULE_ALWAYS"}` for a Caro record), without `komi` and without ownership,
   whatever **Use current engine rules** (使用当前引擎规则) or specified rules say; Go records are asked as
   before. The analysis engine command is generated from the engine's GTP command as for KataGo
-  (`gtp` becomes `analysis`). An analysis engine of another game type than the record is not
-  asked at all; see
+  (`gtp` becomes `analysis`). An analysis engine of another game type than the record does not
+  analyse it, and how that is found depends on where the command comes from. A command
+  generated from an engine entry is judged beforehand, and no analysis process is started. A
+  command written by hand or imported belongs to no entry: its engine is started and asked,
+  and when it refuses the record's rules that is treated as a probable mismatch. See
   [an analysis engine for another game type](analysis.md#analysis-engine-game-type).
 - These protocols follow KataGomo's source (`Gom2026` and `Caro2024`) and are covered with
   scripted engines. KataGomo's official `Gomoku_20250206` Windows build (TensorRT, RTX 50
@@ -588,9 +591,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     leaves an established engine running. Closing the engine while a switch is still starting
     it (for example **Shut down all engines** (关闭所有引擎)), or switching to another engine, ends
     that switch: the center becomes usable again and reports that the switch did not complete.
-  - The center's footer shows the state of the **Main/comparison Zhizi engines** (主/对比智子引擎)
-    connections whatever engine is chosen: **disconnected** (已断开), **connection retained**
-    (仍保留连接), or **task or connection change active** (任务或连接切换中) while one is starting,
+  - The center's footer shows the state of the main and comparison Zhizi engines' connections
+    whatever engine is chosen: `Main/comparison Zhizi engines: disconnected`,
+    `Main/comparison Zhizi engines: connection retained`, or
+    `Main/comparison Zhizi engines: task or connection change active` while one is starting,
     switching, restarting or held by a task.
     **Disconnect Zhizi engines** (断开智子引擎) there ends the connections of the foreground, the
     comparison (**Double engine mode**) and the kept-for-quick-switch Zhizi engines, and drops a
@@ -623,7 +627,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     most three times in a row, 1, 2 and 4 seconds after each loss. A reconnection that produced
     an accepted analysis result, or a legal move in a game, starts the count again. While it
     waits and connects, the engine is a starting engine: the status area shows `Engine is
-    loading...` and the center's footer **task or connection change active**. A session lost
+    loading...` and the center's footer
+    `Main/comparison Zhizi engines: task or connection change active`. A session lost
     again after the third reconnection is not reconnected: it is reported like a start that
     failed (`Zhizi Cloud closed the connection before it was ready. Try again later.`), the
     foreground seat is left empty, and Zhizi is used again by enabling it or starting the

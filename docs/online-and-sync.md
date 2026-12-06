@@ -262,12 +262,22 @@ available again. Board synchronization and **Web Viewer** stay available.
   them. A stone the helper reads becomes a move of the record only when the helper knows which
   stone was played last (the target board shows a last-move mark it recognises, or the platform
   gives a move number, as Fox does) and the board it read is what one legal move makes of the
-  record's position (in Go, with the stones that move captures already gone). Otherwise the
-  record is rebuilt as a snapshot of the synced board on its root, without the moves one by
-  one, and the side to play stays what it was, so a board without marks keeps showing Black to
-  play; a jump or a changed position becomes a snapshot the same way. Go and Gomoku records
-  behave alike here, and so do the helper's foreground and background ways of reading another
-  program's board, which differ only in how the picture is taken; LizzieYzy Next does the
+  record's position (in Go, with the stones that move captures already gone). A board that is
+  the position at the record's end (on Fox, where the move number tells positions apart, also
+  an earlier one or one further along the main line) shows that position again, and
+  nothing is rebuilt. Any other board, a jump or a changed position among them, rebuilds the
+  record as a snapshot of the synced board on its root, without the moves one by one. The
+  snapshot's side to play follows what was read: an empty board is Black to play; a Fox
+  handicap position at move zero (two or more black stones, no white stone, no mark) is White
+  to play; a last-move mark read from the board's picture gives the move to the other colour;
+  and on Fox without a mark, one new stone of the colour the move number expects leaves the
+  move to the other colour (Black after an even number). Only when none of these decides it
+  does the side to play stay what it was. A side to play that a snapshot position of the
+  record declares itself (`PL`) comes before all of these. Go and Gomoku records behave alike
+  here, and
+  so do both tools: the simplified tool for macOS and Linux reads the visible screen only,
+  and this helper's foreground and background ways of reading another program's board differ
+  only in how the picture is taken. LizzieYzy Next does the
   same. With two-way sync a move played here is clicked on the target
   window, and the next move waits until the helper confirms it. The float board follows the helper's
   target rectangle and draws like Java's: candidates, the hovered variation (only its own stones

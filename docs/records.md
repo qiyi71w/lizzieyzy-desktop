@@ -290,16 +290,20 @@ Opening, browsing, saving, exporting and editing game records.
     ([ADR 0008](adr/0008-record-rules-written-to-sgf-ru.md)):
     - An opened SGF record has the rules its `RU` names; a record without `RU` has none.
     - Applying rules in the [rules panel](analysis.md#rules-panel) while the record is open
-      gives the record those rules and marks it unsaved. When the engine cannot use the
+      gives the record those rules. The record is marked unsaved when its rules change;
+      applying rules its declaration already denotes changes nothing. When the engine cannot
+      use the
       record's rules and the question is answered with **Use engine's rules** (按引擎规则继续),
       the record keeps its own rules; the engine's rules then serve the analysis only.
     - A new board (the list above) has the rules its game starts under: the startup rules once
       KataGo confirmed them, otherwise the rules the foreground KataGo reports. With another
-      engine in front, or before any report, it has none. The empty board the program starts
-      with counts as a new board, whatever its size and also when a move is played on it before
-      the engine is ready. A board made before its engine is ready is decided by the first
-      engine that is ready in front of it: a KataGo gives it the rules it reports, any other
-      engine none, and a KataGo chosen afterwards adds none.
+      engine in front, or before any report, it has none. Only two boards made before their
+      engine is ready wait for it: the empty board the program starts with, whatever its size
+      and also when a move is played on it meanwhile, and the empty board sized for an engine
+      entry that is still starting. Each is decided by the first engine that is ready in front
+      of it: a KataGo gives it the rules it reports, any other engine none, and a KataGo chosen
+      afterwards adds none. Any other board made before a report, for example one cleared by
+      hand while the engine starts, has no rules, as the sentence before says.
     - An **AI Coach** game on a new board has the coach rules; one started from the current
       position takes them only when the record had no rules.
     - Undo, redo and the end of **Try** bring a record back with the rules it had, and the
