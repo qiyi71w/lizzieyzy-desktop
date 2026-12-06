@@ -1689,19 +1689,17 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
 
   return {
     closed: stopFollowing,
-    save: async () => {
+    save: async (saving) => {
       const size = Number(frameSize.value);
       if (size !== (state.view?.settings.appearance.frameFontSize ?? savedFrameSize)) {
-        const result = await run({ type: "SetFrameFontSize", size });
-        if (!result || result.type === "Refused") return false;
+        const sent = await saving.send({ type: "SetFrameFontSize", size }, [product("settingsFrameFont")]);
+        if (sent === "failed") return false;
         // LizzieFrame.java:20751-20768: outside Chinese a size over 12 may not fit every label.
-        if (!isChinese() && size > 12) await message(t("Message.title"), t("menu.setFrameSizeAlart"));
+        if (sent === "saved" && !isChinese() && size > 12) await message(t("Message.title"), t("menu.setFrameSizeAlart"));
       }
       const nowTracking = state.view?.settings.tracking ?? tracking;
-      if (outline.checked !== nowTracking.showOutline || Number(opacity.value) !== nowTracking.outlineOpacity) {
-        const result = await run({ type: "SetTrackingSettings", settings: { ...nowTracking, showOutline: outline.checked, outlineOpacity: Number(opacity.value) } });
-        if (!result || result.type === "Refused") return false;
-      }
+      if ((outline.checked !== nowTracking.showOutline || Number(opacity.value) !== nowTracking.outlineOpacity)
+        && (await saving.send({ type: "SetTrackingSettings", settings: { ...nowTracking, showOutline: outline.checked, outlineOpacity: Number(opacity.value) } }, [outlineTitle])) === "failed") return false;
       const values = edited();
       const now = state.view?.settings.appearance ?? view.settings.appearance;
       const chosen = { mode: mode.value as AppearanceMode, lightInterface: lightList.get(), darkInterface: darkList.get() };
@@ -1710,8 +1708,9 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
       const unchanged = selected === committed.name && (Object.keys(switches) as (keyof typeof switches)[]).every((k) => switches[k] === now[k])
         && chosen.mode === now.mode && chosen.lightInterface === now.lightInterface && chosen.darkInterface === now.darkInterface;
       if (unchanged && JSON.stringify(values) === JSON.stringify(committed.values)) return true;
-      const result = await run({ type: "SetAppearanceSettings", settings, theme: values });
-      return !!result && result.type !== "Refused";
+      // The theme, its colors, fonts and pictures and the interface theme go as one: named by
+      // the page.
+      return (await saving.send({ type: "SetAppearanceSettings", settings, theme: values }, [t("ConfigDialog2.modern.nav.theme")])) !== "failed";
     },
   };
 }
