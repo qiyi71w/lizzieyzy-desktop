@@ -249,6 +249,13 @@ export async function prepareReadboardJava({ target = HOST_TRIPLES[`${process.pl
     "--strip-debug", "--no-man-pages", "--no-header-files", "--compress=zip-6",
     "--output", path.join(staging, "runtime"),
   ]);
+  // jlink leaves some files read-only (runtime/legal/); the Tauri build copies the resource
+  // directory over its copy from the previous build and cannot replace those, so a second package
+  // build in the same checkout would fail. Owner write permission is added; nothing else changes.
+  for (const entry of fs.readdirSync(path.join(staging, "runtime"), { recursive: true, withFileTypes: true })) {
+    const file = path.join(entry.parentPath, entry.name);
+    if (entry.isFile() || entry.isDirectory()) fs.chmodSync(file, fs.statSync(file).mode | 0o200);
+  }
   if (target.endsWith("-apple-darwin")) signAdHoc(path.join(staging, "runtime"));
   const licenses = path.join(staging, "licenses");
   fs.mkdirSync(licenses);
