@@ -3,8 +3,8 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
-On a Gomoku record (五子棋棋谱), **Kata Position** (Kata形势), **Final score** (终局点目), **Hawk Eye**
-(超级鹰眼), **Continue ladder** (自动补完征子) and **Contribute** (跑谱贡献) are unavailable: their menu
+On a Gomoku record, **Kata Position** (Kata形势), **Final score** (终局点目), **Hawk Eye**,
+**Continue ladder** (自动补完征子) and **Contribute** (跑谱贡献) are unavailable: their menu
 items and toolbar and bottom-bar buttons are greyed out with the reason as their tooltip, function
 search lists them as unavailable with the same reason, and their shortcuts show it instead of
 acting. Opening a Gomoku record, or making the empty record a Gomoku one, closes the **Hawk Eye**
@@ -27,7 +27,7 @@ rate stays the engine's own, which counts half of the draws for each side:
   25 / 50 / 75 % labels on the left read both lines and there is no score scale; the line is
   never area-filled, the score line's setting shows or hides it, and the readout shows
   `Draw rate 18.0%`;
-- the candidate lists' score column is headed **Draw rate** (和棋率), and the candidates on the board
+- the candidate lists' score column is headed **Draw rate**, and the candidates on the board
   show it as their third line;
 - the title reads Black's win rate, the draw rate and the visits (`[54.2 18.0 1.3k]`).
 
@@ -42,8 +42,8 @@ record's saved analysis is unchanged.
   the pointer is anywhere in a candidate's square, as in Java, so moving between adjacent
   candidates goes straight from one variation to the next (captures are worked out by the
   core), the sub board cycling through
-  candidates on click, the candidate tables, the win-rate graph, the **Winrate bar** (胜率条) and
-  **Kata Position** (Kata形势) (below), and the status and title lines. Candidates use
+  candidates on click, the candidate tables, the win-rate graph, the **Winrate bar** and
+  **Kata Position** (below), and the status and title lines. Candidates use
   Java's wood-backed allocation colours and row layout, including the separate visits font.
   Next-move dashed hints sit behind the labels; hovering a variation hides those hints until
   the pointer leaves. The bottom-bar analysis button uses pause/play
@@ -56,7 +56,7 @@ record's saved analysis is unchanged.
   **Do not show again (turn it back on in the Settings menu)** (不再提示 (可在[菜单-设置]中再次打开))
   unticks that item, and no notice is shown, after engine restarts too, until it is ticked again;
   then the next limit stop shows the notice again. Raising or
-  unticking a limit (on the top toolbar or in **Config** (综合设置)) lets a search a limit stopped go on
+  unticking a limit (on the top toolbar or in **Config**) lets a search a limit stopped go on
   at once when its visits and the time since it began are within the new limits; the resumed search
   stops again at the new limit. A stop by **Stop analysis on an empty board** (空棋盘停止计算) is not
   lifted by a limit change. Results stay with the position, komi and rules they were requested for,
@@ -125,7 +125,7 @@ record's saved analysis is unchanged.
     main line through the fork), the wheel steps through moves, and a right click clears a
     selected table row or steps back.
     During an **Engine game** (引擎对局), and afterwards on that board, on a saved engine game (its root
-    `DZ` tag) and on a watched **Contribute** (跑谱贡献) rating game, the graph is Java's engine-game
+    `DZ` tag) and on a watched **Contribute** rating game, the graph is Java's engine-game
     graph: each engine's win rate as its own unfilled curve (Black's engine in the win-rate colour,
     White's in the theme's miss colour, drawn darker than the gap bridge while that colour is the
     default), one score curve from the KataGo side (the white engine when it is KataGo or Sai, else
@@ -180,7 +180,7 @@ record's saved analysis is unchanged.
     switching to this engine** (切换到此引擎时显示Kata形势) turns it on, as `.` does, when startup or
     an engine switch brings that KataGo to the foreground; a game's or engine match's engine and a
     restart of the same entry leave it as it is. This is not remembered for the next start.
-  - **Final score** (终局点目) (**Game** (棋局) menu, `Ctrl+Q`, bottom bar when added): analysis pauses,
+  - **Final score** (**Game** (棋局) menu, `Ctrl+Q`, bottom bar when added): analysis pauses,
     clicks mark dead groups and uncounted points, the **Score Result** (点目结果) window counts by area
     or territory (switched with the **Area scoring** (数子规则) / **Territory scoring** (数目规则) button),
     **Recalculate** (重新计算) starts over, **Confirm** (确定) writes the result into the game info, and

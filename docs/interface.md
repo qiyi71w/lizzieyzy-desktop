@@ -50,7 +50,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Standard** (五子棋 · 无禁手六不胜) and **Gomoku · Caro** (五子棋 · Caro), then **Other board
   size** (其他棋盘大小), which opens **Set board size**. The top toolbar's **New empty board**
   (新建空白棋盘) icon has an arrow beside it with the same list; the icon itself, the bottom bar's
-  **Clear board** (清空棋盘) and `Ctrl+Home` still make an empty record of the open record's game
+  **Clear board** and `Ctrl+Home` still make an empty record of the open record's game
   type, Gomoku rule and size. Each new record asks first, as **New empty board** does, while the
   record has moves and **Show confirm dialog in creating new board** is on. Function search's
   **New board** entry locates the submenu.
@@ -115,7 +115,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   board gives the arrow keys back to the moves.
 - Dialogs keep their title and button row in place while the content between them scrolls. The
   close box in a dialog's title is reached by mouse or `Esc`, not by `Tab`. A dialog whose changes
-  wait for **OK** (确定) has **OK** and **Cancel** (取消) (its close box cancels); one that applies
+  wait for **OK** has **OK** and **Cancel** (its close box cancels); one that applies
   changes at once or only informs has just **Close** (关闭). `Enter` chooses the main button and
   `Esc` cancels or closes. The affirmative button comes first on Windows and last on macOS; on
   Linux GTK's `gtk-alternative-button-order` decides (off, as on GNOME, puts **Cancel** first;
@@ -231,8 +231,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   otherwise the row says why it was not used and the sound stays as it was. Whether a file plays
   is checked on the system it is chosen on, and again with **Apply** (确定): a file that changed in
   between and no longer qualifies keeps the dialog open with the reason in its row. Like the rest
-  of **Config**, the changes apply with **Apply**; **Preview** plays the unsaved choice at the
-  unsaved volume. An imported file
+  of **Config** (综合设置), the changes apply with **Apply**; **Preview** plays the unsaved choice
+  at the unsaved volume. An imported file
   that later cannot be played shows `<name>: can't be played, using the default sound`, and the
   program's own sound plays instead. Java has no such setting: it plays its three files at full
   volume.
@@ -269,7 +269,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   `Enter` (acted on when released, never while the input method is composing or on the key that
   commits its text) opens it, and `Esc` or **Cancel** closes the bar and gives the focus back to
   the control that had it, unless another control was chosen meanwhile. Opening a result does
-  what the Java search does: a setting opens **Config** (综合设置) at its section and focuses its
+  what the Java search does: a setting opens **Config** at its section and focuses its
   row (2.4 s gold outline) without changing it; a navigation or setting entry on a menu or
   toolbar opens its menu path or shows its toolbar and focuses that control with the gold
   outline, without running it (a markup button also shows the **Markup Tools** buttons for this
@@ -354,7 +354,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   with their credentials masked; or this computer and four ways to get one: download the
   recommended package and weight, an existing KataGo, a downloaded package, or later; while this
   computer is still being detected an existing KataGo is proposed, and the download once its
-  recommendation arrives, unless the user chose a way), **Rules** (规则) (KataGo's startup rules;
+  recommendation arrives, unless the user chose a way), **Rules** (KataGo's startup rules;
   while they are unset and no import brought them, preselected by the interface language:
   Chinese **Chinese 2002** (中国规则 2002), Japanese and Korean **Japanese** (日本规则), others
   none), **Interface theme** (界面主题) and **Board and stones** (棋盘与棋子) (applied as they
@@ -367,7 +367,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   other than the language) and **Finish** (完成) (what each step left set and where to change it
   later; a stored time limit of 0 reads as 9999 minutes). Each other page saves with its main
   button, which Enter in a field also presses; **Back** (上一步) keeps the values entered.
-  **Engine** goes on only once **Confirm engine setup** (确认引擎配置) applied the profile
+  **Engine** goes on only once **Confirm engine setup** (确认引擎配置) applied the engine entry
   (**Cancel** in either question keeps the page) or with **Set up later** (以后再设置). A
   language change asks, in the new language, to restart now; the restart ends the program as
   **Exit** does (running saves, the exit automatic save and the window placement are written
@@ -384,7 +384,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Finishing, skipping or closing the guide then starts the startup engine once, as a program
   start does, unless one runs already. **Skip setup** (跳过引导), the close box and Escape ask
   first and end the guide; what was saved stays. **Rules** applies the rules as the rules
-  panel's **Apply** (确定) when a KataGo is ready and goes on once KataGo reads them back; a
+  panel's **Apply** when a KataGo is ready and goes on once KataGo reads them back; a
   refusal, no answer within 10 seconds or a replaced engine keeps the page with the reason, and
   **Next** (下一步) tries again. Without a ready KataGo it saves them, and the engine takes them
   as it starts. Tab and Shift+Tab stay in the guide; the focus starts on the page's first
@@ -409,7 +409,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (黑 / 白) boxes, Java defaults; the settings are saved and taken over by the LizzieYzy Next
   import):
   - **Coordinates** (坐标) (`C`): a smaller board margin when off; **Coordinate format** (坐标格式)
-    (**Config > Play & Controls** (综合设置 > 对局与操作)): normal, with I, **Fox Style** (野狐风格)
+    (**Config > Play & Controls**): normal, with I, **Fox Style** (野狐风格)
     (with I, rows from the top) or numbers from the top / bottom; their size and weight are the
     theme's **Board coordinates** (棋盘坐标) (**Theme** (主题外观), below). **Show name in board**
     puts the player names under the board; a name longer than its half of the board ends in "…"
@@ -454,7 +454,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     move every n seconds, or the best move), sub board (its variation one move every n ms) and
     branch replay on hover (with the whole variation first for n seconds). As in Java, the two
     best-move switches apply at once (**Cancel** does not undo them) and say so under their names;
-    **Confirm** (确定) applies the rest.
+    **Confirm** applies the rest.
   - **Next move hint** (下一手提示) (`J`: **Circle with winrate/score difference (not a candidate, or a
     candidate with few visits)** (圈+胜率/目数(此手非选点或选点计算量低时)) → **Simple circle** (仅显示圈) →
     **None**): the circle shows the
@@ -517,7 +517,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   **Basic buttons(Separated only)** (基本按钮(仅独立显示时)), **Play move tools** (落子工具),
   **Allow/avoid region tools** (强制计算工具), **Game controller** (对局控制), **PDA**, **Breadth**,
   **Candidate display controller** (选点显示控制), **Rule** (规则), **Parameter** (参数), **Goban**
-  (棋盘) and **Save and load** (存档) (on by default), and **Max analyze per move(Time)(Seconds)**
+  and **Save and load** (存档) (on by default), and **Max analyze per move(Time)(Seconds)**
   (单步分析限制(时间)(秒)), **Max analyze per move(Playout)** (单步分析限制(计算量)), **Max
   candidates** (候选点上限), **Candidate analysis controller** (选点分析控制) and **Candidate info
   controller** (选点信息控制) (off by default). Each choice is saved at once and taken over by the
@@ -544,7 +544,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   holds. **Goban** opens **Set board size**. On a Gomoku record **Komi**'s place holds **Draw
   bias** (shown and hidden by the same **Komi** item): a stepper from −10 to +10 (default 0;
   arrows, `Up`/`Down` or a typed whole number, held to the range) followed by a mark of whom a
-  draw counts for while the engine searches: `Even` (各半) at 0, otherwise the favoured side's stone
+  draw counts for while the engine searches: `Even` at 0, otherwise the favoured side's stone
   and its share of a draw, 50 + 5n % for White above 0 and 50 − 5n % for Black below it (+4 shows
   the white stone and `70%`, −4 the black stone and `70%`). Its tooltip says what it means, that
   it only changes the engine's move choice, not the win rates shown, that
@@ -731,7 +731,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     (buttons, fields, menus and the bars' capsules; dialogs and tables take a shade between the
     two), **Accent** (强调色) (primary buttons, selection, switches, focus ring) and **Text color**
     (文字颜色) (text and icons, with separators, hover shading and the secondary text steps derived
-    from it). A colour left unset, or reset with **Reset** (恢复默认), keeps the light interface
+    from it). A colour left unset, or reset with **Reset**, keeps the light interface
     theme's own; nothing
     checks contrast, the colours are used as chosen. The dark interface themes show as they are.
     All windows follow at once. The workbench's panels, the board and the stones keep their own

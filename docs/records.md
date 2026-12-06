@@ -256,7 +256,7 @@ Opening, browsing, saving, exporting and editing game records.
     that exactly five with an opposing stone at both ends does not win (the board edge is not a
     block). A full board without a winning five is a draw. Browsing and editing go on after a
     five; the five does not stop further moves.
-  - Renju forbidden points (禁手点): in a Renju record with Black to play, the main board, the
+  - Renju forbidden points: in a Renju record with Black to play, the main board, the
     floating main board, both dual-engine boards and the ReadBoard float board (for the position
     each shows) mark every point where Black would make a double three, a double four (also two
     fours on one line) or an overline with a translucent red square. A move that makes

@@ -179,8 +179,10 @@ settings point to.
 Passwords and keys (analysis SSH, cloud engine, AI explanation, **Contribute** (跑谱贡献) account
 and command) are copied only when you tick them; they go to the system credential store, never
 into `config.json`, the report or the logs. The cloud engine's token and password are read from
-where Java kept them (the system credential store or Java's own files) only when you confirm with
-their box ticked. For the AI explanation key the preview only checks that Java kept one; the key
+where Java kept them (the system credential store or Java's own files) when you confirm with
+their box ticked; on Windows the preview already looks them up and offers only those it finds (see
+[the lookup order](settings-and-data.md#importing-lizzieyzy-next-settings)). For the AI
+explanation key the preview only checks that Java kept one; the key
 is read and copied when you confirm with its box ticked. Without a credential store they are
 kept until you quit.
 An engine command carrying a key or token comes over only when you tick that engine; an

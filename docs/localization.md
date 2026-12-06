@@ -24,8 +24,9 @@ Interface text has five sources. Each is edited in its own way.
   `CORRECTIONS` table, which is split by language, then rerun the script against a LizzieYzy Next
   checkout at that commit.
 - **Product strings**: `ui/src/i18n/productStrings.json`, the strings this product adds to Java's
-  menus and to the function search catalog, kept by hand in all six languages. The script does not
-  touch this file.
+  menus and to the function search catalog, kept by hand in all six languages, and the product
+  words the core also writes into files (the Gomoku draw in an engine game's file name and batch
+  summary). The script does not touch this file.
 - **Module tables**: the `registerProduct({...})` tables next to each feature's code. Each table
   holds one entry per language with the same keys, so a string missing in one language fails the
   type check.
