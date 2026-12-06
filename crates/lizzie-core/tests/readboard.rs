@@ -22,7 +22,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
+use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{NodeKind, Point, Stone, ROOT};
 use lizzie_core::settings::{AutoAnalysisSettings, GameSettings, Onboarding, Storage};
 use lizzie_core::web_board::parse_client_message;
@@ -1110,8 +1110,8 @@ fn reopening_waits_for_the_old_helper_to_exit_and_coalesces_requests() {
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 1, "the end of its output is not its exit");
 
     // Its exit starts exactly one successor with a new id; a repeated report starts nothing.
-    assert!(r.wb.readboard_exited(first));
-    assert!(!r.wb.readboard_exited(first));
+    assert!(r.wb.readboard_exited(first, HelperExit::Killed));
+    assert!(!r.wb.readboard_exited(first, HelperExit::Killed));
     let second = {
         let world = r.helpers.0.lock().unwrap();
         assert_eq!(world.launched.len(), 2, "the two Opens are one start");
@@ -1124,9 +1124,9 @@ fn reopening_waits_for_the_old_helper_to_exit_and_coalesces_requests() {
 
     // A later reopen waits for this helper in turn.
     r.wb.readboard(ReadBoardCommand::Open).unwrap();
-    assert!(!r.wb.readboard_exited(first), "only the replaced helper's exit counts");
+    assert!(!r.wb.readboard_exited(first, HelperExit::Success), "only the replaced helper's exit counts");
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 2);
-    assert!(r.wb.readboard_exited(second));
+    assert!(r.wb.readboard_exited(second, HelperExit::Success));
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 3);
 }
 
@@ -1144,13 +1144,13 @@ fn a_helper_whose_output_ended_is_waited_for_before_a_reopen_starts_another() {
     r.wb.readboard(ReadBoardCommand::Open).unwrap();
     r.wb.readboard(ReadBoardCommand::Open).unwrap();
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 1, "nothing starts while its process runs");
-    assert!(r.wb.readboard_exited(first));
+    assert!(r.wb.readboard_exited(first, HelperExit::Success));
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 2, "its exit starts exactly one successor");
 
     // Exited before anyone reopened: the next Open starts at once.
     let second = r.helpers.0.lock().unwrap().launched[1].0;
     assert!(r.wb.readboard_input(second, HelperInput::Ended { error: None }));
-    assert!(!r.wb.readboard_exited(second), "no start waited");
+    assert!(!r.wb.readboard_exited(second, HelperExit::Success), "no start waited");
     r.wb.readboard(ReadBoardCommand::Open).unwrap();
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 3);
 }
@@ -1169,7 +1169,7 @@ fn an_update_install_owns_the_restart_even_when_the_old_helper_exits_late() {
     let install = r.wb.take_readboard_install().expect("an accepted update is installed");
 
     r.wb.readboard(ReadBoardCommand::Open).unwrap();
-    assert!(!r.wb.readboard_exited(first), "the install, not the old helper's exit, restarts it");
+    assert!(!r.wb.readboard_exited(first, HelperExit::Success), "the install, not the old helper's exit, restarts it");
     r.wb.readboard(ReadBoardCommand::Open).unwrap();
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 1, "no helper starts during the install");
 
@@ -1196,8 +1196,23 @@ fn application_exit_drops_a_waiting_restart() {
     r.helpers.0.lock().unwrap().exiting = true;
     r.wb.readboard(ReadBoardCommand::Open).unwrap();
     r.wb.readboard_shutdown();
-    assert!(!r.wb.readboard_exited(first));
+    assert!(!r.wb.readboard_exited(first, HelperExit::Success));
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 1);
+}
+
+/// The native helper's own end stays silent whatever its exit status (Java's reader loop just
+/// ends): the unsuccessful-exit notice belongs to 棋盘同步工具(简易版) alone.
+#[test]
+fn the_native_helper_ending_unsuccessfully_by_itself_gives_no_notice() {
+    let mut r = Rig::new();
+    let first = r.open();
+    r.helpers.0.lock().unwrap().exiting = true;
+    r.wb.readboard_input(first, HelperInput::Line("Unhandled exception. System.IO.FileNotFoundException".into()));
+    assert!(r.wb.readboard_input(first, HelperInput::Ended { error: None }));
+    r.wb.take_logs();
+    assert!(!r.wb.readboard_exited(first, HelperExit::Failed("exit status: 1".into())));
+    assert_eq!(r.wb.view(false).readboard.notices, []);
+    assert!(r.wb.take_logs().iter().all(|l| !l.warn));
 }
 
 // ------------------------------------------------------------------------ snapshot carry

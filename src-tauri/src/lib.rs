@@ -2525,7 +2525,8 @@ pub fn run() {
             workbench.set_java_import_locations(java_locations());
             // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
             // Linux (readboard::kind). The helper's output reaches the workbench like engine
-            // output, and so does a stopped helper's exit (a successor waits for it).
+            // output, and so does a stopped helper's exit (a successor waits for it, and a tool
+            // that failed by itself is reported).
             let helper_cell = cell.clone();
             let exit_cell = cell.clone();
             let helper_host = readboard::ProcessHelperHost::new(
@@ -2537,11 +2538,11 @@ pub fn run() {
                         shared.request_refresh(true, false);
                     }
                 }),
-                Arc::new(move |helper| {
+                Arc::new(move |helper, exit| {
                     #[cfg(feature = "acceptance")]
-                    acceptance::wire_exit(helper);
+                    acceptance::wire_exit(helper, &exit);
                     let Some(shared) = exit_cell.get() else { return };
-                    if shared.workbench.lock().unwrap().readboard_exited(helper) {
+                    if shared.workbench.lock().unwrap().readboard_exited(helper, exit) {
                         shared.request_refresh(true, false);
                     }
                 }),
