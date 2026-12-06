@@ -303,13 +303,9 @@ async function openCaptureSettings(): Promise<void> {
 
 let macHintShown = false;
 
-/** The record shown when the capture running now, or the last one, was started. */
-let captureRecord: number | null = null;
-
-/** The record a captured problem is loaded into: the one its capture was started on. */
-export function capturedFor(): number | null {
-  return captureRecord;
-}
+/** The record shown when the capture running now, or the last one, was started: the one its
+ *  captured problem is loaded into. */
+export let captureRecord: number | null = null;
 
 /** LizzieFrame.startCaptureTsumeGo: the instructions window hides and the full-screen overlay opens
  *  over a picture of the screen (Rust minimizes the main window first and restores it after). */
