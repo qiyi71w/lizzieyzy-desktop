@@ -24,13 +24,13 @@ import type {
   TreeNodeView,
   WinrateReading,
 } from "../contract/generated";
-import { format, language, t } from "../i18n";
+import { format, language, product, t } from "../i18n";
 import { appearance, frameMetrics, onAppearanceChange } from "../appearance/state";
 import { BOARD_COPY_CONTEXT, drawBoardLight, drawHighlightedPicture, drawHoverGlow, softStoneShadow, stonePicture } from "../appearance/stones";
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
 import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
 import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
-import { drawRateChange, komiText, lead as leadOf, previousMove } from "./wording";
+import { drawRateChange, ELLIPSIS, gamePanel, lead as leadOf, nameEnds, NAME_LIMIT, previousMove, type GamePanelFacts, type PanelFigure } from "./wording";
 import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
 
@@ -2507,18 +2507,9 @@ function drawName(g: CanvasRenderingContext2D, scene: BoardScene, ox: number, oy
   return { black, white, winrates: rates, box: { x: left, y: baseY - fm.ascent, w: right - left, h: fm.ascent + fm.descent }, blackBox, whiteBox, blackRateBox, whiteRateBox };
 }
 
-const ELLIPSIS = "…";
-/** Grapheme boundaries: a cut never splits a letter from its marks, a surrogate pair or an emoji
- *  sequence. */
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 /** fitName's results by font, width and name: the board repaints with every analysis update, and
  *  a name is measured again only when one of them changes. */
 const fittedNames = new Map<string, string>();
-/** How much of a name fitName looks at, in UTF-16 units: more than the name's half of the board
- *  holds, so a longer name always ends in "…", and a record with a huge name costs no more to
- *  draw. A first character longer than that (only made-up text has one; real characters are a few
- *  units) is cut at the limit too, between code points. */
-const FIT_LIMIT = 1000;
 
 /** BoardNamePlate.fit (Java): `name` as it is when it fits `maxWidth` px in the current font, else
  *  a start of it that fits with "…" after it (at least one character stays), the cut text without
@@ -2530,19 +2521,10 @@ export function fitName(g: CanvasRenderingContext2D, name: string, maxWidth: num
   let shown = fittedNames.get(key);
   if (shown !== undefined) return shown;
   const width = (s: string) => Math.round(g.measureText(s).width);
-  if (name.length <= FIT_LIMIT && width(name) <= maxWidth) shown = name;
+  // Only the start a title shows too is looked at (NAME_LIMIT), so a huge name costs no more.
+  if (name.length <= NAME_LIMIT && width(name) <= maxWidth) shown = name;
   else {
-    // Where whole characters end, up to the limit. A boundary only depends on the text before it
-    // and the code point after it, so the text up to the limit and two units more is segmented.
-    const ends: number[] = [];
-    for (const s of GRAPHEMES.segment(name.slice(0, FIT_LIMIT + 2))) {
-      const end = s.index + s.segment.length;
-      if (end > FIT_LIMIT) {
-        if (ends.length === 0) ends.push(isHighSurrogate(name.charCodeAt(FIT_LIMIT - 1)) ? FIT_LIMIT - 1 : FIT_LIMIT);
-        break;
-      }
-      ends.push(end);
-    }
+    const ends = nameEnds(name);
     let low = 0;
     let high = ends.length - 1;
     while (low < high) {
@@ -2555,10 +2537,6 @@ export function fitName(g: CanvasRenderingContext2D, name: string, maxWidth: num
   if (fittedNames.size >= 64) fittedNames.clear();
   fittedNames.set(key, shown);
   return shown;
-}
-
-function isHighSurrogate(unit: number): boolean {
-  return unit >= 0xd800 && unit <= 0xdbff;
 }
 
 // ------------------------------------------------------------------ sub board
@@ -2784,13 +2762,18 @@ function sidePad(w: number): number {
 }
 
 /** A number with its name (数字带说明规则): the name at Label size in text3, then the figure at
- *  weight 600 with tabular figures in `color` (text without one), then its unit like the name. */
+ *  weight 600 with tabular figures in `color` (text without one), then its unit like the name. A
+ *  figure with a `stone` (和棋归属's side) has that stone between the name and the figure. */
 interface Figure {
   name: string;
   value: string;
   unit?: string;
   color?: string;
+  stone?: Stone;
 }
+
+/** A figure's stone: its diameter against the figure size. */
+const FIGURE_STONE = 0.8;
 
 /** Name to figure, and figure to the next name. */
 const FIGURE_GAP = 4;
@@ -2809,6 +2792,7 @@ function figuresWidth(g: CanvasRenderingContext2D, figures: Figure[], label: num
     g.font = `${label}px ${family}`;
     if (f.name) width += measure(g, f.name).width + (f.value ? FIGURE_GAP : 0);
     if (f.unit) width += FIGURE_GAP + measure(g, f.unit).width;
+    if (f.stone) width += Math.round(size * FIGURE_STONE) + FIGURE_GAP;
     g.font = `600 ${size}px ${family}`;
     width += tabularWidth(g, f.value);
   });
@@ -2826,6 +2810,19 @@ function drawFigures(g: CanvasRenderingContext2D, figures: Figure[], x: number, 
       g.fillStyle = p.text3;
       g.fillText(f.name, x, y);
       x += measure(g, f.name).width + (f.value ? FIGURE_GAP : 0);
+    }
+    if (f.stone) {
+      const d = Math.round(size * FIGURE_STONE);
+      const black = f.stone === "Black";
+      // Centred on the figures' middle, as the panel's dot is.
+      g.fillStyle = black ? p.stoneBlack : p.stoneWhite;
+      circle(g, x + d / 2, y - size * 0.36, d / 2);
+      g.fill();
+      g.strokeStyle = black ? p.stoneBlackEdge : p.stoneWhiteEdge;
+      g.lineWidth = 1;
+      circle(g, x + d / 2, y - size * 0.36, d / 2 - 0.5);
+      g.stroke();
+      x += d + FIGURE_GAP;
     }
     g.font = `600 ${size}px ${family}`;
     g.fillStyle = f.color ?? p.text;
@@ -2911,17 +2908,14 @@ export function fillTabular(g: CanvasRenderingContext2D, s: string, x: number, y
   }
 }
 
-export interface CapturedScene {
+/** The game panel: the side to move, the move number, pondering, the rules caption, and the
+ *  figures' facts (gamePanel); `drawBias` is the session's 和棋归属 on a Gomoku record, null on a
+ *  Go record. AI总评分 is core `statistics`. */
+export interface CapturedScene extends GamePanelFacts {
   toPlay: Stone;
-  blackCaptures: number;
-  whiteCaptures: number;
   moveNumber: number;
-  komi: number;
   analysing: boolean;
   rules: string | null;
-  /** AI总评分 of Black / White (core `statistics`), null when none of their moves is evaluated. */
-  aiScoreBlack: number | null;
-  aiScoreWhite: number | null;
 }
 
 /** What paintCaptured drew, in panel coordinates: the rules caption (null when the panel shows
@@ -2936,12 +2930,18 @@ export interface CapturedReport {
   turnBox: Rect | null;
   /** The engine dot: its centre, diameter and row (1 with the caption, 2 with the komi). */
   dot: { x: number; y: number; d: number; row: 1 | 2 };
-  /** Black's and White's stone with the 提子 beside it, and the 贴目 row (null with one row). */
+  /** Black's and White's stone with the figures beside it (提子 on a Go record), and the middle
+   *  figure's row (null with one row). */
   black: Rect;
   white: Rect;
   komi: Rect | null;
-  /** The 贴目 figure as written (komiText), also when its row is left out. */
+  /** The middle figure's value as written (贴目's komiText, or 和棋归属's 各半 or share), also
+   *  when its row is left out; its name and, on a 和棋归属 that leans, the stone before it. */
   komiText: string;
+  komiName: string;
+  komiStone: Stone | null;
+  /** Every figure drawn, the sides' first row first (names left out where the plan drops them). */
+  figures: PanelFigure[];
 }
 
 /** drawCaptured's AI总评分 text (LizzieFrame.AIscore + "%.1f"). */
@@ -2978,7 +2978,8 @@ const MIN_TEXT = 9;
 /** LizzieFrame.drawCaptured (LizzieFrame.java:9098-9375) as the card's game header: Black on the
  *  left and White on the right, each a flat stone (the side to move full size, the other smaller,
  *  as Java draws it) with its 提子 beside it and its AI总评分 below; in the middle the engine dot
- *  with the rules caption (else the move number) and the komi under it. The side to move (Java
+ *  with the rules caption (else the move number) and the komi under it. A Gomoku record has no
+ *  提子 beside the stones and 和棋归属 in the komi's place (gamePanel). The side to move (Java
  *  `InfoPanelText.turn`) follows the dot: where the komi row has room for them between the two
  *  sides' AI总评分, the two go together to that row, where dot, side to move and komi are centred
  *  as one group (moved aside only as far as either AI总评分 needs); otherwise the side to move is
@@ -3000,13 +3001,16 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   const type = typeScale();
   const pad = sidePad(w);
   const room = w - 2 * pad;
-  const side = (captures: number, score: number | null) => ({
-    top: [{ name: nameOf(t("LizzieFrame.captures")), value: String(captures) }],
-    bottom: score === null ? [] : [{ name: nameOf(t("LizzieFrame.AIscore")), value: score.toFixed(1) }],
+  const panel = gamePanel(s, {
+    captures: nameOf(t("LizzieFrame.captures")),
+    aiScore: nameOf(t("LizzieFrame.AIscore")),
+    komi: nameOf(t("Menu.komi")),
+    drawBias: product("drawBias"),
+    drawEven: product("drawEven"),
   });
-  const black = side(s.blackCaptures, s.aiScoreBlack);
-  const white = side(s.whiteCaptures, s.aiScoreWhite);
-  const komi: Figure[] = [{ name: nameOf(t("Menu.komi")), value: komiText(s.komi) }];
+  const black = { top: panel.black.beside, bottom: panel.black.below };
+  const white = { top: panel.white.beside, bottom: panel.white.below };
+  const komi: Figure[] = [panel.middle];
   const moveNumber: Figure[] = [{ name: nameOf(t("BottomToolbar.move")), value: String(s.moveNumber) }];
   const STONE = 20;
   const sizes = (k: number): HeaderSizes => ({
@@ -3113,7 +3117,10 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
     black: { x: pad, y: rowA - z.stone / 2, w: blackW, h: z.stone },
     white: { x: w - pad - whiteW, y: rowA - z.stone / 2, w: whiteW, h: z.stone },
     komi: plan.twoRows ? { x: komiX, y: baseB - z.body, w: komiW, h: z.body * 1.2 } : null,
-    komiText: komi[0].value,
+    komiText: panel.middle.value,
+    komiName: panel.middle.name,
+    komiStone: panel.middle.stone ?? null,
+    figures: [...plan.top[0], ...plan.top[1], ...(plan.twoRows ? [...black.bottom, ...white.bottom, ...komi] : [])],
   };
   if (plan.twoRows) {
     drawFigures(g, black.bottom, pad, baseB, z.label, z.large, family, p);

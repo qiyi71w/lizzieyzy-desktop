@@ -1,11 +1,12 @@
 // The main window's wording (ui/src/workbench/wording.ts) on fixed inputs. The expected texts are
 // what the current Java writes for the same values: MoveStatusText.lead and previousMove,
 // CandidateTableText, LizzieFrame.setPlayers / setResult with MainWindowTitle.join, and
-// InfoPanelText.komi.
+// InfoPanelText.komi; the title's name limit and the Gomoku game panel (no captures, 和棋归属 in
+// the komi's place) are this product's own, as the toolbar writes 和棋归属.
 // Run with `npm test` (Node 22.18 or later runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeFromBest, komiText, lead, lossLevel, players, previousMove, titleGame, titleGameText, withChange } from "../src/workbench/wording.ts";
+import { changeFromBest, gamePanel, komiText, lead, lossLevel, players, previousMove, titleGame, titleGameText, withChange } from "../src/workbench/wording.ts";
 
 test("the lead names the side ahead, and a lead that rounds to 0.0 is even", () => {
   assert.deepEqual(lead(7.3), { side: "Black", points: "7.3" });
@@ -169,4 +170,53 @@ test("the game panel's komi is plain digits however small or large, as Java's to
   assert.equal(komiText(0.000001), "0.000001");
   assert.equal(komiText(1e21), "1000000000000000000000");
   assert.equal(komiText(1.5e22), "15000000000000000000000");
+});
+
+test("the title holds each player's name to 1000 UTF-16 units, cut at a whole character with …", () => {
+  const zh = { black: "黑", white: "白", result: "结果:" };
+  const exact = "名".repeat(1000);
+  assert.equal(players(exact, "乙", "", zh), `[黑] ${exact} vs [白] 乙`);
+  // One unit over: the first 1000 stay, then the ellipsis.
+  assert.equal(players("甲", `${exact}x`, "", zh), `[黑] 甲 vs [白] ${exact}…`);
+  // A surrogate pair across the limit is left out whole, never split.
+  const emoji = `${"a".repeat(999)}😀b`;
+  assert.equal(players(emoji, "乙", "", zh), `[黑] ${"a".repeat(999)}… vs [白] 乙`);
+  // A letter carrying more marks than the limit is cut at the limit, between code points.
+  const marks = `A${"\u0301".repeat(300000)}`;
+  const cut = `A${"\u0301".repeat(999)}…`;
+  assert.equal(players(marks, "乙", "", zh), `[黑] ${cut} vs [白] 乙`);
+  // The window bar (and its tooltip) take the same names as the system title.
+  const game = titleGame({ black: marks, white: `${exact}x`, result: "B+R" }, "", zh);
+  assert.deepEqual(game.players, [`[黑] ${cut}`, `vs [白] ${exact}…`]);
+  assert.equal(titleGameText(game), players(marks, `${exact}x`, "B+R", zh));
+});
+
+const panelWords = { captures: "提子", aiScore: "吻合度", komi: "贴目", drawBias: "和棋归属", drawEven: "各半" };
+
+test("on a Go record the game panel shows each side's captures and the komi, and AI总评分 where there is one", () => {
+  const panel = gamePanel({ blackCaptures: 3, whiteCaptures: 1, aiScoreBlack: 50, aiScoreWhite: null, komi: 7.5, drawBias: null }, panelWords);
+  assert.deepEqual(panel, {
+    black: { beside: [{ name: "提子", value: "3" }], below: [{ name: "吻合度", value: "50.0" }] },
+    white: { beside: [{ name: "提子", value: "1" }], below: [] },
+    middle: { name: "贴目", value: "7.5" },
+  });
+});
+
+test("on a Gomoku record the game panel has no captures and shows 和棋归属 where the komi was", () => {
+  // Without AI总评分 the stones stand alone; 0 is written 各半 whatever the komi.
+  const plain = gamePanel({ blackCaptures: 0, whiteCaptures: 0, aiScoreBlack: null, aiScoreWhite: null, komi: 7.5, drawBias: 0 }, panelWords);
+  assert.deepEqual(plain, {
+    black: { beside: [], below: [] },
+    white: { beside: [], below: [] },
+    middle: { name: "和棋归属", value: "各半" },
+  });
+  // With AI总评分 it stays below the stones; a leaning 和棋归属 is the side's stone and its share.
+  const scored = gamePanel({ blackCaptures: 2, whiteCaptures: 0, aiScoreBlack: 50, aiScoreWhite: 0, komi: 5.5, drawBias: 3 }, panelWords);
+  assert.deepEqual(scored, {
+    black: { beside: [], below: [{ name: "吻合度", value: "50.0" }] },
+    white: { beside: [], below: [{ name: "吻合度", value: "0.0" }] },
+    middle: { name: "和棋归属", value: "65%", stone: "White" },
+  });
+  const blackLean = gamePanel({ blackCaptures: 0, whiteCaptures: 0, aiScoreBlack: null, aiScoreWhite: null, komi: 0, drawBias: -2 }, panelWords);
+  assert.deepEqual(blackLean.middle, { name: "和棋归属", value: "60%", stone: "Black" });
 });
