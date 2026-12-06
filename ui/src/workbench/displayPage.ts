@@ -4,7 +4,7 @@
 // setting, saved by this page; the other rows are panel settings. This product adds 语言 last,
 // the setting of the 语言 menu and of 初始化设置's 语言(Language) row, which applies from the next
 // start.
-import { run, state } from "../app";
+import { state } from "../app";
 import type { Language } from "../contract/generated";
 import { groupTitle, row, switchRow } from "../engine/controls";
 import { SETTINGS_PAGES } from "../engine/settings";
@@ -68,18 +68,13 @@ SETTINGS_PAGES.display = (host) => {
   row(host, t("FirstUseSettings.lblLanguage"), product("settingsLanguageSub"), language).dataset.settingTarget = LANGUAGE;
   // The dialog commits the shared panel draft once with 保存设置 (panelDraft.ts).
   return {
-    save: async () => {
+    save: async (saving) => {
       const now = state.view?.settings;
       if (!now) return true;
-      if (now.quick_links.show !== quickLinks.input.checked) {
-        const result = await run({ type: "SetQuickLinks", settings: { ...now.quick_links, show: quickLinks.input.checked } });
-        if (!result || result.type === "Refused") return false;
-      }
+      if (now.quick_links.show !== quickLinks.input.checked
+        && (await saving.send({ type: "SetQuickLinks", settings: { ...now.quick_links, show: quickLinks.input.checked } }, saving.edited(quickLinks.input))) === "failed") return false;
       const [chosen] = LANGUAGES[language.selectedIndex];
-      if (chosen !== now.language) {
-        const result = await run({ type: "SetLanguage", language: chosen });
-        if (!result || result.type === "Refused") return false;
-      }
+      if (chosen !== now.language && (await saving.send({ type: "SetLanguage", language: chosen }, saving.edited(language))) === "failed") return false;
       return true;
     },
   };

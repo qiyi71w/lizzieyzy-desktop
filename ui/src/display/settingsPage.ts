@@ -7,10 +7,11 @@
 // 设置初始目数差最大值, 设置低计算量阈值, 设置变化图回放间隔, 延迟显示; their menu items open these rows,
 // which carry the menu items' catalog ids), two settings Java offered only in 初始化设置 and the
 // menus (目数显示, 鼠标悬停显示变化图时不刷新) and the button that opens 自定义信息顺序.
-import { run, state } from "../app";
+import { state } from "../app";
 import type { CoordinateStyle, DisplaySettings, PvVisitsMode } from "../contract/generated";
 import { product, registerProduct, t } from "../i18n";
 import { groupTitle, input, row, switchRow } from "../engine/controls";
+import type { PageSave } from "../engine/settingsSave";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
 import { panelDraft } from "../workbench/panelDraft";
 import { decimalOnly, fieldValue, openInfoOrderDialog, parseJavaInt } from "./dialogs";
@@ -212,9 +213,9 @@ export interface SharedCardRows {
 }
 
 /** Adds the rows to the 引擎与分析 (`engine`) and 对局与操作 (`play`) pages; `save` sends the
- *  edited display settings with 保存设置 and is false when the core refused them. `fields` are
+ *  edited display settings with 保存设置 and is false when the command failed. `fields` are
  *  the rows whose validity 保存设置 checks before anything saves. */
-export function buildDisplaySettings(engine: HTMLElement, play: HTMLElement, shared: SharedCardRows): { save: () => Promise<boolean>; fields: HTMLInputElement[] } {
+export function buildDisplaySettings(engine: HTMLElement, play: HTMLElement, shared: SharedCardRows): { save: (saving: PageSave) => Promise<boolean>; fields: HTMLInputElement[] } {
   const s = state.view!.settings.display;
 
   // 分析与胜率曲线 (ConfigDialog2.java:2994-3062, 6534-6553, 6739, 6780, 6829); the 胜率曲线 and
@@ -321,7 +322,7 @@ export function buildDisplaySettings(engine: HTMLElement, play: HTMLElement, sha
 
   return {
     fields: [scoreScale],
-    save: async () => {
+    save: async (saving) => {
       const current = state.view?.settings.display;
       if (!current) return false;
       const white = whiteStyle();
@@ -359,12 +360,13 @@ export function buildDisplaySettings(engine: HTMLElement, play: HTMLElement, sha
         noRefreshOnMouse: freezeVariation.checked,
         coordinateStyle: coords(),
       };
-      if (JSON.stringify(next) !== JSON.stringify(current)) {
-        const result = await run({ type: "SetDisplaySettings", settings: next });
-        if (!result || result.type === "Refused") return false;
-      }
+      const rows = '[data-key^="settings.display."]';
+      const sent = JSON.stringify(next) === JSON.stringify(current)
+        ? "saved"
+        : await saving.send({ type: "SetDisplaySettings", settings: next }, saving.edited(...engine.querySelectorAll(rows), ...play.querySelectorAll(rows)));
+      if (sent === "failed") return false;
       // A changed delay applies at once, as 应用 did: candidates hide for it, or show when it is off.
-      if (next.delayCandidates !== current.delayCandidates || next.delayCandidatesSeconds !== current.delayCandidatesSeconds) {
+      if (sent === "saved" && (next.delayCandidates !== current.delayCandidates || next.delayCandidatesSeconds !== current.delayCandidatesSeconds)) {
         if (next.delayCandidates) delayCandidates(next.delayCandidatesSeconds);
         else setCandidates(true, true);
       }

@@ -14,24 +14,43 @@ import { buildStoneSoundSettings } from "../sound/settingsCard";
 import { beginPanelDraft } from "../workbench/panelDraft";
 import { tagGameTypeSettings } from "../availability/settingTags";
 import { buildOpeningLibrarySettings } from "../openings/settingsGroup";
+import { holdAnalysis, SettingsSave, type PageSave } from "./settingsSave";
 
 registerProduct({
-  ZhCn: { settingsSearch: "搜索设置", settingsNoMatch: "没有匹配的设置" },
-  ZhTw: { settingsSearch: "搜尋設定", settingsNoMatch: "沒有符合的設定" },
-  EnUs: { settingsSearch: "Search settings", settingsNoMatch: "No matching settings" },
-  JaJp: { settingsSearch: "設定を検索", settingsNoMatch: "一致する設定はありません" },
-  KoKr: { settingsSearch: "설정 검색", settingsNoMatch: "일치하는 설정이 없습니다" },
-  ThTh: { settingsSearch: "ค้นหาการตั้งค่า", settingsNoMatch: "ไม่พบการตั้งค่าที่ตรงกัน" },
+  ZhCn: {
+    settingsSearch: "搜索设置", settingsNoMatch: "没有匹配的设置",
+    settingsKeptDuringFox: "以下设置没有保存，仍是原来的值：\n{0}\n\n野狐直连期间不能修改它们，请停止野狐直连后再改。",
+  },
+  ZhTw: {
+    settingsSearch: "搜尋設定", settingsNoMatch: "沒有符合的設定",
+    settingsKeptDuringFox: "以下設定沒有儲存，仍是原來的值：\n{0}\n\n野狐直連期間不能修改它們，請停止野狐直連後再改。",
+  },
+  EnUs: {
+    settingsSearch: "Search settings", settingsNoMatch: "No matching settings",
+    settingsKeptDuringFox: "These settings were not saved and keep their previous values:\n{0}\n\nThey cannot be changed during Fox direct connection. Stop Fox direct connection, then change them.",
+  },
+  JaJp: {
+    settingsSearch: "設定を検索", settingsNoMatch: "一致する設定はありません",
+    settingsKeptDuringFox: "次の設定は保存されず、元の値のままです：\n{0}\n\n野狐接続中は変更できません。野狐接続を停止してから変更してください。",
+  },
+  KoKr: {
+    settingsSearch: "설정 검색", settingsNoMatch: "일치하는 설정이 없습니다",
+    settingsKeptDuringFox: "다음 설정은 저장되지 않았으며 이전 값 그대로입니다:\n{0}\n\nFox 연결 중에는 변경할 수 없습니다. Fox 연결을 중지한 뒤 변경하세요.",
+  },
+  ThTh: {
+    settingsSearch: "ค้นหาการตั้งค่า", settingsNoMatch: "ไม่พบการตั้งค่าที่ตรงกัน",
+    settingsKeptDuringFox: "การตั้งค่าต่อไปนี้ไม่ได้บันทึกและยังคงเป็นค่าเดิม:\n{0}\n\nแก้ไขไม่ได้ขณะเชื่อมต่อ Fox โปรดหยุดการเชื่อมต่อ Fox แล้วจึงแก้ไข",
+  },
 });
 
 /** 综合设置's navigation sections in Java order (ConfigDialog2 `SettingSection` plus 关于). */
 export type SettingsSection = "display" | "kifu" | "engine" | "play" | "theme" | "advanced" | "about";
 
 /** A section page built by the module that owns its settings (显示, 主题). `save` applies the
- *  page's edits with 保存设置 and is false when they were invalid or the core refused them;
- *  `closed`, when given, runs once the dialog closed, however it closed. */
+ *  page's edits with 保存设置, each command through `saving`, and is false when they were invalid
+ *  or a command failed; `closed`, when given, runs once the dialog closed, however it closed. */
 export interface SettingsPage {
-  save: () => Promise<boolean>;
+  save: (saving: PageSave) => Promise<boolean>;
   closed?: () => void;
 }
 
@@ -68,19 +87,34 @@ const NAV: [SettingsSection, () => string, IconName][] = [
 /** `onOpened` runs once the dialog and its 保存设置 / 取消 controls are in place, before the
  *  dialog closes; it may locate rows but must not change the draft. */
 export function openAnalysisSettings(section: SettingsSection = "engine", onOpened?: (body: HTMLElement) => void): Promise<void> {
-  return openSettings(section, onOpened, false);
+  return openSettings(section, onOpened);
+}
+
+/** 野狐 AI 直连 has the engine: listening or playing, or reading or restoring the engine's
+ *  settings. The core then refuses the analysis pause and the settings it does not admit. */
+function foxHasEngine(): boolean {
+  const fox = state.view?.fox;
+  return !!fox && (fox.owns_board || fox.preparing || fox.restoring);
+}
+
+/** What a control shows: a switch's state, a field's or a list's value. */
+function shownValue(control: Element): string {
+  if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) return String(control.checked);
+  return (control as HTMLInputElement | HTMLSelectElement).value;
 }
 
 /** LizzieFrame.openConfigDialog2 (LizzieFrame.java:3032-3048): no engine analyses while the
  *  modal dialog is open, and everything goes on as before once it closes (HoldAnalysis; a game,
- *  an engine match, 自动分析 and the user's pause are left as they are). A page reopening the
- *  dialog hands the hold to the new dialog (`inherited`), as Java's nested openConfigDialog2
- *  finds analysis already paused and the outer call resumes it after both. */
-async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElement) => void) | undefined, inherited: boolean): Promise<void> {
+ *  an engine match, 自动分析 and the user's pause are left as they are). Not while 野狐 AI 直连
+ *  has the engine (settingsSave.ts). A page reopening the dialog hands the hold to the new dialog
+ *  (`inherited`, what takes the hold back), as Java's nested openConfigDialog2 finds analysis
+ *  already paused and the outer call resumes it after both. */
+async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElement) => void, inherited?: () => Promise<void>): Promise<void> {
   if (!state.view) return;
-  if (!inherited) await run({ type: "HoldAnalysis", held: true });
+  const release = inherited ?? (await holdAnalysis(foxHasEngine(), run));
   let handedOver = false;
   const settings = { ...state.view.settings.engine.analysis };
+  const analysisAtOpen = JSON.stringify(settings);
   const network = { ...(resourceView()?.network ?? { proxyMode: "Direct" as const, proxyHost: "127.0.0.1", proxyPort: 7897 }) };
   const startupBenchmark = state.view.settings.engine.startup_benchmark;
   const body = document.createElement("div"); body.className = "engine-settings";
@@ -98,13 +132,13 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
     saveAndReopen: async (target) => {
       handedOver = true;
       if (!(await apply())) { handedOver = false; return false; }
-      void openSettings(target, undefined, true);
+      void openSettings(target, undefined, release);
       return true;
     },
     reopen: async (target) => {
       handedOver = true;
       await dialog.close();
-      void openSettings(target, undefined, true);
+      void openSettings(target, undefined, release);
     },
   };
   for (const [key, build] of Object.entries(SETTINGS_PAGES)) {
@@ -301,6 +335,15 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   tagGameTypeSettings(scroller);
   body.append(scroller);
   showPage(section in pages ? section : "engine");
+  // What every field, list and switch showed when the dialog opened; `edited` names the rows of
+  // those changed since (a row's name without the 棋类 tag after it).
+  const opened = new Map<Element, string>();
+  for (const control of scroller.querySelectorAll("input, select")) opened.set(control, shownValue(control));
+  const edited = (...controls: Element[]): string[] => {
+    const changed = controls.filter((control) => opened.has(control) && opened.get(control) !== shownValue(control));
+    const names = changed.map((control) => control.closest(".ds-row")?.querySelector(".ds-row-title")?.firstChild?.textContent?.trim() ?? "");
+    return [...new Set(names)].filter((name) => name !== "");
+  };
   const dialog = formPanel(t("Menu.comprehensiveSettings"), body);
   /** 保存设置 (saveConfig): true once everything was applied and the dialog closed. */
   const apply = async (): Promise<boolean> => {
@@ -317,50 +360,48 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
     settings.autoCheckEngineAlive = checkAlive.checked;
     settings.enableLizzieCache = cache.checked; settings.stopAtEmptyBoard = stopEmpty.checked; settings.alwaysGtp = alwaysGtp.checked;
     const proxy = { proxyMode, proxyHost: host.value.trim(), proxyPort: validPort ? Number(port.value) : 7897 };
-    if (JSON.stringify(proxy) !== JSON.stringify(network)) {
-      const result = await resourceCommand({ type: "SetNetworkProxy", settings: proxy }); if (!result || result.type === "Refused") return false;
+    const saving = new SettingsSave(foxHasEngine(), run);
+    const pageSave: PageSave = { send: (command, names) => saving.send(command, names), edited };
+    /** Sends a command that saves the rows of `controls`; false when it failed. */
+    const send = async (command: Command, ...controls: Element[]) => (await saving.send(command, edited(...controls))) !== "failed";
+    const proxyRows = edited(mode, host, port);
+    if (saving.sends(proxyRows.length > 0, JSON.stringify(proxy) !== JSON.stringify(network))) {
+      if (saving.fox) {
+        if ((await saving.send({ type: "Resource", op: { type: "SetNetworkProxy", settings: proxy } }, proxyRows)) === "failed") return false;
+      } else {
+        const result = await resourceCommand({ type: "SetNetworkProxy", settings: proxy }); if (!result || result.type === "Refused") return false;
+      }
     }
-    if (benchmark.checked !== startupBenchmark) {
-      const result = await run({ type: "Tuning", op: { type: "SetStartupBenchmark", enabled: benchmark.checked } }); if (!result || result.type === "Refused") return false;
-    }
+    if (benchmark.checked !== startupBenchmark && !(await send({ type: "Tuning", op: { type: "SetStartupBenchmark", enabled: benchmark.checked } }, benchmark))) return false;
     const nowGame = state.view?.settings ?? loading;
-    if (ponder.checked !== nowGame.game.playPonder) {
-      const result = await run({ type: "Game", op: { type: "SetAiTime", time: nowGame.game.aiTime, ponder: ponder.checked, autoplay: nowGame.autoplay.settings } });
-      if (!result || result.type === "Refused") return false;
-    }
+    if (ponder.checked !== nowGame.game.playPonder
+      && !(await send({ type: "Game", op: { type: "SetAiTime", time: nowGame.game.aiTime, ponder: ponder.checked, autoplay: nowGame.autoplay.settings } }, ponder))) return false;
     // The draft's rows over the currently committed settings; untouched fields keep their values.
     const committed = state.view?.settings ?? loading;
     const nextEdit = { ...committed.edit, allowDoubleClick: doubleClick.checked, clickReview: clickReview.checked, allowDrag: drag.checked, showRightMenu: rightClick.value === "menu", moveRect: moveRect.value as MoveRect };
-    if (JSON.stringify(nextEdit) !== JSON.stringify(committed.edit)) {
-      const result = await run({ type: "SetEditSettings", settings: nextEdit }); if (!result || result.type === "Refused") return false;
-    }
+    if (JSON.stringify(nextEdit) !== JSON.stringify(committed.edit)
+      && !(await send({ type: "SetEditSettings", settings: nextEdit }, doubleClick, clickReview, drag, rightClick, moveRect))) return false;
     const nowProblems = state.view?.settings.problems ?? problems;
-    if (hideControls.checked !== nowProblems.hideControlPane) {
-      const result = await run({ type: "SetProblemList", settings: { ...nowProblems, hideControlPane: hideControls.checked } }); if (!result || result.type === "Refused") return false;
-    }
+    if (hideControls.checked !== nowProblems.hideControlPane
+      && !(await send({ type: "SetProblemList", settings: { ...nowProblems, hideControlPane: hideControls.checked } }, hideControls))) return false;
     const now = state.view?.settings ?? loading;
-    const kifuChanges: [boolean, Command][] = [
-      [autoAnalyze.checked !== now.auto_quick_analyze_on_load, { type: "SetAutoQuickAnalyze", enabled: autoAnalyze.checked }],
-      [jumpLast.checked !== now.load_sgf_last, { type: "SetLoadSgfLast", enabled: jumpLast.checked }],
-      [readKomi.checked !== now.read_komi, { type: "SetReadKomi", enabled: readKomi.checked }],
-    ];
-    for (const [changed, command] of kifuChanges) {
-      if (!changed) continue;
-      const result = await run(command); if (!result || result.type === "Refused") return false;
-    }
-    if (!(await displayRows.save())) return false;
+    if (autoAnalyze.checked !== now.auto_quick_analyze_on_load && !(await send({ type: "SetAutoQuickAnalyze", enabled: autoAnalyze.checked }, autoAnalyze))) return false;
+    if (jumpLast.checked !== now.load_sgf_last && !(await send({ type: "SetLoadSgfLast", enabled: jumpLast.checked }, jumpLast))) return false;
+    if (readKomi.checked !== now.read_komi && !(await send({ type: "SetReadKomi", enabled: readKomi.checked }, readKomi))) return false;
+    if (!(await displayRows.save(pageSave))) return false;
     // A refused 落子声 file says why in its row.
-    if (!(await stoneSounds.save())) { showPage("play"); stoneSounds.showRefusal(); return false; }
-    for (const page of registered) if (!(await page.save())) return false;
-    if (!(await panels.save())) return false;
+    if (!(await stoneSounds.save(pageSave))) { showPage("play"); stoneSounds.showRefusal(); return false; }
+    for (const page of registered) if (!(await page.save(pageSave))) return false;
+    if (!(await panels.save(pageSave))) return false;
     // Over the committed tracking settings: the 主题 page may have just saved its outline rows.
     const nowTracking = state.view?.settings.tracking ?? loading.tracking;
-    if (Number(trackingVisits.value) !== nowTracking.maxVisits) {
-      const result = await run({ type: "SetTrackingSettings", settings: { ...nowTracking, maxVisits: Number(trackingVisits.value) } }); if (!result || result.type === "Refused") return false;
-    }
-    const result = await run({ type: "SetAnalysisSettings", settings });
-    if (!result || result.type === "Refused") return false;
+    if (Number(trackingVisits.value) !== nowTracking.maxVisits
+      && !(await send({ type: "SetTrackingSettings", settings: { ...nowTracking, maxVisits: Number(trackingVisits.value) } }, trackingVisits))) return false;
+    if (saving.sends(JSON.stringify(settings) !== analysisAtOpen, true)
+      && !(await send({ type: "SetAnalysisSettings", settings }, ...scroller.querySelectorAll('[data-key^="settings.analysis."]')))) return false;
     await dialog.close();
+    // One message for everything 野狐 AI 直连 kept unsaved, once the dialog is out of its way.
+    if (saving.kept.length) await message(t("Message.title"), product("settingsKeptDuringFox", saving.kept.join("\n")), "warning");
     return true;
   };
   const save = primaryButton(t("SetKataRules.btnApply"), () => void apply()); save.dataset.key = "settings.apply";
@@ -371,5 +412,5 @@ async function openSettings(section: SettingsSection, onOpened: ((body: HTMLElem
   stoneSounds.closed();
   openingLibraries.closed();
   for (const page of registered) page.closed?.();
-  if (!handedOver) await run({ type: "HoldAnalysis", held: false });
+  if (!handedOver) await release();
 }

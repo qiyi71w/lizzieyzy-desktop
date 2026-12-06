@@ -2,9 +2,10 @@
 // 显示评论面板 (对局与操作) and the 棋盘与显示 rows edit one draft that 保存设置 commits once; 取消
 // discards it. One draft per opened dialog. A panel row is the current layout's (its definition),
 // 总在最前 and 标题显示胜率 are window-wide.
-import { run, state } from "../app";
+import { state } from "../app";
 import type { LayoutPanels, PanelSettings, WorkbenchView } from "../contract/generated";
 import { switchRow } from "../engine/controls";
+import type { PageSave } from "../engine/settingsSave";
 
 type Flags<T> = { [K in keyof T]: T[K] extends boolean ? K : never }[keyof T];
 export type PanelField = Flags<PanelSettings> | Flags<LayoutPanels>;
@@ -42,8 +43,8 @@ export class PanelDraft {
   }
 
   /** Commits the edited rows over the current layout's panels and the window-wide settings; true
-   *  when nothing was refused. */
-  async save(): Promise<boolean> {
+   *  unless a command failed. */
+  async save(saving: PageSave): Promise<boolean> {
     const v = state.view;
     if (!v) return false;
     const panels: LayoutPanels = { ...v.settings.layouts.definition.panels };
@@ -53,14 +54,11 @@ export class PanelDraft {
       else settings[field] = input.checked;
     }
     const changed = [...this.rows.keys()].filter((field) => value(v, field) !== this.rows.get(field)!.checked);
-    for (const command of [
-      changed.some(layoutField) ? { type: "SetLayoutPanels" as const, panels } : null,
-      changed.some((f) => !layoutField(f)) ? { type: "SetPanelSettings" as const, settings } : null,
-    ]) {
-      if (!command) continue;
-      const result = await run(command);
-      if (!result || result.type === "Refused") return false;
-    }
+    const inputs = (fields: PanelField[]) => fields.map((field) => this.rows.get(field)!);
+    const layout = changed.filter(layoutField);
+    const windowWide = changed.filter((f) => !layoutField(f));
+    if (layout.length && (await saving.send({ type: "SetLayoutPanels", panels }, saving.edited(...inputs(layout)))) === "failed") return false;
+    if (windowWide.length && (await saving.send({ type: "SetPanelSettings", settings }, saving.edited(...inputs(windowWide)))) === "failed") return false;
     return true;
   }
 }

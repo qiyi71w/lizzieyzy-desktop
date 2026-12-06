@@ -1,11 +1,12 @@
 // 综合设置 > 对局与操作 > 落子声 (this product's own card): 播放落子声 (the same setting as the
 // 设置 menu item), the volume and, for each of the three sounds, an imported WAV or MP3 file in
 // place of the program's own. Edits are a draft until 保存设置; 试听 plays the draft.
-import { run, state } from "../app";
+import { state } from "../app";
 import { chooseStoneSound } from "../contract/client";
 import type { StoneSound, StoneSoundSettings } from "../contract/generated";
 import { os } from "../design/theme";
 import { button, groupTitle, row, switchRow } from "../engine/controls";
+import type { PageSave } from "../engine/settingsSave";
 import { product, registerProduct, t } from "../i18n";
 import {
   builtInSound,
@@ -188,10 +189,10 @@ async function checkSound(path: string): Promise<{ url: string } | { refused: st
 
 /** Adds the 落子声 card to the 对局与操作 page. `save` waits for files still being checked,
  *  checks the files chosen in this dialog again (they may have changed since), then sends the
- *  edits with 保存设置; it is false when a file was refused or the core refused the edits.
+ *  edits with 保存设置; it is false when a file was refused or a command failed.
  *  `closed` stops a preview and drops the draft's loaded files. */
 export function buildStoneSoundSettings(host: HTMLElement): {
-  save: () => Promise<boolean>;
+  save: (saving: PageSave) => Promise<boolean>;
   /** Brings the first sound refused by the last `save` into view, once its page shows. */
   showRefusal: () => void;
   closed: () => void;
@@ -333,7 +334,7 @@ export function buildStoneSoundSettings(host: HTMLElement): {
   const stopFollowing = onStoneSoundStatus(() => slots.forEach((slot) => slot.show()));
 
   return {
-    save: async () => {
+    save: async (saving) => {
       await Promise.all(pending);
       refused = undefined;
       let usable = true;
@@ -351,15 +352,14 @@ export function buildStoneSoundSettings(host: HTMLElement): {
           const custom = customSound(draft, sound);
           return !!custom && custom.path !== committed(sound)?.path;
         }));
-        const result = await run({ type: "SetStoneSounds", settings: draft });
-        if (!result || result.type === "Refused") return false;
-        followStoneSounds((state.view?.settings ?? now).stone_sounds, renewed);
+        // The card's own name: the volume and the three sounds are its settings.
+        const sent = await saving.send({ type: "SetStoneSounds", settings: draft }, [product("stoneSoundTitle")]);
+        if (sent === "failed") return false;
+        if (sent === "saved") followStoneSounds((state.view?.settings ?? now).stone_sounds, renewed);
       }
       if (closed) return false;
-      if (play.input.checked !== (state.view?.settings ?? now).play_sound) {
-        const result = await run({ type: "SetPlaySound", enabled: play.input.checked });
-        if (!result || result.type === "Refused") return false;
-      }
+      if (play.input.checked !== (state.view?.settings ?? now).play_sound
+        && (await saving.send({ type: "SetPlaySound", enabled: play.input.checked }, saving.edited(play.input))) === "failed") return false;
       return true;
     },
     showRefusal: () => refused?.focus(),

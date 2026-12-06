@@ -125,12 +125,13 @@ const TIMED_REFUSALS: Record<string, true> = {
   "HumanSlGame.deleteBlocked": true,
 };
 
-/** Sends a command after the previously issued ones. Errors are shown, not thrown. */
-export function run(command: Command): Promise<CommandResult | null> {
+/** Sends a command after the previously issued ones. Errors are shown, not thrown. A refusal is
+ *  shown too, unless `presented` returns true for its message key: the caller then shows it. */
+export function run(command: Command, presented?: (key: string) => boolean): Promise<CommandResult | null> {
   const next = queue.then(async () => {
     try {
       const result = await dispatch(command);
-      if (result.type === "Refused") {
+      if (result.type === "Refused" && !presented?.(result.message_key)) {
         const messages: Record<string, string> = {
           "SetKataRules.notKataGoHint": t("SetKataRules.notKataGoHint"),
           "LizzieFrame.setParamNoEngineHint": t("LizzieFrame.setParamNoEngineHint"),
