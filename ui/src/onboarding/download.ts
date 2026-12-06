@@ -9,7 +9,7 @@ import { registerViewHandler, run } from "../app";
 import type { Asset, Model, ResourceCommand, ResourceEngineChoice, ResourceResult } from "../contract/generated";
 import { diagnosisText } from "../engine/diagnosis";
 import { product } from "../i18n";
-import { currentPackage, packageTarget, resourceView, setupStatus, setupVerified, taskResource } from "../setup/dialog";
+import { currentPackage, guideCommand, packageTarget, resourceView, setupStatus, setupVerified, taskResource } from "../setup/dialog";
 import { packageTitle, validationText } from "../setup/packages";
 import { javaFormat, resourceText, size } from "../setup/setupText";
 
@@ -66,7 +66,7 @@ async function startTask(phase: DownloadPhase, op: ResourceCommand): Promise<voi
   if (!chain) return;
   chain.state = { ...chain.state, phase, bytes: 0, total: null };
   changed();
-  const result = await resource(op);
+  const result = await guideCommand(() => resource(op));
   if (!chain) return;
   if (typeof result === "string") fail(result);
   else if (result.type === "Started") {

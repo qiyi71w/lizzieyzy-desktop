@@ -1333,6 +1333,7 @@ fn the_import_writes_what_happened_to_each_setting_to_the_log() {
     let p = preview(&mut wb, &java);
     wb.take_logs();
     let report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
+    wb.log_java_import(&report);
     let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
     for i in &report.items {
         let line = format!("java import item {}: {:?}", i.key, i.status);
@@ -1344,6 +1345,106 @@ fn the_import_writes_what_happened_to_each_setting_to_the_log() {
     for secret in SECRETS {
         assert!(logs.iter().all(|l| !l.contains(secret)), "{secret} logged");
     }
+}
+
+/// A Java work directory that remembered both 智子 credentials.
+fn java_with_cloud_account(work: &Path) {
+    std::fs::create_dir_all(work).unwrap();
+    std::fs::write(work.join("config.txt"), json!({ "leelaz": { "remote-compute": {
+        "provider": "zhizi", "zhizi-identifier": "user@example.invalid",
+        "remember-zhizi-token": true, "remember-zhizi-password": true,
+    } } }).to_string()).unwrap();
+}
+
+/// The adapter settles the credentials it copies after the settings are written and only then
+/// has the report logged: each entry and the totals in the log are the report's.
+#[test]
+fn the_import_log_agrees_with_the_report_once_the_credentials_are_settled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    java_with_cloud_account(&java);
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = preview(&mut wb, &java);
+    wb.take_logs();
+    let mut report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
+    let early: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(early.iter().all(|l| !l.starts_with("java import")), "nothing is logged before the settlement: {early:?}");
+    // What the adapter's settlement does to the entry of a token its store kept.
+    let token = report.items.iter_mut().find(|i| i.key == "credential:cloud-token").unwrap();
+    assert_eq!(token.status, ImportStatus::NotMigrated);
+    (token.status, token.reason, token.detail) = (ImportStatus::Imported, None, Some("system credential store".into()));
+    wb.log_java_import(&report);
+    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    let count = |status| report.items.iter().filter(|i| i.status == status).count();
+    let totals = format!(
+        ": {} imported, {} incompatible, {} not migrated;",
+        count(ImportStatus::Imported), count(ImportStatus::Incompatible), count(ImportStatus::NotMigrated)
+    );
+    assert!(logs[0].starts_with("java import from ") && logs[0].contains(&totals), "{}", logs[0]);
+    for i in &report.items {
+        let said: Vec<&String> = logs.iter().filter(|l| l.starts_with(&format!("java import item {}:", i.key))).collect();
+        assert_eq!(said.len(), 1, "{}", i.key);
+        assert!(said[0].starts_with(&format!("java import item {}: {:?}", i.key, i.status)), "{}", said[0]);
+    }
+}
+
+/// Windows: Java started with its work directory outside its portable package still finds the
+/// package's older 智子 credential folders from where its program is. When Java remembered a
+/// token or password and the preview's lookup did not find it, the preview of such a work
+/// directory asks for the program folder; with it those folders are searched, after the system
+/// folder.
+#[test]
+fn a_remembered_credential_not_found_outside_the_portable_package_asks_for_the_program_folder() {
+    use lizzie_core::java_import::WindowsCredentialEnv;
+    let tmp = tempfile::tempdir().unwrap();
+    let package = tmp.path().join("LizzieYzy Next portable");
+    let portable = package.join("secure-credentials");
+    std::fs::create_dir_all(&portable).unwrap();
+    std::fs::create_dir_all(package.join("app")).unwrap();
+    std::fs::write(package.join(".lizzie-portable"), "").unwrap();
+    let outside = tmp.path().join("elsewhere").join("work");
+    java_with_cloud_account(&outside);
+    let inside = package.join("user-data");
+    java_with_cloud_account(&inside);
+    let never = tmp.path().join("elsewhere").join("never signed in");
+    std::fs::create_dir_all(&never).unwrap();
+    std::fs::write(never.join("config.txt"), json!({ "leelaz": { "remote-compute": {
+        "provider": "zhizi", "zhizi-identifier": "user@example.invalid",
+    } } }).to_string()).unwrap();
+    let env = WindowsCredentialEnv {
+        app_data: tmp.path().join("Roaming").to_string_lossy().into_owned(),
+        home: tmp.path().join("home").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let system = tmp.path().join("Roaming").join("LizzieYzy Next").join("secure-credentials");
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    // The preview as the adapter makes it: on Windows its lookup found `found` (token, password)
+    // and withdraws the rest; the other systems (`None`) look nothing up.
+    let mut asks = |source: &JavaSource, found: Option<(bool, bool)>| {
+        let mut candidate = java_import::read(source).unwrap();
+        if let Some((token, password)) = found {
+            if !token { candidate.set_cloud_credential_unavailable(false); }
+            if !password { candidate.set_cloud_credential_unavailable(true); }
+            candidate.note_windows_credential_folders();
+        }
+        wb.preview_java_import(candidate).program_dir_for_credentials
+    };
+
+    let alone = JavaSource::new(&outside, None);
+    assert_eq!(java_import::windows_cloud_credential_dirs(&alone, &env), [system.clone()]);
+    assert!(asks(&alone, Some((false, false))), "remembered, not found");
+    assert!(asks(&alone, Some((true, false))), "one remembered kind not found");
+    assert!(!asks(&alone, Some((true, true))), "found in the system folder");
+    assert!(!asks(&JavaSource::new(&never, None), Some((false, false))), "Java remembered nothing");
+    assert!(!asks(&alone, None), "only Windows keeps the credentials in folders");
+
+    let with_program = JavaSource::new(&outside, Some(&package.join("app")));
+    assert_eq!(java_import::windows_cloud_credential_dirs(&with_program, &env), [system.clone(), portable.clone()]);
+
+    // Inside the package the folders are found from the work directory, as before.
+    let packaged = JavaSource::new(&inside, None);
+    assert_eq!(java_import::windows_cloud_credential_dirs(&packaged, &env), [system, portable]);
+    assert!(!asks(&packaged, Some((false, false))));
 }
 
 #[test]

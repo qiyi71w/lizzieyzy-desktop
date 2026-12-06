@@ -2335,6 +2335,10 @@ pub struct ImportPreviewView {
     pub config_file: String,
     pub persist_file: Option<String>,
     pub program_dir: Option<String>,
+    /// Windows: Java remembered a 智子 token or password that was not found, and the work
+    /// directory is outside Java's portable package, whose older credential folders are searched
+    /// only when `program_dir` names its folder. The preview offers the program folder for that.
+    pub program_dir_for_credentials: bool,
     pub items: Vec<ImportItemView>,
     pub engines: Vec<ImportEngineView>,
     pub commentary_credential: Option<ImportCommentaryCredential>,

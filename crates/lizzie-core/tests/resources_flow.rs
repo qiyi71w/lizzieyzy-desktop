@@ -515,10 +515,15 @@ fn mismatched_import_refuses_without_install() {
             confirmed: true,
         })
         .unwrap();
+    wb.take_logs();
     run(&mut wb, &job, &Fetch(Vec::new()));
     let outcome = wb.resource_snapshot().last_outcome.unwrap();
-    assert_eq!(outcome.message_key, "AutoSetup.importPackageMismatch");
-    assert!(outcome.detail.contains("does not match"));
+    // The message says why in the interface's language; the core's wording is in the log only.
+    assert_eq!(
+        (outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
+        (lizzie_core::api::ResourceOperation::ImportPackage, "AutoSetup.importPackageMismatch", "")
+    );
+    assert!(wb.take_logs().iter().any(|l| l.warn && l.text.contains("does not match")));
     assert!(wb.resource_snapshot().inventory.packages.is_empty());
 }
 fn choice(d: &Path, update: Option<String>) -> r::SetupChoice {
@@ -1554,6 +1559,44 @@ fn task_progress_does_not_resend_the_official_table() {
     assert!(wb.view(false).official_weights.is_some());
 }
 
+/// A failed task says which operation it was. A failure with a message of its own shows no
+/// second line: the core's wording of it is in the log only.
+#[test]
+fn a_failed_import_names_its_operation_and_keeps_the_core_wording_in_the_log() {
+    use lizzie_core::api::ResourceOperation;
+    let (directory, mut wb) = fixture();
+    let file = |name: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, b"not a model").unwrap();
+        Some(path.to_string_lossy().into_owned())
+    };
+    let cases = [
+        (
+            ResourceCommand::ImportWeight { path: file("weights.zip") },
+            ResourceOperation::ImportWeight,
+            "AutoSetup.weightUnsupported",
+        ),
+        (
+            ResourceCommand::ImportHumanSlModel { path: file("human.zip") },
+            ResourceOperation::ImportHumanSlModel,
+            "AutoSetup.importHumanSlModelInvalid",
+        ),
+    ];
+    for (command, operation, key) in cases {
+        wb.take_logs();
+        let job = wb.begin_resource_task(command).unwrap();
+        run(&mut wb, &job, &Fetch(Vec::new()));
+        let outcome = wb.resource_snapshot().last_outcome.unwrap();
+        assert_eq!(
+            (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
+            ("failed", operation, key, "")
+        );
+        let said = format!("resource task {} failed: {key} ", job.id);
+        let logs = wb.take_logs();
+        assert!(logs.iter().any(|l| l.warn && l.text.len() > said.len() && l.text.starts_with(&said)), "{key}");
+    }
+}
+
 /// 导入自定义权重 refuses a file that is no weight by its name (an archive, no extension, an unknown
 /// extension) with a key the interface words in its own language and no English detail; the three
 /// weight formats are still taken.
@@ -1794,9 +1837,10 @@ fn nvidia_runtime_trusts_only_the_built_in_versions_and_digests() {
         }
     });
     let outcome = install_nvidia_runtime(&mut wb, &source);
+    // The general failure keeps the core's (sanitized) wording as its second line.
     assert_eq!(
-        (outcome.status.as_str(), outcome.message_key.as_str()),
-        ("failed", "AutoSetup.failed")
+        (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str()),
+        ("failed", lizzie_core::api::ResourceOperation::Download, "AutoSetup.failed")
     );
     assert!(
         outcome.detail.contains(
@@ -1812,18 +1856,16 @@ fn nvidia_runtime_trusts_only_the_built_in_versions_and_digests() {
     // content is not the pinned package is refused as a checksum failure and nothing is installed.
     let (_d, mut wb) = fixture();
     let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
+    wb.take_logs();
     let outcome = install_nvidia_runtime(&mut wb, &source);
     assert_eq!(
-        (outcome.status.as_str(), outcome.message_key.as_str()),
-        ("failed", "AutoSetup.packageChecksumFailed")
+        (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+        ("failed", "AutoSetup.packageChecksumFailed", "")
     );
-    assert!(
-        outcome
-            .detail
-            .contains("2c7aa62a195d79229d4381c8bd0174a30502cf3d8124c6e94ee50a7fc8a1e9f4"),
-        "{}",
-        outcome.detail
-    );
+    assert!(wb
+        .take_logs()
+        .iter()
+        .any(|l| l.warn && l.text.contains("2c7aa62a195d79229d4381c8bd0174a30502cf3d8124c6e94ee50a7fc8a1e9f4")));
     assert_eq!(
         source.archives_asked(),
         ["https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/cuda_cudart-archive.zip"]

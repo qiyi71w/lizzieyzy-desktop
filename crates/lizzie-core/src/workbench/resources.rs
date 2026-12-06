@@ -3,8 +3,8 @@ use super::Workbench;
 use crate::{
     api::{
         ApiError, EngineStatusView, OfficialWeightView, ResourceAccelerationView, ResourceCommand, ResourceEngineChoice,
-        ResourceItem, ResourceOutcome, ResourcePlanView, ResourceRepairView, ResourceResult, ResourceSetupView,
-        ResourceTaskView, ResourcesView, SetupTargetView, WeightPresence,
+        ResourceItem, ResourceOperation, ResourceOutcome, ResourcePlanView, ResourceRepairView, ResourceResult,
+        ResourceSetupView, ResourceTaskView, ResourcesView, SetupTargetView, WeightPresence,
     },
     engine::{
         command_line::{named_file, CommandFile},
@@ -34,6 +34,7 @@ struct Active {
     id: u64,
     cancel: Arc<AtomicBool>,
     view: ResourceTaskView,
+    operation: ResourceOperation,
     success_key: &'static str,
     /// Size/SHA-256 mismatch message: weights keep Java's weight key, engine packages say package.
     integrity_key: &'static str,
@@ -282,11 +283,10 @@ impl Workbench {
             }
             _ => {}
         }
-        self.resources.next += 1;
-        let id = self.resources.next;
-        let (kind, item, phase) = match &operation {
-            ResourceCommand::Inspect { .. } => ("inspect", "machine".into(), "detecting"),
+        let (operation_kind, kind, item, phase) = match &operation {
+            ResourceCommand::Inspect { .. } => (ResourceOperation::Inspect, "inspect", "machine".into(), "detecting"),
             ResourceCommand::Download { item } => (
+                ResourceOperation::Download,
                 "download",
                 match item {
                     ResourceItem::Package { asset, .. } => asset.clone(),
@@ -298,12 +298,41 @@ impl Workbench {
                 },
                 "downloading",
             ),
-            ResourceCommand::Verify { .. } => ("verify", "engine".into(), "verifying"),
-            ResourceCommand::ChooseLocalEngine { .. } => ("choose", "local".into(), "verifying"),
-            ResourceCommand::RepairTensorRt { .. } => ("repair", "tensorrt".into(), "downloading"),
-            ResourceCommand::CleanNvidiaCache { .. } => ("clean", "tensorrt".into(), "cleaning"),
-            _ => ("import", "resource".into(), "installing"),
+            ResourceCommand::Verify { .. } => (ResourceOperation::Verify, "verify", "engine".into(), "verifying"),
+            ResourceCommand::ChooseLocalEngine { .. } => {
+                (ResourceOperation::ChooseLocalEngine, "choose", "local".into(), "verifying")
+            }
+            ResourceCommand::RepairTensorRt { .. } => {
+                (ResourceOperation::RepairTensorRt, "repair", "tensorrt".into(), "downloading")
+            }
+            ResourceCommand::CleanNvidiaCache { .. } => {
+                (ResourceOperation::CleanNvidiaCache, "clean", "tensorrt".into(), "cleaning")
+            }
+            ResourceCommand::ImportWeight { .. } => {
+                (ResourceOperation::ImportWeight, "import", "resource".into(), "installing")
+            }
+            ResourceCommand::ImportPackage { .. } => {
+                (ResourceOperation::ImportPackage, "import", "resource".into(), "installing")
+            }
+            ResourceCommand::ImportHumanSlModel { .. } => {
+                (ResourceOperation::ImportHumanSlModel, "import", "resource".into(), "installing")
+            }
+            ResourceCommand::RepairAnalysisConfig => {
+                (ResourceOperation::RepairAnalysisConfig, "import", "resource".into(), "installing")
+            }
+            // The other commands are answered at once and run no task.
+            ResourceCommand::CancelTask { .. }
+            | ResourceCommand::PlanSetup { .. }
+            | ResourceCommand::ApplySetup { .. }
+            | ResourceCommand::RefreshRemoteWeights
+            | ResourceCommand::OpenResourceFolder
+            | ResourceCommand::OpenWeightSource { .. }
+            | ResourceCommand::EnableTensorRt
+            | ResourceCommand::SwitchBackToCuda
+            | ResourceCommand::SetNetworkProxy { .. } => return Err(Box::new(refused("AutoSetup.failed"))),
         };
+        self.resources.next += 1;
+        let id = self.resources.next;
         // Package downloads and imports end with their engine check, which names the outcome.
         let success_key = match &operation {
             ResourceCommand::Inspect { .. } => "AutoSetup.inspectDone",
@@ -337,6 +366,7 @@ impl Workbench {
             cancel: cancel.clone(),
             success_key,
             integrity_key,
+            operation: operation_kind,
             view: ResourceTaskView {
                 id,
                 kind: kind.into(),
@@ -557,12 +587,13 @@ impl Workbench {
                     _ => "AutoSetup.failed",
                 };
                 let text = safe_detail(&e.to_string(), &self.resources.store);
-                // The key says it all in the interface's language; the core's English goes to the log.
-                if matches!(e, r::ResourceError::Intercepted(_) | r::ResourceError::UnsupportedWeight) {
+                // A key of its own says why in the interface's language: the core's English goes
+                // to the log. Only the general failure shows it.
+                if key == "AutoSetup.failed" {
+                    ("failed", key, text)
+                } else {
                     logged = Some(text);
                     ("failed", key, String::new())
-                } else {
-                    ("failed", key, text)
                 }
             }
         };
@@ -573,6 +604,7 @@ impl Workbench {
             task: id,
             status: status.into(),
             message_key: key.into(),
+            operation: task.operation,
             detail: detail.clone(),
             diagnosis,
         });

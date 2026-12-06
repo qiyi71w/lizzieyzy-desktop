@@ -1188,7 +1188,13 @@ export type ImportPreviewView = {
 /**
  * Answer with [`Command::ApplyJavaImport`].
  */
-id: number, config_file: string, persist_file: string | null, program_dir: string | null, items: Array<ImportItemView>, engines: Array<ImportEngineView>, commentary_credential: ImportCommentaryCredential | null, cloud_credentials: CloudImportCredentials | null, 
+id: number, config_file: string, persist_file: string | null, program_dir: string | null, 
+/**
+ * Windows: Java remembered a 智子 token or password that was not found, and the work
+ * directory is outside Java's portable package, whose older credential folders are searched
+ * only when `program_dir` names its folder. The preview offers the program folder for that.
+ */
+program_dir_for_credentials: boolean, items: Array<ImportItemView>, engines: Array<ImportEngineView>, commentary_credential: ImportCommentaryCredential | null, cloud_credentials: CloudImportCredentials | null, 
 /**
  * The SSH account (`user@host:port`) whose Java password 精析设置's 远程引擎 would copy
  * when confirmed.
@@ -4847,6 +4853,8 @@ phase: string,
  */
 cancellable: boolean, };
 
+export type ResourceOperation = "Inspect" | "Download" | "Verify" | "ChooseLocalEngine" | "RepairTensorRt" | "CleanNvidiaCache" | "ImportWeight" | "ImportPackage" | "ImportHumanSlModel" | "RepairAnalysisConfig";
+
 export type ResourceOutcome = { 
 /**
  * Task identity.
@@ -4861,7 +4869,12 @@ status: string,
  */
 messageKey: string, 
 /**
- * Sanitized bounded diagnostic, without personal paths or credentials.
+ * What the task did.
+ */
+operation: ResourceOperation, 
+/**
+ * Sanitized bounded diagnostic, without personal paths or credentials. Empty for a failure
+ * whose message says why: the core's own wording of it goes to the log only.
  */
 detail: string, 
 /**

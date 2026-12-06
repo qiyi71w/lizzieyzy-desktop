@@ -95,7 +95,8 @@ LOCALES = {
 #   ลาออก, 辞任 and 사임 (leaving a job) for resign, คณะกรรมการ (a committee) for board,
 #   ผิวดำ/ผิวขาว (skin colour), โอกาสในการขาย (a sales lead), เย้ (a cheer) for Yike; 广度 read as a
 #   warning (警告, 경고, ระบุ); the Korean 参数 button's 변수 (a variable), which reads 매개변수 as
-#   대국 매개변수 does, with the PDA and WRN tips that name the button;
+#   대국 매개변수 does, with the PDA and WRN tips that name the button and the check item that
+#   shows it (Menu.showParamMenu);
 #   labels that said something else (นาทีย้าย, ประหยัดเวลา, the engine "is down" where it failed to
 #   load, sort for the index column).
 # - Untranslated text: the English "move focus" and "totalVisits", and 正式 for the stable update
@@ -122,7 +123,8 @@ LOCALES = {
 # Engine entries: strings that call a row of the engine list an engine profile (engine profile,
 # 引擎 profile, エンジンプロファイル, 엔진 프로필, โปรไฟล์เอนจิน) take the term table's engine entry
 # (引擎条目). The 引擎设置 search description said it opens engine profiles (引擎配置档案); it opens
-# 引擎设置.
+# 引擎设置. The thread policy's hint to save or select its target means an engine entry: the
+# Japanese named the engine itself, the Thai the engine list.
 #
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
 # behaviour this product does not have yet, with the term corrections above applied to it (the
@@ -675,6 +677,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtAccessibleDescription": "NVIDIA ランタイム、TensorRT エンジン、HumanSL CUDA companion を補完または更新します。エンジン項目は変更しません。",
         "AutoSetup.repairTensorRtTooltip": "NVIDIA ランタイム、TensorRT エンジン、HumanSL CUDA companion を補完または更新します。エンジン項目は変更しません。",
         "AutoSetup.tensorRtRepairConfirmMessage": "約 %s の TensorRT コンポーネントをダウンロードまたは更新します。現在のエンジン項目は変更しません。\n\n%s",
+        "EngineThreadPolicy.selectTarget": "測定前に対象のエンジン項目を保存または選択してください。",
         "FunctionSearch.description.engine.configuration": "エンジン設定を開き、使用可能なエンジンを設定します。",
     },
     "KoKr": {
@@ -908,6 +911,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.commands.keyShiftF": "Shift+f|토글 마우스 오버 시 AI 후보 수의 변형 표시",
         "LizzieFrame.display.down": "엔진을 불러오지 못했습니다",
         "Menu.paramsBtn": "매개변수",
+        "Menu.showParamMenu": "매개변수",
         "Movelistframe.lblMatchConfig2": "후보 수 및 방문 수는 최대 * 미만이 아닙니다.",
         "SGFParse.wrn": "폭:",
         # Untranslated text (see above).
@@ -1569,6 +1573,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.enableTensorRtTooltip": "สร้างหรือเลือกเอนจิน TensorRT ในรายการเอนจิน ต้องมีคอมโพเนนต์ที่ซ่อมแล้ว ไฟล์น้ำหนัก และ GTP config",
         "AutoSetup.repairTensorRtAccessibleDescription": "ดาวน์โหลดหรือซ่อมรันไทม์ NVIDIA เอนจิน TensorRT และ HumanSL CUDA companion โดยไม่เปลี่ยนเอนจินในรายการ",
         "AutoSetup.tensorRtRepairConfirmMessage": "จะดาวน์โหลดหรืออัปเกรดคอมโพเนนต์ TensorRT ประมาณ %s และจะไม่เปลี่ยนเอนจินในรายการที่ใช้อยู่\n\n%s",
+        "EngineThreadPolicy.selectTarget": "โปรดบันทึกหรือเลือกเอนจินในรายการเป้าหมายให้ชัดเจนก่อนทดสอบ",
         "FunctionSearch.description.engine.configuration": "เปิดการตั้งค่าเอนจินเพื่อตั้งค่าเอนจินที่ใช้งานได้",
     },
 }
