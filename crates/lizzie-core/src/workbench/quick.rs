@@ -466,9 +466,10 @@ impl Workbench {
     /// The analysis engine command before tuning, and the engine entry it is made from (its name
     /// and 引擎类别) when one is known: the lightweight model (when `light` and it is wanted) with
     /// the foreground engine's program and backend settings; the customized command, which
-    /// 选择引擎 made from an entry or the user wrote (no entry: a removed one, a changed or
-    /// imported command); or one made from the current engine (else the saved one, from no
-    /// entry). An entry not identified yet is not known. The lightweight model is a file of
+    /// 选择引擎 made from an entry or the user wrote (no entry: a removed one or one saved as
+    /// another engine since ([`Self::analysis_source_ends`]), a changed or imported command); or
+    /// one made from the current engine (else the saved one, from no entry). An entry not
+    /// identified yet is not known. The lightweight model is a file of
     /// this machine: with 精析设置's 远程引擎 the configured remote command runs instead (Java
     /// sent the local paths to the SSH host).
     pub(super) fn analysis_command_origin(&self, light: bool) -> (String, Option<(&EngineProfile, EngineCategory)>) {
@@ -593,9 +594,9 @@ impl Workbench {
         self.quick_settle();
     }
 
-    /// What decided [`Self::analysis_unfit`] may have changed (精析设置, the lightweight model):
-    /// a refusal is forgotten, and a record held for it is tried again.
-    fn quick_unfit_reconsider(&mut self) {
+    /// What decided [`Self::analysis_unfit`] may have changed (精析设置, the lightweight model, the
+    /// analysis command's entry): a refusal is forgotten, and a record held for it is tried again.
+    pub(super) fn quick_unfit_reconsider(&mut self) {
         self.quick.refused = None;
         if self.quick.held.take().is_some() {
             self.quick_start();
@@ -1508,8 +1509,31 @@ impl Workbench {
         Ok(Ok(true))
     }
 
+    /// Whether saving the engine entries `saved` (the others stay as they are) ends the tie between
+    /// the analysis command and the entry 选择引擎 made it from (`command_source`): the entry makes
+    /// another analysis command than before. It is then another engine under the same id, whose
+    /// 引擎类别 says nothing about the command made earlier, which is one of no entry from then on,
+    /// as a command written by hand is. An entry renamed, or changed in what its analysis command
+    /// does not take from it, keeps the tie.
+    pub(super) fn analysis_source_ends(&self, saved: &[EngineProfile]) -> bool {
+        let Some(id) = self.config.analysis_engine.command_source.as_deref() else {
+            return false;
+        };
+        fn command<'a>(list: &'a [EngineProfile], id: &str) -> Option<&'a str> {
+            list.iter().find(|p| p.id == id).map(|p| p.command.as_str())
+        }
+        let (Some(was), Some(is)) = (command(&self.config.engine.engines, id), command(saved, id)) else {
+            return false;
+        };
+        let made = |command: &str| {
+            analysis_command::from_engine_command(command, self.engines.roots()).ok().map(|made| made.command)
+        };
+        was != is && made(was) != made(is)
+    }
+
     /// Whether `command` is the analysis command the engine entry with id `id` makes, or the saved
-    /// command already known to come from it (the entry's own command may have changed since).
+    /// command already known to come from it (that entry was not saved as another engine since:
+    /// [`Self::analysis_source_ends`]).
     fn command_made_from(&self, id: &str, command: &str) -> bool {
         let a = &self.config.analysis_engine;
         (a.command_source.as_deref() == Some(id) && a.command == command)

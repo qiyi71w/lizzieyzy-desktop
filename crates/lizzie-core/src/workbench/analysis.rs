@@ -2290,8 +2290,13 @@ impl Workbench {
             return Ok(false);
         }
         let list = engines.clone();
+        // An entry saved as another engine is no longer the analysis command's entry.
+        let untied = self.analysis_source_ends(&engines);
         self.commit_config(|c| {
             c.engine.engines = list;
+            if untied {
+                c.analysis_engine.command_source = None;
+            }
             c.engine.startup = startup;
             if let Some(cloud) = cloud {
                 c.cloud = cloud;
@@ -2330,6 +2335,9 @@ impl Workbench {
         if let Some(i) = restart_secondary {
             self.seat_secondary(i as u32);
             self.sync_engine();
+        }
+        if untied {
+            self.quick_unfit_reconsider();
         }
         Ok(true)
     }

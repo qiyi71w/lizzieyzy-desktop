@@ -771,7 +771,12 @@ impl Workbench {
         };
         let updating = index < self.config.engine.engines.len();
         let profile_id = profile.id.clone();
+        // An entry set up as another engine is no longer the analysis command's entry.
+        let untied = self.analysis_source_ends(std::slice::from_ref(&profile));
         self.commit_config(|c| {
+            if untied {
+                c.analysis_engine.command_source = None;
+            }
             if updating {
                 c.engine.engines[index] = profile;
             } else {
@@ -792,6 +797,9 @@ impl Workbench {
             } else {
                 self.switch_engine(index as u32)?;
             }
+        }
+        if untied {
+            self.quick_unfit_reconsider();
         }
         Ok(ResourceResult::Done)
     }
