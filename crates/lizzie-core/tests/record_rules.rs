@@ -14,21 +14,23 @@ use lizzie_core::engine::rules::KataRules;
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{sgf, sgf_write};
 use lizzie_core::record::{GameType, GomokuRule, Point, RecordFormat};
-use lizzie_core::settings::{GameSettings, Storage, TsumegoFrameSettings};
+use lizzie_core::settings::{AiTimeMode, GameSettings, Storage, TsumegoFrameSettings};
 use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::tsumego::{TsumegoAttacker, TsumegoKoThreat, TsumegoToPlay};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
-/// Each engine: the commands it was sent and not yet answered, the rules it holds, and whether it
-/// refuses `kata-set-rules`.
+/// Each engine: the commands it was sent and not yet answered, the rules it holds, whether it
+/// refuses `kata-set-rules`, and whether it is Leela Zero.
 #[derive(Default)]
 struct Engine {
     sent: Vec<String>,
     rules: String,
     refuse_rules: bool,
+    leela: bool,
 }
 
-/// The engines started; `leela`: they are Leela Zero, which has no rules commands.
+/// The engines started; `leela`: they are Leela Zero, which has no rules commands, as is any
+/// engine whose program is named after it.
 #[derive(Clone, Default)]
 struct World {
     engines: Arc<Mutex<HashMap<InstanceId, Engine>>>,
@@ -64,8 +66,9 @@ impl EngineIo for FakeIo {
 struct FakeLauncher(World);
 
 impl Launcher for FakeLauncher {
-    fn launch(&self, id: InstanceId, _spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
-        let engine = Engine { rules: TROMP_TAYLOR.into(), ..Engine::default() };
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+        let leela = self.0.leela || spec.program.contains("leela");
+        let engine = Engine { rules: TROMP_TAYLOR.into(), leela, ..Engine::default() };
         self.0.engines.lock().unwrap().insert(id, engine);
         Ok(Box::new(FakeIo(id, self.0.clone())))
     }
@@ -89,46 +92,61 @@ fn out(wb: &mut Workbench, id: InstanceId, line: &str) {
 /// the engine refuses them), `kata-get-rules` reads back the rules held. Returns the commands
 /// answered, without their ids, in the order they were sent.
 fn answer_all(wb: &mut Workbench, world: &World, id: InstanceId) -> Vec<String> {
-    let mut answered = Vec::new();
+    answer_in_turns(wb, world, id).concat()
+}
+
+/// [`answer_all`], keeping apart what the engine was sent before each round of answers.
+fn answer_in_turns(wb: &mut Workbench, world: &World, id: InstanceId) -> Vec<Vec<String>> {
+    let mut turns = Vec::new();
     loop {
-        let pending = world.take(id);
-        if pending.is_empty() {
-            return answered;
+        let answered = answer_once(wb, world, id);
+        if answered.is_empty() {
+            return turns;
         }
-        for line in pending {
-            out(wb, id, "");
-            let (n, cmd) = line.split_once(' ').unwrap();
-            let reply = {
-                let mut engines = world.engines.lock().unwrap();
-                let engine = engines.get_mut(&id).unwrap();
-                match cmd.split(' ').next().unwrap() {
-                    "name" => Ok(Some(if world.leela { "Leela Zero" } else { "KataGo" }.to_string())),
-                    "version" => Ok(Some(if world.leela { "0.17" } else { "1.18.1" }.to_string())),
-                    "list_commands" => Ok(Some(if world.leela { LEELA } else { KATA }.to_string())),
-                    "kata-set-rules" if engine.refuse_rules => Err(()),
-                    "kata-set-rules" => {
-                        engine.rules = cmd["kata-set-rules ".len()..].to_string();
-                        Ok(Some(String::new()))
-                    }
-                    "kata-get-rules" => Ok(Some(engine.rules.clone())),
-                    "kata-analyze" | "lz-analyze" => Ok(None),
-                    _ => Ok(Some(String::new())),
-                }
-            };
-            match reply {
-                Ok(Some(text)) => {
-                    out(wb, id, &format!("={n} {text}"));
-                    out(wb, id, "");
-                }
-                Ok(None) => out(wb, id, &format!("={n}")),
-                Err(()) => {
-                    out(wb, id, &format!("?{n} illegal rules"));
-                    out(wb, id, "");
-                }
-            }
-            answered.push(cmd.to_string());
-        }
+        turns.push(answered);
     }
+}
+
+/// One round of answers: to the commands outstanding now, all written before any of them was
+/// answered.
+fn answer_once(wb: &mut Workbench, world: &World, id: InstanceId) -> Vec<String> {
+    let mut answered = Vec::new();
+    for line in world.take(id) {
+        out(wb, id, "");
+        let (n, cmd) = line.split_once(' ').unwrap();
+        let reply = {
+            let mut engines = world.engines.lock().unwrap();
+            let engine = engines.get_mut(&id).unwrap();
+            let leela = engine.leela;
+            match cmd.split(' ').next().unwrap() {
+                "name" => Ok(Some(if leela { "Leela Zero" } else { "KataGo" }.to_string())),
+                "version" => Ok(Some(if leela { "0.17" } else { "1.18.1" }.to_string())),
+                "list_commands" => Ok(Some(if leela { LEELA } else { KATA }.to_string())),
+                "genmove" => Ok(Some("D4".to_string())),
+                "kata-set-rules" if engine.refuse_rules => Err(()),
+                "kata-set-rules" => {
+                    engine.rules = cmd["kata-set-rules ".len()..].to_string();
+                    Ok(Some(String::new()))
+                }
+                "kata-get-rules" => Ok(Some(engine.rules.clone())),
+                "kata-analyze" | "lz-analyze" => Ok(None),
+                _ => Ok(Some(String::new())),
+            }
+        };
+        match reply {
+            Ok(Some(text)) => {
+                out(wb, id, &format!("={n} {text}"));
+                out(wb, id, "");
+            }
+            Ok(None) => out(wb, id, &format!("={n}")),
+            Err(()) => {
+                out(wb, id, &format!("?{n} illegal rules"));
+                out(wb, id, "");
+            }
+        }
+        answered.push(cmd.to_string());
+    }
+    answered
 }
 
 fn storage(dir: &std::path::Path) -> Storage {
@@ -614,4 +632,238 @@ fn the_starting_boards_rules_do_not_reach_another_record() {
     answer_all(&mut wb, &world, id);
     assert_eq!(saved_ru(&wb), None);
     assert!(!wb.document().unsaved());
+}
+
+fn entry(id: &str, program: &str, size: u16) -> EngineProfile {
+    EngineProfile {
+        id: id.into(),
+        name: id.into(),
+        command: format!("{program} gtp"),
+        width: size,
+        height: size,
+        is_default: id == "a",
+        ..EngineProfile::default()
+    }
+}
+
+/// A workbench with the engine entries `engines`; the default one, `a`, is started and has
+/// answered.
+fn started_with(dir: &std::path::Path, world: &World, engines: Vec<EngineProfile>) -> (Workbench, InstanceId) {
+    let mut wb = Workbench::new(storage(dir), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb.save_engine_settings(engines, EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let id = world.last();
+    answer_all(&mut wb, world, id);
+    (wb, id)
+}
+
+fn rules_commands(sent: &[String]) -> Vec<&String> {
+    sent.iter().filter(|c| c.contains("-rules")).collect()
+}
+
+/// A default KataGo entry of another board size than 19×19: the board the program starts with is
+/// made that size before the engine runs, and takes its rules all the same: the startup rules
+/// KataGo confirmed while starting (启动时自动应用 on), nothing more being sent for them.
+#[test]
+fn the_starting_board_of_a_small_board_engine_takes_the_startup_rules_katago_confirmed() {
+    for size in [9, 13] {
+        let dir = tempfile::tempdir().unwrap();
+        let before = World::default();
+        let (mut wb, id) = started_with(dir.path(), &before, vec![entry("a", "/opt/katago", size)]);
+        apply(&mut wb, &before, id, CHINESE, true);
+        drop(wb);
+
+        let world = World::default();
+        let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+        wb.set_auto_quick_analyze(false).unwrap();
+        wb.start_engines();
+        let id = world.last();
+        assert_eq!(wb.document().record.size.width, size);
+        let untouched = wb.view(false).document;
+        let sent = answer_all(&mut wb, &world, id);
+        assert_eq!(rules_commands(&sent), [&format!("kata-set-rules {CHINESE}"), "kata-get-rules"], "{size}: {sent:?}");
+        let now = wb.view(false).document;
+        assert_eq!(now.info.rules.as_deref(), Some("Chinese"), "{size}");
+        assert_eq!((now.unsaved, now.saved_revision, now.path), (untouched.unsaved, untouched.saved_revision, untouched.path));
+        assert_eq!(wb.edit(EditCommand::UndoEdit).unwrap(), CommandResult::Unchanged, "{size}: nothing to undo");
+        play(&mut wb, 3, 3);
+        let sent = answer_all(&mut wb, &world, id);
+        assert!(rules_commands(&sent).is_empty(), "{size}: {sent:?}");
+        assert_eq!(saved_ru(&wb).as_deref(), Some("Chinese"), "{size}");
+        assert!(wb.view(false).rules_prompt.is_none(), "{size}");
+    }
+}
+
+/// The same with 启动时自动应用 off: the small starting board takes the rules KataGo reported, and
+/// KataGo is sent none.
+#[test]
+fn without_auto_apply_the_starting_board_of_a_small_board_engine_takes_the_rules_katago_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = Workbench::new(storage(dir.path()), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb.save_engine_settings(vec![entry("a", "/opt/katago", 9)], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let id = world.last();
+    play(&mut wb, 3, 3);
+    let sent = answer_all(&mut wb, &world, id);
+    assert_eq!(rules_commands(&sent), ["kata-get-rules"], "{sent:?}");
+    assert_eq!(wb.document().record.size.width, 9);
+    assert_eq!(saved_ru(&wb).as_deref(), Some("tromp-taylor"));
+}
+
+/// 启动时自动应用 off. On an empty board, choosing an engine entry of another board size makes a
+/// new empty board of that size, whose 棋谱规则 are the ones the engine now in front reports:
+/// another KataGo's own, none with Leela Zero, never the ones the engine before held.
+#[test]
+fn an_empty_board_resized_for_another_engine_takes_that_engines_rules() {
+    for (program, written) in [("/opt/katago-b", Some("tromp-taylor")), ("/opt/leela", None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let engines = vec![entry("a", "/opt/katago", 19), entry("b", program, 9)];
+        let (mut wb, a) = started_with(dir.path(), &world, engines);
+        apply(&mut wb, &world, a, JAPANESE, false);
+        assert_eq!(saved_ru(&wb).as_deref(), Some("Japanese"));
+
+        assert!(wb.switch_engine(1).unwrap());
+        let b = world.last();
+        assert_ne!(a, b);
+        assert_eq!(saved_ru(&wb), None, "{program}: the engine has answered nothing yet");
+        let sent = answer_all(&mut wb, &world, b);
+        answer_all(&mut wb, &world, a);
+        assert!(!sent.iter().any(|c| c.starts_with("kata-set-rules")), "{program}: {sent:?}");
+        assert_eq!(wb.document().record.size.width, 9, "{program}");
+        assert_eq!(saved_ru(&wb).as_deref(), written, "{program}");
+        let view = wb.view(false);
+        assert!(view.rules_prompt.is_none() && view.engine.session_rules.is_none(), "{program}");
+
+        // Back to the first engine, which kept running with the rules it had.
+        assert!(wb.switch_engine(0).unwrap());
+        answer_all(&mut wb, &world, a);
+        assert_eq!(world.last(), b, "{program}: no engine was started");
+        assert_eq!(wb.document().record.size.width, 19, "{program}");
+        assert_eq!(saved_ru(&wb).as_deref(), Some("Japanese"), "{program}");
+    }
+}
+
+/// 启动时自动应用 on: the board resized for another KataGo takes the rules that engine answered
+/// when it was set to the startup rules at its start, sent to it once: the startup rules, or its
+/// own when it did not take them. What the engine before confirmed does not count.
+#[test]
+fn with_auto_apply_a_board_resized_for_another_katago_takes_what_that_engine_answered() {
+    for (refuses, written) in [(false, "Chinese"), (true, "tromp-taylor")] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let engines = vec![entry("a", "/opt/katago", 19), entry("b", "/opt/katago-b", 9)];
+        let (mut wb, a) = started_with(dir.path(), &world, engines);
+        apply(&mut wb, &world, a, CHINESE, true);
+
+        assert!(wb.switch_engine(1).unwrap());
+        let b = world.last();
+        if refuses {
+            world.refuse_rules(b);
+        }
+        let sent = answer_all(&mut wb, &world, b);
+        assert_eq!(rules_commands(&sent), [&format!("kata-set-rules {CHINESE}"), "kata-get-rules"], "{refuses}: {sent:?}");
+        assert_eq!(saved_ru(&wb).as_deref(), Some(written), "{refuses}");
+    }
+}
+
+/// Choosing another engine of the same board size replaces no record: rules the record declares
+/// stay its rules, and the engine now in front is given them.
+#[test]
+fn another_engine_of_the_same_board_size_leaves_declared_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let engines = vec![entry("a", "/opt/katago", 19), entry("b", "/opt/katago-b", 19)];
+    let (mut wb, a) = started_with(dir.path(), &world, engines);
+    apply(&mut wb, &world, a, CHINESE, true);
+    open(&mut wb, &world, Some(a), "(;SZ[19]KM[6.5]RU[Japanese])");
+    let record = wb.document().id;
+    assert!(wb.switch_engine(1).unwrap());
+    let b = world.last();
+    answer_all(&mut wb, &world, b);
+    assert_eq!(wb.document().id, record);
+    assert_eq!(saved_ru(&wb).as_deref(), Some("Japanese"));
+    assert_eq!(world.rules(b), JAPANESE);
+}
+
+/// 新对局 as White, so that the engine moves first. `ai_time`: how its time is set; 引擎自带时间
+/// sends the engine nothing, so the game begins at once.
+fn start_game_as_white(wb: &mut Workbench, ai_time: AiTimeMode) {
+    let mut settings = GameSettings { play_black: false, auto_save: false, ..GameSettings::default() };
+    settings.ai_time.mode = ai_time;
+    let start = GameCommand::Start { kind: GameKind::Genmove, settings, autoplay: None, engine: None };
+    assert_eq!(wb.game(start).unwrap(), CommandResult::Done);
+}
+
+/// 新对局 with the engine to move first, begun while the engine has not yet answered what the
+/// record before sent it: once it has, it is set to the startup rules and has read them back
+/// before it is asked for its move, so the move is found under the rules the record declares.
+#[test]
+fn the_engine_of_a_new_game_takes_the_startup_rules_before_it_is_asked_to_move() {
+    for ai_time in [AiTimeMode::EngineOwned, AiTimeMode::Fixed] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let (mut wb, id) = started_with_startup_rules(dir.path(), &world);
+        open(&mut wb, &world, None, JAPANESE_GAME);
+        start_game_as_white(&mut wb, ai_time);
+        assert_eq!(saved_ru(&wb), None, "{ai_time:?}: nothing is declared before the engine confirmed");
+        let turns = answer_in_turns(&mut wb, &world, id);
+        let turn_of = |command: &str| turns.iter().position(|t| t.iter().any(|c| c.starts_with(command)));
+        let (set, asked) = (turn_of(&format!("kata-set-rules {CHINESE}")), turn_of("genmove"));
+        assert!(set.is_some() && asked.is_some(), "{ai_time:?}: {turns:?}");
+        assert!(set < asked, "{ai_time:?}: the rules were answered before the move was asked for: {turns:?}");
+        assert!(turns[set.unwrap()].iter().any(|c| c == "kata-get-rules"), "{ai_time:?}: {turns:?}");
+        assert_eq!(world.rules(id), CHINESE, "{ai_time:?}");
+        assert_eq!(saved_ru(&wb).as_deref(), Some("Chinese"), "{ai_time:?}");
+        assert!(saved(&wb).contains(";B[dp]"), "{ai_time:?}: the engine's move: {}", saved(&wb));
+        assert!(wb.view(false).rules_prompt.is_none(), "{ai_time:?}");
+    }
+}
+
+/// The same when KataGo does not take the startup rules: the 规则不可用 question is asked, and the
+/// move, asked for after the engine answered, is found under the rules it reports, the record's.
+#[test]
+fn the_engine_of_a_new_game_that_keeps_its_rules_is_asked_to_move_after_it_said_so() {
+    for ai_time in [AiTimeMode::EngineOwned, AiTimeMode::Fixed] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let (mut wb, id) = started_with_startup_rules(dir.path(), &world);
+        open(&mut wb, &world, None, JAPANESE_GAME);
+        start_game_as_white(&mut wb, ai_time);
+        // It takes the Japanese rules of the record before, then no others.
+        let mut turns = vec![answer_once(&mut wb, &world, id)];
+        world.refuse_rules(id);
+        turns.extend(answer_in_turns(&mut wb, &world, id));
+        let turn_of = |command: &str| turns.iter().position(|t| t.iter().any(|c| c.starts_with(command)));
+        let (set, asked) = (turn_of(&format!("kata-set-rules {CHINESE}")), turn_of("genmove"));
+        assert!(set.is_some() && set < asked, "{ai_time:?}: {turns:?}");
+        assert_eq!(world.rules(id), JAPANESE, "{ai_time:?}");
+        assert!(wb.view(false).rules_prompt.is_some(), "{ai_time:?}: asked");
+        assert_eq!(saved_ru(&wb).as_deref(), Some("Japanese"), "{ai_time:?}");
+    }
+}
+
+/// A new game begun while the rules of the record before are still on their way to the engine:
+/// what the engine confirmed earlier does not count, the record's rules are the ones it answers
+/// once it was set to the startup rules.
+#[test]
+fn a_new_game_behind_unanswered_rules_waits_for_the_answer_to_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started_with_startup_rules(dir.path(), &world);
+    open(&mut wb, &world, None, JAPANESE_GAME);
+    wb.edit(EditCommand::ClearBoard).unwrap();
+    assert_eq!(status(&mut wb), Some(RulesStatus::Pending));
+    assert_eq!(saved_ru(&wb), None);
+    answer_once(&mut wb, &world, id);
+    assert_eq!(world.rules(id), JAPANESE);
+    assert_eq!(saved_ru(&wb), None);
+    world.refuse_rules(id);
+    let sent = answer_all(&mut wb, &world, id);
+    assert!(sent.contains(&format!("kata-set-rules {CHINESE}")), "{sent:?}");
+    assert!(wb.view(false).rules_prompt.is_some(), "asked");
+    assert_eq!(saved_ru(&wb).as_deref(), Some("Japanese"));
 }
