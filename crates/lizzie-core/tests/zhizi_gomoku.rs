@@ -454,6 +454,52 @@ fn a_gomoku_weight_on_a_go_record_is_a_category_mismatch() {
     b.finish();
 }
 
+/// 双引擎模式 with a 智子 secondary engine: one in the record's 引擎类别 whose weight is not for
+/// the record's rule or size holds its analysis as 智子模型不适用, one of another 引擎类别 as 棋类不符;
+/// the foreground engine, which fits, goes on either way.
+#[test]
+fn a_secondary_zhizi_engine_says_whether_its_weight_or_its_category_does_not_fit() {
+    use lizzie_core::api::MismatchReason;
+    use lizzie_core::layout::{Format, LayoutId};
+    for (record, foreground, secondary, reason) in [
+        (FREESTYLE_17, "bigboard", "renju", MismatchReason::Weight),
+        (GO_19, "10b512t", "standard", MismatchReason::Category),
+    ] {
+        let s = service();
+        let mut b = s.bench();
+        b.open(record);
+        activate(&mut b, foreground);
+        settled(&mut b, &s, |_, s| analysing(s));
+        let first = zhizi_entry(&b.wb);
+        let mut second = EngineProfile {
+            id: "second".into(),
+            name: "second".into(),
+            category: Some(CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::Weight }),
+            width: 15,
+            height: 15,
+            ..first.clone()
+        };
+        second.cloud.as_mut().unwrap().args = args(secondary);
+        let startup = b.wb.config().engine.startup;
+        b.wb.save_engine_settings(vec![first, second], startup).unwrap();
+        assert!(b.wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap());
+        let index = b.wb.config().engine.engines.iter().position(|e| e.id == "second").unwrap() as u32;
+        assert!(b.wb.switch_secondary_engine(index).unwrap());
+        assert!(
+            b.pump_until(Duration::from_secs(10), |wb| wb.view(false).engine.secondary.is_some_and(|e| e.ready)),
+            "{secondary}: {:?}",
+            s.starts()
+        );
+        b.pump_until(Duration::from_millis(300), |_| false);
+        let v = b.wb.view(false);
+        let shown = v.engine.secondary.unwrap();
+        assert_eq!((shown.mismatch, shown.analysing), (Some(reason), false), "{secondary} on {record}");
+        assert_eq!(v.engine.mismatch, None, "{foreground} fits {record}");
+        assert!(v.engine.analysing, "{foreground} goes on");
+        b.finish();
+    }
+}
+
 /// The service's list of models names only Go weights (as the live service's `query-server`
 /// does): a refresh keeps renju, which the service starts without listing it, and the engine
 /// starts with it; bigboard and caro (the service has no file for them) and Go weights resolve
@@ -570,6 +616,59 @@ fn a_rule_the_borrowed_weight_is_not_for_ends_a_flash_analysis_mid_run() {
     assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
     assert!(b.pump_until(Duration::from_secs(10), |_| searches(&s) > at), "{:?}", s.latest());
     b.finish();
+}
+
+/// 闪电分析 borrowing the 智子 engine (its weight `renju`) waits for the report on the last
+/// position it asked about when the rule changes to 无禁手, which the weight is not for: the run
+/// ends with that reason, as a change between two of its searches does, not as analysed in full.
+/// Both an ordinary run (局部精析 of one move) and 整盘速览 of the one move left.
+#[test]
+fn a_rule_the_weight_is_not_for_while_the_last_report_is_awaited_ends_the_run_with_that_reason() {
+    for overview in [false, true] {
+        let s = service();
+        let mut b = s.bench();
+        b.open("(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi];B[ih];W[ii];B[jh];W[gh])");
+        activate(&mut b, "renju");
+        settled(&mut b, &s, |_, s| analysing(s));
+        b.wb.toggle_analysis().unwrap();
+        let rule = |b: &mut Bench, rule| {
+            let document = b.wb.document().id;
+            b.wb.edit(EditCommand::ApplyGomokuRules { document, rule, draw_bias: 0 }).unwrap();
+        };
+        let target = if overview {
+            // Every move but the last analysed already: 整盘速览 asks about that one alone.
+            assert_eq!(b.wb.start_flash_analysis(FlashTarget::MoveRange { start_move: 1, end_move: 6 }).unwrap(), Ok(true));
+            assert!(b.pump_until(Duration::from_secs(10), |wb| wb.view(false).flash.is_none()), "{:?}", s.latest());
+            b.pump_until(Duration::from_millis(300), |_| false);
+            FlashTarget::WholeGame
+        } else {
+            FlashTarget::MoveRange { start_move: 3, end_move: 4 }
+        };
+        s.state.lock().unwrap().hold = true;
+        assert_eq!(b.wb.start_flash_analysis(target).unwrap(), Ok(true));
+        let run = b.wb.view(false).flash.unwrap();
+        assert_eq!((run.borrowed, run.total), (true, 1), "overview={overview}");
+        // The search is written and its report held.
+        assert!(b.pump_until(Duration::from_secs(10), |_| !s.state.lock().unwrap().held.is_empty()), "{:?}", s.latest());
+        b.pump_until(Duration::from_millis(300), |_| false);
+        rule(&mut b, GomokuRule::Freestyle);
+        s.state.lock().unwrap().release = true;
+        let mut outcome = None;
+        assert!(
+            b.pump_until(Duration::from_secs(10), |wb| {
+                let v = wb.view(false);
+                outcome = outcome.take().or(v.flash_outcome);
+                v.flash.is_none()
+            }),
+            "overview={overview}: {:?}",
+            s.latest()
+        );
+        assert!(
+            matches!(&outcome, Some(lizzie_core::api::FlashOutcome::Failed { message_key, .. }) if message_key == "product.zhiziWeightMismatchPaused"),
+            "overview={overview}: {outcome:?}"
+        );
+        b.finish();
+    }
 }
 
 /// 整盘速览 on the borrowed 智子 engine names the next position while a search runs. The rule

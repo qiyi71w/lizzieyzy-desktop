@@ -544,7 +544,13 @@ impl Workbench {
             return;
         }
         let Some(target) = self.flash_lease_position() else {
-            return self.flash_lease_end(true);
+            // Nothing left to ask, but a rule changed while the last report was awaited may have
+            // made the engine 棋类不符: the run ends with the reason a next search would have been
+            // refused for, not as analysed in full.
+            return match self.borrow_mismatch() {
+                Ok(()) => self.flash_lease_end(true),
+                Err(refusal) => self.flash_lease_refused(refusal),
+            };
         };
         let rules = self.quick_lease_rules();
         let visits = self.flash_visits();
@@ -552,12 +558,7 @@ impl Workbench {
             Ok(started) => started,
             // A rule changed during the run made the engine 棋类不符: the run ends as a start on
             // it is refused.
-            Err(refusal) => {
-                if let Some(Run { engine: Engine::Lease { refusal: r, .. }, .. }) = self.flash.run.as_mut() {
-                    *r = Some(refusal);
-                }
-                return self.flash_lease_end(false);
-            }
+            Err(refusal) => return self.flash_lease_refused(refusal),
         };
         if !started {
             return self.flash_lease_end(false);
@@ -565,6 +566,15 @@ impl Workbench {
         if overview {
             self.flash_lease_follow();
         }
+    }
+
+    /// The borrowed engine is held for 棋类不符 ([`Self::borrow_mismatch`]): the run fails with
+    /// `refusal`, its reason.
+    fn flash_lease_refused(&mut self, refusal: &'static str) {
+        if let Some(Run { engine: Engine::Lease { refusal: r, .. }, .. }) = self.flash.run.as_mut() {
+            *r = Some(refusal);
+        }
+        self.flash_lease_end(false);
     }
 
     /// Takes the next position still as the run was asked for off the queue, as a search target;
