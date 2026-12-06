@@ -2262,7 +2262,7 @@ impl Workbench {
                 RuntimeEvent::Synced { .. } => {}
                 RuntimeEvent::RawNet { .. } => {}
                 RuntimeEvent::Pondering { .. } => self.foreground_pondered(),
-                RuntimeEvent::Failed(f) => {
+                RuntimeEvent::Failed(mut f) => {
                     self.save_unsaved_config();
                     // A secondary engine that fails while starting gives its seat back to the
                     // one it replaced, when that one still runs.
@@ -2274,7 +2274,7 @@ impl Workbench {
                             self.engines.set_secondary(Some(previous), true);
                         }
                     }
-                    if self.restart_on_failure(&f) {
+                    if self.restart_on_failure(&mut f) {
                         self.engine_failed(f);
                     }
                 }

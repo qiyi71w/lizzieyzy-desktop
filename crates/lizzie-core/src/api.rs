@@ -349,7 +349,8 @@ pub enum Command {
     /// 远程算力 > 断开智子引擎: ends every running 智子 engine (foreground, secondary or kept by
     /// fast engine change), and retires remote-compute switches still under way.
     /// Answers `Refused` with `RemoteCompute.zhiziSession.blocked` while one is busy
-    /// ([`ZhiziConnection::Busy`]); nothing is ended then.
+    /// ([`ZhiziConnection::Busy`]) for another reason than the reconnection of a lost session;
+    /// nothing is ended then. A reconnection under way is ended with its engine.
     DisconnectZhizi,
     /// Applies a layout (Alt+1 to Alt+9, 布局 menus): the workbench shows its definition. A format
     /// other than the current one starts or stops the secondary engine as 双引擎 needs; a custom
@@ -2632,8 +2633,9 @@ pub struct RecordFollowedView {
 }
 
 /// Java `ZhiziEngineConnections.State`: no 智子 engine runs (`Disconnected`), one keeps its
-/// connection (`Connected`), or one is starting, being switched to or from, or held by a task, so
-/// 断开智子引擎 is refused (`Busy`).
+/// connection (`Connected`), or one is starting, being switched to or from, held by a task or
+/// reconnecting a lost session (`Busy`). 断开智子引擎 is refused while busy, except that it ends
+/// a reconnection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum ZhiziConnection {
     Disconnected,

@@ -330,8 +330,7 @@ impl Target {
             working_dir: self.launch.working_dir.clone(),
             library_dirs: self.launch.library_dirs.clone(),
             args: vec!["benchmark".into()],
-            remote: None,
-            cloud: None,
+            ..LaunchSpec::default()
         };
         let mut inherited = std::collections::BTreeMap::new();
         let mut index = 1;

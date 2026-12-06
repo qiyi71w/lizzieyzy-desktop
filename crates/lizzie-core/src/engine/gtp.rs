@@ -126,6 +126,9 @@ pub struct LaunchSpec {
     pub library_dirs: Vec<PathBuf>,
     pub remote: Option<super::ssh::RemoteLaunch>,
     pub cloud: Option<super::cloud::CloudLaunch>,
+    /// How long a cloud transport waits before it connects: the pause before a lost 智子 session
+    /// is reconnected. Ending the engine ends the wait.
+    pub cloud_wait: std::time::Duration,
 }
 
 impl LaunchSpec {

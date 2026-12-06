@@ -222,6 +222,21 @@ impl CloudConnector {
         sink: Sink,
         endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
     ) -> io::Result<Box<dyn EngineIo>> {
+        self.launch_after(instance, launch, Duration::ZERO, sink, endings)
+    }
+
+    /// [`Self::launch`] that connects only after `wait` ([`LaunchSpec::cloud_wait`]): nothing is
+    /// asked of the service before, and ending the engine ends the wait at once.
+    ///
+    /// [`LaunchSpec::cloud_wait`]: super::gtp::LaunchSpec::cloud_wait
+    pub fn launch_after(
+        &self,
+        instance: InstanceId,
+        launch: &CloudLaunch,
+        wait: Duration,
+        sink: Sink,
+        endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    ) -> io::Result<Box<dyn EngineIo>> {
         let (tx, rx) = mpsc::unbounded_channel();
         let (cancel, cancelled) = watch::channel(false);
         let output = Output { instance, sink, active: Arc::new(AtomicBool::new(true)) };
@@ -234,7 +249,7 @@ impl CloudConnector {
             .spawn(move || {
                 match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     Ok(runtime) => runtime.block_on(run(
-                        connector, launch, worker_output, rx, cancelled, worker_endings,
+                        connector, launch, wait, worker_output, rx, cancelled, worker_endings,
                     )),
                     Err(_) => worker_output.failure(false, "Cloud transport runtime could not start"),
                 }
@@ -291,12 +306,20 @@ const DRAIN: Duration = Duration::from_millis(500);
 async fn run(
     connector: CloudConnector,
     launch: CloudLaunch,
+    wait: Duration,
     output: Output,
     mut rx: mpsc::UnboundedReceiver<Write>,
     mut cancel: watch::Receiver<bool>,
     endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
 ) {
     if *cancel.borrow() { return; }
+    if !wait.is_zero() {
+        tokio::select! {
+            biased;
+            _ = cancel.changed() => return,
+            _ = tokio::time::sleep(wait) => {},
+        }
+    }
     let client = match (connector.network)().map_err(|_| StartupError::FATAL)
         .and_then(|settings| network::client(&settings)) {
         Ok(client) => client,
