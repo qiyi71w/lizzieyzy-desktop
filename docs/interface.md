@@ -65,8 +65,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - On a Gomoku record the toolbar's **Rules** (规则), `Shift+D` and the engine menu's **Set engine
   rules (KataGo)** open the **Gomoku rule** panel instead of the KataGo rules panel; on a Go record
   they open the KataGo rules panel as before. The panel needs no engine. It lists the four rules,
-  each with its line (**Freestyle**: six or more in a row also wins; **Standard**: only exactly
-  five wins; **Renju**: Black may not make a double three, double four or overline; **Caro**: a
+  each with its line (**Freestyle** (无禁手): six or more in a row also wins; **Standard**
+  (无禁手六不胜): only exactly five wins; **Renju** (有禁手): Black may not make a double three,
+  double four or overline; **Caro**: a
   five blocked at both ends by the opponent does not win), the record's chosen; then **Draw bias**
   (和棋归属), the same value as the toolbar's; and a note that the game type and board size are
   chosen when the record is created. **OK** (确定) gives the record the chosen rule (saved with it as
