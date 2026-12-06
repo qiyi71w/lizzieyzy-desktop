@@ -85,6 +85,11 @@ The app then starts, and later starts open it without asking. This allows only t
 app; do not turn Gatekeeper off. These steps were checked on macOS 27 on Apple Silicon; they have
 not yet been checked on macOS 15 or on an Intel Mac.
 
+The app carries the **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) with its own Java
+runtime (about 60 MB of the download); no Java needs to be installed. Its first use asks for the
+screen recording and computer control permissions, and after each update of the app they have to be
+removed and allowed again: see [board synchronization](online-and-sync.md#board-synchronization).
+
 The KataGo packages **KataGo auto setup** downloads for macOS are built for macOS 15 or later. On
 an older macOS the program does not start them: the failure window (and **KataGo auto setup**'s
 engine check) says which macOS the engine needs and which one this Mac runs. Upgrade macOS, use

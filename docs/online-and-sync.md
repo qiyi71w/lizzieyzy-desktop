@@ -286,6 +286,22 @@ available again. Board synchronization and **Web Viewer** stay available.
   not ask again when it is opened later. In an X11 session (and on macOS) the tool gets Java's
   arguments, and in a GNOME X11 session this dialog does not appear. This was verified on Ubuntu
   24.04 with GNOME 46; other desktops and newer GNOME versions have not been tried.
+- **Board synchronization tool(Simplified)** on macOS needs two permissions, which macOS asks for
+  on behalf of the program (the prompts and the lists in *System Settings > Privacy & Security*
+  name *LizzieYzy Next 2*, not Java): screen recording, asked at the first **Select Board**, and
+  control of the computer, asked at the first click the tool makes for **Two-Way Sync** or **Auto
+  Play** (that first click is lost; play the move again once allowed). In each prompt choose *Open
+  System Settings* and switch the program on. When macOS then offers to quit and reopen the program,
+  *Later* is enough: the tool reads and clicks without a restart. The tool's window stays above
+  other windows and can cover the upper part of a prompt; its buttons stay visible below. After the
+  program has been restarted, macOS can also ask whether the program may bypass the system's window
+  picker and access the screen directly: allow it. Each version of the app is signed for itself
+  (ad hoc), so after an update macOS no longer applies the permissions it gave the previous
+  version and asks again, even though *System Settings* still shows the program switched on;
+  switching it off and on does not help. Remove the program from both lists with the minus button,
+  then allow it again when the tool asks. On macOS 27 with Chinese as the system language the two
+  lists are 录屏与系统录音 (screen and system audio recording) and 设备控制和数据访问 (device control
+  and data access); their English names were not checked.
 - On a Gomoku record (五子棋棋谱) the synced moves capture nothing, whatever the board size; what the
   helper can read is up to the helper. A 15×15 Gomoku board in another window syncs with the
   helper's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**

@@ -21,7 +21,7 @@ native Open/Save, record reopening and natural client/engine exit. The deb run c
 window sizes; a native Wayland regression also passed without selecting SHM. This is functional
 compatibility evidence, not a new performance pass or proof for other driver/WebKit versions.
 
-**Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) has been verified on Linux:
+**Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) has been verified on Linux and macOS:
 
 - X11, in a private X11 session (Xvfb with a window manager and a compositor) with the acceptance
   build, the `readboard_java/` prepared by `tools/readboard-java.mjs` (Temurin 25.0.5.1+2 runtime)
@@ -42,8 +42,20 @@ compatibility evidence, not a new performance pass or proof for other driver/Web
 - Ubuntu 24.04.5, GNOME 46, X11 session, with the same installed deb: the tool got Java's
   arguments, no **Remote Desktop** dialog appeared, and it read a board in Firefox, turned its new
   move into a move of the record and clicked a move played here on it.
-
-macOS is not verified for it yet.
+- macOS 27 (build 26A428) on an Apple Silicon Mac, with the acceptance-identity app from the
+  Apple Silicon dmg (ad-hoc signed; the dmg carries the tool, its Temurin 25.0.5.1+2 runtime and
+  their licences in the app bundle, and `codesign --verify --deep --strict` accepts the app): the
+  Gatekeeper first-open steps in [docs/installing.md](installing.md) worked as written; opened from
+  the **Sync** menu, the tool ran from the app's own runtime with Java's arguments, read a board
+  drawn in another window, turned its new move into a move of the record and clicked a move played
+  here on that board, confirmed by the next reading; after the program was quit and started again
+  it kept its **Two-Way Sync** setting. macOS asked for screen recording and for control of the
+  computer on behalf of the program, and neither needed a restart once allowed. The program then
+  updated itself in place to a newer version: the tool ran from the new bundle's runtime and kept
+  its setting, the new bundle passed the same signature check, and both permissions had to be
+  removed and allowed again (see [board synchronization](online-and-sync.md#board-synchronization)).
+  The Intel dmg was checked only for its contents and signature (its runtime started under
+  Rosetta); the tool has not been run on an Intel Mac.
 
 The release-candidate packages (version 0.1.0, both identities, every platform below) were built
 from one commit and installed on real systems. They predate the rename to LizzieYzy Next 2: they
