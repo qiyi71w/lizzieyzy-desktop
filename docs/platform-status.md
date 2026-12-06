@@ -21,14 +21,26 @@ native Open/Save, record reopening and natural client/engine exit. The deb run c
 window sizes; a native Wayland regression also passed without selecting SHM. This is functional
 compatibility evidence, not a new performance pass or proof for other driver/WebKit versions.
 
-**Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) has been verified on Linux X11
-only, in a private X11 session (Xvfb with a window manager and a compositor) with the acceptance
-build, the `readboard_java/` prepared by `tools/readboard-java.mjs` (Temurin 21.0.13.1+2 runtime)
-and a CPU KataGo: the tool opened from the **Sync** menu and with `Alt+O` in the main window and
-in **Independent main board**, read a board drawn in another window, turned its new move into a
-move of the record, clicked a move played here and KataGo's **Auto Play** move on that board,
-both confirmed by the next reading, and kept its **Two-Way Sync** choice after being closed and
-opened again. macOS, Linux Wayland and the Linux packages are not verified for it yet.
+**Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) has been verified on Linux:
+
+- X11, in a private X11 session (Xvfb with a window manager and a compositor) with the acceptance
+  build, the `readboard_java/` prepared by `tools/readboard-java.mjs` (Temurin 25.0.5.1+2 runtime)
+  and a CPU KataGo: the tool opened from the **Sync** menu and with `Alt+O` in the main window and
+  in **Independent main board**, read a board drawn in another window, turned its new move into a
+  move of the record, clicked a move played here and KataGo's **Auto Play** move on that board,
+  both confirmed by the next reading, and kept its **Two-Way Sync** choice after being closed and
+  opened again. The acceptance deb (unpacked) and AppImage ran the menu, select-board and one-move
+  sync part of this with their own runtime and jar.
+- Ubuntu 24.04.5, GNOME 46, Wayland session, with the installed acceptance deb: the tool read a
+  board shown in Firefox (a native Wayland window), turned its new move into a move of the record
+  and clicked a move played here on that page, after GNOME's **Remote Desktop** dialog was granted
+  with **Allow Remote Interaction**; closed and opened again, it did not ask again and synced and
+  clicked as before. With the Java version's launch arguments (Temurin 21 or 25) the tool could
+  read the page but its clicks reached only X11 windows, which is why Linux adds
+  `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`. Other Wayland desktops, newer GNOME versions
+  and Ubuntu 26.04 are not verified.
+
+macOS is not verified for it yet.
 
 The release-candidate packages (version 0.1.0, both identities, every platform below) were built
 from one commit and installed on real systems. They predate the rename to LizzieYzy Next 2: they

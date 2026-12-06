@@ -68,25 +68,38 @@ pub struct LaunchParams {
     /// The current record's board (Java `Board.boardWidth` / `boardHeight`).
     pub width: u16,
     pub height: u16,
+    /// The tool's java.awt.Robot works through the desktop's RemoteDesktop portal
+    /// (`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`). Given on Linux only: in a Wayland
+    /// session the runtime's default (ScreenCast capture, XTEST input) can capture other windows
+    /// but its two-way sync clicks stay inside XWayland; through the portal they reach Wayland
+    /// windows too. The JDK falls back to its X11 methods in an X11 session.
+    pub remote_desktop_robot: bool,
 }
 
 /// Java `startEngine` (`javaReadBoard`): the packaged runtime runs
 /// `-Dsun.java2d.uiScale=1.0 --add-opens … -jar <jar> <language> true <fontSize> <width> <height>`
 /// in `work_dir`. The runtime is newer than 17, so the three `--add-opens` are always given;
-/// `true` is Java's `useJavaLooks` default off Windows.
+/// `true` is Java's `useJavaLooks` default off Windows. With
+/// [`LaunchParams::remote_desktop_robot`] the Robot property comes first, a JVM argument Java did
+/// not give.
 pub fn launch_spec(dir: &Path, work_dir: &Path, params: &LaunchParams) -> HelperLaunch {
-    let mut args: Vec<String> = [
-        "-Dsun.java2d.uiScale=1.0",
-        "--add-opens",
-        "java.desktop/sun.awt=ALL-UNNAMED",
-        "--add-opens",
-        "java.desktop/java.awt=ALL-UNNAMED",
-        "--add-opens",
-        "java.base/java.lang=ALL-UNNAMED",
-        "-jar",
-    ]
-    .map(String::from)
-    .to_vec();
+    let mut args: Vec<String> = Vec::new();
+    if params.remote_desktop_robot {
+        args.push("-Dawt.robot.screenshotMethod=dbusRemoteDesktop".to_string());
+    }
+    args.extend(
+        [
+            "-Dsun.java2d.uiScale=1.0",
+            "--add-opens",
+            "java.desktop/sun.awt=ALL-UNNAMED",
+            "--add-opens",
+            "java.desktop/java.awt=ALL-UNNAMED",
+            "--add-opens",
+            "java.base/java.lang=ALL-UNNAMED",
+            "-jar",
+        ]
+        .map(String::from),
+    );
     args.push(dir.join(JAR).display().to_string());
     args.extend([
         params.language.clone(),

@@ -782,6 +782,7 @@ impl Workbench {
             font_size: (f64::from(self.active_frame_font_size) * scale).round() as i32,
             width: size.width,
             height: size.height,
+            remote_desktop_robot: cfg!(target_os = "linux"),
         };
         Ok(simplified::launch_spec(dir, &work_dir, &params))
     }

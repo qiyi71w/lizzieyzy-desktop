@@ -51,13 +51,25 @@ export const FILES = [
 ];
 
 /** The JDK archive each target's runtime is made from: Eclipse Temurin, one release for every
- *  platform. A target without an entry cannot be prepared yet. */
-const TEMURIN = "21.0.13.1+2";
+ *  platform. Temurin 25 rather than 21: its java.awt.Robot can click through the RemoteDesktop
+ *  portal in a Linux Wayland session (JDK-8351907), which the tool's two-way sync needs there. */
+const TEMURIN = "25.0.5.1+2";
+const TEMURIN_MAJOR = TEMURIN.split(".")[0];
 export const RUNTIMES = {
   "x86_64-unknown-linux-gnu": {
-    asset: "OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz",
-    size: 207869899,
-    sha256: "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e",
+    asset: "OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+    size: 141362230,
+    sha256: "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0",
+  },
+  "aarch64-apple-darwin": {
+    asset: "OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
+    size: 136452381,
+    sha256: "248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b",
+  },
+  "x86_64-apple-darwin": {
+    asset: "OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz",
+    size: 120339006,
+    sha256: "b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36",
   },
 };
 
@@ -136,7 +148,7 @@ function tool(home, name, args) {
 
 /** The modules the jar needs, as jdeps reports them. */
 function modules(home, jar) {
-  const out = tool(home, "jdeps", ["--ignore-missing-deps", "--multi-release", "21", "--print-module-deps", jar]).trim().split("\n").pop();
+  const out = tool(home, "jdeps", ["--ignore-missing-deps", "--multi-release", TEMURIN_MAJOR, "--print-module-deps", jar]).trim().split("\n").pop();
   const list = out.split(",").map((m) => m.trim()).filter(Boolean);
   if (!list.includes("java.desktop")) fail(`jdeps found no java.desktop in ${out}`);
   return list;
@@ -196,7 +208,7 @@ export async function prepareReadboardJava({ target = HOST_TRIPLES[`${process.pl
   const raw = `https://raw.githubusercontent.com/${UPSTREAM.repository}/${UPSTREAM.commit}/${UPSTREAM.path}`;
   const files = [];
   for (const f of FILES) files.push(await pinned(path.join(cache, "upstream"), f.name, `${raw}/${f.name}`, f));
-  const release = `https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${encodeURIComponent(TEMURIN)}/${runtime.asset}`;
+  const release = `https://github.com/adoptium/temurin${TEMURIN_MAJOR}-binaries/releases/download/jdk-${encodeURIComponent(TEMURIN)}/${runtime.asset}`;
   const archive = await pinned(cache, runtime.asset, release, runtime);
   const home = jdkHome(cache, archive, runtime);
   const jar = files[0];

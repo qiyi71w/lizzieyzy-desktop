@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{EditCommand, ReadBoardCommand, ReadBoardNotice};
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
+use lizzie_core::readboard::{simplified, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{BoardSize, GameType, GomokuRule};
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::Workbench;
@@ -115,21 +115,46 @@ impl Rig {
     }
 }
 
-fn jvm_and_jar(tool: &Path) -> Vec<String> {
-    let mut args: Vec<String> = [
-        "-Dsun.java2d.uiScale=1.0",
-        "--add-opens",
-        "java.desktop/sun.awt=ALL-UNNAMED",
-        "--add-opens",
-        "java.desktop/java.awt=ALL-UNNAMED",
-        "--add-opens",
-        "java.base/java.lang=ALL-UNNAMED",
-        "-jar",
-    ]
-    .map(String::from)
-    .to_vec();
+/// Java's JVM arguments and the jar; on Linux the Robot property comes first (`linux`).
+fn jvm_and_jar_for(tool: &Path, linux: bool) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    if linux {
+        args.push("-Dawt.robot.screenshotMethod=dbusRemoteDesktop".to_string());
+    }
+    args.extend(
+        [
+            "-Dsun.java2d.uiScale=1.0",
+            "--add-opens",
+            "java.desktop/sun.awt=ALL-UNNAMED",
+            "--add-opens",
+            "java.desktop/java.awt=ALL-UNNAMED",
+            "--add-opens",
+            "java.base/java.lang=ALL-UNNAMED",
+            "-jar",
+        ]
+        .map(String::from),
+    );
     args.push(tool.join(JAR).display().to_string());
     args
+}
+
+/// The arguments the workbench gives on this platform.
+fn jvm_and_jar(tool: &Path) -> Vec<String> {
+    jvm_and_jar_for(tool, cfg!(target_os = "linux"))
+}
+
+#[test]
+fn linux_adds_the_remote_desktop_robot_property_and_macos_keeps_javas_arguments() {
+    let tool = Path::new("/opt/app/readboard_java");
+    let work = Path::new("/data/readboard_java");
+    for linux in [true, false] {
+        let params = simplified::LaunchParams { language: "en".into(), font_size: 12, width: 19, height: 19, remote_desktop_robot: linux };
+        let launch = simplified::launch_spec(tool, work, &params);
+        let mut expected = jvm_and_jar_for(tool, linux);
+        expected.extend(["en", "true", "12", "19", "19"].map(String::from));
+        assert_eq!(launch.args, expected, "linux {linux}");
+        assert_eq!(launch.program, tool.join("runtime/bin/java"));
+    }
 }
 
 #[test]

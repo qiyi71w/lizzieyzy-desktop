@@ -209,13 +209,18 @@ The macOS and Linux board synchronization tool, **Board synchronization tool(Sim
 program finds it) with `readboard-1.6.2-shaded.jar` and its three help documents from
 [yzyray/lizzieyzy](https://github.com/yzyray/lizzieyzy) at
 `fe0971259a20ea6ca52598f724297fd1c928a090`, a Java runtime made with `jlink` from the pinned
-Eclipse Temurin 21 JDK of the target (only the modules `jdeps` finds the jar using, with the
+Eclipse Temurin 25 JDK of the target (only the modules `jdeps` finds the jar using, with the
 JDK's `legal/` notices), `PROVENANCE.txt` (sources, sizes and SHA-256 of every input),
 `LICENSE-GPL-3.0.txt` and `licenses/`: the licences and notices of the libraries shaded into the
 jar, the ones the jar carries taken from it and the others kept in `tools/readboard-java/licenses/`.
 Downloads are kept in the cache (by default `target/readboard_java/cache/`) and checked by size and
 SHA-256 before every use; the jar is never modified. The runtime is made on the target platform
-itself; so far only `x86_64-unknown-linux-gnu` has a pinned JDK.
+itself. One Temurin release (25.0.5.1+2) is pinned for `x86_64-unknown-linux-gnu`,
+`aarch64-apple-darwin` and `x86_64-apple-darwin`. It is Temurin 25 rather than 21 because only
+its `java.awt.Robot` can click through the desktop's RemoteDesktop portal
+(`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, which Linux gives the tool): in a Linux Wayland
+session that is what lets **Two-Way Sync** click native Wayland windows (see
+[board synchronization](online-and-sync.md#board-synchronization)).
 
 The Linux deb and AppImage carry this directory as the resource `readboard_java/` (installed
 by the deb as `/usr/lib/LizzieYzy Next 2/readboard_java/`, and at the same place inside the
