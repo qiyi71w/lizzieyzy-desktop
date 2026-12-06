@@ -737,6 +737,100 @@ fn kata_parameters_reach_the_game_engine_and_the_game_gives_back_the_users_bread
     assert_eq!(g.phase(), None);
 }
 
+/// A positive 激进度 favouring the human's colour makes the engine play cautiously, as if the human
+/// were the stronger: the game says so once when it starts and leaves the setting as it is. A
+/// 激进度 favouring the engine, or none, says nothing.
+#[test]
+fn a_game_whose_pda_favours_the_human_says_so_once() {
+    let side_set = |sent: &[String]| sent.iter().any(|c| c.contains("playoutDoublingAdvantagePla"));
+    // The engine read 激进度 1.5 when it started and favours White, the default.
+    let mut g = Game::new();
+    start(&mut g, GameKind::Genmove, genmove_settings(true), None);
+    let setup = g.serve(&|_| None);
+    assert!(pda_notices(&mut g).is_empty(), "it favours the engine, White");
+    assert_eq!(g.phase(), Some(GamePhase::Playing));
+    assert!(!side_set(&setup), "{setup:?}");
+    assert_eq!(g.game(GameCommand::End), CommandResult::Done);
+    g.serve(&|_| None);
+
+    start(&mut g, GameKind::Genmove, genmove_settings(false), None);
+    let setup = g.serve(&|_| None);
+    assert_eq!(pda_notices(&mut g), ["product.pdaFavorsHumanWhite"]);
+    assert_eq!(g.phase(), Some(GamePhase::Playing));
+    assert!(!side_set(&setup), "the side stays: {setup:?}");
+    assert_eq!(g.wb.config().engine.kata_params.pda_side, Stone::White);
+    assert!(pda_notices(&mut g).is_empty(), "said once");
+    assert_eq!(g.game(GameCommand::End), CommandResult::Done);
+    g.serve(&|_| None);
+
+    assert_eq!(g.wb.set_kata_param(KataParam::Pda, false, 1.5).unwrap(), None);
+    g.serve(&|_| None);
+    start(&mut g, GameKind::Genmove, genmove_settings(false), None);
+    g.serve(&|_| None);
+    assert!(pda_notices(&mut g).is_empty(), "no 激进度");
+    assert_eq!(g.phase(), Some(GamePhase::Playing));
+}
+
+/// The 激进度 notices a view brings; each view takes them, so read them before `phase`.
+fn pda_notices(g: &mut Game) -> Vec<String> {
+    let notices = g.wb.view(false).game_notices.into_iter().map(|n| n.message_key);
+    notices.filter(|k| k.starts_with("product.pdaFavorsHuman")).collect()
+}
+
+/// The notice follows the side the engine took: a side it refused (a Custom Compute adapter
+/// refuses the parameter) leaves the side it held, so a game on the refused side says nothing and
+/// a game on the side it still holds does.
+#[test]
+fn the_pda_notice_follows_the_side_the_engine_took() {
+    let mut g = Game::new();
+    assert_eq!(g.wb.set_kata_pda_side(Stone::Black).unwrap(), None);
+    g.serve(&|c| c.starts_with("kata-set-param playoutDoublingAdvantagePla").then(|| "?unknown parameter".to_string()));
+    assert_eq!(g.wb.config().engine.kata_params.pda_side, Stone::Black, "the choice is saved");
+    start(&mut g, GameKind::Genmove, genmove_settings(true), None);
+    g.serve(&|_| None);
+    assert!(pda_notices(&mut g).is_empty(), "the engine still favours White");
+    assert_eq!(g.phase(), Some(GamePhase::Playing));
+    assert_eq!(g.game(GameCommand::End), CommandResult::Done);
+    g.serve(&|_| None);
+    start(&mut g, GameKind::Genmove, genmove_settings(false), None);
+    g.serve(&|_| None);
+    assert_eq!(pda_notices(&mut g), ["product.pdaFavorsHumanWhite"]);
+}
+
+/// A KataGo whose configuration sets dynamic PDA (`dynamicPlayoutDoublingAdvantageCapPerOppLead`,
+/// in a `-config` file, a later one layered over the first, or `-override-config`) chooses its own
+/// moves with that PDA, which favours the side behind whatever side is set, so a Genmove game says
+/// nothing; an analysis game, whose moves come from the analysis with the set side, still says so.
+/// A commented key sets nothing.
+#[test]
+fn a_dynamic_pda_configuration_keeps_genmove_games_from_the_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let dynamic = dir.path().join("handicap.cfg");
+    std::fs::write(&dynamic, "maxVisits = 100\ndynamicPlayoutDoublingAdvantageCapPerOppLead = 0.045 # handicap\n").unwrap();
+    let commented = dir.path().join("plain.cfg");
+    std::fs::write(&commented, "# dynamicPlayoutDoublingAdvantageCapPerOppLead = 0.045\n").unwrap();
+    let cases = [
+        (format!("/opt/katago gtp -config {}", dynamic.display()), true),
+        ("/opt/katago gtp -override-config maxVisits=50,dynamicPlayoutDoublingAdvantageCapPerOppLead=0".to_string(), true),
+        (format!("/opt/katago gtp -config {}", commented.display()), false),
+        (format!("/opt/katago gtp -config {} --config {}", commented.display(), dynamic.display()), true),
+    ];
+    for (command, dynamic) in cases {
+        let mut g = Game::with_profile(EngineProfile { name: "KataGo".into(), command: command.clone(), ..EngineProfile::default() });
+        start(&mut g, GameKind::Genmove, genmove_settings(false), None);
+        g.serve(&|_| None);
+        let genmove: &[&str] = if dynamic { &[] } else { &["product.pdaFavorsHumanWhite"] };
+        assert_eq!(pda_notices(&mut g), genmove, "{command}");
+        assert_eq!(g.phase(), Some(GamePhase::Playing));
+        assert_eq!(g.game(GameCommand::End), CommandResult::Done);
+        g.serve(&|_| None);
+        let autoplay = AutoPlaySettings { time_enabled: false, playouts_enabled: true, playouts: 100, ..AutoPlaySettings::default() };
+        start(&mut g, GameKind::Analysis, genmove_settings(false), Some(autoplay));
+        g.serve(&|_| None);
+        assert_eq!(pda_notices(&mut g), ["product.pdaFavorsHumanWhite"], "{command}");
+    }
+}
+
 /// 对局时不使用广度 with 广度 on before the game (`WRNStatusBeforeGame`): unticking it during the
 /// game sends 0, and the end gives back the 广度 field's value and ticks it again
 /// (`restoreWRN`); the game's own reads are no read-back the toolbar shows.

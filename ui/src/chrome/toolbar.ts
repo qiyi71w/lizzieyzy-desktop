@@ -674,12 +674,15 @@ function pdaMoreButton(): HTMLElement {
   return b;
 }
 
+let pdaSideEls: HTMLElement[] = [];
+
 /** 激进度's 黑方／白方 after its "…": the side the 激进度 favours whoever is to move (KataGo
  *  `playoutDoublingAdvantagePla`), shown while the 激进度 group is and its 激进度 is not 0 (the check
  *  box on, a nonzero number). The saved choice is lit; choosing the other sends it at once, and
- *  the 引擎参数 window's 激进度 row shows the same choice. Unavailable while the 激进度 is. */
+ *  choosing the lit one gives it back to an engine a GTP console write moved to the other. The
+ *  引擎参数 window's 激进度 row shows the same choice. Unavailable while the 激进度 is. */
 function pdaSideButtons(): HTMLElement[] {
-  return (["Black", "White"] as Stone[]).map((side) => {
+  pdaSideEls = (["Black", "White"] as Stone[]).map((side) => {
     const { name, tip } = pdaSide(side);
     const b = document.createElement("span");
     b.className = "tb-pill pda-side";
@@ -689,7 +692,7 @@ function pdaSideButtons(): HTMLElement[] {
     b.setAttribute("aria-label", tip);
     b.dataset.key = `toolbar.pdaSide${side}`;
     b.onclick = () => {
-      if (b.getAttribute("aria-disabled") === "true" || b.classList.contains("on")) return;
+      if (b.getAttribute("aria-disabled") === "true") return;
       void run({ type: "SetKataPdaSide", side });
     };
     updaters.push(() => {
@@ -698,7 +701,7 @@ function pdaSideButtons(): HTMLElement[] {
       const display = shown ? "" : "none";
       if (b.style.display !== display) b.style.display = display;
       const v = state.view;
-      const lit = v?.settings.engine.kata_params.pdaSide === side;
+      const lit = v?.settings.engine.kata_params.pdaFavoredSide === side;
       b.classList.toggle("on", lit);
       b.setAttribute("aria-pressed", String(lit));
       const off = (v?.engine.kata_params.pda_unavailable ?? null) !== null;
@@ -707,6 +710,13 @@ function pdaSideButtons(): HTMLElement[] {
     });
     return b;
   });
+  return pdaSideEls;
+}
+
+/** Whether the toolbar shows its 激进度 黑方／白方 now, where a game's 激进度 notice can send the
+ *  player (else to the 引擎参数 window). */
+export function pdaSideButtonsShown(): boolean {
+  return pdaSideEls.some((b) => b.getClientRects().length > 0);
 }
 
 /** 贴目: typed in, or stepped by 0.5 with the arrows, ↑ / ↓ and the wheel; Enter or leaving the

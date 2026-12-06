@@ -5,6 +5,8 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { GameClockView, GameCommand, GameKind, GameNotice, Stone } from "../contract/generated";
 import { message } from "../dialogs";
+import { messageNoModal } from "../match/dialogs";
+import { pdaSideButtonsShown } from "../chrome/toolbar";
 import { setCandidates } from "../display/state";
 import { plainJava } from "../engine/tuningText";
 import { product, t } from "../i18n";
@@ -91,8 +93,10 @@ export function clockText(c: GameClockView): string {
   return main + byo;
 }
 
-/** Utils.showMsg text: the prefix (the engine name for Leelaz.resign), then the message. */
+/** Utils.showMsg text: the prefix (the engine name for Leelaz.resign), then the message. A game's
+ *  激进度 notice names the toolbar's 黑方／白方 while they are shown, else the 引擎参数 window. */
 function noticeText(n: GameNotice): string {
+  const toolbar = pdaSideButtonsShown();
   const text: Record<string, string> = {
     "LizzieFrame.startContinueGame": t("LizzieFrame.startContinueGame"),
     "LizzieFrame.passInGameTip": t("LizzieFrame.passInGameTip"),
@@ -103,6 +107,8 @@ function noticeText(n: GameNotice): string {
     "Leelaz.resign": t("Leelaz.resign"),
     "Byoyomi.timeOutBlack": t("Byoyomi.timeOutBlack"),
     "Byoyomi.timeOutWhite": t("Byoyomi.timeOutWhite"),
+    "product.pdaFavorsHumanBlack": product(toolbar ? "pdaFavorsHumanBlack" : "pdaFavorsHumanBlackParams"),
+    "product.pdaFavorsHumanWhite": product(toolbar ? "pdaFavorsHumanWhite" : "pdaFavorsHumanWhiteParams"),
   };
   const body = text[n.message_key] ?? t(n.message_key);
   return n.prefix ? `${n.prefix} ${body}` : body;
@@ -115,7 +121,11 @@ let candidatesFor: number | null = null;
 let endTold: number | null = null;
 
 registerViewHandler((view) => {
-  for (const n of view.game_notices) void message(t("Message.title"), noticeText(n));
+  // The 激进度 notices come once the game is on: they leave the board and its clock usable.
+  for (const n of view.game_notices) {
+    if (n.message_key.startsWith("product.pdaFavorsHuman")) messageNoModal(noticeText(n));
+    else void message(t("Message.title"), noticeText(n));
+  }
   // A Gomoku game ended by its rules (five, full board, two passes in a row) or stopped on the
   // engine's 禁手点, or a game whose engine, once started, reported another 引擎类别.
   const o = view.game_outcome;
