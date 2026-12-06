@@ -13,7 +13,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::rules::KataRules;
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{sgf, sgf_write};
-use lizzie_core::record::{GameType, GomokuRule, RecordFormat};
+use lizzie_core::record::{GameType, GomokuRule, Point, RecordFormat};
 use lizzie_core::settings::{GameSettings, Storage, TsumegoFrameSettings};
 use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::tsumego::{TsumegoAttacker, TsumegoKoThreat, TsumegoToPlay};
@@ -512,4 +512,106 @@ fn undoing_an_edit_brings_back_the_rules_the_record_had_then() {
     answer_all(&mut wb, &world, id);
     assert_eq!(saved_ru(&wb).as_deref(), Some("Japanese"));
     assert_eq!(KataRules::parse(&world.rules(id)), KataRules::parse(JAPANESE));
+}
+
+/// A workbench started anew in `dir`, where 启动时自动应用 was turned on with the 2002 Chinese
+/// rules: its engine is started and has answered nothing yet.
+fn restarted_with_startup_rules(dir: &std::path::Path, world: &World) -> (Workbench, InstanceId) {
+    let before = World::default();
+    drop(started_with_startup_rules(dir, &before));
+    let mut wb = Workbench::new(storage(dir), None, Box::new(FakeLauncher(world.clone())), Vec::new());
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb.start_engines();
+    (wb, world.last())
+}
+
+fn play(wb: &mut Workbench, x: u16, y: u16) {
+    wb.edit(EditCommand::Play { point: Point { x, y }, color: None }).unwrap();
+}
+
+/// The empty board the program starts with is a new game: with 启动时自动应用 on, the startup rules
+/// KataGo confirmed while starting are its 棋谱规则, also when the first move was played before
+/// the engine answered. Nothing more is sent for it than the engine's start sends.
+#[test]
+fn the_board_the_program_starts_with_takes_the_startup_rules_katago_confirmed() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = restarted_with_startup_rules(dir.path(), &world);
+    play(&mut wb, 3, 3);
+    assert_eq!(saved_ru(&wb), None, "nothing is declared before the engine confirmed");
+    let sent = answer_all(&mut wb, &world, id);
+    let rules: Vec<&String> = sent.iter().filter(|c| c.contains("-rules")).collect();
+    assert_eq!(rules, [&format!("kata-set-rules {CHINESE}"), "kata-get-rules"], "{sent:?}");
+    assert_eq!(saved_ru(&wb).as_deref(), Some("Chinese"));
+    assert!(saved(&wb).contains(";B[dd]"), "the same game");
+    assert!(wb.view(false).rules_prompt.is_none());
+}
+
+/// 启动时自动应用 on, but KataGo does not take the startup rules while starting: the starting
+/// board's rules are the ones the engine reports, never the configured ones.
+#[test]
+fn the_starting_board_takes_the_rules_katago_reports_when_it_kept_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = restarted_with_startup_rules(dir.path(), &world);
+    world.refuse_rules(id);
+    answer_all(&mut wb, &world, id);
+    assert_eq!(world.rules(id), TROMP_TAYLOR);
+    assert_eq!(saved_ru(&wb).as_deref(), Some("tromp-taylor"));
+}
+
+/// 启动时自动应用 off: the starting board takes the rules the foreground KataGo reported; with
+/// another engine, or none, it has none.
+#[test]
+fn without_auto_apply_the_starting_board_takes_the_rules_katago_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    play(&mut wb, 3, 3);
+    let sent = answer_all(&mut wb, &world, id);
+    assert!(!sent.iter().any(|c| c.starts_with("kata-set-rules")), "{sent:?}");
+    assert_eq!(saved_ru(&wb).as_deref(), Some("tromp-taylor"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World { leela: true, ..World::default() };
+    let (mut wb, id) = started(dir.path(), &world);
+    play(&mut wb, 3, 3);
+    answer_all(&mut wb, &world, id);
+    assert_eq!(saved_ru(&wb), None, "Leela Zero");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path(), &World::default());
+    play(&mut wb, 3, 3);
+    assert_eq!(saved_ru(&wb), None, "no engine");
+}
+
+/// The rules the engine reports do not make an untouched starting board a changed record: it is
+/// as little saved as before, and still the empty game a record opens over without a question.
+#[test]
+fn an_untouched_starting_board_is_not_changed_by_its_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = restarted_with_startup_rules(dir.path(), &world);
+    let before = wb.view(false).document;
+    answer_all(&mut wb, &world, id);
+    let after = wb.view(false).document;
+    assert_eq!(after.info.rules.as_deref(), Some("Chinese"));
+    assert_eq!((after.unsaved, after.saved_revision, after.path), (before.unsaved, before.saved_revision, before.path));
+    assert_eq!(wb.edit(EditCommand::UndoEdit).unwrap(), CommandResult::Unchanged, "nothing to undo");
+    assert_eq!(wb.paste_decision("(;SZ[19];B[dd])", false), lizzie_core::workbench::PasteDecision::Proceed);
+}
+
+/// A record opened, or a new game begun, before the engine answered: the starting board's rules
+/// are not written to it.
+#[test]
+fn the_starting_boards_rules_do_not_reach_another_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.start_engines();
+    let id = world.last();
+    open(&mut wb, &world, None, "(;SZ[19]KM[6.5];B[dd])");
+    answer_all(&mut wb, &world, id);
+    assert_eq!(saved_ru(&wb), None);
+    assert!(!wb.document().unsaved());
 }

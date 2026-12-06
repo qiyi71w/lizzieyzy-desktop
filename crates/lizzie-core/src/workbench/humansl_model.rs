@@ -89,7 +89,17 @@ impl Workbench {
     /// ([`Workbench::foreground_new_game_komi`]).
     pub(super) fn human_sl_settings_view(&self, new_game_komi: f64) -> HumanSlSettingsView {
         let path = self.human_sl_model_path();
-        let coach = self.human_sl_rules();
+        let coach = self.human_sl_new_board_rules();
+        let rules_view = |coach: &super::humansl::CoachRules| HumanSlRulesView {
+            caption_key: coach.set.map_or_else(|| coach.rules.summary_key(), RuleSet::caption_key),
+            source: coach.source,
+            bonus: (0..=handicap::MAX_HANDICAP)
+                .map(|stones| coach.rules.white_handicap_bonus(stones.into()) as u8)
+                .collect(),
+            record_bonus: Some(self.handicap_stones(self.cursor))
+                .filter(|&stones| stones >= 2)
+                .map(|stones| coach.rules.white_handicap_bonus(stones)),
+        };
         HumanSlSettingsView {
             model: HumanSlModelView {
                 status: if path.is_some() {
@@ -104,16 +114,8 @@ impl Workbench {
             even_komi: self.human_sl_even_komi(coach.set, new_game_komi),
             handicap_komi: crate::humansl::HANDICAP_KOMI,
             max_handicap: handicap::max_handicap(self.doc.record.size),
-            rules: HumanSlRulesView {
-                caption_key: coach.set.map_or_else(|| coach.rules.summary_key(), RuleSet::caption_key),
-                source: coach.source,
-                bonus: (0..=handicap::MAX_HANDICAP)
-                    .map(|stones| coach.rules.white_handicap_bonus(stones.into()) as u8)
-                    .collect(),
-                record_bonus: Some(self.handicap_stones(self.cursor))
-                    .filter(|&stones| stones >= 2)
-                    .map(|stones| coach.rules.white_handicap_bonus(stones)),
-            },
+            rules: rules_view(&coach),
+            current_rules: rules_view(&self.human_sl_rules()),
             engine: self
                 .config
                 .human_sl

@@ -560,6 +560,21 @@ impl Workbench {
         }
     }
 
+    /// 陪练规则 as a game starting now on a new board takes them: the new board sets a KataGo in
+    /// the foreground back to its startup rules first ([`Workbench::new_game_startup_rules`]),
+    /// so those are the rules the engine then reports; else [`Self::human_sl_rules`]. Rules the
+    /// engine then does not take are asked about when the game starts, not foreseen here.
+    pub(super) fn human_sl_new_board_rules(&self) -> CoachRules {
+        match self.new_game_startup_rules() {
+            Some(rules) => CoachRules {
+                set: RuleSet::of(&rules, self.komi),
+                rules,
+                source: HumanSlRulesSource::Engine,
+            },
+            None => self.human_sl_rules(),
+        }
+    }
+
     /// The companion's analysis command before the HumanSL model is added, or the key of the first
     /// part it lacks, in Java's order: the engine, its analysis config, its weight
     /// (`AnalysisEngineCommandHelper.resolveHumanSlCommand`, `missingPart`). The command is the

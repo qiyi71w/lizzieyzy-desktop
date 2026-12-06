@@ -2295,8 +2295,8 @@ hideControlPane: boolean, };
 
 export type HumanSlSettingsView = { model: HumanSlModelView, training: HumanSlTrainingSettings, advanced_visible: boolean, 
 /**
- * The komi an even game would start with now: the even-game komi of 陪练规则
- * (`RulePreset.evenGameKomi`).
+ * The komi an even game on a new board would start with now: the even-game komi of its
+ * 陪练规则 (`RulePreset.evenGameKomi`).
  */
 even_komi: number, 
 /**
@@ -2309,9 +2309,14 @@ handicap_komi: number,
  */
 max_handicap: number, 
 /**
- * 陪练规则 as a game starting now would take them.
+ * 陪练规则 as a game starting now on a new board would take them: the startup rules such a
+ * board sets KataGo back to (启动时自动应用), else the same as `current_rules`.
  */
 rules: HumanSlRulesView, 
+/**
+ * 陪练规则 as a game starting now from the current position would take them.
+ */
+current_rules: HumanSlRulesView, 
 /**
  * 引擎: the chosen engine entry's id; `None` follows the running engine, also when the
  * chosen entry is no longer in the list.

@@ -826,15 +826,10 @@ impl Workbench {
     pub(super) fn begin_new_game_rules(&mut self) {
         self.publish_record_rules(None);
         self.new_game_rules = None;
-        if self.doc.record.game_type() != GameType::Go {
-            return;
-        }
-        let Some(fg) = self.engines.foreground().filter(|&f| self.engines.is_katago(f) && !self.category_mismatch(Some(f))) else {
+        let Some(fg) = self.rules_katago() else {
             return;
         };
-        let startup = KataRules::startup(&self.config.engine)
-            .filter(|rules| rules.has_required_fields() && self.engines.phase(fg) == Some(Phase::Ready));
-        match startup {
+        match self.new_game_startup_rules() {
             Some(rules) => {
                 self.session_rules = SessionRules::Valid { raw: None, json: rules.to_gtp_argument(), rules };
                 self.new_game_rules = Some((self.doc.id, self.rules_revision));
@@ -844,6 +839,45 @@ impl Workbench {
                     self.declare_rules(rules);
                 }
             }
+        }
+    }
+
+    /// The foreground engine when the open record is a Go record and it is a KataGo of its
+    /// 引擎类别: the engine whose rules a game without declared rules takes as its 棋谱规则.
+    fn rules_katago(&self) -> Option<InstanceId> {
+        let go = self.doc.record.game_type() == GameType::Go;
+        self.engines.foreground().filter(|&f| go && self.engines.is_katago(f) && !self.category_mismatch(Some(f)))
+    }
+
+    /// The startup rules a new game beginning now sets the foreground engine to
+    /// ([`Self::begin_new_game_rules`]): 启动时自动应用 is on, they are whole, and a KataGo is ready
+    /// in the foreground.
+    pub(super) fn new_game_startup_rules(&self) -> Option<KataRules> {
+        let fg = self.rules_katago()?;
+        KataRules::startup(&self.config.engine)
+            .filter(|rules| rules.has_required_fields() && self.engines.phase(fg) == Some(Phase::Ready))
+    }
+
+    /// The empty board the program started with is a new game too, begun before any engine ran:
+    /// once a KataGo is ready in the foreground, the rules it reports (the startup rules it
+    /// confirmed with 启动时自动应用 on) are its 棋谱规则, also when moves were played on it
+    /// meanwhile. Nothing is sent for it. Another record, or rules declared for it otherwise, end
+    /// the wait.
+    fn settle_startup_board_rules(&mut self) {
+        let Some(doc) = self.startup_board else {
+            return;
+        };
+        let declared = self.doc.record.info.rules.as_deref().is_some_and(|r| !r.is_empty());
+        if doc != self.doc.id || declared || !matches!(self.session_rules, SessionRules::Unspecified) {
+            self.startup_board = None;
+            return;
+        }
+        let Some(fg) = self.rules_katago().filter(|&f| self.engines.phase(f) == Some(Phase::Ready)) else {
+            return;
+        };
+        if let Some(rules) = self.engines.confirmed_rules(fg).cloned() {
+            self.startup_board = None;
+            self.declare_rules(rules);
         }
     }
 
@@ -902,6 +936,7 @@ impl Workbench {
     pub(super) fn sync_engine(&mut self) {
         self.sync_engine_wishes();
         self.settle_new_game_rules();
+        self.settle_startup_board_rules();
     }
 
     fn sync_engine_wishes(&mut self) {

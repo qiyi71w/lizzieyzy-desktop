@@ -10,16 +10,19 @@ pub struct HumanSlSettingsView {
     pub model: HumanSlModelView,
     pub training: HumanSlTrainingSettings,
     pub advanced_visible: bool,
-    /// The komi an even game would start with now: the even-game komi of 陪练规则
-    /// (`RulePreset.evenGameKomi`).
+    /// The komi an even game on a new board would start with now: the even-game komi of its
+    /// 陪练规则 (`RulePreset.evenGameKomi`).
     pub even_komi: f64,
     /// The komi of a handicap game.
     pub handicap_komi: f64,
     /// The largest handicap the current board takes when a game starts on a new board:
     /// [`crate::humansl::handicap::max_handicap`].
     pub max_handicap: u8,
-    /// 陪练规则 as a game starting now would take them.
+    /// 陪练规则 as a game starting now on a new board would take them: the startup rules such a
+    /// board sets KataGo back to (启动时自动应用), else the same as `current_rules`.
     pub rules: HumanSlRulesView,
+    /// 陪练规则 as a game starting now from the current position would take them.
+    pub current_rules: HumanSlRulesView,
     /// 引擎: the chosen engine entry's id; `None` follows the running engine, also when the
     /// chosen entry is no longer in the list.
     pub engine: Option<String>,
@@ -61,7 +64,8 @@ pub struct HumanSlRulesView {
 /// Where 陪练规则 come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum HumanSlRulesSource {
-    /// The rules the running engine reported, as the board shows them.
+    /// The rules the running engine reported, as the board shows them; for a new board also the
+    /// startup rules it sets a running KataGo back to.
     Engine,
     /// No engine reported rules yet: KataGo's startup rules (启动时自动应用).
     Startup,
