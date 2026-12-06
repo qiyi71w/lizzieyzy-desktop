@@ -137,6 +137,37 @@ impl LaunchSpec {
             ..LaunchSpec::default()
         }
     }
+
+    /// KataGo's setting `key` as this launch gives it, in KataGo's order: the last
+    /// `-override-config` entry, else the last `-config` file setting it (later files override
+    /// earlier ones; a `key = value` line up to a `#` comment); `None` when none sets it, which a
+    /// launch without `-config` (KataGo's own `default_gtp.cfg`), a value from an `@include`d file,
+    /// and a remote or cloud launch also give here.
+    pub fn katago_setting(&self, key: &str) -> Option<String> {
+        let value = |item: &str| {
+            let (k, v) = item.split_once('=')?;
+            (k.trim() == key && !v.trim().is_empty()).then(|| v.trim().to_string())
+        };
+        let pairs = |option: &str| {
+            let option = option.to_string();
+            self.args.windows(2).filter(move |w| w[0].strip_prefix("--").or_else(|| w[0].strip_prefix('-')) == Some(option.as_str())).map(|w| &w[1])
+        };
+        let from_overrides = pairs("override-config").flat_map(|o| o.split(',')).filter_map(value).last();
+        from_overrides.or_else(|| {
+            pairs("config")
+                .filter_map(|file| std::fs::read_to_string(self.resolve(Path::new(file))).ok())
+                .filter_map(|text| text.lines().find_map(|line| value(line.split('#').next().unwrap_or(""))))
+                .last()
+        })
+    }
+
+    /// `path` as the engine opens it: a relative one from its working directory.
+    pub fn resolve(&self, path: &Path) -> PathBuf {
+        match &self.working_dir {
+            Some(dir) if path.is_relative() => dir.join(path),
+            _ => path.to_path_buf(),
+        }
+    }
 }
 
 /// `CommandLaunchHelper.looksLikeRelativeFileToken`: a relative token that names a file — it holds

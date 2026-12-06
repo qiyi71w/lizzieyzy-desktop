@@ -172,6 +172,10 @@ impl KataParam {
 /// The `kata-set-param` parameter naming the side the 激进度 favours.
 const PDA_SIDE_PARAM: &str = "playoutDoublingAdvantagePla";
 
+/// The KataGo setting that makes genmove use the dynamic PDA (`gtp.cpp`: the static 激进度 takes
+/// precedence only while the configuration does not set it; `kata-set-param` cannot).
+const DYNAMIC_PDA_SETTING: &str = "dynamicPlayoutDoublingAdvantageCapPerOppLead";
+
 /// `kata-set-param playoutDoublingAdvantagePla`: the 激进度 favours `side` whoever is to move.
 /// Once set, only a write without a value returns KataGo to favouring the side to move.
 pub fn pda_side_command(side: Stone) -> String {
@@ -735,6 +739,10 @@ struct Instance {
     profile: EngineProfile,
     launch_threads: u32,
     fox_pda_compatibility: &'static str,
+    /// Its configuration sets `dynamicPlayoutDoublingAdvantageCapPerOppLead`: KataGo then chooses
+    /// its own moves (genmove) with the dynamic PDA, which favours the side behind whatever the
+    /// 激进度 and its side are; its analysis keeps both.
+    dynamic_pda: bool,
     /// This incarnation loads an official B11 model (`Leelaz.usesB11ForSpeedNotice`); false
     /// while its [`ModelLookup`] is outstanding.
     b11: bool,
@@ -819,13 +827,14 @@ struct Instance {
     installed_from: Option<u64>,
     /// PDA and WRN as the engine last confirmed them.
     kata_params: KataParams,
-    /// `kata-set-param` / `kata-get-param` of a [`KataParam`] in flight, by GTP id.
-    param_writes: HashMap<u64, (KataParam, f64)>,
+    /// The [`KataParam`] values a `kata-set-param(s)` in flight sets, by GTP id.
+    param_writes: HashMap<u64, Vec<(KataParam, f64)>>,
     param_reads: HashMap<u64, KataParam>,
-    /// The 激进度 side this process holds: the last one sent ([`pda_side_command`]) or another an
-    /// accepted raw side write (the GTP console) set; `Some(None)` after an accepted write naming
-    /// no side (an empty value returns KataGo to favouring the side to move); `None` while it never
-    /// got one (a `KataGoPda` engine, an engine started for an engine match).
+    /// The 激进度 side this process took: the last side write it accepted, this program's
+    /// ([`pda_side_command`]) or a raw one (the GTP console); `Some(None)` while it holds none, before
+    /// it accepted one (an engine that refuses the parameter never does) or after an accepted write
+    /// naming no side (an empty value returns KataGo to favouring the side to move); `None` while
+    /// it is not given one (a `KataGoPda` engine, an engine started for an engine match).
     pda_side: Option<Option<Stone>>,
     /// `kata-set-param(s) playoutDoublingAdvantagePla` in flight, by GTP id: the side it asks for,
     /// `None` for a value naming no side.
@@ -1917,6 +1926,7 @@ impl Engines {
             id,
             profile: profile.clone(),
             launch_threads: launch_threads(&profile.command, &spec),
+            dynamic_pda: spec.katago_setting(DYNAMIC_PDA_SETTING).is_some(),
             fox_pda_compatibility,
             b11: matches!(speed, speed_model::SpeedModel::Known(true)),
             io,
@@ -2071,6 +2081,7 @@ impl Engines {
             }
             Ok(mut io) => {
                 inst.launch_threads = launch_threads(&inst.profile.command, &checked.spec);
+                inst.dynamic_pda = checked.spec.katago_setting(DYNAMIC_PDA_SETTING).is_some();
                 inst.fox_pda_compatibility = fox_pda_compatibility;
                 for line in inst.queued.take().unwrap_or_default() {
                     if io.send(&line).is_err() {
@@ -2610,18 +2621,32 @@ impl Engines {
                 inst.pda_side_writes.insert(n, value.and_then(pda_side_value));
             }
             // KataGo applies the JSON object's keys as `kata-set-param` would (a string value as
-            // is, any other as its JSON text, never a player); malformed JSON gets no `=`.
+            // is, any other as its JSON text, never a player), all of them or none; malformed JSON
+            // gets no `=`.
             (Some("kata-set-params"), Some(_), _, _) => {
                 let json = as_read.strip_prefix("kata-set-params").unwrap_or_default();
                 if let Ok(serde_json::Value::Object(settings)) = serde_json::from_str(json) {
                     if let Some(value) = settings.get(PDA_SIDE_PARAM) {
                         inst.pda_side_writes.insert(n, value.as_str().and_then(pda_side_value));
                     }
+                    let values: Vec<(KataParam, f64)> = settings
+                        .iter()
+                        .filter_map(|(name, value)| {
+                            let value = match value {
+                                serde_json::Value::String(s) => s.trim().parse::<f64>().ok(),
+                                v => v.as_f64(),
+                            };
+                            KataParam::named(name).zip(value)
+                        })
+                        .collect();
+                    if !values.is_empty() {
+                        inst.param_writes.insert(n, values);
+                    }
                 }
             }
             (Some("kata-set-param"), Some(name), Some(value), None) => {
                 if let (Some(param), Ok(value)) = (KataParam::named(name), value.parse::<f64>()) {
-                    inst.param_writes.insert(n, (param, value));
+                    inst.param_writes.insert(n, vec![(param, value)]);
                 }
             }
             (Some("kata-get-param"), Some(name), None, None) => {
@@ -2826,17 +2851,18 @@ impl Engines {
             return false;
         }
         if let Some(inst) = self.foreground.and_then(|f| self.get_mut(f)) {
-            inst.pda_side = Some(Some(side));
+            // Held once the engine accepts it.
+            inst.pda_side.get_or_insert(None);
         }
         true
     }
 
     /// Before running instance `id` takes the foreground seat again (fast engine change, a
-    /// preloaded engine): it gets the 激进度 side `side` unless it holds that side and no side
-    /// write in flight asks for another, ahead of its first analysis there. One still starting
-    /// takes `side` with its start-up commands. A process that never got a side (`KataGoPda`, an
-    /// engine-match engine, a Gomoku or Caro engine) gets none, nor does one identified as Gomoku
-    /// or Caro since: the side is a Go KataGo parameter.
+    /// preloaded engine): it gets the 激进度 side `side` unless the side it will hold is already
+    /// `side` (the last side write in flight, else the one it holds), ahead of its first analysis
+    /// there. One still starting takes `side` with its start-up commands. A process that is not
+    /// given a side (`KataGoPda`, an engine-match engine, a Gomoku or Caro engine) gets none, nor
+    /// does one identified as Gomoku or Caro since: the side is a Go KataGo parameter.
     pub fn sync_pda_side(&mut self, id: InstanceId, side: Stone) {
         let Some(inst) = self.get_mut(id) else { return };
         if let Some(boot) = inst.boot.as_mut() {
@@ -2845,12 +2871,29 @@ impl Engines {
             }
             return;
         }
-        let Some(held) = inst.pda_side.filter(|_| inst.category().is_go()) else { return };
-        if held == Some(side) && inst.pda_side_writes.values().all(|&w| w == Some(side)) {
+        if inst.pda_side.is_none() || !inst.category().is_go() || self.pda_side_to_hold(id) == Some(side) {
             return;
         }
-        inst.pda_side = Some(Some(side));
         self.send(id, &pda_side_command(side), Purpose::Setup);
+    }
+
+    /// The 激进度 side instance `id` took (it accepted the write); `None` for one that holds none
+    /// or is not given one (`KataGoPda`, an engine-match engine).
+    pub fn pda_side(&self, id: InstanceId) -> Option<Stone> {
+        self.get(id).and_then(|i| i.pda_side.flatten())
+    }
+
+    /// The 激进度 side instance `id` will hold once its side writes in flight are answered: the
+    /// last one, else the side it took; `None` for one that will hold none.
+    pub fn pda_side_to_hold(&self, id: InstanceId) -> Option<Stone> {
+        let inst = self.get(id)?;
+        inst.pda_side_writes.iter().max_by_key(|(n, _)| **n).map_or(inst.pda_side.flatten(), |(_, &w)| w)
+    }
+
+    /// Whether instance `id` chooses its own moves with KataGo's dynamic PDA (its configuration
+    /// sets the cap), which neither the 激进度 nor its side changes.
+    pub fn dynamic_pda(&self, id: InstanceId) -> bool {
+        self.get(id).is_some_and(|i| i.dynamic_pda)
     }
 
     /// Sends `command` to the foreground engine when it is free for it, stopping the search it is
@@ -3300,7 +3343,7 @@ impl Engines {
                         events.push(RuntimeEvent::FocusConfirmed { instance: id });
                     }
                 }
-                if let Some((param, value)) = inst.param_writes.remove(&n).filter(|_| ok) {
+                for (param, value) in inst.param_writes.remove(&n).filter(|_| ok).into_iter().flatten() {
                     if inst.kata_params.set(param, value) {
                         events.push(RuntimeEvent::KataParams { instance: id });
                     }
@@ -3531,7 +3574,7 @@ impl Engines {
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
         if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine && category.is_go()) {
             cmds.push(pda_side_command(side));
-            inst.pda_side = Some(Some(side));
+            inst.pda_side = Some(None);
         }
         if let Some(pda) = boot.pda.filter(|_| set_param && !pda_engine) {
             cmds.push(format!("kata-set-param {} {pda}", KataParam::Pda.gtp_name()));

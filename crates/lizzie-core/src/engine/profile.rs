@@ -384,6 +384,10 @@ pub struct KataParamSettings {
     /// `playoutDoublingAdvantagePla`: the side the 激进度 favours, whoever is to move (this
     /// product's; Java leaves it to KataGo, which favours the side to move). Every ordinary
     /// KataGo gets it when it starts and again when it changes; a `KataGoPda` engine never does.
+    /// White by default: the 激进度 is mostly used in handicap games, where White gives the
+    /// stones. Saved as `pdaFavoredSide`; the `pdaSide` that earlier versions saved (Black by
+    /// default then) is not read, so every setting moved to White once.
+    #[serde(rename = "pdaFavoredSide")]
     pub pda_side: Stone,
 }
 
@@ -398,7 +402,7 @@ impl Default for KataParamSettings {
             auto_load_wrn_value: None,
             show_pda: true,
             show_wrn: true,
-            pda_side: Stone::Black,
+            pda_side: Stone::White,
         }
     }
 }

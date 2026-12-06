@@ -1269,8 +1269,11 @@ showPda: boolean, showWrn: boolean,
  * `playoutDoublingAdvantagePla`: the side the 激进度 favours, whoever is to move (this
  * product's; Java leaves it to KataGo, which favours the side to move). Every ordinary
  * KataGo gets it when it starts and again when it changes; a `KataGoPda` engine never does.
+ * White by default: the 激进度 is mostly used in handicap games, where White gives the
+ * stones. Saved as `pdaFavoredSide`; the `pdaSide` that earlier versions saved (Black by
+ * default then) is not read, so every setting moved to White once.
  */
-pdaSide: Stone, };
+pdaFavoredSide: Stone, };
 
 export type KataParamEdit = { enabled: boolean, value: number | null, auto_load: boolean, 
 /**

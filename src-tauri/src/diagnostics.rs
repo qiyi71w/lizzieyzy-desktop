@@ -25,9 +25,10 @@ impl Package {
         let mut entries = Vec::new();
         let logs = &wb.storage().logs_dir;
         // Exported again through the sanitizer (`ExportSanitizer`): crash text and logs written by
-        // earlier versions or by the helper are not trusted to be clean.
+        // earlier versions or by the helper are not trusted to be clean. Entry by entry, so one
+        // entry the sanitizer cannot handle does not cost the rest of the log.
         let sanitized = |path: std::path::PathBuf| {
-            std::fs::read(path).ok().map(|bytes| lizzie_core::sanitize::sanitize(&String::from_utf8_lossy(&bytes)))
+            std::fs::read(path).ok().map(|bytes| lizzie_core::sanitize::sanitize_log(&String::from_utf8_lossy(&bytes)))
         };
         let traces = lizzie_core::diagnostics::TraceScope::ALL.map(|scope| scope.file_name());
         for name in ["app.log", "app.log.1", "crash.log"].into_iter().chain(traces) {
@@ -70,7 +71,13 @@ impl Package {
             lizzie_core::sanitize::sanitize(&readboard.observed).into_bytes(),
         ));
         for (name, text) in readboard.snapshots {
-            entries.push((format!("snapshots/{name}"), lizzie_core::sanitize::sanitize(&text).into_bytes()));
+            // The protocol log and the JSON-lines snapshots go entry by entry, like the log files.
+            let safe = if name.ends_with(".log") || name.ends_with(".jsonl") {
+                lizzie_core::sanitize::sanitize_log(&text)
+            } else {
+                lizzie_core::sanitize::sanitize(&text)
+            };
+            entries.push((format!("snapshots/{name}"), safe.into_bytes()));
         }
         let runtime = format!("os={}\narch={}\n", std::env::consts::OS, std::env::consts::ARCH);
         entries.push(("snapshots/runtime.txt".into(), runtime.into_bytes()));

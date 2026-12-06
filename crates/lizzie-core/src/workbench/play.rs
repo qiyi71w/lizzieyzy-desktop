@@ -36,6 +36,9 @@ const WAIT_ENGINE: &str = "LizzieFrame.waitEngineLoadingHint";
 const WEBSOCKET_CLOCK: &str = "DesktopTimeControl.websocketAdvancedUnsupported";
 /// A command naming a list entry (by id) that is no longer in the list.
 pub(super) const ENGINE_GONE: &str = "product.chosenEngineGone";
+/// The game's engine holds a positive 激进度 that favours the human's colour (Black, White); the
+/// interface says where to change the side, by what it shows.
+const PDA_FAVOURS_HUMAN: [&str; 2] = ["product.pdaFavorsHumanBlack", "product.pdaFavorsHumanWhite"];
 const TICK: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -796,8 +799,22 @@ impl Workbench {
         if self.play_rule_end() {
             return;
         }
+        if let Some(key) = self.pda_favours_human() {
+            self.play.notices.push(notice(key));
+        }
         self.sync_engine();
         self.request_engine_move();
+    }
+
+    /// The game's engine searches as if the human, whose colour its positive 激进度 favours, had
+    /// the more playouts, so it plays cautiously: the notice that says so (the setting stays). A
+    /// Genmove game's engine with dynamic PDA chooses its moves without the 激进度.
+    fn pda_favours_human(&self) -> Option<&'static str> {
+        let s = self.play.session.as_ref()?;
+        let engine = self.engines.game_instance(s.reservation)?;
+        let applies = s.kind == GameKind::Analysis || !self.engines.dynamic_pda(engine);
+        let favours = applies && self.engine_pda(engine) > 0.0 && self.engines.pda_side(engine) == Some(s.human);
+        favours.then_some(PDA_FAVOURS_HUMAN[usize::from(s.human == Stone::White)])
     }
 
     /// The record's rules ended the game at the current node (a Gomoku five, full board or two

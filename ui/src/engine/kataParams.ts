@@ -14,7 +14,9 @@ import { button, checkbox, footer, groupNote, input, primaryButton, row, segment
 import { openLeelaEngines, paramCaption } from "./leelaOptions";
 
 /** 激进度's 黑方／白方 (KataGo `playoutDoublingAdvantagePla`), in the toolbar and this window's
- *  激进度 row, and the row's note on dynamic PDA, which only KataGo's configuration file sets. */
+ *  激进度 row, the row's note on dynamic PDA, which only KataGo's configuration file sets, and the
+ *  notice of a game whose positive 激进度 favours the human's colour: it points to the toolbar's
+ *  黑方／白方, or to this window while the toolbar does not show them (`…Params`). */
 registerProduct({
   ZhCn: {
     pdaSideBlack: "黑方",
@@ -23,6 +25,10 @@ registerProduct({
     pdaSideWhiteTip: "激进度偏向白方，不论轮到谁走",
     pdaSideName: "偏向",
     pdaDynamicNote: "动态 PDA 只影响人机对局中 KataGo 自己的落子，需在引擎配置文件里设置 dynamicPlayoutDoublingAdvantageCapPerOppLead，重启引擎后生效。",
+    pdaFavorsHumanBlack: "激进度偏向你执的黑方，AI 会下得保守。想让 AI 全力争胜，请在工具栏「激进度」旁选「白方」。",
+    pdaFavorsHumanWhite: "激进度偏向你执的白方，AI 会下得保守。想让 AI 全力争胜，请在工具栏「激进度」旁选「黑方」。",
+    pdaFavorsHumanBlackParams: "激进度偏向你执的黑方，AI 会下得保守。想让 AI 全力争胜，请打开「引擎参数」，在「激进/保守程度」一行选「白方」。",
+    pdaFavorsHumanWhiteParams: "激进度偏向你执的白方，AI 会下得保守。想让 AI 全力争胜，请打开「引擎参数」，在「激进/保守程度」一行选「黑方」。",
   },
   ZhTw: {
     pdaSideBlack: "黑方",
@@ -31,6 +37,10 @@ registerProduct({
     pdaSideWhiteTip: "激進度偏向白方，不論輪到誰下",
     pdaSideName: "偏向",
     pdaDynamicNote: "動態 PDA 只影響人機對局中 KataGo 自己的落子，需在引擎設定檔裡設定 dynamicPlayoutDoublingAdvantageCapPerOppLead，重新啟動引擎後生效。",
+    pdaFavorsHumanBlack: "激進度偏向你執的黑方，AI 會下得保守。想讓 AI 全力爭勝，請在工具列「激進度」旁選「白方」。",
+    pdaFavorsHumanWhite: "激進度偏向你執的白方，AI 會下得保守。想讓 AI 全力爭勝，請在工具列「激進度」旁選「黑方」。",
+    pdaFavorsHumanBlackParams: "激進度偏向你執的黑方，AI 會下得保守。想讓 AI 全力爭勝，請開啟「引擎引數」，在「激進/保守程度」一行選「白方」。",
+    pdaFavorsHumanWhiteParams: "激進度偏向你執的白方，AI 會下得保守。想讓 AI 全力爭勝，請開啟「引擎引數」，在「激進/保守程度」一行選「黑方」。",
   },
   EnUs: {
     pdaSideBlack: "Black",
@@ -39,6 +49,10 @@ registerProduct({
     pdaSideWhiteTip: "PDA favors White, whichever side is to play",
     pdaSideName: "Favors",
     pdaDynamicNote: "Dynamic PDA only affects KataGo's own moves in games against it. Set dynamicPlayoutDoublingAdvantageCapPerOppLead in the engine's config file; it applies after the engine restarts.",
+    pdaFavorsHumanBlack: "PDA favors Black, the side you play, so the AI will play cautiously. To have the AI play to win, choose White next to PDA on the toolbar.",
+    pdaFavorsHumanWhite: "PDA favors White, the side you play, so the AI will play cautiously. To have the AI play to win, choose Black next to PDA on the toolbar.",
+    pdaFavorsHumanBlackParams: "PDA favors Black, the side you play, so the AI will play cautiously. To have the AI play to win, open Set engine parameters and choose White in the playoutDoublingAdvantage row.",
+    pdaFavorsHumanWhiteParams: "PDA favors White, the side you play, so the AI will play cautiously. To have the AI play to win, open Set engine parameters and choose Black in the playoutDoublingAdvantage row.",
   },
   JaJp: {
     pdaSideBlack: "黒番",
@@ -47,6 +61,10 @@ registerProduct({
     pdaSideWhiteTip: "どちらの手番でも、PDA は白番に有利に働きます",
     pdaSideName: "有利にする側",
     pdaDynamicNote: "動的 PDA は、人間との対局で KataGo 自身が打つ手にだけ効きます。エンジンの設定ファイルで dynamicPlayoutDoublingAdvantageCapPerOppLead を設定し、エンジンを再起動すると有効になります。",
+    pdaFavorsHumanBlack: "PDA があなたの黒番に有利に働いているため、AI は慎重に打ちます。AI に全力で勝ちに来させるには、ツールバーの「PDA」の横で「白番」を選んでください。",
+    pdaFavorsHumanWhite: "PDA があなたの白番に有利に働いているため、AI は慎重に打ちます。AI に全力で勝ちに来させるには、ツールバーの「PDA」の横で「黒番」を選んでください。",
+    pdaFavorsHumanBlackParams: "PDA があなたの黒番に有利に働いているため、AI は慎重に打ちます。AI に全力で勝ちに来させるには、「エンジンパラメータの設定」を開き、playoutDoublingAdvantage の行で「白番」を選んでください。",
+    pdaFavorsHumanWhiteParams: "PDA があなたの白番に有利に働いているため、AI は慎重に打ちます。AI に全力で勝ちに来させるには、「エンジンパラメータの設定」を開き、playoutDoublingAdvantage の行で「黒番」を選んでください。",
   },
   KoKr: {
     pdaSideBlack: "흑",
@@ -55,6 +73,10 @@ registerProduct({
     pdaSideWhiteTip: "차례와 관계없이 PDA를 백에 유리하게 적용합니다",
     pdaSideName: "유리한 쪽",
     pdaDynamicNote: "동적 PDA는 사람과의 대국에서 KataGo가 직접 두는 수에만 적용됩니다. 엔진 설정 파일에서 dynamicPlayoutDoublingAdvantageCapPerOppLead를 설정하고 엔진을 다시 시작하면 적용됩니다.",
+    pdaFavorsHumanBlack: "PDA가 내가 두는 흑에 유리하게 적용되어 AI가 조심스럽게 둡니다. AI가 이기려고 두게 하려면 도구 모음의 'PDA' 옆에서 '백'을 선택하세요.",
+    pdaFavorsHumanWhite: "PDA가 내가 두는 백에 유리하게 적용되어 AI가 조심스럽게 둡니다. AI가 이기려고 두게 하려면 도구 모음의 'PDA' 옆에서 '흑'을 선택하세요.",
+    pdaFavorsHumanBlackParams: "PDA가 내가 두는 흑에 유리하게 적용되어 AI가 조심스럽게 둡니다. AI가 이기려고 두게 하려면 '엔진 파라미터 설정'을 열고 playoutDoublingAdvantage 줄에서 '백'을 선택하세요.",
+    pdaFavorsHumanWhiteParams: "PDA가 내가 두는 백에 유리하게 적용되어 AI가 조심스럽게 둡니다. AI가 이기려고 두게 하려면 '엔진 파라미터 설정'을 열고 playoutDoublingAdvantage 줄에서 '흑'을 선택하세요.",
   },
   ThTh: {
     pdaSideBlack: "ฝ่ายดำ",
@@ -63,6 +85,10 @@ registerProduct({
     pdaSideWhiteTip: "PDA เข้าข้างฝ่ายขาว ไม่ว่าจะถึงตาฝ่ายใด",
     pdaSideName: "เข้าข้าง",
     pdaDynamicNote: "PDA แบบไดนามิกมีผลเฉพาะตาที่ KataGo เดินเองในเกมที่เล่นกับคน ตั้งค่า dynamicPlayoutDoublingAdvantageCapPerOppLead ในไฟล์ตั้งค่าของเอนจิน แล้วรีสตาร์ทเอนจินจึงจะมีผล",
+    pdaFavorsHumanBlack: "PDA เข้าข้างฝ่ายดำซึ่งคุณเล่นอยู่ AI จึงจะเดินอย่างระมัดระวัง หากต้องการให้ AI เล่นเต็มที่เพื่อชนะ ให้เลือก \"ฝ่ายขาว\" ข้าง PDA บนแถบเครื่องมือ",
+    pdaFavorsHumanWhite: "PDA เข้าข้างฝ่ายขาวซึ่งคุณเล่นอยู่ AI จึงจะเดินอย่างระมัดระวัง หากต้องการให้ AI เล่นเต็มที่เพื่อชนะ ให้เลือก \"ฝ่ายดำ\" ข้าง PDA บนแถบเครื่องมือ",
+    pdaFavorsHumanBlackParams: "PDA เข้าข้างฝ่ายดำซึ่งคุณเล่นอยู่ AI จึงจะเดินอย่างระมัดระวัง หากต้องการให้ AI เล่นเต็มที่เพื่อชนะ ให้เปิด \"ตั้งค่าพารามิเตอร์เอนจิน\" แล้วเลือก \"ฝ่ายขาว\" ในแถว playoutDoublingAdvantage",
+    pdaFavorsHumanWhiteParams: "PDA เข้าข้างฝ่ายขาวซึ่งคุณเล่นอยู่ AI จึงจะเดินอย่างระมัดระวัง หากต้องการให้ AI เล่นเต็มที่เพื่อชนะ ให้เปิด \"ตั้งค่าพารามิเตอร์เอนจิน\" แล้วเลือก \"ฝ่ายดำ\" ในแถว playoutDoublingAdvantage",
   },
 });
 
@@ -280,13 +306,15 @@ async function openKataEngines(locatePda: boolean): Promise<void> {
   let side: { line: HTMLElement; choice: Segmented<Stone> } | null = null;
   let sideTouched = false;
   if (!pdaEngine) {
-    const choice = segmented<Stone>("kata-params-pda-side", [["Black", pdaSide("Black").name], ["White", pdaSide("White").name]], p.pdaSide);
+    const choice = segmented<Stone>("kata-params-pda-side", [["Black", pdaSide("Black").name], ["White", pdaSide("White").name]], p.pdaFavoredSide);
     choice.el.setAttribute("aria-label", product("pdaSideName"));
     choice.inputs.forEach((radio, k) => {
       const value: Stone = k === 0 ? "Black" : "White";
       radio.dataset.key = `kataParams.pdaSide${value}`;
       radio.parentElement!.title = pdaSide(value).tip;
-      radio.onchange = () => { sideTouched = true; };
+      // A click, also on the side already chosen: choosing the saved side gives it back to an engine
+      // a GTP console write moved to the other.
+      radio.onclick = () => { sideTouched = true; };
     });
     const caption = document.createElement("span");
     caption.textContent = product("pdaSideName");
@@ -332,7 +360,7 @@ async function openKataEngines(locatePda: boolean): Promise<void> {
     // GMA, another holder); 确定 refuses a side changed before that.
     const sideHeld = engineGame || (v?.engine.kata_params.pda_unavailable ?? null) !== null;
     for (const radio of side.choice.inputs) if (radio.disabled !== sideHeld) radio.disabled = sideHeld;
-    const saved = v?.settings.engine.kata_params.pdaSide;
+    const saved = v?.settings.engine.kata_params.pdaFavoredSide;
     if (!sideTouched && saved && side.choice.value() !== saved) side.choice.inputs[saved === "Black" ? 0 : 1].checked = true;
   };
   lock();
@@ -421,13 +449,11 @@ async function openKataEngines(locatePda: boolean): Promise<void> {
       auto_load_edited: now.auto !== loaded[param].auto && (!r.autoLoad.checked || valid),
     };
   };
-  const chosenSide = (): Stone | null => {
-    const chosen = side && sideTouched ? side.choice.value() : null;
-    return chosen === state.view?.settings.engine.kata_params.pdaSide ? null : chosen;
-  };
   const rows = (): KataEngineParamsEdit => ({
     pda: pdaEngine ? null : edits("Pda", pda),
-    pda_side: chosenSide(),
+    // The side chosen in the row, the saved one included: it gives that side back to an engine a
+    // GTP console write moved to the other.
+    pda_side: side && sideTouched ? side.choice.value() : null,
     wrn: edits("Wrn", wrn),
     show_pda: pda.inMenu.checked,
     show_wrn: wrn.inMenu.checked,
@@ -442,7 +468,7 @@ async function openKataEngines(locatePda: boolean): Promise<void> {
     }
     const now = rows();
     const shown = { pda: [pda.edit.checked, pda.value.value] as const, wrn: [wrn.edit.checked, wrn.value.value] as const };
-    const again = [now.pda, now.wrn].some((e) => e?.edited || e?.auto_load_edited) || now.pda_side !== null;
+    const again = [now.pda, now.wrn].some((e) => e?.edited || e?.auto_load_edited) || now.pda_side !== committed.pda_side;
     if (again || now.show_pda !== committed.show_pda || now.show_wrn !== committed.show_wrn) {
       const result = await run({ type: "SaveKataEngineParams", params: now });
       if (!result || result.type === "Refused") return;
