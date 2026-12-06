@@ -187,9 +187,12 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   `Auto-analyzing` while a record's quick analysis runs, `Analyzing` or `Paused` otherwise, and
   under them what `Space` does now (`Space: pause` / `Space: resume`; nothing while the quick
   analysis runs) above the existing hint line. In the captures panel the engine dot moves to the
-  **Komi** row with the side to move after it (`Black to play` / `White to play`), left of the
-  komi, when the row has room beside Black's accuracy score (`Accuracy:`); otherwise the panel is
-  as before (the dot before the rules caption) and the side to move is left out. The win-rate
+  **Komi** row with the side to move after it (`Black to play` / `White to play`); the dot, the
+  side to move and the komi are centred together, moved aside only as far as needed to clear
+  either side's **Accuracy** (吻合度) score, and the rules caption above them is centred on its
+  own. Where the row has no room for them between the two
+  scores, the panel is as before (the dot before the rules caption) and the side to move is left
+  out. The win-rate
   bar's two percentages follow
   their side's name (`B 34.7%` / `W 65.3%`; the percentages alone when the section is too
   narrow for the names). Narrower still (the left column of a window about
