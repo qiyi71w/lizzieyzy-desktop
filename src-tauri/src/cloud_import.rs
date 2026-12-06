@@ -1,4 +1,7 @@
-//! Explicit, independently consented Java cloud credentials. Source stores are read-only.
+//! Java cloud credentials for an explicit import. On Windows the preview probes Java's credential
+//! folders read-only to offer only what exists, dropping every value it reads; a secret is copied
+//! only for a kind the user chose. Elsewhere the system keychain stays unread until that choice.
+//! Java's stores are never written.
 use std::path::PathBuf;
 use std::sync::Arc;
 use lizzie_core::api::{ApiError, ErrorKind, ImportReason, ImportReportView, ImportStatus};
@@ -13,7 +16,7 @@ use crate::secrets::Store;
 /// the folder does not address.
 fn credential_dirs(source: &JavaSource) -> Vec<PathBuf> {
     if cfg!(windows) {
-        let var = |k: &str| std::env::var_os(k).filter(|v| !v.to_string_lossy().trim().is_empty()).map(PathBuf::from);
+        let var = |k: &str| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
         java_import::windows_cloud_credential_dirs(source, &WindowsCredentialEnv {
             app_data: var("APPDATA"), home: var("USERPROFILE"), public: var("PUBLIC"), program_data: var("PROGRAMDATA"),
         })
@@ -29,8 +32,8 @@ fn lookup(store: &Store, dirs: &[PathBuf], source: &JavaSource, identifier: &str
         .or_else(|| java_import::read_java_cloud_secret(&source.config_dir, password))
 }
 
-/// The preview's half of [`lookup`]: withdraws the token or password the import could not find.
-/// The value found is dropped at once and never enters the preview.
+/// The preview's half of [`lookup`], a read-only probe: withdraws the token or password the
+/// import could not find. The value found is dropped at once and never enters the preview.
 fn discover(store: &Store, dirs: &[PathBuf], candidate: &mut Candidate) {
     let Some(offered) = candidate.cloud_credentials.clone() else { return };
     for (password, offered_kind) in [(false, offered.token), (true, offered.password)] {
@@ -41,7 +44,7 @@ fn discover(store: &Store, dirs: &[PathBuf], candidate: &mut Candidate) {
 }
 
 /// Windows preview: offers only the 智子 credentials the import's [`lookup`] finds. Other systems
-/// keep their keychain unread until the user confirms the copy, as before.
+/// keep their keychain unread until the user chooses the copy.
 pub fn discover_java_credentials(app: &AppHandle, candidate: &mut Candidate) {
     if cfg!(windows) {
         let dirs = credential_dirs(&candidate.source);
@@ -61,12 +64,17 @@ impl Staged {
     pub fn authenticated(&self) -> bool { self.token_found }
 }
 
-pub fn stage(app: &AppHandle, plan: Option<(JavaSource, CloudSettings, CloudImportCredentials)>,
+/// Reads the chosen kinds through [`lookup`] and stages them into this program's store.
+pub fn stage(adapter: &Adapter, plan: Option<(JavaSource, CloudSettings, CloudImportCredentials)>,
     token: bool, password: bool) -> Result<Option<Staged>, ApiError> {
-    let Some((source, mut settings, offered)) = plan else { return Ok(None) };
-    let adapter = app.state::<Arc<Adapter>>();
+    let Some((source, settings, offered)) = plan else { return Ok(None) };
     let dirs = credential_dirs(&source);
-    let read = |password| lookup(adapter.store(), &dirs, &source, &offered.identifier, password);
+    stage_from(adapter, &dirs, source, settings, offered, token, password)
+}
+
+fn stage_from(adapter: &Adapter, dirs: &[PathBuf], source: JavaSource, mut settings: CloudSettings,
+    offered: CloudImportCredentials, token: bool, password: bool) -> Result<Option<Staged>, ApiError> {
+    let read = |password| lookup(adapter.store(), dirs, &source, &offered.identifier, password);
     let token_requested = token && offered.token;
     let password_requested = password && offered.password;
     let token = token_requested.then(|| read(false)).flatten();
@@ -104,6 +112,7 @@ pub fn settle(adapter: &Adapter, staged: Staged, keep: bool, report: Option<&mut
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lizzie_core::engine::ssh::KnownHosts;
     use serde_json::json;
     use std::path::Path;
 
@@ -126,8 +135,8 @@ mod tests {
                 "remember-zhizi-token": true, "remember-zhizi-password": true,
             } } }).to_string()).unwrap();
             let env = WindowsCredentialEnv {
-                app_data: Some(temp.path().join("Roaming")),
-                home: Some(temp.path().join("home")),
+                app_data: temp.path().join("Roaming").to_string_lossy().into_owned(),
+                home: temp.path().join("home").to_string_lossy().into_owned(),
                 ..Default::default()
             };
             Java { source: JavaSource::new(&work, None), env, temp }
@@ -138,22 +147,37 @@ mod tests {
         fn legacy(&self) -> PathBuf {
             self.source.config_dir.join("secure-credentials")
         }
-        /// The preview's offers and what the import then copies, both through the shared lookup.
+        /// The preview's offers, then the import of every offered kind through the production
+        /// `stage` and `settle`: what reaches this program's store and the import report.
         fn preview_and_import(&self) -> ((bool, bool), (Option<String>, Option<String>)) {
-            let store = Store::files("cn.lizzieyzy.desktop", &self.temp.path().join("product-store"));
+            let product = self.temp.path().join("product-store");
+            let known_hosts = Arc::new(KnownHosts::new(self.temp.path().join("known-hosts.json")));
+            let adapter = Adapter::new(Store::files("cn.lizzieyzy.desktop", &product), known_hosts);
             let dirs = java_import::windows_cloud_credential_dirs(&self.source, &self.env);
             let mut candidate = java_import::read(&self.source).unwrap();
-            discover(&store, &dirs, &mut candidate);
+            discover(adapter.store(), &dirs, &mut candidate);
             let offered = candidate.cloud_credentials.clone().unwrap();
             for (key, kind) in [("credential:cloud-token", offered.token), ("credential:cloud-password", offered.password)] {
                 assert_eq!(candidate.items.iter().any(|item| item.key == key), kind, "{key}");
             }
             let shown = format!("{candidate:?}");
             assert!(!shown.contains("TOKEN-") && !shown.contains("PASSWORD-"), "no secret in the preview");
-            let import = |password, requested: bool| {
-                requested.then(|| lookup(&store, &dirs, &self.source, &offered.identifier, password)).flatten()
+            let settings = candidate.mapped.cloud.clone().unwrap();
+            let staged = stage_from(&adapter, &dirs, self.source.clone(), settings, offered.clone(), true, true)
+                .unwrap().unwrap();
+            let mut report = ImportReportView {
+                config_file: String::new(), items: candidate.items.clone(), engines: Vec::new(),
+                restart_required: false, recovery: Vec::new(),
             };
-            ((offered.token, offered.password), (import(false, offered.token), import(true, offered.password)))
+            settle(&adapter, staged, true, Some(&mut report)).unwrap();
+            for (key, kind) in [("credential:cloud-token", offered.token), ("credential:cloud-password", offered.password)] {
+                if let Some(item) = report.items.iter().find(|item| item.key == key) {
+                    assert_eq!((kind, item.status, item.reason), (true, ImportStatus::Imported, None), "{key}");
+                }
+            }
+            assert!(!format!("{report:?}").contains("TOKEN-"), "no secret in the report");
+            let copied = |kind| std::fs::read_to_string(Store::test_file(&product, kind, ACCOUNT)).ok();
+            ((offered.token, offered.password), (copied("account-token"), copied("password")))
         }
     }
     fn put(dir: &Path, kind: &str, secret: &str) {
@@ -213,10 +237,20 @@ mod tests {
     #[test]
     fn without_appdata_the_system_folder_is_under_the_user_folder() {
         let mut java = Java::new();
-        java.env.app_data = None;
+        java.env.app_data = " \t".into();
+        java.env.home = format!("  {} ", java.env.home);
         let roaming = java.temp.path().join("home").join("AppData").join("Roaming");
         put_both(&roaming.join("LizzieYzy Next").join("secure-credentials"), "TOKEN-HOME", "PASSWORD-HOME");
         assert_eq!(java.preview_and_import(), found("TOKEN-HOME", "PASSWORD-HOME"));
+    }
+
+    #[test]
+    fn a_padded_appdata_is_trimmed_as_java_trims_it() {
+        let mut java = Java::new();
+        java.env.app_data = format!("  {}\t ", java.env.app_data);
+        put_both(&java.system(), "TOKEN-SYSTEM", "PASSWORD-SYSTEM");
+        put_both(&java.legacy(), "TOKEN-LEGACY", "PASSWORD-LEGACY");
+        assert_eq!(java.preview_and_import(), found("TOKEN-SYSTEM", "PASSWORD-SYSTEM"));
     }
 
     #[test]
@@ -234,7 +268,12 @@ mod tests {
             home.join(".lizzieyzy-next"),
         ].map(|dir| dir.join("secure-credentials"));
         for dir in &credentials { std::fs::create_dir_all(dir).unwrap(); }
-        let env = WindowsCredentialEnv { app_data: Some(temp.path().join("Roaming")), home: Some(home), ..Default::default() };
+        let env = WindowsCredentialEnv {
+            app_data: temp.path().join("Roaming").to_string_lossy().into_owned(),
+            home: home.to_string_lossy().into_owned(),
+            public: "  ".into(),
+            ..Default::default()
+        };
         let source = JavaSource::new(&root.join("user-data"), Some(&root.join("app")));
         let mut expected = vec![temp.path().join("Roaming").join("LizzieYzy Next").join("secure-credentials")];
         expected.extend(credentials);
