@@ -150,9 +150,22 @@ impl Candidate {
     /// what the import can copy.
     pub fn set_cloud_credential_unavailable(&mut self, password: bool) {
         let Some(choices) = &mut self.cloud_credentials else { return; };
-        if password { choices.password = false; } else { choices.token = false; }
+        let offered = if password { &mut choices.password } else { &mut choices.token };
+        self.cloud_credential_not_found |= *offered;
+        *offered = false;
         let key = if password { "credential:cloud-password" } else { "credential:cloud-token" };
         self.items.retain(|item| item.key != key);
+    }
+    /// For a preview made on Windows, where Java keeps 智子 credentials in folders
+    /// ([`windows_cloud_credential_dirs`]), once the adapter's lookup has withdrawn what it did
+    /// not find. Java started with its work directory outside its portable package still finds
+    /// the package's older credential folders from where its program is; here they are found
+    /// only from the program folder the user gives. So when Java remembered a token or password
+    /// that was not found and the work directory is in no portable package, the preview asks
+    /// for the program folder.
+    pub fn note_windows_credential_folders(&mut self) {
+        self.program_dir_for_credentials =
+            self.cloud_credential_not_found && portable_root(&self.source.config_dir).is_none();
     }
 }
 

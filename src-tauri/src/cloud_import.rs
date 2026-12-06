@@ -32,8 +32,9 @@ fn lookup(store: &Store, dirs: &[PathBuf], source: &JavaSource, identifier: &str
         .or_else(|| java_import::read_java_cloud_secret(&source.config_dir, password))
 }
 
-/// The preview's half of [`lookup`], a read-only probe: withdraws the token or password the
-/// import could not find. The value found is dropped at once and never enters the preview.
+/// The preview's half of [`lookup`], a read-only probe on Windows: withdraws the token or
+/// password the import could not find, and notes whether the program folder could still find
+/// it. The value found is dropped at once and never enters the preview.
 fn discover(store: &Store, dirs: &[PathBuf], candidate: &mut Candidate) {
     let Some(offered) = candidate.cloud_credentials.clone() else { return };
     for (password, offered_kind) in [(false, offered.token), (true, offered.password)] {
@@ -41,6 +42,7 @@ fn discover(store: &Store, dirs: &[PathBuf], candidate: &mut Candidate) {
             candidate.set_cloud_credential_unavailable(password);
         }
     }
+    candidate.note_windows_credential_folders();
 }
 
 /// Windows preview: offers only the 智子 credentials the import's [`lookup`] finds. Other systems
@@ -289,5 +291,55 @@ mod tests {
         let mut expected = vec![temp.path().join("Roaming").join("LizzieYzy Next").join("secure-credentials")];
         expected.extend(credentials);
         assert_eq!(java_import::windows_cloud_credential_dirs(&source, &env), expected);
+    }
+
+    /// Whether the Windows preview asks for the program folder to find a remembered credential.
+    fn asks_for_the_program_folder(java: &Java) -> bool {
+        let adapter = Adapter::new(
+            Store::files("cn.lizzieyzy.desktop", &java.temp.path().join("product-store")),
+            Arc::new(KnownHosts::new(java.temp.path().join("known-hosts.json"))),
+        );
+        let dirs = java_import::windows_cloud_credential_dirs(&java.source, &java.env);
+        let mut candidate = java_import::read(&java.source).unwrap();
+        discover(adapter.store(), &dirs, &mut candidate);
+        candidate.program_dir_for_credentials
+    }
+
+    /// Java started with its work directory outside its portable package: the credentials left
+    /// in the package are found only once the program folder is given, in the preview and in
+    /// the import alike, and the system folder still wins. The preview asks for the program
+    /// folder while a remembered credential is not found.
+    #[test]
+    fn the_program_folder_adds_a_portable_package_for_a_work_directory_outside_it() {
+        let mut java = Java::new();
+        let package = java.temp.path().join("portable");
+        std::fs::create_dir_all(package.join("app")).unwrap();
+        std::fs::write(package.join(".lizzie-portable"), "").unwrap();
+        let portable = package.join("secure-credentials");
+        put_both(&portable, "TOKEN-PORTABLE", "PASSWORD-PORTABLE");
+        let before = snapshot(&[portable.clone()]);
+        assert_eq!(java.preview_and_import(), ((false, false), (None, None)));
+        assert!(asks_for_the_program_folder(&java));
+
+        java.source = JavaSource::new(&java.source.config_dir.clone(), Some(&package.join("app")));
+        assert_eq!(java.preview_and_import(), found("TOKEN-PORTABLE", "PASSWORD-PORTABLE"));
+        assert!(!asks_for_the_program_folder(&java), "found: nothing left to ask for");
+        assert_eq!(snapshot(&[portable.clone()]), before, "Java's store is only read");
+        assert!(!java.system().exists(), "nothing is migrated into Java's system folder");
+
+        put_both(&java.system(), "TOKEN-SYSTEM", "PASSWORD-SYSTEM");
+        assert_eq!(java.preview_and_import(), found("TOKEN-SYSTEM", "PASSWORD-SYSTEM"));
+        assert_eq!(snapshot(&[portable]), before);
+        java.source = JavaSource::new(&java.source.config_dir.clone(), None);
+        assert!(!asks_for_the_program_folder(&java), "found in the system folder");
+    }
+
+    #[test]
+    fn a_java_that_remembered_no_credential_is_not_asked_for_its_program_folder() {
+        let java = Java::new();
+        std::fs::write(java.source.config_dir.join("config.txt"), json!({ "leelaz": { "remote-compute": {
+            "provider": "zhizi", "zhizi-identifier": ACCOUNT,
+        } } }).to_string()).unwrap();
+        assert!(!asks_for_the_program_folder(&java));
     }
 }

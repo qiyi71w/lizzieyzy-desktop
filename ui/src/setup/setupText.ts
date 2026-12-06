@@ -1,3 +1,4 @@
+import type { ResourceCommand, ResourceOperation } from "../contract/generated";
 import { format, product, registerProduct, t } from "../i18n/index.ts";
 
 registerProduct({
@@ -8,6 +9,8 @@ registerProduct({
     setupTargetProfile: "Engine entry",
     setupWeightUnsupported: "This file type isn't supported, so nothing was imported. Choose a weight file ending in .bin.gz, .txt.gz or .onnx.",
     setupPackageChecksumFailed: "The engine package did not match its pinned size or SHA-256 and was deleted. Download it again.",
+    setupFailedInspect: "Could not check this computer", setupFailedDownload: "Could not download", setupFailedVerify: "Engine check failed", setupFailedChooseLocal: "Could not choose existing KataGo", setupFailedRepairTensorRt: "Could not repair TensorRT",
+    setupFailedCleanCache: "Could not clean TensorRT cache", setupFailedImportWeight: "Could not import custom weight", setupFailedImportPackage: "Could not import package", setupFailedImportHumanSl: "Could not import HumanSL model", setupFailedRepairAnalysis: "Could not repair analysis config",
     setupNoEligible: "No package for this platform has all of its dependencies on this computer. Each package’s Details on the Engine packages page list what is missing.",
     setupPhaseDetecting: "Detecting this computer…", setupPhaseDownloading: "Downloading", setupPhaseVerifying: "Checking that it starts", setupPhaseInstalling: "Installing", setupPhaseCleaning: "Cleaning",
     setupOsArch: "OS / Architecture", setupGpu: "GPU", setupVram: "VRAM", setupDriver: "Driver", setupLinuxLibraries: "Linux system libraries",
@@ -34,6 +37,8 @@ registerProduct({
     setupHttpsIntercepted: "下载的加密连接被拦截了。如果本机装有过滤 HTTPS 的广告拦截或安全软件（如 AdGuard、杀毒软件的加密连接扫描），请在该软件中把本程序排除在 HTTPS 过滤之外，再重新下载；否则请检查网络和代理设置。",
     setupStandardPackage: "稳定或可选引擎包", setupImportExperimental: "导入 {0}？这是实验性后端，请确认所选硬件系列与本机匹配。仅接受可信目录中的压缩包，不会改变引擎条目。",
     setupTargetProfile: "引擎条目",
+    setupFailedInspect: "检查本机失败", setupFailedDownload: "下载失败", setupFailedVerify: "引擎启动检查失败", setupFailedChooseLocal: "选择已有 KataGo 失败", setupFailedRepairTensorRt: "修复 TensorRT 失败",
+    setupFailedCleanCache: "清理 TensorRT 缓存失败", setupFailedImportWeight: "导入自定义权重失败", setupFailedImportPackage: "导入引擎包失败", setupFailedImportHumanSl: "导入 HumanSL 模型失败", setupFailedRepairAnalysis: "修复分析配置失败",
     setupWeightUnsupported: "不支持这种文件，没有导入。请选择以 .bin.gz、.txt.gz 或 .onnx 结尾的权重文件。",
     setupPackageChecksumFailed: "引擎包未通过大小或 SHA-256 校验，损坏文件已删除，请重新下载。",
     setupNoEligible: "本机没有满足全部依赖的引擎包，各包缺少的依赖见「引擎包」页的「详情」。",
@@ -55,6 +60,8 @@ registerProduct({
     setupHttpsIntercepted: "下載的加密連線遭到攔截。如果本機裝有會過濾 HTTPS 的廣告攔截或安全軟體（如 AdGuard、防毒軟體的加密連線掃描），請在該軟體中將本程式排除在 HTTPS 過濾之外，再重新下載；否則請檢查網路和代理伺服器設定。",
     setupStandardPackage: "穩定或可選引擎套件", setupImportExperimental: "匯入 {0}？這是實驗性後端，請確認所選硬體系列與本機相符。僅接受可信目錄中的壓縮套件，不會改變引擎條目。", 
     setupTargetProfile: "引擎條目",
+    setupFailedInspect: "檢查本機失敗", setupFailedDownload: "下載失敗", setupFailedVerify: "引擎啟動檢查失敗", setupFailedChooseLocal: "選擇現有 KataGo 失敗", setupFailedRepairTensorRt: "修復 TensorRT 失敗",
+    setupFailedCleanCache: "清理 TensorRT 快取失敗", setupFailedImportWeight: "匯入自訂權重失敗", setupFailedImportPackage: "匯入引擎套件失敗", setupFailedImportHumanSl: "匯入HumanSL模型失敗", setupFailedRepairAnalysis: "修復分析設定失敗",
     setupWeightUnsupported: "不支援這種檔案，沒有匯入。請選擇以 .bin.gz、.txt.gz 或 .onnx 結尾的權重檔。",
     setupPackageChecksumFailed: "引擎套件未通過大小或 SHA-256 校驗，損壞檔案已刪除，請重新下載。",
     setupNoEligible: "本機沒有滿足全部依賴的引擎套件，各套件缺少的依賴見「引擎套件」頁的「詳情」。",
@@ -81,6 +88,8 @@ registerProduct({
     setupStandardPackage: "安定版・オプションのパッケージ",
     setupImportExperimental: "{0} をインポートしますか？これは実験的なバックエンドです。選択したハードウェアの系統がこのコンピューターと一致することを確認してください。信頼できるカタログにあるアーカイブのみ受け付け、エンジン項目は変更しません。",
     setupTargetProfile: "エンジン項目",
+    setupFailedInspect: "このコンピューターの確認に失敗しました", setupFailedDownload: "ダウンロードに失敗しました", setupFailedVerify: "エンジン起動確認に失敗しました", setupFailedChooseLocal: "既存の KataGo の選択に失敗しました", setupFailedRepairTensorRt: "TensorRT の修復に失敗しました",
+    setupFailedCleanCache: "TensorRT キャッシュのクリーンアップに失敗しました", setupFailedImportWeight: "カスタムウェイトの取り込みに失敗しました", setupFailedImportPackage: "エンジンパッケージのインポートに失敗しました", setupFailedImportHumanSl: "HumanSL モデルのインポートに失敗しました", setupFailedRepairAnalysis: "解析設定の修復に失敗しました",
     setupWeightUnsupported: "この種類のファイルには対応していないため、取り込みませんでした。.bin.gz、.txt.gz または .onnx で終わるウェイト ファイルを選択してください。",
     setupPackageChecksumFailed: "エンジンパッケージのサイズまたは SHA-256 の検証に失敗したため、破損ファイルを削除しました。再度ダウンロードしてください。",
     setupNoEligible: "このコンピューターには、すべての依存関係を満たすエンジンパッケージがありません。不足している依存関係は「エンジンパッケージ」の各パッケージの「詳細」で確認できます。",
@@ -175,6 +184,8 @@ registerProduct({
     setupStandardPackage: "안정 또는 선택 엔진 패키지",
     setupImportExperimental: "{0}을(를) 가져올까요? 실험용 백엔드이므로 선택한 하드웨어 계열이 이 컴퓨터와 맞는지 확인하세요. 신뢰할 수 있는 목록의 압축 파일만 받아들이며 엔진 항목은 바뀌지 않습니다.",
     setupTargetProfile: "엔진 항목",
+    setupFailedInspect: "이 컴퓨터 확인 실패", setupFailedDownload: "다운로드 실패", setupFailedVerify: "엔진 시작 확인 실패", setupFailedChooseLocal: "기존 KataGo 선택 실패", setupFailedRepairTensorRt: "TensorRT 복구 실패",
+    setupFailedCleanCache: "TensorRT 캐시 정리 실패", setupFailedImportWeight: "맞춤 가중치 가져오기 실패", setupFailedImportPackage: "엔진 패키지 가져오기 실패", setupFailedImportHumanSl: "HumanSL 모델 가져오기 실패", setupFailedRepairAnalysis: "분석 설정 복구 실패",
     setupWeightUnsupported: "지원하지 않는 파일이어서 가져오지 않았습니다. .bin.gz, .txt.gz 또는 .onnx로 끝나는 가중치 파일을 선택하세요.",
     setupPackageChecksumFailed: "엔진 패키지가 크기 또는 SHA-256 검증을 통과하지 못해 손상된 파일을 삭제했습니다. 다시 다운로드하세요.",
     setupNoEligible: "이 컴퓨터에는 모든 의존성을 갖춘 엔진 패키지가 없습니다. 누락된 의존성은 「엔진 패키지」에서 각 패키지의 「자세히」로 확인하세요.",
@@ -269,6 +280,8 @@ registerProduct({
     setupStandardPackage: "แพ็กเกจเสถียรหรือเสริม",
     setupImportExperimental: "นำเข้า {0} หรือไม่ นี่คือแบ็กเอนด์ทดลอง โปรดยืนยันว่าตระกูลฮาร์ดแวร์ที่เลือกตรงกับเครื่องนี้ รับเฉพาะไฟล์บีบอัดจากแค็ตตาล็อกที่เชื่อถือได้ และจะไม่เปลี่ยนเอนจินในรายการใดๆ",
     setupTargetProfile: "เอนจินในรายการ",
+    setupFailedInspect: "ตรวจสอบเครื่องนี้ไม่สำเร็จ", setupFailedDownload: "ดาวน์โหลดไม่สำเร็จ", setupFailedVerify: "ตรวจสอบเอนจินไม่สำเร็จ", setupFailedChooseLocal: "เลือก KataGo ที่มีอยู่ไม่สำเร็จ", setupFailedRepairTensorRt: "ซ่อม TensorRT ไม่สำเร็จ",
+    setupFailedCleanCache: "ทำความสะอาดแคช TensorRT ไม่สำเร็จ", setupFailedImportWeight: "นำเข้าโมเดลของคุณไม่สำเร็จ", setupFailedImportPackage: "นำเข้าแพ็กเกจเอนจินไม่สำเร็จ", setupFailedImportHumanSl: "นำเข้าโมเดล HumanSL ไม่สำเร็จ", setupFailedRepairAnalysis: "ซ่อมการตั้งค่าวิเคราะห์ไม่สำเร็จ",
     setupWeightUnsupported: "ไม่รองรับไฟล์ประเภทนี้ จึงไม่ได้นำเข้า โปรดเลือกไฟล์โมเดลที่ลงท้ายด้วย .bin.gz, .txt.gz หรือ .onnx",
     setupPackageChecksumFailed: "แพ็กเกจเอนจินไม่ผ่านการตรวจสอบขนาดหรือ SHA-256 ลบไฟล์ที่เสียหายแล้ว โปรดดาวน์โหลดอีกครั้ง",
     setupNoEligible: "เครื่องนี้ไม่มีแพ็กเกจเอนจินที่มีส่วนประกอบที่ต้องใช้ครบ ดูส่วนที่ขาดได้ใน “รายละเอียด” ของแต่ละแพ็กเกจในหน้าแพ็กเกจเอนจิน",
@@ -384,6 +397,18 @@ export function size(bytes: number | bigint | null | undefined): string {
   if (bytes == null) return product("setupUnknown"); const n = Number(bytes); return n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`;
 }
 export function javaFormat(text: string, ...args: string[]): string { let i = 0; return format(text, ...args).replace(/%s/g, () => args[i++] ?? ""); }
+
+/** The failure window's title for a resource task, by what the user asked for: the words of the
+ *  control that starts it. A command the core refuses at once is titled the same way; the other
+ *  commands (the setup's preview and its confirmation among them) keep Java's 一键设置失败. */
+const FAILURE_TITLES: Record<ResourceOperation, string> = {
+  Inspect: "setupFailedInspect", Download: "setupFailedDownload", Verify: "setupFailedVerify", ChooseLocalEngine: "setupFailedChooseLocal", RepairTensorRt: "setupFailedRepairTensorRt",
+  CleanNvidiaCache: "setupFailedCleanCache", ImportWeight: "setupFailedImportWeight", ImportPackage: "setupFailedImportPackage", ImportHumanSlModel: "setupFailedImportHumanSl", RepairAnalysisConfig: "setupFailedRepairAnalysis",
+};
+export function failureTitle(operation: ResourceOperation | ResourceCommand["type"]): string {
+  const key = (FAILURE_TITLES as Partial<Record<string, string>>)[operation];
+  return key ? product(key) : t("AutoSetup.failed");
+}
 
 /** Literal calls keep runtime projection keys in the Java string extraction set. */
 export function resourceText(key: string): string {

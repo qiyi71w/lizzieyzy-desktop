@@ -1218,6 +1218,8 @@ async fn run_command(
                 commentary::push_facts(&import_app, &import_shared);
                 report
             }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java credential import worker stopped."))?;
+            // Every credential copy is settled: the log gets the report the user sees.
+            shared.workbench.lock().unwrap().log_java_import(&report);
             publish(&app, &shared);
             Ok(CommandResult::JavaImported { report })
         }
