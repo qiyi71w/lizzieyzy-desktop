@@ -344,6 +344,7 @@
   "menu.playPassMove",
   "menu.playSound",
   "menu.readBoardGetFocus",
+  "menu.readBoardJava",
   "menu.redoDelete",
   "menu.restartCurrentEngine",
   "menu.restartCurrentEngine2",

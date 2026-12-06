@@ -287,7 +287,7 @@ Opening, browsing, saving, exporting and editing game records.
     rules only when an engine starts, so there a new board keeps the rules of the record that
     was open before.
   - <a id="record-rules"></a>A Go record's rules belong to the record and are saved as its `RU`
-    ([ADR 0007](adr/0007-record-rules-written-to-sgf-ru.md)):
+    ([ADR 0008](adr/0008-record-rules-written-to-sgf-ru.md)):
     - An opened SGF record has the rules its `RU` names; a record without `RU` has none.
     - Applying rules in the [rules panel](analysis.md#rules-panel) while the record is open
       gives the record those rules and marks it unsaved. When the engine cannot use the

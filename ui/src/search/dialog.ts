@@ -12,6 +12,7 @@ import { openModalLayer } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { icon } from "../design/icons";
 import { reasonKey, resolveFunction, type Resolution } from "./targets";
+import { toolEntryOffered } from "../readboard/tool";
 import "./search.css";
 
 /** The visible mark of a result that cannot be opened now; its reason is in the row's details. */
@@ -373,8 +374,11 @@ export function openSearchDialog(): SearchDialog {
     // results of its level (a whole title or a title holding the query is the best of it), before
     // the 50 are taken; the sort keeps each side's own order.
     const ranked = browsing ? matches : [...customLayoutMatches(query), ...matches].sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level]);
+    const kind = state.view?.readboard.kind ?? null;
     for (const m of ranked) {
       if (category && m.category !== category) continue;
+      // Only the board synchronization tool this platform offers is listed.
+      if (!toolEntryOffered(m.id, kind)) continue;
       total++;
       if (browsing || shown.length < QUERY_CAP) shown.push(m);
     }

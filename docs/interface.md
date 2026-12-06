@@ -315,7 +315,11 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   selected, also while **Sync** is switched off or sits in **More** (更多); a board context entry
   explains where to right-click and returns to the board; an action or window entry runs, as
   clicking its menu item or button does (**Previous move** (上一手) takes back a move during a
-  game like the bottom bar's `<`).
+  game like the bottom bar's `<`). Of the two board synchronization tools, the **Sync** menu and
+  popup and the search show only this platform's: **Board synchronization tool** (棋盘同步工具) on
+  Windows, **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) on macOS and Linux;
+  `Alt+O` opens that one in the main window and in **Independent main board** (浮动主棋盘). See
+  [board synchronization](online-and-sync.md#board-synchronization).
   Some settings that live in a dialog or another window are found too, and opening one shows
   its window with the focus and the gold outline on that control, without changing that control:
   **Opening breadth** (开局广度) and **Opening aggressiveness** (开局激进度) open **Engine game**
@@ -343,7 +347,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Entries this client does not provide yet, or that the current state refuses (no engine, no
   KataGo, no edit to restore, a whole-game analysis running, switching, restarting or closing
   engines during an engine game, …), are marked **Unavailable** with their
-  reason and cannot be opened. `Ctrl+K` from the **Independent main board** (浮动主棋盘) window
+  reason and cannot be opened. `Ctrl+K` from the **Independent main board** window
   gives the main window the keyboard for the bar; `Esc` or **Cancel** then gives the keyboard
   back to the **Independent main board** window. While the bar or
   any other dialog is open, the workbench shortcuts and the floating

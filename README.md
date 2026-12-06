@@ -19,7 +19,7 @@ LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)
 | 引擎 | 引擎列表与参数、SSH 远程引擎、远程算力云引擎、GTP 控制台、引擎与模型下载、跑谱贡献 | [引擎](docs/engines.md) |
 | 对弈与训练 | 人机对弈、引擎对战、AI 陪练（HumanSL）、棋力评估、AI 解说、死活题 | [对弈与训练](docs/play-and-training.md) |
 | 五子棋与 Caro | 五子棋 / Caro 棋谱（有禁手、无禁手、Caro 规则），KataGomo 引擎分析、对弈和引擎对战，和棋率，开局库，智子云五子棋权重 | [引擎：五子棋与 Caro](docs/engines.md#gomoku-and-caro-engines-katagomo)、[对弈与训练](docs/play-and-training.md) |
-| 在线与同步 | 野狐、腾讯和 OGS 棋谱，弈客直播，野狐 AI 直连，棋盘同步工具（Windows），Web 旁观 | [在线棋谱与棋盘同步](docs/online-and-sync.md) |
+| 在线与同步 | 野狐、腾讯和 OGS 棋谱，弈客直播，野狐 AI 直连，棋盘同步工具（Windows）与棋盘同步工具(简易版)（macOS、Linux），Web 旁观 | [在线棋谱与棋盘同步](docs/online-and-sync.md) |
 | 设置与数据 | 导入 LizzieYzy Next 设置、数据目录、凭据存储 | [设置、数据与 LizzieYzy Next 导入](docs/settings-and-data.md) |
 | 安装包 | Windows、macOS 和 Linux 安装包，程序内更新 | [安装](docs/installing.md)、[更新](docs/updates.md) |
 

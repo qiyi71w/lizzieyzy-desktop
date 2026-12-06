@@ -4,9 +4,11 @@ use ts_rs::TS;
 use crate::api::{LastAction, NodeAnalysisView};
 use crate::display::BoardOverlayView;
 use crate::readboard::logging::{LoggingStatus, Persistence, Presentation};
+use crate::readboard::HelperKind;
 use crate::record::{NodeId, Point, Stone};
 
-/// 棋盘同步工具 (Windows ReadBoard helper) and its float board.
+/// Board synchronization (棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and Linux) and
+/// its float board.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type")]
 pub enum ReadBoardCommand {
@@ -45,7 +47,11 @@ pub enum ReadBoardCommand {
 /// What the client shows of the helper.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct ReadBoardView {
-    /// `readboard.exe` was found next to the program (the menu entry works; Windows only).
+    /// The tool this platform offers; absent when it offers none. The menu, the bottom bar's
+    /// 同步 popup, function search and Alt+O show and open this one only.
+    pub kind: Option<HelperKind>,
+    /// The tool was found next to the program: a readable `readboard.exe`, or
+    /// 棋盘同步工具(简易版)'s jar and its Java runtime.
     pub available: bool,
     /// A helper process runs.
     pub running: bool,
@@ -146,6 +152,10 @@ pub enum ReadBoardNotice {
     Message { key: String, args: Vec<String> },
     /// `该模式仅支持 KataGo` (a literal in Java, not a resource).
     GmaUnsupported,
+    /// 棋盘同步工具(简易版) is not in this installation (its jar or its Java runtime is missing).
+    SimplifiedMissing,
+    /// 棋盘同步工具(简易版) could not be started; `detail` is the system's reason.
+    SimplifiedLoadFailed { detail: String },
 }
 
 /// 诊断与日志 > ReadBoard (`ReadBoardLoggingSnapshot`): only what the helper confirmed counts as

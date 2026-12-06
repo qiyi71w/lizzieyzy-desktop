@@ -147,7 +147,7 @@ struct Harness {
 impl Harness {
     fn new() -> Harness {
         Harness {
-            s: ReadBoardSession::new(SessionSettings::default()),
+            s: ReadBoardSession::new(SessionSettings::default(), HelperKind::Native),
             b: Board::new(5),
             ctx: HostContext {
                 engine_available: true,
@@ -345,7 +345,7 @@ fn update_logging_and_yike_lines_are_routed_and_yike_frames_are_not_applied() {
 fn focus_is_returned_with_loss_when_enabled() {
     let h = Harness::new();
     assert_eq!(sends(&h.s.return_focus()), ["loss"]);
-    let quiet = ReadBoardSession::new(SessionSettings { read_board_get_focus: false, ..SessionSettings::default() });
+    let quiet = ReadBoardSession::new(SessionSettings { read_board_get_focus: false, ..SessionSettings::default() }, HelperKind::Native);
     assert!(quiet.return_focus().is_empty());
 }
 
