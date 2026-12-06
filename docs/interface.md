@@ -127,6 +127,21 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (局部精析), **Move number** (设置显示手数) and **KataGo Distributed Training Settings**
   (KataGo分布式跑谱设置) have a **Cancel** that discards the edits. A dialog opens with the focus on
   its first control, or on the chosen option when that control is a group of choices.
+- A dialog acts on the record it was opened on. When another record is opened while a dialog is
+  still up, confirming the dialog changes nothing in the new record and the dialog closes
+  without a message: **Edit game info**, **Set board size**, the KataGo rules panel and the
+  **Gomoku rule** panel, the dialogs that frame a life-and-death problem or start a game, an
+  engine game, a coach game or an analysis, a comment being edited, a board context menu and
+  the toolbar's komi and draw bias fields all behave this way. The same holds for what was
+  asked on one record and carried out later: a save slot's new or overwriting save behind its
+  confirmation, a whole-game analysis start, a reanalysis from the analysis settings (the
+  settings themselves are still saved), an AI commentary or strength estimate start, and the
+  rules step of the first-use guide, which then only saves its rules as the startup rules. A
+  click, key or toolbar button used in the moment a newly opened record is not yet on screen is
+  not applied to that record either; input that follows this window's own **Clear board** or
+  new record goes to the new board. Without a change of record everything works as before.
+  LizzieYzy Next's dialogs are modal and share one thread with the record, so the case does not
+  arise there.
 
 ## Main window
 
@@ -159,8 +174,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   even then (as at the smallest window, 520 wide), the bar shows no game, the menus coming first.
   Whenever the bar leaves part of the title out, hovering it shows the whole title (over the
   figures, with their names on the next line), and the system title shown by the taskbar or
-  window list is always complete, its parts one space apart. Pressing the figures moves the
-  window like the rest of the title.
+  window list is always complete (but for a name over the limit described below), its parts
+  one space apart. Pressing the figures moves the window like the rest of the title.
 - <a id="main-window-wording"></a>Main window wording follows the newer LizzieYzy Next release (next-2026-11-19.1) in five
   places; the reference commit wrote them differently:
   - the lead under the win-rate bar reads `Black leads by 7.3` / `White leads by 7.3`, and `Even`
@@ -212,6 +227,21 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (Java `InfoPanelText.drawStatusAndTurn`); here the pair moves to the **Komi** row or the side
   to move is left out, as above. Java writes both names on the win-rate bar however narrow the
   section is; here a narrow section fits or leaves them out as above.
+- On a Gomoku record (Caro included) the game panel leaves out what Gomoku does not have. The
+  two stones have no capture counts beside them; a side's **Accuracy** score still stands under
+  its stone once it has one; and the **Komi** place holds the **Draw bias**, written as the
+  toolbar's mark writes it: `Even` at 0, otherwise the favoured side's stone and its share of a
+  draw (the white stone and `65%` at +3). It follows the toolbar's value at once, and a `KM`
+  the file carries is not shown. A new, an opened and a played Gomoku record all show it this
+  way; where the panel has no room for its second row (as at the smallest window) the draw bias
+  is left out with it, as the komi is on a Go record. Go records are unchanged. LizzieYzy Next
+  has no Gomoku records and always draws captures and komi.
+- The players' names in the title are limited to 1000 UTF-16 units each: a longer name is cut
+  at a whole character and ends in "…", the rule the names under the board already follow. The
+  window bar, its hover text and the system title show the same shortened name, so a record
+  whose name is hundreds of thousands of combining marks opens without the window stalling
+  for seconds. The record itself and **Edit game info** keep the whole name. LizzieYzy Next puts
+  the whole name in the title.
 
 ## Settings, help and function search
 

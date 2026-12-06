@@ -162,9 +162,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `Engine stopped unexpectedly`. When the restarted engine fails again before it is ready, the
   status area shows `Engine failed to load`. An established Zhizi session that drops never opens
   that window, and this setting does not apply to it. The foreground Zhizi engine is reconnected,
-  also while it is lent to a background analysis such as automatic quick analysis: the status area
-  shows `Engine is loading...` while it reconnects, then `Engine failed to load` if the new
-  connection fails before it is ready (see the Zhizi notes below). It is not reconnected while a
+  at most three times in a row, also while it is lent to a background analysis such as automatic
+  quick analysis: the status area shows `Engine is loading...` while it waits and reconnects,
+  then `Engine failed to load` if the new connection fails before it is ready or the session is
+  lost once more than it is reconnected (see the Zhizi notes below). It is not reconnected while a
   trial from the **Web Viewer** (Web 旁观), board synchronization's GMA or **Fox AI direct
   connection** (野狐 AI 直连) has it to itself, while it was left unrestored, or while a starting
   position is being set up; the engine keeps the failure, `Engine stopped unexpectedly`, and the
@@ -245,8 +246,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     left it holding the other side or none. The message checks the PDA the engine holds, including one an
     accepted console `kata-set-param` or `kata-set-params` set. The program always sends ordinary
     KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
-    An entry whose engine category is Gomoku or Caro is not sent it when it starts or when it
-    takes the seat again (see [Gomoku and Caro engines](#gomoku-and-caro-engines-katagomo)).
+    While an entry whose engine category is Gomoku or Caro is in front, the two segments are
+    hidden, the parameters window described below has no side choice, and no side is sent or
+    saved for it; the side saved before stays as it was (see
+    [Gomoku and Caro engines](#gomoku-and-caro-engines-katagomo)).
     While the PDA is unavailable (GMA, an engine match, another holder) the segments are
     disabled. In GMA or while another holder has the engine, a side changed in the **Set KataGo
     engine parameters** (设置KataGo引擎高级参数) window is refused with the same notice, saving
@@ -391,11 +394,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   - `komi` carries the **Draw bias** (和棋归属) (−10 to +10, sent as a whole number such as
     `komi 8`), sent at start-up and again whenever it changes. A Gomoku record never sends a Go
     komi, whichever engine analyses it.
-  - The PDA side is not sent automatically: the `kata-set-param playoutDoublingAdvantagePla`
-    that an ordinary KataGo gets when it starts and when it takes the seat again is a Go
-    parameter KataGomo answers with an error, so an entry whose category is Gomoku or Caro does
-    not get it at those two moments. An entry not identified yet still gets it, as a Go engine
-    does (see below).
+  - The PDA side is never sent: `kata-set-param playoutDoublingAdvantagePla` is a Go parameter
+    that KataGomo answers with an error. An entry whose category is Gomoku or Caro does not get
+    it when it starts or takes the seat again, and while such an engine is in front the toolbar
+    shows no **Black** / **White** segments after **PDA** and the **Set KataGo engine
+    parameters** window no side choice in its row, so no side can be chosen for it; the side
+    saved under a Go engine is kept and neither sent nor replaced. The **PDA** value itself is
+    shown and edited as before. An entry not identified yet still shows the choice and gets the
+    side, as a Go engine does (see below). The hidden controls were checked with a scripted
+    KataGomo stand-in for Gomoku and Caro, with a real KataGo as the Go control.
   - Analysis requests never ask for ownership (**Kata Position** asks a Go engine for
     it) nor for `rootInfo` or a focus, which KataGomo refuses; any ownership it reports is
     ignored. Its `scoreLead` / `scoreMean` values are not a score: the score of its candidates
@@ -416,7 +423,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `{"sixwinrule":"SIXWINRULE_ALWAYS"}` for a Caro record), without `komi` and without ownership,
   whatever **Use current engine rules** (使用当前引擎规则) or specified rules say; Go records are asked as
   before. The analysis engine command is generated from the engine's GTP command as for KataGo
-  (`gtp` becomes `analysis`).
+  (`gtp` becomes `analysis`). An analysis engine of another game type than the record is not
+  asked at all; see
+  [an analysis engine for another game type](analysis.md#analysis-engine-game-type).
 - These protocols follow KataGomo's source (`Gom2026` and `Caro2024`) and are covered with
   scripted engines. KataGomo's official `Gomoku_20250206` Windows build (TensorRT, RTX 50
   package) was also run with the program: identification as a Gomoku engine, the three rule
@@ -597,16 +606,35 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     account controls disabled until it returns, so **Send code** (发送验证码) cannot be sent a
     second time meanwhile (Java enabled them again as soon as the disconnect finished). It is
     refused, with a message, while a Zhizi engine is starting, switching or restarting, takes part
-    in an engine game, or is held by a running game or analysis task; finish that first. A switch
+    in an engine game, or is held by a running game or analysis task; finish that first. The
+    reconnection of a lost session (below) is the exception: it can be disconnected at any
+    moment. A switch
     to Zhizi counts as switching until the new engine has confirmed, or refused, its first board
     sync. Independent analysis work that runs its own engine (**Deep analysis settings**' command)
     is not covered and is ended on its own. The note under the button says so too: closing the
     connection, or the client, does not confirm that the service has stopped billing. Removing a
     Zhizi entry from the engine list ends its connection at once. Differences from Java: the
     footer follows the connections as they change (Java reads them every 500 ms); Java does not
-    count an engine held by a task as busy; and Java keeps a selected engine that left the engine
+    count an engine held by a task as busy; Java refuses the disconnect while a lost session is
+    being reconnected; and Java keeps a selected engine that left the engine
     list. These paths were exercised against a local fake service only; a live Zhizi session has
     not been tested.
+  - Reconnecting a lost session: an established Zhizi session that is lost is connected again at
+    most three times in a row, 1, 2 and 4 seconds after each loss. A reconnection that produced
+    an accepted analysis result, or a legal move in a game, starts the count again. While it
+    waits and connects, the engine is a starting engine: the status area shows `Engine is
+    loading...` and the center's footer **task or connection change active**. A session lost
+    again after the third reconnection is not reconnected: it is reported like a start that
+    failed (`Zhizi Cloud closed the connection before it was ready. Try again later.`), the
+    foreground seat is left empty, and Zhizi is used again by enabling it or starting the
+    engine anew. When the service cannot be reached at all, the one reconnection waits its
+    second, makes the three attempts of a start and stops with that start's failure.
+    **Disconnect Zhizi engines** ends a reconnection at once, whether it waits, connects or
+    brings the engine back to the position, and nothing connects afterwards. Each reconnection
+    asks for a fresh socket token. Java reconnects at once every time a session is lost,
+    without a limit, and refuses the disconnect meanwhile. Covered with a local fake service
+    in core tests; whether the live service ever drops a session right after accepting it, and
+    whether it bills a reconnection, is not known.
   - Zhizi uses HTTPS account operations and its Socket.IO v4 transport. Like Java's
     socket.io client, the session joins the namespace named by the (decoded) path of the address
     the socket token gives, and an address with its own query sends that query in place of the
@@ -845,9 +873,21 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   catalog. **Import custom weight** (导入自定义权重) copies a weight file into the program's
   weights folder: KataGo's `.bin.gz` or `.txt.gz`, or KataGomo's `.onnx`. Only the file name's
   extension is checked, not the content; other files, `.onnx.gz`, `.zip` and files without an
-  extension included, are refused and nothing is copied: the failure window (`Auto setup failed`)
-  gives the reason in the interface language with the formats it takes (`This file type isn't
-  supported, so nothing was imported. Choose a weight file ending in .bin.gz, .txt.gz or .onnx.`).
+  extension included, are refused and nothing is copied: the failure window (`Could not import
+  custom weight`) gives the reason in the interface language with the formats it takes (`This
+  file type isn't supported, so nothing was imported. Choose a weight file ending in .bin.gz,
+  .txt.gz or .onnx.`). A failed resource task's window is titled after the operation that was
+  asked: `Could not check this computer`, `Could not download`, `Engine check failed`, `Could
+  not choose existing KataGo`, `Could not repair TensorRT`, `Could not clean TensorRT cache`,
+  `Could not import custom weight`, `Could not import package`, `Could not import HumanSL model`
+  or `Could not repair analysis config`; an operation refused on the spot, before any task
+  starts, opens the window with the same title. Failures of the first-use guide's tasks and of
+  a setup's preview and its confirmation keep `Auto setup failed`, the title Java gives every
+  resource failure. When the failure has a reason of its own (a file type that is not
+  supported, a package that does not match the catalog, a refused HumanSL model, a failed
+  integrity check and the like), the window shows that one line in the interface language and
+  the technical detail goes to the log (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
+  only a general failure adds a second line with the detail, its sensitive parts removed.
   The copy keeps the file's name and extension, a name already taken gets `-1`, `-2`, … before
   the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
   weight** writes its path into an engine entry's command line. An existing KataGo
