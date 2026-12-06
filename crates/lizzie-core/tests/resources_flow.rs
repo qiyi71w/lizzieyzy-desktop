@@ -1554,6 +1554,38 @@ fn task_progress_does_not_resend_the_official_table() {
     assert!(wb.view(false).official_weights.is_some());
 }
 
+/// 导入自定义权重 refuses a file that is no weight by its name (an archive, no extension, an unknown
+/// extension) with a key the interface words in its own language and no English detail; the three
+/// weight formats are still taken.
+#[test]
+fn weight_import_refuses_unsupported_files_with_a_stable_key() {
+    let (directory, mut wb) = fixture();
+    let import = |wb: &mut Workbench, name: &str| {
+        let file = directory.path().join(name);
+        std::fs::write(&file, b"weight bytes").unwrap();
+        let job = wb
+            .begin_resource_task(ResourceCommand::ImportWeight {
+                path: Some(file.to_string_lossy().into_owned()),
+            })
+            .unwrap();
+        run(wb, &job, &Fetch(Vec::new()));
+        wb.resource_snapshot().last_outcome.unwrap()
+    };
+    for name in ["weights.zip", "weights", "weights.pt"] {
+        let outcome = import(&mut wb, name);
+        assert_eq!(
+            (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+            ("failed", "AutoSetup.weightUnsupported", ""),
+            "{name}"
+        );
+    }
+    for name in ["custom.bin.gz", "custom.txt.gz", "custom.onnx"] {
+        assert_eq!(import(&mut wb, name).message_key, "AutoSetup.importWeightDone", "{name}");
+    }
+    let imported = wb.resource_store().inventory().unwrap().weights;
+    assert_eq!(imported.len(), 3, "only the three weights were copied: {imported:?}");
+}
+
 #[test]
 fn import_and_cache_cleanup_have_specific_completion_messages() {
     let (directory, mut wb) = fixture();

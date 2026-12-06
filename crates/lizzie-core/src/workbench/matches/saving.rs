@@ -13,7 +13,8 @@ impl Workbench {
             "Leelaz.white" => java_text(language, "Leelaz.white"),
             "Leelaz.win" => java_text(language, "Leelaz.win"),
             "Leelaz.result" => java_text(language, "Leelaz.result"),
-            "ScoreResult.draw" => java_text(language, "ScoreResult.draw"),
+            // A Gomoku draw (the Go 终局点目 keeps ScoreResult.draw): this product's word.
+            "EngineGameInfo.gomokuDraw" => super::super::exporting::product_text(language, key),
             "SGFParse.seconds" => java_text(language, "SGFParse.seconds"),
             "SGFParse.black" => java_text(language, "SGFParse.black"),
             "SGFParse.white" => java_text(language, "SGFParse.white"),
@@ -403,14 +404,14 @@ impl Workbench {
             String::new(),
             text("EngineGameInfo.timeVisitsTips"),
             String::new(),
-            // A Gomoku batch also counts its draws (full boards), as `和棋: n`.
+            // A Gomoku batch also counts its draws (full boards, two passes in a row), as `和棋: n`.
             format!(
                 "{}{} {}{}{}",
                 text("EngineGameInfo.doublePassGame"),
                 score.double_passes,
                 text("EngineGameInfo.outOfMoveGame"),
                 score.max_moves,
-                if score.draws > 0 { format!(" {}: {}", text("ScoreResult.draw"), score.draws) } else { String::new() }
+                if score.draws > 0 { format!(" {}: {}", text("EngineGameInfo.gomokuDraw"), score.draws) } else { String::new() }
             ),
             String::new(),
         ]);

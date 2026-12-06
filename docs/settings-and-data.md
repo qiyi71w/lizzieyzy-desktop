@@ -107,8 +107,15 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   engines](engines.md#remote-engines), and credential values never appear in the preview, report
   or logs.
   Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
-  Remembered cloud token and password each have a separate, initially unchecked consent box;
-  source credentials are read only for a consented apply, not preview. Credential-bearing custom
+  Remembered cloud token and password each have a separate, initially unchecked consent box.
+  On Windows they are looked up where and in the order Java reads them: first Java's system
+  credential folder `%APPDATA%\LizzieYzy Next\secure-credentials` (`AppData\Roaming` in the user
+  folder when `APPDATA` is not set), then `secure-credentials` in the Java settings folder and,
+  for a portable Java, the older folders Java moves credentials from; when none has it, the value
+  an older Java version left in `config.txt`. The preview offers only a token or password this
+  lookup finds (without keeping the value), and the apply reads it through the same lookup, so
+  what the preview offers is what is imported. On macOS and Linux Java keeps them in the system
+  keychain, which is read only for a consented apply, not for the preview. Credential-bearing custom
   links/arguments follow the engine's credential consent. A failed destination settings write
   rolls back staged credentials; an unavailable credential store keeps approved secrets only
   for this session and reports that limitation. The source Java credential store is never changed.

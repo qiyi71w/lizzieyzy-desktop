@@ -23,7 +23,7 @@ mod themes;
 mod matches;
 mod cloud;
 mod contribution;
-pub use cloud::{CloudImportCredentials, read_java_cloud_secret};
+pub use cloud::{CloudImportCredentials, WindowsCredentialEnv, read_java_cloud_secret, windows_cloud_credential_dirs};
 pub use contribution::{ContributionCredentials, ContributionSecrets};
 
 use std::path::{Path, PathBuf};

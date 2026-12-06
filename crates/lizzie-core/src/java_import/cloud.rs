@@ -28,8 +28,9 @@ pub(super) fn credentials(root: &Map<String, Value>) -> Option<CloudImportCreden
     let json = settings_object(root)?;
     let present = |key| json.get(key).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
     let identifier = json.get("zhizi-identifier").filter(|v| !v.is_null()).map(shown).unwrap_or_default();
-    // Native stores need not offer metadata-only lookup. Java's remember preference offers a
-    // possible copy choice; only the later, explicitly consented read establishes presence.
+    // Java's remember preference offers a possible copy choice. On Windows the shell's preview
+    // then probes Java's credential folders read-only and withdraws a kind it cannot find (the
+    // value read is dropped at once); other systems leave the keychain unread until the copy.
     let remembered = |key| !identifier.trim().is_empty() && json.get(key).and_then(as_bool).unwrap_or(false);
     Some(CloudImportCredentials {
         token: present("zhizi-account-token") || remembered("remember-zhizi-token"),
@@ -38,8 +39,9 @@ pub(super) fn credentials(root: &Map<String, Value>) -> Option<CloudImportCreden
     })
 }
 
-/// Read one legacy secret only after the caller independently obtains consent for that kind.
-/// Native-store credentials are deliberately not read here. Java files are never changed.
+/// Java's legacy plain-text secret in `config.txt`. Read by the shell's Windows preview probe
+/// (the value is dropped at once) and by the copy of a kind the user chose; native-store
+/// credentials are not read here. Java files are never changed.
 pub fn read_java_cloud_secret(directory: &Path, password: bool) -> Option<String> {
     use base64::Engine;
     let Value::Object(root) = read_json(&directory.join(CONFIG_FILE)).ok()? else { return None; };
@@ -60,6 +62,74 @@ pub fn read_java_cloud_secret(directory: &Path, password: bool) -> Option<String
     (!secret.trim().is_empty()).then_some(secret)
 }
 
+/// Java's Windows environment for its credential folders, as raw values (empty when unset):
+/// `APPDATA`, `user.home`, `PUBLIC` and `ProgramData`. [`windows_cloud_credential_dirs`] applies
+/// Java's own trimming.
+#[derive(Clone, Debug, Default)]
+pub struct WindowsCredentialEnv {
+    pub app_data: String,
+    pub home: String,
+    pub public: String,
+    pub program_data: String,
+}
+
+const CREDENTIALS: &str = "secure-credentials";
+const PORTABLE_MARKER: &str = ".lizzie-portable";
+const PORTABLE_WORK_DIR: &str = "user-data";
+
+/// The folders Java on Windows reads 智子 credentials from, in its order: the system folder
+/// `<APPDATA>\LizzieYzy Next\secure-credentials` (`<user home>\AppData\Roaming` without
+/// `APPDATA`), always first; then the existing older folders: the work directory's, and for a
+/// portable package those Java migrated from (`RemoteComputeConfig.credentialDirectory`,
+/// `createCredentialStore`; `WorkDirectoryResolver.legacyWindowsCredentialDirectories`;
+/// `MigratingCredentialStore.read`). Java's portable seeds are its program and current folders;
+/// here they are the chosen program folder, then the work directory.
+///
+/// Values are read as Java reads them: `APPDATA` and `user.home` trimmed as Java's `String.trim`
+/// trims (only characters up to U+0020, so a trailing no-break space stays)
+/// (`RemoteComputeConfig.credentialDirectory`, `WorkDirectoryResolver.windowsPortableMigrationSources`);
+/// `PUBLIC` and `ProgramData` skipped when blank and otherwise used as they are
+/// (`addWindowsWorkDirCandidate`). Sibling packages come in the folder's enumeration order, as
+/// Java's `Files.list` gives them.
+pub fn windows_cloud_credential_dirs(source: &JavaSource, env: &WindowsCredentialEnv) -> Vec<PathBuf> {
+    let some = |v: &str| (!v.is_empty()).then(|| PathBuf::from(v));
+    fn java_trim(v: &str) -> &str { v.trim_matches(|c: char| c <= ' ') }
+    let home = some(java_trim(&env.home));
+    let mut dirs = Vec::new();
+    let base = some(java_trim(&env.app_data)).or_else(|| home.as_ref().map(|h| h.join("AppData").join("Roaming")));
+    if let Some(base) = base { dirs.push(base.join("LizzieYzy Next").join(CREDENTIALS)); }
+    let mut legacy = vec![source.config_dir.clone()];
+    if let Some(root) = source.program_dir.iter().chain([&source.config_dir]).find_map(|seed| portable_root(seed)) {
+        legacy.push(root.join(PORTABLE_WORK_DIR));
+        legacy.push(root.clone());
+        legacy.push(root.join("app"));
+        let siblings = root.parent().and_then(|p| std::fs::read_dir(p).ok()).into_iter().flatten()
+            .flatten().map(|e| e.path()).filter(|p| p.is_dir() && *p != root && has_app_root_marker(p));
+        for s in siblings {
+            legacy.extend([s.join(PORTABLE_WORK_DIR), s.clone(), s.join("app").join(PORTABLE_WORK_DIR), s.join("app")]);
+        }
+        let shared = |v: &str| (!v.trim().is_empty()).then(|| PathBuf::from(v));
+        legacy.extend(conventional_dirs(home.as_deref(), shared(&env.public).as_deref(), shared(&env.program_data).as_deref()));
+    }
+    for dir in legacy {
+        let dir = dir.join(CREDENTIALS);
+        if dir.is_dir() && !dirs.contains(&dir) { dirs.push(dir); }
+    }
+    dirs
+}
+
+/// `findWindowsPortablePackageRoot`: the seed or one of its seven nearest ancestors with the marker.
+fn portable_root(seed: &Path) -> Option<PathBuf> {
+    seed.ancestors().take(8).find(|dir| dir.join(PORTABLE_MARKER).is_file()).map(Path::to_path_buf)
+}
+
+/// `WorkDirectoryResolver.hasAppRootMarker`.
+fn has_app_root_marker(dir: &Path) -> bool {
+    [PORTABLE_MARKER, "PROJECT_INFO.txt", "lizzieyzy-next-installed-manifest.json",
+        "app/PROJECT_INFO.txt", "app/lizzieyzy-next-installed-manifest.json"]
+        .iter().any(|file| dir.join(file).is_file())
+}
+
 impl Candidate {
     /// Add one kind discovered in Java's native credential store; it never authorizes copying.
     pub fn set_cloud_credential_available(&mut self, password: bool) {
@@ -75,6 +145,14 @@ impl Candidate {
             reason: Some(ImportReason::CredentialNotConfirmed), target: Some(ImportTarget::Cloud),
             value: None, detail: None, credential: true,
         });
+    }
+    /// Withdraws a kind the shell's credential lookup did not find, so the preview offers only
+    /// what the import can copy.
+    pub fn set_cloud_credential_unavailable(&mut self, password: bool) {
+        let Some(choices) = &mut self.cloud_credentials else { return; };
+        if password { choices.password = false; } else { choices.token = false; }
+        let key = if password { "credential:cloud-password" } else { "credential:cloud-token" };
+        self.items.retain(|item| item.key != key);
     }
 }
 

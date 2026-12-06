@@ -59,6 +59,9 @@ pub enum ResourceError {
     /// An HTTPS connection was answered with data that is not TLS: software on this computer that
     /// filters HTTPS (an ad blocker, security software) or the network intercepted it.
     Intercepted(String),
+    /// A weight import of a file that is not a `.bin.gz`, `.txt.gz` or `.onnx` file; nothing was
+    /// copied. The interface names the accepted formats in its own language.
+    UnsupportedWeight,
 }
 impl ResourceError {
     /// A request that failed before any response, which another attempt may not meet.
@@ -82,6 +85,7 @@ impl fmt::Display for ResourceError {
             }
             Self::Unreachable(s) => f.write_str(s),
             Self::Intercepted(s) => write!(f, "HTTPS connection intercepted: {s}"),
+            Self::UnsupportedWeight => f.write_str("Unsupported weight file; expected .bin.gz, .txt.gz or .onnx"),
         }
     }
 }

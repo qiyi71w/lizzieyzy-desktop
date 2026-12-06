@@ -2861,7 +2861,8 @@ impl Engines {
     /// preloaded engine): it gets the 激进度 side `side` unless the side it will hold is already
     /// `side` (the last side write in flight, else the one it holds), ahead of its first analysis
     /// there. One still starting takes `side` with its start-up commands. A process that is not
-    /// given a side (`KataGoPda`, an engine-match engine) gets none.
+    /// given a side (`KataGoPda`, an engine-match engine, a Gomoku or Caro engine) gets none, nor
+    /// does one identified as Gomoku or Caro since: the side is a Go KataGo parameter.
     pub fn sync_pda_side(&mut self, id: InstanceId, side: Stone) {
         let Some(inst) = self.get_mut(id) else { return };
         if let Some(boot) = inst.boot.as_mut() {
@@ -2870,7 +2871,7 @@ impl Engines {
             }
             return;
         }
-        if inst.pda_side.is_none() || self.pda_side_to_hold(id) == Some(side) {
+        if inst.pda_side.is_none() || !inst.category().is_go() || self.pda_side_to_hold(id) == Some(side) {
             return;
         }
         self.send(id, &pda_side_command(side), Purpose::Setup);
@@ -3566,11 +3567,12 @@ impl Engines {
             inst.lz_visits = sent_visits(&boot.leela_options);
         }
         let katago = inst.kind == EngineKind::KataGo;
-        // `setKataEnginePara`: the 激进度 side (this product's), the auto-loaded PDA, the launch
-        // threads, then the auto-loaded WRN.
+        // `setKataEnginePara`: the 激进度 side (this product's, for a Go or not yet identified
+        // engine only: KataGomo refuses it), the auto-loaded PDA, the launch threads, then the
+        // auto-loaded WRN.
         let set_param = katago && inst.has("kata-set-param");
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
-        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine) {
+        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine && category.is_go()) {
             cmds.push(pda_side_command(side));
             inst.pda_side = Some(None);
         }

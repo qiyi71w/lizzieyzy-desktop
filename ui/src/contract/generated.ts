@@ -767,6 +767,8 @@ default_index: number | null, default_name: string | null,
  */
 weight: string | null, };
 
+export type MismatchReason = "Category" | "Weight";
+
 export type RecordFollowedView = { game_type: GameType, 
 /**
  * Its 五子棋规则 when it is a Gomoku record.
@@ -2169,9 +2171,9 @@ analysing: boolean,
  */
 stopped_by_limit: boolean, 
 /**
- * Its 引擎类别 is not the one the open record needs: it does not analyse until they match.
+ * Why it does not analyse the open record until that changes; `None` while it may.
  */
-mismatch: boolean, };
+mismatch: MismatchReason | null, };
 
 export type SecondaryView = { 
 /**

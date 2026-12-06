@@ -398,7 +398,7 @@ fn in_double_engine_mode_only_the_engine_of_another_category_stops() {
     assert_eq!(v.engine.mismatch, None, "the foreground engine matches");
     assert!(v.engine.analysing);
     let secondary = v.engine.secondary.unwrap();
-    assert!(secondary.mismatch && !secondary.analysing);
+    assert_eq!((secondary.mismatch, secondary.analysing), (Some(lizzie_core::api::MismatchReason::Category), false));
     assert_eq!(analyses(&world.log(go)), 0, "{:?}", world.log(go));
     let analysed = analyses(&world.log(gomo));
     wb.edit(EditCommand::Play { point: Point { x: 9, y: 9 }, color: None }).unwrap();

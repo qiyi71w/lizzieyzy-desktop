@@ -17,6 +17,10 @@ enum Backend {
     /// In-process entries by (application, kind, account); `None` is a machine without storage.
     #[cfg(test)]
     Memory(Option<Vault>),
+    /// Plain files laid out per folder as the Windows store lays out its own: Java credential
+    /// folder lookups without the machine's storage.
+    #[cfg(test)]
+    Files,
 }
 /// The entries of a [`Store::memory`], shared with the test that inspects them.
 #[cfg(test)]
@@ -51,11 +55,27 @@ impl Store {
             backend: Backend::Memory(vault),
         }
     }
+    /// A test store for `application` keeping its entries as plain files in `directory`.
+    #[cfg(test)]
+    pub fn files(application: &str, directory: &Path) -> Self {
+        Self {
+            application: application.into(),
+            directory: directory.into(),
+            backend: Backend::Files,
+        }
+    }
+    /// The test file of an entry: one per kind and account in `directory`.
+    #[cfg(test)]
+    pub fn test_file(directory: &Path, kind: &str, account: &str) -> PathBuf {
+        directory.join(format!("{kind}-{}", normalize(account)))
+    }
     pub fn available(&self) -> bool {
         match &self.backend {
             Backend::Platform { available } => *available,
             #[cfg(test)]
             Backend::Memory(vault) => vault.is_some(),
+            #[cfg(test)]
+            Backend::Files => true,
         }
     }
     pub fn backend(&self) -> &'static str {
@@ -69,6 +89,12 @@ impl Store {
                 let vault = vault.as_ref().ok_or_else(unavailable)?.lock().unwrap();
                 Ok(vault.get(&(application.into(), kind.into(), account.into())).cloned())
             }
+            #[cfg(test)]
+            Backend::Files => match std::fs::read_to_string(directory.join(format!("{kind}-{account}"))) {
+                Ok(value) => Ok(Some(value)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(_) => Err(unavailable()),
+            },
         }
     }
     fn put(&self, kind: &str, account: &str, secret: &str) -> io::Result<()> {
@@ -79,6 +105,11 @@ impl Store {
                 let mut vault = vault.as_ref().ok_or_else(unavailable)?.lock().unwrap();
                 vault.insert((self.application.clone(), kind.into(), account.into()), secret.into());
                 Ok(())
+            }
+            #[cfg(test)]
+            Backend::Files => {
+                std::fs::create_dir_all(&self.directory)?;
+                std::fs::write(self.directory.join(format!("{kind}-{account}")), secret)
             }
         }
     }
@@ -91,6 +122,11 @@ impl Store {
                 vault.remove(&(self.application.clone(), kind.into(), account.into()));
                 Ok(())
             }
+            #[cfg(test)]
+            Backend::Files => match std::fs::remove_file(self.directory.join(format!("{kind}-{account}"))) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(unavailable()),
+                _ => Ok(()),
+            },
         }
     }
     pub fn read(&self, kind: &str, account: &str) -> io::Result<Option<String>> {
@@ -127,17 +163,17 @@ impl Store {
             &normalize(account),
         )
     }
-    /// Explicit cloud credential import; the Java store remains read-only.
-    pub fn read_java_cloud_secret(&self, source: &Path, account: &str, password: bool) -> io::Result<Option<String>> {
+    /// Explicit cloud credential import from Java's credential folders `directories`, in Java's
+    /// order: the first readable entry wins. The Java store remains read-only.
+    pub fn read_java_cloud_secret(&self, directories: &[PathBuf], account: &str, password: bool) -> Option<String> {
         if !self.available() {
-            return Ok(None);
+            return None;
         }
-        self.get(
-            "lizzieyzy-next",
-            &source.join("secure-credentials"),
-            if password { "password" } else { "account-token" },
-            &normalize(account),
-        )
+        let kind = if password { "password" } else { "account-token" };
+        let account = normalize(account);
+        directories.iter().find_map(|directory| {
+            self.get("lizzieyzy-next", directory, kind, &account).ok().flatten().filter(|s| !s.is_empty())
+        })
     }
 }
 
