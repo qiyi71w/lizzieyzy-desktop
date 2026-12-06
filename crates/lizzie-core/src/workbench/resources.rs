@@ -568,7 +568,13 @@ impl Workbench {
                 if done.runtime_present {
                     self.engines.set_library_dirs(vec![self.resources.store.runtime_dir()]);
                 }
-                (terminal.0, terminal.1, terminal_detail)
+                // A failed check has a key of its own: what the engine printed goes to the log.
+                if terminal.0 == "failed" {
+                    logged = Some(terminal_detail);
+                    (terminal.0, terminal.1, String::new())
+                } else {
+                    (terminal.0, terminal.1, terminal_detail)
+                }
             }
             Err(r::ResourceError::Cancelled) => ("cancelled", "AutoSetup.downloadCancelled", String::new()),
             Err(e) => {

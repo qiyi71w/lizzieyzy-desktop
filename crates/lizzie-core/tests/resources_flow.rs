@@ -396,7 +396,14 @@ fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_bef
     assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package.clone()), &cuda, |_, _, _| {})));
     let view = wb.resource_snapshot();
     let outcome = view.last_outcome.unwrap();
-    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+    // The message says the check failed; why (here the core's own wording) is in the log only.
+    assert_eq!(
+        (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+        ("failed", "AutoSetup.packageInstalledCheckFailed", "")
+    );
+    let said = format!("resource task {} failed: AutoSetup.packageInstalledCheckFailed CUDA probe requires a weight", job.id);
+    let logs = wb.take_logs();
+    assert!(logs.iter().any(|l| l.warn && l.text == said), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
     assert_eq!(view.cuda_probe.unwrap().detail, "CUDA probe requires a weight");
     assert!(cuda.benchmarks.lock().unwrap().is_empty());
     // Weight first, then the package: its check probes with that weight and passes.
@@ -424,7 +431,10 @@ fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_bef
             assert!(view.cuda_probe.unwrap().passed);
         } else {
             // A real failure stays one: nothing is retried and no engine is added.
-            assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+            assert_eq!(
+                (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+                ("failed", "AutoSetup.packageInstalledCheckFailed", "")
+            );
             assert!(!view.cuda_probe.unwrap().passed);
         }
         assert!(wb.config().engine.engines.is_empty());
@@ -1594,6 +1604,71 @@ fn a_failed_import_names_its_operation_and_keeps_the_core_wording_in_the_log() {
         let said = format!("resource task {} failed: {key} ", job.id);
         let logs = wb.take_logs();
         assert!(logs.iter().any(|l| l.warn && l.text.len() > said.len() && l.text.starts_with(&said)), "{key}");
+    }
+}
+
+/// An engine whose `version` run ends with this exit status (none when it timed out) and this
+/// error output.
+struct Fails(Option<i32>, String);
+impl r::Probe for Fails {
+    fn run(&self, _: &str, _: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
+        Ok(r::ProbeOutput {
+            exit_code: self.0,
+            stderr: self.1.clone(),
+            timed_out: self.0.is_none(),
+            ..Default::default()
+        })
+    }
+    fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+        Ok(Vec::new())
+    }
+    fn env_var(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+/// An engine check that fails says why with a message of its own, so the outcome shows no second
+/// line: what the engine printed is in the warning log, without personal paths, and stays on the
+/// check.
+#[test]
+fn a_failed_engine_check_keeps_what_the_engine_printed_in_the_log() {
+    use lizzie_core::api::ResourceOperation;
+    let (d, mut wb) = fixture();
+    let c = choice(d.path(), None);
+    let target = lizzie_core::api::ResourceEngineChoice {
+        asset_id: c.asset_id,
+        executable: c.executable.to_string_lossy().into_owned(),
+        config: c.config.to_string_lossy().into_owned(),
+        backend: None,
+        update_profile_id: None,
+    };
+    let cases = [
+        (Some(139), "Segmentation fault", "AutoSetup.validationStartFailed"),
+        (None, "still loading the model", "AutoSetup.validationTimedOut"),
+        (Some(126), "cannot execute binary file: Exec format error", "AutoSetup.validationWrongArchitecture"),
+        (Some(127), "error while loading shared libraries: libzip.so.5", "AutoSetup.validationMissingDependency"),
+    ];
+    for (exit, printed, key) in cases {
+        wb.take_logs();
+        let job = wb
+            .begin_resource_task(ResourceCommand::Verify { target: target.clone(), weight: None })
+            .unwrap();
+        let engine = Fails(exit, format!("{printed} /home/someone/katago/default_gtp.cfg"));
+        let result = run_resource_job(&job, &Fetch(Vec::new()), &engine, |_, _, _| {});
+        assert!(wb.complete_resource_task(job.id, result));
+        let view = wb.resource_snapshot();
+        let outcome = view.last_outcome.unwrap();
+        assert_eq!(
+            (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
+            ("failed", ResourceOperation::Verify, key, "")
+        );
+        let said = format!("resource task {} failed: {key} {printed} [path-or-url]", job.id);
+        let logs = wb.take_logs();
+        assert!(logs.iter().any(|l| l.warn && l.text == said), "{key}: {:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+        assert_eq!(view.verification.unwrap().detail, format!("{printed} [path-or-url]"), "{key}");
     }
 }
 
