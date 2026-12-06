@@ -244,7 +244,7 @@ impl Workbench {
                 record: &self.doc.record,
                 node,
                 komi: self.komi,
-                rules: s.rules.clone(),
+                rules: s.rules.to_json(),
                 seconds,
             },
             s.settings.level.play().profile,

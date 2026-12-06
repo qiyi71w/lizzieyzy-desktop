@@ -30,6 +30,8 @@ pub use rules::{GameRules, GameType, GomokuRule, PlayRules, GOMOKU_SIZES};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::engine::rules::KataRules;
+
 /// Index of a node inside one record. Stable for the lifetime of that record.
 pub type NodeId = u32;
 
@@ -181,8 +183,14 @@ pub struct GameInfo {
     pub komi: f64,
     pub handicap: u32,
     pub result: String,
-    /// Raw `RU` value, if any.
+    /// 棋谱规则 of a Go record, as its SGF root `RU` states them: the text read, until rules that
+    /// are not the ones it states are given ([`DocumentEdit::SetRules`]). `None`: the record
+    /// declares no rules.
     pub rules: Option<String>,
+    /// The root `RU` as it was read: rules equal to it are written in its own words again.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub rules_read: Option<String>,
     pub date: String,
 }
 
@@ -539,6 +547,13 @@ pub enum DocumentEdit {
     /// The handicap of a new game (`GameInfo.setHandicap`), saved as `HA`.
     SetHandicap {
         handicap: u32,
+    },
+    /// 棋谱规则 of a Go record (规则面板, the rules a new game or an AI 陪练 game began under), saved
+    /// as `RU`: the text the record was read with when it states these rules, else their name or
+    /// their JSON ([`KataRules::sgf_text`]). A Gomoku record, whose `RU` is its 五子棋规则, stays as
+    /// it is.
+    SetRules {
+        rules: KataRules,
     },
     /// The record's 棋类; refused ([`EditError::GameTypeNeedsEmptyRecord`]) unless the record
     /// [`is_empty`](GameRecord::is_empty). A `GM` the record was read with goes, so the saved

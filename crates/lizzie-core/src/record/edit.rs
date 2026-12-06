@@ -204,6 +204,17 @@ impl GameRecord {
                 self.gomoku_rule = *rule;
                 Ok(Applied::content(None))
             }
+            DocumentEdit::SetRules { rules } => {
+                let states = |text: &Option<String>| text.as_deref().is_some_and(|t| rules.declared_by(t));
+                if self.game_type != super::GameType::Go || states(&self.info.rules) {
+                    return Ok(Applied::unchanged(None));
+                }
+                self.info.rules = match &self.info.rules_read {
+                    read @ Some(_) if states(read) => read.clone(),
+                    _ => Some(rules.sgf_text()),
+                };
+                Ok(Applied::content(None))
+            }
             DocumentEdit::Play {
                 at,
                 color,

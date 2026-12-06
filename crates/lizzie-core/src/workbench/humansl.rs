@@ -45,6 +45,18 @@ pub(super) struct HeldStart {
     engine: Option<String>,
 }
 
+/// A game on a new board waiting for the foreground engine's answer to the startup rules the new
+/// board set it to, before 陪练规则 are fixed; it does not wait longer than `deadline`. `komi` and
+/// `after_handicap` are the board as it stood before the game, which an even game's komi looks at.
+struct RulesWait {
+    deadline: Instant,
+    komi: f64,
+    after_handicap: bool,
+}
+
+/// How long a new board's game waits for the engine's answer to the startup rules.
+const RULES_WAIT: Duration = Duration::from_secs(5);
+
 /// 陪练规则: the rules an AI 陪练 game is played, reviewed and counted under, fixed when it starts.
 pub(super) struct CoachRules {
     pub(super) rules: KataRules,
@@ -93,7 +105,9 @@ struct Session {
     /// komi (Java `gameKomi`), which rounds its count.
     komi: f64,
     /// 陪练规则, as every question to the companion sends them.
-    rules: Value,
+    rules: KataRules,
+    /// The game's new board waits for its engine's rules before it begins.
+    rules_wait: Option<RulesWait>,
     /// The rules have KataGo's button: a count gives a draw to the first player to pass.
     button: bool,
     /// The rules allow suicide: the game's moves are played by them, whatever engine runs.
@@ -465,7 +479,8 @@ impl Workbench {
             komi,
             button: coach.rules.has_button(),
             suicide: coach.rules.field("suicide").and_then(Value::as_bool).unwrap_or(false),
-            rules: coach.rules.to_json(),
+            rules: coach.rules,
+            rules_wait: None,
             resignation,
             counting: false,
             result: None,
@@ -542,6 +557,21 @@ impl Workbench {
             rules: set.rules().clone(),
             source: HumanSlRulesSource::Default,
             set: Some(set),
+        }
+    }
+
+    /// 陪练规则 as a game starting now on a new board takes them: the new board sets a KataGo in
+    /// the foreground back to its startup rules first ([`Workbench::new_game_startup_rules`]),
+    /// so those are the rules the engine then reports; else [`Self::human_sl_rules`]. Rules the
+    /// engine then does not take are asked about when the game starts, not foreseen here.
+    pub(super) fn human_sl_new_board_rules(&self) -> CoachRules {
+        match self.new_game_startup_rules() {
+            Some(rules) => CoachRules {
+                set: RuleSet::of(&rules, self.komi),
+                rules,
+                source: HumanSlRulesSource::Engine,
+            },
+            None => self.human_sl_rules(),
         }
     }
 
@@ -663,8 +693,6 @@ impl Workbench {
         let advanced = s.advanced;
         let engine = s.engine.clone();
         let current = s.from_current;
-        let human = s.human;
-        let komi = s.komi;
         // Persist before changing the document: a disk failure cannot leave a half-started game.
         if let Err(e) = self.commit_config(|c| {
             c.human_sl.training = settings.clone();
@@ -676,7 +704,58 @@ impl Workbench {
         }
         if !current {
             let size = self.doc.record.size;
-            self.reopen_empty_board(size, false);
+            let (komi, after_handicap) = (self.komi, self.doc.record.info.handicap > 0);
+            self.open_new_board(size);
+            if self.new_game_rules_pending() {
+                // The new board set the engine to KataGo's startup rules: 陪练规则 are fixed once
+                // it answered them.
+                self.human_sl.session.as_mut().unwrap().rules_wait =
+                    Some(RulesWait { deadline: now + RULES_WAIT, komi, after_handicap });
+                self.sync_engine();
+                return;
+            }
+        }
+        self.human_sl_begin(now);
+    }
+
+    /// The engine answered the startup rules the game's new board set it to, or did not in
+    /// time: 陪练规则 are fixed as a game starting now takes them, with the komi of an even game
+    /// under them, and the game begins. A start cancelled meanwhile stays cancelled.
+    pub(super) fn human_sl_board_rules_settled(&mut self) {
+        let preparing = self.human_sl.session.as_mut().filter(|s| s.phase == HumanSlPhase::Preparing);
+        let Some(wait) = preparing.and_then(|s| s.rules_wait.take()) else {
+            return;
+        };
+        self.end_new_game_rules_wait();
+        let coach = self.human_sl_rules();
+        let new_game_komi = self.foreground_new_game_komi();
+        let s = self.human_sl.session.as_mut().unwrap();
+        if s.settings.handicap == 0 {
+            s.komi = RuleSet::even_game_komi(coach.set, wait.komi, wait.after_handicap, new_game_komi);
+        }
+        s.button = coach.rules.has_button();
+        s.suicide = coach.rules.field("suicide").and_then(Value::as_bool).unwrap_or(false);
+        s.rules = coach.rules;
+        self.human_sl_begin(Instant::now());
+    }
+
+    /// The game begins: a new board takes its komi, handicap and names; 陪练规则 are the 棋谱规则
+    /// of a new board's record, and of a record continued from the current position that
+    /// declared none.
+    fn human_sl_begin(&mut self, now: Instant) {
+        let Some(s) = self.human_sl.session.as_ref() else {
+            return;
+        };
+        let settings = s.settings.clone();
+        let current = s.from_current;
+        let human = s.human;
+        let komi = s.komi;
+        let rules = s.rules.clone();
+        if !current || self.doc.record.info.rules.as_deref().is_none_or(str::is_empty) {
+            self.declare_rules(rules);
+        }
+        if !current {
+            let size = self.doc.record.size;
             self.komi_changed = true;
             self.start_komi = None;
             self.apply_komi(komi);

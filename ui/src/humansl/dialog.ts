@@ -568,9 +568,15 @@ export function openHumanSlDialog(locateMode = false): void {
     return [current, said].filter(Boolean).join(" · ");
   }
 
+  /** 陪练规则 of the game the setup would start: on a new board or from the current position. */
+  function coachRules() {
+    const hs = humanSl();
+    return fromCurrentOn() ? hs.current_rules : hs.rules;
+  }
+
   /** Where 陪练规则 come from. */
   function rulesNoteText(): string {
-    switch (humanSl().rules.source) {
+    switch (coachRules().source) {
       case "Engine": return product("humanSlRulesEngine");
       case "Startup": return product("humanSlRulesStartup");
       default: return product("humanSlRulesDefault");
@@ -605,7 +611,7 @@ export function openHumanSlDialog(locateMode = false): void {
   function komiState(): { value: number | undefined; note: string } {
     const hs = humanSl();
     if (fromCurrentOn()) {
-      const bonus = hs.rules.record_bonus;
+      const bonus = hs.current_rules.record_bonus;
       return { value: state.view?.komi, note: bonus === null ? product("humanSlKomiFromCurrent") : product("humanSlKomiFromCurrentBonus", bonusText(bonus)) };
     }
     const stones = handicap.selectedIndex;
@@ -703,7 +709,7 @@ export function openHumanSlDialog(locateMode = false): void {
     setText(komi, k.value === undefined ? "" : String(k.value));
     setText(komiNote, k.note);
     setText(handicapNote, handicapNoteText());
-    setText(rules, t(humanSl().rules.caption_key));
+    setText(rules, t(coachRules().caption_key));
     setText(rulesNote, rulesNoteText());
     const engineText = engineNoteText();
     setText(engineNote, engineText);

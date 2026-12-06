@@ -702,6 +702,7 @@ impl Builder {
         rec.info.date = get(&root_props, "DT").unwrap_or_default();
         if rec.game_type() == GameType::Go {
             rec.info.rules = get(&root_props, "RU");
+            rec.info.rules_read = rec.info.rules.clone();
         }
         rec.info.handicap = get(&root_props, "HA")
             .and_then(|v| v.trim().parse::<i64>().ok())

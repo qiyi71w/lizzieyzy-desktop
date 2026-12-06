@@ -1640,13 +1640,14 @@ fn black(s: HumanSlTrainingSettings) -> HumanSlTrainingSettings {
 
 /// An even game starts with the even-game komi of the rules the foreground KataGo plays: the 2027
 /// Chinese rules 7, the Japanese 6.5, the 2027 rules with the button 7; rules of no rule set keep
-/// the current komi. The settings view shows that komi before the start.
+/// the current komi. The settings view shows that komi before the start. 启动时自动应用 is off:
+/// with it on, a new board sets KataGo back to the startup rules first.
 #[test]
 fn an_even_game_takes_the_komi_of_the_rules_katago_plays() {
     let japanese = r#"{"ko":"SIMPLE","scoring":"TERRITORY","tax":"SEKI","suicide":false,"hasButton":false,"whiteHandicapBonus":"0","friendlyPassOk":false}"#;
     let aga = r#"{"ko":"SITUATIONAL","scoring":"AREA","tax":"NONE","suicide":false,"hasButton":false,"whiteHandicapBonus":"N-1","friendlyPassOk":true}"#;
     for (rules, komi, even) in [(CHINESE, 7.0, 7.0), (japanese, 7.5, 6.5), (BUTTON, 7.5, 7.0), (aga, 6.0, 6.0)] {
-        let mut f = fixture(true);
+        let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
         let fg = foreground_with(&mut f, rules);
         f.wb.set_komi(komi).unwrap();
         serve_with(&mut f, fg, false, rules);
@@ -1840,7 +1841,7 @@ fn under_button_rules_an_even_count_goes_to_the_first_passer() {
 /// analysis falls back to without a foreground.
 #[test]
 fn a_count_keeps_the_rules_it_was_asked_under_when_the_foreground_exits() {
-    let mut f = fixture(true);
+    let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
     let fg = foreground_with(&mut f, BUTTON);
     f.wb.set_komi(7.0).unwrap();
     serve_with(&mut f, fg, false, BUTTON);
@@ -3624,7 +3625,8 @@ fn from_the_current_position_a_leftover_handicap_is_dropped() {
 
 /// 陪练规则 and what they give White for the stones: the running engine's reported rules; before
 /// any, KataGo's startup rules; without those, the 2027 Chinese rules. The even-game komi is
-/// their rule set's.
+/// their rule set's. The engines that hold other rules than the startup ones run with
+/// 启动时自动应用 off: with it on, a new board sets them back to the startup rules.
 #[test]
 fn the_coach_rules_follow_the_running_engine_then_the_startup_rules() {
     let rules = |f: &Fixture| f.wb.inspect().settings.human_sl.rules;
@@ -3649,7 +3651,7 @@ fn the_coach_rules_follow_the_running_engine_then_the_startup_rules() {
     let r = rules(&f);
     assert_eq!(r.source, HumanSlRulesSource::Engine);
     assert_eq!(r.bonus, [0, 0, 2, 3, 4, 5, 6, 7, 8, 9]);
-    let mut f = fixture(true);
+    let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
     foreground_with(
         &mut f,
         r#"{"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0","friendlyPassOk":false,"hasButton":false}"#,
@@ -3663,7 +3665,7 @@ fn the_coach_rules_follow_the_running_engine_then_the_startup_rules() {
         f.wb.edit(EditCommand::Play { point: Point { x, y: 3 }, color: Some(Stone::Black) }).unwrap();
     }
     assert_eq!(rules(&f).record_bonus, Some(0));
-    let mut f = fixture(true);
+    let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
     foreground_with(
         &mut f,
         r#"{"ko":"SITUATIONAL","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N-1","friendlyPassOk":true,"hasButton":false}"#,
@@ -3827,4 +3829,279 @@ fn a_followed_gomoku_engine_is_refused_and_an_unidentified_one_runs() {
             assert!(companion_args(&f).is_some(), "an unidentified entry is spoken to as Go");
         }
     }
+}
+
+const JAPANESE: &str = r#"{"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0","friendlyPassOk":false,"hasButton":false}"#;
+
+/// Answers the foreground KataGo's commands as one that takes the rules it is set: `held` are the
+/// rules it holds. Returns the commands.
+fn serve_taking(f: &mut Fixture, id: InstanceId, held: &mut String) -> Vec<String> {
+    let mut seen = Vec::new();
+    for _ in 0..30 {
+        let pending = f.world.take(id);
+        if pending.is_empty() {
+            return seen;
+        }
+        for line in pending {
+            f.wb.engine_input(id, EngineInput::Stdout(String::new()));
+            let (n, command) = line.split_once(' ').unwrap();
+            let word = command.split_whitespace().next().unwrap();
+            if word == "kata-set-rules" {
+                *held = command["kata-set-rules ".len()..].to_string();
+            }
+            let text = if word == "kata-get-rules" { held.as_str() } else { "" };
+            f.wb.engine_input(id, EngineInput::Stdout(format!("={n} {text}")));
+            if word != "kata-analyze" {
+                f.wb.engine_input(id, EngineInput::Stdout(String::new()));
+            }
+            seen.push(command.to_string());
+        }
+    }
+    panic!("the foreground engine did not settle");
+}
+
+/// The root `RU` 保存 writes for the open record, if any.
+fn saved_ru(f: &Fixture) -> Option<String> {
+    let text = lizzie_core::formats::sgf_write::write(&f.wb.document().record, "LizzieYzy Next 2", None);
+    lizzie_core::formats::sgf::read(&text).unwrap().info.rules
+}
+
+/// The rules the companion is asked under: 陪练规则, read from the question the player's first
+/// move raises.
+fn coach_rules(f: &mut Fixture, id: InstanceId) -> Value {
+    assert_eq!(click(f, 3, 3), CommandResult::Done);
+    f.world.query(id)["rules"].clone()
+}
+
+fn phase(f: &Fixture) -> HumanSlPhase {
+    f.wb.inspect().human_sl.unwrap().phase
+}
+
+/// 启动时自动应用 on, a KataGo in the foreground that holds other rules: a game on a new board sets
+/// it back to the startup rules, and only once it confirmed them are 陪练规则 fixed and does the
+/// game begin, under those rules, which are the record's 棋谱规则.
+#[test]
+fn a_new_board_sets_katago_back_to_the_startup_rules_before_the_coach_rules_are_fixed() {
+    let mut f = fixture(true);
+    let fg = foreground_with(&mut f, JAPANESE);
+    let mut held = JAPANESE.to_string();
+    assert_eq!(f.wb.inspect().settings.human_sl.current_rules.caption_key, "LizzieFrame.currentRules.japanese");
+    let id = start(&mut f, settings(PlayerColor::Black), false);
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Preparing, "the game waits for KataGo's answer");
+    assert_eq!(saved_ru(&f), None);
+    let sent = serve_taking(&mut f, fg, &mut held);
+    let rules: Vec<&str> = sent.iter().map(|c| c.split(' ').next().unwrap()).filter(|c| c.ends_with("-rules")).collect();
+    assert_eq!(rules, ["kata-set-rules", "kata-get-rules"], "{sent:?}");
+    assert_eq!(held, CHINESE_SENT);
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    assert!(f.wb.inspect().rules_prompt.is_none());
+    assert_eq!(saved_ru(&f).as_deref(), Some("Chinese"));
+    assert_eq!(f.wb.inspect().komi, 7.5, "the even-game komi of the 2002 Chinese rules");
+    assert_eq!(coach_rules(&mut f, id)["scoring"], "AREA");
+}
+
+/// KataGo's chinese rules as `kata-set-rules` sends them.
+const CHINESE_SENT: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
+
+/// KataGo does not take the startup rules a new board sets it to: the 规则不可用 question is
+/// asked, and the game begins under the rules the engine reports, which are the record's.
+#[test]
+fn a_new_board_whose_engine_keeps_its_rules_asks_and_plays_under_them() {
+    let mut f = fixture(true);
+    let fg = foreground_with(&mut f, JAPANESE);
+    let id = start(&mut f, settings(PlayerColor::Black), false);
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Preparing);
+    // It answers the rules it was set with the ones it had.
+    serve_with(&mut f, fg, false, JAPANESE);
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    assert!(f.wb.inspect().rules_prompt.is_some(), "asked");
+    assert_eq!(saved_ru(&f).as_deref(), Some("Japanese"));
+    assert_eq!(f.wb.inspect().komi, 6.5);
+    assert_eq!(coach_rules(&mut f, id)["scoring"], "TERRITORY");
+}
+
+/// A KataGo that does not answer the startup rules holds the game back five seconds only: it
+/// begins under the rules the engine reported last, and a late answer changes neither them nor
+/// the record's rules.
+#[test]
+fn a_new_board_does_not_wait_long_for_an_engine_that_does_not_answer() {
+    let mut f = fixture(true);
+    let fg = foreground_with(&mut f, JAPANESE);
+    let mut held = JAPANESE.to_string();
+    let id = start(&mut f, settings(PlayerColor::Black), false);
+    ready(&mut f, id);
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(4));
+    assert_eq!(phase(&f), HumanSlPhase::Preparing);
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    assert_eq!(saved_ru(&f).as_deref(), Some("Japanese"));
+    serve_taking(&mut f, fg, &mut held);
+    assert_eq!(saved_ru(&f).as_deref(), Some("Japanese"));
+    assert_eq!(coach_rules(&mut f, id)["scoring"], "TERRITORY");
+}
+
+/// 启动时自动应用 off: a new board sends KataGo no rules; 陪练规则 are the ones it reported, and
+/// the record's.
+#[test]
+fn without_auto_apply_a_new_board_plays_under_the_rules_katago_reported() {
+    let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
+    let fg = foreground_with(&mut f, JAPANESE);
+    let id = start(&mut f, settings(PlayerColor::Black), false);
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    let sent = serve_with(&mut f, fg, false, JAPANESE);
+    assert!(!sent.iter().any(|c| c.starts_with("kata-set-rules")), "{sent:?}");
+    assert_eq!(saved_ru(&f).as_deref(), Some("Japanese"));
+    assert_eq!(coach_rules(&mut f, id)["scoring"], "TERRITORY");
+}
+
+/// Without a running engine a new board's 陪练规则, and so its record's rules, are KataGo's
+/// startup rules, else the 2027 Chinese rules.
+#[test]
+fn without_an_engine_a_new_boards_record_declares_the_coach_rules() {
+    for (startup, written) in [(Some("japanese"), "Japanese"), (None, "Chinese")] {
+        let mut f = fixture_with(true, |c| {
+            c.engine.auto_load_kata_rules = startup.is_some();
+            c.engine.kata_rules = startup.unwrap_or_default().into();
+        });
+        let id = start(&mut f, settings(PlayerColor::Black), false);
+        ready(&mut f, id);
+        assert_eq!(phase(&f), HumanSlPhase::Playing, "{startup:?}");
+        assert_eq!(saved_ru(&f).as_deref(), Some(written), "{startup:?}");
+    }
+}
+
+/// From the current position: a record that declares no rules takes 陪练规则 as its own; one that
+/// declares rules keeps them as they were read, also when the game goes on under the engine's.
+#[test]
+fn from_the_current_position_only_a_record_without_rules_takes_the_coach_rules() {
+    let open = |f: &mut Fixture, fg: InstanceId, text: &str| {
+        let t = f.wb.begin_open(lizzie_core::workbench::OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
+        let read = lizzie_core::formats::sgf::read(text).unwrap();
+        assert!(f.wb.complete_open(t, Ok((lizzie_core::record::RecordFormat::Sgf, read))));
+        serve_with(f, fg, false, JAPANESE);
+    };
+    let start_here = HumanSlCommand::Start {
+        settings: settings(PlayerColor::White),
+        from_current: true,
+        advanced_visible: false,
+        stop_batch: false,
+        engine: None,
+    };
+
+    let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
+    let fg = foreground_with(&mut f, JAPANESE);
+    open(&mut f, fg, "(;SZ[19]KM[6.5];B[pd])");
+    assert_eq!(saved_ru(&f), None);
+    assert_eq!(f.wb.human_sl(start_here.clone()).unwrap(), CommandResult::Done);
+    let id = f.world.worker();
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    assert_eq!(saved_ru(&f).as_deref(), Some("Japanese"));
+
+    // The record's Chinese rules the engine does not take; the game goes on under the engine's.
+    let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
+    let fg = foreground_with(&mut f, JAPANESE);
+    open(&mut f, fg, "(;SZ[19]KM[7.5]RU[cn];B[pd])");
+    assert_eq!(f.wb.human_sl(start_here).unwrap(), CommandResult::Done);
+    let prompt = f.wb.inspect().rules_prompt.expect("the record's rules are asked about");
+    assert!(f.wb.answer_rules_prompt(prompt.prompt, true));
+    let id = f.world.worker();
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    assert_eq!(f.world.query(id)["rules"]["scoring"], "TERRITORY", "the engine's rules");
+    assert_eq!(saved_ru(&f).as_deref(), Some("cn"));
+}
+
+/// A start cancelled while its new board waits for KataGo's answer stays cancelled when the
+/// answer comes.
+#[test]
+fn a_start_cancelled_while_the_new_board_waits_for_katago_does_not_begin() {
+    let mut f = fixture(true);
+    let fg = foreground_with(&mut f, JAPANESE);
+    let mut held = JAPANESE.to_string();
+    let id = start(&mut f, settings(PlayerColor::Black), false);
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Preparing);
+    f.wb.human_sl(HumanSlCommand::CancelPreparation).unwrap();
+    serve_taking(&mut f, fg, &mut held);
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
+    serve_taking(&mut f, fg, &mut held);
+    assert!(f.wb.inspect().human_sl.is_none_or(|s| s.phase != HumanSlPhase::Playing));
+    assert!(f.world.dead(id), "the companion ended");
+}
+
+/// 启动时自动应用 on and a foreground KataGo that holds other rules (it just showed a Japanese
+/// record): for a game on a new board the setup shows the startup rules, their even-game komi and
+/// what they give White for handicap stones, which is what such a game then plays under. At a
+/// komi that makes the startup rules no rule set, the komi stays, shown and played.
+#[test]
+fn the_setup_shows_the_rules_a_game_on_a_new_board_will_take() {
+    for (komi, even, caption) in [
+        (7.5, 7.5, "LizzieFrame.currentRules.chinese"),
+        (7.0, 7.0, "LizzieFrame.currentRules.chinese2027"),
+        (6.5, 6.5, "LizzieFrame.currentRules.chinese"),
+    ] {
+        let mut f = fixture(true);
+        let fg = foreground_with(&mut f, JAPANESE);
+        f.wb.set_komi(komi).unwrap();
+        serve_with(&mut f, fg, false, JAPANESE);
+        let mut held = JAPANESE.to_string();
+        let shown = f.wb.inspect().settings.human_sl;
+        assert_eq!((shown.rules.caption_key, shown.even_komi), (caption, even), "{komi}");
+        assert_eq!((shown.rules.source, &shown.rules.bonus[..4]), (HumanSlRulesSource::Engine, &[0, 0, 2, 3][..]));
+        // From the current position the game goes on under the rules the engine holds.
+        assert_eq!(shown.current_rules.caption_key, "LizzieFrame.currentRules.japanese");
+        assert_eq!(shown.current_rules.bonus[..4], [0; 4]);
+        let id = start(&mut f, settings(PlayerColor::Black), false);
+        ready(&mut f, id);
+        serve_taking(&mut f, fg, &mut held);
+        assert_eq!(phase(&f), HumanSlPhase::Playing);
+        assert_eq!((saved_ru(&f).as_deref(), f.wb.inspect().komi), (Some("Chinese"), shown.even_komi), "{komi}");
+    }
+}
+
+/// Where a new board sets no engine back to startup rules, the setup shows for it what it shows
+/// for a game from the current position: with 启动时自动应用 off the rules KataGo reported, and
+/// with another engine than KataGo in the foreground the startup rules, which no engine reported.
+#[test]
+fn the_setup_shows_a_new_board_the_usual_rules_when_no_engine_is_set_back() {
+    let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
+    foreground_with(&mut f, JAPANESE);
+    let shown = f.wb.inspect().settings.human_sl;
+    assert_eq!((shown.rules.source, shown.rules.caption_key), (HumanSlRulesSource::Engine, "LizzieFrame.currentRules.japanese"));
+    assert_eq!(shown.even_komi, 6.5);
+    assert_eq!(shown.rules, shown.current_rules);
+
+    let mut f = fixture(true);
+    f.wb.start_engines();
+    let id = f.world.0.lock().unwrap().last().unwrap().id;
+    for _ in 0..30 {
+        let pending = f.world.take(id);
+        if pending.is_empty() {
+            break;
+        }
+        for line in pending {
+            f.wb.engine_input(id, EngineInput::Stdout(String::new()));
+            let (n, command) = line.split_once(' ').unwrap();
+            let text = match command.split_whitespace().next().unwrap() {
+                "name" => "Leela Zero",
+                "version" => "0.17",
+                "list_commands" => "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nlz-analyze",
+                _ => "",
+            };
+            f.wb.engine_input(id, EngineInput::Stdout(format!("={n} {text}")));
+            if !command.starts_with("lz-analyze") {
+                f.wb.engine_input(id, EngineInput::Stdout(String::new()));
+            }
+        }
+    }
+    let view = f.wb.inspect();
+    assert!(view.engine.foreground.is_some() && view.engine.rules.is_none(), "a ready engine that reports no rules");
+    let shown = view.settings.human_sl;
+    assert_eq!((shown.rules.source, shown.rules.caption_key), (HumanSlRulesSource::Startup, "LizzieFrame.currentRules.chinese"));
+    assert_eq!(shown.even_komi, 7.5);
+    assert_eq!(shown.rules, shown.current_rules);
 }
