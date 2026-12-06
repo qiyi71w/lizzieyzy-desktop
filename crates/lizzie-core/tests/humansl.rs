@@ -3838,26 +3838,33 @@ const JAPANESE: &str = r#"{"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"
 fn serve_taking(f: &mut Fixture, id: InstanceId, held: &mut String) -> Vec<String> {
     let mut seen = Vec::new();
     for _ in 0..30 {
-        let pending = f.world.take(id);
-        if pending.is_empty() {
+        let answered = serve_taking_once(f, id, held);
+        if answered.is_empty() {
             return seen;
         }
-        for line in pending {
-            f.wb.engine_input(id, EngineInput::Stdout(String::new()));
-            let (n, command) = line.split_once(' ').unwrap();
-            let word = command.split_whitespace().next().unwrap();
-            if word == "kata-set-rules" {
-                *held = command["kata-set-rules ".len()..].to_string();
-            }
-            let text = if word == "kata-get-rules" { held.as_str() } else { "" };
-            f.wb.engine_input(id, EngineInput::Stdout(format!("={n} {text}")));
-            if word != "kata-analyze" {
-                f.wb.engine_input(id, EngineInput::Stdout(String::new()));
-            }
-            seen.push(command.to_string());
-        }
+        seen.extend(answered);
     }
     panic!("the foreground engine did not settle");
+}
+
+/// [`serve_taking`] for the commands outstanding now only, not for what their answers bring.
+fn serve_taking_once(f: &mut Fixture, id: InstanceId, held: &mut String) -> Vec<String> {
+    let mut seen = Vec::new();
+    for line in f.world.take(id) {
+        f.wb.engine_input(id, EngineInput::Stdout(String::new()));
+        let (n, command) = line.split_once(' ').unwrap();
+        let word = command.split_whitespace().next().unwrap();
+        if word == "kata-set-rules" {
+            *held = command["kata-set-rules ".len()..].to_string();
+        }
+        let text = if word == "kata-get-rules" { held.as_str() } else { "" };
+        f.wb.engine_input(id, EngineInput::Stdout(format!("={n} {text}")));
+        if word != "kata-analyze" {
+            f.wb.engine_input(id, EngineInput::Stdout(String::new()));
+        }
+        seen.push(command.to_string());
+    }
+    seen
 }
 
 /// The root `RU` 保存 writes for the open record, if any.
@@ -3877,23 +3884,34 @@ fn phase(f: &Fixture) -> HumanSlPhase {
     f.wb.inspect().human_sl.unwrap().phase
 }
 
+/// What tells the open record: which one it is, its content revision, whether it is unsaved, what
+/// 保存 writes for it, and the move the board stands at.
+fn open_record(f: &Fixture) -> (u64, u64, bool, String, u32) {
+    let doc = f.wb.document();
+    let text = lizzie_core::formats::sgf_write::write(&doc.record, "LizzieYzy Next 2", None);
+    (doc.id, doc.revision, doc.unsaved(), text, f.wb.inspect().position.move_number)
+}
+
 /// 启动时自动应用 on, a KataGo in the foreground that holds other rules: a game on a new board sets
-/// it back to the startup rules, and only once it confirmed them are 陪练规则 fixed and does the
-/// game begin, under those rules, which are the record's 棋谱规则.
+/// it back to the startup rules, and only once it confirmed them are 陪练规则 fixed, does the new
+/// board replace the open record and does the game begin, under those rules, which are the new
+/// record's 棋谱规则.
 #[test]
 fn a_new_board_sets_katago_back_to_the_startup_rules_before_the_coach_rules_are_fixed() {
     let mut f = fixture(true);
     let fg = foreground_with(&mut f, JAPANESE);
     let mut held = JAPANESE.to_string();
     assert_eq!(f.wb.inspect().settings.human_sl.current_rules.caption_key, "LizzieFrame.currentRules.japanese");
+    let before = open_record(&f);
     let id = start(&mut f, settings(PlayerColor::Black), false);
     ready(&mut f, id);
     assert_eq!(phase(&f), HumanSlPhase::Preparing, "the game waits for KataGo's answer");
-    assert_eq!(saved_ru(&f), None);
+    assert_eq!(open_record(&f), before, "the record before stays until the game begins");
     let sent = serve_taking(&mut f, fg, &mut held);
     let rules: Vec<&str> = sent.iter().map(|c| c.split(' ').next().unwrap()).filter(|c| c.ends_with("-rules")).collect();
     assert_eq!(rules, ["kata-set-rules", "kata-get-rules"], "{sent:?}");
     assert_eq!(held, CHINESE_SENT);
+    assert_ne!(f.wb.document().id, before.0, "the game's new board");
     assert_eq!(phase(&f), HumanSlPhase::Playing);
     assert!(f.wb.inspect().rules_prompt.is_none());
     assert_eq!(saved_ru(&f).as_deref(), Some("Chinese"));
@@ -3922,24 +3940,54 @@ fn a_new_board_whose_engine_keeps_its_rules_asks_and_plays_under_them() {
     assert_eq!(coach_rules(&mut f, id)["scoring"], "TERRITORY");
 }
 
-/// A KataGo that does not answer the startup rules holds the game back five seconds only: it
-/// begins under the rules the engine reported last, and a late answer changes neither them nor
-/// the record's rules.
+/// A KataGo that does not answer the startup rules holds the game back five seconds only. Not
+/// answering is not confirming: the 规则不可用 question is asked, once, and the game begins under
+/// the rules the engine reported last. An engine that was sent the startup rules and takes them
+/// after all is set back to the rules the game is played under; one that was still busy with
+/// what came before is not sent them any more. The game's rules, its komi and the record's rules
+/// stay.
 #[test]
-fn a_new_board_does_not_wait_long_for_an_engine_that_does_not_answer() {
-    let mut f = fixture(true);
-    let fg = foreground_with(&mut f, JAPANESE);
-    let mut held = JAPANESE.to_string();
-    let id = start(&mut f, settings(PlayerColor::Black), false);
-    ready(&mut f, id);
-    f.wb.engine_tick(Instant::now() + Duration::from_secs(4));
-    assert_eq!(phase(&f), HumanSlPhase::Preparing);
-    f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
-    assert_eq!(phase(&f), HumanSlPhase::Playing);
-    assert_eq!(saved_ru(&f).as_deref(), Some("Japanese"));
-    serve_taking(&mut f, fg, &mut held);
-    assert_eq!(saved_ru(&f).as_deref(), Some("Japanese"));
-    assert_eq!(coach_rules(&mut f, id)["scoring"], "TERRITORY");
+fn a_new_board_whose_engine_does_not_answer_in_time_asks_and_plays_under_the_rules_it_reported() {
+    let rules = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    let sets = |sent: &[String], to: &str| {
+        sent.iter().any(|c| c.starts_with("kata-set-rules") && rules(&c["kata-set-rules ".len()..]) == rules(to))
+    };
+    for was_sent in [true, false] {
+        let mut f = fixture(true);
+        let fg = foreground_with(&mut f, JAPANESE);
+        let mut held = JAPANESE.to_string();
+        let before = f.wb.document().id;
+        let id = start(&mut f, settings(PlayerColor::Black), false);
+        ready(&mut f, id);
+        if was_sent {
+            // It still answers what stopped its analysis, then nothing.
+            serve_taking_once(&mut f, fg, &mut held);
+        }
+        f.wb.engine_tick(Instant::now() + Duration::from_secs(4));
+        assert_eq!(phase(&f), HumanSlPhase::Preparing, "{was_sent}");
+        assert_eq!(f.wb.document().id, before, "{was_sent}");
+        assert!(f.wb.view(false).rules_prompt.is_none(), "{was_sent}");
+        f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
+        assert_eq!(phase(&f), HumanSlPhase::Playing, "{was_sent}");
+        let prompt = f.wb.view(false).rules_prompt.expect("asked");
+        assert_eq!(
+            (prompt.target_key, prompt.observed_key),
+            (Some("LizzieFrame.currentRules.chinese"), Some("LizzieFrame.currentRules.japanese")),
+            "{was_sent}"
+        );
+        assert!(f.wb.view(false).rules_prompt.is_none(), "{was_sent}: asked once");
+        assert_eq!((saved_ru(&f).as_deref(), f.wb.inspect().komi), (Some("Japanese"), 6.5), "{was_sent}");
+
+        // The late answers.
+        let sent = serve_taking(&mut f, fg, &mut held);
+        assert_eq!(sets(&sent, CHINESE_SENT), was_sent, "{sent:?}");
+        assert_eq!(rules(&held), rules(JAPANESE), "{was_sent}: the engine holds the game's rules: {sent:?}");
+        let view = f.wb.view(false);
+        assert!(view.rules_prompt.is_none(), "{was_sent}: not asked again");
+        assert_eq!(view.engine.rules.as_deref().map(rules), Some(rules(JAPANESE)), "{was_sent}");
+        assert_eq!((saved_ru(&f).as_deref(), view.komi), (Some("Japanese"), 6.5), "{was_sent}");
+        assert_eq!(coach_rules(&mut f, id)["scoring"], "TERRITORY", "{was_sent}");
+    }
 }
 
 /// 启动时自动应用 off: a new board sends KataGo no rules; 陪练规则 are the ones it reported, and
@@ -4015,21 +4063,34 @@ fn from_the_current_position_only_a_record_without_rules_takes_the_coach_rules()
     assert_eq!(saved_ru(&f).as_deref(), Some("cn"));
 }
 
-/// A start cancelled while its new board waits for KataGo's answer stays cancelled when the
-/// answer comes.
+/// A start on a new board cancelled while KataGo has not yet answered the startup rules: the
+/// record open before, with its unsaved moves and the board where it stood, is still the open
+/// one, as it was, also once KataGo answers, and no game is on.
 #[test]
-fn a_start_cancelled_while_the_new_board_waits_for_katago_does_not_begin() {
+fn a_start_cancelled_while_the_new_board_waits_for_katago_leaves_the_record_before() {
     let mut f = fixture(true);
     let fg = foreground_with(&mut f, JAPANESE);
     let mut held = JAPANESE.to_string();
+    for (x, y) in [(3, 3), (15, 15), (3, 15)] {
+        f.wb.edit(EditCommand::Play { point: Point { x, y }, color: None }).unwrap();
+    }
+    f.wb.navigate(Navigation::Back(1));
+    serve_taking(&mut f, fg, &mut held);
+    let before = open_record(&f);
+    assert!(before.2 && before.4 == 2, "unsaved moves, the board on the second");
+
     let id = start(&mut f, settings(PlayerColor::Black), false);
     ready(&mut f, id);
     assert_eq!(phase(&f), HumanSlPhase::Preparing);
+    assert_eq!(open_record(&f), before, "the record stays while the game waits");
     f.wb.human_sl(HumanSlCommand::CancelPreparation).unwrap();
+    assert_eq!(open_record(&f), before);
     serve_taking(&mut f, fg, &mut held);
     f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
     serve_taking(&mut f, fg, &mut held);
-    assert!(f.wb.inspect().human_sl.is_none_or(|s| s.phase != HumanSlPhase::Playing));
+    assert_eq!(open_record(&f), before, "also after KataGo's answer");
+    let view = f.wb.view(false);
+    assert!(view.human_sl.is_none() && view.rules_prompt.is_none());
     assert!(f.world.dead(id), "the companion ended");
 }
 

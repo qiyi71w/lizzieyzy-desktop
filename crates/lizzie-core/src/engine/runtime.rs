@@ -796,6 +796,10 @@ struct Instance {
     confirmed_rules: Option<KataRules>,
     /// Session rules sent to it and how that went.
     rules_request: Option<RulesRequest>,
+    /// The rules it had reported when the asker of session rules sent to it stopped waiting for
+    /// their answer ([`Engines::give_up_rules`]): it is set back to them should it take the
+    /// others late, and `confirmed_rules` stays what it is until it has them again.
+    rules_restore: Option<KataRules>,
     /// The rule command a Gomoku engine was last given ([`EngineCategory::rule_command`]).
     rule_command: Option<&'static str>,
     /// The basic rule a Gomoku engine reported (`kata-get-rules`).
@@ -1970,6 +1974,7 @@ impl Engines {
             sent: HashMap::new(),
             confirmed_rules: None,
             rules_request: None,
+            rules_restore: None,
             rule_command: None,
             reported_rule: None,
             deferred_rules: None,
@@ -3066,6 +3071,7 @@ impl Engines {
             return;
         }
         inst.rules_request = request(RulesOutcome::Pending);
+        inst.rules_restore = None;
         let key = target.key();
         let komi = target.komi_for(category);
         let komi_bits = komi.value().to_bits();
@@ -3090,17 +3096,38 @@ impl Engines {
         self.send(id, "kata-get-rules", Purpose::GetRules);
     }
 
-    /// How making engine `id` use `rules`, asked for at session rules revision `rev`, went.
+    /// How making engine `id` use `rules`, asked for at session rules revision `rev`, went. While
+    /// other rules sent to it are unanswered, what it holds is not known: rules it confirmed
+    /// before do not count until it answered those.
     pub fn rules_outcome(&self, id: InstanceId, rules: &KataRules, rev: u64) -> RulesOutcome {
         let Some(inst) = self.get(id) else {
             return RulesOutcome::Failed("ENGINE_UNAVAILABLE");
         };
-        if inst.confirmed_rules.as_ref() == Some(rules) {
-            return RulesOutcome::Confirmed;
-        }
         match &inst.rules_request {
+            Some(r) if r.outcome == RulesOutcome::Pending && r.rules != *rules => RulesOutcome::Pending,
+            _ if inst.confirmed_rules.as_ref() == Some(rules) => RulesOutcome::Confirmed,
             Some(r) if r.answers(rules, rev) => r.outcome,
             _ => RulesOutcome::Pending,
+        }
+    }
+
+    /// The asker of `rules` at session rules revision `rev` stops waiting for engine `id` to
+    /// answer them: they failed for that revision (`UNCONFIRMED`) and are not sent for it any
+    /// more. An engine that was sent them may still take them once it answers; it is then set
+    /// back to the rules it reported before, so that it holds what it is known to hold.
+    pub fn give_up_rules(&mut self, id: InstanceId, rules: &KataRules, rev: u64) {
+        let Some(inst) = self.get_mut(id) else { return };
+        match inst.rules_request.as_mut().filter(|r| r.answers(rules, rev)) {
+            Some(r) if r.outcome == RulesOutcome::Pending => {
+                r.outcome = RulesOutcome::Failed("UNCONFIRMED");
+                r.rev = rev;
+                inst.rules_restore = inst.confirmed_rules.clone();
+            }
+            Some(_) => {}
+            None => {
+                let outcome = RulesOutcome::Failed("UNCONFIRMED");
+                inst.rules_request = Some(RulesRequest { rules: rules.clone(), rev, outcome });
+            }
         }
     }
 
@@ -3456,17 +3483,22 @@ impl Engines {
                             inst.reported_rule = super::dialect::reported_basic_rule(&text).or(inst.reported_rule);
                         }
                         let observed = if ok && go { KataRules::parse(&text) } else { None };
-                        if let Some(r) = inst.rules_request.as_mut().filter(|r| r.outcome == RulesOutcome::Pending) {
-                            r.outcome = match &observed {
-                                None => RulesOutcome::Failed("UNCONFIRMED"),
-                                Some(o) if *o == r.rules => RulesOutcome::Confirmed,
-                                Some(_) => RulesOutcome::Failed("TARGET_MISMATCH"),
-                            };
+                        // Rules whose asker stopped waiting, taken after all: the engine is set
+                        // back to the ones it held, and is known by those meanwhile.
+                        let back = inst.rules_restore.take().filter(|back| observed.as_ref().is_some_and(|o| o != back));
+                        if back.is_none() {
+                            if let Some(r) = inst.rules_request.as_mut().filter(|r| r.outcome == RulesOutcome::Pending) {
+                                r.outcome = match &observed {
+                                    None => RulesOutcome::Failed("UNCONFIRMED"),
+                                    Some(o) if *o == r.rules => RulesOutcome::Confirmed,
+                                    Some(_) => RulesOutcome::Failed("TARGET_MISMATCH"),
+                                };
+                            }
+                            if observed.is_some() {
+                                inst.confirmed_rules = observed;
+                            }
+                            events.push(RuntimeEvent::Rules { instance: id });
                         }
-                        if observed.is_some() {
-                            inst.confirmed_rules = observed;
-                        }
-                        events.push(RuntimeEvent::Rules { instance: id });
                         let deferred = inst.deferred_rules.take().filter(|_| go);
                         let probe = std::mem::take(&mut inst.deferred_probe) && go;
                         if let Some(rules) = &deferred {
@@ -3475,6 +3507,12 @@ impl Engines {
                         }
                         if probe {
                             self.send_focus_probe(id);
+                        }
+                        if let Some(back) = &back {
+                            self.send(id, &format!("kata-set-rules {}", back.to_gtp_argument()), Purpose::Setup);
+                            self.send(id, "kata-get-rules", Purpose::GetRules);
+                            // The seat's wish waits for the engine to have them again.
+                            self.fence_last(id);
                         }
                         // The engine is ready once these are answered too.
                         let inst = self.get_mut(id).unwrap();

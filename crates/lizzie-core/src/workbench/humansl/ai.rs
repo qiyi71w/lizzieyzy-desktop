@@ -522,7 +522,7 @@ impl Workbench {
             return false;
         };
         if s.rules_wait.as_ref().is_some_and(|wait| now >= wait.deadline) {
-            self.human_sl_board_rules_settled();
+            self.human_sl_rules_wait_over(true);
             return true;
         }
         let Some(r) = s.request.as_ref() else { return changed };

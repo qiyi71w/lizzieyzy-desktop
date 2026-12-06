@@ -353,14 +353,16 @@ pub struct Workbench {
     /// the new one fails during start-up (`rollbackSecondaryEngineSelection`).
     secondary_fallback: Option<(InstanceId, InstanceId)>,
     session_rules: analysis::SessionRules,
-    /// Increases whenever the session rules are published anew.
+    /// The revision of the session rules: another one whenever they are published anew.
     rules_revision: u64,
+    /// The last session rules revision issued (`issue_rules_revision`).
+    rules_issued: u64,
     /// A new game whose 棋谱规则 wait for the foreground engine's answer to the startup rules it
     /// was set to: the record and the session rules revision (`begin_new_game_rules`).
     new_game_rules: Option<(u64, u64)>,
-    /// The record of the empty board the program started with, while it has no 棋谱规则 yet
-    /// (`settle_startup_board_rules`).
-    startup_board: Option<u64>,
+    /// The record of an empty board made before its engine ran, while it has no 棋谱规则 yet
+    /// (`settle_awaited_engine_rules`): at first the board the program starts with.
+    awaits_engine_rules: Option<u64>,
     /// [`crate::engine::rules::RuleSet::chosen`] of the engine settings, kept between views; read
     /// through [`Workbench::chosen_rule_set`].
     chosen_rule_set: crate::engine::rules::ChosenRuleSet,
@@ -575,8 +577,9 @@ impl Workbench {
             secondary_fallback: None,
             session_rules: analysis::SessionRules::Unspecified,
             rules_revision: 0,
+            rules_issued: 0,
             new_game_rules: None,
-            startup_board: Some(1),
+            awaits_engine_rules: Some(1),
             chosen_rule_set: Default::default(),
             rules_override: None,
             rules_prompted: None,
