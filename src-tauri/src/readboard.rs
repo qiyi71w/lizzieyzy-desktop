@@ -1,27 +1,29 @@
 //! OS process host for the board synchronization helper (Java `ReadBoard.startEngine`, `read`,
-//! `sendCommandTo` and `releaseHostedResources`). The helper's output and error output share one
+//! `sendCommandTo` and `releaseHostedResources`), the native 棋盘同步工具 on Windows and the Java
+//! 棋盘同步工具(简易版) on macOS and Linux alike. The helper's output and error output share one
 //! pipe (Java `redirectErrorStream(true)`); a reader thread per helper splits it into lines and
 //! hands them, then the end, to the sink. Stopping never blocks the caller: a background thread
-//! waits for the exit, kills the helper when it does not leave in time and then reports the exit.
+//! waits for the exit, kills the helper when it does not leave in time and then reports the exit
+//! and how it went.
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperLaunch};
+use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::workbench::ReadBoardInstall;
 
 /// Receives each helper's lines in order, then exactly one [`HelperInput::Ended`], on the
 /// helper's reader thread.
 pub type HelperSink = Arc<dyn Fn(HelperId, HelperInput) + Send + Sync>;
 
-/// Receives a stopped helper's exit (the process exited or was killed and reaped), once, on its
-/// stop thread ([`HelperHost::stop`]).
-pub type ExitSink = Arc<dyn Fn(HelperId) + Send + Sync>;
+/// Receives a stopped helper's exit (the process exited or was killed and reaped) and how it
+/// ended, once, on its stop thread ([`HelperHost::stop`]).
+pub type ExitSink = Arc<dyn Fn(HelperId, HelperExit) + Send + Sync>;
 
 /// Java `PROCESS_EXIT_WAIT_TIMEOUT_MS`: how long a stopped helper may take to exit by itself.
 const EXIT_WAIT: Duration = Duration::from_millis(1000);
@@ -101,31 +103,32 @@ fn read_lines(helper: HelperId, output: io::PipeReader, sink: &HelperSink) {
     sink(helper, HelperInput::Ended { error });
 }
 
-/// Waits up to `timeout` for the process to exit.
-fn exited_within(child: &mut Child, timeout: Duration) -> bool {
+/// Waits up to `timeout` for the process to exit: its status when it did.
+fn exited_within(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => return true,
+            Ok(Some(status)) => return Some(status),
             Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
-            _ => return false,
+            _ => return None,
         }
     }
 }
 
 /// Java `waitForHostedProcessExit`: wait, terminate, wait, kill. The standard library only has
 /// the forcible kill (Java's `destroy()` is already `TerminateProcess` on Windows), so both steps
-/// kill; the process is then reaped.
-fn finish(mut child: Child) {
-    if exited_within(&mut child, EXIT_WAIT) {
-        return;
+/// kill; the process is then reaped. A process that left in time ended by itself, with its own
+/// status.
+fn finish(mut child: Child) -> HelperExit {
+    if let Some(status) = exited_within(&mut child, EXIT_WAIT) {
+        return if status.success() { HelperExit::Success } else { HelperExit::Failed(status.to_string()) };
     }
     let _ = child.kill();
-    if exited_within(&mut child, DESTROY_WAIT) {
-        return;
+    if exited_within(&mut child, DESTROY_WAIT).is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    HelperExit::Killed
 }
 
 fn not_running(helper: HelperId) -> io::Error {
@@ -194,8 +197,7 @@ impl HelperHost for ProcessHelperHost {
         let spawned = thread::Builder::new().name(format!("readboard-{helper}-stop")).spawn(move || {
             let child = worker.lock().unwrap().take();
             if let Some(child) = child {
-                finish(child);
-                exited(helper);
+                exited(helper, finish(child));
             }
         });
         match spawned {
@@ -226,9 +228,39 @@ impl Drop for ProcessHelperHost {
     }
 }
 
-/// Where `readboard/` may be (Java's working directory, the program's directory and its
-/// bundled runtime): the working directory, the executable's directory and the resource
-/// directory where the Windows packages install `readboard/readboard.exe`.
+/// The board synchronization tool of this platform: the native ReadBoard on Windows,
+/// 棋盘同步工具(简易版) on macOS and Linux. An acceptance build may choose with
+/// `LIZZIEYZY_TAURI_READBOARD_KIND` (`native` or `simplified`), so scripted helpers of either
+/// kind run on any system.
+pub fn kind() -> HelperKind {
+    #[cfg(feature = "acceptance")]
+    match std::env::var("LIZZIEYZY_TAURI_READBOARD_KIND").as_deref() {
+        Ok("native") => return HelperKind::Native,
+        Ok("simplified") => return HelperKind::Simplified,
+        _ => {}
+    }
+    if cfg!(windows) {
+        HelperKind::Native
+    } else {
+        HelperKind::Simplified
+    }
+}
+
+/// Whether 棋盘同步工具(简易版)'s Robot goes through the RemoteDesktop portal: Linux in a Wayland
+/// session, from this process's `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY` (which do not change
+/// while it runs).
+pub fn remote_desktop_robot() -> bool {
+    let var = |name: &str| std::env::var(name).ok();
+    lizzie_core::readboard::simplified::remote_desktop_robot(
+        std::env::consts::OS,
+        var("XDG_SESSION_TYPE").as_deref(),
+        var("WAYLAND_DISPLAY").as_deref(),
+    )
+}
+
+/// Where `readboard/` or `readboard_java/` may be (Java's working directory, the program's
+/// directory and its bundled runtime): the working directory, the executable's directory and the
+/// resource directory where the packages install the tool.
 pub fn base_dirs(app: &tauri::AppHandle) -> Vec<PathBuf> {
     use tauri::Manager;
     let mut dirs = Vec::new();
@@ -266,7 +298,7 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(5);
 
     type Inputs = mpsc::Receiver<(HelperId, HelperInput)>;
-    type Exits = mpsc::Receiver<HelperId>;
+    type Exits = mpsc::Receiver<(HelperId, HelperExit)>;
 
     fn host() -> (ProcessHelperHost, Inputs, Exits) {
         let (tx, rx) = mpsc::channel();
@@ -274,8 +306,8 @@ mod tests {
             let _ = tx.send((helper, input));
         });
         let (exit_tx, exits) = mpsc::channel();
-        let exited: ExitSink = Arc::new(move |helper: HelperId| {
-            let _ = exit_tx.send(helper);
+        let exited: ExitSink = Arc::new(move |helper: HelperId, exit: HelperExit| {
+            let _ = exit_tx.send((helper, exit));
         });
         (ProcessHelperHost::new(sink, exited), rx, exits)
     }
@@ -310,7 +342,7 @@ mod tests {
         // Stopping reaps it and reports its exit once; a second stop knows nothing of it.
         assert!(host.stop(7));
         assert!(!host.stop(7));
-        assert_eq!(exits.recv_timeout(WAIT), Ok(7));
+        assert_eq!(exits.recv_timeout(WAIT), Ok((7, HelperExit::Success)));
         host.waiter().wait(WAIT);
         assert!(exits.recv_timeout(Duration::from_millis(200)).is_err());
     }
@@ -341,9 +373,27 @@ mod tests {
         assert!(host.stop(2));
         assert!(started.elapsed() < Duration::from_millis(500));
         // Its exit is reported only once it was killed.
-        assert_eq!(exits.recv_timeout(WAIT), Ok(2));
+        assert_eq!(exits.recv_timeout(WAIT), Ok((2, HelperExit::Killed)));
         assert!(started.elapsed() >= EXIT_WAIT);
         assert_eq!(next(&rx), (2, HelperInput::Ended { error: None }));
+        host.waiter().wait(WAIT);
+    }
+
+    #[test]
+    fn a_helper_that_leaves_by_itself_reports_its_own_exit_status() {
+        let (mut host, rx, exits) = host();
+        // Like a runtime that prints its error and gives up, and one ended by a signal.
+        host.launch(8, &sh("echo 'Error: Invalid or corrupt jarfile x.jar'; exit 3")).unwrap();
+        assert_eq!(next(&rx), (8, line("Error: Invalid or corrupt jarfile x.jar")));
+        assert_eq!(next(&rx), (8, HelperInput::Ended { error: None }));
+        assert!(host.stop(8));
+        assert_eq!(exits.recv_timeout(WAIT), Ok((8, HelperExit::Failed("exit status: 3".to_string()))));
+
+        host.launch(9, &sh("kill -ABRT $$")).unwrap();
+        assert_eq!(next(&rx), (9, HelperInput::Ended { error: None }));
+        assert!(host.stop(9));
+        let (helper, exit) = exits.recv_timeout(WAIT).unwrap();
+        assert!(helper == 9 && matches!(&exit, HelperExit::Failed(status) if status.contains("SIGABRT")), "{exit:?}");
         host.waiter().wait(WAIT);
     }
 

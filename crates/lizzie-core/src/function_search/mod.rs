@@ -18,7 +18,10 @@
 //! `menu.customToolbar.downloadWeight`), each titled by its control's text. OGS棋谱
 //! (`menu.ogsKifu`, after `menu.tencentKifu`) is added from the newer Java commit the UI text
 //! comes from, with that commit's title, description
-//! and aliases in every bundle. Eight functions this product keeps inside a dialog or a child
+//! and aliases in every bundle. 棋盘同步工具(简易版) (`menu.readBoardJava`, before `sync.board`) is
+//! added with the title of `wimi321/lizzieyzy-next` `f718484e` (`Menu.readBoardJava`, the Java
+//! line that still had it) and this product's aliases and description in every bundle; the
+//! caller lists it, or `sync.board`, as the platform's board synchronization tool. Eight functions this product keeps inside a dialog or a child
 //! window are added after their owners' entries with this product's aliases and descriptions:
 //! 姓名旁胜率 (`board.name-winrates`, an action), 开局广度 / 开局激进度 (`match.opening-wrn`,
 //! `match.opening-pda`, in 引擎对局), 分阶段 (`strength.phase-bounds`, in 棋力评估), 训练方式

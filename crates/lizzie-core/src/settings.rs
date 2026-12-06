@@ -2476,6 +2476,8 @@ pub struct Storage {
     pub resources_dir: PathBuf,
     /// 存档与读档 slots (Java `save/`).
     pub save_dir: PathBuf,
+    /// 棋盘同步工具(简易版)'s working directory: its own settings and its help documents.
+    pub readboard_java_dir: PathBuf,
 }
 
 impl Storage {
@@ -2486,6 +2488,7 @@ impl Storage {
             logs_dir: data_dir.join("logs"),
             resources_dir: data_dir.join("resources"),
             save_dir: data_dir.join("save"),
+            readboard_java_dir: data_dir.join("readboard_java"),
         }
     }
 

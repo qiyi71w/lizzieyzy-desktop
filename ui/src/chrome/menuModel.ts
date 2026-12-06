@@ -9,6 +9,7 @@ import { chooseEngine } from "../engine/catalog";
 import { isChinese, product, t } from "../i18n";
 import { gameTypeReason } from "../availability";
 import { JAVA_MENUS, type MenuNode, type TopMenu } from "./javaMenus";
+import { toolWhen } from "../readboard/tool";
 
 /** A catalog node other than a separator. */
 export type CatalogNode = Exclude<MenuNode, { t: "sep" }>;
@@ -50,8 +51,10 @@ export type Entry = { t: "sep" } | Row;
 /** Java conditional menus and items: 快速启动 follows 显示快速启动 (Config.java: show-quick-links,
  *  false by default); the engine menu's 跑谱贡献 submenu follows show-Contribute
  *  (settings.contribution.showMenu, true by default); the secondary engine menu needs double-engine
- *  mode; ReadBoard is Windows only. */
+ *  mode; the board synchronization tool shown is the one the core offers on this platform. */
 function visible(when: string | undefined): boolean {
+  const tool = toolWhen(when, state.view?.readboard.kind ?? null);
+  if (tool !== null) return tool;
   switch (when) {
     case undefined:
       return true;

@@ -8,7 +8,6 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { OnlineCommand, WorkbenchView } from "../contract/generated";
-import type { MenuNode } from "../chrome/javaMenus";
 import { message } from "../dialogs";
 import { language, product, t } from "../i18n";
 import {
@@ -244,18 +243,6 @@ Object.assign(COMMANDS, {
     checked: () => state.view?.online.always_goto_last ?? false,
   },
 } satisfies Record<string, CommandEntry>);
-
-/** The bottom toolbar's 同步 popup (`yike`, BottomToolbar.java:1182-1273). Entries other features
- *  own resolve through the catalog like the menu bar's. */
-export const LIVE_MENU: MenuNode[] = [
-  { t: "item", key: "BottomToolbar.yikeLive", id: "menu.yikeLive" },
-  { t: "item", key: "Menu.yikeLiveWeb", id: "menu.yikeLiveWeb" },
-  { t: "item", key: "BottomToolbar.yikeRoom", id: "menu.yikeRoom" },
-  { t: "item", key: "Menu.foxKifu", id: "menu.foxKifu" },
-  { t: "item", key: "BottomToolbar.syncBoard", id: "sync.board", when: "windows" },
-  { t: "item", key: "Menu.webBoardStart", id: "menu.webBoardToggle" },
-  { t: "item", key: "Menu.webBoardForceExitTrial", id: "sync.exit-web-trial" },
-];
 
 /** Shift+O 弈客直播 (Input.java:553-554, InputIndependentMainBoard.java:331-332; Ctrl+O and Alt+O
  *  come first) and plain Q 打开在线链接 (Input.java:717-724; Ctrl+Q 点目 and Alt+Q 浮动主棋盘 are

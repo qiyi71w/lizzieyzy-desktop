@@ -21,6 +21,56 @@ native Open/Save, record reopening and natural client/engine exit. The deb run c
 window sizes; a native Wayland regression also passed without selecting SHM. This is functional
 compatibility evidence, not a new performance pass or proof for other driver/WebKit versions.
 
+**Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) has been verified on Linux and macOS:
+
+- X11, in a private X11 session (Xvfb with a window manager and a compositor) with the acceptance
+  build, the `readboard_java/` prepared by `tools/readboard-java.mjs` (Temurin 25.0.5.1+2 runtime)
+  and a CPU KataGo: the tool opened from the **Sync** (同步) menu and with `Alt+O` in the main
+  window and in **Independent main board** (浮动主棋盘), read a board drawn in another window, turned
+  its new move into a move of the record, clicked a move played here and KataGo's **Auto Play**
+  (自动落子) move on that board, both confirmed by the next reading, and kept its **Two-Way Sync**
+  (双向同步) choice after being closed and opened again. The acceptance deb (unpacked) and AppImage
+  ran the menu, select-board and one-move sync part of this with their own runtime and jar.
+- Ubuntu 24.04.5, GNOME 46, Wayland session, with the installed acceptance deb: the tool read a
+  board shown in Firefox (a native Wayland window), turned its new move into a move of the record
+  and clicked a move played here on that page, after GNOME's **Remote Desktop** dialog was granted
+  with **Allow Remote Interaction**; closed and opened again, it did not ask again and synced and
+  clicked as before. With the Java version's launch arguments (Temurin 21 or 25) the tool could
+  read the page but its clicks reached only X11 windows, which is why a Wayland session adds
+  `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`. Other Wayland desktops, newer GNOME versions
+  and Ubuntu 26.04 are not verified.
+- Ubuntu 24.04.5, GNOME 46, X11 session, with the same installed deb: the tool got Java's
+  arguments, no **Remote Desktop** dialog appeared, and it read a board in Firefox, turned its new
+  move into a move of the record and clicked a move played here on it.
+- macOS 27 (build 26A428) on an Apple Silicon Mac, with the acceptance-identity app from the
+  Apple Silicon dmg (ad-hoc signed; the dmg carries the tool, its Temurin 25.0.5.1+2 runtime and
+  their licences in the app bundle, and `codesign --verify --deep --strict` accepts the app): the
+  Gatekeeper first-open steps in [docs/installing.md](installing.md) worked as written; opened from
+  the **Sync** menu, the tool ran from the app's own runtime with Java's arguments, read a board
+  drawn in another window, turned its new move into a move of the record and clicked a move played
+  here on that board, confirmed by the next reading; after the program was quit and started again
+  it kept its **Two-Way Sync** setting. macOS asked for screen recording and for control of the
+  computer on behalf of the program, and neither needed a restart once allowed. The program then
+  updated itself in place to a newer version: the tool ran from the new bundle's runtime and kept
+  its setting, the new bundle passed the same signature check, and both permissions had to be
+  removed and allowed again (see [board synchronization](online-and-sync.md#board-synchronization)).
+  The Intel dmg was checked only for its contents and signature (its runtime started under
+  Rosetta); the tool has not been run on an Intel Mac.
+- Ubuntu 24.04.5, GNOME 46, Wayland session, upgrade: the published 0.1.0 deb of the normal
+  identity, which did not carry the tool, was installed and started, a settings file written by
+  the tool (with **Two-Way Sync** on) was put in `readboard_java/` of its data directory, and the
+  package was upgraded in place with `apt` to a normal-identity deb of the current code (marked as
+  a newer version for the test). The upgrade left the settings file unchanged; `Alt+O` in the
+  upgraded program started the tool from the package's own runtime with the argument a Wayland
+  session adds, the tool showed **Two-Way Sync** on as the file said, and it wrote the same
+  settings back when its window closed.
+
+On Windows only the **Board synchronization tool** (棋盘同步工具) is offered, as before. On Windows
+11 x64, on an isolated desktop, the acceptance-identity portable zip of the current code showed no
+simplified entry in the **Sync** menu or the bottom bar's **Sync** popup and opened the native
+tool: its window appeared and the program reported it running. The installer, the portable zip
+and the package manifest carry `readboard/` and no `readboard_java/`.
+
 The release-candidate packages (version 0.1.0, both identities, every platform below) were built
 from one commit and installed on real systems. They predate the rename to LizzieYzy Next 2: they
 were named LizzieYzy Tauri, with the identifiers `io.github.qiyi71w.lizzieyzy-tauri` and

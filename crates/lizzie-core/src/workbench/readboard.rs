@@ -1,6 +1,8 @@
-//! 棋盘同步工具 (ReadBoard) in the application flow: the helper process of the current launch,
-//! its session ([`crate::readboard::session`]) applied to the open record, the float board,
-//! hosted helper updates, the helper's logging and GMA ([`gma`]).
+//! Board synchronization in the application flow: the platform's tool (棋盘同步工具 on Windows,
+//! 棋盘同步工具(简易版) on macOS and Linux), the helper process of the current launch, its session
+//! ([`crate::readboard::session`]) applied to the open record, the float board, hosted helper
+//! updates, the helper's logging and GMA ([`gma`]). The two tools share everything after the
+//! start.
 //!
 //! Every helper launch has a new [`HelperId`]; output of an earlier helper (a late line, its end)
 //! is dropped, so a replaced or stopped helper can never change the record or the engine of its
@@ -22,14 +24,15 @@ use crate::diagnostics::{DiagnosticModule, TraceScope};
 use crate::engine::runtime::{InstanceId, Phase};
 use crate::readboard::diagnostics::{self, ReadBoardDiagnostics, SyncDiagnostics, SyncState};
 use crate::readboard::launch::{self, LaunchParams};
+use crate::readboard::simplified;
 use crate::readboard::logging::{self, LoggingControl, LoggingLaunch, LoggingSnapshot};
-use crate::readboard::protocol::FloatBoardGeometry;
+use crate::readboard::protocol::{self, FloatBoardGeometry, Inbound};
 use crate::readboard::session::{
     next_excluding_end_placeholder, AutoPlayParam, FloatBoardEvent, HostContext, PlaceGate, ReadBoardSession,
     RebuiltSnapshot, SessionEvent, SessionSettings, SyncBoard,
 };
 use crate::readboard::update::{self, UpdateRequest};
-use crate::readboard::{HelperHost, HelperId, HelperInput};
+use crate::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperKind};
 use crate::record::{Applied, BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, Point, Stone, ROOT};
 use crate::settings::Language;
 use crate::workbench::Workbench;
@@ -42,6 +45,33 @@ struct Helper {
     id: HelperId,
     session: ReadBoardSession,
     logging: LoggingControl,
+    /// 棋盘同步工具(简易版): what the process printed before its first protocol line, which is the
+    /// runtime's own error when it never becomes the tool. `None` once the protocol began, and
+    /// for the native helper.
+    start_output: Option<Vec<String>>,
+}
+
+/// How many lines of [`Helper::start_output`] are kept (a runtime's start error is a few lines).
+const START_OUTPUT_LINES: usize = 20;
+/// How much of one such line is kept.
+const START_OUTPUT_LINE_CHARS: usize = 300;
+
+impl Helper {
+    fn note_start_output(&mut self, line: &str) {
+        let Some(output) = self.start_output.as_mut() else { return };
+        if protocol::parse_line(line) != Inbound::Other {
+            self.start_output = None;
+        } else if output.len() < START_OUTPUT_LINES && !line.trim().is_empty() {
+            output.push(line.trim().chars().take(START_OUTPUT_LINE_CHARS).collect());
+        }
+    }
+}
+
+/// A helper whose output ended by itself while its process was still exiting.
+struct Exiting {
+    id: HelperId,
+    /// [`Helper::start_output`] as it was when the output ended.
+    start_output: Vec<String>,
 }
 
 /// The float board window's state (`FloatBoard`; the helper places it, the user toggles the rest).
@@ -92,13 +122,21 @@ enum PendingStart {
 #[derive(Default)]
 pub(super) struct ReadBoardState {
     host: Option<Box<dyn HelperHost>>,
+    kind: Option<HelperKind>,
     base_dirs: Vec<PathBuf>,
+    /// The main window's display scale (Java `Lizzie.javaScaleFactor`); `0.0` until the shell
+    /// reports one, which counts as 1.
+    display_scale: f64,
+    /// 棋盘同步工具(简易版)'s Robot goes through the RemoteDesktop portal
+    /// ([`simplified::remote_desktop_robot`]): Linux in a Wayland session, as the shell found it.
+    remote_desktop_robot: bool,
     next_helper: HelperId,
     helper: Option<Helper>,
     pending: Option<PendingStart>,
     /// A helper whose output ended by itself while its process was still exiting: an `Open`
-    /// before [`Workbench::readboard_exited`] reports it waits for it like a replaced helper.
-    exiting: Option<HelperId>,
+    /// before [`Workbench::readboard_exited`] reports it waits for it like a replaced helper,
+    /// and that report tells whether it failed.
+    exiting: Option<Exiting>,
     /// The session is changing the record or the view: those changes are its own.
     applying: bool,
     /// While a session call runs (its helper is taken out): whether that session synced the
@@ -239,12 +277,26 @@ impl SyncBoard for SyncTarget<'_> {
 impl Workbench {
     // -------------------------------------------------------------------- platform
 
-    /// Gives the core the platform's helper processes and the directories `readboard/` may be in
-    /// (absolute, in order of preference: working directory, program directory, resources).
-    /// Without a host (other systems) 棋盘同步工具 is unavailable.
-    pub fn set_readboard_host(&mut self, host: Box<dyn HelperHost>, base_dirs: Vec<PathBuf>) {
+    /// Gives the core the platform's helper processes, the tool the platform offers and the
+    /// directories its `readboard/` or `readboard_java/` may be in (absolute, in order of
+    /// preference: working directory, program directory, resources). Without a host no tool is
+    /// offered.
+    pub fn set_readboard_host(&mut self, host: Box<dyn HelperHost>, kind: HelperKind, base_dirs: Vec<PathBuf>) {
         self.readboard.host = Some(host);
+        self.readboard.kind = Some(kind);
         self.readboard.base_dirs = base_dirs;
+    }
+
+    /// The main window's current display scale, which sizes 棋盘同步工具(简易版)'s font at its next
+    /// start.
+    pub fn set_readboard_display_scale(&mut self, scale: f64) {
+        self.readboard.display_scale = scale;
+    }
+
+    /// Whether 棋盘同步工具(简易版) is started with its Robot on the RemoteDesktop portal: the
+    /// shell's [`simplified::remote_desktop_robot`] for its system and session.
+    pub fn set_readboard_remote_desktop_robot(&mut self, enabled: bool) {
+        self.readboard.remote_desktop_robot = enabled;
     }
 
     /// Output of helper `helper`. Returns whether the view changed. Output of a helper that is
@@ -256,6 +308,9 @@ impl Workbench {
         }
         let ended = matches!(input, HelperInput::Ended { .. });
         if let HelperInput::Line(line) = &input {
+            if let Some(h) = self.readboard.helper.as_mut() {
+                h.note_start_output(line);
+            }
             let summary = self.readboard.diagnostics.record_line(line, SystemTime::now());
             // Java `SyncDiagnosticsRecorder.recordProtocolLine` → `traceProtocol`.
             self.diagnostics.trace(TraceScope::ReadBoardYike, || format!("readboard raw protocol={summary}"));
@@ -273,9 +328,12 @@ impl Workbench {
         self.with_session(|session, board, ctx| session.input(board, &input, ctx, now));
         if ended {
             // The process ended by itself: it is reaped (and killed if its output closed early).
-            // A start asked for before it is gone waits for it.
+            // A start asked for before it is gone waits for it, and its exit status tells whether
+            // it failed.
             if self.readboard.host.as_mut().is_some_and(|host| host.stop(helper)) {
-                self.readboard.exiting = Some(helper);
+                let start_output =
+                    self.readboard.helper.as_mut().and_then(|h| h.start_output.take()).unwrap_or_default();
+                self.readboard.exiting = Some(Exiting { id: helper, start_output });
             }
             self.readboard_ended(helper);
         }
@@ -283,16 +341,47 @@ impl Workbench {
     }
 
     /// The exit sequence of stopped helper `helper` finished: its process exited or was killed
-    /// ([`HelperHost::stop`]). A start that waited for it happens now, once, as a new helper
+    /// ([`HelperHost::stop`]). 棋盘同步工具(简易版) that ended by itself (not stopped or replaced by
+    /// the program) with an unsuccessful status did not start or broke down: that is logged and
+    /// its notice is given. A start that waited for the exit happens now, once, as a new helper
     /// (Java `finishReadBoardRestart`). Returns whether the view changed.
-    pub fn readboard_exited(&mut self, helper: HelperId) -> bool {
-        self.readboard.exiting.take_if(|&mut id| id == helper);
+    pub fn readboard_exited(&mut self, helper: HelperId, exit: HelperExit) -> bool {
+        let by_itself = self.readboard.exiting.take_if(|e| e.id == helper);
+        let failed = match (by_itself, exit) {
+            (Some(ended), HelperExit::Failed(status)) if self.readboard.kind == Some(HelperKind::Simplified) => {
+                self.readboard_simplified_failed(helper, &status, &ended.start_output);
+                true
+            }
+            _ => false,
+        };
         if self.readboard.pending != Some(PendingStart::AfterExit(helper)) {
-            return false;
+            return failed;
         }
         self.readboard.pending = None;
         self.readboard_launch();
         true
+    }
+
+    /// 棋盘同步工具(简易版)'s process left by itself with `status`: the log has the status and
+    /// everything the runtime printed instead of starting the tool, the notice the status and
+    /// the first of it.
+    fn readboard_simplified_failed(&mut self, helper: HelperId, status: &str, start_output: &[String]) {
+        let printed =
+            if start_output.is_empty() { String::new() } else { format!("; it printed: {}", start_output.join(" | ")) };
+        self.log(
+            true,
+            format!(
+                "readboard: the simplified board synchronization tool (helper {helper}) ended unsuccessfully: {status}{printed}"
+            ),
+        );
+        let detail = match start_output {
+            [] => status.to_string(),
+            [first, rest @ ..] => {
+                let reason = rest.first().map_or_else(|| first.clone(), |second| format!("{first} {second}"));
+                format!("{reason} ({status})")
+            }
+        };
+        self.readboard.notices.push(ReadBoardNotice::SimplifiedLoadFailed { detail });
     }
 
     /// A confirmed helper update to install, once (the platform waits for the old helper's exit,
@@ -341,14 +430,14 @@ impl Workbench {
         match op {
             ReadBoardCommand::Open => {
                 if self.readboard_helper_dir().is_none() {
-                    self.readboard.notices.push(message("FunctionSearch.unavailable.readBoard", Vec::new()));
+                    self.readboard_unavailable();
                     return Ok(CommandResult::Done);
                 }
                 // A start already waits (the old helper's exit or an update's install): this is it.
                 if self.readboard.pending.is_some() {
                     return Ok(CommandResult::Done);
                 }
-                match self.readboard_stop().or(self.readboard.exiting) {
+                match self.readboard_stop().or(self.readboard.exiting.as_ref().map(|e| e.id)) {
                     Some(old) => self.readboard.pending = Some(PendingStart::AfterExit(old)),
                     None => {
                         self.readboard_launch();
@@ -619,6 +708,7 @@ impl Workbench {
             scene: (!f.edit_mode).then(|| self.readboard_float_scene()),
         });
         ReadBoardView {
+            kind: self.readboard.kind,
             available: self.readboard_helper_dir().is_some(),
             running: helper.is_some(),
             syncing: helper.is_some_and(|h| h.session.sync_board()),
@@ -642,20 +732,94 @@ impl Workbench {
 
     // -------------------------------------------------------------------- the helper
 
-    /// The directory holding a readable `readboard.exe`, when a host exists.
+    /// The directory the platform's tool runs from, when a host exists: a readable
+    /// `readboard.exe`, or 棋盘同步工具(简易版)'s jar with its runtime.
     fn readboard_helper_dir(&self) -> Option<PathBuf> {
         self.readboard.host.as_ref()?;
-        let dir = launch::helper_dir(&launch::candidates(&self.readboard.base_dirs));
-        launch::available(&dir).then_some(dir)
+        match self.readboard.kind? {
+            HelperKind::Native => {
+                let dir = launch::helper_dir(&launch::candidates(&self.readboard.base_dirs));
+                launch::available(&dir).then_some(dir)
+            }
+            HelperKind::Simplified => simplified::tool_dir(&simplified::candidates(&self.readboard.base_dirs)),
+        }
     }
 
-    /// Java `startEngine`: a new helper with the toolbar's auto-play values. Returns whether it
-    /// started (`ReadBoard.loadFailed` otherwise).
+    /// The tool is not there: the notice naming it, and for 棋盘同步工具(简易版) where it was looked
+    /// for in the log.
+    fn readboard_unavailable(&mut self) {
+        match self.readboard.kind {
+            Some(HelperKind::Simplified) => {
+                let looked = simplified::candidates(&self.readboard.base_dirs);
+                let looked: Vec<String> = looked.iter().map(|d| d.display().to_string()).collect();
+                self.log(
+                    true,
+                    format!(
+                        "readboard: the simplified board synchronization tool is missing ({} with runtime/ not found in: {})",
+                        simplified::JAR,
+                        looked.join(", ")
+                    ),
+                );
+                self.readboard.notices.push(ReadBoardNotice::SimplifiedMissing);
+            }
+            _ => self.readboard.notices.push(message("FunctionSearch.unavailable.readBoard", Vec::new())),
+        }
+    }
+
+    /// Java `startEngine`: a new helper of the platform's tool. Returns whether it started
+    /// (`ReadBoard.loadFailed`, or `SimplifiedLoadFailed`, otherwise).
     fn readboard_launch(&mut self) -> bool {
         let Some(dir) = self.readboard_helper_dir() else {
-            self.readboard.notices.push(message("FunctionSearch.unavailable.readBoard", Vec::new()));
+            self.readboard_unavailable();
             return false;
         };
+        let kind = self.readboard.kind.unwrap_or(HelperKind::Native);
+        let (spec, logging) = match kind {
+            HelperKind::Native => {
+                let (spec, logging) = self.readboard_native_launch(&dir);
+                (spec, Some(logging))
+            }
+            HelperKind::Simplified => match self.readboard_simplified_launch(&dir) {
+                Ok(spec) => (spec, None),
+                Err(e) => {
+                    self.readboard_start_failed(kind, &self.storage.readboard_java_dir.clone(), &e);
+                    return false;
+                }
+            },
+        };
+        self.readboard.next_helper += 1;
+        let id = self.readboard.next_helper;
+        let Some(host) = self.readboard.host.as_mut() else { return false };
+        match host.launch(id, &spec) {
+            Ok(()) => {
+                self.log(false, format!("readboard: helper {id} started from {}", dir.display()));
+                self.readboard.float = FloatBoard::default();
+                self.readboard.helper = Some(Helper {
+                    id,
+                    session: ReadBoardSession::new(self.readboard_settings(), kind),
+                    logging: LoggingControl::for_launch(logging.as_ref()),
+                    start_output: (kind == HelperKind::Simplified).then(Vec::new),
+                });
+                true
+            }
+            Err(e) => {
+                self.readboard_start_failed(kind, &spec.program, &e);
+                false
+            }
+        }
+    }
+
+    /// The tool could not be started: logged, and the notice of that tool.
+    fn readboard_start_failed(&mut self, kind: HelperKind, what: &std::path::Path, e: &std::io::Error) {
+        self.log(true, format!("readboard: starting {} failed: {e}", what.display()));
+        self.readboard.notices.push(match kind {
+            HelperKind::Native => message("ReadBoard.loadFailed", Vec::new()),
+            HelperKind::Simplified => ReadBoardNotice::SimplifiedLoadFailed { detail: e.to_string() },
+        });
+    }
+
+    /// The native helper with the toolbar's auto-play values and the logging contract.
+    fn readboard_native_launch(&mut self, dir: &std::path::Path) -> (crate::readboard::HelperLaunch, LoggingLaunch) {
         let a = self.persisted.autoplay;
         let field = |enabled: bool, value: i32| (enabled && value > 0).then(|| value.to_string());
         if self.readboard.host_session_id.is_empty() {
@@ -673,29 +837,29 @@ impl Workbench {
             playouts: field(a.playouts_enabled, a.playouts),
             first_playouts: field(a.first_playouts_enabled, a.first_playouts),
             language: helper_language(self.active_language).to_string(),
-            logging: Some(logging),
+            logging: Some(logging.clone()),
         };
-        let spec = launch::launch_spec(&dir, &params);
-        self.readboard.next_helper += 1;
-        let id = self.readboard.next_helper;
-        let Some(host) = self.readboard.host.as_mut() else { return false };
-        match host.launch(id, &spec) {
-            Ok(()) => {
-                self.log(false, format!("readboard: helper {id} started from {}", dir.display()));
-                self.readboard.float = FloatBoard::default();
-                self.readboard.helper = Some(Helper {
-                    id,
-                    session: ReadBoardSession::new(self.readboard_settings()),
-                    logging: LoggingControl::for_launch(params.logging.as_ref()),
-                });
-                true
-            }
-            Err(e) => {
-                self.log(true, format!("readboard: starting {} failed: {e}", spec.program.display()));
-                self.readboard.notices.push(message("ReadBoard.loadFailed", Vec::new()));
-                false
-            }
+        (launch::launch_spec(dir, &params), logging)
+    }
+
+    /// 棋盘同步工具(简易版) in `readboard_java/` of the user data directory, with its help documents
+    /// there; the font is the 界面字体大小 in effect at the main window's display scale and the
+    /// board is the open record's.
+    fn readboard_simplified_launch(&mut self, dir: &std::path::Path) -> std::io::Result<crate::readboard::HelperLaunch> {
+        let work_dir = self.storage.readboard_java_dir.clone();
+        for failure in simplified::prepare_work_dir(dir, &work_dir)? {
+            self.log(true, format!("readboard: copying a help document failed: {failure}"));
         }
+        let scale = if self.readboard.display_scale > 0.0 { self.readboard.display_scale } else { 1.0 };
+        let size = self.doc.record.size;
+        let params = simplified::LaunchParams {
+            language: helper_language(self.active_language).to_string(),
+            font_size: (f64::from(self.active_frame_font_size) * scale).round() as i32,
+            width: size.width,
+            height: size.height,
+            remote_desktop_robot: self.readboard.remote_desktop_robot,
+        };
+        Ok(simplified::launch_spec(dir, &work_dir, &params))
     }
 
     /// Java `shutdown` + `releaseHostedResources`: `quit`, then the process is stopped. GMA

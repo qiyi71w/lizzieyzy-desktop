@@ -85,6 +85,11 @@ The app then starts, and later starts open it without asking. This allows only t
 app; do not turn Gatekeeper off. These steps were checked on macOS 27 on Apple Silicon; they have
 not yet been checked on macOS 15 or on an Intel Mac.
 
+The app carries the **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) with its own Java
+runtime (about 60 MB of the download); no Java needs to be installed. Its first use asks for the
+screen recording and computer control permissions, and after each update of the app they have to be
+removed and allowed again: see [board synchronization](online-and-sync.md#board-synchronization).
+
 The KataGo packages **KataGo auto setup** downloads for macOS are built for macOS 15 or later. On
 an older macOS the program does not start them: the failure window (and **KataGo auto setup**'s
 engine check) says which macOS the engine needs and which one this Mac runs. Upgrade macOS, use
@@ -103,6 +108,12 @@ keeps your settings.
 and uses the system's GTK, Wayland and graphics libraries. It needs FUSE to mount itself
 (`fusermount3`, from the `fuse3` package, which Ubuntu desktops include). Without FUSE it
 prints "Cannot mount AppImage"; run it with `--appimage-extract-and-run` instead.
+
+Both packages carry the **Board synchronization tool(Simplified)** with its own Java runtime
+(about 65 MB of the download); no Java needs to be installed. In a Wayland session on Ubuntu 24.04
+with GNOME 46 its first **Select Board** (框选棋盘) asks for GNOME's **Remote Desktop** permission;
+other desktops and newer GNOME versions have not been tried. See
+[board synchronization](online-and-sync.md#board-synchronization).
 
 Packages are built on Ubuntu 24.04 and need at least its system libraries (glibc 2.39).
 

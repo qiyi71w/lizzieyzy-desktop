@@ -187,7 +187,7 @@ sizes) and a `.sha256` file per platform. It refuses a working tree with changes
 | --- | --- | --- | --- |
 | Windows x64 | Windows with the MSVC build tools | `node tools/package.mjs` | `…_windows-x64-setup.exe` (NSIS), `…_windows-x64-portable.zip` |
 | macOS Apple Silicon | a Mac | `node tools/package.mjs --target aarch64-apple-darwin` | `…_macos-arm64.dmg` |
-| macOS Intel | a Mac | `node tools/package.mjs --target x86_64-apple-darwin` | `…_macos-x64.dmg` |
+| macOS Intel | a Mac (an Apple Silicon Mac needs Rosetta 2) | `node tools/package.mjs --target x86_64-apple-darwin` | `…_macos-x64.dmg` |
 | Linux x64 | any Linux with Docker | `tools/packaging/build-linux.sh` | `…_linux-x64.deb`, `…_linux-x64.AppImage` |
 
 Asset names are `<binary>_<version>_<os>-<arch><form>`, for example
@@ -201,6 +201,47 @@ Both Windows packages carry the board synchronization helper
 `readboard-webview2-v3.2.0.zip`) as a `readboard/` directory next to the program. The script
 downloads the release asset once into `target/readboard/`, checks it against the size and
 SHA-256 pinned in `tools/package.mjs` and records it in the manifest (`bundled.readboard`).
+
+The macOS and Linux board synchronization tool, **Board synchronization tool(Simplified)**
+(棋盘同步工具(简易版)), is prepared by `node tools/readboard-java.mjs [--target <rust triple>]
+[--out <dir>] [--cache <dir>]`. It fills a `readboard_java/` directory (by default
+`target/debug/readboard_java/`, next to the development and acceptance builds' program, where the
+program finds it) with `readboard-1.6.2-shaded.jar` and its three help documents from
+[yzyray/lizzieyzy](https://github.com/yzyray/lizzieyzy) at
+`fe0971259a20ea6ca52598f724297fd1c928a090`, a Java runtime made with `jlink` from the pinned
+Eclipse Temurin 25 JDK of the target (only the modules `jdeps` finds the jar using, with the
+JDK's `legal/` notices), `PROVENANCE.txt` (sources, sizes and SHA-256 of every input),
+`LICENSE-GPL-3.0.txt` and `licenses/`: the licences and notices of the libraries shaded into the
+jar, the ones the jar carries taken from it and the others kept in `tools/readboard-java/licenses/`.
+Downloads are kept in the cache (by default `target/readboard_java/cache/`) and checked by size and
+SHA-256 before every use; the jar is never modified. The runtime is made with the target's own
+JDK, so on the target platform itself, except that an Apple Silicon Mac also makes the macOS x64
+runtime (its JDK runs under Rosetta 2). For macOS every executable and library of the runtime is
+signed ad hoc in place of the JDK's own signature (`PROVENANCE.txt` says so), so the app bundle
+that carries it passes `codesign --verify --deep --strict`. One Temurin release (25.0.5.1+2) is
+pinned for `x86_64-unknown-linux-gnu`,
+`aarch64-apple-darwin` and `x86_64-apple-darwin`. It is Temurin 25 rather than 21 because only
+its `java.awt.Robot` can click through the desktop's RemoteDesktop portal
+(`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, which the program gives the tool in a Linux
+Wayland session): that is what lets **Two-Way Sync** (双向同步) click native Wayland windows (see
+[board synchronization](online-and-sync.md#board-synchronization)).
+
+The macOS dmg, the Linux deb and the AppImage carry this directory as the resource
+`readboard_java/` (in the app bundle's `Contents/Resources/`, installed by the deb as
+`/usr/lib/LizzieYzy Next 2/readboard_java/`, and at the same place inside the AppImage), where
+the program finds it; in-app updates replace it with the rest of the program. `tools/package.mjs`
+prepares it afresh for the target into
+`target/readboard_java/<rust triple>/readboard_java/` and records it in the manifest under
+`bundled.readboardJava`: the tool's version, its source (repository, commit, path), the size and
+SHA-256 of the jar and each help document, and the runtime (Temurin version, JDK archive with its
+size and SHA-256, and the `jlink` modules). `--readboard-java-cache <dir>` sets the download
+cache; `tools/packaging/build-linux.sh` keeps it in the Docker volume
+`lizzieyzy-tauri-readboard-java-cache`. linuxdeploy, which makes the AppImage, rewrites the
+libraries of every program in it and cannot handle the Java runtime, so the script makes the
+AppImage without the directory and then adds it unchanged, packing the AppImage again with the
+Tauri CLI's appimagetool and the AppImage's own runtime. The runtime keeps its executable
+permissions in both packages, also when the AppImage runs with `--appimage-extract-and-run`. The
+Windows packages do not carry it.
 
 `--identity acceptance` builds the same program as *LizzieYzy Next 2 Acceptance*: identifier
 `cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next2-acceptance`, its own
@@ -225,9 +266,10 @@ release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
 `tools/packaging/build-linux.sh` on `ubuntu-24.04`. Each platform's packages, `.sha256` and
 `.manifest.json` are kept as a workflow artifact (`packages-<os>-<arch>`) for 14 days.
 
-- Pull requests that change the workflow, `tools/package.mjs`, `tools/packaging/`,
-  `src-tauri/tauri.conf.json`, `package.json` or `package-lock.json`, and manual runs (*Run
-  workflow* on the Actions page, on any branch or tag), only build.
+- Pull requests that change the workflow, `tools/package.mjs`, `tools/readboard-java.mjs`,
+  `tools/readboard-java/`, `tools/packaging/`, `src-tauri/tauri.conf.json`, `package.json` or
+  `package-lock.json`, and manual runs (*Run workflow* on the Actions page, on any branch or
+  tag), only build.
 - Pushing a tag `v<version>` releases: the tag must match `version` in `src-tauri/tauri.conf.json`.
   After every platform has built, the workflow checks the packages against their `.sha256` files
   and that the tag still points to the built commit, then creates a draft pre-release for the tag

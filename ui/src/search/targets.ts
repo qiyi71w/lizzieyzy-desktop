@@ -230,10 +230,12 @@ function entryReason(id: string): Reason | null {
     case "engine.parameters":
     case "menu.showHeatmap":
       return engine ? null : NO_ENGINE;
-    // LizzieFrame.java:13216-13218: Windows first, then the helper next to the program.
+    // LizzieFrame.java:13216-13218: the helper next to the program. Each tool's entry is listed
+    // only where the platform offers it (readboard/tool.ts), so no platform reason remains.
     case "sync.board":
-      if (!navigator.userAgent.includes("Windows")) return { key: "FunctionSearch.unavailable.windows" };
       return view.readboard.available ? null : { key: "FunctionSearch.unavailable.readBoard" };
+    case "menu.readBoardJava":
+      return view.readboard.available ? null : { key: "readBoardSimplifiedMissing", product: true };
     // LizzieFrame.java:13172-13177, 13240-13241.
     case "sync.exit-web-trial":
       return view.web_board.url && view.web_board.trial_active ? null : { key: "FunctionSearch.unavailable.webBoard" };

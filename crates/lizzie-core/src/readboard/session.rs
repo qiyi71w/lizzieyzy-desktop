@@ -30,7 +30,7 @@ use self::classify::{
 };
 use self::remote::{RemoteContext, WindowKind};
 use super::protocol::{self, FloatBoardGeometry, Inbound, LastMoveSource, Outbound, PlayConfig, StartSize, SyncPlatform};
-use super::HelperInput;
+use super::{HelperInput, HelperKind};
 use crate::record::{
     BoardSize, GameRecord, NodeId, NodeKind, PlayRules, Point, Position, Property, Setup, Stone, ROOT,
 };
@@ -475,6 +475,9 @@ struct LocalMoves {
 /// One helper's protocol and synchronization state.
 pub struct ReadBoardSession {
     settings: SessionSettings,
+    /// Which tool speaks: only the native ReadBoard is asked for its version and told about hosted
+    /// updates (Java `checkVersion` / `shouldAnnounceHostedUpdateSupport` skip the Java tool).
+    kind: HelperKind,
     /// `isLoaded`: the first `ready` was handled.
     loaded: bool,
     /// `shutdownStarted`.
@@ -519,9 +522,10 @@ pub struct ReadBoardSession {
 }
 
 impl ReadBoardSession {
-    pub fn new(settings: SessionSettings) -> ReadBoardSession {
+    pub fn new(settings: SessionSettings, kind: HelperKind) -> ReadBoardSession {
         ReadBoardSession {
             settings,
+            kind,
             loaded: false,
             shut_down: false,
             process_ended: false,
@@ -1115,9 +1119,11 @@ impl ReadBoardSession {
             return;
         }
         self.loaded = true;
-        c.send(Outbound::Version);
-        c.send(Outbound::UpdateSupported);
-        c.send(Outbound::UpdatePackageV2Supported);
+        if self.kind == HelperKind::Native {
+            c.send(Outbound::Version);
+            c.send(Outbound::UpdateSupported);
+            c.send(Outbound::UpdatePackageV2Supported);
+        }
         c.send(Outbound::AnalysisState { running: c.ctx.pondering });
         c.emit(SessionEvent::LoggingReady);
     }

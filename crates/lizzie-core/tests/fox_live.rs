@@ -339,7 +339,7 @@ fn a_board_sync_helper_never_writes_into_the_fox_live_record() {
     let base=h.dir.path().join("app"); std::fs::create_dir_all(base.join("readboard")).unwrap();
     std::fs::write(base.join("readboard").join("readboard.exe"), b"helper").unwrap();
     let launched=Arc::new(Mutex::new(None));
-    h.wb.set_readboard_host(Box::new(Helper(launched.clone())), vec![base]);
+    h.wb.set_readboard_host(Box::new(Helper(launched.clone())), lizzie_core::readboard::HelperKind::Native, vec![base]);
     assert_eq!(h.wb.readboard(ReadBoardCommand::Open).unwrap(), CommandResult::Done);
     let helper=launched.lock().unwrap().expect("the helper started");
     for line in ["ready","start 19 19","sync"] { h.wb.readboard_input(helper, HelperInput::Line(line.into())); }
@@ -414,7 +414,7 @@ fn confirmed_fox_moves_form_the_main_line_while_a_board_sync_helper_syncs() {
     let base=h.dir.path().join("app"); std::fs::create_dir_all(base.join("readboard")).unwrap();
     std::fs::write(base.join("readboard").join("readboard.exe"), b"helper").unwrap();
     let launched=Arc::new(Mutex::new(None));
-    h.wb.set_readboard_host(Box::new(Helper(launched.clone())), vec![base]);
+    h.wb.set_readboard_host(Box::new(Helper(launched.clone())), lizzie_core::readboard::HelperKind::Native, vec![base]);
     assert_eq!(h.wb.readboard(ReadBoardCommand::Open).unwrap(), CommandResult::Done);
     let helper=launched.lock().unwrap().expect("the helper started");
     for line in ["ready","start 19 19","sync"] { h.wb.readboard_input(helper, HelperInput::Line(line.into())); }

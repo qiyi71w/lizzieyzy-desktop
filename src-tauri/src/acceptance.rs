@@ -13,8 +13,12 @@
 //!   使用当前窗口位置 answers 3 s late, as a slow window system would (the page is told through
 //!   the `acceptance-window-capture` event).
 //!
-//! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every 棋盘同步工具 line in and out (and each
-//! launch, stop, end and exit) is appended to it as `<ms since epoch>\t<helper>\t<kind>\t<text>`.
+//! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every board synchronization line in and out
+//! (and each launch, stop, end and exit) is appended to it as
+//! `<ms since epoch>\t<helper>\t<kind>\t<text>`; a launch's text is its program, its arguments and
+//! its working directory.
+//! `LIZZIEYZY_TAURI_READBOARD_KIND` (`native` or `simplified`) chooses the tool this run offers
+//! (`crate::readboard::kind`).
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
@@ -25,7 +29,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lizzie_core::api::Command;
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperLaunch};
+use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperLaunch};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -51,9 +55,14 @@ pub fn wire_input(helper: HelperId, input: &HelperInput) {
     }
 }
 
-/// A stopped helper's process exit as it reaches the workbench.
-pub fn wire_exit(helper: HelperId) {
-    wire(helper, "EXIT", "");
+/// A stopped helper's process exit, and how it ended, as it reaches the workbench.
+pub fn wire_exit(helper: HelperId, exit: &HelperExit) {
+    let text = match exit {
+        HelperExit::Success => "success",
+        HelperExit::Failed(status) => status,
+        HelperExit::Killed => "killed",
+    };
+    wire(helper, "EXIT", text);
 }
 
 /// The helper host with its writes, launches and stops in the transcript.
@@ -61,7 +70,7 @@ pub struct WireHost<H>(pub H);
 
 impl<H: HelperHost> HelperHost for WireHost<H> {
     fn launch(&mut self, helper: HelperId, spec: &HelperLaunch) -> io::Result<()> {
-        wire(helper, "LAUNCH", &spec.program.display().to_string());
+        wire(helper, "LAUNCH", &format!("{} {:?} in {}", spec.program.display(), spec.args, spec.dir.display()));
         self.0.launch(helper, spec)
     }
 

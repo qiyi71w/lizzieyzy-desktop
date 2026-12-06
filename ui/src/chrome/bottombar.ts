@@ -16,7 +16,7 @@ import { toggleKataEstimate } from "../analysis/infoCommands";
 import { toggleScore } from "../analysis/scoreDialog";
 import { toggleFrame } from "../analysis/tableCommands";
 import { AUTO_ANALYSIS_MENU } from "../quick/autoAnalysis";
-import { LIVE_MENU } from "../online/commands";
+import { LIVE_MENU } from "../online/liveMenu";
 import type { MenuNode } from "./javaMenus";
 import { locatePopupItem, menuOpen, openPopupMenu } from "./menubar";
 import { bottomButtonShown, type BottomButton } from "./bottomButtons";
