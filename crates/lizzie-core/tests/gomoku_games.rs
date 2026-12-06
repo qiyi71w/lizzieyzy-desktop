@@ -553,12 +553,30 @@ fn an_engine_game_ends_as_a_draw_on_two_passes_in_a_row_and_goes_on_after_one() 
     assert_eq!(b.result(), "0");
 }
 
-/// A drawn game of a batch: the saved record's file name and the batch summary give the draw in
-/// this product's Gomoku word, which in Japanese is 引き分け (Go's 持碁 is a drawn count of
-/// territory), while the record keeps `RE[0]`.
+/// The text the UI tables bundled with the product give `key` in `table` (the product's own key
+/// table first, then the Java strings, as the UI's `t()` falls back).
+fn bundled_text(table: &str, key: &str) -> String {
+    let product: serde_json::Value = serde_json::from_str(include_str!("../../../ui/src/i18n/productStrings.json")).unwrap();
+    let java: serde_json::Value = serde_json::from_str(include_str!("../../../ui/src/i18n/javaStrings.json")).unwrap();
+    product["strings"][table][key]
+        .as_str()
+        .or_else(|| java["strings"][table][key].as_str())
+        .unwrap_or_else(|| panic!("{table} {key}"))
+        .to_string()
+}
+
+/// A drawn game of a batch: the saved record's file name and the batch summary give the draw as
+/// the interface language's Gomoku draw word (`EngineGameInfo.gomokuDraw`), not Go's
+/// `ScoreResult.draw` (in Japanese a drawn count of territory, which is a different word), while
+/// the record keeps `RE[0]`.
 #[test]
 fn a_drawn_batch_game_is_saved_and_counted_with_the_gomoku_draw_word() {
-    for (language, word) in [("ja-JP", "引き分け"), ("en-US", "Draw")] {
+    for (language, table) in [("ja-JP", "JaJp"), ("en-US", "EnUs")] {
+        let word = bundled_text(table, "EngineGameInfo.gomokuDraw");
+        let go_word = bundled_text(table, "ScoreResult.draw");
+        if table == "JaJp" {
+            assert_ne!(word, go_word, "Japanese words a Gomoku draw apart from a Go one");
+        }
         let mut b = Bench::in_language(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")], language);
         b.open(BLACK_FOUR);
         b.start_match(MatchSessionSettings { batch_enabled: true, batch_limit: 2, ..genmove_match() });
@@ -575,11 +593,13 @@ fn a_drawn_batch_game_is_saved_and_counted_with_the_gomoku_draw_word() {
         let record = saved("sgf");
         let name = record.path.file_name().unwrap().to_string_lossy().into_owned();
         assert!(name.contains(&format!(")_{word}_")), "{language}: {name}");
-        assert!(!name.contains("持碁"), "{language}: {name}");
         assert!(record.text.contains("RE[0]"), "{language}: {}", record.text);
         let summary = &saved("txt").text;
         assert!(summary.contains(&format!(" {word}: 1")), "{language}: {summary}");
-        assert!(!summary.contains("持碁"), "{language}: {summary}");
+        if word != go_word {
+            assert!(!name.contains(&format!("_{go_word}_")), "{language}: {name}");
+            assert!(!summary.contains(&format!(" {go_word}: ")), "{language}: {summary}");
+        }
     }
 }
 
