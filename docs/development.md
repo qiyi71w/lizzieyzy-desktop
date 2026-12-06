@@ -218,8 +218,8 @@ SHA-256 before every use; the jar is never modified. The runtime is made on the 
 itself. One Temurin release (25.0.5.1+2) is pinned for `x86_64-unknown-linux-gnu`,
 `aarch64-apple-darwin` and `x86_64-apple-darwin`. It is Temurin 25 rather than 21 because only
 its `java.awt.Robot` can click through the desktop's RemoteDesktop portal
-(`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, which Linux gives the tool): in a Linux Wayland
-session that is what lets **Two-Way Sync** click native Wayland windows (see
+(`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, which the program gives the tool in a Linux
+Wayland session): that is what lets **Two-Way Sync** click native Wayland windows (see
 [board synchronization](online-and-sync.md#board-synchronization)).
 
 The Linux deb and AppImage carry this directory as the resource `readboard_java/` (installed

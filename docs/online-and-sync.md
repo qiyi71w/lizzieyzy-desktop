@@ -272,18 +272,20 @@ available again. Board synchronization and **Web Viewer** stay available.
   it looked in in `logs/app.log`; when it cannot be started the message gives the reason. See
   [platform verification](platform-status.md) for where it has been verified.
 - **Board synchronization tool(Simplified)** in a Linux Wayland session: the tool is an X11
-  program and runs through XWayland. On Linux it is started with one Java argument the Java
-  version did not give, `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, so that it reads the
-  screen and clicks through the desktop's remote desktop permission; without it, clicks for
-  **Two-Way Sync** and **Auto Play** reach only other X11 programs, not native Wayland windows
-  such as a browser. The first **Select Board** after the tool starts asks for that permission in
-  GNOME's **Remote Desktop** dialog: turn on **Allow Remote Interaction** (needed for the clicks),
-  keep **Remember This Selection** ticked and choose **Share**. The dialog can open behind the
-  tool's full-screen selection layer; bring it forward from the dock or the Activities overview.
-  With **Remember This Selection** the Java runtime keeps the permission
-  (`~/.java/robot/remote-desktop-tokens.properties`) and the tool does not ask again when it is
-  opened later. In an X11 session no dialog appears. This was verified on Ubuntu 24.04 with
-  GNOME 46; other desktops and newer GNOME versions have not been tried.
+  program and runs through XWayland. When the program runs in a Wayland session
+  (`XDG_SESSION_TYPE` is `wayland` or `WAYLAND_DISPLAY` is set), it starts the tool with one Java
+  argument the Java version did not give, `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, so that
+  the tool reads the screen and clicks through the desktop's remote desktop permission; without
+  it, clicks for **Two-Way Sync** and **Auto Play** reach only other X11 programs, not native
+  Wayland windows such as a browser. The first **Select Board** after the tool starts asks for
+  that permission in GNOME's **Remote Desktop** dialog: turn on **Allow Remote Interaction**
+  (needed for the clicks), keep **Remember This Selection** ticked and choose **Share**. The
+  dialog can open behind the tool's full-screen selection layer; bring it forward from the dock
+  (its icon is **Portal**) or the Activities overview. With **Remember This Selection** the Java
+  runtime keeps the permission (`~/.java/robot/remote-desktop-tokens.properties`) and the tool does
+  not ask again when it is opened later. In an X11 session (and on macOS) the tool gets Java's
+  arguments, and in a GNOME X11 session this dialog does not appear. This was verified on Ubuntu
+  24.04 with GNOME 46; other desktops and newer GNOME versions have not been tried.
 - On a Gomoku record (五子棋棋谱) the synced moves capture nothing, whatever the board size; what the
   helper can read is up to the helper. A 15×15 Gomoku board in another window syncs with the
   helper's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**

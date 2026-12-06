@@ -115,10 +115,10 @@ impl Rig {
     }
 }
 
-/// Java's JVM arguments and the jar; on Linux the Robot property comes first (`linux`).
-fn jvm_and_jar_for(tool: &Path, linux: bool) -> Vec<String> {
+/// Java's JVM arguments and the jar; in a Linux Wayland session the Robot property comes first.
+fn jvm_and_jar_for(tool: &Path, wayland: bool) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
-    if linux {
+    if wayland {
         args.push("-Dawt.robot.screenshotMethod=dbusRemoteDesktop".to_string());
     }
     args.extend(
@@ -138,22 +138,37 @@ fn jvm_and_jar_for(tool: &Path, linux: bool) -> Vec<String> {
     args
 }
 
-/// The arguments the workbench gives on this platform.
+/// Java's own arguments (macOS, X11, and the rig, which reports no Wayland session).
 fn jvm_and_jar(tool: &Path) -> Vec<String> {
-    jvm_and_jar_for(tool, cfg!(target_os = "linux"))
+    jvm_and_jar_for(tool, false)
 }
 
 #[test]
-fn linux_adds_the_remote_desktop_robot_property_and_macos_keeps_javas_arguments() {
-    let tool = Path::new("/opt/app/readboard_java");
-    let work = Path::new("/data/readboard_java");
-    for linux in [true, false] {
-        let params = simplified::LaunchParams { language: "en".into(), font_size: 12, width: 19, height: 19, remote_desktop_robot: linux };
-        let launch = simplified::launch_spec(tool, work, &params);
-        let mut expected = jvm_and_jar_for(tool, linux);
+fn only_a_linux_wayland_session_puts_the_robot_on_the_remote_desktop_portal() {
+    use simplified::remote_desktop_robot as rd;
+    // Wayland, told by the session type or by a Wayland display.
+    assert!(rd("linux", Some("wayland"), None));
+    assert!(rd("linux", None, Some("wayland-0")));
+    assert!(rd("linux", Some("x11"), Some("wayland-0")));
+    // X11 (or nothing known) without a Wayland display keeps Java's arguments.
+    assert!(!rd("linux", Some("x11"), None));
+    assert!(!rd("linux", None, None));
+    assert!(!rd("linux", Some("tty"), Some("")));
+    // macOS never, whatever its environment says.
+    assert!(!rd("macos", Some("wayland"), Some("wayland-0")));
+    assert!(!rd("macos", None, None));
+}
+
+#[test]
+fn the_robot_property_is_given_in_a_wayland_session_and_javas_arguments_otherwise() {
+    for wayland in [true, false] {
+        let mut r = rig(None, Some("en-US"), true, true);
+        r.wb.set_readboard_remote_desktop_robot(wayland);
+        r.open();
+        let launch = r.launches().pop().expect("started");
+        let mut expected = jvm_and_jar_for(&r.tool, wayland);
         expected.extend(["en", "true", "12", "19", "19"].map(String::from));
-        assert_eq!(launch.args, expected, "linux {linux}");
-        assert_eq!(launch.program, tool.join("runtime/bin/java"));
+        assert_eq!(launch.args, expected, "wayland {wayland}");
     }
 }
 

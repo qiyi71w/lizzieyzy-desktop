@@ -58,6 +58,16 @@ pub fn tool_dir(candidates: &[PathBuf]) -> Option<PathBuf> {
     candidates.iter().find(|dir| available(dir)).cloned()
 }
 
+/// Whether the tool's Robot goes through the RemoteDesktop portal: only on Linux in a Wayland
+/// session (`XDG_SESSION_TYPE` is `wayland`, or `WAYLAND_DISPLAY` names a display; the values as
+/// the program's environment has them, `None` when unset). There the runtime's default (ScreenCast
+/// capture, XTEST input) can capture other windows, but its two-way sync clicks stay inside
+/// XWayland; through the portal they reach Wayland windows too, after the desktop's remote desktop
+/// permission. X11 sessions and macOS keep Java's arguments, so they are not asked for it.
+pub fn remote_desktop_robot(os: &str, session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
+    os == "linux" && (session_type == Some("wayland") || wayland_display.is_some_and(|d| !d.is_empty()))
+}
+
 /// What a launch takes from the program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchParams {
@@ -69,10 +79,7 @@ pub struct LaunchParams {
     pub width: u16,
     pub height: u16,
     /// The tool's java.awt.Robot works through the desktop's RemoteDesktop portal
-    /// (`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`). Given on Linux only: in a Wayland
-    /// session the runtime's default (ScreenCast capture, XTEST input) can capture other windows
-    /// but its two-way sync clicks stay inside XWayland; through the portal they reach Wayland
-    /// windows too. The JDK falls back to its X11 methods in an X11 session.
+    /// (`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`), see [`remote_desktop_robot`].
     pub remote_desktop_robot: bool,
 }
 

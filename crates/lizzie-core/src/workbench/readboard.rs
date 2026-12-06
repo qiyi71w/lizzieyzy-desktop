@@ -100,6 +100,9 @@ pub(super) struct ReadBoardState {
     /// The main window's display scale (Java `Lizzie.javaScaleFactor`); `0.0` until the shell
     /// reports one, which counts as 1.
     display_scale: f64,
+    /// 棋盘同步工具(简易版)'s Robot goes through the RemoteDesktop portal
+    /// ([`simplified::remote_desktop_robot`]): Linux in a Wayland session, as the shell found it.
+    remote_desktop_robot: bool,
     next_helper: HelperId,
     helper: Option<Helper>,
     pending: Option<PendingStart>,
@@ -260,6 +263,12 @@ impl Workbench {
     /// start.
     pub fn set_readboard_display_scale(&mut self, scale: f64) {
         self.readboard.display_scale = scale;
+    }
+
+    /// Whether 棋盘同步工具(简易版) is started with its Robot on the RemoteDesktop portal: the
+    /// shell's [`simplified::remote_desktop_robot`] for its system and session.
+    pub fn set_readboard_remote_desktop_robot(&mut self, enabled: bool) {
+        self.readboard.remote_desktop_robot = enabled;
     }
 
     /// Output of helper `helper`. Returns whether the view changed. Output of a helper that is
@@ -782,7 +791,7 @@ impl Workbench {
             font_size: (f64::from(self.active_frame_font_size) * scale).round() as i32,
             width: size.width,
             height: size.height,
-            remote_desktop_robot: cfg!(target_os = "linux"),
+            remote_desktop_robot: self.readboard.remote_desktop_robot,
         };
         Ok(simplified::launch_spec(dir, &work_dir, &params))
     }

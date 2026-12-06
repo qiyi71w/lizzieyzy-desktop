@@ -245,6 +245,18 @@ pub fn kind() -> HelperKind {
     }
 }
 
+/// Whether 棋盘同步工具(简易版)'s Robot goes through the RemoteDesktop portal: Linux in a Wayland
+/// session, from this process's `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY` (which do not change
+/// while it runs).
+pub fn remote_desktop_robot() -> bool {
+    let var = |name: &str| std::env::var(name).ok();
+    lizzie_core::readboard::simplified::remote_desktop_robot(
+        std::env::consts::OS,
+        var("XDG_SESSION_TYPE").as_deref(),
+        var("WAYLAND_DISPLAY").as_deref(),
+    )
+}
+
 /// Where `readboard/` or `readboard_java/` may be (Java's working directory, the program's
 /// directory and its bundled runtime): the working directory, the executable's directory and the
 /// resource directory where the packages install the tool.

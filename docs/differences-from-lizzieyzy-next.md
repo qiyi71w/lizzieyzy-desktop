@@ -90,9 +90,9 @@ tool** (棋盘同步工具), macOS and Linux only the **Board synchronization to
 (棋盘同步工具(简易版)), which runs on a Java runtime shipped with the program. Java also listed the
 simplified tool on Windows, beside the native one (Java `Menu.readBoardJava`,
 `BottomToolbar.syncBoardJava`). Its name has its own traditional Chinese and Thai translation; Java
-showed it in simplified Chinese in traditional Chinese. On Linux the tool is started with one Java
-argument more than Java gave it, `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, so that its
-**Two-Way Sync** clicks reach native windows in a Wayland session. See
+showed it in simplified Chinese in traditional Chinese. In a Linux Wayland session the tool is
+started with one Java argument more than Java gave it, `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`,
+so that its **Two-Way Sync** clicks reach native Wayland windows. See
 [board synchronization](online-and-sync.md#board-synchronization) and
 [ADR 0007](adr/0007-simplified-board-sync-on-macos-and-linux.md).
 

@@ -36,9 +36,12 @@ compatibility evidence, not a new performance pass or proof for other driver/Web
   and clicked a move played here on that page, after GNOME's **Remote Desktop** dialog was granted
   with **Allow Remote Interaction**; closed and opened again, it did not ask again and synced and
   clicked as before. With the Java version's launch arguments (Temurin 21 or 25) the tool could
-  read the page but its clicks reached only X11 windows, which is why Linux adds
+  read the page but its clicks reached only X11 windows, which is why a Wayland session adds
   `-Dawt.robot.screenshotMethod=dbusRemoteDesktop`. Other Wayland desktops, newer GNOME versions
   and Ubuntu 26.04 are not verified.
+- Ubuntu 24.04.5, GNOME 46, X11 session, with the same installed deb: the tool got Java's
+  arguments, no **Remote Desktop** dialog appeared, and it read a board in Firefox, turned its new
+  move into a move of the record and clicked a move played here on it.
 
 macOS is not verified for it yet.
 

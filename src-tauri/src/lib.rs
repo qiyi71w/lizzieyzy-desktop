@@ -2549,6 +2549,7 @@ pub fn run() {
             #[cfg(feature = "acceptance")]
             let helper_host = acceptance::WireHost(helper_host);
             workbench.set_readboard_host(Box::new(helper_host), readboard::kind(), readboard::base_dirs(app.handle()));
+            workbench.set_readboard_remote_desktop_robot(readboard::remote_desktop_robot());
             let placement = workbench.persisted().window;
             let tables = TableLayout::new(workbench.persisted());
             let shared: State = Arc::new(Shared {
