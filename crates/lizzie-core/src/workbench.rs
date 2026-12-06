@@ -360,8 +360,8 @@ pub struct Workbench {
     /// A new game whose 棋谱规则 wait for the foreground engine's answer to the startup rules it
     /// was set to: the record and the session rules revision (`begin_new_game_rules`).
     new_game_rules: Option<(u64, u64)>,
-    /// The record of an empty board made before its engine ran, while it has no 棋谱规则 yet
-    /// (`settle_awaited_engine_rules`): at first the board the program starts with.
+    /// The record of an empty board made before its engine ran, until an engine is ready in
+    /// front of it (`settle_awaited_engine_rules`): at first the board the program starts with.
     awaits_engine_rules: Option<u64>,
     /// [`crate::engine::rules::RuleSet::chosen`] of the engine settings, kept between views; read
     /// through [`Workbench::chosen_rule_set`].
