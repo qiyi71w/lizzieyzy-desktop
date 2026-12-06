@@ -179,21 +179,28 @@ impl Workbench {
         }
     }
 
-    /// Whether 断开智子引擎 must wait (Java `zhiziSelectionBusy` and `Leelaz.zhiziConnectionBusy`):
-    /// one of `engines` is starting, restoring after a restart or held by a task, the remote
-    /// compute switch to one has not completed (its first board sync neither confirmed nor
-    /// refused), a secondary switch still starting may fall back to or from one, or an engine
-    /// match, also while it retires, has a 智子 participant.
-    fn zhizi_busy(&self, engines: &[InstanceId]) -> bool {
+    /// Whether a 智子 connection is busy (Java `zhiziSelectionBusy` and
+    /// `Leelaz.zhiziConnectionBusy`): one of `engines` is starting, restoring after a restart or
+    /// held by a task, the remote compute switch to one has not completed (its first board sync
+    /// neither confirmed nor refused), a secondary switch still starting may fall back to or
+    /// from one, or an engine match, also while it retires, has a 智子 participant. Without
+    /// `reconnecting`, the reconnection of a lost session does not make its engine busy by
+    /// starting, restoring or completing its switch: that is what 断开智子引擎 waits for (Java
+    /// refuses it during a reconnection too).
+    fn zhizi_busy(&self, engines: &[InstanceId], reconnecting: bool) -> bool {
+        let counts = |id: InstanceId| reconnecting || !self.reconnecting(id);
         let switching = self.secondary_fallback.filter(|(new, _)| self.engines.phase(*new) == Some(Phase::Starting));
         let activating = self.cloud_activation.as_deref().is_some_and(|pending| {
             self.engines.foreground()
-                .filter(|&fg| engines.contains(&fg) && !self.engines.complete(fg) && !self.engines.sync_refused(fg))
+                .filter(|&fg| engines.contains(&fg) && counts(fg) && !self.engines.complete(fg) && !self.engines.sync_refused(fg))
                 .and_then(|fg| self.engines.profile_of(fg))
                 .is_some_and(|p| p.id == pending)
         });
         activating
-            || engines.iter().any(|&id| self.engines.occupied(id) || self.restart_restores(id))
+            || engines.iter().any(|&id| {
+                self.engines.task_holds(id)
+                    || (counts(id) && (self.engines.phase(id) == Some(Phase::Starting) || self.restart_restores(id)))
+            })
             || switching.is_some_and(|(new, previous)| engines.contains(&new) || engines.contains(&previous))
             || self.match_uses(is_zhizi)
     }
@@ -202,7 +209,7 @@ impl Workbench {
     /// `EngineManager.zhiziConnectionState`), from the running instances.
     pub(super) fn zhizi_connection(&self) -> ZhiziConnection {
         let engines = zhizi_engines(self.engines.running_profiles());
-        if self.zhizi_busy(&engines) {
+        if self.zhizi_busy(&engines, true) {
             ZhiziConnection::Busy
         } else if engines.is_empty() {
             ZhiziConnection::Disconnected
@@ -215,12 +222,14 @@ impl Workbench {
     /// and nothing else. A seat one held is left empty, as Java's selection rolls back to no
     /// current engine; local and other remote engines keep their connections and seats. Remote
     /// compute switches already under way are retired, so none connects 智子 again; only a new
-    /// explicit choice does. Closing the connection does not establish that the service stopped
-    /// billing. Returns [`ZhiziConnection::Busy`] and changes nothing while
-    /// [`Self::zhizi_connection`] is busy, else [`ZhiziConnection::Disconnected`].
+    /// explicit choice does. The reconnection of a lost session ends with its engine, whether it
+    /// waits, connects or catches up, and nothing connects after it. Closing the connection does
+    /// not establish that the service stopped billing. Returns [`ZhiziConnection::Busy`] and
+    /// changes nothing while a 智子 engine is busy for another reason than such a reconnection,
+    /// else [`ZhiziConnection::Disconnected`].
     pub fn disconnect_zhizi(&mut self) -> ZhiziConnection {
         let engines = zhizi_engines(self.engines.running_profiles());
-        if self.zhizi_busy(&engines) {
+        if self.zhizi_busy(&engines, false) {
             return ZhiziConnection::Busy;
         }
         self.zhizi_disconnects += 1;

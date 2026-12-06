@@ -17,15 +17,28 @@
 //! crashing is restarted once, not in a loop. The death is detected from the process / connection
 //! end the runtime reports rather than by polling.
 //!
+//! A 智子 session lost after it was established is reconnected whatever that setting says, at
+//! most three times in a row, after 1, 2 and 4 seconds; a reconnection that produced an accepted
+//! analysis line or a legal game move starts the count again. The engine is starting while it
+//! waits and connects, so ending it (断开智子引擎 included) ends the reconnection. A session
+//! lost again after the third reconnection is reported as an engine that failed to start and
+//! its seat stays empty. (Java reconnects at once and without a limit.)
+//!
 //! A participant of an engine match that ends retires the match (unchanged); once the match is
 //! retired the participant starts again. Its failures to start are logged without the ordinary
 //! diagnostic, and it is not tried again.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use super::Workbench;
-use crate::engine::runtime::{EngineFailure, InstanceId};
+use crate::engine::cloud::CloudStartFailure;
+use crate::engine::runtime::{EngineFailure, InstanceId, Phase};
 use crate::sanitize::sanitize;
+
+/// How long each reconnection in a row of a lost 智子 session waits before it connects. A
+/// session lost again after the last one is not reconnected.
+const RECONNECT_WAITS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
 
 #[derive(Default)]
 pub(super) struct RestartFlow {
@@ -34,8 +47,12 @@ pub(super) struct RestartFlow {
     /// does not restart them.
     unproven: HashSet<InstanceId>,
     /// The foreground engine (profile id) admitted for a restart once the events of its end are
-    /// handled (a game retired, a lease ended).
-    due: Option<String>,
+    /// handled (a game retired, a lease ended); for the reconnection of a lost 智子 session, how
+    /// many were made in a row before it.
+    due: Option<(String, Option<usize>)>,
+    /// The instance the newest reconnection of a lost 智子 session started and how many were
+    /// made in a row with it, until it produces an accepted analysis line or a legal game move.
+    reconnection: Option<(InstanceId, usize)>,
     /// Replacements of match participants until they are ready: a failure to start is logged, not
     /// shown (Java's deferred participant recovery marks the engine not loaded, silently).
     quiet: HashSet<InstanceId>,
@@ -46,9 +63,11 @@ pub(super) struct RestartFlow {
 
 impl Workbench {
     /// An engine ended unexpectedly. Decides whether it starts again and returns whether the
-    /// ordinary failure diagnostic is shown for it.
-    pub(super) fn restart_on_failure(&mut self, f: &EngineFailure) -> bool {
+    /// ordinary failure diagnostic is shown for it; a 智子 session lost once more than is
+    /// reconnected becomes the failure to start that is shown.
+    pub(super) fn restart_on_failure(&mut self, f: &mut EngineFailure) -> bool {
         let proven = !self.restart.unproven.remove(&f.instance);
+        let reconnections = self.restart.reconnection.take_if(|(i, _)| *i == f.instance).map_or(0, |(_, n)| n);
         if self.restart.quiet.remove(&f.instance) && f.during_startup {
             self.log(true, format!("engine restart [{}] failed: {}", f.engine_name, sanitize(&f.message)));
             return false;
@@ -58,8 +77,20 @@ impl Workbench {
         // every automatic restart it leaves an engine a GMA hand reserves or that was left
         // unrestored alone (`restartRemoteEngineInBackground` → `beginAutomaticRestartAttempt`).
         if f.cloud_recovery {
-            if f.foreground && !f.reserved && !self.setup_mode() && !self.match_active() {
-                self.restart.due = Some(f.profile_id.clone());
+            let admitted = f.foreground && !f.reserved && !self.setup_mode() && !self.match_active();
+            if admitted && reconnections == RECONNECT_WAITS.len() {
+                // Reported like a service that cannot be reached at all: the engine did not start.
+                f.during_startup = true;
+                f.message = CloudStartFailure::Disconnected.to_string();
+                f.cloud = Some(CloudStartFailure::Disconnected);
+                if let Some(profile) = self.engines.foreground_failure().cloned() {
+                    self.engines.foreground_launch_failed(&profile, f);
+                }
+                self.log(true, format!("engine restart [{}]: the session was lost after {reconnections} reconnections in a row", f.engine_name));
+                return true;
+            }
+            if admitted {
+                self.restart.due = Some((f.profile_id.clone(), Some(reconnections)));
             }
             self.log_engine_failure(f);
             return false;
@@ -76,15 +107,15 @@ impl Workbench {
             && !self.match_active()
             && !self.contribution_session_exists();
         if admitted {
-            self.restart.due = Some(f.profile_id.clone());
+            self.restart.due = Some((f.profile_id.clone(), None));
         }
         true
     }
 
     /// Carries out a restart admitted while handling the events of the engine's end.
     pub(super) fn restart_due(&mut self) {
-        if let Some(profile) = self.restart.due.take() {
-            self.restart_failed_foreground(&profile);
+        if let Some((profile, reconnections)) = self.restart.due.take() {
+            self.restart_foreground(&profile, reconnections);
         }
     }
 
@@ -93,13 +124,20 @@ impl Workbench {
     /// seat must be empty; a launch failure is reported like any engine start. Returns whether an
     /// engine took the seat.
     pub(super) fn restart_failed_foreground(&mut self, profile_id: &str) -> bool {
+        self.restart_foreground(profile_id, None)
+    }
+
+    /// [`Self::restart_failed_foreground`]; with `reconnections` it is the next reconnection of a
+    /// lost 智子 session after that many in a row, which waits its turn's time before it connects.
+    fn restart_foreground(&mut self, profile_id: &str, reconnections: Option<usize>) -> bool {
         if self.engines.foreground().is_some() || self.setup_mode() {
             return false;
         }
         let Some(profile) = self.config.engine.engines.iter().find(|p| p.id == profile_id).cloned() else {
             return false;
         };
-        let instance = match self.engines.start(&profile, self.bootstrap(&profile)) {
+        let wait = reconnections.map_or(Duration::ZERO, |n| RECONNECT_WAITS[n]);
+        let instance = match self.engines.start_after(&profile, self.bootstrap(&profile), wait) {
             Ok(i) => i,
             Err(f) => {
                 self.engines.foreground_launch_failed(&profile, &f);
@@ -109,6 +147,9 @@ impl Workbench {
         };
         self.log(false, format!("engine restart [{}] {}", profile.name, sanitize(&profile.command)));
         self.restart.unproven.insert(instance);
+        if let Some(n) = reconnections {
+            self.restart.reconnection = Some((instance, n + 1));
+        }
         self.restart.restoring = Some(instance);
         let keep = self.config.engine.analysis.fast_engine_change;
         self.engines.set_foreground(Some(instance), keep);
@@ -198,10 +239,18 @@ impl Workbench {
         true
     }
 
+    /// Whether `instance` is the reconnection of a lost 智子 session still under way: waiting,
+    /// connecting, or catching up with its position.
+    pub(super) fn reconnecting(&self, instance: InstanceId) -> bool {
+        self.restart.reconnection.is_some_and(|(i, _)| i == instance)
+            && (self.engines.phase(instance) == Some(Phase::Starting) || self.restart_restores(instance))
+    }
+
     /// The instance produced an accepted analysis line or a legal game move: an automatic restart
-    /// is admitted for it again.
+    /// is admitted for it again, and a 智子 session lost after it is reconnected as a first loss.
     pub(super) fn restart_proven(&mut self, instance: InstanceId) {
         self.restart.unproven.remove(&instance);
+        self.restart.reconnection.take_if(|(i, _)| *i == instance);
     }
 
     /// The record took a game engine's move: the engine board holds it, and the engine proved

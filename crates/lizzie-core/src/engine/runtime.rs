@@ -1835,6 +1835,17 @@ impl Engines {
     /// Starts an engine for `profile` and sends the identification commands. A launch failure
     /// is returned and nothing is kept.
     pub fn start(&mut self, profile: &EngineProfile, boot: Bootstrap) -> Result<InstanceId, Box<EngineFailure>> {
+        self.start_after(profile, boot, Duration::ZERO)
+    }
+
+    /// [`Self::start`] for a cloud engine whose transport connects only after `wait`
+    /// ([`LaunchSpec::cloud_wait`]); the engine is starting meanwhile.
+    pub fn start_after(
+        &mut self,
+        profile: &EngineProfile,
+        boot: Bootstrap,
+        wait: Duration,
+    ) -> Result<InstanceId, Box<EngineFailure>> {
         let id = self.next_instance;
         self.next_instance += 1;
         let fail = |message: String| EngineFailure {
@@ -1858,7 +1869,7 @@ impl Engines {
         // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`). A cloud engine
         // starts as an engine of the entry's 引擎类别.
         let (spec, check) = if let Some(cloud) = &profile.cloud {
-            (LaunchSpec { cloud: Some(cloud.for_category(profile.engine_category())), ..LaunchSpec::default() }, None)
+            (LaunchSpec { cloud: Some(cloud.for_category(profile.engine_category())), cloud_wait: wait, ..LaunchSpec::default() }, None)
         } else if let Some(ssh) = &profile.ssh {
             if profile.command.trim().is_empty() {
                 return Err(Box::new(fail("empty command".into())));
@@ -3662,14 +3673,16 @@ impl Engines {
         self.lease.as_ref().is_some_and(|l| l.instance == id)
     }
 
-    /// Whether instance `id` is starting or a task holds it: the foreground lease, a play mode, a
-    /// match, HumanSL, ReadBoard GMA or 野狐 AI 直连, or Web 试下 driving the foreground engine
-    /// (Java `Leelaz.zhiziConnectionBusy`: starting, a GMA reservation, exclusive GTP work).
+    /// Whether instance `id` is starting or a task holds it ([`Self::task_holds`]; Java
+    /// `Leelaz.zhiziConnectionBusy`: starting, a GMA reservation, exclusive GTP work).
     pub fn occupied(&self, id: InstanceId) -> bool {
-        self.get(id).is_some_and(|i| i.phase == Phase::Starting)
-            || self.leased(id)
-            || self.in_game(id)
-            || (self.foreground == Some(id) && self.application_exclusive)
+        self.get(id).is_some_and(|i| i.phase == Phase::Starting) || self.task_holds(id)
+    }
+
+    /// Whether a task holds instance `id`: the foreground lease, a play mode, a match, HumanSL,
+    /// ReadBoard GMA or 野狐 AI 直连, or Web 试下 driving the foreground engine.
+    pub fn task_holds(&self, id: InstanceId) -> bool {
+        self.leased(id) || self.in_game(id) || (self.foreground == Some(id) && self.application_exclusive)
     }
 
     /// Whether the foreground engine can be borrowed now (`previewForegroundAnalysisLeaseAvailability`).
