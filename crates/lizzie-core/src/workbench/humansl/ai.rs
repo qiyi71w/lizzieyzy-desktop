@@ -118,7 +118,7 @@ impl Workbench {
             record: &self.doc.record,
             node: r.node,
             komi: self.komi,
-            rules: s.rules.clone(),
+            rules: s.rules.to_json(),
             seconds: r.deadline.saturating_duration_since(now).as_secs_f64(),
         };
         let play = s.settings.level.play();
@@ -521,6 +521,10 @@ impl Workbench {
         let Some(s) = self.human_sl.session.as_mut() else {
             return false;
         };
+        if s.rules_wait.as_ref().is_some_and(|wait| now >= wait.deadline) {
+            self.human_sl_board_rules_settled();
+            return true;
+        }
         let Some(r) = s.request.as_ref() else { return changed };
         match r.phase {
             Search::Held => return changed,

@@ -13,7 +13,9 @@ export type Mark = { point: Point, mark: MarkKind, };
 
 export type GameInfo = { black: string, white: string, black_rank: string, white_rank: string, komi: number, handicap: number, result: string, 
 /**
- * Raw `RU` value, if any.
+ * 棋谱规则 of a Go record, as its SGF root `RU` states them: the text read, until rules that
+ * are not the ones it states are given ([`DocumentEdit::SetRules`]). `None`: the record
+ * declares no rules.
  */
 rules: string | null, date: string, };
 

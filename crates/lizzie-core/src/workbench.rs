@@ -351,6 +351,9 @@ pub struct Workbench {
     session_rules: analysis::SessionRules,
     /// Increases whenever the session rules are published anew.
     rules_revision: u64,
+    /// A new game whose 棋谱规则 wait for the foreground engine's answer to the startup rules it
+    /// was set to: the record and the session rules revision (`begin_new_game_rules`).
+    new_game_rules: Option<(u64, u64)>,
     /// [`crate::engine::rules::RuleSet::chosen`] of the engine settings, kept between views; read
     /// through [`Workbench::chosen_rule_set`].
     chosen_rule_set: crate::engine::rules::ChosenRuleSet,
@@ -564,6 +567,7 @@ impl Workbench {
             secondary_fallback: None,
             session_rules: analysis::SessionRules::Unspecified,
             rules_revision: 0,
+            new_game_rules: None,
             chosen_rule_set: Default::default(),
             rules_override: None,
             rules_prompted: None,
