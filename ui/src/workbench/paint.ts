@@ -2979,14 +2979,17 @@ const MIN_TEXT = 9;
  *  left and White on the right, each a flat stone (the side to move full size, the other smaller,
  *  as Java draws it) with its 提子 beside it and its AI总评分 below; in the middle the engine dot
  *  with the rules caption (else the move number) and the komi under it. The side to move (Java
- *  `InfoPanelText.turn`) follows the dot: the two go together to the komi row, at the komi's
- *  left, where they fit whole beside Black's AI总评分; the caption and the komi keep their place
- *  and size either way (Java sets the dot and the side to move on a row of their own under the
- *  caption). The dot shows pondering; stored analysis is independent of it.
+ *  `InfoPanelText.turn`) follows the dot: where the komi row has room for them between the two
+ *  sides' AI总评分, the two go together to that row, where dot, side to move and komi are centred
+ *  as one group (moved aside only as far as either AI总评分 needs); otherwise the side to move is
+ *  left out and the dot stays before the caption, the two centred together. The caption keeps its
+ *  size either way and is centred on its own when the dot has gone to the komi row (Java sets the
+ *  dot and the side to move on a row of their own under the caption). The dot
+ *  shows pondering; stored analysis is independent of it.
  *  Text shrinks to fit, never under MIN_TEXT; a section too short or narrow for that drops rows
  *  instead: first the second row (吻合度, 贴目), then the caption (the dot stays), then the 提子
  *  names (each count stays beside its stone). The side to move never makes the other text
- *  smaller, moves or drops it.
+ *  smaller or drops it.
  *  Returns what was drawn; its captionBox is the rules caption's text box as drawn (Java's
  *  matchRulesCaptionHitBox), null when no caption is drawn. */
 export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedScene): CapturedReport | null {
@@ -3079,16 +3082,25 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   // Each stone with the 提子 beside it.
   const [blackW, whiteW] = plan.top.map((top) => z.stone + (top.length ? z.gap + figuresWidth(g, top, z.label, z.large, family) : 0));
   const komiW = figuresWidth(g, komi, z.label, z.body, family);
-  const komiX = i(w / 2 - komiW / 2);
-  // The middle as the dot and the caption lay it out on the first row.
+  // The middle as the dot and the caption lay it out on the first row while the dot stays there.
   const start = i(w / 2 - (z.dot + (plan.caption ? 5 * k + captionWidth(z) : 0)) / 2);
-  // The side to move with the dot on the komi row, left of the komi, clear of Black's AI总评分.
+  // The side to move with the dot on the komi row: dot, side to move and komi centred as one
+  // group. The side to move takes a slot as wide as the wider of the two texts, starting right
+  // after the dot, so neither end of the group moves as the turn changes. The group moves over
+  // only as far as it must to clear either side's AI总评分, and the side to move is left out where
+  // the room between them is too narrow.
   const turn = !plan.twoRows ? null : t(s.toPlay === "Black" ? "LizzieFrame.info.blackToPlay" : "LizzieFrame.info.whiteToPlay");
   g.font = `${z.body}px ${family}`;
-  const turnText = turn ? measure(g, turn).width : 0;
-  const scoreW = figuresWidth(g, black.bottom, z.label, z.large, family);
-  const groupX = komiX - 8 * k - (z.dot + 5 * k + turnText);
-  const shownTurn = turn !== null && groupX >= pad + (scoreW ? scoreW + 12 : 0);
+  const slot = turn ? Math.max(measure(g, t("LizzieFrame.info.blackToPlay")).width, measure(g, t("LizzieFrame.info.whiteToPlay")).width) : 0;
+  const blackScoreW = figuresWidth(g, black.bottom, z.label, z.large, family);
+  const whiteScoreW = figuresWidth(g, white.bottom, z.label, z.large, family);
+  const groupW = z.dot + 5 * k + slot + 8 * k + komiW;
+  const left = pad + (blackScoreW ? blackScoreW + 12 : 0);
+  const right = w - pad - (whiteScoreW ? whiteScoreW + 12 : 0);
+  const groupX = Math.min(Math.max(w / 2 - groupW / 2, left), right - groupW);
+  const shownTurn = turn !== null && groupX >= left;
+  const komiX = i(shownTurn ? groupX + groupW - komiW : w / 2 - komiW / 2);
+  const turnX = komiX - 8 * k - slot;
   const komiMid = baseB - z.body * 0.36;
   const report: CapturedReport = {
     width: w,
@@ -3097,7 +3109,7 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
     captionBox: null,
     turn: null,
     turnBox: null,
-    dot: shownTurn ? { x: groupX + z.dot / 2, y: komiMid, d: z.dot, row: 2 } : { x: start + z.dot / 2, y: rowA, d: z.dot, row: 1 },
+    dot: shownTurn ? { x: turnX - 5 * k - z.dot / 2, y: komiMid, d: z.dot, row: 2 } : { x: start + z.dot / 2, y: rowA, d: z.dot, row: 1 },
     black: { x: pad, y: rowA - z.stone / 2, w: blackW, h: z.stone },
     white: { x: w - pad - whiteW, y: rowA - z.stone / 2, w: whiteW, h: z.stone },
     komi: plan.twoRows ? { x: komiX, y: baseB - z.body, w: komiW, h: z.body * 1.2 } : null,
@@ -3105,7 +3117,7 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   };
   if (plan.twoRows) {
     drawFigures(g, black.bottom, pad, baseB, z.label, z.large, family, p);
-    drawFigures(g, white.bottom, w - pad - figuresWidth(g, white.bottom, z.label, z.large, family), baseB, z.label, z.large, family, p);
+    drawFigures(g, white.bottom, w - pad - whiteScoreW, baseB, z.label, z.large, family, p);
     drawFigures(g, komi, komiX, baseB, z.label, z.body, family, p);
   }
   engineDot(g, report.dot.x, report.dot.y, z.dot, s.analysing, p);
@@ -3118,7 +3130,7 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   g.textAlign = "left";
   g.textBaseline = "alphabetic";
   if (shownTurn && turn) {
-    const x = groupX + z.dot + 5 * k;
+    const x = turnX;
     g.font = `${z.body}px ${family}`;
     g.fillStyle = p.text2;
     g.fillText(turn, x, baseB);
@@ -3127,7 +3139,8 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   }
   if (!plan.caption) return report;
   const captionBase = Math.round(rowA + z.body * 0.36);
-  const x = start + z.dot + 5 * k;
+  // The caption centred on its own once the dot has gone to the komi row, else after the dot.
+  const x = shownTurn ? i(w / 2 - captionWidth(z) / 2) : start + z.dot + 5 * k;
   if (!s.rules) {
     drawFigures(g, moveNumber, x, captionBase, z.label, z.body, family, p);
     return report;
