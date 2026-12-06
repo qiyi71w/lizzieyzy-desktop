@@ -187,7 +187,7 @@ sizes) and a `.sha256` file per platform. It refuses a working tree with changes
 | --- | --- | --- | --- |
 | Windows x64 | Windows with the MSVC build tools | `node tools/package.mjs` | `…_windows-x64-setup.exe` (NSIS), `…_windows-x64-portable.zip` |
 | macOS Apple Silicon | a Mac | `node tools/package.mjs --target aarch64-apple-darwin` | `…_macos-arm64.dmg` |
-| macOS Intel | a Mac | `node tools/package.mjs --target x86_64-apple-darwin` | `…_macos-x64.dmg` |
+| macOS Intel | a Mac (an Apple Silicon Mac needs Rosetta 2) | `node tools/package.mjs --target x86_64-apple-darwin` | `…_macos-x64.dmg` |
 | Linux x64 | any Linux with Docker | `tools/packaging/build-linux.sh` | `…_linux-x64.deb`, `…_linux-x64.AppImage` |
 
 Asset names are `<binary>_<version>_<os>-<arch><form>`, for example
@@ -214,17 +214,23 @@ JDK's `legal/` notices), `PROVENANCE.txt` (sources, sizes and SHA-256 of every i
 `LICENSE-GPL-3.0.txt` and `licenses/`: the licences and notices of the libraries shaded into the
 jar, the ones the jar carries taken from it and the others kept in `tools/readboard-java/licenses/`.
 Downloads are kept in the cache (by default `target/readboard_java/cache/`) and checked by size and
-SHA-256 before every use; the jar is never modified. The runtime is made on the target platform
-itself. One Temurin release (25.0.5.1+2) is pinned for `x86_64-unknown-linux-gnu`,
+SHA-256 before every use; the jar is never modified. The runtime is made with the target's own
+JDK, so on the target platform itself, except that an Apple Silicon Mac also makes the macOS x64
+runtime (its JDK runs under Rosetta 2). For macOS every executable and library of the runtime is
+signed ad hoc in place of the JDK's own signature (`PROVENANCE.txt` says so), so the app bundle
+that carries it passes `codesign --verify --deep --strict`. One Temurin release (25.0.5.1+2) is
+pinned for `x86_64-unknown-linux-gnu`,
 `aarch64-apple-darwin` and `x86_64-apple-darwin`. It is Temurin 25 rather than 21 because only
 its `java.awt.Robot` can click through the desktop's RemoteDesktop portal
 (`-Dawt.robot.screenshotMethod=dbusRemoteDesktop`, which the program gives the tool in a Linux
 Wayland session): that is what lets **Two-Way Sync** click native Wayland windows (see
 [board synchronization](online-and-sync.md#board-synchronization)).
 
-The Linux deb and AppImage carry this directory as the resource `readboard_java/` (installed
-by the deb as `/usr/lib/LizzieYzy Next 2/readboard_java/`, and at the same place inside the
-AppImage), where the program finds it. `tools/package.mjs` prepares it afresh for the target into
+The macOS dmg, the Linux deb and the AppImage carry this directory as the resource
+`readboard_java/` (in the app bundle's `Contents/Resources/`, installed by the deb as
+`/usr/lib/LizzieYzy Next 2/readboard_java/`, and at the same place inside the AppImage), where
+the program finds it; in-app updates replace it with the rest of the program. `tools/package.mjs`
+prepares it afresh for the target into
 `target/readboard_java/<rust triple>/readboard_java/` and records it in the manifest under
 `bundled.readboardJava`: the tool's version, its source (repository, commit, path), the size and
 SHA-256 of the jar and each help document, and the runtime (Temurin version, JDK archive with its

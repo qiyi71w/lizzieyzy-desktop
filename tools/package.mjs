@@ -8,9 +8,10 @@
 //
 // Windows x64: NSIS installer and portable zip, both carrying the board synchronization helper
 // (qiyi71w/readboard, pinned below) as `readboard/` next to the program. macOS arm64/x64: dmg
-// (build each architecture with its --target on a Mac). Linux x64: deb and AppImage (build on
-// Ubuntu 24.04, see tools/packaging/build-linux.sh), both carrying 棋盘同步工具(简易版) as the
-// resource directory `readboard_java/` made by tools/readboard-java.mjs (its downloads kept in
+// (build each architecture with its --target on a Mac; an Apple Silicon Mac with Rosetta 2 builds
+// both). Linux x64: deb and AppImage (build on Ubuntu 24.04, see tools/packaging/build-linux.sh).
+// The macOS and Linux packages carry 棋盘同步工具(简易版) as the resource directory
+// `readboard_java/` made by tools/readboard-java.mjs (its downloads kept in
 // --readboard-java-cache, by default target/readboard_java/cache). The acceptance identity uses
 // its own application identifier, binary and package names and contains the acceptance channel;
 // the formal identity never does.
@@ -38,8 +39,8 @@ const ACCEPTANCE_CONFIG = path.join(tauriDir, "tauri.acceptance.conf.json");
 // `readboardJava`: the platform's packages carry 棋盘同步工具(简易版) (tools/readboard-java.mjs).
 const PLATFORMS = {
   "x86_64-pc-windows-msvc": { os: "windows", arch: "x64", bundles: ["nsis"] },
-  "aarch64-apple-darwin": { os: "macos", arch: "arm64", bundles: ["dmg"] },
-  "x86_64-apple-darwin": { os: "macos", arch: "x64", bundles: ["dmg"] },
+  "aarch64-apple-darwin": { os: "macos", arch: "arm64", bundles: ["dmg"], readboardJava: true },
+  "x86_64-apple-darwin": { os: "macos", arch: "x64", bundles: ["dmg"], readboardJava: true },
   "x86_64-unknown-linux-gnu": { os: "linux", arch: "x64", bundles: ["deb", "appimage"], readboardJava: true },
 };
 const HOST_TRIPLES = {
@@ -205,8 +206,9 @@ for (const kind of [...platform.bundles, "appimage_deb", "macos"]) fs.rmSync(pat
 
 // Windows packages carry the helper as a resource directory `readboard/` (next to the program).
 const readboardDir = platform.os === "windows" ? readboardDirectory(await readboardArchive()) : null;
-// Linux packages carry 棋盘同步工具(简易版) as the resource directory `readboard_java/`, made afresh
-// for this target from the pinned inputs.
+// macOS and Linux packages carry 棋盘同步工具(简易版) as the resource directory `readboard_java/`
+// (in the app bundle's Contents/Resources on macOS), made afresh for this target from the pinned
+// inputs.
 let readboardJava = null;
 if (platform.readboardJava) {
   try {

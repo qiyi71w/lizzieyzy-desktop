@@ -7,8 +7,9 @@
 //   node tools/readboard-java.mjs [--target <rust triple>] [--out <dir>] [--cache <dir>]
 //
 // --target  the platform the runtime is for; the host by default. jlink runs from that
-//           platform's JDK, so the target is the host (macOS packages are built per architecture
-//           on a Mac).
+//           platform's JDK, so the target is the host, or for macOS x64 also an Apple Silicon
+//           Mac, which runs the x64 JDK under Rosetta 2. A macOS runtime's executables and
+//           libraries are signed ad hoc, so the app bundle carrying it verifies as a whole.
 // --out     the `readboard_java` directory to (re)create; by default `target/debug/readboard_java`,
 //           next to the development and acceptance builds' program.
 // --cache   where the pinned downloads are kept; by default `target/readboard_java/cache`.
@@ -78,6 +79,10 @@ const HOST_TRIPLES = {
   "darwin-x64": "x86_64-apple-darwin",
   "linux-x64": "x86_64-unknown-linux-gnu",
 };
+
+/** Hosts besides the target itself that run the target's JDK: an Apple Silicon Mac runs the
+ *  macOS x64 JDK under Rosetta 2. */
+const ALSO_MADE_ON = { "x86_64-apple-darwin": ["aarch64-apple-darwin"] };
 
 /** The libraries the jar carries (its `META-INF/maven` records and the version classes of those
  *  without one), with their licences and the file in `licenses/` holding each licence text. */
@@ -185,11 +190,30 @@ function provenance(target, runtime, mods, licenseSha) {
     `runtime/ is a Java runtime made with jlink from Eclipse Temurin ${TEMURIN} (${target}),`,
     `archive ${runtime.asset}, size ${runtime.size}, sha256 ${runtime.sha256},`,
     `with the modules jdeps reports for the jar: ${mods.join(", ")}.`,
+    ...(target.endsWith("-apple-darwin") ? ["Its executables and libraries are signed ad hoc in place of the JDK's own signatures."] : []),
     "Its licence (GNU General Public License version 2 with the Classpath Exception) and the",
     "notices of its components are in runtime/legal/.",
     "",
   ];
   return lines.join("\n");
+}
+
+/** Signs every Mach-O file under `dir` (the runtime's executables and libraries) ad hoc, in place
+ *  of the JDK's Developer ID signatures, without the hardened runtime: the app bundle carrying
+ *  them is ad-hoc signed as well, and `codesign --verify --deep --strict` then holds for it. */
+function signAdHoc(dir) {
+  const machO = [];
+  const head = Buffer.alloc(4);
+  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const fd = fs.openSync(file, "r");
+    const read = fs.readSync(fd, head, 0, 4, 0);
+    fs.closeSync(fd);
+    if (read === 4 && head.readUInt32LE(0) === 0xfeedfacf) machO.push(file);
+  }
+  if (!machO.some((f) => path.basename(f) === "java")) fail(`no Mach-O java found in ${dir}`);
+  execFileSync("codesign", ["--force", "--sign", "-", ...machO], { stdio: ["ignore", "ignore", "inherit"] });
 }
 
 /**
@@ -201,7 +225,7 @@ export async function prepareReadboardJava({ target = HOST_TRIPLES[`${process.pl
   const runtime = RUNTIMES[target];
   if (!runtime) fail(`no pinned Java runtime for ${target ?? `${process.platform}-${process.arch}`}`);
   const host = HOST_TRIPLES[`${process.platform}-${process.arch}`];
-  if (host !== target) fail(`the runtime for ${target} is made on that platform (this is ${host ?? process.platform})`);
+  if (host !== target && !ALSO_MADE_ON[target]?.includes(host)) fail(`the runtime for ${target} is made on that platform (this is ${host ?? process.platform})`);
   out = path.resolve(out ?? path.join(root, "target", "debug", "readboard_java"));
   cache = path.resolve(cache ?? path.join(root, "target", "readboard_java", "cache"));
 
@@ -225,6 +249,7 @@ export async function prepareReadboardJava({ target = HOST_TRIPLES[`${process.pl
     "--strip-debug", "--no-man-pages", "--no-header-files", "--compress=zip-6",
     "--output", path.join(staging, "runtime"),
   ]);
+  if (target.endsWith("-apple-darwin")) signAdHoc(path.join(staging, "runtime"));
   const licenses = path.join(staging, "licenses");
   fs.mkdirSync(licenses);
   for (const name of fs.readdirSync(LICENSES)) fs.copyFileSync(path.join(LICENSES, name), path.join(licenses, name));
