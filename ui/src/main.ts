@@ -1848,8 +1848,8 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     rightReport = paintBoard(prepare($("board2"), d.right), mainGeom(v, d.right), d.right, scene);
   // drawPonderingStateForExtraMode2 (LizzieFrame.java:6663-6719): each engine's name and 思考
   // state, then its visits and side-to-move win rate for this node when it has a result. The
-  // secondary strip shows the secondary engine's own 思考 state (Java read the primary's), or that
-  // it is of another 引擎类别 than the record (棋类不符: it alone is paused).
+  // secondary strip shows the secondary engine's own 思考 state (Java read the primary's), or why
+  // it alone is paused: 棋类不符, or 智子模型不适用 when only its 智子 weight is not for the record.
   const fg = v.engine.foreground;
   const se = v.engine.secondary;
   const name = (text: string) => (text.length > 15 ? text.substring(0, 10) : text);
@@ -1857,7 +1857,8 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
   const result = (a: NodeAnalysisView | null | undefined) =>
     a && a.candidates.length ? `${t("LizzieFrame.visits")}${playouts(a.visits)} ${t("LizzieFrame.winrate")}${a.winrate.toFixed(1)}%` : null;
   const text1 = `${t("LizzieFrame.mainEngine")}${name(fg?.name ?? "")} ${pondering(v.engine.analysing)}${t("LizzieFrame.display.space")}`;
-  const text2 = se ? `${t("LizzieFrame.subEngine")}${name(se.name)} ${se.mismatch ? product("categoryMismatchShort") : pondering(se.analysing)}` : t("LizzieFrame.subEngine");
+  const held = se?.mismatch === "Weight" ? "zhiziWeightMismatchShort" : "categoryMismatchShort";
+  const text2 = se ? `${t("LizzieFrame.subEngine")}${name(se.name)} ${se.mismatch ? product(held) : pondering(se.analysing)}` : t("LizzieFrame.subEngine");
   const result1 = result(v.analysis);
   const result2 = result(s?.analysis);
   if (!changed("dualStatus", `${size}:${d.size}:${text1}:${text2}:${result1}:${result2}`)) return;

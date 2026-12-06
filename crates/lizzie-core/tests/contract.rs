@@ -48,7 +48,7 @@ fn generate() -> String {
         OpenOutcome, SaveOutcome, PendingOpen, EngineSettingsView, SettingsView, StoneSound,
         lizzie_core::settings::StoneSoundSettings, lizzie_core::settings::CustomStoneSound,
         EngineState, EngineEntryView, ForegroundEngineView, EngineStartupView, EngineDownView, lizzie_core::engine::runtime::DownReason, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
-        lizzie_core::api::CategoryMismatchView, lizzie_core::api::RecordFollowedView,
+        lizzie_core::api::CategoryMismatchView, lizzie_core::api::MismatchReason, lizzie_core::api::RecordFollowedView,
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,
         WorkbenchView, LogsStatus, JavaImportView, ImportStatus, ImportReason, ImportTarget, ImportItemView,

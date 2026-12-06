@@ -18,9 +18,9 @@ use super::Workbench;
 use crate::api::{
     AnalysisScope, AnalysisStatus, ApiError, CandidateView, CategoryMismatchView, CommandResult, ConsoleLineKind,
     ConsoleLineView, EngineEntryView, EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView,
-    EngineStartupView, EngineState, EngineView, ErrorKind, ForegroundEngineView, HistoryPoint, NodeAnalysisView,
-    RecordFollowedView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView, SessionRulesView,
-    ClickReviewView,
+    EngineStartupView, EngineState, EngineView, ErrorKind, ForegroundEngineView, HistoryPoint, MismatchReason,
+    NodeAnalysisView, RecordFollowedView, RulesPromptView, RulesStatus, SecondaryEngineView, SecondaryView,
+    SessionRulesView, ClickReviewView,
 };
 use crate::browse::Navigation;
 use crate::display::{self, BoardOverlayView};
@@ -1608,12 +1608,23 @@ impl Workbench {
         })
     }
 
-    /// Why engine `id` holds its analysis for 棋类不符 ([`Self::category_mismatch`]): another
-    /// 引擎类别, else a 智子 weight not for the record.
-    pub(super) fn mismatch_key(&self, id: Option<InstanceId>) -> Option<&'static str> {
+    /// Why engine `id` holds its analysis ([`Self::category_mismatch`]): another 引擎类别, else a
+    /// 智子 weight not for the record.
+    pub(super) fn mismatch_reason(&self, id: Option<InstanceId>) -> Option<MismatchReason> {
         let id = id.filter(|&id| self.category_mismatch(Some(id)))?;
         let record = EngineCategory::of_record(&self.doc.record);
-        Some(if self.known_category(id).is_none_or(|c| c == record) { WEIGHT_MISMATCH } else { CATEGORY_MISMATCH })
+        Some(match self.known_category(id) {
+            Some(category) if category != record => MismatchReason::Category,
+            _ => MismatchReason::Weight,
+        })
+    }
+
+    /// The message key of [`Self::mismatch_reason`].
+    pub(super) fn mismatch_key(&self, id: Option<InstanceId>) -> Option<&'static str> {
+        self.mismatch_reason(id).map(|reason| match reason {
+            MismatchReason::Category => CATEGORY_MISMATCH,
+            MismatchReason::Weight => WEIGHT_MISMATCH,
+        })
     }
 
     /// Whether the foreground engine is lent to search the open record for automatic quick
@@ -2574,7 +2585,7 @@ impl Workbench {
                 ready: self.engines.complete(s),
                 analysing: self.engines.analysing_by(s, here.0, here.1),
                 stopped_by_limit: self.secondary_limit_stop == Some(here),
-                mismatch: self.category_mismatch(Some(s)),
+                mismatch: self.mismatch_reason(Some(s)),
             })
         });
         let (lease, unrestored) = self.lease_view();

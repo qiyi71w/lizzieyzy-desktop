@@ -2835,7 +2835,8 @@ impl Engines {
     /// preloaded engine): it gets the 激进度 side `side` unless it holds that side and no side
     /// write in flight asks for another, ahead of its first analysis there. One still starting
     /// takes `side` with its start-up commands. A process that never got a side (`KataGoPda`, an
-    /// engine-match engine) gets none.
+    /// engine-match engine, a Gomoku or Caro engine) gets none, nor does one identified as Gomoku
+    /// or Caro since: the side is a Go KataGo parameter.
     pub fn sync_pda_side(&mut self, id: InstanceId, side: Stone) {
         let Some(inst) = self.get_mut(id) else { return };
         if let Some(boot) = inst.boot.as_mut() {
@@ -2844,7 +2845,7 @@ impl Engines {
             }
             return;
         }
-        let Some(held) = inst.pda_side else { return };
+        let Some(held) = inst.pda_side.filter(|_| inst.category().is_go()) else { return };
         if held == Some(side) && inst.pda_side_writes.values().all(|&w| w == Some(side)) {
             return;
         }
@@ -3523,11 +3524,12 @@ impl Engines {
             inst.lz_visits = sent_visits(&boot.leela_options);
         }
         let katago = inst.kind == EngineKind::KataGo;
-        // `setKataEnginePara`: the 激进度 side (this product's), the auto-loaded PDA, the launch
-        // threads, then the auto-loaded WRN.
+        // `setKataEnginePara`: the 激进度 side (this product's, for a Go or not yet identified
+        // engine only: KataGomo refuses it), the auto-loaded PDA, the launch threads, then the
+        // auto-loaded WRN.
         let set_param = katago && inst.has("kata-set-param");
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
-        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine) {
+        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine && category.is_go()) {
             cmds.push(pda_side_command(side));
             inst.pda_side = Some(Some(side));
         }

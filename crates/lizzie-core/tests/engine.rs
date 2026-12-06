@@ -2858,6 +2858,52 @@ fn a_reused_katago_gets_the_side_chosen_while_it_was_away() {
     assert!(side_sets(&sent).is_empty(), "B already holds WHITE: {sent:?}");
 }
 
+/// The 激进度 side (`playoutDoublingAdvantagePla`) is a Go KataGo parameter: an entry whose
+/// 引擎类别 is 五子棋 or Caro gets none, neither at start-up nor when switched back to after
+/// another side was chosen; a Go entry and one not identified yet get it as before.
+#[test]
+fn only_go_and_unidentified_entries_get_the_pda_side() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    for (category, gets) in [
+        (None, true),
+        (Some(EngineCategory::Go), true),
+        (Some(EngineCategory::Gomoku), false),
+        (Some(EngineCategory::Caro), false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        let a = EngineProfile {
+            category: category.map(|category| CategoryChoice { category, source: CategorySource::User }),
+            ..profile("A", "/opt/a-katago")
+        };
+        wb.save_engine_settings(vec![a, profile("B", "/opt/b-katago")], EngineStartup::Empty).unwrap();
+        // Saving groups the list by 引擎类别: each entry is found by name.
+        let index = |wb: &Workbench, name: &str| {
+            wb.config().engine.engines.iter().position(|e| e.name == name).unwrap() as u32
+        };
+        assert!(wb.switch_engine(index(&wb, "A")).unwrap());
+        let a = instance_of(&world, "/opt/a-katago");
+        let mut pa = engine_params("0.5", "0");
+        let start = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+        let expected: &[&str] = if gets { &["kata-set-param playoutDoublingAdvantagePla BLACK"] } else { &[] };
+        assert_eq!(side_sets(&start), expected, "{category:?} start-up: {start:?}");
+
+        assert!(wb.switch_engine(index(&wb, "B")).unwrap());
+        answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+        let b = instance_of(&world, "/opt/b-katago");
+        let mut pb = engine_params("0.5", "0");
+        answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+        assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+        answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+        assert!(wb.switch_engine(index(&wb, "A")).unwrap());
+        assert_eq!(world.launched().len(), 2, "A is reused");
+        let back = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+        let expected: &[&str] = if gets { &["kata-set-param playoutDoublingAdvantagePla WHITE"] } else { &[] };
+        assert_eq!(side_sets(&back), expected, "{category:?} switched back: {back:?}");
+    }
+}
+
 /// Switches from A (seat 0) to B and back to the reused A; returns what A got back on the seat.
 fn away_and_back(wb: &mut Workbench, world: &World, a: InstanceId, pa: &mut [(&str, String); 2], pb: &mut [(&str, String); 2]) -> Vec<String> {
     assert!(wb.switch_engine(1).unwrap());
