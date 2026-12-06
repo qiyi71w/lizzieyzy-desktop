@@ -242,7 +242,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     including after a GTP console write the engine accepted: another side, or an empty value (or
     none), which returns KataGo to favouring the side to move. Choosing the lit segment, or the
     same side in the window, gives the foreground engine that side when such a console write
-    left it holding the other. The message checks the PDA the engine holds, including one an
+    left it holding the other side or none. The message checks the PDA the engine holds, including one an
     accepted console `kata-set-param` or `kata-set-params` set. The program always sends ordinary
     KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
     While the PDA is unavailable (GMA, an engine match, another holder) the segments are

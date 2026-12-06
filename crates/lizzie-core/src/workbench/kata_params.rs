@@ -141,16 +141,15 @@ impl Workbench {
     }
 
     /// Whether choosing the 激进度 side `side` changes anything: it is not the saved side, or the
-    /// foreground ordinary KataGo will hold the other side (a GTP console write it accepted), which
-    /// choosing the saved side again gives back to it.
+    /// foreground ordinary KataGo will hold another side or none (a GTP console write it accepted),
+    /// which choosing the saved side again gives back to it.
     fn pda_side_due(&self, side: Stone) -> bool {
         self.config.engine.kata_params.pda_side != side
             || self
                 .engines
                 .foreground()
                 .filter(|&f| !self.engines.is_kata_go_pda(f))
-                .and_then(|f| self.engines.pda_side_to_hold(f))
-                .is_some_and(|held| held != side)
+                .is_some_and(|f| self.engines.pda_side_to_hold(f) != Some(side))
     }
 
     /// The foreground ordinary KataGo gets `side`. With a nonzero 激进度 its own stored results

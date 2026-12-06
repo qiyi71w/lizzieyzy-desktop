@@ -2980,9 +2980,10 @@ fn a_reused_katago_gets_the_saved_side_back_after_a_console_bulk_write() {
     assert!(side_sets(&sent).is_empty(), "{sent:?}");
 }
 
-/// After an accepted console write left the engine on the other side, choosing the saved side
-/// again (the lit toolbar button, or the window's row) gives the engine that side; once it holds
-/// it, choosing it once more sends nothing.
+/// After an accepted console write left the engine on the other side, or on none (an empty value
+/// returns KataGo to favouring the side to move), choosing the saved side again (the lit toolbar
+/// button, or the window's row) gives the engine that side; once it holds it, choosing it once
+/// more sends nothing.
 #[test]
 fn choosing_the_saved_side_again_gives_it_back_to_an_engine_the_console_moved() {
     let dir = tempfile::tempdir().unwrap();
@@ -3004,6 +3005,12 @@ fn choosing_the_saved_side_again_gives_it_back_to_an_engine_the_console_moved() 
     assert_eq!(side_sets(&sent), ["kata-set-param playoutDoublingAdvantagePla WHITE"]);
     assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
     assert!(side_sets(&answer_params(&mut wb, &world, id, "KataGo", &mut params)).is_empty());
+
+    assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla").unwrap(), None);
+    answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    let sent = answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    assert_eq!(side_sets(&sent), ["kata-set-param playoutDoublingAdvantagePla WHITE"]);
 
     to_black(&mut wb, &mut params);
     let unchanged = KataParamEdit { enabled: true, value: Some(0.5), auto_load: false, edited: false, auto_load_edited: false };
