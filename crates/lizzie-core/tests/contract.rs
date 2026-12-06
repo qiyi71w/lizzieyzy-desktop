@@ -97,7 +97,7 @@ fn generate() -> String {
         lizzie_core::humansl::CoachLevelKind, lizzie_core::humansl::CoachGrade, lizzie_core::humansl::Pace,
         lizzie_core::settings::PlayerColor,
         ProblemSide, ProblemSort, ProblemListView, ProblemMoveView, LeaseAvailabilityView, UnrestoredReason,
-        FlashTarget, FlashRange, FlashAnalysisView, FlashOutcome,
+        FlashTarget, FlashRange, FlashAnalysisView, FlashOutcome, lizzie_core::api::AnalysisUnfit,
         AutoAnalysisSettings, AutoAnalysisView, AutoAnalysisNotice,
         WholeGameState, WholeGameAnalysisView, lizzie_core::settings::WholeGameSettings,
         HawkeyeCommand, HawkeyeSide, HawkeyeBand, HawkeyeSpread, HawkeyeStage, HawkeyeMistake, HawkeyeRunning,

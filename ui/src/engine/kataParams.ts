@@ -10,6 +10,7 @@ import { messageText } from "../errorText";
 import { matchActive } from "../match/state";
 import { locateControl } from "../search/highlight";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
+import { entryCategory } from "./category";
 import { button, checkbox, footer, groupNote, input, primaryButton, row, segmented, switchBox, type Segmented } from "./controls";
 import { openLeelaEngines, paramCaption } from "./leelaOptions";
 
@@ -162,6 +163,14 @@ function threadError(key: string, detail: string | null = null): Promise<void> {
 /** Leelaz.isKataGoPda: a KataGoPda build sets its PDA in its own window, not here. */
 export function kataGoPda(): boolean {
   return state.view?.engine.foreground?.gtp_name.startsWith("KataGoPda") ?? false;
+}
+
+/** 激进度's 黑方／白方 (`playoutDoublingAdvantagePla`) is a Go KataGo parameter: whether the
+ *  foreground engine's entry is of 引擎类别 围棋 (as one not identified yet is taken to be). */
+export function pdaSideEngine(): boolean {
+  const v = state.view;
+  const fg = v?.engine.foreground;
+  return !fg || entryCategory(v.settings.engine.engines[fg.index]?.category) === "Go";
 }
 
 /** Function search shows a hidden group for this run only (Menu.locateTopFunction); the saved
@@ -354,7 +363,8 @@ async function openKataEngines(locatePda: boolean): Promise<void> {
     }
     if (lockNote.hidden === engineGame) lockNote.hidden = !engineGame;
     if (!side) return;
-    const hidden = !pdaSideShown(pda.edit.checked, pda.value.value);
+    // A 五子棋 or Caro engine takes no side: the line is not shown.
+    const hidden = !pdaSideShown(pda.edit.checked, pda.value.value) || !pdaSideEngine();
     if (side.line.hidden !== hidden) side.line.hidden = hidden;
     // Like the toolbar's, the side cannot change while the 激进度 is unavailable (an engine match,
     // GMA, another holder); 确定 refuses a side changed before that.
@@ -453,7 +463,7 @@ async function openKataEngines(locatePda: boolean): Promise<void> {
     pda: pdaEngine ? null : edits("Pda", pda),
     // The side chosen in the row, the saved one included: it gives that side back to an engine a
     // GTP console write moved to the other.
-    pda_side: side && sideTouched ? side.choice.value() : null,
+    pda_side: side && sideTouched && pdaSideEngine() ? side.choice.value() : null,
     wrn: edits("Wrn", wrn),
     show_pda: pda.inMenu.checked,
     show_wrn: wrn.inMenu.checked,

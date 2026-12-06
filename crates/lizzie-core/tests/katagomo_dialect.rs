@@ -1382,3 +1382,299 @@ fn a_gomoku_records_draw_rate_is_saved_in_the_score_places_and_read_back_as_the_
     // Saved again unchanged, it is written as it was read.
     assert_eq!(reopened.begin_save("again.sgf", "interop:test").text, text);
 }
+
+// ------------------------------------------------------------------ the analysis engine's 棋类
+
+/// A workbench with a Gomoku entry (the foreground engine, ready, whose command can make an
+/// analysis command) and a Go entry, both of programs that exist (an analysis command whose
+/// program is missing borrows the foreground engine instead); returns the two analysis commands
+/// 选择引擎 makes.
+fn two_categories(dir: &std::path::Path, world: &World) -> (Workbench, String, String) {
+    let mut wb = workbench(dir, world);
+    new_record(&mut wb, GameType::Gomoku, GomokuRule::Renju);
+    let config = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    for program in ["katagomo", "katago"] {
+        std::fs::write(dir.join(program), "").unwrap();
+    }
+    let gomoku = EngineProfile {
+        command: format!("{} gtp -config {}", config("katagomo"), config("gomo.cfg")),
+        is_default: true,
+        ..identified_gomoku()
+    };
+    let go = EngineProfile {
+        id: "go".into(),
+        name: "KataGo".into(),
+        command: format!("{} gtp -config {}", config("katago"), config("go.cfg")),
+        category: Some(CategoryChoice {
+            category: EngineCategory::Go,
+            source: CategorySource::Rules,
+        }),
+        ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![gomoku, go], EngineStartup::Empty).unwrap();
+    let at = wb.config().engine.engines.iter().position(|e| e.id == "gomo").unwrap() as u32;
+    assert!(wb.switch_engine(at).unwrap());
+    let fg = katagomo_process(world);
+    serve(&mut wb, world, fg);
+    let made = |wb: &Workbench, id: &str| wb.generate_analysis_command(Some(id)).unwrap().0;
+    let (from_gomoku, from_go) = (made(&wb, "gomo"), made(&wb, "go"));
+    (wb, from_gomoku, from_go)
+}
+
+/// 精析设置 > 确定 with `command` as 选择引擎 left it, made from entry `source`.
+fn choose_analysis_engine(wb: &mut Workbench, command: &str, source: &str) {
+    let settings = AnalysisEngineSettings {
+        command: command.into(),
+        command_source: Some(source.into()),
+        ..wb.config().analysis_engine.clone()
+    };
+    wb.save_analysis_engine_settings(settings, "", true).unwrap().unwrap();
+}
+
+fn rules_refused(wb: &mut Workbench, worker: InstanceId, q: &serde_json::Value) {
+    let reply = serde_json::json!({"id": q["id"], "field": "rules", "error": "Could not parse rules: {}"});
+    out(wb, worker, &reply.to_string());
+}
+
+fn read_batch(wb: &mut Workbench) {
+    for (ticket, path) in wb.take_batch_reads() {
+        assert!(wb.complete_batch_read(ticket, formats::read_file(&path)));
+    }
+}
+
+fn start_batch(wb: &mut Workbench, file: &std::path::Path) {
+    wb.open_batch(BatchMode::Flash, vec![file.to_string_lossy().into_owned()], OpenSource::Chooser)
+        .unwrap();
+    read_batch(wb);
+    assert_eq!(wb.start_batch_flash(-1, -1, 1, false).unwrap(), Ok(true));
+    read_batch(wb);
+}
+
+fn records_in(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".sgf"))
+        .count()
+}
+
+/// The latest process of [`two_categories`]' Gomoku entry.
+fn katagomo_process(world: &World) -> InstanceId {
+    let w = world.0.lock().unwrap();
+    w.iter().rev().find(|p| p.1.program.ends_with("katagomo")).map(|p| p.0).unwrap()
+}
+
+/// Opens `text`, lets the foreground engine take its rule and the waiting quick analysis go on.
+fn open_settled(wb: &mut Workbench, world: &World, text: &str) {
+    open(wb, text);
+    serve(wb, world, katagomo_process(world));
+    wb.engine_tick(std::time::Instant::now() + std::time::Duration::from_secs(120));
+}
+
+#[test]
+fn an_analysis_engine_made_from_an_entry_of_another_category_is_not_started() {
+    use lizzie_core::api::{AnalysisUnfit, FlashOutcome};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, from_gomoku, from_go) = two_categories(dir.path(), &world);
+    choose_analysis_engine(&mut wb, &from_go, "go");
+    assert_eq!(wb.config().analysis_engine.command_source.as_deref(), Some("go"));
+    let mismatch = Some(AnalysisUnfit::Category {
+        record: EngineCategory::Gomoku,
+        engine: EngineCategory::Go,
+        name: "KataGo".into(),
+    });
+
+    // 自动快析: no process, no retry, and the view says why.
+    wb.set_auto_quick_analyze(true).unwrap();
+    open_settled(&mut wb, &world, RENJU);
+    let v = wb.view(false);
+    assert!(world.workers().is_empty(), "the Go analysis engine is not started for a Gomoku record");
+    assert_eq!(v.quick.unfit, mismatch);
+    assert!(!v.quick.running && !v.quick.retrying);
+
+    // 整盘速览.
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    let v = wb.view(false);
+    assert!(world.workers().is_empty() && v.flash.is_none());
+    assert!(
+        matches!(&v.flash_outcome, Some(FlashOutcome::Unfit { unfit, .. }) if Some(unfit) == mismatch.as_ref()),
+        "{:?}",
+        v.flash_outcome
+    );
+
+    // 批量精析: the batch stops at the record and saves nothing.
+    let records = dir.path().join("records");
+    std::fs::create_dir_all(&records).unwrap();
+    std::fs::write(records.join("batch.sgf"), RENJU).unwrap();
+    start_batch(&mut wb, &records.join("batch.sgf"));
+    let v = wb.view(false);
+    assert!(world.workers().is_empty() && v.batch.running.is_none());
+    assert_eq!(v.batch.notice.expect("the end is reported").unfit, mismatch);
+    assert_eq!(records_in(&records), 1, "only the source record");
+
+    // 精析设置 changed to an engine of the record's category: it analyses as usual.
+    choose_analysis_engine(&mut wb, &from_gomoku, "gomo");
+    let worker = *world.workers().last().expect("tried again with the new settings");
+    let v = wb.view(false);
+    assert!(v.quick.unfit.is_none() && v.quick.running);
+    let qs = queries(&world, worker);
+    assert_eq!(qs.len(), 3);
+    for q in &qs {
+        answer_query(&mut wb, worker, q, "H8");
+    }
+    let v = wb.view(false);
+    assert!(!v.quick.running && v.quick.unfit.is_none());
+    assert!(v.history.len() >= 3, "its results are the record's: {:?}", v.history);
+}
+
+#[test]
+fn the_users_own_analysis_command_that_refuses_the_rules_is_not_asked_again() {
+    use lizzie_core::api::{AnalysisUnfit, FlashOutcome};
+    let later = |seconds| std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _) = with_analysis_engine(dir.path(), &world, true);
+    assert_eq!(wb.config().analysis_engine.command_source, None);
+
+    // 自动快析: asked once; the refusal of its rules ends the task for good.
+    open(&mut wb, RENJU);
+    let worker = *world.workers().last().expect("a command of unknown 棋类 is tried");
+    let qs = queries(&world, worker);
+    rules_refused(&mut wb, worker, &qs[0]);
+    let v = wb.view(false);
+    assert_eq!(v.quick.unfit, Some(AnalysisUnfit::RulesRefused));
+    assert!(!v.quick.running && !v.quick.retrying);
+    let asked = world.workers().len();
+    wb.engine_tick(later(120));
+    wb.navigate(Navigation::Forward(1));
+    wb.engine_tick(later(240));
+    assert_eq!(world.workers().len(), asked, "no retry");
+    assert!(wb.view(false).history.is_empty(), "nothing of it is shown");
+
+    // 整盘速览 asks by hand; the refusal ends it with the same reason.
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    let worker = *world.workers().last().unwrap();
+    let qs = queries(&world, worker);
+    rules_refused(&mut wb, worker, &qs[0]);
+    let v = wb.view(false);
+    assert!(v.flash.is_none());
+    assert!(
+        matches!(v.flash_outcome, Some(FlashOutcome::Unfit { unfit: AnalysisUnfit::RulesRefused, .. })),
+        "{:?}",
+        v.flash_outcome
+    );
+
+    // 批量精析.
+    let records = dir.path().join("records");
+    std::fs::create_dir_all(&records).unwrap();
+    std::fs::write(records.join("batch.sgf"), RENJU).unwrap();
+    start_batch(&mut wb, &records.join("batch.sgf"));
+    let worker = *world.workers().last().unwrap();
+    let qs = queries(&world, worker);
+    rules_refused(&mut wb, worker, &qs[0]);
+    let v = wb.view(false);
+    assert!(v.batch.running.is_none());
+    assert_eq!(v.batch.notice.expect("the end is reported").unfit, Some(AnalysisUnfit::RulesRefused));
+    assert_eq!(records_in(&records), 1, "only the source record");
+
+    // Another record is asked about afresh.
+    let asked = world.workers().len();
+    open(&mut wb, &RENJU.replace("B[ih]", "B[jj]"));
+    assert_eq!(world.workers().len(), asked + 1, "a new record is tried");
+    assert!(wb.view(false).quick.unfit.is_none());
+    let worker = *world.workers().last().unwrap();
+    let qs = queries(&world, worker);
+    rules_refused(&mut wb, worker, &qs[0]);
+    assert_eq!(wb.view(false).quick.unfit, Some(AnalysisUnfit::RulesRefused));
+
+    // So is this one once 精析设置 changed.
+    let asked = world.workers().len();
+    let settings = AnalysisEngineSettings {
+        command: format!("{ANALYSIS} -override-config x=1"),
+        ..wb.config().analysis_engine.clone()
+    };
+    wb.save_analysis_engine_settings(settings, ANALYSIS, true).unwrap().unwrap();
+    assert_eq!(world.workers().len(), asked + 1, "tried again with the new settings");
+    assert!(wb.view(false).quick.unfit.is_none());
+}
+
+#[test]
+fn another_refusal_than_of_the_rules_stays_a_failed_request() {
+    use lizzie_core::api::FlashOutcome;
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _) = with_analysis_engine(dir.path(), &world, false);
+    open(&mut wb, RENJU);
+    assert_eq!(wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
+    let worker = *world.workers().last().unwrap();
+    let qs = queries(&world, worker);
+    let reply = serde_json::json!({"id": qs[0]["id"], "field": "moves", "error": "Illegal move"});
+    out(&mut wb, worker, &reply.to_string());
+    assert!(matches!(
+        wb.view(false).flash_outcome,
+        Some(FlashOutcome::Failed { ref message_key, .. }) if message_key == "AnalysisEngine.requestDispatchFailed"
+    ));
+}
+
+#[test]
+fn the_analysis_commands_entry_is_kept_until_the_command_is_changed_by_hand() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _, from_go) = two_categories(dir.path(), &world);
+    let source = |wb: &Workbench| wb.config().analysis_engine.command_source.clone();
+
+    // 选择引擎, then 确定: customized, with its entry.
+    choose_analysis_engine(&mut wb, &from_go, "go");
+    assert!(wb.config().analysis_engine.command_customized);
+    assert_eq!(source(&wb).as_deref(), Some("go"));
+    // Saved again with another setting changed: the entry stays.
+    let visits = AnalysisEngineSettings {
+        max_visits: 9,
+        ..wb.config().analysis_engine.clone()
+    };
+    wb.save_analysis_engine_settings(visits, &from_go, false).unwrap().unwrap();
+    assert_eq!(source(&wb).as_deref(), Some("go"));
+    // The command changed by hand is the user's own, whatever entry is named with it.
+    let edited = AnalysisEngineSettings {
+        command: format!("{from_go} -override-config x=1"),
+        ..wb.config().analysis_engine.clone()
+    };
+    wb.save_analysis_engine_settings(edited, &from_go, false).unwrap().unwrap();
+    assert_eq!(source(&wb), None);
+    // So it is tried on a Gomoku record rather than judged by the Go entry.
+    wb.set_auto_quick_analyze(true).unwrap();
+    open_settled(&mut wb, &world, RENJU);
+    assert_eq!(world.workers().len(), 1);
+    assert!(wb.view(false).quick.unfit.is_none());
+
+    // A command that names an entry it was not made from has none either.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, ..) = two_categories(dir.path(), &world);
+    choose_analysis_engine(&mut wb, ANALYSIS, "go");
+    assert_eq!(source(&wb), None);
+
+    // A command whose entry was removed since is the user's own as well: tried, not judged.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _, from_go) = two_categories(dir.path(), &world);
+    choose_analysis_engine(&mut wb, &from_go, "go");
+    let kept: Vec<EngineProfile> = wb.config().engine.engines.iter().filter(|e| e.id != "go").cloned().collect();
+    wb.save_engine_settings(kept, EngineStartup::Empty).unwrap();
+    wb.set_auto_quick_analyze(true).unwrap();
+    open_settled(&mut wb, &world, RENJU);
+    assert_eq!(world.workers().len(), 1);
+    assert!(wb.view(false).quick.unfit.is_none());
+
+    // A configuration saved before entries were recorded reads as the user's own command.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/config.json"),
+        format!(r#"{{"analysisEngine":{{"command":"{ANALYSIS}","commandCustomized":true}}}}"#),
+    )
+    .unwrap();
+    let wb = workbench(dir.path(), &World::new(GOM2026_RULES));
+    let a = &wb.config().analysis_engine;
+    assert!(a.command_customized && a.command == ANALYSIS && a.command_source.is_none());
+}

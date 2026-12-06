@@ -140,6 +140,9 @@ pub(super) struct BatchFlow {
     notice: Option<BatchNotice>,
     notice_id: u32,
     failures: Vec<BatchFailure>,
+    /// 批量精析 stopped because the analysis engine does not analyse the current record: why,
+    /// for the end notice.
+    unfit: Option<crate::api::AnalysisUnfit>,
     /// The end notice waiting for the batch's saves.
     pending_notice: Option<Option<&'static str>>,
     reads: Vec<(u64, PathBuf)>,
@@ -925,6 +928,12 @@ impl Workbench {
                 },
             }
         } else {
+            // An analysis process of another 引擎类别 than this record needs is not started
+            // (棋类不符): the batch stops at the record.
+            if let Some(unfit) = self.analysis_category_mismatch(false, &rec) {
+                self.batch.unfit = Some(unfit);
+                return self.batch_flash_failed(REQUEST_DISPATCH_FAILED);
+            }
             let command = self.tuned_command_for(&self.analysis_command_base(false), visits);
             let instance = match self.batch.run.as_mut().unwrap().engine.take() {
                 Some(FlashEngine::Process {
@@ -1355,11 +1364,20 @@ impl Workbench {
                     None => return,
                 }
             }
-            Response::Error { id, message } => {
+            Response::Error { id, message, rules } => {
                 let ours = id.is_some_and(|id| queries.contains_key(&id));
                 self.log(true, format!("batch analysis error: {message}"));
                 if ours {
+                    // A process that refused the record's rules as an engine of another 棋类 may
+                    // is not kept for the next analysis.
+                    let unfit = self.analysis_rules_refused(false, rules);
+                    if unfit {
+                        self.batch.unfit = Some(crate::api::AnalysisUnfit::RulesRefused);
+                    }
                     self.batch_flash_failed(REQUEST_DISPATCH_FAILED);
+                    if unfit {
+                        self.quick_drop_warm();
+                    }
                     self.sync_engine();
                 }
                 return;
@@ -1478,6 +1496,7 @@ impl Workbench {
         self.batch.notice = Some(BatchNotice {
             id: self.batch.notice_id,
             message_key,
+            unfit: self.batch.unfit.take(),
             failures,
         });
     }

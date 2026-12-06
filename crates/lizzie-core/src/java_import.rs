@@ -3940,6 +3940,10 @@ impl Mapped {
         let ae = &mut c.analysis_engine;
         set!(ae.command, self.analysis_command);
         set!(ae.command_customized, self.analysis_command_customized);
+        // An imported command has no engine entry it is known to come from.
+        if self.analysis_command.is_some() || self.analysis_command_customized.is_some() {
+            ae.command_source = None;
+        }
         set!(ae.max_visits, self.analysis_max_visits);
         set!(ae.use_current_rules, self.analysis_use_current_rules);
         set!(ae.specific_rules, self.analysis_specific_rules);

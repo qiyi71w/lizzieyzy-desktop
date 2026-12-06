@@ -3,8 +3,8 @@
 // record and the foreground engine are of different categories: the analysis is paused) and the
 // notice an empty record gives when it follows a newly chosen engine into its category.
 import { registerViewHandler, state } from "../app";
-import type { CategoryChoice, CategoryStopView, EngineCategory, RecordFollowedView } from "../contract/generated";
-import { product, registerProduct } from "../i18n";
+import type { AnalysisUnfit, CategoryChoice, CategoryStopView, EngineCategory, RecordFollowedView } from "../contract/generated";
+import { product, registerProduct, t } from "../i18n";
 import { barNotice } from "../chrome/barNotice";
 import { canPlay, firstPlayable, recordCategory } from "./gameCategory";
 
@@ -34,6 +34,7 @@ registerProduct({
     playCategoryMismatch: "这个引擎与当前棋谱的棋类不符，不能用它对局。换用相符的引擎后再开始。",
     playCategoryStopped: "「{0}」启动后识别为{1}引擎，当前棋谱是{2}，不能用它对局。对局已停止，没有记录胜负。请换用{2}引擎后重新开始。",
     chosenEngineGone: "所选的引擎已不在引擎列表中。请重新选择引擎。",
+    analysisRulesRefused: "分析引擎不接受本棋谱的规则，可能与棋类不符。请在「{0}」里换用相符的分析引擎。",
   },
   ZhTw: {
     categoryBasicrule: "引擎啟動時回報 basicrule",
@@ -60,6 +61,7 @@ registerProduct({
     playCategoryMismatch: "這個引擎與目前棋譜的棋類不符，不能用它對局。改用相符的引擎後再開始。",
     playCategoryStopped: "「{0}」啟動後識別為{1}引擎，目前的棋譜是{2}，不能用它對局。對局已停止，沒有記錄勝負。請改用{2}引擎後重新開始。",
     chosenEngineGone: "所選的引擎已不在引擎清單中。請重新選擇引擎。",
+    analysisRulesRefused: "分析引擎不接受本棋譜的規則，可能與棋類不符。請在「{0}」裡改用相符的分析引擎。",
   },
   EnUs: {
     categoryBasicrule: "The engine reported basicrule at startup",
@@ -86,6 +88,7 @@ registerProduct({
     playCategoryMismatch: "This engine doesn't match the record's game type, so it can't play this game. Switch to a matching engine, then start again.",
     playCategoryStopped: "“{0}” turned out to be a {1} engine when it started, but this record is {2}, so it can't play this game. The game has stopped without a result. Choose a {2} engine and start again.",
     chosenEngineGone: "The engine you chose is no longer in the engine list. Choose an engine again.",
+    analysisRulesRefused: "The analysis engine doesn't accept this record's rules; it may be for another game type. Choose a matching analysis engine in “{0}”.",
   },
   JaJp: {
     categoryBasicrule: "起動時にエンジンが basicrule を報告",
@@ -112,6 +115,7 @@ registerProduct({
     playCategoryMismatch: "このエンジンは棋譜の種類に合わないため、対局に使えません。合うエンジンに切り替えてから始めてください。",
     playCategoryStopped: "「{0}」は起動後に{1}のエンジンと判明しました。この棋譜は{2}なので対局に使えません。対局を止めました。勝敗は記録しません。{2}のエンジンを選んで始め直してください。",
     chosenEngineGone: "選んだエンジンはエンジン一覧にもうありません。エンジンを選び直してください。",
+    analysisRulesRefused: "解析エンジンがこの棋譜のルールを受け付けません。棋譜の種類に合っていない可能性があります。「{0}」で合う解析エンジンに変更してください。",
   },
   KoKr: {
     categoryBasicrule: "시작할 때 엔진이 basicrule을 보고함",
@@ -138,6 +142,7 @@ registerProduct({
     playCategoryMismatch: "이 엔진은 기보의 게임 종류와 맞지 않아 대국에 쓸 수 없습니다. 맞는 엔진으로 전환한 뒤 다시 시작하세요.",
     playCategoryStopped: "「{0}」은(는) 시작 후 {1} 엔진으로 확인되었습니다. 이 기보는 {2} 기보라서 대국에 쓸 수 없습니다. 대국을 멈췄으며 승패는 기록하지 않습니다. {2} 엔진을 골라 다시 시작하세요.",
     chosenEngineGone: "선택한 엔진이 엔진 목록에 더 이상 없습니다. 엔진을 다시 선택하세요.",
+    analysisRulesRefused: "분석 엔진이 이 기보의 룰을 받아들이지 않습니다. 게임 종류가 맞지 않을 수 있습니다. 「{0}」에서 맞는 분석 엔진으로 바꾸세요.",
   },
   ThTh: {
     categoryBasicrule: "เอนจินรายงาน basicrule ตอนเริ่มทำงาน",
@@ -164,6 +169,7 @@ registerProduct({
     playCategoryMismatch: "เอนจินนี้ไม่ตรงกับประเภทเกมของบันทึก จึงใช้เล่นเกมนี้ไม่ได้ เปลี่ยนไปใช้เอนจินที่ตรงกันแล้วเริ่มใหม่",
     playCategoryStopped: "“{0}” เริ่มทำงานแล้วพบว่าเป็นเอนจิน{1} แต่บันทึกนี้เป็น{2} จึงใช้เล่นเกมนี้ไม่ได้ เกมหยุดแล้วโดยไม่บันทึกผล โปรดเลือกเอนจิน{2}แล้วเริ่มใหม่",
     chosenEngineGone: "เอนจินที่เลือกไม่อยู่ในรายการเอนจินแล้ว โปรดเลือกเอนจินใหม่",
+    analysisRulesRefused: "เอนจินวิเคราะห์ไม่รับกติกาของบันทึกนี้ ประเภทเกมอาจไม่ตรงกัน โปรดเปลี่ยนไปใช้เอนจินวิเคราะห์ที่ตรงกันใน “{0}”",
   },
 });
 
@@ -191,6 +197,16 @@ export function categoryMismatchReason(): { key: string; product: true } | null 
   const mismatch = state.view?.engine.mismatch;
   if (!mismatch) return null;
   return { key: mismatch.weight === null ? "categoryMismatchPaused" : "zhiziWeightMismatchPaused", product: true };
+}
+
+/** Why 精析设置's analysis engine does not analyse a record: for a command made from an engine
+ *  entry of another 引擎类别, 棋类不符's line with that entry's name and category; else that it
+ *  refused the record's rules (the user's own command, whose 棋类 is not known), with the menu's
+ *  name of 精析设置 where to change it. */
+export function analysisUnfitText(unfit: AnalysisUnfit): string {
+  return unfit.type === "Category"
+    ? product("categoryMismatchLine", categoryName(unfit.record), unfit.name, categoryName(unfit.engine))
+    : product("analysisRulesRefused", t("Menu.flashAnalyzeSettings"));
 }
 
 /** The notice an empty record gives when it followed an engine into another game. */

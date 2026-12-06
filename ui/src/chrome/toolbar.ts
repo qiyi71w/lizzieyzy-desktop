@@ -23,7 +23,7 @@ import { openMatchParameters, parametersGame, refreshParametersButton } from "..
 import { foxOwnsEngine, submitFoxPda } from "../fox/dialog";
 import type { AnalysisSettings, KataParam, Stone } from "../contract/generated";
 import { PendingChanges, taken } from "./analysisDraft";
-import { kataGoPda, kataRevealed, kataToolbarState, kataToolbarUse, kataValueInvalid, openEngineParameters, pdaSide, pdaSideShown } from "../engine/kataParams";
+import { kataGoPda, kataRevealed, kataToolbarState, kataToolbarUse, kataValueInvalid, openEngineParameters, pdaSide, pdaSideEngine, pdaSideShown } from "../engine/kataParams";
 import { openCustomPda } from "../engine/customPda";
 import "../editing/chrome.css";
 import "../strength/commands";
@@ -678,7 +678,8 @@ let pdaSideEls: HTMLElement[] = [];
 
 /** 激进度's 黑方／白方 after its "…": the side the 激进度 favours whoever is to move (KataGo
  *  `playoutDoublingAdvantagePla`), shown while the 激进度 group is and its 激进度 is not 0 (the check
- *  box on, a nonzero number). The saved choice is lit; choosing the other sends it at once, and
+ *  box on, a nonzero number), and the foreground engine is a Go engine (a 五子棋 or Caro engine
+ *  takes no side). The saved choice is lit; choosing the other sends it at once, and
  *  choosing the lit one gives it back to an engine a GTP console write moved to the other. The
  *  引擎参数 window's 激进度 row shows the same choice. Unavailable while the 激进度 is. */
 function pdaSideButtons(): HTMLElement[] {
@@ -697,7 +698,7 @@ function pdaSideButtons(): HTMLElement[] {
     };
     updaters.push(() => {
       const pda = kataToolbarState.Pda?.();
-      const shown = kataGroupShown("Pda") && !foxOwnsEngine() && !!pda && pdaSideShown(pda.enabled, pda.text);
+      const shown = kataGroupShown("Pda") && !foxOwnsEngine() && pdaSideEngine() && !!pda && pdaSideShown(pda.enabled, pda.text);
       const display = shown ? "" : "none";
       if (b.style.display !== display) b.style.display = display;
       const v = state.view;

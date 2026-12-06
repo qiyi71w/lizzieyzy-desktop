@@ -121,6 +121,9 @@ pub struct BatchNotice {
     /// `LizzieFrame.prompt.failedToOpenFile`, `AnalysisEngine.requestDispatchFailed`,
     /// `AnalysisEngine.foregroundRestoreFailed` or `AutoAnalyze.engineUnavailable`.
     pub message_key: String,
+    /// 批量精析 stopped because the analysis engine does not analyse the current record: this
+    /// explains the end in place of `message_key`.
+    pub unfit: Option<super::AnalysisUnfit>,
     /// Every record of this batch that could not be read or saved, in order.
     pub failures: Vec<BatchFailure>,
 }
