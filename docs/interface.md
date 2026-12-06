@@ -188,7 +188,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   analysis runs) above the existing hint line. In the captures panel the engine dot moves to the
   **Komi** row with the side to move after it (`Black to play` / `White to play`); the dot, the
   side to move and the komi are centred together, moved aside only as far as needed to clear
-  either side's accuracy score (`Accuracy:`). Where the row has no room for them between the two
+  either side's **Accuracy** (吻合度) score. Where the row has no room for them between the two
   scores, the panel is as before (the dot before the rules caption) and the side to move is left
   out. The win-rate
   bar's two percentages follow

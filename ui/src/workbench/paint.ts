@@ -2979,10 +2979,12 @@ const MIN_TEXT = 9;
  *  left and White on the right, each a flat stone (the side to move full size, the other smaller,
  *  as Java draws it) with its 提子 beside it and its AI总评分 below; in the middle the engine dot
  *  with the rules caption (else the move number) and the komi under it. The side to move (Java
- *  `InfoPanelText.turn`) follows the dot: the two go together to the komi row, where dot, side to
- *  move and komi are centred as one group, kept clear of both sides' AI总评分; the caption keeps
- *  its place and size either way (Java sets the dot and the side to move on a row of their own
- *  under the caption). The dot shows pondering; stored analysis is independent of it.
+ *  `InfoPanelText.turn`) follows the dot: where the komi row has room for them between the two
+ *  sides' AI总评分, the two go together to that row, where dot, side to move and komi are centred
+ *  as one group (moved aside only as far as either AI总评分 needs); otherwise the side to move is
+ *  left out and the dot stays before the caption. The caption keeps its place and size either way
+ *  (Java sets the dot and the side to move on a row of their own under the caption). The dot
+ *  shows pondering; stored analysis is independent of it.
  *  Text shrinks to fit, never under MIN_TEXT; a section too short or narrow for that drops rows
  *  instead: first the second row (吻合度, 贴目), then the caption (the dot stays), then the 提子
  *  names (each count stays beside its stone). The side to move never makes the other text
@@ -3082,12 +3084,12 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   // The middle as the dot and the caption lay it out on the first row.
   const start = i(w / 2 - (z.dot + (plan.caption ? 5 * k + captionWidth(z) : 0)) / 2);
   // The side to move with the dot on the komi row: dot, side to move and komi centred as one
-  // group. The side to move takes a slot as wide as the wider of the two texts, so the komi stays
-  // put as the turn changes. The group moves over only as far as it must to clear either side's
-  // AI总评分, and the side to move is left out where the room between them is too narrow.
+  // group. The side to move takes a slot as wide as the wider of the two texts, starting right
+  // after the dot, so neither end of the group moves as the turn changes. The group moves over
+  // only as far as it must to clear either side's AI总评分, and the side to move is left out where
+  // the room between them is too narrow.
   const turn = !plan.twoRows ? null : t(s.toPlay === "Black" ? "LizzieFrame.info.blackToPlay" : "LizzieFrame.info.whiteToPlay");
   g.font = `${z.body}px ${family}`;
-  const turnText = turn ? measure(g, turn).width : 0;
   const slot = turn ? Math.max(measure(g, t("LizzieFrame.info.blackToPlay")).width, measure(g, t("LizzieFrame.info.whiteToPlay")).width) : 0;
   const blackScoreW = figuresWidth(g, black.bottom, z.label, z.large, family);
   const whiteScoreW = figuresWidth(g, white.bottom, z.label, z.large, family);
@@ -3097,7 +3099,7 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   const groupX = Math.min(Math.max(w / 2 - groupW / 2, left), right - groupW);
   const shownTurn = turn !== null && groupX >= left;
   const komiX = i(shownTurn ? groupX + groupW - komiW : w / 2 - komiW / 2);
-  const turnX = komiX - 8 * k - turnText;
+  const turnX = komiX - 8 * k - slot;
   const komiMid = baseB - z.body * 0.36;
   const report: CapturedReport = {
     width: w,
