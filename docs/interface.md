@@ -237,9 +237,12 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   is left out with it, as the komi is on a Go record. Go records are unchanged. LizzieYzy Next
   has no Gomoku records and always draws captures and komi.
 - The players' names in the title are limited to 1000 UTF-16 units each: a longer name is cut
-  at a whole character and ends in "…", the rule the names under the board already follow. The
-  window bar, its hover text and the system title show the same shortened name, so a record
-  whose name is hundreds of thousands of combining marks opens without the window stalling
+  at a character boundary within the limit (a letter keeps its marks, an emoji stays whole)
+  and ends in `…`, the rule the names under the board already follow. Only a first character
+  that alone exceeds the limit, such as a letter carrying hundreds of thousands of combining
+  marks, is cut inside itself at the limit, between code points and never inside a surrogate
+  pair. The window bar, its hover text and the system title show the same shortened name, so
+  a record with such a name opens without the window stalling
   for seconds. The record itself and **Edit game info** keep the whole name. LizzieYzy Next puts
   the whole name in the title.
 

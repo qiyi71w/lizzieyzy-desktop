@@ -244,8 +244,8 @@ also differs from Java's.
 - The Korean toolbar **Params** (参数) button (`Menu.paramsBtn`) and the **PDA** (激进度) and
   **Breadth** (广度) tooltips that name it (`Menu.chkPDA.toolTopText`, `Menu.chkWRN.toolTopText`)
   wrote `변수` ("variable"); they write `매개변수` ("parameter"), as the term table's game
-  parameters do. The check item that shows or hides that group on the top toolbar
-  (`Menu.showParamMenu`, `Parameter` in English) wrote `변수` too and now also reads `매개변수`,
+  parameters do. The **Parameter** (参数) check item that shows or hides that group on the top
+  toolbar (`Menu.showParamMenu`) wrote `변수` too and now also reads `매개변수`,
   so the button and its check item have one name; function search still finds it by the old
   word.
 - On a Gomoku record, an engine game's draw in Japanese, in the batch end message, the saved
