@@ -2982,8 +2982,9 @@ const MIN_TEXT = 9;
  *  `InfoPanelText.turn`) follows the dot: where the komi row has room for them between the two
  *  sides' AI总评分, the two go together to that row, where dot, side to move and komi are centred
  *  as one group (moved aside only as far as either AI总评分 needs); otherwise the side to move is
- *  left out and the dot stays before the caption. The caption keeps its place and size either way
- *  (Java sets the dot and the side to move on a row of their own under the caption). The dot
+ *  left out and the dot stays before the caption, the two centred together. The caption keeps its
+ *  size either way and is centred on its own when the dot has gone to the komi row (Java sets the
+ *  dot and the side to move on a row of their own under the caption). The dot
  *  shows pondering; stored analysis is independent of it.
  *  Text shrinks to fit, never under MIN_TEXT; a section too short or narrow for that drops rows
  *  instead: first the second row (吻合度, 贴目), then the caption (the dot stays), then the 提子
@@ -3081,7 +3082,7 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   // Each stone with the 提子 beside it.
   const [blackW, whiteW] = plan.top.map((top) => z.stone + (top.length ? z.gap + figuresWidth(g, top, z.label, z.large, family) : 0));
   const komiW = figuresWidth(g, komi, z.label, z.body, family);
-  // The middle as the dot and the caption lay it out on the first row.
+  // The middle as the dot and the caption lay it out on the first row while the dot stays there.
   const start = i(w / 2 - (z.dot + (plan.caption ? 5 * k + captionWidth(z) : 0)) / 2);
   // The side to move with the dot on the komi row: dot, side to move and komi centred as one
   // group. The side to move takes a slot as wide as the wider of the two texts, starting right
@@ -3138,7 +3139,8 @@ export function paintCaptured(g: CanvasRenderingContext2D, r: Rect, s: CapturedS
   }
   if (!plan.caption) return report;
   const captionBase = Math.round(rowA + z.body * 0.36);
-  const x = start + z.dot + 5 * k;
+  // The caption centred on its own once the dot has gone to the komi row, else after the dot.
+  const x = shownTurn ? i(w / 2 - captionWidth(z) / 2) : start + z.dot + 5 * k;
   if (!s.rules) {
     drawFigures(g, moveNumber, x, captionBase, z.label, z.body, family, p);
     return report;
