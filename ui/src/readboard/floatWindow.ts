@@ -6,12 +6,13 @@
 // not persisted, like Java's.
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { holdable } from "../contract/client";
 import type { Point } from "../contract/generated";
 import { onAppearanceChange, syncAppearance } from "../appearance/state";
 import { setLanguage } from "../i18n";
 import type { BoardGeom } from "../workbench/layout";
 import { loadImages, paintBoard } from "../workbench/paint";
-import { FLOAT_DATA_EVENT, FLOAT_INPUT_EVENT, type FloatButton, type FloatInput, type FloatPayload } from "./floatModel";
+import { FLOAT_DATA_EVENT, FLOAT_INPUT_EVENT, type FloatAction, type FloatButton, type FloatInput, type FloatPayload } from "./floatModel";
 import { icon } from "../design/icons";
 import "../design/window";
 
@@ -58,7 +59,7 @@ export function bootFloatWindow(): void {
   style.textContent = STYLE;
   document.head.append(style);
   const self = getCurrentWebviewWindow();
-  const send = (input: FloatInput) => void emitTo("main", FLOAT_INPUT_EVENT, input);
+  const send = (action: FloatAction) => void emitTo("main", FLOAT_INPUT_EVENT, { ...action, record: data?.document ?? null } satisfies FloatInput);
 
   const canvas = document.createElement("canvas");
   canvas.id = "board";
@@ -193,11 +194,12 @@ export function bootFloatWindow(): void {
 
   // The theme images decode before they reach the painter: their arrival repaints.
   onAppearanceChange(render);
-  void self.listen<FloatPayload>(FLOAT_DATA_EVENT, (e) => {
-    data = e.payload;
+  const take = holdable((payload: FloatPayload) => {
+    data = payload;
     void syncAppearance(data.appearance, data.theme, data.themeFilesRevision);
     render();
-  }).then(async () => {
+  });
+  void self.listen<FloatPayload>(FLOAT_DATA_EVENT, (e) => take(e.payload)).then(async () => {
     await Promise.all([loadImages(["board.png", "heatmap.png"]), document.fonts.load('12px "Lizzie Winrate"')]);
     render();
     send({ type: "ready" });

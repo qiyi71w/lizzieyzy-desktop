@@ -7,7 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { navigate, run, state } from "../app";
+import { navigate, run, sendingForWindow, state } from "../app";
 import { toggleHawkeye } from "../hawkeye/commands";
 import { COMMANDS, setDisplay, type CommandEntry } from "../commands";
 import type { DisplaySettings, Format, WorkbenchView } from "../contract/generated";
@@ -242,11 +242,11 @@ export function handleTableKey(e: KeyboardEvent): boolean {
 export async function startFrame(repaint: () => void): Promise<void> {
   arrangedFor = state.view?.settings.layouts.definition.format ?? null;
   await listen<FrameInput>(FRAME_INPUT_EVENT, (e) => {
-    frameInput("frame", e.payload);
+    sendingForWindow(e.payload.record, () => frameInput("frame", e.payload));
     repaint();
   });
   await listen<FrameInput>(SUB_FRAME_INPUT_EVENT, (e) => {
-    frameInput("sub", e.payload);
+    sendingForWindow(e.payload.record, () => frameInput("sub", e.payload));
     repaint();
   });
   await listen(FRAME_CLOSED_EVENT, () => {

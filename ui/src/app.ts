@@ -152,6 +152,15 @@ export function sendingFor(record: number | null, action: () => void): void {
   }
 }
 
+/** Runs `action`, what an input from another window does, with the commands it issues sent for
+ *  the record that window showed (`record`, null when it had shown none): what it paints arrives
+ *  after this window's views, so it may still show the record that was open before. While both
+ *  show the same record that is the one this window sends for (shownRecord). */
+export function sendingForWindow(record: number | null, action: () => void): void {
+  const same = record === null || record === state.view?.document.id;
+  sendingFor(same ? shownRecord() : record, action);
+}
+
 /** Resolves once the page shows another record than `record`. A command answered `OTHER_RECORD`
  *  (contract/client.ts) tells that the core has another record open: its view is here or on its
  *  way, and what a dialog undoes as it closes reads that record's state, not the one it was
