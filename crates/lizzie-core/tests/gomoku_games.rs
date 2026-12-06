@@ -110,11 +110,16 @@ struct Bench {
 
 impl Bench {
     fn new(profiles: Vec<EngineProfile>) -> Bench {
+        Bench::in_language(profiles, "en-US")
+    }
+
+    /// A bench whose interface language is the locale `language`.
+    fn in_language(profiles: Vec<EngineProfile>, language: &str) -> Bench {
         let dir = tempfile::tempdir().unwrap();
         let world = World::default();
         let mut wb = Workbench::new(
             Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")),
-            Some("en-US"),
+            Some(language),
             Box::new(Launch(world.clone())),
             vec![],
         );
@@ -546,6 +551,56 @@ fn an_engine_game_ends_as_a_draw_on_two_passes_in_a_row_and_goes_on_after_one() 
     assert_eq!(outcome.score.draws, 1);
     assert_eq!(outcome.score.double_passes, 0, "not counted as a Go double pass");
     assert_eq!(b.result(), "0");
+}
+
+/// The text the UI tables bundled with the product give `key` in `table` (the product's own key
+/// table first, then the Java strings, as the UI's `t()` falls back).
+fn bundled_text(table: &str, key: &str) -> String {
+    let product: serde_json::Value = serde_json::from_str(include_str!("../../../ui/src/i18n/productStrings.json")).unwrap();
+    let java: serde_json::Value = serde_json::from_str(include_str!("../../../ui/src/i18n/javaStrings.json")).unwrap();
+    product["strings"][table][key]
+        .as_str()
+        .or_else(|| java["strings"][table][key].as_str())
+        .unwrap_or_else(|| panic!("{table} {key}"))
+        .to_string()
+}
+
+/// A drawn game of a batch: the saved record's file name and the batch summary give the draw as
+/// the interface language's Gomoku draw word (`EngineGameInfo.gomokuDraw`), not Go's
+/// `ScoreResult.draw` (in Japanese a drawn count of territory, which is a different word), while
+/// the record keeps `RE[0]`.
+#[test]
+fn a_drawn_batch_game_is_saved_and_counted_with_the_gomoku_draw_word() {
+    for (language, table) in [("ja-JP", "JaJp"), ("en-US", "EnUs")] {
+        let word = bundled_text(table, "EngineGameInfo.gomokuDraw");
+        let go_word = bundled_text(table, "ScoreResult.draw");
+        if table == "JaJp" {
+            assert_ne!(word, go_word, "Japanese words a Gomoku draw apart from a Go one");
+        }
+        let mut b = Bench::in_language(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")], language);
+        b.open(BLACK_FOUR);
+        b.start_match(MatchSessionSettings { batch_enabled: true, batch_limit: 2, ..genmove_match() });
+        b.genmove("pass");
+        b.genmove("pass");
+        let outcome = b.wb.view(false).match_outcome.expect("two passes in a row end the game");
+        assert_eq!((outcome.end, outcome.result.as_str()), (MatchEnd::Draw, "0"), "{language}");
+        let jobs = b.wb.take_background_saves();
+        let saved = |extension: &str| {
+            jobs.iter()
+                .find(|j| j.path.extension().is_some_and(|e| e == extension))
+                .unwrap_or_else(|| panic!("{language}: a .{extension} saved: {:?}", jobs.iter().map(|j| &j.path).collect::<Vec<_>>()))
+        };
+        let record = saved("sgf");
+        let name = record.path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.contains(&format!(")_{word}_")), "{language}: {name}");
+        assert!(record.text.contains("RE[0]"), "{language}: {}", record.text);
+        let summary = &saved("txt").text;
+        assert!(summary.contains(&format!(" {word}: 1")), "{language}: {summary}");
+        if word != go_word {
+            assert!(!name.contains(&format!("_{go_word}_")), "{language}: {name}");
+            assert!(!summary.contains(&format!(" {go_word}: ")), "{language}: {summary}");
+        }
+    }
 }
 
 #[test]

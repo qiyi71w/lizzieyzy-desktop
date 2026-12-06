@@ -1104,6 +1104,7 @@ async fn run_command(
             let read = tauri::async_runtime::spawn_blocking(move || {
                 let mut candidate = java_import::read(&source)?;
                 commentary::discover_java_credential(&read_app, &mut candidate);
+                cloud_import::discover_java_credentials(&read_app, &mut candidate);
                 Ok::<_, lizzie_core::api::ImportFailure>(candidate)
             }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
             match read {
@@ -1153,7 +1154,7 @@ async fn run_command(
             let import_shared = shared.clone();
             let result = tauri::async_runtime::spawn_blocking(move || {
                 let plan = import_shared.workbench.lock().unwrap().java_cloud_import(preview);
-                let cloud_staged = cloud_import::stage(&import_app, plan, copy_cloud_token, copy_cloud_password)?;
+                let cloud_staged = cloud_import::stage(&import_app.state::<Arc<cloud::Adapter>>(), plan, copy_cloud_token, copy_cloud_password)?;
                 let mut result = {
                     let mut wb = import_shared.workbench.lock().unwrap();
                     let previous_authenticated = cloud_staged.as_ref().map(|staged| {

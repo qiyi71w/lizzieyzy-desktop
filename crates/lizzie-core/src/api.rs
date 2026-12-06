@@ -2481,8 +2481,8 @@ pub struct SecondaryEngineView {
     pub analysing: bool,
     /// An analysis limit stopped its analysis of the current node.
     pub stopped_by_limit: bool,
-    /// Its 引擎类别 is not the one the open record needs: it does not analyse until they match.
-    pub mismatch: bool,
+    /// Why it does not analyse the open record until that changes; `None` while it may.
+    pub mismatch: Option<MismatchReason>,
 }
 
 /// 双引擎模式's right board (Java `boardRenderer2`): the secondary engine's stored results for the
@@ -2591,6 +2591,16 @@ pub struct EngineView {
     /// The foreground engine's 引擎类别 is not the one the open record needs: the analysis is paused
     /// until they match (another engine or another record); the record stays as it is.
     pub mismatch: Option<CategoryMismatchView>,
+}
+
+/// Why an engine holds its analysis of the open record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum MismatchReason {
+    /// 棋类不符: its 引擎类别 is not the one the record needs.
+    Category,
+    /// 智子模型不适用: the categories agree, but it is a 智子 engine whose weight is not for the
+    /// record's 五子棋规则 or board size.
+    Weight,
 }
 
 /// 棋类不符: the open record and the foreground engine, and the engine that would match.

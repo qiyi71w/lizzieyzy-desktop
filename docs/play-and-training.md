@@ -3,7 +3,7 @@
 Games against engines, **AI Coach** (AI 陪练), **Strength estimate** (棋力评估), **AI Commentary** (AI 解说)
 and life-and-death problems.
 
-On a Gomoku record (五子棋棋谱), **AI Coach**, **AI Commentary**, **Strength estimate** and the
+On a Gomoku record, **AI Coach**, **AI Commentary**, **Strength estimate** and the
 life-and-death problems (**Tsumego frame** (死活题) and **Capture Tsumego** (抓取死活题)) are
 unavailable: their menu items and toolbar buttons are greyed out with the reason as their tooltip,
 function search lists them as unavailable with the same reason, and their shortcuts show it
@@ -131,7 +131,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   **Chinese 2002** (中国规则 2002)), followed by Java's **Ancient Chinese** (中国古棋), **Japanese /
   Korean** (日本／韩国规则), **AGA / BGA** (AGA／BGA 规则), **New Zealand** (新西兰规则),
   **Tromp-Taylor** (Tromp-Taylor 规则), **Ing (GOE)** (应氏规则) and **Custom** (自定义) entries. Picking an
-  entry fills the dialog's **Komi** (贴目) with the komi of its rule set (7, 7 and 7.5 for the Chinese
+  entry fills the dialog's **Komi** with the komi of its rule set (7, 7 and 7.5 for the Chinese
   ones, 6.5 for **Japanese / Korean**, 7.5 for **Ancient Chinese**, **Tromp-Taylor** and **Ing (GOE)**;
   **AGA / BGA** and **New Zealand** have none and leave it), which can still be edited; in a
   handicap game the komi is left alone, and opening the dialog or changing the handicap never
@@ -207,7 +207,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   is set. **Game parameters** is a modal panel (Java's is not): the game goes on and the board stays
   visible behind it, and an applied revision goes on after the panel is closed. Its menu item stays
   in **Game**, disabled with the reason, where Java hides it without an analysis-mode game.
-- <a id="gomoku-games"></a>Gomoku games (games against AI and engine games on a Gomoku record (五子棋棋谱)):
+- <a id="gomoku-games"></a>Gomoku games (games against AI and engine games on a Gomoku record):
   - Engines: the engine boxes of both **New game** dialogs and the **New engine game** dialog list
     every engine, but only those of the record's engine category (Gomoku, or Caro on a **Caro**
     record) can be chosen; the others are greyed out with their category, and a note under the box
@@ -237,7 +237,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     pass once neither side can still make five, so an engine game heading for a draw ends as a
     draw on the first two passes in a row (one by each side; a single side passing twice is not a
     draw).
-  - Forbidden points (禁手点, **Renju** (有禁手), Black to play): during a game or an engine game
+  - Forbidden points (**Renju** (有禁手), Black to play): during a game or an engine game
     the board shows no move preview over them and their tooltip says Black cannot play there;
     clicking one plays nothing. If Black's engine chooses one, nothing is played: the game (and a
     batch) stops without a result and a message names the move number, the point, the kind of
@@ -246,12 +246,12 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     dialogs have an **Opening library** row (**No opening library** (不用开局库) or a library) and
     each game starts from an opening picked at random from it; the row is not used with **Continue
     from the current position**. The **New engine game** dialog's **Load opening** (加载开局) box
-    offers **None** (不用), **Opening library: …** (开局库：…) and **SGF files…** (SGF 文件…, the
+    offers **None** (不用), **Opening library: …** (开局库：…) and **SGF files** (SGF 文件, the
     existing SGF openings), with **Random** (随机) or **In order** (按顺序); in order, each opening
     is played twice with the engines swapping colours. Only libraries whose rule is the record's
     can be chosen. Libraries are managed in **Config > Play & Controls > Opening library** (综合设置 >
     对局与操作 > 开局库, tagged as Gomoku only): a table of name, rule, number of openings and source,
-    **Import…** (导入…), **Delete** (删除) and **View license** (查看许可); importing and deleting apply
+    **Import** (导入), **Delete** (删除) and **View license** (查看许可); importing and deleting apply
     at once. Two formats can be imported: KataGomo text (UTF-8, one opening per line as the board
     size followed by the moves in GTP coordinates, `#` comments, blank lines, CRLF and a BOM
     allowed) and SGF (each game's main line is one opening, its rule from `RU`). A file that names
@@ -396,7 +396,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   without it. In **Post-game review** the paused foreground engine is not told about a take-back; in
   **Live analysis** it follows the board as after any move. Moves cannot be deleted during the game,
   nor after it until **Finish and review on board**: `Delete`/`Backspace`, **Delete move** (删除一手),
-  **Delete branch** (删除分支), the bottom bar's **Delete** (删除) and the stone menu's **Delete** leave
+  **Delete branch** (删除分支), the bottom bar's **Delete** and the stone menu's **Delete** leave
   the record as it is and show a 3-second message pointing to **Take back** (Java shows it for the
   keys; its menu and toolbar deletes are not blocked). If the game's moves are deleted, the session
   ends with a message; an AI answer for a game that has ended or been replaced, or whose position
@@ -651,7 +651,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
 
 ## Life-and-death problems
 
-- **Tsumego frame** (死活题) (**Analyze > Tsumego frame** (分析 > 死活题), Shift+E, the top toolbar's
+- **Tsumego frame** (**Analyze > Tsumego frame** (分析 > 死活题), Shift+E, the top toolbar's
   **Tsumego** (死活) button, function search): frames the current position for engine reading like
   Java's tsumego frame. The attacker (**Auto detect** (自动检测) picks the colour with more stones,
   Black on a tie, as Java's detection effectively does) walls in the stones' bounding box at the
@@ -666,7 +666,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   or **Whole-game deep analysis**. The frame matches the fixed Java build's output exactly on
   randomized positions (7–19 lines, every option). Java's habit of going back before an earlier
   frame never applied after a real frame and is not kept.
-- **Capture Tsumego** (抓取死活题) (**Analyze > Capture tsumego** (分析 > 抓取死活题), the **Tsumego frame**
+- **Capture Tsumego** (**Analyze > Capture tsumego** (分析 > 抓取死活题), the **Tsumego frame**
   dialog's **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
   **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it
   full screen (dimmed): click the corner intersection (0,0), then the opposite corner of the first

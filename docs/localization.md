@@ -24,8 +24,9 @@ Interface text has five sources. Each is edited in its own way.
   `CORRECTIONS` table, which is split by language, then rerun the script against a LizzieYzy Next
   checkout at that commit.
 - **Product strings**: `ui/src/i18n/productStrings.json`, the strings this product adds to Java's
-  menus and to the function search catalog, kept by hand in all six languages. The script does not
-  touch this file.
+  menus and to the function search catalog, kept by hand in all six languages, and the product
+  words the core also writes into files (the Gomoku draw in an engine game's file name and batch
+  summary). The script does not touch this file.
 - **Module tables**: the `registerProduct({...})` tables next to each feature's code. Each table
   holds one entry per language with the same keys, so a string missing in one language fails the
   type check.
@@ -116,6 +117,9 @@ takes a capital letter (`Engine settings`). The Id column is the term's id in th
 | `black` | `黑` | `黑` | `Black` | `黒` | `흑` | `ดำ` |
 | `white` | `白` | `白` | `White` | `白` | `백` | `ขาว` |
 | `candidate` | `选点` | `選點` | `candidate` | `候補手` | `후보 수` | `ตาเดินแนะนำ` |
+| `engine-entry` | `引擎条目` | `引擎條目` | `engine entry` | `エンジン項目` | `엔진 항목` | `เอนจินในรายการ` |
+| `stone-sound` | `落子声` | `落子聲` | `stone sounds` | `着手音` | `착수 소리` | `เสียงวางหมาก` |
+| `layout` | `布局` | `佈局` | `layout` | `レイアウト` | `레이아웃` | `เค้าโครง` |
 
 A toolbar button may keep a shorter name than the full term: the top toolbar's **Setup** (一键设置)
 button opens KataGo auto setup.

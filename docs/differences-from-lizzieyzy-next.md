@@ -168,6 +168,73 @@ the Thai shortcut list no longer contains the English word `toggle`. This is not
 retranslation, and the Japanese, Korean, Thai and traditional Chinese wording has not been reviewed
 by native speakers.
 
+Java text that says something wrong is corrected in the languages named below; the other
+languages keep Java's text. Where simplified Chinese is named, this client's simplified Chinese
+also differs from Java's.
+
+- An engine game that reaches the maximum number of moves (Java `EngineGameInfo.finishedByMoves`)
+  and the batch summary's count of such games (`EngineGameInfo.outOfMoveGame`) said the game ran
+  out of moves or was in progress. English ` out of moves` reads ` move limit reached` and
+  `Out of move games:` reads `Games over the move limit:`; Korean ` 이동 횟수 없음` and
+  `이동 중인 게임:` read ` 수 제한 초과` and `수 제한 초과 대국:`; Thai ` หมดการเคลื่อนไหว` and
+  `เกมที่อยู่นอกการเคลื่อนไหว:` read ` เกินจำนวนตาเดินสูงสุด` and `เกมที่เกินจำนวนตาเดินสูงสุด:`.
+- The Japanese advanced time settings help (`AdvanceTimeSettings.describe`) called c of
+  `time_settings a b c` the number of byoyomi periods (`cは秒読みの回数です`); it reads
+  `cは秒読み1回の間に打つ手数です`, the number of moves to play in each byoyomi period, as GTP
+  defines it.
+- The Remote Compute payment notice (`RemoteCompute.payment.providerNotice`, all six languages,
+  simplified Chinese included) said that LizzieYzy Next does not store payment details. In Java
+  that name is the program itself; here it names the Java program, so the notice says this app:
+  English `LizzieYzy Next does not store payment details.` reads
+  `This app does not store payment details.`, simplified Chinese
+  `算力服务与支付由智子提供，LizzieYzy Next 不保存支付信息。` reads
+  `算力服务与支付由智子提供，本软件不保存支付信息。`, and the other languages likewise (`本軟體`,
+  `このアプリ`, `이 앱`, `แอปนี้`).
+- The random start's win-rate condition (`SetAnaGameRandomStart.lblWinrate.text`) in simplified
+  and traditional Chinese, `胜率不低于最高值` and `勝率不低於最高值` ("not below the highest"),
+  reads `胜率不低于首选` and `勝率不低於首選` ("not below the first choice"): the move is compared
+  with the engine's first candidate, as the English, Japanese, Korean and Thai text already says.
+  The calculation row, which is compared with the highest value, is unchanged.
+- The Remote Compute membership hint (`RemoteCompute.error.vipHint`, all six languages,
+  simplified Chinese included) sent the user to advanced settings, which the **Remote Compute**
+  (远程算力) page does not have; it points to **Connection mode** (连接方式), in each language's
+  words for it. English `Switch to On-demand 1x in advanced settings, or check the Zhizi plan.`
+  reads `Switch Connection mode to On-demand 1x, or check the Zhizi plan.`; simplified Chinese
+  `请在高级设置中切换到“按量 1x”` reads `请在“连接方式”中切换到“按量 1x”`.
+- The **Contribute** (跑谱贡献) settings' simultaneous-games tip is two strings that the window
+  joins on systems other than Windows (`ContributeSettings.gamesTip` and `gamesTip2`), and the
+  English and Thai sentences ran together. English
+  `Set simultaneous games,best equal to your optimal numSearchThreads in normal gtp config file.`
+  and `By the end,unfinished games will not be saved.` read
+  `Number of games played at the same time; best set to the numSearchThreads that works best in your normal GTP config file. `
+  and `Unfinished games are not saved when it stops.`; the Thai first sentence ends with a space,
+  as the Korean one already did.
+- The Korean toolbar **Params** (参数) button (`Menu.paramsBtn`) and the **PDA** (激进度) and
+  **Breadth** (广度) tooltips that name it (`Menu.chkPDA.toolTopText`, `Menu.chkWRN.toolTopText`)
+  wrote `변수` ("variable"); they write `매개변수` ("parameter"), as the term table's game
+  parameters do.
+- On a Gomoku record, an engine game's draw in Japanese, in the batch end message, the saved
+  summary and the file name, reads `引き分け`. Java has no Gomoku records; this client's earlier
+  Gomoku support wrote `持碁` there, Java's Go result word (`ScoreResult.draw`), which Go results
+  keep. The other languages are unchanged, and the SGF result stays `RE[0]`.
+- Java text that called an engine list row an engine profile follows the term table's engine
+  entry, in all six languages: the TensorRT button tooltips, screen reader descriptions and
+  repair confirmation on the NVIDIA speed page (`AutoSetup.enableTensorRtTooltip`,
+  `AutoSetup.enableTensorRtAccessibleDescription`, `AutoSetup.repairTensorRtTooltip`,
+  `AutoSetup.repairTensorRtAccessibleDescription`, `AutoSetup.tensorRtRepairConfirmMessage`):
+  English `Create or select the TensorRT engine profile.` reads
+  `Create or select the TensorRT engine entry.`, `without changing engine profiles` reads
+  `without changing engine entries` and `It will not change your current engine profile.` reads
+  `It will not change your current engine entry.`; simplified Chinese `引擎 profile` reads
+  `引擎条目`. Function search's description of **Engine settings** (引擎设置)
+  (`FunctionSearch.description.engine.configuration`) said it opens engine profiles: English
+  `Open engine profiles to configure available engines.` reads
+  `Open engine settings to configure available engines.`, simplified Chinese
+  `打开引擎配置档案，配置可用引擎。` reads `打开引擎设置，配置可用引擎。`.
+
+The new Japanese, Korean and Thai wording of these corrections has not been reviewed by native
+speakers either.
+
 When the foreground engine fails after it was ready (a local process ends, or a remote engine's
 command ends or its connection is lost), the title of the window that reports the end reads
 `Engine stopped unexpectedly`, in all six languages, and so does the status area when

@@ -1,9 +1,10 @@
 // UI text. Java's own wording comes from its DisplayStrings bundles (javaStrings.json, regenerated
 // by tools/extract_java_strings.py, which corrects the few wrong entries); resource keys this
-// product adds to Java's menus and function catalog (shown in all six languages) are in
-// productStrings.json; the product messages without a Java counterpart are registered with
-// registerProduct, in all six languages. The language is fixed for a session, like Java
-// (changing it needs a restart).
+// product adds to Java's menus and function catalog (shown in all six languages), and the product
+// words the core also writes into files (the Gomoku draw of an engine game's file name and batch
+// summary), are in productStrings.json; the product messages without a Java counterpart are
+// registered with registerProduct, in all six languages. The language is fixed for a session,
+// like Java (changing it needs a restart).
 import data from "./javaStrings.json" with { type: "json" };
 import productData from "./productStrings.json" with { type: "json" };
 import type { Language } from "../contract/generated";
@@ -100,7 +101,7 @@ registerProduct({
     targetLoadSgfLast: "打开棋谱后跳到最后一手",
     targetReplaceFileHint: "显示覆盖文件提示",
     targetLanguage: "界面语言",
-    targetPlaySound: "落子音效",
+    targetPlaySound: "落子声",
     targetRecentFiles: "最近打开的棋谱",
     targetLastFolder: "上次使用的文件夹",
     targetThemes: "主题",
@@ -219,7 +220,7 @@ registerProduct({
     targetLoadSgfLast: "開啟棋譜後跳到最後一手",
     targetReplaceFileHint: "顯示覆蓋檔案提示",
     targetLanguage: "介面語言",
-    targetPlaySound: "落子音效",
+    targetPlaySound: "落子聲",
     targetRecentFiles: "最近開啟的棋譜",
     targetLastFolder: "上次使用的資料夾",
     targetThemes: "主題",

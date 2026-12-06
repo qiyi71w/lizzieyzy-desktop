@@ -1607,13 +1607,13 @@ fn the_parameter_window_refuses_a_pda_side_while_gma_holds_the_engine() {
     r.serve(&|_| None);
     assert_eq!(r.lease(), LeaseAvailabilityView::ReadBoardGma);
     let gma = Some("AnalysisSettings.reuseStatus.readboard_gma");
-    assert_eq!(r.wb.set_kata_pda_side(Stone::White).unwrap(), gma);
+    assert_eq!(r.wb.set_kata_pda_side(Stone::Black).unwrap(), gma);
     let unchanged = KataParamEdit { enabled: false, value: Some(1.0), auto_load: false, edited: false, auto_load_edited: false };
-    let edit = KataEngineParamsEdit { pda: Some(unchanged), pda_side: Some(Stone::White), wrn: unchanged, show_pda: false, show_wrn: true };
+    let edit = KataEngineParamsEdit { pda: Some(unchanged), pda_side: Some(Stone::Black), wrn: unchanged, show_pda: false, show_wrn: true };
     assert_eq!(r.wb.save_kata_engine_params(edit).unwrap(), gma);
     let sent = r.serve(&|_| None);
     let s = &r.wb.config().engine.kata_params;
-    assert_eq!((s.pda_side, s.show_pda), (Stone::Black, true), "nothing of the window is saved");
+    assert_eq!((s.pda_side, s.show_pda), (Stone::White, true), "nothing of the window is saved");
     assert!(!sent.iter().any(|c| c.contains("playoutDoublingAdvantagePla")), "{sent:?}");
 
     r.answer_genmove("Q16");
@@ -1623,8 +1623,8 @@ fn the_parameter_window_refuses_a_pda_side_while_gma_holds_the_engine() {
     assert_ne!(r.lease(), LeaseAvailabilityView::ReadBoardGma);
     assert_eq!(r.wb.save_kata_engine_params(edit).unwrap(), None);
     let sent = r.serve(&|_| None);
-    assert_eq!(r.wb.config().engine.kata_params.pda_side, Stone::White);
-    assert!(sent.iter().any(|c| c.ends_with("kata-set-param playoutDoublingAdvantagePla WHITE")), "{sent:?}");
+    assert_eq!(r.wb.config().engine.kata_params.pda_side, Stone::Black);
+    assert!(sent.iter().any(|c| c.ends_with("kata-set-param playoutDoublingAdvantagePla BLACK")), "{sent:?}");
 }
 
 // ------------------------------------------------------------------------ recorded 棋盘同步工具(简易版)

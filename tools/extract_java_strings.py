@@ -52,6 +52,15 @@ LOCALES = {
 # 野狐棋谱 drops Java's bracketed "(输入野狐昵称获取)" in every locale: its tab already asks for the
 # nickname.
 #
+# Wrong statements: the reason an engine game ended at its move limit and the batch summary's
+# count of such games said the engines ran out of moves (English, Korean, Thai); they name the move
+# limit. The Japanese advanced time settings help said c is the number of byoyomi periods; it is
+# the number of moves to play in each. The Zhizi payment note named LizzieYzy Next, which here is
+# the other program; it says this app. The random opening's win-rate condition read 不低于最高值 in
+# Chinese; the core measures from the engine's first choice, as the other languages say. The VIP
+# hint sent the user to advanced settings, which this product's Zhizi page does not have; it names
+# 连接方式 as RemoteCompute.connectionMode reads in each language.
+#
 # The English groups make the English interface say what each control does, the same way in every
 # place (docs/localization.md):
 # - Typos: misspelt words and the Crtl of two shortcuts.
@@ -61,7 +70,8 @@ LOCALES = {
 # - Grammar: labels that were not English phrases; the score result read "Black win4 points". The
 #   genmove pause hint, the advanced time settings help and its parse-failure message and the engine
 #   game tip are rewritten as English sentences; the tip adds the zh-CN condition the English left
-#   out (unless the engines run on two computers).
+#   out (unless the engines run on two computers). The contribution games note becomes two
+#   sentences; it ends in a space, as off Windows gamesTip2 follows it directly.
 # - Compounds and abbreviations: code-style compounds (GenmoveMode, MoreSettings), abbreviations
 #   (Init Cmds, THR, CR/TR/SL/NO) and Title Case that set a label apart from its siblings. The four
 #   continue-game items follow New game (Genmove mode) (N) and capitalize the players.
@@ -84,7 +94,8 @@ LOCALES = {
 #   for engine, การเข้าชม (page views) for visits, ผู้สมัคร and 후보자 (an election candidate),
 #   ลาออก, 辞任 and 사임 (leaving a job) for resign, คณะกรรมการ (a committee) for board,
 #   ผิวดำ/ผิวขาว (skin colour), โอกาสในการขาย (a sales lead), เย้ (a cheer) for Yike; 广度 read as a
-#   warning (警告, 경고, ระบุ);
+#   warning (警告, 경고, ระบุ); the Korean 参数 button's 변수 (a variable), which reads 매개변수 as
+#   대국 매개변수 does, with the PDA and WRN tips that name the button;
 #   labels that said something else (นาทีย้าย, ประหยัดเวลา, the engine "is down" where it failed to
 #   load, sort for the index column).
 # - Untranslated text: the English "move focus" and "totalVisits", and 正式 for the stable update
@@ -102,11 +113,16 @@ LOCALES = {
 #   serverUrl stays as written and the Japanese engine game tip keeps Leela Zero. The
 #   Korean and Thai flash analysis examples had translated the command katago analysis, and the
 #   contribution config note named Contribute_example.cfg (Korean) or allowance_example.cfg (Thai)
-#   for contribute_example.cfg. The Korean games note ends in a space: off Windows the
+#   for contribute_example.cfg. The Korean and Thai games notes end in a space: off Windows the
 #   contribution settings append gamesTip2 to it directly.
 # - 不再提示: the check box the new board prompt, the replace file prompt and the analysis limit
 #   notice share names 设置 in every language, where this product's items turn all three back on.
 #   Java named 显示 > 主界面设置 (Korean named no place), which held only the first two.
+#
+# Engine entries: strings that call a row of the engine list an engine profile (engine profile,
+# 引擎 profile, エンジンプロファイル, 엔진 프로필, โปรไฟล์เอนจิน) take the term table's engine entry
+# (引擎条目). The 引擎设置 search description said it opens engine profiles (引擎配置档案); it opens
+# 引擎设置.
 #
 # The entries marked "held" keep PREVIOUS_SHA's wording where the fixed commit rewrote it for
 # behaviour this product does not have yet, with the term corrections above applied to it (the
@@ -139,6 +155,17 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SetLeelaEngines.lblResign": "认输胜率(%,默认-1,范围-1到30):",
         # 不再提示 (see above).
         "LizzieFrame.noNoticeAgain": "不再提示 (可在[菜单-设置]中再次打开)",
+        # Wrong statements (see above).
+        "RemoteCompute.error.vipHint": "当前账号可能未开通 VIP 包月，或暂时没有可用的 VIP 算力节点。请在“连接方式”中切换到“按量 1x”，或检查智子账号套餐。",
+        "RemoteCompute.payment.providerNotice": "算力服务与支付由智子提供，本软件不保存支付信息。",
+        "SetAnaGameRandomStart.lblWinrate.text": "胜率不低于首选",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "创建或选择 TensorRT 引擎条目。需要组件已修复，并且已有权重和 GTP 配置。",
+        "AutoSetup.enableTensorRtTooltip": "创建或选择 TensorRT 引擎条目。需要组件已修复，并且已有权重和 GTP 配置。",
+        "AutoSetup.repairTensorRtAccessibleDescription": "补齐或升级 NVIDIA 运行库、TensorRT 引擎和 HumanSL CUDA companion，不会改变任何引擎条目。",
+        "AutoSetup.repairTensorRtTooltip": "补齐或升级 NVIDIA 运行库、TensorRT 引擎和 HumanSL CUDA companion，不会改变任何引擎条目。",
+        "AutoSetup.tensorRtRepairConfirmMessage": "将下载或升级约 %s 的 TensorRT 组件，不会改变当前引擎条目。\n\n%s",
+        "FunctionSearch.description.engine.configuration": "打开引擎设置，配置可用引擎。",
     },
     "ZhTw": {
         "ConfigDialog2.modern.proxy.subtitle": "選擇來自應用程式的網路請求如何使用代理",
@@ -198,12 +225,22 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineGameInfo.elo100Wr": "勝率 100% 時無法計算 elo",
         "LizzieConfig.lblUseScoreDiffPercent": "勝率差的百分比",
         "RemoteCompute.customDescription": "貼上相容 KaTrain 的 ws/wss 連結，或匯入二維碼。",
-        "RemoteCompute.error.vipHint": "目前帳號可能未開通 VIP 包月，或暫時沒有可用的 VIP 算力節點。請在進階設定中切換到「按量 1x」，或檢查智子帳號套餐。",
+        "RemoteCompute.error.vipHint": "目前帳號可能未開通 VIP 包月，或暫時沒有可用的 VIP 算力節點。請在「連線方式」中切換到「按量 1x」，或檢查智子帳號套餐。",
         "RemoteCompute.invalidLinkMessage": "請貼上相容 KaTrain 的 ws:// 或 wss:// 遠端引擎連結。",
         "RemoteCompute.oneClickEnable": "一鍵啟用",
         "SetLeelaEngines.lblResign": "認輸勝率(%,預設-1,範圍-1到30):",
         # 不再提示 (see above).
         "LizzieFrame.noNoticeAgain": "不再提示 (可在[選單-設定]中再次開啟)",
+        # Wrong statements (see above).
+        "RemoteCompute.payment.providerNotice": "算力服務與支付由智子提供，本軟體不儲存支付資訊。",
+        "SetAnaGameRandomStart.lblWinrate.text": "勝率不低於首選",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "建立或選擇 TensorRT 引擎條目。需要元件已修復，並且已有權重和 GTP 設定。",
+        "AutoSetup.enableTensorRtTooltip": "建立或選擇 TensorRT 引擎條目。需要元件已修復，並且已有權重和 GTP 設定。",
+        "AutoSetup.repairTensorRtAccessibleDescription": "補齊或升級 NVIDIA 執行庫、TensorRT 引擎和 HumanSL CUDA companion，不會改變任何引擎條目。",
+        "AutoSetup.repairTensorRtTooltip": "補齊或升級 NVIDIA 執行庫、TensorRT 引擎和 HumanSL CUDA companion，不會改變任何引擎條目。",
+        "AutoSetup.tensorRtRepairConfirmMessage": "將下載或升級約 %s 的 TensorRT 元件，不會改變目前引擎條目。\n\n%s",
+        "FunctionSearch.description.engine.configuration": "開啟引擎設定，設定可用的引擎。",
     },
     "EnUs": {
         "ConfigDialog2.modern.proxy.subtitle": "Choose how network requests from the app use a proxy",
@@ -346,6 +383,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AnalysisSettings.chkAlwaysOverride": "Always overwrite existing analysis results",
         "BottomToolbar.genmoveStopHint": "In Genmove mode, wait for the last move to finish after pausing.",
         "ContributeSettings.btnStart": "Start contributing!",
+        "ContributeSettings.gamesTip": "Number of games played at the same time; best set to the numSearchThreads that works best in your normal GTP config file. ",
+        "ContributeSettings.gamesTip2": "Unfinished games are not saved when it stops.",
         "EngineManager.parseAdvcanceTimeSettingsFailed": "Could not parse the advanced time settings, so the engine's remaining time cannot be sent. The game can continue.",
         "EnginePkConfig.textAreaHint": "Tip:\r\nIf both players pass or the game exceeds the maximum number of moves, the game is saved but not counted in the score.\r\nIn Genmove mode, the engine uses the genmove command. Turn off pondering to avoid competing for resources, unless the engines run on two computers: add --noponder for Leela, or turn off ponder in the KataGo config file.\r\nIn Analyze mode, the engine uses the lz-analyze or kata-analyze command and plays the best move.",
         "FoxKifuDownload.lblAfterGet": "After opening a game, this window:",
@@ -497,6 +536,18 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "RightClickMenu.trackPoint.requiresCapability": "Move focus unavailable (local KataGo capability required)",
         "RightClickMenu.trackPoint.unavailableTooltip": "Requires a stable position and the current foreground local KataGo with move-focus capability",
         "RightClickMenu.trackPoint.upgradeRequired": "Point evaluation requires an engine upgrade",
+        # Wrong statements (see above).
+        "EngineGameInfo.finishedByMoves": " move limit reached",
+        "EngineGameInfo.outOfMoveGame": "Games over the move limit:",
+        "RemoteCompute.error.vipHint": "This account may not have VIP monthly access, or no VIP worker is available. Switch Connection mode to On-demand 1x, or check the Zhizi plan.",
+        "RemoteCompute.payment.providerNotice": "Compute service and payment are provided by Zhizi. This app does not store payment details.",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "Create or select the TensorRT engine entry. Requires repaired components, a weight, and a GTP config.",
+        "AutoSetup.enableTensorRtTooltip": "Create or select the TensorRT engine entry. Requires repaired components, a weight, and a GTP config.",
+        "AutoSetup.repairTensorRtAccessibleDescription": "Download or repair NVIDIA runtime, TensorRT engine, and HumanSL CUDA companion without changing engine entries.",
+        "AutoSetup.repairTensorRtTooltip": "Download or repair NVIDIA runtime, TensorRT engine, and HumanSL CUDA companion without changing engine entries.",
+        "AutoSetup.tensorRtRepairConfirmMessage": "This downloads or upgrades about %s of TensorRT components. It will not change your current engine entry.\n\n%s",
+        "FunctionSearch.description.engine.configuration": "Open engine settings to configure available engines.",
     },
     "JaJp": {
         "ConfigDialog2.modern.proxy.subtitle": "アプリからのネットワーク リクエストでプロキシを使用する方法を選択します",
@@ -578,7 +629,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "RightClickMenu.trackPoint.unavailableTooltip": "安定した局面と、候補手の重点研究に対応した現在のフォアグラウンドローカル KataGo が必要です",
         "RightClickMenu.trackPoint.upgradeRequired": "選点評価にはエンジンの更新が必要です",
         # Leftover English (see above).
-        "AdvanceTimeSettings.describe": "<html>高度な時間設定では、ユーザーはコマンドでエンジンの時間設定を指定できます。この設定を使用すると他の時間設定が無効になります。<br />現在、次の2つのコマンドが使用可能です。<br />1.time_settings<br />&nbsp;&nbsp;&nbsp;&nbsp;標準のGTPコマンドで、形式は「time_settings a b c」です。aは持ち時間(秒)、bは秒読みの時間(秒)、cは秒読みの回数です。<br />2.kata-time_settings<br />&nbsp;&nbsp;&nbsp;&nbsp;KataGoの専用コマンドです。次のリンク先から詳細な情報を確認できます。<a color=\"blue\" href=\"https://github.com/lightvector/KataGo/blob/master/docs/GTP_Extensions.md\">&nbsp;こちら</a></html>",
+        "AdvanceTimeSettings.describe": "<html>高度な時間設定では、ユーザーはコマンドでエンジンの時間設定を指定できます。この設定を使用すると他の時間設定が無効になります。<br />現在、次の2つのコマンドが使用可能です。<br />1.time_settings<br />&nbsp;&nbsp;&nbsp;&nbsp;標準のGTPコマンドで、形式は「time_settings a b c」です。aは持ち時間(秒)、bは秒読みの時間(秒)、cは秒読み1回の間に打つ手数です。<br />2.kata-time_settings<br />&nbsp;&nbsp;&nbsp;&nbsp;KataGoの専用コマンドです。次のリンク先から詳細な情報を確認できます。<a color=\"blue\" href=\"https://github.com/lightvector/KataGo/blob/master/docs/GTP_Extensions.md\">&nbsp;こちら</a></html>",
         "AnalysisEngineCommandHelper.generateConfigFailed": "analysis.cfg の生成に失敗しました: {0}",
         "AnalysisEngineCommandHelper.generatedConfig": "analysis.cfg が欠落していましたが、生成されました: {0}",
         "AutoSetup.humanSlModelMissing": "インストールされていません。HumanSL で段位別の対局をする場合にのみダウンロードしてください。このモデルはリリース パッケージにはバンドルされていません。",
@@ -607,7 +658,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "MoreEngines.initialCommandHint": "複数のコマンドはセミコロン（;）で区切ります",
         "OnlineDialog.lblError.text": "無効なリンクです。",
         "RemoteCompute.customDescription": "KaTrain 互換の ws/wss リンクを貼り付けるか、QR コードをインポートします。",
-        "RemoteCompute.error.vipHint": "このアカウントでは VIP 月額プランが有効でないか、利用可能な VIP 計算ノード がない可能性があります。詳細設定で「従量制 1x」に切り替えるか、Zhizi のプランを確認してください。",
+        "RemoteCompute.error.vipHint": "このアカウントでは VIP 月額プランが有効でないか、利用可能な VIP 計算ノード がない可能性があります。「接続モード」で「従量制 1x」に切り替えるか、Zhizi のプランを確認してください。",
         "RemoteCompute.invalidLinkMessage": "KaTrain 互換の ws:// または wss:// リモートエンジン リンクを貼り付けます。",
         "RemoteCompute.oneClickEnable": "ワンクリックで有効にする",
         "SetLeelaEngines.lblRam": "最大RAM制限 (MiB, 初期値=2048, レンジ=128～131072):",
@@ -616,6 +667,15 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SGFParse.whiteTop10": "白 ミスマッチ(上位 10):",
         # 不再提示 (see above).
         "LizzieFrame.noNoticeAgain": "次回から表示しない (上部メニューの「設定」で再度表示できます)",
+        # Wrong statements (see above).
+        "RemoteCompute.payment.providerNotice": "コンピュートサービスと決済は智子が提供します。このアプリは決済情報を保存しません。",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "TensorRT エンジン項目を作成または選択します。修復済みコンポーネント、ウェイト、GTP 設定が必要です。",
+        "AutoSetup.enableTensorRtTooltip": "TensorRT エンジン項目を作成または選択します。修復済みコンポーネント、ウェイト、GTP 設定が必要です。",
+        "AutoSetup.repairTensorRtAccessibleDescription": "NVIDIA ランタイム、TensorRT エンジン、HumanSL CUDA companion を補完または更新します。エンジン項目は変更しません。",
+        "AutoSetup.repairTensorRtTooltip": "NVIDIA ランタイム、TensorRT エンジン、HumanSL CUDA companion を補完または更新します。エンジン項目は変更しません。",
+        "AutoSetup.tensorRtRepairConfirmMessage": "約 %s の TensorRT コンポーネントをダウンロードまたは更新します。現在のエンジン項目は変更しません。\n\n%s",
+        "FunctionSearch.description.engine.configuration": "エンジン設定を開き、使用可能なエンジンを設定します。",
     },
     "KoKr": {
         "AnalysisFrame.concentration": "집중:",
@@ -624,7 +684,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ConfigDialog2.modern.proxy.subtitle": "앱의 네트워크 요청이 프록시를 사용하는 방법을 선택하세요.",
         "EngineGameInfo.backgroundPonder": " 배경고려:",
         "EngineGameInfo.finishedByDoublePass": " 더블 패스 게임",
-        "EngineGameInfo.finishedByMoves": " 이동 횟수 없음",
         "EngineGameInfo.finishedWin": " 승리",
         "EngineGameInfo.gameScore": " 점수:",
         "EngineGameInfo.gameWinrate": " 승률:",
@@ -848,6 +907,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.aboutAnalyzeGenmoveInfo": "Genmove 모드에서는 genmove 명령을 사용하고 엔진이 자체적으로 이동을 재생합니다.\r\n분석 모드에서는 lz-analyze/kata-analyze 명령을 사용하여 후보 수를 움직이게 하고 Lizzie가 가장 좋은 움직임을 보일 것입니다.\r\nGenmove 모드에서는 엔진 구성에 의해서만 플레이 조건을 변경할 수 있으며, 분석 모드에서는 Lizzie이 총 방문 수/첫 번째 이동 방문 수/시간과 같은 플레이 조건을 제어할 수 있습니다.",
         "LizzieFrame.commands.keyShiftF": "Shift+f|토글 마우스 오버 시 AI 후보 수의 변형 표시",
         "LizzieFrame.display.down": "엔진을 불러오지 못했습니다",
+        "Menu.paramsBtn": "매개변수",
         "Movelistframe.lblMatchConfig2": "후보 수 및 방문 수는 최대 * 미만이 아닙니다.",
         "SGFParse.wrn": "폭:",
         # Untranslated text (see above).
@@ -906,8 +966,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "LizzieFrame.replaceFileNotice": "참고: 원래 파일을 남겨 두려면 \"파일 > 다른 이름으로 저장\"을 사용하세요.",
         "LizzieFrame.setParamsWarning": "현재 엔진은 Leela/Sai가 아니며 작동하지 않을 수 있습니다.",
         "loadEngine.title": "엔진 선택(더블클릭)",
-        "Menu.chkPDA.toolTopText": "playoutDoublingAdvantage: 공격적이거나 보수적인 정도이며, 음수는 보수적입니다. 자세한 내용은 '변수'를 클릭하세요.",
-        "Menu.chkWRN.toolTopText": "analysisWideRootNoise: 분석 폭을 넓히며 분석할 때만 적용됩니다. 자세한 내용은 '변수'를 클릭하세요.",
+        "Menu.chkPDA.toolTopText": "playoutDoublingAdvantage: 공격적이거나 보수적인 정도이며, 음수는 보수적입니다. 자세한 내용은 '매개변수'를 클릭하세요.",
+        "Menu.chkWRN.toolTopText": "analysisWideRootNoise: 분석 폭을 넓히며 분석할 때만 적용됩니다. 자세한 내용은 '매개변수'를 클릭하세요.",
         "Menu.useMovesOwnership": "수별 영역 점유 사용(v1.11.0 이상)",
         "Menu.yikeLiveWeb": "Yike 웹 버전 열기",
         "Movelistframe.avgDifference": " 평균 승률/집 손실",
@@ -919,7 +979,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "Movelistframe.winrateMatch": "승률 일치",
         "NewAnaGameDialog.chkAutoSaveDirectory": "LizzieYzy 경로",
         "RemoteCompute.customDescription": "KaTrain 호환 ws/wss 링크를 붙여넣거나 QR 코드를 가져옵니다.",
-        "RemoteCompute.error.vipHint": "이 계정에 VIP 월간 이용 권한이 없거나 사용 가능한 VIP 연산 노드가 없을 수 있습니다. 고급 설정에서 \"종량제 1x\"로 전환하거나 Zhizi 요금제를 확인하세요.",
+        "RemoteCompute.error.vipHint": "이 계정에 VIP 월간 이용 권한이 없거나 사용 가능한 VIP 연산 노드가 없을 수 있습니다. \"연결 모드\"에서 \"종량제 1x\"로 전환하거나 Zhizi 요금제를 확인하세요.",
         "RemoteCompute.invalidLinkMessage": "KaTrain 호환 ws:// 또는 wss:// 원격 엔진 링크를 붙여넣습니다.",
         "RemoteEngineSettings.okButton": "확인",
         "RightClickMenu.cleanedittemp": "편집 캐시 지우기",
@@ -934,6 +994,17 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SGFParse.doubleEngineHint": "이 기보에는 두 엔진의 분석이 들어 있습니다. 듀얼엔진모드로 보시겠습니까?",
         "SGFParse.doubleEngineHintTitle": "듀얼엔진 기보",
         "SGFParse.whiteTop10": "백 불일치(상위 10):",
+        # Wrong statements (see above).
+        "EngineGameInfo.finishedByMoves": " 수 제한 초과",
+        "EngineGameInfo.outOfMoveGame": "수 제한 초과 대국:",
+        "RemoteCompute.payment.providerNotice": "연산 서비스와 결제는 Zhizi가 제공합니다. 이 앱은 결제 정보를 저장하지 않습니다.",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "TensorRT 엔진 항목을 만들거나 선택합니다. 복구된 구성 요소, 가중치, GTP 구성이 필요합니다.",
+        "AutoSetup.enableTensorRtTooltip": "TensorRT 엔진 항목을 만들거나 선택합니다. 복구된 구성 요소, 가중치, GTP 구성이 필요합니다.",
+        "AutoSetup.repairTensorRtAccessibleDescription": "NVIDIA 런타임, TensorRT 엔진, HumanSL CUDA companion을 보완하거나 업그레이드하며 엔진 항목은 바꾸지 않습니다.",
+        "AutoSetup.repairTensorRtTooltip": "NVIDIA 런타임, TensorRT 엔진, HumanSL CUDA companion을 보완하거나 업그레이드합니다. 엔진 항목은 변경하지 않습니다.",
+        "AutoSetup.tensorRtRepairConfirmMessage": "약 %s의 TensorRT 구성 요소를 다운로드하거나 업그레이드합니다. 현재 엔진 항목은 변경하지 않습니다.\n\n%s",
+        "FunctionSearch.description.engine.configuration": "엔진 설정을 열어 사용할 엔진을 설정합니다.",
     },
     "ThTh": {
         "AnalysisFrame.concentration": "ความเข้มข้น:",
@@ -948,7 +1019,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineGameInfo.continueGame": " เล่นเกมต่อ:",
         "EngineGameInfo.exchange": " แลกเปลี่ยน สีดำ/ขาว:",
         "EngineGameInfo.finishedByDoublePass": " เกมผ่านสองครั้ง",
-        "EngineGameInfo.finishedByMoves": " หมดการเคลื่อนไหว",
         "EngineGameInfo.finishedWin": " ชนะ",
         "EngineGameInfo.gameScore": " คะแนน:",
         "EngineGameInfo.gameWinrate": " อัตราการชนะ:",
@@ -1403,7 +1473,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AnalysisSettings.example": "ตัวอย่าง:katago analysis -model model.bin.gz -config analysis.cfg -quit-without-waiting",
         "AnalysisSettings.lblHint2": "<html>การวิเคราะห์แฟลชใช้ <font color=\"red\">KataGo เครื่องมือวิเคราะห์</font> แตกต่างจากเอนจิน gtp คลิก <b><a href=\"https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md\"><font color=\"blue\">ที่นี่</font></a></b> เพื่อรับข้อมูลเพิ่มเติม</html>",
         "AutoSetup.humanSlModelMissing": "ไม่ได้ติดตั้ง ดาวน์โหลดเฉพาะเมื่อต้องการเล่นเกมกับ HumanSL ตามระดับขั้น โมเดลนี้ไม่ได้รวมอยู่ในแพ็คเกจที่เผยแพร่",
-        "AutoSetup.repairTensorRtTooltip": "ดาวน์โหลดหรือซ่อมรันไทม์ NVIDIA เอนจิน TensorRT และ HumanSL CUDA companion โดยไม่เปลี่ยนโปรไฟล์เอนจิน",
+        "AutoSetup.repairTensorRtTooltip": "ดาวน์โหลดหรือซ่อมรันไทม์ NVIDIA เอนจิน TensorRT และ HumanSL CUDA companion โดยไม่เปลี่ยนเอนจินในรายการ",
         "BoardRenderer.noPureNetWinrate": "ไม่มีอัตราชนะของโครงข่ายล้วน",
         "BoardRenderer.pureNetWhiteWinrate": "โครงข่ายล้วน: อัตราชนะของขาว",
         "BoardRenderer.pureNetWinrate": "อัตราชนะของโครงข่ายล้วน:",
@@ -1420,6 +1490,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ConfigDialog2.modern.trackingAppearance.subtitle": "คุณภาพอัปเดตจากตัวเลือกปกติปัจจุบันเทียบกับตัวเลือก อันดับ 1 ส่วนสถานะทำงานและความคืบหน้าแสดงแยกกัน",
         "Contribute.tips.couldNotParseServerUrl": "ไม่สามารถแยกวิเคราะห์ serverUrl ได้",
         "ContributeSettings.configTip": "ใช้เพื่อตั้งค่าที่ใช้ GPU(s) แตกต่างจากไฟล์กำหนดค่า gtp ปกติ ชื่อเริ่มต้นคือ contribute_example.cfg",
+        "ContributeSettings.gamesTip": "ตั้งค่าเกมพร้อมกันให้ดีที่สุดเท่ากับ numSearchThreads ที่เหมาะสมที่สุดในไฟล์กำหนดค่า gtp ปกติ ",
         "DiagnosticsDialog.presentation.on": "เปิด",
         "EngineGameInfo.elo100Wr": "อัตราชนะ 100% ไม่สามารถคำนวณ elo ได้",
         "EngineGameInfo.firstVisits": " วิสิตตาเดินแนะนำที่ดีที่สุด:",
@@ -1479,7 +1550,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "PlayerStrengthEstimate.match.noAiInterval": "ไม่มีช่วงที่น่าสงสัยว่าเป็น AI",
         "RemoteCompute.action.enableZhiziTip": "ใช้ Zhizi Cloud KataGo เป็นเอนจินปัจจุบัน",
         "RemoteCompute.customDescription": "วางลิงก์ ws/wss ที่ใช้ร่วมกับ KaTrain ได้ หรือนำเข้าโค้ด QR",
-        "RemoteCompute.error.vipHint": "บัญชีนี้อาจยังไม่มีสิทธิ์ใช้แพ็กเกจ VIP รายเดือน หรือยังไม่มี โหนดประมวลผล VIP ที่พร้อมใช้งาน โปรดเปลี่ยนเป็น \"ตามการใช้งาน 1x\" ในการตั้งค่าขั้นสูง หรือตรวจสอบแพ็กเกจ Zhizi",
+        "RemoteCompute.error.vipHint": "บัญชีนี้อาจยังไม่มีสิทธิ์ใช้แพ็กเกจ VIP รายเดือน หรือยังไม่มี โหนดประมวลผล VIP ที่พร้อมใช้งาน โปรดเปลี่ยน \"โหมดการเชื่อมต่อ\" เป็น \"ตามการใช้งาน 1x\" หรือตรวจสอบแพ็กเกจ Zhizi",
         "RemoteCompute.invalidLinkMessage": "วางลิงก์โปรแกรมระยะไกล ws:// หรือ wss:// ที่ใช้ร่วมกับ KaTrain ได้",
         "SetAiTimes.lblGenmoveMode": "โหมด Genmove",
         "SetAnaGameRandomStart.lblVisits.text": "วิสิตไม่ต่ำกว่าค่าสูงสุด *",
@@ -1489,6 +1560,16 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SetKataRules.btnTTRule": "กฎ Tromp-Taylor",
         "SetLeelaEngines.lblResign": "อัตราชนะที่ยอมแพ้ (%,ค่าเริ่มต้น -1,ช่วง -1 ถึง 30):",
         "SGFParse.startGameSgf": "ดัชนี SGF ของการเปิดเกม:",
+        # Wrong statements (see above).
+        "EngineGameInfo.finishedByMoves": " เกินจำนวนตาเดินสูงสุด",
+        "EngineGameInfo.outOfMoveGame": "เกมที่เกินจำนวนตาเดินสูงสุด:",
+        "RemoteCompute.payment.providerNotice": "บริการประมวลผลและการชำระเงินให้บริการโดย Zhizi แอปนี้ไม่เก็บข้อมูลการชำระเงิน",
+        # Engine entries (see above).
+        "AutoSetup.enableTensorRtAccessibleDescription": "สร้างหรือเลือกเอนจิน TensorRT ในรายการเอนจิน ต้องมีส่วนประกอบที่ซ่อมแล้ว ไฟล์น้ำหนัก และการตั้งค่า GTP",
+        "AutoSetup.enableTensorRtTooltip": "สร้างหรือเลือกเอนจิน TensorRT ในรายการเอนจิน ต้องมีคอมโพเนนต์ที่ซ่อมแล้ว ไฟล์น้ำหนัก และ GTP config",
+        "AutoSetup.repairTensorRtAccessibleDescription": "ดาวน์โหลดหรือซ่อมรันไทม์ NVIDIA เอนจิน TensorRT และ HumanSL CUDA companion โดยไม่เปลี่ยนเอนจินในรายการ",
+        "AutoSetup.tensorRtRepairConfirmMessage": "จะดาวน์โหลดหรืออัปเกรดคอมโพเนนต์ TensorRT ประมาณ %s และจะไม่เปลี่ยนเอนจินในรายการที่ใช้อยู่\n\n%s",
+        "FunctionSearch.description.engine.configuration": "เปิดการตั้งค่าเอนจินเพื่อตั้งค่าเอนจินที่ใช้งานได้",
     },
 }
 

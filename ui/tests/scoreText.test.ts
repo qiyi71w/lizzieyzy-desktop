@@ -3,7 +3,7 @@
 // Run with `npm test` (Node 22.18 or later runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setLanguage } from "../src/i18n/index.ts";
+import { setLanguage, t } from "../src/i18n/index.ts";
 import { scoreResultText } from "../src/analysis/scoreText.ts";
 
 // setLanguage also sets the document language.
@@ -20,4 +20,10 @@ test("the English result keeps the margin apart from the words before and after 
       assert.match(text.slice(at + margin.length), /^ [a-z]/, text);
     }
   }
+});
+
+test("a Go draw keeps Java's word, which differs from the Gomoku draw of an engine game in Japanese", () => {
+  setLanguage("JaJp");
+  assert.notEqual(t("ScoreResult.draw"), t("EngineGameInfo.gomokuDraw"));
+  assert.equal(scoreResultText({ type: "Draw" }), t("ScoreResult.draw"));
 });

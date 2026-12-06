@@ -7,7 +7,7 @@ import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
 import { officialWeightRows, openEngineSettings, planWeight, resourceCommand, resourceShape, resourceView, setupStatus, starts, taskPlace, taskProgress, taskSpot, weightTargets } from "./dialog";
 import { action, actions, node, resourceText, section, size } from "./setupText";
-import { modelName, recommendationHint, recommendationTitle, WEIGHT_TEXT } from "./weightText";
+import { architectureBadge, architectureName, customArchitecture, modelName, recommendationHint, recommendationTitle, WEIGHT_TEXT, type Architecture } from "./weightText";
 
 registerProduct(WEIGHT_TEXT);
 /** katagotraining's 最新 marker (Java's AutoSetup.recommendedLatest reads 最新推荐 in Chinese and is
@@ -34,33 +34,33 @@ registerProduct({
   },
   EnUs: {
     setupLatestNetwork: "Latest", setupRemoteRetry: "Check the network or the proxy setting, then refresh to try again.",
-    wtUsedBy: "Engine profiles using it: {0}",
+    wtUsedBy: "Engine entries using it: {0}",
     wtTransformer117: "This Transformer weight requires KataGo 1.17 or later.", wtRequires117: "Requires KataGo 1.17 or later.",
-    wtNoWeightTarget: "No engine profile can have its weight replaced. Add an engine in “{0}” or “{1}” first.",
+    wtNoWeightTarget: "No engine entry can have its weight replaced. Add an engine in “{0}” or “{1}” first.",
     wtArchitecture: "Architecture", wtArchitectureFact: "Architecture {0}", wtSource: "Source: {0}",
     wtImportTypes: "Weight files (*.bin.gz, *.txt.gz, *.onnx)",
   },
   JaJp: {
     setupLatestNetwork: "最新", setupRemoteRetry: "ネットワークまたはプロキシの設定を確認してから、更新ボタンで再試行してください。",
-    wtUsedBy: "このウェイトを使うエンジンプロファイル：{0}",
+    wtUsedBy: "このウェイトを使うエンジン項目：{0}",
     wtTransformer117: "この Transformer ウェイトには KataGo 1.17 以降が必要です。", wtRequires117: "KataGo 1.17 以降が必要です。",
-    wtNoWeightTarget: "ウェイトを置き換えられるエンジンプロファイルがありません。先に「{0}」または「{1}」でエンジンを追加してください。",
+    wtNoWeightTarget: "ウェイトを置き換えられるエンジン項目がありません。先に「{0}」または「{1}」でエンジンを追加してください。",
     wtArchitecture: "アーキテクチャ", wtArchitectureFact: "アーキテクチャ {0}", wtSource: "提供元：{0}",
     wtImportTypes: "ウェイト ファイル (*.bin.gz、*.txt.gz、*.onnx)",
   },
   KoKr: {
     setupLatestNetwork: "최신", setupRemoteRetry: "네트워크 또는 프록시 설정을 확인한 뒤 새로 고침 버튼으로 다시 시도하세요.",
-    wtUsedBy: "이 가중치를 쓰는 엔진 프로필: {0}",
+    wtUsedBy: "이 가중치를 쓰는 엔진 항목: {0}",
     wtTransformer117: "이 Transformer 가중치는 KataGo 1.17 이상이 필요합니다.", wtRequires117: "KataGo 1.17 이상이 필요합니다.",
-    wtNoWeightTarget: "가중치를 바꿀 수 있는 엔진 프로필이 없습니다. 먼저 “{0}” 또는 “{1}”에서 엔진을 추가하세요.",
+    wtNoWeightTarget: "가중치를 바꿀 수 있는 엔진 항목이 없습니다. 먼저 “{0}” 또는 “{1}”에서 엔진을 추가하세요.",
     wtArchitecture: "아키텍처", wtArchitectureFact: "아키텍처 {0}", wtSource: "출처: {0}",
     wtImportTypes: "가중치 파일(*.bin.gz, *.txt.gz, *.onnx)",
   },
   ThTh: {
     setupLatestNetwork: "ล่าสุด", setupRemoteRetry: "ตรวจสอบเครือข่ายหรือการตั้งค่าพร็อกซี แล้วกดปุ่มรีเฟรชเพื่อลองอีกครั้ง",
-    wtUsedBy: "โปรไฟล์เอนจินที่ใช้โมเดลนี้: {0}",
+    wtUsedBy: "เอนจินในรายการที่ใช้โมเดลนี้: {0}",
     wtTransformer117: "โมเดล Transformer นี้ต้องใช้ KataGo 1.17 หรือใหม่กว่า", wtRequires117: "ต้องใช้ KataGo 1.17 หรือใหม่กว่า",
-    wtNoWeightTarget: "ไม่มีโปรไฟล์เอนจินที่เปลี่ยนโมเดลได้ โปรดเพิ่มเอนจินใน “{0}” หรือ “{1}” ก่อน",
+    wtNoWeightTarget: "ไม่มีเอนจินในรายการที่เปลี่ยนโมเดลได้ โปรดเพิ่มเอนจินใน “{0}” หรือ “{1}” ก่อน",
     wtArchitecture: "สถาปัตยกรรม", wtArchitectureFact: "สถาปัตยกรรม {0}", wtSource: "ที่มา: {0}",
     wtImportTypes: "ไฟล์โมเดล (*.bin.gz, *.txt.gz, *.onnx)",
   },
@@ -92,7 +92,8 @@ function versionNote(key: string, text: string, older: boolean): HTMLElement {
 interface WeightRow {
   id: string;
   name: string;
-  transformer: boolean;
+  /** The list's architecture, or the one the file's model name gives; none without either. */
+  architecture: Architecture | null;
   elo: string;
   date: string;
   bytes: number | bigint | null;
@@ -131,7 +132,10 @@ function weightTable(rows: WeightRow[], selected: string, choose: (id: string) =
       const tag = tagged(node("span", text), "neutral"); tag.dataset.key = `setup.weight.mark.${mark}.${w.id}`; select.append(" ", tag);
     }
     model.append(select);
-    const badge = node("td"); badge.append(tagged(node("span", w.transformer ? "TF" : "CNN"), "neutral"));
+    // The architecture where the list or the file gives one; a dash, as for an unknown Elo, else.
+    const badgeText = architectureBadge(w.architecture), badge = node("td", badgeText ? "" : "—");
+    if (badgeText) badge.append(tagged(node("span", badgeText), "neutral"));
+    badge.dataset.key = `setup.weight.architecture.${w.id}`;
     // katagotraining's rating without its game count; the tooltip and the details have both.
     const elo = node("td", w.elo.replace(/\s*-\s*\([^)]*\)\s*$/, "") || "—"); elo.dataset.key = `setup.weight.elo.${w.id}`; elo.title = w.elo;
     const status = w.usedBy.length ? usedTag(w.usedBy) : w.path ? tagged(node("span", t("AutoSetup.downloaded")), "neutral") : node("span", t("AutoSetup.notDownloaded"));
@@ -205,13 +209,13 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       const note = remoteNote(r); if (note) catalog.append(note);
       // katagotraining's list as loaded; Rust leaves out the recommendation cards' weights.
       for (const { weight: w, presence } of official) {
-        rows.push({ id: w.name, name: w.name, transformer: w.transformer, elo: w.elo || "—", date: w.publishedAt, bytes: w.sizeBytes, path: presence.path, usedBy: presence.usedBy,
+        rows.push({ id: w.name, name: w.name, architecture: w.transformer ? "transformer" : "residual", elo: w.elo || "—", date: w.publishedAt, bytes: w.sizeBytes, path: presence.path, usedBy: presence.usedBy,
           item: { type: "OnlineWeight", name: w.name }, url: w.downloadUrl, strongest: w.recommended, latest: w.latest });
       }
     } else {
       for (const w of r.inventory.weights.filter((w) => !w.catalogModelId)) {
         const name = w.modelName ?? w.path.split(/[\\/]/).at(-1) ?? w.path;
-        rows.push({ id: w.path, name, transformer: /tflrs|^kata1-tf[23]-b\d+c\d+-/i.test(name), elo: "—", date: "—", bytes: w.size, path: w.path, usedBy: r.weightUsers[w.path] ?? [],
+        rows.push({ id: w.path, name, architecture: customArchitecture(w), elo: "—", date: "—", bytes: w.size, path: w.path, usedBy: r.weightUsers[w.path] ?? [],
           item: null, url: "", strongest: false, latest: false });
       }
     }
@@ -222,9 +226,10 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     let tableWrap: HTMLElement | null = null;
     if (rows.length || tab === "custom") {
       // Progress updates re-render the page several times a second; the table (about a thousand
-      // rows) is rebuilt only when Rust sends a new official table, the few custom rows change, or
-      // a profile is renamed (使用中 names them).
-      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, ...w.usedBy].join("\t")).join("\n");
+      // rows) is rebuilt only when Rust sends a new official table, the few custom rows change (a
+      // file replaced at the same path can name another model, or none, once its header is read
+      // again), or a profile is renamed (使用中 names them).
+      const source = tab === "official" ? official : rows.map((w) => [w.id, w.path, w.name, w.architecture, ...w.usedBy].join("\t")).join("\n");
       const names = JSON.stringify((state.view?.settings.engine.engines ?? []).map((e) => [e.id, e.name]));
       if (table?.source !== source || table.selected !== selected || table.names !== names) table = { source, selected, names, wrap: weightTable(rows, selected, (id) => { selected = id; render(); }) };
       tableWrap = table.wrap; catalog.append(tableWrap);
@@ -237,7 +242,7 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       info.title = chosen.url || chosen.path || "";
       const marks = [chosen.strongest && t("AutoSetup.officialStrongestBadge"), chosen.latest && product("setupLatestNetwork")];
       // Each fact stays whole (官网最强 never splits), Elo with its game count aside.
-      const facts = [product("wtArchitectureFact", chosen.transformer ? "Transformer" : "CNN"), `Elo ${chosen.elo}`, chosen.bytes != null && size(chosen.bytes), chosen.date, ...marks].filter((f): f is string => !!f);
+      const facts = [chosen.architecture && product("wtArchitectureFact", architectureName(chosen.architecture)), `Elo ${chosen.elo}`, chosen.bytes != null && size(chosen.bytes), chosen.date, ...marks].filter((f): f is string => !!f);
       const factLine = node("p", "", "setup-hint"); factLine.dataset.key = "setup.weight.facts";
       facts.forEach((f, i) => factLine.append(...(i ? [" · "] : []), node("span", f, f.startsWith("Elo ") ? "" : "setup-fact")));
       info.append(factLine);

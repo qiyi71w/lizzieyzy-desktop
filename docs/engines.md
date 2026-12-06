@@ -8,7 +8,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Engines: the engine list (the **Engine list** (引擎列表) page of the **Engine settings** (引擎设置)
   window, opened by `Alt+X`, the engine menu's **Engine settings** and function search,
   also while a setup task such as a download runs; the window's navigation stays held meanwhile)
-  adds, duplicates, edits, orders and removes engine profiles with Java's fields (name, command
+  adds, duplicates, edits, orders and removes engine entries with Java's fields (name, command
   with Java quoting, initial commands, board size, komi, default engine, preload, SSH connection).
   Under the page title is **Load at startup** (程序启动时自动加载) (**Default engine** (默认引擎),
   **Last engine** (上次的引擎), **Don't load** (不加载), **Manual** (手动)); below it the engines are
@@ -51,8 +51,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   shown. New entries follow the rules. Settings saved by earlier versions and engines imported from
   LizzieYzy Next keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
   other number a fixed komi. **Show Kata Position when switching to this engine** (off for every
-  entry unless turned on; a duplicate keeps the original's choice) turns
-  **[Kata Position](analysis.md)** (Kata形势) on, as `.` does, each time the entry becomes the
+  entry unless turned on; a duplicate keeps the original's choice) turns **Kata Position**
+  (Kata形势) on (see [Kata Position](analysis.md)), as `.` does, each time the entry becomes the
   foreground engine: loaded at startup or chosen in the engine menu (also a preloaded one), and
   also when **Remote Compute** or engine setup switches to an existing entry that has it on (the
   entries they create start with it off). It acts once the engine is ready and has identified
@@ -155,7 +155,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `ui.auto-check-engine-alive`): when the foreground engine's process ends unexpectedly after it
   was ready, or a remote engine's command ends on the host or its connection is lost, the same
   engine starts again in the foreground. It is brought to the current position with the game's
-  komi, rules and board size (the profile's komi and board size are not applied again), and it
+  komi, rules and board size (the entry's komi and board size are not applied again), and it
   analyses again unless analysis is paused; a position the user moved to meanwhile is the one
   synced. Java's non-modal window for an engine that ended unexpectedly still reports the end, and
   the workbench stays usable; the status area shows the new start (`Engine is loading...`), not
@@ -214,22 +214,44 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   - PDA **Black** (黑方) / **White** (白方) (`playoutDoublingAdvantagePla`, this product's; Java leaves
     it to KataGo, which gives the PDA to the side to move, so its bias changes sides with every
     move): while the toolbar's **PDA** is ticked with a nonzero value, two segments after its `...`
-    choose the side the PDA favours whichever side is to move (default **Black**). Choosing the
+    choose the side the PDA favours whichever side is to move. The default is **White**: the PDA
+    is mostly used in handicap games, where White gives the stones. A side saved by an earlier
+    version, whose default was **Black**, reads as **White** once; a side chosen afterwards is
+    kept. Choosing the
     other side sends `kata-set-param playoutDoublingAdvantagePla BLACK|WHITE` at once, without a
     restart; with a nonzero PDA the foreground engine's stored results give way (the **Double
     engine mode** secondary engine keeps its side and its results). The choice is saved with the other
     KataGo parameters and every ordinary KataGo gets it first when it starts, so it also decides
-    which side KataGo's own moves favour in a game against the AI. An engine kept running (fast
+    which side KataGo's own moves favour in a game against the AI; a game never changes it. When
+    a game against the AI starts while the engine's PDA is positive and the side the engine
+    accepted is the human's colour, the AI plays cautiously, as if the human were the stronger,
+    and a message window that leaves the board usable says so once, for example `PDA favors
+    Black, the side you play, so the AI will play cautiously. To have the AI play to win, choose
+    White next to PDA on the toolbar.` While the toolbar does not show these segments (the **PDA**
+    group hidden, or the toolbar's PDA off after a GTP console write set the engine's) the message
+    points to **Set engine parameters** (引擎参数) instead. A Genmove game says nothing when the
+    engine's configuration sets `dynamicPlayoutDoublingAdvantageCapPerOppLead`: KataGo then
+    chooses its own moves with its dynamic PDA, which favours the side behind whatever side is
+    chosen, and only its analysis uses the toolbar's PDA and side. The program sees that setting
+    in `-override-config` and in the `-config` files of an engine started on this computer (a
+    later file over an earlier one); it does not see KataGo's own `default_gtp.cfg` of a command
+    without `-config`, a file the config `@include`s, or an SSH engine's configuration, so such an
+    engine's Genmove game still gets the message. An engine kept running (fast
     engine change, **Preload**) that takes the seat again gets the current side before it analyses
     when it holds another,
     including after a GTP console write the engine accepted: another side, or an empty value (or
-    none), which returns KataGo to favouring the side to move. The program always sends ordinary
+    none), which returns KataGo to favouring the side to move. Choosing the lit segment, or the
+    same side in the window, gives the foreground engine that side when such a console write
+    left it holding the other side or none. The message checks the PDA the engine holds, including one an
+    accepted console `kata-set-param` or `kata-set-params` set. The program always sends ordinary
     KataGo a side. A `KataGoPda` engine and an engine started for an engine match never get it.
+    An entry whose engine category is Gomoku or Caro is not sent it when it starts or when it
+    takes the seat again (see [Gomoku and Caro engines](#gomoku-and-caro-engines-katagomo)).
     While the PDA is unavailable (GMA, an engine match, another holder) the segments are
     disabled. In GMA or while another holder has the engine, a side changed in the **Set KataGo
     engine parameters** (设置KataGo引擎高级参数) window is refused with the same notice, saving
     nothing; during an engine match the window locks the side with its rows (see below).
-  - The engine menu's **Set engine parameters** (引擎参数) (`Alt+D`) or the toolbar's **Params**
+  - The engine menu's **Set engine parameters** (`Alt+D`) or the toolbar's **Params**
     (参数) opens **Set KataGo engine parameters** (without a loaded engine: Java's "no engine"
     hint). The rows start from the values the engine reports (as the toolbar shows them when they
     are the same value). **Confirm** (确定) applies only what was changed since the window opened:
@@ -336,19 +358,21 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Game type mismatch: when the open record is not empty and the running engine's category is not
   the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
   on), the analysis pauses and the record stays as it is. The card above the status panel says
-  **Game type mismatch, analysis paused** (棋类不符，已暂停分析), names both, and offers
+  `Game type mismatch, analysis paused`, names both, and offers
   **Switch to "<engine>"** (换用「…」), the default engine of the record's category (or says that
-  the list has none), and **Engine settings…** (引擎设置…). **Resume analysis** (继续分析) in the
+  the list has none), and **Engine settings**. **Resume analysis** (继续分析) in the
   bottom bar is unavailable meanwhile, with the reason in its tooltip. Analyses that would borrow
   the running engine (**Reuse current foreground engine** (复用当前前台引擎), and the other cases
   that borrow it) do not use it either: automatic quick analysis waits, and **Flash analysis**
   (闪电分析) and **Whole-game deep analysis** (整盘精析) say the analysis is paused. This holds from
   the moment the mismatch starts: a rule changed while flash analysis borrows the engine (a
   Gomoku engine's record made Caro, or a Zhizi `renju` model's record made Freestyle) ends the
-  flash analysis with that reason before its next position. The analysis resumes by
+  flash analysis with that reason before its next position, and also when the change comes while
+  the last position's result is still awaited: the run ends with that reason instead of
+  completing. The analysis resumes by
   itself once the categories match again (another engine, another record, or the entry's
   category changed). In the dual-engine layout a compare engine of another category pauses only
-  that engine; its strip says so.
+  that engine; its strip says `Game type mismatch, paused`.
 - An empty record follows the engine: choosing an engine of another category while the record
   has no moves turns it, once the engine is ready and the record is still empty, into a record
   of the engine's category: a Gomoku record with the engine's current rule (Freestyle when it
@@ -367,7 +391,12 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   - `komi` carries the **Draw bias** (和棋归属) (−10 to +10, sent as a whole number such as
     `komi 8`), sent at start-up and again whenever it changes. A Gomoku record never sends a Go
     komi, whichever engine analyses it.
-  - Analysis requests never ask for ownership (**Kata Position** (Kata形势) asks a Go engine for
+  - The PDA side is not sent automatically: the `kata-set-param playoutDoublingAdvantagePla`
+    that an ordinary KataGo gets when it starts and when it takes the seat again is a Go
+    parameter KataGomo answers with an error, so an entry whose category is Gomoku or Caro does
+    not get it at those two moments. An entry not identified yet still gets it, as a Go engine
+    does (see below).
+  - Analysis requests never ask for ownership (**Kata Position** asks a Go engine for
     it) nor for `rootInfo` or a focus, which KataGomo refuses; any ownership it reports is
     ignored. Its `scoreLead` / `scoreMean` values are not a score: the score of its candidates
     and of the position stays empty. Win rates are the engine's own.
@@ -381,7 +410,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   answer. When it starts on a Gomoku record, its start-up `komi` is already the draw bias, and
   KataGo start-up rules wait for that answer: a Go engine gets them right after it, a KataGomo
   engine never.
-- Automatic quick analysis, **Flash analysis** (闪电分析) and **Batch deep analysis** (批量精析)
+- Automatic quick analysis, **Flash analysis** and **Batch deep analysis** (批量精析)
   ask the analysis engine about a Gomoku record with that record's rule in the form
   KataGomo's analysis engine reads (`{"basicrule":"FREESTYLE"}`, `"STANDARD"`, `"RENJU"`, or
   `{"sixwinrule":"SIXWINRULE_ALWAYS"}` for a Caro record), without `komi` and without ownership,
@@ -497,7 +526,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     established by starting them on the real service: `renju`, `freestyle` and `standard`. The
     service has no `bigboard` or `caro` weight at present, so those two appear only if its list
     names them. Weights added this way follow the service's own rows, marked `Not in the
-    server's list` (服务器列表未列出). A refresh of the list keeps one of them chosen instead of
+    server's list`. A refresh of the list keeps one of them chosen instead of
     replacing it with the service's default, which it still does for any other weight the
     service does not list.
   - When the service has no file for the chosen weight, the start fails and is not retried: the
@@ -516,11 +545,14 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     are. A Gomoku weight chosen while a record of another size is open sets the entry to a size
     the weight plays (15×15, or 16×16 for `bigboard`).
   - A known weight that is not for the open record pauses the analysis like a game type
-    mismatch: the card above the status panel says **Zhizi model doesn't fit, analysis paused**
-    (智子模型不适用，已暂停分析), names the weight, what it is for and the record, and offers
-    **Zhizi model…** (智子模型…), which opens this page. **Resume analysis** is unavailable
+    mismatch: the card above the status panel says `Zhizi model doesn't fit, analysis paused`,
+    names the weight, what it is for and the record, and offers
+    **Zhizi model**, which opens this page. **Resume analysis** is unavailable
     meanwhile. A weight the program does not know never pauses it. A Gomoku weight on a Go record
-    (or a KataGo weight on a Gomoku record) is the usual game type mismatch.
+    (or a KataGo weight on a Gomoku record) is the usual game type mismatch. A Zhizi compare
+    engine in **Double engine mode** pauses the same way when its category is the record's but
+    its model does not fit the record's rule or size: only that engine pauses, and its strip says
+    `Zhizi model doesn't fit, paused` (`Game type mismatch, paused` stays for another category).
   - Changing the record's rule between Freestyle, Standard and Renju sends the running Zhizi
     engine the rule command alone; it is not restarted. Choosing another weight restarts it.
   - Gomoku on Zhizi works with on-demand and membership plans alike and uses the same sign-in and
@@ -537,11 +569,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     last-engine choice stay unchanged.
   - Switching replaces the foreground engine and synchronizes the current board, komi and
     rules. Automatic quick analysis borrows a cloud foreground engine rather than launching a
-    separate local process, and so do **Flash analysis** (闪电分析), **Batch deep analysis**
-    (批量精析) and **Whole-game deep analysis** (整盘精析) while **Deep analysis settings**' command
+    separate local process, and so do **Flash analysis**, **Batch deep analysis**
+    and **Whole-game deep analysis** while **Deep analysis settings**' command
     was never edited and its **Remote engine** is off. A switch succeeds once the new engine has confirmed
     the board sync; only then does successful cloud/local switching run the normal analysis
-    preload entry. **Switch to local engine** (切换到本地引擎) selects the first local profile whose
+    preload entry. **Switch to local engine** (切换到本地引擎) selects the first local entry whose
     executable and referenced model/config/JAR files exist. The engine menu's **Shut down engine >
     Shut down current engine** (关闭引擎 > 关闭当前引擎) disconnects it; closing the center alone
     leaves an established engine running. Closing the engine while a switch is still starting
@@ -594,7 +626,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     even when it opens after other windows. A
     refusal shows the first line of the service's message only when that line names no
     credential, address, account, long number or structured data. On the VIP plan (also when
-    the plan is left empty) a plan or quota refusal adds the hint to try **On-demand 1x** (按量 1x).
+    the plan is left empty) a plan or quota refusal adds the hint to switch **Connection mode** to
+    **On-demand 1x** (按量 1x).
     A proxy setting that cannot be used at all (no host or port) fails before any attempt, with
     the general message.
     Account HTTP and both cloud WebSocket transports use the selected direct, system-proxy or
@@ -620,7 +653,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## GTP console and logs
 
-- GTP console (`E`; also the engine menu's **GTP console** (GTP 控制台), the function search,
+- GTP console (`E`; also the engine menu's **GTP console**, the function search,
   **Contribute**'s **Full Console** (完整控制台) and the analysis progress window's **GTP console**)
   shows the engine traffic and sends commands. It is a window of its own (system title
   bar, resizable, owned by the main window, so it minimizes with it and closes with the program)
@@ -811,10 +844,13 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   is accepted only when its size and SHA-256 match one of this platform's packages in the built-in
   catalog. **Import custom weight** (导入自定义权重) copies a weight file into the program's
   weights folder: KataGo's `.bin.gz` or `.txt.gz`, or KataGomo's `.onnx`. Only the file name's
-  extension is checked, not the content; other files, `.onnx.gz` and `.zip` included, are refused.
+  extension is checked, not the content; other files, `.onnx.gz`, `.zip` and files without an
+  extension included, are refused and nothing is copied: the failure window (`Auto setup failed`)
+  gives the reason in the interface language with the formats it takes (`This file type isn't
+  supported, so nothing was imported. Choose a weight file ending in .bin.gz, .txt.gz or .onnx.`).
   The copy keeps the file's name and extension, a name already taken gets `-1`, `-2`, … before
   the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
-  weight** (使用此权重) writes its path into an engine profile's command line. An existing KataGo
+  weight** writes its path into an engine entry's command line. An existing KataGo
   can also be chosen. Every downloaded or imported package is started right after installing for
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
   inference probe); the window's foot reports the install with the check's result (a passed check
@@ -837,33 +873,33 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   it was installed. It and **Use this weight** (**Weight management**) open **Confirm engine
   setup**, where **Apply setup** (应用设置) is the main button (Enter) and **Cancel** (Esc) changes
   nothing: choose
-  the weight and the profile. **Use this setup** offers **Add a new managed profile**
-  (新增托管引擎配置) or a profile to update; **Use this weight** only replaces the weight of an
-  existing profile and never adds a profile, and lists only the profiles whose command names
-  `-model` exactly once. The engine in use is selected first unless it already
-  uses that weight, then the first profile that does not; new engines come from
-  **Engine packages** or the **Engine list**. With no such profile, **Use this weight** is
+  the weight and, under **Engine entry** (引擎条目), the entry. **Use this setup** offers **Add a
+  new managed entry** (新增托管引擎条目) or an entry to update; **Use this weight** only replaces the
+  weight of an existing entry and never adds an entry, and lists only the entries whose command
+  names `-model` exactly once. The engine in use is selected first unless it already
+  uses that weight, then the first entry that does not; new engines come from
+  **Engine packages** or the **Engine list**. With no such entry, **Use this weight** is
   unavailable and its tooltip names those two pages. Java's **Use this weight** instead added a
-  `KataGo · <weight>` profile running the engine in use (or reused an identical one), made it the
-  default and switched to it. The update list holds the profiles this dialog created (by ownership, even after their files
-  were changed, while the command is still a KataGo on this computer) and local KataGo profiles
+  `KataGo · <weight>` entry running the engine in use (or reused an identical one), made it the
+  default and switched to it. The update list holds the entries this dialog created (by ownership, even after their files
+  were changed, while the command is still a KataGo on this computer) and local KataGo entries
   whose command names one `-model`; remote (SSH, **Remote Compute**, `ssh …`) engines and other
-  programs (a profile this dialog created included, once its command became one) and KataGo
+  programs (an entry this dialog created included, once its command became one) and KataGo
   commands without `-model` are not listed. An
-  update keeps the profile's name and other fields and changes its command only: **Use this
-  weight** replaces the `-model` value; **Use this setup** regenerates a managed profile's command
-  and, in a profile you wrote, replaces the program, `-model` and `-config` values, leaving every
+  update keeps the entry's name and other fields and changes its command only: **Use this
+  weight** replaces the `-model` value; **Use this setup** regenerates a managed entry's command
+  and, in an entry you wrote, replaces the program, `-model` and `-config` values, leaving every
   other argument as written (the same quoting rules as the engine list's **Program**, **Weights**
   and **Config** lists). **Use this weight** is available for any weight on this computer, also one
-  marked **In use**: the profile chosen in the dialog decides, by its own
+  marked **In use**: the entry chosen in the dialog decides, by its own
   KataGo version. The next step shows the name and the command before and after, the
   changed part marked, each line wrapping only at its spaces, also those inside a quoted path (a
   run without spaces, such as `-config` or a folder name, moves to the next line whole when it fits
   there; one longer than the line breaks inside it), and saves only after confirming; a value the
-  command does not name exactly once, a path holding both quote kinds, a Transformer weight for a profile
+  command does not name exactly once, a path holding both quote kinds, a Transformer weight for an entry
   whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or
   **Use this setup** with an engine that has no passed check refuses the change with the
-  reason and nothing saved. A new profile can be named there; left blank it is `KataGo (<model>)`,
+  reason and nothing saved. A new entry can be named there; left blank it is `KataGo (<model>)`,
   the placeholder shown. **NVIDIA GPU speed** is about NVIDIA only: on Windows its CUDA and
   TensorRT runtime rows list the runtime files found neither in the app's own runtime, the
   Windows system folders nor on the system `PATH` the app was started with (after changing
@@ -887,21 +923,25 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   strength first** (Transformer 11B · 棋力优先)), and the card of the catalog's default model ends
   in **(recommended)** (（推荐）), so the cards follow an update of the recommended weight. The page
   is not tied to the running or default engine. The table's **Architecture**
-  (架构) column reads TF or CNN; a selected network's details give **Architecture**, Elo, size,
+  (架构) column reads TF or CNN where the architecture is known: for an official network from the
+  list, for a custom weight from the model name in a KataGo weight file's header. A weight that
+  gives neither, such as a custom `.onnx` model, shows `—` there and no architecture in its
+  details. A selected network's details give **Architecture**, Elo, size,
   date and markers, and **Source: katagotraining.org** (来源：katagotraining.org), a link that opens
   the network's file address (its tooltip) only
   for a network of the loaded list at its own official address.
   A failed load shows the
   reason above the table (the cards and a previously loaded list stay). **In use** (使用中) marks a
-  weight that any local profile of the engine list uses (a remote engine's files are on its host:
+  weight that any local entry of the engine list uses (a remote engine's files are on its host:
   SSH, **Remote Compute**, or a command starting `ssh` or `plink`), in the table's state column and
-  beside a card's button, its tooltip naming those profiles; it does not stop **Use this weight**.
+  beside a card's button, its tooltip naming those entries (`Engine entries using it: …`); it does
+  not stop **Use this weight**.
   **Downloaded** (已下载) and **In use**
   follow the model's identity: a digest when both sides have one, else a model header naming one
   katagotraining network, else the file name (Transformer headers name only the architecture), so
-  a profile's weight counts wherever it is; a relative `-model` is the file the engine opens from
+  an entry's weight counts wherever it is; a relative `-model` is the file the engine opens from
   where it starts (the command keeps it as written). The file **Use this weight** takes is the copy
-  in the weights folder, else a profile's copy, whichever is still there; a profile naming a file
+  in the weights folder, else an entry's copy, whichever is still there; an entry naming a file
   that is gone still marks the weight **In use**, and with no copy here the weight offers
   **Download** instead of **Use this weight**. Java's page head showed the engine in use's
   weight, and **Use this weight** was unavailable for it.
@@ -915,7 +955,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   **Performance check** (性能检测) opening the performance page, **Generate** to build a command
   from chosen files (including the ikatago account form), and **Strength settings** for engines
   that publish a configuration schema (saved with
-  the profile, the engine's config file is not edited). The official benchmark runs only when
+  the entry, the engine's config file is not edited). The official benchmark runs only when
   clicked, or after start-up when **Run smart benchmark on first launch** (首次启动智能测速) is
   turned on (off by default); it can be stopped. The performance page keeps the run's whole
   output (sanitized, each line cut at
@@ -981,7 +1021,7 @@ Each package records its own origin, source tag and commit, release, licenses, a
 executable SHA-256 digests and sizes. Downloads and offline imports must match that identity;
 installation checks the root executable and all required files and directories before activation.
 Packages live in `engines/<id>-<archive-sha256-prefix>/`, so a new package does not replace one
-an existing profile still references.
+an existing entry still references.
 
 The two macOS packages also record the oldest macOS they run on (`minimumMacOS`, 15.0: the
 `MIN_MACOS` build target of `tools/katago-macos/build.sh`). On an older macOS, read from

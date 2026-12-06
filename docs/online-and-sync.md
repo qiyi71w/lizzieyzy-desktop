@@ -3,7 +3,7 @@
 Online record sources, live games, **Fox AI direct connection** (野狐 AI 直连), the board
 synchronization tool and **Web Viewer** (Web 旁观).
 
-On a Gomoku record (五子棋棋谱), the online record sources (**Fox** (野狐), **Tencent** (腾讯), OGS and
+On a Gomoku record, the online record sources (**Fox** (野狐), **Tencent** (腾讯), OGS and
 **Yike** (弈客), the toolbar's **Online kifu** (在线棋谱) button included) and **Fox AI direct connection**
 are unavailable, since they only have Go games: their menu items and the toolbar button are greyed
 out with the reason as their tooltip, function search lists them as unavailable with the same
@@ -12,12 +12,12 @@ available again. Board synchronization and **Web Viewer** stay available.
 
 ## Online records
 
-- **Online kifu** (在线棋谱) is one window for getting records from the web, with the program's own
+- **Online kifu** is one window for getting records from the web, with the program's own
   title bar like the main window's (drag to move, double-click or the button to maximize, minimize,
   close; on macOS the system's buttons over the bar) and five tabs: **Link** (链接) (**File > Open
   from online** (文件 > 打开在线链接), `Q`), **Yike live** (弈客直播) (**Sync > Yike live** (同步 > 弈客直播),
-  `Shift+O` or the bottom bar's **Sync** popup), **Fox** (野狐) (**Sync > Fox kifu** (同步 > 野狐棋谱) or
-  the bottom bar's **Sync** popup), **Tencent** (腾讯) (**Sync > Tencent kifu** (同步 > 腾讯棋谱)) and OGS
+  `Shift+O` or the bottom bar's **Sync** popup), **Fox** (**Sync > Fox kifu** (同步 > 野狐棋谱) or
+  the bottom bar's **Sync** popup), **Tencent** (**Sync > Tencent kifu** (同步 > 腾讯棋谱)) and OGS
   (**Sync > OGS game records** (同步 > OGS棋谱)). The toolbar's single **Online kifu** button opens
   whichever of **Fox**, **Tencent** and OGS the window showed last (remembered across restarts;
   **Fox** before any was shown), and its tooltip names that platform. Each of these entries, and
@@ -302,7 +302,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   then allow it again when the tool asks. On macOS 27 with Chinese as the system language the two
   lists are 录屏与系统录音 (screen and system audio recording) and 设备控制和数据访问 (device control
   and data access); their English names were not checked.
-- On a Gomoku record (五子棋棋谱) the synced moves capture nothing, whatever the board size; what the
+- On a Gomoku record the synced moves capture nothing, whatever the board size; what the
   helper can read is up to the helper. A 15×15 Gomoku board in another window syncs with the
   helper's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**
   (框选1路线) over the board's outer lines: the record stays 15×15 and the stones match the

@@ -2012,7 +2012,7 @@ fn row(enabled: bool, value: Option<f64>, auto_load: bool) -> KataParamEdit {
 }
 
 /// Without 自动加载 the engine keeps its own values; the toolbar shows what it reports. The only
-/// parameter it gets is the saved 激进度 side, 黑方 unless the user chose otherwise.
+/// parameter it gets is the saved 激进度 side, 白方 unless the user chose otherwise.
 #[test]
 fn a_starting_katago_without_auto_load_gets_only_the_pda_side_and_shows_its_own_values() {
     let dir = tempfile::tempdir().unwrap();
@@ -2024,7 +2024,7 @@ fn a_starting_katago_without_auto_load_gets_only_the_pda_side_and_shows_its_own_
     let mut params = engine_params("0.25", "0.04");
     let start = answer_params(&mut wb, &world, id, "KataGo", &mut params);
     let sets: Vec<&String> = start.iter().filter(|c| c.starts_with("kata-set-param playout") || c.starts_with("kata-set-param analysisWide")).collect();
-    assert_eq!(sets, ["kata-set-param playoutDoublingAdvantagePla BLACK"], "{start:?}");
+    assert_eq!(sets, ["kata-set-param playoutDoublingAdvantagePla WHITE"], "{start:?}");
     let reads: Vec<&String> = start.iter().filter(|c| c.starts_with("kata-get-param")).collect();
     assert_eq!(reads, ["kata-get-param playoutDoublingAdvantage", "kata-get-param analysisWideRootNoise"]);
     let v = wb.view(false).engine.kata_params;
@@ -2068,7 +2068,7 @@ fn the_parameter_window_applies_values_now_and_its_auto_load_on_every_start() {
     let id = world.launched().last().unwrap().0;
     let mut fresh = engine_params("0", "0");
     let start = answer_params(&mut wb, &world, id, "KataGo", &mut fresh);
-    let side = start.iter().position(|c| c == "kata-set-param playoutDoublingAdvantagePla BLACK").expect("side");
+    let side = start.iter().position(|c| c == "kata-set-param playoutDoublingAdvantagePla WHITE").expect("side");
     let pda = start.iter().position(|c| c == "kata-set-param playoutDoublingAdvantage 0.5").expect("PDA");
     let wrn = start.iter().position(|c| c == "kata-set-param analysisWideRootNoise 0.3").expect("WRN");
     let read = start.iter().position(|c| c == "kata-get-param playoutDoublingAdvantage").expect("read");
@@ -2212,56 +2212,82 @@ fn the_pda_side_reaches_the_engine_at_once_and_every_start() {
     let id = world.launched()[0].0;
     let mut params = engine_params("0", "0");
     answer_params(&mut wb, &world, id, "KataGo", &mut params);
-    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::Black);
+    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::White);
     assert_eq!(wb.set_kata_param(KataParam::Pda, true, 1.0).unwrap(), None);
     answer_params(&mut wb, &world, id, "KataGo", &mut params);
     out(&mut wb, id, &info("Q16", 20));
     assert_eq!(wb.view(false).analysis.unwrap().visits, 20);
 
-    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
     out(&mut wb, id, &info("Q16", 30));
     assert_eq!(wb.view(false).analysis.unwrap().visits, 20, "the stopped search's late line is not shown");
     let sent = answer_params(&mut wb, &world, id, "KataGo", &mut params);
-    assert_eq!(sent[0], "kata-set-param playoutDoublingAdvantagePla WHITE", "{sent:?}");
+    assert_eq!(sent[0], "kata-set-param playoutDoublingAdvantagePla BLACK", "{sent:?}");
     assert!(sent[1..].iter().any(|c| c.starts_with("kata-analyze")), "it searches again: {sent:?}");
     out(&mut wb, id, &info("Q16", 5));
     assert_eq!(wb.view(false).analysis.unwrap().visits, 5, "the other side's stored result gives way");
-    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::White);
-    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::Black);
+    assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
     assert!(world.take(id).is_empty(), "the same side sends nothing");
 
     // Without a 激进度 the side changes no result.
     wb.set_kata_param(KataParam::Pda, false, 1.0).unwrap();
     answer_params(&mut wb, &world, id, "KataGo", &mut params);
     out(&mut wb, id, &info("Q16", 40));
-    wb.set_kata_pda_side(Stone::Black).unwrap();
-    assert_eq!(answer_params(&mut wb, &world, id, "KataGo", &mut params)[0], "kata-set-param playoutDoublingAdvantagePla BLACK");
+    wb.set_kata_pda_side(Stone::White).unwrap();
+    assert_eq!(answer_params(&mut wb, &world, id, "KataGo", &mut params)[0], "kata-set-param playoutDoublingAdvantagePla WHITE");
     out(&mut wb, id, &info("Q16", 4));
     assert_eq!(wb.view(false).analysis.unwrap().visits, 40, "the stored result holds");
 
     // The window's side: sent on 确定 when changed there, with its unchanged rows left alone.
     let unchanged = KataParamEdit { enabled: false, value: Some(1.0), auto_load: false, edited: false, auto_load_edited: false };
-    let edit = KataEngineParamsEdit { pda: Some(unchanged), pda_side: Some(Stone::White), wrn: unchanged, show_pda: true, show_wrn: true };
+    let edit = KataEngineParamsEdit { pda: Some(unchanged), pda_side: Some(Stone::Black), wrn: unchanged, show_pda: true, show_wrn: true };
     assert_eq!(wb.save_kata_engine_params(edit).unwrap(), None);
     let sets: Vec<String> = answer_params(&mut wb, &world, id, "KataGo", &mut params).into_iter().filter(|c| c.starts_with("kata-set-param")).collect();
-    assert_eq!(sets, ["kata-set-param playoutDoublingAdvantagePla WHITE"]);
-    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::White);
+    assert_eq!(sets, ["kata-set-param playoutDoublingAdvantagePla BLACK"]);
+    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::Black);
 
     // A restarted engine gets the saved side before anything else is set.
     wb.restart_engine().unwrap();
     let id = world.launched().last().unwrap().0;
     let start = answer_params(&mut wb, &world, id, "KataGo", &mut engine_params("0", "0"));
     let sets: Vec<&String> = start.iter().filter(|c| c.starts_with("kata-set-param")).collect();
-    assert_eq!(sets.first().map(|c| c.as_str()), Some("kata-set-param playoutDoublingAdvantagePla WHITE"), "{start:?}");
+    assert_eq!(sets.first().map(|c| c.as_str()), Some("kata-set-param playoutDoublingAdvantagePla BLACK"), "{start:?}");
 
     // A `KataGoPda` engine keeps its own: the choice is saved, nothing is sent.
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let (mut wb, id) = started_pda(dir.path(), &world);
     world.take(id);
-    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
     assert!(world.take(id).is_empty());
+    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::Black);
+}
+
+/// The 激进度 side is White unless chosen: the side an earlier version saved (Black was its
+/// default) starts as White once and the next save writes the new key; a side saved by this
+/// version is kept.
+#[test]
+fn an_earlier_versions_pda_side_starts_as_white_and_a_side_saved_now_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let file = storage(dir.path()).config_file;
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let kata_params = |file: &std::path::Path| {
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        saved["engine"]["kataParams"].clone()
+    };
+
+    std::fs::write(&file, r#"{"engine":{"kataParams":{"pdaSide":"Black","showPda":true}}}"#).unwrap();
+    let wb = workbench(dir.path(), &world);
     assert_eq!(wb.config().engine.kata_params.pda_side, Stone::White);
+    let saved = kata_params(&file);
+    assert_eq!((saved.get("pdaSide"), saved["pdaFavoredSide"].as_str()), (None, Some("White")), "{saved}");
+
+    std::fs::write(&file, r#"{"engine":{"kataParams":{"pdaFavoredSide":"Black"}}}"#).unwrap();
+    let wb = workbench(dir.path(), &world);
+    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::Black);
+    assert_eq!(kata_params(&file)["pdaFavoredSide"].as_str(), Some("Black"));
 }
 
 /// A KataGo line with a score uncertainty, as KataGo's summaries carry it.
@@ -2843,19 +2869,65 @@ fn a_reused_katago_gets_the_side_chosen_while_it_was_away() {
     let b = instance_of(&world, "/opt/b-katago");
     let mut pb = engine_params("0.5", "0");
     answer_params(&mut wb, &world, b, "KataGo", &mut pb);
-    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
     answer_params(&mut wb, &world, b, "KataGo", &mut pb);
     assert!(side_sets(&answer_params(&mut wb, &world, a, "KataGo", &mut pa)).is_empty(), "A is away");
 
     assert!(wb.switch_engine(0).unwrap());
     assert_eq!(world.launched().len(), 2, "A is reused");
     let sent = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
-    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
+    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
 
     assert!(wb.switch_engine(1).unwrap());
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = answer_params(&mut wb, &world, b, "KataGo", &mut pb);
-    assert!(side_sets(&sent).is_empty(), "B already holds WHITE: {sent:?}");
+    assert!(side_sets(&sent).is_empty(), "B already holds BLACK: {sent:?}");
+}
+
+/// The 激进度 side (`playoutDoublingAdvantagePla`) is a Go KataGo parameter: an entry whose
+/// 引擎类别 is 五子棋 or Caro gets none, neither at start-up nor when switched back to after
+/// another side was chosen; a Go entry and one not identified yet get it as before.
+#[test]
+fn only_go_and_unidentified_entries_get_the_pda_side() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    for (category, gets) in [
+        (None, true),
+        (Some(EngineCategory::Go), true),
+        (Some(EngineCategory::Gomoku), false),
+        (Some(EngineCategory::Caro), false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        let a = EngineProfile {
+            category: category.map(|category| CategoryChoice { category, source: CategorySource::User }),
+            ..profile("A", "/opt/a-katago")
+        };
+        wb.save_engine_settings(vec![a, profile("B", "/opt/b-katago")], EngineStartup::Empty).unwrap();
+        // Saving groups the list by 引擎类别: each entry is found by name.
+        let index = |wb: &Workbench, name: &str| {
+            wb.config().engine.engines.iter().position(|e| e.name == name).unwrap() as u32
+        };
+        assert!(wb.switch_engine(index(&wb, "A")).unwrap());
+        let a = instance_of(&world, "/opt/a-katago");
+        let mut pa = engine_params("0.5", "0");
+        let start = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+        let expected: &[&str] = if gets { &["kata-set-param playoutDoublingAdvantagePla WHITE"] } else { &[] };
+        assert_eq!(side_sets(&start), expected, "{category:?} start-up: {start:?}");
+
+        assert!(wb.switch_engine(index(&wb, "B")).unwrap());
+        answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+        let b = instance_of(&world, "/opt/b-katago");
+        let mut pb = engine_params("0.5", "0");
+        answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+        assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
+        answer_params(&mut wb, &world, b, "KataGo", &mut pb);
+        assert!(wb.switch_engine(index(&wb, "A")).unwrap());
+        assert_eq!(world.launched().len(), 2, "A is reused");
+        let back = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+        let expected: &[&str] = if gets { &["kata-set-param playoutDoublingAdvantagePla BLACK"] } else { &[] };
+        assert_eq!(side_sets(&back), expected, "{category:?} switched back: {back:?}");
+    }
 }
 
 /// Switches from A (seat 0) to B and back to the reused A; returns what A got back on the seat.
@@ -2890,27 +2962,27 @@ fn a_reused_katago_gets_the_saved_side_back_after_the_console_changed_it() {
     wb.start_engines();
     let a = instance_of(&world, "/opt/a-katago");
     let mut pa = engine_params("0.5", "0");
-    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "BLACK"));
+    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "WHITE"));
     let mut pb = engine_params("0.5", "0");
 
-    // Refused: the engine keeps BLACK.
-    console_refused(&mut wb, &world, a, "kata-set-param playoutDoublingAdvantagePla WHITE");
+    // Refused: the engine keeps WHITE.
+    console_refused(&mut wb, &world, a, "kata-set-param playoutDoublingAdvantagePla BLACK");
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
     assert!(side_sets(&sent).is_empty() && sent.iter().any(|c| c.starts_with("kata-analyze")), "{sent:?}");
 
-    // Accepted: the engine holds WHITE until it gets BLACK back.
-    assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla WHITE").unwrap(), None);
+    // Accepted: the engine holds BLACK until it gets WHITE back.
+    assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla BLACK").unwrap(), None);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
-    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
+    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
     assert_eq!(side_sets(&sent).len(), 1, "{sent:?}");
 
     // Accepted without a value: KataGo favours the side to move again, which is no saved side.
     assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla").unwrap(), None);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
-    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
+    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
 }
 
 /// `kata-set-params` sets the 激进度 side from its JSON object as `kata-set-param` does: accepted,
@@ -2925,33 +2997,103 @@ fn a_reused_katago_gets_the_saved_side_back_after_a_console_bulk_write() {
     wb.start_engines();
     let a = instance_of(&world, "/opt/a-katago");
     let mut pa = engine_params("0.5", "0");
-    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "BLACK"));
+    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "WHITE"));
     let mut pb = engine_params("0.5", "0");
 
-    // Refused (KataGo applies all of the object or none of it): the engine keeps BLACK.
-    console_refused(&mut wb, &world, a, r#"kata-set-params {"playoutDoublingAdvantagePla":"WHITE","bogus":1}"#);
+    // Refused (KataGo applies all of the object or none of it): the engine keeps WHITE.
+    console_refused(&mut wb, &world, a, r#"kata-set-params {"playoutDoublingAdvantagePla":"BLACK","bogus":1}"#);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
     assert!(side_sets(&sent).is_empty() && sent.iter().any(|c| c.starts_with("kata-analyze")), "{sent:?}");
 
-    // Accepted: the engine holds WHITE until it gets BLACK back.
-    assert_eq!(wb.send_gtp(r#"kata-set-params {"analysisWideRootNoise": 0, "playoutDoublingAdvantagePla": "white"}"#).unwrap(), None);
+    // Accepted: the engine holds BLACK until it gets WHITE back.
+    assert_eq!(wb.send_gtp(r#"kata-set-params {"analysisWideRootNoise": 0, "playoutDoublingAdvantagePla": "black"}"#).unwrap(), None);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
-    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
+    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
     assert_eq!(side_sets(&sent).len(), 1, "{sent:?}");
 
     // Accepted, naming no side.
     assert_eq!(wb.send_gtp(r#"kata-set-params {"playoutDoublingAdvantagePla":""}"#).unwrap(), None);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
-    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
+    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
 
     // A bulk write without the side leaves it alone.
     assert_eq!(wb.send_gtp(r#"kata-set-params {"analysisWideRootNoise":0}"#).unwrap(), None);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
     assert!(side_sets(&sent).is_empty(), "{sent:?}");
+}
+
+/// After an accepted console write left the engine on the other side, or on none (an empty value
+/// returns KataGo to favouring the side to move), choosing the saved side again (the lit toolbar
+/// button, or the window's row) gives the engine that side; once it holds it, choosing it once
+/// more sends nothing.
+#[test]
+fn choosing_the_saved_side_again_gives_it_back_to_an_engine_the_console_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![profile("KataGo", "/opt/katago")], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let id = world.launched()[0].0;
+    let mut params = engine_params("0.5", "0");
+    answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    let to_black = |wb: &mut Workbench, params: &mut [(&str, String); 2]| {
+        assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla BLACK").unwrap(), None);
+        answer_params(wb, &world, id, "KataGo", params);
+    };
+
+    to_black(&mut wb, &mut params);
+    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    let sent = answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    assert_eq!(side_sets(&sent), ["kata-set-param playoutDoublingAdvantagePla WHITE"]);
+    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    assert!(side_sets(&answer_params(&mut wb, &world, id, "KataGo", &mut params)).is_empty());
+
+    assert_eq!(wb.send_gtp("kata-set-param playoutDoublingAdvantagePla").unwrap(), None);
+    answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    let sent = answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    assert_eq!(side_sets(&sent), ["kata-set-param playoutDoublingAdvantagePla WHITE"]);
+
+    to_black(&mut wb, &mut params);
+    let unchanged = KataParamEdit { enabled: true, value: Some(0.5), auto_load: false, edited: false, auto_load_edited: false };
+    let edit = |side| KataEngineParamsEdit { pda: Some(unchanged), pda_side: Some(side), wrn: unchanged, show_pda: true, show_wrn: true };
+    assert_eq!(wb.save_kata_engine_params(edit(Stone::White)).unwrap(), None);
+    let sent = answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    assert_eq!(side_sets(&sent), ["kata-set-param playoutDoublingAdvantagePla WHITE"]);
+    assert_eq!(wb.save_kata_engine_params(edit(Stone::White)).unwrap(), None);
+    assert!(side_sets(&answer_params(&mut wb, &world, id, "KataGo", &mut params)).is_empty());
+    assert_eq!(wb.config().engine.kata_params.pda_side, Stone::White);
+}
+
+/// The PDA and WRN a console `kata-set-params` sets, as a JSON number or string (KataGo trims the
+/// string), are the engine's once it accepts the object (they decide the next game's 激进度
+/// notice); refused, it keeps its own.
+#[test]
+fn the_engine_takes_the_pda_and_wrn_of_an_accepted_console_bulk_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![profile("KataGo", "/opt/katago")], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let id = world.launched()[0].0;
+    let mut params = engine_params("0", "0");
+    answer_params(&mut wb, &world, id, "KataGo", &mut params);
+
+    assert_eq!(wb.send_gtp(r#"kata-set-params {"playoutDoublingAdvantage": 1.5, "analysisWideRootNoise": " 0.2 "}"#).unwrap(), None);
+    answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    let k = &wb.view(false).engine.kata_params;
+    assert_eq!((k.pda, k.wrn), (Some(1.5), Some(0.2)));
+
+    console_refused(&mut wb, &world, id, r#"kata-set-params {"playoutDoublingAdvantage":0,"bogus":1}"#);
+    assert_eq!(wb.view(false).engine.kata_params.pda, Some(1.5));
+
+    assert_eq!(wb.send_gtp(r#"kata-set-params {"playoutDoublingAdvantage":0}"#).unwrap(), None);
+    answer_params(&mut wb, &world, id, "KataGo", &mut params);
+    assert_eq!(wb.view(false).engine.kata_params.pda, Some(0.0));
 }
 
 /// KataGo drops a GTP comment (`#` onwards) before it reads a line, so a commented console side
@@ -2965,23 +3107,23 @@ fn the_saved_side_comes_back_after_the_console_sent(command: &str) {
     wb.start_engines();
     let a = instance_of(&world, "/opt/a-katago");
     let mut pa = engine_params("0.5", "0");
-    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "BLACK"));
+    assert!(side_before_analysis(&answer_params(&mut wb, &world, a, "KataGo", &mut pa), "WHITE"));
     let mut pb = engine_params("0.5", "0");
     assert_eq!(wb.send_gtp(command).unwrap(), None);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     let sent = away_and_back(&mut wb, &world, a, &mut pa, &mut pb);
-    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
+    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
     assert_eq!(side_sets(&sent).len(), 1, "{sent:?}");
 }
 
 #[test]
 fn a_reused_katago_gets_the_saved_side_back_after_a_commented_console_bulk_write() {
-    the_saved_side_comes_back_after_the_console_sent(r#"kata-set-params {"playoutDoublingAdvantagePla":"WHITE"} # note"#);
+    the_saved_side_comes_back_after_the_console_sent(r#"kata-set-params {"playoutDoublingAdvantagePla":"BLACK"} # note"#);
 }
 
 #[test]
 fn a_reused_katago_gets_the_saved_side_back_after_a_commented_console_side_write() {
-    the_saved_side_comes_back_after_the_console_sent("kata-set-param playoutDoublingAdvantagePla WHITE # x");
+    the_saved_side_comes_back_after_the_console_sent("kata-set-param playoutDoublingAdvantagePla BLACK # x");
 }
 
 /// A preloaded KataGo started with the side of its start: taking the seat after the side changed,
@@ -2999,11 +3141,11 @@ fn a_preloaded_katago_gets_the_current_side_when_it_takes_the_seat() {
     let b = instance_of(&world, "/opt/b-katago");
     let (mut pa, mut pb) = (engine_params("0.5", "0"), engine_params("0.5", "0"));
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
-    assert_eq!(side_sets(&answer_params(&mut wb, &world, b, "KataGo", &mut pb)), ["kata-set-param playoutDoublingAdvantagePla BLACK"]);
-    assert_eq!(wb.set_kata_pda_side(Stone::White).unwrap(), None);
+    assert_eq!(side_sets(&answer_params(&mut wb, &world, b, "KataGo", &mut pb)), ["kata-set-param playoutDoublingAdvantagePla WHITE"]);
+    assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
     answer_params(&mut wb, &world, a, "KataGo", &mut pa);
     assert!(wb.switch_engine(1).unwrap());
     assert_eq!(world.launched().len(), 2, "B is reused");
     let sent = answer_params(&mut wb, &world, b, "KataGo", &mut pb);
-    assert!(side_before_analysis(&sent, "WHITE"), "{sent:?}");
+    assert!(side_before_analysis(&sent, "BLACK"), "{sent:?}");
 }
