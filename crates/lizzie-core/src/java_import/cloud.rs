@@ -28,8 +28,9 @@ pub(super) fn credentials(root: &Map<String, Value>) -> Option<CloudImportCreden
     let json = settings_object(root)?;
     let present = |key| json.get(key).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
     let identifier = json.get("zhizi-identifier").filter(|v| !v.is_null()).map(shown).unwrap_or_default();
-    // Native stores need not offer metadata-only lookup. Java's remember preference offers a
-    // possible copy choice; only the later, explicitly consented read establishes presence.
+    // Java's remember preference offers a possible copy choice. On Windows the shell's preview
+    // then probes Java's credential folders read-only and withdraws a kind it cannot find (the
+    // value read is dropped at once); other systems leave the keychain unread until the copy.
     let remembered = |key| !identifier.trim().is_empty() && json.get(key).and_then(as_bool).unwrap_or(false);
     Some(CloudImportCredentials {
         token: present("zhizi-account-token") || remembered("remember-zhizi-token"),
@@ -38,8 +39,9 @@ pub(super) fn credentials(root: &Map<String, Value>) -> Option<CloudImportCreden
     })
 }
 
-/// Read one legacy secret only after the caller independently obtains consent for that kind.
-/// Native-store credentials are deliberately not read here. Java files are never changed.
+/// Java's legacy plain-text secret in `config.txt`. Read by the shell's Windows preview probe
+/// (the value is dropped at once) and by the copy of a kind the user chose; native-store
+/// credentials are not read here. Java files are never changed.
 pub fn read_java_cloud_secret(directory: &Path, password: bool) -> Option<String> {
     use base64::Engine;
     let Value::Object(root) = read_json(&directory.join(CONFIG_FILE)).ok()? else { return None; };
@@ -60,14 +62,15 @@ pub fn read_java_cloud_secret(directory: &Path, password: bool) -> Option<String
     (!secret.trim().is_empty()).then_some(secret)
 }
 
-/// Java's Windows environment for its credential folders: `APPDATA`, `user.home`, `PUBLIC` and
-/// `ProgramData`. Empty values are `None`.
+/// Java's Windows environment for its credential folders, as raw values (empty when unset):
+/// `APPDATA`, `user.home`, `PUBLIC` and `ProgramData`. [`windows_cloud_credential_dirs`] applies
+/// Java's own trimming.
 #[derive(Clone, Debug, Default)]
 pub struct WindowsCredentialEnv {
-    pub app_data: Option<PathBuf>,
-    pub home: Option<PathBuf>,
-    pub public: Option<PathBuf>,
-    pub program_data: Option<PathBuf>,
+    pub app_data: String,
+    pub home: String,
+    pub public: String,
+    pub program_data: String,
 }
 
 const CREDENTIALS: &str = "secure-credentials";
@@ -81,22 +84,30 @@ const PORTABLE_WORK_DIR: &str = "user-data";
 /// `createCredentialStore`; `WorkDirectoryResolver.legacyWindowsCredentialDirectories`;
 /// `MigratingCredentialStore.read`). Java's portable seeds are its program and current folders;
 /// here they are the chosen program folder, then the work directory.
+///
+/// Values are read as Java reads them: `APPDATA` and `user.home` trimmed
+/// (`RemoteComputeConfig.credentialDirectory`, `WorkDirectoryResolver.windowsPortableMigrationSources`);
+/// `PUBLIC` and `ProgramData` skipped when blank and otherwise used as they are
+/// (`addWindowsWorkDirCandidate`). Sibling packages come in the folder's enumeration order, as
+/// Java's `Files.list` gives them.
 pub fn windows_cloud_credential_dirs(source: &JavaSource, env: &WindowsCredentialEnv) -> Vec<PathBuf> {
+    let some = |v: &str| (!v.is_empty()).then(|| PathBuf::from(v));
+    let home = some(env.home.trim());
     let mut dirs = Vec::new();
-    let base = env.app_data.clone().or_else(|| env.home.as_ref().map(|h| h.join("AppData").join("Roaming")));
+    let base = some(env.app_data.trim()).or_else(|| home.as_ref().map(|h| h.join("AppData").join("Roaming")));
     if let Some(base) = base { dirs.push(base.join("LizzieYzy Next").join(CREDENTIALS)); }
     let mut legacy = vec![source.config_dir.clone()];
     if let Some(root) = source.program_dir.iter().chain([&source.config_dir]).find_map(|seed| portable_root(seed)) {
         legacy.push(root.join(PORTABLE_WORK_DIR));
         legacy.push(root.clone());
         legacy.push(root.join("app"));
-        let mut siblings: Vec<PathBuf> = root.parent().and_then(|p| std::fs::read_dir(p).ok()).into_iter().flatten()
-            .flatten().map(|e| e.path()).filter(|p| p.is_dir() && *p != root && has_app_root_marker(p)).collect();
-        siblings.sort();
+        let siblings = root.parent().and_then(|p| std::fs::read_dir(p).ok()).into_iter().flatten()
+            .flatten().map(|e| e.path()).filter(|p| p.is_dir() && *p != root && has_app_root_marker(p));
         for s in siblings {
             legacy.extend([s.join(PORTABLE_WORK_DIR), s.clone(), s.join("app").join(PORTABLE_WORK_DIR), s.join("app")]);
         }
-        legacy.extend(conventional_dirs(env.home.as_deref(), env.public.as_deref(), env.program_data.as_deref()));
+        let shared = |v: &str| (!v.trim().is_empty()).then(|| PathBuf::from(v));
+        legacy.extend(conventional_dirs(home.as_deref(), shared(&env.public).as_deref(), shared(&env.program_data).as_deref()));
     }
     for dir in legacy {
         let dir = dir.join(CREDENTIALS);
