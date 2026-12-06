@@ -2211,6 +2211,12 @@ command: string,
  */
 commandCustomized: boolean, 
 /**
+ * The engine entry (its id) 选择引擎 made a customized `command` from, while the command is
+ * still the one made: the analysis engine then has that entry's 引擎类别. `None` for a
+ * command the user wrote or changed, and for one saved before this was recorded.
+ */
+commandSource: string | null, 
+/**
  * 单步计算量 (`analysis-max-visits`, at least 1): a request searches one more visit.
  */
 maxVisits: number, 
@@ -2271,7 +2277,12 @@ retrying: boolean,
 /**
  * The task borrows the foreground engine instead of running an analysis process.
  */
-borrowed: boolean, };
+borrowed: boolean, 
+/**
+ * The analysis engine does not analyse this record, so no task runs or retries until the
+ * record or 精析设置 changes.
+ */
+unfit: AnalysisUnfit | null, };
 
 export type ProblemListSettings = { 
 /**
@@ -2476,7 +2487,9 @@ done: number, total: number,
  */
 borrowed: boolean, };
 
-export type FlashOutcome = { "type": "Completed", run: number, } | { "type": "Failed", run: number, message_key: string, } | { "type": "EngineFailed", run: number, };
+export type FlashOutcome = { "type": "Completed", run: number, } | { "type": "Failed", run: number, message_key: string, } | { "type": "Unfit", run: number, unfit: AnalysisUnfit, } | { "type": "EngineFailed", run: number, };
+
+export type AnalysisUnfit = { "type": "Category", record: EngineCategory, engine: EngineCategory, name: string, } | { "type": "RulesRefused" };
 
 export type AutoAnalysisSettings = { startMove: number, endMove: number, timeEnabled: boolean, timeSeconds: number, visitsEnabled: boolean, visits: number, firstVisitsEnabled: boolean, firstVisits: number, black: boolean, white: boolean, allBranches: boolean, autoSave: boolean, exitByPause: boolean, exitTip: boolean, diffEnable: boolean, diffBlack: boolean, diffWhite: boolean, diffUseWin: boolean, diffUseScore: boolean, diffWinThreshold: number, diffScoreThreshold: number, diffTime: number, diffVisits: number, diffFirstVisits: number, };
 
@@ -2765,6 +2778,11 @@ export type BatchNotice = { id: number,
  * `AnalysisEngine.foregroundRestoreFailed` or `AutoAnalyze.engineUnavailable`.
  */
 message_key: string, 
+/**
+ * 批量精析 stopped because the analysis engine does not analyse the current record: this
+ * explains the end in place of `message_key`.
+ */
+unfit: AnalysisUnfit | null, 
 /**
  * Every record of this batch that could not be read or saved, in order.
  */
