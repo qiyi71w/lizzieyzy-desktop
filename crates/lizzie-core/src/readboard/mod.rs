@@ -43,6 +43,18 @@ pub enum HelperInput {
     Ended { error: Option<String> },
 }
 
+/// How a stopped helper's process ended, as the host found when it reaped it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelperExit {
+    /// It left by itself with a successful status.
+    Success,
+    /// It left by itself with an unsuccessful status, in the system's words (`exit status: 1`,
+    /// `signal: 6 (SIGABRT)`).
+    Failed(String),
+    /// The host ended it because it did not leave in time, or its status could not be read.
+    Killed,
+}
+
 /// How to start the helper.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelperLaunch {
@@ -65,7 +77,7 @@ pub trait HelperHost: Send {
     ///
     /// Returns whether the process is still exiting. Then, once it has exited or was killed (not
     /// merely closed its output), the app reports that exactly once as
-    /// `Workbench::readboard_exited(helper)`, always later and never from inside `stop`; a
+    /// `Workbench::readboard_exited(helper, exit)`, always later and never from inside `stop`; a
     /// successor waits for it. `false` (unknown id, process already reaped) reports nothing.
     fn stop(&mut self, helper: HelperId) -> bool;
 }

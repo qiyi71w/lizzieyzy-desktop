@@ -26,13 +26,13 @@ use crate::readboard::diagnostics::{self, ReadBoardDiagnostics, SyncDiagnostics,
 use crate::readboard::launch::{self, LaunchParams};
 use crate::readboard::simplified;
 use crate::readboard::logging::{self, LoggingControl, LoggingLaunch, LoggingSnapshot};
-use crate::readboard::protocol::FloatBoardGeometry;
+use crate::readboard::protocol::{self, FloatBoardGeometry, Inbound};
 use crate::readboard::session::{
     next_excluding_end_placeholder, AutoPlayParam, FloatBoardEvent, HostContext, PlaceGate, ReadBoardSession,
     RebuiltSnapshot, SessionEvent, SessionSettings, SyncBoard,
 };
 use crate::readboard::update::{self, UpdateRequest};
-use crate::readboard::{HelperHost, HelperId, HelperInput, HelperKind};
+use crate::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperKind};
 use crate::record::{Applied, BoardSize, DocumentEdit, GameRecord, NodeId, NodeKind, Point, Stone, ROOT};
 use crate::settings::Language;
 use crate::workbench::Workbench;
@@ -45,6 +45,33 @@ struct Helper {
     id: HelperId,
     session: ReadBoardSession,
     logging: LoggingControl,
+    /// 棋盘同步工具(简易版): what the process printed before its first protocol line, which is the
+    /// runtime's own error when it never becomes the tool. `None` once the protocol began, and
+    /// for the native helper.
+    start_output: Option<Vec<String>>,
+}
+
+/// How many lines of [`Helper::start_output`] are kept (a runtime's start error is a few lines).
+const START_OUTPUT_LINES: usize = 20;
+/// How much of one such line is kept.
+const START_OUTPUT_LINE_CHARS: usize = 300;
+
+impl Helper {
+    fn note_start_output(&mut self, line: &str) {
+        let Some(output) = self.start_output.as_mut() else { return };
+        if protocol::parse_line(line) != Inbound::Other {
+            self.start_output = None;
+        } else if output.len() < START_OUTPUT_LINES && !line.trim().is_empty() {
+            output.push(line.trim().chars().take(START_OUTPUT_LINE_CHARS).collect());
+        }
+    }
+}
+
+/// A helper whose output ended by itself while its process was still exiting.
+struct Exiting {
+    id: HelperId,
+    /// [`Helper::start_output`] as it was when the output ended.
+    start_output: Vec<String>,
 }
 
 /// The float board window's state (`FloatBoard`; the helper places it, the user toggles the rest).
@@ -107,8 +134,9 @@ pub(super) struct ReadBoardState {
     helper: Option<Helper>,
     pending: Option<PendingStart>,
     /// A helper whose output ended by itself while its process was still exiting: an `Open`
-    /// before [`Workbench::readboard_exited`] reports it waits for it like a replaced helper.
-    exiting: Option<HelperId>,
+    /// before [`Workbench::readboard_exited`] reports it waits for it like a replaced helper,
+    /// and that report tells whether it failed.
+    exiting: Option<Exiting>,
     /// The session is changing the record or the view: those changes are its own.
     applying: bool,
     /// While a session call runs (its helper is taken out): whether that session synced the
@@ -280,6 +308,9 @@ impl Workbench {
         }
         let ended = matches!(input, HelperInput::Ended { .. });
         if let HelperInput::Line(line) = &input {
+            if let Some(h) = self.readboard.helper.as_mut() {
+                h.note_start_output(line);
+            }
             let summary = self.readboard.diagnostics.record_line(line, SystemTime::now());
             // Java `SyncDiagnosticsRecorder.recordProtocolLine` → `traceProtocol`.
             self.diagnostics.trace(TraceScope::ReadBoardYike, || format!("readboard raw protocol={summary}"));
@@ -297,9 +328,12 @@ impl Workbench {
         self.with_session(|session, board, ctx| session.input(board, &input, ctx, now));
         if ended {
             // The process ended by itself: it is reaped (and killed if its output closed early).
-            // A start asked for before it is gone waits for it.
+            // A start asked for before it is gone waits for it, and its exit status tells whether
+            // it failed.
             if self.readboard.host.as_mut().is_some_and(|host| host.stop(helper)) {
-                self.readboard.exiting = Some(helper);
+                let start_output =
+                    self.readboard.helper.as_mut().and_then(|h| h.start_output.take()).unwrap_or_default();
+                self.readboard.exiting = Some(Exiting { id: helper, start_output });
             }
             self.readboard_ended(helper);
         }
@@ -307,16 +341,47 @@ impl Workbench {
     }
 
     /// The exit sequence of stopped helper `helper` finished: its process exited or was killed
-    /// ([`HelperHost::stop`]). A start that waited for it happens now, once, as a new helper
+    /// ([`HelperHost::stop`]). 棋盘同步工具(简易版) that ended by itself (not stopped or replaced by
+    /// the program) with an unsuccessful status did not start or broke down: that is logged and
+    /// its notice is given. A start that waited for the exit happens now, once, as a new helper
     /// (Java `finishReadBoardRestart`). Returns whether the view changed.
-    pub fn readboard_exited(&mut self, helper: HelperId) -> bool {
-        self.readboard.exiting.take_if(|&mut id| id == helper);
+    pub fn readboard_exited(&mut self, helper: HelperId, exit: HelperExit) -> bool {
+        let by_itself = self.readboard.exiting.take_if(|e| e.id == helper);
+        let failed = match (by_itself, exit) {
+            (Some(ended), HelperExit::Failed(status)) if self.readboard.kind == Some(HelperKind::Simplified) => {
+                self.readboard_simplified_failed(helper, &status, &ended.start_output);
+                true
+            }
+            _ => false,
+        };
         if self.readboard.pending != Some(PendingStart::AfterExit(helper)) {
-            return false;
+            return failed;
         }
         self.readboard.pending = None;
         self.readboard_launch();
         true
+    }
+
+    /// 棋盘同步工具(简易版)'s process left by itself with `status`: the log has the status and
+    /// everything the runtime printed instead of starting the tool, the notice the status and
+    /// the first of it.
+    fn readboard_simplified_failed(&mut self, helper: HelperId, status: &str, start_output: &[String]) {
+        let printed =
+            if start_output.is_empty() { String::new() } else { format!("; it printed: {}", start_output.join(" | ")) };
+        self.log(
+            true,
+            format!(
+                "readboard: the simplified board synchronization tool (helper {helper}) ended unsuccessfully: {status}{printed}"
+            ),
+        );
+        let detail = match start_output {
+            [] => status.to_string(),
+            [first, rest @ ..] => {
+                let reason = rest.first().map_or_else(|| first.clone(), |second| format!("{first} {second}"));
+                format!("{reason} ({status})")
+            }
+        };
+        self.readboard.notices.push(ReadBoardNotice::SimplifiedLoadFailed { detail });
     }
 
     /// A confirmed helper update to install, once (the platform waits for the old helper's exit,
@@ -372,7 +437,7 @@ impl Workbench {
                 if self.readboard.pending.is_some() {
                     return Ok(CommandResult::Done);
                 }
-                match self.readboard_stop().or(self.readboard.exiting) {
+                match self.readboard_stop().or(self.readboard.exiting.as_ref().map(|e| e.id)) {
                     Some(old) => self.readboard.pending = Some(PendingStart::AfterExit(old)),
                     None => {
                         self.readboard_launch();
@@ -733,6 +798,7 @@ impl Workbench {
                     id,
                     session: ReadBoardSession::new(self.readboard_settings(), kind),
                     logging: LoggingControl::for_launch(logging.as_ref()),
+                    start_output: (kind == HelperKind::Simplified).then(Vec::new),
                 });
                 true
             }

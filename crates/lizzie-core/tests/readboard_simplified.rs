@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{EditCommand, ReadBoardCommand, ReadBoardNotice};
-use lizzie_core::readboard::{simplified, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
+use lizzie_core::readboard::{simplified, HelperExit, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{BoardSize, GameType, GomokuRule};
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::Workbench;
@@ -19,6 +19,10 @@ struct World {
     launched: Vec<(HelperId, HelperLaunch)>,
     sent: Vec<String>,
     refuse: bool,
+    /// A stopped helper's process is still exiting: the test reports its exit
+    /// (`Workbench::readboard_exited`). Otherwise it is gone when `stop` returns.
+    exiting: bool,
+    stopped: Vec<HelperId>,
 }
 
 #[derive(Clone, Default)]
@@ -38,8 +42,10 @@ impl HelperHost for Host {
         self.0 .0.lock().unwrap().sent.push(line.to_string());
         Ok(())
     }
-    fn stop(&mut self, _: HelperId) -> bool {
-        false
+    fn stop(&mut self, helper: HelperId) -> bool {
+        let mut world = self.0 .0.lock().unwrap();
+        world.stopped.push(helper);
+        world.exiting
     }
 }
 
@@ -272,4 +278,111 @@ fn a_tool_that_fails_to_start_is_reported_by_name_and_logged() {
     r.helpers.0.lock().unwrap().refuse = false;
     r.open();
     assert_eq!(r.launches().len(), 1);
+}
+
+impl Rig {
+    /// Opens the tool as a process whose exit the test reports; its lines arrive, then its
+    /// output ends by itself.
+    fn run_until_its_output_ends(&mut self, lines: &[&str]) -> HelperId {
+        self.helpers.0.lock().unwrap().exiting = true;
+        self.open();
+        let id = self.helpers.0.lock().unwrap().launched.last().expect("started").0;
+        for line in lines {
+            self.wb.readboard_input(id, HelperInput::Line(line.to_string()));
+        }
+        self.wb.readboard_input(id, HelperInput::Ended { error: None });
+        id
+    }
+}
+
+fn failed(status: &str) -> HelperExit {
+    HelperExit::Failed(status.to_string())
+}
+
+/// The runtime was created but never became the tool (a damaged jar, a runtime without its
+/// modules): its own unsuccessful exit is the start failure, told once with what it printed.
+#[test]
+fn a_runtime_that_exits_unsuccessfully_right_after_starting_is_reported_once_and_logged() {
+    let mut r = rig(None, None, true, true);
+    let id = r.run_until_its_output_ends(&["Error occurred during initialization of VM", "Failed setting boot class path."]);
+    assert!(!r.wb.view(false).readboard.running);
+    assert_eq!(r.notices(), [], "the end of the output alone tells nothing yet");
+    // Asked for again before its exit is known: that start waits, and still happens.
+    r.open();
+    r.warnings();
+
+    assert!(r.wb.readboard_exited(id, failed("exit status: 1")));
+    let expected = ReadBoardNotice::SimplifiedLoadFailed {
+        detail: "Error occurred during initialization of VM Failed setting boot class path. (exit status: 1)".into(),
+    };
+    assert_eq!(r.notices(), [expected]);
+    let warnings = r.warnings();
+    assert!(
+        warnings.iter().any(|w| w.contains("ended unsuccessfully: exit status: 1")
+            && w.contains("Error occurred during initialization of VM | Failed setting boot class path.")),
+        "{warnings:?}"
+    );
+    assert_eq!(r.launches().len(), 2, "the start that waited");
+
+    assert!(!r.wb.readboard_exited(id, failed("exit status: 1")), "a repeated report");
+    assert_eq!(r.notices(), [], "told once");
+}
+
+/// Once the tool spoke its protocol, what the runtime printed before is no reason any more: a
+/// later breakdown is told with its exit status alone.
+#[test]
+fn a_tool_that_breaks_down_while_running_is_reported_with_its_exit_status() {
+    let mut r = rig(None, None, true, true);
+    let id = r.run_until_its_output_ends(&[
+        "java.io.FileNotFoundException: readboard_boofcv_config.txt (No such file or directory)",
+        "\tat boardsync.Config.readConfig(Config.java:102)",
+        "nobothSync",
+        "playponder on",
+    ]);
+    assert!(r.wb.readboard_exited(id, failed("signal: 6 (SIGABRT)")));
+    assert_eq!(r.notices(), [ReadBoardNotice::SimplifiedLoadFailed { detail: "signal: 6 (SIGABRT)".into() }]);
+    let warnings = r.warnings();
+    assert!(warnings.iter().any(|w| w.contains("ended unsuccessfully: signal: 6 (SIGABRT)")), "{warnings:?}");
+}
+
+/// The user closing the tool (it exits successfully) and the host ending a process that closed
+/// its output without leaving are not failures.
+#[test]
+fn a_tool_that_is_closed_gives_no_notice() {
+    for exit in [HelperExit::Success, HelperExit::Killed] {
+        let mut r = rig(None, None, true, true);
+        let id = r.run_until_its_output_ends(&["nobothSync", "playponder on"]);
+        assert!(!r.wb.readboard_exited(id, exit.clone()), "{exit:?}");
+        assert_eq!(r.notices(), [], "{exit:?}");
+        assert_eq!(r.warnings(), [] as [String; 0], "{exit:?}");
+        // It opens again at once.
+        r.open();
+        assert_eq!(r.launches().len(), 2);
+    }
+}
+
+/// A tool the program itself stopped (replaced by a reopen, or at application exit) may leave
+/// with any status: that is no failure of the tool.
+#[test]
+fn a_tool_the_program_stopped_gives_no_notice_whatever_its_exit_status() {
+    // Replaced: the reopen stops it and its successor starts when it has exited.
+    let mut r = rig(None, None, true, true);
+    r.helpers.0.lock().unwrap().exiting = true;
+    r.open();
+    let first = r.helpers.0.lock().unwrap().launched[0].0;
+    r.open();
+    assert_eq!(r.helpers.0.lock().unwrap().stopped, [first]);
+    // Its late end of output is not its own end either.
+    r.wb.readboard_input(first, HelperInput::Ended { error: None });
+    assert!(r.wb.readboard_exited(first, failed("exit status: 143")));
+    assert_eq!(r.launches().len(), 2);
+    assert_eq!(r.notices(), []);
+    assert_eq!(r.warnings(), [] as [String; 0]);
+
+    // Application exit.
+    let second = r.helpers.0.lock().unwrap().launched[1].0;
+    r.wb.readboard_shutdown();
+    assert!(!r.wb.readboard_exited(second, failed("exit status: 1")));
+    assert_eq!(r.notices(), []);
+    assert_eq!(r.warnings(), [] as [String; 0]);
 }

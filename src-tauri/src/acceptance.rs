@@ -29,7 +29,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lizzie_core::api::Command;
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperLaunch};
+use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperLaunch};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -55,9 +55,14 @@ pub fn wire_input(helper: HelperId, input: &HelperInput) {
     }
 }
 
-/// A stopped helper's process exit as it reaches the workbench.
-pub fn wire_exit(helper: HelperId) {
-    wire(helper, "EXIT", "");
+/// A stopped helper's process exit, and how it ended, as it reaches the workbench.
+pub fn wire_exit(helper: HelperId, exit: &HelperExit) {
+    let text = match exit {
+        HelperExit::Success => "success",
+        HelperExit::Failed(status) => status,
+        HelperExit::Killed => "killed",
+    };
+    wire(helper, "EXIT", text);
 }
 
 /// The helper host with its writes, launches and stops in the transcript.
