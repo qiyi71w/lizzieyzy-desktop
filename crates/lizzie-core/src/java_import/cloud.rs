@@ -60,6 +60,63 @@ pub fn read_java_cloud_secret(directory: &Path, password: bool) -> Option<String
     (!secret.trim().is_empty()).then_some(secret)
 }
 
+/// Java's Windows environment for its credential folders: `APPDATA`, `user.home`, `PUBLIC` and
+/// `ProgramData`. Empty values are `None`.
+#[derive(Clone, Debug, Default)]
+pub struct WindowsCredentialEnv {
+    pub app_data: Option<PathBuf>,
+    pub home: Option<PathBuf>,
+    pub public: Option<PathBuf>,
+    pub program_data: Option<PathBuf>,
+}
+
+const CREDENTIALS: &str = "secure-credentials";
+const PORTABLE_MARKER: &str = ".lizzie-portable";
+const PORTABLE_WORK_DIR: &str = "user-data";
+
+/// The folders Java on Windows reads 智子 credentials from, in its order: the system folder
+/// `<APPDATA>\LizzieYzy Next\secure-credentials` (`<user home>\AppData\Roaming` without
+/// `APPDATA`), always first; then the existing older folders: the work directory's, and for a
+/// portable package those Java migrated from (`RemoteComputeConfig.credentialDirectory`,
+/// `createCredentialStore`; `WorkDirectoryResolver.legacyWindowsCredentialDirectories`;
+/// `MigratingCredentialStore.read`). Java's portable seeds are its program and current folders;
+/// here they are the chosen program folder, then the work directory.
+pub fn windows_cloud_credential_dirs(source: &JavaSource, env: &WindowsCredentialEnv) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let base = env.app_data.clone().or_else(|| env.home.as_ref().map(|h| h.join("AppData").join("Roaming")));
+    if let Some(base) = base { dirs.push(base.join("LizzieYzy Next").join(CREDENTIALS)); }
+    let mut legacy = vec![source.config_dir.clone()];
+    if let Some(root) = source.program_dir.iter().chain([&source.config_dir]).find_map(|seed| portable_root(seed)) {
+        legacy.push(root.join(PORTABLE_WORK_DIR));
+        legacy.push(root.clone());
+        legacy.push(root.join("app"));
+        let mut siblings: Vec<PathBuf> = root.parent().and_then(|p| std::fs::read_dir(p).ok()).into_iter().flatten()
+            .flatten().map(|e| e.path()).filter(|p| p.is_dir() && *p != root && has_app_root_marker(p)).collect();
+        siblings.sort();
+        for s in siblings {
+            legacy.extend([s.join(PORTABLE_WORK_DIR), s.clone(), s.join("app").join(PORTABLE_WORK_DIR), s.join("app")]);
+        }
+        legacy.extend(conventional_dirs(env.home.as_deref(), env.public.as_deref(), env.program_data.as_deref()));
+    }
+    for dir in legacy {
+        let dir = dir.join(CREDENTIALS);
+        if dir.is_dir() && !dirs.contains(&dir) { dirs.push(dir); }
+    }
+    dirs
+}
+
+/// `findWindowsPortablePackageRoot`: the seed or one of its seven nearest ancestors with the marker.
+fn portable_root(seed: &Path) -> Option<PathBuf> {
+    seed.ancestors().take(8).find(|dir| dir.join(PORTABLE_MARKER).is_file()).map(Path::to_path_buf)
+}
+
+/// `WorkDirectoryResolver.hasAppRootMarker`.
+fn has_app_root_marker(dir: &Path) -> bool {
+    [PORTABLE_MARKER, "PROJECT_INFO.txt", "lizzieyzy-next-installed-manifest.json",
+        "app/PROJECT_INFO.txt", "app/lizzieyzy-next-installed-manifest.json"]
+        .iter().any(|file| dir.join(file).is_file())
+}
+
 impl Candidate {
     /// Add one kind discovered in Java's native credential store; it never authorizes copying.
     pub fn set_cloud_credential_available(&mut self, password: bool) {
@@ -75,6 +132,14 @@ impl Candidate {
             reason: Some(ImportReason::CredentialNotConfirmed), target: Some(ImportTarget::Cloud),
             value: None, detail: None, credential: true,
         });
+    }
+    /// Withdraws a kind the shell's credential lookup did not find, so the preview offers only
+    /// what the import can copy.
+    pub fn set_cloud_credential_unavailable(&mut self, password: bool) {
+        let Some(choices) = &mut self.cloud_credentials else { return; };
+        if password { choices.password = false; } else { choices.token = false; }
+        let key = if password { "credential:cloud-password" } else { "credential:cloud-token" };
+        self.items.retain(|item| item.key != key);
     }
 }
 

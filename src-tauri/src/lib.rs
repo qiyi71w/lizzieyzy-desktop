@@ -1104,6 +1104,7 @@ async fn run_command(
             let read = tauri::async_runtime::spawn_blocking(move || {
                 let mut candidate = java_import::read(&source)?;
                 commentary::discover_java_credential(&read_app, &mut candidate);
+                cloud_import::discover_java_credentials(&read_app, &mut candidate);
                 Ok::<_, lizzie_core::api::ImportFailure>(candidate)
             }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
             match read {
