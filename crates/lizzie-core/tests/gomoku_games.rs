@@ -110,11 +110,16 @@ struct Bench {
 
 impl Bench {
     fn new(profiles: Vec<EngineProfile>) -> Bench {
+        Bench::in_language(profiles, "en-US")
+    }
+
+    /// A bench whose interface language is the locale `language`.
+    fn in_language(profiles: Vec<EngineProfile>, language: &str) -> Bench {
         let dir = tempfile::tempdir().unwrap();
         let world = World::default();
         let mut wb = Workbench::new(
             Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")),
-            Some("en-US"),
+            Some(language),
             Box::new(Launch(world.clone())),
             vec![],
         );
@@ -546,6 +551,36 @@ fn an_engine_game_ends_as_a_draw_on_two_passes_in_a_row_and_goes_on_after_one() 
     assert_eq!(outcome.score.draws, 1);
     assert_eq!(outcome.score.double_passes, 0, "not counted as a Go double pass");
     assert_eq!(b.result(), "0");
+}
+
+/// A drawn game of a batch: the saved record's file name and the batch summary give the draw in
+/// this product's Gomoku word, which in Japanese is 引き分け (Go's 持碁 is a drawn count of
+/// territory), while the record keeps `RE[0]`.
+#[test]
+fn a_drawn_batch_game_is_saved_and_counted_with_the_gomoku_draw_word() {
+    for (language, word) in [("ja-JP", "引き分け"), ("en-US", "Draw")] {
+        let mut b = Bench::in_language(vec![katagomo("one", "Black engine"), katagomo("two", "White engine")], language);
+        b.open(BLACK_FOUR);
+        b.start_match(MatchSessionSettings { batch_enabled: true, batch_limit: 2, ..genmove_match() });
+        b.genmove("pass");
+        b.genmove("pass");
+        let outcome = b.wb.view(false).match_outcome.expect("two passes in a row end the game");
+        assert_eq!((outcome.end, outcome.result.as_str()), (MatchEnd::Draw, "0"), "{language}");
+        let jobs = b.wb.take_background_saves();
+        let saved = |extension: &str| {
+            jobs.iter()
+                .find(|j| j.path.extension().is_some_and(|e| e == extension))
+                .unwrap_or_else(|| panic!("{language}: a .{extension} saved: {:?}", jobs.iter().map(|j| &j.path).collect::<Vec<_>>()))
+        };
+        let record = saved("sgf");
+        let name = record.path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.contains(&format!(")_{word}_")), "{language}: {name}");
+        assert!(!name.contains("持碁"), "{language}: {name}");
+        assert!(record.text.contains("RE[0]"), "{language}: {}", record.text);
+        let summary = &saved("txt").text;
+        assert!(summary.contains(&format!(" {word}: 1")), "{language}: {summary}");
+        assert!(!summary.contains("持碁"), "{language}: {summary}");
+    }
 }
 
 #[test]

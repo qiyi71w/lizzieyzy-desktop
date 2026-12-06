@@ -98,7 +98,7 @@ function batchEndText(o: MatchOutcomeView, m: MatchView): string {
   if (s.double_passes > 0) passAndMove = `${t("EngineGameInfo.doublePassGame")}${s.double_passes}`;
   if (s.max_moves > 0) passAndMove += `${passAndMove ? " " : ""}${t("EngineGameInfo.outOfMoveGame")}${s.max_moves}`;
   // A Gomoku batch also counts its draws (a full board, both sides passing in a row).
-  if (s.draws > 0) passAndMove += `${passAndMove ? " " : ""}${t("ScoreResult.draw")}: ${s.draws}`;
+  if (s.draws > 0) passAndMove += `${passAndMove ? " " : ""}${t("EngineGameInfo.gomokuDraw")}: ${s.draws}`;
   return `${t("EngineGameInfo.batchGameEndAndScore")}${m.first_name}   ${firstWins(s)}:${secondWins(s)}   ${m.second_name}${passAndMove ? " " : ""}${passAndMove},${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}`;
 }
 

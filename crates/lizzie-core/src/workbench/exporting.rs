@@ -56,19 +56,36 @@ pub(super) fn java_text(language: crate::settings::Language, key: &str) -> Strin
         serde_json::from_str(include_str!("../../../../ui/src/i18n/javaStrings.json"))
             .expect("bundled Java localization catalog")
     });
+    CATALOG["strings"][table(language)][key]
+        .as_str()
+        .expect("Java string in every bundled locale")
+        .to_string()
+}
+
+/// A string of this product's own key table the UI uses (`ui/src/i18n/productStrings.json`), for
+/// text the core writes that has no Java counterpart.
+pub(super) fn product_text(language: crate::settings::Language, key: &str) -> String {
+    static TABLE: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../../ui/src/i18n/productStrings.json"))
+            .expect("bundled product string table")
+    });
+    TABLE["strings"][table(language)][key]
+        .as_str()
+        .expect("product string in every bundled locale")
+        .to_string()
+}
+
+/// The bundled tables' name for an interface language.
+fn table(language: crate::settings::Language) -> &'static str {
     use crate::settings::Language;
-    let lang = match language {
+    match language {
         Language::System | Language::ZhCn => "ZhCn",
         Language::EnUs => "EnUs",
         Language::KoKr => "KoKr",
         Language::JaJp => "JaJp",
         Language::ZhTw => "ZhTw",
         Language::ThTh => "ThTh",
-    };
-    CATALOG["strings"][lang][key]
-        .as_str()
-        .expect("Java string in every bundled locale")
-        .to_string()
+    }
 }
 
 fn comment_labels(language: crate::settings::Language) -> CommentLabels {

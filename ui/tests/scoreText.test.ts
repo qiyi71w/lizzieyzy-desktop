@@ -21,3 +21,9 @@ test("the English result keeps the margin apart from the words before and after 
     }
   }
 });
+
+test("a Go draw keeps Java's word, which the Gomoku draw of an engine game does not take", () => {
+  // Japanese 持碁 is a Go draw on count; the Gomoku draw word is the product's 引き分け.
+  setLanguage("JaJp");
+  assert.equal(scoreResultText({ type: "Draw" }), "持碁");
+});

@@ -2194,7 +2194,7 @@ impl Workbench {
         let result = match end {
             MatchEnd::DoublePass => text("EngineManager.doublePassFileName"),
             MatchEnd::MaxMoves => text("EngineManager.outOfMoveFileName"),
-            MatchEnd::Draw => format!("_{}", text("ScoreResult.draw")),
+            MatchEnd::Draw => format!("_{}", text("EngineGameInfo.gomokuDraw")),
             _ => {
                 let side = winner.unwrap();
                 format!(
