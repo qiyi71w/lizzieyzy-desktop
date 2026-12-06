@@ -3990,6 +3990,50 @@ fn a_new_board_whose_engine_does_not_answer_in_time_asks_and_plays_under_the_rul
     }
 }
 
+/// The wait ends unanswered while other rules are still on their way to the engine (the record
+/// before declares them), and the rules the engine reported last are the startup rules: they
+/// are not confirmed either, since what the engine holds once it answers is not known. The
+/// 规则不可用 question is asked, once, the game begins under the rules the engine reported, and
+/// the engine is set back to them should it take the others late.
+#[test]
+fn a_new_board_behind_unanswered_rules_of_the_record_before_asks_when_the_wait_ends() {
+    let rules = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    let sets = |sent: &[String], to: &str| {
+        sent.iter().any(|c| c.starts_with("kata-set-rules") && rules(&c["kata-set-rules ".len()..]) == rules(to))
+    };
+    let mut f = fixture(true);
+    let fg = foreground(&mut f);
+    let mut held = CHINESE.to_string();
+    let t = f.wb.begin_open(lizzie_core::workbench::OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
+    let read = lizzie_core::formats::sgf::read("(;SZ[19]KM[7.5]RU[Japanese];B[pd])").unwrap();
+    assert!(f.wb.complete_open(t, Ok((lizzie_core::record::RecordFormat::Sgf, read))));
+    let before = f.wb.document().id;
+    let id = start(&mut f, settings(PlayerColor::Black), false);
+    ready(&mut f, id);
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(4));
+    assert_eq!(phase(&f), HumanSlPhase::Preparing);
+    assert_eq!(f.wb.document().id, before);
+    assert!(f.wb.view(false).rules_prompt.is_none());
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    let prompt = f.wb.view(false).rules_prompt.expect("asked");
+    assert_eq!((prompt.failure.as_str(), prompt.target_key), ("UNCONFIRMED", Some("LizzieFrame.currentRules.chinese")));
+    assert!(f.wb.view(false).rules_prompt.is_none(), "asked once");
+    assert_eq!((saved_ru(&f).as_deref(), f.wb.inspect().komi), (Some("Chinese"), 7.5));
+
+    // The late answers: the engine takes the rules of the record before.
+    let sent = serve_taking(&mut f, fg, &mut held);
+    assert!(sets(&sent, JAPANESE), "the rules that were on their way: {sent:?}");
+    assert_eq!(rules(&held), rules(CHINESE), "the engine holds the game's rules: {sent:?}");
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(12));
+    serve_taking(&mut f, fg, &mut held);
+    let view = f.wb.view(false);
+    assert!(view.rules_prompt.is_none(), "not asked again");
+    assert_eq!(view.engine.rules.as_deref().map(rules), Some(rules(CHINESE)));
+    assert_eq!((saved_ru(&f).as_deref(), view.komi), (Some("Chinese"), 7.5));
+    assert_eq!(coach_rules(&mut f, id)["scoring"], "AREA");
+}
+
 /// 启动时自动应用 off: a new board sends KataGo no rules; 陪练规则 are the ones it reported, and
 /// the record's.
 #[test]

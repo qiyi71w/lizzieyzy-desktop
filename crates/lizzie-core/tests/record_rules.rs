@@ -770,6 +770,81 @@ fn with_auto_apply_a_board_resized_for_another_katago_takes_what_that_engine_ans
     }
 }
 
+/// A board made before its engine ran, whose engine `leela` is a ready Leela Zero: after a move
+/// was played, the KataGo entry `katago` of the same board size is chosen. The record stays, and
+/// has no 棋谱规则 before or after.
+fn katago_chosen_after_leela_zero(wb: &mut Workbench, world: &World, leela: InstanceId, katago: u32) {
+    let record = wb.document().id;
+    play(wb, 2, 2);
+    answer_all(wb, world, leela);
+    assert_eq!(saved_ru(wb), None, "under Leela Zero");
+
+    assert!(wb.switch_engine(katago).unwrap());
+    let c = world.last();
+    assert_ne!(c, leela);
+    let sent = answer_all(wb, world, c);
+    answer_all(wb, world, leela);
+    assert_eq!(rules_commands(&sent), ["kata-get-rules"], "{sent:?}");
+    assert_eq!(wb.document().id, record, "the same record");
+    assert_eq!(saved_ru(wb), None, "under the KataGo chosen later");
+    assert!(saved(wb).contains(";B[cc]"), "{}", saved(wb));
+}
+
+/// 启动时自动应用 off. The engine that is ready in front of a board made before its engine ran
+/// decides the board's 棋谱规则 for good. An empty board resized for a Leela Zero entry has none,
+/// and a KataGo of the same board size chosen later, after a move was played, declares none.
+#[test]
+fn a_board_resized_for_leela_zero_takes_no_rules_from_a_katago_chosen_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let engines = vec![entry("a", "/opt/katago", 19), entry("b", "/opt/leela", 9), entry("c", "/opt/katago-c", 9)];
+    let (mut wb, a) = started_with(dir.path(), &world, engines);
+    assert!(wb.switch_engine(1).unwrap());
+    let b = world.last();
+    answer_all(&mut wb, &world, b);
+    answer_all(&mut wb, &world, a);
+    katago_chosen_after_leela_zero(&mut wb, &world, b, 2);
+}
+
+/// The same for the board the program starts with when the default engine is Leela Zero.
+#[test]
+fn the_starting_board_of_leela_zero_takes_no_rules_from_a_katago_chosen_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let engines = vec![entry("a", "/opt/leela", 19), entry("c", "/opt/katago-c", 19)];
+    let (mut wb, a) = started_with(dir.path(), &world, engines);
+    katago_chosen_after_leela_zero(&mut wb, &world, a, 1);
+}
+
+/// Another engine chosen before the one a board was made for is ready: the engine in front when
+/// one is first ready there decides, a KataGo with the rules it reports, Leela Zero with none,
+/// also when the engine the board was made for is chosen again.
+#[test]
+fn the_engine_first_ready_in_front_of_a_board_decides_its_rules() {
+    for (made_for, chosen, written) in [("/opt/leela", "/opt/katago-c", Some("tromp-taylor")), ("/opt/katago-b", "/opt/leela", None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let engines = vec![entry("a", "/opt/katago", 19), entry("b", made_for, 9), entry("c", chosen, 9)];
+        let (mut wb, _) = started_with(dir.path(), &world, engines);
+        assert!(wb.switch_engine(1).unwrap());
+        let b = world.last();
+        let record = wb.document().id;
+        assert!(wb.switch_engine(2).unwrap());
+        let c = world.last();
+        assert_ne!(b, c, "{chosen}");
+        answer_all(&mut wb, &world, c);
+        answer_all(&mut wb, &world, b);
+        assert_eq!(wb.document().id, record, "{chosen}");
+        assert_eq!(saved_ru(&wb).as_deref(), written, "{chosen}");
+
+        assert!(wb.switch_engine(1).unwrap());
+        answer_all(&mut wb, &world, world.last());
+        answer_all(&mut wb, &world, b);
+        assert_eq!(wb.document().id, record, "{chosen}");
+        assert_eq!(saved_ru(&wb).as_deref(), written, "{chosen}: the engine the board was made for, chosen again");
+    }
+}
+
 /// Choosing another engine of the same board size replaces no record: rules the record declares
 /// stay its rules, and the engine now in front is given them.
 #[test]

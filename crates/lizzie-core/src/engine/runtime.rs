@@ -796,9 +796,13 @@ struct Instance {
     confirmed_rules: Option<KataRules>,
     /// Session rules sent to it and how that went.
     rules_request: Option<RulesRequest>,
-    /// The rules it had reported when the asker of session rules sent to it stopped waiting for
-    /// their answer ([`Engines::give_up_rules`]): it is set back to them should it take the
-    /// others late, and `confirmed_rules` stays what it is until it has them again.
+    /// Session rules, and their session rules revision, whose asker stopped waiting before they
+    /// were sent to it ([`Engines::give_up_rules`]): they failed for that revision, whatever it
+    /// answers to other rules or reported before.
+    rules_given_up: Option<(KataRules, u64)>,
+    /// The rules it had reported when the asker of session rules stopped waiting while rules
+    /// sent to it were unanswered ([`Engines::give_up_rules`]): it is set back to them should
+    /// it take the others late, and `confirmed_rules` stays what it is until it has them again.
     rules_restore: Option<KataRules>,
     /// The rule command a Gomoku engine was last given ([`EngineCategory::rule_command`]).
     rule_command: Option<&'static str>,
@@ -1974,6 +1978,7 @@ impl Engines {
             sent: HashMap::new(),
             confirmed_rules: None,
             rules_request: None,
+            rules_given_up: None,
             rules_restore: None,
             rule_command: None,
             reported_rule: None,
@@ -3061,6 +3066,9 @@ impl Engines {
         let Some(inst) = self.get_mut(id) else { return };
         let rev = target.rules_rev;
         let request = |outcome| Some(RulesRequest { rules: rules.clone(), rev, outcome });
+        if inst.rules_given_up.as_ref().is_some_and(|(r, v)| r == rules && *v == rev) {
+            return;
+        }
         if inst.confirmed_rules.as_ref() == Some(rules) {
             inst.rules_request = request(RulesOutcome::Confirmed);
             return;
@@ -3068,6 +3076,10 @@ impl Engines {
         if let Some(sent) = inst.rules_request.as_mut().filter(|r| r.answers(rules, rev)) {
             // Its answer is this revision's too.
             sent.rev = rev;
+            if sent.outcome == RulesOutcome::Pending {
+                // They are wanted, so the engine keeps them once it takes them.
+                inst.rules_restore = None;
+            }
             return;
         }
         if inst.kind != EngineKind::KataGo
@@ -3106,11 +3118,15 @@ impl Engines {
 
     /// How making engine `id` use `rules`, asked for at session rules revision `rev`, went. While
     /// other rules sent to it are unanswered, what it holds is not known: rules it confirmed
-    /// before do not count until it answered those.
+    /// before do not count until it answered those. Rules given up for the revision
+    /// ([`Self::give_up_rules`]) failed for it.
     pub fn rules_outcome(&self, id: InstanceId, rules: &KataRules, rev: u64) -> RulesOutcome {
         let Some(inst) = self.get(id) else {
             return RulesOutcome::Failed("ENGINE_UNAVAILABLE");
         };
+        if inst.rules_given_up.as_ref().is_some_and(|(r, v)| r == rules && *v == rev) {
+            return RulesOutcome::Failed("UNCONFIRMED");
+        }
         match &inst.rules_request {
             Some(r) if r.outcome == RulesOutcome::Pending && r.rules != *rules => RulesOutcome::Pending,
             _ if inst.confirmed_rules.as_ref() == Some(rules) => RulesOutcome::Confirmed,
@@ -3121,8 +3137,9 @@ impl Engines {
 
     /// The asker of `rules` at session rules revision `rev` stops waiting for engine `id` to
     /// answer them: they failed for that revision (`UNCONFIRMED`) and are not sent for it any
-    /// more. An engine that was sent them may still take them once it answers; it is then set
-    /// back to the rules it reported before, so that it holds what it is known to hold.
+    /// more. An engine that was sent them, or other rules it has not answered, may still take
+    /// those once it answers; it is then set back to the rules it reported before, so that it
+    /// holds what it is known to hold.
     pub fn give_up_rules(&mut self, id: InstanceId, rules: &KataRules, rev: u64) {
         let Some(inst) = self.get_mut(id) else { return };
         match inst.rules_request.as_mut().filter(|r| r.answers(rules, rev)) {
@@ -3133,8 +3150,10 @@ impl Engines {
             }
             Some(_) => {}
             None => {
-                let outcome = RulesOutcome::Failed("UNCONFIRMED");
-                inst.rules_request = Some(RulesRequest { rules: rules.clone(), rev, outcome });
+                if inst.rules_request.as_ref().is_some_and(|r| r.outcome == RulesOutcome::Pending) {
+                    inst.rules_restore = inst.confirmed_rules.clone();
+                }
+                inst.rules_given_up = Some((rules.clone(), rev));
             }
         }
     }

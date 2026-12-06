@@ -925,10 +925,11 @@ impl Workbench {
 
     /// An empty board made before its engine ran is a new game too: the board the program starts
     /// with, and the board made for an engine entry of another size that is still starting
-    /// ([`Self::switch_engine_inner`]). Once a KataGo is ready in the foreground, the rules it
-    /// reports (the startup rules it confirmed with 启动时自动应用 on) are the board's 棋谱规则,
-    /// also when moves were played on it meanwhile. Nothing is sent for it. Another record, or
-    /// rules declared for it otherwise, end the wait.
+    /// ([`Self::switch_engine_inner`]). The engine in the foreground when one is first ready
+    /// there decides its 棋谱规则: a KataGo's are the rules it reports (the startup rules it
+    /// confirmed with 启动时自动应用 on), also when moves were played on the board meanwhile;
+    /// with any other engine the board has none, and no engine chosen later gives it any.
+    /// Nothing is sent for it. Another record, or rules declared for it otherwise, end the wait.
     fn settle_awaited_engine_rules(&mut self) {
         let Some(doc) = self.awaits_engine_rules else {
             return;
@@ -938,11 +939,11 @@ impl Workbench {
             self.awaits_engine_rules = None;
             return;
         }
-        let Some(fg) = self.rules_katago().filter(|&f| self.engines.phase(f) == Some(Phase::Ready)) else {
+        if self.engines.foreground().and_then(|f| self.engines.phase(f)) != Some(Phase::Ready) {
             return;
-        };
-        if let Some(rules) = self.engines.confirmed_rules(fg).cloned() {
-            self.awaits_engine_rules = None;
+        }
+        self.awaits_engine_rules = None;
+        if let Some(rules) = self.rules_katago().and_then(|f| self.engines.confirmed_rules(f)).cloned() {
             self.declare_rules(rules);
         }
     }
