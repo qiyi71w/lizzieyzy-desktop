@@ -14,3 +14,4 @@
 - 界面和文档里不带「2」的 LizzieYzy Next 只指 Java 版，例如 **Import settings from LizzieYzy Next**（从 LizzieYzy Next 导入设置）。
 - 原标识下没有发布过安装包，所以不迁移旧标识的数据目录。
 - 用户看不到的内部名称（crate 名、`LIZZIEYZY_TAURI_*` 环境变量、更新清单文件名、构建镜像名）以及仓库地址暂不改，等名称定稿、迁入目标仓库时再处理。
+- 标识中的 `lizzieyzy.cn` 不是项目持有的域名，`cn.lizzieyzy` 前缀沿用 LizzieYzy Next 钥匙串服务名的写法。目前的发行方式（Windows 包不做代码签名，macOS 只做 ad-hoc 签名、不公证，不上架应用商店）都不校验标识的域名归属，因此保留这个标识。如果以后上架 Flathub 或应用商店，要重新评估：Flathub 要求应用 ID 的域名由提交者控制并通过验证，且 ID 不能以 `.desktop` 结尾。到时如果更换标识，已安装用户的配置、数据和凭据需要迁移。
