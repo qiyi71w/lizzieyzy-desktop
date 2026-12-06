@@ -70,7 +70,11 @@
    "OnlineKifu.tab.ogs": "OGS",
    "OnlineKifu.tab.tencent": "Tencent",
    "OnlineKifu.title": "Online kifu",
-   "RightClickMenu.trackPoint.analysisPaused": "Analysis paused; cannot evaluate this point"
+   "RightClickMenu.trackPoint.analysisPaused": "Analysis paused; cannot evaluate this point",
+   "Menu.readBoardJava": "Board synchronization tool(Simplified)",
+   "BottomToolbar.syncBoardJava": "Board synchronization tool(Simplified)",
+   "FunctionSearch.aliases.menu.readBoardJava": "synchronize board|board recognition|select board on screen|Board synchronization tool(Simplified)",
+   "FunctionSearch.description.menu.readBoardJava": "Open Board synchronization tool(Simplified): select a board on the screen and sync its position into the current game record."
   },
   "JaJp": {
    "AutoSetup.navEngineList": "エンジン一覧",
@@ -142,7 +146,11 @@
    "OnlineKifu.tab.ogs": "OGS",
    "OnlineKifu.tab.tencent": "Tencent",
    "OnlineKifu.title": "オンライン棋譜",
-   "RightClickMenu.trackPoint.analysisPaused": "分析の一時停止中は、この点を評価できません"
+   "RightClickMenu.trackPoint.analysisPaused": "分析の一時停止中は、この点を評価できません",
+   "Menu.readBoardJava": "碁盤同期ツール (簡易版)",
+   "BottomToolbar.syncBoardJava": "碁盤同期ツール (簡易版)",
+   "FunctionSearch.aliases.menu.readBoardJava": "盤面同期|盤面認識|碁盤を範囲選択|碁盤同期ツール (簡易版)",
+   "FunctionSearch.description.menu.readBoardJava": "碁盤同期ツール (簡易版) を開きます。画面上の碁盤を範囲選択し、その局面を現在の棋譜に同期します。"
   },
   "KoKr": {
    "AutoSetup.navEngineList": "엔진 목록",
@@ -214,7 +222,11 @@
    "OnlineKifu.tab.ogs": "OGS",
    "OnlineKifu.tab.tencent": "Tencent",
    "OnlineKifu.title": "온라인 기보",
-   "RightClickMenu.trackPoint.analysisPaused": "분석이 일시 중지되어 이 수를 평가할 수 없음"
+   "RightClickMenu.trackPoint.analysisPaused": "분석이 일시 중지되어 이 수를 평가할 수 없음",
+   "Menu.readBoardJava": "바둑판 동기화 도구(간단한)",
+   "BottomToolbar.syncBoardJava": "바둑판 동기화 도구(간단한)",
+   "FunctionSearch.aliases.menu.readBoardJava": "바둑판 동기화|바둑판 인식|바둑판 영역 선택|바둑판 동기화 도구(간단한)",
+   "FunctionSearch.description.menu.readBoardJava": "바둑판 동기화 도구(간단한)를 엽니다. 화면의 바둑판을 선택해 그 국면을 현재 기보에 동기화합니다."
   },
   "ThTh": {
    "AutoSetup.navEngineList": "รายการเอนจิน",
@@ -286,7 +298,11 @@
    "OnlineKifu.tab.ogs": "OGS",
    "OnlineKifu.tab.tencent": "Tencent",
    "OnlineKifu.title": "บันทึกเกมออนไลน์",
-   "RightClickMenu.trackPoint.analysisPaused": "หยุดการวิเคราะห์ชั่วคราว จึงประเมินจุดนี้ไม่ได้"
+   "RightClickMenu.trackPoint.analysisPaused": "หยุดการวิเคราะห์ชั่วคราว จึงประเมินจุดนี้ไม่ได้",
+   "Menu.readBoardJava": "เครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย)",
+   "BottomToolbar.syncBoardJava": "เครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย)",
+   "FunctionSearch.aliases.menu.readBoardJava": "ซิงค์กระดาน|รู้จำกระดาน|เลือกกระดานบนหน้าจอ|เครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย)",
+   "FunctionSearch.description.menu.readBoardJava": "เปิดเครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย): เลือกกระดานบนหน้าจอแล้วซิงค์ตำแหน่งหมากเข้าบันทึกหมากปัจจุบัน"
   },
   "ZhCn": {
    "AutoSetup.navEngineList": "引擎列表",
@@ -358,7 +374,11 @@
    "OnlineKifu.tab.ogs": "OGS",
    "OnlineKifu.tab.tencent": "腾讯",
    "OnlineKifu.title": "在线棋谱",
-   "RightClickMenu.trackPoint.analysisPaused": "分析已暂停，不能评估此点"
+   "RightClickMenu.trackPoint.analysisPaused": "分析已暂停，不能评估此点",
+   "Menu.readBoardJava": "棋盘同步工具(简易版)",
+   "BottomToolbar.syncBoardJava": "棋盘同步工具(简易版)",
+   "FunctionSearch.aliases.menu.readBoardJava": "同步棋盘|棋盘识别|框选棋盘|联盘|lianpan|棋盘同步工具(简易版)",
+   "FunctionSearch.description.menu.readBoardJava": "打开棋盘同步工具(简易版)：框选屏幕上的棋盘，把它的局面同步到当前棋谱。"
   },
   "ZhTw": {
    "AutoSetup.navEngineList": "引擎列表",
@@ -430,7 +450,11 @@
    "OnlineKifu.tab.ogs": "OGS",
    "OnlineKifu.tab.tencent": "騰訊",
    "OnlineKifu.title": "線上棋譜",
-   "RightClickMenu.trackPoint.analysisPaused": "分析已暫停，不能評估此點"
+   "RightClickMenu.trackPoint.analysisPaused": "分析已暫停，不能評估此點",
+   "Menu.readBoardJava": "棋盤同步工具(簡易版)",
+   "BottomToolbar.syncBoardJava": "棋盤同步工具(簡易版)",
+   "FunctionSearch.aliases.menu.readBoardJava": "同步棋盤|棋盤辨識|框選棋盤|聯盤|lianpan|棋盤同步工具(簡易版)",
+   "FunctionSearch.description.menu.readBoardJava": "開啟棋盤同步工具(簡易版)：框選螢幕上的棋盤，將它的局面同步到目前棋譜。"
   }
  }
 }

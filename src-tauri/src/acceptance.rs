@@ -13,8 +13,12 @@
 //!   使用当前窗口位置 answers 3 s late, as a slow window system would (the page is told through
 //!   the `acceptance-window-capture` event).
 //!
-//! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every 棋盘同步工具 line in and out (and each
-//! launch, stop, end and exit) is appended to it as `<ms since epoch>\t<helper>\t<kind>\t<text>`.
+//! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every board synchronization line in and out
+//! (and each launch, stop, end and exit) is appended to it as
+//! `<ms since epoch>\t<helper>\t<kind>\t<text>`; a launch's text is its program, its arguments and
+//! its working directory.
+//! `LIZZIEYZY_TAURI_READBOARD_KIND` (`native` or `simplified`) chooses the tool this run offers
+//! (`crate::readboard::kind`).
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
@@ -61,7 +65,7 @@ pub struct WireHost<H>(pub H);
 
 impl<H: HelperHost> HelperHost for WireHost<H> {
     fn launch(&mut self, helper: HelperId, spec: &HelperLaunch) -> io::Result<()> {
-        wire(helper, "LAUNCH", &spec.program.display().to_string());
+        wire(helper, "LAUNCH", &format!("{} {:?} in {}", spec.program.display(), spec.args, spec.dir.display()));
         self.0.launch(helper, spec)
     }
 

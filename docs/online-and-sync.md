@@ -231,7 +231,12 @@ available again. Board synchronization and **Web Viewer** stay available.
 
 ## Board synchronization
 
-- **Board synchronization tool** (**Sync** menu and `Alt+O`, Windows only): starts the bundled
+- Each platform offers one board synchronization tool: the **Board synchronization tool**
+  (棋盘同步工具) on Windows and the **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) on
+  macOS and Linux. The **Sync** menu, the bottom bar's **Sync** popup and function search list
+  only that one, and `Alt+O` opens it in the main window and in **Independent main board**
+  (浮动主棋盘).
+- **Board synchronization tool** (Windows): starts the bundled
   ReadBoard helper (`readboard/readboard.exe` next to the program) with Java's arguments; opening it
   again closes the running helper first. The helper gets the program's environment without
   `WEBVIEW2_USER_DATA_FOLDER` and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which configure only the
@@ -250,12 +255,29 @@ available again. Board synchronization and **Web Viewer** stay available.
   program started. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
+- **Board synchronization tool(Simplified)** (macOS and Linux): starts Java's simplified
+  readboard tool (`readboard-1.6.2-shaded.jar` in `readboard_java/` next to the program, run by the
+  Java runtime bundled there; a Java installed on the system is not used) with Java's arguments:
+  the interface language (Thai shows the tool in English), its own look, the frame font size at the
+  window's display scale, and the board width and height of the current record (15×15 for a 15×15
+  Gomoku record). In its window **Select Board** (框选棋盘) or **Select Row One** (框选1路线) marks
+  the board on the screen and **Continuous Sync** (持续同步) reads it: moves the board shows become
+  the record's moves as with the Windows tool, and with **Two-Way Sync** (双向同步) a move played
+  here is clicked on that board. **Auto Play** (自动落子) with a colour lets the engine play that
+  colour's moves with the tool's time and visit limits; they are clicked on the board like a move
+  played here. The tool reads only what is visible on the screen: it has no platform
+  choice, background reading, logging or update of its own. It keeps its settings (**Two-Way Sync**
+  among them, saved when its window closes) in `readboard_java/` of the data directory, where its
+  help documents are copied. When its files are missing the menu says so and names the folders
+  it looked in in `logs/app.log`; when it cannot be started the message gives the reason. It has
+  been verified on Linux X11 only; see [platform verification](platform-status.md) for the
+  other platforms.
 - On a Gomoku record (五子棋棋谱) the synced moves capture nothing, whatever the board size; what the
   helper can read is up to the helper. A 15×15 Gomoku board in another window syncs with the
   helper's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**
   (框选1路线) over the board's outer lines: the record stays 15×15 and the stones match the
   window's, including a stone that Go would capture.
-- GMA (the helper's engine auto-play; KataGo with `kata-genmove_analyze` only, otherwise
+- GMA (the Windows helper's engine auto-play; KataGo with `kata-genmove_analyze` only, otherwise
   `This mode only supports KataGo`, which Java showed in Chinese in every language): each move
   reads the engine's pondering, time and visit parameters, sets the
   helper's limits, asks the move for the synced position, plays it and has the helper click it.

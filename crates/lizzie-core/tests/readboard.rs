@@ -3,14 +3,16 @@
 //! helper output, `place` after a local move 6459-6512), the GMA hand
 //! (`ReadBoardGmaPreparation`, `Leelaz.genmoveAnalyzeForReadBoard`, its restore barrier and
 //! `engineStateUnrestored` quarantine, Leelaz.java:15320-15343, 21614-21676) and the refusal of
-//! an automatic engine restart while GMA holds the engine (Leelaz.java:2121-2126).
+//! an automatic engine restart while GMA holds the engine (Leelaz.java:2121-2126). The
+//! 棋盘同步工具(简易版) session at the end replays the real jar's lines recorded on X11
+//! (`fixtures/readboard_java/x11-sync.tsv`).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use lizzie_core::api::{
-    BatchMode, Command, CommandResult, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineJob,
+    BatchMode, Command, CommandResult, EditCommand, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineJob,
     OpenSource, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice,
 };
 use lizzie_core::browse::Navigation;
@@ -20,7 +22,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperLaunch};
+use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{NodeKind, Point, Stone, ROOT};
 use lizzie_core::settings::{AutoAnalysisSettings, GameSettings, Onboarding, Storage};
 use lizzie_core::web_board::parse_client_message;
@@ -128,10 +130,29 @@ impl Rig {
     }
 
     fn with_engine(profile: EngineProfile) -> Rig {
+        Rig::with_tool(profile, HelperKind::Native)
+    }
+
+    /// 棋盘同步工具(简易版) (macOS and Linux): its runtime's launcher and its jar next to the program.
+    fn simplified() -> Rig {
+        Rig::with_tool(EngineProfile { name: "KataGo".into(), command: "/opt/katago gtp".into(), ..EngineProfile::default() }, HelperKind::Simplified)
+    }
+
+    fn with_tool(profile: EngineProfile, kind: HelperKind) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("app");
-        std::fs::create_dir_all(base.join("readboard")).unwrap();
-        std::fs::write(base.join("readboard").join("readboard.exe"), b"helper").unwrap();
+        match kind {
+            HelperKind::Native => {
+                std::fs::create_dir_all(base.join("readboard")).unwrap();
+                std::fs::write(base.join("readboard").join("readboard.exe"), b"helper").unwrap();
+            }
+            HelperKind::Simplified => {
+                let tool = base.join("readboard_java");
+                std::fs::create_dir_all(tool.join("runtime/bin")).unwrap();
+                std::fs::write(tool.join("runtime/bin/java"), b"#!/bin/sh\n").unwrap();
+                std::fs::write(tool.join("readboard-1.6.2-shaded.jar"), b"PK").unwrap();
+            }
+        }
         let engines = Engines::default();
         let helpers = Helpers::default();
         let mut wb = Workbench::new(
@@ -142,7 +163,7 @@ impl Rig {
         );
         wb.set_auto_quick_analyze(false).unwrap();
         wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
-        wb.set_readboard_host(Box::new(Host(helpers.clone())), vec![PathBuf::from(&base)]);
+        wb.set_readboard_host(Box::new(Host(helpers.clone())), kind, vec![PathBuf::from(&base)]);
         wb.start_engines();
         let engine = engines.last();
         let mut r = Rig { wb, engines, helpers, engine, held: Vec::new(), analyzing: false, _dir: dir };
@@ -1604,4 +1625,90 @@ fn the_parameter_window_refuses_a_pda_side_while_gma_holds_the_engine() {
     let sent = r.serve(&|_| None);
     assert_eq!(r.wb.config().engine.kata_params.pda_side, Stone::White);
     assert!(sent.iter().any(|c| c.ends_with("kata-set-param playoutDoublingAdvantagePla WHITE")), "{sent:?}");
+}
+
+// ------------------------------------------------------------------------ recorded 棋盘同步工具(简易版)
+
+/// A row of a recorded session: what the tool printed, what the app sent it, its end.
+enum Wire {
+    In(String),
+    Out(String),
+    End,
+}
+
+/// `<ms since launch>\t<IN|OUT|END>\t<line>` rows after `#` comments.
+fn recorded(text: &str) -> Vec<Wire> {
+    text.lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            let mut parts = l.splitn(3, '\t').skip(1);
+            match (parts.next().unwrap(), parts.next().unwrap_or("")) {
+                ("IN", line) => Wire::In(line.to_string()),
+                ("OUT", line) => Wire::Out(line.to_string()),
+                ("END", _) => Wire::End,
+                (kind, _) => panic!("unknown row kind {kind}"),
+            }
+        })
+        .collect()
+}
+
+fn vertex(point: Point) -> String {
+    format!("{}{}", char::from(b"ABCDEFGHJKLMNOPQRST"[usize::from(point.x)]), 19 - point.y)
+}
+
+/// The real readboard-1.6.2 jar on X11, Two-way sync and Auto Play White (30 visits) on: the
+/// target's Black move becomes a move of the record, `play>` turns 自动落子 on for White, KataGo's
+/// answers and the user's move are sent as the recorded `place` lines, and the frames that follow
+/// (first without the placed stone, then with it) keep every placed move. The app answers the jar
+/// only with those lines: no `version` or update announcement.
+#[test]
+fn the_recorded_simplified_tool_session_syncs_both_ways_and_plays_its_auto_moves() {
+    let mut r = Rig::simplified();
+    let h = r.open();
+    let mut sent = Vec::new();
+    let mut autoplay = false;
+    let mut target_move = false;
+    for row in recorded(include_str!("fixtures/readboard_java/x11-sync.tsv")) {
+        match row {
+            Wire::In(line) => {
+                r.line(h, &line);
+                r.serve(&|_| None);
+                if line.starts_with("play>") {
+                    let a = r.wb.view(false).settings.autoplay;
+                    assert!(a.enabled && a.settings.white && !a.settings.black && a.settings.playouts == 30, "{a:?}");
+                    autoplay = true;
+                }
+                if line == "end" && !target_move && !r.main_line().is_empty() {
+                    assert_eq!(r.main_line(), vec![(Stone::Black, p(3, 3))], "the target's move");
+                    target_move = true;
+                }
+            }
+            Wire::Out(line) => {
+                let mut xy = line.strip_prefix("place ").expect("only place lines were sent").split(' ').map(|n| n.parse().unwrap());
+                let point = p(xy.next().unwrap(), xy.next().unwrap());
+                if r.wb.view(false).position.to_play == Stone::White {
+                    // KataGo's analysis reaches the visits the tool asked for.
+                    let v = vertex(point);
+                    out(&mut r.wb, r.engine, &format!(
+                        "info move {v} visits 30 winrate 0.5 scoreLead 0.5 prior 0.2 order 0 pv {v} rootInfo visits 30 winrate 0.5 scoreLead 0.5"
+                    ));
+                } else {
+                    r.wb.edit(EditCommand::Play { point, color: None }).unwrap();
+                }
+                r.serve(&|_| None);
+                sent.push(line);
+                assert_eq!(r.helpers.sent_to(h), sent);
+            }
+            Wire::End => {
+                r.wb.readboard_input(h, HelperInput::Ended { error: None });
+            }
+        }
+    }
+    assert!(autoplay && target_move);
+    assert_eq!(
+        r.main_line(),
+        vec![(Stone::Black, p(3, 3)), (Stone::White, p(15, 16)), (Stone::Black, p(15, 15)), (Stone::White, p(16, 15))]
+    );
+    assert!(!r.wb.view(false).position.snapshot, "no frame rebuilt the position");
+    assert_eq!(r.helpers.sent_to(h), sent);
 }

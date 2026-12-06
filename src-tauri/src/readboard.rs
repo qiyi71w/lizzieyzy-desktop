@@ -1,5 +1,6 @@
 //! OS process host for the board synchronization helper (Java `ReadBoard.startEngine`, `read`,
-//! `sendCommandTo` and `releaseHostedResources`). The helper's output and error output share one
+//! `sendCommandTo` and `releaseHostedResources`), the native 棋盘同步工具 on Windows and the Java
+//! 棋盘同步工具(简易版) on macOS and Linux alike. The helper's output and error output share one
 //! pipe (Java `redirectErrorStream(true)`); a reader thread per helper splits it into lines and
 //! hands them, then the end, to the sink. Stopping never blocks the caller: a background thread
 //! waits for the exit, kills the helper when it does not leave in time and then reports the exit.
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperLaunch};
+use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::workbench::ReadBoardInstall;
 
 /// Receives each helper's lines in order, then exactly one [`HelperInput::Ended`], on the
@@ -226,9 +227,27 @@ impl Drop for ProcessHelperHost {
     }
 }
 
-/// Where `readboard/` may be (Java's working directory, the program's directory and its
-/// bundled runtime): the working directory, the executable's directory and the resource
-/// directory where the Windows packages install `readboard/readboard.exe`.
+/// The board synchronization tool of this platform: the native ReadBoard on Windows,
+/// 棋盘同步工具(简易版) on macOS and Linux. An acceptance build may choose with
+/// `LIZZIEYZY_TAURI_READBOARD_KIND` (`native` or `simplified`), so scripted helpers of either
+/// kind run on any system.
+pub fn kind() -> HelperKind {
+    #[cfg(feature = "acceptance")]
+    match std::env::var("LIZZIEYZY_TAURI_READBOARD_KIND").as_deref() {
+        Ok("native") => return HelperKind::Native,
+        Ok("simplified") => return HelperKind::Simplified,
+        _ => {}
+    }
+    if cfg!(windows) {
+        HelperKind::Native
+    } else {
+        HelperKind::Simplified
+    }
+}
+
+/// Where `readboard/` or `readboard_java/` may be (Java's working directory, the program's
+/// directory and its bundled runtime): the working directory, the executable's directory and the
+/// resource directory where the packages install the tool.
 pub fn base_dirs(app: &tauri::AppHandle) -> Vec<PathBuf> {
     use tauri::Manager;
     let mut dirs = Vec::new();

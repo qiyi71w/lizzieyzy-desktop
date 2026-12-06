@@ -202,6 +202,21 @@ Both Windows packages carry the board synchronization helper
 downloads the release asset once into `target/readboard/`, checks it against the size and
 SHA-256 pinned in `tools/package.mjs` and records it in the manifest (`bundled.readboard`).
 
+The macOS and Linux board synchronization tool, **Board synchronization tool(Simplified)**
+(棋盘同步工具(简易版)), is prepared by `node tools/readboard-java.mjs [--target <rust triple>]
+[--out <dir>] [--cache <dir>]`. It fills a `readboard_java/` directory (by default
+`target/debug/readboard_java/`, next to the development and acceptance builds' program, where the
+program finds it) with `readboard-1.6.2-shaded.jar` and its three help documents from
+[yzyray/lizzieyzy](https://github.com/yzyray/lizzieyzy) at
+`fe0971259a20ea6ca52598f724297fd1c928a090`, a Java runtime made with `jlink` from the pinned
+Eclipse Temurin 21 JDK of the target (only the modules `jdeps` finds the jar using, with the
+JDK's `legal/` notices), `PROVENANCE.txt` (sources, sizes and SHA-256 of every input),
+`LICENSE-GPL-3.0.txt` and `licenses/`: the licences and notices of the libraries shaded into the
+jar, the ones the jar carries taken from it and the others kept in `tools/readboard-java/licenses/`.
+Downloads are kept in the cache (by default `target/readboard_java/cache/`) and checked by size and
+SHA-256 before every use; the jar is never modified. The runtime is made on the target platform
+itself; so far only `x86_64-unknown-linux-gnu` has a pinned JDK.
+
 `--identity acceptance` builds the same program as *LizzieYzy Next 2 Acceptance*: identifier
 `cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next2-acceptance`, its own
 install location, package name and data directories, and the acceptance channel compiled in

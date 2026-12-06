@@ -13,7 +13,7 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, KataParam, Launcher};
 use lizzie_core::formats::sgf;
-use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperLaunch};
+use lizzie_core::readboard::{HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{NodeKind, Point, RecordFormat, Stone, ROOT};
 use lizzie_core::resources as r;
 use lizzie_core::settings::{
@@ -636,7 +636,7 @@ fn readboard_autoplay_waits_while_a_web_trial_runs_and_resumes_after_it() {
     std::fs::create_dir_all(base.join("readboard")).unwrap();
     std::fs::write(base.join("readboard").join("readboard.exe"), b"helper").unwrap();
     let helper = Arc::new(Mutex::new(None));
-    g.wb.set_readboard_host(Box::new(Helper(helper.clone())), vec![base]);
+    g.wb.set_readboard_host(Box::new(Helper(helper.clone())), HelperKind::Native, vec![base]);
     let t = g.wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
     assert!(g.wb.complete_open(t, Ok((RecordFormat::Sgf, sgf::read("(;SZ[19];B[dd];W[pp])").unwrap()))));
     g.wb.navigate(Navigation::Last);

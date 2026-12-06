@@ -178,6 +178,10 @@ files put in `sounds/` are copied like any chosen file and never removed. Choosi
 file again writes a missing or damaged copy anew, and every sound using that copy plays it again
 without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next
 settings and **Help > Clear all personal data** (帮助 > 清除所有个人数据) leave them as they are.
+**Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) runs in `readboard_java/` of the
+data directory: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
+its window closes), and its help documents are copied there from the program's copy when they are
+missing or differ.
 **Contribute** (跑谱贡献) runs KataGo in `contribution/` of the data directory (its downloaded
 models and finished-game SGFs stay there) and **Save all games** (保存所有棋谱) writes to
 `ContributeGames/<yyyy-MM-dd-HH>/` next to it. The training password is kept in the system

@@ -4472,9 +4472,17 @@ export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoar
 
 export type PonderingNoticeDecision = "Confirm" | "Suppress" | "Dismiss";
 
+export type HelperKind = "Native" | "Simplified";
+
 export type ReadBoardView = { 
 /**
- * `readboard.exe` was found next to the program (the menu entry works; Windows only).
+ * The tool this platform offers; absent when it offers none. The menu, the bottom bar's
+ * 同步 popup, function search and Alt+O show and open this one only.
+ */
+kind: HelperKind | null, 
+/**
+ * The tool was found next to the program: a readable `readboard.exe`, or
+ * 棋盘同步工具(简易版)'s jar and its Java runtime.
  */
 available: boolean, 
 /**
@@ -4587,7 +4595,7 @@ ownership: Array<number> | null,
  */
 forbidden_points: Array<ForbiddenPoint>, };
 
-export type ReadBoardNotice = { "type": "Message", key: string, args: Array<string>, } | { "type": "GmaUnsupported" };
+export type ReadBoardNotice = { "type": "Message", key: string, args: Array<string>, } | { "type": "GmaUnsupported" } | { "type": "SimplifiedMissing" } | { "type": "SimplifiedLoadFailed", detail: string, };
 
 export type HelperLoggingView = { status: LoggingStatus, 
 /**

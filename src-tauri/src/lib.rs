@@ -1255,6 +1255,12 @@ async fn run_command(
         Command::ReadBoard { op } => {
             let (result, install) = {
                 let mut wb = shared.workbench.lock().unwrap();
+                // Java's javaScaleFactor: 棋盘同步工具(简易版)'s font follows the display scale.
+                if matches!(op, lizzie_core::api::ReadBoardCommand::Open) {
+                    if let Some(scale) = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()) {
+                        wb.set_readboard_display_scale(scale);
+                    }
+                }
                 let result = wb.readboard(op)?;
                 (result, wb.take_readboard_install())
             };
@@ -2516,9 +2522,9 @@ pub fn run() {
                 workbench.set_cloud_authenticated(reply.state.authenticated);
             }
             workbench.set_java_import_locations(java_locations());
-            // 棋盘同步工具 is a Windows helper (acceptance builds also host it elsewhere, for
-            // scripted helpers); its output reaches the workbench like engine output, and so
-            // does a stopped helper's exit (a successor waits for it).
+            // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
+            // Linux (readboard::kind). The helper's output reaches the workbench like engine
+            // output, and so does a stopped helper's exit (a successor waits for it).
             let helper_cell = cell.clone();
             let exit_cell = cell.clone();
             let helper_host = readboard::ProcessHelperHost::new(
@@ -2542,9 +2548,7 @@ pub fn run() {
             let helpers = helper_host.waiter();
             #[cfg(feature = "acceptance")]
             let helper_host = acceptance::WireHost(helper_host);
-            if cfg!(any(windows, feature = "acceptance")) {
-                workbench.set_readboard_host(Box::new(helper_host), readboard::base_dirs(app.handle()));
-            }
+            workbench.set_readboard_host(Box::new(helper_host), readboard::kind(), readboard::base_dirs(app.handle()));
             let placement = workbench.persisted().window;
             let tables = TableLayout::new(workbench.persisted());
             let shared: State = Arc::new(Shared {

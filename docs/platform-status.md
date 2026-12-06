@@ -21,6 +21,15 @@ native Open/Save, record reopening and natural client/engine exit. The deb run c
 window sizes; a native Wayland regression also passed without selecting SHM. This is functional
 compatibility evidence, not a new performance pass or proof for other driver/WebKit versions.
 
+**Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) has been verified on Linux X11
+only, in a private X11 session (Xvfb with a window manager and a compositor) with the acceptance
+build, the `readboard_java/` prepared by `tools/readboard-java.mjs` (Temurin 21.0.13.1+2 runtime)
+and a CPU KataGo: the tool opened from the **Sync** menu and with `Alt+O` in the main window and
+in **Independent main board**, read a board drawn in another window, turned its new move into a
+move of the record, clicked a move played here and KataGo's **Auto Play** move on that board,
+both confirmed by the next reading, and kept its **Two-Way Sync** choice after being closed and
+opened again. macOS, Linux Wayland and the Linux packages are not verified for it yet.
+
 The release-candidate packages (version 0.1.0, both identities, every platform below) were built
 from one commit and installed on real systems. They predate the rename to LizzieYzy Next 2: they
 were named LizzieYzy Tauri, with the identifiers `io.github.qiyi71w.lizzieyzy-tauri` and

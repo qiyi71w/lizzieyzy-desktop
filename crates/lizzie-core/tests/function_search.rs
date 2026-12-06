@@ -41,9 +41,9 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // the newer Java's three 自定义内容 items, this product's eight 自定义内容 items for controls Java
     // gave no switch, the later upstream's 棋盘坐标 row, the newer Java commit's OGS棋谱, this
     // product's eight settings found inside their dialogs and windows, the 引擎设置 window's 引擎包
-    // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, 对局与操作's 开局库, and
-    // 设置's 达到分析限制时提示.
-    assert_eq!(browse.len(), 379);
+    // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, 对局与操作's 开局库,
+    // 设置's 达到分析限制时提示, and the restored 同步 > 棋盘同步工具(简易版).
+    assert_eq!(browse.len(), 380);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
@@ -407,13 +407,18 @@ fn settings_inside_dialogs_and_windows_are_found() {
 #[test]
 fn curated_pinyin_and_distinct_cross_language_intents() {
     for (query, id) in [
-        ("quanzhong", "weights.download"), ("qz", "weights.download"), ("lianpan", "sync.board"),
+        ("quanzhong", "weights.download"), ("qz", "weights.download"),
         ("全盘深度分析", "whole-game-deep-analysis"), ("批量分析", "batch-analysis"),
-        ("同步棋盘", "sync.board"), ("配置同步", "sync.settings"), ("远程算力", "engine.remote"),
+        ("配置同步", "sync.settings"), ("远程算力", "engine.remote"),
         ("引擎选择", "engine.select"), ("最近棋谱", "files.recent"), ("快速启动", "tools.quick-start"),
         ("终止人机对局", "game.stop-human"), ("暂停分析", "analysis.toggle"),
     ] {
         assert_eq!(function_search::search(query, Language::EnUs)[0].id, id, "{query}");
+    }
+    // Board synchronization: both tools lead; the caller keeps the one the platform offers.
+    for query in ["lianpan", "同步棋盘"] {
+        let top: Vec<String> = function_search::search(query, Language::EnUs).iter().take(2).map(|m| m.id.clone()).collect();
+        assert_eq!(top, ["menu.readBoardJava", "sync.board"], "{query}");
     }
     assert!(function_search::search("GTP", Language::JaJp).iter().any(|m| m.id == "config.engine.always-gtp"));
 }

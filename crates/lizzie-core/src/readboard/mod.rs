@@ -1,17 +1,34 @@
-//! The Windows board synchronization tool (ReadBoard, Java `analysis/ReadBoard.java`): a separate
-//! helper process recognises a Go board on screen, streams it to this client and clicks the moves
-//! this client asks for on the target window. This module holds the platform-independent side:
-//! the line protocol, the per-helper session, launching, hosted helper updates and the helper's
-//! logging negotiation. The process itself is owned by the app shell through [`HelperHost`].
+//! Board synchronization: a separate helper process recognises a Go board on screen, streams it
+//! to this client and clicks the moves this client asks for on the target window. Windows runs
+//! 棋盘同步工具 (the native ReadBoard, Java `analysis/ReadBoard.java`); macOS and Linux run
+//! 棋盘同步工具(简易版) ([`simplified`]). Both speak the same line protocol through the same session;
+//! they differ only in how they start and in the native helper's handshake. This module holds the
+//! platform-independent side: the line protocol, the per-helper session, launching, hosted helper
+//! updates and the helper's logging negotiation. The process itself is owned by the app shell
+//! through [`HelperHost`].
 
 pub mod diagnostics;
 pub mod launch;
 pub mod logging;
 pub mod protocol;
 pub mod session;
+pub mod simplified;
 pub mod update;
 
 use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// The board synchronization tool a platform offers (one per platform).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum HelperKind {
+    /// 棋盘同步工具: the native ReadBoard (`readboard/readboard.exe`), Windows.
+    Native,
+    /// 棋盘同步工具(简易版): the Java tool with its packaged runtime (`readboard_java/`), macOS and
+    /// Linux.
+    Simplified,
+}
 
 /// One helper launch. Ids grow monotonically and are never reused, so lines from a helper that
 /// was replaced or stopped are recognised and dropped.

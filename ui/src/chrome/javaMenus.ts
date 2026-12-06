@@ -34,7 +34,10 @@
 // (SuggestionLimitField), and 同步 > Web 旁观 > 强制结束试下, follow wimi321/lizzieyzy-next
 // 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b (Menu.java:4095-4098, 4506-4541); 顶部工具栏 >
 // 自定义内容's AI 陪练, AI 解说, 贴目, 在线棋谱, 棋力评估 and 一键设置 and 底部工具栏 > 自定义内容's
-// 远程算力 and 更新官方权重 are this product's own items, each titled by its control's text; and
+// 远程算力 and 更新官方权重 are this product's own items, each titled by its control's text;
+// 同步 > 棋盘同步工具(简易版) (Menu.readBoardJava) follows wimi321/lizzieyzy-next
+// f718484e95d803247ea9a15b14e36de83595fa66 (Menu.java:4119-4128, before 棋盘同步工具), with this
+// product's id, and it and 棋盘同步工具 show as the platform's tool (readboard/tool.ts); and
 // this product leaves out 底部工具栏's 详细工具栏(过时的)(仅中文) submenu. `key` is the DisplayStrings resource key,
 // this product's resource key (i18n/productStrings.json), or literal text where Java uses literal
 // text; `id` the Java action id (AutoAnalyzeMenu.ACTION_PROPERTY / FunctionCatalog), or a product
@@ -1809,9 +1812,15 @@ export const JAVA_MENUS: TopMenu[] = [
    },
    {
     "t": "item",
+    "key": "Menu.readBoardJava",
+    "id": "menu.readBoardJava",
+    "when": "readBoardJava"
+   },
+   {
+    "t": "item",
     "key": "Menu.readBoard",
     "id": "sync.board",
-    "when": "windows"
+    "when": "readBoard"
    },
    {
     "t": "sep"
