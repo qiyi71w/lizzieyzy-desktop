@@ -1382,3 +1382,66 @@ fn a_gomoku_records_draw_rate_is_saved_in_the_score_places_and_read_back_as_the_
     // Saved again unchanged, it is written as it was read.
     assert_eq!(reopened.begin_save("again.sgf", "interop:test").text, text);
 }
+
+// ------------------------------------------------------------------ a Gomoku record's `KM`
+
+/// A Go record without `KM` opened on a Go engine, after a Gomoku record with `KM[5.5]` or
+/// straight away: the komi shown, the last `komi` the engine got and the `KM` saved.
+fn go_record_without_km(after_gomoku: bool) -> (f64, Option<String>, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(KATAGO_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    wb.set_append_winrate_to_comment(false).unwrap();
+    let id = start(&mut wb, &world, katagomo(None));
+    if after_gomoku {
+        open(&mut wb, "(;GM[4]FF[4]KM[5.5]RU[Gomoku Freestyle]SZ[15];B[hh];W[hi];B[ih])");
+        serve(&mut wb, &world, id);
+    }
+    open(&mut wb, "(;FF[4]SZ[19];B[pd];W[dp];B[pp])");
+    serve(&mut wb, &world, id);
+    let saved = wb.begin_save("go.sgf", "interop:test").text;
+    let km = saved.split_once("KM[").expect("a Go record states its komi").1;
+    let komi = komis(&world.log(id)).last().map(|k| k.to_string());
+    (wb.view(false).komi, komi, km[..km.find(']').unwrap()].to_string())
+}
+
+#[test]
+fn a_gomoku_records_km_does_not_reach_the_go_record_opened_after_it() {
+    assert_eq!(go_record_without_km(true), go_record_without_km(false));
+}
+
+/// The comment of the first move of a saved text.
+fn first_move_comment(text: &str) -> String {
+    let rec = formats::parse(RecordFormat::Sgf, text).unwrap();
+    rec.node(rec.main_child(lizzie_core::record::ROOT).unwrap()).comment.clone()
+}
+
+#[test]
+fn a_gomoku_records_analysis_summary_has_no_komi_line_and_replaces_an_earlier_one_that_had() {
+    let java: serde_json::Value = serde_json::from_str(include_str!("../../../ui/src/i18n/javaStrings.json")).unwrap();
+    let komi_label = java["strings"]["ZhCn"]["SGFParse.komi"].as_str().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, "(;GM[4]FF[4]KM[5.5]RU[Gomoku Renju]SZ[15];B[hh]C[my note];W[hi];B[ih])");
+    let id = start(&mut wb, &world, identified_gomoku());
+    wb.navigate(Navigation::First);
+    wb.navigate(Navigation::Forward(1));
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, "info move J10 visits 40 winrate 0.5 scoreMean 21.5 scoreStdev 0 scoreLead 21.5 prior 0.2 order 0 pv J10");
+
+    let text = wb.begin_save("gomoku.sgf", "interop:test").text;
+    let comment = first_move_comment(&text);
+    let summary = comment.strip_prefix("my note\n\n").expect("the summary follows the note").to_string();
+    assert!(summary.contains("KataGo") && !summary.contains(komi_label), "{summary}");
+    // Saved again, the summary is replaced by itself.
+    assert_eq!(first_move_comment(&wb.begin_save("again.sgf", "interop:test").text), comment);
+
+    // A summary written with a komi line (by an earlier version) is replaced as a whole.
+    let earlier = text.replace(&summary, &format!("{summary}\n{komi_label} 7.5"));
+    assert_ne!(earlier, text);
+    let dir = tempfile::tempdir().unwrap();
+    let mut reopened = workbench(dir.path(), &World::new(GOM2026_RULES));
+    open(&mut reopened, &earlier);
+    assert_eq!(first_move_comment(&reopened.begin_save("later.sgf", "interop:test").text), comment);
+}

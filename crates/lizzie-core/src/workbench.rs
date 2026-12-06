@@ -783,7 +783,8 @@ impl Workbench {
                 // Java applies a record komi when automatic loading is on or the game starts
                 // from setup/handicap; otherwise the session komi stays (`resetAllNoKomi`). A
                 // 腾讯棋谱 record is read with automatic loading off (its KM is komi × 100), an OGS
-                // record with it on (`OgsKifuImport.loadDownloaded`).
+                // record with it on (`OgsKifuImport.loadDownloaded`). A Gomoku record declares
+                // no komi (its `KM` stays a root property), so it never changes the session's.
                 let read_komi = match pending.origin {
                     OpenOrigin::Downloaded(KifuSource::Tencent) => false,
                     OpenOrigin::Downloaded(KifuSource::Ogs) => true,

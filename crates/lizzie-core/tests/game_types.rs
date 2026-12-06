@@ -195,3 +195,79 @@ fn a_go_only_source_record_stays_go_after_saving_and_exporting() {
         assert_eq!(rec.position(end).stones[0], None, "{name}: the white stone is captured");
     }
 }
+
+fn open(wb: &mut Workbench, text: &str) {
+    let t = wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
+    assert!(wb.complete_open(t, formats::parse(RecordFormat::Sgf, text).map(|r| (RecordFormat::Sgf, r))));
+}
+
+/// The value of the `KM` a saved text carries, as written.
+fn km(text: &str) -> Option<&str> {
+    let rest = &text[text.find("KM[")? + 3..];
+    Some(&rest[..rest.find(']').unwrap()])
+}
+
+#[test]
+fn a_new_gomoku_record_is_saved_without_a_komi() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    // The Go record the session starts with states the session's komi.
+    let komi = wb.view(false).komi;
+    assert_eq!(km(&wb.record_text(AP)).map(|k| k.parse::<f64>().unwrap()), Some(komi));
+    wb.edit(EditCommand::NewRecord { game_type: GameType::Gomoku, gomoku_rule: GomokuRule::Renju, size: None, confirmed: None }).unwrap();
+    wb.edit(EditCommand::Play { point: lizzie_core::record::Point { x: 7, y: 7 }, color: None }).unwrap();
+    let saved = wb.begin_save(dir.path().join("new.sgf").to_str().unwrap(), AP).text;
+    assert_eq!(km(&saved), None, "{saved}");
+}
+
+#[test]
+fn a_gomoku_records_km_is_written_back_as_read_and_none_is_added() {
+    for (read, written) in [("KM[0]", Some("0")), ("KM[5.5]", Some("5.5")), ("KM[650]", Some("650")), ("", None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut wb = workbench(dir.path());
+        let session = wb.view(false).komi;
+        open(&mut wb, &format!("(;GM[4]FF[4]{read}PB[a]PW[b]RU[Gomoku Renju]SZ[15];B[hh];W[hi])"));
+        let saved = wb.begin_save(dir.path().join("s.sgf").to_str().unwrap(), AP).text;
+        assert_eq!(km(&saved), written, "{saved}");
+        assert_eq!(saved.matches("KM[").count(), written.iter().count(), "{saved}");
+        assert_eq!(wb.view(false).komi, session, "{read}: the session's komi is a Go komi");
+        // Read again from what was saved, it is written the same.
+        open(&mut wb, &saved);
+        assert_eq!(wb.record_text(AP), saved);
+        assert_eq!(wb.view(false).komi, session, "{read}");
+    }
+}
+
+#[test]
+fn game_information_of_a_gomoku_record_takes_the_names_and_no_komi() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let session = wb.view(false).komi;
+    open(&mut wb, "(;GM[4]FF[4]KM[0]PB[a]PW[b]RU[Gomoku Renju]SZ[15];B[hh];W[hi])");
+    // The dialog sends no komi; one sent all the same is not a Gomoku record's either.
+    for (black, komi) in [("甲", None), ("丙", Some(3.5))] {
+        let info = EditCommand::SetGameInfo { black: black.into(), white: "乙".into(), komi };
+        assert_eq!(wb.edit(info).unwrap(), CommandResult::Done);
+        let v = wb.view(false);
+        assert_eq!((v.document.info.black.as_str(), v.komi), (black, session));
+        let saved = wb.record_text(AP);
+        assert!(saved.contains(&format!("PB[{black}]")) && saved.contains("PW[乙]"), "{saved}");
+        assert_eq!(km(&saved), Some("0"), "{saved}");
+    }
+    // A Go record's komi still follows the dialog, and stays without one sent.
+    open(&mut wb, "(;SZ[9]KM[6.5];B[ee])");
+    wb.edit(EditCommand::SetGameInfo { black: "a".into(), white: "b".into(), komi: None }).unwrap();
+    assert_eq!(wb.view(false).komi, 6.5);
+    wb.edit(EditCommand::SetGameInfo { black: "a".into(), white: "b".into(), komi: Some(5.5) }).unwrap();
+    assert_eq!((wb.view(false).komi, km(&wb.record_text(AP))), (5.5, Some("5.5")));
+}
+
+#[test]
+fn an_empty_go_record_turned_into_a_gomoku_record_leaves_its_komi_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    open(&mut wb, "(;SZ[15]KM[6.5])");
+    assert_eq!(wb.edit(EditCommand::SetGameType { game_type: GameType::Gomoku }).unwrap(), CommandResult::Done);
+    let saved = wb.record_text(AP);
+    assert!(saved.contains("GM[4]") && km(&saved).is_none(), "{saved}");
+}

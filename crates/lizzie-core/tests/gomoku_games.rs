@@ -323,6 +323,7 @@ fn a_human_five_ends_the_game_as_a_black_win() {
     assert!(b.held.is_empty(), "the engine is not asked for a move after the five");
     let saved = b.wb.begin_save("/tmp/unused.sgf", "test").text;
     assert!(saved.contains("RE[B+]") && saved.contains("GM[4]"), "{saved}");
+    assert!(!saved.contains("KM["), "a Gomoku game has no komi: {saved}");
 }
 
 #[test]

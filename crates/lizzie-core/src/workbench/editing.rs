@@ -418,11 +418,16 @@ impl Workbench {
                 if self.whole_game_active() {
                     return Ok(CommandResult::Refused { message_key: "WholeGameAnalysis.conflict.analysis".into() });
                 }
-                if !komi.is_finite() {
+                // A Gomoku record has no komi: its dialog shows none and none is applied.
+                let komi = komi.filter(|_| self.doc.record.game_type() == GameType::Go);
+                if komi.is_some_and(|k| !k.is_finite()) {
                     return Err(ApiError::new(ErrorKind::InvalidArgument, "komi"));
                 }
                 let names = self.edit_op(DocumentEdit::SetPlayers { black, white })?.changed;
-                let komi = if komi != self.komi { self.set_komi(komi)? } else { false };
+                let komi = match komi {
+                    Some(komi) if komi != self.komi => self.set_komi(komi)?,
+                    _ => false,
+                };
                 done(names || komi)
             }
             EditCommand::NewBoard { confirmed } => {

@@ -210,7 +210,8 @@ pub struct RootCarry {
 pub struct GameRecord {
     pub size: BoardSize,
     pub info: GameInfo,
-    /// Whether the record itself declared a komi (`KM`/`KO`, or GIB `GONGJE`).
+    /// Whether the record itself declared a komi (`KM`/`KO`, or GIB `GONGJE`); never for a
+    /// Gomoku record, which has no komi.
     pub komi_declared: bool,
     /// Whether the record starts from setup stones or declares a handicap; Java applies the
     /// record komi to such games even when automatic komi loading is off.

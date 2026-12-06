@@ -7,8 +7,10 @@
 //!   (`HA` when non-zero, `KM`, players, ranks, result, date, rules), `SZ`, this product's `AP`
 //!   and its setup materialised from the root position as `AB`/`AW`, followed by `PL`.
 //! - A Gomoku record starts its root with `GM[4]` (replacing a `GM` read with it) and writes its
-//!   五子棋规则 as `RU` (`Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju`, `Caro`). A Go
-//!   record writes no `GM` of its own: only one read with it is retained.
+//!   五子棋规则 as `RU` (`Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju`, `Caro`). It has
+//!   no komi: in place of `KM` it writes back the `KM` / `KO` it was read with, as read, and
+//!   none when it was read with none. A Go record writes no `GM` of its own: only one read with
+//!   it is retained.
 //! - Every snapshot writes the side to play it was given at import or by the user as an explicit
 //!   `PL`; a later snapshot writes its setup as the change from its parent like Java
 //!   `appendSetupStoneDelta`: `AE` for every changed point that held a stone, then `AB`/`AW` for
@@ -220,7 +222,12 @@ fn write_root(out: &mut String, rec: &GameRecord, opts: &Opts) {
     if info.handicap != 0 {
         prop(out, "HA", &info.handicap.to_string());
     }
-    prop(out, "KM", &komi_text(info.komi));
+    if gomoku.is_some() {
+        let read = rec.node(ROOT).properties.iter().filter(|p| matches!(p.id.as_str(), "KM" | "KO"));
+        write_retained(out, read, &[]);
+    } else {
+        prop(out, "KM", &komi_text(info.komi));
+    }
     for (id, value) in [
         ("PW", &info.white),
         ("PB", &info.black),
