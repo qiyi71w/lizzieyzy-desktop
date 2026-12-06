@@ -85,16 +85,18 @@ const PORTABLE_WORK_DIR: &str = "user-data";
 /// `MigratingCredentialStore.read`). Java's portable seeds are its program and current folders;
 /// here they are the chosen program folder, then the work directory.
 ///
-/// Values are read as Java reads them: `APPDATA` and `user.home` trimmed
+/// Values are read as Java reads them: `APPDATA` and `user.home` trimmed as Java's `String.trim`
+/// trims (only characters up to U+0020, so a trailing no-break space stays)
 /// (`RemoteComputeConfig.credentialDirectory`, `WorkDirectoryResolver.windowsPortableMigrationSources`);
 /// `PUBLIC` and `ProgramData` skipped when blank and otherwise used as they are
 /// (`addWindowsWorkDirCandidate`). Sibling packages come in the folder's enumeration order, as
 /// Java's `Files.list` gives them.
 pub fn windows_cloud_credential_dirs(source: &JavaSource, env: &WindowsCredentialEnv) -> Vec<PathBuf> {
     let some = |v: &str| (!v.is_empty()).then(|| PathBuf::from(v));
-    let home = some(env.home.trim());
+    fn java_trim(v: &str) -> &str { v.trim_matches(|c: char| c <= ' ') }
+    let home = some(java_trim(&env.home));
     let mut dirs = Vec::new();
-    let base = some(env.app_data.trim()).or_else(|| home.as_ref().map(|h| h.join("AppData").join("Roaming")));
+    let base = some(java_trim(&env.app_data)).or_else(|| home.as_ref().map(|h| h.join("AppData").join("Roaming")));
     if let Some(base) = base { dirs.push(base.join("LizzieYzy Next").join(CREDENTIALS)); }
     let mut legacy = vec![source.config_dir.clone()];
     if let Some(root) = source.program_dir.iter().chain([&source.config_dir]).find_map(|seed| portable_root(seed)) {

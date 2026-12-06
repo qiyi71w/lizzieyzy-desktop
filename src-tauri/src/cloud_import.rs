@@ -254,6 +254,17 @@ mod tests {
     }
 
     #[test]
+    fn a_trailing_no_break_space_stays_in_appdata_as_in_java() {
+        let mut java = Java::new();
+        // Java's `String.trim` removes only characters up to U+0020; U+00A0 is part of the name.
+        let roaming = java.temp.path().join("Roaming\u{a0}");
+        java.env.app_data = format!(" {}", roaming.to_string_lossy());
+        put_both(&roaming.join("LizzieYzy Next").join("secure-credentials"), "TOKEN-SYSTEM", "PASSWORD-SYSTEM");
+        put_both(&java.legacy(), "TOKEN-LEGACY", "PASSWORD-LEGACY");
+        assert_eq!(java.preview_and_import(), found("TOKEN-SYSTEM", "PASSWORD-SYSTEM"));
+    }
+
+    #[test]
     fn a_portable_package_adds_the_folders_java_migrated_from_in_java_order() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("packages").join("current");
