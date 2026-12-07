@@ -11,7 +11,7 @@
 
 ## Consequences
 
-- 发布 tag 为 `tauri-next-YYYY-MM-DD.N`，界面和发布标题显示 `next-YYYY-MM-DD.N`。
+- 发布 tag 为 `tauri-next-YYYY-MM-DD.N`，界面和发布标题显示 `next-YYYY-MM-DD.N`；发布工作流随之改为由这种 tag 触发，并核对它与程序版本一致。
 - 可执行文件和 deb 命令为 `lizzieyzy-next`；deb 包名随之改变，`0.1.0` 的 `lizzieyzy-next2` 包需要用户自行卸载。`0.1.0` 的设置和数据使用同一标识，新版直接沿用；卸载 `LizzieYzy Next 2` 时不能勾选删除应用数据，否则会删掉新版共用的数据。
 - macOS 的 *LizzieYzy Next.app* 与 Java 版同名，拖入「应用程序」即替换 Java 版，Java app 内自带的引擎和权重随之消失；导入设置时把这些引擎标为缺失，并引导使用本程序的引擎包。Windows 和 Linux 的安装位置与 Java 版不同，仍可同时安装。
 - 界面和文档称 Java 版为 **LizzieYzy Next (Java)**（LizzieYzy Next（Java 版）），例如 **Import settings from LizzieYzy Next (Java)**；不加限定的 LizzieYzy Next 指本程序。
