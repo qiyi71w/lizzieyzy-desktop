@@ -189,6 +189,73 @@ pub fn replace_file(command: &str, file: CommandFile, path: &str) -> Result<Stri
     Ok(out)
 }
 
+/// `command` with the value of each token (as the engine receives it: quotes removed) replaced by
+/// what `change` makes of it; `None` when `change` changed none. A token `change` leaves (`None`)
+/// keeps its bytes. A changed token keeps its quoting: the stretch of its value that changed is
+/// written in place when it stands within one quoted or unquoted stretch of the token and the new
+/// text needs no other quoting there. Otherwise the token is written again whole, quoted as
+/// [`join_command`] quotes; a value it cannot quote leaves the token as it was.
+pub fn replace_values(command: &str, mut change: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    // Tokens are read from the trimmed line as in `find`; spans count from the untrimmed one.
+    let offset = command.len() - command.trim_start().len();
+    let mut out: Option<String> = None;
+    let mut copied = 0;
+    for token in command_tokens(command.trim()) {
+        let Some(value) = change(&token.value) else {
+            continue;
+        };
+        let span = token.span.start + offset..token.span.end + offset;
+        let Some(text) = rewritten_in_place(&command[span.clone()], &token.value, &value)
+            .or_else(|| join_command(std::slice::from_ref(&value)))
+        else {
+            continue;
+        };
+        let out = out.get_or_insert_with(|| String::with_capacity(command.len() + text.len()));
+        out.push_str(&command[copied..span.start]);
+        out.push_str(&text);
+        copied = span.end;
+    }
+    let mut out = out?;
+    out.push_str(&command[copied..]);
+    Some(out)
+}
+
+/// `raw`, one token as written whose value is `old`, rewritten to hold `new` by replacing only the
+/// characters that differ: `None` when they do not stand within one quoted or unquoted stretch of
+/// `raw`, or when the new characters would need other quoting there.
+fn rewritten_in_place(raw: &str, old: &str, new: &str) -> Option<String> {
+    // Each character of the value: where it stands in `raw`, and the quote it is inside.
+    let mut chars = Vec::with_capacity(raw.len());
+    let mut quote = None;
+    for (at, c) in raw.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            _ => chars.push((at, c, quote)),
+        }
+    }
+    // The program's value is trimmed: its characters are not all of `raw`'s.
+    if !chars.iter().map(|&(_, c, _)| c).eq(old.chars()) {
+        return None;
+    }
+    let new: Vec<char> = new.chars().collect();
+    let same_start = chars.iter().zip(&new).take_while(|((_, a, _), b)| a == *b).count();
+    let room = chars.len().min(new.len()) - same_start;
+    let same_end = chars.iter().rev().zip(new.iter().rev()).take(room).take_while(|((_, a, _), b)| a == *b).count();
+    let changed = &chars[same_start..chars.len() - same_end];
+    let inserted: String = new[same_start..new.len() - same_end].iter().collect();
+    let (&(start, _, quote), &(last, last_char, _)) = (changed.first()?, changed.last()?);
+    let end = last + last_char.len_utf8();
+    // No quote opens or closes among the changed characters: they stand side by side.
+    let one_stretch = changed.iter().all(|&(_, _, q)| q == quote)
+        && end - start == changed.iter().map(|&(_, c, _)| c.len_utf8()).sum::<usize>();
+    let fits = match quote {
+        None => !inserted.contains([' ', '"', '\'']),
+        Some(q) => !inserted.contains(q),
+    };
+    (one_stretch && fits).then(|| format!("{}{inserted}{}", &raw[..start], &raw[end..]))
+}
+
 /// The program, weights and config of `profile` when it is a KataGo engine that runs on this
 /// computer (its program's name holds `katago`; not an SSH, 远程算力 or `ssh …` engine); `None`
 /// otherwise.

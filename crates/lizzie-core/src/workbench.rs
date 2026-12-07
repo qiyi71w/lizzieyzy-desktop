@@ -461,7 +461,7 @@ impl Workbench {
         // The start-up rotation of a crashed session's periodic save happens here, before any
         // resume (see `recovery`).
         let recovery = crate::recovery::Store::open(&storage.save_dir);
-        let loaded = settings::load_config(&storage.config_file);
+        let loaded = settings::load_config(&storage.config_file, &storage.resources_dir);
         // No settings file at all is a first use: the guide (初始化设置) opens at its first step.
         let first_use = matches!(loaded.file, settings::SettingsFile::Missing);
         let settings_file_fault = match loaded.file {
@@ -661,7 +661,8 @@ impl Workbench {
 
     fn write_config(&self, config: &Config) -> Result<(), ApiError> {
         self.settings_file_writable()?;
-        settings::save_json(&self.storage.config_file, config).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        settings::save_config(&self.storage.config_file, config, &self.storage.resources_dir)
+            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
         self.layouts_unsaved.set(false);
         self.config_unsaved.set(false);
         Ok(())
@@ -686,11 +687,13 @@ impl Workbench {
     }
 
     /// A user settings change: applied only once it is on disk, so the projection never shows a
-    /// state that a restart would lose. Engine entries that end the analysis command's tie to its
-    /// entry end it in the same change ([`Self::analysis_source_untie`]).
+    /// state that a restart would lose. A `{resources}` the change writes into a path becomes the
+    /// resources directory, as reading the settings file makes it. Engine entries that end the
+    /// analysis command's tie to its entry end it in the same change ([`Self::analysis_source_untie`]).
     fn commit_config(&mut self, change: impl FnOnce(&mut Config)) -> Result<(), ApiError> {
         let mut next = self.config.clone();
         change(&mut next);
+        next.convert_resource_paths(&self.storage.resources_dir, settings::resource_paths::PathForm::Actual);
         let untied = self.analysis_source_untie(&mut next);
         self.write_config(&next)?;
         self.config = next;
@@ -1342,7 +1345,8 @@ impl Workbench {
         let previous = if next != self.config {
             self.settings_file_writable()?;
             let previous = settings::read_previous(&self.storage.config_file).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
-            settings::save_json(&self.storage.config_file, &next).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+            settings::save_config(&self.storage.config_file, &next, &self.storage.resources_dir)
+                .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
             Some(previous)
         } else {
             None
