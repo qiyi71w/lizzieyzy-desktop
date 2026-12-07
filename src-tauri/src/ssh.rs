@@ -4,7 +4,7 @@
 //! first use in this application's settings folder ([`KnownHosts`]).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{
@@ -43,12 +43,13 @@ pub struct Adapter {
 }
 
 impl Adapter {
-    pub fn new(store: Store, config_dir: &Path) -> Arc<Adapter> {
+    /// The adapter keeping the trusted host keys in `known_hosts`.
+    pub fn new(store: Store, known_hosts: PathBuf) -> Arc<Adapter> {
         Arc::new(Adapter {
             store,
             session: Mutex::new(HashMap::new()),
             staged: Mutex::new(HashMap::new()),
-            known_hosts: Arc::new(KnownHosts::new(config_dir.join("ssh-known-hosts.json"))),
+            known_hosts: Arc::new(KnownHosts::new(known_hosts)),
         })
     }
 

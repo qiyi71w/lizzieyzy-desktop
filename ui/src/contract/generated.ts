@@ -1024,6 +1024,11 @@ engine_failures: Array<EngineFailureView>,
  */
 engine_notice: EngineNotice | null, 
 /**
+ * Start-up could not finish moving version 0.1.0's data to the local data root (a Roaming
+ * folder that cannot be read, or a failed step); it continues at the next start. Once.
+ */
+data_move_unfinished: boolean, 
+/**
  * The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
  */
 record_followed: RecordFollowedView | null, 

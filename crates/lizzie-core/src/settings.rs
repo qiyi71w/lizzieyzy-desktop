@@ -2474,13 +2474,21 @@ pub struct Persisted {
     pub gtp_console_open: bool,
 }
 
-/// File locations inside the product's per-user data directories.
+/// File locations inside the storage roots ([`crate::storage`]): which files belong to the
+/// configuration root and which to the local data root.
 #[derive(Clone, Debug)]
 pub struct Storage {
+    /// 配置根: the settings and what belongs with them ([`Storage::in_config_root`]).
+    pub config_dir: PathBuf,
+    /// 本机数据根: everything else. It is also Java's work directory for the files 自动分析,
+    /// 人机对弈 and 跑谱贡献 write (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`,
+    /// `contribution/`) and holds the strength-estimate models and caches.
+    pub data_dir: PathBuf,
     pub config_file: PathBuf,
     pub persist_file: PathBuf,
     pub logs_dir: PathBuf,
-    /// Downloaded and imported engine resources (packages, weights, runtimes, partial downloads).
+    /// 资源目录: downloaded and imported engine resources (packages, weights, runtimes, partial
+    /// downloads).
     pub resources_dir: PathBuf,
     /// 存档与读档 slots (Java `save/`).
     pub save_dir: PathBuf,
@@ -2489,8 +2497,12 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// The files of the configuration root `config_dir` and the local data root `data_dir`, the
+    /// resources directory being `resources/` in the local data root.
     pub fn in_dirs(config_dir: &Path, data_dir: &Path) -> Storage {
         Storage {
+            config_dir: config_dir.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
             config_file: config_dir.join("config.json"),
             persist_file: config_dir.join("persist.json"),
             logs_dir: data_dir.join("logs"),
@@ -2500,9 +2512,39 @@ impl Storage {
         }
     }
 
-    /// The imported 开局库, beside the settings file.
+    /// The imported 开局库.
     pub fn opening_libraries_file(&self) -> PathBuf {
-        self.config_file.with_file_name("opening-libraries.json")
+        self.config_dir.join("opening-libraries.json")
+    }
+
+    /// The credential storage's own files (Windows DPAPI entries).
+    pub fn credentials_dir(&self) -> PathBuf {
+        self.config_dir.join("secure-credentials")
+    }
+
+    /// The SSH host keys the user trusted.
+    pub fn ssh_known_hosts_file(&self) -> PathBuf {
+        self.config_dir.join("ssh-known-hosts.json")
+    }
+
+    /// Whether the entry `name` directly in the configuration root belongs there: the settings
+    /// file and the persist file with their backups (`config.json.…`, `persist.json.…`), the
+    /// files above, the user's themes (`themes/`, `hidden-themes.json`,
+    /// [`crate::appearance::themes_dir`]) and 落子声 copies (`sounds/`,
+    /// [`crate::stone_sound::sounds_dir`]). Every other entry is local data.
+    pub fn in_config_root(name: &str) -> bool {
+        matches!(
+            name,
+            "config.json"
+                | "persist.json"
+                | "opening-libraries.json"
+                | "themes"
+                | "hidden-themes.json"
+                | "sounds"
+                | "secure-credentials"
+                | "ssh-known-hosts.json"
+        ) || name.starts_with("config.json.")
+            || name.starts_with("persist.json.")
     }
 }
 
@@ -2636,6 +2678,55 @@ pub fn save_config(path: &Path, config: &Config, resources_dir: &Path) -> std::i
     let mut stored = config.clone();
     stored.convert_resource_paths(resources_dir, PathForm::Stored);
     save_json(path, &stored)
+}
+
+/// Rewrites the settings file at `path` so that its paths into the resources directory
+/// `resources_dir` take the stored form ([`resource_paths`]), except paths naming `keep` (paths
+/// relative to `resources_dir`, and what is below them), which stay as they are. Only those strings
+/// change: everything else in the file, an earlier version's layout state included, stays as it
+/// was written. A missing file, or one that is not settings, is left as it is.
+pub fn store_resource_paths(path: &Path, resources_dir: &Path, keep: &[PathBuf]) -> std::io::Result<()> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let (Ok(mut raw), Ok(mut actual)) = (
+        serde_json::from_slice::<serde_json::Value>(&bytes),
+        serde_json::from_slice::<Config>(&bytes),
+    ) else {
+        return Ok(());
+    };
+    actual.convert_resource_paths(resources_dir, PathForm::Actual);
+    let mut stored = actual.clone();
+    stored.store_resource_paths_keeping(resources_dir, keep);
+    if !patch_strings(&mut raw, &serde_json::to_value(&actual)?, &serde_json::to_value(&stored)?) {
+        return Ok(());
+    }
+    save_json(path, &raw)
+}
+
+/// Puts into `raw` each string where `after` differs from `before` (both of one shape), when
+/// `raw` has a string at that place; true when one changed.
+fn patch_strings(raw: &mut serde_json::Value, before: &serde_json::Value, after: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (raw, before, after) {
+        (Value::Object(raw), Value::Object(before), Value::Object(after)) => after.iter().fold(false, |changed, (key, after)| {
+            match (raw.get_mut(key), before.get(key)) {
+                (Some(raw), Some(before)) => patch_strings(raw, before, after) | changed,
+                _ => changed,
+            }
+        }),
+        (Value::Array(raw), Value::Array(before), Value::Array(after)) => raw
+            .iter_mut()
+            .zip(before.iter().zip(after))
+            .fold(false, |changed, (raw, (before, after))| patch_strings(raw, before, after) | changed),
+        (raw @ Value::String(_), Value::String(before), Value::String(after)) if before != after => {
+            *raw = Value::String(after.clone());
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Replaces `path` with `bytes` as a record is saved ([`crate::formats::write_file_atomic`]),

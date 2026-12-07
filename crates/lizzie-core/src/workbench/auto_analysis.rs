@@ -476,10 +476,10 @@ impl Workbench {
         }
     }
 
-    /// Java workDirectory maps to this product's per-user application data directory (the parent
-    /// of its existing `save/` recovery folder), not the install folder or process cwd.
+    /// Java workDirectory maps to this product's local data root, not the install folder or
+    /// process cwd.
     pub fn auto_analysis_output(&self, timestamp: &str, analyzed_label: &str) -> PathBuf {
-        let work = self.storage.save_dir.parent().unwrap_or(Path::new("."));
+        let work = &self.storage.data_dir;
         match self.doc.path.as_deref() {
             None => work.join("AnalyzedGames").join(format!("{timestamp}.sgf")),
             Some(source) => analyzed_output(Path::new(source), work, timestamp, analyzed_label),

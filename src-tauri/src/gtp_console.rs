@@ -11,6 +11,7 @@ use lizzie_core::settings::WindowPlacement;
 use lizzie_core::workbench::Workbench;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use crate::appearance::Grounded;
+use crate::storage::WebviewData;
 
 use super::{Shared, State};
 
@@ -116,6 +117,7 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     // later move.
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("gtpconsole.html".into()))
         .grounded(app)
+        .webview_data(app)
         .title(title)
         .inner_size(width.max(MIN_INNER.0), height.max(MIN_INNER.1))
         .min_inner_size(MIN_INNER.0, MIN_INNER.1)

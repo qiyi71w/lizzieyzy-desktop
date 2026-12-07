@@ -181,7 +181,7 @@ fn resolve_executable(program: &str, roots: &[PathBuf]) -> Option<PathBuf> {
 }
 impl Workbench {
     pub(super) fn strength_dir(&self, name: &str) -> PathBuf {
-        self.storage.resources_dir.parent().unwrap_or(Path::new(".")).join(name)
+        self.storage.data_dir.join(name)
     }
     /// Controlled-engine scenarios admit their stand-in HumanSL model by its own digest instead of
     /// the official one (the official network is not part of the test fixtures).

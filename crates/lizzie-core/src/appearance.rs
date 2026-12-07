@@ -220,7 +220,7 @@ pub fn bundled_theme(name: &str) -> Option<&'static str> {
 pub fn listed_name(name: &str) -> &str {
     if same_name(name,"default") { "default" } else { bundled_theme(name).unwrap_or(name) }
 }
-pub fn themes_dir(storage: &Storage) -> PathBuf { storage.config_file.parent().unwrap_or(Path::new(".")).join("themes") }
+pub fn themes_dir(storage: &Storage) -> PathBuf { storage.config_dir.join("themes") }
 pub fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name == name.trim() && !matches!(name,"."|"..") && !name.eq_ignore_ascii_case(".images")
         && !name.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
@@ -242,7 +242,7 @@ pub fn theme_file(storage: &Storage, name: &str) -> std::io::Result<PathBuf> {
 }
 /// The deleted bundled themes ([`delete_theme`]), by their own spelling.
 fn hidden_themes(storage: &Storage) -> Vec<String> {
-    settings::load_json(&storage.config_file.with_file_name("hidden-themes.json"))
+    settings::load_json(&storage.config_dir.join("hidden-themes.json"))
 }
 fn is_hidden(hidden: &[String], name: &str) -> bool { hidden.iter().any(|h| same_name(h,name)) }
 pub fn java_key(field: &str) -> String {
@@ -462,7 +462,7 @@ pub fn delete_theme(storage: &Storage, name: &str) -> std::io::Result<()> {
     let mut hidden = hidden_themes(storage);
     if !is_hidden(&hidden,bundled) {
         hidden.push(bundled.into());
-        settings::save_json(&storage.config_file.with_file_name("hidden-themes.json"),&hidden)?;
+        settings::save_json(&storage.config_dir.join("hidden-themes.json"),&hidden)?;
     }
     Ok(())
 }
@@ -573,7 +573,7 @@ impl Drop for ShownTheme {
 }
 /// Shows the bundled theme `name` again when deleting it hid it ([`delete_theme`]).
 pub(crate) fn show_hidden_theme(storage: &Storage, name: &str) -> std::io::Result<ShownTheme> {
-    let path = storage.config_file.with_file_name("hidden-themes.json");
+    let path = storage.config_dir.join("hidden-themes.json");
     let hidden = hidden_themes(storage);
     if !is_hidden(&hidden,name) { return Ok(ShownTheme { path, before: None }); }
     let before = std::fs::read(&path)?;

@@ -2,7 +2,9 @@
 //! runs, so without this a missing system web view (the WebView2 Runtime on Windows) would end a
 //! windowless release build with no message and no log line.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 
 pub enum Failure {
     /// The Microsoft Edge WebView2 Runtime cannot be found.
@@ -22,10 +24,17 @@ impl Failure {
     }
 }
 
-/// The log directory of the running identity before the application exists: the same
-/// `<data dir>/<identifier>/logs` the application resolves through Tauri's path API.
-pub fn logs_dir(identifier: &str) -> Option<PathBuf> {
-    dirs::data_dir().map(|dir| dir.join(identifier).join("logs"))
+/// The storage roots of the running identity ([`StorageRoots::installed`]), resolved from the
+/// user's folders Tauri's path API also uses; also before the application exists, for the crash
+/// log. `None` when the system names no such folders.
+pub fn storage_roots(identifier: &str) -> Option<StorageRoots> {
+    let local_data = dirs::data_local_dir()?;
+    let system = SystemDirs {
+        config: dirs::config_dir()?,
+        cache: dirs::cache_dir().unwrap_or_else(|| local_data.clone()),
+        local_data,
+    };
+    Some(StorageRoots::installed(Platform::current(), identifier, &system))
 }
 
 /// Records the failure in `crash.log` under `logs`, writes it to stderr and, on Windows (no

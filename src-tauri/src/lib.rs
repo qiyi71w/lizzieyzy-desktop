@@ -33,6 +33,7 @@ mod secrets;
 mod ssh;
 mod startup;
 mod stone_sound;
+mod storage;
 mod tencent_kifu;
 mod tsumego_capture;
 mod tuning;
@@ -53,7 +54,8 @@ use lizzie_core::api::{
 use lizzie_core::engine::process::{ProcessLauncher, ProcessWaiter};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::settings::{FramePlacement, Persisted, Storage, WindowPlacement};
+use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
+use lizzie_core::storage::migration as storage_migration;
 use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench};
 use tauri::ipc::Channel;
 use tauri::{
@@ -64,6 +66,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use appearance::Grounded;
+use storage::WebviewData;
 
 /// A Java entry whose capability is not implemented yet was used; payload names the capability.
 pub const UNAVAILABLE_EVENT: &str = "capability-unavailable";
@@ -2096,6 +2099,7 @@ async fn open_suggestions_frame(
     let ((x, y, width, height), columns) = frame_bounds(&app, &state, nine);
     WebviewWindowBuilder::new(&app, SUGGESTIONS_WINDOW, WebviewUrl::App("suggestions.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2137,6 +2141,7 @@ async fn open_suggestions_sub(
     }
     WebviewWindowBuilder::new(&app, SUGGESTIONS_SUB_WINDOW, WebviewUrl::App("suggestions.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2250,6 +2255,7 @@ async fn open_hawkeye(
     let (x, y, width, height) = hawkeye_bounds(&app, &state, sub, chinese);
     WebviewWindowBuilder::new(&app, label, WebviewUrl::App("hawkeye.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2292,6 +2298,7 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
     }
     let mut builder = WebviewWindowBuilder::new(&app, "commentary", WebviewUrl::App("commentary.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title).inner_size(width, height).min_inner_size(760.0_f64.min(width), 540.0_f64.min(height))
         .resizable(true).always_on_top(false).disable_drag_drop_handler();
     // The page's window bar is the title bar, as on the main window and 在线棋谱.
@@ -2332,6 +2339,7 @@ async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result
     let (width, height) = (617.0, 317.0);
     let mut builder = WebviewWindowBuilder::new(&app, BATCH_WINDOW, WebviewUrl::App("batch.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(width, height)
         .resizable(false)
@@ -2484,12 +2492,42 @@ pub fn update_helper() -> Option<i32> {
     update::helper()
 }
 
+/// Writes what the move of version 0.1.0's data did to the log; true when it is unfinished.
+fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bool {
+    use storage_migration::Outcome;
+    let kept = match outcome {
+        Outcome::NotNeeded => return false,
+        Outcome::Finished { moved, kept } => {
+            if !moved.is_empty() {
+                log.info(&format!("moved the data of version 0.1.0 to the local data folder: {}", moved.join(", ")));
+            }
+            kept
+        }
+        Outcome::Unfinished { error, kept } => {
+            log.warn(&format!("the data of version 0.1.0 is not moved yet; the next start tries again: {error}"));
+            kept
+        }
+    };
+    // Entries relative to the data folders: the log names no full paths.
+    for entry in kept {
+        log.warn(&format!(
+            "{} stays in the Roaming folder: the local data folder already has a different one of that name",
+            entry.display()
+        ));
+    }
+    matches!(outcome, Outcome::Unfinished { .. })
+}
+
 pub fn run() {
     let context = tauri::generate_context!();
-    let logs = startup::logs_dir(&context.config().identifier);
+    let roots = startup::storage_roots(&context.config().identifier);
+    let logs = roots.as_ref().map(|roots| roots.storage().logs_dir);
     if let Some(dir) = &logs {
         logging::install_panic_hook(dir.clone());
     }
+    // Version 0.1.0's data goes to the local data root before the log, the settings or an engine
+    // are touched (Windows installations only).
+    let moved = roots.as_ref().map(|roots| storage_migration::run(roots, &storage_migration::SystemFiles));
     // The installer brings WebView2 along; the portable build relies on the system copy.
     #[cfg(windows)]
     if let Err(e) = tauri::webview_version() {
@@ -2505,16 +2543,16 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(yike_browser::plugin())
         .manage(appearance::Ground::default())
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
-            let config_dir = app.path().app_config_dir()?;
-            let data_dir = app.path().app_data_dir()?;
-            let storage = Storage::in_dirs(&config_dir, &data_dir);
+            let roots = roots.ok_or("the system names no folders for the program's settings and data")?;
+            let storage = roots.storage();
+            app.manage(roots);
             // One credential storage for every owner of passwords and keys.
-            let store = secrets::Store::new(app.config().identifier.clone(), &config_dir);
-            app.manage(commentary::Adapter::new(store.clone(), &data_dir));
-            let ssh_adapter = ssh::Adapter::new(store.clone(), &config_dir);
+            let store = secrets::Store::new(app.config().identifier.clone(), &storage.credentials_dir());
+            app.manage(commentary::Adapter::new(store.clone(), &storage.data_dir));
+            let ssh_adapter = ssh::Adapter::new(store.clone(), storage.ssh_known_hosts_file());
             app.manage(ssh_adapter.clone());
             app.manage(contribution::Adapter::new(store.clone()));
             let cloud_adapter = Arc::new(cloud::Adapter::new(store, ssh_adapter.known_hosts()));
@@ -2528,6 +2566,7 @@ pub fn run() {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             ));
+            let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
             // 诊断与日志: one recorder for the workbench, the engines and the network adapters;
             // its records go to app.log.
             let diagnostics = lizzie_core::diagnostics::Diagnostics::new(storage.logs_dir.clone());
@@ -2583,6 +2622,9 @@ pub fn run() {
                 workbench.set_cloud_authenticated(reply.state.authenticated);
             }
             workbench.set_java_import_locations(java_locations());
+            if data_move_unfinished {
+                workbench.report_unfinished_data_move();
+            }
             // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
             // Linux (readboard::kind). The helper's output reaches the workbench like engine
             // output, and so does a stopped helper's exit (a successor waits for it, and a tool
@@ -2656,7 +2698,7 @@ pub fn run() {
             let restored = placement.map(|p| restored_config(app.handle(), config, p));
             #[cfg(target_os = "windows")]
             let config = restored.as_ref().unwrap_or(config);
-            let main = WebviewWindowBuilder::from_config(app.handle(), config)?;
+            let main = WebviewWindowBuilder::from_config(app.handle(), config)?.webview_data(app.handle());
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             let main = main.decorations(false);
             let window = main.build()?;

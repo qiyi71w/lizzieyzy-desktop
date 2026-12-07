@@ -376,6 +376,8 @@ pub struct Workbench {
     rules_prompt: Option<RulesPromptView>,
     engine_failures: Vec<EngineFailureView>,
     engine_notice: Option<EngineNotice>,
+    /// The move of version 0.1.0's data stopped in this start ([`Self::report_unfinished_data_move`]).
+    data_move_unfinished: bool,
     logs: Vec<LogLine>,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
@@ -588,6 +590,7 @@ impl Workbench {
             rules_prompt: None,
             engine_failures: Vec::new(),
             engine_notice: None,
+            data_move_unfinished: false,
             logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text }).collect(),
             diagnostics,
             settings_file_fault,
@@ -1315,6 +1318,12 @@ impl Workbench {
         Ok(true)
     }
 
+    /// Start-up could not finish moving version 0.1.0's data to the local data root
+    /// ([`crate::storage::migration`]): the interface says so once.
+    pub fn report_unfinished_data_move(&mut self) {
+        self.data_move_unfinished = true;
+    }
+
     /// Help > "清除所有个人数据": the personal data this product stores so far is the recent
     /// record list, 野狐棋谱's 近期搜索 (`fox-recent-searches`) and OGS 棋谱's 近期搜索 (kept only
     /// by this product; Java forgets them with the window). (Java removed a mistyped
@@ -1447,6 +1456,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice.take();
+        v.data_move_unfinished = std::mem::take(&mut self.data_move_unfinished);
         v.record_followed = self.record_followed.take();
         v.flash_outcome = self.take_flash_outcome();
         v.rules_prompt = self.rules_prompt.take();
@@ -1476,6 +1486,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice;
+        v.data_move_unfinished = self.data_move_unfinished;
         v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
@@ -1598,6 +1609,7 @@ impl Workbench {
             comment_with_analysis: self.comment_with_analysis(),
             engine_failures: Vec::new(),
             engine_notice: None,
+            data_move_unfinished: false,
             record_followed: None,
             rules_prompt: None,
             java_import: self.java_import_view(),

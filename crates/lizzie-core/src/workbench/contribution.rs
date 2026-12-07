@@ -416,12 +416,7 @@ impl Workbench {
         let size = self.doc.record.size;
         self.reopen_empty_board(size, false);
         let timestamp = chrono::Local::now().format("%Y-%m-%d-%H").to_string();
-        let cwd = self
-            .storage
-            .save_dir
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join("contribution");
+        let cwd = self.storage.data_dir.join("contribution");
         let _ = std::fs::create_dir_all(&cwd);
         let shown_command = sanitize(&contribute_command::build(&settings, password.as_ref().map(|_| "<redacted>")));
         settings.command = contribute_command::fill_passwords(&settings.command, kept_command);
@@ -1467,12 +1462,7 @@ impl Workbench {
             .as_ref()
             .map(|session| session.timestamp.clone())
             .unwrap_or_default();
-        self.storage
-            .save_dir
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join("ContributeGames")
-            .join(timestamp)
+        self.storage.data_dir.join("ContributeGames").join(timestamp)
     }
 
     fn contribution_save_all(&mut self) -> CommandResult {

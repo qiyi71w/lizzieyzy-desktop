@@ -149,15 +149,56 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
 
 ## Data folders
 
-Settings (`config.json`, `persist.json`) live in the platform configuration directory for the
-identifier `cn.lizzieyzy.desktop`; logs (`logs/app.log`, `logs/crash.log`) live in
-the platform data directory for the same identifier. On Linux these are
-`~/.config/cn.lizzieyzy.desktop/` and
-`~/.local/share/cn.lizzieyzy.desktop/logs/`; on Windows both are under
-`%APPDATA%\cn.lizzieyzy.desktop\`. A failure before the window opens (for example
-a missing WebView2 Runtime) is also written to `crash.log` and, on Windows, shown in a message
-box. Downloaded and imported engine resources
-live under `resources/` in the same data directory (`engines/<package>/` with a receipt,
+The program keeps its files per user in two folders named after the application identifier
+`cn.lizzieyzy.desktop`. The configuration folder holds the settings (`config.json`,
+`persist.json` and their backups) and what belongs with them: your themes (`themes/`,
+`hidden-themes.json`), imported opening libraries (`opening-libraries.json`), the copies of your
+stone sounds (`sounds/`), the credential store's files (`secure-credentials/`) and the SSH host
+keys you trusted (`ssh-known-hosts.json`). Everything else is in the local data folder: logs
+(`logs/app.log`, `logs/crash.log`), the resources directory (`resources/`), the **Save and load**
+(存档与读档) slots (`save/`), the files of automatic analysis, engine games and **Contribute**
+(跑谱贡献) (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`, `contribution/`), the
+board synchronization tool's settings (`readboard_java/`), the **AI Commentary** (AI 解说)
+account list (`chatgpt/`) and the strength-estimate models and caches.
+
+| System | Configuration folder | Local data folder |
+| --- | --- | --- |
+| Windows | `%APPDATA%\cn.lizzieyzy.desktop` | `%LOCALAPPDATA%\cn.lizzieyzy.desktop` |
+| macOS | `~/Library/Application Support/cn.lizzieyzy.desktop` | the same folder |
+| Linux | `~/.config/cn.lizzieyzy.desktop` | `~/.local/share/cn.lizzieyzy.desktop` |
+
+On Windows the configuration folder (Roaming) travels with a roaming user profile, while the
+gigabytes of engines, NVIDIA runtime and weights stay on the computer. Downloaded program updates
+wait in the system cache folder (`updates/` under `%LOCALAPPDATA%\cn.lizzieyzy.desktop`,
+`~/Library/Caches/cn.lizzieyzy.desktop` or `~/.cache/cn.lizzieyzy.desktop`), and the web view
+keeps its own data where the system web view puts it by default (on Windows and Linux, the local
+data folder). A failure before the window opens (for example a missing WebView2 Runtime) is also
+written to `crash.log` and, on Windows, shown in a message box.
+
+Moving over from version `0.1.0` (Windows): version `0.1.0` kept everything in
+`%APPDATA%\cn.lizzieyzy.desktop`. At the first start of a later version, before it writes a log,
+reads the settings or starts an engine, the program moves every entry of that folder except the
+configuration files above to `%LOCALAPPDATA%\cn.lizzieyzy.desktop`, and then writes the paths
+the settings keep into the old `resources/` in the `{resources}` form described below, so the
+engines start from the new place without any change. On the same drive each entry is renamed.
+When the Roaming folder is on another drive or a network share, every file is copied next to its
+new place under a temporary name, checked against the original by size and SHA-256, and only then
+given its name; the originals of an entry are deleted only after all its files are in place. A
+file that already exists in the local data folder with different content is not replaced: the old
+file stays in the Roaming folder and `app.log` names it. If that file is in `resources/`, the
+settings keep pointing at the old file in the Roaming folder. Saved games (`save/`) move only
+together: when the local data folder already has saved games, all of version `0.1.0`'s saved games
+stay in the Roaming folder. Each step is recorded in `migration-0.1.0.jsonl` in the local data
+folder, so a move that is cut off (the computer turned off, the program ended) continues at the
+next start, and a half-copied file is copied again. When the Roaming folder cannot be read,
+nothing is moved: after the program starts it says
+`Data of version 0.1.0 not fully moved`, and the next start tries again. Once the move has
+finished it never runs again. Known limitation: going back to version `0.1.0` afterwards is not
+supported; it looks in the Roaming folder and finds neither the moved engines nor the logs and
+saves.
+
+Downloaded and imported engine resources live in the resources directory, `resources/` in the
+local data folder (`engines/<package>/` with a receipt,
 `weights/`, `configs/gtp.cfg` and `configs/analysis.cfg` (created once from the package's example
 files and never overwritten), `quick-analysis-models/` for the lightweight model, `runtime/nvidia/`
 on Windows, `downloads/` for package archives; an
@@ -168,11 +209,11 @@ app folder** (打开程序目录) opens it. Strength models imported for **Stren
 `config.json` keeps a path inside `resources/` relative to it, written as `{resources}` followed
 by the rest of the path (`{resources}/weights/…`; `{resources}\weights\…` on Windows), so engines
 made from downloaded or imported resources (for example with **New from downloaded files**
-(从已下载资源新建)) still start, unchanged, after the whole data directory moves. This covers each
+(从已下载资源新建)) still start, unchanged, after the whole resources directory moves. This covers each
 engine's command and the program, `-model` and `-config` files it names (also written
 `-model=…` and `-config=…`, quoted or not, and paths in `-override-config` values), the record
 that marks an engine as set up from a package, the commands and files kept with an engine's
-benchmark and tuning results, the deep analysis command, the **Contribute** (跑谱贡献) engine,
+benchmark and tuning results, the deep analysis command, the **Contribute** engine,
 config and command, the two engines of an engine match, the quick-launch programs, the
 lightweight model and the HumanSL model. Paths elsewhere stay absolute, and commands that run on
 another host (remote and cloud engines, a command that starts `ssh` or `plink`) are kept as
@@ -183,9 +224,9 @@ program, the engine settings and copied commands always show and use that real p
 inside `resources/` become relative the next time the settings are saved. Known limitation: an
 earlier version of this client reading a `config.json` with `{resources}` paths cannot start
 those engines (it takes `{resources}` literally); editing those paths back to absolute ones, or
-choosing the files again, makes them start there. **AI Commentary** (AI 解说) keeps its ChatGPT
-account list (no tokens) in `chatgpt/accounts.json` in the data directory; on Windows the keys it
-remembers are DPAPI-encrypted under `secure-credentials/` in the configuration directory, while
+choosing the files again, makes them start there. **AI Commentary** keeps its ChatGPT
+account list (no tokens) in `chatgpt/accounts.json` in the local data folder; on Windows the keys it
+remembers are DPAPI-encrypted under `secure-credentials/` in the configuration folder, while
 macOS and Linux use the Keychain and Secret Service. LizzieYzy Next (Java) keeps its own
 `config.txt` and `persist` elsewhere (for example `~/.lizzieyzy-next/`); this client never writes
 there. The first start is detected by the missing `config.json`; the guide's progress is kept in
@@ -213,7 +254,7 @@ backup are readable and writable by their owner only, as Java's `config.txt` is:
 link or command can carry a credential. A file that is already there keeps its permission bits
 when it is saved again (Java makes it owner-only on every save).
 Stone sound files chosen in **Config** (综合设置) are copied, when the settings are applied, into
-`sounds/` in the configuration directory under a name made from their content (the SHA-256 in hex
+`sounds/` in the configuration folder under a name made from their content (the SHA-256 in hex
 plus `.wav` or `.mp3`), and `config.json` names the copies with the names of the chosen files.
 Files named that way are the program's copies: one no settings name any more is removed. Other
 files put in `sounds/` are copied like any chosen file and never removed. Choosing the original
@@ -221,10 +262,10 @@ file again writes a missing or damaged copy anew, and every sound using that cop
 without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next (Java)
 settings and **Help > Clear all personal data** (帮助 > 清除所有个人数据) leave them as they are.
 **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) runs in `readboard_java/` of the
-data directory: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
+local data folder: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
 its window closes), and its help documents are copied there from the program's copy when they are
 missing or differ.
-**Contribute** (跑谱贡献) runs KataGo in `contribution/` of the data directory (its downloaded
+**Contribute** runs KataGo in `contribution/` of the local data folder (its downloaded
 models and finished-game SGFs stay there) and **Save all games** (保存所有棋谱) writes to
 `ContributeGames/<yyyy-MM-dd-HH>/` next to it. The training password is kept in the system
 credential storage like the keys above
