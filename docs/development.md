@@ -314,4 +314,6 @@ releases do not take the repository's latest release, which LizzieYzy Next (Java
 repository that publishes both. The workflow does not sign updates: its packages carry no
 update key, so **Help > Check for updates** (帮助 > 检查更新) in them says so. A release the
 program can update to is still built as described in
-[docs/updates.md](updates.md#publishing-a-release-maintainers).
+[docs/updates.md](updates.md#publishing-a-release-maintainers); publishing it starts
+`.github/workflows/update-pointer.yml`, which copies its update manifest to the pointer release
+the program reads (see [the pointer releases](updates.md#the-pointer-releases)).

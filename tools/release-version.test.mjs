@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { displayVersion, releaseVersion } from "./release-version.mjs";
+import { displayVersion, releaseTag, releaseVersion, tagVersion } from "./release-version.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./release-version.mjs", import.meta.url));
 
@@ -37,6 +37,22 @@ test("release dates show as their release name; other versions as they are", () 
   for (const version of ["0.1.0", "1.0.0", "2612.20.1-beta.1", "2613.1.1", "2602.30.1", "2702.29.1", "2601.0.1", "2601.5.0", "2601.5.100"]) {
     assert.equal(displayVersion(version), version);
   }
+});
+
+test("a release tag gives back its version; any other tag none", () => {
+  for (const [tag, version] of [
+    ["tauri-next-2026-01-05.1", "2601.5.1"],
+    ["tauri-next-2026-12-20.1", "2612.20.1"],
+    ["tauri-next-2028-02-29.12", "2802.29.12"],
+  ]) {
+    assert.equal(tagVersion(tag), version, tag);
+    assert.equal(releaseTag(version), tag);
+  }
+  for (const tag of [
+    "tauri-0.1.0", "v2612.20.1", "next-2026-12-20.1", "tauri-stable", "tauri-beta", "tauri-next-2026-12-20.1-x",
+    "tauri-next-2026-13-01.1", "tauri-next-2026-02-30.1", "tauri-next-2027-02-29.1", "tauri-next-2026-12-00.1",
+    "tauri-next-2026-12-20.0", "tauri-next-2026-12-20.100", "tauri-next-2026-12-20.01", "tauri-next-2000-12-20.1",
+  ]) assert.equal(tagVersion(tag), null, tag);
 });
 
 test("a tag of tauri- and the display version passes", (t) => {
