@@ -186,11 +186,19 @@ When a release whose tag starts with `tauri-next-` is published, the workflow
 `.github/workflows/update-pointer.yml` runs `tools/update-pointer.mjs`, which copies the
 release's `lizzieyzy-tauri-update.json` to the pointer release of the same repository:
 `tauri-stable` for a release, `tauri-beta` for a test release. The manifest already on the
-pointer is replaced; a missing pointer release is created, marked as pre-release and not as the
-latest release, so the repository's latest release stays LizzieYzy Next (Java)'s. The step
-neither writes nor changes manifests: the one uploaded with the signed packages is copied as it
-is. It fails, changing nothing, when the tag is not a release tag `tauri-next-YYYY-MM-DD.N`, the
-release is still a draft, or it has no manifest or a manifest of another version.
+pointer is replaced, also by the same version again; a missing pointer release is created,
+marked as pre-release and not as the latest release, so the repository's latest release stays
+LizzieYzy Next (Java)'s. The step neither writes nor changes manifests: the one uploaded with the
+signed packages is copied as it is. It fails, changing nothing, when the tag is not a release tag
+`tauri-next-YYYY-MM-DD.N`, the release is still a draft, or it has no manifest or a manifest of
+another version.
+
+A pointer never goes back to an older version: when it already carries a newer version (an older
+release published, or run again, after a newer one), the step writes nothing, prints `skip:` and
+the two versions, and succeeds. A manifest on the pointer that cannot be read is replaced. If
+uploading the new manifest fails, the step puts the previous manifest back and fails, so run it
+again; while the upload runs, the pointer briefly has no manifest and the program reads the other
+repository.
 
 If the release was published before its manifest was uploaded, upload it and run the workflow by
 hand (*Run workflow* on the Actions page) with the tag; clear *Only print what would change*,
