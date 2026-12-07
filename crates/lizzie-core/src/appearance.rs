@@ -511,6 +511,48 @@ pub fn replaced_themes(storage: &Storage, folders: &[ThemeFolder]) -> Vec<String
     let dir = themes_dir(storage);
     folders.iter().filter(|f| !unchanged(&dir,f) && !folder_entries(&dir,&f.name).is_empty()).map(|f| f.name.clone()).collect()
 }
+/// What a Java theme folder named like one of this product's themes (`default`, the bundled
+/// `java-soft`, any letter case) is called once imported: its name and the edition it came from,
+/// "<name> (LizzieYzy Next (Java))" (the unqualified LizzieYzy Next is this product, ADR 0009).
+pub fn java_theme_name(java: &str) -> String {
+    if renamed_on_import(java) { format!("{java}{JAVA_THEME_SUFFIX}") } else { java.to_string() }
+}
+const JAVA_THEME_SUFFIX: &str = " (LizzieYzy Next (Java))";
+/// The suffix earlier versions gave those themes, when the unqualified name still meant Java.
+const EARLIER_JAVA_THEME_SUFFIX: &str = " (LizzieYzy Next)";
+fn renamed_on_import(java: &str) -> bool { same_name(java,"default") || same_name(java,JAVA_SOFT) }
+/// The name an earlier import gave the Java theme `name` now has ([`java_theme_name`]), if it is one.
+fn renamed_earlier(name: &str) -> Option<String> {
+    name.strip_suffix(EARLIER_JAVA_THEME_SUFFIX).filter(|java| renamed_on_import(java)).map(java_theme_name)
+}
+/// Gives the themes earlier imports stored as "<name> (LizzieYzy Next)" their current name
+/// ([`java_theme_name`]); `selected`, the chosen theme, follows. When a theme of the new name is
+/// already there, the stored theme keeps its name and stays selected: nothing is written over a
+/// theme here, and the next import of that Java theme asks before replacing the one of its name,
+/// as for any theme of the same name. Returns what was done, for the log.
+pub(crate) fn rename_earlier_java_themes(storage: &Storage, selected: &mut String) -> Vec<String> {
+    let dir = themes_dir(storage);
+    let mut notes = Vec::new();
+    let mut folders: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten()
+        .filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    folders.sort();
+    for old in folders {
+        let Some(new) = renamed_earlier(&old) else { continue };
+        if !folder_entries(&dir,&new).is_empty() {
+            notes.push(format!("theme \"{old}\" keeps its name: a theme \"{new}\" exists"));
+            continue;
+        }
+        match std::fs::rename(dir.join(&old),dir.join(&new)) {
+            Ok(()) => notes.push(format!("theme \"{old}\" renamed \"{new}\"")),
+            Err(e) => notes.push(format!("theme \"{old}\" not renamed \"{new}\": {e}")),
+        }
+    }
+    // Also when an earlier start renamed the folder but the settings were not written since.
+    if let Some(new) = renamed_earlier(selected) {
+        if folder_entries(&dir,selected).is_empty() { *selected = new; }
+    }
+    notes
+}
 /// Theme folders written by a settings import; dropping it before [`Self::keep`] removes them
 /// and puts every folder they replaced back.
 pub(crate) struct ThemeInstall { work: Option<PathBuf>, created: Option<PathBuf>, moves: Vec<(PathBuf, PathBuf)> }

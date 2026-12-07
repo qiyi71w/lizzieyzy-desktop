@@ -83,8 +83,13 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   as a colour channel above 255), is listed as not usable with those keys or that picture and is
   not imported; the other themes and settings still come over. `default` is
   this client's default theme and `java-soft` the theme Java's Morandi palette is here, so a Java
-  theme folder named `default` or `java-soft` comes over as "default (LizzieYzy Next)" or
-  "java-soft (LizzieYzy Next)" (and stays selected if Java used it). Replacing
+  theme folder named `default` or `java-soft` comes over as "default (LizzieYzy Next (Java))" or
+  "java-soft (LizzieYzy Next (Java))" (and stays selected if Java used it). Such themes an
+  earlier version imported as "default (LizzieYzy Next)" or "java-soft (LizzieYzy Next)" are
+  renamed when the program starts, and the theme choice follows them, so importing again finds
+  them instead of adding a second copy. If a theme of the new name already exists, the earlier
+  one keeps its name (the log says so), and an import that brings that Java theme lists the
+  existing one as replaced, as for any other theme of the same name. Replacing
   a theme of this client with the same name is listed with the theme names and needs the same
   confirmation as other settings; the folders are written in the same change as the settings,
   so a refused or failed import leaves this client's themes as they were.
@@ -101,7 +106,28 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   model files: relative paths are resolved as Java launches them (a bare program name is looked
   up on `PATH`; relative files, including a Java engine's `-jar` file, in the Java folder or an
   optional Java program folder), and missing programs or `-model`/`-config` files are listed
-  without starting anything. Remote (SSH) engines keep their command as written (their files
+  without starting anything. A program folder that is this client's own installation (or inside
+  it) is not used as the Java program folder, and the preview says so.
+  When engines use files inside the Java folder or the given Java program folder, the preview
+  offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
+  default, with the total size; files elsewhere are never copied and stay referenced where they
+  are. With it ticked, the import copies before writing the settings, with progress and a
+  **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
+  resources folder unchanged. Each engine program's folder is copied whole, once however many
+  engines use it, to `java-import/engines/<folder name>-<hash>/` in the resources folder. A
+  KataGo config that is unchanged from the one LizzieYzy Next (Java) ships is replaced by this
+  client's `configs/gtp.cfg` or `configs/analysis.cfg` (created when missing: the GTP one from
+  Java's unchanged file, the analysis one from this client's template; an existing one is never
+  written over); a changed config is copied to `java-import/configs/<engine entry id>/`. A weight
+  that is one of the engine catalog's uses this client's copy of it (copied in under the
+  catalog's file name when missing); any other weight is added to `weights/` as **Import custom
+  weight** (导入自定义权重) does. Files an earlier import copied are used again. The commands then
+  name the copies, saved relative to the resources folder. Copied engines are not engine
+  packages: the report notes they are not managed here and can be replaced with this client's
+  package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, an engine that
+  came inside the LizzieYzy Next (Java) app is gone once this client replaced that app; the
+  report says to download an engine package instead. Remote (SSH) engines keep their command as
+  written (their files
   are on the host) and need a key file that exists when they log in with a key; a default or
   last engine choice that points to a left-out engine is left out too. An engine whose command
   holds a credential, or a remote engine with a saved password, is imported only after ticking

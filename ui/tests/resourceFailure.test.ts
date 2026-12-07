@@ -32,7 +32,7 @@ test("commands that run no task keep the general failure title", () => {
 });
 
 const engine = (problems: ImportEngineView["problems"]) => ({ problems }) as ImportEngineView;
-const preview = (over: Partial<Parameters<typeof programFolderRow>[0]>) => programFolderRow({ engines: [], program_dir: null, program_dir_for_credentials: false, ...over });
+const preview = (over: Partial<Parameters<typeof programFolderRow>[0]>) => programFolderRow({ engines: [], program_dir: null, program_dir_for_credentials: false, program_dir_refused: null, ...over });
 
 test("the program folder row explains itself only when it could find a remembered sign-in", () => {
   assert.deepEqual(preview({ program_dir_for_credentials: true }), { shown: true, credentials: true });
@@ -46,4 +46,6 @@ test("the program folder row stays for missing engine files and for a folder alr
   assert.deepEqual(preview({ engines: [engine([{ type: "EmptyCommand" }])] }), { shown: false, credentials: false });
   assert.deepEqual(preview({ program_dir: "C:/LizzieYzy Next" }), { shown: true, credentials: false });
   assert.deepEqual(preview({ program_dir: "C:/LizzieYzy Next", program_dir_for_credentials: true }), { shown: true, credentials: true });
+  // A folder left out as this program's own: the row stays so another folder can be given.
+  assert.deepEqual(preview({ program_dir_refused: "/Applications/LizzieYzy Next.app" }), { shown: true, credentials: false });
 });

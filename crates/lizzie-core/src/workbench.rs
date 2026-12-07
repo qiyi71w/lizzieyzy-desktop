@@ -69,7 +69,7 @@ pub use readboard::ReadBoardInstall;
 pub use fox_kifu::FoxKifuJob;
 pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
-pub use importing::{IMPORT_NEEDS_REPLACE, IMPORT_STALE};
+pub use importing::{EngineCopyJob, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
@@ -386,6 +386,10 @@ pub struct Workbench {
     java_candidates: Vec<String>,
     /// The Java import the user is looking at, by preview id.
     java_preview: Option<(u64, crate::java_import::Candidate)>,
+    /// The Java engine files copied for that preview, put in place when it is applied.
+    java_engine_files: Option<(u64, crate::java_import::engine_files::Staged)>,
+    /// The copy of the Java engine files running for an import.
+    java_copy: Option<importing::EngineCopy>,
     next_preview: u64,
     /// Whether the Java import applied in this run brought KataGo's startup rules.
     java_rules_imported: Option<bool>,
@@ -478,6 +482,11 @@ impl Workbench {
         crate::engine::profile::EngineSettings::group(&mut config.engine.engines);
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
+        // Java themes an earlier version imported as "<name> (LizzieYzy Next)" are named for the
+        // Java edition now; the chosen theme follows, written with the next settings write.
+        let chosen_theme = config.appearance.theme.clone();
+        let theme_notes = crate::appearance::rename_earlier_java_themes(&storage, &mut config.appearance.theme);
+        let theme_renamed = config.appearance.theme != chosen_theme;
         let persisted: Persisted = settings::load_json(&storage.persist_file);
         let system_language = Language::from_system_locale(system_locale);
         let active_language = config.ui.language.resolve(system_language);
@@ -520,7 +529,7 @@ impl Workbench {
             persisted,
             persist_reset: None,
             layouts_unsaved: std::cell::Cell::new(upgraded),
-            config_unsaved: std::cell::Cell::new(false),
+            config_unsaved: std::cell::Cell::new(theme_renamed),
             gtp_console_normal: None,
             active_language,
             active_frame_font_size,
@@ -588,11 +597,15 @@ impl Workbench {
             rules_prompt: None,
             engine_failures: Vec::new(),
             engine_notice: None,
-            logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text }).collect(),
+            logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text })
+                .chain(theme_notes.into_iter().map(|text| LogLine { warn: false, text }))
+                .collect(),
             diagnostics,
             settings_file_fault,
             java_candidates: Vec::new(),
             java_preview: None,
+            java_engine_files: None,
+            java_copy: None,
             java_rules_imported: None,
             next_preview: 0,
             resources,

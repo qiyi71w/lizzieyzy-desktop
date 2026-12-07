@@ -18,6 +18,7 @@
 //! The 存档与读档 slots in `save/` are read by [`slots`] and imported only when the user chooses.
 
 pub mod slots;
+pub mod engine_files;
 mod appearance;
 mod themes;
 mod matches;
@@ -31,7 +32,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::api::{
-    EngineProblem, ImportEngineView, ImportFailure, ImportItemView, ImportReason, ImportStatus, ImportTarget,
+    EngineProblem, ImportEngineView, ImportFailure, ImportItemView, ImportReason, ImportStatus, ImportTarget, JavaEngineFiles,
 };
 use crate::engine::gtp::{join_command, prepare_launch, split_command, FILE_PATH_OPTIONS};
 use crate::engine::profile::{new_profile_id, CustomPdaMode, CustomPdaSettings, EngineKomi, EngineProfile, EngineStartup};
@@ -55,6 +56,8 @@ pub const PERSIST_FILE: &str = "persist";
 pub struct JavaSource {
     pub config_dir: PathBuf,
     pub program_dir: Option<PathBuf>,
+    /// The program folder given, left out as this product's own ([`JavaSource::without_own_program`]).
+    pub refused_program_dir: Option<PathBuf>,
 }
 
 impl JavaSource {
@@ -68,7 +71,22 @@ impl JavaSource {
         JavaSource {
             config_dir,
             program_dir: program_dir.map(Path::to_path_buf),
+            refused_program_dir: None,
         }
+    }
+
+    /// The source without its program folder when that is one of `own` (this product's program
+    /// and app folders) or inside one: on macOS this product's app replaces the Java app of the
+    /// same name, so the folder the user knew as Java's is this product now. The preview says so.
+    pub fn without_own_program(mut self, own: &[PathBuf]) -> JavaSource {
+        let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        if let Some(dir) = &self.program_dir {
+            let dir = canonical(dir);
+            if own.iter().any(|o| dir.starts_with(canonical(o))) {
+                self.refused_program_dir = self.program_dir.take();
+            }
+        }
+        self
     }
 
     /// Roots for relative engine paths, in Java's order.
@@ -540,6 +558,9 @@ pub struct Candidate {
     /// Java portable package, whose older credential folders are searched only from a given
     /// program folder ([`Candidate::note_windows_credential_folders`]).
     pub program_dir_for_credentials: bool,
+    /// The files each local engine uses from the Java work or program folder, for the choice to
+    /// copy them ([`engine_files`]).
+    pub engine_files: engine_files::EngineFiles,
 }
 
 impl Candidate {
@@ -713,6 +734,10 @@ pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
         }
     }
     r.other_files();
+    let engine_files = engine_files::survey(source, r.mapped.engines.as_deref().unwrap_or_default());
+    for view in r.engines.iter_mut().filter(|v| engine_files.uses_java_folders(v.index as usize)) {
+        view.java_files = JavaEngineFiles::InJavaFolders;
+    }
     let (legacy_key, commentary_key_remembered) = r.teacher_settings();
     let slots = slots::read(source, &mut r);
     let cloud_credentials = cloud::credentials(&config).or_else(|| r.mapped.cloud.as_ref().map(|settings| CloudImportCredentials {
@@ -731,6 +756,7 @@ pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
         cloud_credentials,
         cloud_credential_not_found: false,
         program_dir_for_credentials: false,
+        engine_files,
     };
     if legacy_key { candidate.set_commentary_credential("teacher.properties"); }
     if let Some(choices) = candidate.cloud_credentials.clone() {
@@ -3504,6 +3530,8 @@ fn engine(
         problems: Vec::new(),
         unmigrated_fields,
         incompatible_fields,
+        java_files: JavaEngineFiles::Elsewhere,
+        java_app_missing: false,
     };
     // Java recognizes cloud markers before process/SSH path preparation.
     let cloud_launch = cloud::launch(&original, cloud_settings);
@@ -3588,6 +3616,10 @@ fn engine(
     view.credential = sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some();
     view.credential |= cloud_launch.as_ref().is_some_and(|launch|
         cloud::url_has_credentials(&launch.url) || sanitize(&launch.args) != launch.args);
+    view.java_app_missing = problems.iter().any(|p| match p {
+        EngineProblem::ProgramNotFound { path } | EngineProblem::FileNotFound { path, .. } => in_java_app(Path::new(path)),
+        _ => false,
+    });
     view.problems = problems;
     let profile = EngineProfile {
         id: text("id"),
@@ -3606,6 +3638,12 @@ fn engine(
         ..EngineProfile::default()
     };
     (view, Some((profile, ssh_password)))
+}
+
+/// Whether `path` is in a macOS app's `Contents/app/`, where LizzieYzy Next (Java) keeps its
+/// bundled engine and weights.
+fn in_java_app(path: &Path) -> bool {
+    path.ancestors().any(|a| a.extension().is_some_and(|e| e == "app") && path.starts_with(a.join("Contents").join("app")))
 }
 
 /// The command with paths relative to the Java folders made absolute (as Java would launch it),

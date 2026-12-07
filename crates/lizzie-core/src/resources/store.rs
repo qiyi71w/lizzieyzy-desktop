@@ -334,22 +334,50 @@ impl ResourceStore {
         if target.is_file() {
             return Ok(target);
         }
-        // Java AnalysisEngineCommandHelper.ensureAnalysisConfig requires a GTP config
-        // and copies the bundled template; package examples take precedence here.
+        // Java AnalysisEngineCommandHelper.ensureAnalysisConfig requires a GTP config.
         if !self.gtp_config().is_file() {
             return Err(invalid("GTP config is missing"));
         }
+        create_file_once(&target, &self.analysis_template()?)?;
+        Ok(target)
+    }
+    /// What a missing `analysis.cfg` starts from: Java copies its bundled template
+    /// (AnalysisEngineCommandHelper.ensureAnalysisConfig); here a usable package's
+    /// `analysis_example.cfg` takes precedence over the embedded one.
+    pub(crate) fn analysis_template(&self) -> ResourceResult<Vec<u8>> {
         let packages = self.inventory()?.packages;
         let source = packages
             .iter()
             .filter(|p| p.usable)
             .find_map(|p| find_named(&p.directory, "analysis_example.cfg").ok().flatten());
-        let bytes = if let Some(source) = source {
-            fs::read(source)?
-        } else {
-            ANALYSIS_EXAMPLE.to_vec()
-        };
-        create_file_once(&target, &bytes)?;
+        Ok(match source {
+            Some(source) => fs::read(source)?,
+            None => ANALYSIS_EXAMPLE.to_vec(),
+        })
+    }
+    /// Puts the verified file `staged` (SHA-256 `digest`) into the weights folder as `name`, as
+    /// 导入自定义权重 does ([`Self::import_weight`]: a taken name gets a number), and records it.
+    /// Returns the weight and its receipt file, for the caller to take back.
+    pub(crate) fn add_weight(&self, catalog: &Catalog, staged: &Path, name: &str, digest: String) -> ResourceResult<(PathBuf, PathBuf)> {
+        let extension = weight_extension_len(name).ok_or(ResourceError::UnsupportedWeight)?;
+        let directory = self.weights_dir();
+        fs::create_dir_all(&directory)?;
+        let target = unique_weight_target(&directory, name, extension);
+        fs::hard_link(staged, &target)?;
+        if let Err(error) = self.record_weight_digest(catalog, &target, digest) {
+            let _ = fs::remove_file(&target);
+            return Err(error);
+        }
+        let receipt = weight_receipt_path(&target);
+        Ok((target, receipt))
+    }
+    /// Puts the verified HumanSL model `staged` into the HumanSL folder as `name` (a taken name
+    /// gets `_1`, `_2`, … as [`Self::import_human_sl_model`] does).
+    pub(crate) fn add_human_sl_model(&self, staged: &Path, name: &str) -> ResourceResult<PathBuf> {
+        let directory = self.human_sl_models_dir();
+        fs::create_dir_all(&directory)?;
+        let target = unique_human_sl_target(&directory, name);
+        fs::hard_link(staged, &target)?;
         Ok(target)
     }
     pub fn import_weight(
