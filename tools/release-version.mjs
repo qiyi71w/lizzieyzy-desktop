@@ -26,6 +26,21 @@ export function displayVersion(version) {
   return valid ? `next-${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}.${serial}` : version;
 }
 
+/** The release tag of `version`: `tauri-` followed by its display version. */
+export function releaseTag(version) {
+  return `tauri-${displayVersion(version)}`;
+}
+
+/** The version `YYMM.D.N` whose release tag is `tag` (`tauri-next-YYYY-MM-DD.N`), or null when `tag`
+ *  is not such a release tag. */
+export function tagVersion(tag) {
+  const parts = /^tauri-next-(\d{4})-(\d{2})-(\d{2})\.(\d+)$/.exec(tag);
+  if (!parts) return null;
+  const [year, month, day, serial] = parts.slice(1).map(Number);
+  const version = `${(year - 2000) * 100 + month}.${day}.${serial}`;
+  return releaseTag(version) === tag ? version : null;
+}
+
 /** The version of the checkout at `root` and its display form; throws when the manifests disagree
  *  or, with `tag`, when the tag is not `tauri-<display version>`. */
 export function releaseVersion(root, tag) {
@@ -39,8 +54,8 @@ export function releaseVersion(root, tag) {
     if (other !== version) throw new Error(`${file} has version ${other}, src-tauri/tauri.conf.json has ${version}`);
   }
   const display = displayVersion(version);
-  if (tag !== undefined && tag !== `tauri-${display}`) {
-    throw new Error(`tag ${tag} does not match version ${version}: its release tag is tauri-${display}`);
+  if (tag !== undefined && tag !== releaseTag(version)) {
+    throw new Error(`tag ${tag} does not match version ${version}: its release tag is ${releaseTag(version)}`);
   }
   return { version, display };
 }

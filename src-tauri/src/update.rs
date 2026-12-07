@@ -263,32 +263,43 @@ fn run(app: &AppHandle, shared: &State, step: UpdateStep) {
 }
 
 /// Manifests and packages through the user's network settings. In an acceptance build,
-/// `LIZZIEYZY_TAURI_UPDATE_BASE` stands in for GitHub: `<base>/stable/` and `<base>/beta/`
-/// serve the two manifests.
+/// `LIZZIEYZY_TAURI_UPDATE_BASE` stands in for the update sources: a comma-separated list of
+/// base addresses, the n-th for the n-th of [`u::MANIFEST_SOURCES`], each serving the two
+/// manifests at `<base>/stable/` and `<base>/beta/`. A source without a base (an empty item, or
+/// one past the list) is unreachable, so such a build never reads the published manifests.
 struct UpdateFetch(HttpFetch);
 
 impl r::Fetch for UpdateFetch {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        self.0.get(&manifest_url(url), start)
+        match manifest_url(url) {
+            Some(url) => self.0.get(&url, start),
+            None => Err(r::ResourceError::Invalid(format!("{url} has no local base"))),
+        }
     }
 }
 
 #[cfg(feature = "acceptance")]
-fn manifest_url(url: &str) -> String {
-    if let Ok(base) = std::env::var("LIZZIEYZY_TAURI_UPDATE_BASE") {
-        let base = base.trim_end_matches('/');
-        if url == u::GITHUB_STABLE_MANIFEST {
-            return format!("{base}/stable/{}", u::MANIFEST_NAME);
-        }
-        if url == u::GITHUB_BETA_MANIFEST {
-            return format!("{base}/beta/{}", u::MANIFEST_NAME);
-        }
+fn manifest_url(url: &str) -> Option<String> {
+    let Ok(bases) = std::env::var("LIZZIEYZY_TAURI_UPDATE_BASE") else {
+        return Some(url.into());
+    };
+    let mut bases = bases.split(',').map(|b| b.trim().trim_end_matches('/'));
+    for source in u::MANIFEST_SOURCES {
+        let base = bases.next().filter(|b| !b.is_empty());
+        let channel = if url == source.stable {
+            "stable"
+        } else if url == source.beta {
+            "beta"
+        } else {
+            continue;
+        };
+        return base.map(|base| format!("{base}/{channel}/{}", u::MANIFEST_NAME));
     }
-    url.into()
+    Some(url.into())
 }
 #[cfg(not(feature = "acceptance"))]
-fn manifest_url(url: &str) -> String {
-    url.into()
+fn manifest_url(url: &str) -> Option<String> {
+    Some(url.into())
 }
 
 fn fetcher(shared: &State) -> Result<UpdateFetch, String> {
@@ -301,6 +312,14 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let (result, client_failure) = discover(&job.installed, job.selection, &network);
     if let Some(e) = client_failure {
         shared.log.warn(&format!("update check: {e}"));
+    }
+    for read in &result.reads {
+        let line = format!("update check: {read}");
+        if read.result.is_ok() {
+            shared.log.info(&line);
+        } else {
+            shared.log.warn(&line);
+        }
     }
     shared.log.info(&format!("update check: {}", describe(&result.outcome)));
     let step = shared.workbench.lock().unwrap().complete_update_check(job.id, result);
@@ -342,6 +361,7 @@ fn discover(
                 outcome: u::CheckOutcome::Failed(u::FailureKind::Fetch),
                 stable_failure: None,
                 beta_failure: None,
+                reads: Vec::new(),
             },
             Some(e),
         ),
@@ -373,7 +393,7 @@ fn host(url: &str) -> String {
 /// The Tauri updater's view of `offer`, with this build's key and the offer's own platform
 /// entry. Restoring always requires the signature to carry the announced version.
 fn tauri_update(app: &AppHandle, offer: &Offer) -> Result<tauri_plugin_updater::Update, String> {
-    let endpoint = tauri::Url::parse(u::GITHUB_STABLE_MANIFEST).map_err(|e| e.to_string())?;
+    let endpoint = tauri::Url::parse(u::MANIFEST_SOURCES[0].stable).map_err(|e| e.to_string())?;
     let updater = app
         .updater_builder()
         .pubkey(pubkey())

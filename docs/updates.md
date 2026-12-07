@@ -15,7 +15,7 @@ and the Java settings `update-channel`, `update-source`, `auto-check-update` and
 | Option | Meaning |
 | --- | --- |
 | **Update channel** (更新通道) **Official** (正式) / **Test** (测试) | **Official** offers only releases; **Test** also offers test releases and takes whichever verified one is newer. |
-| **Update source** (更新源) **Official site** (官网) / GitHub | Where **Official** reads its release list. The project has no site of its own yet, so both read GitHub Releases. **Test** always reads GitHub. |
+| **Update source** (更新源) **Official site** (官网) / GitHub | Saved, and imported from LizzieYzy Next (Java). It does not change where the program reads updates: every check reads all the [update sources](#where-updates-come-from). |
 | **Check for updates at startup** (启动时自动检查更新) | Off by default. Checks once after start and shows a found update without taking focus. |
 | **Download updates automatically** (自动下载更新) | Off by default; only with the option above. Downloads and verifies a found update in the background, then shows it. It never installs. |
 
@@ -23,8 +23,8 @@ Turning an automatic option off stops it at once; turning it on takes effect at 
 (until then the option reads `Check for updates at startup (from next launch)` or `Download
 updates automatically (from next launch)`). Opening the page does not use the network.
 
-**Check for updates** reads the release list. When a newer version has a package for this
-installation, the **New version available** window shows it. Nothing is installed
+**Check for updates** reads the [update sources](#where-updates-come-from). When a newer version
+has a package for this installation, the **New version available** window shows it. Nothing is installed
 until you click **Update now** (立即更新), which downloads the package unless **Download updates
 automatically** already did (**Pause** (暂停) / **Resume** (继续) / **Cancel** (取消); a paused or
 cancelled download continues where it stopped), verifies its signature, and installs it:
@@ -81,6 +81,38 @@ own folders, programs running under your account are trusted with that file.
 
 Downloads use the proxy set in the program's network settings. The package is kept in the
 program's cache folder (`updates/<version>`); downloading another version removes it.
+
+## Where updates come from
+
+Each published release has an update manifest, `lizzieyzy-tauri-update.json`, that lists its
+packages. The program does not read the repository's latest release: the manifest of the newest
+release is copied to a *pointer release* (see [the pointer releases](#the-pointer-releases)),
+`tauri-stable` for releases and `tauri-beta` for test releases. The pointer releases are read in
+two repositories, in this order:
+
+1. `wimi321/lizzieyzy-next`, the repository of LizzieYzy Next (Java)
+2. `qiyi71w/lizzieyzy-desktop`
+
+**Official** reads the `tauri-stable` manifest of both; **Test** reads the `tauri-stable` and
+`tauri-beta` manifests of both. A manifest counts only for the channel it was published for: a
+test release on `tauri-stable` is passed over, and so is a release on `tauri-beta`. Of the rest,
+the program offers the newest version that is newer than the running program and has a package
+for this installation; when the newest one has no such package, a lower one that has is offered.
+Between equal versions a release goes before a test release, then the first repository before
+the second. A repository that cannot be reached, has no pointer release yet, or returns a broken
+manifest is skipped, so one whose pointer is behind or missing does not hide a newer version in
+the other. The check fails only when no repository gave a valid manifest, or, with **Test**, when
+every manifest read was published for the other channel. **Test** also says when neither
+repository gave a usable manifest of one kind (release or test release) and only the other kind
+was considered.
+
+The manifests are not signed. They only say where the packages are: every package carries its
+own signature, checked after downloading and again before installing (see
+[update signing](#update-signing)), so a changed manifest cannot get an unsigned package, or an
+older package offered as a newer version, installed.
+
+The program's log has one `update check:` line per manifest read, with its version or why it was
+not used, then the result of the check.
 
 ## Update signing
 
@@ -144,19 +176,47 @@ node tools/update-manifest.mjs --tag tauri-next-2026-12-20.1 --out lizzieyzy-tau
 ```
 
 Upload the packages, their `.sig` files and `lizzieyzy-tauri-update.json` to the GitHub release
-with tag `tauri-next-2026-12-20.1`:
+with tag `tauri-next-2026-12-20.1`, then publish it. For a test release (**Test** channel only),
+write the manifest with `--prerelease`. The manifest's `prerelease` mark, not the GitHub release's
+*pre-release* setting, decides the channel.
 
-- **Release (Official channel):** a normal release (not marked pre-release). The program reads
-  `releases/latest/download/lizzieyzy-tauri-update.json`, the manifest of the latest release.
-- **Test release (Test channel):** write the manifest with `--prerelease` and mark the GitHub
-  release as pre-release. Also upload the same manifest to the release tagged `channel-beta`,
-  replacing the previous one: **Test** reads
-  `releases/download/channel-beta/lizzieyzy-tauri-update.json`.
+### The pointer releases
+
+When a release whose tag starts with `tauri-next-` is published, the workflow
+`.github/workflows/update-pointer.yml` runs `tools/update-pointer.mjs`, which copies the
+release's `lizzieyzy-tauri-update.json` to the pointer release of the same repository:
+`tauri-stable` for a release, `tauri-beta` for a test release. The manifest already on the
+pointer is replaced, also by the same version again; a missing pointer release is created,
+marked as pre-release and not as the latest release, so the repository's latest release stays
+LizzieYzy Next (Java)'s. The step neither writes nor changes manifests: the one uploaded with the
+signed packages is copied as it is. It fails, changing nothing, when the tag is not a release tag
+`tauri-next-YYYY-MM-DD.N`, the release is still a draft, or it has no manifest or a manifest of
+another version.
+
+A pointer never goes back to an older version: when it already carries a newer version (an older
+release published, or run again, after a newer one), the step writes nothing, prints `skip:` and
+the two versions, and succeeds. A manifest on the pointer that cannot be read is replaced. If
+uploading the new manifest fails, the step puts the previous manifest back and fails, so run it
+again; while the upload runs, the pointer briefly has no manifest and the program reads the other
+repository.
+
+If the release was published before its manifest was uploaded, upload it and run the workflow by
+hand (*Run workflow* on the Actions page) with the tag; clear *Only print what would change*,
+which is on by default. With it on, or locally with `--dry-run`, the step reads the releases and
+prints the target and what it would replace or create, without writing:
+
+```sh
+node tools/update-pointer.mjs --tag tauri-next-2026-12-20.1 --repo qiyi71w/lizzieyzy-desktop --dry-run
+```
+
+It uses the GitHub CLI (`gh`), signed in or with `GH_TOKEN` set.
 
 ### Trying an update locally
 
-Acceptance builds (`--identity acceptance`) read the release list from a local server instead of
-GitHub when `LIZZIEYZY_TAURI_UPDATE_BASE` is set (`<base>/stable/` and `<base>/beta/` serve the
-manifests), and can take a test public key from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Use a separate
-test key for this, never the release key; write test manifests with `--base-url` pointing at the
-local server.
+Acceptance builds (`--identity acceptance`) read the update sources from local servers instead of
+GitHub when `LIZZIEYZY_TAURI_UPDATE_BASE` is set: a comma-separated list of base addresses, one
+per repository in the order above, each serving `<base>/stable/lizzieyzy-tauri-update.json` and
+`<base>/beta/lizzieyzy-tauri-update.json`. A repository without a base address (an empty item,
+or one past the end of the list) is unreachable. These builds can also take a test public key
+from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Use a separate test key for this, never the release key;
+write test manifests with `--base-url` pointing at the local server.
