@@ -21,7 +21,7 @@ Interface text has five sources. Each is edited in its own way.
   `DisplayStrings_*.properties` bundles at a fixed commit (see
   [Generated files](development.md#generated-files)). Do not edit the JSON: the next extraction
   overwrites it. To change one of these strings, add or change its entry in the script's
-  `CORRECTIONS` table, which is split by language, then rerun the script against a LizzieYzy Next
+  `CORRECTIONS` table, which is split by language, then rerun the script against a LizzieYzy Next (Java)
   checkout at that commit.
 - **Product strings**: `ui/src/i18n/productStrings.json`, the strings this product adds to Java's
   menus and to the function search catalog, kept by hand in all six languages, and the product
@@ -186,7 +186,7 @@ For Chinese text in code:
 - If the interface shows the text, take it from a language table in all six languages, as
   [Changing interface text](#changing-interface-text) describes.
 - If the text is data the interface never translates, add it to `ui/tests/keptChinese.json`.
-  Examples are text that matches engine or server output, a configuration value LizzieYzy Next
+  Examples are text that matches engine or server output, a configuration value LizzieYzy Next (Java)
   saves, and the AI coach's model input. The file holds groups of kept literals. Each group has a
   `reason`, and a group without one fails the check. Under each file, a group lists the literals
   as written between their quotes, with escapes as in the source and a template literal's `${...}`

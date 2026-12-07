@@ -50,7 +50,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   proxy** (设置 > 网络代理), tries each request up to three times, and never writes the account or Fox's
   replies to the log. Downloaded SGF is corrected like Java (Fox's windowed variation tree is merged
   back) before the ordinary SGF reader reads it. The searched account, **Search by** (查询方式), **After
-  opening a game, this window** and **Recent searches** are kept in the settings and imported from LizzieYzy Next;
+  opening a game, this window** and **Recent searches** are kept in the settings and imported from LizzieYzy Next (Java);
   **Help > Clear all personal data** (帮助 > 清除所有个人数据) also clears **Recent searches**. Unlike Java, a failed
   list page does not end a game download that is running. Fox's list currently ignores its paging
   cursor, so the next list repeats the newest games (Java sends the same request).
@@ -74,7 +74,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   asked for again. The window uses only Tencent's public read-only queries, follows **Settings >
   Network proxy**, tries each request up to three times and never logs the query or the replies. The
   last query, **After opening a game, this window** and **Recent searches** are kept in the settings and imported
-  from LizzieYzy Next; as in Java, **Clear all personal data** does not clear them. The service
+  from LizzieYzy Next (Java); as in Java, **Clear all personal data** does not clear them. The service
   currently answers nicknames (including a player's English name) but returns no games for a numeric
   UID, and shows a resignation as a 0-point win (Java shows the same). The searched player is found
   on a game by the UID (an all-digit search) or by the searched text as any of the side's names
@@ -242,7 +242,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   (a change on the theme page as that page): `These settings were not saved and keep their
   previous values:`, the list, and `They cannot be changed during Fox direct connection. Stop
   Fox direct connection, then change them.` After **Stop** the
-  dialog saves everything as before. LizzieYzy Next saves every setting during a Fox direct
+  dialog saves everything as before. LizzieYzy Next (Java) saves every setting during a Fox direct
   connection; here the settings that reach the engine, the analysis or the board wait until
   the session has stopped. Exercised on Linux with a controlled local peer, in the playing
   phase.
@@ -279,7 +279,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   here, and
   so do both tools: the simplified tool for macOS and Linux reads the visible screen only,
   and this helper's foreground and background ways of reading another program's board differ
-  only in how the picture is taken. LizzieYzy Next does the
+  only in how the picture is taken. LizzieYzy Next (Java) does the
   same. With two-way sync a move played here is clicked on the target
   window, and the next move waits until the helper confirms it. The float board follows the helper's
   target rectangle and draws like Java's: candidates, the hovered variation (only its own stones
@@ -326,7 +326,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   24.04 with GNOME 46; other desktops and newer GNOME versions have not been tried.
 - **Board synchronization tool(Simplified)** on macOS needs two permissions, which macOS asks for
   on behalf of the program (the prompts and the lists in *System Settings > Privacy & Security*
-  name *LizzieYzy Next 2*, not Java): screen recording, asked at the first **Select Board**, and
+  name *LizzieYzy Next*, not Java): screen recording, asked at the first **Select Board**, and
   control of the computer, asked at the first click the tool makes for **Two-Way Sync** or **Auto
   Play** (that first click is lost; play the move again once allowed). In each prompt choose *Open
   System Settings* and switch the program on. When macOS then offers to quit and reopen the program,

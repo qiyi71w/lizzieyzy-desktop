@@ -33,7 +33,7 @@ export function languageRow(host: HTMLElement, ctx: GuideContext): void {
       return;
     }
     const name = LANGUAGES.find(([value]) => value === shows)?.[1]() ?? shows;
-    const answer = await options("LizzieYzy Next 2", productIn(shows, "obRestartText", name),
+    const answer = await options("LizzieYzy Next", productIn(shows, "obRestartText", name),
       [[productIn(shows, "obRestartNow"), "guide.language.restart"], [productIn(shows, "cancel"), "guide.language.cancel"]], 0, "info");
     if (answer !== 0) { select.value = saved(); return; }
     const result = await run({ type: "SetLanguage", language: chosen });

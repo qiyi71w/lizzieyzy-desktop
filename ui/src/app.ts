@@ -36,7 +36,7 @@ registerProduct({
   ThTh: { gameTypeNeedsEmptyRecord: "บันทึกหมากนี้มีการเดินหรือหมากที่วางไว้แล้ว จึงเปลี่ยนประเภทเกมไม่ได้ หากต้องการเปลี่ยนประเภทเกม ให้สร้างบันทึกหมากใหม่" },
 });
 
-export const APP_TITLE = "LizzieYzy Next 2";
+export const APP_TITLE = "LizzieYzy Next";
 
 export const state = {
   view: null as WorkbenchView | null,

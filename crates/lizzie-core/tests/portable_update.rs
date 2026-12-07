@@ -12,14 +12,14 @@ mod permissions;
 #[cfg(unix)]
 use permissions::obeying_permissions;
 
-const BINARY: &str = "lizzieyzy-next2.exe";
+const BINARY: &str = "lizzieyzy-next.exe";
 
 /// A release zip: one folder holding the given files.
 fn package(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
     let path = dir.join("package.zip");
     let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
     for (name, text) in files {
-        zip.start_file(format!("LizzieYzy Next 2/{name}"), zip::write::SimpleFileOptions::default())
+        zip.start_file(format!("LizzieYzy Next/{name}"), zip::write::SimpleFileOptions::default())
             .unwrap();
         zip.write_all(text.as_bytes()).unwrap();
     }

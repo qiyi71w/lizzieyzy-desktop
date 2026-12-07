@@ -72,10 +72,10 @@ tool: its window appeared and the program reported it running. The installer, th
 and the package manifest carry `readboard/` and no `readboard_java/`.
 
 The release-candidate packages (version 0.1.0, both identities, every platform below) were built
-from one commit and installed on real systems. They predate the rename to LizzieYzy Next 2: they
+from one commit and installed on real systems. They predate the renames: they
 were named LizzieYzy Tauri, with the identifiers `io.github.qiyi71w.lizzieyzy-tauri` and
-`io.github.qiyi71w.lizzieyzy-tauri.acceptance`. Under the current name and identifiers, only the
-Windows packages of the normal identity have been installed so far: on Windows 11 x64, on an
+`io.github.qiyi71w.lizzieyzy-tauri.acceptance`. Under the next name, LizzieYzy Next 2, and the
+current identifiers, only the Windows packages of the normal identity were installed: on Windows 11 x64, on an
 isolated desktop, the installer installed silently for the current user, the installed program
 and the portable zip's program each started with a record and closed normally, and the
 uninstaller removed the program, its uninstall entry and its shortcuts. A second set of the
@@ -84,7 +84,7 @@ served as the newer version. The packages of the normal identity carry no update
 in-program update is not available; the in-program update routes were checked with
 acceptance-identity packages signed with a separate test key and a local release source.
 
-- Windows 11 x64, on an isolated desktop next to an installed LizzieYzy Next, whose settings
+- Windows 11 x64, on an isolated desktop next to an installed LizzieYzy Next (Java), whose settings
   stayed unchanged: the normal installer installed for the current user, opened a record, ran
   next to the acceptance identity, was upgraded in place by the newer installer with settings
   kept, and was uninstalled with settings kept; the normal portable zip was extracted and

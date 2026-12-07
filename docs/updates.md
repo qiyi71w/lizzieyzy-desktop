@@ -1,7 +1,7 @@
 # Updates
 
 **Help > Check for updates** (帮助 > 检查更新) checks for a newer version, downloads it and installs
-it, with the options of LizzieYzy Next. This page describes how that works and how a maintainer
+it, with the options of LizzieYzy Next (Java). This page describes how that works and how a maintainer
 publishes a release the program can update to.
 
 ## In the program

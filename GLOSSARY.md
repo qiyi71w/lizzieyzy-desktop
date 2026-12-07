@@ -1,4 +1,4 @@
-# LizzieYzy Next 2 工作台
+# LizzieYzy Next 工作台
 
 本程序在 Java LizzieYzy 之外新增的工作台术语。围棋领域和沿用自 Java 的术语以 Java 版的共享术语表为准，这里不重复。
 
@@ -180,10 +180,10 @@ _Avoid_：简易同步、Java 同步、readboard_java（作为用户可见称呼
 
 ## 产品
 
-**LizzieYzy Next 2**：
-本程序，接替 Java 版 LizzieYzy Next 的桌面复盘工作台；名称暂定。
-_Avoid_：LizzieYzy Tauri、Tauri 版、新版
-
 **LizzieYzy Next**：
-Java 版程序，可与本程序同时安装，是导入设置的来源。界面和文档中不带「2」的这个名称只指 Java 版。
-_Avoid_：旧版、老版本
+本程序，接替 LizzieYzy Next（Java 版）的桌面复盘工作台，是它的升级。
+_Avoid_：LizzieYzy Next 2、LizzieYzy Tauri、Tauri 版、新版
+
+**LizzieYzy Next（Java 版）**：
+Java 实现的前代程序，导入设置的来源。英文界面写作 LizzieYzy Next (Java)。不加限定的 LizzieYzy Next 指本程序。
+_Avoid_：旧版、老版本、Classic

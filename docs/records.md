@@ -26,7 +26,7 @@ Opening, browsing, saving, exporting and editing game records.
   the width hidden when
   **Keep the scroll bar when too wide (the overflow is not shown)** (超过宽度依然使用滚动条(超过部分将不显示))
   is ticked. That state lasts for the open record until another record opens or the maximum
-  width is confirmed again. All three settings are saved and imported from LizzieYzy Next.
+  width is confirmed again. All three settings are saved and imported from LizzieYzy Next (Java).
 - While a candidate's variation shows on the board (a clicked candidate-list row, or the
   candidate under the pointer), the browsing keys and the mouse wheel step the variation instead
   of the record, as in Java: the wheel, `Up`/`Down` and `PageUp`/`PageDown` show one move
@@ -202,7 +202,7 @@ Opening, browsing, saving, exporting and editing game records.
     the last line, clear every line and close the layer, as `Esc` does. While it is open the board
     and panels take no clicks, right clicks, wheel or keys. The lines are never saved: they do not
     enter the record or mark it unsaved, and they go when the layer closes. Only the pen is kept
-    (saved on closing, used the next time, imported from LizzieYzy Next).
+    (saved on closing, used the next time, imported from LizzieYzy Next (Java)).
   - **Starting position setup** (起始局面设置) (Edit menu): setup mode is available on a record
     without moves (otherwise it asks to turn the current position into the starting position)
     while no foreground engine runs, and no engine starts while it is on. Clicks place black or
@@ -283,7 +283,7 @@ Opening, browsing, saving, exporting and editing game records.
     engine games, of **Contribute** (跑谱贡献), of a continued game replayed for a Genmove game
     and of an opening-library start are not new boards in this sense. The new board's komi
     still comes from the engine entry's new-game komi
-    ([ADR 0005](adr/0005-new-game-komi-per-engine-entry.md)). LizzieYzy Next sends the startup
+    ([ADR 0005](adr/0005-new-game-komi-per-engine-entry.md)). LizzieYzy Next (Java) sends the startup
     rules only when an engine starts, so there a new board keeps the rules of the record that
     was open before.
   - <a id="record-rules"></a>A Go record's rules belong to the record and are saved as its `RU`
@@ -320,7 +320,7 @@ Opening, browsing, saving, exporting and editing game records.
       cannot read stays as it is until rules are applied in the rules panel. A record without
       rules is saved without `RU`.
     - A Gomoku record's `RU` is its Gomoku rule, as above.
-    LizzieYzy Next writes back only the `RU` it read: rules changed in its rules dialog are not
+    LizzieYzy Next (Java) writes back only the `RU` it read: rules changed in its rules dialog are not
     saved, and new games and **AI Coach** games have no `RU`.
   - The Gomoku rule decides which five in a row wins: Freestyle five or more; Standard exactly
     five; Renju exactly five for Black and five or more for White; Caro five or more, except

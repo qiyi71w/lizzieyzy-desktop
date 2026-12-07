@@ -183,6 +183,21 @@ function addToAppImage(appImage, dir, name) {
   fs.rmSync(work, { recursive: true, force: true });
 }
 
+/**
+ * Names the deb's package `name` (the binary's name, also the command): the Tauri CLI names it
+ * after the product name in kebab case (`lizzie-yzy-next`). Only the control file's `Package`
+ * field changes; the package is rebuilt in place with the same compression.
+ */
+function renameDebPackage(deb, name) {
+  const work = fs.mkdtempSync(path.join(path.dirname(deb), ".deb-"));
+  const tree = path.join(work, "tree");
+  run("dpkg-deb", ["--raw-extract", deb, tree]);
+  const control = path.join(tree, "DEBIAN", "control");
+  fs.writeFileSync(control, fs.readFileSync(control, "utf8").replace(/^Package: .*$/m, `Package: ${name}`));
+  run("dpkg-deb", ["--root-owner-group", "-Zgzip", "--build", tree, deb], { stdio: ["ignore", "ignore", "inherit"] });
+  fs.rmSync(work, { recursive: true, force: true });
+}
+
 const options = parseArgs(process.argv.slice(2));
 const triple = options.target ?? HOST_TRIPLES[`${process.platform}-${process.arch}`];
 const platform = PLATFORMS[triple];
@@ -261,7 +276,12 @@ for (const kind of platform.bundles) {
   switch (kind) {
     case "nsis": publish(single(path.join(bundleDir, "nsis"), ".exe"), "-setup.exe", "nsis"); break;
     case "dmg": publish(single(path.join(bundleDir, "dmg"), ".dmg"), ".dmg", "dmg"); break;
-    case "deb": publish(single(path.join(bundleDir, "deb"), ".deb"), ".deb", "deb"); break;
+    case "deb": {
+      const deb = single(path.join(bundleDir, "deb"), ".deb");
+      renameDebPackage(deb, config.mainBinaryName);
+      publish(deb, ".deb", "deb");
+      break;
+    }
     case "appimage": publish(single(path.join(bundleDir, "appimage"), ".AppImage"), ".AppImage", "appimage"); break;
   }
 }
