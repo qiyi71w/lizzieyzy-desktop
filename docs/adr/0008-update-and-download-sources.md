@@ -4,7 +4,7 @@
 
 ## Considered Options
 
-- **沿用当前仓库的 `releases/latest`**：迁仓库时要发一个改地址的过渡版本，旧仓库也必须一直保留，因此没有采用。
+- **沿用 `qiyi71w/lizzieyzy-desktop` 的 `releases/latest`**：迁仓库时要发一个改地址的过渡版本，`qiyi71w/lizzieyzy-desktop` 也必须一直保留，因此没有采用。
 - **只从 GitHub 下载**：国内用户下载引擎包常常超时，因此没有采用。
 - **用另开的 Cloudflare 账号做镜像**：需要先买一个域名，有年费，因此没有采用。
 
