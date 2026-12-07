@@ -768,7 +768,7 @@ fn a_match_opening_at_a_mid_game_setup_keeps_its_stones_and_side_to_play_for_the
         assert!(!to_black.contains(&"play W A19"), "from_file {from_file}: the position is set, not replayed: {to_black:?}");
         assert!(m.held.iter().any(|(i, _, c)| *i == black && c == "genmove B"), "from_file {from_file}: {:?}", m.held);
         let path = m._dir.path().join("match.sgf");
-        let job = m.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
+        let job = m.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
         let reopened = lizzie_core::formats::sgf::read(&job.text).unwrap();
         assert_eq!(position_at(&reopened, reopened.line_end(ROOT)), expected, "from_file {from_file}: {}", job.text);
     }
@@ -1079,6 +1079,14 @@ fn analysis_intervention_uses_current_candidates_while_previous_candidates_are_s
 #[test]
 fn batch_records_and_summary_keep_java_result_metadata_and_confidence() {
     let mut m = Match::new();
+    let installed = lizzie_core::update::InstalledApp {
+        version: semver::Version::new(2612, 20, 1),
+        os: "linux".into(),
+        arch: "x86_64".into(),
+        form: lizzie_core::update::InstallForm::Unpackaged,
+        signing_configured: false,
+    };
+    m.wb.set_update_installation(installed, m._dir.path().join("updates"));
     m.start(batch());
     m.serve(&|_, _| None);
     m.finish_turn("resign");
@@ -1090,7 +1098,9 @@ fn batch_records_and_summary_keep_java_result_metadata_and_confidence() {
     assert!(sgf.text.contains("DZ[KW]"));
     assert!(sgf.text.contains("RE[W+R]"));
     assert!(
-        sgf.text.contains("PB[First]") && sgf.text.contains("PW[Second]") && sgf.text.contains("AP[LizzieYzy Next 2]")
+        sgf.text.contains("PB[First]")
+            && sgf.text.contains("PW[Second]")
+            && sgf.text.contains("AP[LizzieYzy Next: next-2026-12-20.1]")
     );
     m.successor();
     m.finish_turn("resign");

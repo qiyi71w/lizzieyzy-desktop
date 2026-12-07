@@ -18,7 +18,7 @@ use lizzie_core::settings::{DisplaySettings, RecoverySettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, RecoveryStep, Workbench};
 use serde_json::json;
 
-const AP: &str = "LizzieYzy Next 2:test";
+const AP: &str = "LizzieYzy Next: test";
 
 /// Root comment and analysis, an application marker, a move comment with analysis and a mark,
 /// and two branches after the first move.
@@ -138,7 +138,7 @@ fn exports_leave_out_analysis_and_follow_each_java_mode() {
     wb.goto_node(side).unwrap();
 
     let raw = wb.export_text(ExportKind::Raw, &labels());
-    for gone in ["LZ[", "LizzieYzy Next 2", "C[first]", "C[side]"] {
+    for gone in ["LZ[", "LizzieYzy Next:", "C[first]", "C[side]"] {
         assert!(!raw.contains(gone), "raw keeps {gone}: {raw}");
     }
     // The whole tree, marks, unmodelled properties, the root's own properties as read (Java writes

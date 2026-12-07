@@ -377,6 +377,20 @@ fn automatic_download_prepares_but_only_update_now_installs() {
 }
 
 #[test]
+fn a_dated_release_is_offered_over_0_1_0_under_its_display_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    let id = check_id(wb.update(UpdateCommand::Check).unwrap());
+    wb.complete_update_check(id, offer_result("2612.20.1"));
+    let v = view(&mut wb);
+    let offer = v.result.and_then(|r| r.offer).expect("2612.20.1 is newer than 0.1.0");
+    assert_eq!(
+        (offer.version.as_str(), offer.current_version.as_str(), v.current_version.as_str()),
+        ("next-2026-12-20.1", "0.1.0", "0.1.0")
+    );
+}
+
+#[test]
 fn update_now_downloads_pauses_resumes_and_installs() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = started(dir.path(), None);

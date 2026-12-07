@@ -2224,7 +2224,7 @@ impl Workbench {
         let summary_path = r.folder.join(format!("{}{}.txt", text("Leelaz.result"), r.timestamp));
         let summary = self.match_summary();
         let clean = !self.doc.unsaved();
-        let mut job = self.begin_save(&path.to_string_lossy(), "LizzieYzy Next 2");
+        let mut job = self.begin_save(&path.to_string_lossy(), &self.record_application());
         if clean {
             self.doc.saved_revision = Some(self.doc.revision);
         }
@@ -2245,7 +2245,7 @@ impl Workbench {
             self.matches.image_write = Some(request);
         }
         if batch {
-            let mut job = self.begin_save(&summary_path.to_string_lossy(), "LizzieYzy Next 2");
+            let mut job = self.begin_save(&summary_path.to_string_lossy(), &self.record_application());
             job.text = summary;
             job.create_parent = true;
             self.matches.saves.push(job.ticket);

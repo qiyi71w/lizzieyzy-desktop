@@ -82,7 +82,7 @@ const JAPANESE: &str = r#"{"friendlyPassOk":false,"hasButton":false,"ko":"SIMPLE
 const CHINESE: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
 /// 中国规则 2027·平局先停胜: KataGo's chinese rules with the button.
 const FIRST_PASS: &str = r#"{"friendlyPassOk":true,"hasButton":true,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
-const AP: &str = "LizzieYzy Next 2";
+const AP: &str = "LizzieYzy Next: test";
 
 fn out(wb: &mut Workbench, id: InstanceId, line: &str) {
     wb.engine_input(id, EngineInput::Stdout(line.to_string()));

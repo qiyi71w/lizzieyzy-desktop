@@ -514,9 +514,9 @@ fn batch_result(app: &AppHandle, shared: &Shared, result: Result<bool, String>) 
     }
 }
 
-/// The `AP` value written into saved records.
+/// The `AP` value written into saved records (`LizzieYzy Next: <display version>`).
 pub(crate) fn application(app: &AppHandle) -> String {
-    format!("LizzieYzy Next 2:{}", app.package_info().version)
+    lizzie_core::version::record_application(&app.package_info().version)
 }
 
 /// Captures the current document and hands it to the save lane. `record`: the record the save
@@ -877,7 +877,7 @@ async fn run_command(
             };
             let package = {
                 let wb = shared.workbench.lock().unwrap();
-                diagnostics::Package::collect(&wb, &app.package_info().version.to_string())
+                diagnostics::Package::collect(&wb, &lizzie_core::version::display_version(&app.package_info().version))
             };
             package
                 .write(&path)
@@ -1835,6 +1835,12 @@ fn unsubscribe_workbench(state: tauri::State<'_, State>, generation: u64) {
     if views.generation == generation {
         views.sink = None;
     }
+}
+
+/// The program's version as users see it (`next-YYYY-MM-DD.N`): 关于 and the window title.
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    lizzie_core::version::display_version(&app.package_info().version)
 }
 
 #[tauri::command]
@@ -2916,6 +2922,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_katago_parameter_help,
         open_analysis_engine_docs,
         open_project_page,
+        app_version,
         update::open_update_release,
         output::recovery_thumbnail,
         open_suggestions_frame,
@@ -2993,6 +3000,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_katago_parameter_help,
         open_analysis_engine_docs,
         open_project_page,
+        app_version,
         update::open_update_release,
         output::recovery_thumbnail,
         open_suggestions_frame,

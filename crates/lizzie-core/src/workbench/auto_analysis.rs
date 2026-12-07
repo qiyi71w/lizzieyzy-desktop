@@ -466,7 +466,7 @@ impl Workbench {
             let label = super::exporting::java_text(self.active_language, "Leelaz.analyzed");
             let path = self.auto_analysis_output(&stamp, &label);
             let directory = path.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned();
-            let mut job = self.begin_save(&path.to_string_lossy(), "LizzieYzy Next 2");
+            let mut job = self.begin_save(&path.to_string_lossy(), &self.record_application());
             if clean { self.doc.saved_revision = Some(self.doc.revision); }
             job.create_parent = true;
             self.auto_analysis.saves.push((job.ticket, self.doc.id, completed, directory));

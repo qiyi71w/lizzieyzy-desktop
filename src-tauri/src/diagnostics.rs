@@ -21,6 +21,7 @@ pub struct Package {
 }
 
 impl Package {
+    /// `version`: the program's display version, which the package records as the app's.
     pub fn collect(wb: &Workbench, version: &str) -> Package {
         let mut entries = Vec::new();
         let logs = &wb.storage().logs_dir;

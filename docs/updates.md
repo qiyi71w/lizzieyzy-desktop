@@ -6,7 +6,9 @@ publishes a release the program can update to.
 
 ## In the program
 
-The **Check for updates** page shows the current version and these options. They are saved at once,
+The **Check for updates** page shows the current version and these options. Versions appear as
+release names such as `next-2026-12-20.1`, here and in the **New version available** (发现新版本)
+window (see [release version](development.md#release-version)). The options are saved at once,
 and the Java settings `update-channel`, `update-source`, `auto-check-update` and
 `auto-download-update` are imported:
 
@@ -22,7 +24,7 @@ Turning an automatic option off stops it at once; turning it on takes effect at 
 updates automatically (from next launch)`). Opening the page does not use the network.
 
 **Check for updates** reads the release list. When a newer version has a package for this
-installation, the **New version available** (发现新版本) window shows it. Nothing is installed
+installation, the **New version available** window shows it. Nothing is installed
 until you click **Update now** (立即更新), which downloads the package unless **Download updates
 automatically** already did (**Pause** (暂停) / **Resume** (继续) / **Cancel** (取消); a paused or
 cancelled download continues where it stopped), verifies its signature, and installs it:
@@ -133,14 +135,16 @@ with the same two variables; the key files are mounted read-only into the build 
 
 ### The release manifest
 
-Collect the `.update.json` files of all platforms and write the manifest:
+Collect the `.update.json` files of all platforms and write the manifest for the release's tag,
+`tauri-` followed by its display version (see
+[release version](development.md#release-version)):
 
 ```sh
-node tools/update-manifest.mjs --tag v0.2.0 --out lizzieyzy-tauri-update.json target/packages/*.update.json
+node tools/update-manifest.mjs --tag tauri-next-2026-12-20.1 --out lizzieyzy-tauri-update.json target/packages/*.update.json
 ```
 
 Upload the packages, their `.sig` files and `lizzieyzy-tauri-update.json` to the GitHub release
-with tag `v0.2.0`:
+with tag `tauri-next-2026-12-20.1`:
 
 - **Release (Official channel):** a normal release (not marked pre-release). The program reads
   `releases/latest/download/lizzieyzy-tauri-update.json`, the manifest of the latest release.

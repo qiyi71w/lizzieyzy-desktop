@@ -9,7 +9,7 @@ use lizzie_core::record::{GameRecord, GameType, GomokuRule, RecordFormat, Stone}
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
-const AP: &str = "LizzieYzy Next 2:test";
+const AP: &str = "LizzieYzy Next: test";
 
 /// White's move into the corner: suicide (skipped) in Go, an ordinary stone in Gomoku.
 const CORNER: &str = "SZ[15]AB[ba][ab];W[aa]";

@@ -438,7 +438,7 @@ fn a_live_update_keeps_the_breadth_of_the_moves_it_keeps() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());
     let breadths = |wb: &mut Workbench| -> Vec<Option<Option<f64>>> {
-        let text = wb.begin_save("live.sgf", "LizzieYzy Next 2:test").text;
+        let text = wb.begin_save("live.sgf", "LizzieYzy Next: test").text;
         let rec = lizzie_core::formats::sgf::read(&text).unwrap();
         std::iter::successors(rec.main_child(ROOT), |&n| rec.main_child(n))
             .map(|n| lizzie_core::formats::saved_analysis::primary(&rec.node(n).properties).map(|a| a.wrn))

@@ -1728,7 +1728,7 @@ fn won(winner: Stone, margin: &str) -> Option<HumanSlResult> {
 /// The record's result once saved and read back.
 fn saved_result(f: &mut Fixture) -> String {
     let path = f.dir.path().join("coach.sgf");
-    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
+    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
     let written = lizzie_core::formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(f.wb.complete_save(job.ticket, written));
     lizzie_core::formats::read_file(&path).unwrap().1.info.result
@@ -2277,7 +2277,7 @@ fn consecutive_take_backs_lose_no_move() {
     assert_eq!(f.wb.document().record.nodes().count(), nodes + 1);
 
     let path = f.dir.path().join("take-backs.sgf");
-    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
+    let job = f.wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
     let written = lizzie_core::formats::write_record_file(&job.path, &job.text).map_err(|e| e.to_string());
     assert!(f.wb.complete_save(job.ticket, written));
     let saved = lizzie_core::formats::read_file(&path).unwrap().1;
@@ -3869,7 +3869,7 @@ fn serve_taking_once(f: &mut Fixture, id: InstanceId, held: &mut String) -> Vec<
 
 /// The root `RU` 保存 writes for the open record, if any.
 fn saved_ru(f: &Fixture) -> Option<String> {
-    let text = lizzie_core::formats::sgf_write::write(&f.wb.document().record, "LizzieYzy Next 2", None);
+    let text = lizzie_core::formats::sgf_write::write(&f.wb.document().record, "LizzieYzy Next: test", None);
     lizzie_core::formats::sgf::read(&text).unwrap().info.rules
 }
 
@@ -3888,7 +3888,7 @@ fn phase(f: &Fixture) -> HumanSlPhase {
 /// 保存 writes for it, and the move the board stands at.
 fn open_record(f: &Fixture) -> (u64, u64, bool, String, u32) {
     let doc = f.wb.document();
-    let text = lizzie_core::formats::sgf_write::write(&doc.record, "LizzieYzy Next 2", None);
+    let text = lizzie_core::formats::sgf_write::write(&doc.record, "LizzieYzy Next: test", None);
     (doc.id, doc.revision, doc.unsaved(), text, f.wb.inspect().position.move_number)
 }
 

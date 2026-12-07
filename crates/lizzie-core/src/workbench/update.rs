@@ -18,6 +18,7 @@ use crate::resources::DownloadSpec;
 use crate::update::{
     CheckOutcome, CheckResult, InstallForm, InstalledApp, Offer, Selection, UpdateChannel, UpdateSettings,
 };
+use crate::version::{display_version, record_application};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -223,6 +224,12 @@ impl Workbench {
         u.automatic_check = settings.auto_check;
         u.automatic_download = settings.auto_download;
         u.startup = settings.auto_check.then(|| Selection::of(&settings));
+    }
+
+    /// The `AP` value of records the workbench saves by itself (automatic analysis, matches,
+    /// 人机对弈, contribution games): [`record_application`] of the running client.
+    pub(crate) fn record_application(&self) -> String {
+        record_application(&self.update.installed.version)
     }
 
     /// The previous run closed to hand an update over, and it did not happen (the platform
@@ -596,8 +603,8 @@ impl Workbench {
                 beta_candidate_failed: r.beta_failure.is_some(),
                 offer: u.offer().map(|o| UpdateOfferView {
                     id: u.result_id,
-                    version: o.release.version.to_string(),
-                    current_version: u.installed.version.to_string(),
+                    version: display_version(&o.release.version),
+                    current_version: display_version(&u.installed.version),
                     form: u.installed.form,
                     asset_name: o.asset.file_name(),
                     size: o.asset.size,
@@ -607,7 +614,7 @@ impl Workbench {
         });
         let t = &u.transfer;
         UpdateView {
-            current_version: u.installed.version.to_string(),
+            current_version: display_version(&u.installed.version),
             settings: self.config.update,
             auto_check_active: u.automatic_check,
             auto_download_active: u.automatic_download,

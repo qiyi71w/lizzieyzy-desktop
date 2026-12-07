@@ -16,7 +16,7 @@ use lizzie_core::workbench::{OpenOrigin, SavePlan, Workbench, SAVE_FILE_FAILED};
 #[path = "support/permissions.rs"]
 mod permissions;
 
-const AP: &str = "LizzieYzy Next 2:test";
+const AP: &str = "LizzieYzy Next: test";
 
 fn fixture(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

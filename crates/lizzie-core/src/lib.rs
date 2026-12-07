@@ -55,6 +55,7 @@ pub mod strength;
 pub mod tencent_kifu;
 pub mod tsumego;
 pub mod update;
+pub mod version;
 pub mod viewpoint;
 pub mod web_board;
 pub mod workbench;

@@ -112,6 +112,12 @@ export function snapshot(): Promise<WorkbenchView> {
   return invoke<WorkbenchView>("workbench_snapshot");
 }
 
+/** The program's version as users see it (`next-YYYY-MM-DD.N`, or the version itself when it is
+ *  not a release date). */
+export function appVersion(): Promise<string> {
+  return invoke<string>("app_version");
+}
+
 export function logsStatus(): Promise<LogsStatus> {
   return invoke<LogsStatus>("logs_directory");
 }

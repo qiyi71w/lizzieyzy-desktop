@@ -261,6 +261,28 @@ the script signs the NSIS installer, the portable zip, a macOS `.app.tar.gz`, th
 deb and writes a `.update.json` per platform; `tools/update-manifest.mjs` combines them into the
 release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
 
+### Release version
+
+The program and its packages carry a SemVer version `YYMM.D.N`: two-digit year and month, the day
+without a leading zero, and the release's number on that day, starting at 1. Users see it as the
+release name `next-YYYY-MM-DD.N`, the form LizzieYzy Next (Java) uses: `2612.20.1` shows as
+`next-2026-12-20.1` in **About** (关于), on the **Check for updates** (检查更新) page, in the
+update prompt, in the window title, in diagnostics packages and in the `AP` of saved records
+(`LizzieYzy Next: next-2026-12-20.1`). Any other version, such as `0.1.0` or a development
+build's, shows as it is. Update checks compare the SemVer, so `2612.20.1` is newer than `0.1.0`.
+
+To prepare a release, set its version in the program's three manifests and commit them:
+
+```sh
+npm version 2612.20.1 --no-git-tag-version   # package.json and package-lock.json
+# src-tauri/tauri.conf.json: "version": "2612.20.1"
+# src-tauri/Cargo.toml, [package]: version = "2612.20.1"; then any cargo build updates Cargo.lock
+node tools/release-version.mjs               # checks they agree, prints version= and display=
+```
+
+The release's tag is `tauri-` followed by the display version, here `tauri-next-2026-12-20.1`;
+`node tools/release-version.mjs --tag <tag>` fails for any other tag.
+
 ### Release workflow
 
 `.github/workflows/release.yml` runs the commands above on GitHub-hosted runners: Windows x64 on
@@ -269,22 +291,27 @@ release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
 `.manifest.json` are kept as a workflow artifact (`packages-<os>-<arch>`) for 14 days.
 
 - Pull requests that change the workflow, `tools/package.mjs`, `tools/readboard-java.mjs`,
-  `tools/readboard-java/`, `tools/packaging/`, `src-tauri/tauri.conf.json`, `package.json` or
-  `package-lock.json`, and manual runs (*Run workflow* on the Actions page, on any branch or
-  tag), only build.
-- Pushing a tag `v<version>` releases: the tag must match `version` in `src-tauri/tauri.conf.json`.
+  `tools/readboard-java/`, `tools/packaging/`, `tools/release-version.mjs`,
+  `src-tauri/tauri.conf.json`, `package.json` or `package-lock.json`, and manual runs (*Run
+  workflow* on the Actions page, on any branch or tag), only build.
+- Pushing a tag `tauri-next-YYYY-MM-DD.N` releases; tags of other forms (`v…`, Java's `next-…`)
+  do not start the workflow. The tag must be the [release version](#release-version) of
+  `src-tauri/tauri.conf.json` with the prefix `tauri-`, and the three manifests must agree.
   After every platform has built, the workflow checks the packages against their `.sha256` files
-  and that the tag still points to the built commit, then creates a draft pre-release for the tag
+  and that the tag still points to the built commit, then creates a draft pre-release for the tag,
+  titled with the display version (`next-2026-12-20.1`) and not marked as the latest release,
   with the installers, the portable zip, the dmgs, the deb, the AppImage and the `.sha256` files.
   Rerunning the workflow uploads the packages again into that draft; once the release is
   published, a rerun fails without changing it.
 
 ```sh
-git tag v0.1.0 <commit> && git push origin v0.1.0
+git tag tauri-next-2026-12-20.1 <commit> && git push origin tauri-next-2026-12-20.1
 ```
 
 Write the release notes in the draft, then publish it; for a release that is not a test release,
-clear *Set as a pre-release* first. The workflow does not sign updates: its packages carry no
+clear *Set as a pre-release* first. Leave *Set as the latest release* cleared: this program's
+releases do not take the repository's latest release, which LizzieYzy Next (Java) uses in a
+repository that publishes both. The workflow does not sign updates: its packages carry no
 update key, so **Help > Check for updates** (帮助 > 检查更新) in them says so. A release the
 program can update to is still built as described in
 [docs/updates.md](updates.md#publishing-a-release-maintainers).

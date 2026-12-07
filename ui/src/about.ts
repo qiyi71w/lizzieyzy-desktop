@@ -3,9 +3,9 @@
 // 帮助 > 关于 (Menu.java:5263-5271, openConfigDialog2(2)), then the 检查更新 rows (update.ts) that
 // 帮助 > 检查更新 opens. Java's feature cards and QQ group are not shown, and the buttons open this
 // product's repository.
-import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { COMMANDS } from "./commands";
+import { appVersion } from "./contract/client";
 import { message } from "./dialogs";
 import { openAnalysisSettings, SETTINGS_PAGES } from "./engine/settings";
 import { button } from "./engine/controls";
@@ -28,7 +28,7 @@ SETTINGS_PAGES.about = (host) => {
   const text = document.createElement("div"); text.className = "about-text";
   const title = document.createElement("h2"); title.textContent = "LizzieYzy Next";
   const version = document.createElement("p"); version.className = "about-version"; version.dataset.key = "about.version";
-  void getVersion().then((v) => { version.textContent = product("aboutVersion", v); });
+  void appVersion().then((v) => { version.textContent = product("aboutVersion", v); });
   const origin = document.createElement("p"); origin.className = "about-origin"; origin.textContent = product("aboutOrigin");
   const links = document.createElement("div"); links.className = "about-links";
   for (const [page, label] of [["home", t("ConfigDialog2.modern.about.homepage")], ["releases", t("ConfigDialog2.modern.about.releases")], ["issues", t("ConfigDialog2.modern.about.issues")]] as const) {
