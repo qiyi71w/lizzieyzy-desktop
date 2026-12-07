@@ -4823,3 +4823,52 @@ fn an_import_without_sizes_keeps_the_arrangement() {
     let d = workbench(&product, Recorder::default()).view(false).settings.layouts.definition;
     assert_eq!((d.arrangement, d.panels.status), (Some(arrangement()), false));
 }
+
+/// 精析设置's command is tied to the engine entry 选择引擎 made it from only while that entry makes
+/// it: an import that brings the entry back unchanged keeps the tie, one that brings another
+/// engine under the same id ends it, as saving the entry as another engine does.
+#[test]
+fn an_engine_imported_again_as_another_engine_is_no_longer_the_analysis_commands_entry() {
+    use lizzie_core::settings::AnalysisEngineSettings;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    std::fs::write(java.join("engines/other-engine"), "x").unwrap();
+    let write = |program: &str| {
+        let config = json!({ "leelaz": { "engine-settings-list": [{
+            "id": "java-1",
+            "name": "Engine",
+            "command": format!("engines/{program} gtp -config cfg/gtp.cfg -model weights/model.bin.gz"),
+        }] } });
+        std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    };
+    let import = |wb: &mut Workbench| {
+        let p = preview(wb, &java);
+        wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    };
+    let source = |wb: &Workbench| wb.config().analysis_engine.command_source.clone();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    write("fake-katago");
+    import(&mut wb);
+    let id = wb.config().engine.engines[0].id.clone();
+    let made = wb.generate_analysis_command(Some(&id)).unwrap().0;
+    let chosen = AnalysisEngineSettings {
+        command: made.clone(),
+        command_source: Some(id.clone()),
+        ..wb.config().analysis_engine.clone()
+    };
+    wb.save_analysis_engine_settings(chosen, "", true).unwrap().unwrap();
+    assert_eq!(source(&wb), Some(id.clone()));
+
+    // The same engine again: still the command's entry.
+    import(&mut wb);
+    assert_eq!(source(&wb), Some(id.clone()));
+
+    // Another engine under the same id: the command stays, and is of no entry from then on.
+    write("other-engine");
+    import(&mut wb);
+    assert_eq!(wb.config().engine.engines[0].id, id);
+    assert_eq!(wb.config().analysis_engine.command, made);
+    assert_eq!(source(&wb), None);
+    assert_eq!(saved_config(&product).analysis_engine.command_source, None);
+}

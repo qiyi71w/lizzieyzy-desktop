@@ -239,6 +239,8 @@ impl Workbench {
                 ));
             }
         };
+        // An engine imported again as another engine is no longer the analysis command's entry.
+        let untied = self.analysis_source_untie(&mut config);
         if let Err(e) = self.save_settings_files(&config, persist_write.as_ref()) {
             // Nothing changed; the same preview can be tried again.
             if added > 0 {
@@ -260,6 +262,9 @@ impl Workbench {
         let previous_analysis = self.config.engine.analysis.clone();
         let previous_update = self.config.update;
         self.config = config;
+        if untied {
+            self.analysis_source_untied();
+        }
         self.reload_appearance_theme();
         self.logging_replaced();
         self.readboard_settings_changed();
@@ -275,6 +280,7 @@ impl Workbench {
         self.end_unavailable_features();
         self.shutdown_engines(EngineScope::All);
         self.start_engines_outside_guide();
+        self.quick_start_untied();
 
         let engines = candidate.engines_after(copy_credentials);
         let items = candidate.items_after(copy_credentials, copy_contribution, copy_quick_links);

@@ -424,10 +424,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   whatever **Use current engine rules** (使用当前引擎规则) or specified rules say; Go records are asked as
   before. The analysis engine command is generated from the engine's GTP command as for KataGo
   (`gtp` becomes `analysis`). An analysis engine of another game type than the record does not
-  analyse it, and how that is found depends on where the command comes from. A command
-  generated from an engine entry is judged beforehand, and no analysis process is started. A
-  command written by hand or imported belongs to no entry: its engine is started and asked,
-  and when it refuses the record's rules that is treated as a probable mismatch. See
+  analyse it, and how that is found depends on where the command comes from. A command that
+  still belongs to an engine entry is judged beforehand, and no analysis process is started. A
+  command that belongs to no entry (written by hand, imported, or made from an entry that has
+  become another engine since) is started and asked, and when it refuses the record's rules
+  that is treated as a probable mismatch. See
   [an analysis engine for another game type](analysis.md#analysis-engine-game-type).
 - These protocols follow KataGomo's source (`Gom2026` and `Caro2024`) and are covered with
   scripted engines. KataGomo's official `Gomoku_20250206` Windows build (TensorRT, RTX 50

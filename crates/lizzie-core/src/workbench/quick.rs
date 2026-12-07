@@ -84,6 +84,11 @@ pub(super) struct QuickFlow {
     /// The document whose task ended because the analysis engine does not analyse it
     /// ([`Workbench::analysis_unfit`]), and why: shown until a task of it can run.
     held: Option<(u64, AnalysisUnfit)>,
+    /// A record lost its hold with the tie between the analysis command and its engine entry
+    /// ([`Workbench::analysis_source_untied`]) and is tried again once whoever replaced the
+    /// entries is done with the engines ([`Workbench::quick_start_untied`]), on the next tick
+    /// at the latest.
+    untied: bool,
 }
 
 struct Verified {
@@ -467,7 +472,7 @@ impl Workbench {
     /// and 引擎类别) when one is known: the lightweight model (when `light` and it is wanted) with
     /// the foreground engine's program and backend settings; the customized command, which
     /// 选择引擎 made from an entry or the user wrote (no entry: a removed one or one saved as
-    /// another engine since ([`Self::analysis_source_ends`]), a changed or imported command); or
+    /// another engine since ([`Self::analysis_source_untie`]), a changed or imported command); or
     /// one made from the current engine (else the saved one, from no entry). An entry not
     /// identified yet is not known. The lightweight model is a file of
     /// this machine: with 精析设置's 远程引擎 the configured remote command runs instead (Java
@@ -594,9 +599,9 @@ impl Workbench {
         self.quick_settle();
     }
 
-    /// What decided [`Self::analysis_unfit`] may have changed (精析设置, the lightweight model, the
-    /// analysis command's entry): a refusal is forgotten, and a record held for it is tried again.
-    pub(super) fn quick_unfit_reconsider(&mut self) {
+    /// What decided [`Self::analysis_unfit`] may have changed (精析设置, the lightweight model): a
+    /// refusal is forgotten, and a record held for it is tried again.
+    fn quick_unfit_reconsider(&mut self) {
         self.quick.refused = None;
         if self.quick.held.take().is_some() {
             self.quick_start();
@@ -1401,6 +1406,8 @@ impl Workbench {
     pub(super) fn quick_deadline(&self) -> Option<Instant> {
         let task = self.quick.task.as_ref();
         [
+            // A released record nobody tried yet ([`Self::quick_start_untied`]) is due at once.
+            self.quick.untied.then(Instant::now),
             self.quick.start_at,
             task.and_then(|t| t.retry_at),
             task.and_then(|t| t.watchdog),
@@ -1416,6 +1423,10 @@ impl Workbench {
         if self.quick.start_at.is_some_and(|at| at <= now) {
             self.quick.start_at = None;
             self.quick_start();
+            changed = true;
+        }
+        if self.quick.untied {
+            self.quick_start_untied();
             changed = true;
         }
         if let Some(t) = self.quick.task.as_mut() {
@@ -1509,31 +1520,59 @@ impl Workbench {
         Ok(Ok(true))
     }
 
-    /// Whether saving the engine entries `saved` (the others stay as they are) ends the tie between
-    /// the analysis command and the entry 选择引擎 made it from (`command_source`): the entry makes
-    /// another analysis command than before. It is then another engine under the same id, whose
-    /// 引擎类别 says nothing about the command made earlier, which is one of no entry from then on,
-    /// as a command written by hand is. An entry renamed, or changed in what its analysis command
-    /// does not take from it, keeps the tie.
-    pub(super) fn analysis_source_ends(&self, saved: &[EngineProfile]) -> bool {
+    /// `next` is about to take the current configuration's place, however it was made (a settings
+    /// change, an engine set up from resources, an import): whether its engine entries end the
+    /// tie between the analysis command and the entry 选择引擎 made it from (`command_source`),
+    /// in which case `next` loses the tie. They do when that entry makes another analysis command
+    /// than before, or is there on one side only: it is then another engine under the same id,
+    /// whose 引擎类别 says nothing about the command made earlier, which is one of no entry from
+    /// then on, as a command written by hand is. An entry renamed, or changed in what its
+    /// analysis command does not take from it, keeps the tie. Once `next` is the configuration,
+    /// [`Self::analysis_source_untied`] follows.
+    pub(super) fn analysis_source_untie(&self, next: &mut crate::settings::Config) -> bool {
         let Some(id) = self.config.analysis_engine.command_source.as_deref() else {
             return false;
         };
+        if next.analysis_engine.command_source.as_deref() != Some(id) {
+            return false;
+        }
         fn command<'a>(list: &'a [EngineProfile], id: &str) -> Option<&'a str> {
             list.iter().find(|p| p.id == id).map(|p| p.command.as_str())
         }
-        let (Some(was), Some(is)) = (command(&self.config.engine.engines, id), command(saved, id)) else {
-            return false;
-        };
         let made = |command: &str| {
             analysis_command::from_engine_command(command, self.engines.roots()).ok().map(|made| made.command)
         };
-        was != is && made(was) != made(is)
+        let tied = match (command(&self.config.engine.engines, id), command(&next.engine.engines, id)) {
+            (Some(was), Some(is)) => was == is || made(was) == made(is),
+            (None, None) => true,
+            _ => false,
+        };
+        if !tied {
+            next.analysis_engine.command_source = None;
+        }
+        !tied
+    }
+
+    /// The configuration that took effect lost the tie ([`Self::analysis_source_untie`]): what
+    /// the entry's 引擎类别 decided for the open record is forgotten at once, and a record held
+    /// for it is tried again ([`Self::quick_start_untied`]).
+    pub(super) fn analysis_source_untied(&mut self) {
+        self.quick.refused = None;
+        self.quick.untied |= self.quick.held.take().is_some();
+    }
+
+    /// Tries the record again that [`Self::analysis_source_untied`] released. Whoever replaced
+    /// the engine entries calls it when the engines are as the new entries say; the next tick
+    /// does otherwise, so nothing that fails after the configuration took effect leaves it out.
+    pub(super) fn quick_start_untied(&mut self) {
+        if std::mem::take(&mut self.quick.untied) {
+            self.quick_start();
+        }
     }
 
     /// Whether `command` is the analysis command the engine entry with id `id` makes, or the saved
-    /// command already known to come from it (that entry was not saved as another engine since:
-    /// [`Self::analysis_source_ends`]).
+    /// command already known to come from it (that entry was not replaced by another engine
+    /// since: [`Self::analysis_source_untie`]).
     fn command_made_from(&self, id: &str, command: &str) -> bool {
         let a = &self.config.analysis_engine;
         (a.command_source.as_deref() == Some(id) && a.command == command)

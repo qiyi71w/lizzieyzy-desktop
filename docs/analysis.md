@@ -534,9 +534,11 @@ record's saved analysis is unchanged.
     b18” is a Go engine.`
   - A command typed or edited by hand, made with **Generate**, kept from an earlier version or
     imported from LizzieYzy Next belongs to no entry and is started as before. So is a command
-    whose engine entry was removed, or saved with another engine command since: the entry is
-    another engine then, and its category says nothing about the earlier command (renaming the
-    entry keeps the command its own; **Choose Engine** makes the entry's new command). When the
+    whose engine entry was removed, or has become another engine since: saved in the engine
+    settings, set up again from downloaded resources or imported again so that it makes
+    another analysis command than the one kept. Its category says nothing about the earlier
+    command then (renaming the entry, or changing what its analysis command does not take from
+    it, keeps the command its own; **Choose Engine** makes the entry's new command). When the
     analysis engine then refuses the record's rules, that counts as a probable mismatch: `The analysis
     engine doesn't accept this record's rules; it may be for another game type. Choose a
     matching analysis engine in “Deep analysis settings”.` A refusal of anything else is the

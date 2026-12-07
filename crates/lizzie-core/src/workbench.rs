@@ -686,12 +686,17 @@ impl Workbench {
     }
 
     /// A user settings change: applied only once it is on disk, so the projection never shows a
-    /// state that a restart would lose.
+    /// state that a restart would lose. Engine entries that end the analysis command's tie to its
+    /// entry end it in the same change ([`Self::analysis_source_untie`]).
     fn commit_config(&mut self, change: impl FnOnce(&mut Config)) -> Result<(), ApiError> {
         let mut next = self.config.clone();
         change(&mut next);
+        let untied = self.analysis_source_untie(&mut next);
         self.write_config(&next)?;
         self.config = next;
+        if untied {
+            self.analysis_source_untied();
+        }
         Ok(())
     }
 

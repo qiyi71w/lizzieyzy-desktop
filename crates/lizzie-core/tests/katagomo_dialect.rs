@@ -1861,6 +1861,63 @@ fn an_entry_saved_as_another_engine_does_not_vouch_for_the_command_made_from_it_
     assert!(wb.view(false).quick.unfit.is_none());
 }
 
+/// The entry is set up again from downloaded resources with 立即切换 while a Web 试下 holds the
+/// foreground engine: the switch is refused, the entry is another engine all the same.
+#[test]
+fn an_entry_set_up_again_is_no_longer_the_analysis_commands_entry_when_its_switch_is_refused() {
+    use lizzie_core::api::{AnalysisUnfit, ResourceResult};
+    use lizzie_core::resources::{SetupChoice, SetupScope};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _, _) = two_categories(dir.path(), &world);
+    let file = |name: &str| {
+        std::fs::write(dir.path().join(name), "").unwrap();
+        dir.path().join(name)
+    };
+    let mut engines = wb.config().engine.engines.clone();
+    engines.iter_mut().find(|e| e.id == "go").unwrap().command = format!(
+        "{} gtp -model {} -config {}",
+        file("katago").display(),
+        file("old.bin.gz").display(),
+        file("go.cfg").display()
+    );
+    wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+    let from_go = wb.generate_analysis_command(Some("go")).unwrap().0;
+    choose_analysis_engine(&mut wb, &from_go, "go");
+    wb.set_auto_quick_analyze(true).unwrap();
+    open_settled(&mut wb, &world, RENJU);
+    assert!(matches!(wb.view(false).quick.unfit, Some(AnalysisUnfit::Category { .. })));
+
+    let choice = SetupChoice {
+        asset_id: "linux-cpu".into(),
+        executable: file("katago"),
+        config: file("go.cfg"),
+        weight: file("new.bin.gz"),
+        model_display_name: "test model".into(),
+        model_name: Some("kata1-b18c384-test".into()),
+        engine_version: Some("1.18.2".into()),
+        experimental_backend: None,
+        update_profile_id: Some("go".into()),
+        scope: SetupScope::Engine,
+        set_as_default: false,
+        switch_now: true,
+    };
+    let planned = wb.plan_resource_setup(choice);
+    let ResourceResult::Plan { plan } = planned else { panic!("{planned:?}") };
+    wb.web_board_started(7, "http://192.168.1.5:9998".into());
+    let enter = lizzie_core::web_board::parse_client_message(r#"{"type":"enter_trial","clientId":"viewer"}"#).unwrap();
+    wb.web_board_message(7, enter, std::time::Instant::now());
+    assert!(wb.view(true).web_board.trial_active);
+
+    let refused = wb.apply_resource_setup(plan.id, false, true, None).unwrap_err();
+    assert_eq!(refused.message, "AnalysisSettings.reuseStatus.application_exclusive_mode");
+    assert_ne!(wb.generate_analysis_command(Some("go")).unwrap().0, from_go);
+    assert_eq!(wb.config().analysis_engine.command, from_go);
+    assert_eq!(wb.config().analysis_engine.command_source, None);
+    assert_eq!(world.workers().len(), 1, "tried with the command of no entry");
+    assert!(wb.view(false).quick.unfit.is_none());
+}
+
 #[test]
 fn the_analysis_commands_entry_stays_its_entry_while_that_makes_the_same_command() {
     use lizzie_core::api::AnalysisUnfit;

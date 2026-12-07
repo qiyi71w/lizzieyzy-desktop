@@ -777,12 +777,7 @@ impl Workbench {
         };
         let updating = index < self.config.engine.engines.len();
         let profile_id = profile.id.clone();
-        // An entry set up as another engine is no longer the analysis command's entry.
-        let untied = self.analysis_source_ends(std::slice::from_ref(&profile));
         self.commit_config(|c| {
-            if untied {
-                c.analysis_engine.command_source = None;
-            }
             if updating {
                 c.engine.engines[index] = profile;
             } else {
@@ -797,16 +792,15 @@ impl Workbench {
         let index = self.config.engine.index_of(&profile_id).unwrap_or(index);
         self.resources.plan = None;
         self.resources.revision += 1;
-        if switch_now {
-            if updating {
-                self.restart_engine_if_resource_profile(index)?;
-            } else {
-                self.switch_engine(index as u32)?;
-            }
-        }
-        if untied {
-            self.quick_unfit_reconsider();
-        }
+        let switched = match (switch_now, updating) {
+            (false, _) => Ok(()),
+            (true, true) => self.restart_engine_if_resource_profile(index),
+            (true, false) => self.switch_engine(index as u32).map(drop),
+        };
+        // A record held for an entry that is another engine now is tried whether the switch was
+        // made or refused.
+        self.quick_start_untied();
+        switched?;
         Ok(ResourceResult::Done)
     }
     fn restart_engine_if_resource_profile(&mut self, index: usize) -> Result<(), ApiError> {
