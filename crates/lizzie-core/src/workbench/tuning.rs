@@ -519,14 +519,11 @@ impl Workbench {
                 let launch = (!p.is_remote()).then(|| crate::engine::gtp::prepare_launch(&p.command, self.engines.roots())).flatten();
                 let environment = launch.as_ref().and_then(|l| tuning::environment(&p.command, l).ok());
                 let policy = p.thread_policy.clone().unwrap_or_default();
-                let environment_status = if policy.threads == 0 {
-                    None
-                } else if policy.environment.is_none() || environment.is_none() {
-                    Some("EngineThreadPolicy.environmentUnknown".into())
-                } else if policy.environment != environment {
-                    Some("EngineThreadPolicy.environmentChanged".into())
-                } else {
-                    None
+                let environment_status = match (&policy.environment, &environment) {
+                    _ if policy.threads == 0 => None,
+                    (Some(saved), Some(now)) if tuning::same_environment(saved, now) => None,
+                    (Some(_), Some(_)) => Some("EngineThreadPolicy.environmentChanged".into()),
+                    _ => Some("EngineThreadPolicy.environmentUnknown".into()),
                 };
                 // The status above compares canonical paths; the rows show them as the user reads them.
                 let path = |key: &str| {

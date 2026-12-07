@@ -2283,6 +2283,8 @@ impl Workbench {
                 engines[i].id = id;
             }
         }
+        let paths = self.actual_paths();
+        engines.iter_mut().for_each(|engine| paths.engine(engine));
         // Grouped by 引擎类别, one default per category.
         EngineSettings::group(&mut engines);
         let old = self.config.engine.engines.clone();

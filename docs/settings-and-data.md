@@ -164,7 +164,26 @@ on Windows, `downloads/` for package archives; an
 interrupted download stays next to its target as `<name>.part` and resumes from there); **Open
 app folder** (打开程序目录) opens it. Strength models imported for **Strength estimate** live in
 `strength-models/` and HumanSL 40 policy caches in `strength-humansl40-policy-cache/`, next to
-`resources/`. **AI Commentary** (AI 解说) keeps its ChatGPT
+`resources/`.
+`config.json` keeps a path inside `resources/` relative to it, written as `{resources}` followed
+by the rest of the path (`{resources}/weights/…`; `{resources}\weights\…` on Windows), so engines
+made from downloaded or imported resources (for example with **New from downloaded files**
+(从已下载资源新建)) still start, unchanged, after the whole data directory moves. This covers each
+engine's command and the program, `-model` and `-config` files it names (also written
+`-model=…` and `-config=…`, quoted or not, and paths in `-override-config` values), the record
+that marks an engine as set up from a package, the commands and files kept with an engine's
+benchmark and tuning results, the deep analysis command, the **Contribute** (跑谱贡献) engine,
+config and command, the two engines of an engine match, the quick-launch programs, the
+lightweight model and the HumanSL model. Paths elsewhere stay absolute, and commands that run on
+another host (remote and cloud engines, a command that starts `ssh` or `plink`) are kept as
+written. When the settings are read, `{resources}` at the start of a path, including one written
+by hand, becomes the current resources directory when `/` follows it (on Windows also `\`); the
+program, the engine settings and copied commands always show and use that real path. A
+`config.json` with absolute paths, as version `0.1.0` wrote it, is read as it is; its paths
+inside `resources/` become relative the next time the settings are saved. Known limitation: an
+earlier version of this client reading a `config.json` with `{resources}` paths cannot start
+those engines (it takes `{resources}` literally); editing those paths back to absolute ones, or
+choosing the files again, makes them start there. **AI Commentary** (AI 解说) keeps its ChatGPT
 account list (no tokens) in `chatgpt/accounts.json` in the data directory; on Windows the keys it
 remembers are DPAPI-encrypted under `secure-credentials/` in the configuration directory, while
 macOS and Linux use the Keychain and Secret Service. LizzieYzy Next keeps its own

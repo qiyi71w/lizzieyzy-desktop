@@ -4,13 +4,16 @@
 //! adapter from the application identifier). Java's `config.txt` / `persist` are never read or
 //! written here; the explicit import ([`crate::java_import`]) only reads them.
 //!
-//! - `config.json` (Java `config.txt` role): domain settings and the recent-record list.
+//! - `config.json` (Java `config.txt` role): domain settings and the recent-record list. Paths
+//!   inside the resources directory are kept relative to it ([`resource_paths`]).
 //! - `persist.json` (Java `persist` role): window placement and the last opened folder. "重置界面
 //!   位置" deletes it and stops it being written again before the next start, like Java
 //!   `Config.deletePersist`.
 
 mod matches;
+pub mod resource_paths;
 pub use matches::*;
+use resource_paths::PathForm;
 
 use std::path::{Path, PathBuf};
 
@@ -2525,15 +2528,15 @@ pub enum SettingsFile {
     LeftAsItIs(String),
 }
 
-/// Reads the settings file at start-up. Only when nothing is there is it a first run, which
-/// yields the defaults. A file that is there but cannot be used is the user's settings all the
-/// same:
+/// Reads the settings file at start-up, paths into the resources directory `resources_dir` made
+/// actual ([`resource_paths`]). Only when nothing is there is it a first run, which yields the
+/// defaults. A file that is there but cannot be used is the user's settings all the same:
 /// - content that is not settings is kept beside the file as `<name>.unreadable-backup` and the
 ///   file is rebuilt from the defaults (Java `Config.backupUnreadableConfig`, `Config.java`
 ///   :1568-1574);
 /// - a file that cannot be read (a link whose file is away included), or whose content cannot
 ///   be kept, is left as it is.
-pub fn load_config(path: &Path) -> LoadedConfig {
+pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     use std::io::ErrorKind::NotFound;
     let left = |cause: String| LoadedConfig {
         config: Config::default(),
@@ -2553,7 +2556,8 @@ pub fn load_config(path: &Path) -> LoadedConfig {
         }
         Err(e) => return left(format!("it could not be read when the program started ({})", e.kind())),
     };
-    if let Ok(config) = serde_json::from_slice(&bytes) {
+    if let Ok(mut config) = serde_json::from_slice::<Config>(&bytes) {
+        config.convert_resource_paths(resources_dir, PathForm::Actual);
         let legacy = serde_json::from_slice(&bytes).ok().and_then(|raw| crate::layout::LegacyConfig::read(&raw));
         return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy };
     }
@@ -2612,7 +2616,8 @@ fn keep_unusable(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
 }
 
 /// Reads a JSON file that may be rebuilt: a missing or unreadable one yields defaults (Java
-/// recovers its `persist` file the same way). The settings file is read with [`load_config`].
+/// recovers its `persist` file the same way). The settings file is read with [`load_config`] and
+/// written with [`save_config`].
 pub fn load_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
     std::fs::read(path)
         .ok()
@@ -2623,6 +2628,14 @@ pub fn load_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
 /// Writes through a staged file and rename so a crash never leaves a partial file.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     write_atomic(path, &serde_json::to_vec_pretty(value)?)
+}
+
+/// Writes the settings file ([`save_json`]) with paths into the resources directory
+/// `resources_dir` in their stored form ([`resource_paths`]); `config` itself keeps actual paths.
+pub fn save_config(path: &Path, config: &Config, resources_dir: &Path) -> std::io::Result<()> {
+    let mut stored = config.clone();
+    stored.convert_resource_paths(resources_dir, PathForm::Stored);
+    save_json(path, &stored)
 }
 
 /// Replaces `path` with `bytes` as a record is saved ([`crate::formats::write_file_atomic`]),
@@ -2660,12 +2673,12 @@ pub fn put_back(path: &Path, previous: Option<&[u8]>, failure: std::io::Error) -
     }
 }
 
-/// Writes `config` and, if given, `persisted` as one change: when the second write fails, the
-/// first file is put back as it was ([`put_back`]). An existing settings file that cannot be read
-/// (and so could not be put back) is not replaced at all.
+/// Writes `config` ([`save_config`]) and, if given, `persisted` as one change: when the second
+/// write fails, the first file is put back as it was ([`put_back`]). An existing settings file
+/// that cannot be read (and so could not be put back) is not replaced at all.
 pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
     let previous = read_previous(&storage.config_file)?;
-    save_json(&storage.config_file, config)?;
+    save_config(&storage.config_file, config, &storage.resources_dir)?;
     if let Some(p) = persisted {
         if let Err(e) = save_json(&storage.persist_file, p) {
             return Err(put_back(&storage.config_file, previous.as_deref(), e));
