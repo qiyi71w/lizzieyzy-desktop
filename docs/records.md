@@ -290,9 +290,9 @@ Opening, browsing, saving, exporting and editing game records.
     ([ADR 0008](adr/0008-record-rules-written-to-sgf-ru.md)):
     - An opened SGF record has the rules its `RU` names; a record without `RU` has none.
     - Applying rules in the [rules panel](analysis.md#rules-panel) while the record is open
-      gives the record those rules. The record is marked unsaved when its rules change;
-      applying rules its declaration already denotes changes nothing. When the engine cannot
-      use the
+      gives the record those rules, and the record becomes unsaved when they are other rules
+      than it had; rules its declaration already denotes leave the declaration as it is (a komi
+      changed with them is a change of its own). When the engine cannot use the
       record's rules and the question is answered with **Use engine's rules** (按引擎规则继续),
       the record keeps its own rules; the engine's rules then serve the analysis only.
     - A new board (the list above) has the rules its game starts under: the startup rules once

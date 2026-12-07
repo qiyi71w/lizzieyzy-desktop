@@ -270,9 +270,11 @@ available again. Board synchronization and **Web Viewer** stay available.
   snapshot's side to play follows what was read: an empty board is Black to play; a Fox
   handicap position at move zero (two or more black stones, no white stone, no mark) is White
   to play; a last-move mark read from the board's picture gives the move to the other colour;
-  and on Fox without a mark, one new stone of the colour the move number expects leaves the
-  move to the other colour (Black after an even number). Only when none of these decides it
-  does the side to play stay what it was. A side to play that a snapshot position of the
+  and on Fox without a mark, a board that adds exactly one stone to the record's position, of
+  the colour the move number expects and with no stone gone, leaves the move to the other
+  colour (Black after an even number), unless the record has stones placed without moves or a
+  declared side to play up to that position. When none of these decides it, the side to play
+  stays what it was. A side to play that a snapshot position of the
   record declares itself (`PL`) comes before all of these. Go and Gomoku records behave alike
   here, and
   so do both tools: the simplified tool for macOS and Linux reads the visible screen only,
