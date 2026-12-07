@@ -121,7 +121,8 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         display_family(&name)?.into(),
         minimum_version.into(),
     ];
-    let catalog_text = replace_model_fields(catalog_json, &catalog.default_model_id, &values)?;
+    let fields: Vec<(&str, Value)> = UPDATED_FIELDS.into_iter().zip(values).collect();
+    let catalog_text = replace_fields(catalog_json, &["models", &catalog.default_model_id], &fields)?;
     let updated = Catalog::from_json(&catalog_text).map_err(|e| format!("更新后的 catalog 无效：{e}"))?;
     let new = updated.model(&updated.default_model_id).map_err(|e| e.to_string())?;
 
@@ -158,8 +159,8 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
     }))
 }
 
-/// A metadata response's text, bounded like the app's reads of the same pages.
-fn fetch_text(fetch: &dyn r::Fetch, url: &str) -> r::ResourceResult<String> {
+/// A metadata response's text (at most 4 MiB), bounded like the app's reads of the same pages.
+pub fn fetch_text(fetch: &dyn r::Fetch, url: &str) -> r::ResourceResult<String> {
     let response = fetch.get(url, None)?;
     if !(200..300).contains(&response.status) {
         return Err(r::ResourceError::Http(response.status));
@@ -296,23 +297,26 @@ fn display_family(name: &str) -> Result<String, String> {
     Ok(format!("{blocks}B"))
 }
 
-/// `text` with the values of [`UPDATED_FIELDS`] of the model `model_id` replaced by `values`
-/// (JSON-encoded), every other byte unchanged. The result must parse to the original document
-/// with exactly those fields changed.
-fn replace_model_fields(text: &str, model_id: &str, values: &[Value; 8]) -> Result<String, String> {
-    let shape = || "catalog 结构无法定位推荐权重条目".to_string();
-    let root = members(text, skip_space(text, 0)).ok_or_else(shape)?;
-    let models = root.iter().find(|m| m.key == "models").ok_or_else(shape)?;
-    let models = members(text, models.value.0).ok_or_else(shape)?;
-    let model = models.iter().find(|m| m.key == model_id).ok_or_else(shape)?;
-    let fields = members(text, model.value.0).ok_or_else(shape)?;
+/// `text` with the fields `fields` of the JSON object at `path` (object keys from the root)
+/// replaced by their values, every other byte unchanged. A non-empty array or object value is
+/// written pretty-printed at the indentation of the line its field starts on, as the catalog is.
+/// The result must parse to the original document with exactly those fields changed.
+pub fn replace_fields(text: &str, path: &[&str], fields: &[(&str, Value)]) -> Result<String, String> {
+    let location = path.join("/");
+    let shape = || format!("catalog 结构无法定位 {location}");
+    let mut at = skip_space(text, 0);
+    for key in path {
+        let object = members(text, at).ok_or_else(shape)?;
+        at = object.iter().find(|m| m.key == *key).ok_or_else(shape)?.value.0;
+    }
+    let object = members(text, at).ok_or_else(shape)?;
     let mut spans = Vec::new();
-    for (key, value) in UPDATED_FIELDS.iter().zip(values) {
-        let field = fields
+    for (key, value) in fields {
+        let field = object
             .iter()
             .find(|m| m.key == *key)
-            .ok_or_else(|| format!("推荐权重条目缺少字段 {key}"))?;
-        spans.push((field.value, serde_json::to_string(value).map_err(|e| e.to_string())?));
+            .ok_or_else(|| format!("{location} 缺少字段 {key}"))?;
+        spans.push((field.value, encode_at(text, field.value.0, value)?));
     }
     spans.sort_by_key(|(span, _)| std::cmp::Reverse(span.0));
     let mut out = text.to_string();
@@ -321,18 +325,34 @@ fn replace_model_fields(text: &str, model_id: &str, values: &[Value; 8]) -> Resu
     }
 
     let mut expected: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let pointer: String = path
+        .iter()
+        .map(|key| format!("/{}", key.replace('~', "~0").replace('/', "~1")))
+        .collect();
     let entry = expected
-        .pointer_mut(&format!("/models/{}", model_id.replace('~', "~0").replace('/', "~1")))
+        .pointer_mut(&pointer)
         .and_then(Value::as_object_mut)
         .ok_or_else(shape)?;
-    for (key, value) in UPDATED_FIELDS.iter().zip(values) {
+    for (key, value) in fields {
         entry.insert((*key).into(), value.clone());
     }
     let actual: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
     if actual != expected {
-        return Err("更新 catalog 时改动了推荐权重字段以外的内容".into());
+        return Err(format!("更新 catalog 时改动了 {location} 中这些字段以外的内容"));
     }
     Ok(out)
+}
+
+/// `value` as JSON for the position `at` of `text`: a nested value's later lines are indented like
+/// the line `at` is on.
+fn encode_at(text: &str, at: usize, value: &Value) -> Result<String, String> {
+    if !value.is_array() && !value.is_object() {
+        return serde_json::to_string(value).map_err(|e| e.to_string());
+    }
+    let line = &text[text[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+    let indent = &line[..line.len() - line.trim_start().len()];
+    let pretty = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    Ok(pretty.replace('\n', &format!("\n{indent}")))
 }
 
 struct Member {

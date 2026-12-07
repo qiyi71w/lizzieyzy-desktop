@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Publishes the update tools/recommended-weight produced (.github/workflows/recommended-weight.yml):
-# commits the catalog to $UPDATE_BRANCH, force-pushes it, then updates this repository's open pull
-# request from that branch to $BASE, or opens one when there is none. A fork's pull request from a
-# branch of the same name is never touched.
+# Publishes the catalog update a check produced: tools/recommended-weight
+# (.github/workflows/recommended-weight.yml) or tools/katago-release
+# (.github/workflows/katago-release.yml, with DRAFT=true). Commits the catalog to $UPDATE_BRANCH,
+# force-pushes it, then updates this repository's open pull request from that branch to $BASE, or
+# opens one when there is none (a draft one with DRAFT=true). A fork's pull request from a branch
+# of the same name is never touched.
 #
 # Environment: GITHUB_REPOSITORY (owner/name), OWNER, BASE, UPDATE_BRANCH, CATALOG, TITLE,
-# BODY_FILE, RECOMMENDED_WEIGHT (the tool's binary), RUNNER_TEMP, GITHUB_STEP_SUMMARY; gh reads
-# GH_TOKEN. RETRY_SECONDS (default 5) is the wait between checks of the pull request's head.
+# BODY_FILE, RECOMMENDED_WEIGHT (the recommended-weight binary, whose select-pr chooses the pull
+# request), RUNNER_TEMP, GITHUB_STEP_SUMMARY, DRAFT (optional); gh reads GH_TOKEN. RETRY_SECONDS
+# (default 5) is the wait between checks of the pull request's head.
 set -euo pipefail
 
 prs="$RUNNER_TEMP/recommended-weight-prs.json"
@@ -53,9 +56,15 @@ git push --force origin "HEAD:refs/heads/$UPDATE_BRANCH"
 head="$(git rev-parse HEAD)"
 
 if [ -z "$number" ]; then
+  draft=()
+  label="PR"
+  if [ "${DRAFT:-}" = true ]; then
+    draft=(--draft)
+    label="草稿 PR"
+  fi
   gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$UPDATE_BRANCH" \
-    --title "$TITLE" --body-file "$BODY_FILE"
-  summary "已新建 PR（$UPDATE_BRANCH → $BASE）。"
+    --title "$TITLE" --body-file "$BODY_FILE" "${draft[@]}"
+  summary "已新建 $label（$UPDATE_BRANCH → $BASE）。"
   exit 0
 fi
 

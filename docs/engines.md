@@ -1152,3 +1152,59 @@ name. Without `--recorded` it reads katagotraining. `publish.sh` chooses the pul
 unchanged case, the update, each refusal, the pull request choice and `publish.sh` (on Unix, with
 recorded GitHub answers and stand-in `gh` and `git`) with recorded responses and small stand-in
 network files.
+
+### KataGo release updates
+
+`.github/workflows/katago-release.yml` drafts the catalog update for a new KataGo release. It
+runs weekly and on demand under the same rules as the recommended weight workflow: on the
+default branch only, with the exact ref checked first; with only `contents: write` and
+`pull-requests: write` and no secrets besides the workflow's own token, which the check step does
+not get. It runs `tools/katago-release`, which reads the latest release of `lightvector/KataGo`
+from the GitHub API and looks at every catalog package whose `origin` is `official-release` and
+whose version is older than the release's tag.
+
+For each such package it reads the platform, backend and variant from the current file name (the
+Eigen or AVX2 build, the CUDA version together with the cuDNN or TensorRT major version, the GPU
+architecture of a ROCm build) and looks for the one release asset with the same three; library
+versions finer than that (cuDNN 9.8.0 to 9.10.0, ROCm, ONNX Runtime, OpenVINO) may differ.
+`+bs50` builds are never used. The asset is downloaded from the address the app builds for it and
+checked against the size and SHA-256 the release gives; the executable's size and SHA-256 are read
+from the zip, and the updated entry is installed into a scratch directory with the app's own
+installer (archive paths, required files, executable digest). Nothing downloaded is run. Only then
+does the entry's file name, size, SHA-256, executable size and SHA-256, required files, version,
+release tag, source tag and source commit (the commit the tag points at) change. The required
+files are the ones the entry listed that the package still has, followed by the executable,
+`default_gtp.cfg`, `analysis_example.cfg` and every top-level library (`.dll` on Windows, `.so` on
+Linux) and directory not listed yet. Every other field and every other byte of the catalog stays
+as it was, including the project's macOS builds and the models.
+
+A package with no such asset, with several, or one the app's installer refuses keeps its entry,
+and the pull request body lists it with the reason; it also lists the release's assets that no
+entry took. When no package can be updated, the run changes nothing and its summary lists the
+kept entries. A failed download or digest, a latest release whose tag is not `vX.Y.Z` or that is a
+draft or prerelease, a tag commit that cannot be read, an updated catalog that fails validation, a
+body of 60000 bytes or more and a title over 256 characters each fail the run before anything is
+pushed. Text from the release is escaped before it reaches the body.
+
+The body ends with the maintainer's to-do list: check each updated package on its platform and
+hardware (it starts, reports the new version and analyses); build the macOS Metal packages for the
+new tag with `.github/workflows/katago-macos.yml` and update their entries separately; check the
+fields the tool does not change (versioned license links, `externalLibraries`, `cpuFeatures`,
+`runtimeRequirement`, and `cuda`, `cudnn`, `tensorrt` with the pinned Windows NVIDIA runtime when
+the body reports a changed library version in a file name); handle the kept entries; and record
+the result of `cargo test -p lizzie-core --test resources` on the pull request's head, as for the
+recommended weight.
+
+`tools/recommended-weight/publish.sh` publishes the change with `DRAFT=true` from the branch
+`automation/katago-release`, choosing the pull request the same way: a new pull request is opened
+as a draft, and an open one (from an earlier run for the same or an older release) is updated in
+place and keeps its draft state. Each run force-pushes that branch, so changes a maintainer wants
+to keep go into a pull request of their own.
+
+The tool runs offline on recorded responses: `cargo run -p katago-release -- --catalog <file>
+--work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `release.json` (the
+latest-release answer), `commit.txt` (the tag's commit) and each package under its own name.
+`cargo test -p katago-release` covers the field computation, the matching by platform, backend
+and variant, missing and ambiguous assets, packages the installer refuses, unchanged fields,
+escaping and the length limits, on a recorded release and small stand-in packages built from the
+catalog's entries; `cargo test -p recommended-weight` covers the draft pull request.

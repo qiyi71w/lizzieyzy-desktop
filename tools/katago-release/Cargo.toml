@@ -1,0 +1,19 @@
+[package]
+name = "katago-release"
+version = "0.1.0"
+description = "Drafts the catalog's official KataGo package entries for KataGo's latest release (run by the weekly workflow)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lizzie-core = { path = "../../crates/lizzie-core" }
+recommended-weight = { path = "../recommended-weight" }
+serde_json.workspace = true
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+
+[dev-dependencies]
+tempfile = "3"
