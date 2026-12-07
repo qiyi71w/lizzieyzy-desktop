@@ -4,7 +4,7 @@
 // about where each engine's files are. The core plans, copies and puts the files in place.
 import { registerViewHandler, state } from "./app";
 import { dispatch } from "./contract/client";
-import type { ImportEngineView, ImportPreviewView, JavaImportCopyView } from "./contract/generated";
+import type { ImportEngineView, ImportPreviewView, JavaEngineFiles, JavaImportCopyView } from "./contract/generated";
 import { button, groupTitle, row, switchRow } from "./engine/controls";
 import { product, registerProduct, t } from "./i18n";
 import { tagged } from "./setup/card";
@@ -202,22 +202,25 @@ export async function withCopyProgress<T>(host: HTMLElement, apply: () => Promis
 }
 
 /** The report's word on the engines' files: the copied engines are not managed here and can be
- *  replaced by a package of this program; without the copy, the engines that still use files in
- *  the Java folders are named. */
-export function engineFilesReport(host: HTMLElement, engines: ImportEngineView[]): void {
+ *  replaced by a package of this program; without the copy, the engines (and the customized
+ *  精析 command) that still use files in the Java folders are named. */
+export function engineFilesReport(host: HTMLElement, engines: ImportEngineView[], analysis: JavaEngineFiles): void {
   const imported = engines.filter((e) => e.status === "Imported");
   const copied = imported.filter((e) => e.java_files === "Copied");
   const uses = imported.filter((e) => e.java_files === "InJavaFolders");
-  if (copied.length) {
+  if (copied.length || analysis === "Copied") {
     groupTitle(host, product("importCopiedTitle"));
-    for (const e of copied) {
+    const copiedRow = (title: string) => {
       const tag = tagged(document.createElement("span"), "neutral");
       tag.textContent = product("importCopiedTag");
-      row(host, product("attnEngine", e.name), product("importCopiedNote", packagesPage()), tag);
-    }
+      row(host, title, product("importCopiedNote", packagesPage()), tag);
+    };
+    for (const e of copied) copiedRow(product("attnEngine", e.name));
+    if (analysis === "Copied") copiedRow(t("Menu.flashAnalyzeSettings"));
   }
-  if (uses.length) {
+  if (uses.length || analysis === "InJavaFolders") {
     groupTitle(host, product("importUsesJavaTitle"));
     for (const e of uses) row(host, product("attnEngine", e.name), product("importUsesJavaNote"));
+    if (analysis === "InJavaFolders") row(host, t("Menu.flashAnalyzeSettings"), product("importUsesJavaNote"));
   }
 }

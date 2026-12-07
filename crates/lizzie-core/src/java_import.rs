@@ -734,7 +734,13 @@ pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
         }
     }
     r.other_files();
-    let engine_files = engine_files::survey(source, r.mapped.engines.as_deref().unwrap_or_default());
+    // The customized 精析 command is launched as saved (unless it runs on the SSH host).
+    let analysis = r
+        .mapped
+        .analysis_command
+        .as_deref()
+        .filter(|_| r.mapped.analysis_command_customized == Some(true) && !r.mapped.analysis_ssh.as_ref().is_some_and(|(on, _)| *on));
+    let engine_files = engine_files::survey(source, r.mapped.engines.as_deref().unwrap_or_default(), analysis);
     for view in r.engines.iter_mut().filter(|v| engine_files.uses_java_folders(v.index as usize)) {
         view.java_files = JavaEngineFiles::InJavaFolders;
     }

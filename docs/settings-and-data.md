@@ -108,20 +108,29 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   optional Java program folder), and missing programs or `-model`/`-config` files are listed
   without starting anything. A program folder that is this client's own installation (or inside
   it) is not used as the Java program folder, and the preview says so.
-  When engines use files inside the Java folder or the given Java program folder, the preview
+  When engines, or a customized local command of **Deep analysis settings** (精析设置), use files
+  inside the Java folder or the given Java program folder, the preview
   offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
   default, with the total size; files elsewhere are never copied and stay referenced where they
   are. With it ticked, the import copies before writing the settings, with progress and a
   **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
-  resources folder unchanged. Each engine program's folder is copied whole, once however many
+  resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
+  folder) is copied whole, once however many
   engines use it, to `java-import/engines/<folder name>-<hash>/` in the resources folder. A
   KataGo config that is unchanged from the one LizzieYzy Next (Java) ships is replaced by this
   client's `configs/gtp.cfg` or `configs/analysis.cfg` (created when missing: the GTP one from
   Java's unchanged file, the analysis one from this client's template; an existing one is never
-  written over); a changed config is copied to `java-import/configs/<engine entry id>/`. A weight
+  written over); a changed config is copied to `java-import/configs/<engine entry id>/` (an id
+  that is not a plain file name is replaced by a hash of it; two configs of one name become
+  `name.cfg` and `name-2.cfg`). A weight
   that is one of the engine catalog's uses this client's copy of it (copied in under the
   catalog's file name when missing); any other weight is added to `weights/` as **Import custom
-  weight** (导入自定义权重) does. Files an earlier import copied are used again. The commands then
+  weight** (导入自定义权重) does. Files an earlier import copied are used again. A config that
+  changes in the Java folder after the preview is judged by its new content; a config taken for
+  the shipped one, or a weight taken for one this client has, that is no longer that file when
+  it is copied makes the copy fail, and the import is previewed again. Only one import
+  at a time, of any running copy of this client, puts its files in place; another one meanwhile
+  is refused until it is tried again. The commands then
   name the copies, saved relative to the resources folder. Copied engines are not engine
   packages: the report notes they are not managed here and can be replaced with this client's
   package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, an engine that

@@ -1266,6 +1266,11 @@ program_dir_refused: string | null, };
 
 export type ImportReportView = { config_file: string, items: Array<ImportItemView>, engines: Array<ImportEngineView>, 
 /**
+ * Where the files of the imported customized local 精析 command are: `Elsewhere` when it uses
+ * none in the Java folders (or no such command was imported).
+ */
+analysis_java_files: JavaEngineFiles, 
+/**
  * The imported language applies after a restart.
  */
 restart_required: boolean, recovery: Array<ImportSlotView>, };

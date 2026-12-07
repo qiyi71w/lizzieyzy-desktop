@@ -2443,6 +2443,9 @@ pub struct ImportReportView {
     pub config_file: String,
     pub items: Vec<ImportItemView>,
     pub engines: Vec<ImportEngineView>,
+    /// Where the files of the imported customized local 精析 command are: `Elsewhere` when it uses
+    /// none in the Java folders (or no such command was imported).
+    pub analysis_java_files: JavaEngineFiles,
     /// The imported language applies after a restart.
     pub restart_required: bool,
     pub recovery: Vec<ImportSlotView>,

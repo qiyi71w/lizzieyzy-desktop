@@ -1,29 +1,35 @@
 //! The import's choice to copy the Java engine files: the engine programs, weights and engine
-//! configs that imported engines use from the Java work directory or the given Java program folder
-//! (the two roots) come into this product's resources directory, so the engines keep working once
-//! the Java program is gone. Files outside the two roots keep their paths; the Java files are only
-//! read.
+//! configs that imported engines (and a customized local 精析 command) use from the Java work
+//! directory or the given Java program folder (the two roots) come into this product's resources
+//! directory, so the engines keep working once the Java program is gone. Files outside the two
+//! roots keep their paths; the Java files are only read.
 //!
-//! - Program: the folder holding it is copied whole to
-//!   `java-import/engines/<folder name>-<short hash of its path>/`, once for all engines using it.
-//!   A program right in one of the roots brings only itself and the libraries beside it, not the
-//!   whole Java folder. Copied engines are external KataGo engines here: the 引擎包 list, its
-//!   updates and repairs only know the packages under `engines/`.
+//! - Program (the command's program, or the file of `-jar`): the folder holding it is copied
+//!   whole to `java-import/engines/<folder name>-<short hash of its path>/`, once for all engines
+//!   using it. A program right in one of the roots brings only itself and the libraries beside
+//!   it, not the whole Java folder. Copied engines are external KataGo engines here: the 引擎包
+//!   list, its updates and repairs only know the packages under `engines/`.
 //! - Config (`-config`): one with the content Java ships ([`JAVA_GTP_CONFIGS`],
 //!   [`JAVA_ANALYSIS_CONFIGS`]) is replaced by this product's config for the same use, which is
 //!   created when missing (and never written over afterwards); any other is copied to
-//!   `java-import/configs/<engine id>/`.
+//!   `java-import/configs/<engine id>/` (an id that is no plain file name is hashed), configs of
+//!   one name there getting `-2`, `-3`, … before their extension.
 //! - Weight (`-model` and the other model options): one with the SHA-256 of a catalog model is
 //!   this product's copy of that model (copied in under the model's file name when missing); any
 //!   other comes into `weights/` as 导入自定义权重 brings it (unless a weight there has its
 //!   SHA-256). A file inside a copied program folder is used from the copy.
 //!
 //! [`survey`] notes, while reading, which files of each engine are in the roots. [`plan`] says
-//! what copying takes against the resources directory as it is; [`CopyPlan::stage`] copies off the
-//! workbench into a staging folder of the resources directory, with progress and cancellation;
-//! [`Staged::commit`] moves the files into place as part of the import's one change. Dropping a
-//! [`Staged`] removes the staging folder; dropping a [`Committed`] before [`Committed::keep`]
-//! takes everything back.
+//! what copying takes against the resources directory and the Java files as they are; a config
+//! is classified by its content then. [`CopyPlan::stage`] copies off the workbench into a new
+//! staging folder of the resources directory, with progress and cancellation, and checks that
+//! the files the plan does not copy (a shipped config, a weight this product has) still have the
+//! content it was classified by. [`Staged::commit`] takes the resources directory's import lock,
+//! checks that the files of this product the plan uses are still there, and moves the files into
+//! place as part of the import's one change. Dropping a [`Staged`] removes the staging folder;
+//! dropping a [`Committed`] before [`Committed::keep`] takes everything back, and only then lets
+//! another import (of this or another process) put its files in place, so no import can come to
+//! use files a later rollback removes.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -53,10 +59,18 @@ const JAVA_ANALYSIS_CONFIGS: [&str; 2] = [
 const CONFIG_LIMIT: u64 = 1 << 20;
 /// The folder of the resources directory holding what Java imports copy.
 const IMPORT_DIR: &str = "java-import";
+/// The file in [`IMPORT_DIR`] an import holds locked while it puts its files in place.
+const LOCK_FILE: &str = ".lock";
 /// Shared libraries an engine program right in a Java root loads from beside it.
 const LIBRARY_ENDINGS: [&str; 3] = [".dll", ".dylib", ".so"];
 /// Options whose value is a weight file (`FILE_PATH_OPTIONS`).
 const WEIGHT_OPTIONS: [&str; 4] = ["model", "human-model", "analysis-model", "evaluation-model"];
+
+/// The index [`EngineFiles`] and [`Committed`] give the customized local 精析 command
+/// (`ui.analysis-engine-command`), besides the Java indexes of the engines.
+pub const ANALYSIS_COMMAND: usize = usize::MAX;
+/// The id the 精析 command's changed configs are kept under (`java-import/configs/<id>/`).
+pub const ANALYSIS_COMMAND_ID: &str = "analysis-command";
 
 static NEXT_STAGE: AtomicU64 = AtomicU64::new(1);
 
@@ -69,13 +83,13 @@ enum Purpose {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Role {
-    /// The engine program; `whole` unless its folder is one of the roots.
+    /// The engine program (or its `-jar` file); `whole` unless its folder is one of the roots.
     Program { whole: bool },
     /// A weight, with its SHA-256 when its size is a catalog model's (hashed while reading, off
-    /// the workbench).
+    /// the workbench; the staging checks it again).
     Weight { digest: Option<String> },
-    /// An engine config, with what it is for when it is one Java ships unchanged.
-    Config { shipped: Option<Purpose> },
+    /// An engine config.
+    Config,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,59 +98,74 @@ struct JavaFile {
     role: Role,
 }
 
-/// The files in the Java folders each imported local engine's command names, by Java index.
+/// The files in the Java folders each imported local engine's command names, by Java index, and
+/// those of the customized local 精析 command under [`ANALYSIS_COMMAND`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EngineFiles(Vec<(usize, Vec<JavaFile>)>);
 
 impl EngineFiles {
-    /// Whether the engine of Java index `index` uses files in the Java folders.
+    /// Whether the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) uses files in the Java
+    /// folders.
     pub fn uses_java_folders(&self, index: usize) -> bool {
         self.0.iter().any(|(i, _)| *i == index)
     }
 }
 
-/// The files each local engine of `engines` names in the two roots of `source`. Weights the size
-/// of a model of this product's catalog are hashed, to tell later whether they are that model.
-pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine]) -> EngineFiles {
+/// The files each local engine of `engines`, and the local 精析 command `analysis` (given when it
+/// is customized and runs here), name in the two roots of `source`. Weights the size of a model
+/// of this product's catalog are hashed, to tell later whether they are that model.
+pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine], analysis: Option<&str>) -> EngineFiles {
     let roots: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
-    let inside = |p: &Path| p.is_absolute() && roots.iter().any(|r| p.starts_with(r)) && p.is_file();
     let catalog = Catalog::embedded().ok();
+    let commands = engines
+        .iter()
+        .filter(|m| m.profile.ssh.is_none() && m.profile.cloud.is_none())
+        .map(|m| (m.java_index, m.profile.command.as_str()))
+        .chain(analysis.map(|c| (ANALYSIS_COMMAND, c)));
     let mut out = Vec::new();
-    for m in engines.iter().filter(|m| m.profile.ssh.is_none() && m.profile.cloud.is_none()) {
-        let tokens = split_command(m.profile.command.trim());
-        let mut files: Vec<JavaFile> = Vec::new();
-        if let Some(program) = tokens.first().map(PathBuf::from).filter(|p| inside(p)) {
-            let whole = !roots.iter().any(|r| program.parent() == Some(*r));
-            files.push(JavaFile { path: program, role: Role::Program { whole } });
-        }
-        for w in tokens.windows(2) {
-            let path = Path::new(&w[1]);
-            let option = w[0].trim_start_matches('-');
-            if !w[0].starts_with('-') || !inside(path) || files.iter().any(|f| f.path == path) {
-                continue;
-            }
-            let role = if option == "config" {
-                Role::Config { shipped: shipped_config(path) }
-            } else if WEIGHT_OPTIONS.contains(&option) {
-                Role::Weight { digest: catalog.as_ref().and_then(|c| model_digest(c, path, None)) }
-            } else {
-                continue;
-            };
-            files.push(JavaFile { path: path.to_path_buf(), role });
-        }
+    for (index, command) in commands {
+        let files = command_files(command, &roots, catalog.as_ref());
         if !files.is_empty() {
-            out.push((m.java_index, files));
+            out.push((index, files));
         }
     }
     EngineFiles(out)
 }
 
-/// What the config at `path` is for when it has the content of one Java ships: compared with
-/// LF line endings, as a checkout or an editor on Windows may have written CRLF. A config that
-/// cannot be read is taken as changed.
-fn shipped_config(path: &Path) -> Option<Purpose> {
-    let bytes = config_bytes(path)?;
-    let digest = format!("{:x}", Sha256::digest(normalized(&bytes)));
+/// The files in `roots` the command `command` names: its program, the file of `-jar`, configs and
+/// weights.
+fn command_files(command: &str, roots: &[&Path], catalog: Option<&Catalog>) -> Vec<JavaFile> {
+    let inside = |p: &Path| p.is_absolute() && roots.iter().any(|r| p.starts_with(r)) && p.is_file();
+    let program = |path: &Path| JavaFile { path: path.to_path_buf(), role: Role::Program { whole: !roots.iter().any(|r| path.parent() == Some(*r)) } };
+    let tokens = split_command(command.trim());
+    let mut files: Vec<JavaFile> = Vec::new();
+    if let Some(path) = tokens.first().map(Path::new).filter(|p| inside(p)) {
+        files.push(program(path));
+    }
+    for w in tokens.windows(2) {
+        let path = Path::new(&w[1]);
+        let option = w[0].trim_start_matches('-');
+        if !w[0].starts_with('-') || !inside(path) || files.iter().any(|f| f.path == path) {
+            continue;
+        }
+        let file = if option == "jar" {
+            program(path)
+        } else if option == "config" {
+            JavaFile { path: path.to_path_buf(), role: Role::Config }
+        } else if WEIGHT_OPTIONS.contains(&option) {
+            JavaFile { path: path.to_path_buf(), role: Role::Weight { digest: catalog.and_then(|c| model_digest(c, path, None)) } }
+        } else {
+            continue;
+        };
+        files.push(file);
+    }
+    files
+}
+
+/// What the config `bytes` are for when they are the content of one Java ships: compared with
+/// LF line endings, as a checkout or an editor on Windows may have written CRLF.
+fn shipped_purpose(bytes: &[u8]) -> Option<Purpose> {
+    let digest = format!("{:x}", Sha256::digest(normalized(bytes)));
     if JAVA_GTP_CONFIGS.contains(&digest.as_str()) {
         Some(Purpose::Gtp)
     } else if JAVA_ANALYSIS_CONFIGS.contains(&digest.as_str()) {
@@ -144,6 +173,13 @@ fn shipped_config(path: &Path) -> Option<Purpose> {
     } else {
         None
     }
+}
+
+/// The config at `path` with what it is for when it is one Java ships; a config that cannot be
+/// read is taken as changed.
+fn shipped_config(path: &Path) -> Option<(Purpose, Vec<u8>)> {
+    let bytes = config_bytes(path)?;
+    Some((shipped_purpose(&bytes)?, bytes))
 }
 
 fn config_bytes(path: &Path) -> Option<Vec<u8>> {
@@ -175,6 +211,20 @@ fn model_digest(catalog: &Catalog, path: &Path, known: Option<&String>) -> Optio
     known.cloned().or_else(|| crate::resources::sha256_file(path).ok())
 }
 
+/// The folder name an engine id gets under `java-import/configs/`: the id when it is a plain file
+/// name on every system, else a hash of it (an id from Java's settings may hold anything).
+fn config_dir_name(id: &str) -> String {
+    let lower = id.to_ascii_lowercase();
+    let device = ["con", "prn", "aux", "nul"].contains(&lower.as_str())
+        || (lower.len() == 4 && (lower.starts_with("com") || lower.starts_with("lpt")) && lower.as_bytes()[3].is_ascii_digit());
+    let plain = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if plain && !device {
+        id.to_string()
+    } else {
+        format!("{:x}", Sha256::digest(id.as_bytes()))[..16].to_string()
+    }
+}
+
 /// A program folder to copy: its files (relative path, size, modified time) as they are now.
 #[derive(Debug)]
 struct FolderCopy {
@@ -187,8 +237,8 @@ struct FolderCopy {
 
 #[derive(Debug)]
 enum WeightTarget {
-    /// This product's copy of the catalog model, or the file inside a copied program folder.
-    Use(PathBuf),
+    /// This product's weight of the same SHA-256 (`digest`): a catalog model or an earlier copy.
+    Use { path: PathBuf, digest: String },
     /// The catalog model `model`, missing here: copied in under its file name.
     Catalog { model: String },
     /// Any other weight.
@@ -204,12 +254,13 @@ struct WeightCopy {
 
 #[derive(Debug)]
 enum ConfigTarget {
-    /// This product's config for the same use.
-    Use(PathBuf),
+    /// This product's config for the same use as the shipped config `purpose`.
+    Use { path: PathBuf, purpose: Purpose },
     /// This product's config for the same use, created from `bytes` when the import is applied.
-    Prepare { path: PathBuf, bytes: Vec<u8> },
-    /// Copied into `dir` (`java-import/configs/<engine id>/`); `reuse` when it holds it already.
-    Copy { dir: PathBuf, reuse: bool },
+    Prepare { path: PathBuf, purpose: Purpose, bytes: Vec<u8> },
+    /// Copied into `dir` (`java-import/configs/<engine id>/`) as `name`; `reuse` when it holds
+    /// it already.
+    Copy { dir: PathBuf, name: String, reuse: bool },
 }
 
 #[derive(Debug)]
@@ -239,8 +290,8 @@ impl CopyPlan {
     }
 }
 
-/// The plan for the engines `engines` (Java index and engine id) of `files`, against the resources
-/// directory of `store` as it is now.
+/// The plan for the engines `engines` (Java index, or [`ANALYSIS_COMMAND`], and engine id) of
+/// `files`, against the resources directory of `store` and the Java files as they are now.
 pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog) -> std::io::Result<CopyPlan> {
     let root = store.root().to_path_buf();
     let chosen: Vec<(&usize, &Vec<JavaFile>, &String)> = files
@@ -297,28 +348,28 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
                             return None;
                         }
                         let digest = digest.clone().or_else(|| crate::resources::sha256_file(&f.path).ok())?;
-                        sized.into_iter().find(|w| w.sha256.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&digest))).map(|w| w.path.clone())
+                        let path = sized.into_iter().find(|w| w.sha256.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&digest)))?.path.clone();
+                        Some(WeightTarget::Use { path, digest })
                     };
                     let target = match model {
                         Some(m) => match product_model(store, &inventory.weights, m) {
-                            Some(path) => WeightTarget::Use(path),
+                            Some(path) => WeightTarget::Use { path, digest: m.sha256.clone() },
                             None => WeightTarget::Catalog { model: m.id.clone() },
                         },
-                        None => same().map_or(WeightTarget::Custom, WeightTarget::Use),
+                        None => same().unwrap_or(WeightTarget::Custom),
                     };
-                    if !matches!(target, WeightTarget::Use(_)) {
+                    if !matches!(target, WeightTarget::Use { .. }) {
                         plan.bytes += size;
                     }
                     plan.weights.push(WeightCopy { source: f.path.clone(), size, target });
                 }
-                Role::Config { shipped } => {
+                Role::Config => {
                     let size = fs::metadata(&f.path)?.len();
-                    let shipped = shipped.and_then(|p| Some((p, config_bytes(&f.path)?)));
-                    let target = match shipped {
+                    let target = match shipped_config(&f.path) {
                         Some((purpose, bytes)) => {
                             let path = match purpose { Purpose::Gtp => store.gtp_config(), Purpose::Analysis => store.analysis_config() };
                             if path.is_file() || prepared.contains(&purpose) {
-                                ConfigTarget::Use(path)
+                                ConfigTarget::Use { path, purpose }
                             } else {
                                 prepared.push(purpose);
                                 let bytes = match purpose {
@@ -326,10 +377,14 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
                                     Purpose::Analysis => store.analysis_template().map_err(std::io::Error::other)?,
                                 };
                                 plan.bytes += bytes.len() as u64;
-                                ConfigTarget::Prepare { path, bytes }
+                                ConfigTarget::Prepare { path, purpose, bytes }
                             }
                         }
-                        None => ConfigTarget::Copy { dir: root.join(IMPORT_DIR).join("configs").join(id.as_str()), reuse: false },
+                        None => {
+                            let dir = root.join(IMPORT_DIR).join("configs").join(config_dir_name(id));
+                            let name = unique_config_name(&plan.configs, &dir, &f.path);
+                            ConfigTarget::Copy { dir, name, reuse: false }
+                        }
                     };
                     plan.configs.push(ConfigCopy { engine: **index, source: f.path.clone(), size, target });
                 }
@@ -337,29 +392,47 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
         }
     }
     // An engine's changed configs are one folder: kept when it holds them all, else copied whole.
-    let copies = |plan: &CopyPlan, dir: &Path| -> Vec<(PathBuf, u64)> {
+    let copies = |plan: &CopyPlan, dir: &Path| -> Vec<(PathBuf, String, u64)> {
         plan.configs.iter().filter_map(|c| match &c.target {
-            ConfigTarget::Copy { dir: d, .. } if d == dir => Some((c.source.clone(), c.size)),
+            ConfigTarget::Copy { dir: d, name, .. } if d == dir => Some((c.source.clone(), name.clone(), c.size)),
             _ => None,
         }).collect()
     };
     let dirs: Vec<PathBuf> = plan.configs.iter().filter_map(|c| match &c.target { ConfigTarget::Copy { dir, .. } => Some(dir.clone()), _ => None }).collect();
     for dir in dirs.iter().enumerate().filter(|(i, d)| !dirs[..*i].contains(d)).map(|(_, d)| d) {
         let files = copies(&plan, dir);
-        let reuse = files.iter().all(|(source, _)| {
-            let here = dir.join(source.file_name().expect("a config file has a name"));
-            fs::read(here).ok().zip(fs::read(source).ok()).is_some_and(|(a, b)| a == b)
-        });
+        let reuse = files.iter().all(|(source, name, _)| same_bytes(&dir.join(name), source));
         if !reuse {
-            plan.bytes += files.iter().map(|(_, size)| size).sum::<u64>();
+            plan.bytes += files.iter().map(|(_, _, size)| size).sum::<u64>();
         }
         for c in plan.configs.iter_mut() {
-            if let ConfigTarget::Copy { dir: d, reuse: r } = &mut c.target {
+            if let ConfigTarget::Copy { dir: d, reuse: r, .. } = &mut c.target {
                 if d == dir { *r = reuse; }
             }
         }
     }
     Ok(plan)
+}
+
+/// The name the config `source` gets in `dir`: its own, or with `-2`, `-3`, … before its
+/// extension when another config there has it.
+fn unique_config_name(configs: &[ConfigCopy], dir: &Path, source: &Path) -> String {
+    let taken = |name: &str| configs.iter().any(|c| matches!(&c.target, ConfigTarget::Copy { dir: d, name: n, .. } if d == dir && n == name));
+    let file = source.file_name().expect("a config file has a name").to_string_lossy().into_owned();
+    let stem = source.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let extension = source.extension().map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()));
+    let mut name = file;
+    let mut k = 1;
+    while taken(&name) {
+        k += 1;
+        name = format!("{stem}-{k}{extension}");
+    }
+    name
+}
+
+/// Whether the files `a` and `b` both exist with the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    fs::read(a).ok().zip(fs::read(b).ok()).is_some_and(|(a, b)| a == b)
 }
 
 /// This product's copy of the catalog model `m`: a weight recorded as it, or the HumanSL model.
@@ -407,6 +480,11 @@ fn folder_files(folder: &Path, only: Option<&[PathBuf]>) -> std::io::Result<Vec<
     Ok(out)
 }
 
+/// The refusal when a file the plan was made from is not as it was: nothing was put in place.
+fn changed() -> ResourceError {
+    ResourceError::Invalid("the engine files changed since the import was previewed; preview it again".into())
+}
+
 /// The copies made in the staging folder; dropping it removes them.
 #[derive(Debug)]
 pub struct Staged {
@@ -420,7 +498,10 @@ pub struct Staged {
 
 impl Drop for Staged {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
+        // Empty once committed: `commit` takes the folder over.
+        if !self.dir.as_os_str().is_empty() {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
         remove_empty(&self.made);
     }
 }
@@ -439,14 +520,45 @@ fn remove_empty(made: &[PathBuf]) {
     }
 }
 
+/// Creates a new staging folder in `parent` (with its missing parents, returned outermost first):
+/// a name in use is never taken, as whatever is there is not this import's.
+fn new_staging(parent: &Path) -> std::io::Result<(PathBuf, Vec<PathBuf>)> {
+    let made = make_dirs(parent)?;
+    loop {
+        let dir = parent.join(format!(".staging-{}-{}", std::process::id(), NEXT_STAGE.fetch_add(1, Ordering::Relaxed)));
+        match fs::create_dir(&dir) {
+            Ok(()) => return Ok((dir, made)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                remove_empty(&made);
+                return Err(e);
+            }
+        }
+    }
+}
+
+/// The SHA-256 of the file at `path`, read until `cancel` is set.
+fn hash_file(path: &Path, cancel: &AtomicBool) -> ResourceResult<String> {
+    let mut input = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        crate::resources::check_cancel(cancel)?;
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(format!("{:x}", hasher.finalize()));
+        }
+        hasher.update(&buffer[..n]);
+    }
+}
+
 impl CopyPlan {
-    /// Copies what the plan needs into a staging folder of the resources directory, calling
+    /// Copies what the plan needs into a new staging folder of the resources directory, calling
     /// `progress(done, total)` as bytes are written; stops with [`ResourceError::Cancelled`] once
-    /// `cancel` is set. On any failure nothing is left there.
+    /// `cancel` is set. A shipped config or a weight this product has that the plan does not copy
+    /// must still have the content it was classified by. On any failure nothing is left there.
     pub fn stage(self, cancel: &AtomicBool, mut progress: impl FnMut(u64, u64)) -> ResourceResult<Staged> {
-        let dir = self.root.join(IMPORT_DIR).join(format!(".staging-{}-{}", std::process::id(), NEXT_STAGE.fetch_add(1, Ordering::Relaxed)));
-        let mut made = make_dirs(&dir)?;
-        made.retain(|d| *d != dir);
+        let (dir, made) = new_staging(&self.root.join(IMPORT_DIR))?;
         let total = self.bytes;
         let mut staged = Staged { digests: Vec::new(), plan: self, dir, made };
         let mut done = 0u64;
@@ -463,7 +575,10 @@ impl CopyPlan {
         }
         let mut digests = Vec::new();
         for (i, weight) in staged.plan.weights.iter().enumerate() {
-            if matches!(weight.target, WeightTarget::Use(_)) {
+            if let WeightTarget::Use { digest, .. } = &weight.target {
+                if !hash_file(&weight.source, cancel)?.eq_ignore_ascii_case(digest) {
+                    return Err(changed());
+                }
                 digests.push(None);
                 continue;
             }
@@ -477,7 +592,12 @@ impl CopyPlan {
         for (i, config) in staged.plan.configs.iter().enumerate() {
             let target = staged.dir.join("configs").join(i.to_string());
             match &config.target {
-                ConfigTarget::Use(_) | ConfigTarget::Copy { reuse: true, .. } => {}
+                ConfigTarget::Use { purpose, .. } | ConfigTarget::Prepare { purpose, .. }
+                    if shipped_config(&config.source).map(|(p, _)| p) != Some(*purpose) =>
+                {
+                    return Err(changed());
+                }
+                ConfigTarget::Use { .. } | ConfigTarget::Copy { reuse: true, .. } => {}
                 ConfigTarget::Prepare { bytes, .. } => {
                     crate::resources::check_cancel(cancel)?;
                     fs::create_dir_all(target.parent().expect("configs folder"))?;
@@ -521,6 +641,57 @@ fn copy(source: &Path, target: &Path, cancel: &AtomicBool, tick: &mut impl FnMut
     Ok(())
 }
 
+/// The resources directory's import lock ([`LOCK_FILE`]), held by one import at a time, in any
+/// process, from putting its files in place until it keeps or takes them back. The holder
+/// removes the file before letting go, so a lock taken on a file that is no longer there is no
+/// lock: such a taker refuses as when the lock is held.
+#[derive(Debug)]
+struct ImportLock {
+    path: PathBuf,
+    _file: fs::File,
+}
+
+impl ImportLock {
+    fn take(dir: &Path) -> ResourceResult<Self> {
+        let busy = || ResourceError::Invalid("another import is putting engine files in place; try again".into());
+        let path = dir.join(LOCK_FILE);
+        let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Err(busy()),
+            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+        if !same_file(&file, &path) {
+            return Err(busy());
+        }
+        Ok(Self { path, _file: file })
+    }
+}
+
+impl Drop for ImportLock {
+    fn drop(&mut self) {
+        // Removed while still held; the lock goes with the file handle.
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Whether `path` still names the open file `file`.
+#[cfg(unix)]
+fn same_file(file: &fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (file.metadata(), fs::metadata(path)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+/// Whether `path` still names the open file `file`: on Windows a removed file that is still open
+/// cannot be opened or read through its path until every handle is closed.
+#[cfg(not(unix))]
+fn same_file(_: &fs::File, path: &Path) -> bool {
+    fs::metadata(path).is_ok()
+}
+
 /// One step of putting staged files in place, and how to take it back.
 #[derive(Debug)]
 enum Undo {
@@ -546,6 +717,8 @@ pub struct Committed {
     /// The folders above the staging folder its staging created, outermost first.
     made: Vec<PathBuf>,
     undo: Vec<Undo>,
+    /// Held until the files are kept or taken back.
+    lock: Option<ImportLock>,
     engines: Vec<usize>,
     /// Source path → path here, for every engine (folders and weights).
     shared: Vec<(PathBuf, PathBuf)>,
@@ -559,12 +732,35 @@ impl Staged {
         self.plan.bytes
     }
 
-    /// Moves the staged files into place: folders replace the earlier copy of the same folder,
-    /// weights and configs are added (an existing config of this product is never written over).
+    /// Moves the staged files into place under the import lock: folders replace the earlier copy
+    /// of the same folder, weights and configs are added (an existing config of this product is
+    /// never written over). Refused, with nothing changed, while another import holds the lock or
+    /// when a file of this product the plan uses is no longer as the plan found it.
     pub fn commit(mut self, store: &ResourceStore, catalog: &Catalog) -> ResourceResult<Committed> {
+        let lock = ImportLock::take(&self.plan.root.join(IMPORT_DIR))?;
         let staging = std::mem::take(&mut self.dir);
         let made = std::mem::take(&mut self.made);
-        let mut done = Committed { staging: staging.clone(), made, undo: Vec::new(), engines: self.plan.engines.clone(), shared: Vec::new(), configs: Vec::new() };
+        let mut done = Committed {
+            staging: staging.clone(),
+            made,
+            undo: Vec::new(),
+            lock: Some(lock),
+            engines: self.plan.engines.clone(),
+            shared: Vec::new(),
+            configs: Vec::new(),
+        };
+        // What the plan uses of this product is still there (an import that put it in place may
+        // have taken it back since).
+        let kept = self.plan.folders.iter().filter(|f| f.reuse).all(|f| folder_files(&f.target, None).is_ok_and(|there| there == f.files))
+            && self.plan.weights.iter().all(|w| !matches!(&w.target, WeightTarget::Use { path, .. } if !path.is_file()))
+            && self.plan.configs.iter().all(|c| match &c.target {
+                ConfigTarget::Use { path, .. } => path.is_file(),
+                ConfigTarget::Copy { dir, name, reuse: true } => same_bytes(&dir.join(name), &c.source),
+                _ => true,
+            });
+        if !kept {
+            return Err(changed());
+        }
         for (i, folder) in self.plan.folders.iter().enumerate() {
             if !folder.reuse {
                 replace(&staging.join("engines").join(i.to_string()), &folder.target, &staging.join(format!("replaced-engine-{i}")), &mut done.undo)?;
@@ -579,7 +775,7 @@ impl Staged {
             let name = weight.source.file_name().expect("a weight has a name").to_string_lossy().into_owned();
             let digest = self.digests.get(i).cloned().flatten();
             let path = match (&weight.target, digest) {
-                (WeightTarget::Use(path), _) => path.clone(),
+                (WeightTarget::Use { path, .. }, _) => path.clone(),
                 (WeightTarget::Catalog { model }, Some(digest)) if catalog.models.get(model).is_some_and(|m| m.sha256.eq_ignore_ascii_case(&digest)) => {
                     let m = &catalog.models[model];
                     if m.analysis {
@@ -604,7 +800,7 @@ impl Staged {
         for (i, config) in self.plan.configs.iter().enumerate() {
             let staged = staging.join("configs").join(i.to_string());
             let path = match &config.target {
-                ConfigTarget::Use(path) => path.clone(),
+                ConfigTarget::Use { path, .. } => path.clone(),
                 ConfigTarget::Prepare { path, .. } => {
                     make_dirs_undone(path.parent().expect("configs folder"), &mut done.undo)?;
                     // Created once: a config that appeared meanwhile is this product's and stays.
@@ -615,8 +811,7 @@ impl Staged {
                     }
                     path.clone()
                 }
-                ConfigTarget::Copy { dir, reuse } => {
-                    let name = config.source.file_name().expect("a config file has a name");
+                ConfigTarget::Copy { dir, name, reuse } => {
                     if !reuse {
                         let k = folders.iter().position(|(d, _)| d == dir).unwrap_or_else(|| {
                             folders.push((dir.clone(), staging.join(format!("config-folder-{}", folders.len()))));
@@ -648,6 +843,9 @@ impl Drop for Committed {
             };
         }
         let _ = fs::remove_dir_all(&self.staging);
+        // Let go only once everything is kept or taken back; then the folders made for it go
+        // when empty (the lock file is no longer in them).
+        drop(self.lock.take());
         remove_empty(&self.made);
     }
 }
@@ -658,12 +856,14 @@ impl Committed {
         self.undo.clear();
     }
 
-    /// Whether the files of the engine of Java index `index` were copied.
+    /// Whether the files of the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) were
+    /// copied.
     pub fn copied(&self, index: usize) -> bool {
         self.engines.contains(&index)
     }
 
-    /// The command of the engine of Java index `index` using the copies, if it changes.
+    /// The command of the engine of Java index `index` (or the 精析 command, [`ANALYSIS_COMMAND`])
+    /// using the copies, if it changes.
     pub fn rewrite(&self, index: usize, command: &str) -> Option<String> {
         if !self.copied(index) {
             return None;

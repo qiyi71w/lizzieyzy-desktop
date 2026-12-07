@@ -491,7 +491,7 @@ export function reportParts(host: HTMLElement, r: ImportReportView): void {
   const games = r.recovery.filter((s) => s.status === "Imported").length;
   if (games) host.append(text("p", product("importDoneGames", games)));
   attention(host, r.items, r.engines, r.recovery, true);
-  engineFilesReport(host, r.engines);
+  engineFilesReport(host, r.engines, r.analysis_java_files);
   engineTable(host, r.engines, null);
   if (r.engines.some((e) => e.problems.length)) host.append(text("p", product("importFixLater", t("Menu.engineSettings"))));
   if (r.restart_required) host.append(text("p", t("Lizzie.hint.restart"), "java-import-restart"));

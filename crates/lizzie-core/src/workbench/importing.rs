@@ -87,14 +87,19 @@ impl Workbench {
     }
 
     /// The Java engines (Java index and engine id) of `candidate` an import with the credentials of
-    /// `copy_credentials` keeps.
+    /// `copy_credentials` keeps, and the customized local 精析 command when it uses Java files.
     fn kept_engines(candidate: &Candidate, copy_credentials: &[u32]) -> Vec<(usize, String)> {
         let mapped = candidate.mapped.engines.as_deref().unwrap_or_default();
+        let analysis = candidate
+            .engine_files
+            .uses_java_folders(engine_files::ANALYSIS_COMMAND)
+            .then(|| (engine_files::ANALYSIS_COMMAND, engine_files::ANALYSIS_COMMAND_ID.to_string()));
         candidate
             .engines_after(copy_credentials)
             .iter()
             .filter(|e| e.status == ImportStatus::Imported)
             .filter_map(|e| mapped.iter().find(|m| m.java_index == e.index as usize).map(|m| (m.java_index, m.profile.id.clone())))
+            .chain(analysis)
             .collect()
     }
 
@@ -313,6 +318,9 @@ impl Workbench {
                         m.profile.command = command;
                     }
                 }
+                if let Some(command) = mapped.analysis_command.as_deref().and_then(|c| copied.rewrite(engine_files::ANALYSIS_COMMAND, c)) {
+                    mapped.analysis_command = Some(command);
+                }
                 std::borrow::Cow::Owned(mapped)
             }
             None => std::borrow::Cow::Borrowed(&candidate.mapped),
@@ -323,6 +331,13 @@ impl Workbench {
         let copied_commands: Vec<(usize, String)> = match &copied {
             Some(copied) => mapped.engines.iter().flatten().filter(|m| copied.copied(m.java_index)).map(|m| (m.java_index, sanitize(&m.profile.command))).collect(),
             None => Vec::new(),
+        };
+        let analysis_java_files = if copied.as_ref().is_some_and(|c| c.copied(engine_files::ANALYSIS_COMMAND)) {
+            JavaEngineFiles::Copied
+        } else if candidate.engine_files.uses_java_folders(engine_files::ANALYSIS_COMMAND) {
+            JavaEngineFiles::InJavaFolders
+        } else {
+            JavaEngineFiles::Elsewhere
         };
         drop(mapped);
         let images = match crate::appearance::capture_external_images(&self.storage, &mut config.appearance, Some(&mut config.appearance_defaults)) {
@@ -457,6 +472,7 @@ impl Workbench {
             config_file: candidate.config_file.to_string_lossy().into_owned(),
             items,
             engines,
+            analysis_java_files,
             restart_required: self.config.ui.language.resolve(self.system_language) != self.active_language
                 || self.config.appearance.frame_font_size != self.active_frame_font_size,
             recovery,
@@ -501,6 +517,9 @@ impl Workbench {
             if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
             if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
             self.log(false, line);
+        }
+        if report.analysis_java_files != JavaEngineFiles::Elsewhere {
+            self.log(false, format!("java import analysis command: files {:?}", report.analysis_java_files));
         }
         for s in recovery {
             let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);
