@@ -37,10 +37,11 @@ fn normalize(account: &str) -> String {
     }
 }
 impl Store {
-    pub fn new(application: String, config: &Path) -> Self {
+    /// The platform store of `application`; on Windows its entries are files in `directory`.
+    pub fn new(application: String, directory: &Path) -> Self {
         Self {
             application,
-            directory: config.join("secure-credentials"),
+            directory: directory.into(),
             backend: Backend::Platform {
                 available: platform::available(),
             },

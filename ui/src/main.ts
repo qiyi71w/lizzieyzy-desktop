@@ -33,6 +33,7 @@ import type { IndependentInput } from "./workbench/independentModel";
 import "./workbench/displayPage";
 import "./about";
 import "./update";
+import "./dataMove";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
 import { markTreeTooWide, onTreeTooWideCleared, treeFit } from "./display/variationTree";

@@ -131,14 +131,20 @@ the newer `.deb` with `apt`. Your settings are kept either way. See [Updates](up
 
 ## Where your data is
 
-Settings (`config.json`, `persist.json`) and logs (`logs/app.log`, `logs/crash.log`) are kept per
-user, in folders named after the application identifier `cn.lizzieyzy.desktop`:
+Settings (`config.json`, `persist.json`, with your themes, opening libraries and credentials) and
+the rest of your data (logs `logs/app.log` and `logs/crash.log`, engines and weights in
+`resources/`, saves) are kept per user, in folders named after the application identifier
+`cn.lizzieyzy.desktop`:
 
-| System | Settings | Logs |
+| System | Settings | Logs, engines and other data |
 | --- | --- | --- |
-| Windows | `%APPDATA%\cn.lizzieyzy.desktop` | `%APPDATA%\cn.lizzieyzy.desktop\logs` |
-| macOS | `~/Library/Application Support/cn.lizzieyzy.desktop` | same folder, `logs` |
-| Linux | `~/.config/cn.lizzieyzy.desktop` | `~/.local/share/cn.lizzieyzy.desktop/logs` |
+| Windows | `%APPDATA%\cn.lizzieyzy.desktop` | `%LOCALAPPDATA%\cn.lizzieyzy.desktop` |
+| macOS | `~/Library/Application Support/cn.lizzieyzy.desktop` | the same folder |
+| Linux | `~/.config/cn.lizzieyzy.desktop` | `~/.local/share/cn.lizzieyzy.desktop` |
+
+Version `0.1.0` kept everything in `%APPDATA%\cn.lizzieyzy.desktop` on Windows; a later version
+moves its data over at the first start (see
+[Data folders](settings-and-data.md#data-folders)).
 
 The **Save and load** (存档与读档) slots (`save/save.json` with `game<N>.sgf`/`.png` and the
 automatic slot `autoGame1`/`autoGame2`) are kept in the folder that holds `logs`. Saved games of

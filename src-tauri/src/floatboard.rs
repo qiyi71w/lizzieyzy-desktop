@@ -6,6 +6,8 @@ use lizzie_core::api::{ApiError, ErrorKind};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::storage::WebviewData;
+
 pub(super) const LABEL: &str = "readboard-float";
 
 /// Where the window went: the edge round the helper's rectangle (Java `zoomIn(20)`) and the
@@ -53,7 +55,8 @@ pub(super) async fn show_float_board(app: AppHandle, x: i32, y: i32, width: i32,
         .visible(false)
         .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
         .position(f64::from(position.x) / scale, f64::from(position.y) / scale)
-        .disable_drag_drop_handler();
+        .disable_drag_drop_handler()
+        .webview_data(&app);
     // Only the overlay is painted; the client's board shows through (setBackground(0,0,0,0)).
     // Transparent windows need the private API on macOS, where the helper does not run.
     #[cfg(not(target_os = "macos"))]

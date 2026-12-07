@@ -2474,13 +2474,21 @@ pub struct Persisted {
     pub gtp_console_open: bool,
 }
 
-/// File locations inside the product's per-user data directories.
+/// File locations inside the storage roots ([`crate::storage`]): which files belong to the
+/// configuration root and which to the local data root.
 #[derive(Clone, Debug)]
 pub struct Storage {
+    /// 配置根: the settings and what belongs with them ([`Storage::in_config_root`]).
+    pub config_dir: PathBuf,
+    /// 本机数据根: everything else. It is also Java's work directory for the files 自动分析,
+    /// 人机对弈 and 跑谱贡献 write (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`,
+    /// `contribution/`) and holds the strength-estimate models and caches.
+    pub data_dir: PathBuf,
     pub config_file: PathBuf,
     pub persist_file: PathBuf,
     pub logs_dir: PathBuf,
-    /// Downloaded and imported engine resources (packages, weights, runtimes, partial downloads).
+    /// 资源目录: downloaded and imported engine resources (packages, weights, runtimes, partial
+    /// downloads).
     pub resources_dir: PathBuf,
     /// 存档与读档 slots (Java `save/`).
     pub save_dir: PathBuf,
@@ -2489,8 +2497,12 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// The files of the configuration root `config_dir` and the local data root `data_dir`, the
+    /// resources directory being `resources/` in the local data root.
     pub fn in_dirs(config_dir: &Path, data_dir: &Path) -> Storage {
         Storage {
+            config_dir: config_dir.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
             config_file: config_dir.join("config.json"),
             persist_file: config_dir.join("persist.json"),
             logs_dir: data_dir.join("logs"),
@@ -2500,9 +2512,39 @@ impl Storage {
         }
     }
 
-    /// The imported 开局库, beside the settings file.
+    /// The imported 开局库.
     pub fn opening_libraries_file(&self) -> PathBuf {
-        self.config_file.with_file_name("opening-libraries.json")
+        self.config_dir.join("opening-libraries.json")
+    }
+
+    /// The credential storage's own files (Windows DPAPI entries).
+    pub fn credentials_dir(&self) -> PathBuf {
+        self.config_dir.join("secure-credentials")
+    }
+
+    /// The SSH host keys the user trusted.
+    pub fn ssh_known_hosts_file(&self) -> PathBuf {
+        self.config_dir.join("ssh-known-hosts.json")
+    }
+
+    /// Whether the entry `name` directly in the configuration root belongs there: the settings
+    /// file and the persist file with their backups (`config.json.…`, `persist.json.…`), the
+    /// files above, the user's themes (`themes/`, `hidden-themes.json`,
+    /// [`crate::appearance::themes_dir`]) and 落子声 copies (`sounds/`,
+    /// [`crate::stone_sound::sounds_dir`]). Every other entry is local data.
+    pub fn in_config_root(name: &str) -> bool {
+        matches!(
+            name,
+            "config.json"
+                | "persist.json"
+                | "opening-libraries.json"
+                | "themes"
+                | "hidden-themes.json"
+                | "sounds"
+                | "secure-credentials"
+                | "ssh-known-hosts.json"
+        ) || name.starts_with("config.json.")
+            || name.starts_with("persist.json.")
     }
 }
 

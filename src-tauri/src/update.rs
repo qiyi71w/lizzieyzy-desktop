@@ -143,12 +143,7 @@ fn installation(app: &AppHandle) -> InstalledApp {
 pub fn setup(app: &AppHandle, shared: &State) {
     let _ = PUBKEY.set(configured_pubkey(app));
     let installed = installation(app);
-    let staging = app
-        .path()
-        .app_cache_dir()
-        .or_else(|_| app.path().app_local_data_dir())
-        .map(|d| d.join("updates"))
-        .unwrap_or_default();
+    let staging = app.state::<lizzie_core::storage::StorageRoots>().update_cache.clone();
     shared.log.info(&format!(
         "update: version {} {}-{} {:?}, signing {}",
         installed.version,

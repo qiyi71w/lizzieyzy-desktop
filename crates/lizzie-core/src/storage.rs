@@ -1,0 +1,97 @@
+//! 存储根目录: the one place that says where this program keeps its files.
+//!
+//! [`StorageRoots`] gives the configuration root (the settings and what belongs with them, see
+//! [`Storage::in_config_root`]), the local data root (everything else: logs, saves, the resources
+//! directory, …), the resources directory, the update download cache and the WebView data
+//! directory. [`Storage`] places each kind of file in them. A normal installation takes the roots
+//! from the user's system folders ([`StorageRoots::installed`]); the roots are plain values, so a
+//! caller can also give its own.
+
+pub mod migration;
+
+use std::path::PathBuf;
+
+use crate::settings::Storage;
+
+/// The desktop system the roots are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    Windows,
+    MacOs,
+    Linux,
+}
+
+impl Platform {
+    /// The system this program was built for.
+    pub const fn current() -> Platform {
+        if cfg!(windows) {
+            Platform::Windows
+        } else if cfg!(target_os = "macos") {
+            Platform::MacOs
+        } else {
+            Platform::Linux
+        }
+    }
+}
+
+/// The user's folders as the system names them, without the application identifier: the folders
+/// Tauri's `app_config_dir`, `app_local_data_dir` and `app_cache_dir` add the identifier to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SystemDirs {
+    /// Windows `%APPDATA%` (Roaming), macOS `~/Library/Application Support`, Linux
+    /// `$XDG_CONFIG_HOME` (`~/.config`).
+    pub config: PathBuf,
+    /// Windows `%LOCALAPPDATA%`, macOS `~/Library/Application Support`, Linux `$XDG_DATA_HOME`
+    /// (`~/.local/share`).
+    pub local_data: PathBuf,
+    /// Windows `%LOCALAPPDATA%`, macOS `~/Library/Caches`, Linux `$XDG_CACHE_HOME`
+    /// (`~/.cache`).
+    pub cache: PathBuf,
+}
+
+/// Where this program keeps its files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StorageRoots {
+    /// 配置根: on Windows it roams with the user's profile.
+    pub config: PathBuf,
+    /// 本机数据根: large and machine-specific files stay on this computer.
+    pub local_data: PathBuf,
+    /// 资源目录: engine packages, weights, engine configurations and downloads.
+    pub resources: PathBuf,
+    /// Where a downloaded program update waits until it is installed.
+    pub update_cache: PathBuf,
+    /// The web views' own data (WebView2, WebKitGTK); `None` leaves it to the system web view
+    /// (WKWebView on macOS keeps it per application by itself).
+    pub webview_data: Option<PathBuf>,
+    /// The folder of version 0.1.0, which kept everything in the configuration root, whose local
+    /// data [`migration`] moves to the local data root: a normal installation on Windows only.
+    pub previous: Option<PathBuf>,
+}
+
+impl StorageRoots {
+    /// A normal installation of the application `identifier`: the configuration root is Tauri's
+    /// application configuration folder and the local data root its local application data
+    /// folder; the update cache stays in the application cache folder and the WebView data where
+    /// Tauri puts it by default. On Linux and macOS these are where earlier versions kept the same
+    /// files; on Windows the local data root moved from Roaming to Local.
+    pub fn installed(platform: Platform, identifier: &str, system: &SystemDirs) -> StorageRoots {
+        let config = system.config.join(identifier);
+        let local_data = system.local_data.join(identifier);
+        StorageRoots {
+            resources: Storage::in_dirs(&config, &local_data).resources_dir,
+            update_cache: system.cache.join(identifier).join("updates"),
+            webview_data: (platform != Platform::MacOs).then(|| local_data.clone()),
+            previous: (platform == Platform::Windows).then(|| config.clone()),
+            config,
+            local_data,
+        }
+    }
+
+    /// The program's files in these roots.
+    pub fn storage(&self) -> Storage {
+        Storage {
+            resources_dir: self.resources.clone(),
+            ..Storage::in_dirs(&self.config, &self.local_data)
+        }
+    }
+}

@@ -73,9 +73,9 @@ pub fn read(path: &Path) -> Result<(Vec<u8>, SoundFormat), ApiError> {
     Ok((bytes, format))
 }
 
-/// The folder holding the copies, next to the settings file.
+/// The folder holding the copies, in the configuration root.
 pub fn sounds_dir(storage: &Storage) -> PathBuf {
-    storage.config_file.parent().unwrap_or(Path::new(".")).join("sounds")
+    storage.config_dir.join("sounds")
 }
 
 /// Newly written copies belong to the settings change that made them until it is kept; dropped,

@@ -1928,6 +1928,9 @@ pub struct WorkbenchView {
     pub engine_failures: Vec<EngineFailureView>,
     /// A notice about analysis, once.
     pub engine_notice: Option<EngineNotice>,
+    /// Start-up could not finish moving version 0.1.0's data to the local data root (a Roaming
+    /// folder that cannot be read, or a failed step); it continues at the next start. Once.
+    pub data_move_unfinished: bool,
     /// The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
     pub record_followed: Option<RecordFollowedView>,
     /// The running 人机对弈 (also while it gives the engine back).

@@ -7,7 +7,6 @@
 //! game, the document, the node (with its stamp) and the engine request it answers; anything else
 //! is a late answer and changes nothing.
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{SaveJob, Workbench};
@@ -957,7 +956,7 @@ impl Workbench {
             format!("{}_Vs_{}", info.black, info.white)
         };
         let stamp = chrono::Local::now().format("%Y-%m-%d-%H-%M%S");
-        let work = self.storage.save_dir.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let work = &self.storage.data_dir;
         let path = work.join("MyGames").join(format!("{stamp}({}).sgf", file_safe(&name)));
         let path = path.to_string_lossy().into_owned();
         // Written comments must not make a clean record unsaved (as 自动分析's copies).
