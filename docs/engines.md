@@ -49,7 +49,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   [rules panel](analysis.md#rules-panel) (7.5 when none is chosen) and names them under the row;
   **Fixed** (固定值) keeps the entry's own komi whatever rules are chosen, starting from the value
   shown. New entries follow the rules. Settings saved by earlier versions and engines imported from
-  LizzieYzy Next keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
+  LizzieYzy Next (Java) keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
   other number a fixed komi. **Show Kata Position when switching to this engine** (off for every
   entry unless turned on; a duplicate keeps the original's choice) turns **Kata Position**
   (Kata形势) on (see [Kata Position](analysis.md)), as `.` does, each time the entry becomes the
@@ -271,7 +271,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     **During an engine game, change this in Game parameters.** (引擎对局中请通过“对局参数”修改。)
     under them, and **Confirm** saves only **Auto load** and **Set In Toolbar**. Without
     **Auto load** a starting engine keeps its own configuration values. The eight Java keys of
-    these controls are taken over by the LizzieYzy Next import. Function search shows a hidden
+    these controls are taken over by the LizzieYzy Next (Java) import. Function search shows a hidden
     group, and a hidden top toolbar, for the current run without changing the saved choices.
   - **Search threads (this run)** (搜索线程数（本次运行）) in the same window belongs to the running
     KataGo process only and is never saved. Opening the window shows the last value this process
@@ -307,7 +307,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   last given (**Auto load** at its start or **Confirm** here), confirmed before it is handed back
   (Java left the
   1000000000 in place). The rows are global, as in Java, and the twelve Java keys are taken over
-  by the LizzieYzy Next import. Other engines never get `lz-setoption`: for an engine that is neither
+  by the LizzieYzy Next (Java) import. Other engines never get `lz-setoption`: for an engine that is neither
   KataGo nor Leela Zero / Sai (Sayuri, Pachi, Leela 0.11, unknown engines) the entry shows Java's
   "not Leela or Sai" notice instead of the window, where Java would open it.
 - **PDA**'s `...` button: with an ordinary KataGo it opens **Set KataGo engine parameters** located
@@ -357,7 +357,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Default engines: **Load at startup** › **Default engine** loads the default of the category
   the open record had when the program last exited (Go on the first start); when that category
   has no entry, the Go default loads. Settings from earlier versions and engines imported from
-  LizzieYzy Next keep their one default engine as the Go default.
+  LizzieYzy Next (Java) keep their one default engine as the Go default.
 - Game type mismatch: when the open record is not empty and the running engine's category is not
   the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
   on), the analysis pauses and the record stays as it is. The card above the status panel says
@@ -1104,7 +1104,7 @@ Models remain the b11 network from katagotraining.org (KataGo Neural Network Lic
 two b10 networks from the KataGo v1.17.1 release; the HumanSL network `b18c384nbt-humanv0` from
 katagotraining.org's extra models is pinned for **AI Coach** only. License references are shown
 per asset; official
-packages do not need the `licenses/` folder or `source-package.json` that LizzieYzy Next packages carry.
+packages do not need the `licenses/` folder or `source-package.json` that LizzieYzy Next (Java) packages carry.
 
 ### Recommended weight updates
 

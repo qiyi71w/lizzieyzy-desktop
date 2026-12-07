@@ -271,7 +271,7 @@ function bindResizeEdges(toBottom: boolean): void {
 function appMark(): HTMLElement {
   const mark = document.createElement("span");
   mark.className = "app-mark";
-  mark.title = "LizzieYzy Next 2";
+  mark.title = "LizzieYzy Next";
   mark.setAttribute("aria-hidden", "true");
   mark.setAttribute("data-tauri-drag-region", "");
   const img = document.createElement("img");

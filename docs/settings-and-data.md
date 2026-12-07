@@ -1,12 +1,12 @@
-# Settings, data and LizzieYzy Next import
+# Settings, data and LizzieYzy Next (Java) import
 
-Importing LizzieYzy Next settings and where the program keeps its data.
+Importing LizzieYzy Next (Java) settings and where the program keeps its data.
 
-## Importing LizzieYzy Next settings
+## Importing LizzieYzy Next (Java) settings
 
-- Importing LizzieYzy Next settings: the guide's **Import settings** (导入设置) step at the first
-  start (no settings of this client yet) and **Help > Import settings from LizzieYzy Next**
-  (帮助 > 从 LizzieYzy Next 导入设置). Choose the Java settings folder (the one with
+- Importing LizzieYzy Next (Java) settings: the guide's **Import settings** (导入设置) step at the first
+  start (no settings of this client yet) and **Help > Import settings from LizzieYzy Next (Java)**
+  (帮助 > 从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
   `LizzieYzyNext` folders are suggested when they exist). The preview shows how many settings come
   over and the engine list, and under **Needs attention** (需要留意) only what may need the user:
@@ -122,9 +122,9 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   Windows, the chosen settings folder is not inside a portable Java program and Java's settings
   say a Zhizi token or password was remembered that this lookup did not find (each is judged
   on its own, so one that is missing is enough even when the other was found), the preview
-  shows the **LizzieYzy Next program folder** (LizzieYzy Next 程序文件夹) row
-  with a note (`LizzieYzy Next remembered the Zhizi Cloud sign-in details, but they were not
-  found here. If they are still in the LizzieYzy Next program folder, enter that folder and
+  shows the **LizzieYzy Next (Java) program folder** (LizzieYzy Next（Java 版）程序文件夹) row
+  with a note (`LizzieYzy Next (Java) remembered the Zhizi Cloud sign-in details, but they were not
+  found here. If they are still in the LizzieYzy Next (Java) program folder, enter that folder and
   preview again to import them.`); with the program folder entered, the preview and the import
   also look in that portable program's older credential folders, after the system credential
   folder as before, and the note goes once no remembered token or password is missing. The
@@ -167,7 +167,7 @@ app folder** (打开程序目录) opens it. Strength models imported for **Stren
 `resources/`. **AI Commentary** (AI 解说) keeps its ChatGPT
 account list (no tokens) in `chatgpt/accounts.json` in the data directory; on Windows the keys it
 remembers are DPAPI-encrypted under `secure-credentials/` in the configuration directory, while
-macOS and Linux use the Keychain and Secret Service. LizzieYzy Next keeps its own
+macOS and Linux use the Keychain and Secret Service. LizzieYzy Next (Java) keeps its own
 `config.txt` and `persist` elsewhere (for example `~/.lizzieyzy-next/`); this client never writes
 there. The first start is detected by the missing `config.json`; the guide's progress is kept in
 it (a `config.json` without it counts as finished). A `config.json` that is there but cannot be used is not a first start. Content that
@@ -199,7 +199,7 @@ plus `.wav` or `.mp3`), and `config.json` names the copies with the names of the
 Files named that way are the program's copies: one no settings name any more is removed. Other
 files put in `sounds/` are copied like any chosen file and never removed. Choosing the original
 file again writes a missing or damaged copy anew, and every sound using that copy plays it again
-without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next
+without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next (Java)
 settings and **Help > Clear all personal data** (帮助 > 清除所有个人数据) leave them as they are.
 **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) runs in `readboard_java/` of the
 data directory: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when

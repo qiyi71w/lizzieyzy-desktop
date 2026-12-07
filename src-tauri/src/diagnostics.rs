@@ -13,7 +13,7 @@ pub fn default_file_name() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    format!("lizzieyzy-next2-diagnostics-{secs}.zip")
+    format!("lizzieyzy-next-diagnostics-{secs}.zip")
 }
 
 pub struct Package {

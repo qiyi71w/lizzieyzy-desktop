@@ -72,7 +72,7 @@ record's saved analysis is unchanged.
   record, board synchronization and other whole-board syncs are not judged, and games, engine
   matches, **AI Coach** (AI 陪练) and **Auto analyze** (自动分析) are not affected.
 - Stored analysis and the Lizzie cache (**Analyze** (分析) menu; **Config > Advanced > Advanced &
-  performance** (综合设置 > 高级选项 > 高级与性能), saved and taken over by the LizzieYzy Next import):
+  performance** (综合设置 > 高级选项 > 高级与性能), saved and taken over by the LizzieYzy Next (Java) import):
   - **Enable Lizzie cache** (启用 Lizzie 缓存) (on by default): a position's stored result is replaced
     only by a stronger one (more visits), after it was marked by clearing the Lizzie cache, or when
     it was made with another PDA than the engine now uses; automatic analysis, the playing engine of
@@ -97,14 +97,14 @@ record's saved analysis is unchanged.
 - **View > Candidates info > Always show Black's winrate/score** (显示 > 选点信息 > 总是显示黑胜率/目数) and **View >
   KataGo settings > Show score lead** (显示 > KataGo相关设置 > 目数显示) (**Including komi** (计算贴目后目数差) /
   **Excluding komi** (盘面目数差)) are Java's two shared settings, both off by default, saved and taken
-  over by the LizzieYzy Next import. The board candidates and the candidate table show the side to
+  over by the LizzieYzy Next (Java) import. The board candidates and the candidate table show the side to
   move, or Black with **Always show Black's winrate/score** (the table's change column keeps Java's
   side-to-move difference); the graph, the statistics panel and the title always show Black.
   **Excluding komi** turns every shown lead into the board difference (plus the komi for Black,
   minus it for White) and switches the statistics label to `Board lead:`. The **Save raw game record
   with comment** (保存纯净棋谱(带评论)) export follows the same settings.
 - <a id="analysis-information"></a>Analysis information (Java menus, keys and defaults; the settings are saved and taken over by
-  the LizzieYzy Next import):
+  the LizzieYzy Next (Java) import):
   - Win-rate graph (**View > Winrate graph settings** (显示 > 胜率图设置)): Black's win-rate line, the
     score line or both, **Use area fill in single-curve mode** (单曲线模式使用面积填充) (two-sided around 50 %
     when one curve shows), **Show blunder bar** (显示柱状失误条), **Show hover info on the
@@ -199,7 +199,7 @@ record's saved analysis is unchanged.
     opening a record reads it back, so a reopened file shows its analysis without an engine.
     - Each saved result keeps the breadth (**Breadth**, KataGo `analysisWideRootNoise`) it was made
       with, for the primary and the **Double engine mode** secondary engine separately: `wrn=<value>`
-      follows the header's six fields and `rootVisits=`, as LizzieYzy Next writes it, with a known 0
+      follows the header's six fields and `rootVisits=`, as LizzieYzy Next (Java) writes it, with a known 0
       written too. A breadth is known when the engine had confirmed it (start-up read-back or an
       accepted setting) for a KataGo result; **Flash analysis**, automatic quick analysis,
       **Whole-game deep analysis** and results of an engine match in
@@ -211,7 +211,7 @@ record's saved analysis is unchanged.
     - The summary shows a nonzero PDA and a known nonzero breadth after the komi,
       each with its own label (**PDA** (激进度), **Breadth**); an unknown or zero breadth is not
       shown.
-    - Differences from LizzieYzy Next: Java counts an engine's breadth as 0 until it read one
+    - Differences from LizzieYzy Next (Java): Java counts an engine's breadth as 0 until it read one
       back, so its results are always known; here they stay unknown until the engine confirmed
       a breadth. Values written are re-read by both programs; tiny values (below 0.001) are
       written as plain decimals rather than Java's `1.0E-4` form.
@@ -533,7 +533,7 @@ record's saved analysis is unchanged.
     process is started and the reason names both, for example `This record is Gomoku; “KataGo
     b18” is a Go engine.`
   - A command typed or edited by hand, made with **Generate**, kept from an earlier version or
-    imported from LizzieYzy Next belongs to no entry and is started as before. So is a command
+    imported from LizzieYzy Next (Java) belongs to no entry and is started as before. So is a command
     whose engine entry was removed, or has become another engine since: saved in the engine
     settings, set up again from downloaded resources or imported again so that it makes
     another analysis command than the one kept. Its category says nothing about the earlier
@@ -552,7 +552,7 @@ record's saved analysis is unchanged.
   - With an analysis engine of the record's game type the three run as before, and **Reuse
     current foreground engine** keeps the foreground engine's own
     [game type mismatch](engines.md#gomoku-and-caro-engines-katagomo) handling.
-  LizzieYzy Next has no engine categories and none of this. Checked with a real KataGo as the
+  LizzieYzy Next (Java) has no engine categories and none of this. Checked with a real KataGo as the
   Go analysis engine and a scripted KataGomo stand-in; a real KataGomo analysis engine was not
   run, and a real KataGo refusing a hand-written command's Gomoku rules is covered by core tests
   only.

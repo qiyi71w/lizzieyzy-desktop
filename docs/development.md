@@ -49,7 +49,7 @@ a menu, `listen`) needs that command added to its capability, or the call is ref
   file is out of date.
 - `ui/src/i18n/javaStrings.json` holds the Java UI strings used by the UI, taken from the Java
   `l10n/DisplayStrings_*.properties` bundles at `6a5c8d1524f8bdfd9163162a38dcf64c23402a1b`
-  (LizzieYzy Next `next-2026-11-19.1`). Regenerate it with
+  (LizzieYzy Next (Java) `next-2026-11-19.1`). Regenerate it with
   `python3 tools/extract_java_strings.py <java-checkout>`; the script requires the checkout to be
   at that commit, with the earlier reference commit `cb53acc55eda42c6c671b5f668cd3b597456bf07` in
   its history, and lists keys that are shown literally. It keeps the keys the UI passes
@@ -68,7 +68,7 @@ a menu, `listen`) needs that command added to its capability, or the call is ref
   Korean, Japanese and Chinese entries that Java's bundles
   escape twice, so that Java shows a stray backslash before `:`, `=`, `!`, `"`, a leading space or a
   `\uXXXX` sequence, and the other languages' term spellings, typos, mistranslations and
-  untranslated entries listed in [Differences from LizzieYzy Next](differences-from-lizzieyzy-next.md)),
+  untranslated entries listed in [Differences from LizzieYzy Next (Java)](differences-from-lizzieyzy-next.md)),
   and holds the earlier wording of entries the newer Java rewrote for behaviour
   this product does not have yet (the unavailable **Evaluate this point** (评估此点) labels and
   tooltip), with this product's term corrections applied to that wording.
@@ -170,7 +170,7 @@ identifier, data folders and credential entries.
 
 After changing only Rust code, `cargo build --bins --features acceptance,tauri/custom-protocol`
 (the command `tauri build` runs) rebuilds the same program as `target/debug/lizzieyzy-tauri`,
-the Cargo package's name; `tauri build` leaves it as `target/debug/lizzieyzy-next2` instead
+the Cargo package's name; `tauri build` leaves it as `target/debug/lizzieyzy-next` instead
 (`mainBinaryName`). Launch the file the last build wrote. The Cargo-only build skips
 `npm run build`; that step rewrites `dist/` and so forces the app crate to recompile even when
 the frontend is unchanged. After changing the frontend, use `npx tauri build`, which runs `tsc`
@@ -191,7 +191,9 @@ sizes) and a `.sha256` file per platform. It refuses a working tree with changes
 | Linux x64 | any Linux with Docker | `tools/packaging/build-linux.sh` | `…_linux-x64.deb`, `…_linux-x64.AppImage` |
 
 Asset names are `<binary>_<version>_<os>-<arch><form>`, for example
-`lizzieyzy-next2_0.1.0_windows-x64-setup.exe`. Linux packages are built in an Ubuntu 24.04
+`lizzieyzy-next_0.1.0_windows-x64-setup.exe`. The deb's package name is the binary's name
+(`lizzieyzy-next`): the script sets it in the package the Tauri CLI made, which names the package
+after the product name. Linux packages are built in an Ubuntu 24.04
 container (`tools/packaging/linux-builder.Dockerfile`), because a binary built on a newer
 system needs that system's glibc and does not start on Ubuntu 24.04; the script packages the
 committed `HEAD` only.
@@ -228,7 +230,7 @@ Wayland session): that is what lets **Two-Way Sync** (双向同步) click native
 
 The macOS dmg, the Linux deb and the AppImage carry this directory as the resource
 `readboard_java/` (in the app bundle's `Contents/Resources/`, installed by the deb as
-`/usr/lib/LizzieYzy Next 2/readboard_java/`, and at the same place inside the AppImage), where
+`/usr/lib/LizzieYzy Next/readboard_java/`, and at the same place inside the AppImage), where
 the program finds it; in-app updates replace it with the rest of the program. `tools/package.mjs`
 prepares it afresh for the target into
 `target/readboard_java/<rust triple>/readboard_java/` and records it in the manifest under
@@ -243,8 +245,8 @@ Tauri CLI's appimagetool and the AppImage's own runtime. The runtime keeps its e
 permissions in both packages, also when the AppImage runs with `--appimage-extract-and-run`. The
 Windows packages do not carry it.
 
-`--identity acceptance` builds the same program as *LizzieYzy Next 2 Acceptance*: identifier
-`cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next2-acceptance`, its own
+`--identity acceptance` builds the same program as *LizzieYzy Next Acceptance*: identifier
+`cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next-acceptance`, its own
 install location, package name and data directories, and the acceptance channel compiled in
 (`src-tauri/tauri.acceptance.conf.json`). It installs next to the normal program without
 sharing anything with it. Packages of the normal identity never contain the channel.

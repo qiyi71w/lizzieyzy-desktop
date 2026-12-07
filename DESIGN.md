@@ -1,5 +1,5 @@
 ---
-name: LizzieYzy Next 2
+name: LizzieYzy Next
 description: 围棋复盘工作台的界面规范：本程序的浅色、深色界面从棋盘的木色推出，另有 Java 版的银灰、莫兰迪、石墨和偏蓝的墨蓝界面主题；条栏用胶囊控件，面板是壁纸上的半透明卡片。
 colors:
   chrome: "#eae2d1"
@@ -158,7 +158,7 @@ components:
      外观模式（跟随系统／浅色／深色）默认浅色。frontmatter 只镜像界面主题「现代」（浅色）和「暖木夜」（深色）的取值，
      其余界面主题的取值以 tokens.css 为准。界面和布局以当前产品为基线，可以按反馈重新设计（见 PRODUCT.md）。 -->
 
-# Design System: LizzieYzy Next 2
+# Design System: LizzieYzy Next
 
 ## Overview
 
@@ -441,7 +441,7 @@ GTP 控制台是独立窗口：`--ds-panel` 底，四周 12px，上面是输出�
 
 ### 提示条与状态标签
 - **提示条**：整行，`-soft` 底加对应的状态文字色和一条 `-soft-line` 边线，600 字重，28px 高。
-- **状态标签**：小块文字，`-soft` 底加状态文字色，4px 圆角，`--ds-size-s`。中性的是 `--ds-sunken` 底加 `--ds-text-2`。「已导入」（初始化设置里从 LizzieYzy Next 带过来的值）用 `--ds-accent-soft` 底加 `--ds-accent-text`，表示来源，不表示好坏。标签不折行，行里的文字在它旁边折。
+- **状态标签**：小块文字，`-soft` 底加状态文字色，4px 圆角，`--ds-size-s`。中性的是 `--ds-sunken` 底加 `--ds-text-2`。「已导入」（初始化设置里从 LizzieYzy Next（Java 版）带过来的值）用 `--ds-accent-soft` 底加 `--ds-accent-text`，表示来源，不表示好坏。标签不折行，行里的文字在它旁边折。
 - **说明文字**（`.engine-hint`）：`--ds-text-3`、`--ds-size-s`，放在它说明的控件下面。说明不用红色；红色只留给危险操作和校验不通过。
 - **没有数据的数值**：算不出来的平均、比例显示「—」，整句没有样本时写「尚无可计算的样本」；不显示 NaN、Infinity 或用 0 冒充。
 - **图片里的信息**：公式、图例等带信息的图片给出等价文字（`alt`）；纯装饰图片 `alt=""`。Java 带白底的说明图（关于吻合度的公式）不画成一块白板：浅色模式正片叠底融进对话框底色，深色模式反相后滤色融进去。

@@ -180,7 +180,7 @@ function provenance(target, runtime, mods, licenseSha) {
     ...FILES.flatMap((f) => [`  ${f.name}`, `    size ${f.size}, sha256 ${f.sha256}`]),
     "",
     `The jar is distributed by its copyright holder in ${UPSTREAM.repository}, a repository licensed`,
-    "under the GNU General Public License version 3; LizzieYzy Next 2 redistributes it under the",
+    "under the GNU General Public License version 3; LizzieYzy Next redistributes it under the",
     `same licence. LICENSE-GPL-3.0.txt is that licence text (sha256 ${licenseSha}), identical to`,
     `LICENSE.txt of ${UPSTREAM.repository} at the commit above.`,
     "",

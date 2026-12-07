@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LizzieYzy Next 2 Acceptance",
-  "mainBinaryName": "lizzieyzy-next2-acceptance",
+  "productName": "LizzieYzy Next Acceptance",
+  "mainBinaryName": "lizzieyzy-next-acceptance",
   "identifier": "cn.lizzieyzy.desktop.acceptance"
 }

@@ -111,8 +111,8 @@
       "reason": "Startup failure dialog, given in Chinese and English by the system language: it shows before the webview, and with it the language tables, is available.",
       "literals": {
         "src-tauri/src/startup.rs": [
-          "LizzieYzy Next 2 无法启动：找不到 Microsoft Edge WebView2 Runtime（{e}）。\\n\\n\\\n             请从 Microsoft 官网 https://developer.microsoft.com/microsoft-edge/webview2/ \\\n             下载安装“常青版（Evergreen）”运行时后再启动。安装版安装程序会自动安装它。",
-          "LizzieYzy Next 2 无法启动：{e}",
+          "LizzieYzy Next 无法启动：找不到 Microsoft Edge WebView2 Runtime（{e}）。\\n\\n\\\n             请从 Microsoft 官网 https://developer.microsoft.com/microsoft-edge/webview2/ \\\n             下载安装“常青版（Evergreen）”运行时后再启动。安装版安装程序会自动安装它。",
+          "LizzieYzy Next 无法启动：{e}",
           "\\n\\n详细信息已写入：{}"
         ]
       }
