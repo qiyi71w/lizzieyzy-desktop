@@ -76,9 +76,12 @@ fn new_name(entry: &Value) -> String {
 type Files = Vec<(String, Vec<u8>)>;
 /// A change to a package's files.
 type Edit = fn(&mut Files);
+/// The root library every stand-in Windows package adds, as a new release adds one. No KataGo
+/// package ships it, so no entry lists it, whatever an earlier run of the workflow already added.
+const NEW_LIBRARY: &str = "katago-test-new-library.dll";
 /// A stand-in package for `entry` named `name`: every file and directory the entry requires, a
-/// README, a certificate bundle and, on Windows, one library the entry does not list yet (as in
-/// the real packages). `edit` changes the file list first.
+/// README, a certificate bundle and, on Windows, [`NEW_LIBRARY`]. `edit` changes the file list
+/// first.
 fn package(entry: &Value, name: &str, edit: impl FnOnce(&mut Files)) -> Vec<u8> {
     let mut files: Files = Vec::new();
     for required in entry["requiredFiles"].as_array().unwrap() {
@@ -93,7 +96,7 @@ fn package(entry: &Value, name: &str, edit: impl FnOnce(&mut Files)) -> Vec<u8> 
     files.push(("README.txt".into(), b"KataGo".to_vec()));
     files.push(("cacert.pem".into(), b"certificates".to_vec()));
     if entry["platform"] == "windows-x64" {
-        files.push(("bz2.dll".into(), b"bz2".to_vec()));
+        files.push((NEW_LIBRARY.into(), b"library".to_vec()));
     }
     edit(&mut files);
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -229,9 +232,10 @@ impl Ran {
 fn expected_entry(entry: &Value, name: &str, data: &[u8]) -> Value {
     let mut expected = entry.clone();
     let exe = executable(entry, name);
+    // The new library is appended once, after the entry's own list.
     let mut required: Vec<Value> = entry["requiredFiles"].as_array().unwrap().clone();
     if entry["platform"] == "windows-x64" {
-        required.push("bz2.dll".into());
+        required.push(NEW_LIBRARY.into());
     }
     let values: [Value; 10] = [
         name.into(),
@@ -308,7 +312,7 @@ fn every_official_package_takes_the_fields_of_its_own_asset_and_nothing_else_cha
         "https://github.com/lightvector/KataGo/releases/tag/v1.18.1",
         "Better Benchmark\\/Genconfig\\, Minor bugfixes",
         "| `windows-cpu-avx2` | katago\\-v1\\.18\\.0\\-eigenavx2\\-windows\\-x64\\.zip | katago\\-v1\\.18\\.1\\-eigenavx2\\-windows\\-x64\\.zip |",
-        "- `windows-nvidia`：新增 bz2\\.dll\n",
+        "- `windows-nvidia`：新增 katago\\-test\\-new\\-library\\.dll\n",
         "- [ ] 各后端版本检查",
         "  - [ ] `windows-rocm-gfx120x`（windows\\-x64\\, rocm\\, gfx120x）",
         "  - [ ] `linux-nvidia-cu121`（linux\\-x64\\, cuda\\, CUDA 12\\.1\\, cuDNN 9）",
