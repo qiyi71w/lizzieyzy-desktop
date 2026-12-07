@@ -43,10 +43,13 @@ jobs:
       - id: version
         name: Read the version and check the tag
         env:
+          EVENT: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           TAG: ${{ github.ref_name }}
+        # Only a pushed tag releases, so only it must match the version; a manual run on any branch
+        # or tag only builds.
         run: |
-          if [[ "$REF_TYPE" == tag ]]; then
+          if [[ "$EVENT" == push && "$REF_TYPE" == tag ]]; then
             node tools/release-version.mjs --tag "$TAG" >> "$GITHUB_OUTPUT"
           else
             node tools/release-version.mjs >> "$GITHUB_OUTPUT"
