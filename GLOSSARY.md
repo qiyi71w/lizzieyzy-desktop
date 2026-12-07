@@ -1,4 +1,4 @@
-# LizzieYzy Next 2 工作台
+# LizzieYzy Next 工作台
 
 本程序在 Java LizzieYzy 之外新增的工作台术语。围棋领域和沿用自 Java 的术语以 Java 版的共享术语表为准，这里不重复。
 
@@ -118,6 +118,10 @@ _Avoid_：默认权重、完整包默认权重
 本应用从官方目录下载或离线导入、自己管理的 KataGo 程序。不是由本应用安装的 KataGo 称为外部 KataGo。
 _Avoid_：完整包、整合包
 
+**资源目录**：
+本程序存放引擎包、权重、引擎配置和下载文件的目录，可以整体移到别处；设置中指向它内部的路径随它一起移动。
+_Avoid_：数据目录、程序目录
+
 **对局贴目**：
 当前棋谱记录的贴目，随棋谱保存，也是运行中的引擎此刻使用的贴目。改它只影响这一局。
 _Avoid_：贴目（不加限定时）、引擎贴目
@@ -180,10 +184,10 @@ _Avoid_：简易同步、Java 同步、readboard_java（作为用户可见称呼
 
 ## 产品
 
-**LizzieYzy Next 2**：
-本程序，接替 Java 版 LizzieYzy Next 的桌面复盘工作台；名称暂定。
-_Avoid_：LizzieYzy Tauri、Tauri 版、新版
-
 **LizzieYzy Next**：
-Java 版程序，可与本程序同时安装，是导入设置的来源。界面和文档中不带「2」的这个名称只指 Java 版。
-_Avoid_：旧版、老版本
+本程序，接替 LizzieYzy Next（Java 版）的桌面复盘工作台，是它的升级。
+_Avoid_：LizzieYzy Next 2、LizzieYzy Tauri、Tauri 版、新版
+
+**LizzieYzy Next（Java 版）**：
+Java 实现的前代程序，是导入设置的来源；英文界面写作 LizzieYzy Next (Java)。不加限定的 LizzieYzy Next 指本程序。
+_Avoid_：旧版、老版本、Classic

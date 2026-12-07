@@ -1,5 +1,7 @@
 # 产品名改为 LizzieYzy Next 2，应用标识为 cn.lizzieyzy.desktop
 
+显示名、安装名称和与 Java 版同时安装的部分已由 [ADR 0007](0007-product-name-lizzieyzy-next.md) 取代；应用标识的部分仍然有效。
+
 本程序以后要迁入 LizzieYzy Next 的仓库、接替 Java 版，但用户在一段时间内可能同时安装两者，并且测试版会在迁入之前发出。原名 LizzieYzy Tauri 只说明了技术栈，原标识 `io.github.qiyi71w.lizzieyzy-tauri` 又绑定了当前仓库的账号，因此在发布第一个安装包之前改名：显示名为 **LizzieYzy Next 2**（暂定），应用标识为 `cn.lizzieyzy.desktop`，验收版为 `cn.lizzieyzy.desktop.acceptance`。标识决定配置、数据目录和凭据条目，发布后再改就要迁移用户数据，所以它既不含账号，也不含暂定的名称。
 
 ## Considered Options
