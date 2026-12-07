@@ -13,21 +13,57 @@
 //!
 //! Java's theme folders are written into this product's themes folder in the same change: each
 //! is staged aside and moved in, and on failure the replaced folders are moved back.
+//!
+//! Copying the Java engine files ([`crate::java_import::engine_files`]) runs before applying, off
+//! the workbench: [`Workbench::java_engine_copy`] gives the job, the adapter runs it with progress
+//! and a stop ([`Workbench::cancel_java_engine_copy`]) and hands the staged copies back
+//! ([`Workbench::finish_java_engine_copy`]). Applying the preview moves them into place with the
+//! settings, the engine commands using the copies; a failure takes them back out.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use super::Workbench;
 use crate::api::{
-    ApiError, EngineScope, ErrorKind, ImportPreviewView, ImportReportView, ImportStatus, ImportTarget, JavaImportView,
-    RecoveryImport,
+    ApiError, EngineScope, ErrorKind, ImportPreviewView, ImportReportView, ImportStatus, ImportTarget, JavaEngineFiles,
+    JavaImportCopyView, JavaImportView, RecoveryImport,
 };
+use crate::java_import::engine_files::{self, CopyPlan, Staged};
 use crate::java_import::{slots, Candidate, CONFIG_FILE};
 use crate::recovery::SlotWrite;
+use crate::resources::{ResourceError, ResourceResult};
+use crate::sanitize::sanitize;
 use crate::settings::PvVisitsMode;
 
 /// Refusal: the preview was replaced or already applied.
 pub const IMPORT_STALE: &str = "product.importStale";
 /// Refusal: the import would replace settings chosen in this product, and that was not confirmed.
 pub const IMPORT_NEEDS_REPLACE: &str = "product.importNeedsReplace";
+/// Refusal: the copy of the engine files was stopped; nothing was imported.
+pub const IMPORT_COPY_STOPPED: &str = "product.importCopyStopped";
 
+/// The copy of the Java engine files running for an import: its stop and its progress.
+pub(super) struct EngineCopy {
+    cancel: Arc<AtomicBool>,
+    view: JavaImportCopyView,
+}
+
+/// Copying the Java engine files of a preview, to run off the workbench
+/// ([`Workbench::java_engine_copy`]).
+pub struct EngineCopyJob {
+    pub preview: u64,
+    plan: CopyPlan,
+    cancel: Arc<AtomicBool>,
+}
+
+impl EngineCopyJob {
+    /// Copies into the staging folder, calling `progress(done, total)` as bytes are written; give
+    /// the result to [`Workbench::finish_java_engine_copy`].
+    pub fn run(self, progress: impl FnMut(u64, u64)) -> ResourceResult<Staged> {
+        let cancel = self.cancel;
+        self.plan.stage(&cancel, progress)
+    }
+}
 impl Workbench {
     /// Java's conventional work directories (see [`crate::java_import::conventional_dirs`]); those
     /// holding a `config.txt` are offered in the import dialog.
@@ -43,15 +79,108 @@ impl Workbench {
     }
 
     pub(super) fn java_import_view(&self) -> JavaImportView {
-        JavaImportView { candidates: self.java_candidates.clone(), rules_imported: self.java_rules_imported }
+        JavaImportView {
+            candidates: self.java_candidates.clone(),
+            rules_imported: self.java_rules_imported,
+            copy: self.java_copy.as_ref().map(|c| c.view.clone()),
+        }
+    }
+
+    /// The Java engines (Java index and engine id) of `candidate` an import with the credentials of
+    /// `copy_credentials` keeps, and the customized local 精析 command when it uses Java files.
+    fn kept_engines(candidate: &Candidate, copy_credentials: &[u32]) -> Vec<(usize, String)> {
+        let mapped = candidate.mapped.engines.as_deref().unwrap_or_default();
+        let analysis = candidate
+            .engine_files
+            .uses_java_folders(engine_files::ANALYSIS_COMMAND)
+            .then(|| (engine_files::ANALYSIS_COMMAND, engine_files::ANALYSIS_COMMAND_ID.to_string()));
+        candidate
+            .engines_after(copy_credentials)
+            .iter()
+            .filter(|e| e.status == ImportStatus::Imported)
+            .filter_map(|e| mapped.iter().find(|m| m.java_index == e.index as usize).map(|m| (m.java_index, m.profile.id.clone())))
+            .chain(analysis)
+            .collect()
+    }
+
+    fn engine_copy_plan(&self, candidate: &Candidate, copy_credentials: &[u32]) -> std::io::Result<CopyPlan> {
+        engine_files::plan(
+            &candidate.engine_files,
+            &Self::kept_engines(candidate, copy_credentials),
+            self.resources.store(),
+            self.resources.catalog(),
+        )
+    }
+
+    /// Starts copying the Java engine files of preview `preview` for the engines the credentials
+    /// of `copy_credentials` keep: the job to run off the workbench, or `None` when the preview is
+    /// not current or none of those engines uses files in the Java folders.
+    pub fn java_engine_copy(&mut self, preview: u64, copy_credentials: &[u32]) -> Result<Option<EngineCopyJob>, ApiError> {
+        let Some((id, candidate)) = self.java_preview.as_ref().filter(|(id, _)| *id == preview) else { return Ok(None) };
+        let plan = self
+            .engine_copy_plan(candidate, copy_credentials)
+            .map_err(|e| ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))?;
+        if plan.is_empty() {
+            return Ok(None);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.java_copy = Some(EngineCopy {
+            cancel: cancel.clone(),
+            view: JavaImportCopyView { bytes: 0, total: plan.bytes, cancelling: false },
+        });
+        Ok(Some(EngineCopyJob { preview: *id, plan, cancel }))
+    }
+
+    /// Progress of the running copy; whether the view changed.
+    pub fn java_engine_copy_progress(&mut self, bytes: u64) -> bool {
+        let Some(copy) = self.java_copy.as_mut() else { return false };
+        let changed = copy.view.bytes != bytes;
+        copy.view.bytes = bytes;
+        changed
+    }
+
+    /// Stops the running copy; whether one was running.
+    pub fn cancel_java_engine_copy(&mut self) -> bool {
+        let Some(copy) = self.java_copy.as_mut() else { return false };
+        copy.cancel.store(true, Ordering::Release);
+        copy.view.cancelling = true;
+        true
+    }
+
+    /// Ends the copy with its result: the staged files wait for the import of `preview` (they
+    /// are dropped if that preview is no longer current). `Ok(false)` when the copy was stopped,
+    /// `Err` when it failed; either way nothing was kept and the preview can be applied again.
+    pub fn finish_java_engine_copy(&mut self, preview: u64, staged: ResourceResult<Staged>) -> Result<bool, ApiError> {
+        self.java_copy = None;
+        match staged {
+            Ok(staged) => {
+                if self.java_preview.as_ref().is_some_and(|(id, _)| *id == preview) {
+                    self.java_engine_files = Some((preview, staged));
+                }
+                Ok(true)
+            }
+            Err(ResourceError::Cancelled) => Ok(false),
+            Err(e) => {
+                self.log(true, format!("java import: copying the engine files failed: {e}"));
+                Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))
+            }
+        }
     }
 
     /// Keeps a read Java configuration as the preview the user is looking at (replacing any
     /// earlier one) and describes what importing it would do. Nothing is written.
     pub fn preview_java_import(&mut self, mut candidate: Candidate) -> ImportPreviewView {
         candidate.mapped.settle_theme_folders(&self.storage);
+        // Copies made for an earlier preview are not this one's.
+        self.java_engine_files = None;
         self.next_preview += 1;
         let id = self.next_preview;
+        // As copying every engine's credentials would import them, as the items are shown.
+        let engine_copy_bytes = self
+            .engine_copy_plan(&candidate, &candidate.credential_engines())
+            .ok()
+            .filter(|plan| !plan.is_empty())
+            .map(|plan| plan.bytes);
         let view = ImportPreviewView {
             id,
             config_file: candidate.config_file.to_string_lossy().into_owned(),
@@ -77,6 +206,8 @@ impl Workbench {
             replaced_themes: crate::appearance::replaced_themes(&self.storage, &candidate.mapped.themes),
             // As choosing the slots would import them; the report shows the choice made.
             recovery: slots::after(&candidate.slots, true),
+            engine_copy_bytes,
+            program_dir_refused: candidate.source.refused_program_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
         };
         self.java_preview = Some((id, candidate));
         view
@@ -151,6 +282,8 @@ impl Workbench {
         replace: bool,
         recovery: Option<&RecoveryImport>,
     ) -> Result<Result<ImportReportView, &'static str>, ApiError> {
+        // Engine files copied for this preview; dropping them (a refusal, a failure) removes them.
+        let staged = self.java_engine_files.take().filter(|(id, _)| *id == preview).map(|(_, staged)| staged);
         // Applying ends and restarts every engine: refused while Web 试下, a GMA hand or a running
         // contribution holds the foreground engine, as their own shutdown refusals are.
         if let Some(key) = self.foreground_lifecycle_held() {
@@ -169,8 +302,44 @@ impl Workbench {
             self.java_preview = Some((id, candidate));
             return Ok(Err(IMPORT_NEEDS_REPLACE));
         }
+        // The copied engine files go in place first: the engine commands name where they are.
+        let copied = match staged.map(|staged| staged.commit(self.resources.store(), self.resources.catalog())).transpose() {
+            Ok(copied) => copied,
+            Err(e) => {
+                self.java_preview = Some((id, candidate));
+                return Err(ApiError::new(ErrorKind::Io, format!("putting the copied engine files in place failed: {e}")));
+            }
+        };
+        let mapped = match &copied {
+            Some(copied) => {
+                let mut mapped = candidate.mapped.clone();
+                for m in mapped.engines.iter_mut().flatten() {
+                    if let Some(command) = copied.rewrite(m.java_index, &m.profile.command) {
+                        m.profile.command = command;
+                    }
+                }
+                if let Some(command) = mapped.analysis_command.as_deref().and_then(|c| copied.rewrite(engine_files::ANALYSIS_COMMAND, c)) {
+                    mapped.analysis_command = Some(command);
+                }
+                std::borrow::Cow::Owned(mapped)
+            }
+            None => std::borrow::Cow::Borrowed(&candidate.mapped),
+        };
         let (mut config, persisted) =
-            candidate.mapped.apply(&self.config, &self.persisted, copy_credentials, copy_contribution, copy_quick_links, self.active_language);
+            mapped.apply(&self.config, &self.persisted, copy_credentials, copy_contribution, copy_quick_links, self.active_language);
+        // The report names the copied engines with the commands they now have.
+        let copied_commands: Vec<(usize, String)> = match &copied {
+            Some(copied) => mapped.engines.iter().flatten().filter(|m| copied.copied(m.java_index)).map(|m| (m.java_index, sanitize(&m.profile.command))).collect(),
+            None => Vec::new(),
+        };
+        let analysis_java_files = if copied.as_ref().is_some_and(|c| c.copied(engine_files::ANALYSIS_COMMAND)) {
+            JavaEngineFiles::Copied
+        } else if candidate.engine_files.uses_java_folders(engine_files::ANALYSIS_COMMAND) {
+            JavaEngineFiles::InJavaFolders
+        } else {
+            JavaEngineFiles::Elsewhere
+        };
+        drop(mapped);
         let images = match crate::appearance::capture_external_images(&self.storage, &mut config.appearance, Some(&mut config.appearance_defaults)) {
             Ok(images) => images,
             Err(e) => {
@@ -254,6 +423,9 @@ impl Workbench {
         }
         images.keep();
         models.keep();
+        if let Some(copied) = copied {
+            copied.keep();
+        }
         if themes.keep() | shown.keep() {
             self.theme_files_revision = self.theme_files_revision.wrapping_add(1);
         }
@@ -282,7 +454,13 @@ impl Workbench {
         self.start_engines_outside_guide();
         self.quick_start_untied();
 
-        let engines = candidate.engines_after(copy_credentials);
+        let mut engines = candidate.engines_after(copy_credentials);
+        for e in engines.iter_mut().filter(|e| e.status == ImportStatus::Imported) {
+            if let Some((_, command)) = copied_commands.iter().find(|(i, _)| *i == e.index as usize) {
+                e.java_files = JavaEngineFiles::Copied;
+                e.command = command.clone();
+            }
+        }
         let items = candidate.items_after(copy_credentials, copy_contribution, copy_quick_links);
         // The first-use guide's 规则 keeps imported startup rules from its language's choice.
         self.java_rules_imported = Some(items.iter().any(|i| {
@@ -294,6 +472,7 @@ impl Workbench {
             config_file: candidate.config_file.to_string_lossy().into_owned(),
             items,
             engines,
+            analysis_java_files,
             restart_required: self.config.ui.language.resolve(self.system_language) != self.active_language
                 || self.config.appearance.frame_font_size != self.active_frame_font_size,
             recovery,
@@ -331,11 +510,16 @@ impl Workbench {
         }
         for e in engines {
             let mut line = format!("java import engine {} {}: {:?}", e.index + 1, e.name, e.status);
+            if e.java_files != JavaEngineFiles::Elsewhere { line += &format!(", files {:?}", e.java_files); }
+            if e.java_app_missing { line += ", in the replaced LizzieYzy Next (Java) app"; }
             if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
             if !e.problems.is_empty() { line += &format!(", problems {:?}", e.problems); }
             if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
             if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
             self.log(false, line);
+        }
+        if report.analysis_java_files != JavaEngineFiles::Elsewhere {
+            self.log(false, format!("java import analysis command: files {:?}", report.analysis_java_files));
         }
         for s in recovery {
             let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);

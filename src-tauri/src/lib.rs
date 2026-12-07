@@ -56,7 +56,7 @@ use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
 use lizzie_core::storage::migration as storage_migration;
-use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench};
+use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder,
@@ -1151,7 +1151,8 @@ async fn run_command(
             let source = JavaSource::new(
                 std::path::Path::new(&config_dir),
                 program_dir.as_deref().map(std::path::Path::new),
-            );
+            )
+            .without_own_program(&own_program_dirs(&app));
             // Reading stays off the workbench lock and the UI thread.
             let read_app = app.clone();
             let read = tauri::async_runtime::spawn_blocking(move || {
@@ -1182,7 +1183,33 @@ async fn run_command(
             copy_quick_link_credentials,
             replace,
             recovery,
+            copy_engines,
         } => {
+            // The engine files are copied first, off the workbench, with progress and a stop;
+            // nothing is imported when the copy stops or fails.
+            let job = if copy_engines { shared.workbench.lock().unwrap().java_engine_copy(preview, &copy_credentials)? } else { None };
+            if let Some(job) = job {
+                publish(&app, &shared);
+                let (copy_app, copy_shared) = (app.clone(), shared.clone());
+                let staged = tauri::async_runtime::spawn_blocking(move || {
+                    let mut last = Instant::now();
+                    job.run(|done, total| {
+                        if last.elapsed() >= Duration::from_millis(120) || done == total {
+                            if copy_shared.workbench.lock().unwrap().java_engine_copy_progress(done) {
+                                publish(&copy_app, &copy_shared);
+                            }
+                            last = Instant::now();
+                        }
+                    })
+                })
+                .await
+                .unwrap_or_else(|_| Err(lizzie_core::resources::ResourceError::Invalid("Java engine copy worker stopped.".into())));
+                let finished = shared.workbench.lock().unwrap().finish_java_engine_copy(preview, staged);
+                publish(&app, &shared);
+                if !finished? {
+                    return Ok(CommandResult::Refused { message_key: IMPORT_COPY_STOPPED.into() });
+                }
+            }
             let (commentary_plan, previous_commentary, ssh_passwords, contribution_credentials) = {
                 let wb = shared.workbench.lock().unwrap();
                 (
@@ -1275,6 +1302,12 @@ async fn run_command(
             shared.workbench.lock().unwrap().log_java_import(&report);
             publish(&app, &shared);
             Ok(CommandResult::JavaImported { report })
+        }
+        Command::CancelJavaImportCopy => {
+            if shared.workbench.lock().unwrap().cancel_java_engine_copy() {
+                publish(&app, &shared);
+            }
+            Ok(CommandResult::Unchanged)
         }
         Command::Resource { op } => resources::dispatch(app, shared, op).await,
         Command::Tuning { op } => tuning::dispatch(app, shared, op, chooser_owner).await,
@@ -1731,6 +1764,22 @@ fn java_locations() -> Vec<PathBuf> {
     } else {
         java_import::conventional_dirs(var("HOME").as_deref(), None, None)
     }
+}
+
+/// This product's own program and app folders, never a LizzieYzy Next (Java) program folder: the
+/// executable's folder, the macOS app holding it and the bundled resources.
+fn own_program_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)) {
+        if let Some(bundle) = dir.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")) {
+            dirs.push(bundle.to_path_buf());
+        }
+        dirs.push(dir);
+    }
+    if let Ok(dir) = app.path().resource_dir() {
+        dirs.push(dir);
+    }
+    dirs
 }
 
 /// GtpConsolePane: console lines after `since` (0 = everything kept).

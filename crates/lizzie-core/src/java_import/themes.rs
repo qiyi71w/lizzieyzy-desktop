@@ -51,7 +51,7 @@ impl Reader<'_> {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => { self.theme_unreadable(key, e.to_string()); continue; }
             }
-            if !appearance::valid_name(&product_name(&name)) {
+            if !appearance::valid_name(&appearance::java_theme_name(&name)) {
                 let it = self.item(key, ImportStatus::Incompatible);
                 it.target = Some(ImportTarget::Themes);
                 it.reason = Some(ImportReason::InvalidValue);
@@ -98,7 +98,7 @@ impl Reader<'_> {
                 Ok(images) => images,
                 Err(detail) => { self.theme_unreadable(key, detail); continue; }
             };
-            let product = product_name(&name);
+            let product = appearance::java_theme_name(&name);
             let renamed = product != name;
             self.mapped.themes.push(folder(product.clone(), raw, images));
             let it = self.item(key, ImportStatus::Imported);
@@ -114,13 +114,6 @@ impl Reader<'_> {
         it.reason = Some(ImportReason::Unreadable);
         it.detail = Some(super::sanitize(&detail));
     }
-}
-
-/// The name a Java theme folder has here: `default` (any case) is this product's default theme and
-/// `java-soft` the theme Java's Morandi palette is here, so a Java theme of either name becomes
-/// "<name> (LizzieYzy Next)".
-pub(super) fn product_name(java: &str) -> String {
-    if appearance::same_name(java,"default") || appearance::same_name(java,appearance::JAVA_SOFT) { format!("{java} (LizzieYzy Next)") } else { java.to_string() }
 }
 
 /// `config.optString(key, default)` for an image key; `None` for a value that is not text.

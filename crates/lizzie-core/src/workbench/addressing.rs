@@ -201,6 +201,7 @@ fn addresses_record(command: &Command) -> bool {
         | C::ChooseJavaFolder { .. }
         | C::PreviewJavaImport { .. }
         | C::ApplyJavaImport { .. }
+        | C::CancelJavaImportCopy
         | C::Resource { .. }
         | C::Tuning { .. }
         | C::SetEditSettings { .. }

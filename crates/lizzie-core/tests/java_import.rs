@@ -1518,7 +1518,7 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     wb.set_java_import_locations(vec![tmp.path().join("missing"), java.clone(), java.clone()]);
     assert_eq!(
         wb.view(false).java_import,
-        JavaImportView { candidates: vec![java.to_string_lossy().into_owned()], rules_imported: None }
+        JavaImportView { candidates: vec![java.to_string_lossy().into_owned()], rules_imported: None, copy: None }
     );
     assert_eq!(wb.view(false).settings.onboarding, Onboarding::InProgress { step: OnboardingStep::Welcome, import: None });
     // 开始's 下一步 with 从 LizzieYzy Next 导入 writes the settings file with the guide's progress.
@@ -2969,7 +2969,7 @@ fn morandi_import_with_java_s_own_values_shows_java_s_default_and_renames_a_java
     let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
     let p = preview(&mut wb, &java);
     let it = item(&p.items, "file:theme/java-soft");
-    assert_eq!((it.status, it.value.as_deref()), (ImportStatus::Imported, Some("java-soft (LizzieYzy Next)")));
+    assert_eq!((it.status, it.value.as_deref()), (ImportStatus::Imported, Some("java-soft (LizzieYzy Next (Java))")));
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     assert_eq!(wb.view(true).settings.appearance.theme, "java-soft");
     let fresh = workbench(&tmp.path().join("fresh"), Recorder::default());
@@ -2978,7 +2978,7 @@ fn morandi_import_with_java_s_own_values_shows_java_s_default_and_renames_a_java
         lizzie_core::appearance::load_theme(fresh.storage(), "java-soft", &Default::default()),
     );
     // The Java theme came over under the name the report gives.
-    let renamed = lizzie_core::appearance::load_theme(wb.storage(), "java-soft (LizzieYzy Next)", &Default::default());
+    let renamed = lizzie_core::appearance::load_theme(wb.storage(), "java-soft (LizzieYzy Next (Java))", &Default::default());
     assert_eq!(renamed.font_name, "Folder Font");
 }
 
@@ -3431,17 +3431,88 @@ fn java_theme_named_default_comes_over_renamed_and_stays_selected() {
     let mut wb = workbench(&product, Recorder::default());
     let p = preview(&mut wb, &java);
     let it = item(&p.items, "file:theme/default");
-    assert_eq!((it.status, it.value.as_deref()), (ImportStatus::Imported, Some("default (LizzieYzy Next)")));
+    assert_eq!((it.status, it.value.as_deref()), (ImportStatus::Imported, Some("default (LizzieYzy Next (Java))")));
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let s = wb.view(false).settings;
-    assert_eq!((s.appearance.theme.as_str(), s.theme.shadow_size), ("default (LizzieYzy Next)", 33));
+    assert_eq!((s.appearance.theme.as_str(), s.theme.shadow_size), ("default (LizzieYzy Next (Java))", 33));
     assert_eq!(committed_board(&mut wb), data_url(PLAIN_BOARD));
-    let names: Vec<String> = lizzie_core::appearance::catalog(wb.storage(), &Default::default()).into_iter().map(|e| e.name).collect();
-    assert!(names.contains(&"default".to_string()) && names.contains(&"default (LizzieYzy Next)".to_string()), "{names:?}");
+    let names = theme_names(&wb);
+    assert!(names.contains(&"default".to_string()) && names.contains(&"default (LizzieYzy Next (Java))".to_string()), "{names:?}");
     drop(wb);
     let mut reopened = workbench(&product, Recorder::default());
-    assert_eq!(reopened.view(false).settings.appearance.theme, "default (LizzieYzy Next)");
+    assert_eq!(reopened.view(false).settings.appearance.theme, "default (LizzieYzy Next (Java))");
     assert_eq!(committed_board(&mut reopened), data_url(PLAIN_BOARD));
+}
+
+fn theme_names(wb: &Workbench) -> Vec<String> {
+    lizzie_core::appearance::catalog(wb.storage(), &Default::default()).into_iter().map(|e| e.name).collect()
+}
+
+/// What an earlier version left after importing the Java themes `default` and `java-soft`: their
+/// folders under "<name> (LizzieYzy Next)", `default`'s chosen. Returns the Java and product folders.
+fn earlier_java_themes(root: &Path) -> (PathBuf, PathBuf) {
+    let java = root.join("java");
+    java_theme(&java, "default", PLAIN_BOARD, json!({"shadow-size": 33}));
+    java_theme(&java, "java-soft", PLAIN_BOARD, json!({"font-name": "Folder Font"}));
+    std::fs::write(java.join("config.txt"), json!({"ui": {"theme": "default"}}).to_string()).unwrap();
+    let product = root.join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    drop(wb);
+    let themes = product.join("config/themes");
+    for name in ["default", "java-soft"] {
+        std::fs::rename(themes.join(format!("{name} (LizzieYzy Next (Java))")), themes.join(format!("{name} (LizzieYzy Next)"))).unwrap();
+    }
+    let mut config = saved_config(&product);
+    config.appearance.theme = "default (LizzieYzy Next)".into();
+    std::fs::write(storage(&product).config_file, serde_json::to_vec(&config).unwrap()).unwrap();
+    (java, product)
+}
+
+#[test]
+fn java_themes_an_earlier_version_imported_are_named_for_the_java_edition_and_the_choice_follows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (java, product) = earlier_java_themes(tmp.path());
+    let mut wb = workbench(&product, Recorder::default());
+    let s = wb.view(false).settings;
+    assert_eq!((s.appearance.theme.as_str(), s.theme.shadow_size), ("default (LizzieYzy Next (Java))", 33));
+    let names = theme_names(&wb);
+    for name in ["default (LizzieYzy Next (Java))", "java-soft (LizzieYzy Next (Java))"] {
+        assert!(names.contains(&name.to_string()), "{names:?}");
+    }
+    assert!(!names.iter().any(|n| n.ends_with("(LizzieYzy Next)")), "{names:?}");
+    // Importing the same Java themes again finds them under their names: nothing to replace and
+    // no second theme.
+    let p = preview(&mut wb, &java);
+    assert!(p.replaced_themes.is_empty(), "{:?}", p.replaced_themes);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    assert_eq!(theme_names(&wb), names);
+    drop(wb);
+    assert_eq!(saved_config(&product).appearance.theme, "default (LizzieYzy Next (Java))");
+    let mut reopened = workbench(&product, Recorder::default());
+    assert_eq!(reopened.view(false).settings.appearance.theme, "default (LizzieYzy Next (Java))");
+    assert_eq!(committed_board(&mut reopened), data_url(PLAIN_BOARD));
+}
+
+#[test]
+fn an_earlier_java_theme_whose_new_name_is_taken_keeps_its_name_until_an_import_replaces_that_theme() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (java, product) = earlier_java_themes(tmp.path());
+    // The user's own theme of the name the Java theme now has.
+    assert!(lizzie_core::appearance::add_theme(&storage(&product), "default (LizzieYzy Next (Java))").unwrap());
+    let mut wb = workbench(&product, Recorder::default());
+    let s = wb.view(false).settings;
+    assert_eq!((s.appearance.theme.as_str(), s.theme.shadow_size), ("default (LizzieYzy Next)", 33));
+    let names = theme_names(&wb);
+    for name in ["default (LizzieYzy Next)", "default (LizzieYzy Next (Java))", "java-soft (LizzieYzy Next (Java))"] {
+        assert!(names.contains(&name.to_string()), "{names:?}");
+    }
+    // As for any theme of the same name, the import asks before replacing the user's theme.
+    let p = preview(&mut wb, &java);
+    assert_eq!(p.replaced_themes, ["default (LizzieYzy Next (Java))"]);
+    assert!(p.replaces.contains(&ImportTarget::Themes));
 }
 
 #[test]

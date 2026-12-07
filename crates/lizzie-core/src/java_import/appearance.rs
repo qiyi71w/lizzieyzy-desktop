@@ -46,7 +46,7 @@ impl Reader<'_> {
                 // its name here (a bundled theme's in any letter case is that theme); otherwise
                 // the default entry's labels mean the default theme.
                 "theme"=>raw.as_str().map(|v| {
-                    let name = super::themes::product_name(v);
+                    let name = appearance::java_theme_name(v);
                     if self.mapped.themes.iter().any(|t| t.name == name) { appearance::listed_name(&name).to_string() }
                     else if appearance::same_name(v,"default") || DEFAULT_THEME_LABELS.contains(&v) {
                         soft=morandi.is_some();
