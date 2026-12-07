@@ -40,9 +40,11 @@ test("release dates show as their release name; other versions as they are", () 
 });
 
 test("a tag of tauri- and the display version passes", (t) => {
-  const root = checkout(t, { tauri: "2612.20.1" });
-  assert.deepEqual(releaseVersion(root, "tauri-next-2026-12-20.1"), { version: "2612.20.1", display: "next-2026-12-20.1" });
-  assert.deepEqual(releaseVersion(root), { version: "2612.20.1", display: "next-2026-12-20.1" }, "no tag: a build without a release");
+  for (const [version, display] of [["2601.5.1", "next-2026-01-05.1"], ["2612.20.1", "next-2026-12-20.1"]]) {
+    const root = checkout(t, { tauri: version });
+    assert.deepEqual(releaseVersion(root, `tauri-${display}`), { version, display });
+    assert.deepEqual(releaseVersion(root), { version, display }, "no tag: a build without a release");
+  }
 });
 
 test("any other tag fails", (t) => {
