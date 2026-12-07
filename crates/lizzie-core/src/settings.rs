@@ -2680,6 +2680,55 @@ pub fn save_config(path: &Path, config: &Config, resources_dir: &Path) -> std::i
     save_json(path, &stored)
 }
 
+/// Rewrites the settings file at `path` so that its paths into the resources directory
+/// `resources_dir` take the stored form ([`resource_paths`]), except paths naming `keep` (paths
+/// relative to `resources_dir`, and what is below them), which stay as they are. Only those strings
+/// change: everything else in the file, an earlier version's layout state included, stays as it
+/// was written. A missing file, or one that is not settings, is left as it is.
+pub fn store_resource_paths(path: &Path, resources_dir: &Path, keep: &[PathBuf]) -> std::io::Result<()> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let (Ok(mut raw), Ok(mut actual)) = (
+        serde_json::from_slice::<serde_json::Value>(&bytes),
+        serde_json::from_slice::<Config>(&bytes),
+    ) else {
+        return Ok(());
+    };
+    actual.convert_resource_paths(resources_dir, PathForm::Actual);
+    let mut stored = actual.clone();
+    stored.store_resource_paths_keeping(resources_dir, keep);
+    if !patch_strings(&mut raw, &serde_json::to_value(&actual)?, &serde_json::to_value(&stored)?) {
+        return Ok(());
+    }
+    save_json(path, &raw)
+}
+
+/// Puts into `raw` each string where `after` differs from `before` (both of one shape), when
+/// `raw` has a string at that place; true when one changed.
+fn patch_strings(raw: &mut serde_json::Value, before: &serde_json::Value, after: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (raw, before, after) {
+        (Value::Object(raw), Value::Object(before), Value::Object(after)) => after.iter().fold(false, |changed, (key, after)| {
+            match (raw.get_mut(key), before.get(key)) {
+                (Some(raw), Some(before)) => patch_strings(raw, before, after) | changed,
+                _ => changed,
+            }
+        }),
+        (Value::Array(raw), Value::Array(before), Value::Array(after)) => raw
+            .iter_mut()
+            .zip(before.iter().zip(after))
+            .fold(false, |changed, (raw, (before, after))| patch_strings(raw, before, after) | changed),
+        (raw @ Value::String(_), Value::String(before), Value::String(after)) if before != after => {
+            *raw = Value::String(after.clone());
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Replaces `path` with `bytes` as a record is saved ([`crate::formats::write_file_atomic`]),
 /// creating its folder first: on Unix a new file is for its owner only and a replaced one keeps
 /// its permission bits; on failure `path` is unchanged.

@@ -2502,10 +2502,11 @@ fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bo
             kept
         }
     };
-    for file in kept {
+    // Entries relative to the data folders: the log names no full paths.
+    for entry in kept {
         log.warn(&format!(
-            "{} stays where it is: the local data folder already has a file of that name",
-            file.display()
+            "{} stays in the Roaming folder: the local data folder already has a different one of that name",
+            entry.display()
         ));
     }
     matches!(outcome, Outcome::Unfinished { .. })

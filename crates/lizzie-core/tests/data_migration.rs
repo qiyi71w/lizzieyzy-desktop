@@ -111,9 +111,9 @@ impl Files for Fake {
         })?;
         SystemFiles.append(file, text)
     }
-    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path) -> io::Result<()> {
+    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
         self.change("settings".into(), || {})?;
-        SystemFiles.store_resource_paths(config_file, resources_dir)
+        SystemFiles.store_resource_paths(config_file, resources_dir, keep)
     }
 }
 
@@ -345,8 +345,9 @@ fn a_copy_that_differs_from_its_source_stops_the_move_and_keeps_the_source() {
 fn files_already_in_the_local_folder_are_not_replaced_and_their_sources_stay() {
     for other_volume in [false, true] {
         let s = setup();
-        write(&s.local.join("save").join("save.json"), b"newer");
         write(&s.local.join("logs").join("app.log"), b"newer log");
+        // The same content is no conflict: its source goes.
+        write(&s.local.join("logs").join("crash.log"), b"crash");
         let files = Fake {
             other_volume: other_volume.then(|| s.local.clone()),
             ..Fake::default()
@@ -355,39 +356,19 @@ fn files_already_in_the_local_folder_are_not_replaced_and_their_sources_stay() {
         let Outcome::Finished { kept, .. } = &outcome else {
             panic!("{outcome:?}")
         };
-        let mut kept = kept.clone();
-        kept.sort();
-        assert_eq!(
-            kept,
-            vec![
-                s.roaming.join("logs").join("app.log"),
-                s.roaming.join("save").join("save.json")
-            ]
-        );
-        assert_eq!(std::fs::read(s.local.join("save").join("save.json")).unwrap(), b"newer");
+        assert_eq!(kept, &[Path::new("logs").join("app.log")]);
         assert_eq!(
             std::fs::read(s.local.join("logs").join("app.log")).unwrap(),
             b"newer log"
         );
-        assert_eq!(
-            std::fs::read(s.roaming.join("save").join("save.json")).unwrap(),
-            b"{\"slots\":1}"
-        );
         assert_eq!(std::fs::read(s.roaming.join("logs").join("app.log")).unwrap(), b"log");
-        // The rest of those folders moved.
-        assert_eq!(
-            std::fs::read(s.local.join("save").join("game1.sgf")).unwrap(),
-            b"(;GM[1])"
-        );
+        assert!(!s.roaming.join("logs").join("crash.log").exists());
         assert_eq!(std::fs::read(s.local.join("logs").join("crash.log")).unwrap(), b"crash");
         assert!(!s.roaming.join("resources").exists());
         assert_settings(&s);
         // Finished: the files left behind are not tried again.
         assert!(matches!(migration::run(&s.roots, &Fake::default()), Outcome::NotNeeded));
-        assert_eq!(
-            std::fs::read(s.roaming.join("save").join("save.json")).unwrap(),
-            b"{\"slots\":1}"
-        );
+        assert_eq!(std::fs::read(s.roaming.join("logs").join("app.log")).unwrap(), b"log");
     }
 }
 
@@ -528,4 +509,213 @@ fn other_systems_have_nothing_to_move() {
         assert!(matches!(migration::run(&roots, &SystemFiles), Outcome::NotNeeded));
         assert!(!roots.local_data.join(JOURNAL).exists());
     }
+}
+
+/// [`Fake`], but the removal of one source file fails once, as when another program holds it open.
+struct FailRemoveOnce {
+    inner: Fake,
+    target: PathBuf,
+    failed: Cell<bool>,
+}
+
+impl Files for FailRemoveOnce {
+    fn list(&self, dir: &Path) -> io::Result<Vec<(OsString, Kind)>> {
+        self.inner.list(dir)
+    }
+    fn kind(&self, path: &Path) -> io::Result<Option<Kind>> {
+        self.inner.kind(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn create_dir_all(&self, dir: &Path) -> io::Result<()> {
+        self.inner.create_dir_all(dir)
+    }
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.inner.copy(from, to)
+    }
+    fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])> {
+        self.inner.digest(file)
+    }
+    fn remove_file(&self, file: &Path) -> io::Result<()> {
+        if file == self.target && !self.failed.replace(true) {
+            return Err(io::Error::new(ErrorKind::PermissionDenied, "in use"));
+        }
+        self.inner.remove_file(file)
+    }
+    fn remove_dir(&self, dir: &Path) -> io::Result<()> {
+        self.inner.remove_dir(dir)
+    }
+    fn read(&self, file: &Path) -> io::Result<Option<Vec<u8>>> {
+        self.inner.read(file)
+    }
+    fn append(&self, file: &Path, text: &str) -> io::Result<()> {
+        self.inner.append(file, text)
+    }
+    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
+        self.inner.store_resource_paths(config_file, resources_dir, keep)
+    }
+}
+
+fn slot(sgf: &[u8]) -> lizzie_core::recovery::SlotWrite<'_> {
+    lizzie_core::recovery::SlotWrite {
+        meta: lizzie_core::recovery::SlotMeta::default(),
+        sgf,
+        png: None,
+    }
+}
+
+/// Every file's content in both folders.
+fn all_content(s: &Setup) -> Vec<Vec<u8>> {
+    tree(&s.roaming).into_values().chain(tree(&s.local).into_values()).flatten().collect()
+}
+
+/// A move across volumes stops when a source cannot be removed; the program starts on the local
+/// data and the user saves over slot 1 there. The next start keeps that game, and the earlier one
+/// stays in Roaming.
+#[test]
+fn a_game_saved_after_a_stopped_move_is_not_replaced_at_the_next_start() {
+    let s = setup();
+    let old = Storage::in_dirs(&s.roaming, &s.roaming);
+    let slots = serde_json::json!({ "slots": [{ "name": "old" }] }).to_string();
+    write(&old.save_dir.join("save.json"), slots.as_bytes());
+    let files = FailRemoveOnce {
+        inner: Fake {
+            other_volume: Some(s.local.clone()),
+            ..Fake::default()
+        },
+        target: old.save_dir.join("game1.sgf"),
+        failed: Cell::new(false),
+    };
+    let first = migration::run(&s.roots, &files);
+    assert!(matches!(first, Outcome::Unfinished { .. }), "{first:?}");
+    let saves = s.roots.storage().save_dir;
+    let mut store = lizzie_core::recovery::Store::open(&saves);
+    store.overwrite(1, slot(b"(;GM[1]C[newer game])")).unwrap();
+    let again = migration::run(
+        &s.roots,
+        &Fake {
+            other_volume: Some(s.local.clone()),
+            ..Fake::default()
+        },
+    );
+    assert!(matches!(again, Outcome::Finished { .. }), "{again:?}");
+    assert_eq!(std::fs::read(saves.join("game1.sgf")).unwrap(), b"(;GM[1]C[newer game])");
+    assert!(all_content(&s).iter().any(|c| c == b"(;GM[1])"), "the earlier game is gone");
+}
+
+/// The local data root already has saves of its own (a slot list, or games without one): the
+/// saves of 0.1.0 stay together in Roaming, and new slots never write over an earlier game.
+#[test]
+fn saves_already_in_the_local_folder_keep_the_old_saves_together() {
+    for local_list in [true, false] {
+        let s = setup();
+        let old = Storage::in_dirs(&s.roaming, &s.roaming);
+        let two = serde_json::json!({ "slots": [{ "name": "a" }, { "name": "b" }] }).to_string();
+        write(&old.save_dir.join("save.json"), two.as_bytes());
+        write(&old.save_dir.join("game2.sgf"), b"(;GM[1]C[old second game])");
+        let roaming_saves = tree(&old.save_dir);
+        let saves = s.roots.storage().save_dir;
+        if local_list {
+            let one = serde_json::json!({ "slots": [{ "name": "local" }] }).to_string();
+            write(&saves.join("save.json"), one.as_bytes());
+        }
+        write(&saves.join("game1.sgf"), b"(;GM[1]C[local game])");
+        let local_saves = tree(&saves);
+        let outcome = migration::run(&s.roots, &Fake::default());
+        assert!(matches!(outcome, Outcome::Finished { .. }), "{outcome:?}");
+        assert_eq!(tree(&old.save_dir), roaming_saves, "{local_list}");
+        assert_eq!(tree(&saves), local_saves, "{local_list}");
+        let mut store = lizzie_core::recovery::Store::open(&saves);
+        store.add(slot(b"(;GM[1]C[brand new])")).unwrap();
+        store.add(slot(b"(;GM[1]C[another])")).unwrap();
+        let all = all_content(&s);
+        for game in [&b"(;GM[1])"[..], b"(;GM[1]C[old second game])"] {
+            assert!(all.iter().any(|c| c == game), "{local_list}: {}", String::from_utf8_lossy(game));
+        }
+    }
+    // An empty save folder is no saves: the old ones move into it.
+    let s = setup();
+    let saves = s.roots.storage().save_dir;
+    std::fs::create_dir_all(&saves).unwrap();
+    let outcome = migration::run(&s.roots, &Fake::default());
+    assert!(matches!(&outcome, Outcome::Finished { kept, .. } if kept.is_empty()), "{outcome:?}");
+    assert_eq!(std::fs::read(saves.join("game1.sgf")).unwrap(), b"(;GM[1])");
+}
+
+/// A resource file that stayed in Roaming (the local data root had a different one of that name)
+/// is still the one the settings name, not the local file.
+#[test]
+fn a_resource_that_stays_in_roaming_is_still_the_one_the_settings_name() {
+    for other_volume in [false, true] {
+        let s = setup();
+        let new = s.roots.storage();
+        write(&new.resources_dir.join("configs").join("gtp.cfg"), b"numSearchThreads = 64");
+        let outcome = migration::run(
+            &s.roots,
+            &Fake {
+                other_volume: other_volume.then(|| s.local.clone()),
+                ..Fake::default()
+            },
+        );
+        assert!(matches!(outcome, Outcome::Finished { .. }), "{outcome:?}");
+        let loaded = settings::load_config(&new.config_file, &new.resources_dir);
+        let command = &loaded.config.engine.engines[0].command;
+        let tokens: Vec<&str> = command.split('"').collect();
+        let config = tokens[tokens.iter().position(|t| t.contains("-config")).unwrap() + 1];
+        assert_eq!(std::fs::read(config).unwrap(), b"numSearchThreads = 2", "{command}");
+        // The files that moved are found in their new place.
+        let engine = tokens[1];
+        assert_eq!(std::fs::read(engine).unwrap(), vec![7; 300_000], "{command}");
+        assert!(Path::new(engine).starts_with(&new.resources_dir), "{command}");
+    }
+}
+
+/// A settings file of an earlier version that has no layouts yet: after the move the workbench
+/// upgrades its layout state as it does when the file is read in place.
+#[test]
+fn the_settings_rewrite_keeps_an_earlier_layout_state() {
+    use lizzie_core::layout::{Format, LayoutId};
+    let s = setup();
+    let old = Storage::in_dirs(&s.roaming, &s.roaming);
+    let config = serde_json::json!({
+        "ui": { "extraMode": "FourSub" },
+        "panels": { "classicMode": false, "showSubBoard": true, "showWinrateGraph": true, "showComment": true,
+            "showVariationGraph": true, "showListPane": true, "showCaptured": true, "showStatus": true, "largeSubBoard": false },
+        "engine": { "engines": [{ "id": "a", "command": command(&old.resources_dir) }] }
+    });
+    write(&old.config_file, config.to_string().as_bytes());
+    let outcome = migration::run(&s.roots, &Fake::default());
+    assert!(matches!(outcome, Outcome::Finished { .. }), "{outcome:?}");
+    assert_settings(&s);
+    let mut wb = lizzie_core::workbench::Workbench::new(s.roots.storage(), Some("zh-CN"), Box::new(NoEngines), Vec::new());
+    assert_eq!(wb.view(false).settings.layouts.current, LayoutId::BuiltIn(Format::FourSub));
+}
+
+/// What the move reports for the log names entries within the data folders, never a full path.
+#[test]
+fn the_move_reports_no_full_paths() {
+    let s = setup();
+    write(&s.roots.storage().resources_dir.join("configs").join("gtp.cfg"), b"other");
+    let outcome = migration::run(&s.roots, &Fake::default());
+    assert!(!kept(&outcome).is_empty(), "{outcome:?}");
+    for entry in kept(&outcome) {
+        let text = entry.display().to_string();
+        assert!(!text.contains(&path_text(&s.roaming)) && !text.contains(&path_text(&s.local)), "{text}");
+        assert!(s.roaming.join(entry).exists(), "{text}");
+    }
+    let s = setup();
+    let outcome = migration::run(
+        &s.roots,
+        &Fake {
+            other_volume: Some(s.local.clone()),
+            corrupt: true,
+            ..Fake::default()
+        },
+    );
+    let Outcome::Unfinished { error, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    let text = error.to_string();
+    assert!(!text.contains(&path_text(&s.roaming)) && !text.contains(&path_text(&s.local)), "{text}");
 }

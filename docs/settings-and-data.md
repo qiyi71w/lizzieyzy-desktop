@@ -181,13 +181,17 @@ reads the settings or starts an engine, the program moves every entry of that fo
 configuration files above to `%LOCALAPPDATA%\cn.lizzieyzy.desktop`, and then writes the paths
 the settings keep into the old `resources/` in the `{resources}` form described below, so the
 engines start from the new place without any change. On the same drive each entry is renamed.
-When the Roaming folder is on another drive or a network share, every file is copied and checked
-against the original by size and SHA-256, and the originals of an entry are deleted only after
-all its files are copied. A file that already exists in the local data folder is not replaced: the
-old file stays in the Roaming folder and `app.log` names it. Each step is recorded in
-`migration-0.1.0.jsonl` in the local data folder, so a move that is cut off (the computer turned
-off, the program ended) continues at the next start, and a half-copied file is copied again. When
-the Roaming folder cannot be read, nothing is moved: after the program starts it says
+When the Roaming folder is on another drive or a network share, every file is copied next to its
+new place under a temporary name, checked against the original by size and SHA-256, and only then
+given its name; the originals of an entry are deleted only after all its files are in place. A
+file that already exists in the local data folder with different content is not replaced: the old
+file stays in the Roaming folder and `app.log` names it. If that file is in `resources/`, the
+settings keep pointing at the old file in the Roaming folder. Saved games (`save/`) move only
+together: when the local data folder already has saved games, all of version `0.1.0`'s saved games
+stay in the Roaming folder. Each step is recorded in `migration-0.1.0.jsonl` in the local data
+folder, so a move that is cut off (the computer turned off, the program ended) continues at the
+next start, and a half-copied file is copied again. When the Roaming folder cannot be read,
+nothing is moved: after the program starts it says
 `Data of version 0.1.0 not fully moved`, and the next start tries again. Once the move has
 finished it never runs again. Known limitation: going back to version `0.1.0` afterwards is not
 supported; it looks in the Roaming folder and finds neither the moved engines nor the logs and

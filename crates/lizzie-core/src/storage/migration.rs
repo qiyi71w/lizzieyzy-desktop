@@ -4,17 +4,25 @@
 //! [`run`], at start-up before the log, the settings or an engine are touched, moves every entry
 //! of that folder that is not configuration ([`Storage::in_config_root`]) to the local data root:
 //! - on the same volume an entry is renamed;
-//! - across volumes (a redirected or network Roaming folder) each of its files is copied and
-//!   checked against its source by size and SHA-256; only then are the entry's sources removed;
-//! - a file already at the destination that this move did not write is not replaced: the source
-//!   file stays where it is, and [`Outcome`] names it;
+//! - across volumes (a redirected or network Roaming folder) an entry is copied beside its
+//!   destination under a name of its own ([`PARTIAL`]), each file checked against its source by
+//!   size and SHA-256, and then renamed into place: the destination's name only ever holds a whole
+//!   checked copy. The entry's sources go once it is in place;
+//! - where the destination already has a file of that name, the source goes only when the two are
+//!   the same; otherwise neither is replaced or removed: the source file stays where it is, and
+//!   [`Outcome`] names it. This holds as well for a destination this move wrote at an earlier start
+//!   and the program changed since (a game saved over);
+//! - the save folder (`save/`, the slot list and its games) moves only as a whole: when the local
+//!   data root already has saves of its own, the whole folder stays where it is, so neither slot
+//!   list ever names the other's games;
 //! - a Roaming folder that cannot be read is left as it is, and the next start tries again.
 //!
 //! Each step is recorded in the journal [`JOURNAL`] in the local data root, so an interrupted move
-//! continues at the next start, and a partial copy it left there is recognised as its own. When
-//! every entry is done, the settings file's paths into `0.1.0`'s resources directory are rewritten
-//! in their stored form (`{resources}…`, [`crate::settings::resource_paths`]); then the journal
-//! records the move as finished and it never runs again.
+//! continues at the next start. When every entry is done, the settings file's paths into `0.1.0`'s
+//! resources directory are rewritten in their stored form (`{resources}…`,
+//! [`crate::settings::resource_paths`]), except paths naming a resource file that stayed in Roaming,
+//! which keep naming it; then the journal records the move as finished and it never runs again.
+//! Entries are named relative to the two folders, as [`Outcome`] gives them to the log.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -25,10 +33,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::StorageRoots;
-use crate::settings::{self, SettingsFile, Storage};
+use crate::settings::{self, Storage};
 
 /// The journal of the move, in the local data root: one JSON value per line.
 pub const JOURNAL: &str = "migration-0.1.0.jsonl";
+
+/// What the name of a copy across volumes ends with until it is checked and in place.
+pub const PARTIAL: &str = ".move-0.1.0";
 
 /// What a directory entry is; a link counts as a file (it is moved, not followed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,8 +71,8 @@ pub trait Files {
     /// Appends `text` to `file` (created when missing) and waits until it is on disk.
     fn append(&self, file: &Path, text: &str) -> io::Result<()>;
     /// Rewrites the settings file `config_file` so that its paths into `resources_dir` take the
-    /// stored form; a missing file is left missing.
-    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path) -> io::Result<()>;
+    /// stored form, except those naming `keep` ([`settings::store_resource_paths`]).
+    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()>;
 }
 
 /// [`Files`] on the file system.
@@ -139,24 +150,19 @@ impl Files for SystemFiles {
         file.sync_data()
     }
 
-    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path) -> io::Result<()> {
-        let loaded = settings::load_config(config_file, resources_dir);
-        match loaded.file {
-            SettingsFile::Missing => Ok(()),
-            SettingsFile::LeftAsItIs(cause) => Err(io::Error::other(format!("{}: {cause}", config_file.display()))),
-            SettingsFile::Usable => settings::save_config(config_file, &loaded.config, resources_dir),
-        }
+    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
+        settings::store_resource_paths(config_file, resources_dir, keep)
     }
 }
 
-/// What [`run`] did.
+/// What [`run`] did. Entries are paths relative to the Roaming folder and the local data root.
 #[derive(Debug)]
 pub enum Outcome {
     /// Nothing to move: not a normal installation on Windows, or the move finished at an earlier
     /// start.
     NotNeeded,
-    /// The move finished in this start. `moved` names the entries moved now; `kept` are the
-    /// source files left in place because the destination already had a file of that name.
+    /// The move finished in this start. `moved` names the entries moved now; `kept` the source
+    /// entries left in place because the destination already had a different one of that name.
     Finished { moved: Vec<String>, kept: Vec<PathBuf> },
     /// The move stopped at `error` (a Roaming folder that cannot be read included). What is not
     /// moved yet stays where it is; the next start continues.
@@ -182,10 +188,15 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
     if journal.done {
         return Outcome::NotNeeded;
     }
+    // 0.1.0's places, by the rules that place them in the data root.
+    let old = Storage::in_dirs(from, from);
+    let relative = |dir: &Path| dir.strip_prefix(from).map(Path::to_path_buf).unwrap_or_default();
     let mut mover = Mover {
         files,
         from,
         to: &roots.local_data,
+        save: relative(&old.save_dir),
+        resources: relative(&old.resources_dir),
         path,
         journal,
         moved: Vec::new(),
@@ -205,16 +216,16 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
     }
 }
 
-/// One line of the journal.
+/// One line of the journal. Entries are paths relative to both folders.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Line {
     /// The move began, from the Roaming folder to the local data root.
     Start { from: String, to: String },
-    /// This move is writing the destination file (a path relative to both folders): whatever is
-    /// there is its own copy.
-    Own(String),
-    /// The source file stays: the destination had a file of that name.
+    /// The checked copy of the entry is being renamed into place: when its [`PARTIAL`] copy is
+    /// gone, what is at the destination came from the source.
+    Placing(String),
+    /// The source entry stays: the destination had a different one of that name.
     Kept(String),
     /// The entry of the Roaming folder is done.
     Moved(String),
@@ -227,7 +238,8 @@ enum Line {
 #[derive(Default)]
 struct Journal {
     started: bool,
-    own: HashSet<String>,
+    placing: HashSet<String>,
+    kept: HashSet<String>,
     moved: HashSet<String>,
     settings: bool,
     done: bool,
@@ -245,15 +257,18 @@ impl Journal {
         for line in bytes.split(|b| *b == b'\n') {
             match serde_json::from_slice(line) {
                 Ok(Line::Start { .. }) => journal.started = true,
-                Ok(Line::Own(path)) => {
-                    journal.own.insert(path);
+                Ok(Line::Placing(path)) => {
+                    journal.placing.insert(path);
+                }
+                Ok(Line::Kept(path)) => {
+                    journal.kept.insert(path);
                 }
                 Ok(Line::Moved(name)) => {
                     journal.moved.insert(name);
                 }
                 Ok(Line::Settings) => journal.settings = true,
                 Ok(Line::Done) => journal.done = true,
-                Ok(Line::Kept(_)) | Err(_) => {}
+                Err(_) => {}
             }
         }
         journal
@@ -268,13 +283,17 @@ struct Mover<'a> {
     files: &'a dyn Files,
     from: &'a Path,
     to: &'a Path,
+    /// The save folder and the resources directory, relative to both folders.
+    save: PathBuf,
+    resources: PathBuf,
     path: PathBuf,
     journal: Journal,
     moved: Vec<String>,
     kept: Vec<PathBuf>,
-    /// The copied files of the current entry, whose sources go once the whole entry is copied.
+    /// The source files of the current entry that are at the destination, which go once the whole
+    /// entry is done.
     copied: Vec<PathBuf>,
-    /// The folders of the current entry whose content went, innermost first.
+    /// The source folders of the current entry whose content went, innermost first.
     emptied: Vec<PathBuf>,
 }
 
@@ -316,9 +335,8 @@ impl Mover<'_> {
                 self.files.remove_file(&self.from.join(file))?;
             }
             for dir in std::mem::take(&mut self.emptied) {
-                let dir = self.from.join(dir);
                 if !self.kept.iter().any(|kept| kept.starts_with(&dir)) {
-                    self.files.remove_dir(&dir)?;
+                    self.files.remove_dir(&self.from.join(dir))?;
                 }
             }
             self.record(&Line::Moved(text.clone()))?;
@@ -326,9 +344,15 @@ impl Mover<'_> {
             self.moved.push(text);
         }
         if !self.journal.settings {
-            // 0.1.0's resources directory, by the rule that places it in the data root.
-            let resources = Storage::in_dirs(self.from, self.from).resources_dir;
-            self.files.store_resource_paths(config_file, &resources)?;
+            // A setting naming a resource that stayed keeps naming it, not the local file of that name.
+            let keep: Vec<PathBuf> = self
+                .journal
+                .kept
+                .iter()
+                .filter_map(|kept| Path::new(kept).strip_prefix(&self.resources).ok().map(Path::to_path_buf))
+                .collect();
+            let resources = self.from.join(&self.resources);
+            self.files.store_resource_paths(config_file, &resources, &keep)?;
             self.record(&Line::Settings)?;
             self.journal.settings = true;
         }
@@ -337,26 +361,35 @@ impl Mover<'_> {
 
     /// Moves the source entry `relative` (a path relative to both folders) of kind `kind`.
     fn entry(&mut self, relative: &Path, kind: Kind) -> io::Result<()> {
-        let (source, target) = (self.from.join(relative), self.to.join(relative));
-        match (kind, self.files.kind(&target)?) {
+        let (source, target, partial) = (self.from.join(relative), self.to.join(relative), self.partial(relative));
+        // A copy left by an earlier start that had not reached its place is taken again.
+        let placed = match self.files.kind(&partial)? {
+            Some(partial_kind) => {
+                self.remove(&partial, partial_kind)?;
+                false
+            }
+            None => self.journal.placing.contains(&key(relative)),
+        };
+        let mut present = self.files.kind(&target)?;
+        if relative == self.save && kind == Kind::Dir && present == Some(Kind::Dir) && !placed {
+            if !self.files.list(&target)?.is_empty() {
+                return self.keep(relative);
+            }
+            self.files.remove_dir(&target)?;
+            present = None;
+        }
+        match (kind, present) {
             (_, None) => match self.files.rename(&source, &target) {
                 Ok(()) => Ok(()),
-                Err(e) if e.kind() == ErrorKind::CrossesDevices => match kind {
-                    Kind::File => self.copy(relative, false),
-                    Kind::Dir => {
-                        self.files.create_dir_all(&target)?;
-                        self.children(relative)
-                    }
-                },
+                Err(e) if e.kind() == ErrorKind::CrossesDevices => self.place(relative, kind),
                 Err(e) => Err(e),
             },
             (Kind::Dir, Some(Kind::Dir)) => self.children(relative),
-            (Kind::File, Some(Kind::File)) if self.journal.own.contains(&key(relative)) => self.copy(relative, true),
-            _ => {
-                self.record(&Line::Kept(key(relative)))?;
-                self.kept.push(source);
+            (Kind::File, Some(Kind::File)) if self.files.digest(&source)? == self.files.digest(&target)? => {
+                self.copied.push(relative.to_path_buf());
                 Ok(())
             }
+            _ => self.keep(relative),
         }
     }
 
@@ -370,26 +403,72 @@ impl Mover<'_> {
         Ok(())
     }
 
-    /// Copies the source file `relative` across volumes; `present` when this move's own copy is
-    /// already at the destination, complete or not.
-    fn copy(&mut self, relative: &Path, present: bool) -> io::Result<()> {
+    /// The source entry `relative` stays where it is.
+    fn keep(&mut self, relative: &Path) -> io::Result<()> {
         let name = key(relative);
-        if !self.journal.own.contains(&name) {
-            self.record(&Line::Own(name.clone()))?;
-            self.journal.own.insert(name);
+        if !self.journal.kept.contains(&name) {
+            self.record(&Line::Kept(name.clone()))?;
+            self.journal.kept.insert(name);
         }
-        let (source, target) = (self.from.join(relative), self.to.join(relative));
-        let digest = self.files.digest(&source)?;
-        if !present || self.files.digest(&target)? != digest {
-            self.files.copy(&source, &target)?;
-            if self.files.digest(&target)? != digest {
-                return Err(io::Error::new(
-                    ErrorKind::InvalidData,
-                    format!("the copy {} differs from {}", target.display(), source.display()),
-                ));
+        self.kept.push(relative.to_path_buf());
+        Ok(())
+    }
+
+    /// Where the copy of `relative` across volumes is made.
+    fn partial(&self, relative: &Path) -> PathBuf {
+        let mut name = self.to.join(relative).into_os_string();
+        name.push(PARTIAL);
+        PathBuf::from(name)
+    }
+
+    /// Copies the source entry `relative` across volumes beside its destination, checks it, and
+    /// renames it into place.
+    fn place(&mut self, relative: &Path, kind: Kind) -> io::Result<()> {
+        let partial = self.partial(relative);
+        self.copy(relative, &partial, kind)?;
+        self.record(&Line::Placing(key(relative)))?;
+        self.journal.placing.insert(key(relative));
+        self.files.rename(&partial, &self.to.join(relative))
+    }
+
+    /// Copies the source entry `relative` of kind `kind` to `to`, each file checked.
+    fn copy(&mut self, relative: &Path, to: &Path, kind: Kind) -> io::Result<()> {
+        let source = self.from.join(relative);
+        match kind {
+            Kind::File => {
+                let digest = self.files.digest(&source)?;
+                self.files.copy(&source, to)?;
+                if self.files.digest(to)? != digest {
+                    return Err(io::Error::new(
+                        ErrorKind::InvalidData,
+                        format!("the copy of {} differs from its source", relative.display()),
+                    ));
+                }
+                self.copied.push(relative.to_path_buf());
+            }
+            Kind::Dir => {
+                self.files.create_dir_all(to)?;
+                let mut entries = self.files.list(&source)?;
+                entries.sort();
+                for (name, kind) in entries {
+                    self.copy(&relative.join(&name), &to.join(&name), kind)?;
+                }
+                self.emptied.push(relative.to_path_buf());
             }
         }
-        self.copied.push(relative.to_path_buf());
         Ok(())
+    }
+
+    /// Removes the copy `path` of kind `kind` this move left unfinished.
+    fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
+        match kind {
+            Kind::File => self.files.remove_file(path),
+            Kind::Dir => {
+                for (name, kind) in self.files.list(path)? {
+                    self.remove(&path.join(name), kind)?;
+                }
+                self.files.remove_dir(path)
+            }
+        }
     }
 }

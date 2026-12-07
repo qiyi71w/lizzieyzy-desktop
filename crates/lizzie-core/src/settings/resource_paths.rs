@@ -11,7 +11,7 @@
 //! program's own. Settings changes expand a hand-written `{resources}` with [`Paths`] before they
 //! are compared with the settings in force, so a change that names the same files is no change.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -47,7 +47,18 @@ impl Config {
     /// engine command; 跑谱贡献's engine, config and command; the two engines of 引擎对战; the 快速启动
     /// programs; the lightweight model; the HumanSL model.
     pub fn convert_resource_paths(&mut self, resources_dir: &Path, form: PathForm) {
-        let paths = Paths::new(resources_dir, form);
+        self.convert(&Paths::new(resources_dir, form));
+    }
+
+    /// [`PathForm::Stored`] for the resources directory `resources_dir`, except that a path naming
+    /// one of `keep` (paths relative to `resources_dir`) or something below it stays as it is.
+    pub fn store_resource_paths_keeping(&mut self, resources_dir: &Path, keep: &[PathBuf]) {
+        let mut paths = Paths::new(resources_dir, PathForm::Stored);
+        paths.keep = keep.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        self.convert(&paths);
+    }
+
+    fn convert(&mut self, paths: &Paths) {
         for engine in &mut self.engine.engines {
             paths.engine(engine);
         }
@@ -69,6 +80,8 @@ pub(crate) struct Paths {
     /// The resources directory without a trailing separator.
     dir: String,
     form: PathForm,
+    /// Paths relative to `dir` that [`PathForm::Stored`] leaves as they are.
+    keep: Vec<String>,
 }
 
 impl Paths {
@@ -77,6 +90,7 @@ impl Paths {
         Paths {
             dir: dir.trim_end_matches(is_separator).to_string(),
             form,
+            keep: Vec::new(),
         }
     }
 
@@ -135,7 +149,17 @@ impl Paths {
             PathForm::Actual => (text.starts_with(RESOURCES).then_some(RESOURCES.len())?, self.dir.as_str()),
         };
         let rest = &text[len..];
-        (rest.is_empty() || rest.starts_with(is_separator)).then_some((len, with))
+        if !(rest.is_empty() || rest.starts_with(is_separator)) {
+            return None;
+        }
+        let inside = rest.trim_start_matches(is_separator);
+        let kept = |keep: &String| {
+            dir_prefix(inside, keep.trim_end_matches(is_separator)).is_some_and(|n| {
+                let after = &inside[n..];
+                after.is_empty() || after.starts_with(',') || after.starts_with(is_separator)
+            })
+        };
+        (self.form == PathForm::Actual || !self.keep.iter().any(kept)).then_some((len, with))
     }
 
     /// `text` with the path converted where one starts: at the start and, `within` a token, after
