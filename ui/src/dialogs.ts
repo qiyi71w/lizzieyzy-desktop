@@ -158,10 +158,10 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
       e.preventDefault();
       close((buttons.find((b) => b.primary) ?? buttons[0]).value);
     }
-    // A text taller than the window scrolls between the title and the buttons; the focus stays on
-    // a button, so the keys that scroll a page scroll the text.
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
-    if (!typing && content.scrollHeight > content.clientHeight) {
+    // A text taller than the window scrolls between the title and the buttons. The focus is on a
+    // button (or the box), which has no use for the keys that scroll a page: they scroll the
+    // text. A control inside the content keeps them.
+    if ((e.target === box || e.target instanceof HTMLButtonElement) && content.scrollHeight > content.clientHeight) {
       const line = 40;
       const page = Math.max(line, content.clientHeight - line);
       const steps: Record<string, number> = { ArrowDown: line, ArrowUp: -line, PageDown: page, PageUp: -page, End: content.scrollHeight, Home: -content.scrollHeight };
