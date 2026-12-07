@@ -271,6 +271,7 @@ impl Workbench {
                 // The custom command as typed is kept by the platform adapter; only its concealed
                 // form is ever saved.
                 settings.command = contribute_command::conceal_passwords(&settings.command);
+                self.actual_paths().contribution(&mut settings);
                 if settings == self.config.contribution {
                     return Ok(CommandResult::Unchanged);
                 }

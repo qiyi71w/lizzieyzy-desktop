@@ -12,7 +12,8 @@ pub const QUICK_LINK_FAILED: &str = "product.quickLinkFailed";
 impl Workbench {
     /// Saves 显示快速启动 and the program list together; the menu follows the saved list.
     pub fn set_quick_links(&mut self, settings: QuickLinkSettings) -> Result<bool, ApiError> {
-        let settings = settings.normalized();
+        let mut settings = settings.normalized();
+        self.actual_paths().quick_links(&mut settings);
         if settings == self.config.quick_links {
             return Ok(false);
         }

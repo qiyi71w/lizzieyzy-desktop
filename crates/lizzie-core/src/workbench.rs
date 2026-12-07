@@ -703,6 +703,15 @@ impl Workbench {
         Ok(())
     }
 
+    /// Expands a hand-written `{resources}` in a settings change before it is compared with the
+    /// settings in force: a change that names the same files is no change ([`commit_config`]
+    /// expands the rest).
+    ///
+    /// [`commit_config`]: Self::commit_config
+    pub(super) fn actual_paths(&self) -> settings::resource_paths::Paths {
+        settings::resource_paths::Paths::new(&self.storage.resources_dir, settings::resource_paths::PathForm::Actual)
+    }
+
     /// Writes the window state. Before the settings file holds upgraded layouts it is written with
     /// them, as one change: the persist file no longer keeps the old sizes and 排列 they came from.
     fn save_persisted(&self) -> Result<(), ApiError> {

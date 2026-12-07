@@ -172,25 +172,161 @@ fn paths_inside_the_resources_directory_round_trip_and_others_stay() {
     assert_eq!(moved.analysis_engine.command, config.analysis_engine.command);
 }
 
-/// A `{resources}` written by hand reads as the resources directory, with either separator after
-/// it.
+/// A `{resources}` written by hand names the file inside the resources directory, with each
+/// separator the documentation names after it (`/`; on Windows also `\`).
 #[test]
-fn a_hand_written_resources_path_is_expanded() {
+fn a_hand_written_resources_path_names_the_file_inside() {
+    let separators: &[&str] = if cfg!(windows) { &["/", "\\"] } else { &["/"] };
+    for sep in separators {
+        let d = tempfile::tempdir().unwrap();
+        let st = storage(&d.path().join("config"), &d.path().join("data"));
+        let res = &st.resources_dir;
+        for f in ["engines/katago", "weights/w.bin.gz", "my cfg.cfg", "quick-analysis-models/light.bin.gz"] {
+            file(res, f);
+        }
+        std::fs::create_dir_all(st.config_file.parent().unwrap()).unwrap();
+        let command = format!(
+            "{{resources}}{sep}engines{sep}katago gtp -model {{resources}}{sep}weights{sep}w.bin.gz -config \"{{resources}}{sep}my cfg.cfg\""
+        );
+        let quick = format!("{{resources}}{sep}quick-analysis-models{sep}light.bin.gz");
+        let written = serde_json::json!({
+            "engine": { "engines": [{ "id": "a", "command": command }] },
+            "quickModel": { "path": quick },
+        });
+        std::fs::write(&st.config_file, written.to_string()).unwrap();
+        let wb = workbench(st.clone(), &Launches::default());
+        let tokens = lizzie_core::engine::gtp::split_command(&wb.config().engine.engines[0].command);
+        for at in [0, 3, 5] {
+            assert!(Path::new(&tokens[at]).is_file(), "{sep}: {} is not the file inside", tokens[at]);
+        }
+        let quick = wb.config().quick_model.path.clone().unwrap();
+        assert!(Path::new(&quick).is_file(), "{sep}: {quick} is not the file inside");
+    }
+}
+
+/// 跑谱贡献's engine and config, as its choosers write them (quoted) or typed (unquoted), follow the
+/// resources directory; moved under a folder with a space, each is still one argument of the
+/// contribution command.
+#[test]
+fn contribution_engine_and_config_follow_the_resources_directory() {
+    let d = tempfile::tempdir().unwrap();
+    let (old, new) = (d.path().join("old").join("resources"), d.path().join("new data").join("resources"));
+    let in_dir = |root: &Path, dir: &str, name: &str| text(&root.join(dir).join(name));
+    let mut config = Config::default();
+    config.contribution.engine_path = format!("\"{}\"", in_dir(&old, "engines", "katago"));
+    config.contribution.config_path = in_dir(&old, "configs", "contribute.cfg");
+    let f = d.path().join("config.json");
+    settings::save_config(&f, &config, &old).unwrap();
+    let on_disk: Config = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+    assert!(on_disk.contribution.engine_path.starts_with("\"{resources}"), "{}", on_disk.contribution.engine_path);
+    assert!(on_disk.contribution.config_path.starts_with("{resources}"), "{}", on_disk.contribution.config_path);
+    assert_eq!(settings::load_config(&f, &old).config.contribution, config.contribution);
+
+    let moved = settings::load_config(&f, &new).config;
+    let line = lizzie_core::contribution::command::build(&moved.contribution, None);
+    let tokens = lizzie_core::engine::gtp::split_command(&line);
+    assert_eq!(tokens[0], in_dir(&new, "engines", "katago"), "{line}");
+    let config_at = tokens.iter().position(|t| t == "-config").unwrap();
+    assert_eq!(tokens[config_at + 1], in_dir(&new, "configs", "contribute.cfg"), "{line}");
+}
+
+/// A settings change that writes `{resources}` for the files the settings already name is no
+/// change: the running engine keeps running; a change of the files still restarts it.
+#[test]
+fn a_hand_written_resources_path_naming_the_same_files_is_no_change() {
     let d = tempfile::tempdir().unwrap();
     let st = storage(&d.path().join("config"), &d.path().join("data"));
-    std::fs::create_dir_all(st.config_file.parent().unwrap()).unwrap();
-    let written = serde_json::json!({
-        "engine": { "engines": [{ "id": "a", "command": "{resources}/engines/katago gtp -model {resources}\\weights\\w.bin.gz -config \"{resources}/my cfg.cfg\"" }] },
-        "quickModel": { "path": "{resources}/quick-analysis-models/light.bin.gz" },
-    });
-    std::fs::write(&st.config_file, written.to_string()).unwrap();
-    let wb = workbench(st.clone(), &Launches::default());
     let res = text(&st.resources_dir);
-    assert_eq!(
-        wb.config().engine.engines[0].command,
-        format!("{res}/engines/katago gtp -model {res}\\weights\\w.bin.gz -config \"{res}/my cfg.cfg\"")
-    );
-    assert_eq!(wb.config().quick_model.path, Some(format!("{res}/quick-analysis-models/light.bin.gz")));
+    let exe = text(&st.resources_dir.join("engines").join("katago"));
+    file(&st.resources_dir, "engines/katago");
+    let hand_written = format!("{{resources}}{}", &exe[res.len()..]);
+    let launches = Launches::default();
+    let mut wb = workbench(st.clone(), &launches);
+    let profile = EngineProfile { command: format!("{exe} gtp"), is_default: true, ..Default::default() };
+    wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let launched = || launches.0.lock().unwrap().len();
+    assert_eq!(launched(), 1);
+
+    let mut same = wb.config().engine.engines[0].clone();
+    same.command = format!("{hand_written} gtp");
+    assert!(!wb.save_engine_settings(vec![same.clone()], EngineStartup::Default).unwrap(), "reported as a change");
+    assert_eq!(wb.config().engine.engines[0].command, format!("{exe} gtp"));
+    assert_eq!(launched(), 1, "the running engine was restarted");
+    same.command = format!("{hand_written} gtp -override-config numSearchThreads=2");
+    assert!(wb.save_engine_settings(vec![same], EngineStartup::Default).unwrap());
+    assert_eq!(launched(), 2, "a changed command restarts the engine");
+
+    let analysis = settings::AnalysisEngineSettings { command: format!("{exe} analysis"), ..Default::default() };
+    assert_eq!(wb.save_analysis_engine_settings(analysis.clone(), "", true).unwrap(), Ok(true));
+    let same = settings::AnalysisEngineSettings { command: format!("{hand_written} analysis"), ..analysis };
+    assert_eq!(wb.save_analysis_engine_settings(same, "", true).unwrap(), Ok(false));
+
+    let program = |command: String| lizzie_core::quick_links::QuickLinkSettings {
+        show: true,
+        programs: vec![lizzie_core::quick_links::QuickLinkProgram { name: "K".into(), command }],
+    };
+    assert!(wb.set_quick_links(program(exe.clone())).unwrap());
+    assert!(!wb.set_quick_links(program(hand_written.clone())).unwrap());
+
+    use lizzie_core::api::{CommandResult, ContributionCommand};
+    let contribution = settings::ContributionSettings { engine_path: format!("\"{exe}\""), ..Default::default() };
+    let save = |settings| ContributionCommand::SaveSettings { settings };
+    assert!(matches!(wb.contribution(save(contribution.clone())).unwrap(), CommandResult::Done));
+    let same = settings::ContributionSettings { engine_path: format!("\"{hand_written}\""), ..contribution };
+    assert!(matches!(wb.contribution(save(same)).unwrap(), CommandResult::Unchanged));
+}
+
+/// A benchmark's GPU settings (`nnMaxBatchSize`, `numNNServerThreadsPerModel`) keep applying when the
+/// files it measured inside the resources directory move with it, unchanged; a record of files
+/// elsewhere is kept as it was.
+#[test]
+fn benchmark_settings_still_apply_after_the_resources_directory_moves() {
+    use lizzie_core::engine::benchmark::Target;
+    use lizzie_core::engine::tuning::{self, ThreadPolicy, ThreadSource};
+    let d = tempfile::tempdir().unwrap();
+    let (old, new) = (d.path().join("old").join("resources"), d.path().join("new").join("resources"));
+    let outside = d.path().join("outside");
+    let exe_name = if cfg!(windows) { "katago.exe" } else { "katago" };
+    let entry = |root: &Path| {
+        let [exe, model, cfg] = [["engines", exe_name], ["weights", "w.bin.gz"], ["configs", "gtp.cfg"]].map(|[dir, name]| {
+            let path = root.join(dir).join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"fixture").unwrap();
+            text(&path)
+        });
+        let command = format!("\"{exe}\" gtp -model \"{model}\" -config \"{cfg}\"");
+        let environment = Target::capture(&command, &[]).expect("capture").environment;
+        let policy = ThreadPolicy {
+            source: ThreadSource::BENCHMARK,
+            threads: 8,
+            nn_server_threads: 2,
+            batch_size: 16,
+            environment: Some(environment),
+            ..ThreadPolicy::default()
+        };
+        EngineProfile { command, thread_policy: Some(policy), ..Default::default() }
+    };
+    let mut config = Config::default();
+    config.engine.engines = vec![entry(&old), entry(&outside)];
+    let f = d.path().join("config.json");
+    settings::save_config(&f, &config, &old).unwrap();
+    let applied = |entry: &EngineProfile| {
+        let mut spec = Target::capture(&entry.command, &[]).expect("capture").launch;
+        tuning::apply_launch_policy(&entry.command, entry.thread_policy.as_ref(), &mut spec);
+        let overrides = tuning::overrides(&spec.args);
+        ["nnmaxbatchsize", "numnnserverthreadspermodel"].map(|key| overrides.get(key).cloned())
+    };
+    let want = [Some("16".to_string()), Some("2".to_string())];
+    let in_place = settings::load_config(&f, &old).config;
+    assert_eq!(applied(&in_place.engine.engines[0]), want, "in place");
+
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    std::fs::rename(old.parent().unwrap(), new.parent().unwrap()).unwrap();
+    let moved = settings::load_config(&f, &new).config;
+    assert_eq!(applied(&moved.engine.engines[0]), want, "after the move");
+    assert_eq!(moved.engine.engines[1], config.engine.engines[1], "a record of files elsewhere is kept");
+    assert_eq!(applied(&moved.engine.engines[1]), want);
 }
 
 /// Settings of `0.1.0`, which kept absolute paths, read unchanged; the next save keeps them relative.

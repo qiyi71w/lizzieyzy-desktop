@@ -177,7 +177,7 @@ config and command, the two engines of an engine match, the quick-launch program
 lightweight model and the HumanSL model. Paths elsewhere stay absolute, and commands that run on
 another host (remote and cloud engines, a command that starts `ssh` or `plink`) are kept as
 written. When the settings are read, `{resources}` at the start of a path, including one written
-by hand (followed by `/` or `\` on any platform), becomes the current resources directory; the
+by hand, becomes the current resources directory when `/` follows it (on Windows also `\`); the
 program, the engine settings and copied commands always show and use that real path. A
 `config.json` with absolute paths, as version `0.1.0` wrote it, is read as it is; its paths
 inside `resources/` become relative the next time the settings are saved. Known limitation: an

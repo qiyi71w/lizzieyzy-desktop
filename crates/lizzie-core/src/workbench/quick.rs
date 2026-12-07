@@ -1488,6 +1488,7 @@ impl Workbench {
         edited: bool,
     ) -> Result<Result<bool, &'static str>, ApiError> {
         settings.command = settings.command.trim().to_string();
+        self.actual_paths().analysis(&mut settings);
         if !settings.reuse_current_engine && settings.command.is_empty() {
             return Ok(Err("AnalysisSettings.commandRequired"));
         }

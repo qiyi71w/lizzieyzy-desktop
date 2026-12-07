@@ -8,14 +8,16 @@
 //!
 //! [`Config::convert_resource_paths`] is the one conversion, in either direction, for any
 //! resources directory; [`super::load_config`] and [`super::save_config`] apply it with the
-//! program's own.
+//! program's own. Settings changes expand a hand-written `{resources}` with [`Paths`] before they
+//! are compared with the settings in force, so a change that names the same files is no change.
 
 use std::path::Path;
 
 use serde_json::Value;
 
-use super::Config;
-use crate::engine::{command_line::replace_values, ssh::is_external_ssh};
+use super::{AnalysisEngineSettings, Config, ContributionSettings};
+use crate::engine::{command_line::replace_values, profile::EngineProfile, ssh::is_external_ssh};
+use crate::quick_links::QuickLinkSettings;
 
 /// What a path inside the resources directory begins with in the settings file.
 pub const RESOURCES: &str = "{resources}";
@@ -26,8 +28,9 @@ pub enum PathForm {
     /// As the settings file keeps them: a path inside the resources directory begins with
     /// [`RESOURCES`]; any other path stays as it is.
     Stored,
-    /// As the program uses them: a path beginning with [`RESOURCES`] (followed by `/`, `\` or
-    /// nothing, on every platform) begins with the resources directory instead.
+    /// As the program uses them: a path beginning with [`RESOURCES`] followed by a separator of
+    /// this platform's paths (`/`; on Windows also `\`), or by nothing, begins with the resources
+    /// directory instead.
     Actual,
 }
 
@@ -44,80 +47,95 @@ impl Config {
     /// engine command; 跑谱贡献's engine, config and command; the two engines of 引擎对战; the 快速启动
     /// programs; the lightweight model; the HumanSL model.
     pub fn convert_resource_paths(&mut self, resources_dir: &Path, form: PathForm) {
-        let Some(paths) = Paths::new(resources_dir, form) else {
-            return;
-        };
+        let paths = Paths::new(resources_dir, form);
         for engine in &mut self.engine.engines {
-            if engine.is_remote_managed() {
-                continue;
-            }
-            paths.command(&mut engine.command);
-            if let Some(marker) = &mut engine.managed {
-                paths.command(&mut marker.command);
-                paths.path(&mut marker.weight_path);
-                paths.path(&mut marker.config_path);
-            }
-            if let Some(policy) = &mut engine.thread_policy {
-                for record in [&mut policy.environment, &mut policy.tuning_profiles, &mut policy.measured_scenes]
-                    .into_iter()
-                    .flatten()
-                {
-                    paths.record(record);
-                }
-            }
+            paths.engine(engine);
         }
-        let analysis = &mut self.analysis_engine;
-        if !analysis.use_ssh {
-            paths.local_command(&mut analysis.command);
-        }
-        let contribution = &mut self.contribution;
-        paths.path(&mut contribution.engine_path);
-        paths.path(&mut contribution.config_path);
-        if !contribution.remote {
-            paths.local_command(&mut contribution.command);
-        }
+        paths.analysis(&mut self.analysis_engine);
+        paths.contribution(&mut self.contribution);
         for identity in [&mut self.matches.first, &mut self.matches.second] {
             paths.local_command(&mut identity.commands);
         }
-        for program in &mut self.quick_links.programs {
-            paths.command(&mut program.command);
-        }
+        paths.quick_links(&mut self.quick_links);
         for model in [&mut self.quick_model.path, &mut self.human_sl.model_path].into_iter().flatten() {
             paths.path(model);
         }
     }
 }
 
-/// One direction of the conversion for one resources directory.
-struct Paths {
+/// One direction of the conversion for one resources directory, section by section of the
+/// settings ([`Config::convert_resource_paths`]).
+pub(crate) struct Paths {
     /// The resources directory without a trailing separator.
     dir: String,
     form: PathForm,
 }
 
 impl Paths {
-    fn new(resources_dir: &Path, form: PathForm) -> Option<Paths> {
+    pub(crate) fn new(resources_dir: &Path, form: PathForm) -> Paths {
         let dir = resources_dir.to_string_lossy();
-        let dir = dir.trim_end_matches(is_separator);
-        (!dir.is_empty()).then(|| Paths {
-            dir: dir.to_string(),
+        Paths {
+            dir: dir.trim_end_matches(is_separator).to_string(),
             form,
-        })
+        }
+    }
+
+    /// An engine entry, unless it runs on another host.
+    pub(crate) fn engine(&self, engine: &mut EngineProfile) {
+        if engine.is_remote_managed() {
+            return;
+        }
+        self.command(&mut engine.command);
+        if let Some(marker) = &mut engine.managed {
+            self.command(&mut marker.command);
+            self.path(&mut marker.weight_path);
+            self.path(&mut marker.config_path);
+        }
+        if let Some(policy) = &mut engine.thread_policy {
+            for record in [&mut policy.environment, &mut policy.tuning_profiles, &mut policy.measured_scenes]
+                .into_iter()
+                .flatten()
+            {
+                self.record(record);
+            }
+        }
+    }
+
+    /// 精析设置's command, unless it runs on its SSH host.
+    pub(crate) fn analysis(&self, analysis: &mut AnalysisEngineSettings) {
+        if !analysis.use_ssh {
+            self.local_command(&mut analysis.command);
+        }
+    }
+
+    /// 跑谱贡献's engine and config, which the command line takes as they are written (the
+    /// choosers write them quoted), and its custom command unless it runs on the SSH host.
+    pub(crate) fn contribution(&self, contribution: &mut ContributionSettings) {
+        self.command(&mut contribution.engine_path);
+        self.command(&mut contribution.config_path);
+        if !contribution.remote {
+            self.local_command(&mut contribution.command);
+        }
+    }
+
+    pub(crate) fn quick_links(&self, quick_links: &mut QuickLinkSettings) {
+        for program in &mut quick_links.programs {
+            self.command(&mut program.command);
+        }
     }
 
     /// The length of the beginning of `text` this direction replaces, and what replaces it: the
     /// resources directory itself or a path below it.
     fn prefix(&self, text: &str) -> Option<(usize, &str)> {
-        let (len, with, separator): (_, _, fn(char) -> bool) = match self.form {
-            PathForm::Stored => (dir_prefix(text, &self.dir)?, RESOURCES, is_separator),
-            PathForm::Actual => (
-                text.starts_with(RESOURCES).then_some(RESOURCES.len())?,
-                self.dir.as_str(),
-                |c| c == '/' || c == '\\',
-            ),
+        if self.dir.is_empty() {
+            return None;
+        }
+        let (len, with) = match self.form {
+            PathForm::Stored => (dir_prefix(text, &self.dir)?, RESOURCES),
+            PathForm::Actual => (text.starts_with(RESOURCES).then_some(RESOURCES.len())?, self.dir.as_str()),
         };
         let rest = &text[len..];
-        (rest.is_empty() || rest.starts_with(separator)).then_some((len, with))
+        (rest.is_empty() || rest.starts_with(is_separator)).then_some((len, with))
     }
 
     /// `text` with the path converted where one starts: at the start and, `within` a token, after
@@ -147,9 +165,19 @@ impl Paths {
         })
     }
 
+    /// A whole path. On Windows a verbatim path (`\\?\C:\…`, as a benchmark records the files it
+    /// measured) inside the resources directory is kept in its plain form, when that names the
+    /// same file ([`crate::engine::tuning::display_path`]).
     fn path(&self, path: &mut String) {
         if let Some(converted) = self.converted(path, false) {
             *path = converted;
+        } else if cfg!(windows) && self.form == PathForm::Stored {
+            let plain = crate::engine::tuning::display_path(path);
+            if plain != *path {
+                if let Some(converted) = self.converted(&plain, false) {
+                    *path = converted;
+                }
+            }
         }
     }
 
