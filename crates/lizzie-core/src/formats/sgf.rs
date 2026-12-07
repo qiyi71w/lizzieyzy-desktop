@@ -16,7 +16,8 @@
 //!   (`Gomoku Freestyle`, `Gomoku Standard`, `Gomoku Renju`, `Caro`, or KataGomo's `freestyle`,
 //!   `standard`, `renju`, in any case; Freestyle when missing or unknown); any other `GM`, or
 //!   none, is Go. A Gomoku record keeps no Go rules (`RU`) of its own.
-//! - `KM` is normalised like Java (Fox scale, legacy x100 and quarter "zi" values).
+//! - `KM` is normalised like Java (Fox scale, legacy x100 and quarter "zi" values). A Gomoku
+//!   record has no komi: its `KM` is no game information and stays a root property as read.
 //! - The initial side to play is resolved at import (explicit `PL`, first main-line action,
 //!   completed handicap, otherwise Black).
 //! - Digits continue a property identifier (`LZ2`, `LZOP2`: secondary-engine analysis).
@@ -701,11 +702,13 @@ impl Builder {
         rec.info.date = get(&root_props, "DT").unwrap_or_default();
         if rec.game_type() == GameType::Go {
             rec.info.rules = get(&root_props, "RU");
+            rec.info.rules_read = rec.info.rules.clone();
         }
         rec.info.handicap = get(&root_props, "HA")
             .and_then(|v| v.trim().parse::<i64>().ok())
             .map_or(0, |h| h.max(0) as u32);
-        if let Some(raw) = self.komi_raw.as_deref().and_then(|v| v.trim().parse::<f64>().ok()) {
+        let komi = self.komi_raw.as_deref().filter(|_| rec.game_type() == GameType::Go);
+        if let Some(raw) = komi.and_then(|v| v.trim().parse::<f64>().ok()) {
             if let Some(k) = normalize_komi(raw, contains("AP", "foxwq"), contains("RU", "chinese"), rec.size) {
                 rec.info.komi = k;
                 rec.komi_declared = true;

@@ -1,7 +1,7 @@
 // Editing interaction state (UI-owned, not saved) and the edit command with its Java prompts.
 // The document itself changes only in Rust through the `Edit` command; menus, toolbars, keys and
 // board input all go through `edit` / the prompt helpers here.
-import { run, state } from "../app";
+import { run, shownRecord, state } from "../app";
 import type { CommandResult, EditCommand, EditTarget, MarkTool, Stone } from "../contract/generated";
 import { ask, confirm } from "../dialogs";
 import { t } from "../i18n";
@@ -41,15 +41,18 @@ export function setEditing(patch: Partial<typeof editing>): void {
   changeListeners.forEach((l) => l());
 }
 
-export function edit(op: EditCommand): Promise<CommandResult | null> {
-  return run({ type: "Edit", op });
+/** An editing command for `record` (app.ts run): the record shown now, unless the caller took
+ *  it earlier. */
+export function edit(op: EditCommand, record: number | null = shownRecord()): Promise<CommandResult | null> {
+  return run({ type: "Edit", op }, record);
 }
 
 /** Asks only when Rust needs a confirmation, then confirms exactly the document, revision and
  *  node it was asked for; an edit in between turns the answer into a no-op. */
 async function editWithPrompt(op: (confirmed: EditTarget | null) => EditCommand, prompt: () => Promise<boolean>): Promise<void> {
-  const r = await edit(op(null));
-  if (r?.type === "NeedsEditConfirmation" && (await prompt())) await edit(op(r.target));
+  const record = shownRecord();
+  const r = await edit(op(null), record);
+  if (r?.type === "NeedsEditConfirmation" && (await prompt())) await edit(op(r.target), record);
 }
 
 /** 删除一手 / 删除分支: Board.deleteMove asks with an OK/Cancel dialog when moves follow. */

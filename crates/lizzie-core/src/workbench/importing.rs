@@ -64,6 +64,7 @@ impl Workbench {
                 .program_dir
                 .as_ref()
                 .map(|p| p.to_string_lossy().into_owned()),
+            program_dir_for_credentials: candidate.program_dir_for_credentials,
             // As confirming every credential would import them; the report shows the choice made.
             items: candidate.items_after(&candidate.credential_engines(), true, true),
             engines: candidate.engines.clone(),
@@ -238,6 +239,8 @@ impl Workbench {
                 ));
             }
         };
+        // An engine imported again as another engine is no longer the analysis command's entry.
+        let untied = self.analysis_source_untie(&mut config);
         if let Err(e) = self.save_settings_files(&config, persist_write.as_ref()) {
             // Nothing changed; the same preview can be tried again.
             if added > 0 {
@@ -259,6 +262,9 @@ impl Workbench {
         let previous_analysis = self.config.engine.analysis.clone();
         let previous_update = self.config.update;
         self.config = config;
+        if untied {
+            self.analysis_source_untied();
+        }
         self.reload_appearance_theme();
         self.logging_replaced();
         self.readboard_settings_changed();
@@ -274,6 +280,7 @@ impl Workbench {
         self.end_unavailable_features();
         self.shutdown_engines(EngineScope::All);
         self.start_engines_outside_guide();
+        self.quick_start_untied();
 
         let engines = candidate.engines_after(copy_credentials);
         let items = candidate.items_after(copy_credentials, copy_contribution, copy_quick_links);
@@ -283,45 +290,6 @@ impl Workbench {
                 && matches!(i.target, Some(ImportTarget::KataRules | ImportTarget::AutoLoadKataRules))
         }));
         let recovery = slots::after(&candidate.slots, recovery.is_some());
-        let count = |s: ImportStatus| items.iter().filter(|i| i.status == s).count();
-        self.log(
-            false,
-            format!(
-                "java import from {}: {} imported, {} incompatible, {} not migrated; engines {} of {}; saved games {} of {}",
-                candidate.source.config_dir.display(),
-                count(ImportStatus::Imported),
-                count(ImportStatus::Incompatible),
-                count(ImportStatus::NotMigrated),
-                engines.iter().filter(|e| e.status == ImportStatus::Imported).count(),
-                engines.len(),
-                added,
-                candidate.slots.len(),
-            ),
-        );
-        // The report shows only what needs the user's attention; what happened to each Java
-        // setting, engine and saved game is written here (帮助 > 诊断与日志).
-        for i in &items {
-            let mut line = format!("java import item {}: {:?}", i.key, i.status);
-            if let Some(target) = i.target { line += &format!(", target {target:?}"); }
-            if let Some(reason) = i.reason { line += &format!(", reason {reason:?}"); }
-            if let Some(value) = &i.value { line += &format!(", value {value}"); }
-            if let Some(detail) = &i.detail { line += &format!(", detail {detail}"); }
-            self.log(false, line);
-        }
-        for e in &engines {
-            let mut line = format!("java import engine {} {}: {:?}", e.index + 1, e.name, e.status);
-            if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
-            if !e.problems.is_empty() { line += &format!(", problems {:?}", e.problems); }
-            if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
-            if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
-            self.log(false, line);
-        }
-        for s in &recovery {
-            let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);
-            if let Some(reason) = s.reason { line += &format!(", reason {reason:?}"); }
-            if let Some(detail) = &s.detail { line += &format!(", detail {detail}"); }
-            self.log(false, line);
-        }
         Ok(Ok(ImportReportView {
             config_file: candidate.config_file.to_string_lossy().into_owned(),
             items,
@@ -330,6 +298,51 @@ impl Workbench {
                 || self.config.appearance.frame_font_size != self.active_frame_font_size,
             recovery,
         }))
+    }
+
+    /// Writes an import's report to the log (帮助 > 诊断与日志): the totals, then what happened to
+    /// each Java setting, engine and saved game; the report window shows only what needs the
+    /// user's attention. The adapter calls it with the report as the user gets it, once the
+    /// credentials it copies are settled, so the log and the report say the same.
+    pub fn log_java_import(&mut self, report: &ImportReportView) {
+        let ImportReportView { items, engines, recovery, .. } = report;
+        let count = |s: ImportStatus| items.iter().filter(|i| i.status == s).count();
+        self.log(
+            false,
+            format!(
+                "java import from {}: {} imported, {} incompatible, {} not migrated; engines {} of {}; saved games {} of {}",
+                std::path::Path::new(&report.config_file).parent().unwrap_or(std::path::Path::new("")).display(),
+                count(ImportStatus::Imported),
+                count(ImportStatus::Incompatible),
+                count(ImportStatus::NotMigrated),
+                engines.iter().filter(|e| e.status == ImportStatus::Imported).count(),
+                engines.len(),
+                recovery.iter().filter(|s| s.status == ImportStatus::Imported).count(),
+                recovery.len(),
+            ),
+        );
+        for i in items {
+            let mut line = format!("java import item {}: {:?}", i.key, i.status);
+            if let Some(target) = i.target { line += &format!(", target {target:?}"); }
+            if let Some(reason) = i.reason { line += &format!(", reason {reason:?}"); }
+            if let Some(value) = &i.value { line += &format!(", value {value}"); }
+            if let Some(detail) = &i.detail { line += &format!(", detail {detail}"); }
+            self.log(false, line);
+        }
+        for e in engines {
+            let mut line = format!("java import engine {} {}: {:?}", e.index + 1, e.name, e.status);
+            if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
+            if !e.problems.is_empty() { line += &format!(", problems {:?}", e.problems); }
+            if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
+            if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
+            self.log(false, line);
+        }
+        for s in recovery {
+            let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);
+            if let Some(reason) = s.reason { line += &format!(", reason {reason:?}"); }
+            if let Some(detail) = &s.detail { line += &format!(", detail {detail}"); }
+            self.log(false, line);
+        }
     }
 
     /// Settings of this product the candidate would change with the credentials in

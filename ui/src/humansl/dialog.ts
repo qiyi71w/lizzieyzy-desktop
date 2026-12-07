@@ -3,7 +3,8 @@
 // 贴目 group behind 更多设置, the status row and the download and preparation panel; the footer
 // holds 更多设置, 开始对局 and 取消. The dialog holds the draft only: the core owns the opponents,
 // the session and saves the settings once a game started; the model download is a resource job.
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
+import { OTHER_RECORD } from "../contract/client";
 import type { HumanSlNotice, HumanSlStartupStage, HumanSlTrainingSettings, Pace, ResourceOutcome, TrainingMode } from "../contract/generated";
 import { icon } from "../design/icons";
 import { footer, groupTitle, row, segmented, switchRow } from "../engine/controls";
@@ -368,6 +369,7 @@ export function openHumanSlDialog(locateMode = false): void {
   const view = state.view;
   if (!view) return;
   const saved = view.settings.human_sl;
+  const record = shownRecord();
   const previous = document.activeElement as HTMLElement | null;
 
   let phase: Phase = "idle";
@@ -567,9 +569,15 @@ export function openHumanSlDialog(locateMode = false): void {
     return [current, said].filter(Boolean).join(" · ");
   }
 
+  /** 陪练规则 of the game the setup would start: on a new board or from the current position. */
+  function coachRules() {
+    const hs = humanSl();
+    return fromCurrentOn() ? hs.current_rules : hs.rules;
+  }
+
   /** Where 陪练规则 come from. */
   function rulesNoteText(): string {
-    switch (humanSl().rules.source) {
+    switch (coachRules().source) {
       case "Engine": return product("humanSlRulesEngine");
       case "Startup": return product("humanSlRulesStartup");
       default: return product("humanSlRulesDefault");
@@ -604,7 +612,7 @@ export function openHumanSlDialog(locateMode = false): void {
   function komiState(): { value: number | undefined; note: string } {
     const hs = humanSl();
     if (fromCurrentOn()) {
-      const bonus = hs.rules.record_bonus;
+      const bonus = hs.current_rules.record_bonus;
       return { value: state.view?.komi, note: bonus === null ? product("humanSlKomiFromCurrent") : product("humanSlKomiFromCurrentBonus", bonusText(bonus)) };
     }
     const stones = handicap.selectedIndex;
@@ -702,7 +710,7 @@ export function openHumanSlDialog(locateMode = false): void {
     setText(komi, k.value === undefined ? "" : String(k.value));
     setText(komiNote, k.note);
     setText(handicapNote, handicapNoteText());
-    setText(rules, t(humanSl().rules.caption_key));
+    setText(rules, t(coachRules().caption_key));
     setText(rulesNote, rulesNoteText());
     const engineText = engineNoteText();
     setText(engineNote, engineText);
@@ -861,8 +869,13 @@ export function openHumanSlDialog(locateMode = false): void {
         // 引擎: the chosen entry, or null to follow the running engine.
         engine: saved.engines[engine.selectedIndex - 1]?.id ?? null,
       },
-    });
+    }, record);
     if (current !== dialog) return;
+    // Another record was opened under the dialog: nothing started, and the dialog goes.
+    if (result === OTHER_RECORD) {
+      dispose();
+      return;
+    }
     if (result?.type === "NeedsBatchStop") {
       const body = document.createElement("div");
       body.textContent = product("humanSlStopBatch");

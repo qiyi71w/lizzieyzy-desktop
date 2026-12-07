@@ -28,7 +28,10 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   first-candidate visits), remembered as the automatic-move settings that **AI time use
   settings** (修改AI用时) and **Board synchronization tool** (棋盘同步工具) also set. A game has started only
   once the engine answered its setup (moves are refused with Java's "wait for the engine" message
-  until then). The engine's move becomes the record's next move only if it answers the game, record
+  until then). A game on a new board first sets KataGo back to the startup rules when those are
+  applied at startup (see [new boards](records.md#new-board-rules)), also before the engine's
+  first move when it plays Black. The engine's move becomes the record's next move only if it
+  answers the game, record
   and position it was asked for; a late answer after **Regret move** (悔棋), a new board, the end of
   the game or an engine exit changes nothing. **Pass** (停一手) (`P`), **Pause** (暂停) /
   **Continue** (继续), **Regret move** (back to the human's previous turn), **Resign** (认输) (no
@@ -293,11 +296,20 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   HumanSL model is a file of this computer. The choice is remembered with the last started game; an
   entry removed since then follows the running engine again. Unlike Java, AI Coach does not use the
   **Deep analysis settings** (精析设置): neither their analysis command, their remote engine nor
-  their rules. **Rules** is not a choice: it names the coach rules, fixed when the game starts, by
-  the name the board's rules caption gives them: the rules the running engine reported (`The
+  their rules. **Rules** is not a choice: it names the coach rules the game will take, fixed when
+  the game starts, by the name the board's rules caption gives them, and it follows the way the
+  game starts. A game on a new board shows the startup rules when they are applied at KataGo
+  startup and a KataGo is in front, because that game sets the engine back to them (see
+  [new boards](records.md#new-board-rules)); otherwise, and with **Start from current
+  position** (从当前局面开始) on, it shows the rules the running engine reported (`The
   running engine's rules; change them in KataGo rule settings`, see the [rules
   panel](analysis.md#rules-panel)); before the engine reported any, the rules applied at KataGo
-  startup; without either, the 2027 Chinese rules, which the row says. The AI's moves, **Live
+  startup; without either, the 2027 Chinese rules, which the row says. The komi shown follows
+  the same rules. On a new board the game waits, up to 5 seconds, for the engine to confirm the
+  startup rules before the board is replaced: the open record stays as it is meanwhile, and
+  cancelling the start keeps it. Without a confirmation in that time the question about rules
+  the engine cannot use appears once and the game is played under the rules the engine
+  reported before. The AI's moves, **Live
   feedback**, the review and the final count all use them (Java asked under the analysis rules,
   read again for every request, and Tromp-Taylor without any). **Handicap** offers **No handicap**
   (不让子), **Black first** (让先) and 2 to 9 stones. With **Black first** the player takes Black and
@@ -306,7 +318,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   and even square boards up to four, and smaller or non-square boards only **Black first**. The
   dialog disables the rest and says how many the board takes, and a remembered handicap larger than
   that is lowered to it. Earlier versions placed stones on 19×19 only, so a handicap game on another
-  board started without stones (Java does the same). **Start from current position** (从当前局面开始)
+  board started without stones (Java does the same). **Start from current position**
   (only when the current position has moves) continues the current record in a new variation, with
   no handicap and the record's komi (the **Handicap** is disabled and the colour can be chosen);
   otherwise a new record is started. When the engine has not taken the record's rules and the rules

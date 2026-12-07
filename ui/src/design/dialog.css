@@ -81,6 +81,33 @@
 :where(.modal-buttons button) {
   min-width: 76px;
 }
+/* ---- option dialogs (dialogs.ts `show`: a message, a question, custom content over buttons):
+   never taller than the window (a long list or long engine commands in the 520 x 400 floor, a
+   large 界面字体大小). The title and the buttons stay in view and the body scrolls between them,
+   never sideways (DESIGN.md Dialogs): a select's layout overflow (its longest option) is clipped.
+   The gaps around the body stay as wide as in any dialog, but part of each belongs to its
+   neighbour: 6px under the title, so scrolled text is cut clear of it, and 4px above the buttons
+   stay the body's, so the focus ring of a control on its last line is not cut. */
+:where(.option-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-height: 94vh;
+}
+:where(.option-dialog > .modal-title) {
+  flex: none;
+  padding-bottom: 6px;
+}
+:where(.option-dialog > .modal-body) {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  overflow: hidden auto;
+}
+:where(.option-dialog > .modal-buttons) {
+  flex: none;
+  padding-top: 12px;
+}
 /* A message that closes by itself */
 :where(.timed-notice) {
   position: fixed;

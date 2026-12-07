@@ -11,7 +11,7 @@ use super::{PendingSave, SaveJob, Workbench};
 use crate::api::{CommentLabels, ExportKind, NodeAnalysisView};
 use crate::formats::sgf_write::{self, Analysis, Export};
 use crate::formats::winrate_comment::{self, NodeEval};
-use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, Stone, ROOT};
+use crate::record::{DocumentEdit, GameRecord, GameType, NodeId, NodeKind, Stone, ROOT};
 use crate::viewpoint::Viewpoint;
 
 fn eval(a: &NodeAnalysisView) -> NodeEval {
@@ -21,7 +21,7 @@ fn eval(a: &NodeAnalysisView) -> NodeEval {
         winrate: a.winrate,
         score_lead: a.score_lead,
         score_stdev: a.score_stdev,
-        komi: a.komi,
+        komi: Some(a.komi),
         // Live results carry no PDA or breadth of their own; the store keeps them.
         pda: 0.0,
         wrn: None,
@@ -104,8 +104,12 @@ fn comment_labels(language: crate::settings::Language) -> CommentLabels {
 }
 
 impl Workbench {
+    /// The node's analysis as its comment summary states it; a Gomoku record's has no komi.
     fn node_eval(&self, rec: &GameRecord, store: &AnalysisStore, id: NodeId) -> Option<NodeEval> {
         let mut a = eval(store.get(rec, id)?);
+        if rec.game_type() == GameType::Gomoku {
+            a.komi = None;
+        }
         a.pda = store.pda(id);
         a.wrn = store.wrn(id);
         (a.visits > 0).then_some(a)

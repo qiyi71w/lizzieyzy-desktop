@@ -27,7 +27,8 @@ pub struct NodeEval {
     pub score_lead: Option<f64>,
     /// KataGo's score uncertainty; SAI reports none.
     pub score_stdev: Option<f64>,
-    pub komi: f64,
+    /// The komi of the analysis; `None` for a Gomoku record, whose summary has no komi line.
+    pub komi: Option<f64>,
     /// KataGo's PDA (`playoutDoublingAdvantage`) saved with the analysis; 0 when none.
     pub pda: f64,
     /// The breadth (`analysisWideRootNoise`) saved with the analysis; `None` when unknown.
@@ -74,6 +75,11 @@ pub fn format(
     };
     let lead_label = lead_label(labels, view);
     let winrate = format!("{shown:.1}%");
+    // The komi line; Java appends a non-zero PDA and a known non-zero breadth to KataGo's as
+    // `Double.toString` writes them (`getPdaWrnString`).
+    let komi_line = |params: &str| {
+        eval.komi.map(|komi| format!("\n{} {komi:.1}{params}", labels.komi)).unwrap_or_default()
+    };
     let summary = match eval.score_lead {
         Some(lead) => {
             let diff_score = match previous.flatten() {
@@ -85,29 +91,25 @@ pub fn format(
                 }
                 _ => String::new(),
             };
-            let score = format!("{:.1}", view.lead(lead, eval.to_play, side, eval.komi));
+            let score = format!("{:.1}", view.lead(lead, eval.to_play, side, eval.komi.unwrap_or(0.0)));
             match eval.score_stdev {
                 Some(stdev) => format!(
-                    "{who} {} {winrate} {last_move_diff}\n{lead_label} {score} {diff_score} {} {:.1}\n({engine} / {playouts} {})\n{} {:.1}{}",
+                    "{who} {} {winrate} {last_move_diff}\n{lead_label} {score} {diff_score} {} {:.1}\n({engine} / {playouts} {}){}",
                     labels.winrate,
                     labels.stdev,
                     stdev,
                     labels.playouts,
-                    labels.komi,
-                    eval.komi,
-                    // Java appends a non-zero PDA and a known non-zero breadth as `Double.toString`
-                    // writes them (`getPdaWrnString`).
-                    params(labels, eval)
+                    komi_line(&params(labels, eval))
                 ),
                 None => format!(
-                    "{who} {} {winrate} {last_move_diff}\n{lead_label} {score} {diff_score}\n({engine} / {playouts} {})\n{} {:.1}",
-                    labels.winrate, labels.playouts, labels.komi, eval.komi
+                    "{who} {} {winrate} {last_move_diff}\n{lead_label} {score} {diff_score}\n({engine} / {playouts} {}){}",
+                    labels.winrate, labels.playouts, komi_line("")
                 ),
             }
         }
         None => format!(
-            "{who} {} {winrate} {last_move_diff}\n({engine} / {playouts} {})\n{} {:.1}",
-            labels.winrate, labels.playouts, labels.komi, eval.komi
+            "{who} {} {winrate} {last_move_diff}\n({engine} / {playouts} {}){}",
+            labels.winrate, labels.playouts, komi_line("")
         ),
     };
     if comment.is_empty() {
@@ -118,7 +120,7 @@ pub fn format(
         (true, true) => Kind::Kata,
         (true, false) => Kind::Sai,
     };
-    let pattern = summary_pattern(labels, kind);
+    let pattern = summary_pattern(labels, kind, eval.komi.is_some());
     // Java tests with `(?s)` over the whole comment but replaces with the bare pattern.
     let found = fancy_regex::Regex::new(&format!("(?s).*{pattern}(?s).*"))
         .ok()
@@ -176,7 +178,9 @@ const EARLIER_VISITS_LABELS: [&str; 2] = ["방문", "การเข้าชม
 /// `winrateCommentRegex(isKataData, isSaiData)`. An earlier summary keeps the lead label it was
 /// written with when the score display changes since, so either label matches. It also keeps the
 /// visits label it was written with, so Java's earlier Korean and Thai labels match as well.
-fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
+/// Without `komi_line` (a Gomoku record) the summary ends with the visits; one written earlier
+/// with a komi line still matches as a whole, that line included.
+fn summary_pattern(labels: &CommentLabels, kind: Kind, komi_line: bool) -> String {
     let e = fancy_regex::escape;
     let head = format!(
         "({} |{} ){} [0-9\\.\\-]+%* \\(*[0-9.\\-+]*%*\\)*\\n",
@@ -189,7 +193,9 @@ fn summary_pattern(labels: &CommentLabels, kind: Kind) -> String {
         .map(|l| e(l).into_owned())
         .collect::<Vec<_>>()
         .join("|");
-    let tail = format!("\\(.* / [0-9\\.]*[kmKM]* (?:{visits})\\)\\n{}.*", e(&labels.komi));
+    let komi = format!("\\n{}.*", e(&labels.komi));
+    let komi = if komi_line { komi } else { format!("(?:{komi})?") };
+    let tail = format!("\\(.* / [0-9\\.]*[kmKM]* (?:{visits})\\){komi}");
     let lead = format!("(?:{}|{})", e(&labels.lead_with_komi), e(&labels.lead));
     match kind {
         Kind::Plain => format!("{head}{tail}"),
@@ -244,7 +250,7 @@ mod tests {
             winrate,
             score_lead: lead,
             score_stdev: lead.map(|_| 11.96),
-            komi: 7.5,
+            komi: Some(7.5),
             pda: 0.0,
             wrn: None,
             to_play,

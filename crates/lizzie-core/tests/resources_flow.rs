@@ -396,7 +396,14 @@ fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_bef
     assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package.clone()), &cuda, |_, _, _| {})));
     let view = wb.resource_snapshot();
     let outcome = view.last_outcome.unwrap();
-    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+    // The message says the check failed; why (here the core's own wording) is in the log only.
+    assert_eq!(
+        (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+        ("failed", "AutoSetup.packageInstalledCheckFailed", "")
+    );
+    let said = format!("resource task {} failed: AutoSetup.packageInstalledCheckFailed CUDA probe requires a weight", job.id);
+    let logs = wb.take_logs();
+    assert!(logs.iter().any(|l| l.warn && l.text == said), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
     assert_eq!(view.cuda_probe.unwrap().detail, "CUDA probe requires a weight");
     assert!(cuda.benchmarks.lock().unwrap().is_empty());
     // Weight first, then the package: its check probes with that weight and passes.
@@ -424,7 +431,10 @@ fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_bef
             assert!(view.cuda_probe.unwrap().passed);
         } else {
             // A real failure stays one: nothing is retried and no engine is added.
-            assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
+            assert_eq!(
+                (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+                ("failed", "AutoSetup.packageInstalledCheckFailed", "")
+            );
             assert!(!view.cuda_probe.unwrap().passed);
         }
         assert!(wb.config().engine.engines.is_empty());
@@ -515,10 +525,15 @@ fn mismatched_import_refuses_without_install() {
             confirmed: true,
         })
         .unwrap();
+    wb.take_logs();
     run(&mut wb, &job, &Fetch(Vec::new()));
     let outcome = wb.resource_snapshot().last_outcome.unwrap();
-    assert_eq!(outcome.message_key, "AutoSetup.importPackageMismatch");
-    assert!(outcome.detail.contains("does not match"));
+    // The message says why in the interface's language; the core's wording is in the log only.
+    assert_eq!(
+        (outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
+        (lizzie_core::api::ResourceOperation::ImportPackage, "AutoSetup.importPackageMismatch", "")
+    );
+    assert!(wb.take_logs().iter().any(|l| l.warn && l.text.contains("does not match")));
     assert!(wb.resource_snapshot().inventory.packages.is_empty());
 }
 fn choice(d: &Path, update: Option<String>) -> r::SetupChoice {
@@ -1554,6 +1569,109 @@ fn task_progress_does_not_resend_the_official_table() {
     assert!(wb.view(false).official_weights.is_some());
 }
 
+/// A failed task says which operation it was. A failure with a message of its own shows no
+/// second line: the core's wording of it is in the log only.
+#[test]
+fn a_failed_import_names_its_operation_and_keeps_the_core_wording_in_the_log() {
+    use lizzie_core::api::ResourceOperation;
+    let (directory, mut wb) = fixture();
+    let file = |name: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, b"not a model").unwrap();
+        Some(path.to_string_lossy().into_owned())
+    };
+    let cases = [
+        (
+            ResourceCommand::ImportWeight { path: file("weights.zip") },
+            ResourceOperation::ImportWeight,
+            "AutoSetup.weightUnsupported",
+        ),
+        (
+            ResourceCommand::ImportHumanSlModel { path: file("human.zip") },
+            ResourceOperation::ImportHumanSlModel,
+            "AutoSetup.importHumanSlModelInvalid",
+        ),
+    ];
+    for (command, operation, key) in cases {
+        wb.take_logs();
+        let job = wb.begin_resource_task(command).unwrap();
+        run(&mut wb, &job, &Fetch(Vec::new()));
+        let outcome = wb.resource_snapshot().last_outcome.unwrap();
+        assert_eq!(
+            (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
+            ("failed", operation, key, "")
+        );
+        let said = format!("resource task {} failed: {key} ", job.id);
+        let logs = wb.take_logs();
+        assert!(logs.iter().any(|l| l.warn && l.text.len() > said.len() && l.text.starts_with(&said)), "{key}");
+    }
+}
+
+/// An engine whose `version` run ends with this exit status (none when it timed out) and this
+/// error output.
+struct Fails(Option<i32>, String);
+impl r::Probe for Fails {
+    fn run(&self, _: &str, _: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
+        Ok(r::ProbeOutput {
+            exit_code: self.0,
+            stderr: self.1.clone(),
+            timed_out: self.0.is_none(),
+            ..Default::default()
+        })
+    }
+    fn read_file(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn list_dir(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
+        Ok(Vec::new())
+    }
+    fn env_var(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+/// An engine check that fails says why with a message of its own, so the outcome shows no second
+/// line: what the engine printed is in the warning log, without personal paths, and stays on the
+/// check.
+#[test]
+fn a_failed_engine_check_keeps_what_the_engine_printed_in_the_log() {
+    use lizzie_core::api::ResourceOperation;
+    let (d, mut wb) = fixture();
+    let c = choice(d.path(), None);
+    let target = lizzie_core::api::ResourceEngineChoice {
+        asset_id: c.asset_id,
+        executable: c.executable.to_string_lossy().into_owned(),
+        config: c.config.to_string_lossy().into_owned(),
+        backend: None,
+        update_profile_id: None,
+    };
+    let cases = [
+        (Some(139), "Segmentation fault", "AutoSetup.validationStartFailed"),
+        (None, "still loading the model", "AutoSetup.validationTimedOut"),
+        (Some(126), "cannot execute binary file: Exec format error", "AutoSetup.validationWrongArchitecture"),
+        (Some(127), "error while loading shared libraries: libzip.so.5", "AutoSetup.validationMissingDependency"),
+    ];
+    for (exit, printed, key) in cases {
+        wb.take_logs();
+        let job = wb
+            .begin_resource_task(ResourceCommand::Verify { target: target.clone(), weight: None })
+            .unwrap();
+        let engine = Fails(exit, format!("{printed} /home/someone/katago/default_gtp.cfg"));
+        let result = run_resource_job(&job, &Fetch(Vec::new()), &engine, |_, _, _| {});
+        assert!(wb.complete_resource_task(job.id, result));
+        let view = wb.resource_snapshot();
+        let outcome = view.last_outcome.unwrap();
+        assert_eq!(
+            (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
+            ("failed", ResourceOperation::Verify, key, "")
+        );
+        let said = format!("resource task {} failed: {key} {printed} [path-or-url]", job.id);
+        let logs = wb.take_logs();
+        assert!(logs.iter().any(|l| l.warn && l.text == said), "{key}: {:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+        assert_eq!(view.verification.unwrap().detail, format!("{printed} [path-or-url]"), "{key}");
+    }
+}
+
 /// 导入自定义权重 refuses a file that is no weight by its name (an archive, no extension, an unknown
 /// extension) with a key the interface words in its own language and no English detail; the three
 /// weight formats are still taken.
@@ -1794,9 +1912,10 @@ fn nvidia_runtime_trusts_only_the_built_in_versions_and_digests() {
         }
     });
     let outcome = install_nvidia_runtime(&mut wb, &source);
+    // The general failure keeps the core's (sanitized) wording as its second line.
     assert_eq!(
-        (outcome.status.as_str(), outcome.message_key.as_str()),
-        ("failed", "AutoSetup.failed")
+        (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str()),
+        ("failed", lizzie_core::api::ResourceOperation::Download, "AutoSetup.failed")
     );
     assert!(
         outcome.detail.contains(
@@ -1812,18 +1931,16 @@ fn nvidia_runtime_trusts_only_the_built_in_versions_and_digests() {
     // content is not the pinned package is refused as a checksum failure and nothing is installed.
     let (_d, mut wb) = fixture();
     let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
+    wb.take_logs();
     let outcome = install_nvidia_runtime(&mut wb, &source);
     assert_eq!(
-        (outcome.status.as_str(), outcome.message_key.as_str()),
-        ("failed", "AutoSetup.packageChecksumFailed")
+        (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+        ("failed", "AutoSetup.packageChecksumFailed", "")
     );
-    assert!(
-        outcome
-            .detail
-            .contains("2c7aa62a195d79229d4381c8bd0174a30502cf3d8124c6e94ee50a7fc8a1e9f4"),
-        "{}",
-        outcome.detail
-    );
+    assert!(wb
+        .take_logs()
+        .iter()
+        .any(|l| l.warn && l.text.contains("2c7aa62a195d79229d4381c8bd0174a30502cf3d8124c6e94ee50a7fc8a1e9f4")));
     assert_eq!(
         source.archives_asked(),
         ["https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/cuda_cudart-archive.zip"]

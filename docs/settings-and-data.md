@@ -16,7 +16,10 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   versions left in `config.txt`, such as the Zen position estimate's), Java's own bookkeeping and
   what was not chosen are not listed; what happened to each Java setting, engine and saved game is
   written to `app.log` (**Help > Diagnostics and Logs > Open log folder**
-  (帮助 > 诊断与日志 > 打开日志文件夹)). Imported: record settings (load komi, go to last move, replace
+  (帮助 > 诊断与日志 > 打开日志文件夹)) once the credentials have been settled, so the log's
+  entries and totals are those of the report. For the remembered cloud token and password
+  the log records the result of each one's import, never its value. Imported: record settings
+  (load komi, go to last move, replace
   prompt), language, stone sounds on or off, **Board synchronization tool settings** (棋盘同步工具选项),
   **Do not play sounds during sync** (同步时不播放落子声) and the **Do not show again** (不再提示) of the
   **Custom Compute** (自建算力) pondering notice, the editing settings (double click, drag,
@@ -114,7 +117,20 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   for a portable Java, the older folders Java moves credentials from; when none has it, the value
   an older Java version left in `config.txt`. The preview offers only a token or password this
   lookup finds (without keeping the value), and the apply reads it through the same lookup, so
-  what the preview offers is what is imported. On macOS and Linux Java keeps them in the system
+  what the preview offers is what is imported. A portable Java whose settings folder was moved
+  out of its program folder leaves the lookup without a way to those older folders. So when, on
+  Windows, the chosen settings folder is not inside a portable Java program and Java's settings
+  say a Zhizi token or password was remembered that this lookup did not find (each is judged
+  on its own, so one that is missing is enough even when the other was found), the preview
+  shows the **LizzieYzy Next program folder** (LizzieYzy Next 程序文件夹) row
+  with a note (`LizzieYzy Next remembered the Zhizi Cloud sign-in details, but they were not
+  found here. If they are still in the LizzieYzy Next program folder, enter that folder and
+  preview again to import them.`); with the program folder entered, the preview and the import
+  also look in that portable program's older credential folders, after the system credential
+  folder as before, and the note goes once no remembered token or password is missing. The
+  row shows as before
+  when an engine's files were not found or a program folder was already entered, and other
+  systems do not show it for this reason. On macOS and Linux Java keeps the token and password in the system
   keychain, which is read only for a consented apply, not for the preview. Credential-bearing custom
   links/arguments follow the engine's credential consent. A failed destination settings write
   rolls back staged credentials; an unavailable credential store keeps approved secrets only

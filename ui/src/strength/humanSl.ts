@@ -3,8 +3,8 @@
 // dashboard that started it shows its status, bar and 取消 in place (manualRun / cancelManualRun).
 // The model download is the resource job AI 陪练 uses; the preparation itself is the core's
 // manual task.
-import { registerViewHandler, run, state } from "../app";
-import { dispatch } from "../contract/client";
+import { registerViewHandler, run, shownRecord, state } from "../app";
+import { dispatch, OTHER_RECORD } from "../contract/client";
 import { errorText } from "../errorText";
 import { diagnosisText } from "../engine/diagnosis";
 import type { StrengthManualOutcome } from "../contract/generated";
@@ -87,17 +87,19 @@ function failureText(outcome: Extract<StrengthManualOutcome, { type: "Failed" }>
   return outcome.detail !== null ? `${t("HumanSL40.failed")}\n${outcome.detail}` : humanSlText(outcome.message_key);
 }
 
-/** Sends RunHumanSl (`resume`: after the model download it needed, for the game it was asked
- *  for); a refusal is shown as prepare shows it. Resolves whether the run started, or "download"
- *  when only the HumanSL model is missing. */
-async function startRun(resume: boolean): Promise<boolean | "download"> {
+/** Sends RunHumanSl for `record`, the record shown when 开始计算 was pressed (`resume`, after the
+ *  model download it needed, names none: the core holds it to the game it was asked for); a
+ *  refusal is shown as prepare shows it. Resolves whether the run started, or "download" when
+ *  only the HumanSL model is missing. With another record open by then nothing starts. */
+async function startRun(resume: boolean, record: number | null): Promise<boolean | "download"> {
   let result;
   try {
-    result = await dispatch({ type: "Strength", op: { type: "RunHumanSl", resume } });
+    result = await dispatch({ type: "Strength", op: { type: "RunHumanSl", resume } }, record);
   } catch (e) {
     await message(t("Message.title"), errorText(e), "error");
     return false;
   }
+  if (result === OTHER_RECORD) return false;
   if (result.type !== "Refused") return true;
   const key = result.message_key;
   if (key === "HumanSL40.downloadRequired") return "download";
@@ -114,7 +116,7 @@ async function startRun(resume: boolean): Promise<boolean | "download"> {
 async function downloadPrompt(): Promise<string> {
   let bytes: number | null = null;
   try {
-    const result = await dispatch({ type: "Strength", op: { type: "Report" } });
+    const result = await dispatch({ type: "Strength", op: { type: "Report" } }, null);
     if (result.type === "Strength") bytes = result.context.human_style_download;
   } catch {
     // The size is then unknown, as size() says.
@@ -128,7 +130,7 @@ export async function prepareHumanSl(): Promise<void> {
   requested = true;
   try {
     const previousRun = state.view?.strength.manual?.run ?? 0;
-    const started = await startRun(false);
+    const started = await startRun(false, shownRecord());
     if (started === true) return await track(false, previousRun);
     // JOptionPane.YES_NO_OPTION titled "HumanSL 40".
     if (started === "download" && (await chooseSave(TITLE, await downloadPrompt(), product("yes"), product("no")))) {
@@ -176,7 +178,7 @@ async function startManual(a: Active): Promise<void> {
   a.status = t("HumanSL40.preparing");
   a.previousRun = state.view?.strength.manual?.run ?? 0;
   changed();
-  const started = await startRun(true);
+  const started = await startRun(true, null);
   if (a.ended) return;
   if (started !== true) {
     end(a);

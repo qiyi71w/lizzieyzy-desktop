@@ -793,18 +793,6 @@
   border-top-right-radius: 2px;
   border-bottom-right-radius: 2px;
 }
-/* Two long commands can make the dialog taller than a short window (520 x 400 with a large font):
-   the body scrolls between the title and the buttons, which stay in view. It never scrolls
-   sideways (DESIGN.md Dialogs): a select's layout overflow (its longest option) is clipped. */
-.modal-box:has(> .modal-body > .setup-plan) {
-  display: flex;
-  flex-direction: column;
-  max-height: 94vh;
-}
-.modal-box:has(> .modal-body > .setup-plan) > .modal-body {
-  min-height: 0;
-  overflow: hidden auto;
-}
 
 /* ---- the engine start-up notice: a row between the toolbar and the workbench */
 .setup-startup-banner {

@@ -15,7 +15,7 @@ import { weightsCard } from "./weights";
 import { modelName } from "./weightText";
 import { accelerationCard } from "./acceleration";
 import { benchmarkOutput, onTuningChange, performanceCard } from "./performance";
-import { action, javaFormat, node, resourceText, row, selectField, size } from "./setupText";
+import { action, failureTitle, javaFormat, node, resourceText, row, selectField, size } from "./setupText";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
 import { engineListCard } from "../engine/catalog";
@@ -53,6 +53,21 @@ export function taskSpot(task: number | undefined): TaskSpot | undefined {
 /** The latest task whose outcome arrived. One resource task runs at a time and ids grow, so a
  *  task numbered up to it is over, also when its outcome came before the answer that started it. */
 let lastEnded = 0;
+/** The first-use guide's tasks. A failure of one keeps Java's 一键设置失败 as its window's title:
+ *  the guide is that flow, whichever task it runs. */
+const guideTasks = new Set<number>();
+/** A guide command on its way, with the last task known when it was sent: a task numbered after
+ *  it that ends meanwhile is that command's. */
+let guideAfter: number | null = null;
+/** Sends a resource command of the first-use guide (`send` does) and marks the task it starts. */
+export async function guideCommand<T extends ResourceResult | string | null>(send: () => Promise<T>): Promise<T> {
+  guideAfter = lastTask;
+  try {
+    const result = await send();
+    if (result && typeof result !== "string" && result.type === "Started" && result.task > lastEnded) guideTasks.add(result.task);
+    return result;
+  } finally { guideAfter = null; }
+}
 /** The resource a task works on where its view does not name it (a check's item is "engine"),
  *  as its sender registered it; dropped with the task's outcome. */
 const taskResources = new Map<number, string>();
@@ -98,6 +113,7 @@ registerViewHandler((view) => {
   if (view.resources?.task) lastTask = Math.max(lastTask, view.resources.task.id);
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
+    const guide = guideTasks.delete(outcome.task) || (guideAfter !== null && outcome.task > guideAfter);
     origins.delete(outcome.task); taskResources.delete(outcome.task); lastEnded = Math.max(lastEnded, outcome.task);
     const id = `resource:${outcome.task}:${outcome.status}`;
     if (!seenOutcomes.has(id)) {
@@ -105,7 +121,7 @@ registerViewHandler((view) => {
       // A packaged engine the check refused reads as that explanation, as in the failure window.
       const text = outcome.diagnosis ? diagnosisText(outcome.diagnosis) : resourceText(outcome.messageKey);
       footerStatus = outcome.diagnosis ? text : text.includes("%s") ? javaFormat(text, outcome.detail) : `${text}${outcome.detail ? `\n${outcome.detail}` : ""}`;
-      if (outcome.status === "failed") void message(t("AutoSetup.failed"), footerStatus, "error");
+      if (outcome.status === "failed") void message(guide ? t("AutoSetup.failed") : failureTitle(outcome.operation), footerStatus, "error");
     }
   }
   const benchmark = view.tuning?.outcome;
@@ -178,7 +194,7 @@ async function send(op: ResourceCommand): Promise<ResourceResult | null> {
   const r = result.result;
   if (r.type === "Refused") {
     setupStatus(resourceText(r.message_key));
-    await message(t("AutoSetup.failed"), resourceText(r.message_key), "warning");
+    await message(guideAfter !== null ? t("AutoSetup.failed") : failureTitle(op.type), resourceText(r.message_key), "warning");
   } else if (r.type === "Plan") await confirmSetup(r.plan);
   else if (r.type === "Verified") {
     const keys = { ACTIVE: "AutoSetup.validationRunning", VALID: "AutoSetup.validationPassed", TIMED_OUT: "AutoSetup.validationTimedOut", WRONG_ARCHITECTURE: "AutoSetup.validationWrongArchitecture", MISSING_DEPENDENCY: "AutoSetup.validationMissingDependency", START_FAILED: "AutoSetup.validationStartFailed" };

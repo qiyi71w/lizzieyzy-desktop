@@ -228,6 +228,24 @@ available again. Board synchronization and **Web Viewer** stay available.
   has not yet been verified; controlled-peer checks do not establish it. This TCP integration is
   separate from screen-reading helpers. While a session owns the record, neither boards the **Board
   synchronization tool** reads nor a running **Online kifu**/Yike follow change it.
+- **Config** (综合设置) during a session: while the session has the engine (listening or
+  playing, and while it reads or restores the engine's settings), the settings dialog still
+  opens and saves what the session allows. Opening and closing it no longer asks the engine to
+  pause and resume the analysis, which the session refuses, so no refusal message appears.
+  Confirming the dialog sends only the settings changed since it was opened; an untouched
+  network proxy or analysis setting is not sent. Settings the session allows are saved as
+  usual: the board display settings, stone sounds and their switch, the interface language and
+  font size, and the quick links. A changed setting it does not allow (the network proxy,
+  engine and analysis settings, the editing settings under play and controls, record loading,
+  panels, themes) keeps its previous value while everything else is saved and the dialog
+  closes; one message then lists what was not saved, a line for each setting by its row's name
+  (a change on the theme page as that page): `These settings were not saved and keep their
+  previous values:`, the list, and `They cannot be changed during Fox direct connection. Stop
+  Fox direct connection, then change them.` After **Stop** the
+  dialog saves everything as before. LizzieYzy Next saves every setting during a Fox direct
+  connection; here the settings that reach the engine, the analysis or the board wait until
+  the session has stopped. Exercised on Linux with a controlled local peer, in the playing
+  phase.
 
 ## Board synchronization
 
@@ -241,8 +259,28 @@ available again. Board synchronization and **Web Viewer** stay available.
   again closes the running helper first. The helper gets the program's environment without
   `WEBVIEW2_USER_DATA_FOLDER` and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which configure only the
   program's own WebView, so its WebView2 keeps its own default data folder even when a launcher sets
-  them. Boards the helper reads become the record's moves (a jump or a changed position becomes a
-  snapshot of the synced board); with two-way sync a move played here is clicked on the target
+  them. A stone the helper reads becomes a move of the record only when the helper knows which
+  stone was played last (the target board shows a last-move mark it recognises, or the platform
+  gives a move number, as Fox does) and the board it read is what one legal move makes of the
+  record's position (in Go, with the stones that move captures already gone). A board that is
+  the position at the record's end (on Fox, where the move number tells positions apart, also
+  an earlier one or one further along the main line) shows that position again, and
+  nothing is rebuilt. Any other board, a jump or a changed position among them, rebuilds the
+  record as a snapshot of the synced board on its root, without the moves one by one. The
+  snapshot's side to play follows what was read: an empty board is Black to play; a Fox
+  handicap position at move zero (two or more black stones, no white stone, no mark) is White
+  to play; a last-move mark read from the board's picture gives the move to the other colour;
+  and on Fox without a mark, a board that adds exactly one stone to the record's position, of
+  the colour the move number expects and with no stone gone, leaves the move to the other
+  colour (Black after an even number), unless the record has stones placed without moves or a
+  declared side to play up to that position. When none of these decides it, the side to play
+  stays what it was. A side to play that a snapshot position of the
+  record declares itself (`PL`) comes before all of these. Go and Gomoku records behave alike
+  here, and
+  so do both tools: the simplified tool for macOS and Linux reads the visible screen only,
+  and this helper's foreground and background ways of reading another program's board differ
+  only in how the picture is taken. LizzieYzy Next does the
+  same. With two-way sync a move played here is clicked on the target
   window, and the next move waits until the helper confirms it. The float board follows the helper's
   target rectangle and draws like Java's: candidates, the hovered variation (only its own stones
   over the target's board, captured points as board-coloured discs with a crosshair, step-by-step

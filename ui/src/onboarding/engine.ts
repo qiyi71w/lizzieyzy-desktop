@@ -8,7 +8,7 @@ import type { EngineProfile, InstalledPackage, WorkbenchView } from "../contract
 import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
 import { tagged } from "../setup/card";
-import { packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupVerified } from "../setup/dialog";
+import { guideCommand, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupVerified } from "../setup/dialog";
 import { importPackage, validationText } from "../setup/packages";
 import { size } from "../setup/setupText";
 import { downloadState, recommendedDownload, startRecommendedDownload } from "./download";
@@ -153,7 +153,7 @@ export function engineStep(ctx: GuideContext): Step {
     chooseProgram.disabled = setupBusy();
     chooseProgram.onclick = async () => {
       select("local");
-      const result = await resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } });
+      const result = await guideCommand(() => resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } }));
       if (result?.type === "Started") pending = { way: "local", task: result.task };
       redraw();
     };
@@ -166,7 +166,7 @@ export function engineStep(ctx: GuideContext): Step {
       select("package");
       packagesBefore = new Set(r.inventory.packages.map((p) => `${p.executable}:${p.receipt.archiveSha256}`));
       importedPackage = null;
-      const result = await importPackage(r);
+      const result = await guideCommand(() => importPackage(r));
       if (result?.type === "Started") pending = { way: "package", task: result.task };
       redraw();
     };

@@ -197,7 +197,7 @@ fn komi_edits_are_refused_and_external_komi_changes_trip_the_guard() {
     let dir = tempfile::tempdir().unwrap(); let world = World::default(); let mut wb = make(dir.path(), &world);
     open(&mut wb,RECORD); start(&mut wb);
     assert!(wb.set_komi(6.5).unwrap_err().message.contains("WholeGameAnalysis.conflict.analysis"));
-    assert!(matches!(wb.edit(EditCommand::SetGameInfo {black:"a".into(),white:"b".into(),komi:6.5}).unwrap(),lizzie_core::api::CommandResult::Refused {..}));
+    assert!(matches!(wb.edit(EditCommand::SetGameInfo {black:"a".into(),white:"b".into(),komi:Some(6.5)}).unwrap(),lizzie_core::api::CommandResult::Refused {..}));
     wb.edit_document(DocumentEdit::SetKomi {komi:6.5}).unwrap();
     wb.engine_tick(Instant::now()+Duration::from_secs(1));
     assert_eq!(wb.view(false).whole_game.detail_key,"WholeGameAnalysis.error.gameChanged");

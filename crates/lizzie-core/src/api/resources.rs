@@ -245,6 +245,21 @@ pub struct ResourceTaskView {
     /// Whether cancellation may be requested.
     pub cancellable: bool,
 }
+/// What a resource task does, as the user asked for it (the task commands of
+/// [`ResourceCommand`], under the same names). A failure is titled by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ResourceOperation {
+    Inspect,
+    Download,
+    Verify,
+    ChooseLocalEngine,
+    RepairTensorRt,
+    CleanNvidiaCache,
+    ImportWeight,
+    ImportPackage,
+    ImportHumanSlModel,
+    RepairAnalysisConfig,
+}
 /// A terminal state delivered once in incremental views.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -255,7 +270,10 @@ pub struct ResourceOutcome {
     pub status: String,
     /// Java localization key.
     pub message_key: String,
-    /// Sanitized bounded diagnostic, without personal paths or credentials.
+    /// What the task did.
+    pub operation: ResourceOperation,
+    /// Sanitized bounded diagnostic, without personal paths or credentials. Empty for a failure
+    /// whose message says why: the core's own wording of it goes to the log only.
     pub detail: String,
     /// The engine check refused the engine with its own explanation, which replaces the key's
     /// text.

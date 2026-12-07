@@ -2885,7 +2885,8 @@ fn a_reused_katago_gets_the_side_chosen_while_it_was_away() {
 }
 
 /// The 激进度 side (`playoutDoublingAdvantagePla`) is a Go KataGo parameter: an entry whose
-/// 引擎类别 is 五子棋 or Caro gets none, neither at start-up nor when switched back to after
+/// 引擎类别 is 五子棋 or Caro gets none, neither at start-up, nor chosen by hand while it is the
+/// foreground engine (then the choice is not saved either), nor when switched back to after
 /// another side was chosen; a Go entry and one not identified yet get it as before.
 #[test]
 fn only_go_and_unidentified_entries_get_the_pda_side() {
@@ -2914,6 +2915,18 @@ fn only_go_and_unidentified_entries_get_the_pda_side() {
         let start = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
         let expected: &[&str] = if gets { &["kata-set-param playoutDoublingAdvantagePla WHITE"] } else { &[] };
         assert_eq!(side_sets(&start), expected, "{category:?} start-up: {start:?}");
+        if !gets {
+            // The toolbar's 黑方 and the 引擎参数 window's row, with the 激进度 on.
+            assert_eq!(wb.set_kata_param(KataParam::Pda, true, 1.0).unwrap(), None);
+            answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+            assert_eq!(wb.set_kata_pda_side(Stone::Black).unwrap(), None);
+            let row = KataParamEdit { enabled: true, value: Some(1.0), auto_load: false, edited: false, auto_load_edited: false };
+            let edit = KataEngineParamsEdit { pda: Some(row), pda_side: Some(Stone::Black), wrn: row, show_pda: true, show_wrn: true };
+            assert_eq!(wb.save_kata_engine_params(edit).unwrap(), None);
+            let sent = answer_params(&mut wb, &world, a, "KataGo", &mut pa);
+            assert!(side_sets(&sent).is_empty(), "{category:?} by hand: {sent:?}");
+            assert_eq!(wb.config().engine.kata_params.pda_side, Stone::White, "{category:?}: not saved");
+        }
 
         assert!(wb.switch_engine(index(&wb, "B")).unwrap());
         answer_params(&mut wb, &world, a, "KataGo", &mut pa);

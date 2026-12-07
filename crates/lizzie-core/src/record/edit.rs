@@ -191,7 +191,9 @@ impl GameRecord {
                     return Err(EditError::GameTypeNeedsEmptyRecord);
                 }
                 self.game_type = *game_type;
-                self.node_mut(ROOT).properties.retain(|p| p.id != "GM");
+                // The other 棋类's record starts without what was read for this one: its `GM`,
+                // and a `KM` / `KO`, which only a Gomoku record writes back as read.
+                self.node_mut(ROOT).properties.retain(|p| !matches!(p.id.as_str(), "GM" | "KM" | "KO"));
                 Ok(Applied::content(None))
             }
             DocumentEdit::SetGomokuRule { rule } => {
@@ -200,6 +202,17 @@ impl GameRecord {
                     return Ok(Applied::unchanged(None));
                 }
                 self.gomoku_rule = *rule;
+                Ok(Applied::content(None))
+            }
+            DocumentEdit::SetRules { rules } => {
+                let states = |text: &Option<String>| text.as_deref().is_some_and(|t| rules.declared_by(t));
+                if self.game_type != super::GameType::Go || states(&self.info.rules) {
+                    return Ok(Applied::unchanged(None));
+                }
+                self.info.rules = match &self.info.rules_read {
+                    read @ Some(_) if states(read) => read.clone(),
+                    _ => Some(rules.sgf_text()),
+                };
                 Ok(Applied::content(None))
             }
             DocumentEdit::Play {

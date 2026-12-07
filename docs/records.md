@@ -74,7 +74,9 @@ Opening, browsing, saving, exporting and editing game records.
 - Records are always written as UTF-8 SGF (GIB is read-only, as in Java). Setup stones, the side
   to play, real and placeholder passes, branches, comments, markup, `MN` and the saved analysis
   properties (`LZ`, `LZ2`, `LZOP`, `LZOP2`) and other unknown properties are kept, and LizzieYzy
-  Next reads the files with the same meaning. Their **Kata Position** (Kata形势) ownership belongs
+  Next reads the files with the same meaning. A Go record's `RU` is written from the
+  [record's rules](#record-rules), and a Gomoku record has [no komi](#gomoku-komi). Their
+  **Kata Position** (Kata形势) ownership belongs
   to the side to move, as Java writes it. Earlier test builds wrote it from Black's view, so in
   records they saved the positions with White to play show Black and White reversed until those
   positions are analysed again. A file is written to an owner-only temporary file
@@ -212,7 +214,8 @@ Opening, browsing, saving, exporting and editing game records.
     current position.
   - **Edit game info** (编辑棋局信息) (`I`: names, komi; a komi that is not a number keeps the
     dialog open with the field marked and **Invalid number!** (无效的数字) under it until the field
-    is edited), **Set board size** (设置棋盘大小) (`Ctrl+I`; the **Other** (其他) width and height
+    is edited; on a Gomoku record the dialog has only the two names),
+    **Set board size** (设置棋盘大小) (`Ctrl+I`; the **Other** (其他) width and height
     fields show, on one line, only while **Other** is chosen; **Other** sizes are remembered),
     the toolbar's **New empty board** (新建空白棋盘), the records of **File > New board** (文件 >
     新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
@@ -237,6 +240,19 @@ Opening, browsing, saving, exporting and editing game records.
     the record, so undo, redo, save slots and recovery keep them, and opening another record
     takes that record's own. Java's **Use no-capture rules for Gomoku** (五子棋无提子规则)
     setting is not part of this client.
+  - <a id="gomoku-komi"></a>A Gomoku record (Caro included) has no komi. A new Gomoku record and
+    a Gomoku game against the engine or between engines are saved without `KM`. A `KM` (or the
+    older `KO`) that another program wrote into a Gomoku record is kept as it was read and
+    written back on saving and exporting (`KM[0]` stays `KM[0]`); it is not shown, cannot be
+    edited, does not become the game komi and is never sent to an engine, and a record without
+    one is saved without one. Opening a Gomoku record therefore leaves the game komi alone: a Go
+    record without `KM` opened after a Gomoku record with `KM[5.5]` has the komi it would have had
+    anyway, and **Read komi from the SGF** (读取棋谱贴目), which carries the **Go only** (仅围棋)
+    tag, applies to Go records only. An empty record turned into the other game type does not
+    take a `KM` along. With **Append candidate info to comment** (记录选点信息到评论中) a Gomoku
+    record's summary has no komi line; a summary with a komi line that an earlier version wrote
+    is replaced by the new form the next time it is written, not added to. Go records are read,
+    commented and saved as before.
   - A new record is a Go or a Gomoku record from the start: **File > New board** offers a 19 × 19
     Go record and a 15 × 15 Gomoku record of each rule (**Renju** (有禁手), **Freestyle** (无禁手),
     **Standard** (无禁手六不胜), **Caro**), and its **Other board size** (其他棋盘大小) opens **Set
@@ -251,6 +267,61 @@ Opening, browsing, saving, exporting and editing game records.
     type drop the other one's analysis the same way, and a Go record brought back has its own
     rules (`RU`) again. Its game type stays: another game type means a new record. See
     [Interface](interface.md#menus-toolbars-and-dialogs).
+  - <a id="new-board-rules"></a>New Go boards and the engine's rules: with **Apply these rules
+    as the KataGo startup default** (KataGo启动时自动应用此规则（启动默认配置）) on (see the
+    [rules panel](analysis.md#rules-panel)) and a ready KataGo in front, every new Go board sets
+    the engine back to those startup rules and reads them back, the same way they are applied
+    when the engine starts: **Clear board**, **New empty board**, **File > New board**, **Set
+    board size**, a framed or captured life-and-death problem, a board cleared by board
+    synchronization, a game against the AI or an **AI Coach** (AI 陪练) game started on a new
+    board, and an empty board that takes the board size or game type of a newly chosen engine.
+    Rules the engine already confirmed are not sent again. When the engine does not confirm
+    them, the usual question about rules the engine cannot use appears (see
+    [Analysis](analysis.md#rules-panel)). In a new game where the engine moves first, the rules
+    are set and read back before its first move. With the switch off, or with another engine
+    than KataGo in front, a new board leaves the engine's rules as they are. The boards of
+    engine games, of **Contribute** (跑谱贡献), of a continued game replayed for a Genmove game
+    and of an opening-library start are not new boards in this sense. The new board's komi
+    still comes from the engine entry's new-game komi
+    ([ADR 0005](adr/0005-new-game-komi-per-engine-entry.md)). LizzieYzy Next sends the startup
+    rules only when an engine starts, so there a new board keeps the rules of the record that
+    was open before.
+  - <a id="record-rules"></a>A Go record's rules belong to the record and are saved as its `RU`
+    ([ADR 0008](adr/0008-record-rules-written-to-sgf-ru.md)):
+    - An opened SGF record has the rules its `RU` names; a record without `RU` has none.
+    - Applying rules in the [rules panel](analysis.md#rules-panel) while the record is open
+      gives the record those rules, and the record becomes unsaved when they are other rules
+      than it had; rules its declaration already denotes leave the declaration as it is (a komi
+      changed with them is a change of its own). When the engine cannot use the
+      record's rules and the question is answered with **Use engine's rules** (按引擎规则继续),
+      the record keeps its own rules; the engine's rules then serve the analysis only.
+    - A new board (the list above) has the rules its game starts under: the startup rules once
+      KataGo confirmed them, otherwise the rules the foreground KataGo reports. With another
+      engine in front, or before any report, it has none. Only two boards made before their
+      engine is ready wait for it: the empty board the program starts with, whatever its size
+      and also when a move is played on it meanwhile, and the empty board sized for an engine
+      entry that is still starting. Each is decided by the first engine that is ready in front
+      of it: a KataGo gives it the rules it reports, any other engine none, and a KataGo chosen
+      afterwards adds none. Any other board made before a report, for example one cleared by
+      hand while the engine starts, has no rules, as the sentence before says.
+    - An **AI Coach** game on a new board has the coach rules; one started from the current
+      position takes them only when the record had no rules.
+    - Undo, redo and the end of **Try** bring a record back with the rules it had, and the
+      engine is given those again.
+    - Saving writes rules that are the same as the `RU` the file was read with in that file's
+      own words (`RU[Korean]` stays `RU[Korean]` under KataGo's Japanese rules, which are the
+      same rules, and again after the rules were changed and changed back). Other rules are
+      written by name where they have one: `Chinese`, `Japanese` (Korean rules too), `AGA`
+      (KataGo's BGA rules too) and `NZ`, and KataGo's own name for its other named rules
+      (`tromp-taylor`, `stone-scoring`, `chinese-ogs`, `goe`, `aga-button`,
+      `ancient-territory`). Rules without a name (the 2027 rules in which a draw goes to
+      whoever passed first, and custom rules) are written as the KataGo rules JSON that
+      `kata-get-rules` prints. Each form is read back as the same rules; an `RU` this program
+      cannot read stays as it is until rules are applied in the rules panel. A record without
+      rules is saved without `RU`.
+    - A Gomoku record's `RU` is its Gomoku rule, as above.
+    LizzieYzy Next writes back only the `RU` it read: rules changed in its rules dialog are not
+    saved, and new games and **AI Coach** games have no `RU`.
   - The Gomoku rule decides which five in a row wins: Freestyle five or more; Standard exactly
     five; Renju exactly five for Black and five or more for White; Caro five or more, except
     that exactly five with an opposing stone at both ends does not win (the board edge is not a

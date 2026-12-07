@@ -10,7 +10,7 @@
 // keeps up while the main window is minimised or covered by the client it overlays.
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { navigate, registerViewHandler, run, state } from "../app";
+import { navigate, registerViewHandler, run, sendingForWindow, state } from "../app";
 import { toggleKataEstimate } from "../analysis/infoCommands";
 import type { FloatBoardView, FloatSceneView, Point, WorkbenchView } from "../contract/generated";
 import { dialogOpen } from "../dialogs";
@@ -163,6 +163,7 @@ function send(v: WorkbenchView, f: FloatBoardView): void {
   // FloatBoardRenderer draws no markup, next-move hints, names, scoring, region or focus marks;
   // in the setup mode nothing beyond the stones.
   const payload: FloatPayload = {
+    document: v.document.id,
     language: language(),
     appearance: v.settings.appearance,
     theme: v.settings.theme,
@@ -391,7 +392,7 @@ export async function startFloatBoard(scene: SceneSource): Promise<void> {
   registerViewHandler(() => sync());
   onBoardUiChange(sync);
   await listen<FloatInput>(FLOAT_INPUT_EVENT, (e) => {
-    input(e.payload);
+    sendingForWindow(e.payload.record, () => input(e.payload));
     sync();
   });
   sync();

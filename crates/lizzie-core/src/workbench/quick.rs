@@ -22,8 +22,10 @@ use super::analysis::{fill_pv_captures, node_analysis, AnalysisStore, BorrowRefu
 use super::resources::QUICK_MODEL;
 use super::Workbench;
 use crate::api::{
-    ApiError, LeaseAvailabilityView, QuickAnalysisView, QuickModelStatus, QuickModelView, UnrestoredReason,
+    AnalysisUnfit, ApiError, LeaseAvailabilityView, QuickAnalysisView, QuickModelStatus, QuickModelView,
+    UnrestoredReason,
 };
+use crate::engine::dialect::{self, EngineCategory};
 use crate::engine::analysis_command::{self, recommended_threads};
 use crate::engine::gtp::{join_command, prepare_launch, InfoLine};
 use crate::engine::kata_analysis::{self, QueryOptions, Response};
@@ -75,6 +77,18 @@ pub(super) struct QuickFlow {
     verified: Mutex<HashMap<PathBuf, Verified>>,
     /// The missing analysis engine was reported (Java logs it once per run of the application).
     missing_engine_logged: bool,
+    /// The analysis engine refused a document's rules while its command was the user's own
+    /// ([`Workbench::analysis_rules_refused`]): the document, the command before tuning and the
+    /// rules refused. It is not asked the same again.
+    refused: Option<(u64, String, serde_json::Value)>,
+    /// The document whose task ended because the analysis engine does not analyse it
+    /// ([`Workbench::analysis_unfit`]), and why: shown until a task of it can run.
+    held: Option<(u64, AnalysisUnfit)>,
+    /// A record lost its hold with the tie between the analysis command and its engine entry
+    /// ([`Workbench::analysis_source_untied`]) and is tried again once whoever replaced the
+    /// entries is done with the engines ([`Workbench::quick_start_untied`]), on the next tick
+    /// at the latest.
+    untied: bool,
 }
 
 struct Verified {
@@ -449,13 +463,25 @@ impl Workbench {
         self.tuned_analysis_command(&self.analysis_command_base(true))
     }
 
-    /// The analysis engine command before tuning: the lightweight model (when `light` and it is
-    /// wanted) with the foreground engine's backend settings, the customized command, or one made
-    /// from the current engine (else the saved one). The lightweight model is a file of this
-    /// machine: with 精析设置's 远程引擎 the configured remote command runs instead (Java sent the
-    /// local paths to the SSH host).
+    /// The analysis engine command before tuning ([`Self::analysis_command_origin`]).
     pub(super) fn analysis_command_base(&self, light: bool) -> String {
+        self.analysis_command_origin(light).0
+    }
+
+    /// The analysis engine command before tuning, and the engine entry it is made from (its name
+    /// and 引擎类别) when one is known: the lightweight model (when `light` and it is wanted) with
+    /// the foreground engine's program and backend settings; the customized command, which
+    /// 选择引擎 made from an entry or the user wrote (no entry: a removed one or one saved as
+    /// another engine since ([`Self::analysis_source_untie`]), a changed or imported command); or
+    /// one made from the current engine (else the saved one, from no entry). An entry not
+    /// identified yet is not known. The lightweight model is a file of
+    /// this machine: with 精析设置's 远程引擎 the configured remote command runs instead (Java
+    /// sent the local paths to the SSH host).
+    pub(super) fn analysis_command_origin(&self, light: bool) -> (String, Option<(&EngineProfile, EngineCategory)>) {
         let a = &self.config.analysis_engine;
+        fn entry(p: &EngineProfile) -> Option<(&EngineProfile, EngineCategory)> {
+            p.category.map(|c| (p, c.category))
+        }
         let light = (light && self.analysis_ssh().is_none())
             .then(|| self.quick_light_parts())
             .flatten()
@@ -478,12 +504,107 @@ impl Workbench {
                 parts.push("-quit-without-waiting".into());
                 join_command(&parts)
             });
-        match light {
-            Some(command) => command,
-            None if a.command_customized => a.command.clone(),
-            None => self
-                .generate_analysis_command(None)
-                .map_or_else(|_| a.command.clone(), |(c, _)| c),
+        if let Some(command) = light {
+            let foreground = self.engines.foreground();
+            let entry = foreground
+                .and_then(|f| self.engines.profile_of(f))
+                .zip(foreground.and_then(|f| self.known_category(f)));
+            return (command, entry);
+        }
+        if a.command_customized {
+            let source = a
+                .command_source
+                .as_deref()
+                .and_then(|id| self.config.engine.engines.iter().find(|p| p.id == id));
+            return (a.command.clone(), source.and_then(entry));
+        }
+        match self.generate_analysis_command(None) {
+            Ok((command, _)) => (command, self.analysis_source(None).ok().and_then(entry)),
+            Err(_) => (a.command.clone(), None),
+        }
+    }
+
+    /// 棋类不符 known before the analysis process starts: its command comes from an engine entry
+    /// of another 引擎类别 than `record` needs. The one rule of automatic quick analysis, 闪电分析
+    /// and 批量精析 (each for its own record); a command of no known entry is not judged here.
+    pub(super) fn analysis_category_mismatch(&self, light: bool, record: &GameRecord) -> Option<AnalysisUnfit> {
+        self.entry_mismatch(self.analysis_command_origin(light).1?, record)
+    }
+
+    /// [`Self::analysis_category_mismatch`] of a command made from `entry`.
+    fn entry_mismatch(&self, entry: (&EngineProfile, EngineCategory), record: &GameRecord) -> Option<AnalysisUnfit> {
+        let (profile, engine) = entry;
+        let record = EngineCategory::of_record(record);
+        (engine != record).then(|| AnalysisUnfit::Category {
+            record,
+            engine,
+            name: self.entry_label(profile),
+        })
+    }
+
+    /// What an engine entry is called: its name, else `Engine <position>` as 选择引擎 lists it.
+    fn entry_label(&self, profile: &EngineProfile) -> String {
+        let name = profile.name.trim();
+        if !name.is_empty() {
+            return name.to_string();
+        }
+        let at = self.config.engine.engines.iter().position(|p| p.id == profile.id).map_or(0, |i| i + 1);
+        format!("Engine {at}")
+    }
+
+    /// An analysis process refused a query's rules (`rules`: the refusal named them): whether
+    /// that counts as 可能棋类不符, which it does for a command of no known engine entry. An entry's
+    /// command was judged before the start, so its refusal is an ordinary failed request.
+    pub(super) fn analysis_rules_refused(&self, light: bool, rules: bool) -> bool {
+        rules && self.analysis_command_origin(light).1.is_none()
+    }
+
+    /// The rules a query of the open record carries: a Gomoku record's own, else the analysis
+    /// rules ([`Self::quick_rules`]).
+    fn quick_query_rules(&self) -> serde_json::Value {
+        dialect::analysis_rules(&self.doc.record).unwrap_or_else(|| self.quick_rules())
+    }
+
+    /// The analysis process refused the rules of document `doc` ([`Self::analysis_rules_refused`]):
+    /// while it is the open record with the same command and rules, automatic quick analysis
+    /// does not ask again.
+    pub(super) fn analysis_refusal_noted(&mut self, doc: u64, light: bool) {
+        if doc == self.doc.id {
+            self.quick.refused = Some((doc, self.analysis_command_base(light), self.quick_query_rules()));
+        }
+    }
+
+    /// Why the analysis process does not analyse the open record, when it is known: 棋类不符
+    /// ([`Self::analysis_category_mismatch`]), or its refusal of these rules
+    /// ([`Self::analysis_refusal_noted`]). Not asked while the foreground engine is borrowed
+    /// instead ([`Self::analysis_borrow`]).
+    fn analysis_unfit(&self, light: bool) -> Option<AnalysisUnfit> {
+        let (command, entry) = self.analysis_command_origin(light);
+        if let Some(entry) = entry {
+            return self.entry_mismatch(entry, &self.doc.record);
+        }
+        self.quick
+            .refused
+            .as_ref()
+            .is_some_and(|(doc, refused, rules)| {
+                *doc == self.doc.id && *refused == command && *rules == self.quick_query_rules()
+            })
+            .then_some(AnalysisUnfit::RulesRefused)
+    }
+
+    /// The analysis engine does not analyse the open record: its task ends without a retry, and
+    /// the view says why until a task of the record can run.
+    fn quick_hold(&mut self, unfit: AnalysisUnfit) {
+        self.quick.held = Some((self.doc.id, unfit));
+        self.quick_settle();
+    }
+
+    /// What decided [`Self::analysis_unfit`] may have changed (精析设置, the lightweight model): a
+    /// refusal is forgotten, and a record held for it is tried again.
+    fn quick_unfit_reconsider(&mut self) {
+        self.quick.refused = None;
+        if self.quick.held.take().is_some() {
+            self.quick_start();
         }
     }
 
@@ -582,6 +703,8 @@ impl Workbench {
     pub(super) fn quick_after_load(&mut self) {
         self.quick_cancel();
         self.quick.cancelled_doc = None;
+        self.quick.refused = None;
+        self.quick.held = None;
         self.quick_start();
     }
 
@@ -695,6 +818,11 @@ impl Workbench {
         self.flash_engine_changed();
         self.whole_game_engine_changed();
         self.batch_engine_changed();
+        // A record held for the analysis engine is judged again once the change has settled: a
+        // command that follows the current engine is another one now.
+        if self.quick.held.take().is_some() {
+            self.quick.start_at = Some(Instant::now() + NAVIGATION);
+        }
     }
 
     /// A cancelled task's borrowed engine is still being given back.
@@ -771,6 +899,13 @@ impl Workbench {
             t.retry_at = Some(now + RETRY);
             return;
         }
+        // An analysis process that does not analyse this record is not started, nor asked again.
+        let unfit = if borrow { None } else { self.analysis_unfit(true) };
+        if let Some(unfit) = unfit {
+            return self.quick_hold(unfit);
+        }
+        self.quick.held = None;
+        let t = self.quick.task.as_mut().unwrap();
         t.retry_at = None;
         t.borrowed = borrow;
         t.watchdog = Some(now + WATCHDOG);
@@ -926,8 +1061,13 @@ impl Workbench {
     /// `released`: the attempt's engine is back (or gone); the task ends or retries.
     fn quick_released(&mut self, failed: bool, restore_failed: bool, now: Instant) {
         let Some(t) = self.quick.task.as_ref() else { return };
-        if t.doc != self.doc.id || matches!(self.quick_readiness(self.analysis_borrow(AnalysisPurpose::AutoQuick).is_some()), Readiness::Stop) {
+        let borrow = self.analysis_borrow(AnalysisPurpose::AutoQuick).is_some();
+        if t.doc != self.doc.id || matches!(self.quick_readiness(borrow), Readiness::Stop) {
             return self.quick_settle();
+        }
+        // The process refused the record's rules: the task ends instead of retrying.
+        if let Some(unfit) = (!borrow).then(|| self.analysis_unfit(true)).flatten() {
+            return self.quick_hold(unfit);
         }
         let t = self.quick.task.as_mut().unwrap();
         if failed {
@@ -1206,10 +1346,14 @@ impl Workbench {
                     self.quick_store(doc, &q, line, false);
                 }
             }
-            Response::Error { id, message } => {
+            Response::Error { id, message, rules } => {
                 let known = id.as_ref().is_some_and(|id| queries.remove(id).is_some());
                 *failed = true;
                 self.log(true, format!("quick analysis error: {message}"));
+                if self.analysis_rules_refused(true, rules) {
+                    self.analysis_refusal_noted(doc, true);
+                    return self.quick_finish_attempt(true, now);
+                }
                 if !known {
                     return self.quick_finish_attempt(true, now);
                 }
@@ -1262,6 +1406,8 @@ impl Workbench {
     pub(super) fn quick_deadline(&self) -> Option<Instant> {
         let task = self.quick.task.as_ref();
         [
+            // A released record nobody tried yet ([`Self::quick_start_untied`]) is due at once.
+            self.quick.untied.then(Instant::now),
             self.quick.start_at,
             task.and_then(|t| t.retry_at),
             task.and_then(|t| t.watchdog),
@@ -1277,6 +1423,10 @@ impl Workbench {
         if self.quick.start_at.is_some_and(|at| at <= now) {
             self.quick.start_at = None;
             self.quick_start();
+            changed = true;
+        }
+        if self.quick.untied {
+            self.quick_start_untied();
             changed = true;
         }
         if let Some(t) = self.quick.task.as_mut() {
@@ -1319,6 +1469,7 @@ impl Workbench {
         }
         self.commit_config(|c| c.record.auto_quick_analyze_on_load = enabled)?;
         if !enabled {
+            self.quick.held = None;
             self.quick_cancel();
             self.sync_engine();
         }
@@ -1326,8 +1477,10 @@ impl Workbench {
     }
 
     /// 精析设置 > 确定 (`AnalysisSettings.saveConfig`). The command counts as customized once it
-    /// was edited or differs from the one shown, unless the current engine is reused. Refused
-    /// (`Err` key) without a command unless the current engine is reused.
+    /// was edited or differs from the one shown, unless the current engine is reused. Its
+    /// `command_source` (the entry 选择引擎 made it from) is kept only for a customized command that
+    /// is the one the entry makes, or the saved one already kept for that entry: a command changed
+    /// by hand has none. Refused (`Err` key) without a command unless the current engine is reused.
     pub fn save_analysis_engine_settings(
         &mut self,
         mut settings: AnalysisEngineSettings,
@@ -1342,6 +1495,11 @@ impl Workbench {
         let previous = &self.config.analysis_engine;
         settings.command_customized = previous.command_customized
             || (!settings.reuse_current_engine && (edited || settings.command != shown_command.trim()));
+        let source = settings
+            .command_source
+            .take()
+            .filter(|id| settings.command_customized && self.command_made_from(id, &settings.command));
+        settings.command_source = source;
         if *previous == settings {
             return Ok(Ok(false));
         }
@@ -1358,7 +1516,74 @@ impl Workbench {
         if !preload {
             self.warmup_stop();
         }
+        self.quick_unfit_reconsider();
         Ok(Ok(true))
+    }
+
+    /// `next` is about to take the current configuration's place, however it was made (a settings
+    /// change, an engine set up from resources, an import): whether its engine entries end the
+    /// tie between the analysis command and the entry 选择引擎 made it from (`command_source`),
+    /// in which case `next` loses the tie. They do when that entry makes another analysis command
+    /// than before, or is there on one side only: it is then another engine under the same id,
+    /// whose 引擎类别 says nothing about the command made earlier, which is one of no entry from
+    /// then on, as a command written by hand is. An entry renamed, or changed in what its
+    /// analysis command does not take from it, keeps the tie. Once `next` is the configuration,
+    /// [`Self::analysis_source_untied`] follows.
+    pub(super) fn analysis_source_untie(&self, next: &mut crate::settings::Config) -> bool {
+        let Some(id) = self.config.analysis_engine.command_source.as_deref() else {
+            return false;
+        };
+        if next.analysis_engine.command_source.as_deref() != Some(id) {
+            return false;
+        }
+        fn command<'a>(list: &'a [EngineProfile], id: &str) -> Option<&'a str> {
+            list.iter().find(|p| p.id == id).map(|p| p.command.as_str())
+        }
+        let made = |command: &str| {
+            analysis_command::from_engine_command(command, self.engines.roots()).ok().map(|made| made.command)
+        };
+        let tied = match (command(&self.config.engine.engines, id), command(&next.engine.engines, id)) {
+            (Some(was), Some(is)) => was == is || made(was) == made(is),
+            (None, None) => true,
+            _ => false,
+        };
+        if !tied {
+            next.analysis_engine.command_source = None;
+        }
+        !tied
+    }
+
+    /// The configuration that took effect lost the tie ([`Self::analysis_source_untie`]): what
+    /// the entry's 引擎类别 decided for the open record is forgotten at once, and a record held
+    /// for it is tried again ([`Self::quick_start_untied`]).
+    pub(super) fn analysis_source_untied(&mut self) {
+        self.quick.refused = None;
+        self.quick.untied |= self.quick.held.take().is_some();
+    }
+
+    /// Tries the record again that [`Self::analysis_source_untied`] released. Whoever replaced
+    /// the engine entries calls it when the engines are as the new entries say; the next tick
+    /// does otherwise, so nothing that fails after the configuration took effect leaves it out.
+    pub(super) fn quick_start_untied(&mut self) {
+        if std::mem::take(&mut self.quick.untied) {
+            self.quick_start();
+        }
+    }
+
+    /// Whether `command` is the analysis command the engine entry with id `id` makes, or the saved
+    /// command already known to come from it (that entry was not replaced by another engine
+    /// since: [`Self::analysis_source_untie`]).
+    fn command_made_from(&self, id: &str, command: &str) -> bool {
+        let a = &self.config.analysis_engine;
+        (a.command_source.as_deref() == Some(id) && a.command == command)
+            || self
+                .config
+                .engine
+                .engines
+                .iter()
+                .find(|p| p.id == id && !p.is_remote())
+                .and_then(|p| analysis_command::from_engine_command(&p.command, self.engines.roots()).ok())
+                .is_some_and(|made| made.command == command)
     }
 
     pub fn set_quick_model_enabled(&mut self, enabled: bool) -> Result<bool, ApiError> {
@@ -1369,6 +1594,7 @@ impl Workbench {
         // `refreshAutomaticQuickAnalysisModelSelection`.
         self.warmup_stop();
         self.quick_drop_warm();
+        self.quick_unfit_reconsider();
         Ok(true)
     }
 
@@ -1380,6 +1606,7 @@ impl Workbench {
             running: task.is_some() || self.quick.releasing.is_some(),
             retrying: task.is_some_and(|t| t.retry_at.is_some()),
             borrowed: task.is_some_and(|t| t.borrowed && t.attempt.is_some()) || self.quick.releasing.is_some(),
+            unfit: self.quick.held.as_ref().filter(|(doc, _)| *doc == self.doc.id).map(|(_, unfit)| unfit.clone()),
         }
     }
 

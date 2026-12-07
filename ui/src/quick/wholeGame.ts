@@ -2,9 +2,9 @@
 // draft/visibility lives here; Rust owns the session, progress, plan and engine handback. The
 // window is grouped rows (engine/controls.ts): the description, 每个局面搜索次数, the run's
 // progress, then the buttons in the footer.
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
 import { COMMANDS } from "../commands";
-import { dispatch } from "../contract/client";
+import { dispatch, OTHER_RECORD } from "../contract/client";
 import type { WholeGameAnalysisView, WholeGameState } from "../contract/generated";
 import { message } from "../dialogs";
 import { icon } from "../design/icons";
@@ -22,6 +22,8 @@ let preset: HTMLSelectElement, custom: HTMLInputElement, hint: HTMLElement;
 let phase: HTMLElement, progress: HTMLProgressElement, percent: HTMLElement, counts: HTMLElement;
 let mode: HTMLElement, remaining: HTMLElement, start: HTMLButtonElement, pause: HTMLButtonElement, stop: HTMLButtonElement;
 let draft = true;
+/** The record the window was opened on: 开始 starts its analysis only. */
+let record: number | null = null;
 let completedRun = 0;
 let saveNoticeRun = 0;
 let estimateGeneration = 0;
@@ -66,7 +68,7 @@ async function updateHint(): Promise<void> {
   hint.classList.toggle("invalid", !valid());
   hint.textContent = valid() ? t("WholeGameAnalysis.visits.hint") : t("WholeGameAnalysis.visits.invalid");
   if (!valid() || !draft) return;
-  const result = await dispatch({ type: "EstimateWholeGameAnalysis", visits: visits() });
+  const result = await dispatch({ type: "EstimateWholeGameAnalysis", visits: visits() }, null);
   if (generation !== estimateGeneration || !draft) return;
   if (result.type === "WholeGameEstimate" && result.millis !== null) hint.textContent = format(t("WholeGameAnalysis.visits.estimate"), formatWholeGameDuration(result.millis));
 }
@@ -107,7 +109,9 @@ function build(): HTMLElement {
   start.onclick = async () => {
     if (!valid()) { await updateHint(); custom.focus(); return; }
     draft = false;
-    const result = await run({ type: "StartWholeGameAnalysis", visits: visits() });
+    const result = await run({ type: "StartWholeGameAnalysis", visits: visits() }, record);
+    // Another record was opened under the window: nothing started, and the window goes.
+    if (result === OTHER_RECORD) { draft = true; hide(); return; }
     if (!result || result.type === "Refused" || result.type === "Unchanged") { draft = true; render(state.view?.whole_game); return; }
     // ResultView.activate resets only transient modes once; later user toggles remain effective.
     if (boardUi.policy) togglePolicy();
@@ -148,6 +152,7 @@ export async function openWholeGameAnalysis(): Promise<void> {
     if (!hasGame) { await message(t("Message.title"), t("WholeGameAnalysis.noGame")); return; }
   }
   win ??= build();
+  record = shownRecord();
   draft = !existing;
   const n = existing ? view.whole_game.visits : view.settings.whole_game.deepVisits;
   custom.value = String(n); preset.value = [500,1000,3000,10000].includes(n) ? String(n) : "custom";

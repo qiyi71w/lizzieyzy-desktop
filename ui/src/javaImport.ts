@@ -23,6 +23,7 @@ import { formPanel, message } from "./dialogs";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { customPdaTitle } from "./engine/customPda";
+import { programFolderRow } from "./javaImportProgram";
 import { tagged } from "./setup/card";
 import "./setup/setup.css";
 import "./javaImport.css";
@@ -61,14 +62,21 @@ export function failureText(f: ImportFailure): string {
 
 let names = 0;
 
-/** A row whose `wide` part (a folder path, the folders found) takes the whole line under its name
- *  and `controls`; a path field is named by the row. */
-function wideRow(host: HTMLElement, title: string, wide: HTMLElement, ...controls: HTMLElement[]): HTMLElement {
-  const r = row(host, title, "", ...controls);
+/** A row whose `wide` part (a folder path, the folders found) takes the whole line under its name,
+ *  its note `sub` and `controls`; a path field is named by the row. */
+function wideRow(host: HTMLElement, title: string, sub: string, wide: HTMLElement, ...controls: HTMLElement[]): HTMLElement {
+  const r = row(host, title, sub, ...controls);
   r.classList.add("java-import-wide");
   const name = r.querySelector<HTMLElement>(".ds-row-title")!;
   name.id ||= `java-import-name-${++names}`;
-  if (wide instanceof HTMLInputElement) wide.setAttribute("aria-labelledby", name.id);
+  if (wide instanceof HTMLInputElement) {
+    wide.setAttribute("aria-labelledby", name.id);
+    const note = r.querySelector<HTMLElement>(".ds-row-sub");
+    if (note) {
+      note.id = `${name.id}-note`;
+      wide.setAttribute("aria-describedby", note.id);
+    }
+  }
   r.append(wide);
   return r;
 }
@@ -87,7 +95,7 @@ function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", 
   const path = input(folder || (state.view?.java_import.candidates[0] ?? ""));
   path.className = "java-import-path";
   path.dataset.key = "import-folder";
-  wideRow(body, product("importFolder"), path, button(product("browse"), async () => {
+  wideRow(body, product("importFolder"), "", path, button(product("browse"), async () => {
     const r = await run({ type: "ChooseJavaFolder", program: false });
     if (r?.type === "FolderChosen") path.value = r.path;
   }));
@@ -100,7 +108,7 @@ function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", 
       b.dataset.key = `import-candidate-${k}`;
       found.append(b);
     });
-    wideRow(body, product("importFound").replace(/\s*[:：]\s*$/, ""), found);
+    wideRow(body, product("importFound").replace(/\s*[:：]\s*$/, ""), "", found);
   }
   const error = text("p", "", "java-import-error");
   error.setAttribute("role", "alert");
@@ -333,7 +341,8 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   /** The guide folds the engine table away: its 将导入 already names the engines. */
   const details = guide ? document.createElement("details") : null;
   const credentialEngines = p.engines.filter((e) => e.credential && e.status === "Imported");
-  const programNeeded = p.engines.some((e) => e.problems.some((x) => x.type === "ProgramNotFound" || x.type === "FileNotFound")) || !!p.program_dir;
+  const programFolder = programFolderRow(p);
+  const programNeeded = programFolder.shown;
   const recoverable = p.recovery.some((s) => s.status === "Imported");
   const asks = credentialEngines.length > 0 || !!p.commentary_credential || !!p.analysis_ssh_credential || !!p.cloud_credentials?.token || !!p.cloud_credentials?.password
     || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded;
@@ -375,7 +384,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     const program = input(p.program_dir ?? "");
     program.className = "java-import-path";
     program.dataset.key = "import-program";
-    wideRow(host, product("importProgramFolder"), program, button(product("browse"), async () => {
+    wideRow(host, product("importProgramFolder"), programFolder.credentials ? product("importProgramFolderCredentials", t("RemoteCompute.zhizi")) : "", program, button(product("browse"), async () => {
       const r = await run({ type: "ChooseJavaFolder", program: true });
       if (r?.type === "FolderChosen") program.value = r.path;
     }), button(product("importRepreview"), async () => {

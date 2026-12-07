@@ -2,7 +2,8 @@
 // (CaptureTsumeGoSettings.java), and LizzieFrame.startCaptureTsumeGo. Rust owns the saved choices,
 // the frame and the captured problem; these windows hold only their drafts.
 import { invoke } from "@tauri-apps/api/core";
-import { run, state } from "../app";
+import { run, shownRecord, state } from "../app";
+import { OTHER_RECORD } from "../contract/client";
 import { errorText } from "../errorText";
 import type { CaptureSettings, TsumegoAttacker, TsumegoFrameSettings, TsumegoKoThreat, TsumegoToPlay } from "../contract/generated";
 import { closeBox, formPanel, message } from "../dialogs";
@@ -137,11 +138,14 @@ function radios<T extends string>(name: string, value: T, choices: [T, string][]
   return { el: seg.el, get: seg.value };
 }
 
-/** LizzieFrame.openTsumego: an open 死活题 window is replaced by a new one with the saved choices. */
+/** LizzieFrame.openTsumego: an open 死活题 window is replaced by a new one with the saved choices.
+ *  确定 frames the record shown when the window opened; with another record open by then it does
+ *  nothing. */
 export function openTsumego(): void {
   closeTsumego();
   const saved = state.view?.settings.tsumego.frame;
   if (!saved) return;
+  const record = shownRecord();
   const { box, body } = windowBox(t("TsumeGoFrame.title"), "tsumego-frame", closeTsumego);
   box.dataset.name = "tsumego.frame";
   // 先手方, 进攻方, 添加劫材 and 墙面间距 as one group of rows.
@@ -181,7 +185,7 @@ export function openTsumego(): void {
       wallDistance: parseJavaInt(wall.value) ?? 0,
     };
     closeTsumego();
-    void frame(settings);
+    void frame(settings, record);
   });
   confirm.dataset.key = "tsumego.confirm";
   const cancel = button(t("TsumeGoFrame.btnCancel"), closeTsumego);
@@ -204,10 +208,11 @@ export function openTsumego(): void {
 }
 
 /** 确定: build the frame, end insert mode (Menu.clearInsert), then one message per side whose ko
- *  threats found no room (Tsumego.buildCoverWall). */
-async function frame(settings: TsumegoFrameSettings): Promise<void> {
-  const result = await edit({ op: "FrameTsumego", settings });
-  if (!result || result.type === "Refused") return;
+ *  threats found no room (Tsumego.buildCoverWall). With another record open by then nothing was
+ *  framed and that record keeps its way of placing stones. */
+async function frame(settings: TsumegoFrameSettings, record: number | null): Promise<void> {
+  const result = await edit({ op: "FrameTsumego", settings }, record);
+  if (!result || result.type === "Refused" || result === OTHER_RECORD) return;
   choosePlacement("alternate", false);
   if (result.type !== "TsumegoFramed") return;
   for (const color of result.no_room) {
@@ -298,9 +303,14 @@ async function openCaptureSettings(): Promise<void> {
 
 let macHintShown = false;
 
+/** The record shown when the capture running now, or the last one, was started: the one its
+ *  captured problem is loaded into. */
+export let captureRecord: number | null = null;
+
 /** LizzieFrame.startCaptureTsumeGo: the instructions window hides and the full-screen overlay opens
  *  over a picture of the screen (Rust minimizes the main window first and restores it after). */
 export async function startCapture(): Promise<void> {
+  captureRecord = shownRecord();
   closeCaptureFrame();
   if (document.documentElement.dataset.os === "mac" && !macHintShown) {
     macHintShown = true;

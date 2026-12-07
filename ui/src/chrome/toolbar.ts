@@ -2,7 +2,7 @@
 // chooses (chrome/topGroups.ts; Menu.java:8251-9931). Items this client implements run their
 // catalog command; the others keep their Java look and report that the capability is not
 // available yet.
-import { registerViewHandler, run, state, unavailable } from "../app";
+import { registerViewHandler, run, shownRecord, state, unavailable } from "../app";
 import { COMMANDS, reasonText } from "../commands";
 import { gameTypeReason } from "../availability";
 import { rankMarkLit, setCandidateSide } from "../display/commands";
@@ -23,7 +23,7 @@ import { openMatchParameters, parametersGame, refreshParametersButton } from "..
 import { foxOwnsEngine, submitFoxPda } from "../fox/dialog";
 import type { AnalysisSettings, KataParam, Stone } from "../contract/generated";
 import { PendingChanges, taken } from "./analysisDraft";
-import { kataGoPda, kataRevealed, kataToolbarState, kataToolbarUse, kataValueInvalid, openEngineParameters, pdaSide, pdaSideShown } from "../engine/kataParams";
+import { kataGoPda, kataRevealed, kataToolbarState, kataToolbarUse, kataValueInvalid, openEngineParameters, pdaSide, pdaSideEngine, pdaSideShown } from "../engine/kataParams";
 import { openCustomPda } from "../engine/customPda";
 import "../editing/chrome.css";
 import "../strength/commands";
@@ -678,7 +678,8 @@ let pdaSideEls: HTMLElement[] = [];
 
 /** 激进度's 黑方／白方 after its "…": the side the 激进度 favours whoever is to move (KataGo
  *  `playoutDoublingAdvantagePla`), shown while the 激进度 group is and its 激进度 is not 0 (the check
- *  box on, a nonzero number). The saved choice is lit; choosing the other sends it at once, and
+ *  box on, a nonzero number), and the foreground engine is a Go engine (a 五子棋 or Caro engine
+ *  takes no side). The saved choice is lit; choosing the other sends it at once, and
  *  choosing the lit one gives it back to an engine a GTP console write moved to the other. The
  *  引擎参数 window's 激进度 row shows the same choice. Unavailable while the 激进度 is. */
 function pdaSideButtons(): HTMLElement[] {
@@ -697,7 +698,7 @@ function pdaSideButtons(): HTMLElement[] {
     };
     updaters.push(() => {
       const pda = kataToolbarState.Pda?.();
-      const shown = kataGroupShown("Pda") && !foxOwnsEngine() && !!pda && pdaSideShown(pda.enabled, pda.text);
+      const shown = kataGroupShown("Pda") && !foxOwnsEngine() && pdaSideEngine() && !!pda && pdaSideShown(pda.enabled, pda.text);
       const display = shown ? "" : "none";
       if (b.style.display !== display) b.style.display = display;
       const v = state.view;
@@ -719,12 +720,29 @@ export function pdaSideButtonsShown(): boolean {
   return pdaSideEls.some((b) => b.getClientRects().length > 0);
 }
 
+/** A toolbar field's draft belongs to the record shown when it was begun: the returned function
+ *  gives that record as the field commits (the record shown now when nothing was typed first). */
+function draftRecord(field: HTMLInputElement): () => number | null {
+  let begun: number | null | undefined;
+  field.addEventListener("input", () => { if (begun === undefined) begun = shownRecord(); });
+  field.addEventListener("blur", () => { begun = undefined; });
+  return () => {
+    const record = begun === undefined ? shownRecord() : begun;
+    begun = undefined;
+    return record;
+  };
+}
+
 /** 贴目: typed in, or stepped by 0.5 with the arrows, ↑ / ↓ and the wheel; Enter or leaving the
- *  field sets it. */
+ *  field sets it, on the record shown when it was typed. */
 function komiField(): HTMLElement {
   const control = document.createElement("input"); control.id = "komiField"; control.className = "tb-input"; control.dataset.key = "toolbar.komi";
   control.type = "number"; control.step = "0.5"; control.setAttribute("aria-label", t("Menu.komi"));
-  control.onchange = () => { if (control.value.trim() && Number.isFinite(Number(control.value))) void run({ type: "SetKomi", komi: Number(control.value) }); };
+  const record = draftRecord(control);
+  control.onchange = () => {
+    const typedFor = record();
+    if (control.value.trim() && Number.isFinite(Number(control.value))) void run({ type: "SetKomi", komi: Number(control.value) }, typedFor);
+  };
   control.onkeydown = (event) => { if (event.key === "Enter") control.blur(); };
   return stepper(control, { titles: [t("Accessibility.increaseKomi"), t("Accessibility.decreaseKomi")] });
 }
@@ -737,8 +755,9 @@ function drawBiasGroup(): HTMLElement {
   const shown = () => state.view?.draw_bias ?? 0;
   const { field, box } = drawBiasField("toolbar.draw-bias", shown, (n) => {
     lean.set(n);
-    void run({ type: "SetDrawBias", value: n });
+    void run({ type: "SetDrawBias", value: n }, record());
   });
+  const record = draftRecord(field);
   field.id = "drawBiasField";
   field.className = "tb-input";
   field.setAttribute("aria-label", product("drawBias"));

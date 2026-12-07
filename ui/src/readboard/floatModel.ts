@@ -13,6 +13,8 @@ export const FLOAT_DATA_EVENT = "readboard-float-data";
 export const FLOAT_INPUT_EVENT = "readboard-float-input";
 
 export interface FloatPayload {
+  /** The record the scene is of (`DocumentView.id`); the window's input names it. */
+  document: number;
   language: Language;
   appearance: AppearanceSettings;
   theme: ThemeSettings;
@@ -40,7 +42,10 @@ export interface FloatPayload {
 
 export type FloatButton = "stopGo" | "hideShow" | "edit" | "left" | "right" | "up" | "down";
 
-export type FloatInput =
+/** What the window reports, with the record it showed then (null before its first scene). */
+export type FloatInput = FloatAction & { record: number | null };
+
+export type FloatAction =
   | { type: "ready" }
   /** The pointer's intersection (convertScreenToCoordinates), null off the grid. */
   | { type: "move"; point: Point | null }

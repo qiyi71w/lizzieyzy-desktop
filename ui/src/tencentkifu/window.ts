@@ -219,7 +219,7 @@ export function mountTencentKifu(host: PageHost): OnlinePage {
   async function command(op: TencentKifuCommand): Promise<void> {
     const cmd: Command = { type: "TencentKifu", op };
     try {
-      const result = await dispatch(cmd);
+      const result = await dispatch(cmd, null);
       if (result.type === "Refused") await show(coreText(result.message_key));
     } catch (e) {
       if (isApiError(e)) await show(errorText(e));

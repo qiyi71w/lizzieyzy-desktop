@@ -72,6 +72,15 @@ impl BorrowRefusal {
 /// 双引擎模式 secondary engine taking part (`SessionRulesSynchronizer` checks both endpoints).
 pub(super) type RulesKey = (u64, InstanceId, Option<InstanceId>);
 
+/// The startup rules a game about to begin on a new board asked the foreground engine for before
+/// the board was opened ([`Workbench::ask_rules_ahead`]): the engine, the rules, and the session
+/// rules revision they were asked at, which the new board's record takes over.
+pub(super) struct RulesAhead {
+    fg: InstanceId,
+    rules: KataRules,
+    rev: u64,
+}
+
 /// The rules the open session asks for (`BoardHistoryList.SessionRulesTarget`).
 #[derive(Clone, Debug, Default)]
 pub(super) enum SessionRules {
@@ -812,8 +821,170 @@ impl Workbench {
                 None => SessionRules::Invalid { raw: raw.to_string() },
             },
         };
-        self.rules_revision += 1;
+        self.rules_revision = self.issue_rules_revision();
         self.pending_prompt = None;
+    }
+
+    /// A session rules revision no session rules had before.
+    fn issue_rules_revision(&mut self) -> u64 {
+        self.rules_issued += 1;
+        self.rules_issued
+    }
+
+    /// A new game begins on the open record (新对局, 清空棋盘, 摆成新局面, AI 陪练 on a new board): it
+    /// declares no rules yet. With 启动时自动应用 on and a ready KataGo in the foreground, the engine
+    /// is set to the startup rules again: they are the session rules, sent and confirmed as any
+    /// are (rules it does not take ask the 规则不可用 question), and what it answers decides the
+    /// record's 棋谱规则 ([`Self::settle_new_game_rules`]). Otherwise the engine keeps the rules it
+    /// has, and the ones a KataGo in the foreground reported are the record's 棋谱规则. Java leaves
+    /// the engine's rules as the game before left them.
+    pub(super) fn begin_new_game_rules(&mut self) {
+        self.begin_new_game_rules_asked(None);
+    }
+
+    /// [`Self::begin_new_game_rules`] for a game that asked the engine for the startup rules
+    /// before its board was opened ([`Self::ask_rules_ahead`]): what the engine answered `ahead`
+    /// is the answer for this record, so nothing is sent again.
+    fn begin_new_game_rules_asked(&mut self, ahead: Option<RulesAhead>) {
+        self.publish_record_rules(None);
+        self.new_game_rules = None;
+        let Some(fg) = self.rules_katago() else {
+            return;
+        };
+        match self.new_game_startup_rules() {
+            Some(rules) => {
+                if let Some(ahead) = ahead.filter(|a| a.fg == fg && a.rules == rules) {
+                    self.rules_revision = ahead.rev;
+                }
+                self.session_rules = SessionRules::Valid { raw: None, json: rules.to_gtp_argument(), rules };
+                self.new_game_rules = Some((self.doc.id, self.rules_revision));
+            }
+            None => {
+                if let Some(rules) = self.engines.confirmed_rules(fg).cloned() {
+                    self.declare_rules(rules);
+                }
+            }
+        }
+    }
+
+    /// A game is about to begin on a new board that is opened only when it begins, so that the
+    /// open record stays while the start can still be given up (AI 陪练). The foreground engine
+    /// is asked for what the new board would ask it ([`Self::begin_new_game_rules`]) ahead of
+    /// it: while the caller keeps the returned request wished for ([`Self::rules_ahead_target`]),
+    /// the engine is sent the startup rules and answers them ([`Self::rules_ahead_outcome`]),
+    /// and the board opened with the request ([`Self::open_new_board_asked`]) takes the answer
+    /// as its own. `None`: the new board will set no engine to startup rules, or its engine has
+    /// confirmed them already.
+    pub(super) fn ask_rules_ahead(&mut self) -> Option<RulesAhead> {
+        let rules = self.new_game_startup_rules()?;
+        let fg = self.rules_katago()?;
+        let ahead = RulesAhead { fg, rules, rev: self.issue_rules_revision() };
+        (self.rules_ahead_outcome(&ahead) != RulesOutcome::Confirmed).then_some(ahead)
+    }
+
+    /// The open position as the foreground engine holds it while it is asked for `ahead`.
+    pub(super) fn rules_ahead_target(&self, ahead: &RulesAhead) -> Target {
+        Target { rules: Some(ahead.rules.clone()), rules_rev: ahead.rev, ..self.analysis_target() }
+    }
+
+    /// How the engine answered `ahead`; another engine in the foreground since has not.
+    pub(super) fn rules_ahead_outcome(&self, ahead: &RulesAhead) -> RulesOutcome {
+        if self.engines.foreground() != Some(ahead.fg) {
+            return RulesOutcome::Failed("ENGINE_UNAVAILABLE");
+        }
+        self.engines.rules_outcome(ahead.fg, &ahead.rules, ahead.rev)
+    }
+
+    /// The game stops waiting for the engine's answer to `ahead`: the engine did not confirm the
+    /// startup rules ([`Engines::give_up_rules`]).
+    pub(super) fn give_up_rules_ahead(&mut self, ahead: &RulesAhead) {
+        self.engines.give_up_rules(ahead.fg, &ahead.rules, ahead.rev);
+    }
+
+    /// [`Self::open_new_board`] for the game that asked `ahead`.
+    pub(super) fn open_new_board_asked(&mut self, size: BoardSize, ahead: RulesAhead) {
+        self.reopen_empty_board(size, false);
+        self.begin_new_game_rules_asked(Some(ahead));
+    }
+
+    /// The foreground engine when the open record is a Go record and it is a KataGo of its
+    /// 引擎类别: the engine whose rules a game without declared rules takes as its 棋谱规则.
+    fn rules_katago(&self) -> Option<InstanceId> {
+        let go = self.doc.record.game_type() == GameType::Go;
+        self.engines.foreground().filter(|&f| go && self.engines.is_katago(f) && !self.category_mismatch(Some(f)))
+    }
+
+    /// The startup rules a new game beginning now sets the foreground engine to
+    /// ([`Self::begin_new_game_rules`]): 启动时自动应用 is on, they are whole, and a KataGo is ready
+    /// in the foreground.
+    pub(super) fn new_game_startup_rules(&self) -> Option<KataRules> {
+        let fg = self.rules_katago()?;
+        KataRules::startup(&self.config.engine)
+            .filter(|rules| rules.has_required_fields() && self.engines.phase(fg) == Some(Phase::Ready))
+    }
+
+    /// An empty board made before its engine ran is a new game too: the board the program starts
+    /// with, and the board made for an engine entry of another size that is still starting
+    /// ([`Self::switch_engine_inner`]). The engine in the foreground when one is first ready
+    /// there decides its 棋谱规则: a KataGo's are the rules it reports (the startup rules it
+    /// confirmed with 启动时自动应用 on), also when moves were played on the board meanwhile;
+    /// with any other engine the board has none, and no engine chosen later gives it any.
+    /// Nothing is sent for it. Another record, or rules declared for it otherwise, end the wait.
+    fn settle_awaited_engine_rules(&mut self) {
+        let Some(doc) = self.awaits_engine_rules else {
+            return;
+        };
+        let declared = self.doc.record.info.rules.as_deref().is_some_and(|r| !r.is_empty());
+        if doc != self.doc.id || declared || !matches!(self.session_rules, SessionRules::Unspecified) {
+            self.awaits_engine_rules = None;
+            return;
+        }
+        if self.engines.foreground().and_then(|f| self.engines.phase(f)) != Some(Phase::Ready) {
+            return;
+        }
+        self.awaits_engine_rules = None;
+        if let Some(rules) = self.rules_katago().and_then(|f| self.engines.confirmed_rules(f)).cloned() {
+            self.declare_rules(rules);
+        }
+    }
+
+    /// The foreground engine answered the startup rules a new game set it to
+    /// ([`Self::begin_new_game_rules`]): the rules it confirmed, else the ones it reports now,
+    /// are the record's 棋谱规则. Other session rules or another record since then end the wait.
+    fn settle_new_game_rules(&mut self) {
+        let Some((doc, rev)) = self.new_game_rules else {
+            return;
+        };
+        let rules = match &self.session_rules {
+            SessionRules::Valid { rules, .. } if doc == self.doc.id && rev == self.rules_revision => rules.clone(),
+            _ => {
+                self.new_game_rules = None;
+                return;
+            }
+        };
+        let Some(fg) = self.engines.foreground() else {
+            return;
+        };
+        let taken = match self.engines.rules_outcome(fg, &rules, rev) {
+            RulesOutcome::Pending => return,
+            RulesOutcome::Confirmed => Some(rules),
+            RulesOutcome::Failed(_) => self.engines.confirmed_rules(fg).cloned(),
+        };
+        self.new_game_rules = None;
+        if let Some(rules) = taken {
+            self.declare_rules(rules);
+        }
+    }
+
+    /// The wait of [`Self::settle_new_game_rules`] ends without an answer: the record's 棋谱规则
+    /// are whatever is declared for it from now on.
+    pub(super) fn end_new_game_rules_wait(&mut self) {
+        self.new_game_rules = None;
+    }
+
+    /// `rules` become the open record's 棋谱规则 ([`DocumentEdit::SetRules`]).
+    pub(super) fn declare_rules(&mut self, rules: KataRules) {
+        let _ = self.apply_edit(DocumentEdit::SetRules { rules });
     }
 
     /// Tells the runtime what the foreground and the secondary engine should do now. Both hold
@@ -823,6 +994,13 @@ impl Workbench {
     /// 综合设置 holds analysis, or a 搜索线程数 restore runs, neither engine analyses, in every
     /// mode. A waiting analysis engine warm-up decides again on the changed state.
     pub(super) fn sync_engine(&mut self) {
+        self.sync_engine_wishes();
+        self.settle_new_game_rules();
+        self.settle_awaited_engine_rules();
+        self.human_sl_rules_wait_over(false);
+    }
+
+    fn sync_engine_wishes(&mut self) {
         self.warmup_review();
         self.flash_withdraw_unwritten();
         let hold = self.analysis_hold || self.search_threads_restoring();
@@ -833,8 +1011,15 @@ impl Workbench {
         }
         if let Some(analyse) = self.human_sl_analyse() {
             self.engines.want_secondary(None, false);
-            if analyse { self.engines.want(Some(self.analysis_target()), !hold); }
-            else { self.engines.want(None, false); }
+            // The engine of a game about to begin on a new board is asked for the startup rules
+            // first: it holds the open board for that, without analysing.
+            let ahead = self.human_sl_rules_ahead().map(|ahead| self.rules_ahead_target(ahead));
+            match ahead {
+                Some(target) => self.engines.want(Some(target), false),
+                None if analyse => self.engines.want(Some(self.analysis_target()), !hold),
+                None => self.engines.want(None, false),
+            }
+            self.check_rules_prompt();
             return;
         }
         let here = (self.doc.id, self.cursor);
@@ -915,11 +1100,7 @@ impl Workbench {
 
     pub(super) fn bootstrap(&self, profile: &EngineProfile) -> Bootstrap {
         let s = &self.config.engine;
-        let rules = if s.auto_load_kata_rules {
-            KataRules::parse(&s.kata_rules)
-        } else {
-            None
-        };
+        let rules = KataRules::startup(s);
         let _ = profile;
         let p = &s.kata_params;
         Bootstrap {
@@ -949,6 +1130,22 @@ impl Workbench {
         self.reopen_empty_game(game_type, rule, size, engine_game);
     }
 
+    /// A new game on a new empty board of `size`, of the open record's 棋类 and 五子棋规则
+    /// ([`Self::open_new_game`]).
+    pub(super) fn open_new_board(&mut self, size: BoardSize) {
+        let (game_type, rule) = (self.doc.record.game_type(), self.doc.record.gomoku_rule());
+        self.open_new_game(game_type, rule, size);
+    }
+
+    /// A new game begins on a new empty record of `game_type` (with `rule`) and `size`, which
+    /// replaces the open one ([`Self::reopen_empty_game`]), under a new game's rules
+    /// ([`Self::begin_new_game_rules`]). An engine game's board and a board that only carries
+    /// another game (人机续弈's replayed moves, 跑谱's games) are not new games in this sense.
+    pub(super) fn open_new_game(&mut self, game_type: GameType, rule: GomokuRule, size: BoardSize) {
+        self.reopen_empty_game(game_type, rule, size, false);
+        self.begin_new_game_rules();
+    }
+
     /// A new empty game of `game_type` (with `rule`) and `size` replaces the open one; a running
     /// game ends first. A clear that is not an engine game's own also ends a 在线同步 follow, its
     /// first game included (`clearBoardState(false)` → `urlSgfStopSyncAction`,
@@ -960,6 +1157,7 @@ impl Workbench {
         }
         let id = self.next_doc;
         self.next_doc += 1;
+        self.made = Some((self.doc.id, id));
         self.doc = super::Document {
             id,
             record: Arc::new(GameRecord::empty_game(game_type, rule, size, self.komi)),
@@ -1066,9 +1264,11 @@ impl Workbench {
             height: profile.height,
         };
         let other_game = profile.category.is_some_and(|c| c.category != EngineCategory::of_record(&self.doc.record));
-        if self.game_is_empty() && size != self.doc.record.size && !other_game {
+        let resized = self.game_is_empty() && size != self.doc.record.size && !other_game;
+        if resized {
             self.reopen_empty_board(size, false);
         }
+        let board = self.doc.id;
         // The engine's komi (`engine_komi`) becomes the game komi unless the user chose it
         // (`targetKomi`): at once for a running engine, for a new one when it is ready and the
         // game still empty.
@@ -1109,6 +1309,15 @@ impl Workbench {
         self.follow_engine = Some((instance, self.doc.id, true));
         if self.engines.phase(instance) == Some(Phase::Ready) {
             self.follow_engine_ready(instance);
+        }
+        // The board made for this engine is a new game under its rules, now that it is in front:
+        // a running engine's as for any new game, a starting engine's once it is ready.
+        if resized && self.doc.id == board {
+            if self.engines.phase(instance) == Some(Phase::Ready) {
+                self.begin_new_game_rules();
+            } else {
+                self.awaits_engine_rules = Some(board);
+            }
         }
         self.estimate.auto_open =
             (estimate_on_switch && arrived && profile.kata_estimate_on_switch).then_some(instance);
@@ -1447,10 +1656,11 @@ impl Workbench {
     }
 
     /// The open record's 棋类 or 五子棋规则 changed (`SetGameType`, `ApplyGomokuRules`, or an undo or
-    /// redo that brings back a record of another one): every stored result was made under the
-    /// other game or rule, so both stores drop theirs whatever the layout (the secondary store is
-    /// saved and shown in any layout); a search still under way under it no longer counts; and the
-    /// session rules are the record's own again, as when it was opened.
+    /// redo that brings back a record of another one), or an undo or redo brought back a record
+    /// with other 棋谱规则: every stored result was made under the other game or rules, so both
+    /// stores drop theirs whatever the layout (the secondary store is saved and shown in any
+    /// layout); a search still under way under it no longer counts; and the session rules are the
+    /// record's own again, as when it was opened.
     pub(super) fn game_rules_changed(&mut self) {
         self.store.reset(self.doc.id);
         self.secondary_store.reset(self.doc.id);
@@ -1725,7 +1935,7 @@ impl Workbench {
             return false;
         }
         let engine = self.engines.display_name(instance).unwrap_or_default();
-        self.reopen_empty_game(game_type, rule, size, false);
+        self.open_new_game(game_type, rule, size);
         if followed && told {
             self.record_followed = Some(RecordFollowedView {
                 game_type,
@@ -1826,12 +2036,14 @@ impl Workbench {
         }
         // A manual rules choice discards every stored analysis (`clearBestMovesAfter(start)`).
         self.clear_best_moves();
+        // They are the record's 棋谱规则 from now on, saved as its `RU`.
+        self.declare_rules(parsed.clone());
         self.session_rules = SessionRules::Valid {
             raw: None,
             json: parsed.to_gtp_argument(),
             rules: parsed,
         };
-        self.rules_revision += 1;
+        self.rules_revision = self.issue_rules_revision();
         self.pending_prompt = None;
         self.sync_engine();
         Ok(CommandResult::RulesApplied { after: self.view_seq(), instance: fg })
@@ -2119,6 +2331,8 @@ impl Workbench {
             self.seat_secondary(i as u32);
             self.sync_engine();
         }
+        // A record held for an entry that is another engine now is tried with the engines as saved.
+        self.quick_start_untied();
         Ok(true)
     }
 
@@ -2220,6 +2434,11 @@ impl Workbench {
         let mut changed = false;
         for ev in events {
             changed = true;
+            // A borrowed search's result is its engine's output whether or not the borrower
+            // still stores it.
+            if let RuntimeEvent::LeaseResult { lease, .. } = &ev {
+                self.restart_lease_produced(*lease);
+            }
             let Some(ev) = self
                 .search_threads_event(ev)
                 .and_then(|ev| self.contribution_event(ev))
@@ -2262,7 +2481,7 @@ impl Workbench {
                 RuntimeEvent::Synced { .. } => {}
                 RuntimeEvent::RawNet { .. } => {}
                 RuntimeEvent::Pondering { .. } => self.foreground_pondered(),
-                RuntimeEvent::Failed(f) => {
+                RuntimeEvent::Failed(mut f) => {
                     self.save_unsaved_config();
                     // A secondary engine that fails while starting gives its seat back to the
                     // one it replaced, when that one still runs.
@@ -2274,7 +2493,7 @@ impl Workbench {
                             self.engines.set_secondary(Some(previous), true);
                         }
                     }
-                    if self.restart_on_failure(&f) {
+                    if self.restart_on_failure(&mut f) {
                         self.engine_failed(f);
                     }
                 }

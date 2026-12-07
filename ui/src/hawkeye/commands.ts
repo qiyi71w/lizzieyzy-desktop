@@ -7,7 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { run, state } from "../app";
+import { run, sendingForWindow, state } from "../app";
 import { COMMANDS, setDisplay, type CommandEntry } from "../commands";
 import type { HawkeyePane, WorkbenchView } from "../contract/generated";
 import { isChinese, language, t } from "../i18n";
@@ -176,7 +176,7 @@ function input(id: Id, i: HawkeyeInput): void {
       open.lastSent = "";
       break;
     case "run":
-      void run(i.command);
+      sendingForWindow(i.record, () => void run(i.command));
       break;
     case "display":
       setDisplay(i.change);

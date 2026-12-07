@@ -418,11 +418,16 @@ impl Workbench {
                 if self.whole_game_active() {
                     return Ok(CommandResult::Refused { message_key: "WholeGameAnalysis.conflict.analysis".into() });
                 }
-                if !komi.is_finite() {
+                // A Gomoku record has no komi: its dialog shows none and none is applied.
+                let komi = komi.filter(|_| self.doc.record.game_type() == GameType::Go);
+                if komi.is_some_and(|k| !k.is_finite()) {
                     return Err(ApiError::new(ErrorKind::InvalidArgument, "komi"));
                 }
                 let names = self.edit_op(DocumentEdit::SetPlayers { black, white })?.changed;
-                let komi = if komi != self.komi { self.set_komi(komi)? } else { false };
+                let komi = match komi {
+                    Some(komi) if komi != self.komi => self.set_komi(komi)?,
+                    _ => false,
+                };
                 done(names || komi)
             }
             EditCommand::NewBoard { confirmed } => {
@@ -642,12 +647,14 @@ impl Workbench {
 
     /// Opens a kept record of this document again at its kept position. Ids and stamps stay unique
     /// across the switch, so analysis and engine state of the record being left cannot attach to
-    /// it. Its komi becomes the game komi again, as Java's reload of the kept SGF sets it. A kept
+    /// it. Its komi becomes the game komi again, as Java's reload of the kept SGF sets it, and its
+    /// 棋谱规则, when they are others than the ones chosen since, the session rules again. A kept
     /// record of another 棋类 or 五子棋规则 (kept before the empty record's game type or the rule
     /// changed) brings its own game and rules back: no result of the other one is kept for the
     /// nodes the two share.
     fn reinstate(&mut self, kept: EditState) {
         let before = self.doc.record.rules();
+        let declared = self.doc.record.info.rules.clone();
         let mut record = (*kept.record).clone();
         record.resume_after(&self.doc.record);
         self.doc.record = Arc::new(record);
@@ -660,6 +667,8 @@ impl Workbench {
         }
         if self.doc.record.rules() != before {
             self.refresh_pv_captures();
+            self.game_rules_changed();
+        } else if self.doc.record.info.rules != declared {
             self.game_rules_changed();
         }
         self.retain_valid_analysis();
@@ -735,7 +744,7 @@ impl Workbench {
         self.komi_changed = false;
         self.start_komi = None;
         self.limit_stop = None;
-        self.reopen_empty_game(game_type, rule, size, false);
+        self.open_new_game(game_type, rule, size);
         self.sync_engine();
     }
 
@@ -751,12 +760,11 @@ impl Workbench {
     }
 
     /// `Board.flattenWithCondition`: the record becomes a new game holding `stones` as its root
-    /// position (setup mode ends, the session rules are those of a new history) and browsing goes
-    /// there.
+    /// position (setup mode ends, the rules are a new game's) and browsing goes there.
     pub(super) fn adopt_position(&mut self, stones: Vec<Option<Stone>>, to_play: Stone) -> Result<(), ApiError> {
         self.edit_op(DocumentEdit::ReplaceWithPosition { stones, to_play })?;
         self.editing.setup_mode = false;
-        self.publish_record_rules(None);
+        self.begin_new_game_rules();
         self.land(ROOT);
         Ok(())
     }

@@ -1,7 +1,7 @@
 // UI controller: holds the latest projection from Rust and sends commands. Commands are sent one
 // at a time in the order the user issued them (like Swing's event queue), so a quick Down/Up pair
 // can never be applied in the opposite order.
-import { dispatch, nativeDialog } from "./contract/client";
+import { dispatch, lastReplaced, nativeDialog } from "./contract/client";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, registerProduct, t } from "./i18n";
@@ -125,12 +125,69 @@ const TIMED_REFUSALS: Record<string, true> = {
   "HumanSlGame.deleteBlocked": true,
 };
 
-/** Sends a command after the previously issued ones. Errors are shown, not thrown. */
-export function run(command: Command): Promise<CommandResult | null> {
+/** The record taken by what is running now (sendingFor). */
+let taken: { record: number | null } | null = null;
+
+/** The record this page's commands are sent for: the one it shows, or the one a command of its
+ *  own just made in its place while the view showing that one is still on its way. A dialog
+ *  takes it when it opens and sends its commands for that record; everything else is sent for
+ *  the record shown when the user acted. Null before the first view. */
+export function shownRecord(): number | null {
+  if (taken) return taken.record;
+  const view = state.view;
+  if (!view) return null;
+  const made = lastReplaced();
+  return made && view.seq <= made.after ? made.document : view.document.id;
+}
+
+/** Runs `action` with the commands it issues sent for `record`, taken earlier (a popup's item
+ *  runs for the record shown when the popup opened). */
+export function sendingFor(record: number | null, action: () => void): void {
+  const before = taken;
+  taken = { record };
+  try {
+    action();
+  } finally {
+    taken = before;
+  }
+}
+
+/** Runs `action`, what an input from another window does, with the commands it issues sent for
+ *  the record that window showed (`record`, null when it had shown none): what it paints arrives
+ *  after this window's views, so it may still show the record that was open before. While both
+ *  show the same record that is the one this window sends for (shownRecord). */
+export function sendingForWindow(record: number | null, action: () => void): void {
+  const same = record === null || record === state.view?.document.id;
+  sendingFor(same ? shownRecord() : record, action);
+}
+
+/** Resolves once the page shows another record than `record`. A command answered `OTHER_RECORD`
+ *  (contract/client.ts) tells that the core has another record open: its view is here or on its
+ *  way, and what a dialog undoes as it closes reads that record's state, not the one it was
+ *  opened on. */
+export function anotherRecordShown(record: number | null): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const shows = () => state.view?.document.id !== record;
+  if (shows()) resolve();
+  else {
+    const stop = registerViewHandler(() => {
+      if (!shows()) return;
+      stop();
+      resolve();
+    });
+  }
+  return promise;
+}
+
+/** Sends a command after the previously issued ones, for `record` (the record shown now unless
+ *  the caller took it earlier, as a dialog does when it opens). Errors are shown, not thrown. A
+ *  refusal is shown too, unless `presented` returns true for its message key: the caller then
+ *  shows it. */
+export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
   const next = queue.then(async () => {
     try {
-      const result = await dispatch(command);
-      if (result.type === "Refused") {
+      const result = await dispatch(command, record);
+      if (result.type === "Refused" && !presented?.(result.message_key)) {
         const messages: Record<string, string> = {
           "SetKataRules.notKataGoHint": t("SetKataRules.notKataGoHint"),
           "LizzieFrame.setParamNoEngineHint": t("LizzieFrame.setParamNoEngineHint"),
@@ -214,10 +271,11 @@ export function navigate(nav: Navigation): void {
 
 /** "从剪贴板粘贴棋谱": confirm before replacing a record that has content (LizzieFrame.pasteSgf). */
 export async function pasteRecord(): Promise<void> {
-  const r = await run({ type: "PasteRecord", confirmed: false });
+  const record = shownRecord();
+  const r = await run({ type: "PasteRecord", confirmed: false }, record);
   if (r?.type !== "NeedsConfirmation") return;
   if (await confirm(t("LizzieFrame.pasteSgfReplaceTitle"), t("LizzieFrame.pasteSgfReplaceMessage"))) {
-    await run({ type: "PasteRecord", confirmed: true });
+    await run({ type: "PasteRecord", confirmed: true }, record);
   }
 }
 
@@ -237,8 +295,8 @@ function suggestedSaveName(): string {
   return name === "" ? stamp : `${name}_${stamp}`;
 }
 
-/** The prompts a save may need before it starts. */
-async function followSave(r: CommandResult | null): Promise<void> {
+/** The prompts a save of `record` may need before it starts. */
+async function followSave(r: CommandResult | null, record: number | null): Promise<void> {
   if (r?.type === "NeedsReplaceConfirmation") {
     // LizzieFrame.saveOriFile: the question, the notice and "不再提示"; Cancel is the default.
     const body = document.createElement("div");
@@ -257,9 +315,9 @@ async function followSave(r: CommandResult | null): Promise<void> {
     const ok = await ask(t("LizzieFrame.replaceFileTitle"), body, t("LizzieFrame.confirm"), t("LizzieFrame.cancel"), true);
     // The check box takes effect whether or not the file is replaced.
     if (box.checked) await run({ type: "SetReplaceFileHint", enabled: false });
-    if (ok) await followSave(await run({ type: "SaveRecord", confirmed: r.document, suggested_name: suggestedSaveName() }));
+    if (ok) await followSave(await run({ type: "SaveRecord", confirmed: r.document, suggested_name: suggestedSaveName() }, record), record);
   } else if (r?.type === "NeedsOverwriteConfirmation") {
-    if (await confirm(t("LizzieFrame.warning"), t("LizzieFrame.prompt.sgfExists"))) await run({ type: "SaveRecordTo", path: r.path });
+    if (await confirm(t("LizzieFrame.warning"), t("LizzieFrame.prompt.sgfExists"))) await run({ type: "SaveRecordTo", path: r.path }, record);
   }
 }
 
@@ -268,12 +326,14 @@ async function followSave(r: CommandResult | null): Promise<void> {
 export async function saveRecord(): Promise<void> {
   const path = state.view?.document.path;
   if (!path || path.toLowerCase().endsWith(".gib")) nativeDialog();
-  await followSave(await run({ type: "SaveRecord", confirmed: null, suggested_name: suggestedSaveName() }));
+  const record = shownRecord();
+  await followSave(await run({ type: "SaveRecord", confirmed: null, suggested_name: suggestedSaveName() }, record), record);
 }
 
 /** "另存为(S)" (LizzieFrame.saveFile(false)). */
 export async function saveRecordAs(): Promise<void> {
-  await followSave(await run({ type: "ChooseAndSaveRecord", suggested_name: suggestedSaveName() }));
+  const record = shownRecord();
+  await followSave(await run({ type: "ChooseAndSaveRecord", suggested_name: suggestedSaveName() }, record), record);
 }
 
 /** Words of the win-rate summaries SGFParser.formatComment writes into exported comments. */
@@ -295,9 +355,10 @@ function commentLabels(): CommentLabels {
 /** 更多保存 > 保存纯净棋谱 (Ctrl+Shift+S) / 保存纯净棋谱(带评论) / 保存纯净分支 (Ctrl+Alt+S): the save
  *  chooser like "另存为"; the end arrives as the view's save outcome. */
 export async function exportRecord(kind: ExportKind): Promise<void> {
-  const r = await run({ type: "ExportRecord", kind, suggested_name: suggestedSaveName(), labels: commentLabels() });
+  const record = shownRecord();
+  const r = await run({ type: "ExportRecord", kind, suggested_name: suggestedSaveName(), labels: commentLabels() }, record);
   if (r?.type === "NeedsExportOverwriteConfirmation" && await confirm(t("LizzieFrame.warning"), t("LizzieFrame.prompt.sgfExists"))) {
-    await run({ type: "ExportRecordTo", kind: r.kind, path: r.path, labels: commentLabels() });
+    await run({ type: "ExportRecordTo", kind: r.kind, path: r.path, labels: commentLabels() }, record);
   }
 }
 

@@ -5,6 +5,7 @@
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { appMenuKey } from "../appMenuKey";
+import { holdable } from "../contract/client";
 import type { Command, DisplaySettings, HawkeyePeriod, HawkeyeSettings, MoveEvaluation } from "../contract/generated";
 import { product, registerProduct, setLanguage, t } from "../i18n";
 import { bindColumnResize, layoutColumns, namedFace } from "../analysis/suggestionsFrame";
@@ -470,18 +471,19 @@ export function bootHawkeye(): void {
   // The window is built on the first payload, whose language its fixed texts (page tabs, filter
   // bar) are in; the language does not change within a session.
   let receive: ((payload: HawkeyePayload) => void) | null = null;
-  void self.listen<HawkeyePayload>(HAWKEYE_DATA_EVENT, (e) => {
+  const take = holdable((payload: HawkeyePayload) => {
     if (!receive) {
-      setLanguage(e.payload.language);
+      setLanguage(payload.language);
       receive = mount(send);
     }
-    receive(e.payload);
-  }).then(() => send({ type: "ready" }));
+    receive(payload);
+  });
+  void self.listen<HawkeyePayload>(HAWKEYE_DATA_EVENT, (e) => take(e.payload)).then(() => send({ type: "ready" }));
 }
 
 /** Builds the window; returns what takes each payload from the main window. */
 function mount(send: (input: HawkeyeInput) => void): (payload: HawkeyePayload) => void {
-  const run = (command: Command) => send({ type: "run", command });
+  const run = (command: Command) => send({ type: "run", command, record: data?.document ?? null });
   const display = (change: Partial<DisplaySettings>) => send({ type: "display", change });
 
   let data: HawkeyePayload | null = null;

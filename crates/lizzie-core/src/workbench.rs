@@ -14,6 +14,7 @@
 //! opened meanwhile is not touched. Adapters complete saves in the order they started (one
 //! serial writer, like Java `SgfSaveQueue`).
 
+mod addressing;
 mod analysis;
 mod appearance;
 mod availability;
@@ -275,6 +276,9 @@ pub struct Workbench {
     /// The imported 开局库 in import order (the built-in one is [`crate::openings::builtin`]).
     opening_libraries: crate::openings::Imported,
     next_doc: u64,
+    /// The last record made here in place of another (`from`, `made`): a new board or game, not
+    /// a record that was read ([`Self::replacement_of`]).
+    made: Option<(u64, u64)>,
     /// Java `Board.isPkBoard` with `isPkBoardKataB` / `isPkBoardKataW`: the document that is an
     /// engine game and the side whose engine gives its score curve. It applies to that document
     /// only; every replacement of the document (new board, opened record) has a new id, which is
@@ -349,8 +353,16 @@ pub struct Workbench {
     /// the new one fails during start-up (`rollbackSecondaryEngineSelection`).
     secondary_fallback: Option<(InstanceId, InstanceId)>,
     session_rules: analysis::SessionRules,
-    /// Increases whenever the session rules are published anew.
+    /// The revision of the session rules: another one whenever they are published anew.
     rules_revision: u64,
+    /// The last session rules revision issued (`issue_rules_revision`).
+    rules_issued: u64,
+    /// A new game whose 棋谱规则 wait for the foreground engine's answer to the startup rules it
+    /// was set to: the record and the session rules revision (`begin_new_game_rules`).
+    new_game_rules: Option<(u64, u64)>,
+    /// The record of an empty board made before its engine ran, until an engine is ready in
+    /// front of it (`settle_awaited_engine_rules`): at first the board the program starts with.
+    awaits_engine_rules: Option<u64>,
     /// [`crate::engine::rules::RuleSet::chosen`] of the engine settings, kept between views; read
     /// through [`Workbench::chosen_rule_set`].
     chosen_rule_set: crate::engine::rules::ChosenRuleSet,
@@ -529,6 +541,7 @@ impl Workbench {
             draw_bias: 0,
             opening_libraries,
             next_doc: 2,
+            made: None,
             pk_board: None,
             kata_board: None,
             next_ticket: 1,
@@ -564,6 +577,9 @@ impl Workbench {
             secondary_fallback: None,
             session_rules: analysis::SessionRules::Unspecified,
             rules_revision: 0,
+            rules_issued: 0,
+            new_game_rules: None,
+            awaits_engine_rules: Some(1),
             chosen_rule_set: Default::default(),
             rules_override: None,
             rules_prompted: None,
@@ -670,12 +686,17 @@ impl Workbench {
     }
 
     /// A user settings change: applied only once it is on disk, so the projection never shows a
-    /// state that a restart would lose.
+    /// state that a restart would lose. Engine entries that end the analysis command's tie to its
+    /// entry end it in the same change ([`Self::analysis_source_untie`]).
     fn commit_config(&mut self, change: impl FnOnce(&mut Config)) -> Result<(), ApiError> {
         let mut next = self.config.clone();
         change(&mut next);
+        let untied = self.analysis_source_untie(&mut next);
         self.write_config(&next)?;
         self.config = next;
+        if untied {
+            self.analysis_source_untied();
+        }
         Ok(())
     }
 
@@ -783,7 +804,8 @@ impl Workbench {
                 // Java applies a record komi when automatic loading is on or the game starts
                 // from setup/handicap; otherwise the session komi stays (`resetAllNoKomi`). A
                 // 腾讯棋谱 record is read with automatic loading off (its KM is komi × 100), an OGS
-                // record with it on (`OgsKifuImport.loadDownloaded`).
+                // record with it on (`OgsKifuImport.loadDownloaded`). A Gomoku record declares
+                // no komi (its `KM` stays a root property), so it never changes the session's.
                 let read_komi = match pending.origin {
                     OpenOrigin::Downloaded(KifuSource::Tencent) => false,
                     OpenOrigin::Downloaded(KifuSource::Ogs) => true,
@@ -897,6 +919,18 @@ impl Workbench {
             PasteDecision::Confirm
         } else {
             PasteDecision::Proceed
+        }
+    }
+
+    /// 粘贴 of the clipboard `text`: what [`Self::paste_decision`] says, and a text that is read
+    /// is registered as an open request in the same step, so that the record the decision was
+    /// made on is the one the read replaces. `Ok`: the request's ticket; `Err`: what the command
+    /// is answered when nothing is read.
+    pub fn begin_paste(&mut self, text: &str, confirmed: bool) -> Result<u64, crate::api::CommandResult> {
+        match self.paste_decision(text, confirmed) {
+            PasteDecision::Ignore => Err(crate::api::CommandResult::Unchanged),
+            PasteDecision::Confirm => Err(crate::api::CommandResult::NeedsConfirmation),
+            PasteDecision::Proceed => Ok(self.begin_open(OpenOrigin::Clipboard)),
         }
     }
 

@@ -37,7 +37,7 @@ export async function startAutoSave(): Promise<void> {
   await onExitAutoSaveRequest(async () => {
     const thumbnail = await slotThumbnail();
     try {
-      await dispatch({ type: "Recovery", op: { type: "ExitAutoSave", thumbnail } });
+      await dispatch({ type: "Recovery", op: { type: "ExitAutoSave", thumbnail } }, null);
     } catch (e) {
       console.error("exit automatic save failed", e);
     }

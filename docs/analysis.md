@@ -267,7 +267,8 @@ record's saved analysis is unchanged.
   back, otherwise it stays `Engine not restored` until **Restart current engine**
   (重启当前引擎). A failed attempt lets the foreground engine analyse until
   the next attempt, which comes 3.6 s later and twice as late after each further failure, up to
-  30 s (the status line says so). Results are stored on the node they were requested for under
+  30 s (the status line says so); an analysis engine for another game type is not tried again
+  (see [below](#analysis-engine-game-type)). Results are stored on the node they were requested for under
   the engine name `Flash analysis` (written without spaces in the saved SGF, as every engine name
   is), never mark the record as changed and are saved with it like any
   analysis; results for a record that is no longer open, or asked under rules settings changed
@@ -334,7 +335,8 @@ record's saved analysis is unchanged.
   ends and the foreground engine it stopped stays paused until resumed; a borrowed engine is given
   back), and **GTP console** (GTP 控制台) stays usable. Completion shows `Analyze Complete!`
   for a second, steps from the root to the first move and lets the foreground engine analyse again
-  unless it was paused. A rejected request ends the run with Java's failure message; a failed
+  unless it was paused. A rejected request ends the run with Java's failure message (an analysis
+  engine for another game type with [its own](#analysis-engine-game-type)); a failed
   analysis process shows the engine failure and then **Deep analysis settings** with **Reanalyze**
   (确定并重新计算); a borrowed engine that cannot be given back stays `Engine not restored`. Changing the
   rules in **Deep analysis settings** during a run ends it as a failed request, as in Java: answers
@@ -521,6 +523,39 @@ record's saved analysis is unchanged.
   SGF save. With **Remote engine** in **Deep analysis settings** the run uses the remote analysis engine
   (measured tuning describes this computer and is not applied). The chosen depth is saved on start
   in `wholeGame.deepVisits`; invalid stored values fall back to 1,000, matching Java.
+- <a id="analysis-engine-game-type"></a>An analysis engine for another game type: when the
+  analysis engine of **Deep analysis settings** is not for the open record's game type (a Go
+  KataGo and a Gomoku record, a KataGomo and a Go record), automatic quick analysis, **Flash
+  analysis** and **Batch deep analysis** do not analyse and say why.
+  - A command made with **Choose Engine** and not edited since belongs to that engine entry,
+    and a command that was never edited to the current engine's entry. The entry's engine
+    category is compared with the record before anything starts: when they differ, no analysis
+    process is started and the reason names both, for example `This record is Gomoku; “KataGo
+    b18” is a Go engine.`
+  - A command typed or edited by hand, made with **Generate**, kept from an earlier version or
+    imported from LizzieYzy Next belongs to no entry and is started as before. So is a command
+    whose engine entry was removed, or has become another engine since: saved in the engine
+    settings, set up again from downloaded resources or imported again so that it makes
+    another analysis command than the one kept. Its category says nothing about the earlier
+    command then (renaming the entry, or changing what its analysis command does not take from
+    it, keeps the command its own; **Choose Engine** makes the entry's new command). When the
+    analysis engine then refuses the record's rules, that counts as a probable mismatch: `The analysis
+    engine doesn't accept this record's rules; it may be for another game type. Choose a
+    matching analysis engine in “Deep analysis settings”.` A refusal of anything else is the
+    failed request it was.
+  - Automatic quick analysis shows the reason on the card above the status panel, with a
+    **Deep analysis settings** link, and does not try again until another record is opened or
+    **Deep analysis settings**, the lightweight model or the foreground engine changes. **Flash
+    analysis** and **Batch deep analysis** show it where the failed request was reported, once
+    for each start. No result of the engine that does not fit is shown or stored, and the batch
+    saves no file for that record.
+  - With an analysis engine of the record's game type the three run as before, and **Reuse
+    current foreground engine** keeps the foreground engine's own
+    [game type mismatch](engines.md#gomoku-and-caro-engines-katagomo) handling.
+  LizzieYzy Next has no engine categories and none of this. Checked with a real KataGo as the
+  Go analysis engine and a scripted KataGomo stand-in; a real KataGomo analysis engine was not
+  run, and a real KataGo refusing a hand-written command's Gomoku rules is covered by core tests
+  only.
 
 ## Problem moves, Hawk eye and rules
 
@@ -604,7 +639,9 @@ record's saved analysis is unchanged.
   `badmoves-always-ontop`, so it never survived a restart; the former key is reported as unused).
   Not yet available: the settings checkbox that shows Hawk eye as an independent window (with the
   settings dialog) and the engine-game hint.
-- Rules: an SGF record's `RU` is applied to KataGo (`kata-set-rules`) before analysis. When the
+- Rules: an SGF record's `RU` is applied to KataGo (`kata-set-rules`) before analysis; the
+  rules a Go record has, and how they are saved, are described under
+  [record rules](records.md#record-rules). When the
   engine cannot confirm it, a dialog (`The engine cannot use the record's rules`; for rules chosen
   in the rules panel, `The engine cannot use the chosen rules`) names those rules and the
   engine's current rules as the rules caption names them, says why in a sentence, and asks
@@ -658,7 +695,11 @@ record's saved analysis is unchanged.
   these rules as the KataGo startup default** off no default changes and **Apply these rules as the
   KataGo startup default** is saved off. A failed save is reported and nothing reaches the engine.
   Then, outside a handicap game, a different komi goes to the game and to KataGo, before the rules;
-  last KataGo gets the rules. The panel closes once KataGo reads the rules back and otherwise stays
+  the open Go record takes the rules as its own, becoming unsaved when they are other rules (see
+  [record rules](records.md#record-rules)); last KataGo gets the rules. With **Apply these rules
+  as the KataGo startup default** on, later new boards set KataGo back to these rules (see
+  [new boards](records.md#new-board-rules)). Applying changes nothing when another record was
+  opened while the panel was up. The panel closes once KataGo reads the rules back and otherwise stays
   open with `Failed to set engine rules`, **Apply** usable again; that is also what
   happens when the KataGo process that took the rules ends before reading them back, and a KataGo
   started in its place does not count for that **Apply**. **Apply** after a failure sends the rules

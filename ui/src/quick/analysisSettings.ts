@@ -2,7 +2,7 @@
 // three untitled groups: the engine command, the visits and rules, the engine's switches. The
 // dialog edits a draft of `settings.analysis_engine`; 确定 saves it, 取消 or Escape discards it.
 import { invoke } from "@tauri-apps/api/core";
-import { run, state } from "../app";
+import { run, shownRecord, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import { dispatch } from "../contract/client";
 import { errorText } from "../errorText";
@@ -66,7 +66,7 @@ type Generated = { command: string; generatedConfig: string | null } | { refused
  *  the buttons show a refusal like Utils.showMsg. */
 async function generate(engine: string | null, quiet: boolean): Promise<Generated | null> {
   try {
-    const result = await dispatch({ type: "GenerateAnalysisCommand", engine });
+    const result = await dispatch({ type: "GenerateAnalysisCommand", engine }, null);
     if (result.type === "AnalysisCommand") return { command: result.command, generatedConfig: result.generated_config };
     if (result.type === "Refused") {
       if (!quiet) await message(t("Message.title"), commandHelperText(result.message_key), "warning");
@@ -182,6 +182,8 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
   const fromError = options.redo === true || options.resume !== undefined;
   const view = state.view;
   if (!view) return null;
+  // 确定并重新计算 runs the last flash analysis again on the record shown now only.
+  const record = shownRecord();
   const batch = options.batch ?? view.batch.running?.mode === "Flash";
   const saved: AnalysisEngineSettings = { ...view.settings.analysis_engine };
   // resolveAnalysisEngineCommandForDisplay: a command that follows the managed engine is
@@ -197,6 +199,9 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
   }
   let rules = saved.specificRules;
   let edited = false;
+  // The entry 选择引擎 made the command from, until the command is changed any other way: the
+  // analysis engine then has that entry's 引擎类别.
+  let source: string | null = saved.commandCustomized ? saved.commandSource : null;
   const panel = document.createElement("div");
   panel.className = "analysis-settings";
   const commands = group(panel);
@@ -206,6 +211,7 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
   command.spellcheck = false;
   command.value = shown;
   command.setAttribute("aria-label", t("AnalysisSettings.lblEngineCmd"));
+  command.addEventListener("input", () => { source = null; });
   // A missing analysis.cfg the generation wrote: said under the command, with its path (the
   // dialog's text is selectable), and replaced at the next generation.
   const generatedStatus = text("", "engine-hint analysis-settings-generated");
@@ -216,10 +222,11 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
     generatedStatus.hidden = path === null;
   };
   showGeneratedConfig(generatedConfig);
-  const take = (result: Generated | null) => {
+  const take = (result: Generated | null, entry: string) => {
     if (!result || !("command" in result)) return;
     command.value = result.command;
     edited = true;
+    source = entry;
     showGeneratedConfig(result.generatedConfig);
   };
   // 自动生成 (GetEngineLine(dialog, true, true, false, false)): the KataGo executable, model and
@@ -229,13 +236,14 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
     if (result?.type === "Tuning" && result.result.type === "Scanned") {
       command.value = result.result.command;
       edited = true;
+      source = null;
     }
   });
   const engineButton = jbutton(t("NewAnaGameDialog.chooseEngine"), "chooseEngine", async () => {
     // The core finds the entry by id: one identified while the chooser was open moved to its
     // 引擎类别's group; one removed is refused rather than replaced by whatever took its place.
     const id = await chooseEngine();
-    if (id !== null) take(await generate(id, false));
+    if (id !== null) take(await generate(id, false), id);
   });
   // The command row: 自动生成 and 选择引擎 at its end, then the command, the generated config, the
   // example and the hint on lines of their own under its name.
@@ -332,6 +340,7 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
         useSsh: remote.input.checked,
         ssh,
         command: command.value.trim(),
+        commandSource: source,
         maxVisits: batch ? saved.maxVisits : Math.max(1, typed ?? saved.maxVisits),
         batchVisits: batch ? (typed ?? saved.batchVisits) : saved.batchVisits,
         useCurrentRules: current.checked,
@@ -366,7 +375,7 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
     if (kept) await options.resume?.(kept);
   });
   // 确定并重新计算: the last flash analysis runs again with the new settings.
-  redo.onclick = () => save(() => run({ type: "RedoFlashAnalysis" }));
+  redo.onclick = () => save(() => run({ type: "RedoFlashAnalysis" }, record));
   await dialog.closed;
   return kept;
 }

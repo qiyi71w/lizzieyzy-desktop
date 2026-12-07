@@ -1,7 +1,8 @@
 // 人机对弈 dialogs: 新对局(Genmove模式) (NewGameDialog.java), 新对局(分析模式) (NewAnaGameDialog.java),
 // 修改AI用时 (SetAiTimes.java) and 设置随机开局 (SetAnaGameRandomStart.java). Each holds a draft of the
 // saved settings; 确定 sends one Game command and Rust owns the game and the saved values.
-import { run, state } from "../app";
+import { anotherRecordShown, run, shownRecord, state } from "../app";
+import { OTHER_RECORD } from "../contract/client";
 import type { AiTimeMode, AiTimeSettings, AutoPlaySettings, GameCommand, GameSettings, HumanSlContinuation, KataTimeType } from "../contract/generated";
 import { icon } from "../design/icons";
 import { formPanel, message } from "../dialogs";
@@ -131,18 +132,32 @@ async function noEngine(engine: HTMLSelectElement): Promise<void> {
   await message(t("Message.title"), note || t("NewAnaGameDialog.noEngineHint"));
 }
 
-/** Starts the game on the entry chosen in `engine`, by id: the core switches to it when it is not
- *  the engine in front and refuses one removed meanwhile (product.chosenEngineGone). True when
- *  the game started. */
-async function startGame(engine: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">): Promise<boolean> {
-  const result = await game({ ...start, engine: chosenId(engine) });
-  return !!result && result.type !== "Refused";
+/** How a 新对局 dialog's 确定 ended. "started": the dialog closes on the game; "refused": it
+ *  stays; "gone": another record is open by then, nothing started, and the dialog closes as
+ *  cancelled. */
+type StartOutcome = "started" | "refused" | "gone";
+
+/** Starts the game on the entry chosen in `engine`, by id, on the record `record` the dialog was
+ *  opened on: the core switches to the entry when it is not the engine in front and refuses one
+ *  removed meanwhile (product.chosenEngineGone). */
+async function startGame(engine: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">, record: number | null): Promise<StartOutcome> {
+  const result = await run({ type: "Game", op: { ...start, engine: chosenId(engine) } }, record);
+  if (result === OTHER_RECORD) return "gone";
+  return !!result && result.type !== "Refused" ? "started" : "refused";
+}
+
+/** A 新对局 dialog closed: unless its game started, what entering it paused goes on (`leave`,
+ *  enterNewGame), on the record that is open: after "gone" once the page shows that record. */
+async function leaveNewGame(outcome: StartOutcome, record: number | null, leave: () => Promise<void>): Promise<void> {
+  if (outcome === "started") return;
+  if (outcome === "gone") await anotherRecordShown(record);
+  await leave();
 }
 
 /** 贴目: the 新局贴目 of the engine chosen in `engine` (its fixed komi, else the komi following the
  *  rules gives), again whenever another engine is chosen; `text()` is what it holds. A Gomoku
  *  record has no komi: 和棋归属 (the session's) takes its row and `text()` is null. */
-function komiRow(host: HTMLElement, engine: HTMLSelectElement): { text: () => string | null; drawBias: () => Promise<unknown> } {
+function komiRow(host: HTMLElement, engine: HTMLSelectElement): { text: () => string | null; drawBias: (record: number | null) => Promise<unknown> } {
   if (gomokuRecord()) {
     const bias = drawBiasRow(host, "game.drawBias");
     return { text: () => null, drawBias: bias.apply };
@@ -308,7 +323,8 @@ export async function openNewGame(): Promise<void> {
   if (!v) return;
   const leave = await enterNewGame("NewGame");
   if (!leave) return;
-  let started = false;
+  const record = shownRecord();
+  let outcome: StartOutcome = "refused";
   const g = v.settings.game;
   const a = g.aiTime;
   const body = document.createElement("div");
@@ -384,12 +400,12 @@ export async function openNewGame(): Promise<void> {
       autoSave: autoSave.checked,
       openingLibrary: library ? library.value() : now.openingLibrary,
     };
-    await komi.drawBias();
-    started = await startGame(engine, { type: "Start", kind: "Genmove", settings, autoplay: null });
-    if (started) await dialog.close();
+    await komi.drawBias(record);
+    outcome = await startGame(engine, { type: "Start", kind: "Genmove", settings, autoplay: null }, record);
+    if (outcome !== "refused") await dialog.close();
   }, () => void dialog.close());
   await dialog.closed;
-  if (!started) await leave();
+  await leaveNewGame(outcome, record, leave);
 }
 
 /** 落子条件 text: the toolbar's 按时间 / 总计算量 / 首位计算量 field ("" without a value). */
@@ -401,7 +417,8 @@ export async function openNewAnaGame(): Promise<void> {
   if (!v) return;
   const leave = await enterNewGame("NewAnalysisGame");
   if (!leave) return;
-  let started = false;
+  const record = shownRecord();
+  let outcome: StartOutcome = "refused";
   const g = v.settings.game;
   const auto = v.settings.autoplay.settings;
   const body = document.createElement("div");
@@ -492,12 +509,12 @@ export async function openNewAnaGame(): Promise<void> {
       autoSave: autoSave.checked,
       openingLibrary: library ? library.value() : now.openingLibrary,
     };
-    await komi.drawBias();
-    started = await startGame(engine, { type: "Start", kind: "Analysis", settings, autoplay });
-    if (started) await dialog.close();
+    await komi.drawBias(record);
+    outcome = await startGame(engine, { type: "Start", kind: "Analysis", settings, autoplay }, record);
+    if (outcome !== "refused") await dialog.close();
   }, () => void dialog.close());
   await dialog.closed;
-  if (!started) await leave();
+  await leaveNewGame(outcome, record, leave);
 }
 
 /** txtFieldValue: blank or ten or more characters read as 0. */

@@ -67,8 +67,9 @@ pub enum EditCommand {
     ToggleMark { point: Point, tool: MarkTool },
     /// 清除标记 of the current node.
     ClearMarks,
-    /// 编辑棋局信息(I): player names and komi.
-    SetGameInfo { black: String, white: String, komi: f64 },
+    /// 编辑棋局信息(I): player names and, for a Go record, the komi (`None` leaves it as it is;
+    /// a Gomoku record has none and takes none).
+    SetGameInfo { black: String, white: String, komi: Option<f64> },
     /// 新建 / 新建空白棋盘 / 清空棋盘 button (`newEmptyBoard`): asks first while the record has
     /// moves and 显示新建棋盘确认对话框 is on.
     NewBoard { confirmed: Option<EditTarget> },

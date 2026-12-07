@@ -60,7 +60,9 @@ export interface KeyInit {
   repeat: boolean;
 }
 
-export type IndependentInput = { board: IndependentBoard } & (
+/** `record`: the record of the scene the window showed when the input was made (null before its
+ *  first scene). */
+export type IndependentInput = { board: IndependentBoard; record: number | null } & (
   | { type: "ready" }
   /** The pointer over the main board, in intersection units from the top-left intersection;
    *  `pressed` while a button is held (mouseDragged). */

@@ -38,13 +38,15 @@ fn unavailable(e: impl std::fmt::Display) -> ApiError {
 // ------------------------------------------------------------------ record exports
 
 /// 保存纯净棋谱 / 带评论 / 纯净分支: the save chooser like "另存为" (last folder, `*.sgf`, the
-/// suggested name), then the export (`SgfSaveCoordinator.chooseAndSave(mode)`).
+/// suggested name), then the export (`SgfSaveCoordinator.chooseAndSave(mode)`) of the record
+/// `record` it was asked for.
 pub async fn export_record(
     app: &AppHandle,
     shared: &State,
     kind: ExportKind,
     suggested_name: String,
     labels: CommentLabels,
+    record: Option<u64>,
 ) -> Result<CommandResult, ApiError> {
     let last_folder = shared.workbench.lock().unwrap().persisted().last_folder.clone();
     let start_dir = chooser_start(app, last_folder);
@@ -69,24 +71,34 @@ pub async fn export_record(
     if target != selected && Path::new(&target).exists() {
         return Ok(CommandResult::NeedsExportOverwriteConfirmation { kind, path: target });
     }
-    Ok(start_export(app, shared, kind, &target, &labels))
+    Ok(start_export(app, shared, kind, &target, &labels, record))
 }
 
-/// Captures export `kind` and hands it to the serial writer.
+/// Captures export `kind` and hands it to the serial writer. With another record than `record`
+/// open by now nothing is exported.
 pub fn start_export(
     app: &AppHandle,
     shared: &State,
     kind: ExportKind,
     path: &str,
     labels: &CommentLabels,
+    record: Option<u64>,
 ) -> CommandResult {
-    let job = shared.workbench.lock().unwrap().begin_export(kind, labels, path);
+    let Some(mut wb) = shared.open_record(record) else {
+        return CommandResult::Unchanged;
+    };
+    let job = wb.begin_export(kind, labels, path);
+    drop(wb);
     queue_write(app, shared, job)
 }
 
 /// 复制棋谱到剪贴板.
-pub fn copy_record(app: &AppHandle, shared: &State) -> Result<CommandResult, ApiError> {
-    let text = shared.workbench.lock().unwrap().record_text(&application(app));
+pub fn copy_record(app: &AppHandle, shared: &State, record: Option<u64>) -> Result<CommandResult, ApiError> {
+    let Some(wb) = shared.open_record(record) else {
+        return Ok(CommandResult::Unchanged);
+    };
+    let text = wb.record_text(&application(app));
+    drop(wb);
     app.clipboard().write_text(text).map_err(unavailable)?;
     Ok(CommandResult::Done)
 }
@@ -170,7 +182,9 @@ pub fn copy_image(app: &AppHandle, shared: &State, png: &str) -> Result<CommandR
 
 // ------------------------------------------------------------------ 存档与读档
 
-pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand) -> Result<CommandResult, ApiError> {
+/// `record`: the record a save into a slot is held to (`Workbench::command_record`); with
+/// another record open by now nothing is written.
+pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand, record: Option<u64>) -> Result<CommandResult, ApiError> {
     let exit = matches!(op, RecoveryCommand::ExitAutoSave { .. });
     // Automatic saves fail quietly into the log, as Java's `saveAutoGame` does; a dialog every
     // minute would block the user. The panel's own operations report their failure.
@@ -181,7 +195,10 @@ pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand) -> Result<
         // automatic slot without closing anything.
         return Ok(CommandResult::Unchanged);
     }
-    let step = shared.workbench.lock().unwrap().recovery_command(op, &application(app));
+    let step = match shared.open_record(record) {
+        Some(mut wb) => wb.recovery_command(op, &application(app)),
+        None => return Ok(CommandResult::Unchanged),
+    };
     if claimed {
         finish_exit_save(app, shared, step.as_ref().err().map(|e| e.message.as_str()));
     }

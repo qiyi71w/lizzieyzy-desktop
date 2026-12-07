@@ -392,16 +392,26 @@ impl Engines {
     }
 
     /// `pump_seat` for a reserved instance: an answered move the record has not decided on
-    /// holds the engine board as it is; a move to ask for syncs the position, then asks.
-    /// Returns whether the seat's wish waits.
+    /// holds the engine board as it is; a move to ask for syncs the position, then asks. The
+    /// rules the seat is wished to hold go first, and are answered before the move is asked for:
+    /// the engine finds it under them. Returns whether the seat's wish waits.
     pub(super) fn game_pump(&mut self, id: InstanceId) -> bool {
         if self.games.iter().any(|g| g.instance == id && g.raw) { return true; }
         if self.games.iter().any(|g| g.instance == id && g.placed.is_some()) {
             return true;
         }
-        let Some(seat) = self.games.iter_mut().find(|g| g.instance == id && g.wanted.is_some() && g.genmove.is_none()) else {
+        if !self.games.iter().any(|g| g.instance == id && g.wanted.is_some() && g.genmove.is_none()) {
             return false;
-        };
+        }
+        if let Some((target, _)) = self.wish_of(id).cloned() {
+            let first_new = self.get(id).unwrap().next_id;
+            self.request_rules(id, &target);
+            if self.get(id).unwrap().next_id > first_new {
+                self.fence_last(id);
+                return true;
+            }
+        }
+        let seat = self.games.iter_mut().find(|g| g.instance == id && g.wanted.is_some() && g.genmove.is_none()).unwrap();
         let w = seat.wanted.take().unwrap();
         let inst = self.get(id).unwrap();
         let (commands, board) = sync_commands(inst, &w.target);

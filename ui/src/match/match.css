@@ -280,17 +280,6 @@
   white-space: pre-wrap;
   max-width: min(560px, 86vw);
 }
-/* Long engine commands can make the message taller than a short window (the 520 x 400 floor with
-   a large 界面字体大小): it scrolls between the title and the buttons, which stay in view. */
-.modal-box:has(> .modal-body > .match-consent) {
-  display: flex;
-  flex-direction: column;
-  max-height: 94vh;
-}
-.modal-box:has(> .modal-body > .match-consent) > .modal-body {
-  min-height: 0;
-  overflow-y: auto;
-}
 /* 本局规则详情 (MatchRulesDetailsDialog.preferredContentSize): a read-only text area of about 32 × 22
    characters, wrapping, scrolling when longer, and never past the window. */
 .match-rules-details {

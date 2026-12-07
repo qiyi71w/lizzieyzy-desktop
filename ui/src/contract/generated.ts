@@ -13,7 +13,9 @@ export type Mark = { point: Point, mark: MarkKind, };
 
 export type GameInfo = { black: string, white: string, black_rank: string, white_rank: string, komi: number, handicap: number, result: string, 
 /**
- * Raw `RU` value, if any.
+ * 棋谱规则 of a Go record, as its SGF root `RU` states them: the text read, until rules that
+ * are not the ones it states are given ([`DocumentEdit::SetRules`]). `None`: the record
+ * declares no rules.
  */
 rules: string | null, date: string, };
 
@@ -193,6 +195,20 @@ copy_contribution_credentials: boolean,
 copy_quick_link_credentials: boolean, replace: boolean, recovery: RecoveryImport | null, } | { "type": "Resource", op: ResourceCommand, } | { "type": "Tuning", op: TuningCommand, } | { "type": "Edit", op: EditCommand, } | { "type": "SetEditSettings", settings: EditSettings, } | { "type": "ClickReview", point: Point, } | { "type": "SetDisplaySettings", settings: DisplaySettings, } | { "type": "TogglePanel", panel: WorkbenchPanel, } | { "type": "SetPanelSettings", settings: PanelSettings, } | { "type": "SetLayoutPanels", panels: LayoutPanels, } | { "type": "SetBigWinrate", style: BigWinrateStyle, on_top: boolean, } | { "type": "SetPanelSizes", sizes: PanelSizes, } | { "type": "NudgeBoardPosition", delta: number, } | { "type": "RestoreDefaultPanelSizes" } | { "type": "SetPanelArrangement", arrangement: PanelArrangement | null, } | { "type": "SetBottomToolbar", mode: BottomToolbar, } | { "type": "ToggleRawNet" } | { "type": "StopRawNet" } | { "type": "SetKataEstimate", mode: KataEstimateMode, } | { "type": "ToggleKataEstimate" } | { "type": "Score", op: ScoreCommand, } | { "type": "SetAutoQuickAnalyze", enabled: boolean, } | { "type": "SetLoadSgfLast", enabled: boolean, } | { "type": "SaveAnalysisEngineSettings", settings: AnalysisEngineSettings, shown_command: string, edited: boolean, } | { "type": "GenerateAnalysisCommand", engine: string | null, } | { "type": "SetQuickModelEnabled", enabled: boolean, } | { "type": "SetProblemList", settings: ProblemListSettings, } | { "type": "JumpToProblemMove", node: number, } | { "type": "StartFlashAnalysis", target: FlashTarget, } | { "type": "CancelFlashAnalysis" } | { "type": "RedoFlashAnalysis" } | { "type": "Region", op: RegionCommand, } | { "type": "SetRegionSettings", settings: RegionSettings, } | { "type": "Tracking", op: TrackingCommand, } | { "type": "SetTrackingSettings", settings: TrackingSettings, } | { "type": "StartAutoAnalysis", settings: AutoAnalysisSettings, } | { "type": "StopAutoAnalysis" } | { "type": "AnswerAutoAnalysisDiff", accept: boolean, } | { "type": "SaveAutoAnalysisSettings", settings: AutoAnalysisSettings, } | { "type": "DismissAutoAnalysisTip", never_again: boolean, } | { "type": "StartWholeGameAnalysis", visits: number, } | { "type": "PauseWholeGameAnalysis" } | { "type": "ResumeWholeGameAnalysis" } | { "type": "StopWholeGameAnalysis" } | { "type": "EstimateWholeGameAnalysis", visits: number, } | { "type": "Hawkeye", op: HawkeyeCommand, } | { "type": "SetHawkeyeSettings", settings: HawkeyeSettings, } | { "type": "ExportTable", rows: Array<Array<string>>, } | { "type": "Batch", op: BatchCommand, } | { "type": "Game", op: GameCommand, } | { "type": "Match", op: MatchCommand, } | { "type": "OpeningLibrary", op: OpeningLibraryCommand, } | { "type": "InspectMatchRules" } | { "type": "HumanSl", op: HumanSlCommand, } | { "type": "SetCaptureSettings", settings: CaptureSettings, } | { "type": "SetTsumegoButtonShown", shown: boolean, } | { "type": "SetTopToolbarSettings", settings: TopToolbarSettings, } | { "type": "SetBottomButtons", settings: BottomButtonSettings, };
 
 export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: CloudReply, } | { "type": "CloudError", failure: CloudFailure, } | { "type": "CloudUrl", url: string, } | { "type": "CloudSwitch", profile: string, after: number, } | { "type": "ParametersRevised", after: number, } | { "type": "RulesApplied", after: number, instance: number, } | { "type": "Strength", report: StrengthReport, context: StrengthContext, phases: StrengthPhases, } | { "type": "StrengthPhases", phases: StrengthPhases, } | { "type": "CommentaryModels", models: Array<string>, } | { "type": "SshPassword", state: SshPasswordState, } | { "type": "ContributionPassword", state: SshPasswordState, } | { "type": "ContributionSavedEngines", candidates: Array<SavedEngineCandidate>, } | { "type": "OpeningLibraryNeedsRule" } | { "type": "OpeningLibraryRejected", problem: OpeningProblem, } | { "type": "ContributionQualification", qualification: ContributionQualification, } | { "type": "StrengthImportFailed", detail: string, } | { "type": "WholeGameEstimate", millis: number | null, } | { "type": "Unchanged" } | { "type": "OpenStarted", ticket: number, } | { "type": "NeedsConfirmation" } | { "type": "NeedsEditConfirmation", target: EditTarget, } | { "type": "NeedsBatchStop" } | { "type": "Exported", path: string, } | { "type": "ExportFailed", path: string, detail: string, } | { "type": "Refused", message_key: string, } | { "type": "SaveStarted", ticket: number, } | { "type": "SearchThreads", ticket: number, } | { "type": "NeedsReplaceConfirmation", document: number, file_name: string, } | { "type": "NeedsOverwriteConfirmation", path: string, } | { "type": "NeedsExportOverwriteConfirmation", kind: ExportKind, path: string, } | { "type": "NeedsImageOverwriteConfirmation", path: string, } | { "type": "FolderChosen", path: string, } | { "type": "FileChosen", path: string, } | { "type": "QuickLinkProgramChosen", program: QuickLinkProgram, } | { "type": "JavaImportPreview", preview: ImportPreviewView, } | { "type": "JavaImportFailed", failure: ImportFailure, } | { "type": "JavaImported", report: ImportReportView, } | { "type": "Resource", result: ResourceResult, } | { "type": "Tuning", result: TuningResult, } | { "type": "AnalysisCommand", command: string, generated_config: string | null, } | { "type": "TsumegoFramed", no_room: Array<Stone>, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
+
+export type CommandReply = { result: CommandResult, 
+/**
+ * The command made a new record in place of the one that was open (a new board or record,
+ * a framed problem, a game on a new board).
+ */
+replaced: RecordReplaced | null, 
+/**
+ * `result` is the `Unchanged` of a command that did nothing because the record it was sent
+ * for is no longer the open one ([`crate::workbench::Workbench::record_gate`]).
+ */
+other_record: boolean, };
+
+export type RecordReplaced = { document: number, after: number, };
 
 export type ErrorKind = "InvalidArgument" | "Io" | "Unavailable";
 
@@ -1179,7 +1195,13 @@ export type ImportPreviewView = {
 /**
  * Answer with [`Command::ApplyJavaImport`].
  */
-id: number, config_file: string, persist_file: string | null, program_dir: string | null, items: Array<ImportItemView>, engines: Array<ImportEngineView>, commentary_credential: ImportCommentaryCredential | null, cloud_credentials: CloudImportCredentials | null, 
+id: number, config_file: string, persist_file: string | null, program_dir: string | null, 
+/**
+ * Windows: Java remembered a 智子 token or password that was not found, and the work
+ * directory is outside Java's portable package, whose older credential folders are searched
+ * only when `program_dir` names its folder. The preview offers the program folder for that.
+ */
+program_dir_for_credentials: boolean, items: Array<ImportItemView>, engines: Array<ImportEngineView>, commentary_credential: ImportCommentaryCredential | null, cloud_credentials: CloudImportCredentials | null, 
 /**
  * The SSH account (`user@host:port`) whose Java password 精析设置's 远程引擎 would copy
  * when confirmed.
@@ -1417,7 +1439,7 @@ export type PaymentOrder = { id: string, amountFen: number, productName: string,
 
 export type PaymentVerification = { settled: boolean, remainingBalanceChanged: boolean, cashCreditFound: boolean, membershipAdvanced: boolean, };
 
-export type EditCommand = { "op": "Play", point: Point, color: Stone | null, } | { "op": "Pass" } | { "op": "Insert", point: Point, color: Stone, } | { "op": "EditStone", point: Point, change: StoneChange, } | { "op": "DeleteMove", confirmed: EditTarget | null, } | { "op": "DeleteMoveNoHint" } | { "op": "DeleteBranch", confirmed: EditTarget | null, } | { "op": "MoveBranch", up: boolean, } | { "op": "SetAsMain" } | { "op": "UndoEdit" } | { "op": "RedoEdit" } | { "op": "ClearEditCache" } | { "op": "ChangeTurn" } | { "op": "PlayBestMove" } | { "op": "PlayVariation", moves: Array<Point | null>, } | { "op": "AddVariationAsBranch", moves: Array<Point | null>, } | { "op": "ContinueLadder" } | { "op": "FindMove", point: Point, any_branch: boolean, } | { "op": "SetComment", node: number, comment: string, } | { "op": "ToggleMark", point: Point, tool: MarkTool, } | { "op": "ClearMarks" } | { "op": "SetGameInfo", black: string, white: string, komi: number, } | { "op": "NewBoard", confirmed: EditTarget | null, } | { "op": "ClearBoard" } | { "op": "SetBoardSize", width: number, height: number, } | { "op": "NewRecord", game_type: GameType, gomoku_rule: GomokuRule, size: BoardSize | null, confirmed: EditTarget | null, } | { "op": "SetGameType", game_type: GameType, } | { "op": "ApplyGomokuRules", document: number, rule: GomokuRule, draw_bias: number, } | { "op": "Transform", transform: Transform, } | { "op": "SetSetupMode", enabled: boolean, confirmed: EditTarget | null, } | { "op": "SetupStone", point: Point, stone: Stone | null, } | { "op": "SetupClearAll" } | { "op": "SetupSideToPlay", color: Stone, } | { "op": "ConvertToStartingPosition", confirmed: EditTarget | null, } | { "op": "TryPlay" } | { "op": "FrameTsumego", settings: TsumegoFrameSettings, } | { "op": "LoadCapturedProblem", problem: CapturedProblem, };
+export type EditCommand = { "op": "Play", point: Point, color: Stone | null, } | { "op": "Pass" } | { "op": "Insert", point: Point, color: Stone, } | { "op": "EditStone", point: Point, change: StoneChange, } | { "op": "DeleteMove", confirmed: EditTarget | null, } | { "op": "DeleteMoveNoHint" } | { "op": "DeleteBranch", confirmed: EditTarget | null, } | { "op": "MoveBranch", up: boolean, } | { "op": "SetAsMain" } | { "op": "UndoEdit" } | { "op": "RedoEdit" } | { "op": "ClearEditCache" } | { "op": "ChangeTurn" } | { "op": "PlayBestMove" } | { "op": "PlayVariation", moves: Array<Point | null>, } | { "op": "AddVariationAsBranch", moves: Array<Point | null>, } | { "op": "ContinueLadder" } | { "op": "FindMove", point: Point, any_branch: boolean, } | { "op": "SetComment", node: number, comment: string, } | { "op": "ToggleMark", point: Point, tool: MarkTool, } | { "op": "ClearMarks" } | { "op": "SetGameInfo", black: string, white: string, komi: number | null, } | { "op": "NewBoard", confirmed: EditTarget | null, } | { "op": "ClearBoard" } | { "op": "SetBoardSize", width: number, height: number, } | { "op": "NewRecord", game_type: GameType, gomoku_rule: GomokuRule, size: BoardSize | null, confirmed: EditTarget | null, } | { "op": "SetGameType", game_type: GameType, } | { "op": "ApplyGomokuRules", document: number, rule: GomokuRule, draw_bias: number, } | { "op": "Transform", transform: Transform, } | { "op": "SetSetupMode", enabled: boolean, confirmed: EditTarget | null, } | { "op": "SetupStone", point: Point, stone: Stone | null, } | { "op": "SetupClearAll" } | { "op": "SetupSideToPlay", color: Stone, } | { "op": "ConvertToStartingPosition", confirmed: EditTarget | null, } | { "op": "TryPlay" } | { "op": "FrameTsumego", settings: TsumegoFrameSettings, } | { "op": "LoadCapturedProblem", problem: CapturedProblem, };
 
 export type EditTarget = { document: number, revision: number, node: number, };
 
@@ -2211,6 +2233,12 @@ command: string,
  */
 commandCustomized: boolean, 
 /**
+ * The engine entry (its id) 选择引擎 made a customized `command` from, while the command is
+ * still the one made: the analysis engine then has that entry's 引擎类别. `None` for a
+ * command the user wrote or changed, and for one saved before this was recorded.
+ */
+commandSource: string | null, 
+/**
  * 单步计算量 (`analysis-max-visits`, at least 1): a request searches one more visit.
  */
 maxVisits: number, 
@@ -2271,7 +2299,12 @@ retrying: boolean,
 /**
  * The task borrows the foreground engine instead of running an analysis process.
  */
-borrowed: boolean, };
+borrowed: boolean, 
+/**
+ * The analysis engine does not analyse this record, so no task runs or retries until the
+ * record or 精析设置 changes.
+ */
+unfit: AnalysisUnfit | null, };
 
 export type ProblemListSettings = { 
 /**
@@ -2293,8 +2326,8 @@ hideControlPane: boolean, };
 
 export type HumanSlSettingsView = { model: HumanSlModelView, training: HumanSlTrainingSettings, advanced_visible: boolean, 
 /**
- * The komi an even game would start with now: the even-game komi of 陪练规则
- * (`RulePreset.evenGameKomi`).
+ * The komi an even game on a new board would start with now: the even-game komi of its
+ * 陪练规则 (`RulePreset.evenGameKomi`).
  */
 even_komi: number, 
 /**
@@ -2307,9 +2340,14 @@ handicap_komi: number,
  */
 max_handicap: number, 
 /**
- * 陪练规则 as a game starting now would take them.
+ * 陪练规则 as a game starting now on a new board would take them: the startup rules such a
+ * board sets KataGo back to (启动时自动应用), else the same as `current_rules`.
  */
 rules: HumanSlRulesView, 
+/**
+ * 陪练规则 as a game starting now from the current position would take them.
+ */
+current_rules: HumanSlRulesView, 
 /**
  * 引擎: the chosen engine entry's id; `None` follows the running engine, also when the
  * chosen entry is no longer in the list.
@@ -2476,7 +2514,9 @@ done: number, total: number,
  */
 borrowed: boolean, };
 
-export type FlashOutcome = { "type": "Completed", run: number, } | { "type": "Failed", run: number, message_key: string, } | { "type": "EngineFailed", run: number, };
+export type FlashOutcome = { "type": "Completed", run: number, } | { "type": "Failed", run: number, message_key: string, } | { "type": "Unfit", run: number, unfit: AnalysisUnfit, } | { "type": "EngineFailed", run: number, };
+
+export type AnalysisUnfit = { "type": "Category", record: EngineCategory, engine: EngineCategory, name: string, } | { "type": "RulesRefused" };
 
 export type AutoAnalysisSettings = { startMove: number, endMove: number, timeEnabled: boolean, timeSeconds: number, visitsEnabled: boolean, visits: number, firstVisitsEnabled: boolean, firstVisits: number, black: boolean, white: boolean, allBranches: boolean, autoSave: boolean, exitByPause: boolean, exitTip: boolean, diffEnable: boolean, diffBlack: boolean, diffWhite: boolean, diffUseWin: boolean, diffUseScore: boolean, diffWinThreshold: number, diffScoreThreshold: number, diffTime: number, diffVisits: number, diffFirstVisits: number, };
 
@@ -2765,6 +2805,11 @@ export type BatchNotice = { id: number,
  * `AnalysisEngine.foregroundRestoreFailed` or `AutoAnalyze.engineUnavailable`.
  */
 message_key: string, 
+/**
+ * 批量精析 stopped because the analysis engine does not analyse the current record: this
+ * explains the end in place of `message_key`.
+ */
+unfit: AnalysisUnfit | null, 
 /**
  * Every record of this batch that could not be read or saved, in order.
  */
@@ -4846,6 +4891,8 @@ phase: string,
  */
 cancellable: boolean, };
 
+export type ResourceOperation = "Inspect" | "Download" | "Verify" | "ChooseLocalEngine" | "RepairTensorRt" | "CleanNvidiaCache" | "ImportWeight" | "ImportPackage" | "ImportHumanSlModel" | "RepairAnalysisConfig";
+
 export type ResourceOutcome = { 
 /**
  * Task identity.
@@ -4860,7 +4907,12 @@ status: string,
  */
 messageKey: string, 
 /**
- * Sanitized bounded diagnostic, without personal paths or credentials.
+ * What the task did.
+ */
+operation: ResourceOperation, 
+/**
+ * Sanitized bounded diagnostic, without personal paths or credentials. Empty for a failure
+ * whose message says why: the core's own wording of it goes to the log only.
  */
 detail: string, 
 /**

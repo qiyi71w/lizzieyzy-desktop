@@ -13,13 +13,13 @@
 // 查看 GTP 控制台 while lines arrive; Enter and Space on its buttons are theirs (activation), not
 // the workbench's shortcuts.
 import { run, state } from "../app";
-import type { CategoryMismatchView, DownReason, EngineDownView, EngineStartupView } from "../contract/generated";
+import type { AnalysisUnfit, CategoryMismatchView, DownReason, EngineDownView, EngineStartupView } from "../contract/generated";
 import { cloudStartText } from "../cloud/service";
 import { recordText, scopeText } from "../cloud/weights";
 import { closeBox } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { openEngineSettings } from "../setup/dialog";
-import { categoryName } from "./category";
+import { analysisUnfitText, categoryName } from "./category";
 import { showConsole } from "./console";
 import { diagnosisText } from "./diagnosis";
 import { remoteFailureText } from "./remote";
@@ -88,12 +88,15 @@ export function downTitle(down: EngineDownView): string {
   return down.during_startup ? t("LizzieFrame.display.down") : stoppedUnexpectedlyText();
 }
 
-/** What the section shows: a starting foreground engine, why the foreground engine is down, or
- *  棋类不符 with the foreground engine (`engine`, its name). */
+/** What the section shows: a starting foreground engine, why the foreground engine is down,
+ *  棋类不符 with the foreground engine (`engine`, its name), or why 精析设置's analysis engine does
+ *  not analyse the record, which leaves its winrate graph without automatic quick analysis
+ *  (`settings` opens 精析设置). */
 export type LoadingDetails =
   | { kind: "loading"; startup: EngineStartupView }
   | { kind: "down"; down: EngineDownView }
-  | { kind: "mismatch"; mismatch: CategoryMismatchView; engine: string };
+  | { kind: "mismatch"; mismatch: CategoryMismatchView; engine: string }
+  | { kind: "unfit"; unfit: AnalysisUnfit; settings: () => void };
 
 /** Where it goes, in the workbench's coordinates: its bottom edge rests on `y`. `card`: the left
  *  column's card above the status lines, which already name the state; `board`: over the left
@@ -154,7 +157,8 @@ type Parts = {
   reason: HTMLElement;
   /** 棋类不符's 换用「…」. */
   switchTo: HTMLButtonElement;
-  /** 棋类不符's 引擎设置… (智子模型… when the weight is what does not fit). */
+  /** 棋类不符's 引擎设置… (智子模型… when the weight is what does not fit); the analysis engine's
+   *  精析设置…. */
   settings: HTMLButtonElement;
 };
 
@@ -194,6 +198,12 @@ function build(root: HTMLElement, kind: LoadingDetails["kind"]): Parts {
     const actions = el("div", "engine-loading-actions");
     actions.append(p.switchTo, p.settings);
     root.replaceChildren(p.title, p.reason, actions);
+  } else if (kind === "unfit") {
+    p.settings.type = "button";
+    p.settings.dataset.key = "engine.unfit.settings";
+    const actions = el("div", "engine-loading-actions");
+    actions.append(p.settings);
+    root.replaceChildren(p.reason, actions);
   } else {
     const close = closeBox(() => {
       closedFailure = shownFailure;
@@ -266,6 +276,15 @@ export function showLoadingDetails(details: LoadingDetails | null, at: LoadingPl
     const settings = `${weight !== null ? t("RemoteCompute.weightModel") : product("engineSettingsTitle")}…`;
     if (p.settings.textContent !== settings) p.settings.textContent = p.settings.title = settings;
     p.settings.onclick = () => void openEngineSettings(weight !== null ? "remote" : "engines");
+  } else if (details.kind === "unfit") {
+    window.clearInterval(timer);
+    timer = undefined;
+    const reason = analysisUnfitText(details.unfit);
+    if (card.getAttribute("aria-label") !== reason) card.setAttribute("aria-label", reason);
+    setText(p.reason, reason);
+    const settings = `${t("Menu.flashAnalyzeSettings")}…`;
+    if (p.settings.textContent !== settings) p.settings.textContent = p.settings.title = settings;
+    p.settings.onclick = details.settings;
   } else {
     window.clearInterval(timer);
     timer = undefined;
@@ -276,7 +295,7 @@ export function showLoadingDetails(details: LoadingDetails | null, at: LoadingPl
     setText(p.reason, reasonText(details.down.reason));
   }
   card.dataset.place = at.place;
-  p.title.hidden = at.place !== "board";
+  p.title.hidden = at.place !== "board" || details.kind === "unfit";
   card.style.left = `${at.x}px`;
   card.style.width = `${Math.max(0, at.w)}px`;
   card.style.top = `${at.y}px`;
@@ -296,13 +315,13 @@ export function startLoadingDetails(): void {
 }
 
 /** The section as shown, for automation: its accessible name and texts and client box, and each
- *  shown text's box and computed colour (for contrast measurements on the rendered section); null
- *  while hidden. */
+ *  shown text's box, computed colour (for contrast measurements on the rendered section) and
+ *  whether it is cut short (`cut`); null while hidden. */
 export function loadingDetailsReport(): {
   name: string | null; place: string | null; title: string | null; elapsed: string | null; line: string | null; tuning: string | null;
   reason: string | null; reasonTitle: string | null; console: string | null; switchTo: string | null; settings: string | null;
   box: { x: number; y: number; w: number; h: number };
-  texts: { key: string; color: string; box: { x: number; y: number; w: number; h: number } }[];
+  texts: { key: string; color: string; box: { x: number; y: number; w: number; h: number }; cut: boolean }[];
 } | null {
   if (!card || card.hidden) return null;
   const shown = (key: string) => {
@@ -322,13 +341,16 @@ export function loadingDetailsReport(): {
     reasonTitle: reason?.title ?? null,
     console: shown("engine.loading.console"),
     switchTo: shown("engine.mismatch.switch"),
-    settings: shown("engine.mismatch.settings"),
+    settings: shown("engine.mismatch.settings") ?? shown("engine.unfit.settings"),
     box: { x: r.left, y: r.top, w: r.width, h: r.height },
     texts: [...card.querySelectorAll<HTMLElement>(".engine-loading-title, [data-key]")]
       .filter((e) => !e.hidden && e.textContent && e.getClientRects().length > 0)
       .map((e) => {
         const b = e.getBoundingClientRect();
-        return { key: e.dataset.key ?? "engine.loading.title", color: getComputedStyle(e).color, box: { x: b.left, y: b.top, w: b.width, h: b.height } };
+        return {
+          key: e.dataset.key ?? "engine.loading.title", color: getComputedStyle(e).color, box: { x: b.left, y: b.top, w: b.width, h: b.height },
+          cut: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1,
+        };
       }),
   };
 }

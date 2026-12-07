@@ -112,7 +112,7 @@ function cycleFocus(items: HTMLElement[], back: boolean) {
 function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[], kind: "info" | "warning" | "error", dismissed: T, closeLabel = product("close")): Promise<T> {
   const { promise, resolve } = Promise.withResolvers<T>();
   const previous = document.activeElement as HTMLElement | null;
-  const { overlay, box } = modalFrame(`modal-box ${kind}`);
+  const { overlay, box } = modalFrame(`modal-box option-dialog ${kind}`);
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
   box.setAttribute("aria-label", title);
@@ -157,6 +157,19 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
     if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof Element && e.target.matches("summary"))) {
       e.preventDefault();
       close((buttons.find((b) => b.primary) ?? buttons[0]).value);
+    }
+    // A text taller than the window scrolls between the title and the buttons. The focus is on a
+    // button (or the box), which has no use for the keys that scroll a page: they scroll the
+    // text. A control inside the content keeps them.
+    if ((e.target === box || e.target instanceof HTMLButtonElement) && content.scrollHeight > content.clientHeight) {
+      const line = 40;
+      const page = Math.max(line, content.clientHeight - line);
+      const steps: Record<string, number> = { ArrowDown: line, ArrowUp: -line, PageDown: page, PageUp: -page, End: content.scrollHeight, Home: -content.scrollHeight };
+      const by = steps[e.key];
+      if (by) {
+        e.preventDefault();
+        content.scrollBy({ top: by });
+      }
     }
     if (e.key === "Tab") {
       // Focus cycles through the dialog's own controls (a folded detail's summary among them);

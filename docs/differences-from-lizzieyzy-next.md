@@ -78,6 +78,34 @@ Additions that are not part of the newer release's changes:
   (更多设置 > 引擎), and plays under the running engine's rules, fixed when the game starts; Java
   runs the **Deep analysis settings** command and asks under their rules. See
   [AI Coach](play-and-training.md#coach).
+- A new Go board sets KataGo back to the startup rules when **Apply these rules as the KataGo
+  startup default** (KataGo启动时自动应用此规则（启动默认配置）) is on: a cleared board, a new
+  record, a new game and the other new boards send the rules and read them back as an engine
+  start does. Java sends them only when an engine starts (Java `Leelaz.finishKataRulesAfterStartup`),
+  so a new board there keeps the rules of the record opened before it, which may not be the
+  rules the new game's komi was chosen for. See [new boards](records.md#new-board-rules).
+- A Go record is saved with the rules it has now. Java writes back only the `RU` the file was
+  read with (Java `SGFParser.saveToStream` has no `RU` of its own): rules changed in the rules
+  dialog are not saved, and a new game or an **AI Coach** game is saved without `RU`. Here the
+  rules applied in the rules panel, a new board's starting rules and a coach game's rules are
+  written, an `RU` that still names the same rules keeps its text, and rules without a name are
+  written as KataGo's rules JSON. See [record rules](records.md#record-rules) and
+  [ADR 0008](adr/0008-record-rules-written-to-sgf-ru.md).
+- A lost Zhizi session is reconnected at most three times in a row, 1, 2 and 4 seconds after
+  each loss, and a session lost again after that is reported as a start that failed, with the
+  engine seat left empty. Java rebuilds the session at once every time it is lost, without a
+  limit or a wait (Java `EngineManager.restartUnresponsiveRemoteEngine`), so a service that
+  accepts a session and drops it keeps being asked for new socket tokens. **Disconnect Zhizi
+  engines** (断开智子引擎) ends a reconnection at any moment; Java counts a reconnecting engine as
+  busy and refuses the disconnect (Java `Leelaz.zhiziConnectionBusy`), which left no way to stop
+  it. The other refusals of a busy engine are the same. See
+  [remote and cloud engines](engines.md#remote-and-cloud-engines).
+- The window that reports a failed engine resource task is titled after the operation, for
+  example `Could not import custom weight` or `Could not download`; Java titles every such
+  failure `Auto setup failed` (Java `KataGoAutoSetupDialog`), which the first-use guide and the
+  setup's own preview and confirmation keep. A failure with a reason of its own shows that
+  reason alone, the technical detail going to the log. See
+  [engine resources](engines.md#engine-resources-and-performance).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;
@@ -216,7 +244,10 @@ also differs from Java's.
 - The Korean toolbar **Params** (参数) button (`Menu.paramsBtn`) and the **PDA** (激进度) and
   **Breadth** (广度) tooltips that name it (`Menu.chkPDA.toolTopText`, `Menu.chkWRN.toolTopText`)
   wrote `변수` ("variable"); they write `매개변수` ("parameter"), as the term table's game
-  parameters do.
+  parameters do. The **Parameter** (参数) check item that shows or hides that group on the top
+  toolbar (`Menu.showParamMenu`) wrote `변수` too and now also reads `매개변수`,
+  so the button and its check item have one name; function search still finds it by the old
+  word.
 - On a Gomoku record, an engine game's draw in Japanese, in the batch end message, the saved
   summary and the file name, reads `引き分け`. Java has no Gomoku records; this client's earlier
   Gomoku support wrote `持碁` there, Java's Go result word (`ScoreResult.draw`), which Go results
@@ -235,6 +266,12 @@ also differs from Java's.
   `Open engine profiles to configure available engines.` reads
   `Open engine settings to configure available engines.`, simplified Chinese
   `打开引擎配置档案，配置可用引擎。` reads `打开引擎设置，配置可用引擎。`.
+- The thread policy hint shown when a benchmark has no engine entry to belong to
+  (`EngineThreadPolicy.selectTarget`) did not use the term table's engine entry in Japanese and
+  Thai. Japanese `測定前に対象エンジンを保存または選択してください。` reads
+  `測定前に対象のエンジン項目を保存または選択してください。`, and Thai
+  `โปรดบันทึกหรือเลือกรายการเอนจินเป้าหมายให้ชัดเจนก่อนทดสอบ` reads
+  `โปรดบันทึกหรือเลือกเอนจินในรายการเป้าหมายให้ชัดเจนก่อนทดสอบ`.
 
 The new Japanese, Korean and Thai wording of these corrections has not been reviewed by native
 speakers either.
@@ -247,7 +284,8 @@ on (the default), the engine is normally started again (the exceptions are liste
 docs linked below) and the status area shows `Engine is loading...`, then
 `Engine failed to load` if the new start fails before it is ready. An established Zhizi session
 that drops never opens that window, whatever the setting. The foreground Zhizi engine is
-reconnected, also while a background analysis such as automatic quick analysis uses it
+reconnected, at most three times in a row (see above), also while a background analysis such as
+automatic quick analysis uses it
 (`Engine is loading...`, then `Engine failed to load` if the new connection fails before it is
 ready). It is not reconnected while a **Web Viewer** trial, board synchronization's GMA or
 **Fox AI direct connection** (野狐 AI 直连) has it to itself, while it was left unrestored, or while

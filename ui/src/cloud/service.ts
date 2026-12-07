@@ -114,7 +114,7 @@ export async function account(op: CloudCommand, owner: RequestOwner): Promise<Ac
   owner.pending++;
   let outcome: AccountOutcome;
   try {
-    const result = await dispatch({ type: "CloudAccount", op, owner: owner.id });
+    const result = await dispatch({ type: "CloudAccount", op, owner: owner.id }, null);
     if (result.type === "Cloud") outcome = { reply: result.reply };
     else if (result.type === "CloudError") outcome = { failure: result.failure };
     else outcome = { failure: failure("invalid_response") };
@@ -129,7 +129,7 @@ export async function account(op: CloudCommand, owner: RequestOwner): Promise<Ac
 /** A non-account cloud command; an ApiError is returned instead of thrown. */
 export async function cloudCommand(command: Command): Promise<CommandResult | { type: "Failed"; message: string }> {
   try {
-    return await dispatch(command);
+    return await dispatch(command, null);
   } catch (e) {
     return { type: "Failed", message: isApiError(e) ? e.message : "" };
   }
@@ -140,7 +140,7 @@ export async function cloudCommand(command: Command): Promise<CommandResult | { 
 export function closeOwner(owner: RequestOwner): void {
   if (owner.closed) return;
   owner.closed = true;
-  if (owner.pending > 0 && owner.cancelOnClose) void dispatch({ type: "CloudCancelRequest", owner: owner.id }).catch(() => undefined);
+  if (owner.pending > 0 && owner.cancelOnClose) void dispatch({ type: "CloudCancelRequest", owner: owner.id }, null).catch(() => undefined);
 }
 
 /** The Java message an ApiError names by key (QR image unreadable, no local engine); raw detail is

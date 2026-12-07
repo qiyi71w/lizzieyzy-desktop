@@ -47,14 +47,14 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use lizzie_core::api::{
-    ApiError, BatchCommand, BatchMode, Command, CommandResult, ConsoleLineView, ContributionCommand,
+    ApiError, BatchCommand, BatchMode, Command, CommandReply, CommandResult, ConsoleLineView, ContributionCommand,
     ErrorKind, LogsStatus, OpenSource, SshCredentialCommand, WebBoardCommand, WorkbenchView,
 };
 use lizzie_core::engine::process::{ProcessLauncher, ProcessWaiter};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::settings::{FramePlacement, Persisted, Storage, WindowPlacement};
-use lizzie_core::workbench::{OpenOrigin, PasteDecision, SaveJob, SavePlan, Workbench};
+use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder,
@@ -108,6 +108,29 @@ pub struct Shared {
     tables: Mutex<TableLayout>,
     /// Web 旁观's page and board stream while they run.
     web_board: web_board::WebBoard,
+}
+
+impl Shared {
+    /// The workbench for a command held to `record` (`Workbench::command_record`): none when
+    /// another record is open by now. The lock is the one the command runs in.
+    pub(crate) fn open_record(&self, record: Option<u64>) -> Option<std::sync::MutexGuard<'_, Workbench>> {
+        let wb = self.workbench.lock().unwrap();
+        wb.is_open_record(record).then_some(wb)
+    }
+}
+
+/// [`Shared::open_record`] in a command's arm: with another record open by now the command is
+/// answered `Unchanged` (or with `$otherwise`) and does nothing.
+macro_rules! open_record {
+    ($shared:expr, $record:expr) => {
+        open_record!($shared, $record, Ok(CommandResult::Unchanged))
+    };
+    ($shared:expr, $record:expr, $otherwise:expr) => {
+        match $shared.open_record($record) {
+            Some(wb) => wb,
+            None => return $otherwise,
+        }
+    };
 }
 
 /// Column widths and the 独立选点列表's bounds as the UI last laid them out; written on exit
@@ -276,7 +299,7 @@ pub fn publish(app: &AppHandle, shared: &Shared) {
         let app = app.clone();
         let shared = app.state::<State>().inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = tauri::async_runtime::block_on(dispatch(app, shared.clone(), command, None)) {
+            if let Err(error) = tauri::async_runtime::block_on(dispatch(app, shared.clone(), command, None, None)) {
                 shared.log.warn(&error.message);
             }
         });
@@ -496,9 +519,10 @@ pub(crate) fn application(app: &AppHandle) -> String {
     format!("LizzieYzy Next 2:{}", app.package_info().version)
 }
 
-/// Captures the current document and hands it to the save lane.
-fn start_save(app: &AppHandle, shared: &State, selected: &str) -> CommandResult {
-    let job = shared.workbench.lock().unwrap().begin_save(selected, &application(app));
+/// Captures the current document and hands it to the save lane. `record`: the record the save
+/// was asked for; with another one open by now nothing is saved.
+fn start_save(app: &AppHandle, shared: &State, selected: &str, record: Option<u64>) -> CommandResult {
+    let job = open_record!(shared, record, CommandResult::Unchanged).begin_save(selected, &application(app));
     queue_write(app, shared, job)
 }
 
@@ -556,7 +580,12 @@ fn spawn_save_lane(app: AppHandle) -> Sender<SaveJob> {
 /// "另存为": the system save chooser in the last folder with the suggested name. The chooser
 /// confirms replacing the file the user picked; Java's own prompt remains for the case where
 /// `.sgf` is appended and that file exists (`SgfSaveCoordinator.chooseAndSave`).
-async fn choose_and_save(app: &AppHandle, shared: &State, suggested_name: String) -> Result<CommandResult, ApiError> {
+async fn choose_and_save(
+    app: &AppHandle,
+    shared: &State,
+    suggested_name: String,
+    record: Option<u64>,
+) -> Result<CommandResult, ApiError> {
     let last_folder = shared.workbench.lock().unwrap().persisted().last_folder.clone();
     let start_dir = chooser_start(app, last_folder);
     let dialog = app.dialog().clone();
@@ -581,7 +610,7 @@ async fn choose_and_save(app: &AppHandle, shared: &State, suggested_name: String
     if target != selected && std::path::Path::new(&target).exists() {
         return Ok(CommandResult::NeedsOverwriteConfirmation { path: target });
     }
-    Ok(start_save(app, shared, &target))
+    Ok(start_save(app, shared, &target, record))
 }
 
 /// Where a save chooser starts: `folder` when it still exists, else Java's `JFileChooser("")`
@@ -606,30 +635,52 @@ fn changed(app: &AppHandle, shared: &Shared, changed: bool) -> CommandResult {
 }
 
 /// The one entry for every command, used by the UI and by acceptance automation.
+/// `document`: the record the sender meant, the one a dialog was opened on or the one the page
+/// showed (none from automation or the shell). A command that acts on the open record does
+/// nothing when another one is open by now (`Workbench::record_gate`).
 /// `chooser_owner`: the window that sent it (none from automation or the shell); the native
 /// choosers it opens are owned by that window.
 pub async fn dispatch(
     app: AppHandle,
     shared: State,
     command: Command,
+    document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
-) -> Result<CommandResult, ApiError> {
-    // A running game decides first what conflicting commands do.
-    let gate = shared.workbench.lock().unwrap().game_gate(&command);
-    if let Some(result) = gate {
-        publish(&app, &shared);
-        return Ok(result);
-    }
-    let result = run_command(app.clone(), shared.clone(), command, chooser_owner).await;
-    // A command may start an engine without changing the view.
-    check_launches(&app, &shared);
-    result
+) -> Result<CommandReply, ApiError> {
+    let record = Workbench::command_record(&command, document);
+    let (open, gate) = {
+        let mut wb = shared.workbench.lock().unwrap();
+        // The record the command was sent for decides before anything else.
+        if let Some(result) = wb.record_gate(&command, document) {
+            return Ok(CommandReply { result, replaced: None, other_record: true });
+        }
+        // A running game decides next what conflicting commands do.
+        (wb.document().id, wb.game_gate(&command))
+    };
+    let result = match gate {
+        Some(result) => {
+            publish(&app, &shared);
+            result
+        }
+        None => {
+            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner).await;
+            // A command may start an engine without changing the view.
+            check_launches(&app, &shared);
+            result?
+        }
+    };
+    Ok(shared.workbench.lock().unwrap().reply(result, record, open))
 }
 
+/// `record`: the record the command is held to (`Workbench::command_record`). The arms of the
+/// commands that act on the open record take the workbench through `open_record!`, which asks
+/// again under the lock the command runs in: a record adopted since `dispatch` asked is not the
+/// one the command was sent for.
 async fn run_command(
     app: AppHandle,
     shared: State,
     command: Command,
+    record: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandResult, ApiError> {
     match command {
@@ -688,39 +739,38 @@ async fn run_command(
         }
         Command::PasteRecord { confirmed } => {
             let text = app.clipboard().read_text().unwrap_or_default();
-            let decision = shared.workbench.lock().unwrap().paste_decision(&text, confirmed);
-            match decision {
-                PasteDecision::Ignore => Ok(CommandResult::Unchanged),
-                PasteDecision::Confirm => Ok(CommandResult::NeedsConfirmation),
-                PasteDecision::Proceed => {
-                    let ticket = shared.workbench.lock().unwrap().begin_open(OpenOrigin::Clipboard);
-                    let result = Workbench::read_clipboard_record(&text);
-                    if let Err(e) = &result {
-                        shared
-                            .log
-                            .warn(&format!("clipboard record failed: {}", logging::read_error(e)));
-                    }
-                    shared.workbench.lock().unwrap().complete_open(ticket, result);
-                    publish(&app, &shared);
-                    Ok(CommandResult::OpenStarted { ticket })
-                }
+            // Decided and registered under one lock: a record adopted in between would be the
+            // one the pasted record replaces.
+            let begun = open_record!(shared, record).begin_paste(&text, confirmed);
+            let ticket = match begun {
+                Ok(ticket) => ticket,
+                Err(answer) => return Ok(answer),
+            };
+            let result = Workbench::read_clipboard_record(&text);
+            if let Err(e) = &result {
+                shared
+                    .log
+                    .warn(&format!("clipboard record failed: {}", logging::read_error(e)));
             }
+            shared.workbench.lock().unwrap().complete_open(ticket, result);
+            publish(&app, &shared);
+            Ok(CommandResult::OpenStarted { ticket })
         }
         Command::SaveRecord {
             confirmed,
             suggested_name,
         } => {
-            let plan = shared.workbench.lock().unwrap().save_plan(confirmed);
+            let plan = open_record!(shared, record).save_plan(confirmed);
             match plan {
-                SavePlan::Choose => choose_and_save(&app, &shared, suggested_name).await,
+                SavePlan::Choose => choose_and_save(&app, &shared, suggested_name, record).await,
                 SavePlan::Confirm { document, file_name } => {
                     Ok(CommandResult::NeedsReplaceConfirmation { document, file_name })
                 }
-                SavePlan::Overwrite { path } => Ok(start_save(&app, &shared, &path)),
+                SavePlan::Overwrite { path } => Ok(start_save(&app, &shared, &path, record)),
             }
         }
-        Command::ChooseAndSaveRecord { suggested_name } => choose_and_save(&app, &shared, suggested_name).await,
-        Command::SaveRecordTo { path } => Ok(start_save(&app, &shared, &path)),
+        Command::ChooseAndSaveRecord { suggested_name } => choose_and_save(&app, &shared, suggested_name, record).await,
+        Command::SaveRecordTo { path } => Ok(start_save(&app, &shared, &path, record)),
         Command::SetReplaceFileHint { enabled } => {
             let done = shared.workbench.lock().unwrap().set_replace_file_hint(enabled)?;
             Ok(changed(&app, &shared, done))
@@ -729,23 +779,23 @@ async fn run_command(
             kind,
             suggested_name,
             labels,
-        } => output::export_record(&app, &shared, kind, suggested_name, labels).await,
-        Command::ExportRecordTo { kind, path, labels } => Ok(output::start_export(&app, &shared, kind, &path, &labels)),
-        Command::CopyRecord => output::copy_record(&app, &shared),
+        } => output::export_record(&app, &shared, kind, suggested_name, labels, record).await,
+        Command::ExportRecordTo { kind, path, labels } => Ok(output::start_export(&app, &shared, kind, &path, &labels, record)),
+        Command::CopyRecord => output::copy_record(&app, &shared, record),
         Command::ExportImage { png } => output::export_image(&app, &shared, png).await,
         Command::ExportImageTo { path, png } => output::export_image_to(&shared, path, png).await,
         Command::CopyImage { png } => output::copy_image(&app, &shared, &png),
-        Command::Recovery { op } => output::recovery(&app, &shared, op),
+        Command::Recovery { op } => output::recovery(&app, &shared, op, record),
         Command::Navigate { nav } => {
-            let moved = shared.workbench.lock().unwrap().navigate(nav);
+            let moved = open_record!(shared, record).navigate(nav);
             Ok(changed(&app, &shared, moved))
         }
         Command::GotoNode { node } => {
-            let moved = shared.workbench.lock().unwrap().goto_node(node)?;
+            let moved = open_record!(shared, record).goto_node(node)?;
             Ok(changed(&app, &shared, moved))
         }
         Command::GotoMoveNumber { number } => {
-            let moved = shared.workbench.lock().unwrap().goto_move_number(number);
+            let moved = open_record!(shared, record).goto_move_number(number);
             Ok(changed(&app, &shared, moved))
         }
         Command::SetReadKomi { enabled } => {
@@ -846,15 +896,15 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::ClearAnalysisCache { scope } => {
-            shared.workbench.lock().unwrap().clear_analysis_cache(scope);
+            open_record!(shared, record).clear_analysis_cache(scope);
             Ok(changed(&app, &shared, true))
         }
         Command::ClearAnalysisInfo { scope } => {
-            shared.workbench.lock().unwrap().clear_analysis_info(scope);
+            open_record!(shared, record).clear_analysis_info(scope);
             Ok(changed(&app, &shared, true))
         }
         Command::RefreshCurrentMove => {
-            shared.workbench.lock().unwrap().refresh_current_move();
+            open_record!(shared, record).refresh_current_move();
             Ok(changed(&app, &shared, true))
         }
         Command::SwitchEngine { index } => {
@@ -945,7 +995,7 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::SetKomi { komi } => {
-            let result = shared.workbench.lock().unwrap().set_komi(komi);
+            let result = open_record!(shared, record).set_komi(komi);
             match result {
                 Err(error) if error.message == "WholeGameAnalysis.conflict.analysis" =>
                     Ok(changed_refused(&app, &shared, error.message)),
@@ -953,11 +1003,11 @@ async fn run_command(
             }
         }
         Command::SetDrawBias { value } => {
-            let done = shared.workbench.lock().unwrap().set_draw_bias(value);
+            let done = open_record!(shared, record).set_draw_bias(value);
             Ok(changed(&app, &shared, done))
         }
         Command::SetKataRules { rules, komi, rule_set, auto_load } => {
-            let result = shared.workbench.lock().unwrap().set_kata_rules(&rules, komi, rule_set.as_deref(), auto_load)?;
+            let result = open_record!(shared, record).set_kata_rules(&rules, komi, rule_set.as_deref(), auto_load)?;
             publish(&app, &shared);
             Ok(result)
         }
@@ -1001,11 +1051,11 @@ async fn run_command(
             Ok(refused.map_or(CommandResult::Done, |key| CommandResult::Refused { message_key: key.to_string() }))
         }
         Command::SetPriorityPoint { point } => {
-            let done = shared.workbench.lock().unwrap().set_priority_point(point)?;
+            let done = open_record!(shared, record).set_priority_point(point)?;
             Ok(changed(&app, &shared, done))
         }
         Command::ClearPriorityPoints => {
-            let done = shared.workbench.lock().unwrap().clear_priority_points()?;
+            let done = open_record!(shared, record).clear_priority_points()?;
             Ok(changed(&app, &shared, done))
         }
         Command::SendGtpCommand { command } => {
@@ -1218,13 +1268,15 @@ async fn run_command(
                 commentary::push_facts(&import_app, &import_shared);
                 report
             }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java credential import worker stopped."))?;
+            // Every credential copy is settled: the log gets the report the user sees.
+            shared.workbench.lock().unwrap().log_java_import(&report);
             publish(&app, &shared);
             Ok(CommandResult::JavaImported { report })
         }
         Command::Resource { op } => resources::dispatch(app, shared, op).await,
         Command::Tuning { op } => tuning::dispatch(app, shared, op, chooser_owner).await,
         Command::Edit { op } => {
-            let result = shared.workbench.lock().unwrap().edit(op)?;
+            let result = open_record!(shared, record).edit(op)?;
             publish(&app, &shared);
             Ok(result)
         }
@@ -1234,12 +1286,12 @@ async fn run_command(
             Ok(result)
         }
         Command::Game { op } => {
-            let result = shared.workbench.lock().unwrap().game(op)?;
+            let result = open_record!(shared, record).game(op)?;
             publish(&app, &shared);
             Ok(result)
         }
         Command::Match { op } => {
-            let result = shared.workbench.lock().unwrap().engine_match(op)?;
+            let result = open_record!(shared, record).engine_match(op)?;
             publish(&app, &shared);
             Ok(result)
         }
@@ -1249,7 +1301,7 @@ async fn run_command(
             Ok(result)
         }
         Command::HumanSl { op } => {
-            let result = shared.workbench.lock().unwrap().human_sl(op)?;
+            let result = open_record!(shared, record).human_sl(op)?;
             publish(&app, &shared);
             Ok(result)
         }
@@ -1274,7 +1326,7 @@ async fn run_command(
         Command::Strength { op } => {
             // A phases preview only answers the dialog's draft; it changes nothing to publish.
             let preview = matches!(op, lizzie_core::api::StrengthCommand::PreviewPhases { .. });
-            let result = shared.workbench.lock().unwrap().strength(op)?;
+            let result = open_record!(shared, record).strength(op)?;
             if !preview {
                 publish(&app, &shared);
             }
@@ -1296,7 +1348,7 @@ async fn run_command(
         Command::Commentary { op } => {
             let opened = matches!(&op, lizzie_core::api::CommentaryCommand::Open);
             let closed = matches!(&op, lizzie_core::api::CommentaryCommand::Close);
-            let result = shared.workbench.lock().unwrap().commentary(op)?;
+            let result = open_record!(shared, record).commentary(op)?;
             publish(&app, &shared);
             if closed { commentary::closed(&app, &shared); }
             if opened {
@@ -1448,7 +1500,7 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::Score { op } => {
-            let done = shared.workbench.lock().unwrap().score(op)?;
+            let done = open_record!(shared, record).score(op)?;
             Ok(changed(&app, &shared, done))
         }
         Command::SetAutoQuickAnalyze { enabled } => {
@@ -1498,11 +1550,11 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::JumpToProblemMove { node } => {
-            let done = shared.workbench.lock().unwrap().jump_to_problem_move(node)?;
+            let done = open_record!(shared, record).jump_to_problem_move(node)?;
             Ok(changed(&app, &shared, done))
         }
         Command::StartFlashAnalysis { target } => {
-            let started = shared.workbench.lock().unwrap().start_flash_analysis(target)?;
+            let started = open_record!(shared, record).start_flash_analysis(target)?;
             Ok(match started {
                 Ok(done) => changed(&app, &shared, done),
                 Err(message_key) => changed_refused(&app, &shared, message_key),
@@ -1513,14 +1565,14 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::RedoFlashAnalysis => {
-            let started = shared.workbench.lock().unwrap().redo_flash_analysis()?;
+            let started = open_record!(shared, record).redo_flash_analysis()?;
             Ok(match started {
                 Ok(done) => changed(&app, &shared, done),
                 Err(message_key) => changed_refused(&app, &shared, message_key),
             })
         }
         Command::Region { op } => {
-            let done = shared.workbench.lock().unwrap().region(op)?;
+            let done = open_record!(shared, record).region(op)?;
             Ok(changed(&app, &shared, done))
         }
         Command::SetRegionSettings { settings } => {
@@ -1528,7 +1580,7 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::Tracking { op } => {
-            let done = shared.workbench.lock().unwrap().tracking(op)?;
+            let done = open_record!(shared, record).tracking(op)?;
             Ok(changed(&app, &shared, done))
         }
         Command::SetTrackingSettings { settings } => {
@@ -1536,7 +1588,7 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::StartAutoAnalysis { settings } => {
-            let result = shared.workbench.lock().unwrap().start_auto_analysis(settings)?;
+            let result = open_record!(shared, record).start_auto_analysis(settings)?;
             Ok(match result {
                 Ok(done) => changed(&app, &shared, done),
                 Err(key) => changed_refused(&app, &shared, key.into()),
@@ -1562,7 +1614,7 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::StartWholeGameAnalysis { visits } => {
-            let started = shared.workbench.lock().unwrap().start_whole_game_analysis(visits)?;
+            let started = open_record!(shared, record).start_whole_game_analysis(visits)?;
             Ok(match started {
                 Ok(done) => changed(&app, &shared, done),
                 Err(message_key) => changed_refused(&app, &shared, message_key),
@@ -1745,14 +1797,16 @@ fn engine_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// `document`: the record the page sent the command for (`dispatch`).
 #[tauri::command]
 async fn dispatch_command(
     app: AppHandle,
     window: tauri::Window,
     state: tauri::State<'_, State>,
     command: Command,
-) -> Result<CommandResult, ApiError> {
-    dispatch(app, state.inner().clone(), command, Some(window)).await
+    document: Option<u64>,
+) -> Result<CommandReply, ApiError> {
+    dispatch(app, state.inner().clone(), command, document, Some(window)).await
 }
 
 /// Full view including the variation tree (UI start, reload).

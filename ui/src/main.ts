@@ -48,7 +48,7 @@ import { consoleReport, startConsole } from "./engine/console";
 import { downTitle, loadingDetailsReport, showLoadingDetails, startLoadingDetails, type LoadingDetails } from "./engine/loading";
 import { handleEngineKey } from "./engine/keys";
 import { rulesPanelReport } from "./engine/rules";
-import { gomokuRulesReport } from "./editing/gomoku";
+import { gomokuRecord, gomokuRulesReport } from "./editing/gomoku";
 import { handleDisplayKey } from "./display/keys";
 import { handleInfoKey } from "./analysis/infoCommands";
 import { openAutoAnalysis } from "./quick/autoAnalysis";
@@ -90,7 +90,7 @@ import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
 import { recoveryReport } from "./recovery/panel";
 import { bindProblemPanel, problemsReport, renderProblemPanel } from "./quick/problems";
-import "./quick/analysisSettings";
+import { openAnalysisEngineSettings } from "./quick/analysisSettings";
 import { flashWindowOpen, startFlash } from "./quick/flash";
 import { openWholeGameAnalysis } from "./quick/wholeGame";
 import { bindFunctionSearch, functionSearchReport } from "./search/controller";
@@ -1237,6 +1237,9 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
   }
   const status = v?.engine.status ?? "Paused";
   const space = status === "AutoAnalyzing" ? [] : [t(status === "Analyzing" ? "LizzieFrame.status.spaceToPause" : "LizzieFrame.status.spaceToResume")];
+  // 精析设置's analysis engine does not analyse this record (棋类不符, or it refused the rules): the
+  // section above says why its automatic quick analysis does not run, and offers 精析设置.
+  const unfit = v?.quick.unfit ?? null;
   return {
     lines: [
       // weightText: 跑谱贡献中 while the contribution runs (LizzieFrame.java:7548-7553).
@@ -1247,6 +1250,7 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
     ],
     live: status !== "Paused",
     speed: searchSpeed(),
+    ...(unfit ? { details: { kind: "unfit" as const, unfit, settings: () => void openAnalysisEngineSettings() } } : {}),
   };
 }
 
@@ -1552,13 +1556,16 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   if (P.shown.sub && changed("sub", `${at(P.sub)}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${subCandidate}:${sub.length}:${over}:${subFrozen?.revision}:${layerSignature("sub", sub.ownership)}`))
     subReport = paintSubBoard(prepare($("sub"), P.sub), boardGeom(P.sub, cols, rows, SUB_MARGIN_RATIO), P.sub, sub);
   const ai = v.statistics;
-  if (P.shown.captured && changed("captured", `${at(P.captured)}:${docSig}:${v.komi}:${v.engine.analysing}:${v.engine.rules_key}:${v.match_rules_caption}:${ai.ai_score_black}:${ai.ai_score_white}`)) {
+  // A Gomoku record shows the session's 和棋归属 where a Go record shows its komi.
+  const drawBias = gomokuRecord() ? v.draw_bias : null;
+  if (P.shown.captured && changed("captured", `${at(P.captured)}:${docSig}:${v.komi}:${drawBias}:${v.engine.analysing}:${v.engine.rules_key}:${v.match_rules_caption}:${ai.ai_score_black}:${ai.ai_score_white}`)) {
     capturedReport = paintCaptured(prepare($("captured"), P.captured), P.captured, {
       toPlay: pos.to_play,
       blackCaptures: pos.black_captures,
       whiteCaptures: pos.white_captures,
       moveNumber: pos.move_number,
       komi: v.komi,
+      drawBias,
       analysing: v.engine.analysing,
       rules: capturedCaption(v),
       aiScoreBlack: ai.ai_score_black,

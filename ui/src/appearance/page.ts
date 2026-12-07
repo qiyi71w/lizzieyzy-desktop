@@ -1567,6 +1567,55 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
     const keys = Object.keys(now) as (keyof ThemeSettings)[];
     return Object.fromEntries(keys.map((k) => [k, JSON.stringify(now[k]) === JSON.stringify(shown[k]) ? base[k] : now[k]])) as ThemeSettings;
   };
+  /** The rows of the appearance command whose values were changed, by the names they show, in
+   *  page order: the theme chosen, the interface theme and the four switches against the current
+   *  appearance (`now`), the theme's fields against what `fill` showed. */
+  const appearanceRows = (now: AppearanceSettings, chosen: Pick<AppearanceSettings, "mode" | "lightInterface" | "darkInterface">,
+    switches: Pick<AppearanceSettings, "enhancedStones" | "showStoneHighlight" | "showBoardLightGradient" | "showHoverGlow">): string[] => {
+    const draft = collect();
+    const field = (...keys: (keyof ThemeSettings)[]) => keys.some((k) => JSON.stringify(draft[k]) !== JSON.stringify(shown[k]));
+    const rows: [Element, boolean][] = [
+      [themes, selected !== committed.name],
+      [mode, chosen.mode !== now.mode],
+      [lightList.root, chosen.lightInterface !== now.lightInterface],
+      [darkList.root, chosen.darkInterface !== now.darkInterface],
+      [interfaceColors.chrome.root, field("uiChromeColor")],
+      [interfaceColors.control.root, field("uiControlColor")],
+      [interfaceColors.accent.root, field("uiAccentColor")],
+      [interfaceColors.text.root, field("uiTextColor")],
+      [winrateWidth, field("winrateStrokeWidth", "scoreLeadStrokeWidth")],
+      [barWidth, field("minimumBlunderBarWidth")],
+      [showShadow, field("showStoneShadow", "shadowSize")],
+      [infoFont.select, field("fontName")],
+      [uiFont.select, field("uiFontName")],
+      [winrateFont.select, field("winrateFontName")],
+      [coordinateSize, field("coordinateSize", "coordinateBold")],
+      [backgroundPath.root, field("backgroundImage", "usePureBackground", "pureBackgroundColor")],
+      [boardTiles.root, field("boardImage", "usePureBoard", "pureBoardColor")],
+      [stoneTiles.root, field("usePureStone")],
+      [blackPath.root, field("blackStoneImage")],
+      [whitePath.root, field("whiteStoneImage")],
+      [depth, switches.enhancedStones !== now.enhancedStones],
+      [stoneHighlight, switches.showStoneHighlight !== now.showStoneHighlight],
+      [boardLight, switches.showBoardLightGradient !== now.showBoardLightGradient],
+      [hoverGlow, switches.showHoverGlow !== now.showHoverGlow],
+      [backgroundFilter, field("backgroundFilter")],
+      [winrateColor.root, field("winrateLineColor")],
+      [missColor.root, field("winrateMissLineColor")],
+      [blunderColor.root, field("blunderBarColor")],
+      [scoreColor.root, field("scoremeanLineColor")],
+      [commentBackground.root, field("commentBackgroundColor")],
+      [commentText.root, field("commentFontColor")],
+      [bestMove.root, field("bestMoveColor")],
+      [commentFontSize, field("commentFontSize")],
+      [indicatorChoices, field("stoneIndicatorType")],
+      [showCommentNode, field("showCommentNodeColor", "commentNodeColor")],
+      [tableWrap, field("blunderWinrateThresholds", "blunderNodeColors")],
+      [useScoreDiff, field("useScorediffInVariationTree", "scorediffInVariationTreeFactor")],
+    ];
+    // A row's name without the 棋类 tag after it, as the other pages name theirs.
+    return rows.filter(([, changed]) => changed).map(([control]) => control.closest(".ds-row")?.querySelector(".ds-row-title")?.firstChild?.textContent?.trim() ?? "");
+  };
 
   // 棋盘预览 repaints with the draft at once. Its images are decoded again 100 ms after the image
   // choices last changed, typing included (Java repaints on a 100 ms timer, 5220-5231), and only
@@ -1689,19 +1738,17 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
 
   return {
     closed: stopFollowing,
-    save: async () => {
+    save: async (saving) => {
       const size = Number(frameSize.value);
       if (size !== (state.view?.settings.appearance.frameFontSize ?? savedFrameSize)) {
-        const result = await run({ type: "SetFrameFontSize", size });
-        if (!result || result.type === "Refused") return false;
+        const sent = await saving.send({ type: "SetFrameFontSize", size }, [product("settingsFrameFont")]);
+        if (sent === "failed") return false;
         // LizzieFrame.java:20751-20768: outside Chinese a size over 12 may not fit every label.
-        if (!isChinese() && size > 12) await message(t("Message.title"), t("menu.setFrameSizeAlart"));
+        if (sent === "saved" && !isChinese() && size > 12) await message(t("Message.title"), t("menu.setFrameSizeAlart"));
       }
       const nowTracking = state.view?.settings.tracking ?? tracking;
-      if (outline.checked !== nowTracking.showOutline || Number(opacity.value) !== nowTracking.outlineOpacity) {
-        const result = await run({ type: "SetTrackingSettings", settings: { ...nowTracking, showOutline: outline.checked, outlineOpacity: Number(opacity.value) } });
-        if (!result || result.type === "Refused") return false;
-      }
+      if ((outline.checked !== nowTracking.showOutline || Number(opacity.value) !== nowTracking.outlineOpacity)
+        && (await saving.send({ type: "SetTrackingSettings", settings: { ...nowTracking, showOutline: outline.checked, outlineOpacity: Number(opacity.value) } }, [outlineTitle])) === "failed") return false;
       const values = edited();
       const now = state.view?.settings.appearance ?? view.settings.appearance;
       const chosen = { mode: mode.value as AppearanceMode, lightInterface: lightList.get(), darkInterface: darkList.get() };
@@ -1710,8 +1757,9 @@ function buildThemePage(host: HTMLElement, dialog: SettingsDialog): SettingsPage
       const unchanged = selected === committed.name && (Object.keys(switches) as (keyof typeof switches)[]).every((k) => switches[k] === now[k])
         && chosen.mode === now.mode && chosen.lightInterface === now.lightInterface && chosen.darkInterface === now.darkInterface;
       if (unchanged && JSON.stringify(values) === JSON.stringify(committed.values)) return true;
-      const result = await run({ type: "SetAppearanceSettings", settings, theme: values });
-      return !!result && result.type !== "Refused";
+      // The theme, its colors, fonts and pictures, the interface theme and the switches go as one
+      // command, named by the rows changed in it.
+      return (await saving.send({ type: "SetAppearanceSettings", settings, theme: values }, appearanceRows(now, chosen, switches))) !== "failed";
     },
   };
 }

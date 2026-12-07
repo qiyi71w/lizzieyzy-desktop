@@ -796,6 +796,14 @@ struct Instance {
     confirmed_rules: Option<KataRules>,
     /// Session rules sent to it and how that went.
     rules_request: Option<RulesRequest>,
+    /// Session rules, and their session rules revision, whose asker stopped waiting before they
+    /// were sent to it ([`Engines::give_up_rules`]): they failed for that revision, whatever it
+    /// answers to other rules or reported before.
+    rules_given_up: Option<(KataRules, u64)>,
+    /// The rules it had reported when the asker of session rules stopped waiting while rules
+    /// sent to it were unanswered ([`Engines::give_up_rules`]): it is set back to them should
+    /// it take the others late, and `confirmed_rules` stays what it is until it has them again.
+    rules_restore: Option<KataRules>,
     /// The rule command a Gomoku engine was last given ([`EngineCategory::rule_command`]).
     rule_command: Option<&'static str>,
     /// The basic rule a Gomoku engine reported (`kata-get-rules`).
@@ -1835,6 +1843,17 @@ impl Engines {
     /// Starts an engine for `profile` and sends the identification commands. A launch failure
     /// is returned and nothing is kept.
     pub fn start(&mut self, profile: &EngineProfile, boot: Bootstrap) -> Result<InstanceId, Box<EngineFailure>> {
+        self.start_after(profile, boot, Duration::ZERO)
+    }
+
+    /// [`Self::start`] for a cloud engine whose transport connects only after `wait`
+    /// ([`LaunchSpec::cloud_wait`]); the engine is starting meanwhile.
+    pub fn start_after(
+        &mut self,
+        profile: &EngineProfile,
+        boot: Bootstrap,
+        wait: Duration,
+    ) -> Result<InstanceId, Box<EngineFailure>> {
         let id = self.next_instance;
         self.next_instance += 1;
         let fail = |message: String| EngineFailure {
@@ -1858,7 +1877,7 @@ impl Engines {
         // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`). A cloud engine
         // starts as an engine of the entry's 引擎类别.
         let (spec, check) = if let Some(cloud) = &profile.cloud {
-            (LaunchSpec { cloud: Some(cloud.for_category(profile.engine_category())), ..LaunchSpec::default() }, None)
+            (LaunchSpec { cloud: Some(cloud.for_category(profile.engine_category())), cloud_wait: wait, ..LaunchSpec::default() }, None)
         } else if let Some(ssh) = &profile.ssh {
             if profile.command.trim().is_empty() {
                 return Err(Box::new(fail("empty command".into())));
@@ -1959,6 +1978,8 @@ impl Engines {
             sent: HashMap::new(),
             confirmed_rules: None,
             rules_request: None,
+            rules_given_up: None,
+            rules_restore: None,
             rule_command: None,
             reported_rule: None,
             deferred_rules: None,
@@ -2845,9 +2866,11 @@ impl Engines {
     }
 
     /// The toolbar's and the 引擎参数 window's 激进度 side ([`pda_side_command`]) to the foreground
-    /// engine, as [`Self::set_kata_param`] sends the 激进度. Returns whether the command was sent.
+    /// engine, as [`Self::set_kata_param`] sends the 激进度. The side is a Go KataGo parameter: a
+    /// Gomoku or Caro engine gets none, as at start-up and when it takes the seat again
+    /// ([`Self::sync_pda_side`]). Returns whether the command was sent.
     pub fn set_kata_pda_side(&mut self, side: Stone) -> bool {
-        if !self.set_search_param(&pda_side_command(side), true) {
+        if !self.foreground.is_some_and(|f| self.speaks_go(f)) || !self.set_search_param(&pda_side_command(side), true) {
             return false;
         }
         if let Some(inst) = self.foreground.and_then(|f| self.get_mut(f)) {
@@ -2855,6 +2878,12 @@ impl Engines {
             inst.pda_side.get_or_insert(None);
         }
         true
+    }
+
+    /// Whether instance `id` is spoken to as a Go engine: its entry's 引擎类别 is 围棋, or it is
+    /// not identified yet.
+    pub fn speaks_go(&self, id: InstanceId) -> bool {
+        self.get(id).is_some_and(|i| i.category().is_go())
     }
 
     /// Before running instance `id` takes the foreground seat again (fast engine change, a
@@ -3037,6 +3066,9 @@ impl Engines {
         let Some(inst) = self.get_mut(id) else { return };
         let rev = target.rules_rev;
         let request = |outcome| Some(RulesRequest { rules: rules.clone(), rev, outcome });
+        if inst.rules_given_up.as_ref().is_some_and(|(r, v)| r == rules && *v == rev) {
+            return;
+        }
         if inst.confirmed_rules.as_ref() == Some(rules) {
             inst.rules_request = request(RulesOutcome::Confirmed);
             return;
@@ -3044,6 +3076,10 @@ impl Engines {
         if let Some(sent) = inst.rules_request.as_mut().filter(|r| r.answers(rules, rev)) {
             // Its answer is this revision's too.
             sent.rev = rev;
+            if sent.outcome == RulesOutcome::Pending {
+                // They are wanted, so the engine keeps them once it takes them.
+                inst.rules_restore = None;
+            }
             return;
         }
         if inst.kind != EngineKind::KataGo
@@ -3055,6 +3091,7 @@ impl Engines {
             return;
         }
         inst.rules_request = request(RulesOutcome::Pending);
+        inst.rules_restore = None;
         let key = target.key();
         let komi = target.komi_for(category);
         let komi_bits = komi.value().to_bits();
@@ -3079,17 +3116,45 @@ impl Engines {
         self.send(id, "kata-get-rules", Purpose::GetRules);
     }
 
-    /// How making engine `id` use `rules`, asked for at session rules revision `rev`, went.
+    /// How making engine `id` use `rules`, asked for at session rules revision `rev`, went. While
+    /// other rules sent to it are unanswered, what it holds is not known: rules it confirmed
+    /// before do not count until it answered those. Rules given up for the revision
+    /// ([`Self::give_up_rules`]) failed for it.
     pub fn rules_outcome(&self, id: InstanceId, rules: &KataRules, rev: u64) -> RulesOutcome {
         let Some(inst) = self.get(id) else {
             return RulesOutcome::Failed("ENGINE_UNAVAILABLE");
         };
-        if inst.confirmed_rules.as_ref() == Some(rules) {
-            return RulesOutcome::Confirmed;
+        if inst.rules_given_up.as_ref().is_some_and(|(r, v)| r == rules && *v == rev) {
+            return RulesOutcome::Failed("UNCONFIRMED");
         }
         match &inst.rules_request {
+            Some(r) if r.outcome == RulesOutcome::Pending && r.rules != *rules => RulesOutcome::Pending,
+            _ if inst.confirmed_rules.as_ref() == Some(rules) => RulesOutcome::Confirmed,
             Some(r) if r.answers(rules, rev) => r.outcome,
             _ => RulesOutcome::Pending,
+        }
+    }
+
+    /// The asker of `rules` at session rules revision `rev` stops waiting for engine `id` to
+    /// answer them: they failed for that revision (`UNCONFIRMED`) and are not sent for it any
+    /// more. An engine that was sent them, or other rules it has not answered, may still take
+    /// those once it answers; it is then set back to the rules it reported before, so that it
+    /// holds what it is known to hold.
+    pub fn give_up_rules(&mut self, id: InstanceId, rules: &KataRules, rev: u64) {
+        let Some(inst) = self.get_mut(id) else { return };
+        match inst.rules_request.as_mut().filter(|r| r.answers(rules, rev)) {
+            Some(r) if r.outcome == RulesOutcome::Pending => {
+                r.outcome = RulesOutcome::Failed("UNCONFIRMED");
+                r.rev = rev;
+                inst.rules_restore = inst.confirmed_rules.clone();
+            }
+            Some(_) => {}
+            None => {
+                if inst.rules_request.as_ref().is_some_and(|r| r.outcome == RulesOutcome::Pending) {
+                    inst.rules_restore = inst.confirmed_rules.clone();
+                }
+                inst.rules_given_up = Some((rules.clone(), rev));
+            }
         }
     }
 
@@ -3445,17 +3510,22 @@ impl Engines {
                             inst.reported_rule = super::dialect::reported_basic_rule(&text).or(inst.reported_rule);
                         }
                         let observed = if ok && go { KataRules::parse(&text) } else { None };
-                        if let Some(r) = inst.rules_request.as_mut().filter(|r| r.outcome == RulesOutcome::Pending) {
-                            r.outcome = match &observed {
-                                None => RulesOutcome::Failed("UNCONFIRMED"),
-                                Some(o) if *o == r.rules => RulesOutcome::Confirmed,
-                                Some(_) => RulesOutcome::Failed("TARGET_MISMATCH"),
-                            };
+                        // Rules whose asker stopped waiting, taken after all: the engine is set
+                        // back to the ones it held, and is known by those meanwhile.
+                        let back = inst.rules_restore.take().filter(|back| observed.as_ref().is_some_and(|o| o != back));
+                        if back.is_none() {
+                            if let Some(r) = inst.rules_request.as_mut().filter(|r| r.outcome == RulesOutcome::Pending) {
+                                r.outcome = match &observed {
+                                    None => RulesOutcome::Failed("UNCONFIRMED"),
+                                    Some(o) if *o == r.rules => RulesOutcome::Confirmed,
+                                    Some(_) => RulesOutcome::Failed("TARGET_MISMATCH"),
+                                };
+                            }
+                            if observed.is_some() {
+                                inst.confirmed_rules = observed;
+                            }
+                            events.push(RuntimeEvent::Rules { instance: id });
                         }
-                        if observed.is_some() {
-                            inst.confirmed_rules = observed;
-                        }
-                        events.push(RuntimeEvent::Rules { instance: id });
                         let deferred = inst.deferred_rules.take().filter(|_| go);
                         let probe = std::mem::take(&mut inst.deferred_probe) && go;
                         if let Some(rules) = &deferred {
@@ -3464,6 +3534,12 @@ impl Engines {
                         }
                         if probe {
                             self.send_focus_probe(id);
+                        }
+                        if let Some(back) = &back {
+                            self.send(id, &format!("kata-set-rules {}", back.to_gtp_argument()), Purpose::Setup);
+                            self.send(id, "kata-get-rules", Purpose::GetRules);
+                            // The seat's wish waits for the engine to have them again.
+                            self.fence_last(id);
                         }
                         // The engine is ready once these are answered too.
                         let inst = self.get_mut(id).unwrap();
@@ -3662,14 +3738,16 @@ impl Engines {
         self.lease.as_ref().is_some_and(|l| l.instance == id)
     }
 
-    /// Whether instance `id` is starting or a task holds it: the foreground lease, a play mode, a
-    /// match, HumanSL, ReadBoard GMA or 野狐 AI 直连, or Web 试下 driving the foreground engine
-    /// (Java `Leelaz.zhiziConnectionBusy`: starting, a GMA reservation, exclusive GTP work).
+    /// Whether instance `id` is starting or a task holds it ([`Self::task_holds`]; Java
+    /// `Leelaz.zhiziConnectionBusy`: starting, a GMA reservation, exclusive GTP work).
     pub fn occupied(&self, id: InstanceId) -> bool {
-        self.get(id).is_some_and(|i| i.phase == Phase::Starting)
-            || self.leased(id)
-            || self.in_game(id)
-            || (self.foreground == Some(id) && self.application_exclusive)
+        self.get(id).is_some_and(|i| i.phase == Phase::Starting) || self.task_holds(id)
+    }
+
+    /// Whether a task holds instance `id`: the foreground lease, a play mode, a match, HumanSL,
+    /// ReadBoard GMA or 野狐 AI 直连, or Web 试下 driving the foreground engine.
+    pub fn task_holds(&self, id: InstanceId) -> bool {
+        self.leased(id) || self.in_game(id) || (self.foreground == Some(id) && self.application_exclusive)
     }
 
     /// Whether the foreground engine can be borrowed now (`previewForegroundAnalysisLeaseAvailability`).
@@ -3779,6 +3857,11 @@ impl Engines {
     /// Whether lease `lease` is still out (neither given back nor lost).
     pub fn lease_alive(&self, lease: u64) -> bool {
         self.lease.as_ref().is_some_and(|l| l.id == lease)
+    }
+
+    /// The engine lease `lease` borrowed, while it is out.
+    pub fn lease_instance(&self, lease: u64) -> Option<InstanceId> {
+        self.lease.as_ref().filter(|l| l.id == lease).map(|l| l.instance)
     }
 
     /// The `kata-get-rules` answer lease `lease` captured from the engine it took (Java

@@ -2,13 +2,14 @@
 // WaitForAnalysis): the four entries, the move-range dialog, the progress window and the notices
 // a run ends with; the progress window also follows a running 批量精析. The core owns the runs;
 // this module holds only the window and its 隐藏界面.
-import { registerViewHandler, run, state } from "../app";
+import { registerViewHandler, run, shownRecord, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
-import { dispatch } from "../contract/client";
+import { dispatch, OTHER_RECORD } from "../contract/client";
 import { errorText } from "../errorText";
 import type { AnalysisEngineSettings, Command, FlashOutcome, FlashTarget, WorkbenchView } from "../contract/generated";
 import { confirm, formPanel, message, setOwnerDisabled } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
+import { analysisUnfitText } from "../engine/category";
 import { button, footer, groupNote, primaryButton, row } from "../engine/controls";
 import { toggleConsole } from "../engine/console";
 import { product, t } from "../i18n";
@@ -18,17 +19,19 @@ import "./quick.css";
 
 const COMMAND_MISSING = "LizzieFrame.analysisCommandMissing";
 
-/** flashAnalyzeGame's start: a refusal is explained like Java (Utils.showMsg); a missing command
- *  offers 精析设置 (in its BATCH context for 批量精析), whose 确定 runs `retry`
- *  (resumeFlashAnalysisAfterSettings). Resolves true once the analysis started. */
-export async function requestFlash(command: Command, retry: (kept: AnalysisEngineSettings) => Promise<void>, batch = false): Promise<boolean> {
+/** flashAnalyzeGame's start, for the record `record` it was asked on: a refusal is explained like
+ *  Java (Utils.showMsg); a missing command offers 精析设置 (in its BATCH context for 批量精析),
+ *  whose 确定 runs `retry` (resumeFlashAnalysisAfterSettings). Resolves true once the analysis
+ *  started; with another record open by then nothing starts and nothing is said. */
+export async function requestFlash(command: Command, retry: (kept: AnalysisEngineSettings) => Promise<void>, batch = false, record: number | null = shownRecord()): Promise<boolean> {
   let result;
   try {
-    result = await dispatch(command);
+    result = await dispatch(command, record);
   } catch (e) {
     await message(t("Message.title"), errorText(e), "error");
     return false;
   }
+  if (result === OTHER_RECORD) return false;
   if (result.type !== "Refused") return true;
   if (result.message_key === COMMAND_MISSING) {
     if (await confirm(t("LizzieFrame.analysisCommandMissingTitle"), t("LizzieFrame.analysisCommandMissing"))) {
@@ -42,8 +45,8 @@ export async function requestFlash(command: Command, retry: (kept: AnalysisEngin
   return false;
 }
 
-export async function startFlash(target: FlashTarget): Promise<void> {
-  await requestFlash({ type: "StartFlashAnalysis", target }, () => startFlash(target));
+export async function startFlash(target: FlashTarget, record: number | null = shownRecord()): Promise<void> {
+  await requestFlash({ type: "StartFlashAnalysis", target }, () => startFlash(target, record), false, record);
 }
 
 /** Utils.parseTextToInt with the dialog's own rule that an empty field means "from the first /
@@ -58,6 +61,8 @@ function rangeValue(text: string, previous: number): number {
  *  footer with 取消. */
 async function openPartGame(): Promise<void> {
   const range = state.view?.settings.flash_range ?? { startMove: -1, endMove: -1 };
+  // The range is typed for the record shown now: 开始分析 starts on that record only.
+  const record = shownRecord();
   const panel = document.createElement("div");
   panel.className = "flash-part";
   const field = (value: number, key: string, name: string) => {
@@ -85,7 +90,7 @@ async function openPartGame(): Promise<void> {
       end_move: rangeValue(end.value, range.endMove),
     };
     await dialog.close();
-    await startFlash(target);
+    await startFlash(target, record);
   };
   for (const input of [start, end]) {
     input.addEventListener("keydown", (e) => {
@@ -221,6 +226,11 @@ function outcome(o: FlashOutcome): void {
       if (shown?.key === runKey(o.run)) hideWindow();
       // AnalysisEngine.requestDispatchFailed / foregroundRestoreFailed / reuseStatus.*.
       void message(t("Message.title"), failureText(o.message_key), "warning");
+      return;
+    case "Unfit":
+      if (shown?.key === runKey(o.run)) hideWindow();
+      // The analysis engine does not analyse this record: 棋类不符, or it refused the rules.
+      void message(t("Message.title"), analysisUnfitText(o.unfit), "warning");
       return;
     case "EngineFailed":
       if (shown?.key === runKey(o.run)) hideWindow();

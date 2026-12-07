@@ -476,7 +476,7 @@ impl Workbench {
                     let opening = library.openings[self.match_random(library.openings.len())].clone();
                     self.play_opening(&opening, false);
                 }
-                None => self.reopen_empty_board(size, false),
+                None => self.open_new_board(size),
             },
             // `board.clear` + `setlist(moveList)`: a new record with the moves up to here.
             (GameKind::Genmove, true) => self.replay_to_new_board(),

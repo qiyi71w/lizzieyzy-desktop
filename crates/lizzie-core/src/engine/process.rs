@@ -111,7 +111,7 @@ impl Launcher for ProcessLauncher {
     fn launch(&self, instance: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
         if let Some(launch) = &spec.cloud {
             return match &self.cloud {
-                Some(cloud) => cloud.launch(instance, launch, self.sink.clone(), self.endings.clone()),
+                Some(cloud) => cloud.launch_after(instance, launch, spec.cloud_wait, self.sink.clone(), self.endings.clone()),
                 None => Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "cloud engines are not available")),
             };
         }

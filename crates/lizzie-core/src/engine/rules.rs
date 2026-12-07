@@ -440,9 +440,20 @@ impl ChosenRuleSet {
     }
 }
 
+/// The SGF root `RU` names other programs read too, each for the official preset it names. The
+/// other presets are written by KataGo's own name. Korean rules are KataGo's Japanese rules, so
+/// they are written as Japanese.
+const SGF_NAMES: [(&str, &str); 4] = [("chinese", "Chinese"), ("japanese", "Japanese"), ("aga", "AGA"), ("new-zealand", "NZ")];
+
 impl KataRules {
     pub fn preset(name: &str) -> Option<KataRules> {
         KataRules::preset_ref(name).cloned()
+    }
+
+    /// KataGo's startup rules (启动时自动应用 on, and rules it can be given): what a starting
+    /// KataGo is set to, and a new game's KataGo again.
+    pub fn startup(settings: &EngineSettings) -> Option<KataRules> {
+        settings.auto_load_kata_rules.then(|| KataRules::parse(&settings.kata_rules)).flatten()
     }
 
     /// The rules of official preset `name`, from the preset table.
@@ -522,6 +533,21 @@ impl KataRules {
     /// The official preset this value equals, if any.
     pub fn official_name(&self) -> Option<&'static str> {
         PRESETS.iter().zip(PRESET_RULES.iter()).find(|(_, rules)| self.same_as(rules)).map(|(p, _)| p.0)
+    }
+
+    /// Whether the SGF root `RU` text `declared` states these rules (as `same_as` compares).
+    pub fn declared_by(&self, declared: &str) -> bool {
+        KataRules::parse(declared).is_some_and(|d| d.same_as(self))
+    }
+
+    /// These rules as a newly written SGF root `RU`: the name other programs read for an official
+    /// preset that has one, KataGo's name for the other presets, else the JSON object as
+    /// `kata-get-rules` answers it. [`KataRules::parse`] reads each back as these rules.
+    pub fn sgf_text(&self) -> String {
+        match self.official_name() {
+            Some(name) => SGF_NAMES.iter().find(|(preset, _)| *preset == name).map_or(name, |(_, sgf)| sgf).to_string(),
+            None => self.to_gtp_argument(),
+        }
     }
 
     /// `KataGoRules.summary().labelKey()`: the rules' summary caption key.

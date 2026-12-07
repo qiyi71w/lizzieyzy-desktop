@@ -534,6 +534,12 @@ pub struct Candidate {
     pub commentary_key_remembered: bool,
     /// Independent cloud account token/password availability, never the secret values.
     pub cloud_credentials: Option<CloudImportCredentials>,
+    /// The adapter's lookup did not find a 智子 token or password Java remembered.
+    pub cloud_credential_not_found: bool,
+    /// Windows only: a remembered 智子 credential was not found and the work directory is in no
+    /// Java portable package, whose older credential folders are searched only from a given
+    /// program folder ([`Candidate::note_windows_credential_folders`]).
+    pub program_dir_for_credentials: bool,
 }
 
 impl Candidate {
@@ -723,6 +729,8 @@ pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
         commentary_credential: None,
         commentary_key_remembered,
         cloud_credentials,
+        cloud_credential_not_found: false,
+        program_dir_for_credentials: false,
     };
     if legacy_key { candidate.set_commentary_credential("teacher.properties"); }
     if let Some(choices) = candidate.cloud_credentials.clone() {
@@ -3940,6 +3948,10 @@ impl Mapped {
         let ae = &mut c.analysis_engine;
         set!(ae.command, self.analysis_command);
         set!(ae.command_customized, self.analysis_command_customized);
+        // An imported command has no engine entry it is known to come from.
+        if self.analysis_command.is_some() || self.analysis_command_customized.is_some() {
+            ae.command_source = None;
+        }
         set!(ae.max_visits, self.analysis_max_visits);
         set!(ae.use_current_rules, self.analysis_use_current_rules);
         set!(ae.specific_rules, self.analysis_specific_rules);

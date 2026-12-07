@@ -293,9 +293,10 @@ export function drawBiasField(key: string, current: () => number, apply: (value:
 }
 
 /** 和棋归属 in a game dialog on a Gomoku record (in place of 贴目): the session's value, which the
- *  game's engines take. `value()` reads the draft; `apply()` makes it the session's value (the
- *  toolbar's), when it changed, before the game starts. */
-export function drawBiasRow(host: HTMLElement, key: string): { value: () => number; apply: () => Promise<unknown> } {
+ *  game's engines take. `value()` reads the draft; `apply(record)` makes it the session's value
+ *  (the toolbar's), when it changed, before the game starts on the record the dialog was opened
+ *  on. */
+export function drawBiasRow(host: HTMLElement, key: string): { value: () => number; apply: (record: number | null) => Promise<unknown> } {
   let draft = state.view?.draw_bias ?? 0;
   const lean = drawLeanMark(`${key}Lean`);
   lean.set(draft);
@@ -306,7 +307,7 @@ export function drawBiasRow(host: HTMLElement, key: string): { value: () => numb
   row(host, product("drawBias"), product("drawBiasSub"), box, lean.el);
   return {
     value: () => draft,
-    apply: async () => (draft !== state.view?.draw_bias ? run({ type: "SetDrawBias", value: draft }) : null),
+    apply: async (record) => (draft !== state.view?.draw_bias ? run({ type: "SetDrawBias", value: draft }, record) : null),
   };
 }
 
@@ -342,7 +343,7 @@ export async function openGomokuRules(): Promise<void> {
     const chosen = rules.value();
     await dialog.close();
     if (chosen === rule && draft === bias) return;
-    await edit({ op: "ApplyGomokuRules", document: doc, rule: chosen, draw_bias: draft });
+    await edit({ op: "ApplyGomokuRules", document: doc, rule: chosen, draw_bias: draft }, doc);
   });
   const cancel = button(product("cancel"), () => void dialog.close());
   cancel.dataset.key = "gomokuRules.cancel";
