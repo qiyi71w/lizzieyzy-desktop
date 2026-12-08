@@ -182,6 +182,21 @@
 .settings-proxy-part input[data-key="settings.proxy.port"] {
   width: calc(var(--ds-size) * 5.5);
 }
+/* GitHub 下载加速地址: room for a whole address, never wider than its row. */
+.ds-row input[data-key="settings.download.githubAccelerator"] {
+  width: calc(var(--ds-size) * 18);
+  max-width: 100%;
+}
+/* 校验不通过 in a row (settings.ts rowError): the reason on a line of its own at the row's end. */
+.settings-field-error {
+  flex: 1 1 100%;
+  color: var(--ds-danger-text);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+}
+.settings-field-error[hidden] {
+  display: none;
+}
 
 /* ---- 引擎设置 › 引擎列表 (MoreEngines): the page's title and 程序启动时自动加载, then the catalog
    (新增 复制 删除 over its entries) on the left and the selected entry's groups on the right, each

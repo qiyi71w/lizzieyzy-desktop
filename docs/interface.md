@@ -86,10 +86,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   own); maximized and full-screen windows stay as they are.
 - On macOS the menus are in the system menu bar at the top of the screen, a change from Java,
   which keeps them inside the window. They have the same items in the same order, with check
-  marks and enabled states kept current, after the application menu (**About LizzieYzy Next 2**
-  (关于 LizzieYzy Next 2), **Services** (服务), **Hide LizzieYzy Next 2** (隐藏 LizzieYzy Next 2),
-  **Hide Others** (隐藏其他), **Show All** (全部显示), **Quit LizzieYzy Next 2** (退出 LizzieYzy
-  Next 2) `⌘Q`; **Quit LizzieYzy Next 2** saves and ends like the window's close button). **Edit**
+  marks and enabled states kept current, after the application menu (**About LizzieYzy Next**
+  (关于 LizzieYzy Next), **Services** (服务), **Hide LizzieYzy Next** (隐藏 LizzieYzy Next),
+  **Hide Others** (隐藏其他), **Show All** (全部显示), **Quit LizzieYzy Next** (退出 LizzieYzy
+  Next) `⌘Q`; **Quit LizzieYzy Next** saves and ends like the window's close button). **Edit**
   ends with the system's text editing items (**Undo** (撤销), **Redo** (重做), **Cut** (剪切),
   **Copy** (拷贝), **Paste** (粘贴), **Select All** (全选)), which text fields use.
   Items macOS adds by itself (dictation and emoji at the end of **Edit**, Enter Full Screen at the
@@ -102,7 +102,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (● ready, ◐ loading, ○ otherwise) follows its name. Item names
   keep Java's key hints, such as **Save (Ctrl+S)** (保存(Ctrl+S)), but the system menu registers
   no shortcut for Java's items: the keys work as everywhere else. Java's items, **About
-  LizzieYzy Next 2** and **Quit LizzieYzy Next 2** first close a menu or toolbar popup open in the
+  LizzieYzy Next** and **Quit LizzieYzy Next** first close a menu or toolbar popup open in the
   window, and do nothing while a dialog is open; the text editing items still work in the
   dialog's text fields. `F10` opens the menus as a panel under the window bar's mark, with the
   keys above, and function search shows a menu item there. **Window** is also the system's Window
@@ -140,7 +140,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   click, key or toolbar button used in the moment a newly opened record is not yet on screen is
   not applied to that record either; input that follows this window's own **Clear board** or
   new record goes to the new board. Without a change of record everything works as before.
-  LizzieYzy Next's dialogs are modal and share one thread with the record, so the case does not
+  The dialogs of LizzieYzy Next (Java) are modal and share one thread with the record, so the case does not
   arise there.
 
 ## Main window
@@ -176,7 +176,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   figures, with their names on the next line), and the system title shown by the taskbar or
   window list is always complete (but for a name over the limit described below), its parts
   one space apart. Pressing the figures moves the window like the rest of the title.
-- <a id="main-window-wording"></a>Main window wording follows the newer LizzieYzy Next release (next-2026-11-19.1) in five
+- <a id="main-window-wording"></a>Main window wording follows the newer LizzieYzy Next (Java) release (next-2026-11-19.1) in five
   places; the reference commit wrote them differently:
   - the lead under the win-rate bar reads `Black leads by 7.3` / `White leads by 7.3`, and `Even`
     when the lead rounds to 0.0 (was `Lead:-7.3`; with **Excluding komi** (盘面目数差) it reads
@@ -234,7 +234,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   draw (the white stone and `65%` at +3). It follows the toolbar's value at once, and a `KM`
   the file carries is not shown. A new, an opened and a played Gomoku record all show it this
   way; where the panel has no room for its second row (as at the smallest window) the draw bias
-  is left out with it, as the komi is on a Go record. Go records are unchanged. LizzieYzy Next
+  is left out with it, as the komi is on a Go record. Go records are unchanged. LizzieYzy Next (Java)
   has no Gomoku records and always draws captures and komi.
 - The players' names in the title are limited to 1000 UTF-16 units each: a longer name is cut
   at a character boundary within the limit (a letter keeps its marks, an emoji stays whole)
@@ -243,7 +243,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   marks, is cut inside itself at the limit, between code points and never inside a surrogate
   pair. The window bar, its hover text and the system title show the same shortened name, so
   a record with such a name opens without the window stalling
-  for seconds. The record itself and **Edit game info** keep the whole name. LizzieYzy Next puts
+  for seconds. The record itself and **Edit game info** keep the whole name. LizzieYzy Next (Java) puts
   the whole name in the title.
 
 ## Settings, help and function search
@@ -386,8 +386,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   window in the frame of **Engine settings** (step list, page, footer). It opens by itself after
   the main window shows when this client has no settings yet, and goes on at the step reached
   after a restart or a crash until it is finished.
-  Steps: **Start** (开始) (the language, and whether the settings come from LizzieYzy Next or
-  start fresh), **Import settings** (导入设置) (the [LizzieYzy Next import](settings-and-data.md#importing-lizzieyzy-next-settings), shown only when importing: what comes over by kind
+  Steps: **Start** (开始) (the language, and whether the settings come from LizzieYzy Next (Java) or
+  start fresh), **Import settings** (导入设置) (the [LizzieYzy Next (Java) import](settings-and-data.md#importing-lizzieyzy-next-java-settings), shown only when importing: what comes over by kind
   with a short summary, **Needs attention** (需要留意), then the questions to answer — each engine
   with a password or key, the other remembered credentials, the program folder, replacements,
   the saved games — with the engine table folded under **Engine details** (引擎明细); the report
@@ -450,7 +450,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 ## Board display and panels
 
 - Board display (**View** menu, keys, bottom bar and the top **Candidate** (选点) **B** / **W**
-  (黑 / 白) boxes, Java defaults; the settings are saved and taken over by the LizzieYzy Next
+  (黑 / 白) boxes, Java defaults; the settings are saved and taken over by the LizzieYzy Next (Java)
   import):
   - **Coordinates** (坐标) (`C`): a smaller board margin when off; **Coordinate format** (坐标格式)
     (**Config > Play & Controls**): normal, with I, **Fox Style** (野狐风格)
@@ -464,7 +464,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     position's analysis, else the one or two positions before it); "--" for both while none of
     them has been analysed. Another click hides them; the click also works during **AI Coach**,
     as in Java. Hidden by default, remembered for the next start, and taken over from LizzieYzy
-    Next (`show-name-winrates`). In **Double engine mode** (双引擎模式) the right board's names show
+    Next (Java) (`show-name-winrates`). In **Double engine mode** (双引擎模式) the right board's names show
     the same win rates and follow them as they change.
     While they show, the names give up the room of
     the widest reading ("100.0%") and are cut with "…" sooner, so a changing win rate never moves
@@ -565,7 +565,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (单步分析限制(时间)(秒)), **Max analyze per move(Playout)** (单步分析限制(计算量)), **Max
   candidates** (候选点上限), **Candidate analysis controller** (选点分析控制) and **Candidate info
   controller** (选点信息控制) (off by default). Each choice is saved at once and taken over by the
-  LizzieYzy Next import. **PDA** and **Breadth** are the same choices as the **Set engine
+  LizzieYzy Next (Java) import. **PDA** and **Breadth** are the same choices as the **Set engine
   parameters** window's **Set In Toolbar** (在工具栏中控制), need no engine to change and only
   show their group beside a KataGo engine in front. **Game controller** still follows the game
   state while shown, and **Tsumego** (死活) has its own item. This product adds items, on by
@@ -619,9 +619,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   default), and **Hawk Eye** (超级鹰眼) (off by default only when the top toolbar and its second
   row were both shown at start), and this product's own **Remote Compute** and **Update weights**
   (更新官方权重) (on by default, not part of the import). Each choice is saved at once and
-  taken over by the LizzieYzy Next import. The buttons keep Java's places, except that the
+  taken over by the LizzieYzy Next (Java) import. The buttons keep Java's places, except that the
   navigation reads |<, <<, <, the move number field, **Go to** (跳转), >, >>, >| (see
-  [the differences from LizzieYzy Next](differences-from-lizzieyzy-next.md#differences-from-lizzieyzy-next)); those that do not fit
+  [the differences from LizzieYzy Next (Java)](differences-from-lizzieyzy-next.md#differences-from-lizzieyzy-next-java)); those that do not fit
   go to **More**, whose popup runs them; the navigation stays whole on the bar, so in a narrow
   window **Auto play** and then the left buttons go to **More** first. **Open** / **Save** act as
   **File > Open** (文件 > 打开棋谱) / **File > Save** (文件 > 保存) (**Save** overwrites the
@@ -645,7 +645,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 
 ## Appearance and layout
 
-- Appearance (Java defaults; saved and taken over by the LizzieYzy Next import):
+- Appearance (Java defaults; saved and taken over by the LizzieYzy Next (Java) import):
   - **Settings > Theme** opens **Config > Theme**: the theme (**Default** (默认) plus the bundled
     **Java Classic** (Java 经典), **Java Soft** (Java 柔和), sabaki, yasnaya, Megapack, Custom and
     Fast, this program's **Kaya** (日式榧木), **Walnut** (胡桃木) and **Yunzi** (云子) (below),
@@ -693,11 +693,11 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     them, any other follows the **Default** theme's, which are the global ones. They apply to the
     main board, **Independent main board** and the boards of **Double engine mode** and **Thinking
     mode**. A size other than the three reads as **Standard** (Java draws any
-    stored percentage from 100 to 200). Taken over from LizzieYzy Next (`coordinate-size`,
+    stored percentage from 100 to 200). Taken over from LizzieYzy Next (Java) (`coordinate-size`,
     `coordinate-bold` in the global settings and in themes).
   - **Java Classic** is a bundled theme holding Java's own default values and images, **Java
     Soft** one with the same values and images that draws the move-rank marks and the region
-    selection in Java's Morandi colours (the LizzieYzy Next import chooses it for Java's Morandi
+    selection in Java's Morandi colours (the LizzieYzy Next (Java) import chooses it for Java's Morandi
     palette, below). Like every theme they choose the board, the stones, the analysis marks and
     the background picture, and keep the comment and chart colours a theme saved; the interface's
     other colours, and the wallpaper shown for the default background, come from the **Interface
@@ -796,7 +796,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     **Appearance** (**Match System** (跟随系统) / **Light** (浅色) / **Dark** (深色), default
     **Light**; also on **Theme** and in function search) applies at once; **Match System**
     switches with the system's light or dark setting while the program runs. The
-    LizzieYzy Next import takes Java's Apple style (`is-apple-style`) on as **Dark** with
+    LizzieYzy Next (Java) import takes Java's Apple style (`is-apple-style`) on as **Dark** with
     **Graphite** and **Morandi** (Java turns its Morandi palette on with Apple style), and off as
     **Light**. Its Morandi palette (`use-morandi-colors` on, Classic colors off) imports as
     **Morandi**; with Java's default theme it also chooses the theme **Java Soft**, which receives
@@ -946,7 +946,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   hidden and shown again. It first opens 510 x 470 centred on the main window, then keeps the
   place and size it was given; open when the application closes, it opens again at the next
   start. **Reset window positions** forgets its place. Its place and open state are this product's
-  own and are not imported from LizzieYzy Next. Each button's
+  own and are not imported from LizzieYzy Next (Java). Each button's
   tooltip and accessible name say what it does (**Go to first move**, **Back 5 moves** (后退 5 手),
   …). As in Java, each button's icon, and **Back**'s and **Draw**'s name beside or under it,
   scale with the button whenever the
@@ -985,7 +985,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   font** or **UI font** (**Theme**) shows in it at once, without waiting for the next analysis
   update. Its style, **Keep on top** and bounds are configuration values, so **Reset window
   positions** leaves them; Java configuration import reads the same three settings from
-  LizzieYzy Next.
+  LizzieYzy Next (Java).
 
 ## Panel arrangement
 
@@ -1097,7 +1097,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   releasing saves it, with a notice for 8 seconds on how to return. `Esc`, the window losing the
   focus, a lost pointer capture or a release with no change saves nothing. To return to the format's own layout:
   **Window > Panel > Edit panel layout**, **Restore initial arrangement**, then **Done**.
-- Differences from LizzieYzy Next: the **Edit panel layout** item and the edit mode are new; with
+- Differences from LizzieYzy Next (Java): the **Edit panel layout** item and the edit mode are new; with
   an
   arrangement the panels' columns and order follow it, each column has a divider between every
   two neighbouring panels instead of Java's comment-top and tree/list zones, and the comment no
@@ -1128,11 +1128,11 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
   layouts' panel sizes
   and arrangements back to their initial ones (no arrangement); their panels and the custom
   layouts stay as they are.
-- A LizzieYzy Next settings import that brings Java panel sizes (the board position or the dragged
+- A LizzieYzy Next (Java) settings import that brings Java panel sizes (the board position or the dragged
   shares) clears the arrangement of the built-in layout it imports into, so the imported Java
   layout shows; like other chosen settings, it is replaced only after confirmation.
 - Upgrading from an earlier version of this client with the same application identifier (settings
-  in its own settings folder; see [Settings, data and LizzieYzy Next import](settings-and-data.md#data-folders)):
+  in its own settings folder; see [Settings, data and LizzieYzy Next (Java) import](settings-and-data.md#data-folders)):
   the first start reads the old settings into
   layouts and the next settings write stores them in the new form. The state shown before (the
   mode, the classic flag, the panels and the window state's panel sizes) becomes the definition of

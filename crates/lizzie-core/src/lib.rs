@@ -1,4 +1,4 @@
-//! LizzieYzy Next 2 domain core. Independent of Tauri, the WebView and any UI toolkit.
+//! LizzieYzy Next domain core. Independent of Tauri, the WebView and any UI toolkit.
 //!
 //! - [`record`]: game record tree and node semantics (document and rules).
 //! - [`availability`]: 功能可用性表: the features a record's 棋类 cannot use, and why.
@@ -51,10 +51,12 @@ pub mod sanitize;
 pub mod scoring;
 pub mod settings;
 pub mod stone_sound;
+pub mod storage;
 pub mod strength;
 pub mod tencent_kifu;
 pub mod tsumego;
 pub mod update;
+pub mod version;
 pub mod viewpoint;
 pub mod web_board;
 pub mod workbench;

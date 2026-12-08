@@ -12,13 +12,15 @@
 //! program keeps running; it restarts through its normal exit once the new version is installed.
 use crate::resources::HttpFetch;
 use crate::{publish, State};
-use lizzie_core::api::{ApiError, CommandResult, UpdateCommand, UpdateError};
+use lizzie_core::api::{ApiError, CommandResult, SourceFailure, UpdateCommand, UpdateError};
 use lizzie_core::resources as r;
 use lizzie_core::settings::NetworkSettings;
 use lizzie_core::update::deb::{self, Handover, Package};
 use lizzie_core::update::portable::{self, PortableFailure, Recovery};
 use lizzie_core::update::{self as u, InstallForm, InstalledApp, Offer};
-use lizzie_core::workbench::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
+use lizzie_core::workbench::{
+    DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask,
+};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -143,12 +145,7 @@ fn installation(app: &AppHandle) -> InstalledApp {
 pub fn setup(app: &AppHandle, shared: &State) {
     let _ = PUBKEY.set(configured_pubkey(app));
     let installed = installation(app);
-    let staging = app
-        .path()
-        .app_cache_dir()
-        .or_else(|_| app.path().app_local_data_dir())
-        .map(|d| d.join("updates"))
-        .unwrap_or_default();
+    let staging = app.state::<lizzie_core::storage::StorageRoots>().update_cache.clone();
     shared.log.info(&format!(
         "update: version {} {}-{} {:?}, signing {}",
         installed.version,
@@ -268,32 +265,44 @@ fn run(app: &AppHandle, shared: &State, step: UpdateStep) {
 }
 
 /// Manifests and packages through the user's network settings. In an acceptance build,
-/// `LIZZIEYZY_TAURI_UPDATE_BASE` stands in for GitHub: `<base>/stable/` and `<base>/beta/`
-/// serve the two manifests.
+/// `LIZZIEYZY_TAURI_UPDATE_BASE` stands in for the update sources: a comma-separated list of
+/// base addresses, the n-th for the n-th of [`u::MANIFEST_SOURCES`], each serving the two
+/// manifests at `<base>/stable/` and `<base>/beta/`. A source without a base (an empty item, or
+/// one past the list) is unreachable, so such a build never reads the published manifests.
+/// Accelerated manifest addresses and package addresses are requested as they are.
 struct UpdateFetch(HttpFetch);
 
 impl r::Fetch for UpdateFetch {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        self.0.get(&manifest_url(url), start)
+        match manifest_url(url) {
+            Some(url) => self.0.get(&url, start),
+            None => Err(r::ResourceError::Invalid(format!("{url} has no local base"))),
+        }
     }
 }
 
 #[cfg(feature = "acceptance")]
-fn manifest_url(url: &str) -> String {
-    if let Ok(base) = std::env::var("LIZZIEYZY_TAURI_UPDATE_BASE") {
-        let base = base.trim_end_matches('/');
-        if url == u::GITHUB_STABLE_MANIFEST {
-            return format!("{base}/stable/{}", u::MANIFEST_NAME);
-        }
-        if url == u::GITHUB_BETA_MANIFEST {
-            return format!("{base}/beta/{}", u::MANIFEST_NAME);
-        }
+fn manifest_url(url: &str) -> Option<String> {
+    let Ok(bases) = std::env::var("LIZZIEYZY_TAURI_UPDATE_BASE") else {
+        return Some(url.into());
+    };
+    let mut bases = bases.split(',').map(|b| b.trim().trim_end_matches('/'));
+    for source in u::MANIFEST_SOURCES {
+        let base = bases.next().filter(|b| !b.is_empty());
+        let channel = if url == source.stable {
+            "stable"
+        } else if url == source.beta {
+            "beta"
+        } else {
+            continue;
+        };
+        return base.map(|base| format!("{base}/{channel}/{}", u::MANIFEST_NAME));
     }
-    url.into()
+    Some(url.into())
 }
 #[cfg(not(feature = "acceptance"))]
-fn manifest_url(url: &str) -> String {
-    url.into()
+fn manifest_url(url: &str) -> Option<String> {
+    Some(url.into())
 }
 
 fn fetcher(shared: &State) -> Result<UpdateFetch, String> {
@@ -303,9 +312,17 @@ fn fetcher(shared: &State) -> Result<UpdateFetch, String> {
 
 fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let network = shared.workbench.lock().unwrap().resource_network();
-    let (result, client_failure) = discover(&job.installed, job.selection, &network);
+    let (result, client_failure) = discover(&job.installed, job.channel, &job.route, &network);
     if let Some(e) = client_failure {
         shared.log.warn(&format!("update check: {e}"));
+    }
+    for read in &result.reads {
+        let line = format!("update check: {read}");
+        if read.result.is_ok() {
+            shared.log.info(&line);
+        } else {
+            shared.log.warn(&line);
+        }
     }
     shared.log.info(&format!("update check: {}", describe(&result.outcome)));
     let step = shared.workbench.lock().unwrap().complete_update_check(job.id, result);
@@ -318,7 +335,8 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
 /// failure, returned with its message.
 fn discover(
     installed: &InstalledApp,
-    selection: u::Selection,
+    channel: u::UpdateChannel,
+    route: &r::DownloadRoute,
     network: &NetworkSettings,
 ) -> (u::CheckResult, Option<String>) {
     struct Lazy<'a> {
@@ -340,13 +358,14 @@ fn discover(
         network,
         client: OnceLock::new(),
     };
-    let result = u::discover(installed, selection, &fetch);
+    let result = u::discover(installed, channel, route, &fetch);
     match fetch.client.into_inner() {
         Some(Err(e)) => (
             u::CheckResult {
                 outcome: u::CheckOutcome::Failed(u::FailureKind::Fetch),
                 stable_failure: None,
                 beta_failure: None,
+                reads: Vec::new(),
             },
             Some(e),
         ),
@@ -361,24 +380,10 @@ fn describe(outcome: &u::CheckOutcome) -> String {
     }
 }
 
-fn host(url: &str) -> String {
-    let host = tauri::Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_default();
-    if host == "github.com" || host.ends_with(".githubusercontent.com") {
-        "GitHub".into()
-    } else if host.is_empty() {
-        "download source".into()
-    } else {
-        host
-    }
-}
-
 /// The Tauri updater's view of `offer`, with this build's key and the offer's own platform
 /// entry. Restoring always requires the signature to carry the announced version.
 fn tauri_update(app: &AppHandle, offer: &Offer) -> Result<tauri_plugin_updater::Update, String> {
-    let endpoint = tauri::Url::parse(u::GITHUB_STABLE_MANIFEST).map_err(|e| e.to_string())?;
+    let endpoint = tauri::Url::parse(u::MANIFEST_SOURCES[0].stable).map_err(|e| e.to_string())?;
     let updater = app
         .updater_builder()
         .pubkey(pubkey())
@@ -420,11 +425,27 @@ fn remove_stale(dir: &Path) {
 
 fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     remove_stale(&job.dir);
-    let result = transfer(app, shared, &job).and_then(|path| {
-        if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
-            publish(app, shared);
-        }
-        verify(app, &job.offer, &path).map(|()| path)
+    let result = fetcher(shared).map_err(|_| UpdateError::Sources.into()).and_then(|fetch| {
+        let progress = |p: r::DownloadProgress| {
+            if shared
+                .workbench
+                .lock()
+                .unwrap()
+                .update_download_progress(job.id, p.bytes, p.total)
+            {
+                publish(app, shared);
+            }
+        };
+        let source = |url: &str, failure: Option<&r::ResourceError>| match failure {
+            None => shared.log.info(&format!("update download from {url}")),
+            Some(e) => shared.log.warn(&format!("update download gave up {url}: {e}")),
+        };
+        prepare(&fetch, &job, progress, source, |path| {
+            if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
+                publish(app, shared);
+            }
+            verify(app, &job.offer, path)
+        })
     });
     let result = match result {
         Err(_) if job.cancel.load(Ordering::Acquire) => Err(None),
@@ -441,41 +462,27 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     run(app, shared, step);
 }
 
-/// Java `ResumableDownloader.download`: each source in turn, continuing the partial file.
-fn transfer(app: &AppHandle, shared: &State, job: &UpdateDownloadJob) -> Result<PathBuf, UpdateError> {
-    let fetch = fetcher(shared).map_err(|_| UpdateError::Sources)?;
-    let mut failure = UpdateError::Sources;
-    for url in &job.urls {
-        let source = host(url);
-        let spec = r::DownloadSpec {
-            url: url.clone(),
-            ..job.spec.clone()
-        };
-        let progress = |p: r::DownloadProgress| {
-            if shared
-                .workbench
-                .lock()
-                .unwrap()
-                .update_download_progress(job.id, p.bytes, p.total)
-            {
-                publish(app, shared);
-            }
-        };
-        match r::download(&fetch, &job.dir, &spec, &job.cancel, progress) {
-            Ok(done) => return Ok(done.path),
-            Err(r::ResourceError::Cancelled) => return Err(UpdateError::Generic),
-            Err(r::ResourceError::Integrity { .. }) => return Err(UpdateError::Integrity),
-            Err(e @ r::ResourceError::Io(_)) => {
-                shared.log.warn(&format!("update download from {source}: {e}"));
-                failure = UpdateError::Generic;
-            }
-            Err(e) => shared.log.warn(&format!("update download from {source}: {e}")),
-        }
-        if job.cancel.load(Ordering::Acquire) {
-            break;
-        }
+/// Java `ResumableDownloader.download`, then the package's signature: the package from the
+/// first of its addresses that delivers one of its size (each address with its connection
+/// retries, the next one continuing the partial file), then `verify`. A package whose signature
+/// fails is rejected as it is: no other address is tried for it. When no address delivers, the
+/// failure is [`UpdateError::Sources`] with the last one's reason.
+fn prepare(
+    fetch: &dyn r::Fetch,
+    job: &UpdateDownloadJob,
+    progress: impl FnMut(r::DownloadProgress),
+    source: impl FnMut(&str, Option<&r::ResourceError>),
+    verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
+) -> Result<PathBuf, DownloadFailure> {
+    let fetch = r::RetryingFetch::new(fetch, &job.cancel);
+    match r::download(&fetch, &job.dir, &job.spec, &job.cancel, progress, source) {
+        Ok(done) => verify(&done.path).map(|()| done.path).map_err(Into::into),
+        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => Err(UpdateError::Generic.into()),
+        Err(e) => Err(DownloadFailure {
+            error: UpdateError::Sources,
+            last: Some(SourceFailure::of(&e)),
+        }),
     }
-    Err(failure)
 }
 
 /// 查看 Release: the offered release's page (`notesUrl`), else the project's releases. No
@@ -1006,8 +1013,16 @@ fn wait_for_exit(_pid: u32, _timeout: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_https::{authority, closed_port_url, Answer, Server};
+    use lizzie_core::api::{UpdateDownloadPhase, UpdateDownloadView};
+    use lizzie_core::engine::gtp::LaunchSpec;
+    use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
+    use lizzie_core::settings::Storage;
+    use lizzie_core::workbench::Workbench;
     use lizzie_core::settings::ProxyMode;
-    use lizzie_core::update::{UpdateChannel, UpdateSource};
+    use lizzie_core::update::UpdateChannel;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
 
     /// A saved 手动代理 that makes no valid proxy: no HTTP client can be built.
     fn invalid_proxy(host: &str) -> NetworkSettings {
@@ -1030,11 +1045,8 @@ mod tests {
     #[test]
     fn a_build_without_the_update_key_says_so_whatever_the_proxy() {
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
-            let selection = u::Selection {
-                channel,
-                source: UpdateSource::Official,
-            };
-            let (result, client_failure) = discover(&appimage(false), selection, &invalid_proxy("bad host"));
+            let route = r::DownloadRoute::default();
+            let (result, client_failure) = discover(&appimage(false), channel, &route, &invalid_proxy("bad host"));
             assert!(
                 matches!(result.outcome, u::CheckOutcome::SigningNotConfigured),
                 "{channel:?}: {:?}",
@@ -1046,12 +1058,9 @@ mod tests {
 
     #[test]
     fn a_proxy_that_makes_no_client_fails_a_check_that_needs_the_network() {
-        let selection = u::Selection {
-            channel: UpdateChannel::Stable,
-            source: UpdateSource::Official,
-        };
         // An empty host is refused before any request could be made.
-        let (result, client_failure) = discover(&appimage(true), selection, &invalid_proxy(""));
+        let route = r::DownloadRoute::default();
+        let (result, client_failure) = discover(&appimage(true), UpdateChannel::Stable, &route, &invalid_proxy(""));
         assert!(
             matches!(result.outcome, u::CheckOutcome::Failed(u::FailureKind::Fetch)),
             "{:?}",
@@ -1059,5 +1068,153 @@ mod tests {
         );
         assert!((result.stable_failure, result.beta_failure) == (None, None));
         assert!(client_failure.is_some());
+    }
+
+    /// A transfer of the package `data` from `urls`, announced with its size.
+    fn package_job(dir: &Path, urls: Vec<String>, data: &[u8]) -> UpdateDownloadJob {
+        let manifest = serde_json::json!({
+            "version": "2612.20.1",
+            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "signature": "c2ln", "size": data.len()}},
+        });
+        let release = u::parse_release(&manifest.to_string()).unwrap();
+        let key = "linux-x86_64-appimage".to_string();
+        let asset = release.platforms[&key].clone();
+        UpdateDownloadJob {
+            id: 1,
+            dir: dir.into(),
+            spec: r::DownloadSpec {
+                urls,
+                file_name: asset.file_name(),
+                size: Some(asset.size),
+                sha256: None,
+            },
+            offer: Offer { release, key, asset },
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+    fn client() -> HttpFetch {
+        HttpFetch::build(&NetworkSettings::default(), Duration::from_millis(400), vec![authority()]).unwrap()
+    }
+
+    /// A package of the wrong size from one address is fetched again from the next, whose
+    /// package goes on to the signature check.
+    #[test]
+    fn a_package_of_the_wrong_size_is_fetched_from_the_next_address() {
+        let data: Arc<Vec<u8>> = Arc::new((0..200_000u32).map(|i| (i % 253) as u8).collect());
+        let server = Server::start(vec![
+            ("/a/pkg.AppImage", Answer::File(Arc::new(data[..150_000].to_vec()))),
+            ("/b/pkg.AppImage", Answer::File(data.clone())),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let job = package_job(dir.path(), vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")], &data);
+        let mut sources = Vec::new();
+        let mut checked = Vec::new();
+        let prepared = prepare(&client(), &job, |_| {}, |url, e| sources.push((url.to_string(), e.is_some())), |path| {
+            checked.push(std::fs::read(path).unwrap());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(prepared).unwrap(), *data);
+        assert_eq!(checked, [data.to_vec()]);
+        assert_eq!(sources, [(server.url("/a/pkg.AppImage"), true), (server.url("/b/pkg.AppImage"), false)]);
+        // The short package said its own length; a range would not have continued it.
+        assert_eq!(
+            server.requests(),
+            [("/a/pkg.AppImage".to_string(), None), ("/b/pkg.AppImage".to_string(), None)]
+        );
+    }
+
+    /// A package whose signature does not match is rejected; no other address is tried.
+    #[test]
+    fn a_package_whose_signature_fails_is_rejected_without_another_address() {
+        let data: Arc<Vec<u8>> = Arc::new((0..50_000u32).map(|i| (i % 249) as u8).collect());
+        let server = Server::start(vec![
+            ("/a/pkg.AppImage", Answer::File(data.clone())),
+            ("/b/pkg.AppImage", Answer::File(data.clone())),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let job = package_job(dir.path(), vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")], &data);
+        let result = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Err(UpdateError::Integrity));
+        assert_eq!(result, Err(UpdateError::Integrity.into()));
+        assert_eq!(server.requests(), [("/a/pkg.AppImage".to_string(), None)]);
+    }
+
+    struct NoEngine;
+    impl Launcher for NoEngine {
+        fn launch(&self, _: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+            Err(std::io::Error::other("not started"))
+        }
+    }
+    /// The first source's stable manifest is `body`; every other address is a 404.
+    struct Manifest(String);
+    impl r::Fetch for Manifest {
+        fn get(&self, url: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+            let ok = url == u::MANIFEST_SOURCES[0].stable;
+            let body = if ok { self.0.clone() } else { String::new() };
+            Ok(r::FetchResponse {
+                status: if ok { 200 } else { 404 },
+                total_length: Some(body.len() as u64),
+                body: Box::new(std::io::Cursor::new(body.into_bytes())),
+            })
+        }
+    }
+
+    /// 立即更新 on an offer whose package is at `urls` (the manifest's address, then its
+    /// mirrors), every one of which fails: the download view after the transfer, with what the
+    /// log got for each address.
+    fn failed_update(urls: &[String]) -> (UpdateDownloadView, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut wb = Workbench::new(
+            Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")),
+            Some("zh-CN"),
+            Box::new(NoEngine),
+            Vec::new(),
+        );
+        let installed = appimage(true);
+        wb.set_update_installation(installed.clone(), dir.path().join("cache/updates"));
+        let manifest = serde_json::json!({
+            "version": "9.0.0",
+            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "mirrors": urls[1..], "signature": "c2ln", "size": 50_000}},
+        });
+        let Some(UpdateTask::Check(check)) = wb.update(UpdateCommand::Check).unwrap().task else {
+            panic!("no check")
+        };
+        let route = r::DownloadRoute::default();
+        let result = u::discover(&installed, UpdateChannel::Stable, &route, &Manifest(manifest.to_string()));
+        wb.complete_update_check(check.id, result);
+        let offer = wb.view(false).update.result.and_then(|r| r.offer).expect("an offer").id;
+        let Some(UpdateTask::Download(job)) = wb.update(UpdateCommand::Update { offer }).unwrap().task else {
+            panic!("no download")
+        };
+        assert_eq!(job.spec.urls, urls);
+        let mut log = Vec::new();
+        let result = prepare(&client(), &job, |_| {}, |url, e| log.push(format!("{url}: {e:?}")), |_| Ok(()));
+        wb.complete_update_download(job.id, result.map_err(Some));
+        (wb.view(false).update.download, log)
+    }
+
+    /// When no address delivers the package, the failure keeps the last address's reason (a
+    /// 404 is told apart from no answer and from no connection), and every address was logged.
+    #[test]
+    fn when_no_address_delivers_the_update_the_last_ones_reason_is_shown() {
+        let server = Server::start(vec![("/silent/pkg.AppImage", Answer::Silent)]);
+        let refused = closed_port_url("/pkg.AppImage");
+        let missing = server.url("/missing/pkg.AppImage");
+        let silent = server.url("/silent/pkg.AppImage");
+        let cases = [
+            (vec![refused.clone(), missing.clone()], SourceFailure::Http { status: 404 }),
+            (vec![missing.clone(), silent.clone()], SourceFailure::TimedOut),
+            (vec![missing.clone(), refused.clone()], SourceFailure::Unreachable),
+        ];
+        for (urls, last) in cases {
+            let (view, log) = failed_update(&urls);
+            assert_eq!(
+                (view.phase, view.error, view.source_failure),
+                (UpdateDownloadPhase::Failed, Some(UpdateError::Sources), Some(last)),
+                "{urls:?}"
+            );
+            assert_eq!(log.len(), urls.len(), "{log:?}");
+            assert!(log.iter().zip(&urls).all(|(line, url)| line.starts_with(&format!("{url}: Some("))), "{log:?}");
+        }
     }
 }

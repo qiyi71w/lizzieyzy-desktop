@@ -1,0 +1,61 @@
+name: Update pointer
+
+# When a maintainer publishes a release tauri-next-YYYY-MM-DD.N, tools/update-pointer.mjs copies
+# the update manifest uploaded with its signed packages to the pointer release the program reads:
+# tauri-stable for a release, tauri-beta for a test release (docs/updates.md#the-pointer-releases).
+# A manual run (Run workflow) takes the tag and, unless the dry run is cleared, only prints what it
+# would change.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (tauri-next-YYYY-MM-DD.N)
+        required: true
+        type: string
+      dry_run:
+        description: Only print what would change
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Runs that may write a pointer release (a release of this program, or a manual run with the dry
+# run cleared) share one group: one runs at a time and a running one is never cancelled. GitHub
+# keeps at most one run waiting in a group, so a newer writing run arriving while one waits
+# replaces it, and the replaced run shows as cancelled: run the workflow again by hand with its
+# tag. Dry runs and runs for other releases write nothing; each has a group of its own, so they
+# never replace a waiting run.
+concurrency:
+  group: >-
+    ${{ ((github.event_name == 'release' && startsWith(github.event.release.tag_name, 'tauri-next-'))
+    || (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
+    && 'update-pointer' || format('update-pointer-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  pointer:
+    name: Update the pointer release
+    # The pointer releases themselves, and releases of LizzieYzy Next (Java), are not this program's.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'tauri-next-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Copy the release's manifest to its pointer release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          args=(--tag "$TAG" --repo "$GITHUB_REPOSITORY")
+          if [[ "$DRY_RUN" == true ]]; then
+            args+=(--dry-run)
+          fi
+          node tools/update-pointer.mjs "${args[@]}"

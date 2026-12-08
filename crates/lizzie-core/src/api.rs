@@ -579,7 +579,15 @@ pub enum Command {
         copy_quick_link_credentials: bool,
         replace: bool,
         recovery: Option<RecoveryImport>,
+        /// Unchecked by default: copy the engine programs, weights and changed engine configs the
+        /// engines use from the Java folders into this product first (the preview's
+        /// `engine_copy_bytes`), with progress in [`JavaImportView::copy`].
+        #[serde(default)]
+        copy_engines: bool,
     },
+    /// Java import: stop the copy of the engine files ([`JavaImportView::copy`]); the import then
+    /// changes nothing and its preview stays usable. Answers `Unchanged`.
+    CancelJavaImportCopy,
     /// Engine resources: KataGo auto setup (detection, recommendation, download, offline import,
     /// reuse, verification, applying a setup), weights and acceleration components.
     Resource {
@@ -1928,6 +1936,9 @@ pub struct WorkbenchView {
     pub engine_failures: Vec<EngineFailureView>,
     /// A notice about analysis, once.
     pub engine_notice: Option<EngineNotice>,
+    /// Start-up could not finish moving version 0.1.0's data to the local data root (a Roaming
+    /// folder that cannot be read, or a failed step); it continues at the next start. Once.
+    pub data_move_unfinished: bool,
     /// The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
     pub record_followed: Option<RecordFollowedView>,
     /// The running 人机对弈 (also while it gives the engine back).
@@ -2013,6 +2024,31 @@ pub struct JavaImportView {
     /// Whether the Java import applied in this run brought KataGo's startup rules (`kata-rules`
     /// or `auto-load-kata-rules` imported); null while none was applied in this run.
     pub rules_imported: Option<bool>,
+    /// The copy of the Java engine files an import is making ([`Command::ApplyJavaImport`] with
+    /// `copy_engines`); null when none is running.
+    pub copy: Option<JavaImportCopyView>,
+}
+
+/// The copy of the Java engine files in progress: `bytes` of `total` written.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaImportCopyView {
+    pub bytes: u64,
+    pub total: u64,
+    /// [`Command::CancelJavaImportCopy`] was sent: the copy stops and nothing is imported.
+    pub cancelling: bool,
+}
+
+/// Where an imported engine's files are, as to the LizzieYzy Next (Java) folders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum JavaEngineFiles {
+    /// The command names no file in the Java work or program folder.
+    Elsewhere,
+    /// The command uses files in the Java work or program folder: the engine stops working when
+    /// they are gone (the Java program uninstalled or moved).
+    InJavaFolders,
+    /// Report only: those files were copied into this product and the command uses the copies.
+    /// Such an engine is not managed here (no 引擎包 updates or repairs).
+    Copied,
 }
 
 /// What happens to one Java setting.
@@ -2354,6 +2390,10 @@ pub struct ImportEngineView {
     /// (`managedProfileType`, `managedProfileCommand`); this client manages only resources it
     /// downloaded or imported itself.
     pub incompatible_fields: Vec<String>,
+    pub java_files: JavaEngineFiles,
+    /// The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
+    /// (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.
+    pub java_app_missing: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -2385,6 +2425,13 @@ pub struct ImportPreviewView {
     pub replaced_themes: Vec<String>,
     /// Java 存档与读档 slots; imported only when the user chooses to.
     pub recovery: Vec<ImportSlotView>,
+    /// The bytes copying the engines' files from the Java folders takes (`copy_engines` of
+    /// [`Command::ApplyJavaImport`], counted as if every engine's credentials were copied); null
+    /// when no engine uses files there.
+    pub engine_copy_bytes: Option<u64>,
+    /// The program folder chosen, left out because it is (or is inside) this product's own
+    /// program or app folder.
+    pub program_dir_refused: Option<String>,
 }
 
 /// Non-secret Java API-key import choice. The credential never enters a core view or config.
@@ -2399,6 +2446,9 @@ pub struct ImportReportView {
     pub config_file: String,
     pub items: Vec<ImportItemView>,
     pub engines: Vec<ImportEngineView>,
+    /// Where the files of the imported customized local 精析 command are: `Elsewhere` when it uses
+    /// none in the Java folders (or no such command was imported).
+    pub analysis_java_files: JavaEngineFiles,
     /// The imported language applies after a restart.
     pub restart_required: bool,
     pub recovery: Vec<ImportSlotView>,

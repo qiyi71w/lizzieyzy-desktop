@@ -12,11 +12,11 @@ use lizzie_core::api::{
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::resources::{Fetch, FetchResponse, ResourceError, ResourceResult};
+use lizzie_core::resources::{DownloadRoute, Fetch, FetchResponse, ResourceError, ResourceResult};
 use lizzie_core::settings::Storage;
 use lizzie_core::update::{
-    discover, parse_release, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, Selection,
-    UpdateChannel, UpdateSettings, UpdateSource, GITHUB_BETA_MANIFEST, GITHUB_STABLE_MANIFEST,
+    self as update, parse_release, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
+    UpdateChannel, UpdateSettings, UpdateSource, BETA_POINTER, MANIFEST_SOURCES, STABLE_POINTER,
 };
 use lizzie_core::workbench::{UpdateDownloadJob, UpdateStep, UpdateTask, Workbench};
 use serde_json::json;
@@ -96,14 +96,30 @@ impl Fetch for Site {
     }
 }
 
-const STABLE: Selection = Selection {
-    channel: UpdateChannel::Stable,
-    source: UpdateSource::Official,
-};
-const BETA: Selection = Selection {
-    channel: UpdateChannel::Beta,
-    source: UpdateSource::Official,
-};
+/// The source named `name`, wherever `MANIFEST_SOURCES` lists it: the tests that depend on the
+/// order of the sources say which source comes first themselves.
+fn source(name: &str) -> &'static ManifestSource {
+    MANIFEST_SOURCES
+        .iter()
+        .find(|source| source.name == name)
+        .unwrap_or_else(|| panic!("{name} is a manifest source"))
+}
+/// `wimi321/lizzieyzy-next`, read first.
+fn a() -> &'static ManifestSource {
+    source("wimi321/lizzieyzy-next")
+}
+/// `qiyi71w/lizzieyzy-desktop`.
+fn b() -> &'static ManifestSource {
+    source("qiyi71w/lizzieyzy-desktop")
+}
+
+const STABLE: UpdateChannel = UpdateChannel::Stable;
+const BETA: UpdateChannel = UpdateChannel::Beta;
+
+/// A check without a GitHub download accelerator.
+fn discover(app: &InstalledApp, channel: UpdateChannel, site: &Site) -> CheckResult {
+    update::discover(app, channel, &DownloadRoute::default(), site)
+}
 
 fn offered_version(result: &CheckResult) -> Option<String> {
     match &result.outcome {
@@ -152,7 +168,7 @@ fn a_build_that_cannot_update_itself_reads_nothing() {
 
 #[test]
 fn the_stable_channel_offers_the_package_of_this_installation_only() {
-    let site = Site::default().with(GITHUB_STABLE_MANIFEST, manifest("0.2.0", false));
+    let site = Site::default().with(a().stable, manifest("0.2.0", false));
     let result = discover(&installed(InstallForm::Nsis), STABLE, &site);
     let CheckOutcome::Offer(offer) = &result.outcome else {
         panic!("{result:?}")
@@ -173,7 +189,7 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
     );
     let mut with_zip: serde_json::Value = serde_json::from_str(&manifest("0.2.0", false)).unwrap();
     with_zip["platforms"]["windows-x86_64-zip"] = entry("portable.zip");
-    let zip_site = Site::default().with(GITHUB_STABLE_MANIFEST, with_zip.to_string());
+    let zip_site = Site::default().with(b().stable, with_zip.to_string());
     let CheckOutcome::Offer(offer) = discover(&installed(InstallForm::PortableZip), STABLE, &zip_site).outcome else {
         panic!("no zip offer")
     };
@@ -185,7 +201,7 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
     );
     let mut with_deb: serde_json::Value = serde_json::from_str(&manifest("0.2.0", false)).unwrap();
     with_deb["platforms"]["linux-x86_64-deb"] = entry("app.deb");
-    let deb_site = Site::default().with(GITHUB_STABLE_MANIFEST, with_deb.to_string());
+    let deb_site = Site::default().with(a().stable, with_deb.to_string());
     let CheckOutcome::Offer(offer) = discover(&installed(InstallForm::Deb), STABLE, &deb_site).outcome else {
         panic!("no deb offer")
     };
@@ -194,13 +210,13 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
         ("linux-x86_64-deb", "app.deb".to_string())
     );
 
-    let same = Site::default().with(GITHUB_STABLE_MANIFEST, manifest("0.1.0", false));
+    let same = Site::default().with(a().stable, manifest("0.1.0", false));
     assert_eq!(
         discover(&installed(InstallForm::Nsis), STABLE, &same).outcome,
         CheckOutcome::NoUpdate
     );
     // 正式 never offers a test release, even a newer one.
-    let test = Site::default().with(GITHUB_STABLE_MANIFEST, manifest("0.3.0-beta.1", true));
+    let test = Site::default().with(a().stable, manifest("0.3.0-beta.1", true));
     assert_eq!(
         discover(&installed(InstallForm::Nsis), STABLE, &test).outcome,
         CheckOutcome::NoUpdate
@@ -212,25 +228,105 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
 }
 
 #[test]
-fn the_beta_channel_takes_the_newer_verified_candidate_and_reports_a_missing_one() {
+fn the_newer_of_the_two_sources_is_offered_whichever_it_is() {
     let app = installed(InstallForm::AppImage);
-    let both = Site::default()
-        .with(GITHUB_STABLE_MANIFEST, manifest("0.2.0", false))
-        .with(GITHUB_BETA_MANIFEST, manifest("0.3.0-beta.1", true));
+    for (newer, older) in [(a(), b()), (b(), a())] {
+        let site = Site::default()
+            .with(newer.stable, manifest("0.3.0", false))
+            .with(older.stable, manifest("0.2.0", false));
+        assert_eq!(
+            offered_version(&discover(&app, STABLE, &site)).as_deref(),
+            Some("0.3.0"),
+            "{} newer",
+            newer.name
+        );
+    }
+}
+
+#[test]
+fn a_source_that_is_unreachable_or_invalid_leaves_the_other() {
+    let app = installed(InstallForm::AppImage);
+    let unreachable = Site::default().with(b().stable, manifest("0.2.0", false));
+    let result = discover(&app, STABLE, &unreachable);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
+    // Each source's result is kept for the log, the failed one too.
+    let reads: Vec<_> = result
+        .reads
+        .iter()
+        .map(|r| (r.source, r.pointer, r.result.is_ok()))
+        .collect();
     assert_eq!(
-        offered_version(&discover(&app, BETA, &both)).as_deref(),
-        Some("0.3.0-beta.1")
+        reads,
+        [(a().name, STABLE_POINTER, false), (b().name, STABLE_POINTER, true)]
     );
+    assert!(result.reads[0].to_string().contains("unreachable"), "{}", result.reads[0]);
+
+    let broken = json!({"version": "0.9.0", "platforms": {"linux-x86_64-appimage": {"url": "https://e.test/a", "size": 1}}});
+    let invalid = Site::default()
+        .with(a().stable, broken.to_string())
+        .with(b().stable, manifest("0.2.0", false));
+    let result = discover(&app, STABLE, &invalid);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
+    assert!(result.reads[0].to_string().contains("invalid manifest"), "{}", result.reads[0]);
+
+    // Another source's newer test release on the 正式 pointer is passed over.
+    let mislabelled = Site::default()
+        .with(a().stable, manifest("0.3.0-beta.1", true))
+        .with(b().stable, manifest("0.2.0", false));
+    assert_eq!(
+        offered_version(&discover(&app, STABLE, &mislabelled)).as_deref(),
+        Some("0.2.0")
+    );
+}
+
+#[test]
+fn a_check_fails_only_when_every_source_fails() {
+    let app = installed(InstallForm::AppImage);
+    let not_json = Site::default().with(b().stable, "<html>".into());
+    for (channel, site) in [(STABLE, Site::default()), (STABLE, not_json), (BETA, Site::default())] {
+        let result = discover(&app, channel, &site);
+        assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::Fetch), "{channel:?}");
+        assert!(result.reads.iter().all(|r| r.result.is_err()));
+        assert_eq!(result.reads.len(), MANIFEST_SOURCES.len() * if channel == BETA { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn the_beta_channel_takes_the_highest_release_of_both_pointers_of_every_source() {
+    let app = installed(InstallForm::AppImage);
+    let site = Site::default()
+        .with(a().stable, manifest("0.2.0", false))
+        .with(a().beta, manifest("0.3.0-beta.1", true))
+        .with(b().stable, manifest("0.2.1", false))
+        .with(b().beta, manifest("0.3.0-beta.2", true));
+    let result = discover(&app, BETA, &site);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0-beta.2"));
+    let read: Vec<_> = result.reads.iter().map(|r| (r.source, r.pointer)).collect();
+    assert_eq!(
+        read,
+        [
+            (a().name, STABLE_POINTER),
+            (a().name, BETA_POINTER),
+            (b().name, STABLE_POINTER),
+            (b().name, BETA_POINTER)
+        ]
+    );
+    // 正式 reads the 正式 pointers only.
+    assert_eq!(offered_version(&discover(&app, STABLE, &site)).as_deref(), Some("0.2.1"));
 
     let stable_newer = Site::default()
-        .with(GITHUB_STABLE_MANIFEST, manifest("0.3.0", false))
-        .with(GITHUB_BETA_MANIFEST, manifest("0.3.0-beta.1", true));
+        .with(a().beta, manifest("0.3.0-beta.1", true))
+        .with(b().stable, manifest("0.3.0", false));
     assert_eq!(
         offered_version(&discover(&app, BETA, &stable_newer)).as_deref(),
         Some("0.3.0")
     );
+}
 
-    let beta_missing = Site::default().with(GITHUB_STABLE_MANIFEST, manifest("0.2.0", false));
+#[test]
+fn the_beta_channel_reports_a_pointer_no_source_could_give() {
+    let app = installed(InstallForm::AppImage);
+    let beta_missing = Site::default().with(b().stable, manifest("0.2.0", false));
     let result = discover(&app, BETA, &beta_missing);
     assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
     assert_eq!(
@@ -240,24 +336,230 @@ fn the_beta_channel_takes_the_newer_verified_candidate_and_reports_a_missing_one
 
     // A beta pointer at a non-test release is not trusted as the beta candidate.
     let mislabelled = Site::default()
-        .with(GITHUB_STABLE_MANIFEST, manifest("0.2.0", false))
-        .with(GITHUB_BETA_MANIFEST, manifest("0.9.0", false));
+        .with(a().stable, manifest("0.2.0", false))
+        .with(b().beta, manifest("0.9.0", false));
     let result = discover(&app, BETA, &mislabelled);
     assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
     assert_eq!(result.beta_failure, Some(FailureKind::InvalidCandidate));
 
+    // One source's beta pointer is enough: the other's failure is only logged.
+    let one_beta = Site::default()
+        .with(a().stable, manifest("0.2.0", false))
+        .with(b().beta, manifest("0.3.0-beta.1", true));
+    let result = discover(&app, BETA, &one_beta);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0-beta.1"));
+    assert_eq!((result.stable_failure, result.beta_failure), (None, None));
+
     let result = discover(&app, BETA, &Site::default());
-    assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::Fetch));
     assert_eq!(
         (result.stable_failure, result.beta_failure),
         (Some(FailureKind::Fetch), Some(FailureKind::Fetch))
     );
 }
 
+#[test]
+fn a_lower_release_with_this_installations_package_wins_over_a_higher_one_without() {
+    let app = installed(InstallForm::Deb);
+    let mut with_deb: serde_json::Value = serde_json::from_str(&manifest("0.2.0", false)).unwrap();
+    with_deb["platforms"]["linux-x86_64-deb"] = entry("app.deb");
+    let site = Site::default()
+        .with(a().stable, manifest("0.3.0", false))
+        .with(b().stable, with_deb.to_string());
+    let CheckOutcome::Offer(offer) = discover(&app, STABLE, &site).outcome else {
+        panic!("no offer")
+    };
+    assert_eq!((offer.release.version.to_string(), offer.key.as_str()), ("0.2.0".into(), "linux-x86_64-deb"));
+
+    // A newer release without the package, and the other source not newer: no package.
+    let only_older = Site::default()
+        .with(a().stable, manifest("0.3.0", false))
+        .with(b().stable, manifest("0.1.0", false));
+    assert_eq!(discover(&app, STABLE, &only_older).outcome, CheckOutcome::NoPackage);
+    // Nothing newer anywhere: already up to date.
+    let none_newer = Site::default()
+        .with(a().stable, manifest("0.1.0", false))
+        .with(b().stable, manifest("0.0.9", false));
+    assert_eq!(discover(&app, STABLE, &none_newer).outcome, CheckOutcome::NoUpdate);
+    // 测试: the newest test release has no package, a lower release has.
+    let beta = Site::default()
+        .with(a().beta, manifest("0.4.0-beta.1", true))
+        .with(b().stable, with_deb.to_string());
+    assert_eq!(offered_version(&discover(&app, BETA, &beta)).as_deref(), Some("0.2.0"));
+}
+
+#[test]
+fn between_equal_versions_a_release_then_the_earlier_source_is_offered() {
+    let app = installed(InstallForm::AppImage);
+    let noted = |version: &str, prerelease: bool, notes: &str| {
+        let mut m: serde_json::Value = serde_json::from_str(&manifest(version, prerelease)).unwrap();
+        m["notesUrl"] = json!(notes);
+        m.to_string()
+    };
+    let notes = |site: &Site, channel: UpdateChannel| match discover(&app, channel, site).outcome {
+        CheckOutcome::Offer(offer) => offer.release.notes_url.unwrap(),
+        other => panic!("{other:?}"),
+    };
+    let sources = Site::default()
+        .with(a().stable, noted("0.2.0", false, "https://a.test/n"))
+        .with(b().stable, noted("0.2.0", false, "https://b.test/n"));
+    assert_eq!(notes(&sources, STABLE), "https://a.test/n");
+    assert_eq!(notes(&sources, BETA), "https://a.test/n");
+    // The same version on a 测试 pointer (of the earlier source) goes after the release.
+    let channels = Site::default()
+        .with(a().beta, noted("0.2.0", true, "https://a.test/beta"))
+        .with(b().stable, noted("0.2.0", false, "https://b.test/n"));
+    assert_eq!(notes(&channels, BETA), "https://b.test/n");
+}
+
+/// Answers as `Site` does and keeps every address asked for.
+struct Recorded<'a>(&'a Site, std::cell::RefCell<Vec<String>>);
+
+impl Fetch for Recorded<'_> {
+    fn get(&self, url: &str, start: Option<u64>) -> ResourceResult<FetchResponse> {
+        self.1.borrow_mut().push(url.into());
+        self.0.get(url, start)
+    }
+}
+
+/// With a GitHub download accelerator, each manifest is read from its accelerated address
+/// first and from its own address only when that fails; both reads are kept for the log.
+#[test]
+fn the_accelerator_is_read_before_each_github_manifest_address() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute {
+        accelerator: "https://acc.test/gh/".into(),
+        first: UpdateSource::Official,
+    };
+    let fast = |url: &str| format!("https://acc.test/gh/{url}");
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.3.0", false))
+        .with(b().stable, manifest("0.2.0", false));
+    let fetch = Recorded(&site, Default::default());
+    let result = update::discover(&app, STABLE, &route, &fetch);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"));
+    assert_eq!(
+        fetch.1.take(),
+        [fast(a().stable), fast(b().stable), b().stable.to_string()],
+        "the accelerated address answered for the first source and failed for the second"
+    );
+    let reads: Vec<_> = result.reads.iter().map(|r| (r.url.clone(), r.result.is_ok())).collect();
+    assert_eq!(
+        reads,
+        [(fast(a().stable), true), (fast(b().stable), false), (b().stable.to_string(), true)]
+    );
+    assert!(result.reads[1].to_string().contains("unreachable"), "{}", result.reads[1]);
+    assert_eq!(result.stable_failure, None);
+}
+
+/// An accelerated manifest that announces the other channel than its pointer's is passed over
+/// like an unreachable one: the pointer's own address is read next, and both reads are kept.
+/// Only when the last address also gives the other channel does 正式 find no update in it.
+#[test]
+fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute {
+        accelerator: "https://acc.test/gh/".into(),
+        first: UpdateSource::Official,
+    };
+    let fast = |url: &str| format!("https://acc.test/gh/{url}");
+    // 正式: the accelerated stable pointer gives a test release, the direct one a release.
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.2.0", true))
+        .with(a().stable, manifest("0.3.0", false));
+    let result = update::discover(&app, STABLE, &route, &site);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"), "{:?}", result.outcome);
+    let reads: Vec<_> = result.reads.iter().take(2).map(|r| (r.url.clone(), r.result.is_ok())).collect();
+    assert_eq!(reads, [(fast(a().stable), false), (a().stable.to_string(), true)]);
+    assert!(result.reads[0].to_string().contains("0.2.0 is a test release"), "{}", result.reads[0]);
+    // 测试: the accelerated beta pointer gives a release, the direct one a test release.
+    let site = Site::default()
+        .with(&fast(a().beta), manifest("0.4.0", false))
+        .with(a().beta, manifest("0.3.0-beta.1", true));
+    let result = update::discover(&app, BETA, &route, &site);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0-beta.1"), "{:?}", result.outcome);
+    assert_eq!(result.beta_failure, None);
+    // Both addresses give a test release on the stable pointer: still no update, as before.
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.2.0", true))
+        .with(a().stable, manifest("0.3.0", true));
+    let result = update::discover(&app, STABLE, &route, &site);
+    assert!(matches!(result.outcome, CheckOutcome::NoUpdate), "{:?}", result.outcome);
+}
+
+/// `GitHub download accelerator`: an `https://` address is saved ending in `/`; anything else
+/// is refused with its reason and the saved value stays.
+#[test]
+fn the_accelerator_takes_only_an_https_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let saved = |wb: &Workbench| wb.resource_snapshot().github_accelerator;
+    assert_eq!(wb.set_github_accelerator(" https://acc.test/gh ").unwrap(), lizzie_core::api::ResourceResult::Done);
+    assert_eq!(saved(&wb), "https://acc.test/gh/");
+    for refused in ["http://acc.test/", "acc.test", "ftp://acc.test/", "https://", "https://acc.test/?x=1", "https://acc .test/"] {
+        assert_eq!(
+            wb.set_github_accelerator(refused).unwrap(),
+            lizzie_core::api::ResourceResult::Refused {
+                message_key: "Network.githubAcceleratorInvalid".into()
+            },
+            "{refused}"
+        );
+        assert_eq!(saved(&wb), "https://acc.test/gh/", "{refused}");
+    }
+    assert_eq!(saved(&workbench(dir.path())), "https://acc.test/gh/", "kept for the next start");
+    wb.set_github_accelerator("").unwrap();
+    assert_eq!(saved(&wb), "");
+}
+
+/// The accelerator's format, the same table as the interface's check
+/// (`ui/tests/githubAccelerator.test.ts`): only text that starts with `https://` and names a host
+/// right after it, in visible ASCII without `\`, `?` or `#`; spaces, tabs and line breaks around
+/// it are dropped. Anything else is refused and the saved value stays.
+#[test]
+fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let saved = |wb: &Workbench| wb.resource_snapshot().github_accelerator;
+    for (input, kept) in [
+        ("", ""),
+        (" \thttps://acc.test/gh\r\n", "https://acc.test/gh/"),
+        ("https://acc.test/", "https://acc.test/"),
+        ("https://acc.test:8443/gh/", "https://acc.test:8443/gh/"),
+    ] {
+        assert_eq!(wb.set_github_accelerator(input).unwrap(), lizzie_core::api::ResourceResult::Done, "{input:?}");
+        assert_eq!(saved(&wb), kept, "{input:?}");
+    }
+    for refused in [
+        "https:mirror.example/",
+        "https:/mirror.example/",
+        "https:///mirror.example/",
+        "HTTPS://acc.test/",
+        "http://acc.test/",
+        "https://",
+        "https://acc.test/?x=1",
+        "https://acc.test/#top",
+        "https://acc.test\\gh/",
+        "https://acc .test/",
+        "https://acc.test/\u{85}",
+        "\u{85}https://acc.test/",
+        "\u{a0}https://acc.test/",
+        "https://acc.test/\u{3000}",
+        "https://bücher.example/",
+    ] {
+        assert_eq!(
+            wb.set_github_accelerator(refused).unwrap(),
+            lizzie_core::api::ResourceResult::Refused {
+                message_key: "Network.githubAcceleratorInvalid".into()
+            },
+            "{refused:?}"
+        );
+        assert_eq!(saved(&wb), "https://acc.test:8443/gh/", "{refused:?}");
+    }
+}
+
 // ------------------------------------------------------------------ the coordinator
 
 fn offer_result(version: &str) -> CheckResult {
-    let site = Site::default().with(GITHUB_STABLE_MANIFEST, manifest(version, false));
+    let site = Site::default().with(a().stable, manifest(version, false));
     discover(&installed(InstallForm::AppImage), STABLE, &site)
 }
 
@@ -377,6 +679,20 @@ fn automatic_download_prepares_but_only_update_now_installs() {
 }
 
 #[test]
+fn a_dated_release_is_offered_over_0_1_0_under_its_display_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    let id = check_id(wb.update(UpdateCommand::Check).unwrap());
+    wb.complete_update_check(id, offer_result("2612.20.1"));
+    let v = view(&mut wb);
+    let offer = v.result.and_then(|r| r.offer).expect("2612.20.1 is newer than 0.1.0");
+    assert_eq!(
+        (offer.version.as_str(), offer.current_version.as_str(), v.current_version.as_str()),
+        ("next-2026-12-20.1", "0.1.0", "0.1.0")
+    );
+}
+
+#[test]
 fn update_now_downloads_pauses_resumes_and_installs() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = started(dir.path(), None);
@@ -469,7 +785,7 @@ fn a_cancelled_or_failed_download_can_be_retried() {
     assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Cancelled);
 
     let retry = download(wb.update(UpdateCommand::Retry).unwrap());
-    wb.complete_update_download(retry.id, Err(Some(UpdateError::Integrity)));
+    wb.complete_update_download(retry.id, Err(Some(UpdateError::Integrity.into())));
     let v = view(&mut wb).download;
     assert_eq!(
         (v.phase, v.error),
@@ -549,6 +865,7 @@ fn a_manual_check_is_not_withdrawn_and_old_check_results_are_dropped() {
             outcome: CheckOutcome::NoUpdate,
             stable_failure: None,
             beta_failure: None,
+            reads: Vec::new(),
         },
     );
     let manual = check_id(wb.update(UpdateCommand::Check).unwrap());
@@ -586,6 +903,110 @@ fn the_beta_choice_keeps_the_saved_source() {
     assert_eq!((s.channel, s.source), (UpdateChannel::Beta, UpdateSource::Github));
     drop(wb);
     assert_eq!(view(&mut started(dir.path(), None)).settings, s, "saved");
+}
+
+/// An offer whose package is on GitHub with one mirror elsewhere.
+fn mirrored_offer(version: &str) -> CheckResult {
+    let github = format!("https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-{version}.AppImage");
+    let manifest = json!({
+        "version": version,
+        "platforms": {"linux-x86_64-appimage": {
+            "url": github,
+            "mirrors": ["https://mirror.test/app.AppImage"],
+            "signature": "c2lnbmF0dXJl",
+            "size": 1234,
+        }},
+    });
+    let site = Site::default().with(a().stable, manifest.to_string());
+    discover(&installed(InstallForm::AppImage), STABLE, &site)
+}
+
+/// 更新源 orders a package's addresses: Official site tries the mirror first, GitHub the
+/// accelerated GitHub address and GitHub first; the accelerator never goes before the mirror.
+#[test]
+fn the_update_source_orders_the_package_addresses() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    wb.set_github_accelerator("https://acc.test/").unwrap();
+    let id = check_id(wb.update(UpdateCommand::Check).unwrap());
+    wb.complete_update_check(id, mirrored_offer("0.2.0"));
+    let github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage";
+    let accelerated = format!("https://acc.test/{github}");
+    let offer = offer_id(&mut wb);
+    let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
+    assert_eq!(
+        job.spec.urls,
+        ["https://mirror.test/app.AppImage", accelerated.as_str(), github]
+    );
+    assert_eq!((job.spec.size, job.spec.sha256.as_deref()), (Some(1234), None));
+    wb.update(UpdateCommand::Cancel).unwrap();
+    wb.complete_update_download(job.id, Err(None));
+
+    wb.update(UpdateCommand::Settings {
+        settings: UpdateSettings {
+            source: UpdateSource::Github,
+            ..UpdateSettings::default()
+        },
+    })
+    .unwrap();
+    let retry = download(wb.update(UpdateCommand::Retry).unwrap());
+    assert_eq!(
+        retry.spec.urls,
+        [accelerated.as_str(), github, "https://mirror.test/app.AppImage"]
+    );
+}
+
+/// Changing only 更新源 withdraws nothing: an automatic check under way and its offer stay, a
+/// transfer under way keeps its order, and the next transfer takes the new one. Changing the
+/// channel still withdraws the automatic work.
+#[test]
+fn changing_only_the_update_source_keeps_the_automatic_check_and_its_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), Some(UpdateSettings { auto_download: true, ..AUTO }));
+    let github_first = UpdateSettings {
+        auto_download: true,
+        source: UpdateSource::Github,
+        ..AUTO
+    };
+    // While the check runs.
+    let id = check_id(wb.update_application_ready());
+    wb.update(UpdateCommand::Settings { settings: github_first }).unwrap();
+    assert!(view(&mut wb).auto_check_active && view(&mut wb).checking);
+    let job = download(wb.complete_update_check(id, mirrored_offer("0.2.0")));
+    assert_eq!(job.spec.urls[0], "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage");
+    // While its package downloads.
+    wb.update(UpdateCommand::Settings {
+        settings: UpdateSettings {
+            auto_download: true,
+            ..AUTO
+        },
+    })
+    .unwrap();
+    assert!(!job.cancel.load(Ordering::Acquire), "the transfer goes on in its own order");
+    let v = view(&mut wb);
+    assert_eq!(
+        (v.result.and_then(|r| r.offer).is_some(), v.download.phase, v.auto_download_active),
+        (true, UpdateDownloadPhase::Downloading, true)
+    );
+    // 暂停 then 继续: the new transfer takes the order now saved.
+    wb.update(UpdateCommand::TogglePause).unwrap();
+    wb.complete_update_download(job.id, Err(None));
+    let resumed = download(wb.update(UpdateCommand::TogglePause).unwrap());
+    assert_eq!(resumed.spec.urls[0], "https://mirror.test/app.AppImage");
+    wb.complete_update_download(resumed.id, Ok(resumed.dir.join("app.AppImage")));
+    assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Ready);
+
+    // A channel change withdraws the automatic offer and its prepared package.
+    wb.update(UpdateCommand::Settings {
+        settings: UpdateSettings {
+            auto_download: true,
+            channel: UpdateChannel::Beta,
+            ..AUTO
+        },
+    })
+    .unwrap();
+    let v = view(&mut wb);
+    assert!(v.result.is_none() && !v.auto_check_active);
 }
 
 // ------------------------------------------------------------------ Java import

@@ -48,7 +48,7 @@ impl SignIn {
                 .append_pair("client_id", &context.client)
                 .append_pair("ext_agent_host_id", &context.host);
             if context.client == "dynamic_agent_client" {
-                params.append_pair("agent_name_hint", "LizzieYzy Next 2");
+                params.append_pair("agent_name_hint", "LizzieYzy Next");
             }
             params
                 .append_pair("response_type", "code")
@@ -280,7 +280,7 @@ const DRAIN_BYTES: usize = 64 * 1024;
 /// not hold up the sign-in or the next callback.
 fn reply(mut stream: TcpStream, status: u16) {
     let body = if status == 200 {
-        "Return to LizzieYzy Next 2 to finish connecting ChatGPT."
+        "Return to LizzieYzy Next to finish connecting ChatGPT."
     } else {
         "This sign-in callback is invalid or has expired."
     };
@@ -407,7 +407,7 @@ mod tests {
     }
 
     const EXPIRED: &str = "This sign-in callback is invalid or has expired.";
-    const FINISH: &str = "Return to LizzieYzy Next 2 to finish connecting ChatGPT.";
+    const FINISH: &str = "Return to LizzieYzy Next to finish connecting ChatGPT.";
     /// Well inside the drain's time cap: a sign-in step that waits for a drain takes longer.
     const PROMPT: Duration = Duration::from_millis(200);
 
@@ -577,7 +577,7 @@ mod tests {
             // While the sign-in completes, the same callback again is a conflict.
             let conflict = exchange(port, &valid);
             let expired = "This sign-in callback is invalid or has expired.";
-            let finish = "Return to LizzieYzy Next 2 to finish connecting ChatGPT.";
+            let finish = "Return to LizzieYzy Next to finish connecting ChatGPT.";
             assert_eq!(
                 [invalid, accepted, conflict],
                 [

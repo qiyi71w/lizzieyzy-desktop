@@ -24,6 +24,8 @@ import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
+import { copyChoice, engineFilesReport, IMPORT_COPY_STOPPED, javaAppMissingText, refusedProgramNote, withCopyProgress } from "./javaImportCopy";
+import { dispatch } from "./contract/client";
 import { tagged } from "./setup/card";
 import "./setup/setup.css";
 import "./javaImport.css";
@@ -42,6 +44,8 @@ export async function openJavaImport(): Promise<void> {
     await dialog.closed;
   } finally {
     opened = false;
+    // Closing the dialog while the engine files are copied stops the copy: nothing is imported.
+    if (state.view?.java_import.copy) void dispatch({ type: "CancelJavaImportCopy" }, null);
   }
 }
 
@@ -313,6 +317,7 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map
       status.append(document.createElement("br"), box.label);
     }
     const problems = [...e.problems.map(problemText)];
+    if (e.java_app_missing) problems.push(javaAppMissingText());
     if (e.unmigrated_fields.length) problems.push(product("importUnmigratedFields", e.unmigrated_fields.join(", ")));
     if (e.incompatible_fields.length) problems.push(product("importIncompatibleFields", e.incompatible_fields.join(", ")));
     const p = text("td", problems.join("；"), e.problems.length ? "java-import-problem" : "");
@@ -345,7 +350,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   const programNeeded = programFolder.shown;
   const recoverable = p.recovery.some((s) => s.status === "Imported");
   const asks = credentialEngines.length > 0 || !!p.commentary_credential || !!p.analysis_ssh_credential || !!p.cloud_credentials?.token || !!p.cloud_credentials?.password
-    || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded;
+    || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded || p.engine_copy_bytes != null;
   if (guide) attention(host, p.items, p.engines, p.recovery, false);
   if (guide && asks) groupTitle(host, product("obImportConfirm"));
   const credentials = new Map<number, HTMLInputElement>();
@@ -367,6 +372,8 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     choices.className = "java-import-choices";
     host.append(choices);
   }
+  // The engines' files in the Java folders come over only when this switch is on.
+  const copyEngines = copyChoice(choices, p);
   // The remembered AI 解说 API key (Java's secure-credentials).
   const commentaryKey = p.commentary_credential
     ? choice(choices, product("importCopyCommentaryKey", p.commentary_credential.base_url || p.commentary_credential.source), "import-commentary-key")
@@ -392,6 +399,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
       if (r?.type === "JavaImportPreview") reshow(r.preview);
       else if (r?.type === "JavaImportFailed") void message(product("importTitle"), failureText(r.failure), "warning");
     }));
+    refusedProgramNote(host, p);
   }
   let replace: HTMLInputElement | null = null;
   if (p.replaces.length) {
@@ -424,20 +432,28 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     ready: () => !replace || replace.checked,
     apply: async () => {
       const copy = [...credentials].filter(([, box]) => box.checked).map(([index]) => index);
-      const r = await run({
-        type: "ApplyJavaImport",
-        preview: p.id,
-        copy_credentials: copy,
-        copy_commentary_key: commentaryKey?.checked ?? false,
-        copy_analysis_ssh_password: analysisSsh?.checked ?? false,
-        copy_cloud_token: cloudToken?.checked ?? false,
-        copy_cloud_password: cloudPassword?.checked ?? false,
-        copy_contribution_credentials: contribution?.checked ?? false,
-        copy_quick_link_credentials: quickLinks?.checked ?? false,
-        replace: replace?.checked ?? false,
-        recovery: recovery?.checked ? { auto_slot_name: t("LizzieFrame.saveAndLoad.exitRecord") } : null,
-      });
-      return r?.type === "JavaImported" ? r.report : null;
+      const copying = copyEngines?.checked ?? false;
+      const send = async () => {
+        const r = await run({
+          type: "ApplyJavaImport",
+          preview: p.id,
+          copy_credentials: copy,
+          copy_commentary_key: commentaryKey?.checked ?? false,
+          copy_analysis_ssh_password: analysisSsh?.checked ?? false,
+          copy_cloud_token: cloudToken?.checked ?? false,
+          copy_cloud_password: cloudPassword?.checked ?? false,
+          copy_contribution_credentials: contribution?.checked ?? false,
+          copy_quick_link_credentials: quickLinks?.checked ?? false,
+          replace: replace?.checked ?? false,
+          recovery: recovery?.checked ? { auto_slot_name: t("LizzieFrame.saveAndLoad.exitRecord") } : null,
+          copy_engines: copying,
+        }, undefined, (key) => key === IMPORT_COPY_STOPPED);
+        if (r?.type === "Refused" && r.message_key === IMPORT_COPY_STOPPED) return "stopped" as const;
+        return r?.type === "JavaImported" ? r.report : null;
+      };
+      if (copying) return withCopyProgress(host, send);
+      const report = await send();
+      return report === "stopped" ? null : report;
     },
   };
 }
@@ -447,8 +463,16 @@ function showPreview(body: HTMLElement, p: ImportPreviewView, close: () => Promi
   body.replaceChildren();
   const parts = previewParts(body, p, folder, (next) => showPreview(body, next, close, folder), () => updateApply());
   const apply = primaryButton(product("importDo"), async () => {
+    // While it runs (copying the engine files can take a while) the dialog neither imports again
+    // nor goes back; the copy's own 停止复制 stops it.
+    apply.disabled = back.disabled = true;
     const report = await parts.apply();
-    if (report) showReport(body, report, close);
+    if (report) {
+      showReport(body, report, close);
+      return;
+    }
+    back.disabled = false;
+    updateApply();
   });
   apply.dataset.key = "import-apply";
   const updateApply = () => { apply.disabled = !parts.ready(); };
@@ -467,6 +491,7 @@ export function reportParts(host: HTMLElement, r: ImportReportView): void {
   const games = r.recovery.filter((s) => s.status === "Imported").length;
   if (games) host.append(text("p", product("importDoneGames", games)));
   attention(host, r.items, r.engines, r.recovery, true);
+  engineFilesReport(host, r.engines, r.analysis_java_files);
   engineTable(host, r.engines, null);
   if (r.engines.some((e) => e.problems.length)) host.append(text("p", product("importFixLater", t("Menu.engineSettings"))));
   if (r.restart_required) host.append(text("p", t("Lizzie.hint.restart"), "java-import-restart"));

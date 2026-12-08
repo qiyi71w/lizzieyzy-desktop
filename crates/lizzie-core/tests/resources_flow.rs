@@ -138,7 +138,10 @@ fn download_install_inventory_and_one_shot_outcome() {
     assert_eq!(view.verification_executable.as_deref(), Some(executable.as_str()));
     assert_eq!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.view(false).resources.is_none_or(|v| v.last_outcome.is_none()));
-    assert_eq!(wb.take_logs().len(), 1);
+    // The address it came from, then the outcome.
+    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    assert_eq!(logs.len(), 2, "{logs:?}");
+    assert!(logs[0].contains("downloaded from https://github.com/"), "{logs:?}");
     assert!(wb.config().engine.engines.is_empty());
 }
 /// An engine that does not start: every probe fails as a missing program does.
@@ -206,6 +209,70 @@ fn intercepted_download_is_tried_again_and_then_explained() {
     assert_eq!((outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()), ("failed", "AutoSetup.httpsIntercepted", ""));
     let logs = wb.take_logs();
     assert!(logs.iter().any(|l| l.warn && l.text.contains("AutoSetup.httpsIntercepted") && l.text.contains("InvalidContentType")), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+}
+/// Serves `good` at `https://github.com/` and katagotraining addresses, and other bytes of the
+/// same length everywhere else; keeps each address asked for with the offset it asked from.
+struct ByAddress(Vec<u8>, Mutex<Vec<(String, Option<u64>)>>);
+impl r::Fetch for ByAddress {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        self.1.lock().unwrap().push((url.into(), start));
+        let genuine = url.starts_with("https://github.com/") || url.starts_with("https://media.katagotraining.org/");
+        let bytes = if genuine { self.0.clone() } else { vec![b'x'; self.0.len()] };
+        Fetch(bytes).get(url, start)
+    }
+}
+/// With a GitHub download accelerator, an engine package is asked for through it first; bytes
+/// from there that are not the package (its SHA-256 differs) are discarded and the GitHub
+/// address delivers the package, which is installed. Each address is logged.
+#[test]
+fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
+    let (_d, mut wb) = fixture();
+    assert_eq!(wb.set_github_accelerator("https://acc.test/").unwrap(), ResourceResult::Done);
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    let github = job.catalog.asset_url(&job.catalog.assets["linux-cpu"]).unwrap();
+    let fetch = ByAddress(bytes, Mutex::default());
+    run(&mut wb, &job, &fetch);
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("done", "AutoSetup.packageInstalledChecked"));
+    assert_eq!(wb.resource_snapshot().inventory.packages.len(), 1);
+    let accelerated = format!("https://acc.test/{github}");
+    assert_eq!(*fetch.1.lock().unwrap(), [(accelerated.clone(), None), (github.clone(), None)]);
+    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| (l.warn, l.text)).collect();
+    assert!(logs[0].0 && logs[0].1.contains(&format!("gave up {accelerated}: Integrity failure")), "{logs:?}");
+    assert!(!logs[1].0 && logs[1].1.contains(&format!("downloaded from {github}")), "{logs:?}");
+}
+/// Weights and the NVIDIA runtime keep their one address: the accelerator is not put before
+/// them, whether they are on GitHub, katagotraining or NVIDIA's server.
+#[test]
+fn weights_and_the_nvidia_runtime_do_not_go_through_the_accelerator() {
+    let catalog = r::Catalog::embedded().unwrap();
+    for model in ["b10-lightweight", catalog.default_model_id.as_str()] {
+        let (_d, mut wb) = fixture();
+        wb.set_github_accelerator("https://acc.test/").unwrap();
+        let bytes = b"fixture weight".to_vec();
+        let mut job = wb
+            .begin_resource_task(ResourceCommand::Download {
+                item: ResourceItem::Model { model: model.into() },
+            })
+            .unwrap();
+        let m = job.catalog.models.get_mut(model).unwrap();
+        m.size_bytes = bytes.len() as u64;
+        m.sha256 = digest(&bytes);
+        let url = job.catalog.model_url(&job.catalog.models[model]);
+        let fetch = ByAddress(bytes, Mutex::default());
+        run(&mut wb, &job, &fetch);
+        assert_eq!(*fetch.1.lock().unwrap(), [(url, None)], "{model}");
+        assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "done", "{model}");
+    }
+
+    let (_d, mut wb) = fixture();
+    wb.set_github_accelerator("https://acc.test/").unwrap();
+    let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
+    install_nvidia_runtime(&mut wb, &source);
+    let asked = source.asked.lock().unwrap().clone();
+    assert!(asked.iter().all(|u| u.starts_with("https://developer.download.nvidia.com/")), "{asked:?}");
+    assert_eq!(source.archives_asked().len(), 1, "the refused archive has no other address");
 }
 /// A GTP engine process this test answers: what each instance was sent, and whether it ended.
 #[derive(Clone, Default)]

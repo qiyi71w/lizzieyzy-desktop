@@ -69,13 +69,13 @@ pub use readboard::ReadBoardInstall;
 pub use fox_kifu::FoxKifuJob;
 pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
-pub use importing::{IMPORT_NEEDS_REPLACE, IMPORT_STALE};
+pub use importing::{EngineCopyJob, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
     fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob, ResourceRun,
 };
-pub use update::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
+pub use update::{DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
 
 use crate::api::{
     ApiError, DocumentView, EngineFailureView, EngineNotice, ErrorKind, ExportKind, LastAction, LogsStatus,
@@ -376,6 +376,8 @@ pub struct Workbench {
     rules_prompt: Option<RulesPromptView>,
     engine_failures: Vec<EngineFailureView>,
     engine_notice: Option<EngineNotice>,
+    /// The move of version 0.1.0's data stopped in this start ([`Self::report_unfinished_data_move`]).
+    data_move_unfinished: bool,
     logs: Vec<LogLine>,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
@@ -386,6 +388,10 @@ pub struct Workbench {
     java_candidates: Vec<String>,
     /// The Java import the user is looking at, by preview id.
     java_preview: Option<(u64, crate::java_import::Candidate)>,
+    /// The Java engine files copied for that preview, put in place when it is applied.
+    java_engine_files: Option<(u64, crate::java_import::engine_files::Staged)>,
+    /// The copy of the Java engine files running for an import.
+    java_copy: Option<importing::EngineCopy>,
     next_preview: u64,
     /// Whether the Java import applied in this run brought KataGo's startup rules.
     java_rules_imported: Option<bool>,
@@ -461,7 +467,7 @@ impl Workbench {
         // The start-up rotation of a crashed session's periodic save happens here, before any
         // resume (see `recovery`).
         let recovery = crate::recovery::Store::open(&storage.save_dir);
-        let loaded = settings::load_config(&storage.config_file);
+        let loaded = settings::load_config(&storage.config_file, &storage.resources_dir);
         // No settings file at all is a first use: the guide (初始化设置) opens at its first step.
         let first_use = matches!(loaded.file, settings::SettingsFile::Missing);
         let settings_file_fault = match loaded.file {
@@ -472,12 +478,24 @@ impl Workbench {
         if first_use {
             config.onboarding = settings::Onboarding::InProgress { step: settings::OnboardingStep::Welcome, import: None };
         }
+        // The program's copies of chosen pictures and sounds move with the configuration root (a
+        // moved portable folder, or data copied from the installed program); the settings name
+        // them by absolute path.
+        let appearance = &mut config.appearance;
+        crate::appearance::follow_moved_images(&storage, [&mut appearance.custom_board_image, &mut appearance.custom_background_image]);
+        crate::appearance::follow_moved_images(&storage, config.appearance_defaults.images_mut());
+        crate::stone_sound::follow_moved(&storage, &mut config.ui.stone_sounds);
         config.commentary.preferences = config.commentary.preferences.normalized();
         // The engine list stands grouped by 引擎类别, one default per category, also when the
         // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.
         crate::engine::profile::EngineSettings::group(&mut config.engine.engines);
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
+        // Java themes an earlier version imported as "<name> (LizzieYzy Next)" are named for the
+        // Java edition now; the chosen theme follows, written with the next settings write.
+        let chosen_theme = config.appearance.theme.clone();
+        let theme_notes = crate::appearance::rename_earlier_java_themes(&storage, &mut config.appearance.theme);
+        let theme_renamed = config.appearance.theme != chosen_theme;
         let persisted: Persisted = settings::load_json(&storage.persist_file);
         let system_language = Language::from_system_locale(system_locale);
         let active_language = config.ui.language.resolve(system_language);
@@ -520,7 +538,7 @@ impl Workbench {
             persisted,
             persist_reset: None,
             layouts_unsaved: std::cell::Cell::new(upgraded),
-            config_unsaved: std::cell::Cell::new(false),
+            config_unsaved: std::cell::Cell::new(theme_renamed),
             gtp_console_normal: None,
             active_language,
             active_frame_font_size,
@@ -588,11 +606,16 @@ impl Workbench {
             rules_prompt: None,
             engine_failures: Vec::new(),
             engine_notice: None,
-            logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text }).collect(),
+            data_move_unfinished: false,
+            logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text })
+                .chain(theme_notes.into_iter().map(|text| LogLine { warn: false, text }))
+                .collect(),
             diagnostics,
             settings_file_fault,
             java_candidates: Vec::new(),
             java_preview: None,
+            java_engine_files: None,
+            java_copy: None,
             java_rules_imported: None,
             next_preview: 0,
             resources,
@@ -661,7 +684,8 @@ impl Workbench {
 
     fn write_config(&self, config: &Config) -> Result<(), ApiError> {
         self.settings_file_writable()?;
-        settings::save_json(&self.storage.config_file, config).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        settings::save_config(&self.storage.config_file, config, &self.storage.resources_dir)
+            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
         self.layouts_unsaved.set(false);
         self.config_unsaved.set(false);
         Ok(())
@@ -686,11 +710,13 @@ impl Workbench {
     }
 
     /// A user settings change: applied only once it is on disk, so the projection never shows a
-    /// state that a restart would lose. Engine entries that end the analysis command's tie to its
-    /// entry end it in the same change ([`Self::analysis_source_untie`]).
+    /// state that a restart would lose. A `{resources}` the change writes into a path becomes the
+    /// resources directory, as reading the settings file makes it. Engine entries that end the
+    /// analysis command's tie to its entry end it in the same change ([`Self::analysis_source_untie`]).
     fn commit_config(&mut self, change: impl FnOnce(&mut Config)) -> Result<(), ApiError> {
         let mut next = self.config.clone();
         change(&mut next);
+        next.convert_resource_paths(&self.storage.resources_dir, settings::resource_paths::PathForm::Actual);
         let untied = self.analysis_source_untie(&mut next);
         self.write_config(&next)?;
         self.config = next;
@@ -698,6 +724,15 @@ impl Workbench {
             self.analysis_source_untied();
         }
         Ok(())
+    }
+
+    /// Expands a hand-written `{resources}` in a settings change before it is compared with the
+    /// settings in force: a change that names the same files is no change ([`commit_config`]
+    /// expands the rest).
+    ///
+    /// [`commit_config`]: Self::commit_config
+    pub(super) fn actual_paths(&self) -> settings::resource_paths::Paths {
+        settings::resource_paths::Paths::new(&self.storage.resources_dir, settings::resource_paths::PathForm::Actual)
     }
 
     /// Writes the window state. Before the settings file holds upgraded layouts it is written with
@@ -1303,6 +1338,12 @@ impl Workbench {
         Ok(true)
     }
 
+    /// Start-up could not finish moving version 0.1.0's data to the local data root
+    /// ([`crate::storage::migration`]): the interface says so once.
+    pub fn report_unfinished_data_move(&mut self) {
+        self.data_move_unfinished = true;
+    }
+
     /// Help > "清除所有个人数据": the personal data this product stores so far is the recent
     /// record list, 野狐棋谱's 近期搜索 (`fox-recent-searches`) and OGS 棋谱's 近期搜索 (kept only
     /// by this product; Java forgets them with the window). (Java removed a mistyped
@@ -1342,7 +1383,8 @@ impl Workbench {
         let previous = if next != self.config {
             self.settings_file_writable()?;
             let previous = settings::read_previous(&self.storage.config_file).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
-            settings::save_json(&self.storage.config_file, &next).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+            settings::save_config(&self.storage.config_file, &next, &self.storage.resources_dir)
+                .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
             Some(previous)
         } else {
             None
@@ -1434,6 +1476,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice.take();
+        v.data_move_unfinished = std::mem::take(&mut self.data_move_unfinished);
         v.record_followed = self.record_followed.take();
         v.flash_outcome = self.take_flash_outcome();
         v.rules_prompt = self.rules_prompt.take();
@@ -1463,6 +1506,7 @@ impl Workbench {
             failure.repair = self.resource_repair_context(&failure.command);
         }
         v.engine_notice = self.engine_notice;
+        v.data_move_unfinished = self.data_move_unfinished;
         v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
@@ -1585,6 +1629,7 @@ impl Workbench {
             comment_with_analysis: self.comment_with_analysis(),
             engine_failures: Vec::new(),
             engine_notice: None,
+            data_move_unfinished: false,
             record_followed: None,
             rules_prompt: None,
             java_import: self.java_import_view(),

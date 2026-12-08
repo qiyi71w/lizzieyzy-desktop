@@ -62,7 +62,7 @@ function language(lang: Language): CommandEntry {
     run: async () => {
       const next = lang === "System" ? state.view?.settings.system_language ?? lang : lang;
       const r = await run({ type: "SetLanguage", language: lang });
-      if (r) message("LizzieYzy Next 2", tIn(next, "Lizzie.hint.restart"), "info", productIn(next, "close"));
+      if (r) message("LizzieYzy Next", tIn(next, "Lizzie.hint.restart"), "info", productIn(next, "close"));
     },
     checked: () => state.view?.settings.language === lang,
   };
@@ -159,7 +159,7 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "menu.exit": { run: () => getCurrentWindow().close() },
   "menu.deletePersistFile": {
     run: async () => {
-      if (await run({ type: "ResetUiPosition" })) message("LizzieYzy Next 2", t("Config.deletePersistFile"));
+      if (await run({ type: "ResetUiPosition" })) message("LizzieYzy Next", t("Config.deletePersistFile"));
     },
   },
   "menu.backToMainBranch": { run: () => navigate({ op: "MainTrunk" }) },

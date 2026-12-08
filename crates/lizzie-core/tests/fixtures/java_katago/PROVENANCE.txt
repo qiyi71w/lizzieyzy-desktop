@@ -1,0 +1,14 @@
+Test fixture: KataGo's GTP config as LizzieYzy Next (Java) ships it
+
+Copied without transformation from KataGo (https://github.com/lightvector/KataGo),
+tag v1.18.2, commit fd0723fdbc0e9d82cf269c9630af8c27c57c07c4:
+  cpp/configs/gtp_example.cfg -> gtp.cfg
+    sha256 96e484242c1d4010a11efd6c15291bbc6c682faea5e37f9b25c0f5dcab498d39
+  LICENSE -> LICENSE-KataGo.txt
+    sha256 ead22455d923920cd152546d89e4f415c94d6b580aa109fda3b57a69c57c32e0
+
+The KataGo packages of the Java release next-2026-10-01.1 carry this file as
+default_gtp.cfg, and Java installs it as engines/katago/configs/gtp.cfg; the tests
+in tests/java_engine_copy.rs use it as that shipped config. Its licence is KataGo's
+MIT licence in LICENSE-KataGo.txt (Copyright 2025 David J Wu ("lightvector") and/or
+other authors of the content in that repository).

@@ -466,7 +466,7 @@ impl Workbench {
             let label = super::exporting::java_text(self.active_language, "Leelaz.analyzed");
             let path = self.auto_analysis_output(&stamp, &label);
             let directory = path.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned();
-            let mut job = self.begin_save(&path.to_string_lossy(), "LizzieYzy Next 2");
+            let mut job = self.begin_save(&path.to_string_lossy(), &self.record_application());
             if clean { self.doc.saved_revision = Some(self.doc.revision); }
             job.create_parent = true;
             self.auto_analysis.saves.push((job.ticket, self.doc.id, completed, directory));
@@ -476,10 +476,10 @@ impl Workbench {
         }
     }
 
-    /// Java workDirectory maps to this product's per-user application data directory (the parent
-    /// of its existing `save/` recovery folder), not the install folder or process cwd.
+    /// Java workDirectory maps to this product's local data root, not the install folder or
+    /// process cwd.
     pub fn auto_analysis_output(&self, timestamp: &str, analyzed_label: &str) -> PathBuf {
-        let work = self.storage.save_dir.parent().unwrap_or(Path::new("."));
+        let work = &self.storage.data_dir;
         match self.doc.path.as_deref() {
             None => work.join("AnalyzedGames").join(format!("{timestamp}.sgf")),
             Some(source) => analyzed_output(Path::new(source), work, timestamp, analyzed_label),

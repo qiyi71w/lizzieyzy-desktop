@@ -26,6 +26,7 @@ mod openings;
 mod online_kifu;
 mod owned;
 mod output;
+mod portable_start;
 mod readboard;
 mod resources;
 mod screen;
@@ -33,7 +34,10 @@ mod secrets;
 mod ssh;
 mod startup;
 mod stone_sound;
+mod storage;
 mod tencent_kifu;
+#[cfg(test)]
+mod test_https;
 mod tsumego_capture;
 mod tuning;
 mod update;
@@ -53,8 +57,10 @@ use lizzie_core::api::{
 use lizzie_core::engine::process::{ProcessLauncher, ProcessWaiter};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::settings::{FramePlacement, Persisted, Storage, WindowPlacement};
-use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench};
+use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
+use lizzie_core::storage::migration as storage_migration;
+use lizzie_core::storage::StorageRoots;
+use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder,
@@ -64,6 +70,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use appearance::Grounded;
+use storage::WebviewData;
 
 /// A Java entry whose capability is not implemented yet was used; payload names the capability.
 pub const UNAVAILABLE_EVENT: &str = "capability-unavailable";
@@ -514,9 +521,9 @@ fn batch_result(app: &AppHandle, shared: &Shared, result: Result<bool, String>) 
     }
 }
 
-/// The `AP` value written into saved records.
+/// The `AP` value written into saved records (`LizzieYzy Next: <display version>`).
 pub(crate) fn application(app: &AppHandle) -> String {
-    format!("LizzieYzy Next 2:{}", app.package_info().version)
+    lizzie_core::version::record_application(&app.package_info().version)
 }
 
 /// Captures the current document and hands it to the save lane. `record`: the record the save
@@ -877,7 +884,7 @@ async fn run_command(
             };
             let package = {
                 let wb = shared.workbench.lock().unwrap();
-                diagnostics::Package::collect(&wb, &app.package_info().version.to_string())
+                diagnostics::Package::collect(&wb, &lizzie_core::version::display_version(&app.package_info().version))
             };
             package
                 .write(&path)
@@ -1148,7 +1155,8 @@ async fn run_command(
             let source = JavaSource::new(
                 std::path::Path::new(&config_dir),
                 program_dir.as_deref().map(std::path::Path::new),
-            );
+            )
+            .without_own_program(&own_program_dirs(&app));
             // Reading stays off the workbench lock and the UI thread.
             let read_app = app.clone();
             let read = tauri::async_runtime::spawn_blocking(move || {
@@ -1179,7 +1187,33 @@ async fn run_command(
             copy_quick_link_credentials,
             replace,
             recovery,
+            copy_engines,
         } => {
+            // The engine files are copied first, off the workbench, with progress and a stop;
+            // nothing is imported when the copy stops or fails.
+            let job = if copy_engines { shared.workbench.lock().unwrap().java_engine_copy(preview, &copy_credentials)? } else { None };
+            if let Some(job) = job {
+                publish(&app, &shared);
+                let (copy_app, copy_shared) = (app.clone(), shared.clone());
+                let staged = tauri::async_runtime::spawn_blocking(move || {
+                    let mut last = Instant::now();
+                    job.run(|done, total| {
+                        if last.elapsed() >= Duration::from_millis(120) || done == total {
+                            if copy_shared.workbench.lock().unwrap().java_engine_copy_progress(done) {
+                                publish(&copy_app, &copy_shared);
+                            }
+                            last = Instant::now();
+                        }
+                    })
+                })
+                .await
+                .unwrap_or_else(|_| Err(lizzie_core::resources::ResourceError::Invalid("Java engine copy worker stopped.".into())));
+                let finished = shared.workbench.lock().unwrap().finish_java_engine_copy(preview, staged);
+                publish(&app, &shared);
+                if !finished? {
+                    return Ok(CommandResult::Refused { message_key: IMPORT_COPY_STOPPED.into() });
+                }
+            }
             let (commentary_plan, previous_commentary, ssh_passwords, contribution_credentials) = {
                 let wb = shared.workbench.lock().unwrap();
                 (
@@ -1272,6 +1306,12 @@ async fn run_command(
             shared.workbench.lock().unwrap().log_java_import(&report);
             publish(&app, &shared);
             Ok(CommandResult::JavaImported { report })
+        }
+        Command::CancelJavaImportCopy => {
+            if shared.workbench.lock().unwrap().cancel_java_engine_copy() {
+                publish(&app, &shared);
+            }
+            Ok(CommandResult::Unchanged)
         }
         Command::Resource { op } => resources::dispatch(app, shared, op).await,
         Command::Tuning { op } => tuning::dispatch(app, shared, op, chooser_owner).await,
@@ -1730,6 +1770,22 @@ fn java_locations() -> Vec<PathBuf> {
     }
 }
 
+/// This product's own program and app folders, never a LizzieYzy Next (Java) program folder: the
+/// executable's folder, the macOS app holding it and the bundled resources.
+fn own_program_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)) {
+        if let Some(bundle) = dir.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")) {
+            dirs.push(bundle.to_path_buf());
+        }
+        dirs.push(dir);
+    }
+    if let Ok(dir) = app.path().resource_dir() {
+        dirs.push(dir);
+    }
+    dirs
+}
+
 /// GtpConsolePane: console lines after `since` (0 = everything kept).
 #[tauri::command]
 fn engine_console(state: tauri::State<'_, State>, since: u64) -> Vec<ConsoleLineView> {
@@ -1835,6 +1891,12 @@ fn unsubscribe_workbench(state: tauri::State<'_, State>, generation: u64) {
     if views.generation == generation {
         views.sink = None;
     }
+}
+
+/// The program's version as users see it (`next-YYYY-MM-DD.N`): 关于 and the window title.
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    lizzie_core::version::display_version(&app.package_info().version)
 }
 
 #[tauri::command]
@@ -2090,6 +2152,7 @@ async fn open_suggestions_frame(
     let ((x, y, width, height), columns) = frame_bounds(&app, &state, nine);
     WebviewWindowBuilder::new(&app, SUGGESTIONS_WINDOW, WebviewUrl::App("suggestions.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2131,6 +2194,7 @@ async fn open_suggestions_sub(
     }
     WebviewWindowBuilder::new(&app, SUGGESTIONS_SUB_WINDOW, WebviewUrl::App("suggestions.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2244,6 +2308,7 @@ async fn open_hawkeye(
     let (x, y, width, height) = hawkeye_bounds(&app, &state, sub, chinese);
     WebviewWindowBuilder::new(&app, label, WebviewUrl::App("hawkeye.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
@@ -2286,6 +2351,7 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
     }
     let mut builder = WebviewWindowBuilder::new(&app, "commentary", WebviewUrl::App("commentary.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title).inner_size(width, height).min_inner_size(760.0_f64.min(width), 540.0_f64.min(height))
         .resizable(true).always_on_top(false).disable_drag_drop_handler();
     // The page's window bar is the title bar, as on the main window and 在线棋谱.
@@ -2326,6 +2392,7 @@ async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result
     let (width, height) = (617.0, 317.0);
     let mut builder = WebviewWindowBuilder::new(&app, BATCH_WINDOW, WebviewUrl::App("batch.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(title)
         .inner_size(width, height)
         .resizable(false)
@@ -2478,12 +2545,241 @@ pub fn update_helper() -> Option<i32> {
     update::helper()
 }
 
+/// Writes what the move of version 0.1.0's data did to the log; true when it is unfinished.
+fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bool {
+    use storage_migration::Outcome;
+    let kept = match outcome {
+        Outcome::NotNeeded => return false,
+        Outcome::Finished { moved, kept } => {
+            if !moved.is_empty() {
+                log.info(&format!("moved the data of version 0.1.0 to the local data folder: {}", moved.join(", ")));
+            }
+            kept
+        }
+        Outcome::Unfinished { error, kept } => {
+            log.warn(&format!("the data of version 0.1.0 is not moved yet; the next start tries again: {error}"));
+            kept
+        }
+    };
+    // Entries relative to the data folders: the log names no full paths.
+    for entry in kept {
+        log.warn(&format!(
+            "{} stays in the Roaming folder: the local data folder already has a different one of that name",
+            entry.display()
+        ));
+    }
+    matches!(outcome, Outcome::Unfinished { .. })
+}
+
+/// The program itself: the credential storage, the log, the workbench, its engines and helpers,
+/// and the main window, with its files in `roots`; `moved` is what the move of version 0.1.0's
+/// data did.
+fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::Outcome>) -> Result<(), Box<dyn std::error::Error>> {
+    let storage = roots.storage();
+    // One credential storage for every owner of passwords and keys.
+    let store = secrets::Store::new(app.config().identifier.clone(), &roots.credentials);
+    app.manage(commentary::Adapter::new(store.clone(), &storage.data_dir));
+    // The trusted host keys live with the credentials they protect.
+    let (known_hosts, earlier_known_hosts) = roots.trusted_host_keys();
+    let ssh_adapter = ssh::Adapter::new(store.clone(), known_hosts);
+    app.manage(ssh_adapter.clone());
+    app.manage(contribution::Adapter::new(store.clone()));
+    let cloud_adapter = Arc::new(cloud::Adapter::new(store, ssh_adapter.known_hosts()));
+    app.manage(cloud_adapter.clone());
+    app.manage(cloud_dispatch::Requests::default());
+    let log = Arc::new(logging::Log::start(&storage.logs_dir));
+    log.info(&format!(
+        "start {} {} on {}/{}",
+        app.package_info().name,
+        app.package_info().version,
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    ));
+    let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    if let Err(e) = earlier_known_hosts {
+        log.warn(&format!(
+            "the SSH host keys trusted in user-data/ssh-known-hosts.json are not taken in yet; the next start tries again: {e}"
+        ));
+    }
+    // 诊断与日志: one recorder for the workbench, the engines and the network adapters;
+    // its records go to app.log.
+    let diagnostics = lizzie_core::diagnostics::Diagnostics::new(storage.logs_dir.clone());
+    let diagnostics_log = log.clone();
+    diagnostics.set_sink(Arc::new(move |level, text| match level {
+        lizzie_core::diagnostics::LogLevel::Debug => diagnostics_log.debug(text),
+        lizzie_core::diagnostics::LogLevel::Warn => diagnostics_log.warn(text),
+    }));
+    logging::install_diagnostics(diagnostics.clone());
+    let locale = sys_locale::get_locale();
+    // Engine output reaches the workbench through the shared state, which exists only
+    // after the workbench: the sink looks it up once it is set.
+    let cell: Arc<OnceLock<State>> = Arc::new(OnceLock::new());
+    let sink_cell = cell.clone();
+    let token_adapter = cloud_adapter.clone();
+    let token_cell = cell.clone();
+    let network_cell = cell.clone();
+    let cloud_connector = lizzie_core::engine::cloud::CloudConnector::new(Arc::new(move |account, args| {
+        if let Some(shared) = token_cell.get() {
+            let network = shared.workbench.lock().unwrap().config().network.clone();
+            token_adapter.set_network(&network);
+        }
+        token_adapter.token(account, args)
+            .map(|t| lizzie_core::engine::cloud::SocketCredentials { socket_url: t.socket_url, token: t.token })
+            .map_err(|e| lizzie_core::engine::cloud::CloudConnectError {
+                message: e.to_string(), fatal: !e.retryable, key: e.key,
+            })
+    })).with_network(Arc::new(move || {
+        network_cell.get().map(|shared| shared.workbench.lock().unwrap().config().network.clone())
+            .ok_or_else(|| lizzie_core::engine::cloud::CloudConnectError {
+                message: "Cloud network settings unavailable".into(), fatal: true, key: String::new(),
+            })
+    }));
+    let launcher = ProcessLauncher::new(Arc::new(move |instance, input| {
+        let Some(shared) = sink_cell.get() else { return };
+        let mut wb = shared.workbench.lock().unwrap();
+        let console = wb.console_seq();
+        let view = wb.engine_input(instance, input);
+        let console = wb.console_seq() != console;
+        drop(wb);
+        if view || console {
+            shared.request_refresh(view, console);
+        }
+    }))
+    .with_ssh(ssh_adapter.connector())
+    .with_cloud(cloud_connector.with_diagnostics(diagnostics.clone()));
+    let processes = launcher.waiter();
+    let mut workbench = Workbench::new(storage, locale.as_deref(), Box::new(launcher), engine_roots());
+    workbench.set_diagnostics(diagnostics);
+    workbench.set_host_system(host_system());
+    if let Ok(reply) = cloud_adapter.dispatch(&workbench.config().cloud, &workbench.config().network,
+        lizzie_core::cloud::CloudCommand::State) {
+        workbench.set_cloud_authenticated(reply.state.authenticated);
+    }
+    workbench.set_java_import_locations(java_locations());
+    if data_move_unfinished {
+        workbench.report_unfinished_data_move();
+    }
+    // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
+    // Linux (readboard::kind). The helper's output reaches the workbench like engine
+    // output, and so does a stopped helper's exit (a successor waits for it, and a tool
+    // that failed by itself is reported).
+    let helper_cell = cell.clone();
+    let exit_cell = cell.clone();
+    let helper_host = readboard::ProcessHelperHost::new(
+        Arc::new(move |helper, input| {
+            #[cfg(feature = "acceptance")]
+            acceptance::wire_input(helper, &input);
+            let Some(shared) = helper_cell.get() else { return };
+            if shared.workbench.lock().unwrap().readboard_input(helper, input) {
+                shared.request_refresh(true, false);
+            }
+        }),
+        Arc::new(move |helper, exit| {
+            #[cfg(feature = "acceptance")]
+            acceptance::wire_exit(helper, &exit);
+            let Some(shared) = exit_cell.get() else { return };
+            if shared.workbench.lock().unwrap().readboard_exited(helper, exit) {
+                shared.request_refresh(true, false);
+            }
+        }),
+    );
+    let helpers = helper_host.waiter();
+    #[cfg(feature = "acceptance")]
+    let helper_host = acceptance::WireHost(helper_host);
+    workbench.set_readboard_host(Box::new(helper_host), readboard::kind(), readboard::base_dirs(app));
+    workbench.set_readboard_remote_desktop_robot(readboard::remote_desktop_robot());
+    let placement = workbench.persisted().window;
+    let tables = TableLayout::new(workbench.persisted());
+    let shared: State = Arc::new(Shared {
+        workbench: Mutex::new(workbench),
+        log,
+        refresh: Mutex::new((false, false, false)),
+        refresh_cv: Condvar::new(),
+        processes,
+        helpers,
+        saves: Mutex::new(spawn_save_lane(app.clone())),
+        close_after_saves: AtomicBool::new(false),
+        restart_after_exit: AtomicBool::new(false),
+        exit_save: Mutex::new(output::ExitSave::Idle),
+        views: Mutex::new(ViewSubscription::default()),
+        tables: Mutex::new(tables),
+        web_board: web_board::WebBoard::default(),
+    });
+    let _ = cell.set(shared.clone());
+    app.manage(shared.clone());
+    app.manage(tsumego_capture::Capture::default());
+    app.manage(fox_kifu::Adapter::default());
+    app.manage(tencent_kifu::Adapter::default());
+    app.manage(ogs_kifu::Adapter::default());
+    app.manage(online_kifu::Adapter::default());
+    run_refresher(app.clone(), shared.clone());
+    shared.workbench.lock().unwrap().start_engines_outside_guide();
+    update::setup(app, &shared);
+    publish(app, &shared);
+    resources::startup(app.clone(), shared.clone());
+    tuning::startup(app.clone(), shared.clone());
+
+    // The configured main window, built here because its frame differs by platform: on
+    // Windows and Linux the page's window bar is the title bar (title, window buttons,
+    // move; Linux also resize), so the desktop's own decorations are left out. macOS keeps
+    // its window buttons over the page's bar (titleBarStyle Overlay).
+    let config = &app.config().app.windows[0];
+    let placement = opening_placement(app, config, placement);
+    // Windows: the saved content size goes in at creation. Set on the built window, tao
+    // still measures the frame with the creation-time caption inset, and the content grows
+    // by the difference once the shadow inset applies (30 px at 96 DPI, every start).
+    #[cfg(target_os = "windows")]
+    let restored = placement.map(|p| restored_config(app, config, p));
+    #[cfg(target_os = "windows")]
+    let config = restored.as_ref().unwrap_or(config);
+    let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let main = main.decorations(false);
+    let window = main.build()?;
+    if let Some(p) = placement {
+        #[cfg(not(target_os = "windows"))]
+        let _ = window.set_size(tauri::PhysicalSize::new(p.width, p.height));
+        let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
+        if p.maximized {
+            let _ = window.maximize();
+        }
+    }
+
+    // Command line: one argument other than "read" opens that record without touching
+    // the recent list (Lizzie.java:1049-1052); without one, 启动时自动恢复 resumes the
+    // automatic slot (`resumeFile`).
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
+    if let [path] = args.as_slice() {
+        if path != "read" {
+            start_open(app, &shared, path.clone(), OpenSource::CommandLine);
+        }
+    } else {
+        let resume = shared.workbench.lock().unwrap().begin_resume();
+        if let Some((ticket, path)) = resume {
+            shared.log.info("resuming the automatic slot");
+            read_record(app, &shared, ticket, path);
+        }
+    }
+    // 启动Lizzie时预加载引擎 after start-up (Lizzie.java:1075-1077).
+    shared.workbench.lock().unwrap().preload_analysis_engine();
+    // 启动时自动检查更新 once the program is ready (`WindowsUpdateController.applicationReady`).
+    update::application_ready(app, &shared);
+
+    #[cfg(feature = "acceptance")]
+    acceptance::start(app.clone(), shared.clone());
+    Ok(())
+}
+
 pub fn run() {
     let context = tauri::generate_context!();
-    let logs = startup::logs_dir(&context.config().identifier);
+    let (roots, existing) = startup::storage_roots(&context.config().identifier).map_or((None, None), |(roots, existing)| (Some(roots), existing));
+    let logs = roots.as_ref().map(|roots| roots.storage().logs_dir);
     if let Some(dir) = &logs {
         logging::install_panic_hook(dir.clone());
     }
+    // Version 0.1.0's data goes to the local data root before the log, the settings or an engine
+    // are touched (Windows installations only; never a portable program).
+    let moved = roots.as_ref().map(|roots| storage_migration::run(roots, &storage_migration::SystemFiles));
     // The installer brings WebView2 along; the portable build relies on the system copy.
     #[cfg(windows)]
     if let Err(e) = tauri::webview_version() {
@@ -2499,192 +2795,17 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(yike_browser::plugin())
         .manage(appearance::Ground::default())
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
-            let config_dir = app.path().app_config_dir()?;
-            let data_dir = app.path().app_data_dir()?;
-            let storage = Storage::in_dirs(&config_dir, &data_dir);
-            // One credential storage for every owner of passwords and keys.
-            let store = secrets::Store::new(app.config().identifier.clone(), &config_dir);
-            app.manage(commentary::Adapter::new(store.clone(), &data_dir));
-            let ssh_adapter = ssh::Adapter::new(store.clone(), &config_dir);
-            app.manage(ssh_adapter.clone());
-            app.manage(contribution::Adapter::new(store.clone()));
-            let cloud_adapter = Arc::new(cloud::Adapter::new(store, ssh_adapter.known_hosts()));
-            app.manage(cloud_adapter.clone());
-            app.manage(cloud_dispatch::Requests::default());
-            let log = Arc::new(logging::Log::start(&storage.logs_dir));
-            log.info(&format!(
-                "start {} {} on {}/{}",
-                app.package_info().name,
-                app.package_info().version,
-                std::env::consts::OS,
-                std::env::consts::ARCH
-            ));
-            // 诊断与日志: one recorder for the workbench, the engines and the network adapters;
-            // its records go to app.log.
-            let diagnostics = lizzie_core::diagnostics::Diagnostics::new(storage.logs_dir.clone());
-            let diagnostics_log = log.clone();
-            diagnostics.set_sink(Arc::new(move |level, text| match level {
-                lizzie_core::diagnostics::LogLevel::Debug => diagnostics_log.debug(text),
-                lizzie_core::diagnostics::LogLevel::Warn => diagnostics_log.warn(text),
-            }));
-            logging::install_diagnostics(diagnostics.clone());
-            let locale = sys_locale::get_locale();
-            // Engine output reaches the workbench through the shared state, which exists only
-            // after the workbench: the sink looks it up once it is set.
-            let cell: Arc<OnceLock<State>> = Arc::new(OnceLock::new());
-            let sink_cell = cell.clone();
-            let token_adapter = cloud_adapter.clone();
-            let token_cell = cell.clone();
-            let network_cell = cell.clone();
-            let cloud_connector = lizzie_core::engine::cloud::CloudConnector::new(Arc::new(move |account, args| {
-                if let Some(shared) = token_cell.get() {
-                    let network = shared.workbench.lock().unwrap().config().network.clone();
-                    token_adapter.set_network(&network);
-                }
-                token_adapter.token(account, args)
-                    .map(|t| lizzie_core::engine::cloud::SocketCredentials { socket_url: t.socket_url, token: t.token })
-                    .map_err(|e| lizzie_core::engine::cloud::CloudConnectError {
-                        message: e.to_string(), fatal: !e.retryable, key: e.key,
-                    })
-            })).with_network(Arc::new(move || {
-                network_cell.get().map(|shared| shared.workbench.lock().unwrap().config().network.clone())
-                    .ok_or_else(|| lizzie_core::engine::cloud::CloudConnectError {
-                        message: "Cloud network settings unavailable".into(), fatal: true, key: String::new(),
-                    })
-            }));
-            let launcher = ProcessLauncher::new(Arc::new(move |instance, input| {
-                let Some(shared) = sink_cell.get() else { return };
-                let mut wb = shared.workbench.lock().unwrap();
-                let console = wb.console_seq();
-                let view = wb.engine_input(instance, input);
-                let console = wb.console_seq() != console;
-                drop(wb);
-                if view || console {
-                    shared.request_refresh(view, console);
-                }
-            }))
-            .with_ssh(ssh_adapter.connector())
-            .with_cloud(cloud_connector.with_diagnostics(diagnostics.clone()));
-            let processes = launcher.waiter();
-            let mut workbench = Workbench::new(storage, locale.as_deref(), Box::new(launcher), engine_roots());
-            workbench.set_diagnostics(diagnostics);
-            workbench.set_host_system(host_system());
-            if let Ok(reply) = cloud_adapter.dispatch(&workbench.config().cloud, &workbench.config().network,
-                lizzie_core::cloud::CloudCommand::State) {
-                workbench.set_cloud_authenticated(reply.state.authenticated);
+            let roots = roots.ok_or("the system names no folders for the program's settings and data")?;
+            app.manage(roots.clone());
+            // A portable program's first start asks about the installed program's data before the
+            // program starts with its own.
+            match existing {
+                Some(existing) => portable_start::open(app.handle(), existing, Box::new(move |app| start(app, roots, moved)))?,
+                None => start(app.handle(), roots, moved)?,
             }
-            workbench.set_java_import_locations(java_locations());
-            // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
-            // Linux (readboard::kind). The helper's output reaches the workbench like engine
-            // output, and so does a stopped helper's exit (a successor waits for it, and a tool
-            // that failed by itself is reported).
-            let helper_cell = cell.clone();
-            let exit_cell = cell.clone();
-            let helper_host = readboard::ProcessHelperHost::new(
-                Arc::new(move |helper, input| {
-                    #[cfg(feature = "acceptance")]
-                    acceptance::wire_input(helper, &input);
-                    let Some(shared) = helper_cell.get() else { return };
-                    if shared.workbench.lock().unwrap().readboard_input(helper, input) {
-                        shared.request_refresh(true, false);
-                    }
-                }),
-                Arc::new(move |helper, exit| {
-                    #[cfg(feature = "acceptance")]
-                    acceptance::wire_exit(helper, &exit);
-                    let Some(shared) = exit_cell.get() else { return };
-                    if shared.workbench.lock().unwrap().readboard_exited(helper, exit) {
-                        shared.request_refresh(true, false);
-                    }
-                }),
-            );
-            let helpers = helper_host.waiter();
-            #[cfg(feature = "acceptance")]
-            let helper_host = acceptance::WireHost(helper_host);
-            workbench.set_readboard_host(Box::new(helper_host), readboard::kind(), readboard::base_dirs(app.handle()));
-            workbench.set_readboard_remote_desktop_robot(readboard::remote_desktop_robot());
-            let placement = workbench.persisted().window;
-            let tables = TableLayout::new(workbench.persisted());
-            let shared: State = Arc::new(Shared {
-                workbench: Mutex::new(workbench),
-                log,
-                refresh: Mutex::new((false, false, false)),
-                refresh_cv: Condvar::new(),
-                processes,
-                helpers,
-                saves: Mutex::new(spawn_save_lane(app.handle().clone())),
-                close_after_saves: AtomicBool::new(false),
-                restart_after_exit: AtomicBool::new(false),
-                exit_save: Mutex::new(output::ExitSave::Idle),
-                views: Mutex::new(ViewSubscription::default()),
-                tables: Mutex::new(tables),
-                web_board: web_board::WebBoard::default(),
-            });
-            let _ = cell.set(shared.clone());
-            app.manage(shared.clone());
-            app.manage(tsumego_capture::Capture::default());
-            app.manage(fox_kifu::Adapter::default());
-            app.manage(tencent_kifu::Adapter::default());
-            app.manage(ogs_kifu::Adapter::default());
-            app.manage(online_kifu::Adapter::default());
-            run_refresher(app.handle().clone(), shared.clone());
-            shared.workbench.lock().unwrap().start_engines_outside_guide();
-            update::setup(app.handle(), &shared);
-            publish(app.handle(), &shared);
-            resources::startup(app.handle().clone(), shared.clone());
-            tuning::startup(app.handle().clone(), shared.clone());
-
-            // The configured main window, built here because its frame differs by platform: on
-            // Windows and Linux the page's window bar is the title bar (title, window buttons,
-            // move; Linux also resize), so the desktop's own decorations are left out. macOS keeps
-            // its window buttons over the page's bar (titleBarStyle Overlay).
-            let config = &app.config().app.windows[0];
-            let placement = opening_placement(app.handle(), config, placement);
-            // Windows: the saved content size goes in at creation. Set on the built window, tao
-            // still measures the frame with the creation-time caption inset, and the content grows
-            // by the difference once the shadow inset applies (30 px at 96 DPI, every start).
-            #[cfg(target_os = "windows")]
-            let restored = placement.map(|p| restored_config(app.handle(), config, p));
-            #[cfg(target_os = "windows")]
-            let config = restored.as_ref().unwrap_or(config);
-            let main = WebviewWindowBuilder::from_config(app.handle(), config)?;
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
-            let main = main.decorations(false);
-            let window = main.build()?;
-            if let Some(p) = placement {
-                #[cfg(not(target_os = "windows"))]
-                let _ = window.set_size(tauri::PhysicalSize::new(p.width, p.height));
-                let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
-                if p.maximized {
-                    let _ = window.maximize();
-                }
-            }
-
-            // Command line: one argument other than "read" opens that record without touching
-            // the recent list (Lizzie.java:1049-1052); without one, 启动时自动恢复 resumes the
-            // automatic slot (`resumeFile`).
-            let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
-            if let [path] = args.as_slice() {
-                if path != "read" {
-                    start_open(app.handle(), &shared, path.clone(), OpenSource::CommandLine);
-                }
-            } else {
-                let resume = shared.workbench.lock().unwrap().begin_resume();
-                if let Some((ticket, path)) = resume {
-                    shared.log.info("resuming the automatic slot");
-                    read_record(app.handle(), &shared, ticket, path);
-                }
-            }
-            // 启动Lizzie时预加载引擎 after start-up (Lizzie.java:1075-1077).
-            shared.workbench.lock().unwrap().preload_analysis_engine();
-            // 启动时自动检查更新 once the program is ready (`WindowsUpdateController.applicationReady`).
-            update::application_ready(app.handle(), &shared);
-
-            #[cfg(feature = "acceptance")]
-            acceptance::start(app.handle().clone(), shared.clone());
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -2786,6 +2907,13 @@ pub fn run() {
                 api.prevent_close();
                 yike_browser::hide(window);
             }
+            // The portable program's first start: closing its question quits, after a copy under
+            // way has stopped.
+            WindowEvent::CloseRequested { api, .. } if window.label() == portable_start::LABEL => {
+                if portable_start::closing(window.app_handle()) {
+                    api.prevent_close();
+                }
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 let app = window.app_handle();
                 let shared = app.state::<State>();
@@ -2841,15 +2969,19 @@ pub fn run() {
         .build(context);
     match app {
         Ok(app) => app.run(|app, event| {
+            // Before the program has started (the portable program's first-start question) there is
+            // nothing of it to end.
             if let RunEvent::ExitRequested { api, .. } = event {
-                let shared = app.state::<State>();
-                if !prepare_exit(app, &shared) {
-                    api.prevent_exit();
+                if let Some(shared) = app.try_state::<State>() {
+                    if !prepare_exit(app, &shared) {
+                        api.prevent_exit();
+                    }
                 }
             } else if let RunEvent::Exit = event {
+                let Some(shared) = app.try_state::<State>() else { return };
                 // Every exit path (window close, 退出, 强制退出) ends the engines and waits for
                 // their processes, so none is left behind.
-                let shared = app.state::<State>().inner().clone();
+                let shared = shared.inner().clone();
                 shared.workbench.lock().unwrap().shutdown_strength();
                 // The next start's 默认引擎 is of the category the open record needs now.
                 shared.workbench.lock().unwrap().remember_exit_category();
@@ -2916,6 +3048,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_katago_parameter_help,
         open_analysis_engine_docs,
         open_project_page,
+        app_version,
         update::open_update_release,
         output::recovery_thumbnail,
         open_suggestions_frame,
@@ -2930,6 +3063,11 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         window_button_layout,
         keep_on_screen,
         gtk_cancel_first,
+        portable_start::portable_start_view,
+        portable_start::portable_start_copy,
+        portable_start::portable_start_cancel,
+        portable_start::portable_start_empty,
+        portable_start::portable_start_close,
         online_kifu::open_online_kifu,
         online_kifu::online_kifu_request,
         online_kifu::online_kifu_opened,
@@ -2993,6 +3131,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         open_katago_parameter_help,
         open_analysis_engine_docs,
         open_project_page,
+        app_version,
         update::open_update_release,
         output::recovery_thumbnail,
         open_suggestions_frame,
@@ -3007,6 +3146,11 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         window_button_layout,
         keep_on_screen,
         gtk_cancel_first,
+        portable_start::portable_start_view,
+        portable_start::portable_start_copy,
+        portable_start::portable_start_cancel,
+        portable_start::portable_start_empty,
+        portable_start::portable_start_close,
         online_kifu::open_online_kifu,
         online_kifu::online_kifu_request,
         online_kifu::online_kifu_opened,

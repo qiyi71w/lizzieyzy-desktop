@@ -22,6 +22,7 @@ use tauri::{
 use tauri_plugin_opener::OpenerExt;
 
 use crate::appearance::Grounded;
+use crate::storage::WebviewData;
 use crate::{publish, Shared, State};
 
 /// The 弈客 web window.
@@ -362,6 +363,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     let size = window.inner_size().map_err(failed)?.to_logical::<f64>(scale);
     let bar = WebviewBuilder::new(BAR, WebviewUrl::App(format!("yikebrowser.html?url={}", encode_component(url.as_str())).into()))
         .grounded(&app)
+        .webview_data(&app)
         .disable_drag_drop_handler();
     window
         .add_child(bar, LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, BAR_HEIGHT))
@@ -584,6 +586,7 @@ fn page_builder(app: &AppHandle, url: Url) -> WebviewBuilder<Wry> {
     WebviewBuilder::new(PAGE, WebviewUrl::External(url))
         .initialization_script(PAGE_SCRIPT)
         .disable_drag_drop_handler()
+        .webview_data(app)
         .on_navigation(allowed_navigation)
         .on_new_window(move |url, _| {
             popup(&popups, url);

@@ -18,7 +18,7 @@ use lizzie_core::settings::{DisplaySettings, RecoverySettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, RecoveryStep, Workbench};
 use serde_json::json;
 
-const AP: &str = "LizzieYzy Next 2:test";
+const AP: &str = "LizzieYzy Next: test";
 
 /// Root comment and analysis, an application marker, a move comment with analysis and a mark,
 /// and two branches after the first move.
@@ -138,7 +138,7 @@ fn exports_leave_out_analysis_and_follow_each_java_mode() {
     wb.goto_node(side).unwrap();
 
     let raw = wb.export_text(ExportKind::Raw, &labels());
-    for gone in ["LZ[", "LizzieYzy Next 2", "C[first]", "C[side]"] {
+    for gone in ["LZ[", "LizzieYzy Next:", "C[first]", "C[side]"] {
         assert!(!raw.contains(gone), "raw keeps {gone}: {raw}");
     }
     // The whole tree, marks, unmodelled properties, the root's own properties as read (Java writes
@@ -425,6 +425,46 @@ fn deleting_a_slot_moves_the_later_ones_up_and_delete_all_keeps_the_automatic_sl
     let v = wb.view(false).recovery;
     assert!(v.slots.is_empty());
     assert!(v.auto.is_some());
+}
+
+/// A record in the save folder that the slot list does not name (here past a gap) becomes a slot
+/// after the listed ones, with its picture, and a new slot goes after it instead of replacing it.
+#[test]
+fn a_record_the_slot_list_does_not_name_becomes_a_slot_and_is_never_written_over() {
+    let tmp = tempfile::tempdir().unwrap();
+    let saves = tmp.path().join("data/save");
+    std::fs::create_dir_all(&saves).unwrap();
+    std::fs::write(saves.join("save.json"), json!({ "slots": [{ "name": "a" }] }).to_string()).unwrap();
+    std::fs::write(saves.join("game1.sgf"), "(;SZ[9];B[aa])").unwrap();
+    let picture = base64::engine::general_purpose::STANDARD.decode(png()).unwrap();
+    std::fs::write(saves.join("game3.sgf"), "(;SZ[9];B[cc])").unwrap();
+    std::fs::write(saves.join("game3.png"), &picture).unwrap();
+
+    let mut wb = workbench(tmp.path());
+    assert_eq!(names(&mut wb), ["a", ""]);
+    open_text(&mut wb, "(;SZ[9];B[dd])");
+    run(
+        &mut wb,
+        RecoveryCommand::NewSlot {
+            name: "new".into(),
+            thumbnail: None,
+        },
+    );
+    assert_eq!(names(&mut wb), ["a", "", "new"]);
+    assert!(wb.view(false).recovery.slots[1].has_thumbnail);
+    assert_eq!(wb.slot_thumbnail(SlotRef::Manual { index: 2 }), Some(picture));
+    let last_move = |wb: &Workbench| wb.document().record.node(wb.document().record.line_end(ROOT)).kind.clone();
+    for (index, x) in [(1, 0), (2, 2), (3, 3)] {
+        load(&mut wb, SlotRef::Manual { index });
+        assert!(
+            matches!(last_move(&wb), NodeKind::Move { point: Point { x: px, y: py }, .. } if px == x && py == x),
+            "slot {index}"
+        );
+    }
+
+    // The list now names it: it stays a slot after a restart.
+    let mut wb = workbench(tmp.path());
+    assert_eq!(names(&mut wb), ["a", "", "new"]);
 }
 
 /// A save whose picture could not be taken still writes the record (Java `addTempGame`,

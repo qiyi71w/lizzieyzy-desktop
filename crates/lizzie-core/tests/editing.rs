@@ -101,7 +101,7 @@ fn line(rec: &GameRecord, from: NodeId) -> Vec<String> {
 }
 
 fn reopen(rec: &GameRecord) -> GameRecord {
-    sgf::read(&sgf_write::write(rec, "LizzieYzy Next 2:test", None)).expect("saved SGF reads back")
+    sgf::read(&sgf_write::write(rec, "LizzieYzy Next: test", None)).expect("saved SGF reads back")
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn branch_order_moves_and_set_as_main_promotes_the_line() {
 /// `PL` takes its first continuation's colour (Java `alignParentTurnStateWithFirstActionChild`).
 fn reopened_to_play(wb: &mut Workbench, dir: &std::path::Path, at: NodeId) -> Stone {
     let path = dir.join("reordered.sgf");
-    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
+    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
     let reopened = sgf::read(&job.text).expect("saved SGF reads back");
     let depth = rec(wb).depth(at);
     let mut n = ROOT;
@@ -615,7 +615,7 @@ fn edits_during_a_save_stay_unsaved() {
     let mut wb = opened(dir.path(), "(;SZ[9])");
     let path = dir.path().join("a.sgf");
     play(&mut wb, "ee");
-    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
+    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
     play(&mut wb, "dd");
     edit(
         &mut wb,
@@ -683,7 +683,7 @@ fn try_play_brings_back_the_saved_analysis_of_what_it_set_aside() {
     assert_eq!(rec(&wb).node(fork).children, children);
     assert_eq!(visits(&mut wb), [Some(100), Some(200)], "the continuations keep their analysis");
 
-    let job = wb.begin_save(dir.path().join("a.sgf").to_str().unwrap(), "LizzieYzy Next 2:test");
+    let job = wb.begin_save(dir.path().join("a.sgf").to_str().unwrap(), "LizzieYzy Next: test");
     let mut reopened = opened(&dir.path().join("reopened"), &job.text);
     let fork = rec(&reopened).main_child(ROOT).unwrap();
     let shown: Vec<_> = rec(&reopened)
@@ -716,7 +716,7 @@ fn try_play_brings_back_each_breadth_as_it_was() {
     };
     let mut wb = opened(dir.path(), text);
     let before = wb
-        .begin_save(dir.path().join("a.sgf").to_str().unwrap(), "LizzieYzy Next 2:test")
+        .begin_save(dir.path().join("a.sgf").to_str().unwrap(), "LizzieYzy Next: test")
         .text;
     assert_eq!(breadths(&before), [None, Some(Some(0.5)), Some(Some(0.0)), Some(None)]);
     wb.navigate(Navigation::Forward(1));
@@ -724,7 +724,7 @@ fn try_play_brings_back_each_breadth_as_it_was() {
     play(&mut wb, "gg");
     edit(&mut wb, EditCommand::TryPlay);
     let after = wb
-        .begin_save(dir.path().join("b.sgf").to_str().unwrap(), "LizzieYzy Next 2:test")
+        .begin_save(dir.path().join("b.sgf").to_str().unwrap(), "LizzieYzy Next: test")
         .text;
     assert_eq!(breadths(&after), breadths(&before), "{after}");
 }

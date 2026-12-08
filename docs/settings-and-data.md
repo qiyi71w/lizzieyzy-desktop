@@ -1,12 +1,12 @@
-# Settings, data and LizzieYzy Next import
+# Settings, data and LizzieYzy Next (Java) import
 
-Importing LizzieYzy Next settings and where the program keeps its data.
+Importing LizzieYzy Next (Java) settings and where the program keeps its data.
 
-## Importing LizzieYzy Next settings
+## Importing LizzieYzy Next (Java) settings
 
-- Importing LizzieYzy Next settings: the guide's **Import settings** (导入设置) step at the first
-  start (no settings of this client yet) and **Help > Import settings from LizzieYzy Next**
-  (帮助 > 从 LizzieYzy Next 导入设置). Choose the Java settings folder (the one with
+- Importing LizzieYzy Next (Java) settings: the guide's **Import settings** (导入设置) step at the first
+  start (no settings of this client yet) and **Help > Import settings from LizzieYzy Next (Java)**
+  (帮助 > 从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
   `LizzieYzyNext` folders are suggested when they exist). The preview shows how many settings come
   over and the engine list, and under **Needs attention** (需要留意) only what may need the user:
@@ -27,7 +27,8 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   records, last folder, the engine list with its default and start-up choice,
   each engine's thread policy and benchmark results and its GTP configuration profile, analysis
   limits and interval, fast engine change, limit notice, **Automatically check that engines are
-  alive** (自动检测引擎是否存活), KataGo rules, the start-up benchmark choice, the network proxy and
+  alive** (自动检测引擎是否存活), KataGo rules, the start-up benchmark choice, the network proxy
+  (the **GitHub download accelerator** (GitHub 下载加速地址) has no Java setting and stays as it is) and
   the board display settings (coordinates and **Board coordinates** (棋盘坐标)'s size and **Bold**
   (加粗), also those in themes, move numbers including the older `show-move-number` keys, **Win
   rates beside names** (姓名旁胜率) `show-name-winrates`, move-rank marks and judgement, candidate
@@ -83,8 +84,13 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   as a colour channel above 255), is listed as not usable with those keys or that picture and is
   not imported; the other themes and settings still come over. `default` is
   this client's default theme and `java-soft` the theme Java's Morandi palette is here, so a Java
-  theme folder named `default` or `java-soft` comes over as "default (LizzieYzy Next)" or
-  "java-soft (LizzieYzy Next)" (and stays selected if Java used it). Replacing
+  theme folder named `default` or `java-soft` comes over as "default (LizzieYzy Next (Java))" or
+  "java-soft (LizzieYzy Next (Java))" (and stays selected if Java used it). Such themes an
+  earlier version imported as "default (LizzieYzy Next)" or "java-soft (LizzieYzy Next)" are
+  renamed when the program starts, and the theme choice follows them, so importing again finds
+  them instead of adding a second copy. If a theme of the new name already exists, the earlier
+  one keeps its name (the log says so), and an import that brings that Java theme lists the
+  existing one as replaced, as for any other theme of the same name. Replacing
   a theme of this client with the same name is listed with the theme names and needs the same
   confirmation as other settings; the folders are written in the same change as the settings,
   so a refused or failed import leaves this client's themes as they were.
@@ -101,11 +107,44 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   model files: relative paths are resolved as Java launches them (a bare program name is looked
   up on `PATH`; relative files, including a Java engine's `-jar` file, in the Java folder or an
   optional Java program folder), and missing programs or `-model`/`-config` files are listed
-  without starting anything. Remote (SSH) engines keep their command as written (their files
+  without starting anything. A program folder that is this client's own installation (or inside
+  it) is not used as the Java program folder, and the preview says so.
+  When engines, or a customized local command of **Deep analysis settings**, use files
+  inside the Java folder or the given Java program folder, the preview
+  offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
+  default, with the total size; when an engine that needs **Copy credentials** (复制凭据) is among
+  them, the size is the most the copy takes, since that engine's files are copied only with its
+  credentials; when every file is already here, it says no extra space is needed. Files
+  elsewhere are never copied and stay referenced where they
+  are. With it ticked, the import copies before writing the settings, with progress and a
+  **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
+  resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
+  folder) is copied whole, once however many
+  engines use it, to `java-import/engines/<folder name>-<hash>/` in the resources folder. A
+  KataGo config that is unchanged from the one LizzieYzy Next (Java) ships is replaced by this
+  client's `configs/gtp.cfg` or `configs/analysis.cfg` (created when missing: the GTP one from
+  Java's unchanged file, the analysis one from this client's template; an existing one is never
+  written over); a changed config is copied to `java-import/configs/<engine entry id>/` (an id
+  that is not a plain file name is replaced by a hash of it; two configs of one name become
+  `name.cfg` and `name-2.cfg`). A weight
+  that is one of the engine catalog's uses this client's copy of it (copied in under the
+  catalog's file name when missing); any other weight is added to `weights/` as **Import custom
+  weight** (导入自定义权重) does. Files an earlier import copied are used again. A config that
+  changes in the Java folder after the preview is judged by its new content; a config taken for
+  the shipped one, or a weight taken for one this client has, that is no longer that file when
+  it is copied makes the copy fail, and the import is previewed again. Only one import
+  at a time, of any running copy of this client, puts its files in place; another one meanwhile
+  is refused until it is tried again. The commands then
+  name the copies, saved relative to the resources folder. Copied engines are not engine
+  packages: the report notes they are not managed here and can be replaced with this client's
+  package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, a local engine
+  whose files were inside a LizzieYzy Next (Java) app that is no longer there (replaced by this
+  client, moved or deleted) is marked in the report, which says to download an engine package
+  instead. Remote (SSH) engines keep their command as written (their files
   are on the host) and need a key file that exists when they log in with a key; a default or
   last engine choice that points to a left-out engine is left out too. An engine whose command
   holds a credential, or a remote engine with a saved password, is imported only after ticking
-  **Copy credentials** (复制凭据); **Deep analysis settings**'s remote password has its own box.
+  **Copy credentials**; **Deep analysis settings**'s remote password has its own box.
   Java's encrypted passwords go to the credential store described under [remote
   engines](engines.md#remote-engines), and credential values never appear in the preview, report
   or logs.
@@ -122,9 +161,9 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   Windows, the chosen settings folder is not inside a portable Java program and Java's settings
   say a Zhizi token or password was remembered that this lookup did not find (each is judged
   on its own, so one that is missing is enough even when the other was found), the preview
-  shows the **LizzieYzy Next program folder** (LizzieYzy Next 程序文件夹) row
-  with a note (`LizzieYzy Next remembered the Zhizi Cloud sign-in details, but they were not
-  found here. If they are still in the LizzieYzy Next program folder, enter that folder and
+  shows the **LizzieYzy Next (Java) program folder** (LizzieYzy Next（Java 版）程序文件夹) row
+  with a note (`LizzieYzy Next (Java) remembered the Zhizi Cloud sign-in details, but they were not
+  found here. If they are still in the LizzieYzy Next (Java) program folder, enter that folder and
   preview again to import them.`); with the program folder entered, the preview and the import
   also look in that portable program's older credential folders, after the system credential
   folder as before, and the note goes once no remembered token or password is missing. The
@@ -144,30 +183,140 @@ Importing LizzieYzy Next settings and where the program keeps its data.
   changed from their defaults. Importing writes this client's `config.json` and
   `persist.json` together (a failed write leaves both unchanged; an existing settings file that
   cannot be read is not replaced), restarts the engines with the imported choice, and shows the
-  report; the language applies after a restart. Java's files are never written, so both programs
-  can be used side by side.
+  report; the language applies after a restart. Java's files are never written. On Windows and
+  Linux both programs can be used side by side; on macOS this app replaces the Java app of the
+  same name (with the engines and weights inside it, see
+  [Installing](installing.md#macos)), while Java's settings folder and the work data in it stay
+  as they were.
 
 ## Data folders
 
-Settings (`config.json`, `persist.json`) live in the platform configuration directory for the
-identifier `cn.lizzieyzy.desktop`; logs (`logs/app.log`, `logs/crash.log`) live in
-the platform data directory for the same identifier. On Linux these are
-`~/.config/cn.lizzieyzy.desktop/` and
-`~/.local/share/cn.lizzieyzy.desktop/logs/`; on Windows both are under
-`%APPDATA%\cn.lizzieyzy.desktop\`. A failure before the window opens (for example
-a missing WebView2 Runtime) is also written to `crash.log` and, on Windows, shown in a message
-box. Downloaded and imported engine resources
-live under `resources/` in the same data directory (`engines/<package>/` with a receipt,
+The program keeps its files per user in two folders named after the application identifier
+`cn.lizzieyzy.desktop`. The configuration folder holds the settings (`config.json`,
+`persist.json` and their backups) and what belongs with them: your themes (`themes/`,
+`hidden-themes.json`), imported opening libraries (`opening-libraries.json`), the copies of your
+stone sounds (`sounds/`), the credential store's files (`secure-credentials/`) and the SSH host
+keys you trusted (`ssh-known-hosts.json`). Everything else is in the local data folder: logs
+(`logs/app.log`, `logs/crash.log`), the resources directory (`resources/`), the **Save and load**
+(存档与读档) slots (`save/`), the files of automatic analysis, engine games and **Contribute**
+(跑谱贡献) (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`, `contribution/`), the
+board synchronization tool's settings (`readboard_java/`), the **AI Commentary** (AI 解说)
+account list (`chatgpt/`) and the strength-estimate models and caches.
+
+| System | Configuration folder | Local data folder |
+| --- | --- | --- |
+| Windows | `%APPDATA%\cn.lizzieyzy.desktop` | `%LOCALAPPDATA%\cn.lizzieyzy.desktop` |
+| macOS | `~/Library/Application Support/cn.lizzieyzy.desktop` | the same folder |
+| Linux | `~/.config/cn.lizzieyzy.desktop` | `~/.local/share/cn.lizzieyzy.desktop` |
+
+On Windows the configuration folder (Roaming) travels with a roaming user profile, while the
+gigabytes of engines, NVIDIA runtime and weights stay on the computer. Downloaded program updates
+wait in the system cache folder (`updates/` under `%LOCALAPPDATA%\cn.lizzieyzy.desktop`,
+`~/Library/Caches/cn.lizzieyzy.desktop` or `~/.cache/cn.lizzieyzy.desktop`), and the web view
+keeps its own data where the system web view puts it by default (on Windows and Linux, the local
+data folder). A failure before the window opens (for example a missing WebView2 Runtime) is also
+written to `crash.log` and, on Windows, shown in a message box.
+
+The portable zip (Windows) keeps both folders in one: `user-data` next to the program. What
+decides this is the empty marker file `.lizzieyzy-next-portable` in the program's folder, which
+the portable zip has and the installer does not (whether the program counts as installed or
+portable for updates is decided as before, by the installer's uninstaller next to it). With the
+marker, everything above, the downloaded updates (`user-data\updates`) and the web view's data
+(`user-data\EBWebView`) stay inside the program's folder, and the move from version `0.1.0`
+described below never runs. Only the credential store's files and the SSH host keys you trusted
+stay in the system configuration folder, in `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials`
+and `%APPDATA%\cn.lizzieyzy.desktop\ssh-known-hosts.json`, shared with the installed program on
+this computer: Windows (DPAPI) encrypts the credentials for the user account and computer that
+saved them, and the host keys decide which servers may receive those saved passwords, so a server
+key one program refuses is refused by the other too. After the folder moves to another computer
+the passwords and keys kept there are entered again and remote hosts are trusted anew. A
+`user-data\ssh-known-hosts.json` from an earlier version is merged into the shared file at the
+next start and then removed; for a host that both files trust with different keys, the shared
+file's key is kept and the old file is left in place. An engine command is saved in `config.json` as
+it is, so a password written into it (for example an iKataGo password) is in `user-data`, travels
+with the folder and comes along with the first-start copy. Since the settings keep paths inside
+`resources/` relative to it (see below), engines start unchanged after the folder moves to another
+drive or computer; the copies of chosen pictures (`themes\.images`) and stone sounds (`sounds\`)
+are found in the folder's new place as well. Updating the portable zip replaces only the files the
+new zip contains, the marker among them; nothing in `user-data` is touched.
+
+At its first start, when there is no `user-data` folder yet and the installed program (the same
+identifier) has a `config.json`, the portable program asks whether to copy the installed
+program's data, with the space it needs. Before the question's window opens, the program makes a
+hidden `.copying-existing-data` folder in `user-data`; while it is there without an answer the
+question is still open (the question window's own web view data already sits in `user-data`), and
+a `user-data` folder without it is the portable program's own and is never asked about. **Copy
+data** (复制数据) copies the contents of the installed program's configuration folder and local
+data folder into `user-data`, except the credential store and the SSH host keys (the portable
+program uses the same ones on this computer, so nothing is entered again), the downloaded
+updates, the `0.1.0` move's record and the installed program's web view data (web page
+sign-ins are not copied and are entered again in the portable program); for an entry in
+both folders (a version `0.1.0` folder that has not been moved), the one in the folder it belongs
+to is copied. The installed program's files are only read; a folder of it that exists but cannot
+be read stops the copy with its name, before anything is copied. The copy is put together inside
+`.copying-existing-data`, where the paths the copied settings keep inside the installed program's
+`resources/` are written in the `{resources}` form (so they name the copies in
+`user-data\resources`), and it is moved into place only when it is complete, the settings last;
+the names being moved are written down first. **Cancel** (取消), a failure or an interrupted move
+leaves nothing copied in place: what was moved is removed at once, or at the next start before
+the question when it cannot be removed then, and the next start asks again. Closing the question,
+or pressing Esc at it, quits without an answer. **Start empty** (从空白开始) starts with nothing
+copied. Either answer is recorded in `user-data\first-start.json`, and the question never comes
+again.
+
+Moving over from version `0.1.0` (Windows): version `0.1.0` kept everything in
+`%APPDATA%\cn.lizzieyzy.desktop`. At the first start of a later version, before it writes a log,
+reads the settings or starts an engine, the program moves every entry of that folder except the
+configuration files above to `%LOCALAPPDATA%\cn.lizzieyzy.desktop`, and then writes the paths
+the settings keep into the old `resources/` in the `{resources}` form described below, so the
+engines start from the new place without any change. On the same drive each entry is renamed.
+When the Roaming folder is on another drive or a network share, every file is copied next to its
+new place under a temporary name, checked against the original by size and SHA-256, and only then
+given its name; the originals of an entry are deleted only after all its files are in place. A
+file that already exists in the local data folder with different content is not replaced: the old
+file stays in the Roaming folder and `app.log` names it. If that file is in `resources/`, the
+settings keep pointing at the old file in the Roaming folder. Saved games (`save/`) move only
+together: when the local data folder already has saved games, all of version `0.1.0`'s saved games
+stay in the Roaming folder. Each step is recorded in `migration-0.1.0.jsonl` in the local data
+folder, so a move that is cut off (the computer turned off, the program ended) continues at the
+next start, and a half-copied file is copied again. When the Roaming folder cannot be read,
+nothing is moved: after the program starts it says
+`Data of version 0.1.0 not fully moved`, and the next start tries again. Once the move has
+finished it never runs again. Known limitation: going back to version `0.1.0` afterwards is not
+supported; it looks in the Roaming folder and finds neither the moved engines nor the logs and
+saves.
+
+Downloaded and imported engine resources live in the resources directory, `resources/` in the
+local data folder (`engines/<package>/` with a receipt,
 `weights/`, `configs/gtp.cfg` and `configs/analysis.cfg` (created once from the package's example
 files and never overwritten), `quick-analysis-models/` for the lightweight model, `runtime/nvidia/`
 on Windows, `downloads/` for package archives; an
 interrupted download stays next to its target as `<name>.part` and resumes from there); **Open
 app folder** (打开程序目录) opens it. Strength models imported for **Strength estimate** live in
 `strength-models/` and HumanSL 40 policy caches in `strength-humansl40-policy-cache/`, next to
-`resources/`. **AI Commentary** (AI 解说) keeps its ChatGPT
-account list (no tokens) in `chatgpt/accounts.json` in the data directory; on Windows the keys it
-remembers are DPAPI-encrypted under `secure-credentials/` in the configuration directory, while
-macOS and Linux use the Keychain and Secret Service. LizzieYzy Next keeps its own
+`resources/`.
+`config.json` keeps a path inside `resources/` relative to it, written as `{resources}` followed
+by the rest of the path (`{resources}/weights/…`; `{resources}\weights\…` on Windows), so engines
+made from downloaded or imported resources (for example with **New from downloaded files**
+(从已下载资源新建)) still start, unchanged, after the whole resources directory moves. This covers each
+engine's command and the program, `-model` and `-config` files it names (also written
+`-model=…` and `-config=…`, quoted or not, and paths in `-override-config` values), the record
+that marks an engine as set up from a package, the commands and files kept with an engine's
+benchmark and tuning results, the deep analysis command, the **Contribute** engine,
+config and command, the two engines of an engine match, the quick-launch programs, the
+lightweight model and the HumanSL model. Paths elsewhere stay absolute, and commands that run on
+another host (remote and cloud engines, a command that starts `ssh` or `plink`) are kept as
+written. When the settings are read, `{resources}` at the start of a path, including one written
+by hand, becomes the current resources directory when `/` follows it (on Windows also `\`); the
+program, the engine settings and copied commands always show and use that real path. A
+`config.json` with absolute paths, as version `0.1.0` wrote it, is read as it is; its paths
+inside `resources/` become relative the next time the settings are saved. Known limitation: an
+earlier version of this client reading a `config.json` with `{resources}` paths cannot start
+those engines (it takes `{resources}` literally); editing those paths back to absolute ones, or
+choosing the files again, makes them start there. **AI Commentary** keeps its ChatGPT
+account list (no tokens) in `chatgpt/accounts.json` in the local data folder; on Windows the keys it
+remembers are DPAPI-encrypted under `secure-credentials/` in the configuration folder, while
+macOS and Linux use the Keychain and Secret Service. LizzieYzy Next (Java) keeps its own
 `config.txt` and `persist` elsewhere (for example `~/.lizzieyzy-next/`); this client never writes
 there. The first start is detected by the missing `config.json`; the guide's progress is kept in
 it (a `config.json` without it counts as finished). A `config.json` that is there but cannot be used is not a first start. Content that
@@ -194,18 +343,18 @@ backup are readable and writable by their owner only, as Java's `config.txt` is:
 link or command can carry a credential. A file that is already there keeps its permission bits
 when it is saved again (Java makes it owner-only on every save).
 Stone sound files chosen in **Config** (综合设置) are copied, when the settings are applied, into
-`sounds/` in the configuration directory under a name made from their content (the SHA-256 in hex
+`sounds/` in the configuration folder under a name made from their content (the SHA-256 in hex
 plus `.wav` or `.mp3`), and `config.json` names the copies with the names of the chosen files.
 Files named that way are the program's copies: one no settings name any more is removed. Other
 files put in `sounds/` are copied like any chosen file and never removed. Choosing the original
 file again writes a missing or damaged copy anew, and every sound using that copy plays it again
-without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next
+without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next (Java)
 settings and **Help > Clear all personal data** (帮助 > 清除所有个人数据) leave them as they are.
 **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) runs in `readboard_java/` of the
-data directory: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
+local data folder: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
 its window closes), and its help documents are copied there from the program's copy when they are
 missing or differ.
-**Contribute** (跑谱贡献) runs KataGo in `contribution/` of the data directory (its downloaded
+**Contribute** runs KataGo in `contribution/` of the local data folder (its downloaded
 models and finished-game SGFs stay there) and **Save all games** (保存所有棋谱) writes to
 `ContributeGames/<yyyy-MM-dd-HH>/` next to it. The training password is kept in the system
 credential storage like the keys above

@@ -49,7 +49,7 @@ a menu, `listen`) needs that command added to its capability, or the call is ref
   file is out of date.
 - `ui/src/i18n/javaStrings.json` holds the Java UI strings used by the UI, taken from the Java
   `l10n/DisplayStrings_*.properties` bundles at `6a5c8d1524f8bdfd9163162a38dcf64c23402a1b`
-  (LizzieYzy Next `next-2026-11-19.1`). Regenerate it with
+  (LizzieYzy Next (Java) `next-2026-11-19.1`). Regenerate it with
   `python3 tools/extract_java_strings.py <java-checkout>`; the script requires the checkout to be
   at that commit, with the earlier reference commit `cb53acc55eda42c6c671b5f668cd3b597456bf07` in
   its history, and lists keys that are shown literally. It keeps the keys the UI passes
@@ -68,7 +68,7 @@ a menu, `listen`) needs that command added to its capability, or the call is ref
   Korean, Japanese and Chinese entries that Java's bundles
   escape twice, so that Java shows a stray backslash before `:`, `=`, `!`, `"`, a leading space or a
   `\uXXXX` sequence, and the other languages' term spellings, typos, mistranslations and
-  untranslated entries listed in [Differences from LizzieYzy Next](differences-from-lizzieyzy-next.md)),
+  untranslated entries listed in [Differences from LizzieYzy Next (Java)](differences-from-lizzieyzy-next.md)),
   and holds the earlier wording of entries the newer Java rewrote for behaviour
   this product does not have yet (the unavailable **Evaluate this point** (评估此点) labels and
   tooltip), with this product's term corrections applied to that wording.
@@ -170,7 +170,7 @@ identifier, data folders and credential entries.
 
 After changing only Rust code, `cargo build --bins --features acceptance,tauri/custom-protocol`
 (the command `tauri build` runs) rebuilds the same program as `target/debug/lizzieyzy-tauri`,
-the Cargo package's name; `tauri build` leaves it as `target/debug/lizzieyzy-next2` instead
+the Cargo package's name; `tauri build` leaves it as `target/debug/lizzieyzy-next` instead
 (`mainBinaryName`). Launch the file the last build wrote. The Cargo-only build skips
 `npm run build`; that step rewrites `dist/` and so forces the app crate to recompile even when
 the frontend is unchanged. After changing the frontend, use `npx tauri build`, which runs `tsc`
@@ -191,7 +191,9 @@ sizes) and a `.sha256` file per platform. It refuses a working tree with changes
 | Linux x64 | any Linux with Docker | `tools/packaging/build-linux.sh` | `…_linux-x64.deb`, `…_linux-x64.AppImage` |
 
 Asset names are `<binary>_<version>_<os>-<arch><form>`, for example
-`lizzieyzy-next2_0.1.0_windows-x64-setup.exe`. Linux packages are built in an Ubuntu 24.04
+`lizzieyzy-next_0.1.0_windows-x64-setup.exe`. The deb's package name is the binary's name
+(`lizzieyzy-next`): the script sets it in the package the Tauri CLI made, which names the package
+after the product name. Linux packages are built in an Ubuntu 24.04
 container (`tools/packaging/linux-builder.Dockerfile`), because a binary built on a newer
 system needs that system's glibc and does not start on Ubuntu 24.04; the script packages the
 committed `HEAD` only.
@@ -228,7 +230,7 @@ Wayland session): that is what lets **Two-Way Sync** (双向同步) click native
 
 The macOS dmg, the Linux deb and the AppImage carry this directory as the resource
 `readboard_java/` (in the app bundle's `Contents/Resources/`, installed by the deb as
-`/usr/lib/LizzieYzy Next 2/readboard_java/`, and at the same place inside the AppImage), where
+`/usr/lib/LizzieYzy Next/readboard_java/`, and at the same place inside the AppImage), where
 the program finds it; in-app updates replace it with the rest of the program. `tools/package.mjs`
 prepares it afresh for the target into
 `target/readboard_java/<rust triple>/readboard_java/` and records it in the manifest under
@@ -243,8 +245,8 @@ Tauri CLI's appimagetool and the AppImage's own runtime. The runtime keeps its e
 permissions in both packages, also when the AppImage runs with `--appimage-extract-and-run`. The
 Windows packages do not carry it.
 
-`--identity acceptance` builds the same program as *LizzieYzy Next 2 Acceptance*: identifier
-`cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next2-acceptance`, its own
+`--identity acceptance` builds the same program as *LizzieYzy Next Acceptance*: identifier
+`cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next-acceptance`, its own
 install location, package name and data directories, and the acceptance channel compiled in
 (`src-tauri/tauri.acceptance.conf.json`). It installs next to the normal program without
 sharing anything with it. Packages of the normal identity never contain the channel.
@@ -259,6 +261,30 @@ the script signs the NSIS installer, the portable zip, a macOS `.app.tar.gz`, th
 deb and writes a `.update.json` per platform; `tools/update-manifest.mjs` combines them into the
 release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
 
+### Release version
+
+The program and its packages carry a SemVer version `YYMM.D.N`: two-digit year and month, the day
+without a leading zero, and the release's number on that day, starting at 1. Users see it as the
+release name `next-YYYY-MM-DD.N`, the form LizzieYzy Next (Java) uses: `2612.20.1` shows as
+`next-2026-12-20.1` in **About** (关于), on the **Check for updates** (检查更新) page, in the
+update prompt, in the window title, in diagnostics packages and in the `AP` of saved records
+(`LizzieYzy Next: next-2026-12-20.1`). Any other version, such as `0.1.0` or a development
+build's, shows as it is. Update checks compare the SemVer, so `2612.20.1` is newer than `0.1.0`.
+
+To prepare a release, set its version in the program's three manifests and commit them:
+
+```sh
+npm version 2612.20.1 --no-git-tag-version   # package.json and package-lock.json
+# src-tauri/tauri.conf.json: "version": "2612.20.1"
+# src-tauri/Cargo.toml, [package]: version = "2612.20.1"; then any cargo build updates Cargo.lock
+node tools/release-version.mjs               # checks they agree, prints version= and display=
+```
+
+The release's tag is `tauri-` followed by the display version, here `tauri-next-2026-12-20.1`;
+`node tools/release-version.mjs --tag <tag>` fails for any other tag, and for any tag at all when
+the version is not a dated one (such as `0.1.0`), since only `tauri-next-YYYY-MM-DD.N` tags are
+released.
+
 ### Release workflow
 
 `.github/workflows/release.yml` runs the commands above on GitHub-hosted runners: Windows x64 on
@@ -267,22 +293,29 @@ release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
 `.manifest.json` are kept as a workflow artifact (`packages-<os>-<arch>`) for 14 days.
 
 - Pull requests that change the workflow, `tools/package.mjs`, `tools/readboard-java.mjs`,
-  `tools/readboard-java/`, `tools/packaging/`, `src-tauri/tauri.conf.json`, `package.json` or
-  `package-lock.json`, and manual runs (*Run workflow* on the Actions page, on any branch or
-  tag), only build.
-- Pushing a tag `v<version>` releases: the tag must match `version` in `src-tauri/tauri.conf.json`.
+  `tools/readboard-java/`, `tools/packaging/`, `tools/release-version.mjs`,
+  `src-tauri/tauri.conf.json`, `package.json` or `package-lock.json`, and manual runs (*Run
+  workflow* on the Actions page, on any branch or tag), only build.
+- Pushing a tag `tauri-next-YYYY-MM-DD.N` releases; tags of other forms (`v…`, Java's `next-…`)
+  do not start the workflow. The tag must be the [release version](#release-version) of
+  `src-tauri/tauri.conf.json` with the prefix `tauri-`, and the three manifests must agree.
   After every platform has built, the workflow checks the packages against their `.sha256` files
-  and that the tag still points to the built commit, then creates a draft pre-release for the tag
+  and that the tag still points to the built commit, then creates a draft pre-release for the tag,
+  titled with the display version (`next-2026-12-20.1`) and not marked as the latest release,
   with the installers, the portable zip, the dmgs, the deb, the AppImage and the `.sha256` files.
   Rerunning the workflow uploads the packages again into that draft; once the release is
   published, a rerun fails without changing it.
 
 ```sh
-git tag v0.1.0 <commit> && git push origin v0.1.0
+git tag tauri-next-2026-12-20.1 <commit> && git push origin tauri-next-2026-12-20.1
 ```
 
 Write the release notes in the draft, then publish it; for a release that is not a test release,
-clear *Set as a pre-release* first. The workflow does not sign updates: its packages carry no
+clear *Set as a pre-release* first. Leave *Set as the latest release* cleared: this program's
+releases do not take the repository's latest release, which LizzieYzy Next (Java) uses in a
+repository that publishes both. The workflow does not sign updates: its packages carry no
 update key, so **Help > Check for updates** (帮助 > 检查更新) in them says so. A release the
 program can update to is still built as described in
-[docs/updates.md](updates.md#publishing-a-release-maintainers).
+[docs/updates.md](updates.md#publishing-a-release-maintainers); publishing it starts
+`.github/workflows/update-pointer.yml`, which copies its update manifest to the pointer release
+the program reads (see [the pointer releases](updates.md#the-pointer-releases)).

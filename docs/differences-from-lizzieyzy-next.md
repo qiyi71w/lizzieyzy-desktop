@@ -1,6 +1,6 @@
-# Differences from LizzieYzy Next
+# Differences from LizzieYzy Next (Java)
 
-Besides the reference commit, this client follows the changes of the newer LizzieYzy Next release
+Besides the reference commit, this client follows the changes of the newer LizzieYzy Next (Java) release
 next-2026-11-19.1 (`6a5c8d1524f8bdfd9163162a38dcf64c23402a1b`), except for the items below.
 Smaller differences, most of them Java defects fixed here, are noted where each feature is
 described in the feature pages linked from the [README](../README.md).
@@ -117,8 +117,8 @@ Board synchronization offers one tool per platform: Windows only the **Board syn
 tool** (棋盘同步工具), macOS and Linux only the **Board synchronization tool(Simplified)**
 (棋盘同步工具(简易版)), which runs on a Java runtime shipped with the program. Java offered the
 simplified tool on every platform, on Windows beside the native one (Java `Menu.readBoardJava`,
-`BottomToolbar.syncBoardJava`), until LizzieYzy Next removed it in June 2026
-(`b76103d104fd21c986e8f55860d82b1bc756c1ad`). Since then LizzieYzy Next offers only the native
+`BottomToolbar.syncBoardJava`), until LizzieYzy Next (Java) removed it in June 2026
+(`b76103d104fd21c986e8f55860d82b1bc756c1ad`). Since then LizzieYzy Next (Java) offers only the native
 tool on Windows and no board synchronization tool on macOS and Linux. This client offers the
 simplified tool as it was before the removal (`f718484e95d803247ea9a15b14e36de83595fa66`), on
 macOS and Linux only. Its name has its own traditional Chinese and Thai translation; Java
@@ -215,8 +215,8 @@ also differs from Java's.
   `cは秒読み1回の間に打つ手数です`, the number of moves to play in each byoyomi period, as GTP
   defines it.
 - The Remote Compute payment notice (`RemoteCompute.payment.providerNotice`, all six languages,
-  simplified Chinese included) said that LizzieYzy Next does not store payment details. In Java
-  that name is the program itself; here it names the Java program, so the notice says this app:
+  simplified Chinese included) said that LizzieYzy Next does not store payment details, naming
+  the Java program that showed it. The notice speaks of the program showing it, so it says this app:
   English `LizzieYzy Next does not store payment details.` reads
   `This app does not store payment details.`, simplified Chinese
   `算力服务与支付由智子提供，LizzieYzy Next 不保存支付信息。` reads

@@ -159,6 +159,10 @@ impl ThemeSettings {
             && (0..=3).contains(&self.stone_indicator_type)
             && COORDINATE_SIZES.contains(&self.coordinate_size)
     }
+    /// The theme's picture values.
+    pub(crate) fn images_mut(&mut self) -> [&mut String; 4] {
+        [&mut self.board_image, &mut self.background_image, &mut self.black_stone_image, &mut self.white_stone_image]
+    }
 }
 /// CoordinateLabels.SIZES: the coordinate sizes the theme page offers, in percent: 标准, 大, 特大.
 pub const COORDINATE_SIZES: [i32; 3] = [100, 140, 200];
@@ -220,7 +224,7 @@ pub fn bundled_theme(name: &str) -> Option<&'static str> {
 pub fn listed_name(name: &str) -> &str {
     if same_name(name,"default") { "default" } else { bundled_theme(name).unwrap_or(name) }
 }
-pub fn themes_dir(storage: &Storage) -> PathBuf { storage.config_file.parent().unwrap_or(Path::new(".")).join("themes") }
+pub fn themes_dir(storage: &Storage) -> PathBuf { storage.config_dir.join("themes") }
 pub fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name == name.trim() && !matches!(name,"."|"..") && !name.eq_ignore_ascii_case(".images")
         && !name.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
@@ -242,7 +246,7 @@ pub fn theme_file(storage: &Storage, name: &str) -> std::io::Result<PathBuf> {
 }
 /// The deleted bundled themes ([`delete_theme`]), by their own spelling.
 fn hidden_themes(storage: &Storage) -> Vec<String> {
-    settings::load_json(&storage.config_file.with_file_name("hidden-themes.json"))
+    settings::load_json(&storage.config_dir.join("hidden-themes.json"))
 }
 fn is_hidden(hidden: &[String], name: &str) -> bool { hidden.iter().any(|h| same_name(h,name)) }
 pub fn java_key(field: &str) -> String {
@@ -338,7 +342,17 @@ pub fn load_theme(storage: &Storage, name: &str, defaults: &ThemeSettings) -> Th
     if let Ok(path) = theme_file(storage,name) {
         if let Ok(bytes) = std::fs::read(path) { if let Ok(Value::Object(raw)) = serde_json::from_slice(&bytes) { theme = merge_java(&theme,&raw); } }
     }
+    follow_moved_images(storage, theme.images_mut());
     theme
+}
+/// Points each value naming a picture copy kept in another folder's `themes/.images` at this
+/// program's copy of it ([`crate::storage::moved_copy`]): the copies move with the configuration
+/// root, but the settings and theme files name them by absolute path.
+pub(crate) fn follow_moved_images<'a>(storage: &Storage, values: impl IntoIterator<Item = &'a mut String>) {
+    let images = themes_dir(storage).join(".images");
+    for value in values {
+        if let Some(ours) = crate::storage::moved_copy(&images, value) { *value = ours; }
+    }
 }
 /// One entry of the theme combo box (ConfigDialog2.loadThemeTab, ConfigDialog2.java:4372-4384);
 /// "default" is Java's LizzieConfig.title.defaultTheme item. `replaced_images` names a bundled
@@ -462,7 +476,7 @@ pub fn delete_theme(storage: &Storage, name: &str) -> std::io::Result<()> {
     let mut hidden = hidden_themes(storage);
     if !is_hidden(&hidden,bundled) {
         hidden.push(bundled.into());
-        settings::save_json(&storage.config_file.with_file_name("hidden-themes.json"),&hidden)?;
+        settings::save_json(&storage.config_dir.join("hidden-themes.json"),&hidden)?;
     }
     Ok(())
 }
@@ -510,6 +524,48 @@ fn unchanged(dir: &Path, folder: &ThemeFolder) -> bool {
 pub fn replaced_themes(storage: &Storage, folders: &[ThemeFolder]) -> Vec<String> {
     let dir = themes_dir(storage);
     folders.iter().filter(|f| !unchanged(&dir,f) && !folder_entries(&dir,&f.name).is_empty()).map(|f| f.name.clone()).collect()
+}
+/// What a Java theme folder named like one of this product's themes (`default`, the bundled
+/// `java-soft`, any letter case) is called once imported: its name and the edition it came from,
+/// "<name> (LizzieYzy Next (Java))" (the unqualified LizzieYzy Next is this product, ADR 0009).
+pub fn java_theme_name(java: &str) -> String {
+    if renamed_on_import(java) { format!("{java}{JAVA_THEME_SUFFIX}") } else { java.to_string() }
+}
+const JAVA_THEME_SUFFIX: &str = " (LizzieYzy Next (Java))";
+/// The suffix earlier versions gave those themes, when the unqualified name still meant Java.
+const EARLIER_JAVA_THEME_SUFFIX: &str = " (LizzieYzy Next)";
+fn renamed_on_import(java: &str) -> bool { same_name(java,"default") || same_name(java,JAVA_SOFT) }
+/// The name an earlier import gave the Java theme `name` now has ([`java_theme_name`]), if it is one.
+fn renamed_earlier(name: &str) -> Option<String> {
+    name.strip_suffix(EARLIER_JAVA_THEME_SUFFIX).filter(|java| renamed_on_import(java)).map(java_theme_name)
+}
+/// Gives the themes earlier imports stored as "<name> (LizzieYzy Next)" their current name
+/// ([`java_theme_name`]); `selected`, the chosen theme, follows. When a theme of the new name is
+/// already there, the stored theme keeps its name and stays selected: nothing is written over a
+/// theme here, and the next import of that Java theme asks before replacing the one of its name,
+/// as for any theme of the same name. Returns what was done, for the log.
+pub(crate) fn rename_earlier_java_themes(storage: &Storage, selected: &mut String) -> Vec<String> {
+    let dir = themes_dir(storage);
+    let mut notes = Vec::new();
+    let mut folders: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten()
+        .filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    folders.sort();
+    for old in folders {
+        let Some(new) = renamed_earlier(&old) else { continue };
+        if !folder_entries(&dir,&new).is_empty() {
+            notes.push(format!("theme \"{old}\" keeps its name: a theme \"{new}\" exists"));
+            continue;
+        }
+        match std::fs::rename(dir.join(&old),dir.join(&new)) {
+            Ok(()) => notes.push(format!("theme \"{old}\" renamed \"{new}\"")),
+            Err(e) => notes.push(format!("theme \"{old}\" not renamed \"{new}\": {e}")),
+        }
+    }
+    // Also when an earlier start renamed the folder but the settings were not written since.
+    if let Some(new) = renamed_earlier(selected) {
+        if folder_entries(&dir,selected).is_empty() { *selected = new; }
+    }
+    notes
 }
 /// Theme folders written by a settings import; dropping it before [`Self::keep`] removes them
 /// and puts every folder they replaced back.
@@ -573,7 +629,7 @@ impl Drop for ShownTheme {
 }
 /// Shows the bundled theme `name` again when deleting it hid it ([`delete_theme`]).
 pub(crate) fn show_hidden_theme(storage: &Storage, name: &str) -> std::io::Result<ShownTheme> {
-    let path = storage.config_file.with_file_name("hidden-themes.json");
+    let path = storage.config_dir.join("hidden-themes.json");
     let hidden = hidden_themes(storage);
     if !is_hidden(&hidden,name) { return Ok(ShownTheme { path, before: None }); }
     let before = std::fs::read(&path)?;

@@ -49,7 +49,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   [rules panel](analysis.md#rules-panel) (7.5 when none is chosen) and names them under the row;
   **Fixed** (固定值) keeps the entry's own komi whatever rules are chosen, starting from the value
   shown. New entries follow the rules. Settings saved by earlier versions and engines imported from
-  LizzieYzy Next keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
+  LizzieYzy Next (Java) keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
   other number a fixed komi. **Show Kata Position when switching to this engine** (off for every
   entry unless turned on; a duplicate keeps the original's choice) turns **Kata Position**
   (Kata形势) on (see [Kata Position](analysis.md)), as `.` does, each time the entry becomes the
@@ -271,7 +271,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     **During an engine game, change this in Game parameters.** (引擎对局中请通过“对局参数”修改。)
     under them, and **Confirm** saves only **Auto load** and **Set In Toolbar**. Without
     **Auto load** a starting engine keeps its own configuration values. The eight Java keys of
-    these controls are taken over by the LizzieYzy Next import. Function search shows a hidden
+    these controls are taken over by the LizzieYzy Next (Java) import. Function search shows a hidden
     group, and a hidden top toolbar, for the current run without changing the saved choices.
   - **Search threads (this run)** (搜索线程数（本次运行）) in the same window belongs to the running
     KataGo process only and is never saved. Opening the window shows the last value this process
@@ -307,7 +307,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   last given (**Auto load** at its start or **Confirm** here), confirmed before it is handed back
   (Java left the
   1000000000 in place). The rows are global, as in Java, and the twelve Java keys are taken over
-  by the LizzieYzy Next import. Other engines never get `lz-setoption`: for an engine that is neither
+  by the LizzieYzy Next (Java) import. Other engines never get `lz-setoption`: for an engine that is neither
   KataGo nor Leela Zero / Sai (Sayuri, Pachi, Leela 0.11, unknown engines) the entry shows Java's
   "not Leela or Sai" notice instead of the window, where Java would open it.
 - **PDA**'s `...` button: with an ordinary KataGo it opens **Set KataGo engine parameters** located
@@ -357,7 +357,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Default engines: **Load at startup** › **Default engine** loads the default of the category
   the open record had when the program last exited (Go on the first start); when that category
   has no entry, the Go default loads. Settings from earlier versions and engines imported from
-  LizzieYzy Next keep their one default engine as the Go default.
+  LizzieYzy Next (Java) keep their one default engine as the Go default.
 - Game type mismatch: when the open record is not empty and the running engine's category is not
   the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
   on), the analysis pauses and the record stays as it is. The card above the status panel says
@@ -453,7 +453,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `analysisPVLen` and thread overrides as a local one, like Java. Paths, models and files belong
   to the host, so thread benchmarks, GTP configuration detection, **Generate** and resource
   management are not offered for such engines. The host key is trusted on first use and kept in
-  `ssh-known-hosts.json` beside `config.json`; a different key is refused before anything is
+  `ssh-known-hosts.json` in the system configuration folder, with the saved passwords (the
+  portable program uses the installed program's file, see
+  [Data folders](settings-and-data.md#data-folders)); a different key is refused before anything is
   sent, and the failure dialog shows both SHA-256 fingerprints with **Trust new key and retry**,
   which trusts only the key shown there and starts the engine again in the seat
   it failed in (in **Double engine mode** a
@@ -856,13 +858,36 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   Each request of these tasks (the files, and the NVIDIA manifests before the
   runtime's archives) whose connection cannot be made (refused, or a name that does not resolve)
   or whose HTTPS connection is answered with data that is not TLS is made again after half a
-  second, at most twice, a file resuming from its partial file; a timeout, a certificate the
-  program does not trust and a failure after the request was sent are not retried. A download
-  that still cannot reach its server says why (the network error). One whose HTTPS connection was
+  second, at most twice, a file resuming from its partial file.
+  An engine package can come from more than one address. With a **GitHub download accelerator**
+  (GitHub 下载加速地址) set in **Config > Advanced** (综合设置 > 高级选项), next to **Network proxy**
+  (网络代理), the package is asked for at that `https://` address followed by the whole GitHub
+  address (for example `https://example.com/https://github.com/…`) first, and at GitHub itself
+  only when that fails (as below).
+  The setting is empty by default and is not imported from LizzieYzy Next (Java). It takes an
+  address that starts with `https://` followed by the server's name, written in plain ASCII
+  characters without spaces, `\`, `?` or `#`; anything else is refused when the settings are
+  saved: the field turns red with the reason under it, the dialog stays open and the saved value
+  stays. Program updates read their manifests through the accelerator too: one that still serves
+  an older copy delays updates until it refreshes, and clearing the field reads GitHub directly
+  (see [Updates](updates.md#where-updates-come-from)). **Update source** (更新源) on **Check for
+  updates** (检查更新) decides whether GitHub addresses come before or after addresses elsewhere;
+  the catalog's engine packages have only
+  GitHub addresses for now. A download moves on to the next address when the current one cannot
+  be reached, gives no answer or sends no data for 30 seconds, answers with an HTTP error, or
+  delivers a file whose size or SHA-256 is not the package's (that file is discarded). The next
+  address continues from the part that has arrived, or starts over when it does not resume or
+  after a wrong file. Only when every address fails does the download fail, with the last
+  address's reason; the log has a line for every address tried, with why it was given up.
+  Stopping a download stops it at the address under way, keeps the partial file and tries no
+  other address. Weights (katagotraining.org's and the two b10 networks on GitHub) and the NVIDIA
+  runtime keep their one address and never go through the accelerator. A download that still
+  cannot reach its server says why (the network error). One whose HTTPS connection was
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
   blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
   program from that filtering, otherwise to check the network and proxy settings; the log keeps
-  the TLS error. The official weight list and **Check for updates** (检查更新) make each request once.
+  the TLS error. The official weight list and the update manifests make each request once
+  (see [Updates](updates.md#downloading-a-package) for program updates).
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,
@@ -999,7 +1024,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Engine performance: the engine list has Java's thread policy (CFG uses the engine's config file;
   Benchmark uses the measured recommendation and sends `kata-set-param numSearchThreads` at start),
   **Performance check** (性能检测) opening the performance page, **Generate** to build a command
-  from chosen files (including the ikatago account form), and **Strength settings** for engines
+  from chosen files (including the ikatago account form, whose password becomes part of the
+  command and is saved with it in `config.json`, not in the credential store), and **Strength settings** for engines
   that publish a configuration schema (saved with
   the entry, the engine's config file is not edited). The official benchmark runs only when
   clicked, or after start-up when **Run smart benchmark on first launch** (首次启动智能测速) is
@@ -1104,7 +1130,7 @@ Models remain the b11 network from katagotraining.org (KataGo Neural Network Lic
 two b10 networks from the KataGo v1.17.1 release; the HumanSL network `b18c384nbt-humanv0` from
 katagotraining.org's extra models is pinned for **AI Coach** only. License references are shown
 per asset; official
-packages do not need the `licenses/` folder or `source-package.json` that LizzieYzy Next packages carry.
+packages do not need the `licenses/` folder or `source-package.json` that LizzieYzy Next (Java) packages carry.
 
 ### Recommended weight updates
 
@@ -1148,7 +1174,65 @@ The tool runs offline on recorded responses: `cargo run -p recommended-weight --
 --work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `strongest.json` (the
 API answer), optionally `networks.html` (the networks page) and the network file under its own
 name. Without `--recorded` it reads katagotraining. `publish.sh` chooses the pull request with
-`recommended-weight select-pr` on GitHub's answer. `cargo test -p recommended-weight` covers the
-unchanged case, the update, each refusal, the pull request choice and `publish.sh` (on Unix, with
+`recommended-weight select-pr` on GitHub's answer.
+`node tools/cargo-test.mjs -p recommended-weight` covers the unchanged case, the update, each
+refusal, the pull request choice and `publish.sh` (on Unix, with
 recorded GitHub answers and stand-in `gh` and `git`) with recorded responses and small stand-in
 network files.
+
+### KataGo release updates
+
+`.github/workflows/katago-release.yml` drafts the catalog update for a new KataGo release. It
+runs weekly and on demand under the same rules as the recommended weight workflow: on the
+default branch only, with the exact ref checked first; with only `contents: write` and
+`pull-requests: write` and no secrets besides the workflow's own token, which the check step does
+not get. It runs `tools/katago-release`, which reads the latest release of `lightvector/KataGo`
+from the GitHub API and looks at every catalog package whose `origin` is `official-release` and
+whose version is older than the release's tag.
+
+For each such package it reads the platform, backend and variant from the current file name (the
+Eigen or AVX2 build, the CUDA version together with the cuDNN or TensorRT major version, the GPU
+architecture of a ROCm build) and looks for the one release asset with the same three; library
+versions finer than that (cuDNN 9.8.0 to 9.10.0, ROCm, ONNX Runtime, OpenVINO) may differ.
+`+bs50` builds are never used. The asset is downloaded from the address the app builds for it and
+checked against the size and SHA-256 the release gives; the executable's size and SHA-256 are read
+from the zip, and the updated entry is installed into a scratch directory with the app's own
+installer (archive paths, required files, executable digest). Nothing downloaded is run. Only then
+does the entry's file name, size, SHA-256, executable size and SHA-256, required files, version,
+release tag, source tag and source commit (the commit the tag points at) change. The required
+files are the ones the entry listed that the package still has, followed by the executable,
+`default_gtp.cfg`, `analysis_example.cfg` and every top-level library (`.dll` on Windows, `.so` on
+Linux) and directory not listed yet. Every other field and every other byte of the catalog stays
+as it was, including the project's macOS builds and the models.
+
+A package with no such asset, with several, or one the app's installer refuses keeps its entry,
+and the pull request body lists it with the reason; it also lists the release's assets that no
+entry took. When no package can be updated, the run changes nothing and its summary lists the
+kept entries. A failed download or digest, a latest release whose tag is not `vX.Y.Z` or that is a
+draft or prerelease, a tag commit that cannot be read, an updated catalog that fails validation, a
+body of 60000 bytes or more and a title over 256 characters each fail the run before anything is
+pushed. Text from the release is escaped before it reaches the body.
+
+The body ends with the maintainer's to-do list: check each updated package on its platform and
+hardware (it starts, reports the new version and analyses); build the macOS Metal packages for the
+new tag with `.github/workflows/katago-macos.yml` and update their entries separately; check the
+fields the tool does not change (versioned license links, `externalLibraries`, `cpuFeatures`,
+`runtimeRequirement`, and `cuda`, `cudnn`, `tensorrt` with the pinned Windows NVIDIA runtime when
+the body reports a changed library version in a file name); handle the kept entries; and record
+the result of `cargo test -p lizzie-core --test resources` on the pull request's head, as for the
+recommended weight.
+
+`tools/recommended-weight/publish.sh` publishes the change with `DRAFT=true` from the branch
+`automation/katago-release`, choosing the pull request the same way: a new pull request is opened
+as a draft, and an open one (from an earlier run for the same or an older release) is updated in
+place and keeps its draft state. Each run force-pushes that branch, so changes a maintainer wants
+to keep go into a pull request of their own.
+
+The tool runs offline on recorded responses: `cargo run -p katago-release -- --catalog <file>
+--work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `release.json` (the
+latest-release answer), `commit.txt` (the tag's commit) and each package under its own name.
+`node tools/cargo-test.mjs -p katago-release` covers the field computation, the matching by
+platform, backend
+and variant, missing and ambiguous assets, packages the installer refuses, unchanged fields,
+escaping and the length limits, on a recorded release and small stand-in packages built from the
+catalog's entries; `node tools/cargo-test.mjs -p recommended-weight` covers the draft pull request.

@@ -795,13 +795,13 @@ fn a_save_overlapping_the_quick_analysis_keeps_the_record_saved_and_later_saves_
     open(&mut wb, RECORD);
     assert!(!wb.view(false).document.unsaved);
     let path = dir.path().join("game.sgf");
-    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
+    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
     assert!(!job.text.contains("LZ["), "captured before any result");
     answer_queries(&mut wb, &world, *world.workers().last().unwrap());
     wb.complete_save(job.ticket, Ok(()));
     let v = wb.view(false);
     assert!(!v.document.unsaved, "results are no content change");
-    let again = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next 2:test");
+    let again = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
     assert_eq!(again.text.matches("LZ[").count(), 4, "{}", again.text);
 }
 

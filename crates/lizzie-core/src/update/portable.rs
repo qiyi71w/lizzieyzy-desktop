@@ -14,8 +14,10 @@
 //! 3. [`recover`], at the next start: finishes the work an interrupted helper left, or puts the
 //!    old files back.
 //!
-//! Only files the package contains are written: settings and records (in the user profile) and
-//! anything else in the folder, such as ReadBoard's own settings, stay as they are.
+//! Only files the package contains are written, the portable marker among them, so the folder
+//! stays portable: the program's data in the folder's `user-data/` ([`crate::storage::portable`]),
+//! which no package may contain, and anything else in the folder, such as ReadBoard's own
+//! settings, stay as they are.
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -219,7 +221,8 @@ pub fn prepare(package: &Path, folder: &Path, program: &str, binary: &str, versi
             continue;
         }
         let first = relative.split('/').next().unwrap_or("");
-        if first.eq_ignore_ascii_case(WORK_DIR_NAME) || relative.eq_ignore_ascii_case(program) {
+        let reserved = first.eq_ignore_ascii_case(WORK_DIR_NAME) || first.eq_ignore_ascii_case(crate::storage::portable::USER_DATA);
+        if reserved || relative.eq_ignore_ascii_case(program) {
             return Err(package_error(&format!("reserved entry {relative}")));
         }
         if files.iter().any(|(_, f)| f.eq_ignore_ascii_case(&relative)) {

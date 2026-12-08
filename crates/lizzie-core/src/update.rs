@@ -1,5 +1,5 @@
 //! 检查更新 (Java `featurecat.lizzie.update`): the saved update preferences, which installation
-//! this client is, and the discovery of a newer release on the project's GitHub Releases.
+//! this client is, and the discovery of a newer release from the project's update manifests.
 //!
 //! A release is described by one update manifest, the static manifest of the Tauri updater with
 //! a few additions: `prerelease` (the release's channel), `notesUrl` (查看 Release) and, per
@@ -8,32 +8,56 @@
 //! chosen exactly and a portable or package-managed client is never offered an installer.
 //! Every package carries the Tauri updater signature, which binds the package bytes and its
 //! version to the project's update key; it is checked by the platform adapter before a package
-//! counts as prepared and again before it is installed.
+//! counts as prepared and again before it is installed. The manifest itself is not signed, so
+//! reading it from several [`MANIFEST_SOURCES`] trusts no package more.
 //!
 //! This module does no I/O of its own: manifests are read through a caller-owned
-//! [`crate::resources::Fetch`].
+//! [`crate::resources::Fetch`], each from the candidates of a [`DownloadRoute`].
 
 pub mod deb;
 pub mod portable;
 
-use crate::resources::Fetch;
+use crate::resources::{DownloadRoute, Fetch};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io::Read;
 use ts_rs::TS;
 
 /// The update manifest's file name, a release asset of every release.
 pub const MANIFEST_NAME: &str = "lizzieyzy-tauri-update.json";
-/// 正式 on GitHub: the manifest of the latest release that is not a pre-release.
-pub const GITHUB_STABLE_MANIFEST: &str =
-    "https://github.com/qiyi71w/lizzieyzy-desktop/releases/latest/download/lizzieyzy-tauri-update.json";
-/// 测试: the manifest of the newest test release, re-attached to the `channel-beta` release
-/// whenever a test release is published (Java's `channel-beta` pointer).
-pub const GITHUB_BETA_MANIFEST: &str =
-    "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/channel-beta/lizzieyzy-tauri-update.json";
-/// 官网's own manifest mirrors, tried before GitHub. The project has no site of its own yet, so
-/// 官网 reads GitHub Releases.
-pub const OFFICIAL_STABLE_MANIFESTS: &[&str] = &[];
+/// The pointer release of the 正式 channel: it carries the manifest of the newest release.
+pub const STABLE_POINTER: &str = "tauri-stable";
+/// The pointer release of the 测试 channel: it carries the manifest of the newest test release.
+pub const BETA_POINTER: &str = "tauri-beta";
+
+/// One place the project publishes update manifests: a pointer release per channel, to which
+/// the pointer step (`tools/update-pointer.mjs`) copies each published release's manifest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ManifestSource {
+    /// How the log names it.
+    pub name: &'static str,
+    /// The manifest on the [`STABLE_POINTER`] release.
+    pub stable: &'static str,
+    /// The manifest on the [`BETA_POINTER`] release.
+    pub beta: &'static str,
+}
+
+/// Every source a check reads, in the order that decides between equal versions. A source is
+/// added here alone: [`discover`] and its callers read whatever this lists.
+pub const MANIFEST_SOURCES: &[ManifestSource] = &[
+    ManifestSource {
+        name: "wimi321/lizzieyzy-next",
+        stable: "https://github.com/wimi321/lizzieyzy-next/releases/download/tauri-stable/lizzieyzy-tauri-update.json",
+        beta: "https://github.com/wimi321/lizzieyzy-next/releases/download/tauri-beta/lizzieyzy-tauri-update.json",
+    },
+    ManifestSource {
+        name: "qiyi71w/lizzieyzy-desktop",
+        stable: "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-stable/lizzieyzy-tauri-update.json",
+        beta: "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-beta/lizzieyzy-tauri-update.json",
+    },
+];
+
 /// Java `UpdateManifestClient.MAX_ENVELOPE_BYTES`.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
@@ -45,7 +69,8 @@ pub enum UpdateChannel {
     Beta,
 }
 
-/// 更新源 (`update-source`) of the 正式 channel; 测试 always reads GitHub.
+/// 更新源 (`update-source`). Saved and imported from Java. It orders the addresses of a package
+/// download ([`DownloadRoute::first`]); the manifests a check reads do not depend on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum UpdateSource {
     #[default]
@@ -307,12 +332,41 @@ pub struct Offer {
     pub asset: ReleaseAsset,
 }
 
-/// The result of one check, with the 测试 channel's incomplete-candidate warnings.
+/// One manifest address a check tried, for the log.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ManifestRead {
+    /// [`ManifestSource::name`].
+    pub source: &'static str,
+    /// [`STABLE_POINTER`] or [`BETA_POINTER`].
+    pub pointer: &'static str,
+    /// The address read: the manifest's own, or its accelerated address.
+    pub url: String,
+    /// The version of the release the manifest describes, or why it was not considered.
+    pub result: Result<semver::Version, String>,
+}
+
+impl fmt::Display for ManifestRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (source, pointer, url) = (self.source, self.pointer, &self.url);
+        match &self.result {
+            Ok(version) => write!(f, "{source} {pointer} from {url}: {version}"),
+            Err(why) => write!(f, "{source} {pointer} from {url}: not used: {why}"),
+        }
+    }
+}
+
+/// The result of one check: the outcome, the 测试 channel's incomplete-candidate warnings and
+/// every manifest read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckResult {
     pub outcome: CheckOutcome,
+    /// 测试 channel: no source's [`STABLE_POINTER`] manifest could be used.
     pub stable_failure: Option<FailureKind>,
+    /// 测试 channel: no source's [`BETA_POINTER`] manifest could be used.
     pub beta_failure: Option<FailureKind>,
+    /// In [`MANIFEST_SOURCES`] order, a manifest's accelerated address before its own; empty when
+    /// the check read nothing.
+    pub reads: Vec<ManifestRead>,
 }
 
 impl CheckResult {
@@ -321,34 +375,8 @@ impl CheckResult {
             outcome,
             stable_failure: None,
             beta_failure: None,
+            reads: Vec::new(),
         }
-    }
-}
-
-/// 更新检查选择快照: the channel and source a check uses, taken when it starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Selection {
-    pub channel: UpdateChannel,
-    pub source: UpdateSource,
-}
-
-impl Selection {
-    pub fn of(settings: &UpdateSettings) -> Self {
-        Selection {
-            channel: settings.channel,
-            source: settings.source,
-        }
-    }
-
-    /// The manifests the 正式 channel reads, in order: 官网's mirrors first unless GitHub is
-    /// chosen, then GitHub.
-    pub fn stable_manifests(&self) -> Vec<String> {
-        let mut urls: Vec<String> = Vec::new();
-        if self.source == UpdateSource::Official {
-            urls.extend(OFFICIAL_STABLE_MANIFESTS.iter().map(|u| u.to_string()));
-        }
-        urls.push(GITHUB_STABLE_MANIFEST.into());
-        urls
     }
 }
 
@@ -372,74 +400,146 @@ fn fetch_text(fetch: &dyn Fetch, url: &str) -> Result<String, String> {
     String::from_utf8(body).map_err(|e| e.to_string())
 }
 
-/// Java `UpdateDiscovery.discover`: one check for `selection`, run off the state lock.
-pub fn discover(installed: &InstalledApp, selection: Selection, fetch: &dyn Fetch) -> CheckResult {
+/// Java `UpdateDiscovery.discover`: one check of `channel`, run off the state lock.
+///
+/// 正式 reads every source's [`STABLE_POINTER`] manifest; 测试 reads every source's
+/// [`STABLE_POINTER`] and [`BETA_POINTER`] manifests. Each manifest is read from the first of its
+/// `route` candidates (the accelerated address, then its own) that gives one announcing the
+/// channel of its pointer; a candidate that gives anything else is passed over for the next. Of
+/// the manifests used, the newest release newer than this client with a package for this
+/// installation is offered; between equal versions a release goes before a test release, then the
+/// earlier source before the later. Without such a release the check finds
+/// [`CheckOutcome::NoPackage`] when a newer release lacks this installation's package, else
+/// [`CheckOutcome::NoUpdate`] (also when 正式's last candidate read only a test release); it fails
+/// only when no source gave a manifest it could use.
+pub fn discover(
+    installed: &InstalledApp,
+    channel: UpdateChannel,
+    route: &DownloadRoute,
+    fetch: &dyn Fetch,
+) -> CheckResult {
     if installed.form == InstallForm::Unpackaged {
         return CheckResult::of(CheckOutcome::UnavailableBuild);
     }
     if !installed.signing_configured {
         return CheckResult::of(CheckOutcome::SigningNotConfigured);
     }
-    if !installed.form.hands_over() {
+    let Some(key) = installed.asset_key().filter(|_| installed.form.hands_over()) else {
         return CheckResult::of(CheckOutcome::UnsupportedForm);
-    }
-    if selection.channel == UpdateChannel::Beta {
-        let stable = candidate(fetch, GITHUB_STABLE_MANIFEST, false);
-        let beta = candidate(fetch, GITHUB_BETA_MANIFEST, true);
-        let (stable, stable_failure) = split(stable);
-        let (beta, beta_failure) = split(beta);
-        let winner = match (stable, beta) {
-            (Some(s), Some(b)) => Some(if b.version > s.version { b } else { s }),
-            (s, b) => s.or(b),
-        };
-        let outcome = match winner {
-            Some(release) => plan(installed, release),
-            None => CheckOutcome::Failed(FailureKind::Fetch),
-        };
-        return CheckResult {
-            outcome,
-            stable_failure,
-            beta_failure,
-        };
-    }
-    for url in selection.stable_manifests() {
-        if let Ok(release) = fetch_text(fetch, &url).and_then(|text| parse_release(&text)) {
-            // The 正式 channel never offers a test release.
-            if release.prerelease {
-                return CheckResult::of(CheckOutcome::NoUpdate);
-            }
-            return CheckResult::of(plan(installed, release));
+    };
+    let beta = channel == UpdateChannel::Beta;
+    let pointers: &[bool] = if beta { &[false, true] } else { &[false] };
+    let mut reads = Vec::new();
+    let mut answered = false;
+    // Per pointer (正式, 测试): whether any source's manifest was used, else the worst failure.
+    let mut used = [false; 2];
+    let mut failure: [Option<FailureKind>; 2] = [None; 2];
+    let mut best: Option<Release> = None;
+    let mut newer_without_package = false;
+    for source in MANIFEST_SOURCES {
+        for &test in pointers {
+            let (pointer, url) = if test {
+                (BETA_POINTER, source.beta)
+            } else {
+                (STABLE_POINTER, source.stable)
+            };
+            let (url, read) = read_manifest(fetch, route, source, pointer, url, test, &mut reads);
+            // 正式 never offers a test release, and finds no update in it; for 测试 a pointer that
+            // announces the other channel is an invalid candidate.
+            let read = read.map_err(|(kind, why, other_channel)| {
+                answered |= other_channel && !beta;
+                (kind, why)
+            });
+            let result = match read {
+                Ok(release) => {
+                    answered = true;
+                    used[test as usize] = true;
+                    let version = release.version.clone();
+                    if release.version > installed.version {
+                        if !release.platforms.contains_key(&key) {
+                            newer_without_package = true;
+                        } else if best.as_ref().is_none_or(|b| preferred(&release, b)) {
+                            best = Some(release);
+                        }
+                    }
+                    Ok(version)
+                }
+                Err((kind, why)) => {
+                    let worst = &mut failure[test as usize];
+                    if *worst != Some(FailureKind::InvalidCandidate) {
+                        *worst = Some(kind);
+                    }
+                    Err(why)
+                }
+            };
+            reads.push(ManifestRead {
+                source: source.name,
+                pointer,
+                url,
+                result,
+            });
         }
     }
-    CheckResult::of(CheckOutcome::Failed(FailureKind::Fetch))
-}
-
-fn split(r: Result<Release, FailureKind>) -> (Option<Release>, Option<FailureKind>) {
-    match r {
-        Ok(release) => (Some(release), None),
-        Err(kind) => (None, Some(kind)),
-    }
-}
-
-/// A 测试-channel candidate: readable, and announcing the channel it was published for.
-fn candidate(fetch: &dyn Fetch, url: &str, beta: bool) -> Result<Release, FailureKind> {
-    let text = fetch_text(fetch, url).map_err(|_| FailureKind::Fetch)?;
-    let release = parse_release(&text).map_err(|_| FailureKind::InvalidCandidate)?;
-    if release.prerelease != beta {
-        return Err(FailureKind::InvalidCandidate);
-    }
-    Ok(release)
-}
-
-fn plan(installed: &InstalledApp, release: Release) -> CheckOutcome {
-    if release.version <= installed.version {
-        return CheckOutcome::NoUpdate;
-    }
-    let Some(key) = installed.asset_key() else {
-        return CheckOutcome::UnsupportedForm;
+    let outcome = match best {
+        Some(release) => {
+            let asset = release.platforms[&key].clone();
+            CheckOutcome::Offer(Box::new(Offer { release, key, asset }))
+        }
+        None if newer_without_package => CheckOutcome::NoPackage,
+        None if answered => CheckOutcome::NoUpdate,
+        None => CheckOutcome::Failed(FailureKind::Fetch),
     };
-    match release.platforms.get(&key).cloned() {
-        Some(asset) => CheckOutcome::Offer(Box::new(Offer { release, key, asset })),
-        None => CheckOutcome::NoPackage,
+    let unused = |i: usize| if beta && !used[i] { failure[i] } else { None };
+    CheckResult {
+        outcome,
+        stable_failure: unused(0),
+        beta_failure: unused(1),
+        reads,
+    }
+}
+
+/// Whether `release` goes before `other` of the releases a check may offer.
+fn preferred(release: &Release, other: &Release) -> bool {
+    release.version > other.version || (release.version == other.version && other.prerelease && !release.prerelease)
+}
+
+/// One manifest from the first of its `route` candidates that gives one announcing the channel of
+/// its pointer (`test`), with the address it came from (else the last one tried); the candidates
+/// before it are noted in `reads`. [`FailureKind::Fetch`] when it could not be read,
+/// [`FailureKind::InvalidCandidate`] when what was read is not a manifest or announces the other
+/// channel (then the flag is set).
+fn read_manifest(
+    fetch: &dyn Fetch,
+    route: &DownloadRoute,
+    source: &ManifestSource,
+    pointer: &'static str,
+    url: &str,
+    test: bool,
+    reads: &mut Vec<ManifestRead>,
+) -> (String, Result<Release, (FailureKind, String, bool)>) {
+    let mut candidates = route.candidates(url, &[]).into_iter().peekable();
+    loop {
+        let candidate = candidates.next().expect("a manifest has its own address");
+        let read = fetch_text(fetch, &candidate)
+            .map_err(|e| (FailureKind::Fetch, format!("unreachable: {e}"), false))
+            .and_then(|text| {
+                parse_release(&text).map_err(|e| (FailureKind::InvalidCandidate, format!("invalid manifest: {e}"), false))
+            })
+            .and_then(|release| {
+                if release.prerelease == test {
+                    return Ok(release);
+                }
+                let label = if release.prerelease { "a test release" } else { "not a test release" };
+                Err((FailureKind::InvalidCandidate, format!("{} is {label}", release.version), true))
+            });
+        match read {
+            Err((_, why, _)) if candidates.peek().is_some() => reads.push(ManifestRead {
+                source: source.name,
+                pointer,
+                url: candidate,
+                result: Err(why),
+            }),
+            read => return (candidate, read),
+        }
     }
 }

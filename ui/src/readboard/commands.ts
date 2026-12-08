@@ -23,27 +23,27 @@ registerProduct({
 // exception's own text). {0} is the system's reason, {1} the 诊断与日志 dialog's title.
 registerProduct({
   ZhCn: {
-    readBoardSimplifiedMissing: "无法打开棋盘同步工具(简易版)：本程序的安装中缺少它的文件。请重新安装 LizzieYzy Next 2。",
+    readBoardSimplifiedMissing: "无法打开棋盘同步工具(简易版)：本程序的安装中缺少它的文件。请重新安装 LizzieYzy Next。",
     readBoardSimplifiedLoadFailed: "棋盘同步工具(简易版)未能启动：{0}。详细信息见“{1}”中的 app.log。",
   },
   ZhTw: {
-    readBoardSimplifiedMissing: "無法開啟棋盤同步工具(簡易版)：本程式的安裝中缺少它的檔案。請重新安裝 LizzieYzy Next 2。",
+    readBoardSimplifiedMissing: "無法開啟棋盤同步工具(簡易版)：本程式的安裝中缺少它的檔案。請重新安裝 LizzieYzy Next。",
     readBoardSimplifiedLoadFailed: "棋盤同步工具(簡易版)未能啟動：{0}。詳細資訊見「{1}」中的 app.log。",
   },
   EnUs: {
-    readBoardSimplifiedMissing: "Board synchronization tool(Simplified) can't open: its files are missing from this installation. Reinstall LizzieYzy Next 2.",
+    readBoardSimplifiedMissing: "Board synchronization tool(Simplified) can't open: its files are missing from this installation. Reinstall LizzieYzy Next.",
     readBoardSimplifiedLoadFailed: "Board synchronization tool(Simplified) didn't start: {0}. See app.log in {1} for details.",
   },
   JaJp: {
-    readBoardSimplifiedMissing: "碁盤同期ツール (簡易版) を開けません。このインストールにはツールのファイルがありません。LizzieYzy Next 2 を再インストールしてください。",
+    readBoardSimplifiedMissing: "碁盤同期ツール (簡易版) を開けません。このインストールにはツールのファイルがありません。LizzieYzy Next を再インストールしてください。",
     readBoardSimplifiedLoadFailed: "碁盤同期ツール (簡易版) を起動できませんでした：{0}。詳細は「{1}」の app.log を確認してください。",
   },
   KoKr: {
-    readBoardSimplifiedMissing: "바둑판 동기화 도구(간단한)를 열 수 없습니다. 이 설치에 도구 파일이 없습니다. LizzieYzy Next 2를 다시 설치하세요.",
+    readBoardSimplifiedMissing: "바둑판 동기화 도구(간단한)를 열 수 없습니다. 이 설치에 도구 파일이 없습니다. LizzieYzy Next를 다시 설치하세요.",
     readBoardSimplifiedLoadFailed: "바둑판 동기화 도구(간단한)를 시작하지 못했습니다: {0}. 자세한 내용은 '{1}'의 app.log를 확인하세요.",
   },
   ThTh: {
-    readBoardSimplifiedMissing: "เปิดเครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย) ไม่ได้ เพราะการติดตั้งนี้ไม่มีไฟล์ของเครื่องมือ โปรดติดตั้ง LizzieYzy Next 2 ใหม่",
+    readBoardSimplifiedMissing: "เปิดเครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย) ไม่ได้ เพราะการติดตั้งนี้ไม่มีไฟล์ของเครื่องมือ โปรดติดตั้ง LizzieYzy Next ใหม่",
     readBoardSimplifiedLoadFailed: "เครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย) เริ่มทำงานไม่ได้: {0} ดูรายละเอียดได้ใน app.log ที่ \"{1}\"",
   },
 });

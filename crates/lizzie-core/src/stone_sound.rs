@@ -73,9 +73,21 @@ pub fn read(path: &Path) -> Result<(Vec<u8>, SoundFormat), ApiError> {
     Ok((bytes, format))
 }
 
-/// The folder holding the copies, next to the settings file.
+/// The folder holding the copies, in the configuration root.
 pub fn sounds_dir(storage: &Storage) -> PathBuf {
-    storage.config_file.parent().unwrap_or(Path::new(".")).join("sounds")
+    storage.config_dir.join("sounds")
+}
+
+/// Points each slot naming a copy kept in another folder's `sounds` at this program's copy of it
+/// ([`crate::storage::moved_copy`]): the copies move with the configuration root, but the
+/// settings name them by absolute path.
+pub(crate) fn follow_moved(storage: &Storage, sounds: &mut StoneSoundSettings) {
+    let root = sounds_dir(storage);
+    for slot in [&mut sounds.stone, &mut sounds.dead_stone, &mut sounds.dead_stone_more].into_iter().flatten() {
+        if let Some(ours) = crate::storage::moved_copy(&root, &slot.path) {
+            slot.path = ours;
+        }
+    }
 }
 
 /// Newly written copies belong to the settings change that made them until it is kept; dropped,

@@ -2,7 +2,6 @@
 // Record and engine operations go through the Rust-owned command interface (app.ts).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { apply, copyRecord, exportRecord, navigate, pasteRecord, run, saveRecord, saveRecordAs, state, subscribe, unavailable } from "./app";
 import { COMMANDS } from "./commands";
@@ -13,7 +12,7 @@ import { installNativeMenu, menuModelReport, nativeMenuReport, refreshNativeMenu
 import { os } from "./design/theme";
 import { mountWindowBar, setWindowTitle, titleReport } from "./chrome/windowBar";
 import { buildToolbar, renderToolbar, topToolbarReport } from "./chrome/toolbar";
-import { onUnavailable, onView, snapshot } from "./contract/client";
+import { appVersion, onUnavailable, onView, snapshot } from "./contract/client";
 import type { AnalysisStatus, ArrangeablePanel, BoardOverlayView, FloatSceneView, HistoryPoint, NodeAnalysisView, PanelArrangement, Point, SubBoardMode, WorkbenchView } from "./contract/generated";
 import { dialogOpen, message } from "./dialogs";
 import { errorText } from "./errorText";
@@ -33,6 +32,7 @@ import type { IndependentInput } from "./workbench/independentModel";
 import "./workbench/displayPage";
 import "./about";
 import "./update";
+import "./dataMove";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
 import { markTreeTooWide, onTreeTooWideCleared, treeFit } from "./display/variationTree";
@@ -2257,8 +2257,8 @@ async function boot() {
   // (engine failures, outcomes, sounds, notices), and one built after it a later tree.
   let early: WorkbenchView[] | null = [];
   await onView((v) => (early ? early.push(v) : apply(v)));
-  const [first, appVersion] = await Promise.all([snapshot(), getVersion()]);
-  version = appVersion;
+  const [first, displayed] = await Promise.all([snapshot(), appVersion()]);
+  version = displayed;
   setLanguage(first.settings.active_language);
   buildMenubar($("menubar"));
   await mountWindowBar($("menubar"));
@@ -2371,5 +2371,5 @@ async function boot() {
 boot().catch(async (e) => {
   console.error("start-up failed", e);
   await getCurrentWindow().show();
-  message("LizzieYzy Next 2", e instanceof Error ? `${e}\n${e.stack ?? ""}` : errorText(e), "error");
+  message("LizzieYzy Next", e instanceof Error ? `${e}\n${e.stack ?? ""}` : errorText(e), "error");
 });

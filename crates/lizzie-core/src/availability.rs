@@ -375,6 +375,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::ChooseJavaFolder { .. }
         | C::PreviewJavaImport { .. }
         | C::ApplyJavaImport { .. }
+        | C::CancelJavaImportCopy
         | C::Resource { .. }
         | C::Tuning { .. }
         | C::SetEditSettings { .. }

@@ -137,3 +137,27 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
+/* Copying the engine files while the import runs: one line of Label text over the 4px bar (as
+   引擎设置's footer task, setup.css .setup-progress-*), its 停止复制 at the end of the line. */
+.java-import-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.java-import-progress > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  font-size: var(--ds-size-s);
+  color: var(--ds-text-2);
+}
+.java-import-progress .setup-progress-text {
+  justify-content: space-between;
+}
+/* A note under a row (the program folder that is this program's own) or a status line. */
+.java-import .java-import-note {
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+}

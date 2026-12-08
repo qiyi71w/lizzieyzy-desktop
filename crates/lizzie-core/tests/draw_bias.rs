@@ -10,7 +10,7 @@ use lizzie_core::record::{GameType, GomokuRule, RecordFormat};
 use lizzie_core::settings::Storage;
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
-const AP: &str = "LizzieYzy Next 2:test";
+const AP: &str = "LizzieYzy Next: test";
 
 struct NoEngines;
 

@@ -56,8 +56,6 @@ use crate::settings::AutoAnalysisSettings;
 pub(super) const CONFLICT: &str = "AutoAnalyze.conflict";
 const COMPLETE: &str = "Leelaz.batchAutoAnalyzeComplete";
 const STOPPED: &str = "Leelaz.batchAutoAnalyzeStopped";
-/// The `AP` written into analysed copies, as automatic analysis writes it.
-const APPLICATION: &str = "LizzieYzy Next 2";
 
 struct Item {
     id: u64,
@@ -1415,11 +1413,11 @@ impl Workbench {
         }
         let stamp = chrono::Local::now().format("%Y%m%d%H%M%S").to_string();
         let label = super::exporting::java_text(self.active_language, "Leelaz.analyzed");
-        let work = self.storage.save_dir.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let work = self.storage.data_dir.clone();
         let path = analyzed_output(Path::new(&d.path), &work, &stamp, &label);
         let path_text = path.to_string_lossy().into_owned();
         let mark = self.kata_record(&d.store, &d.secondary).then_some(super::exporting::SaveMark::KataGo);
-        let text = self.analyzed_text(&d.record, &d.store, Some(&d.secondary), None, APPLICATION, mark);
+        let text = self.analyzed_text(&d.record, &d.store, Some(&d.secondary), None, &self.record_application(), mark);
         let ticket = self.next_save;
         self.next_save += 1;
         self.saves.push(PendingSave {

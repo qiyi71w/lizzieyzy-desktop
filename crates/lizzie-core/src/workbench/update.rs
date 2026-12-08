@@ -6,18 +6,19 @@
 //! Authority follows Java: seeing an offer grants nothing; 自动下载更新 only prepares the package;
 //! 立即更新 is the one confirmation that prepares (if needed) and installs it. The automatic
 //! options are taken from the settings once at start (`captureStartupPolicy`): turning one on
-//! applies from the next start, turning it off (or changing the channel or source) withdraws
-//! this run's automatic work at once.
+//! applies from the next start, turning it off (or changing the channel) withdraws this run's
+//! automatic work at once. 更新源 only orders a package's download addresses: changing it keeps
+//! the check result and its offer, a transfer under way keeps the order it started with, and the
+//! next transfer (继续, 重试, 立即更新) takes the new order.
 
 use super::Workbench;
 use crate::api::{
-    ApiError, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView, UpdateOrigin,
-    UpdateOutcome, UpdateResultView, UpdateView,
+    ApiError, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView,
+    UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
 };
-use crate::resources::DownloadSpec;
-use crate::update::{
-    CheckOutcome, CheckResult, InstallForm, InstalledApp, Offer, Selection, UpdateChannel, UpdateSettings,
-};
+use crate::resources::{DownloadRoute, DownloadSpec};
+use crate::update::{CheckOutcome, CheckResult, InstallForm, InstalledApp, Offer, UpdateChannel, UpdateSettings};
+use crate::version::{display_version, record_application};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -28,21 +29,39 @@ use std::sync::Arc;
 pub struct UpdateCheckJob {
     pub id: u64,
     pub installed: InstalledApp,
-    pub selection: Selection,
+    /// 更新检查选择快照: the channel when the check started.
+    pub channel: UpdateChannel,
+    /// The GitHub download accelerator when the check started.
+    pub route: DownloadRoute,
 }
 
-/// A package to prepare: download into `dir` (keeping a partial file for later), from `urls` in
-/// order, then verify its signature against `offer`. Progress goes to
+/// A package to prepare: download into `dir` (keeping a partial file for later) from the
+/// addresses of `spec` in order, then verify its signature against `offer`. Progress goes to
 /// [`Workbench::update_download_progress`], the result to [`Workbench::complete_update_download`].
 #[derive(Clone, Debug)]
 pub struct UpdateDownloadJob {
     pub id: u64,
     /// The update staging folder of this release; other releases' folders beside it are stale.
     pub dir: PathBuf,
+    /// The package's addresses ordered by the settings when this transfer started: the
+    /// manifest's address and its `mirrors` along [`DownloadRoute`]; its size, and no digest
+    /// (the signature stands for it).
     pub spec: DownloadSpec,
-    pub urls: Vec<String>,
     pub offer: Offer,
     pub cancel: Arc<AtomicBool>,
+}
+
+/// A preparation that failed: why, and with [`UpdateError::Sources`] why the last of the
+/// package's addresses failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DownloadFailure {
+    pub error: UpdateError,
+    pub last: Option<SourceFailure>,
+}
+impl From<UpdateError> for DownloadFailure {
+    fn from(error: UpdateError) -> Self {
+        DownloadFailure { error, last: None }
+    }
 }
 
 /// A prepared package to install. Failure goes to [`Workbench::update_install_failed`].
@@ -94,6 +113,7 @@ struct Transfer {
     verifying: bool,
     error: Option<UpdateError>,
     detail: Option<String>,
+    source_failure: Option<SourceFailure>,
 }
 
 pub(super) struct UpdateFlow {
@@ -101,12 +121,12 @@ pub(super) struct UpdateFlow {
     staging: PathBuf,
     startup_captured: bool,
     startup_consumed: bool,
-    startup: Option<Selection>,
+    startup: Option<UpdateChannel>,
     automatic_check: bool,
     automatic_download: bool,
     checking: bool,
     origin: Option<UpdateOrigin>,
-    selection: Option<Selection>,
+    channel: Option<UpdateChannel>,
     result: Option<CheckResult>,
     /// Identity of `result`: the offer the page and the offer window refer to.
     result_id: u64,
@@ -146,7 +166,7 @@ impl Default for UpdateFlow {
             automatic_download: false,
             checking: false,
             origin: None,
-            selection: None,
+            channel: None,
             result: None,
             result_id: 0,
             transfer: Transfer::default(),
@@ -196,7 +216,7 @@ impl UpdateFlow {
     fn clear(&mut self) {
         self.checking = false;
         self.origin = None;
-        self.selection = None;
+        self.channel = None;
         self.result = None;
         self.transfer = Transfer::default();
     }
@@ -222,7 +242,13 @@ impl Workbench {
         let settings = self.config.update.normalized();
         u.automatic_check = settings.auto_check;
         u.automatic_download = settings.auto_download;
-        u.startup = settings.auto_check.then(|| Selection::of(&settings));
+        u.startup = settings.auto_check.then_some(settings.channel);
+    }
+
+    /// The `AP` value of records the workbench saves by itself (automatic analysis, matches,
+    /// 人机对弈, contribution games): [`record_application`] of the running client.
+    pub(crate) fn record_application(&self) -> String {
+        record_application(&self.update.installed.version)
     }
 
     /// The previous run closed to hand an update over, and it did not happen (the platform
@@ -243,7 +269,7 @@ impl Workbench {
         }
         u.startup_consumed = true;
         match u.startup.take() {
-            Some(selection) => self.start_update_check(UpdateOrigin::Automatic, selection),
+            Some(channel) => self.start_update_check(UpdateOrigin::Automatic, channel),
             None => UpdateStep::default(),
         }
     }
@@ -252,8 +278,8 @@ impl Workbench {
         Ok(match op {
             UpdateCommand::Settings { settings } => self.set_update_settings(settings)?,
             UpdateCommand::Check => {
-                let selection = Selection::of(&self.config.update);
-                self.start_update_check(UpdateOrigin::Manual, selection)
+                let channel = self.config.update.channel;
+                self.start_update_check(UpdateOrigin::Manual, channel)
             }
             UpdateCommand::Update { offer } if offer == self.update.result_id => self.start_update_download(true),
             UpdateCommand::Update { .. } => UpdateStep::default(),
@@ -283,13 +309,12 @@ impl Workbench {
     }
 
     /// The saved update settings changed from `old` (the page, or a Java import): turning an
-    /// automatic option off, or changing the channel or source, withdraws this run's automatic
-    /// work at once. Turning one on waits for the next start.
+    /// automatic option off, or changing the channel, withdraws this run's automatic work at once.
+    /// Turning one on waits for the next start. 更新源 alone withdraws nothing: no check depends on
+    /// it, and only transfers started later take its order.
     pub(super) fn update_settings_replaced(&mut self, old: UpdateSettings) {
         let next = self.config.update;
-        let selection_changed =
-            old.channel != next.channel || (next.channel != UpdateChannel::Beta && old.source != next.source);
-        if (old.auto_check && !next.auto_check) || selection_changed {
+        if (old.auto_check && !next.auto_check) || old.channel != next.channel {
             self.invalidate_automatic_update();
         } else if old.auto_download && !next.auto_download {
             self.update.automatic_download = false;
@@ -322,10 +347,11 @@ impl Workbench {
         u.origin = Some(UpdateOrigin::Automatic);
     }
 
-    fn start_update_check(&mut self, origin: UpdateOrigin, selection: Selection) -> UpdateStep {
+    fn start_update_check(&mut self, origin: UpdateOrigin, channel: UpdateChannel) -> UpdateStep {
         if self.update.busy() {
             return UpdateStep::default();
         }
+        let route = self.download_route();
         let id = self.update.next_id();
         let u = &mut self.update;
         u.active_check = Some(id);
@@ -335,11 +361,12 @@ impl Workbench {
         u.clear();
         u.checking = true;
         u.origin = Some(origin);
-        u.selection = Some(selection);
+        u.channel = Some(channel);
         UpdateStep::task(Some(UpdateTask::Check(UpdateCheckJob {
             id,
             installed: u.installed.clone(),
-            selection,
+            channel,
+            route,
         })))
     }
 
@@ -396,8 +423,10 @@ impl Workbench {
         self.launch_update_download()
     }
 
-    /// A transfer for the current offer, continuing a partial file left by an earlier one.
+    /// A transfer for the current offer, continuing a partial file left by an earlier one, from
+    /// the package's addresses in the order the settings give now.
     fn launch_update_download(&mut self) -> UpdateStep {
+        let route = self.download_route();
         let id = self.update.next_id();
         let u = &mut self.update;
         let Some(offer) = u.offer().cloned() else {
@@ -411,18 +440,16 @@ impl Workbench {
         u.transfer.verifying = false;
         u.transfer.error = None;
         u.transfer.detail = None;
-        let mut urls = vec![offer.asset.url.clone()];
-        urls.extend(offer.asset.mirrors.iter().cloned());
+        u.transfer.source_failure = None;
         let job = UpdateDownloadJob {
             id,
             dir: u.staging.join(offer.release.version.to_string()),
             spec: DownloadSpec {
-                url: offer.asset.url.clone(),
+                urls: route.candidates(&offer.asset.url, &offer.asset.mirrors),
                 file_name: offer.asset.file_name(),
                 size: Some(offer.asset.size),
                 sha256: None,
             },
-            urls,
             offer,
             cancel,
         };
@@ -455,8 +482,8 @@ impl Workbench {
         true
     }
 
-    /// The end of transfer `id`: the verified package, or the error (`None`: it was stopped).
-    pub fn complete_update_download(&mut self, id: u64, result: Result<PathBuf, Option<UpdateError>>) -> UpdateStep {
+    /// The end of transfer `id`: the verified package, or the failure (`None`: it was stopped).
+    pub fn complete_update_download(&mut self, id: u64, result: Result<PathBuf, Option<DownloadFailure>>) -> UpdateStep {
         let u = &mut self.update;
         if u.active_download.as_ref().is_none_or(|a| a.id != id) {
             return UpdateStep::default();
@@ -479,9 +506,10 @@ impl Workbench {
                     UpdateDownloadPhase::Paused | UpdateDownloadPhase::Cancelled
                 ) => {}
             Err(None) => u.transfer.phase = UpdateDownloadPhase::Cancelled,
-            Err(Some(error)) => {
+            Err(Some(failure)) => {
                 u.transfer.phase = UpdateDownloadPhase::Failed;
-                u.transfer.error = Some(error);
+                u.transfer.error = Some(failure.error);
+                u.transfer.source_failure = failure.last;
             }
             Ok(_) if u.transfer.phase == UpdateDownloadPhase::Cancelled => {}
             Ok(path) => {
@@ -549,6 +577,7 @@ impl Workbench {
         u.installing = true;
         u.transfer.error = None;
         u.transfer.detail = None;
+        u.transfer.source_failure = None;
         let form = u.installed.form;
         UpdateStep::task(Some(UpdateTask::Install(UpdateInstallJob { offer, form, path })))
     }
@@ -564,6 +593,7 @@ impl Workbench {
         u.installing = false;
         u.transfer.error = Some(error);
         u.transfer.detail = detail;
+        u.transfer.source_failure = None;
         if error == UpdateError::Integrity {
             u.prepared = None;
             u.transfer.phase = UpdateDownloadPhase::Failed;
@@ -591,13 +621,13 @@ impl Workbench {
             UpdateResultView {
                 outcome,
                 failure,
-                channel: u.selection.map(|s| s.channel).unwrap_or_default(),
+                channel: u.channel.unwrap_or_default(),
                 stable_candidate_failed: r.stable_failure.is_some(),
                 beta_candidate_failed: r.beta_failure.is_some(),
                 offer: u.offer().map(|o| UpdateOfferView {
                     id: u.result_id,
-                    version: o.release.version.to_string(),
-                    current_version: u.installed.version.to_string(),
+                    version: display_version(&o.release.version),
+                    current_version: display_version(&u.installed.version),
                     form: u.installed.form,
                     asset_name: o.asset.file_name(),
                     size: o.asset.size,
@@ -607,7 +637,7 @@ impl Workbench {
         });
         let t = &u.transfer;
         UpdateView {
-            current_version: u.installed.version.to_string(),
+            current_version: display_version(&u.installed.version),
             settings: self.config.update,
             auto_check_active: u.automatic_check,
             auto_download_active: u.automatic_download,
@@ -623,6 +653,7 @@ impl Workbench {
                 verifying: t.verifying,
                 error: t.error,
                 detail: t.detail.clone(),
+                source_failure: t.source_failure,
             },
             remind: u.show_offer,
             installing: u.installing,

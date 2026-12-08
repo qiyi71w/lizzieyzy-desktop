@@ -85,3 +85,17 @@ test("outside 野狐直连 every command goes as before: a refusal is shown and 
   assert.deepEqual(c.shown, ["Fox.conflict"]);
   assert.deepEqual(saving.kept, []);
 });
+
+test("a refusal inside a resource command's result stops the save and is left to the field to show", async () => {
+  const accelerator: Command = { type: "Resource", op: { type: "SetGithubAccelerator", prefix: "https:mirror.example/" } };
+  const refusedInside: CommandResult = { type: "Resource", result: { type: "Refused", message_key: "Network.githubAcceleratorInvalid" } };
+  for (const fox of [false, true]) {
+    const c = core({ Resource: refusedInside });
+    const saving = new SettingsSave(fox, c.send);
+    assert.equal(await saving.send(accelerator, ["GitHub 下载加速地址"]), "failed", `fox ${fox}`);
+    assert.equal(saving.refused, "Network.githubAcceleratorInvalid");
+    assert.deepEqual(saving.kept, []);
+    assert.equal(await saving.send(playSound, ["播放落子声"]), "saved");
+    assert.equal(saving.refused, null, "a later command clears it");
+  }
+});

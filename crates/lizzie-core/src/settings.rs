@@ -4,13 +4,16 @@
 //! adapter from the application identifier). Java's `config.txt` / `persist` are never read or
 //! written here; the explicit import ([`crate::java_import`]) only reads them.
 //!
-//! - `config.json` (Java `config.txt` role): domain settings and the recent-record list.
+//! - `config.json` (Java `config.txt` role): domain settings and the recent-record list. Paths
+//!   inside the resources directory are kept relative to it ([`resource_paths`]).
 //! - `persist.json` (Java `persist` role): window placement and the last opened folder. "重置界面
 //!   位置" deletes it and stops it being written again before the next start, like Java
 //!   `Config.deletePersist`.
 
 mod matches;
+pub mod resource_paths;
 pub use matches::*;
+use resource_paths::PathForm;
 
 use std::path::{Path, PathBuf};
 
@@ -1978,6 +1981,8 @@ pub struct Config {
     pub edit: EditSettings,
     /// Network access (Java `ui.network-proxy-*`).
     pub network: NetworkSettings,
+    /// Where downloads come from (this product's own; nothing is imported from Java).
+    pub download: DownloadSettings,
     /// Web 旁观 (Java `web-board`).
     pub web_board: WebBoardSettings,
     /// 存档与读档 (Java `ui.auto-save-exit`, `resume-previous-game`, `load-save-zoom`).
@@ -2229,6 +2234,15 @@ pub struct NetworkSettings {
     pub proxy_port: u16,
 }
 
+/// 网络设置's download options.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DownloadSettings {
+    /// GitHub download accelerator: an `https://` prefix put before a whole `https://github.com/`
+    /// address (see [`crate::resources::DownloadRoute`]); empty for none.
+    pub github_accelerator: String,
+}
+
 /// 野狐棋谱 (`ui.last-fox-name`, `last-fox-query-by-uid`, `fox-after-get`,
 /// `fox-recent-searches`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2471,13 +2485,21 @@ pub struct Persisted {
     pub gtp_console_open: bool,
 }
 
-/// File locations inside the product's per-user data directories.
+/// File locations inside the storage roots ([`crate::storage`]): which files belong to the
+/// configuration root and which to the local data root.
 #[derive(Clone, Debug)]
 pub struct Storage {
+    /// 配置根: the settings and what belongs with them ([`Storage::in_config_root`]).
+    pub config_dir: PathBuf,
+    /// 本机数据根: everything else. It is also Java's work directory for the files 自动分析,
+    /// 人机对弈 and 跑谱贡献 write (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`,
+    /// `contribution/`) and holds the strength-estimate models and caches.
+    pub data_dir: PathBuf,
     pub config_file: PathBuf,
     pub persist_file: PathBuf,
     pub logs_dir: PathBuf,
-    /// Downloaded and imported engine resources (packages, weights, runtimes, partial downloads).
+    /// 资源目录: downloaded and imported engine resources (packages, weights, runtimes, partial
+    /// downloads).
     pub resources_dir: PathBuf,
     /// 存档与读档 slots (Java `save/`).
     pub save_dir: PathBuf,
@@ -2486,8 +2508,12 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// The files of the configuration root `config_dir` and the local data root `data_dir`, the
+    /// resources directory being `resources/` in the local data root.
     pub fn in_dirs(config_dir: &Path, data_dir: &Path) -> Storage {
         Storage {
+            config_dir: config_dir.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
             config_file: config_dir.join("config.json"),
             persist_file: config_dir.join("persist.json"),
             logs_dir: data_dir.join("logs"),
@@ -2497,9 +2523,37 @@ impl Storage {
         }
     }
 
-    /// The imported 开局库, beside the settings file.
+    /// The imported 开局库.
     pub fn opening_libraries_file(&self) -> PathBuf {
-        self.config_file.with_file_name("opening-libraries.json")
+        self.config_dir.join("opening-libraries.json")
+    }
+
+    /// The SSH host keys file of this configuration root: in a normal installation the one the
+    /// program uses ([`crate::storage::StorageRoots::known_hosts`]); in a portable `user-data/`
+    /// one of an earlier version, taken in by [`crate::storage::StorageRoots::trusted_host_keys`].
+    pub fn ssh_known_hosts_file(&self) -> PathBuf {
+        self.config_dir.join("ssh-known-hosts.json")
+    }
+
+    /// Whether the entry `name` directly in the configuration root belongs there: the settings
+    /// file and the persist file with their backups (`config.json.…`, `persist.json.…`), the
+    /// files above, the credential storage of a normal installation (`secure-credentials/`,
+    /// [`crate::storage::StorageRoots::credentials`]), the user's themes (`themes/`,
+    /// `hidden-themes.json`, [`crate::appearance::themes_dir`]) and 落子声 copies (`sounds/`,
+    /// [`crate::stone_sound::sounds_dir`]). Every other entry is local data.
+    pub fn in_config_root(name: &str) -> bool {
+        matches!(
+            name,
+            "config.json"
+                | "persist.json"
+                | "opening-libraries.json"
+                | "themes"
+                | "hidden-themes.json"
+                | "sounds"
+                | "secure-credentials"
+                | "ssh-known-hosts.json"
+        ) || name.starts_with("config.json.")
+            || name.starts_with("persist.json.")
     }
 }
 
@@ -2525,15 +2579,15 @@ pub enum SettingsFile {
     LeftAsItIs(String),
 }
 
-/// Reads the settings file at start-up. Only when nothing is there is it a first run, which
-/// yields the defaults. A file that is there but cannot be used is the user's settings all the
-/// same:
+/// Reads the settings file at start-up, paths into the resources directory `resources_dir` made
+/// actual ([`resource_paths`]). Only when nothing is there is it a first run, which yields the
+/// defaults. A file that is there but cannot be used is the user's settings all the same:
 /// - content that is not settings is kept beside the file as `<name>.unreadable-backup` and the
 ///   file is rebuilt from the defaults (Java `Config.backupUnreadableConfig`, `Config.java`
 ///   :1568-1574);
 /// - a file that cannot be read (a link whose file is away included), or whose content cannot
 ///   be kept, is left as it is.
-pub fn load_config(path: &Path) -> LoadedConfig {
+pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     use std::io::ErrorKind::NotFound;
     let left = |cause: String| LoadedConfig {
         config: Config::default(),
@@ -2553,7 +2607,8 @@ pub fn load_config(path: &Path) -> LoadedConfig {
         }
         Err(e) => return left(format!("it could not be read when the program started ({})", e.kind())),
     };
-    if let Ok(config) = serde_json::from_slice(&bytes) {
+    if let Ok(mut config) = serde_json::from_slice::<Config>(&bytes) {
+        config.convert_resource_paths(resources_dir, PathForm::Actual);
         let legacy = serde_json::from_slice(&bytes).ok().and_then(|raw| crate::layout::LegacyConfig::read(&raw));
         return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy };
     }
@@ -2612,7 +2667,8 @@ fn keep_unusable(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
 }
 
 /// Reads a JSON file that may be rebuilt: a missing or unreadable one yields defaults (Java
-/// recovers its `persist` file the same way). The settings file is read with [`load_config`].
+/// recovers its `persist` file the same way). The settings file is read with [`load_config`] and
+/// written with [`save_config`].
 pub fn load_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
     std::fs::read(path)
         .ok()
@@ -2623,6 +2679,63 @@ pub fn load_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
 /// Writes through a staged file and rename so a crash never leaves a partial file.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     write_atomic(path, &serde_json::to_vec_pretty(value)?)
+}
+
+/// Writes the settings file ([`save_json`]) with paths into the resources directory
+/// `resources_dir` in their stored form ([`resource_paths`]); `config` itself keeps actual paths.
+pub fn save_config(path: &Path, config: &Config, resources_dir: &Path) -> std::io::Result<()> {
+    let mut stored = config.clone();
+    stored.convert_resource_paths(resources_dir, PathForm::Stored);
+    save_json(path, &stored)
+}
+
+/// Rewrites the settings file at `path` so that its paths into the resources directory
+/// `resources_dir` take the stored form ([`resource_paths`]), except paths naming `keep` (paths
+/// relative to `resources_dir`, and what is below them), which stay as they are. Only those strings
+/// change: everything else in the file, an earlier version's layout state included, stays as it
+/// was written. A missing file, or one that is not settings, is left as it is.
+pub fn store_resource_paths(path: &Path, resources_dir: &Path, keep: &[PathBuf]) -> std::io::Result<()> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let (Ok(mut raw), Ok(mut actual)) = (
+        serde_json::from_slice::<serde_json::Value>(&bytes),
+        serde_json::from_slice::<Config>(&bytes),
+    ) else {
+        return Ok(());
+    };
+    actual.convert_resource_paths(resources_dir, PathForm::Actual);
+    let mut stored = actual.clone();
+    stored.store_resource_paths_keeping(resources_dir, keep);
+    if !patch_strings(&mut raw, &serde_json::to_value(&actual)?, &serde_json::to_value(&stored)?) {
+        return Ok(());
+    }
+    save_json(path, &raw)
+}
+
+/// Puts into `raw` each string where `after` differs from `before` (both of one shape), when
+/// `raw` has a string at that place; true when one changed.
+fn patch_strings(raw: &mut serde_json::Value, before: &serde_json::Value, after: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (raw, before, after) {
+        (Value::Object(raw), Value::Object(before), Value::Object(after)) => after.iter().fold(false, |changed, (key, after)| {
+            match (raw.get_mut(key), before.get(key)) {
+                (Some(raw), Some(before)) => patch_strings(raw, before, after) | changed,
+                _ => changed,
+            }
+        }),
+        (Value::Array(raw), Value::Array(before), Value::Array(after)) => raw
+            .iter_mut()
+            .zip(before.iter().zip(after))
+            .fold(false, |changed, (raw, (before, after))| patch_strings(raw, before, after) | changed),
+        (raw @ Value::String(_), Value::String(before), Value::String(after)) if before != after => {
+            *raw = Value::String(after.clone());
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Replaces `path` with `bytes` as a record is saved ([`crate::formats::write_file_atomic`]),
@@ -2660,12 +2773,12 @@ pub fn put_back(path: &Path, previous: Option<&[u8]>, failure: std::io::Error) -
     }
 }
 
-/// Writes `config` and, if given, `persisted` as one change: when the second write fails, the
-/// first file is put back as it was ([`put_back`]). An existing settings file that cannot be read
-/// (and so could not be put back) is not replaced at all.
+/// Writes `config` ([`save_config`]) and, if given, `persisted` as one change: when the second
+/// write fails, the first file is put back as it was ([`put_back`]). An existing settings file
+/// that cannot be read (and so could not be put back) is not replaced at all.
 pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
     let previous = read_previous(&storage.config_file)?;
-    save_json(&storage.config_file, config)?;
+    save_config(&storage.config_file, config, &storage.resources_dir)?;
     if let Some(p) = persisted {
         if let Err(e) = save_json(&storage.persist_file, p) {
             return Err(put_back(&storage.config_file, previous.as_deref(), e));

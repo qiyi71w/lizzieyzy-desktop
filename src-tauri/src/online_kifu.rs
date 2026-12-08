@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::appearance::Grounded;
+use crate::storage::WebviewData;
 
 /// The window label.
 pub const WINDOW: &str = "online-kifu";
@@ -69,6 +70,7 @@ pub async fn open_online_kifu(app: AppHandle, request: Request, on_top: bool) ->
     }
     let mut builder = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("online.html".into()))
         .grounded(&app)
+        .webview_data(&app)
         .title(&request.title)
         .inner_size(width, height)
         .min_inner_size(520.0, 400.0)

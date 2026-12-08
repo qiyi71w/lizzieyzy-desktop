@@ -124,6 +124,10 @@ printf 'git %s\n' "$*" >> "$FAKE/log"
 if [ "$1" = rev-parse ]; then echo "$PUSHED_OID"; fi
 "#;
 fn publish(answers: &[Option<Vec<Value>>]) -> Publish {
+    publish_with(answers, false)
+}
+/// [`publish`] as the KataGo release workflow runs it when `draft` (`DRAFT=true`).
+fn publish_with(answers: &[Option<Vec<Value>>], draft: bool) -> Publish {
     let dir = TempDir::new().unwrap();
     let fake = dir.path();
     let bin = fake.join("bin");
@@ -163,6 +167,7 @@ fn publish(answers: &[Option<Vec<Value>>]) -> Publish {
         .env("RUNNER_TEMP", fake)
         .env("GITHUB_STEP_SUMMARY", fake.join("summary"))
         .env("RETRY_SECONDS", "0")
+        .env("DRAFT", if draft { "true" } else { "" })
         .output()
         .unwrap();
     let read = |name: &str| fs::read_to_string(fake.join(name)).unwrap_or_default();
@@ -223,6 +228,27 @@ fn only_forks_from_the_branch_name_open_a_new_pull_request() {
         "{}",
         run.log
     );
+    assert!(!run.log.contains("--draft"), "{}", run.log);
+}
+
+#[test]
+fn a_draft_run_opens_a_draft_pull_request_or_updates_the_open_one() {
+    let forks: Vec<Value> = crowded(PUSHED).into_iter().filter(|p| p["number"] != 135).collect();
+    let run = publish_with(&[Some(forks)], true);
+    assert!(run.success, "{}\n{}", run.log, run.summary);
+    let creates: Vec<&str> = run.log.lines().filter(|l| l.starts_with("gh pr create")).collect();
+    assert_eq!(creates.len(), 1, "{}", run.log);
+    assert!(creates[0].ends_with(" --draft"), "{}", creates[0]);
+    assert!(run.summary.contains("已新建 草稿 PR"), "{}", run.summary);
+
+    // An open pull request of the same branch (the same or an older release) is force-pushed and
+    // edited as without DRAFT; no second one is opened.
+    let run = publish_with(&[Some(crowded(OLD_HEAD)), Some(crowded(PUSHED))], true);
+    assert!(run.success, "{}\n{}", run.log, run.summary);
+    assert!(run.pushed());
+    assert_eq!(run.creates(), 0, "{}", run.log);
+    assert_eq!(run.edits().len(), 1, "{}", run.log);
+    assert!(run.summary.contains("已更新 PR #135"), "{}", run.summary);
 }
 
 #[test]

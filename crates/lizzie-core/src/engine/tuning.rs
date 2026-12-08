@@ -257,6 +257,33 @@ pub fn environment(command: &str, spec: &LaunchSpec) -> Result<Value, String> {
     Ok(value)
 }
 
+/// Whether two [`environment`] records name the same files in the same states. On Windows a file's
+/// verbatim path (`\\?\C:\…`, what [`environment`] records) and its plain form ([`display_path`]),
+/// in any letter case, are the same: the settings keep a recorded path inside the resources
+/// directory relative to it and read it back in its plain form.
+pub fn same_environment(a: &Value, b: &Value) -> bool {
+    fn plain(value: &Value) -> Value {
+        match value {
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .map(|(key, value)| {
+                        let value = match (key.as_str(), value) {
+                            ("path" | "workingDirectory", Value::String(path)) => {
+                                Value::String(display_path(path).to_ascii_lowercase())
+                            }
+                            _ => plain(value),
+                        };
+                        (key.clone(), value)
+                    })
+                    .collect(),
+            ),
+            Value::Array(items) => Value::Array(items.iter().map(plain).collect()),
+            other => other.clone(),
+        }
+    }
+    a == b || cfg!(windows) && plain(a) == plain(b)
+}
+
 /// Java `applyEntryLaunchPolicy`: user GPU overrides win; search threads are profile-owned.
 pub fn apply_launch_policy(command: &str, policy: Option<&ThreadPolicy>, spec: &mut LaunchSpec) {
     if !is_local_katago(command) {
@@ -269,7 +296,7 @@ pub fn apply_launch_policy(command: &str, policy: Option<&ThreadPolicy>, spec: &
         && policy
             .environment
             .as_ref()
-            .is_some_and(|old| environment(command, spec).as_ref() == Ok(old))
+            .is_some_and(|old| environment(command, spec).is_ok_and(|now| same_environment(&now, old)))
     {
         for (key, n) in [
             ("numNNServerThreadsPerModel", policy.nn_server_threads),

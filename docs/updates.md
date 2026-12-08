@@ -1,19 +1,21 @@
 # Updates
 
 **Help > Check for updates** (帮助 > 检查更新) checks for a newer version, downloads it and installs
-it, with the options of LizzieYzy Next. This page describes how that works and how a maintainer
+it, with the options of LizzieYzy Next (Java). This page describes how that works and how a maintainer
 publishes a release the program can update to.
 
 ## In the program
 
-The **Check for updates** page shows the current version and these options. They are saved at once,
+The **Check for updates** page shows the current version and these options. Versions appear as
+release names such as `next-2026-12-20.1`, here and in the **New version available** (发现新版本)
+window (see [release version](development.md#release-version)). The options are saved at once,
 and the Java settings `update-channel`, `update-source`, `auto-check-update` and
 `auto-download-update` are imported:
 
 | Option | Meaning |
 | --- | --- |
 | **Update channel** (更新通道) **Official** (正式) / **Test** (测试) | **Official** offers only releases; **Test** also offers test releases and takes whichever verified one is newer. |
-| **Update source** (更新源) **Official site** (官网) / GitHub | Where **Official** reads its release list. The project has no site of its own yet, so both read GitHub Releases. **Test** always reads GitHub. |
+| **Update source** (更新源) **Official site** (官网) / GitHub | Which addresses a package is downloaded from first: **Official site** tries addresses outside GitHub first, **GitHub** the GitHub addresses (see [downloading a package](#downloading-a-package)). It also orders engine package downloads. It does not change which manifests a check reads: every check reads all the [update sources](#where-updates-come-from). Changing it keeps a found update; a download under way keeps its order, and the next one (**Resume** (继续), **Update now** (立即更新)) takes the new one. Imported from LizzieYzy Next (Java). |
 | **Check for updates at startup** (启动时自动检查更新) | Off by default. Checks once after start and shows a found update without taking focus. |
 | **Download updates automatically** (自动下载更新) | Off by default; only with the option above. Downloads and verifies a found update in the background, then shows it. It never installs. |
 
@@ -21,10 +23,10 @@ Turning an automatic option off stops it at once; turning it on takes effect at 
 (until then the option reads `Check for updates at startup (from next launch)` or `Download
 updates automatically (from next launch)`). Opening the page does not use the network.
 
-**Check for updates** reads the release list. When a newer version has a package for this
-installation, the **New version available** (发现新版本) window shows it. Nothing is installed
-until you click **Update now** (立即更新), which downloads the package unless **Download updates
-automatically** already did (**Pause** (暂停) / **Resume** (继续) / **Cancel** (取消); a paused or
+**Check for updates** reads the [update sources](#where-updates-come-from). When a newer version
+has a package for this installation, the **New version available** window shows it. Nothing is installed
+until you click **Update now**, which downloads the package unless **Download updates
+automatically** already did (**Pause** (暂停) / **Resume** / **Cancel** (取消); a paused or
 cancelled download continues where it stopped), verifies its signature, and installs it:
 
 | Installation | What **Update now** does |
@@ -41,8 +43,10 @@ program has closed, the program opens again with that message, and **Check for u
 now** tries again with the package already downloaded. Updates never touch settings, logs, saved
 games, engines or weights.
 
-For the portable zip, only the files the new zip contains are replaced; anything else in the
-folder (your own files, the board synchronization tool's settings) stays. A folder that cannot be
+For the portable zip, only the files the new zip contains are replaced (the portable marker among
+them, so the folder stays portable); anything else in the folder (the program's data in
+`user-data`, which a package may not contain, your own files, the board synchronization tool's
+settings) stays. A folder that cannot be
 written (for example under `C:\Program Files`) is reported before the program closes, and
 nothing changes. If a file cannot be replaced after the program has closed (another copy of the
 program, or another program, still uses it), every file already replaced is put back and the
@@ -77,8 +81,68 @@ The package is checked while this program runs as you, and the package manager t
 same file from your cache folder as the administrator; as with any package you install from your
 own folders, programs running under your account are trusted with that file.
 
-Downloads use the proxy set in the program's network settings. The package is kept in the
-program's cache folder (`updates/<version>`); downloading another version removes it.
+The package is kept in the program's cache folder (`updates/<version>`); downloading another
+version removes it.
+
+### Downloading a package
+
+Downloads use the proxy set in the program's network settings. A package can come from several
+addresses: the address in the manifest and the manifest's `mirrors`, and, when **GitHub download
+accelerator** (GitHub 下载加速地址) is set in **Config > Advanced** (综合设置 > 高级选项), the
+accelerated form of each `https://github.com/` address (the accelerator's `https://` address
+followed by the whole GitHub address) right before it. **Update source** decides whether the
+GitHub addresses or the others come first. The download tries them in turn, each with the
+connection retries of engine downloads (two more attempts, half a second apart, when no
+connection can be made). It moves on to the next address when the current one cannot be reached,
+gives no answer or sends no data for 30 seconds, answers with an HTTP error, or delivers a file of
+the wrong size (which is discarded). The next address continues from the part that has arrived,
+or starts over when it does not resume the download or after a file of the wrong size.
+The download fails only when every address failed; the message then says why the last address
+failed (it could not be reached, did not answer in time, did not have the file or answered
+another HTTP error, broke off part-way, had its HTTPS connection intercepted, or delivered a file
+of the wrong size). A package whose signature does not match is deleted and refused: it is not
+fetched again from another address. **Pause** and **Cancel** stop at the address under way and
+keep the partial file. The log has an `update download from <address>` or `update download gave
+up <address>: <reason>` line for every address tried.
+
+## Where updates come from
+
+A release of this program is published with an update manifest, `lizzieyzy-tauri-update.json`,
+that lists its packages. The program does not read the repository's latest release: the
+manifest of the newest release is copied to a *pointer release* (see
+[the pointer releases](#the-pointer-releases)),
+`tauri-stable` for releases and `tauri-beta` for test releases. The pointer releases are read in
+two repositories, in this order:
+
+1. `wimi321/lizzieyzy-next`, the repository of LizzieYzy Next (Java)
+2. `qiyi71w/lizzieyzy-desktop`
+
+**Official** reads the `tauri-stable` manifest of both; **Test** reads the `tauri-stable` and
+`tauri-beta` manifests of both. A manifest counts only for the channel it was published for: a
+test release on `tauri-stable` is passed over, and so is a release on `tauri-beta`. Of the rest,
+the program offers the newest version that is newer than the running program and has a package
+for this installation; when the newest one has no such package, a lower one that has is offered.
+Between equal versions a release goes before a test release, then the first repository before
+the second. A repository that cannot be reached, has no pointer release yet, or returns a broken
+manifest is skipped, so one whose pointer is behind or missing does not hide a newer version in
+the other. The check fails only when no repository gave a valid manifest, or, with **Test**, when
+every manifest read was published for the other channel. **Test** also says when neither
+repository gave a usable manifest of one kind (release or test release) and only the other kind
+was considered.
+
+The manifests are not signed. They only say where the packages are: every package carries its
+own signature, checked after downloading and again before installing (see
+[update signing](#update-signing)), so a changed manifest cannot get an unsigned package, or an
+older package offered as a newer version, installed.
+
+With a **GitHub download accelerator** set, each manifest is read at its accelerated address
+first, and at GitHub when that gives no usable manifest: one that cannot be read, is broken, or
+was published for the other channel than its pointer's. A manifest the accelerator still serves
+from an older copy is used as it is, so until the accelerator refreshes it the check can say
+there is no update, or no package for this installation, although GitHub already has one.
+Clearing **GitHub download accelerator** reads the manifests at GitHub directly, and downloads
+no longer try accelerated addresses. The program's log has one `update check:` line per
+manifest address read, with its version or why it was not used, then the result of the check.
 
 ## Update signing
 
@@ -133,26 +197,60 @@ with the same two variables; the key files are mounted read-only into the build 
 
 ### The release manifest
 
-Collect the `.update.json` files of all platforms and write the manifest:
+Collect the `.update.json` files of all platforms and write the manifest for the release's tag,
+`tauri-` followed by its display version (see
+[release version](development.md#release-version)):
 
 ```sh
-node tools/update-manifest.mjs --tag v0.2.0 --out lizzieyzy-tauri-update.json target/packages/*.update.json
+node tools/update-manifest.mjs --tag tauri-next-2026-12-20.1 --out lizzieyzy-tauri-update.json target/packages/*.update.json
 ```
 
 Upload the packages, their `.sig` files and `lizzieyzy-tauri-update.json` to the GitHub release
-with tag `v0.2.0`:
+with tag `tauri-next-2026-12-20.1`, then publish it. For a test release (**Test** channel only),
+write the manifest with `--prerelease`. The manifest's `prerelease` mark, not the GitHub release's
+*pre-release* setting, decides the channel.
 
-- **Release (Official channel):** a normal release (not marked pre-release). The program reads
-  `releases/latest/download/lizzieyzy-tauri-update.json`, the manifest of the latest release.
-- **Test release (Test channel):** write the manifest with `--prerelease` and mark the GitHub
-  release as pre-release. Also upload the same manifest to the release tagged `channel-beta`,
-  replacing the previous one: **Test** reads
-  `releases/download/channel-beta/lizzieyzy-tauri-update.json`.
+### The pointer releases
+
+When a release whose tag starts with `tauri-next-` is published, the workflow
+`.github/workflows/update-pointer.yml` runs `tools/update-pointer.mjs`, which copies the
+release's `lizzieyzy-tauri-update.json` to the pointer release of the same repository:
+`tauri-stable` for a release, `tauri-beta` for a test release. The manifest already on the
+pointer is replaced, also by the same version again; a missing pointer release is created,
+marked as pre-release and not as the latest release, so the repository's latest release stays
+the one it was (in `wimi321/lizzieyzy-next`, LizzieYzy Next (Java)'s). The step neither writes
+nor changes manifests: the one uploaded with the
+signed packages is copied as it is. It fails, changing nothing, when the tag is not a release tag
+`tauri-next-YYYY-MM-DD.N`, the release is still a draft, or it has no manifest or a manifest of
+another version.
+
+A pointer never goes back to an older version: when it already carries a newer version (an older
+release published, or run again, after a newer one), the step writes nothing, prints `skip:` and
+the two versions, and succeeds. A manifest on the pointer that cannot be read is replaced. If
+uploading the new manifest fails, the step puts the previous manifest back and fails, so run it
+again; while the upload runs, the pointer briefly has no manifest and the program reads the other
+repository.
+
+If the release was published before its manifest was uploaded, upload it and run the workflow by
+hand (*Run workflow* on the Actions page) with the tag; clear *Only print what would change*,
+which is on by default. With it on, or locally with `--dry-run`, the step reads the releases and
+prints the target and what it would replace or create, without writing:
+
+```sh
+node tools/update-pointer.mjs --tag tauri-next-2026-12-20.1 --repo qiyi71w/lizzieyzy-desktop --dry-run
+```
+
+It uses the GitHub CLI (`gh`), signed in or with `GH_TOKEN` set.
 
 ### Trying an update locally
 
-Acceptance builds (`--identity acceptance`) read the release list from a local server instead of
-GitHub when `LIZZIEYZY_TAURI_UPDATE_BASE` is set (`<base>/stable/` and `<base>/beta/` serve the
-manifests), and can take a test public key from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Use a separate
-test key for this, never the release key; write test manifests with `--base-url` pointing at the
-local server.
+Acceptance builds (`--identity acceptance`) read the update sources from local servers instead of
+GitHub when `LIZZIEYZY_TAURI_UPDATE_BASE` is set: a comma-separated list of base addresses, one
+per repository in the order above, each serving `<base>/stable/lizzieyzy-tauri-update.json` and
+`<base>/beta/lizzieyzy-tauri-update.json`. A repository without a base address (an empty item,
+or one past the end of the list) is unreachable. These builds can also take a test public key
+from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Use a separate test key for this, never the release key;
+write test manifests with `--base-url` pointing at the local server. For local HTTPS servers (an
+accelerator stand-in, say), `LIZZIEYZY_TAURI_TEST_CA` names a PEM certificate the build trusts
+besides the usual ones, and `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens the 30-second wait for
+data before a download moves on to its next address.

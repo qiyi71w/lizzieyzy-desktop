@@ -25,6 +25,8 @@ use crate::record::{GameRecord, NodeId, ROOT};
 use crate::settings::{self, RecoverySettings};
 
 pub const INDEX_FILE: &str = "save.json";
+/// Java's `yyyy-MM-dd HH:mm:ss`.
+const TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 
 /// Child indexes from the root to `node`: where a slot's record was.
 pub fn child_path(rec: &GameRecord, node: NodeId) -> Vec<u32> {
@@ -96,7 +98,8 @@ fn io_error(context: &str, e: std::io::Error) -> String {
 }
 
 impl Store {
-    /// Loads the slot list (missing or unreadable: none) and performs the start-up rotation.
+    /// Loads the slot list (missing or unreadable: none), takes in records it does not list and
+    /// performs the start-up rotation.
     pub fn open(dir: &Path) -> Store {
         let index: Index = settings::load_json(&dir.join(INDEX_FILE));
         let mut store = Store {
@@ -127,7 +130,59 @@ impl Store {
             store.index.unclean = false;
             let _ = store.save_index();
         }
+        if store.adopt_unlisted() {
+            let _ = store.save_index();
+        }
         store
+    }
+
+    /// Lists the record files the slot list does not name (`game{n}.sgf` past the listed slots,
+    /// as in a save folder whose list is missing) as slots after the listed ones, in number
+    /// order and renumbered to close gaps, so a new slot never writes over them. Returns whether
+    /// any was taken in.
+    fn adopt_unlisted(&mut self) -> bool {
+        let count = self.manual_count();
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return false;
+        };
+        let mut unlisted: Vec<u32> = entries
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name();
+                let name = name.to_str()?;
+                let n: u32 = name.strip_prefix("game")?.strip_suffix(".sgf")?.parse().ok()?;
+                (n > count && name == format!("game{n}.sgf")).then_some(n)
+            })
+            .collect();
+        if unlisted.is_empty() {
+            return false;
+        }
+        unlisted.sort_unstable();
+        for n in unlisted {
+            let index = self.manual_count() + 1;
+            let (sgf, png) = (self.game_file(index, "sgf"), self.game_file(index, "png"));
+            let thumbnail = if n == index {
+                png.is_file()
+            } else {
+                if std::fs::rename(self.game_file(n, "sgf"), &sgf).is_err() {
+                    break;
+                }
+                std::fs::rename(self.game_file(n, "png"), &png).is_ok()
+            };
+            let time = std::fs::metadata(&sgf)
+                .and_then(|m| m.modified())
+                .map(|t| chrono::DateTime::<chrono::Local>::from(t).format(TIME_FORMAT).to_string())
+                .unwrap_or_default();
+            self.index.slots.push(SlotMeta {
+                time,
+                thumbnail,
+                ..SlotMeta::default()
+            });
+        }
+        let adopted = self.manual_count() > count;
+        if adopted {
+            self.revision += 1;
+        }
+        adopted
     }
 
     pub fn dir(&self) -> &Path {
@@ -232,6 +287,7 @@ impl Store {
 
     /// 新建存档: appends a manual slot.
     pub fn add(&mut self, write: SlotWrite) -> Result<(), String> {
+        self.adopt_unlisted();
         let index = self.manual_count() + 1;
         let (sgf, png) = (self.game_file(index, "sgf"), self.game_file(index, "png"));
         let thumbnail = self.write_files(&sgf, &png, &write)?;
@@ -388,6 +444,7 @@ impl Store {
         if writes.is_empty() {
             return Ok(0);
         }
+        self.adopt_unlisted();
         let first = self.manual_count() + 1;
         let mut written: Vec<PathBuf> = Vec::new();
         let mut metas = Vec::new();
@@ -444,5 +501,5 @@ impl Store {
 
 /// Local wall-clock time as Java's `yyyy-MM-dd HH:mm:ss`.
 pub fn now_text() -> String {
-    chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+    chrono::Local::now().format(TIME_FORMAT).to_string()
 }

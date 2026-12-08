@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lizzie-core", "src-tauri", "tools/recommended-weight"]
+members = ["crates/lizzie-core", "src-tauri", "tools/katago-release", "tools/recommended-weight"]
 
 [workspace.package]
 edition = "2021"

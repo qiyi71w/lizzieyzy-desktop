@@ -165,6 +165,12 @@ pub enum ResourceCommand {
         /// Direct/System/Manual configuration.
         settings: NetworkSettings,
     },
+    /// Save the GitHub download accelerator: an `https://` address put before whole
+    /// `https://github.com/` addresses, or empty for none. Anything else is refused with
+    /// `Network.githubAcceleratorInvalid` and the saved value stays.
+    SetGithubAccelerator {
+        prefix: String,
+    },
 }
 /// Preview requiring a separate ApplySetup confirmation.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -455,6 +461,8 @@ pub struct ResourcesView {
     pub startup_needs_repair: bool,
     /// Persisted network configuration.
     pub network: NetworkSettings,
+    /// The saved GitHub download accelerator (empty for none).
+    pub github_accelerator: String,
     /// Saved profiles a setup may update, in list order.
     pub setup_targets: Vec<SetupTargetView>,
 }

@@ -1,15 +1,17 @@
-# LizzieYzy Next 2
+# LizzieYzy Next
 
-LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)（Java 版围棋复盘与分析程序）
-的 Tauri 2 + Rust + TypeScript 迁移版。它保留 LizzieYzy Next 的功能、默认值、快捷键和设置，以参考提交
+LizzieYzy Next 是 [LizzieYzy Next（Java 版）](https://github.com/wimi321/lizzieyzy-next)（围棋复盘与分析程序）
+的 Tauri 2 + Rust + TypeScript 迁移版。它保留 LizzieYzy Next（Java 版）的功能、默认值、快捷键和设置，以参考提交
 `cb53acc55eda42c6c671b5f668cd3b597456bf07` 及较新的 next-2026-11-19.1 版为准。本程序有独立的应用身份和
-数据目录，可与 LizzieYzy Next 并存安装，只在你导入时读取 Java 版的设置。
+数据目录：在 Windows 和 Linux 上可与 LizzieYzy Next（Java 版）并存安装；在 macOS 上两者的 app 同名，
+安装本程序会替换 Java 版的 app（连同其中自带的引擎和权重），Java 版的设置和工作数据不受影响。本程序只在你
+导入时读取 Java 版的设置。
 
 ## 迁移进度
 
-下表中 LizzieYzy Next 的功能已经迁移。尚未接通的 Java 菜单项、工具栏按钮或快捷键仍留在 Java 中的位置，
-显示为灰色，使用时给出提示。本程序与 LizzieYzy Next 行为不同之处列在
-[与 LizzieYzy Next 的差异](docs/differences-from-lizzieyzy-next.md)。
+下表中 LizzieYzy Next（Java 版）的功能已经迁移。尚未接通的 Java 菜单项、工具栏按钮或快捷键仍留在 Java 中的位置，
+显示为灰色，使用时给出提示。本程序与 LizzieYzy Next（Java 版）行为不同之处列在
+[与 LizzieYzy Next（Java 版）的差异](docs/differences-from-lizzieyzy-next.md)。
 
 | 方面 | 包含 | 说明 |
 | --- | --- | --- |
@@ -20,7 +22,7 @@ LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)
 | 对弈与训练 | 人机对弈、引擎对战、AI 陪练（HumanSL）、棋力评估、AI 解说、死活题 | [对弈与训练](docs/play-and-training.md) |
 | 五子棋与 Caro | 五子棋 / Caro 棋谱（有禁手、无禁手、Caro 规则），KataGomo 引擎分析、对弈和引擎对战，和棋率，开局库，智子云五子棋权重 | [引擎：五子棋与 Caro](docs/engines.md#gomoku-and-caro-engines-katagomo)、[对弈与训练](docs/play-and-training.md) |
 | 在线与同步 | 野狐、腾讯和 OGS 棋谱，弈客直播，野狐 AI 直连，棋盘同步工具（Windows）与棋盘同步工具(简易版)（macOS、Linux），Web 旁观 | [在线棋谱与棋盘同步](docs/online-and-sync.md) |
-| 设置与数据 | 导入 LizzieYzy Next 设置、数据目录、凭据存储 | [设置、数据与 LizzieYzy Next 导入](docs/settings-and-data.md) |
+| 设置与数据 | 导入 LizzieYzy Next（Java 版）设置、数据目录、凭据存储 | [设置、数据与 LizzieYzy Next（Java 版）导入](docs/settings-and-data.md) |
 | 安装包 | Windows、macOS 和 Linux 安装包，程序内更新 | [安装](docs/installing.md)、[更新](docs/updates.md) |
 
 尚未完成：
@@ -48,9 +50,9 @@ LizzieYzy Next 2 是 [LizzieYzy Next](https://github.com/wimi321/lizzieyzy-next)
 
 ## 许可证
 
-GPL-3.0-only（见 `LICENSE.txt`）。`ui/public` 中的图片、落子音效和胜率字体从 LizzieYzy Next（GPL-3.0）原样复制，
-例外是工作台壁纸以及日式榧木、胡桃木和云子主题，它们由本程序用 CC0 纹理生成；应用图标由 LizzieYzy Next 的图标
+GPL-3.0-only（见 `LICENSE.txt`）。`ui/public` 中的图片、落子音效和胜率字体从 LizzieYzy Next（Java 版，GPL-3.0）原样复制，
+例外是工作台壁纸以及日式榧木、胡桃木和云子主题，它们由本程序用 CC0 纹理生成；应用图标由 LizzieYzy Next（Java 版）的图标
 生成；见 `ui/public/assets/SOURCE.txt` 和 `ui/public/fonts/SOURCE.txt`。`crates/lizzie-core/resources/strength/`
-中的棋力模型和 HumanSL 40 策略配置从 LizzieYzy Next 的 `src/main/resources/models/strength/`（GPL-3.0）原样
-复制。Web 旁观页面（`src-tauri/web/index.html`、`board.js`、`board.css`）从 LizzieYzy Next 的
+中的棋力模型和 HumanSL 40 策略配置从 LizzieYzy Next（Java 版）的 `src/main/resources/models/strength/`（GPL-3.0）原样
+复制。Web 旁观页面（`src-tauri/web/index.html`、`board.js`、`board.css`）从 LizzieYzy Next（Java 版）的
 `src/main/resources/web/`（GPL-3.0）原样复制。

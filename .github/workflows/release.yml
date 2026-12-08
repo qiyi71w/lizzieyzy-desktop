@@ -1,12 +1,14 @@
 name: Release packages
 
 # Builds the formal packages of every platform with tools/package.mjs (docs/development.md#packages).
-# A pushed tag v<version> (the version in src-tauri/tauri.conf.json) then creates a draft
-# pre-release with those packages; a maintainer reviews it and publishes it. Pull requests that
-# change the packaging, and manual runs, only build. Packages carry no update key.
+# A pushed tag tauri-<display version> (tauri-next-YYYY-MM-DD.N for the version YYMM.D.N in
+# src-tauri/tauri.conf.json, checked by tools/release-version.mjs) then creates a draft pre-release
+# with those packages, titled with the display version and not marked latest; a maintainer reviews
+# it and publishes it. Pull requests that change the packaging, and manual runs, only build.
+# Packages carry no update key.
 on:
   push:
-    tags: ["v*"]
+    tags: ["tauri-next-*"]
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -14,6 +16,7 @@ on:
       - tools/readboard-java.mjs
       - tools/readboard-java/**
       - tools/packaging/**
+      - tools/release-version.mjs
       - src-tauri/tauri.conf.json
       - package.json
       - package-lock.json
@@ -32,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      display: ${{ steps.version.outputs.display }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,15 +43,17 @@ jobs:
       - id: version
         name: Read the version and check the tag
         env:
+          EVENT: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           TAG: ${{ github.ref_name }}
+        # Only a pushed tag releases, so only it must match the version; a manual run on any branch
+        # or tag only builds.
         run: |
-          version=$(jq -r .version src-tauri/tauri.conf.json)
-          if [[ "$REF_TYPE" == tag && "$TAG" != "v$version" ]]; then
-            echo "::error::tag $TAG does not match version $version in src-tauri/tauri.conf.json"
-            exit 1
+          if [[ "$EVENT" == push && "$REF_TYPE" == tag ]]; then
+            node tools/release-version.mjs --tag "$TAG" >> "$GITHUB_OUTPUT"
+          else
+            node tools/release-version.mjs >> "$GITHUB_OUTPUT"
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   windows:
     name: Windows x64
@@ -153,7 +158,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.version.outputs.version }}
+          DISPLAY: ${{ needs.version.outputs.display }}
         run: |
           # The packages belong to the commit this run built; a tag moved since then fails here.
           tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
@@ -170,8 +175,9 @@ jobs:
             fi
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -- "${assets[@]}"
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-              --title "LizzieYzy Next 2 $VERSION" \
+            # Never marked latest: the repository's latest release is LizzieYzy Next (Java)'s.
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false \
+              --title "$DISPLAY" \
               --notes "Packages built from $GITHUB_SHA. Write the release notes before publishing." \
               -- "${assets[@]}"
           fi

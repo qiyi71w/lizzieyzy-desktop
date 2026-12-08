@@ -1,0 +1,471 @@
+{
+  "tag_name": "v1.18.1",
+  "name": "Better Benchmark/Genconfig, Minor bugfixes",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-08-24T04:27:54Z",
+  "assets": [
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn8.9.7-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 45535452,
+      "digest": "sha256:b6e66c8b0d81406e4a28291f8cae4cd849b533ac3120480d2f5fe5c49d7b135f"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn8.9.7-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 50790097,
+      "digest": "sha256:79700b8e7086edcbb94b1eaca428e6beee16c38e89c056a9a5681b015f9e020e"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn8.9.7-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 6929670,
+      "digest": "sha256:61e92800f564ec456b87c553c84654b39cb96c7b7000094e09eb60e2acd205ef"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn8.9.7-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 9697364,
+      "digest": "sha256:e0ae8637b88aa40b18d994e44a78fed7233d17142589e9c172a6f79b251a47f9"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn9.8.0-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 45589869,
+      "digest": "sha256:37dcfc0190d968feb8ec504493e9d60bc5b20994369e7235208bafceef5a95c3"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn9.8.0-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 50870294,
+      "digest": "sha256:242e6720e085a67bbb6605408fbcf607812185e40cea5f5fe4090e71201a49c0"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn9.8.0-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 6943930,
+      "digest": "sha256:50702ff2d91384ab4f73f43dd721cabc26506dc7cf05aa1341accf055f3dacce"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.1-cudnn9.8.0-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 9711098,
+      "digest": "sha256:2a45cc69057d4d73cf1e7164023e70eb093e3bf61a16897be1a15717e5b2c1e4"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn8.9.7-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 45605411,
+      "digest": "sha256:e07bceecbbeb0238cb6b30371f93a7828ac45c91d24ed7dab5cbf632ebfdb669"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn8.9.7-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 50831816,
+      "digest": "sha256:6485972083e39347dd0bbeda2fab38cbe4d8675df0c7b5b741e8bb219cdb4df0"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn8.9.7-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 7022292,
+      "digest": "sha256:a022febcf9a07764e40adbe115f8c53290106d2f76a3f9039b6e8dd8e96a411b"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn8.9.7-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 9783871,
+      "digest": "sha256:973ac4a75f1168dd43d6433b269922d66d8d14ce2c91dfe6551422f228acfa8f"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn9.8.0-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 45658267,
+      "digest": "sha256:51dc2d67cc7a4240d2529960a5d5e1b64772d5eb15290a56d3f568283502cb59"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn9.8.0-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 50942450,
+      "digest": "sha256:32a8104b20bed3c231b2239f9c9b5de88f86340e4257d31e7434d9042a36a4ee"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn9.8.0-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 7035766,
+      "digest": "sha256:3af81e0a50d77001cd6a274531ed6d4047790db6fecec14489c9f42643b667c0"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.5-cudnn9.8.0-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 9796756,
+      "digest": "sha256:d9cdd781fe1eb5760ef24342bf6f2d5d70317fe1457133c20589f817c8a921d9"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.8-cudnn9.8.0-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 46069070,
+      "digest": "sha256:ec5b756e983e9952b0220d46a348de197d57c00eeeb67c137c64821bb82c4f34"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.8-cudnn9.8.0-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 51344405,
+      "digest": "sha256:f84222594101abbde8a0df885c54fd8fcfe90a3c1a9ab140e0354fc28cbfa61c"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.8-cudnn9.8.0-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 7373230,
+      "digest": "sha256:b8eef60ea732bc25f86515f32a0f836127fdbf8e6fbf7c1e572efecfc7452621"
+    },
+    {
+      "name": "katago-v1.18.1-cuda12.8-cudnn9.8.0-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 10135501,
+      "digest": "sha256:8caabc5675950f52d285a686c19727f7a56a982313a7f055ade060ba78df552e"
+    },
+    {
+      "name": "katago-v1.18.1-cuda13.2-cudnn9.24.0-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 45581922,
+      "digest": "sha256:d11484cb859febbc18cc34df921d1fd7843f81f7106bfb535d54d4391588ed7c"
+    },
+    {
+      "name": "katago-v1.18.1-cuda13.2-cudnn9.24.0-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 50873776,
+      "digest": "sha256:7294a8d0717726d7a8cc33015d2eca71496cfbef6c0fbb69e5f30d6711f9f689"
+    },
+    {
+      "name": "katago-v1.18.1-cuda13.2-cudnn9.24.0-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 7022291,
+      "digest": "sha256:9bb8a2e122b7b135d0e5810f237880e1f1b9e4a7863d9384dc15e1ef0e1d5d22"
+    },
+    {
+      "name": "katago-v1.18.1-cuda13.2-cudnn9.24.0-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 9784089,
+      "digest": "sha256:7dcb2427726aaa2a47322a1f44759eeb0ab8125f5dc7a15f478736df1837d99c"
+    },
+    {
+      "name": "katago-v1.18.1-eigen-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 36523433,
+      "digest": "sha256:d5ba96836e3dd1040d743b8a1434bdb70fbc257b403070033b16028019f00783"
+    },
+    {
+      "name": "katago-v1.18.1-eigen-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 41780528,
+      "digest": "sha256:993b642601e806037003d11e43775e7b4fc65281aed9b9469b7122f18fc16811"
+    },
+    {
+      "name": "katago-v1.18.1-eigen-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 3136207,
+      "digest": "sha256:e299cde01e8394bdb756a627a56fd9fe433f79a5179c8546888d380241796f04"
+    },
+    {
+      "name": "katago-v1.18.1-eigen-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 5903072,
+      "digest": "sha256:074485cf150c38aa3bb14ac9f54f2952ffefbceb44673709bbb8a83650bf95d6"
+    },
+    {
+      "name": "katago-v1.18.1-eigenavx2-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 36557304,
+      "digest": "sha256:95887a0b52d47bdfae6181d2aad255bf222395f144a79319d0bc46dc8ad0b527"
+    },
+    {
+      "name": "katago-v1.18.1-eigenavx2-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 41821245,
+      "digest": "sha256:33e79780dbe3bf6ee859e16f64952cdfc90f7210c8f71ad978ffcba85ad20d79"
+    },
+    {
+      "name": "katago-v1.18.1-eigenavx2-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 3135786,
+      "digest": "sha256:b350b4fc01e218e4a4e09deece80f5954da70f16d5e799d5bef5456ffc5a342e"
+    },
+    {
+      "name": "katago-v1.18.1-eigenavx2-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 5899607,
+      "digest": "sha256:0d62ffa41ee04dd89dd1b80fe45e306c837231cb1e2dccb4f5780d0ca7c313db"
+    },
+    {
+      "name": "katago-v1.18.1-onnx-openvino-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 120159120,
+      "digest": "sha256:9d2524e63fae702f8099f6523c7f68f3f81ef77ff286a1a9ff6229055124587c"
+    },
+    {
+      "name": "katago-v1.18.1-onnx-openvino-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 120160187,
+      "digest": "sha256:e8884c576117f901d96184c9158db21c17a012a7b3093964a65aaf79fe0b87f9"
+    },
+    {
+      "name": "katago-v1.18.1-onnx-openvino2026.2.1-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 84223848,
+      "digest": "sha256:4309a1293f5b0a3e1a08145e598964100a07668b4da64db7e7238550b15eed7d"
+    },
+    {
+      "name": "katago-v1.18.1-onnx-openvino2026.2.1-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 86695392,
+      "digest": "sha256:3bde52d034e59949d8527cfafdff5a854425048faca0a448788766dfd79bd039"
+    },
+    {
+      "name": "katago-v1.18.1-onnx1.24.4-directml-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 21112327,
+      "digest": "sha256:99422e506a97ee9b2ad79b82d1b9c427a92bc4d0462eb828782ffa180402a955"
+    },
+    {
+      "name": "katago-v1.18.1-onnx1.24.4-directml-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 23584379,
+      "digest": "sha256:cc5ab3923344a2c35b023307794850b5453f1f7ebbd80b7372bf4485d9ce37ee"
+    },
+    {
+      "name": "katago-v1.18.1-opencl-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 36060094,
+      "digest": "sha256:dfe6284970c81f4708cb0738e0d88c2606e28dcdbddc0089394bf832888f62d8"
+    },
+    {
+      "name": "katago-v1.18.1-opencl-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 41325151,
+      "digest": "sha256:81ecea81526adb412a392ec728dbdf9627e754df7cf1a7a3dbb8ef220182184a"
+    },
+    {
+      "name": "katago-v1.18.1-opencl-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 3235507,
+      "digest": "sha256:12896c7dd4c418166e17748d3a053cc4b7be72e103f68ff793c3fdc6cb6f3b22"
+    },
+    {
+      "name": "katago-v1.18.1-opencl-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 6004137,
+      "digest": "sha256:1710db1903ab921aa6837a9599c8474f8a59f057650217c5d9bc125ee393a9ff"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx103X-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 214560357,
+      "digest": "sha256:ec1f21a1f9b424036cc725fecfee682547de4b94fcf3b9a7bc3e32fab61e9a04"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx103X-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 217380864,
+      "digest": "sha256:1786cf55cd474cc240c12f65ba2d9971e35f8d057bd019ae570ec615476c9d59"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx110X-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 218658487,
+      "digest": "sha256:2e57a24cf7edc2e79ffadaeeb1b9084ee5a8823f807c4848b9f71c0c86c40747"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx110X-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 221478994,
+      "digest": "sha256:2b89770a36dafe66ed90731aceb7f6f84ba082f50da39b9ef0d606c4d2af481a"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx1151-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 173332686,
+      "digest": "sha256:e83f56503b1645b83fe40d48543b827399aa82388ea3c03c090211eaaceb8375"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx1151-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 176153193,
+      "digest": "sha256:e9c7496825ed88c8312191e6df4ae185e0363014fe6e689856da2144743ec142"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx120X-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 554041622,
+      "digest": "sha256:55214e66169bd3b3dacf1e8d3055cf63c469f26527783a76781bf2afde87cd72"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.13-gfx120X-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 556862129,
+      "digest": "sha256:f98f20b204d2ebb996959764e94453ccf996099ea6f46f377d6649180c5c38b3"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.14.0-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 83487052,
+      "digest": "sha256:17ef4bb48bf543bd25dcfddece92f585db792025a1bb1a898aca494000851647"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.14.0-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 85571470,
+      "digest": "sha256:f392514b335489a1a99158171f2dd6b00aee5cfcec31f097d59e098f1cf100b4"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.2.4-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 18909079,
+      "digest": "sha256:ec949553b76dd1448ee6eaf22f5b3aacd48ce85aedbf369e9ec390f83f26f7ce"
+    },
+    {
+      "name": "katago-v1.18.1-rocm7.2.4-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 20848171,
+      "digest": "sha256:599c3f121e33ac891ea1b205e7b4b41ad5f4ccf9f83421cb4fb738395718e453"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.16.1-cuda13.2-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 37918499,
+      "digest": "sha256:1967c2dd6c18beda584a40981d634ba87dc7ce3aebe52c3d6702c3f55dd957c6"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.16.1-cuda13.2-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 43118123,
+      "digest": "sha256:897aff709fc9dc071a6ab8c6f5b66715a49552b52c7d777dacb1711c997cbdbd"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.16.1-cuda13.2-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 5731366,
+      "digest": "sha256:66e27c299321d36d03f36facad175b6ed5891864e90c3a2afa463290b9eb966a"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.16.1-cuda13.2-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 8497675,
+      "digest": "sha256:4315a0a154f41765ae511a647fadb0477b4f736006a5e6093cefa683ddaaa343"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.2.0-cuda12.5-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 37857302,
+      "digest": "sha256:18eeb8cd36189d0a077500219dcdd16fb1cbbfc1bbcb1b95720385735b828423"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.2.0-cuda12.5-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 43046369,
+      "digest": "sha256:9c7fd47de965edb945e712d0144b09b0cc1f29311311378ce230806b822d8331"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.2.0-cuda12.5-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 5616744,
+      "digest": "sha256:b03db61e396afed133f554ee89807e7ad63363608188a8e49a6f831f41d740b3"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.2.0-cuda12.5-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 8378417,
+      "digest": "sha256:c33cbdb8a369bfebc5f8ac38950549d09e44432c411dba48e3471fadb08f9004"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.9.0-cuda12.8-linux-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 37883720,
+      "digest": "sha256:13f2ab4b2290e0e2ee73aa3f248132b870770fc5a89d3d90b6c21f2112a7a1c4"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.9.0-cuda12.8-linux-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 43122191,
+      "digest": "sha256:dbf9d2929f980f15fcec3be598f052f9c9ae6ac1e1ac33c120e9c4df40facfe6"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.9.0-cuda12.8-windows-x64+bs50.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 5615440,
+      "digest": "sha256:00a4c02b91b34be977f3ea0e65c83ac4d5fd31a8e72031ec830289a77c1bcf62"
+    },
+    {
+      "name": "katago-v1.18.1-trt10.9.0-cuda12.8-windows-x64.zip",
+      "content_type": "application/x-zip-compressed",
+      "state": "uploaded",
+      "size": 8375820,
+      "digest": "sha256:49b7229803b2ccee5205cc9d1f7b1a37790469405324de5e5acaafe7a8a9172a"
+    }
+  ]
+}
