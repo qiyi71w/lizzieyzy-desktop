@@ -96,13 +96,21 @@ impl Fetch for Site {
     }
 }
 
+/// The source named `name`, wherever `MANIFEST_SOURCES` lists it: the tests that depend on the
+/// order of the sources say which source comes first themselves.
+fn source(name: &str) -> &'static ManifestSource {
+    MANIFEST_SOURCES
+        .iter()
+        .find(|source| source.name == name)
+        .unwrap_or_else(|| panic!("{name} is a manifest source"))
+}
 /// `wimi321/lizzieyzy-next`, read first.
 fn a() -> &'static ManifestSource {
-    &MANIFEST_SOURCES[0]
+    source("wimi321/lizzieyzy-next")
 }
 /// `qiyi71w/lizzieyzy-desktop`.
 fn b() -> &'static ManifestSource {
-    &MANIFEST_SOURCES[1]
+    source("qiyi71w/lizzieyzy-desktop")
 }
 
 const STABLE: UpdateChannel = UpdateChannel::Stable;

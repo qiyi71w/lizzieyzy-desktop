@@ -3,6 +3,7 @@
 //! `127.0.0.1` by a test authority, [`authority`], that the client under test trusts.
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -25,13 +26,16 @@ pub enum Answer {
 /// A request: its path and the offset of its `Range` header.
 pub type Request = (String, Option<u64>);
 
+/// The server listens until it is dropped, at the end of the test that started it.
 pub struct Server {
     port: u16,
     requests: Arc<Mutex<Vec<Request>>>,
+    stop: Arc<AtomicBool>,
+    listener: Option<thread::JoinHandle<()>>,
 }
 
 impl Server {
-    /// Serves `routes` (path, answer) until the test ends; any other path is 404.
+    /// Serves `routes` (path, answer) until the server is dropped; any other path is 404.
     pub fn start(routes: Vec<(&str, Answer)>) -> Self {
         let routes: Arc<Vec<(String, Answer)>> = Arc::new(routes.into_iter().map(|(p, a)| (p.to_string(), a)).collect());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -39,13 +43,18 @@ impl Server {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let config = Arc::new(server_config());
         let seen = requests.clone();
-        thread::spawn(move || {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let listener = thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                if stopped.load(Ordering::Acquire) {
+                    break;
+                }
                 let (config, routes, seen) = (config.clone(), routes.clone(), seen.clone());
                 thread::spawn(move || serve(stream, config, &routes, &seen));
             }
         });
-        Server { port, requests }
+        Server { port, requests, stop, listener: Some(listener) }
     }
 
     /// The address of `path` on this server.
@@ -55,6 +64,18 @@ impl Server {
 
     pub fn requests(&self) -> Vec<Request> {
         self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Server {
+    /// Closes the listening port: the listener, woken by one last connection, sees the stop.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if TcpStream::connect(("127.0.0.1", self.port)).is_ok() {
+            if let Some(listener) = self.listener.take() {
+                let _ = listener.join();
+            }
+        }
     }
 }
 

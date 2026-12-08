@@ -81,13 +81,15 @@ fn an_engine_from_downloaded_resources_starts_after_the_data_folder_moves() {
     let saved = wb.config().engine.engines[0].clone();
     assert_eq!(saved.command, draft.command, "the entry in memory keeps the actual paths");
 
-    let relative = r#""{resources}/engines/linux-cpu/katago" gtp -model "{resources}/weights/b18 c384.bin.gz" -config "{resources}/configs/gtp.cfg""#;
+    // The paths were joined onto the resources directory, so the system's separator follows it.
+    let res = format!("{{resources}}{}", std::path::MAIN_SEPARATOR);
+    let relative = format!(r#""{res}engines/linux-cpu/katago" gtp -model "{res}weights/b18 c384.bin.gz" -config "{res}configs/gtp.cfg""#);
     let file = stored(&before);
     let entry = &file["engine"]["engines"][0];
     assert_eq!(entry["command"], relative);
     assert_eq!(entry["managed"]["command"], relative);
-    assert_eq!(entry["managed"]["weightPath"], "{resources}/weights/b18 c384.bin.gz");
-    assert_eq!(entry["managed"]["configPath"], "{resources}/configs/gtp.cfg");
+    assert_eq!(entry["managed"]["weightPath"], format!("{res}weights/b18 c384.bin.gz"));
+    assert_eq!(entry["managed"]["configPath"], format!("{res}configs/gtp.cfg"));
     drop(wb);
 
     let after = storage(&config_dir, &d.path().join("new place").join("data"));

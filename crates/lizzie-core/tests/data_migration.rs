@@ -8,10 +8,9 @@ use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use lizzie_core::settings::{self, Storage};
+use lizzie_core::settings;
 use lizzie_core::storage::migration::{self, Files, Kind, Outcome, SystemFiles, JOURNAL};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
-use lizzie_core::{appearance, stone_sound};
 
 const ID: &str = "cn.lizzieyzy.desktop";
 
@@ -85,7 +84,10 @@ impl Files for Fake {
         })?;
         SystemFiles.copy(from, to)?;
         if self.corrupt {
-            std::fs::write(to, b"something else").unwrap();
+            // As long as its source, so only the SHA-256 tells them apart.
+            let mut bytes = std::fs::read(to).unwrap();
+            bytes[0] ^= 0xff;
+            std::fs::write(to, bytes).unwrap();
         }
         Ok(())
     }
@@ -145,6 +147,20 @@ fn command(resources: &Path) -> String {
     )
 }
 
+/// The entries directly in the Roaming folder that are configuration and stay there; every other
+/// entry is local data and moves.
+const CONFIGURATION: &[&str] = &[
+    "config.json",
+    "config.json.unreadable-backup",
+    "persist.json",
+    "opening-libraries.json",
+    "themes",
+    "hidden-themes.json",
+    "sounds",
+    "secure-credentials",
+    "ssh-known-hosts.json",
+];
+
 /// The folder `0.1.0` left in Roaming: its settings and what belongs with them, next to its
 /// logs, resources, saves and other data.
 fn setup() -> Setup {
@@ -156,44 +172,38 @@ fn setup() -> Setup {
         cache: base("Local"),
     };
     let roots = StorageRoots::installed(Platform::Windows, ID, &system);
-    let roaming = roots.previous.clone().unwrap();
-    let old = Storage::in_dirs(&roaming, &roaming);
-    let command = command(&old.resources_dir);
+    let roaming = base("Roaming").join(ID);
+    let local = base("Local").join(ID);
+    let command = command(&roaming.join("resources"));
     let config = serde_json::json!({ "engine": { "engines": [{ "id": "a", "command": command }] } });
-    write(&old.config_file, config.to_string().as_bytes());
-    write(&old.persist_file, b"{}");
+    write(&roaming.join("config.json"), config.to_string().as_bytes());
+    write(&roaming.join("persist.json"), b"{}");
     write(&roaming.join("config.json.unreadable-backup"), b"not settings");
-    write(&old.opening_libraries_file(), b"[]");
+    write(&roaming.join("opening-libraries.json"), b"[]");
     write(&roaming.join("hidden-themes.json"), b"[]");
-    write(&appearance::themes_dir(&old).join("mine").join("theme.txt"), b"theme");
-    write(&stone_sound::sounds_dir(&old).join("stone.wav"), b"RIFF");
-    write(&roots.credentials.join("api-key-1.dpapi"), b"secret");
-    write(&old.ssh_known_hosts_file(), b"{}");
-    write(&old.logs_dir.join("app.log"), b"log");
-    write(&old.logs_dir.join("crash.log"), b"crash");
+    write(&roaming.join("themes").join("mine").join("theme.txt"), b"theme");
+    write(&roaming.join("sounds").join("stone.wav"), b"RIFF");
+    write(&roaming.join("secure-credentials").join("api-key-1.dpapi"), b"secret");
+    write(&roaming.join("ssh-known-hosts.json"), b"{}");
+    write(&roaming.join("logs").join("app.log"), b"log");
+    write(&roaming.join("logs").join("crash.log"), b"crash");
+    let resources = roaming.join("resources");
     write(
-        &old.resources_dir
-            .join("engines")
-            .join("windows-x64-cpu")
-            .join("katago.exe"),
+        &resources.join("engines").join("windows-x64-cpu").join("katago.exe"),
         &[7; 300_000],
     );
     write(
-        &old.resources_dir.join("weights").join("w.bin.gz"),
+        &resources.join("weights").join("w.bin.gz"),
         &(0..=255u8).cycle().take(200_000).collect::<Vec<_>>(),
     );
-    write(
-        &old.resources_dir.join("configs").join("gtp.cfg"),
-        b"numSearchThreads = 2",
-    );
-    std::fs::create_dir_all(old.resources_dir.join("downloads")).unwrap();
-    write(&old.save_dir.join("save.json"), b"{\"slots\":1}");
-    write(&old.save_dir.join("game1.sgf"), b"(;GM[1])");
-    write(&old.readboard_java_dir.join("config.txt"), b"x");
+    write(&resources.join("configs").join("gtp.cfg"), b"numSearchThreads = 2");
+    std::fs::create_dir_all(resources.join("downloads")).unwrap();
+    write(&roaming.join("save").join("save.json"), b"{\"slots\":1}");
+    write(&roaming.join("save").join("game1.sgf"), b"(;GM[1])");
+    write(&roaming.join("readboard_java").join("config.txt"), b"x");
     write(&roaming.join("chatgpt").join("accounts.json"), b"[]");
     write(&roaming.join("MyGames").join("g.sgf"), b"(;)");
     write(&roaming.join("strength-models").join("m").join("booster.json"), b"{}");
-    let local = roots.local_data.clone();
     Setup {
         _dir: dir,
         roots,
@@ -240,7 +250,7 @@ fn assert_moved(s: &Setup, before: &BTreeMap<PathBuf, Option<Vec<u8>>>) {
         if path == Path::new("config.json") {
             continue;
         }
-        let side = if Storage::in_config_root(&top(path)) {
+        let side = if CONFIGURATION.contains(&top(path).as_str()) {
             &mut want_roaming
         } else {
             &mut want_local
@@ -253,7 +263,8 @@ fn assert_moved(s: &Setup, before: &BTreeMap<PathBuf, Option<Vec<u8>>>) {
 
 /// The engine command is in the stored form and reads as the new place.
 fn assert_settings(s: &Setup) {
-    let raw = std::fs::read_to_string(s.roots.storage().config_file).unwrap();
+    let config_file = s.roaming.join("config.json");
+    let raw = std::fs::read_to_string(&config_file).unwrap();
     assert!(!raw.contains(&path_text(&s.roaming.join("resources"))), "{raw}");
     let stored: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert!(
@@ -263,8 +274,9 @@ fn assert_settings(s: &Setup) {
             .starts_with("\"{resources}"),
         "{raw}"
     );
-    let loaded = settings::load_config(&s.roots.storage().config_file, &s.roots.resources);
-    assert_eq!(loaded.config.engine.engines[0].command, command(&s.roots.resources));
+    let resources = s.local.join("resources");
+    let loaded = settings::load_config(&config_file, &resources);
+    assert_eq!(loaded.config.engine.engines[0].command, command(&resources));
 }
 
 fn kept(outcome: &Outcome) -> &[PathBuf] {
@@ -490,7 +502,7 @@ fn a_new_installation_records_the_move_as_finished() {
     assert!(
         matches!(migration::run(&roots, &SystemFiles), Outcome::Finished { moved, kept } if moved.is_empty() && kept.is_empty())
     );
-    assert!(!roots.storage().config_file.exists());
+    assert!(!dir.path().join("Roaming").join(ID).join("config.json").exists());
     assert!(matches!(migration::run(&roots, &SystemFiles), Outcome::NotNeeded));
 }
 
@@ -505,9 +517,9 @@ fn other_systems_have_nothing_to_move() {
             cache: dir.path().join("Caches"),
         };
         let roots = StorageRoots::installed(platform, ID, &system);
-        write(&roots.storage().logs_dir.join("app.log"), b"log");
+        write(&support.join(ID).join("logs").join("app.log"), b"log");
         assert!(matches!(migration::run(&roots, &SystemFiles), Outcome::NotNeeded));
-        assert!(!roots.local_data.join(JOURNAL).exists());
+        assert!(!support.join(ID).join(JOURNAL).exists());
     }
 }
 
@@ -576,20 +588,20 @@ fn all_content(s: &Setup) -> Vec<Vec<u8>> {
 #[test]
 fn a_game_saved_after_a_stopped_move_is_not_replaced_at_the_next_start() {
     let s = setup();
-    let old = Storage::in_dirs(&s.roaming, &s.roaming);
+    let old_saves = s.roaming.join("save");
     let slots = serde_json::json!({ "slots": [{ "name": "old" }] }).to_string();
-    write(&old.save_dir.join("save.json"), slots.as_bytes());
+    write(&old_saves.join("save.json"), slots.as_bytes());
     let files = FailRemoveOnce {
         inner: Fake {
             other_volume: Some(s.local.clone()),
             ..Fake::default()
         },
-        target: old.save_dir.join("game1.sgf"),
+        target: old_saves.join("game1.sgf"),
         failed: Cell::new(false),
     };
     let first = migration::run(&s.roots, &files);
     assert!(matches!(first, Outcome::Unfinished { .. }), "{first:?}");
-    let saves = s.roots.storage().save_dir;
+    let saves = s.local.join("save");
     let mut store = lizzie_core::recovery::Store::open(&saves);
     store.overwrite(1, slot(b"(;GM[1]C[newer game])")).unwrap();
     let again = migration::run(
@@ -611,12 +623,12 @@ fn a_game_saved_after_a_stopped_move_is_not_replaced_at_the_next_start() {
 fn saves_already_in_the_local_folder_keep_the_old_saves_together() {
     for local_list in [true, false] {
         let s = setup();
-        let old = Storage::in_dirs(&s.roaming, &s.roaming);
+        let old_saves = s.roaming.join("save");
         let two = serde_json::json!({ "slots": [{ "name": "a" }, { "name": "b" }] }).to_string();
-        write(&old.save_dir.join("save.json"), two.as_bytes());
-        write(&old.save_dir.join("game2.sgf"), b"(;GM[1]C[old second game])");
-        let roaming_saves = tree(&old.save_dir);
-        let saves = s.roots.storage().save_dir;
+        write(&old_saves.join("save.json"), two.as_bytes());
+        write(&old_saves.join("game2.sgf"), b"(;GM[1]C[old second game])");
+        let roaming_saves = tree(&old_saves);
+        let saves = s.local.join("save");
         if local_list {
             let one = serde_json::json!({ "slots": [{ "name": "local" }] }).to_string();
             write(&saves.join("save.json"), one.as_bytes());
@@ -625,7 +637,7 @@ fn saves_already_in_the_local_folder_keep_the_old_saves_together() {
         let local_saves = tree(&saves);
         let outcome = migration::run(&s.roots, &Fake::default());
         assert!(matches!(outcome, Outcome::Finished { .. }), "{outcome:?}");
-        assert_eq!(tree(&old.save_dir), roaming_saves, "{local_list}");
+        assert_eq!(tree(&old_saves), roaming_saves, "{local_list}");
         assert_eq!(tree(&saves), local_saves, "{local_list}");
         let mut store = lizzie_core::recovery::Store::open(&saves);
         store.add(slot(b"(;GM[1]C[brand new])")).unwrap();
@@ -649,7 +661,7 @@ fn saves_already_in_the_local_folder_keep_the_old_saves_together() {
     }
     // An empty save folder is no saves: the old ones move into it.
     let s = setup();
-    let saves = s.roots.storage().save_dir;
+    let saves = s.local.join("save");
     std::fs::create_dir_all(&saves).unwrap();
     let outcome = migration::run(&s.roots, &Fake::default());
     assert!(matches!(&outcome, Outcome::Finished { kept, .. } if kept.is_empty()), "{outcome:?}");
@@ -662,8 +674,8 @@ fn saves_already_in_the_local_folder_keep_the_old_saves_together() {
 fn a_resource_that_stays_in_roaming_is_still_the_one_the_settings_name() {
     for other_volume in [false, true] {
         let s = setup();
-        let new = s.roots.storage();
-        write(&new.resources_dir.join("configs").join("gtp.cfg"), b"numSearchThreads = 64");
+        let (config_file, resources) = (s.roaming.join("config.json"), s.local.join("resources"));
+        write(&resources.join("configs").join("gtp.cfg"), b"numSearchThreads = 64");
         let outcome = migration::run(
             &s.roots,
             &Fake {
@@ -672,7 +684,7 @@ fn a_resource_that_stays_in_roaming_is_still_the_one_the_settings_name() {
             },
         );
         assert!(matches!(outcome, Outcome::Finished { .. }), "{outcome:?}");
-        let loaded = settings::load_config(&new.config_file, &new.resources_dir);
+        let loaded = settings::load_config(&config_file, &resources);
         let command = &loaded.config.engine.engines[0].command;
         let tokens: Vec<&str> = command.split('"').collect();
         let config = tokens[tokens.iter().position(|t| t.contains("-config")).unwrap() + 1];
@@ -680,7 +692,7 @@ fn a_resource_that_stays_in_roaming_is_still_the_one_the_settings_name() {
         // The files that moved are found in their new place.
         let engine = tokens[1];
         assert_eq!(std::fs::read(engine).unwrap(), vec![7; 300_000], "{command}");
-        assert!(Path::new(engine).starts_with(&new.resources_dir), "{command}");
+        assert!(Path::new(engine).starts_with(&resources), "{command}");
     }
 }
 
@@ -690,14 +702,14 @@ fn a_resource_that_stays_in_roaming_is_still_the_one_the_settings_name() {
 fn the_settings_rewrite_keeps_an_earlier_layout_state() {
     use lizzie_core::layout::{Format, LayoutId};
     let s = setup();
-    let old = Storage::in_dirs(&s.roaming, &s.roaming);
+    let old_config = s.roaming.join("config.json");
     let config = serde_json::json!({
         "ui": { "extraMode": "FourSub" },
         "panels": { "classicMode": false, "showSubBoard": true, "showWinrateGraph": true, "showComment": true,
             "showVariationGraph": true, "showListPane": true, "showCaptured": true, "showStatus": true, "largeSubBoard": false },
-        "engine": { "engines": [{ "id": "a", "command": command(&old.resources_dir) }] }
+        "engine": { "engines": [{ "id": "a", "command": command(&s.roaming.join("resources")) }] }
     });
-    write(&old.config_file, config.to_string().as_bytes());
+    write(&old_config, config.to_string().as_bytes());
     let outcome = migration::run(&s.roots, &Fake::default());
     assert!(matches!(outcome, Outcome::Finished { .. }), "{outcome:?}");
     assert_settings(&s);
@@ -709,7 +721,7 @@ fn the_settings_rewrite_keeps_an_earlier_layout_state() {
 #[test]
 fn the_move_reports_no_full_paths() {
     let s = setup();
-    write(&s.roots.storage().resources_dir.join("configs").join("gtp.cfg"), b"other");
+    write(&s.local.join("resources").join("configs").join("gtp.cfg"), b"other");
     let outcome = migration::run(&s.roots, &Fake::default());
     assert!(!kept(&outcome).is_empty(), "{outcome:?}");
     for entry in kept(&outcome) {
