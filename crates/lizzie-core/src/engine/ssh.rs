@@ -224,9 +224,10 @@ impl std::fmt::Display for RemoteFailure {
 /// thread; it may block briefly on the platform's credential storage.
 pub type PasswordSource = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-/// Host keys trusted on first use, by `host:port`, in a file of this application's settings: one
-/// store for every SSH connection the application opens (remote engines and the 智子 model
-/// catalog). A different key is refused and remembered so the user can choose to trust it instead.
+/// Host keys trusted on first use, by `host:port`, in one file kept with the credentials
+/// ([`crate::storage::StorageRoots::known_hosts`]): one store for every SSH connection the
+/// application opens (remote engines and the 智子 model catalog). A different key is refused and
+/// remembered so the user can choose to trust it instead.
 pub struct KnownHosts {
     path: PathBuf,
     file: Mutex<()>,
@@ -328,6 +329,31 @@ impl KnownHosts {
         self.store(&hosts)?;
         offered.remove(&name);
         Ok(true)
+    }
+
+    /// Takes in the keys trusted in the file `earlier` (where an earlier version kept them): a
+    /// host trusted there and not here is trusted here with that key; a host trusted in both
+    /// keeps this store's key. `earlier` is removed once this store has each of its keys, and is
+    /// left as it is otherwise, as when either file cannot be read or this one cannot be written.
+    pub fn take_in(&self, earlier: &Path) -> io::Result<()> {
+        let _file = self.file.lock().unwrap();
+        let theirs: BTreeMap<String, String> = match std::fs::read_to_string(earlier) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let mut hosts = self.load()?;
+        let before = hosts.len();
+        for (name, key) in &theirs {
+            hosts.entry(name.clone()).or_insert_with(|| key.clone());
+        }
+        if hosts.len() != before {
+            self.store(&hosts)?;
+        }
+        if theirs.iter().all(|(name, key)| hosts.get(name) == Some(key)) {
+            std::fs::remove_file(earlier)?;
+        }
+        Ok(())
     }
 }
 

@@ -2,8 +2,9 @@
 //!
 //! [`StorageRoots`] gives the configuration root (the settings and what belongs with them, see
 //! [`Storage::in_config_root`]), the local data root (everything else: logs, saves, the resources
-//! directory, …), the resources directory, the update download cache, the WebView data directory
-//! and the credential storage's own folder. [`Storage`] places each kind of file in them. A normal
+//! directory, …), the resources directory, the update download cache, the WebView data directory,
+//! the credential storage's own folder and the trusted SSH host keys that protect those
+//! credentials. [`Storage`] places each kind of file in them. A normal
 //! installation takes the roots from the user's system folders ([`StorageRoots::installed`]); a
 //! program folder with the portable marker keeps them in its `user-data/` folder
 //! ([`StorageRoots::resolve`], [`portable`]). The roots are plain values, so a caller can also give
@@ -14,6 +15,7 @@ pub mod portable;
 
 use std::path::{Path, PathBuf};
 
+use crate::engine::ssh::KnownHosts;
 use crate::settings::Storage;
 
 /// The desktop system the roots are for.
@@ -71,6 +73,10 @@ pub struct StorageRoots {
     /// configuration folder: DPAPI entries can only be read on the computer and by the user that
     /// wrote them, so they never move with a portable folder.
     pub credentials: PathBuf,
+    /// The SSH host keys the user trusted (`ssh-known-hosts.json`). They guard the passwords in
+    /// the credential storage, so they are kept with it: in the identity's system configuration
+    /// folder, the installed program's file, which the portable program uses too.
+    pub known_hosts: PathBuf,
     /// The folder of version 0.1.0, which kept everything in the configuration root, whose local
     /// data [`migration`] moves to the local data root: a normal installation on Windows only.
     pub previous: Option<PathBuf>,
@@ -100,6 +106,7 @@ impl StorageRoots {
             update_cache: system.cache.join(identifier).join("updates"),
             webview_data: (platform != Platform::MacOs).then(|| local_data.clone()),
             credentials: config.join("secure-credentials"),
+            known_hosts: Storage::in_dirs(&config, &local_data).ssh_known_hosts_file(),
             previous: (platform == Platform::Windows).then(|| config.clone()),
             config,
             local_data,
@@ -108,15 +115,17 @@ impl StorageRoots {
 
     /// The portable program in `program_folder`: the configuration root and the local data root
     /// are both its `user-data/` folder ([`portable::USER_DATA`]), which also holds the update
-    /// cache and the WebView data. The credentials stay where the installed program of
-    /// `identifier` keeps them, and there is no version 0.1.0 folder to move.
+    /// cache and the WebView data. The credentials and the trusted SSH host keys stay where the
+    /// installed program of `identifier` keeps them, and there is no version 0.1.0 folder to move.
     pub fn portable(platform: Platform, identifier: &str, system: &SystemDirs, program_folder: &Path) -> StorageRoots {
         let user_data = program_folder.join(portable::USER_DATA);
+        let installed = StorageRoots::installed(platform, identifier, system);
         StorageRoots {
             resources: Storage::in_dirs(&user_data, &user_data).resources_dir,
             update_cache: user_data.join("updates"),
             webview_data: (platform != Platform::MacOs).then(|| user_data.clone()),
-            credentials: StorageRoots::installed(platform, identifier, system).credentials,
+            credentials: installed.credentials,
+            known_hosts: installed.known_hosts,
             previous: None,
             config: user_data.clone(),
             local_data: user_data,
@@ -129,6 +138,17 @@ impl StorageRoots {
             resources_dir: self.resources.clone(),
             ..Storage::in_dirs(&self.config, &self.local_data)
         }
+    }
+
+    /// The trusted SSH host keys ([`StorageRoots::known_hosts`]). The keys that earlier versions
+    /// trusted in this configuration root's own `ssh-known-hosts.json` (a portable `user-data/`
+    /// one) are taken in first ([`KnownHosts::take_in`]); the error says why that file stays as
+    /// it is.
+    pub fn trusted_host_keys(&self) -> (KnownHosts, std::io::Result<()>) {
+        let hosts = KnownHosts::new(self.known_hosts.clone());
+        let earlier = self.storage().ssh_known_hosts_file();
+        let taken = if earlier == self.known_hosts { Ok(()) } else { hosts.take_in(&earlier) };
+        (hosts, taken)
     }
 }
 

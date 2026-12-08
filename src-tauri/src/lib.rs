@@ -2579,7 +2579,9 @@ fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::
     // One credential storage for every owner of passwords and keys.
     let store = secrets::Store::new(app.config().identifier.clone(), &roots.credentials);
     app.manage(commentary::Adapter::new(store.clone(), &storage.data_dir));
-    let ssh_adapter = ssh::Adapter::new(store.clone(), storage.ssh_known_hosts_file());
+    // The trusted host keys live with the credentials they protect.
+    let (known_hosts, earlier_known_hosts) = roots.trusted_host_keys();
+    let ssh_adapter = ssh::Adapter::new(store.clone(), known_hosts);
     app.manage(ssh_adapter.clone());
     app.manage(contribution::Adapter::new(store.clone()));
     let cloud_adapter = Arc::new(cloud::Adapter::new(store, ssh_adapter.known_hosts()));
@@ -2594,6 +2596,11 @@ fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::
         std::env::consts::ARCH
     ));
     let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    if let Err(e) = earlier_known_hosts {
+        log.warn(&format!(
+            "the SSH host keys trusted in user-data/ssh-known-hosts.json are not taken in yet; the next start tries again: {e}"
+        ));
+    }
     // 诊断与日志: one recorder for the workbench, the engines and the network adapters;
     // its records go to app.log.
     let diagnostics = lizzie_core::diagnostics::Diagnostics::new(storage.logs_dir.clone());

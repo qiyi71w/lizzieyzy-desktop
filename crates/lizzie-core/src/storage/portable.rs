@@ -112,8 +112,9 @@ impl ExistingData {
     ///
     /// The entries are those of the installed configuration root and local data root (the local
     /// data root's for local data, the configuration root's for configuration, either when only one
-    /// has an entry, as with version 0.1.0's folder), without the credential storage (the portable
-    /// program shares it), the update cache, the 0.1.0 move's journal and WebView2's data. A root
+    /// has an entry, as with version 0.1.0's folder), without the credential storage and the
+    /// trusted SSH host keys (the portable program shares them), the update cache, the 0.1.0
+    /// move's journal and WebView2's data. A root
     /// that does not exist has nothing to copy; one that exists but cannot be read, or an entry in
     /// it that cannot be, makes the copy fail ([`ExistingData::copy`]).
     pub fn find(roots: &StorageRoots, installed: &StorageRoots) -> io::Result<Option<ExistingData>> {
@@ -144,6 +145,7 @@ impl ExistingData {
         };
         let mut skipped = vec![
             installed.credentials.clone(),
+            installed.known_hosts.clone(),
             installed.update_cache.clone(),
             installed.local_data.join(migration::JOURNAL),
         ];

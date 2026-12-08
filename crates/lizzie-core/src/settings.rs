@@ -2528,7 +2528,9 @@ impl Storage {
         self.config_dir.join("opening-libraries.json")
     }
 
-    /// The SSH host keys the user trusted.
+    /// The SSH host keys file of this configuration root: in a normal installation the one the
+    /// program uses ([`crate::storage::StorageRoots::known_hosts`]); in a portable `user-data/`
+    /// one of an earlier version, taken in by [`crate::storage::StorageRoots::trusted_host_keys`].
     pub fn ssh_known_hosts_file(&self) -> PathBuf {
         self.config_dir.join("ssh-known-hosts.json")
     }

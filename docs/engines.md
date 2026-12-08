@@ -453,7 +453,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `analysisPVLen` and thread overrides as a local one, like Java. Paths, models and files belong
   to the host, so thread benchmarks, GTP configuration detection, **Generate** and resource
   management are not offered for such engines. The host key is trusted on first use and kept in
-  `ssh-known-hosts.json` beside `config.json`; a different key is refused before anything is
+  `ssh-known-hosts.json` in the system configuration folder, with the saved passwords (the
+  portable program uses the installed program's file, see
+  [Data folders](settings-and-data.md#data-folders)); a different key is refused before anything is
   sent, and the failure dialog shows both SHA-256 fingerprints with **Trust new key and retry**,
   which trusts only the key shown there and starts the engine again in the seat
   it failed in (in **Double engine mode** a

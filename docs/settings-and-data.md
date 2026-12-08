@@ -217,10 +217,16 @@ the portable zip has and the installer does not (whether the program counts as i
 portable for updates is decided as before, by the installer's uninstaller next to it). With the
 marker, everything above, the downloaded updates (`user-data\updates`) and the web view's data
 (`user-data\EBWebView`) stay inside the program's folder, and the move from version `0.1.0`
-described below never runs. Only the credential store's files stay in
-`%APPDATA%\cn.lizzieyzy.desktop\secure-credentials`: Windows (DPAPI) encrypts them for the user
-account and computer that saved them, so after the folder moves to another computer the
-passwords and keys kept there are entered again. An engine command is saved in `config.json` as
+described below never runs. Only the credential store's files and the SSH host keys you trusted
+stay in the system configuration folder, in `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials`
+and `%APPDATA%\cn.lizzieyzy.desktop\ssh-known-hosts.json`, shared with the installed program on
+this computer: Windows (DPAPI) encrypts the credentials for the user account and computer that
+saved them, and the host keys decide which servers may receive those saved passwords, so a server
+key one program refuses is refused by the other too. After the folder moves to another computer
+the passwords and keys kept there are entered again and remote hosts are trusted anew. A
+`user-data\ssh-known-hosts.json` from an earlier version is merged into the shared file at the
+next start and then removed; for a host that both files trust with different keys, the shared
+file's key is kept and the old file is left in place. An engine command is saved in `config.json` as
 it is, so a password written into it (for example an iKataGo password) is in `user-data`, travels
 with the folder and comes along with the first-start copy. Since the settings keep paths inside
 `resources/` relative to it (see below), engines start unchanged after the folder moves to another
@@ -235,9 +241,10 @@ hidden `.copying-existing-data` folder in `user-data`; while it is there without
 question is still open (the question window's own web view data already sits in `user-data`), and
 a `user-data` folder without it is the portable program's own and is never asked about. **Copy
 data** (复制数据) copies the contents of the installed program's configuration folder and local
-data folder into `user-data`, except the credential store (the portable program uses the same one
-on this computer), the downloaded updates, the `0.1.0` move's record and the installed program's
-web view data (web page sign-ins are entered again, as with the credential store); for an entry in
+data folder into `user-data`, except the credential store and the SSH host keys (the portable
+program uses the same ones on this computer), the downloaded updates, the `0.1.0` move's record
+and the installed program's web view data (web page sign-ins are entered again, as with the
+credential store); for an entry in
 both folders (a version `0.1.0` folder that has not been moved), the one in the folder it belongs
 to is copied. The installed program's files are only read; a folder of it that exists but cannot
 be read stops the copy with its name, before anything is copied. The copy is put together inside

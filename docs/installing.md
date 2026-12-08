@@ -47,7 +47,10 @@ pictures and stone sounds you chose. The empty file `.lizzieyzy-next-portable` n
 program is what makes it portable; do not delete it. The passwords and keys the program keeps
 in the system credential store are the exception: Windows encrypts them for your user account
 on this computer, so they stay in `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials` and have
-to be entered again on another computer. An engine command is saved in the settings as it is,
+to be entered again on another computer. The SSH host keys you trusted stay with them, in
+`%APPDATA%\cn.lizzieyzy.desktop\ssh-known-hosts.json`, shared with the installed program, so a
+changed server key that one program refuses is refused by the other too, before a saved password
+is sent; on another computer remote hosts are trusted again. An engine command is saved in the settings as it is,
 including a password written into it (for example an iKataGo password): that password is in
 `user-data`, travels with the folder, and the first-start copy below brings it along.
 

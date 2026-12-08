@@ -1,10 +1,9 @@
 //! SSH credentials of remote engines. Passwords go to the system credential storage (Windows
 //! DPAPI, macOS Keychain, Linux Secret Service), or are kept for this run only where it is
 //! unavailable; they never reach the settings, the workbench or the UI. Host keys are trusted on
-//! first use in this application's settings folder ([`KnownHosts`]).
+//! first use and kept with the credentials ([`KnownHosts`]).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{
@@ -43,13 +42,13 @@ pub struct Adapter {
 }
 
 impl Adapter {
-    /// The adapter keeping the trusted host keys in `known_hosts`.
-    pub fn new(store: Store, known_hosts: PathBuf) -> Arc<Adapter> {
+    /// The adapter checking host keys against `known_hosts`.
+    pub fn new(store: Store, known_hosts: KnownHosts) -> Arc<Adapter> {
         Arc::new(Adapter {
             store,
             session: Mutex::new(HashMap::new()),
             staged: Mutex::new(HashMap::new()),
-            known_hosts: Arc::new(KnownHosts::new(known_hosts)),
+            known_hosts: Arc::new(known_hosts),
         })
     }
 

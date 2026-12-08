@@ -16,6 +16,7 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::process::ProcessLauncher;
 use lizzie_core::engine::runtime::{EngineInput, Launcher};
 use lizzie_core::engine::ssh::{KnownHosts, RemoteFailure, SshConnector, SshSettings};
+use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::{HashAlg, PrivateKey};
 use russh::server::{self, Auth, Msg, Session};
@@ -176,9 +177,14 @@ struct Remote {
 
 impl Remote {
     fn new(dir: &std::path::Path, port: u16) -> Remote {
+        Remote::with(KnownHosts::new(dir.join("ssh-known-hosts.json")), port)
+    }
+
+    /// A remote engine checking host keys against `known_hosts`, the saved password `secret`.
+    fn with(known_hosts: KnownHosts, port: u16) -> Remote {
         let (tx, inputs) = channel();
         let tx = Mutex::new(tx);
-        let known_hosts = Arc::new(KnownHosts::new(dir.join("ssh-known-hosts.json")));
+        let known_hosts = Arc::new(known_hosts);
         let launcher = ProcessLauncher::new(Arc::new(move |_, input| {
             let _ = tx.lock().unwrap().send(input);
         }))
@@ -391,4 +397,96 @@ fn a_file_of_trusted_keys_that_cannot_be_read_refuses_the_connection_and_is_left
         remote.start(6),
         EngineInput::Remote(RemoteFailure::HostKeyChanged { .. })
     ));
+}
+
+/// The installed and the portable program of one identity on one computer.
+fn installed_and_portable(dir: &std::path::Path) -> (StorageRoots, StorageRoots) {
+    let system = SystemDirs {
+        config: dir.join("Roaming"),
+        local_data: dir.join("Local"),
+        cache: dir.join("Local"),
+    };
+    let id = "cn.lizzieyzy.desktop";
+    (
+        StorageRoots::installed(Platform::current(), id, &system),
+        StorageRoots::portable(Platform::current(), id, &system, &dir.join("portable-program")),
+    )
+}
+
+/// The trusted host keys guard the saved passwords both programs share, so they are shared too: a
+/// portable program that has never connected refuses a key the installed one does not trust,
+/// before any credential is sent, and the installed program still trusts a first key on first
+/// use.
+#[test]
+fn a_portable_program_refuses_a_host_key_the_installed_one_does_not_trust() {
+    let (listener, port, dir) = listen();
+    let (installed, portable) = installed_and_portable(dir.path());
+    assert_eq!(installed.credentials, portable.credentials);
+
+    let installed_remote = Remote::with(installed.trusted_host_keys().0, port);
+    let seen = serve(&listener, host_key(1), Preferred::default());
+    assert_eq!(installed_remote.start(1), EngineInput::Stdout("= ready".into()));
+    assert_eq!(seen.lock().unwrap().credentials, ["password secret"]);
+
+    let (known_hosts, taken) = portable.trusted_host_keys();
+    taken.unwrap();
+    let portable_remote = Remote::with(known_hosts, port);
+    let seen = serve(&listener, host_key(2), Preferred::default());
+    assert!(matches!(
+        portable_remote.start(2),
+        EngineInput::Remote(RemoteFailure::HostKeyChanged { .. })
+    ));
+    let seen = seen.lock().unwrap();
+    assert!(seen.credentials.is_empty() && seen.commands.is_empty(), "{:?}", seen.credentials);
+    drop(seen);
+    let seen = serve(&listener, host_key(1), Preferred::default());
+    assert_eq!(portable_remote.start(3), EngineInput::Stdout("= ready".into()));
+    assert_eq!(seen.lock().unwrap().credentials, ["password secret"]);
+}
+
+/// Keys trusted before the stores were shared stay trusted: the installed program's file is the
+/// shared one, and a portable `user-data/ssh-known-hosts.json` is taken into it. A host trusted in
+/// both with different keys keeps the installed program's key, and the portable file then stays.
+#[test]
+fn host_keys_trusted_by_either_program_stay_trusted() {
+    use russh::keys::PublicKey;
+    let key = |seed: u8| host_key(seed).public_key().clone();
+    let pins = |entries: &[(&str, &PublicKey)]| {
+        let map: std::collections::BTreeMap<String, String> =
+            entries.iter().map(|(host, key)| (format!("[{host}]:22"), key.to_openssh().unwrap())).collect();
+        serde_json::to_string(&map).unwrap()
+    };
+    for conflict in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (installed, portable) = installed_and_portable(dir.path());
+        let earlier = portable.storage().ssh_known_hosts_file();
+        std::fs::create_dir_all(installed.known_hosts.parent().unwrap()).unwrap();
+        std::fs::write(&installed.known_hosts, pins(&[("a", &key(1))])).unwrap();
+        let mut portable_pins = vec![("b", key(3))];
+        if conflict {
+            portable_pins.push(("a", key(2)));
+        }
+        let portable_file = pins(&portable_pins.iter().map(|(h, k)| (*h, k)).collect::<Vec<_>>());
+        std::fs::create_dir_all(earlier.parent().unwrap()).unwrap();
+        std::fs::write(&earlier, &portable_file).unwrap();
+
+        let (hosts, taken) = portable.trusted_host_keys();
+        taken.unwrap();
+        for known_hosts in [hosts, installed.trusted_host_keys().0] {
+            assert_eq!(known_hosts.path(), installed.known_hosts);
+            known_hosts.check("a", 22, &key(1)).unwrap();
+            known_hosts.check("b", 22, &key(3)).unwrap();
+            for (host, other) in [("a", key(2)), ("b", key(4))] {
+                assert!(
+                    matches!(known_hosts.check(host, 22, &other), Err(RemoteFailure::HostKeyChanged { .. })),
+                    "conflict {conflict}: {host}"
+                );
+            }
+        }
+        if conflict {
+            assert_eq!(std::fs::read_to_string(&earlier).unwrap(), portable_file);
+        } else {
+            assert!(!earlier.exists());
+        }
+    }
 }
