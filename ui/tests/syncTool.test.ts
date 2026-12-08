@@ -74,3 +74,12 @@ test("the simplified tool's menu, bottom-bar and search texts exist in every lan
   // Traditional Chinese is translated, not Java's Simplified text.
   assert.equal(tIn("ZhTw", "Menu.readBoardJava"), "棋盤同步工具(簡易版)");
 });
+
+test("the readboard update confirmation uses LizzieYzy Next and keeps the version placeholder in every language", () => {
+  for (const language of LANGUAGES) {
+    const message = tIn(language, "ReadBoard.updateInstallConfirmMessage");
+    assert.ok(message.includes("LizzieYzy Next"), `${language}: ${message}`);
+    assert.ok(!message.includes("LizzieYzy-Next"), `${language}: ${message}`);
+    assert.equal(message.match(/%s/g)?.length, 1, `${language}: ${message}`);
+  }
+});

@@ -568,7 +568,7 @@ impl Workbench {
             Some(rules) => CoachRules {
                 set: RuleSet::of(&rules, self.komi),
                 rules,
-                source: HumanSlRulesSource::Engine,
+                source: HumanSlRulesSource::NewBoardStartup,
             },
             None => self.human_sl_rules(),
         }
@@ -723,7 +723,10 @@ impl Workbench {
     /// The engine answered the startup rules the game's new board asked it for, or (`timed_out`)
     /// did not in time, which is as good as not taking them: 陪练规则 are fixed as a game starting
     /// now takes them, with the komi of an even game under them, the new board replaces the open
-    /// record and the game begins. Until then the start can be cancelled and leaves the open
+    /// record and the game begins. When the wait times out while the foreground engine already
+    /// holds rules equivalent to the startup rules, the new board does not reuse the failed
+    /// revision so no same-rules mismatch prompt appears (while any late in-flight rules answer is
+    /// still restored back to them). Until then the start can be cancelled and leaves the open
     /// record as it is.
     pub(super) fn human_sl_rules_wait_over(&mut self, timed_out: bool) {
         let Some(ahead) = self.human_sl_rules_ahead() else {
@@ -733,6 +736,7 @@ impl Workbench {
             return;
         }
         let wait = self.human_sl.session.as_mut().and_then(|s| s.rules_wait.take()).unwrap();
+        let equivalent_rules = timed_out && self.rules_ahead_matches_engine(&wait.ahead);
         if self.rules_ahead_outcome(&wait.ahead) == RulesOutcome::Pending {
             self.give_up_rules_ahead(&wait.ahead);
         }
@@ -745,7 +749,11 @@ impl Workbench {
         s.button = coach.rules.has_button();
         s.suicide = coach.rules.field("suicide").and_then(Value::as_bool).unwrap_or(false);
         s.rules = coach.rules;
-        self.open_new_board_asked(self.doc.record.size, wait.ahead);
+        if equivalent_rules {
+            self.open_new_board(self.doc.record.size);
+        } else {
+            self.open_new_board_asked(self.doc.record.size, wait.ahead);
+        }
         self.human_sl_begin(Instant::now());
     }
 

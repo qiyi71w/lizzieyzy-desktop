@@ -64,9 +64,11 @@ pub struct HumanSlRulesView {
 /// Where 陪练规则 come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum HumanSlRulesSource {
-    /// The rules the running engine reported, as the board shows them; for a new board also the
-    /// startup rules it sets a running KataGo back to.
+    /// The rules the running engine reported, as the board shows them.
     Engine,
+    /// A new board sets a ready KataGo in the foreground back to KataGo's startup rules
+    /// (启动时自动应用).
+    NewBoardStartup,
     /// No engine reported rules yet: KataGo's startup rules (启动时自动应用).
     Startup,
     /// Neither: the 2027 Chinese rules.

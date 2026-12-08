@@ -15,6 +15,7 @@ import { messageText } from "../errorText";
 import { openEngineSettings, resourceCommand, resourceView, type EngineSettingsPage } from "../setup/dialog";
 import { javaFormat, resourceText } from "../setup/setupText";
 import { openRankTable } from "./rankTable";
+import { coachRulesFor, coachRulesNote } from "./rulesText";
 import { humanSlSession, humanSlUi, humanSlUiChanged, levelDetail, levelFox, levelKataGo } from "./state";
 import { locateControl } from "../search/highlight";
 import "./humansl.css";
@@ -40,9 +41,6 @@ registerProduct({
     humanSlBonusOne: "白棋另得 1 目让子补偿",
     humanSlBonusNone: "白棋没有让子补偿",
     humanSlRules: "规则",
-    humanSlRulesEngine: "运行中的引擎使用的规则，可在「KataGo规则设置」中修改",
-    humanSlRulesStartup: "引擎还没有报告规则，按启动时自动应用的规则",
-    humanSlRulesDefault: "引擎没有报告规则，也没有启动时自动应用的规则，按 2027 中国规则",
     humanSlRulesUnconfirmed: "AI 陪练没有开始：引擎还没有确认当前的规则。没有加载引擎时请先加载；引擎正在确认时，稍后再点开始。",
     humanSlRulesDeclined: "AI 陪练没有开始：没有选择按引擎规则继续。要按引擎现在的规则下，请再点开始，并在询问中选「按引擎规则继续」。",
     humanSlStartChanged: "AI 陪练没有开始：等待回答时棋谱、局面、规则或引擎变了。请重新点开始。",
@@ -70,9 +68,6 @@ registerProduct({
     humanSlBonusOne: "白棋另得 1 目讓子補償",
     humanSlBonusNone: "白棋沒有讓子補償",
     humanSlRules: "規則",
-    humanSlRulesEngine: "執行中的引擎使用的規則，可在「KataGo規則設定」中修改",
-    humanSlRulesStartup: "引擎還沒有回報規則，按啟動時自動套用的規則",
-    humanSlRulesDefault: "引擎沒有回報規則，也沒有啟動時自動套用的規則，按 2027 中國規則",
     humanSlRulesUnconfirmed: "AI 陪練沒有開始：引擎還沒有確認目前的規則。沒有載入引擎時請先載入；引擎正在確認時，稍後再按開始。",
     humanSlRulesDeclined: "AI 陪練沒有開始：沒有選擇按引擎規則繼續。要按引擎目前的規則下，請再按開始，並在詢問中選「按引擎規則繼續」。",
     humanSlStartChanged: "AI 陪練沒有開始：等待回答時棋譜、局面、規則或引擎變了。請重新按開始。",
@@ -100,9 +95,6 @@ registerProduct({
     humanSlBonusOne: "White also gets 1 point for the handicap stones",
     humanSlBonusNone: "White gets no points for the handicap stones",
     humanSlRules: "Rules",
-    humanSlRulesEngine: "The running engine's rules; change them in KataGo rule settings",
-    humanSlRulesStartup: "The engine has not reported its rules yet: the rules applied at KataGo startup",
-    humanSlRulesDefault: "No rules reported by the engine or applied at KataGo startup: the 2027 Chinese rules",
     humanSlRulesUnconfirmed: "AI Coach did not start: the engine has not confirmed the current rules yet. Load an engine if none is running; if it is still confirming them, start again shortly.",
     humanSlRulesDeclined: "AI Coach did not start: you did not go on with the engine's rules. To play under them, start again and choose Use engine's rules in the question.",
     humanSlStartChanged: "AI Coach did not start: the record, position, rules or engine changed while waiting for your answer. Start again.",
@@ -130,9 +122,6 @@ registerProduct({
     humanSlBonusOne: "置き石の補償として白に 1 目が加わります",
     humanSlBonusNone: "置き石の補償は白に加わりません",
     humanSlRules: "ルール",
-    humanSlRulesEngine: "実行中のエンジンのルールです。「KataGoのルール設定」で変更できます",
-    humanSlRulesStartup: "エンジンがまだルールを報告していないため、起動時に自動適用するルールを使います",
-    humanSlRulesDefault: "エンジンが報告したルールも起動時に自動適用するルールもないため、2027 年中国ルールを使います",
     humanSlRulesUnconfirmed: "AI コーチを開始しませんでした。エンジンが現在のルールをまだ確認していません。エンジンを読み込んでいない場合は先に読み込み、確認中の場合は少し待ってから開始してください。",
     humanSlRulesDeclined: "AI コーチを開始しませんでした。エンジンのルールで続けるを選びませんでした。エンジンの現在のルールで打つには、もう一度開始して確認で「エンジンのルールで続ける」を選んでください。",
     humanSlStartChanged: "AI コーチを開始しませんでした。回答を待つ間に棋譜、局面、ルール、またはエンジンが変わりました。もう一度開始してください。",
@@ -160,9 +149,6 @@ registerProduct({
     humanSlBonusOne: "치석 보상으로 백이 1집을 더 받습니다",
     humanSlBonusNone: "치석 보상이 백에게 없습니다",
     humanSlRules: "룰",
-    humanSlRulesEngine: "실행 중인 엔진의 룰입니다. '카타고 규칙 설정'에서 바꿀 수 있습니다",
-    humanSlRulesStartup: "엔진이 아직 룰을 알리지 않아, 시작 시 자동 적용하는 룰을 씁니다",
-    humanSlRulesDefault: "엔진이 알린 룰도, 시작 시 자동 적용하는 룰도 없어 2027 중국룰을 씁니다",
     humanSlRulesUnconfirmed: "AI 코치를 시작하지 않았습니다. 엔진이 아직 현재 룰을 확인하지 않았습니다. 엔진을 불러오지 않았다면 먼저 불러오고, 확인 중이라면 잠시 후 다시 시작하세요.",
     humanSlRulesDeclined: "AI 코치를 시작하지 않았습니다. 엔진 룰로 계속하기를 고르지 않았습니다. 엔진의 현재 룰로 두려면 다시 시작하고 확인 창에서 '엔진 룰로 계속'을 고르세요.",
     humanSlStartChanged: "AI 코치를 시작하지 않았습니다. 답을 기다리는 동안 기보, 국면, 룰 또는 엔진이 바뀌었습니다. 다시 시작하세요.",
@@ -190,9 +176,6 @@ registerProduct({
     humanSlBonusOne: "ขาวได้แต้มชดเชยหมากต่ออีก 1 แต้ม",
     humanSlBonusNone: "ขาวไม่ได้แต้มชดเชยหมากต่อ",
     humanSlRules: "กติกา",
-    humanSlRulesEngine: "กติกาของเอนจินที่กำลังทำงาน เปลี่ยนได้ที่ \"KataGo การตั้งค่ากฎ\"",
-    humanSlRulesStartup: "เอนจินยังไม่ได้แจ้งกติกา จึงใช้กติกาที่ใช้อัตโนมัติตอนเริ่ม KataGo",
-    humanSlRulesDefault: "ไม่มีกติกาที่เอนจินแจ้งหรือที่ใช้อัตโนมัติตอนเริ่ม จึงใช้กติกาจีน 2027",
     humanSlRulesUnconfirmed: "โค้ช AI ยังไม่เริ่ม: เอนจินยังไม่ยืนยันกติกาปัจจุบัน หากยังไม่ได้โหลดเอนจิน โปรดโหลดก่อน หากเอนจินกำลังยืนยัน โปรดรอสักครู่แล้วเริ่มใหม่",
     humanSlRulesDeclined: "โค้ช AI ยังไม่เริ่ม: ไม่ได้เลือกใช้กติกาของเอนจิน หากต้องการเล่นตามกติกาปัจจุบันของเอนจิน โปรดเริ่มใหม่แล้วเลือก \"ใช้กติกาของเอนจิน\" ในคำถาม",
     humanSlStartChanged: "โค้ช AI ยังไม่เริ่ม: บันทึก ตำแหน่ง กติกา หรือเอนจินเปลี่ยนไประหว่างรอคำตอบ โปรดเริ่มใหม่",
@@ -571,17 +554,12 @@ export function openHumanSlDialog(locateMode = false): void {
 
   /** 陪练规则 of the game the setup would start: on a new board or from the current position. */
   function coachRules() {
-    const hs = humanSl();
-    return fromCurrentOn() ? hs.current_rules : hs.rules;
+    return coachRulesFor(humanSl(), fromCurrentOn());
   }
 
   /** Where 陪练规则 come from. */
   function rulesNoteText(): string {
-    switch (coachRules().source) {
-      case "Engine": return product("humanSlRulesEngine");
-      case "Startup": return product("humanSlRulesStartup");
-      default: return product("humanSlRulesDefault");
-    }
+    return coachRulesNote(coachRules().source);
   }
 
   /** The handicap's own note: 让先 (the only handicap of a board with no fixed places) places no

@@ -2450,7 +2450,7 @@ bonus: Array<number>,
  */
 record_bonus: number | null, };
 
-export type HumanSlRulesSource = "Engine" | "Startup" | "Default";
+export type HumanSlRulesSource = "Engine" | "NewBoardStartup" | "Startup" | "Default";
 
 export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, 
 /**

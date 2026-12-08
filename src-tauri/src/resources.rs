@@ -425,7 +425,15 @@ async fn complete_local_choice(
     }
     Ok(Some(c))
 }
-fn launch(app: AppHandle, shared: State, job: ResourceJob, network: NetworkSettings) {
+fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkSettings) {
+    #[cfg(feature = "acceptance")]
+    if let Ok(path) = std::env::var("LIZZIEYZY_TAURI_RESOURCE_CATALOG") {
+        if let Ok(json) = std::fs::read_to_string(&path) {
+            if let Ok(catalog) = r::Catalog::from_json(&json) {
+                job.catalog = catalog;
+            }
+        }
+    }
     register(&job.cancel);
     thread::spawn(move || {
         let probe = CancelProbe {
