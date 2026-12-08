@@ -171,7 +171,8 @@ export async function bootPortableStart(): Promise<void> {
       copy.disabled = empty.disabled = true;
       invoke("portable_start_empty").catch((e: unknown) => ask({ text: product("portableEmptyFailed", String(e)), warning: true }));
     });
-    show([title, body, size, note, said], { primary: copy, others: [empty] }, () => void invoke("portable_start_close"));
+    // What happened to the last attempt comes first: a long failure must not sink below the fold.
+    show([said, title, body, size, note], { primary: copy, others: [empty] }, () => void invoke("portable_start_close"));
     copy.focus();
   };
 

@@ -69,6 +69,11 @@ body {
 .portable-status {
   margin: 12px 0 0;
   color: var(--ds-text-2);
+  overflow-wrap: anywhere;
+}
+/* Above the question: the note on the last attempt. */
+.portable-status:first-child {
+  margin: 0 0 12px;
 }
 .portable-status[hidden] {
   display: none;
