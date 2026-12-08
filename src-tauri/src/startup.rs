@@ -29,7 +29,8 @@ impl Failure {
 /// `user-data/` when the portable marker is next to this program, otherwise the user's folders
 /// Tauri's path API also uses; resolved before the application exists, for the crash log. With
 /// them, when this is a portable program's first start, the installed program's data it may copy
-/// ([`ExistingData::find`]). `None` when the system names no such folders.
+/// ([`ExistingData::find`]); when the portable folder cannot be prepared for that question, the
+/// failure is reported and the program ends. `None` when the system names no such folders.
 pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingData>)> {
     let local_data = dirs::data_local_dir()?;
     let system = SystemDirs {
@@ -40,8 +41,13 @@ pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingD
     let platform = Platform::current();
     let program = std::env::current_exe().ok();
     let roots = StorageRoots::resolve(platform, identifier, &system, program.as_deref().and_then(Path::parent));
-    let existing = ExistingData::find(&roots, &StorageRoots::installed(platform, identifier, &system));
-    Some((roots, existing))
+    match ExistingData::find(&roots, &StorageRoots::installed(platform, identifier, &system)) {
+        Ok(existing) => Some((roots, existing)),
+        Err(e) => {
+            report(None, &Failure::Other(format!("{} ({e})", roots.config.display())));
+            std::process::exit(1);
+        }
+    }
 }
 
 /// Records the failure in `crash.log` under `logs`, writes it to stderr and, on Windows (no

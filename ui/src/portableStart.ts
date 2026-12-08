@@ -25,7 +25,8 @@ registerProduct({
     portableProgress: "已复制 {0}，共 {1}",
     portableCancelling: "正在取消…",
     portableCancelled: "已取消复制，复制了一部分的数据已删除。",
-    portableFailed: "数据未能复制（{0}），复制了一部分的数据已删除。",
+    portableFailed: "数据未能复制（{0}）。这次复制的数据没有留在便携文件夹里。",
+    portableFailedLeft: "数据未能复制（{0}）。复制了一部分的数据没能删除，下次启动时会删除。",
     portableEmptyFailed: "无法写入便携文件夹（{0}）。",
   },
   ZhTw: {
@@ -40,7 +41,8 @@ registerProduct({
     portableProgress: "已複製 {0}，共 {1}",
     portableCancelling: "正在取消…",
     portableCancelled: "已取消複製，複製了一部分的資料已刪除。",
-    portableFailed: "資料未能複製（{0}），複製了一部分的資料已刪除。",
+    portableFailed: "資料未能複製（{0}）。這次複製的資料沒有留在可攜資料夾裡。",
+    portableFailedLeft: "資料未能複製（{0}）。複製了一部分的資料沒能刪除，下次啟動時會刪除。",
     portableEmptyFailed: "無法寫入可攜資料夾（{0}）。",
   },
   EnUs: {
@@ -55,7 +57,8 @@ registerProduct({
     portableProgress: "{0} of {1} copied",
     portableCancelling: "Cancelling…",
     portableCancelled: "Copy cancelled. The partly copied data was removed.",
-    portableFailed: "The data could not be copied ({0}). The partly copied data was removed.",
+    portableFailed: "The data could not be copied ({0}). Nothing from this copy is left in the portable folder.",
+    portableFailedLeft: "The data could not be copied ({0}). Part of it could not be removed yet; it is removed at the next start.",
     portableEmptyFailed: "The portable folder cannot be written to ({0}).",
   },
   JaJp: {
@@ -70,7 +73,8 @@ registerProduct({
     portableProgress: "{1} 中 {0} をコピー済み",
     portableCancelling: "キャンセルしています…",
     portableCancelled: "コピーをキャンセルしました。途中までコピーしたデータは削除しました。",
-    portableFailed: "データをコピーできませんでした（{0}）。途中までコピーしたデータは削除しました。",
+    portableFailed: "データをコピーできませんでした（{0}）。今回のコピーのデータはポータブルフォルダーに残っていません。",
+    portableFailedLeft: "データをコピーできませんでした（{0}）。途中までコピーしたデータを削除できませんでした。次回の起動時に削除します。",
     portableEmptyFailed: "ポータブルフォルダーに書き込めません（{0}）。",
   },
   KoKr: {
@@ -85,7 +89,8 @@ registerProduct({
     portableProgress: "{1} 중 {0} 복사됨",
     portableCancelling: "취소하는 중…",
     portableCancelled: "복사를 취소했습니다. 일부 복사된 데이터는 삭제했습니다.",
-    portableFailed: "데이터를 복사하지 못했습니다({0}). 일부 복사된 데이터는 삭제했습니다.",
+    portableFailed: "데이터를 복사하지 못했습니다({0}). 이번 복사의 데이터는 포터블 폴더에 남아 있지 않습니다.",
+    portableFailedLeft: "데이터를 복사하지 못했습니다({0}). 일부 복사된 데이터를 아직 삭제하지 못했습니다. 다음 시작 때 삭제합니다.",
     portableEmptyFailed: "포터블 폴더에 쓸 수 없습니다({0}).",
   },
   ThTh: {
@@ -100,7 +105,8 @@ registerProduct({
     portableProgress: "คัดลอกแล้ว {0} จาก {1}",
     portableCancelling: "กำลังยกเลิก…",
     portableCancelled: "ยกเลิกการคัดลอกแล้ว และลบข้อมูลที่คัดลอกไปบางส่วนแล้ว",
-    portableFailed: "คัดลอกข้อมูลไม่ได้ ({0}) และลบข้อมูลที่คัดลอกไปบางส่วนแล้ว",
+    portableFailed: "คัดลอกข้อมูลไม่ได้ ({0}) ไม่มีข้อมูลจากการคัดลอกครั้งนี้เหลืออยู่ในโฟลเดอร์เวอร์ชันพกพา",
+    portableFailedLeft: "คัดลอกข้อมูลไม่ได้ ({0}) ยังลบข้อมูลที่คัดลอกไปบางส่วนไม่ได้ จะลบเมื่อเริ่มโปรแกรมครั้งถัดไป",
     portableEmptyFailed: "เขียนลงโฟลเดอร์เวอร์ชันพกพาไม่ได้ ({0})",
   },
 });
@@ -113,7 +119,10 @@ interface FirstStartView {
 }
 
 /** src-tauri portable_start::CopyEvent. */
-type CopyEvent = { kind: "progress"; copied: number; total: number } | { kind: "cancelled" } | { kind: "failed"; detail: string };
+type CopyEvent =
+  | { kind: "progress"; copied: number; total: number }
+  | { kind: "cancelled" }
+  | { kind: "failed"; detail: string; left: boolean };
 
 /** A note under the question: what happened to the last attempt. */
 interface Status {
@@ -135,7 +144,7 @@ export async function bootPortableStart(): Promise<void> {
   const bar = element("footer", "portable-footer");
   document.body.append(content, bar);
 
-  /** What Esc does: stop a running copy, as its Cancel button does; nothing at the question. */
+  /** What Esc does: at the question, close the window as its close box does; during the copy, stop it as its Cancel button does. */
   let escape: (() => void) | null = null;
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") escape?.();
@@ -162,7 +171,7 @@ export async function bootPortableStart(): Promise<void> {
       copy.disabled = empty.disabled = true;
       invoke("portable_start_empty").catch((e: unknown) => ask({ text: product("portableEmptyFailed", String(e)), warning: true }));
     });
-    show([title, body, size, note, said], { primary: copy, others: [empty] });
+    show([title, body, size, note, said], { primary: copy, others: [empty] }, () => void invoke("portable_start_close"));
     copy.focus();
   };
 
@@ -198,7 +207,7 @@ export async function bootPortableStart(): Promise<void> {
           ask({ text: product("portableCancelled"), warning: false });
           break;
         case "failed":
-          ask({ text: product("portableFailed", event.detail), warning: true });
+          ask({ text: product(event.left ? "portableFailedLeft" : "portableFailed", event.detail), warning: true });
           break;
       }
     };

@@ -5,16 +5,23 @@
 //! folder can move to another drive or computer. Only the marker decides this: the installation
 //! form (installer or portable zip) is recognized as before.
 //!
-//! At the portable program's first start, when its `user-data/` folder has neither settings nor an
-//! earlier answer and the program installed on this computer has settings, the user is asked once
-//! whether to copy that data into the folder ([`ExistingData`]). Copying only reads the installed
-//! program's folders. It is put together in a work folder inside `user-data/` and moved into place
-//! only once complete, so a cancelled, failed or interrupted copy leaves nothing behind and the
-//! question comes again at the next start. The answer is recorded in [`ANSWER`]; after either
-//! answer the question never comes again.
+//! At the portable program's first start, when its `user-data/` folder does not exist yet and the
+//! program installed on this computer has settings, the user is asked once whether to copy that
+//! data into the folder ([`ExistingData`]). Before the question's window opens, the question's
+//! work folder [`WORK`] is made in `user-data/`: the window's web view keeps its data in
+//! `user-data/` too, so the work folder, not the folder's absence, is what says that the question
+//! is still open. A `user-data/` folder without it holds the portable program's own data and is
+//! never asked about.
+//!
+//! Copying only reads the installed program's folders. It is put together in the work folder and
+//! moved into place only once complete; the names being moved are written down first, so whatever
+//! stops the move (a failed rename, a crash, a power cut) the next start or choice removes them
+//! again before anything else happens. The answer is recorded in [`ANSWER`], and only then is the
+//! work folder removed; after either answer the question never comes again.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -32,8 +39,15 @@ pub const USER_DATA: &str = "user-data";
 /// The answer to the first start's question, in the `user-data/` folder.
 pub const ANSWER: &str = "first-start.json";
 
-/// The work folder inside `user-data/` where a copy is put together until it is complete.
-const STAGING: &str = ".copying-existing-data";
+/// The question's work folder inside `user-data/`: there while the question is open, with the copy
+/// being put together in it.
+pub const WORK: &str = ".copying-existing-data";
+
+/// The copy being put together, in [`WORK`].
+const STAGED: &str = "copy";
+
+/// The names being moved from [`STAGED`] into `user-data/`, in [`WORK`] while they move.
+const PLACING: &str = "placing.json";
 
 /// WebView2's own folder in its data directory. The portable program's web view already has its
 /// own when the question is asked (it shows the question), and the web pages' data (sign-ins,
@@ -50,9 +64,22 @@ pub fn is_marked(program_folder: &Path) -> bool {
 pub enum CopyOutcome {
     /// The data is in the `user-data/` folder.
     Copied,
-    /// The copy was stopped: nothing of it is left, and the question comes again at the next
-    /// start.
+    /// The copy was stopped: nothing of it is left, and the question stays open.
     Cancelled,
+}
+
+/// Why a copy did not finish, and whether part of it is still in `user-data/`.
+#[derive(Debug)]
+pub struct CopyFailure {
+    pub error: io::Error,
+    /// Part of the copy could not be removed; the next start or choice removes it.
+    pub left: bool,
+}
+
+impl fmt::Display for CopyFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.error.fmt(f)
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -70,27 +97,51 @@ pub struct ExistingData {
     /// The resources directory the copied settings' paths point into.
     resources: PathBuf,
     bytes: u64,
+    /// The first folder or entry of the installed program that could not be read: the copy
+    /// would miss it, so it does not start.
+    unreadable: Option<String>,
 }
 
 impl ExistingData {
     /// What the program installed on this computer (`installed`) has to copy into the portable
     /// program's roots `roots` at its first start; `None` when there is no question to ask: the
-    /// roots are the installed ones, the portable program already has settings or an answer, or the
-    /// installed program has no settings.
+    /// roots are the installed ones, the portable program's `user-data/` folder exists without the
+    /// question's work folder ([`WORK`]) or has an answer, or the installed program has no
+    /// settings. When the question is asked, the work folder is made first, and what an earlier,
+    /// stopped copy left is removed.
     ///
     /// The entries are those of the installed configuration root and local data root (the local
     /// data root's for local data, the configuration root's for configuration, either when only one
     /// has an entry, as with version 0.1.0's folder), without the credential storage (the portable
-    /// program shares it), the update cache, the 0.1.0 move's journal and WebView2's data.
-    pub fn find(roots: &StorageRoots, installed: &StorageRoots) -> Option<ExistingData> {
+    /// program shares it), the update cache, the 0.1.0 move's journal and WebView2's data. A root
+    /// that does not exist has nothing to copy; one that exists but cannot be read, or an entry in
+    /// it that cannot be, makes the copy fail ([`ExistingData::copy`]).
+    pub fn find(roots: &StorageRoots, installed: &StorageRoots) -> io::Result<Option<ExistingData>> {
         if roots.config == installed.config {
-            return None;
+            return Ok(None);
         }
         let target = roots.config.clone();
-        let ours = roots.storage();
-        if ours.config_file.exists() || target.join(ANSWER).exists() || !installed.storage().config_file.is_file() {
-            return None;
+        let work = target.join(WORK);
+        if target.join(ANSWER).exists() {
+            // A copy or a decline recorded its answer and stopped before removing the work folder.
+            remove_tree(&work)?;
+            return Ok(None);
         }
+        let open = fs::symlink_metadata(&work).is_ok_and(|meta| meta.is_dir());
+        if !open && fs::symlink_metadata(&target).is_ok() {
+            return Ok(None);
+        }
+        if open {
+            recover(&target)?;
+        }
+        if roots.storage().config_file.exists() || !installed.storage().config_file.is_file() {
+            remove_tree(&work)?;
+            return Ok(None);
+        }
+        let mut unreadable = None;
+        let mut problem = |path: &Path, e: io::Error| {
+            unreadable.get_or_insert_with(|| format!("{}: {e}", path.display()));
+        };
         let mut skipped = vec![
             installed.credentials.clone(),
             installed.update_cache.clone(),
@@ -105,8 +156,22 @@ impl ExistingData {
                 continue;
             }
             roots_seen.push(root);
-            let Ok(entries) = fs::read_dir(root) else { continue };
-            for entry in entries.flatten() {
+            let entries = match fs::read_dir(root) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    problem(root, e);
+                    continue;
+                }
+            };
+            for entry in entries {
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(e) => {
+                        problem(root, e);
+                        continue;
+                    }
+                };
                 let path = entry.path();
                 if skipped.contains(&path) {
                     continue;
@@ -128,7 +193,7 @@ impl ExistingData {
             .get(std::ffi::OsStr::new("resources"))
             .map(|(path, _)| path.clone())
             .unwrap_or_else(|| installed.resources.clone());
-        // The settings go into place last: once they are there, the question is answered.
+        // The settings go into place last.
         let last = |path: &PathBuf| match path.file_name().and_then(|n| n.to_str()) {
             Some("config.json") => 2,
             Some("persist.json") => 1,
@@ -136,13 +201,21 @@ impl ExistingData {
         };
         let mut entries: Vec<PathBuf> = chosen.into_values().map(|(path, _)| path).collect();
         entries.sort_by_key(last);
-        let bytes = entries.iter().map(|path| size(path)).sum();
-        Some(ExistingData {
+        let mut bytes = 0;
+        for path in &entries {
+            match size(path) {
+                Ok(size) => bytes += size,
+                Err((at, e)) => problem(&at, e),
+            }
+        }
+        fs::create_dir_all(&work)?;
+        Ok(Some(ExistingData {
             target,
             entries,
             resources,
             bytes,
-        })
+            unreadable,
+        }))
     }
 
     /// The space the copy needs: the size of every file it copies.
@@ -151,41 +224,51 @@ impl ExistingData {
     }
 
     /// Copies the data into the `user-data/` folder. `progress` is told the bytes copied so far,
-    /// often; when it returns false the copy stops and is removed ([`CopyOutcome::Cancelled`]). The copied
-    /// settings' paths into the installed program's resources directory are stored relative to the
-    /// resources directory ([`settings::resource_paths`]), so they name the copied resources. An
-    /// entry the folder already has keeps its own content. On an error nothing of the copy is left
-    /// either. Finally the answer is recorded.
-    pub fn copy(&self, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<CopyOutcome> {
-        let staging = self.target.join(STAGING);
-        remove_tree(&staging)?;
-        let result = self.copy_into(&staging, progress).and_then(|copied| {
-            if copied {
-                self.place(&staging)?;
-            }
-            Ok(copied)
-        });
-        let removed = remove_tree(&staging);
-        match result {
-            Ok(true) => {
-                removed?;
-                record(&self.target, true)?;
-                Ok(CopyOutcome::Copied)
-            }
-            Ok(false) => removed.map(|()| CopyOutcome::Cancelled),
-            Err(e) => Err(e),
+    /// often; when it returns false the copy stops and is removed ([`CopyOutcome::Cancelled`]). The
+    /// copied settings' paths into the installed program's resources directory are stored relative
+    /// to the resources directory ([`settings::resource_paths`]), so they name the copied
+    /// resources. An entry the folder already has keeps its own content. On an error the copy is
+    /// removed as well; what cannot be removed is reported ([`CopyFailure::left`]) and goes at the
+    /// next start or choice. Finally the answer is recorded.
+    pub fn copy(&self, progress: &mut dyn FnMut(u64) -> bool) -> Result<CopyOutcome, CopyFailure> {
+        if let Some(unreadable) = &self.unreadable {
+            let error = io::Error::other(format!("cannot read {unreadable}"));
+            return Err(CopyFailure { error, left: false });
         }
+        let left = |error| CopyFailure { error, left: true };
+        recover(&self.target).map_err(left)?;
+        let staged = self.target.join(WORK).join(STAGED);
+        let copied = match self.copy_into(&staged, progress) {
+            Ok(copied) => copied,
+            Err(error) => {
+                let left = remove_tree(&staged).is_err();
+                return Err(CopyFailure { error, left });
+            }
+        };
+        if !copied {
+            remove_tree(&staged).map_err(left)?;
+            return Ok(CopyOutcome::Cancelled);
+        }
+        if let Err(error) = self.place(&staged).and_then(|()| record(&self.target, true)) {
+            let left = recover(&self.target).is_err();
+            return Err(CopyFailure { error, left });
+        }
+        // The answer is recorded: a work folder that cannot be removed now goes at the next start.
+        let _ = remove_tree(&self.target.join(WORK));
+        Ok(CopyOutcome::Copied)
     }
 
-    /// Starts the portable program without the installed program's data: only the answer is
-    /// recorded (with what an interrupted copy left removed).
+    /// Starts the portable program without the installed program's data: what a stopped copy left
+    /// is removed and the answer recorded.
     pub fn start_empty(&self) -> io::Result<()> {
-        remove_tree(&self.target.join(STAGING))?;
-        record(&self.target, false)
+        recover(&self.target)?;
+        record(&self.target, false)?;
+        let _ = remove_tree(&self.target.join(WORK));
+        Ok(())
     }
 
-    fn copy_into(&self, staging: &Path, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<bool> {
-        fs::create_dir_all(staging)?;
+    fn copy_into(&self, staged: &Path, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<bool> {
+        fs::create_dir_all(staged)?;
         let mut copy = Copier {
             copied: 0,
             buffer: vec![0; 1 << 20],
@@ -193,25 +276,51 @@ impl ExistingData {
         };
         for from in &self.entries {
             let Some(name) = from.file_name() else { continue };
-            if !copy.entry(from, &staging.join(name))? {
+            if !copy.entry(from, &staged.join(name))? {
                 return Ok(false);
             }
         }
-        settings::store_resource_paths(&staging.join("config.json"), &self.resources, &[])?;
+        settings::store_resource_paths(&staged.join("config.json"), &self.resources, &[])?;
         Ok(true)
     }
 
-    /// Moves the complete copy's entries into place, the settings last.
-    fn place(&self, staging: &Path) -> io::Result<()> {
-        for from in &self.entries {
-            let Some(name) = from.file_name() else { continue };
-            let (staged, target) = (staging.join(name), self.target.join(name));
-            if fs::symlink_metadata(&staged).is_ok() && fs::symlink_metadata(&target).is_err() {
-                fs::rename(&staged, &target)?;
-            }
+    /// Moves the complete copy's entries into place, the settings last, after writing down their
+    /// names ([`recover`] removes them again until the answer is recorded).
+    fn place(&self, staged: &Path) -> io::Result<()> {
+        let names: Vec<String> = self
+            .entries
+            .iter()
+            .filter_map(|from| from.file_name())
+            .filter(|name| fs::symlink_metadata(staged.join(name)).is_ok())
+            .filter(|name| fs::symlink_metadata(self.target.join(name)).is_err())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        let journal = serde_json::to_vec(&names).map_err(io::Error::other)?;
+        settings::write_atomic(&self.target.join(WORK).join(PLACING), &journal)?;
+        for name in &names {
+            fs::rename(staged.join(name), self.target.join(name))?;
         }
         Ok(())
     }
+}
+
+/// Removes from `user_data` what a copy that did not record its answer left: the entries it was
+/// moving into place, then the copy itself and the list of names. The work folder stays.
+fn recover(user_data: &Path) -> io::Result<()> {
+    let work = user_data.join(WORK);
+    let journal = work.join(PLACING);
+    match fs::read(&journal) {
+        Ok(bytes) => {
+            let names: Vec<String> = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+            for name in names {
+                remove_entry(&user_data.join(name))?;
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    remove_tree(&work.join(STAGED))?;
+    remove_entry(&journal)
 }
 
 /// Writes the answer into `user_data`.
@@ -228,15 +337,29 @@ fn remove_tree(path: &Path) -> io::Result<()> {
     }
 }
 
-/// The size of the files under `path`; a link counts as itself.
-fn size(path: &Path) -> u64 {
-    let Ok(meta) = fs::symlink_metadata(path) else { return 0 };
-    if !meta.is_dir() {
-        return meta.len();
+/// Removes the file, link or folder `path`; nothing there is fine.
+fn remove_entry(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
-    fs::read_dir(path)
-        .map(|entries| entries.flatten().map(|entry| size(&entry.path())).sum())
-        .unwrap_or(0)
+}
+
+/// The size of the files under `path`; a link counts as itself. The error names what could not be
+/// read.
+fn size(path: &Path) -> Result<u64, (PathBuf, io::Error)> {
+    let at = |e| (path.to_path_buf(), e);
+    let meta = fs::symlink_metadata(path).map_err(at)?;
+    if !meta.is_dir() {
+        return Ok(meta.len());
+    }
+    let mut total = 0;
+    for entry in fs::read_dir(path).map_err(at)? {
+        total += size(&entry.map_err(at)?.path())?;
+    }
+    Ok(total)
 }
 
 struct Copier<'a> {

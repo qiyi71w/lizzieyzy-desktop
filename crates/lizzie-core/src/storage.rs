@@ -131,3 +131,20 @@ impl StorageRoots {
         }
     }
 }
+
+/// The file in `folder` that a setting `value` means when the value names a copy the program
+/// keeps by its content (`<sha256>.<extension>`, as with the custom pictures and stone sounds) in a
+/// folder of the same name elsewhere: the configuration root moved with a portable folder, or the
+/// settings were copied from the installed program. `None` when the value names another kind of
+/// file, already names the one in `folder`, or `folder` does not have it: the value stays as it is.
+pub(crate) fn moved_copy(folder: &Path, value: &str) -> Option<String> {
+    let path = Path::new(value);
+    let name = path.file_name()?;
+    let (stem, _) = name.to_str()?.split_once('.')?;
+    let content_named = stem.len() == 64 && stem.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !path.is_absolute() || !content_named || path.parent()?.file_name() != folder.file_name() {
+        return None;
+    }
+    let ours = folder.join(name);
+    (ours != path && ours.is_file()).then(|| ours.to_string_lossy().into_owned())
+}

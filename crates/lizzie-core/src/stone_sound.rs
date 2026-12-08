@@ -78,6 +78,18 @@ pub fn sounds_dir(storage: &Storage) -> PathBuf {
     storage.config_dir.join("sounds")
 }
 
+/// Points each slot naming a copy kept in another folder's `sounds` at this program's copy of it
+/// ([`crate::storage::moved_copy`]): the copies move with the configuration root, but the
+/// settings name them by absolute path.
+pub(crate) fn follow_moved(storage: &Storage, sounds: &mut StoneSoundSettings) {
+    let root = sounds_dir(storage);
+    for slot in [&mut sounds.stone, &mut sounds.dead_stone, &mut sounds.dead_stone_more].into_iter().flatten() {
+        if let Some(ours) = crate::storage::moved_copy(&root, &slot.path) {
+            slot.path = ours;
+        }
+    }
+}
+
 /// Newly written copies belong to the settings change that made them until it is kept; dropped,
 /// they are removed with the folder created for them.
 pub(crate) struct SoundCopies {

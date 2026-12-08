@@ -184,26 +184,36 @@ marker, everything above, the downloaded updates (`user-data\updates`) and the w
 described below never runs. Only the credential store's files stay in
 `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials`: Windows (DPAPI) encrypts them for the user
 account and computer that saved them, so after the folder moves to another computer the
-passwords and keys are entered again. Since the settings keep paths inside `resources/` relative
-to it (see below), engines start unchanged after the folder moves to another drive or computer.
-Updating the portable zip replaces only the files the new zip contains, the marker among them;
-nothing in `user-data` is touched.
+passwords and keys kept there are entered again. An engine command is saved in `config.json` as
+it is, so a password written into it (for example an iKataGo password) is in `user-data`, travels
+with the folder and comes along with the first-start copy. Since the settings keep paths inside
+`resources/` relative to it (see below), engines start unchanged after the folder moves to another
+drive or computer; the copies of chosen pictures (`themes\.images`) and stone sounds (`sounds\`)
+are found in the folder's new place as well. Updating the portable zip replaces only the files the
+new zip contains, the marker among them; nothing in `user-data` is touched.
 
-At its first start, when `user-data` has neither `config.json` nor an earlier answer and the
-installed program (the same identifier) has a `config.json`, the portable program asks whether to
-copy the installed program's data, with the space it needs. **Copy data** (复制数据) copies the
-contents of the installed program's configuration folder and local data folder into `user-data`,
-except the credential store (the portable program uses the same one on this computer), the
-downloaded updates, the `0.1.0` move's record and the web view's data; for an entry in both
-folders (a version `0.1.0` folder that has not been moved), the one in the folder it belongs to
-is copied. The installed program's files are only read. The copy is put together in a hidden
-`.copying-existing-data` folder inside `user-data`, where the paths the copied settings keep
-inside the installed program's `resources/` are written in the `{resources}` form (so they name
-the copies in `user-data\resources`), and it is moved into place only when it is complete, the
-settings last. **Cancel** (取消), a failure or an interrupted copy leaves nothing copied in
-place, and the next start asks again; closing the question quits without an answer. **Start
-empty** (从空白开始) starts with nothing copied. Either answer is recorded in
-`user-data\first-start.json`, and the question never comes again.
+At its first start, when there is no `user-data` folder yet and the installed program (the same
+identifier) has a `config.json`, the portable program asks whether to copy the installed
+program's data, with the space it needs. Before the question's window opens, the program makes a
+hidden `.copying-existing-data` folder in `user-data`; while it is there without an answer the
+question is still open (the question window's own web view data already sits in `user-data`), and
+a `user-data` folder without it is the portable program's own and is never asked about. **Copy
+data** (复制数据) copies the contents of the installed program's configuration folder and local
+data folder into `user-data`, except the credential store (the portable program uses the same one
+on this computer), the downloaded updates, the `0.1.0` move's record and the installed program's
+web view data (web page sign-ins are entered again, as with the credential store); for an entry in
+both folders (a version `0.1.0` folder that has not been moved), the one in the folder it belongs
+to is copied. The installed program's files are only read; a folder of it that exists but cannot
+be read stops the copy with its name, before anything is copied. The copy is put together inside
+`.copying-existing-data`, where the paths the copied settings keep inside the installed program's
+`resources/` are written in the `{resources}` form (so they name the copies in
+`user-data\resources`), and it is moved into place only when it is complete, the settings last;
+the names being moved are written down first. **Cancel** (取消), a failure or an interrupted move
+leaves nothing copied in place: what was moved is removed at once, or at the next start before
+the question when it cannot be removed then, and the next start asks again. Closing the question,
+or pressing Esc at it, quits without an answer. **Start empty** (从空白开始) starts with nothing
+copied. Either answer is recorded in `user-data\first-start.json`, and the question never comes
+again.
 
 Moving over from version `0.1.0` (Windows): version `0.1.0` kept everything in
 `%APPDATA%\cn.lizzieyzy.desktop`. At the first start of a later version, before it writes a log,

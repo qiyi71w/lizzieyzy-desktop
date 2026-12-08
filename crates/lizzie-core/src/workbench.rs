@@ -474,6 +474,13 @@ impl Workbench {
         if first_use {
             config.onboarding = settings::Onboarding::InProgress { step: settings::OnboardingStep::Welcome, import: None };
         }
+        // The program's copies of chosen pictures and sounds move with the configuration root (a
+        // moved portable folder, or data copied from the installed program); the settings name
+        // them by absolute path.
+        let appearance = &mut config.appearance;
+        crate::appearance::follow_moved_images(&storage, [&mut appearance.custom_board_image, &mut appearance.custom_background_image]);
+        crate::appearance::follow_moved_images(&storage, config.appearance_defaults.images_mut());
+        crate::stone_sound::follow_moved(&storage, &mut config.ui.stone_sounds);
         config.commentary.preferences = config.commentary.preferences.normalized();
         // The engine list stands grouped by 引擎类别, one default per category, also when the
         // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.

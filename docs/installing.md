@@ -42,21 +42,25 @@ run `lizzieyzy-next.exe` in the `LizzieYzy Next` folder. Nothing is installed, a
 keeps everything it stores in the `user-data` folder next to it: settings, logs, engines and
 weights, saves, downloaded updates and the web view's data. You can move the whole
 `LizzieYzy Next` folder to another drive or computer and keep using it; engines set up from
-downloaded or imported files start from the new place without any change. The empty file
-`.lizzieyzy-next-portable` next to the program is what makes it portable; do not delete it.
-Passwords and keys are the exception: Windows encrypts them for your user account on this
-computer, so they stay in `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials` and have to be
-entered again on another computer.
+downloaded or imported files start from the new place without any change, and so do the
+pictures and stone sounds you chose. The empty file `.lizzieyzy-next-portable` next to the
+program is what makes it portable; do not delete it. The passwords and keys the program keeps
+in the system credential store are the exception: Windows encrypts them for your user account
+on this computer, so they stay in `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials` and have
+to be entered again on another computer. An engine command is saved in the settings as it is,
+including a password written into it (for example an iKataGo password): that password is in
+`user-data`, travels with the folder, and the first-start copy below brings it along.
 
 The first time the portable program starts where LizzieYzy Next is already installed with its
-settings, and its `user-data` folder has none yet, it asks whether to copy that data into the
-folder and shows the space needed. **Copy data** (复制数据) copies the installed program's
-settings, engines, saved games, logs and other data with a progress bar, then starts the
-program; the installed program's own folders are only read, never changed. **Cancel** (取消)
+settings, before the portable program has a `user-data` folder, it asks whether to copy that
+data into the folder and shows the space needed. **Copy data** (复制数据) copies the installed
+program's settings, engines, saved games, logs and other data with a progress bar, then starts
+the program; the installed program's own folders are only read, never changed. **Cancel** (取消)
 stops the copy and removes what was copied. **Start empty** (从空白开始) starts with nothing
-copied, and the question never comes back. Closing the question quits; the next start asks
-again. The copied engine commands point to the copies in `user-data\resources`. Web page
-sign-ins (the web view's data) are not copied.
+copied, and the question never comes back. Closing the question, or pressing Esc at it, quits;
+the next start asks again. The copied engine commands point to the copies in
+`user-data\resources`. Web page sign-ins (the installed program's web view data) are not copied,
+like the credential store; sign in again in the portable program.
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
 Windows 10 normally receives with Microsoft Edge. If it

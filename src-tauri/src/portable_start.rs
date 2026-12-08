@@ -1,8 +1,9 @@
 //! The portable program's first start ([`lizzie_core::storage::portable`]): before the program
 //! itself starts, a small window (ui/portable.html) asks whether to copy the data of the program
 //! installed on this computer into the portable folder, shows the copy's progress and lets it be
-//! cancelled. The program starts once the question is answered. Closing the window unanswered
-//! quits, and the next start asks again; closing it during the copy stops the copy first.
+//! cancelled. The program starts once the question is answered. Closing the window unanswered (its
+//! close box, or Esc at the question) quits, and the next start asks again; closing it during the
+//! copy stops the copy first.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,7 +47,8 @@ pub struct FirstStartView {
 pub enum CopyEvent {
     Progress { copied: u64, total: u64 },
     Cancelled,
-    Failed { detail: String },
+    /// `left`: part of the copy could not be removed (the next start or choice removes it).
+    Failed { detail: String, left: bool },
 }
 
 /// Asks the question in its window; `start` starts the program afterwards.
@@ -141,7 +143,7 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
                 Ok(())
             }
             Ok(CopyOutcome::Cancelled) => events.send(CopyEvent::Cancelled),
-            Err(e) => events.send(CopyEvent::Failed { detail: e.to_string() }),
+            Err(failure) => events.send(CopyEvent::Failed { detail: failure.error.to_string(), left: failure.left }),
         };
     });
 }
@@ -150,6 +152,12 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
 #[tauri::command]
 pub fn portable_start_cancel(app: AppHandle) {
     app.state::<FirstStart>().cancel.store(true, Ordering::SeqCst);
+}
+
+/// Esc at the question: closes the window as its close box does.
+#[tauri::command]
+pub fn portable_start_close(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
 }
 
 /// 从空白开始: records the answer and starts the program.
