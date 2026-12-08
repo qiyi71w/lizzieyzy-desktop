@@ -74,7 +74,7 @@ Opening, browsing, saving, exporting and editing game records.
 - Records are always written as UTF-8 SGF (GIB is read-only, as in Java). Setup stones, the side
   to play, real and placeholder passes, branches, comments, markup, `MN` and the saved analysis
   properties (`LZ`, `LZ2`, `LZOP`, `LZOP2`) and other unknown properties are kept, and LizzieYzy
-  Next reads the files with the same meaning. A Go record's `RU` is written from the
+  Next (Java) reads the files with the same meaning. A Go record's `RU` is written from the
   [record's rules](#record-rules), and a Gomoku record has [no komi](#gomoku-komi). Their
   **Kata Position** (Kata形势) ownership belongs
   to the side to move, as Java writes it. Earlier test builds wrote it from Black's view, so in

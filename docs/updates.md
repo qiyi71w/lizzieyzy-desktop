@@ -15,7 +15,7 @@ and the Java settings `update-channel`, `update-source`, `auto-check-update` and
 | Option | Meaning |
 | --- | --- |
 | **Update channel** (更新通道) **Official** (正式) / **Test** (测试) | **Official** offers only releases; **Test** also offers test releases and takes whichever verified one is newer. |
-| **Update source** (更新源) **Official site** (官网) / GitHub | Which addresses a package is downloaded from first: **Official site** tries addresses outside GitHub first, **GitHub** the GitHub addresses (see [downloading a package](#downloading-a-package)). It also orders engine package downloads. It does not change which manifests a check reads: every check reads all the [update sources](#where-updates-come-from). Changing it keeps a found update; a download under way keeps its order, and the next one (**Resume**, **Update now**) takes the new one. Imported from LizzieYzy Next (Java). |
+| **Update source** (更新源) **Official site** (官网) / GitHub | Which addresses a package is downloaded from first: **Official site** tries addresses outside GitHub first, **GitHub** the GitHub addresses (see [downloading a package](#downloading-a-package)). It also orders engine package downloads. It does not change which manifests a check reads: every check reads all the [update sources](#where-updates-come-from). Changing it keeps a found update; a download under way keeps its order, and the next one (**Resume** (继续), **Update now** (立即更新)) takes the new one. Imported from LizzieYzy Next (Java). |
 | **Check for updates at startup** (启动时自动检查更新) | Off by default. Checks once after start and shows a found update without taking focus. |
 | **Download updates automatically** (自动下载更新) | Off by default; only with the option above. Downloads and verifies a found update in the background, then shows it. It never installs. |
 
@@ -25,8 +25,8 @@ updates automatically (from next launch)`). Opening the page does not use the ne
 
 **Check for updates** reads the [update sources](#where-updates-come-from). When a newer version
 has a package for this installation, the **New version available** window shows it. Nothing is installed
-until you click **Update now** (立即更新), which downloads the package unless **Download updates
-automatically** already did (**Pause** (暂停) / **Resume** (继续) / **Cancel** (取消); a paused or
+until you click **Update now**, which downloads the package unless **Download updates
+automatically** already did (**Pause** (暂停) / **Resume** / **Cancel** (取消); a paused or
 cancelled download continues where it stopped), verifies its signature, and installs it:
 
 | Installation | What **Update now** does |
@@ -95,7 +95,8 @@ GitHub addresses or the others come first. The download tries them in turn, each
 connection retries of engine downloads (two more attempts, half a second apart, when no
 connection can be made). It moves on to the next address when the current one cannot be reached,
 gives no answer or sends no data for 30 seconds, answers with an HTTP error, or delivers a file of
-the wrong size (which is discarded); the next address continues from the part that has arrived.
+the wrong size (which is discarded). The next address continues from the part that has arrived,
+or starts over when it does not resume the download or after a file of the wrong size.
 The download fails only when every address failed; the message then says why the last address
 failed (it could not be reached, did not answer in time, did not have the file or answered
 another HTTP error, broke off part-way, had its HTTPS connection intercepted, or delivered a file
@@ -106,9 +107,10 @@ up <address>: <reason>` line for every address tried.
 
 ## Where updates come from
 
-Each published release has an update manifest, `lizzieyzy-tauri-update.json`, that lists its
-packages. The program does not read the repository's latest release: the manifest of the newest
-release is copied to a *pointer release* (see [the pointer releases](#the-pointer-releases)),
+A release of this program is published with an update manifest, `lizzieyzy-tauri-update.json`,
+that lists its packages. The program does not read the repository's latest release: the
+manifest of the newest release is copied to a *pointer release* (see
+[the pointer releases](#the-pointer-releases)),
 `tauri-stable` for releases and `tauri-beta` for test releases. The pointer releases are read in
 two repositories, in this order:
 
@@ -135,9 +137,12 @@ older package offered as a newer version, installed.
 
 With a **GitHub download accelerator** set, each manifest is read at its accelerated address
 first, and at GitHub when that gives no usable manifest: one that cannot be read, is broken, or
-was published for the other channel than its pointer's. The program's log has one `update
-check:` line per manifest address read, with its version or why it was not used, then the result
-of the check.
+was published for the other channel than its pointer's. A manifest the accelerator still serves
+from an older copy is used as it is, so until the accelerator refreshes it the check can say
+there is no update, or no package for this installation, although GitHub already has one.
+Clearing **GitHub download accelerator** reads the manifests at GitHub directly, and downloads
+no longer try accelerated addresses. The program's log has one `update check:` line per
+manifest address read, with its version or why it was not used, then the result of the check.
 
 ## Update signing
 
@@ -213,7 +218,8 @@ release's `lizzieyzy-tauri-update.json` to the pointer release of the same repos
 `tauri-stable` for a release, `tauri-beta` for a test release. The manifest already on the
 pointer is replaced, also by the same version again; a missing pointer release is created,
 marked as pre-release and not as the latest release, so the repository's latest release stays
-LizzieYzy Next (Java)'s. The step neither writes nor changes manifests: the one uploaded with the
+the one it was (in `wimi321/lizzieyzy-next`, LizzieYzy Next (Java)'s). The step neither writes
+nor changes manifests: the one uploaded with the
 signed packages is copied as it is. It fails, changing nothing, when the tag is not a release tag
 `tauri-next-YYYY-MM-DD.N`, the release is still a draft, or it has no manifest or a manifest of
 another version.

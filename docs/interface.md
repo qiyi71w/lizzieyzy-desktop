@@ -464,7 +464,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     position's analysis, else the one or two positions before it); "--" for both while none of
     them has been analysed. Another click hides them; the click also works during **AI Coach**,
     as in Java. Hidden by default, remembered for the next start, and taken over from LizzieYzy
-    Next (`show-name-winrates`). In **Double engine mode** (双引擎模式) the right board's names show
+    Next (Java) (`show-name-winrates`). In **Double engine mode** (双引擎模式) the right board's names show
     the same win rates and follow them as they change.
     While they show, the names give up the room of
     the widest reading ("100.0%") and are cut with "…" sooner, so a changing win rate never moves

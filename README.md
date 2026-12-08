@@ -3,7 +3,9 @@
 LizzieYzy Next 是 [LizzieYzy Next（Java 版）](https://github.com/wimi321/lizzieyzy-next)（围棋复盘与分析程序）
 的 Tauri 2 + Rust + TypeScript 迁移版。它保留 LizzieYzy Next（Java 版）的功能、默认值、快捷键和设置，以参考提交
 `cb53acc55eda42c6c671b5f668cd3b597456bf07` 及较新的 next-2026-11-19.1 版为准。本程序有独立的应用身份和
-数据目录，可与 LizzieYzy Next（Java 版）并存安装，只在你导入时读取 Java 版的设置。
+数据目录：在 Windows 和 Linux 上可与 LizzieYzy Next（Java 版）并存安装；在 macOS 上两者的 app 同名，
+安装本程序会替换 Java 版的 app（连同其中自带的引擎和权重），Java 版的设置和工作数据不受影响。本程序只在你
+导入时读取 Java 版的设置。
 
 ## 迁移进度
 

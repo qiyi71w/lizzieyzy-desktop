@@ -215,8 +215,8 @@ also differs from Java's.
   `cは秒読み1回の間に打つ手数です`, the number of moves to play in each byoyomi period, as GTP
   defines it.
 - The Remote Compute payment notice (`RemoteCompute.payment.providerNotice`, all six languages,
-  simplified Chinese included) said that LizzieYzy Next (Java) does not store payment details. In Java
-  that name is the program itself; here it names the Java program, so the notice says this app:
+  simplified Chinese included) said that LizzieYzy Next does not store payment details, naming
+  the Java program that showed it. The notice speaks of the program showing it, so it says this app:
   English `LizzieYzy Next does not store payment details.` reads
   `This app does not store payment details.`, simplified Chinese
   `算力服务与支付由智子提供，LizzieYzy Next 不保存支付信息。` reads

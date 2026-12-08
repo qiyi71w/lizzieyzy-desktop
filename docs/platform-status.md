@@ -56,17 +56,21 @@ compatibility evidence, not a new performance pass or proof for other driver/Web
   removed and allowed again (see [board synchronization](online-and-sync.md#board-synchronization)).
   The Intel dmg was checked only for its contents and signature (its runtime started under
   Rosetta); the tool has not been run on an Intel Mac.
-- Ubuntu 24.04.5, GNOME 46, Wayland session, upgrade: the published 0.1.0 deb of the normal
+- Ubuntu 24.04.5, GNOME 46, Wayland session, upgrade, before the rename to LizzieYzy Next, while
+  the deb package was still `lizzieyzy-next2`: the published 0.1.0 deb of the normal
   identity, which did not carry the tool, was installed and started, a settings file written by
   the tool (with **Two-Way Sync** on) was put in `readboard_java/` of its data directory, and the
-  package was upgraded in place with `apt` to a normal-identity deb of the current code (marked as
-  a newer version for the test). The upgrade left the settings file unchanged; `Alt+O` in the
-  upgraded program started the tool from the package's own runtime with the argument a Wayland
+  package was upgraded in place with `apt` to a normal-identity `lizzieyzy-next2` deb built from
+  the code of that time (marked as a newer version for the test). The upgrade left the settings
+  file unchanged; `Alt+O` in the upgraded program started the tool from the package's own runtime
+  with the argument a Wayland
   session adds, the tool showed **Two-Way Sync** on as the file said, and it wrote the same
-  settings back when its window closed.
+  settings back when its window closed. The current deb is the package `lizzieyzy-next`; going
+  from an installed `lizzieyzy-next2` to it has not been tried.
 
 On Windows only the **Board synchronization tool** (棋盘同步工具) is offered, as before. On Windows
-11 x64, on an isolated desktop, the acceptance-identity portable zip of the current code showed no
+11 x64, on an isolated desktop, the acceptance-identity portable zip, built before the rename to
+LizzieYzy Next, showed no
 simplified entry in the **Sync** menu or the bottom bar's **Sync** popup and opened the native
 tool: its window appeared and the program reported it running. The installer, the portable zip
 and the package manifest carry `readboard/` and no `readboard_java/`.
@@ -74,8 +78,8 @@ and the package manifest carry `readboard/` and no `readboard_java/`.
 The release-candidate packages (version 0.1.0, both identities, every platform below) were built
 from one commit and installed on real systems. They predate the renames: they
 were named LizzieYzy Tauri, with the identifiers `io.github.qiyi71w.lizzieyzy-tauri` and
-`io.github.qiyi71w.lizzieyzy-tauri.acceptance`. Under the next name, LizzieYzy Next 2, and the
-current identifiers, only the Windows packages of the normal identity were installed: on Windows 11 x64, on an
+`io.github.qiyi71w.lizzieyzy-tauri.acceptance`. Under the intermediate name LizzieYzy Next 2,
+already with the current identifiers, only the Windows packages of the normal identity were installed: on Windows 11 x64, on an
 isolated desktop, the installer installed silently for the current user, the installed program
 and the portable zip's program each started with a record and closed normally, and the
 uninstaller removed the program, its uninstall entry and its shortcuts. A second set of the

@@ -204,7 +204,7 @@ record's saved analysis is unchanged.
       accepted setting) for a KataGo result; **Flash analysis**, automatic quick analysis,
       **Whole-game deep analysis** and results of an engine match in
       genmove mode record none. Records without `wrn=` (older files of this product or of LizzieYzy
-      Next), an empty or unreadable value, or one outside 0 to 2 read as unknown, never as 0;
+      Next (Java)), an empty or unreadable value, or one outside 0 to 2 read as unknown, never as 0;
       the rest of the analysis reads as before. Copying the record, **Try** (试下) and a followed live
       game keep each breadth; **Clear analysis (all moves)** / **Clear analysis(This move)** clear it
       with the analysis.

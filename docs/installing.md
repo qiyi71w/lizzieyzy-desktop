@@ -61,9 +61,13 @@ program's settings, engines, saved games, logs and other data with a progress ba
 the program; the installed program's own folders are only read, never changed. **Cancel** (取消)
 stops the copy and removes what was copied. **Start empty** (从空白开始) starts with nothing
 copied, and the question never comes back. Closing the question, or pressing Esc at it, quits;
-the next start asks again. The copied engine commands point to the copies in
-`user-data\resources`. Web page sign-ins (the installed program's web view data) are not copied,
-like the credential store; sign in again in the portable program.
+the next start asks again. Engine commands and other paths in the settings that lead into the
+installed program's `resources` folder point to the copies in `user-data\resources`; a path
+anywhere else (for example an engine kept in a folder of your own) is copied as it is and still
+leads to that place. The passwords and keys in the system credential store are not copied, but
+on this computer the portable program uses the same ones, so they need not be entered again.
+Web page sign-ins (the installed program's web view data) are not copied: sign in to those pages
+again in the portable program.
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
 Windows 10 normally receives with Microsoft Edge. If it
@@ -201,9 +205,10 @@ install folder, package and data folders, and do not touch the normal program's 
 
 ## Moving over from LizzieYzy Next (Java)
 
-On first start the app opens its setup guide (*Settings > Initialization settings* opens it again later).
-Its first page asks where the settings come from: choosing LizzieYzy Next (Java) imports
-them from its settings folder in the next step; *Help > Import settings from LizzieYzy Next (Java)…* runs
+On first start the app opens its setup guide (**Settings > Initialization settings** (设置 >
+初始化设置) opens it again later). Its first page asks where the settings come from: choosing
+LizzieYzy Next (Java) imports them from its settings folder in the next step; **Help > Import
+settings from LizzieYzy Next (Java)** (帮助 > 从 LizzieYzy Next（Java 版）导入设置) runs
 the same import later. The guide then sets up an engine (it can download the recommended engine
 and weight in the background), the rules, the look, the win-rate graph and analysis habits. No
 engine starts by itself while the guide is in progress (imported engines included); finishing,
@@ -219,8 +224,11 @@ files and changes nothing. Nothing is written until you confirm, and a failed or
 leaves the current settings as they were.
 
 Confirming reads the Java side again for the files the import copies: the strength models in the
-Java folder's `strength-models` folder and the board, background and stone pictures Java's
-settings point to.
+Java folder's `strength-models` folder, the board, background and stone pictures Java's
+settings point to and, when **Copy the engine files into LizzieYzy Next** (把引擎文件复制到
+LizzieYzy Next) is ticked in the preview, the engine programs, weights and changed configs the
+imported engines use from the Java folders (see
+[Importing LizzieYzy Next (Java) settings](settings-and-data.md#importing-lizzieyzy-next-java-settings)).
 
 Passwords and keys (analysis SSH, cloud engine, AI explanation, **Contribute** (跑谱贡献) account
 and command) are copied only when you tick them; they go to the system credential store, never
@@ -236,6 +244,8 @@ engine-match side using such a command comes over with it. The analysis-engine c
 such choice: one carrying a key or token is not imported (enter it again in the analysis
 settings).
 
-The import never writes the Java folder, its engines or its weights; LizzieYzy Next (Java) keeps working
-side by side. Settings of the earlier LizzieYzy Next Tauri preview are not imported; SGF files it
+The import never writes the Java folder, its engines or its weights. On Windows and Linux
+LizzieYzy Next (Java) keeps working side by side; on macOS installing this app has replaced the
+Java app (see [macOS](#macos)), but Java's settings folder and the work data in it are left as
+they were. Settings of the earlier LizzieYzy Next Tauri preview are not imported; SGF files it
 saved open like any other SGF. This app does not register itself as the handler for `.sgf` files.

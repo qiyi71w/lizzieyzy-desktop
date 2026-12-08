@@ -109,7 +109,7 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   optional Java program folder), and missing programs or `-model`/`-config` files are listed
   without starting anything. A program folder that is this client's own installation (or inside
   it) is not used as the Java program folder, and the preview says so.
-  When engines, or a customized local command of **Deep analysis settings** (精析设置), use files
+  When engines, or a customized local command of **Deep analysis settings**, use files
   inside the Java folder or the given Java program folder, the preview
   offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
   default, with the total size; files elsewhere are never copied and stay referenced where they
@@ -180,8 +180,11 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   changed from their defaults. Importing writes this client's `config.json` and
   `persist.json` together (a failed write leaves both unchanged; an existing settings file that
   cannot be read is not replaced), restarts the engines with the imported choice, and shows the
-  report; the language applies after a restart. Java's files are never written, so both programs
-  can be used side by side.
+  report; the language applies after a restart. Java's files are never written. On Windows and
+  Linux both programs can be used side by side; on macOS this app replaces the Java app of the
+  same name (with the engines and weights inside it, see
+  [Installing](installing.md#macos)), while Java's settings folder and the work data in it stay
+  as they were.
 
 ## Data folders
 
@@ -242,9 +245,9 @@ question is still open (the question window's own web view data already sits in 
 a `user-data` folder without it is the portable program's own and is never asked about. **Copy
 data** (复制数据) copies the contents of the installed program's configuration folder and local
 data folder into `user-data`, except the credential store and the SSH host keys (the portable
-program uses the same ones on this computer), the downloaded updates, the `0.1.0` move's record
-and the installed program's web view data (web page sign-ins are entered again, as with the
-credential store); for an entry in
+program uses the same ones on this computer, so nothing is entered again), the downloaded
+updates, the `0.1.0` move's record and the installed program's web view data (web page
+sign-ins are not copied and are entered again in the portable program); for an entry in
 both folders (a version `0.1.0` folder that has not been moved), the one in the folder it belongs
 to is copied. The installed program's files are only read; a folder of it that exists but cannot
 be read stops the copy with its name, before anything is copied. The copy is put together inside

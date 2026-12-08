@@ -867,8 +867,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   address that starts with `https://` followed by the server's name, written in plain ASCII
   characters without spaces, `\`, `?` or `#`; anything else is refused when the settings are
   saved: the field turns red with the reason under it, the dialog stays open and the saved value
-  stays. **Update source** (更新源) on **Check for updates** (检查更新) decides whether GitHub
-  addresses come before or after addresses elsewhere; the catalog's engine packages have only
+  stays. Program updates read their manifests through the accelerator too: one that still serves
+  an older copy delays updates until it refreshes, and clearing the field reads GitHub directly
+  (see [Updates](updates.md#where-updates-come-from)). **Update source** (更新源) on **Check for
+  updates** (检查更新) decides whether GitHub addresses come before or after addresses elsewhere;
+  the catalog's engine packages have only
   GitHub addresses for now. A download moves on to the next address when the current one cannot
   be reached, gives no answer or sends no data for 30 seconds, answers with an HTTP error, or
   delivers a file whose size or SHA-256 is not the package's (that file is discarded). The next
@@ -1170,8 +1173,9 @@ The tool runs offline on recorded responses: `cargo run -p recommended-weight --
 --work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `strongest.json` (the
 API answer), optionally `networks.html` (the networks page) and the network file under its own
 name. Without `--recorded` it reads katagotraining. `publish.sh` chooses the pull request with
-`recommended-weight select-pr` on GitHub's answer. `cargo test -p recommended-weight` covers the
-unchanged case, the update, each refusal, the pull request choice and `publish.sh` (on Unix, with
+`recommended-weight select-pr` on GitHub's answer.
+`node tools/cargo-test.mjs -p recommended-weight` covers the unchanged case, the update, each
+refusal, the pull request choice and `publish.sh` (on Unix, with
 recorded GitHub answers and stand-in `gh` and `git`) with recorded responses and small stand-in
 network files.
 
@@ -1226,7 +1230,8 @@ to keep go into a pull request of their own.
 The tool runs offline on recorded responses: `cargo run -p katago-release -- --catalog <file>
 --work-dir <dir> --body <file> --recorded <dir>`, where the directory holds `release.json` (the
 latest-release answer), `commit.txt` (the tag's commit) and each package under its own name.
-`cargo test -p katago-release` covers the field computation, the matching by platform, backend
+`node tools/cargo-test.mjs -p katago-release` covers the field computation, the matching by
+platform, backend
 and variant, missing and ambiguous assets, packages the installer refuses, unchanged fields,
 escaping and the length limits, on a recorded release and small stand-in packages built from the
-catalog's entries; `cargo test -p recommended-weight` covers the draft pull request.
+catalog's entries; `node tools/cargo-test.mjs -p recommended-weight` covers the draft pull request.
