@@ -255,9 +255,26 @@ fn expected_entry(entry: &Value, name: &str, data: &[u8]) -> Value {
     expected
 }
 
+/// `text` (a [`catalog`] layout) written the way a person may: spacing around a colon, an escaped
+/// character in an entry the run updates but in a field it does not, a key on the same line as its
+/// brace, and a final newline. None of it is on a line whose field the run updates.
+fn noncanonical(text: &str) -> String {
+    let mut text = text.to_string();
+    for (from, to) in [
+        ("\"schemaVersion\": 3", "\"schemaVersion\" :3"),
+        ("\"cudnn\": \"9.8.0\"", "\"cudnn\":\"9\\u002e8.0\""),
+        ("\"macos-arm64\": {", "\"macos-arm64\":{"),
+    ] {
+        assert!(text.contains(from), "{from}");
+        text = text.replace(from, to);
+    }
+    text + "\n"
+}
+
 #[test]
 fn every_official_package_takes_the_fields_of_its_own_asset_and_nothing_else_changes() {
     let run = Run::new();
+    fs::write(run.dir.path().join("catalog.json"), noncanonical(catalog())).unwrap();
     let result = run.run();
     let updated = result.updated();
 
@@ -267,9 +284,10 @@ fn every_official_package_takes_the_fields_of_its_own_asset_and_nothing_else_cha
         let data = fs::read(run.dir.path().join("recorded").join(&name)).unwrap();
         expected["assets"][&id] = expected_entry(&entry, &name, &data);
     }
-    // Every other entry, model and field is as before, and the text keeps the catalog's layout.
+    // Every other entry, model and field is as before, and every byte outside the updated values
+    // is the file's own, written as it was.
     assert_eq!(updated, expected);
-    assert_eq!(result.catalog, serde_json::to_string_pretty(&expected).unwrap());
+    assert_eq!(result.catalog, noncanonical(&serde_json::to_string_pretty(&expected).unwrap()));
 
     // Each package matched its own platform, backend and variant among similar names.
     let names: Vec<(&str, &str)> = [
@@ -446,6 +464,46 @@ fn a_body_over_the_limit_is_refused_before_anything_is_written() {
     let mut run = Run::new();
     run.release["name"] = "a".repeat(60_000).into();
     run.run().assert_refused("超过 60000 字节上限");
+}
+
+#[test]
+fn a_title_over_256_characters_is_refused_before_any_download() {
+    // "chore(catalog): KataGo 引擎包更新到 " is 30 characters. The last number of these tags, too
+    // long for any integer type, still makes them newer than the packages' 1.18.0.
+    let run = |digits: usize| {
+        let tag = format!("v1.18.{}", "1".repeat(digits));
+        let mut release = json(RELEASE);
+        release["tag_name"] = tag.clone().into();
+        let name = format!("katago-{tag}-eigen-windows-x64.zip");
+        release["assets"] = serde_json::json!([{ "name": name, "state": "uploaded", "size": 1, "digest": null }]);
+        (Run::empty(release).run(), name)
+    };
+    let (result, _) = run(221);
+    result.assert_refused("PR 标题 257 个字符，超过 256 个字符上限");
+    // 256 characters pass the title and go on to the download (none is recorded).
+    let (result, name) = run(220);
+    result.assert_refused(&format!("下载或校验 {name} 失败"));
+}
+
+#[test]
+fn a_release_is_newer_by_its_numbers_not_their_text() {
+    // The packages are at 1.18.0; the release has no assets, so a newer one updates nothing.
+    for (tag, newer) in [
+        ("v1.9.0", false),
+        ("v1.17.99", false),
+        ("v1.018.000", false),
+        ("v1.100.0", true),
+        ("v1.18.1", true),
+        ("v1.18.100000000000000000000", true),
+    ] {
+        let mut release = json(RELEASE);
+        release["tag_name"] = tag.into();
+        release["assets"] = Value::Array(Vec::new());
+        let result = Run::empty(release).run();
+        result.assert_nothing_written();
+        let summary = if newer { "没有可更新的条目" } else { "无需更新" };
+        assert!(result.summary.contains(summary), "{tag}: {}", result.summary);
+    }
 }
 
 #[test]

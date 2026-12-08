@@ -22,9 +22,17 @@ on:
 permissions:
   contents: read
 
-# One pointer update at a time, in the order the releases were published.
+# Runs that may write a pointer release (a release of this program, or a manual run with the dry
+# run cleared) share one group: one runs at a time and a running one is never cancelled. GitHub
+# keeps at most one run waiting in a group, so a newer writing run arriving while one waits
+# replaces it, and the replaced run shows as cancelled: run the workflow again by hand with its
+# tag. Dry runs and runs for other releases write nothing; each has a group of its own, so they
+# never replace a waiting run.
 concurrency:
-  group: update-pointer
+  group: >-
+    ${{ ((github.event_name == 'release' && startsWith(github.event.release.tag_name, 'tauri-next-'))
+    || (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
+    && 'update-pointer' || format('update-pointer-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:

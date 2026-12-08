@@ -281,7 +281,9 @@ node tools/release-version.mjs               # checks they agree, prints version
 ```
 
 The release's tag is `tauri-` followed by the display version, here `tauri-next-2026-12-20.1`;
-`node tools/release-version.mjs --tag <tag>` fails for any other tag.
+`node tools/release-version.mjs --tag <tag>` fails for any other tag, and for any tag at all when
+the version is not a dated one (such as `0.1.0`), since only `tauri-next-YYYY-MM-DD.N` tags are
+released.
 
 ### Release workflow
 

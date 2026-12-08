@@ -65,11 +65,17 @@ test("a tag of tauri- and the display version passes", (t) => {
 
 test("any other tag fails", (t) => {
   const root = checkout(t, { tauri: "2612.20.1" });
-  for (const tag of ["tauri-next-2026-12-20.2", "tauri-next-2026-12-21.1", "next-2026-12-20.1", "v2612.20.1", "tauri-2612.20.1", "tauri-next-2026-12-20.1-x"]) {
-    assert.throws(() => releaseVersion(root, tag), /does not match version 2612\.20\.1/, tag);
+  for (const tag of ["tauri-next-2026-12-20.2", "tauri-next-2026-12-21.1"]) {
+    assert.throws(() => releaseVersion(root, tag), /does not match version 2612\.20\.1: its release tag is tauri-next-2026-12-20\.1/, tag);
   }
+  for (const tag of ["next-2026-12-20.1", "v2612.20.1", "tauri-2612.20.1", "tauri-next-2026-12-20.1-x"]) {
+    assert.throws(() => releaseVersion(root, tag), /is not a release tag/, tag);
+  }
+  // An undated version builds without a tag; with one, even tauri- and its display version, it fails.
   const undated = checkout(t, { tauri: "0.1.0" });
-  assert.throws(() => releaseVersion(undated, "tauri-next-2026-12-20.1"), /does not match version 0\.1\.0/);
+  assert.deepEqual(releaseVersion(undated), { version: "0.1.0", display: "0.1.0" });
+  assert.throws(() => releaseVersion(undated, "tauri-0.1.0"), /tag tauri-0\.1\.0 is not a release tag/);
+  assert.throws(() => releaseVersion(undated, "tauri-next-2026-12-20.1"), /does not match version 0\.1\.0: it is not a dated version/);
 });
 
 test("manifests with another version fail", (t) => {
@@ -77,13 +83,23 @@ test("manifests with another version fail", (t) => {
   assert.throws(() => releaseVersion(checkout(t, { tauri: "2612.20.1", cargo: "2612.20.2" })), /Cargo\.toml has version 2612\.20\.2/);
 });
 
-test("the command prints the workflow outputs and fails on a wrong tag", () => {
-  const { version, display } = releaseVersion(path.dirname(path.dirname(SCRIPT)));
-  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
-  const ok = run("--tag", `tauri-${display}`);
-  assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(ok.stdout, `version=${version}\ndisplay=${display}\n`);
-  const wrong = run("--tag", `v${version}`);
-  assert.equal(wrong.status, 1);
-  assert.match(wrong.stderr, /^release-version: tag v/);
+test("the command prints the workflow outputs and fails on a wrong tag", (t) => {
+  // The command reads the checkout it is in: a copy of it in a dated checkout.
+  const root = checkout(t, { tauri: "2612.20.1" });
+  fs.mkdirSync(path.join(root, "tools"));
+  const script = path.join(root, "tools/release-version.mjs");
+  fs.copyFileSync(SCRIPT, script);
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+  for (const args of [[], ["--tag", "tauri-next-2026-12-20.1"]]) {
+    const ok = run(...args);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stdout, "version=2612.20.1\ndisplay=next-2026-12-20.1\n");
+  }
+  for (const tag of ["tauri-next-2026-12-21.1", "tauri-2612.20.1"]) {
+    const wrong = run("--tag", tag);
+    assert.equal(wrong.status, 1, tag);
+    assert.equal(wrong.stdout, "");
+    assert.match(wrong.stderr, new RegExp(`^release-version: tag ${tag.replaceAll(".", "\\.")} `));
+  }
+  assert.equal(run("--tag").status, 2);
 });

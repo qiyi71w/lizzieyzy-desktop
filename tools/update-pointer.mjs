@@ -5,14 +5,16 @@
 //   node tools/update-pointer.mjs --tag <release tag> [--repo <owner/name>] [--dry-run]
 //
 // The release must be published and carry `lizzieyzy-tauri-update.json`, the manifest the
-// maintainer uploaded with the signed packages; this step neither writes nor changes manifests.
+// maintainer uploaded with the signed packages, with platforms the program accepts (each with a
+// web address, a signature and a size); this step neither writes nor changes manifests.
 // The manifest's `prerelease` mark decides the pointer: `tauri-beta` for a test release, else
 // `tauri-stable`, in the same repository (--repo, default $GITHUB_REPOSITORY). The manifest there
 // is replaced, unless it is of a newer version: then the step changes nothing and succeeds,
 // saying it skipped. A manifest there that cannot be read is replaced. If the replacement upload
 // fails, the previous manifest is put back and the step fails. A missing pointer release is
 // created as a pre-release that is not the latest release. --dry-run reads the releases and
-// prints what it would do without writing.
+// prints what it would do without writing. Output lines that a GitHub runner would read as
+// workflow commands (`::` or `##[`, from a tag, a manifest or `gh`) are printed after `> `.
 // Uses the GitHub CLI `gh`, authenticated through GH_TOKEN or `gh auth login`.
 
 import { spawnSync } from "node:child_process";
@@ -64,7 +66,44 @@ function download(repo, tag, dir) {
   if (!["boolean", "undefined"].includes(typeof manifest.prerelease) && manifest.prerelease !== null) {
     throw new ManifestError(`${MANIFEST_NAME} on ${tag} has a prerelease mark that is not true or false`);
   }
+  const problem = platformsProblem(manifest.platforms);
+  if (problem) throw new ManifestError(`${MANIFEST_NAME} on ${tag} ${problem}`);
   return { file, version: manifest.version.trim().replace(/^v/, ""), prerelease: manifest.prerelease === true };
+}
+
+const httpUrl = (value) => {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value.trim());
+    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname !== "";
+  } catch {
+    return false;
+  }
+};
+
+/** Why the manifest's `platforms` would make the program refuse the whole manifest, as
+ *  lizzie_core::update::parse_release does; null when every entry is usable. */
+function platformsProblem(platforms) {
+  if (typeof platforms !== "object" || platforms === null || Array.isArray(platforms) || Object.keys(platforms).length === 0) {
+    return "has no platforms";
+  }
+  for (const [key, entry] of Object.entries(platforms)) {
+    const text = (name) => (typeof entry?.[name] === "string" ? entry[name].trim() : "");
+    if (!httpUrl(text("url"))) return `has no valid url for ${key}`;
+    if (text("signature") === "") return `has no signature for ${key}`;
+    if (!Number.isSafeInteger(entry.size) || entry.size <= 0) return `has no size for ${key}`;
+    if (entry.mirrors !== undefined && !(Array.isArray(entry.mirrors) && entry.mirrors.every(httpUrl))) {
+      return `has an invalid mirror for ${key}`;
+    }
+  }
+  return null;
+}
+
+/** `text` with every line that a GitHub runner would read as a workflow command (`::name::` or
+ *  `##[name]`, after any leading space) prefixed by `> `: tags, `gh` errors and manifest text
+ *  come from outside and are printed as they are otherwise. */
+function inert(text) {
+  return text.replace(/^(\s*)(::|##\[)/gm, "$1> $2");
 }
 
 /** Whether release version `a` (`X.Y.Z`) is newer than `b`; null when either is not `X.Y.Z`. */
@@ -79,7 +118,7 @@ function newer(a, b) {
 const quote = (arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`);
 
 /** Copies the manifest of release `tag` to its pointer release; with `dryRun`, only prints. */
-export function updatePointer({ tag, repo, dryRun = false, log = console.log }) {
+export function updatePointer({ tag, repo, dryRun = false, log = (line) => console.log(inert(line)) }) {
   const version = tagVersion(tag);
   if (!version) throw new Error(`${tag} is not a release tag (tauri-next-YYYY-MM-DD.N)`);
   const published = release(repo, tag, "isDraft,assets");
@@ -175,7 +214,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     updatePointer(options);
   } catch (error) {
-    console.error(`update-pointer: ${error.message}`);
+    console.error(inert(`update-pointer: ${error.message}`));
     process.exit(1);
   }
 }

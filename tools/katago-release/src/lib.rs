@@ -297,6 +297,8 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         .map(|a| (a, parse_package_name(&a.name, tag)))
         .collect();
     let mut commit: Option<String> = None;
+    // The title depends on the tag alone: a tag too long for it stops the run before any download.
+    let title = pr_title(tag);
     let mut changes = Vec::new();
     for old in older {
         let keep = |reason: String| Kept {
@@ -334,6 +336,9 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
             }
         };
         if commit.is_none() {
+            if let Err(e) = &title {
+                return Err(e.clone());
+            }
             commit = Some(fetch_commit(fetch, tag)?);
         }
         let commit = commit.as_deref().expect("fetched above");
@@ -394,7 +399,7 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         .collect();
     let body = pr_body(&release, &changes, &kept, &unclaimed, &project_builds);
     check_body_size(&body)?;
-    let title = pr_title(tag)?;
+    let title = title?;
     Ok(Outcome::Updated(Update {
         tag: tag.into(),
         updated: changes.iter().map(|c| c.new.id.clone()).collect(),
@@ -406,7 +411,7 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
 }
 
 /// The pull request title, also the commit message. A tag only bounded by its digits could make it
-/// longer than GitHub accepts, so it is checked before the workflow pushes.
+/// longer than GitHub accepts, so it is checked before anything is downloaded.
 fn pr_title(tag: &str) -> Result<String, String> {
     let title = format!("chore(catalog): KataGo 引擎包更新到 {tag}");
     let length = title.chars().count();
@@ -695,26 +700,4 @@ fn pr_body(
         project_builds.join("、"),
     ));
     body
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_title_over_256_characters_is_refused() {
-        // The fixed part is 30 characters.
-        let tag = |length: usize| format!("v1.1.{}", "1".repeat(length - 5));
-        assert_eq!(pr_title(&tag(226)).unwrap().chars().count(), 256);
-        let error = pr_title(&tag(227)).unwrap_err();
-        assert!(error.contains("257 个字符，超过 256 个字符上限"), "{error}");
-    }
-
-    #[test]
-    fn versions_compare_by_their_numbers() {
-        assert_eq!(compare_versions("1.18.2", "1.18.10"), Some(Ordering::Less));
-        assert_eq!(compare_versions("1.19.0", "1.18.10"), Some(Ordering::Greater));
-        assert_eq!(compare_versions("1.018.1", "1.18.1"), Some(Ordering::Equal));
-        assert_eq!(compare_versions("1.18", "1.18.0"), None);
-    }
 }

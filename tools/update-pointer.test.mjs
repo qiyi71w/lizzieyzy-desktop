@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./update-pointer.mjs", import.meta.url));
@@ -18,43 +18,74 @@ const REPO = "owner/lizzieyzy-desktop";
 // `upload --clobber` deletes an asset of the same name before uploading, as the gh manual says
 // ("Delete and re-upload existing assets of the same name"); each of the next `failUploads`
 // uploads fails after that deletion, as a network error during the transfer would.
-const FAKE_GH = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path");
-const file = process.env.FAKE_GH_STATE;
-const state = JSON.parse(fs.readFileSync(file, "utf8"));
-const args = process.argv.slice(2);
-state.calls.push(args);
-const save = () => fs.writeFileSync(file, JSON.stringify(state));
-const option = (name) => args[args.indexOf(name) + 1];
-const fail = (message) => { save(); process.stderr.write(message + "\\n"); process.exit(1); };
-const [, command, tag] = args;
-const release = state.releases[tag];
-if (command === "create") {
-  state.releases[tag] = { isDraft: false, isPrerelease: args.includes("--prerelease"), latest: !args.includes("--latest=false"), assets: {} };
-} else if (!release) {
-  fail("release not found");
-} else if (command === "view") {
-  const view = {};
-  for (const field of option("--json").split(",")) {
-    view[field] = field === "assets" ? Object.keys(release.assets).map((name) => ({ name })) : release[field];
+// It runs as the script of `node fake-gh.cjs <args>`, or preloaded into a Node named gh.exe
+// (`gh.exe <args>`, whose first argument Node has taken for the script path); preloaded into any
+// other Node it does nothing.
+const FAKE_GH = `const fs = require("fs"), path = require("path");
+const preloaded = path.basename(process.execPath).toLowerCase() === "gh.exe";
+if (require.main === module || preloaded) {
+  const file = process.env.FAKE_GH_STATE;
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  const args = preloaded ? [path.basename(process.argv[1]), ...process.argv.slice(2)] : process.argv.slice(2);
+  state.calls.push(args);
+  const save = () => fs.writeFileSync(file, JSON.stringify(state));
+  const option = (name) => args[args.indexOf(name) + 1];
+  const fail = (message) => { save(); fs.writeSync(2, message + "\\n"); process.exit(1); };
+  const [, command, tag] = args;
+  const release = state.releases[tag];
+  if (command === "create") {
+    state.releases[tag] = { isDraft: false, isPrerelease: args.includes("--prerelease"), latest: !args.includes("--latest=false"), assets: {} };
+  } else if (!release) {
+    fail("release not found");
+  } else if (command === "view") {
+    const view = {};
+    for (const field of option("--json").split(",")) {
+      view[field] = field === "assets" ? Object.keys(release.assets).map((name) => ({ name })) : release[field];
+    }
+    fs.writeSync(1, JSON.stringify(view));
+  } else if (command === "download") {
+    const name = option("--pattern");
+    if (!(name in release.assets)) fail("no assets match the file pattern");
+    fs.writeFileSync(path.join(option("--dir"), name), release.assets[name]);
+  } else if (command === "upload") {
+    const name = path.basename(args[3]);
+    if (name in release.assets && !args.includes("--clobber")) fail("asset under the same name already exists");
+    delete release.assets[name];
+    if (state.failUploads > 0) {
+      state.failUploads -= 1;
+      fail("HTTP 502: upload failed");
+    }
+    release.assets[name] = fs.readFileSync(args[3], "utf8");
   }
-  process.stdout.write(JSON.stringify(view));
-} else if (command === "download") {
-  const name = option("--pattern");
-  if (!(name in release.assets)) fail("no assets match the file pattern");
-  fs.writeFileSync(path.join(option("--dir"), name), release.assets[name]);
-} else if (command === "upload") {
-  const name = path.basename(args[3]);
-  if (name in release.assets && !args.includes("--clobber")) fail("asset under the same name already exists");
-  delete release.assets[name];
-  if (state.failUploads > 0) {
-    state.failUploads -= 1;
-    fail("HTTP 502: upload failed");
-  }
-  release.assets[name] = fs.readFileSync(args[3], "utf8");
+  save();
+  process.exit(0);
 }
-save();
 `;
+
+// The stand-in is the only `gh` the step can find: its PATH holds just the stand-in's directory.
+// Elsewhere `gh` is a shell script running FAKE_GH with this Node. Windows starts only .exe and
+// .com files without a shell, so there `gh.exe` is this Node under that name, loading FAKE_GH
+// through NODE_OPTIONS.
+const STAND_IN = fs.mkdtempSync(path.join(os.tmpdir(), "update-pointer-gh-"));
+after(() => fs.rmSync(STAND_IN, { recursive: true, force: true }));
+const BIN = path.join(STAND_IN, "bin");
+fs.mkdirSync(BIN);
+const FAKE_GH_FILE = path.join(STAND_IN, "fake-gh.cjs");
+fs.writeFileSync(FAKE_GH_FILE, FAKE_GH);
+const GH_ENV = {};
+if (process.platform === "win32") {
+  const exe = path.join(BIN, "gh.exe");
+  try {
+    fs.linkSync(process.execPath, exe);
+  } catch {
+    fs.copyFileSync(process.execPath, exe);
+  }
+  // NODE_OPTIONS reads backslashes in double quotes as escapes, as JSON writes them.
+  GH_ENV.NODE_OPTIONS = `--require ${JSON.stringify(FAKE_GH_FILE)}`;
+} else {
+  const sh = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
+  fs.writeFileSync(path.join(BIN, "gh"), `#!/bin/sh\nexec ${sh(process.execPath)} ${sh(FAKE_GH_FILE)} "$@"\n`, { mode: 0o755 });
+}
 
 function manifest(version, prerelease) {
   const platforms = { "linux-x86_64-appimage": { url: "https://example.test/a.AppImage", signature: "c2ln", size: 1 } };
@@ -66,15 +97,15 @@ function manifest(version, prerelease) {
 function repository(t, releases, failUploads = 0) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "update-pointer-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(dir, "bin"));
-  fs.writeFileSync(path.join(dir, "bin/gh"), FAKE_GH, { mode: 0o755 });
   const state = path.join(dir, "state.json");
   fs.writeFileSync(state, JSON.stringify({ releases, calls: [], failUploads }));
   return {
     run(...args) {
-      const env = { ...process.env, PATH: `${path.join(dir, "bin")}${path.delimiter}${process.env.PATH}`, FAKE_GH_STATE: state };
-      delete env.GITHUB_REPOSITORY;
-      return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env });
+      // Windows keeps PATH under any letter case: every spelling goes.
+      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+        !["PATH", "NODE_OPTIONS", "GITHUB_REPOSITORY"].includes(name.toUpperCase())));
+      Object.assign(env, { PATH: BIN, FAKE_GH_STATE: state }, GH_ENV);
+      return spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: "utf8", env });
     },
     state: () => JSON.parse(fs.readFileSync(state, "utf8")),
   };
@@ -118,6 +149,44 @@ test("an unreadable manifest on the pointer is replaced", (t) => {
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /^replace: lizzieyzy-tauri-update\.json on tauri-stable, version unreadable \(.*is not JSON.*\) -> 2612\.20\.1$/m);
   assert.equal(repo.state().releases["tauri-stable"].assets[MANIFEST], manifest("2612.20.1", false));
+});
+
+test("a manifest on the pointer without usable platforms is replaced", (t) => {
+  const tag = "tauri-next-2026-12-20.1";
+  const repo = repository(t, {
+    [tag]: { isDraft: false, assets: { [MANIFEST]: manifest("2612.20.1", false) } },
+    "tauri-stable": { isDraft: false, isPrerelease: true, assets: { [MANIFEST]: JSON.stringify({ version: "2612.21.1", prerelease: false }) } },
+  });
+  const run = repo.run("--tag", tag, "--repo", REPO);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^replace: lizzieyzy-tauri-update\.json on tauri-stable, version unreadable \(.*has no platforms\) -> 2612\.20\.1$/m);
+  assert.equal(repo.state().releases["tauri-stable"].assets[MANIFEST], manifest("2612.20.1", false));
+});
+
+test("text from the tag or a manifest never reaches the output as a workflow command", (t) => {
+  const commands = (output) => output.split(/\r\n|\r|\n/).filter((line) => /^\s*(::|##\[)/.test(line));
+  const repo = repository(t, {});
+  const tag = repo.run("--tag", "x\n::error::from the tag\r##[error]again", "--repo", REPO);
+  assert.equal(tag.status, 1);
+  assert.deepEqual(commands(tag.stderr), [], tag.stderr);
+  assert.match(tag.stderr, /^> ::error::from the tag$/m);
+
+  const release = "tauri-next-2026-12-20.1";
+  const injected = (version) => JSON.stringify({ ...JSON.parse(manifest("2612.20.1", false)), version });
+  const wrong = repository(t, { [release]: { isDraft: false, assets: { [MANIFEST]: injected("2612.20.1\n  ::warning::from the manifest") } } });
+  const failed = wrong.run("--tag", release, "--repo", REPO);
+  assert.equal(failed.status, 1);
+  assert.deepEqual(commands(failed.stderr), [], failed.stderr);
+  assert.match(failed.stderr, /^ {2}> ::warning::from the manifest/m);
+
+  const pointer = repository(t, {
+    [release]: { isDraft: false, assets: { [MANIFEST]: manifest("2612.20.1", false) } },
+    "tauri-stable": { isDraft: false, isPrerelease: true, assets: { [MANIFEST]: injected("1\n::set-env name=X::y") } },
+  });
+  const replaced = pointer.run("--tag", release, "--repo", REPO, "--dry-run");
+  assert.equal(replaced.status, 0, replaced.stderr);
+  assert.deepEqual(commands(replaced.stdout), [], replaced.stdout);
+  assert.match(replaced.stdout, /^> ::set-env name=X::y -> 2612\.20\.1$/m);
 });
 
 test("a failed replacement upload puts the previous manifest back and fails", (t) => {
@@ -214,6 +283,18 @@ test("a release that is missing, a draft, without its manifest or with another v
     [{ [tag]: { isDraft: false, assets: { "a.AppImage": "package" } } }, /has no lizzieyzy-tauri-update\.json/],
     [{ [tag]: { isDraft: false, assets: { [MANIFEST]: manifest("2612.20.2", false) } } }, /is for version 2612\.20\.2, not 2612\.20\.1/],
     [{ [tag]: { isDraft: false, assets: { [MANIFEST]: "<html>" } } }, /is not JSON/],
+    // Platforms the program would refuse the whole manifest for.
+    ...[
+      [undefined, /has no platforms/],
+      [{}, /has no platforms/],
+      [{ linux: { url: "https://example.test/a.AppImage", signature: " ", size: 1 } }, /has no signature for linux/],
+      [{ linux: { url: "file:///a.AppImage", signature: "c2ln", size: 1 } }, /has no valid url for linux/],
+      [{ linux: { url: "https://example.test/a.AppImage", signature: "c2ln", size: 0 } }, /has no size for linux/],
+      [{ linux: { url: "https://example.test/a.AppImage", signature: "c2ln", size: 1, mirrors: ["ftp://m.test/a"] } }, /has an invalid mirror for linux/],
+    ].map(([platforms, error]) => [
+      { [tag]: { isDraft: false, assets: { [MANIFEST]: JSON.stringify({ version: "2612.20.1", prerelease: false, platforms }) } } },
+      error,
+    ]),
   ]) {
     for (const mode of [["--dry-run"], []]) {
       const repo = repository(t, releases);

@@ -5,8 +5,8 @@
 //
 // Reads the program version from src-tauri/tauri.conf.json, checks that package.json and
 // src-tauri/Cargo.toml carry the same version, and prints `version=<YYMM.D.N>` and
-// `display=<next-YYYY-MM-DD.N>` lines for $GITHUB_OUTPUT. With --tag, fails unless the tag is
-// `tauri-` followed by the display version.
+// `display=<next-YYYY-MM-DD.N>` lines for $GITHUB_OUTPUT. With --tag, fails unless the tag is a
+// release tag `tauri-next-YYYY-MM-DD.N` and that of the version, so an undated version has none.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -42,7 +42,7 @@ export function tagVersion(tag) {
 }
 
 /** The version of the checkout at `root` and its display form; throws when the manifests disagree
- *  or, with `tag`, when the tag is not `tauri-<display version>`. */
+ *  or, with `tag`, when the tag is not the release tag `tauri-next-YYYY-MM-DD.N` of the version. */
 export function releaseVersion(root, tag) {
   const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
   const version = JSON.parse(read("src-tauri/tauri.conf.json")).version;
@@ -54,8 +54,13 @@ export function releaseVersion(root, tag) {
     if (other !== version) throw new Error(`${file} has version ${other}, src-tauri/tauri.conf.json has ${version}`);
   }
   const display = displayVersion(version);
-  if (tag !== undefined && tag !== releaseTag(version)) {
-    throw new Error(`tag ${tag} does not match version ${version}: its release tag is ${releaseTag(version)}`);
+  if (tag !== undefined) {
+    const tagged = tagVersion(tag);
+    if (tagged === null) throw new Error(`tag ${tag} is not a release tag (tauri-next-YYYY-MM-DD.N)`);
+    if (tagged !== version) {
+      throw new Error(`tag ${tag} does not match version ${version}: `
+        + (display === version ? "it is not a dated version YYMM.D.N" : `its release tag is ${releaseTag(version)}`));
+    }
   }
   return { version, display };
 }
