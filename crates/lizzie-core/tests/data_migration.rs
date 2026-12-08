@@ -167,7 +167,7 @@ fn setup() -> Setup {
     write(&roaming.join("hidden-themes.json"), b"[]");
     write(&appearance::themes_dir(&old).join("mine").join("theme.txt"), b"theme");
     write(&stone_sound::sounds_dir(&old).join("stone.wav"), b"RIFF");
-    write(&old.credentials_dir().join("api-key-1.dpapi"), b"secret");
+    write(&roots.credentials.join("api-key-1.dpapi"), b"secret");
     write(&old.ssh_known_hosts_file(), b"{}");
     write(&old.logs_dir.join("app.log"), b"log");
     write(&old.logs_dir.join("crash.log"), b"crash");

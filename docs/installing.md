@@ -37,10 +37,29 @@ installs it. Installing a newer version over an existing one updates it in place
 from *Settings > Apps*; your settings and logs are kept unless you tick the option to delete
 the application data.
 
-**Portable zip.** Extract the zip and run `lizzieyzy-next.exe` in the `LizzieYzy Next`
-folder. Nothing is installed, but settings and logs are still kept in your user profile (see
-below), not next to the program. The portable program needs the Microsoft Edge WebView2
-Runtime, which Windows 11 includes and Windows 10 normally receives with Microsoft Edge. If it
+**Portable zip.** Extract the zip to a folder you can write to (not under `C:\Program Files`) and
+run `lizzieyzy-next.exe` in the `LizzieYzy Next` folder. Nothing is installed, and the program
+keeps everything it stores in the `user-data` folder next to it: settings, logs, engines and
+weights, saves, downloaded updates and the web view's data. You can move the whole
+`LizzieYzy Next` folder to another drive or computer and keep using it; engines set up from
+downloaded or imported files start from the new place without any change. The empty file
+`.lizzieyzy-next-portable` next to the program is what makes it portable; do not delete it.
+Passwords and keys are the exception: Windows encrypts them for your user account on this
+computer, so they stay in `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials` and have to be
+entered again on another computer.
+
+The first time the portable program starts where LizzieYzy Next is already installed with its
+settings, and its `user-data` folder has none yet, it asks whether to copy that data into the
+folder and shows the space needed. **Copy data** (复制数据) copies the installed program's
+settings, engines, saved games, logs and other data with a progress bar, then starts the
+program; the installed program's own folders are only read, never changed. **Cancel** (取消)
+stops the copy and removes what was copied. **Start empty** (从空白开始) starts with nothing
+copied, and the question never comes back. Closing the question quits; the next start asks
+again. The copied engine commands point to the copies in `user-data\resources`. Web page
+sign-ins (the web view's data) are not copied.
+
+The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
+Windows 10 normally receives with Microsoft Edge. If it
 is missing, the program says so in a message box, writes the error to its `crash.log` and
 exits; install the *Evergreen* runtime from
 <https://developer.microsoft.com/microsoft-edge/webview2/> and start it again.
@@ -151,9 +170,10 @@ automatic slot `autoGame1`/`autoGame2`) are kept in the folder that holds `logs`
 LizzieYzy Next (Java) come in only through the Java import, as copies; Java's own `save` folder is never
 written.
 
-The installer and the portable zip use the same folders. Uninstalling or deleting the program
-does not delete them. **Help > Diagnostics and Logs** (帮助 > 诊断与日志) shows the log files of
-the running program.
+The installer uses these folders; the portable zip keeps the same files in its own `user-data`
+folder instead (see [Windows](#windows)). Uninstalling or deleting the program does not delete
+these folders; deleting a portable folder deletes its `user-data` with it. **Help > Diagnostics
+and Logs** (帮助 > 诊断与日志) shows the log files of the running program.
 
 If `config.json` is damaged (its content is not settings), the program keeps it in the same
 folder as `config.json.unreadable-backup` (`.1`, `.2`, … when that name is taken) and starts with

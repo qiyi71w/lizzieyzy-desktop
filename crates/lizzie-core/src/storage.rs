@@ -2,14 +2,17 @@
 //!
 //! [`StorageRoots`] gives the configuration root (the settings and what belongs with them, see
 //! [`Storage::in_config_root`]), the local data root (everything else: logs, saves, the resources
-//! directory, …), the resources directory, the update download cache and the WebView data
-//! directory. [`Storage`] places each kind of file in them. A normal installation takes the roots
-//! from the user's system folders ([`StorageRoots::installed`]); the roots are plain values, so a
-//! caller can also give its own.
+//! directory, …), the resources directory, the update download cache, the WebView data directory
+//! and the credential storage's own folder. [`Storage`] places each kind of file in them. A normal
+//! installation takes the roots from the user's system folders ([`StorageRoots::installed`]); a
+//! program folder with the portable marker keeps them in its `user-data/` folder
+//! ([`StorageRoots::resolve`], [`portable`]). The roots are plain values, so a caller can also give
+//! its own.
 
 pub mod migration;
+pub mod portable;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::settings::Storage;
 
@@ -63,12 +66,27 @@ pub struct StorageRoots {
     /// The web views' own data (WebView2, WebKitGTK); `None` leaves it to the system web view
     /// (WKWebView on macOS keeps it per application by itself).
     pub webview_data: Option<PathBuf>,
+    /// The credential storage's own files (Windows DPAPI entries; macOS and Linux keep the
+    /// secrets in the keychain and the Secret Service). Always in the identity's system
+    /// configuration folder: DPAPI entries can only be read on the computer and by the user that
+    /// wrote them, so they never move with a portable folder.
+    pub credentials: PathBuf,
     /// The folder of version 0.1.0, which kept everything in the configuration root, whose local
     /// data [`migration`] moves to the local data root: a normal installation on Windows only.
     pub previous: Option<PathBuf>,
 }
 
 impl StorageRoots {
+    /// The roots of the program in `program_folder` (`None` when it is unknown): with the portable
+    /// marker there ([`portable::MARKER`]), the program folder's `user-data/`
+    /// ([`StorageRoots::portable`]); otherwise a normal installation ([`StorageRoots::installed`]).
+    pub fn resolve(platform: Platform, identifier: &str, system: &SystemDirs, program_folder: Option<&Path>) -> StorageRoots {
+        match program_folder.filter(|folder| portable::is_marked(folder)) {
+            Some(folder) => StorageRoots::portable(platform, identifier, system, folder),
+            None => StorageRoots::installed(platform, identifier, system),
+        }
+    }
+
     /// A normal installation of the application `identifier`: the configuration root is Tauri's
     /// application configuration folder and the local data root its local application data
     /// folder; the update cache stays in the application cache folder and the WebView data where
@@ -81,9 +99,27 @@ impl StorageRoots {
             resources: Storage::in_dirs(&config, &local_data).resources_dir,
             update_cache: system.cache.join(identifier).join("updates"),
             webview_data: (platform != Platform::MacOs).then(|| local_data.clone()),
+            credentials: config.join("secure-credentials"),
             previous: (platform == Platform::Windows).then(|| config.clone()),
             config,
             local_data,
+        }
+    }
+
+    /// The portable program in `program_folder`: the configuration root and the local data root
+    /// are both its `user-data/` folder ([`portable::USER_DATA`]), which also holds the update
+    /// cache and the WebView data. The credentials stay where the installed program of
+    /// `identifier` keeps them, and there is no version 0.1.0 folder to move.
+    pub fn portable(platform: Platform, identifier: &str, system: &SystemDirs, program_folder: &Path) -> StorageRoots {
+        let user_data = program_folder.join(portable::USER_DATA);
+        StorageRoots {
+            resources: Storage::in_dirs(&user_data, &user_data).resources_dir,
+            update_cache: user_data.join("updates"),
+            webview_data: (platform != Platform::MacOs).then(|| user_data.clone()),
+            credentials: StorageRoots::installed(platform, identifier, system).credentials,
+            previous: None,
+            config: user_data.clone(),
+            local_data: user_data,
         }
     }
 

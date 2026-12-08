@@ -175,6 +175,36 @@ keeps its own data where the system web view puts it by default (on Windows and 
 data folder). A failure before the window opens (for example a missing WebView2 Runtime) is also
 written to `crash.log` and, on Windows, shown in a message box.
 
+The portable zip (Windows) keeps both folders in one: `user-data` next to the program. What
+decides this is the empty marker file `.lizzieyzy-next-portable` in the program's folder, which
+the portable zip has and the installer does not (whether the program counts as installed or
+portable for updates is decided as before, by the installer's uninstaller next to it). With the
+marker, everything above, the downloaded updates (`user-data\updates`) and the web view's data
+(`user-data\EBWebView`) stay inside the program's folder, and the move from version `0.1.0`
+described below never runs. Only the credential store's files stay in
+`%APPDATA%\cn.lizzieyzy.desktop\secure-credentials`: Windows (DPAPI) encrypts them for the user
+account and computer that saved them, so after the folder moves to another computer the
+passwords and keys are entered again. Since the settings keep paths inside `resources/` relative
+to it (see below), engines start unchanged after the folder moves to another drive or computer.
+Updating the portable zip replaces only the files the new zip contains, the marker among them;
+nothing in `user-data` is touched.
+
+At its first start, when `user-data` has neither `config.json` nor an earlier answer and the
+installed program (the same identifier) has a `config.json`, the portable program asks whether to
+copy the installed program's data, with the space it needs. **Copy data** (复制数据) copies the
+contents of the installed program's configuration folder and local data folder into `user-data`,
+except the credential store (the portable program uses the same one on this computer), the
+downloaded updates, the `0.1.0` move's record and the web view's data; for an entry in both
+folders (a version `0.1.0` folder that has not been moved), the one in the folder it belongs to
+is copied. The installed program's files are only read. The copy is put together in a hidden
+`.copying-existing-data` folder inside `user-data`, where the paths the copied settings keep
+inside the installed program's `resources/` are written in the `{resources}` form (so they name
+the copies in `user-data\resources`), and it is moved into place only when it is complete, the
+settings last. **Cancel** (取消), a failure or an interrupted copy leaves nothing copied in
+place, and the next start asks again; closing the question quits without an answer. **Start
+empty** (从空白开始) starts with nothing copied. Either answer is recorded in
+`user-data\first-start.json`, and the question never comes again.
+
 Moving over from version `0.1.0` (Windows): version `0.1.0` kept everything in
 `%APPDATA%\cn.lizzieyzy.desktop`. At the first start of a later version, before it writes a log,
 reads the settings or starts an engine, the program moves every entry of that folder except the

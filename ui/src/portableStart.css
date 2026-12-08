@@ -1,0 +1,94 @@
+/* The portable program's first-start window (portableStart.ts): a dialog filling its own window,
+   the question or the copy's progress over the footer bar (DESIGN.md Dialogs). */
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-panel);
+}
+.portable-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 12px;
+}
+.portable-title {
+  margin: 0 0 8px;
+  font-size: var(--ds-size-xl);
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.portable-text {
+  margin: 0;
+  line-height: 1.5;
+}
+.portable-size {
+  margin: 12px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.portable-note {
+  margin: 4px 0 0;
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+}
+.portable-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.portable-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-sunken);
+  overflow: hidden;
+}
+.portable-progress progress::-webkit-progress-bar {
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-sunken);
+}
+.portable-progress progress::-webkit-progress-value {
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-accent);
+}
+.portable-progress progress::-moz-progress-bar {
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-accent);
+}
+.portable-amount {
+  flex: none;
+  color: var(--ds-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.portable-status {
+  margin: 12px 0 0;
+  color: var(--ds-text-2);
+}
+.portable-status[hidden] {
+  display: none;
+}
+.portable-status.warning {
+  padding: 5px 12px;
+  border: 1px solid var(--ds-warning-soft-line);
+  border-radius: var(--ds-radius);
+  background: var(--ds-warning-soft);
+  color: var(--ds-warning-text);
+}
+.portable-footer {
+  flex: none;
+  padding: 10px 20px;
+  border-top: 1px solid var(--ds-line);
+  background: var(--ds-chrome);
+}
+.portable-footer > .ds-footer {
+  margin: 0;
+}
+.portable-footer button {
+  min-width: 76px;
+}

@@ -6,6 +6,7 @@
 // once, apart from 综合设置's 确定 / 取消, and the automatic ones apply from the next start.
 import { invoke } from "@tauri-apps/api/core";
 import { registerViewHandler, run, state } from "./app";
+import { formatBytes } from "./bytes";
 import { COMMANDS } from "./commands";
 import type { UpdateDownloadView, UpdateError, UpdateOfferView, UpdateResultView, UpdateSettings, UpdateView } from "./contract/generated";
 import { closeBox, message } from "./dialogs";
@@ -166,19 +167,6 @@ function button(text: string, key: string, onClick: () => void): HTMLButtonEleme
   b.dataset.key = key;
   b.onclick = onClick;
   return b;
-}
-
-/** WindowsUpdateDialog.formatBytes. */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  let value = bytes;
-  const units = ["KB", "MB", "GB"];
-  let unit = -1;
-  do {
-    value /= 1024;
-    unit++;
-  } while (value >= 1024 && unit < units.length - 1);
-  return `${value.toFixed(1)} ${units[unit]}`;
 }
 
 const downloading = (d: UpdateDownloadView) => d.phase === "Downloading" || d.phase === "Paused";
