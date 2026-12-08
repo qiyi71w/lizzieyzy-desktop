@@ -142,6 +142,8 @@ Opening, browsing, saving, exporting and editing game records.
   picture.
   With **Auto Resume** on, a start without a record to open resumes the automatic slot at the end
   of its main line. Slots live in this program's data folder (`save/`), never in Java's.
+  A slot record in `save/` that the slot list does not name (for example `game1.sgf` left without
+  its `save.json`) shows after the listed slots, without a name, so a new slot never replaces it.
 
 ## Editing
 
