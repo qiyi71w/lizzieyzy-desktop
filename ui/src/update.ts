@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { registerViewHandler, run, state } from "./app";
 import { COMMANDS } from "./commands";
 import type { UpdateDownloadView, UpdateError, UpdateOfferView, UpdateResultView, UpdateSettings, UpdateView } from "./contract/generated";
+import { lastAddressText } from "./updateText";
 import { closeBox, message } from "./dialogs";
 import { errorText } from "./errorText";
 import { product, registerProduct, t } from "./i18n";
@@ -201,11 +202,12 @@ export function formatBytes(bytes: number): string {
 
 const downloading = (d: UpdateDownloadView) => d.phase === "Downloading" || d.phase === "Paused";
 
-/** UpdateText.userFacingError, with what the system itself said. */
+/** UpdateText.userFacingError, with why the last download address failed or what the system
+ *  itself said. */
 function downloadErrorText(d: UpdateDownloadView): string | null {
   if (d.error === null) return null;
-  const text = failureText(d.error);
-  return d.detail ? `${text}\n${d.detail}` : text;
+  const extra = d.error === "Sources" && d.source_failure ? lastAddressText(d.source_failure) : d.detail;
+  return [failureText(d.error), extra].filter(Boolean).join("\n");
 }
 
 function failureText(error: UpdateError): string {

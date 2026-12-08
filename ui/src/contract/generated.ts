@@ -3620,7 +3620,13 @@ verifying: boolean, error: UpdateError | null,
  * With `error`, what the system itself said (the package manager's reasons), or the command
  * that installs the prepared package by hand. Not translated.
  */
-detail: string | null, };
+detail: string | null, 
+/**
+ * With [`UpdateError::Sources`], why the last address failed.
+ */
+source_failure: SourceFailure | null, };
+
+export type SourceFailure = { "type": "Unreachable" } | { "type": "TimedOut" } | { "type": "Http", status: number, } | { "type": "Interrupted" } | { "type": "Intercepted" } | { "type": "WrongSize" } | { "type": "Other" };
 
 export type UpdateView = { 
 /**

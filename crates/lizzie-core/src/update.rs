@@ -404,13 +404,14 @@ fn fetch_text(fetch: &dyn Fetch, url: &str) -> Result<String, String> {
 ///
 /// 正式 reads every source's [`STABLE_POINTER`] manifest; 测试 reads every source's
 /// [`STABLE_POINTER`] and [`BETA_POINTER`] manifests. Each manifest is read from the first of its
-/// `route` candidates (the accelerated address, then its own) that gives one. A manifest is used
-/// only when it announces the channel of its pointer. Of the manifests used, the newest release
-/// newer than this client with a package for this installation is offered; between equal versions
-/// a release goes before a test release, then the earlier source before the later. Without such a
-/// release the check finds [`CheckOutcome::NoPackage`] when a newer release lacks this
-/// installation's package, else [`CheckOutcome::NoUpdate`] (also when 正式 read only test
-/// releases); it fails only when no source gave a manifest it could use.
+/// `route` candidates (the accelerated address, then its own) that gives one announcing the
+/// channel of its pointer; a candidate that gives anything else is passed over for the next. Of
+/// the manifests used, the newest release newer than this client with a package for this
+/// installation is offered; between equal versions a release goes before a test release, then the
+/// earlier source before the later. Without such a release the check finds
+/// [`CheckOutcome::NoPackage`] when a newer release lacks this installation's package, else
+/// [`CheckOutcome::NoUpdate`] (also when 正式's last candidate read only a test release); it fails
+/// only when no source gave a manifest it could use.
 pub fn discover(
     installed: &InstalledApp,
     channel: UpdateChannel,
@@ -442,16 +443,12 @@ pub fn discover(
             } else {
                 (STABLE_POINTER, source.stable)
             };
-            let (url, read) = read_manifest(fetch, route, source, pointer, url, &mut reads);
-            let read = read.and_then(|release| {
-                if release.prerelease == test {
-                    return Ok(release);
-                }
-                // 正式 never offers a test release, and finds no update in it; for 测试 a pointer
-                // that announces the other channel is an invalid candidate.
-                answered |= !beta;
-                let label = if release.prerelease { "a test release" } else { "not a test release" };
-                Err((FailureKind::InvalidCandidate, format!("{} is {label}", release.version)))
+            let (url, read) = read_manifest(fetch, route, source, pointer, url, test, &mut reads);
+            // 正式 never offers a test release, and finds no update in it; for 测试 a pointer that
+            // announces the other channel is an invalid candidate.
+            let read = read.map_err(|(kind, why, other_channel)| {
+                answered |= other_channel && !beta;
+                (kind, why)
             });
             let result = match read {
                 Ok(release) => {
@@ -506,28 +503,37 @@ fn preferred(release: &Release, other: &Release) -> bool {
     release.version > other.version || (release.version == other.version && other.prerelease && !release.prerelease)
 }
 
-/// One manifest from the first of its `route` candidates that gives one, with the address it came
-/// from (else the last one tried); the candidates before it are noted in `reads`.
-/// [`FailureKind::Fetch`] when it could not be read, [`FailureKind::InvalidCandidate`] when what
-/// was read is not a manifest.
+/// One manifest from the first of its `route` candidates that gives one announcing the channel of
+/// its pointer (`test`), with the address it came from (else the last one tried); the candidates
+/// before it are noted in `reads`. [`FailureKind::Fetch`] when it could not be read,
+/// [`FailureKind::InvalidCandidate`] when what was read is not a manifest or announces the other
+/// channel (then the flag is set).
 fn read_manifest(
     fetch: &dyn Fetch,
     route: &DownloadRoute,
     source: &ManifestSource,
     pointer: &'static str,
     url: &str,
+    test: bool,
     reads: &mut Vec<ManifestRead>,
-) -> (String, Result<Release, (FailureKind, String)>) {
+) -> (String, Result<Release, (FailureKind, String, bool)>) {
     let mut candidates = route.candidates(url, &[]).into_iter().peekable();
     loop {
         let candidate = candidates.next().expect("a manifest has its own address");
         let read = fetch_text(fetch, &candidate)
-            .map_err(|e| (FailureKind::Fetch, format!("unreachable: {e}")))
+            .map_err(|e| (FailureKind::Fetch, format!("unreachable: {e}"), false))
             .and_then(|text| {
-                parse_release(&text).map_err(|e| (FailureKind::InvalidCandidate, format!("invalid manifest: {e}")))
+                parse_release(&text).map_err(|e| (FailureKind::InvalidCandidate, format!("invalid manifest: {e}"), false))
+            })
+            .and_then(|release| {
+                if release.prerelease == test {
+                    return Ok(release);
+                }
+                let label = if release.prerelease { "a test release" } else { "not a test release" };
+                Err((FailureKind::InvalidCandidate, format!("{} is {label}", release.version), true))
             });
         match read {
-            Err((_, why)) if candidates.peek().is_some() => reads.push(ManifestRead {
+            Err((_, why, _)) if candidates.peek().is_some() => reads.push(ManifestRead {
                 source: source.name,
                 pointer,
                 url: candidate,

@@ -40,6 +40,9 @@ export class SettingsSave {
    *  they were met. */
   readonly kept: string[] = [];
   readonly fox: boolean;
+  /** The message key of the refusal inside the last failed command's own result (a `Resource`
+   *  command's `Refused`), which no message showed: the caller says why at the field. */
+  refused: string | null = null;
   private readonly run: Send;
 
   constructor(fox: boolean, run: Send) {
@@ -58,15 +61,17 @@ export class SettingsSave {
    *  them. During 野狐 AI 直连 a command the core refuses for it is not an error: its settings
    *  join `kept`, no message shows, and the save goes on. */
   async send(command: Command, names: string[]): Promise<Sent> {
-    if (!this.fox) {
-      const result = await this.run(command);
-      return result && result.type !== "Refused" ? "saved" : "failed";
-    }
-    const result = await this.run(command, (key) => key === FOX_REFUSAL);
+    this.refused = null;
+    const result = this.fox ? await this.run(command, (key) => key === FOX_REFUSAL) : await this.run(command);
     if (!result) return "failed";
-    if (result.type !== "Refused") return "saved";
-    if (result.message_key !== FOX_REFUSAL) return "failed";
-    for (const name of names) if (!this.kept.includes(name)) this.kept.push(name);
-    return "kept";
+    const key = result.type === "Refused" ? result.message_key
+      : result.type === "Resource" && result.result.type === "Refused" ? result.result.message_key : null;
+    if (key === null) return "saved";
+    if (this.fox && key === FOX_REFUSAL) {
+      for (const name of names) if (!this.kept.includes(name)) this.kept.push(name);
+      return "kept";
+    }
+    if (result.type === "Resource") this.refused = key;
+    return "failed";
   }
 }

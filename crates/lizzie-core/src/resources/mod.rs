@@ -62,6 +62,8 @@ pub enum ResourceError {
     /// The response stopped before the whole file arrived: the connection broke, or nothing came
     /// for [`STALL_TIMEOUT`].
     Interrupted(String),
+    /// No answer to the request came within [`STALL_TIMEOUT`].
+    TimedOut(String),
     /// A weight import of a file that is not a `.bin.gz`, `.txt.gz` or `.onnx` file; nothing was
     /// copied. The interface names the accepted formats in its own language.
     UnsupportedWeight,
@@ -89,6 +91,7 @@ impl fmt::Display for ResourceError {
             Self::Unreachable(s) => f.write_str(s),
             Self::Intercepted(s) => write!(f, "HTTPS connection intercepted: {s}"),
             Self::Interrupted(s) => write!(f, "Download interrupted: {s}"),
+            Self::TimedOut(s) => write!(f, "No answer in time: {s}"),
             Self::UnsupportedWeight => f.write_str("Unsupported weight file; expected .bin.gz, .txt.gz or .onnx"),
         }
     }

@@ -861,9 +861,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   (GitHub 下载加速地址) set in **Config > Advanced** (综合设置 > 高级选项), next to **Network proxy**
   (网络代理), the package is asked for at that `https://` address followed by the whole GitHub
   address (for example `https://example.com/https://github.com/…`) first, then at GitHub itself.
-  The setting is empty by default, accepts only an address that starts with `https://` (anything
-  else is refused with the reason and the saved value stays), and is not imported from LizzieYzy
-  Next (Java). **Update source** (更新源) on **Check for updates** (检查更新) decides whether GitHub
+  The setting is empty by default and is not imported from LizzieYzy Next (Java). It takes an
+  address that starts with `https://` followed by the server's name, written in plain ASCII
+  characters without spaces, `\`, `?` or `#`; anything else is refused when the settings are
+  saved: the field turns red with the reason under it, the dialog stays open and the saved value
+  stays. **Update source** (更新源) on **Check for updates** (检查更新) decides whether GitHub
   addresses come before or after addresses elsewhere; the catalog's engine packages have only
   GitHub addresses for now. A download moves on to the next address when the current one cannot
   be reached, gives no answer or sends no data for 30 seconds, answers with an HTTP error, or

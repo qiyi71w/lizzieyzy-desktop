@@ -85,6 +85,39 @@ pub enum UpdateError {
     Generic,
 }
 
+/// With [`UpdateError::Sources`]: why the last of the package's download addresses failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "type")]
+pub enum SourceFailure {
+    /// No connection could be made (refused, reset, name not resolved).
+    Unreachable,
+    /// No answer came in time.
+    TimedOut,
+    /// The address answered with this HTTP status.
+    Http { status: u16 },
+    /// The transfer stopped part-way: the connection broke, or no data came in time.
+    Interrupted,
+    /// The HTTPS connection was answered with data that is not TLS.
+    Intercepted,
+    /// The file that arrived was not the size the manifest gives.
+    WrongSize,
+    Other,
+}
+impl SourceFailure {
+    pub fn of(error: &crate::resources::ResourceError) -> Self {
+        use crate::resources::ResourceError as E;
+        match error {
+            E::Unreachable(_) => Self::Unreachable,
+            E::TimedOut(_) => Self::TimedOut,
+            E::Http(status) => Self::Http { status: *status },
+            E::Interrupted(_) => Self::Interrupted,
+            E::Intercepted(_) => Self::Intercepted,
+            E::Integrity { .. } => Self::WrongSize,
+            _ => Self::Other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct UpdateOfferView {
     /// Identifies this offer for [`UpdateCommand::Update`].
@@ -125,6 +158,8 @@ pub struct UpdateDownloadView {
     /// With `error`, what the system itself said (the package manager's reasons), or the command
     /// that installs the prepared package by hand. Not translated.
     pub detail: Option<String>,
+    /// With [`UpdateError::Sources`], why the last address failed.
+    pub source_failure: Option<SourceFailure>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]

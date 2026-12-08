@@ -94,11 +94,13 @@ connection retries of engine downloads (two more attempts, half a second apart, 
 connection can be made). It moves on to the next address when the current one cannot be reached,
 gives no answer or sends no data for 30 seconds, answers with an HTTP error, or delivers a file of
 the wrong size (which is discarded); the next address continues from the part that has arrived.
-The download fails only when every address failed, with the last one's reason. A package whose
-signature does not match is deleted and refused: it is not fetched again from another address.
-**Pause** and **Cancel** stop at the address under way and keep the partial file. The log has an
-`update download from <address>` or `update download gave up <address>: <reason>` line for every
-address tried.
+The download fails only when every address failed; the message then says why the last address
+failed (it could not be reached, did not answer in time, did not have the file or answered
+another HTTP error, broke off part-way, had its HTTPS connection intercepted, or delivered a file
+of the wrong size). A package whose signature does not match is deleted and refused: it is not
+fetched again from another address. **Pause** and **Cancel** stop at the address under way and
+keep the partial file. The log has an `update download from <address>` or `update download gave
+up <address>: <reason>` line for every address tried.
 
 ## Where updates come from
 
@@ -130,7 +132,8 @@ own signature, checked after downloading and again before installing (see
 older package offered as a newer version, installed.
 
 With a **GitHub download accelerator** set, each manifest is read at its accelerated address
-first, and at GitHub only when that gives no usable manifest. The program's log has one `update
+first, and at GitHub when that gives no usable manifest: one that cannot be read, is broken, or
+was published for the other channel than its pointer's. The program's log has one `update
 check:` line per manifest address read, with its version or why it was not used, then the result
 of the check.
 

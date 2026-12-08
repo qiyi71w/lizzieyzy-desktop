@@ -443,6 +443,41 @@ fn the_accelerator_is_read_before_each_github_manifest_address() {
     assert_eq!(result.stable_failure, None);
 }
 
+/// An accelerated manifest that announces the other channel than its pointer's is passed over
+/// like an unreachable one: the pointer's own address is read next, and both reads are kept.
+/// Only when the last address also gives the other channel does 正式 find no update in it.
+#[test]
+fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute {
+        accelerator: "https://acc.test/gh/".into(),
+        first: UpdateSource::Official,
+    };
+    let fast = |url: &str| format!("https://acc.test/gh/{url}");
+    // 正式: the accelerated stable pointer gives a test release, the direct one a release.
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.2.0", true))
+        .with(a().stable, manifest("0.3.0", false));
+    let result = update::discover(&app, STABLE, &route, &site);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"), "{:?}", result.outcome);
+    let reads: Vec<_> = result.reads.iter().take(2).map(|r| (r.url.clone(), r.result.is_ok())).collect();
+    assert_eq!(reads, [(fast(a().stable), false), (a().stable.to_string(), true)]);
+    assert!(result.reads[0].to_string().contains("0.2.0 is a test release"), "{}", result.reads[0]);
+    // 测试: the accelerated beta pointer gives a release, the direct one a test release.
+    let site = Site::default()
+        .with(&fast(a().beta), manifest("0.4.0", false))
+        .with(a().beta, manifest("0.3.0-beta.1", true));
+    let result = update::discover(&app, BETA, &route, &site);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0-beta.1"), "{:?}", result.outcome);
+    assert_eq!(result.beta_failure, None);
+    // Both addresses give a test release on the stable pointer: still no update, as before.
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.2.0", true))
+        .with(a().stable, manifest("0.3.0", true));
+    let result = update::discover(&app, STABLE, &route, &site);
+    assert!(matches!(result.outcome, CheckOutcome::NoUpdate), "{:?}", result.outcome);
+}
+
 /// `GitHub download accelerator`: an `https://` address is saved ending in `/`; anything else
 /// is refused with its reason and the saved value stays.
 #[test]
@@ -465,6 +500,52 @@ fn the_accelerator_takes_only_an_https_address() {
     assert_eq!(saved(&workbench(dir.path())), "https://acc.test/gh/", "kept for the next start");
     wb.set_github_accelerator("").unwrap();
     assert_eq!(saved(&wb), "");
+}
+
+/// The accelerator's format, the same table as the interface's check
+/// (`ui/tests/githubAccelerator.test.ts`): only text that starts with `https://` and names a host
+/// right after it, in visible ASCII without `\`, `?` or `#`; spaces, tabs and line breaks around
+/// it are dropped. Anything else is refused and the saved value stays.
+#[test]
+fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let saved = |wb: &Workbench| wb.resource_snapshot().github_accelerator;
+    for (input, kept) in [
+        ("", ""),
+        (" \thttps://acc.test/gh\r\n", "https://acc.test/gh/"),
+        ("https://acc.test/", "https://acc.test/"),
+        ("https://acc.test:8443/gh/", "https://acc.test:8443/gh/"),
+    ] {
+        assert_eq!(wb.set_github_accelerator(input).unwrap(), lizzie_core::api::ResourceResult::Done, "{input:?}");
+        assert_eq!(saved(&wb), kept, "{input:?}");
+    }
+    for refused in [
+        "https:mirror.example/",
+        "https:/mirror.example/",
+        "https:///mirror.example/",
+        "HTTPS://acc.test/",
+        "http://acc.test/",
+        "https://",
+        "https://acc.test/?x=1",
+        "https://acc.test/#top",
+        "https://acc.test\\gh/",
+        "https://acc .test/",
+        "https://acc.test/\u{85}",
+        "\u{85}https://acc.test/",
+        "\u{a0}https://acc.test/",
+        "https://acc.test/\u{3000}",
+        "https://bücher.example/",
+    ] {
+        assert_eq!(
+            wb.set_github_accelerator(refused).unwrap(),
+            lizzie_core::api::ResourceResult::Refused {
+                message_key: "Network.githubAcceleratorInvalid".into()
+            },
+            "{refused:?}"
+        );
+        assert_eq!(saved(&wb), "https://acc.test:8443/gh/", "{refused:?}");
+    }
 }
 
 // ------------------------------------------------------------------ the coordinator
@@ -696,7 +777,7 @@ fn a_cancelled_or_failed_download_can_be_retried() {
     assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Cancelled);
 
     let retry = download(wb.update(UpdateCommand::Retry).unwrap());
-    wb.complete_update_download(retry.id, Err(Some(UpdateError::Integrity)));
+    wb.complete_update_download(retry.id, Err(Some(UpdateError::Integrity.into())));
     let v = view(&mut wb).download;
     assert_eq!(
         (v.phase, v.error),

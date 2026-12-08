@@ -13,8 +13,8 @@
 
 use super::Workbench;
 use crate::api::{
-    ApiError, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView, UpdateOrigin,
-    UpdateOutcome, UpdateResultView, UpdateView,
+    ApiError, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView,
+    UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
 };
 use crate::resources::{DownloadRoute, DownloadSpec};
 use crate::update::{CheckOutcome, CheckResult, InstallForm, InstalledApp, Offer, UpdateChannel, UpdateSettings};
@@ -49,6 +49,19 @@ pub struct UpdateDownloadJob {
     pub spec: DownloadSpec,
     pub offer: Offer,
     pub cancel: Arc<AtomicBool>,
+}
+
+/// A preparation that failed: why, and with [`UpdateError::Sources`] why the last of the
+/// package's addresses failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DownloadFailure {
+    pub error: UpdateError,
+    pub last: Option<SourceFailure>,
+}
+impl From<UpdateError> for DownloadFailure {
+    fn from(error: UpdateError) -> Self {
+        DownloadFailure { error, last: None }
+    }
 }
 
 /// A prepared package to install. Failure goes to [`Workbench::update_install_failed`].
@@ -100,6 +113,7 @@ struct Transfer {
     verifying: bool,
     error: Option<UpdateError>,
     detail: Option<String>,
+    source_failure: Option<SourceFailure>,
 }
 
 pub(super) struct UpdateFlow {
@@ -426,6 +440,7 @@ impl Workbench {
         u.transfer.verifying = false;
         u.transfer.error = None;
         u.transfer.detail = None;
+        u.transfer.source_failure = None;
         let job = UpdateDownloadJob {
             id,
             dir: u.staging.join(offer.release.version.to_string()),
@@ -467,8 +482,8 @@ impl Workbench {
         true
     }
 
-    /// The end of transfer `id`: the verified package, or the error (`None`: it was stopped).
-    pub fn complete_update_download(&mut self, id: u64, result: Result<PathBuf, Option<UpdateError>>) -> UpdateStep {
+    /// The end of transfer `id`: the verified package, or the failure (`None`: it was stopped).
+    pub fn complete_update_download(&mut self, id: u64, result: Result<PathBuf, Option<DownloadFailure>>) -> UpdateStep {
         let u = &mut self.update;
         if u.active_download.as_ref().is_none_or(|a| a.id != id) {
             return UpdateStep::default();
@@ -491,9 +506,10 @@ impl Workbench {
                     UpdateDownloadPhase::Paused | UpdateDownloadPhase::Cancelled
                 ) => {}
             Err(None) => u.transfer.phase = UpdateDownloadPhase::Cancelled,
-            Err(Some(error)) => {
+            Err(Some(failure)) => {
                 u.transfer.phase = UpdateDownloadPhase::Failed;
-                u.transfer.error = Some(error);
+                u.transfer.error = Some(failure.error);
+                u.transfer.source_failure = failure.last;
             }
             Ok(_) if u.transfer.phase == UpdateDownloadPhase::Cancelled => {}
             Ok(path) => {
@@ -561,6 +577,7 @@ impl Workbench {
         u.installing = true;
         u.transfer.error = None;
         u.transfer.detail = None;
+        u.transfer.source_failure = None;
         let form = u.installed.form;
         UpdateStep::task(Some(UpdateTask::Install(UpdateInstallJob { offer, form, path })))
     }
@@ -576,6 +593,7 @@ impl Workbench {
         u.installing = false;
         u.transfer.error = Some(error);
         u.transfer.detail = detail;
+        u.transfer.source_failure = None;
         if error == UpdateError::Integrity {
             u.prepared = None;
             u.transfer.phase = UpdateDownloadPhase::Failed;
@@ -635,6 +653,7 @@ impl Workbench {
                 verifying: t.verifying,
                 error: t.error,
                 detail: t.detail.clone(),
+                source_failure: t.source_failure,
             },
             remind: u.show_offer,
             installing: u.installing,

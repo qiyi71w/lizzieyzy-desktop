@@ -9,12 +9,14 @@ import { formPanel, message } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./controls";
 import { resourceCommand, resourceView } from "../setup/dialog";
+import { resourceText } from "../setup/setupText";
 import { buildDisplaySettings } from "../display/settingsPage";
 import { buildStoneSoundSettings } from "../sound/settingsCard";
 import { beginPanelDraft } from "../workbench/panelDraft";
 import { tagGameTypeSettings } from "../availability/settingTags";
 import { buildOpeningLibrarySettings } from "../openings/settingsGroup";
 import { holdAnalysis, SettingsSave, type PageSave, type Send } from "./settingsSave";
+import { githubAccelerator } from "./accelerator";
 
 registerProduct({
   ZhCn: {
@@ -61,17 +63,26 @@ registerProduct({
   },
 });
 
-/** What the core accepts as the GitHub download accelerator (`resources::github_accelerator`):
- *  nothing, or a whole `https://` address without spaces, query or fragment. */
-function acceleratorAccepted(text: string): boolean {
-  if (text === "") return true;
-  if (/\s/.test(text)) return false;
-  try {
-    const url = new URL(text);
-    return url.protocol === "https:" && url.hostname !== "" && !text.includes("?") && !text.includes("#");
-  } catch {
-    return false;
-  }
+let fieldErrors = 0;
+
+/** 校验不通过 (DESIGN.md Dialogs) in a row of 综合设置: `show` marks the field and puts the reason
+ *  on a line at the end of the row; editing any of the row's `fields` takes both away. */
+function rowError(rowEl: HTMLElement, fields: HTMLElement[]): { show(field: HTMLElement, reason: string): void } {
+  const line = document.createElement("span");
+  line.className = "settings-field-error"; line.id = `settings-field-error-${++fieldErrors}`; line.setAttribute("role", "alert"); line.hidden = true;
+  rowEl.append(line);
+  const clear = () => {
+    for (const field of fields) { field.classList.remove("invalid"); field.removeAttribute("aria-invalid"); field.removeAttribute("aria-errormessage"); }
+    line.hidden = true; line.textContent = "";
+  };
+  for (const field of fields) field.addEventListener("input", clear);
+  return {
+    show(field, reason) {
+      clear();
+      field.classList.add("invalid"); field.setAttribute("aria-invalid", "true"); field.setAttribute("aria-errormessage", line.id);
+      line.textContent = reason; line.hidden = false;
+    },
+  };
 }
 
 /** 综合设置's navigation sections in Java order (ConfigDialog2 `SettingSection` plus 关于). */
@@ -353,13 +364,15 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   const address = [[t("ConfigDialog2.modern.proxy.host"), host], [t("ConfigDialog2.modern.proxy.port"), port]].map(([text, control]) => {
     const label = document.createElement("label"); label.className = "settings-proxy-part"; label.append(text, control); return label;
   });
-  row(advanced, t("ConfigDialog2.modern.proxy.manual"), "", ...address).dataset.settingTarget = "config.proxy.manual-address";
+  const proxyAddress = row(advanced, t("ConfigDialog2.modern.proxy.manual"), "", ...address); proxyAddress.dataset.settingTarget = "config.proxy.manual-address";
   const toggleManual = () => { host.disabled = port.disabled = mode.value !== "Manual"; }; mode.onchange = toggleManual; toggleManual();
+  const proxyError = rowError(proxyAddress, [mode, host, port]);
   // GitHub 下载加速地址, this product's own row after 网络代理: saved with 保存设置.
   const savedAccelerator = resourceView()?.githubAccelerator ?? "";
   const accelerator = input(savedAccelerator); accelerator.dataset.key = "settings.download.githubAccelerator";
   accelerator.placeholder = "https://"; accelerator.spellcheck = false; accelerator.autocomplete = "off"; accelerator.inputMode = "url";
-  row(advanced, product("githubAccelerator"), product("githubAcceleratorSub"), accelerator);
+  const acceleratorError = rowError(row(advanced, product("githubAccelerator"), product("githubAcceleratorSub"), accelerator), [accelerator]);
+  const refuseAccelerator = () => { showPage("advanced"); acceleratorError.show(accelerator, product("githubAcceleratorInvalid")); accelerator.focus(); };
   // 日志与分析刷新 (3279-3310): 控制台隐藏时仍记录 GTP, 自动检测引擎是否存活 and the two refresh intervals.
   groupTitle(advanced, t("ConfigDialog2.modern.engineHealth.title"), t("ConfigDialog2.modern.engineHealth.subtitle"));
   const alwaysGtp = toggleRow(advanced, "config.engine.always-gtp", "settings.analysis.alwaysGtp", t("ConfigDialog2.modern.engineHealth.alwaysGtp"), t("ConfigDialog2.modern.engineHealth.alwaysGtpSub"), settings.alwaysGtp);
@@ -392,16 +405,14 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     const proxyMode: ProxyMode = mode.value === "System" ? "System" : mode.value === "Manual" ? "Manual" : "Direct";
     const validPort = /^\d+$/.test(port.value) && Number(port.value) >= 1 && Number(port.value) <= 65535;
     if (proxyMode === "Manual" && (!host.value.trim() || !validPort)) {
+      const field = !host.value.trim() ? host : port;
       showPage("advanced");
-      await message(t("ConfigDialog2.modern.proxy.title"), !host.value.trim() ? t("ConfigDialog2.modern.proxy.hostRequired") : t("ConfigDialog2.modern.proxy.invalidPort"), "warning");
-      (!host.value.trim() ? host : port).focus(); return false;
+      proxyError.show(field, t(field === host ? "ConfigDialog2.modern.proxy.hostRequired" : "ConfigDialog2.modern.proxy.invalidPort"));
+      field.focus(); return false;
     }
-    const acceleratorText = accelerator.value.trim();
-    if (!acceleratorAccepted(acceleratorText)) {
-      showPage("advanced");
-      await message(product("githubAccelerator"), product("githubAcceleratorInvalid"), "warning");
-      accelerator.focus(); return false;
-    }
+    // What the core saves for the field, null when it would refuse it.
+    const acceleratorText = githubAccelerator(accelerator.value);
+    if (acceleratorText === null) { refuseAccelerator(); return false; }
     settings.limitTime = time.checked; settings.limitPlayout = visits.checked; settings.fastEngineChange = fast.checked;
     settings.autoCheckEngineAlive = checkAlive.checked;
     settings.enableLizzieCache = cache.checked; settings.stopAtEmptyBoard = stopEmpty.checked; settings.alwaysGtp = alwaysGtp.checked;
@@ -413,13 +424,18 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     const proxyRows = edited(mode, host, port);
     if (saving.sends(proxyRows.length > 0, JSON.stringify(proxy) !== JSON.stringify(network))) {
       if (saving.fox) {
-        if ((await saving.send({ type: "Resource", op: { type: "SetNetworkProxy", settings: proxy } }, proxyRows)) === "failed") return false;
+        if ((await saving.send({ type: "Resource", op: { type: "SetNetworkProxy", settings: proxy } }, proxyRows)) === "failed") {
+          if (saving.refused) { showPage("advanced"); proxyError.show(host, resourceText(saving.refused)); host.focus(); }
+          return false;
+        }
       } else {
         const result = await resourceCommand({ type: "SetNetworkProxy", settings: proxy }); if (!result || result.type === "Refused") return false;
       }
     }
-    if (acceleratorText !== savedAccelerator
-      && !(await send({ type: "Resource", op: { type: "SetGithubAccelerator", prefix: acceleratorText } }, accelerator))) return false;
+    if (acceleratorText !== savedAccelerator) {
+      const sent = await saving.send({ type: "Resource", op: { type: "SetGithubAccelerator", prefix: acceleratorText } }, edited(accelerator));
+      if (sent === "failed") { if (saving.refused) refuseAccelerator(); return false; }
+    }
     if (benchmark.checked !== startupBenchmark && !(await send({ type: "Tuning", op: { type: "SetStartupBenchmark", enabled: benchmark.checked } }, benchmark))) return false;
     const nowGame = state.view?.settings ?? loading;
     if (ponder.checked !== nowGame.game.playPonder

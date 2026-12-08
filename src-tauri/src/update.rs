@@ -12,13 +12,15 @@
 //! program keeps running; it restarts through its normal exit once the new version is installed.
 use crate::resources::HttpFetch;
 use crate::{publish, State};
-use lizzie_core::api::{ApiError, CommandResult, UpdateCommand, UpdateError};
+use lizzie_core::api::{ApiError, CommandResult, SourceFailure, UpdateCommand, UpdateError};
 use lizzie_core::resources as r;
 use lizzie_core::settings::NetworkSettings;
 use lizzie_core::update::deb::{self, Handover, Package};
 use lizzie_core::update::portable::{self, PortableFailure, Recovery};
 use lizzie_core::update::{self as u, InstallForm, InstalledApp, Offer};
-use lizzie_core::workbench::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
+use lizzie_core::workbench::{
+    DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask,
+};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -423,7 +425,7 @@ fn remove_stale(dir: &Path) {
 
 fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     remove_stale(&job.dir);
-    let result = fetcher(shared).map_err(|_| UpdateError::Sources).and_then(|fetch| {
+    let result = fetcher(shared).map_err(|_| UpdateError::Sources.into()).and_then(|fetch| {
         let progress = |p: r::DownloadProgress| {
             if shared
                 .workbench
@@ -464,20 +466,22 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
 /// first of its addresses that delivers one of its size (each address with its connection
 /// retries, the next one continuing the partial file), then `verify`. A package whose signature
 /// fails is rejected as it is: no other address is tried for it. When no address delivers, the
-/// last one's failure decides the error.
+/// failure is [`UpdateError::Sources`] with the last one's reason.
 fn prepare(
     fetch: &dyn r::Fetch,
     job: &UpdateDownloadJob,
     progress: impl FnMut(r::DownloadProgress),
     source: impl FnMut(&str, Option<&r::ResourceError>),
     verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
-) -> Result<PathBuf, UpdateError> {
+) -> Result<PathBuf, DownloadFailure> {
     let fetch = r::RetryingFetch::new(fetch, &job.cancel);
     match r::download(&fetch, &job.dir, &job.spec, &job.cancel, progress, source) {
-        Ok(done) => verify(&done.path).map(|()| done.path),
-        Err(r::ResourceError::Integrity { .. }) => Err(UpdateError::Integrity),
-        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => Err(UpdateError::Generic),
-        Err(_) => Err(UpdateError::Sources),
+        Ok(done) => verify(&done.path).map(|()| done.path).map_err(Into::into),
+        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => Err(UpdateError::Generic.into()),
+        Err(e) => Err(DownloadFailure {
+            error: UpdateError::Sources,
+            last: Some(SourceFailure::of(&e)),
+        }),
     }
 }
 
@@ -1009,7 +1013,12 @@ fn wait_for_exit(_pid: u32, _timeout: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_https::{authority, Answer, Server};
+    use crate::test_https::{authority, closed_port_url, Answer, Server};
+    use lizzie_core::api::{UpdateDownloadPhase, UpdateDownloadView};
+    use lizzie_core::engine::gtp::LaunchSpec;
+    use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
+    use lizzie_core::settings::Storage;
+    use lizzie_core::workbench::Workbench;
     use lizzie_core::settings::ProxyMode;
     use lizzie_core::update::UpdateChannel;
     use std::sync::atomic::AtomicBool;
@@ -1126,7 +1135,86 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let job = package_job(dir.path(), vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")], &data);
         let result = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Err(UpdateError::Integrity));
-        assert_eq!(result, Err(UpdateError::Integrity));
+        assert_eq!(result, Err(UpdateError::Integrity.into()));
         assert_eq!(server.requests(), [("/a/pkg.AppImage".to_string(), None)]);
+    }
+
+    struct NoEngine;
+    impl Launcher for NoEngine {
+        fn launch(&self, _: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+            Err(std::io::Error::other("not started"))
+        }
+    }
+    /// The first source's stable manifest is `body`; every other address is a 404.
+    struct Manifest(String);
+    impl r::Fetch for Manifest {
+        fn get(&self, url: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+            let ok = url == u::MANIFEST_SOURCES[0].stable;
+            let body = if ok { self.0.clone() } else { String::new() };
+            Ok(r::FetchResponse {
+                status: if ok { 200 } else { 404 },
+                total_length: Some(body.len() as u64),
+                body: Box::new(std::io::Cursor::new(body.into_bytes())),
+            })
+        }
+    }
+
+    /// 立即更新 on an offer whose package is at `urls` (the manifest's address, then its
+    /// mirrors), every one of which fails: the download view after the transfer, with what the
+    /// log got for each address.
+    fn failed_update(urls: &[String]) -> (UpdateDownloadView, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut wb = Workbench::new(
+            Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")),
+            Some("zh-CN"),
+            Box::new(NoEngine),
+            Vec::new(),
+        );
+        let installed = appimage(true);
+        wb.set_update_installation(installed.clone(), dir.path().join("cache/updates"));
+        let manifest = serde_json::json!({
+            "version": "9.0.0",
+            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "mirrors": urls[1..], "signature": "c2ln", "size": 50_000}},
+        });
+        let Some(UpdateTask::Check(check)) = wb.update(UpdateCommand::Check).unwrap().task else {
+            panic!("no check")
+        };
+        let route = r::DownloadRoute::default();
+        let result = u::discover(&installed, UpdateChannel::Stable, &route, &Manifest(manifest.to_string()));
+        wb.complete_update_check(check.id, result);
+        let offer = wb.view(false).update.result.and_then(|r| r.offer).expect("an offer").id;
+        let Some(UpdateTask::Download(job)) = wb.update(UpdateCommand::Update { offer }).unwrap().task else {
+            panic!("no download")
+        };
+        assert_eq!(job.spec.urls, urls);
+        let mut log = Vec::new();
+        let result = prepare(&client(), &job, |_| {}, |url, e| log.push(format!("{url}: {e:?}")), |_| Ok(()));
+        wb.complete_update_download(job.id, result.map_err(Some));
+        (wb.view(false).update.download, log)
+    }
+
+    /// When no address delivers the package, the failure keeps the last address's reason (a
+    /// 404 is told apart from no answer and from no connection), and every address was logged.
+    #[test]
+    fn when_no_address_delivers_the_update_the_last_ones_reason_is_shown() {
+        let server = Server::start(vec![("/silent/pkg.AppImage", Answer::Silent)]);
+        let refused = closed_port_url("/pkg.AppImage");
+        let missing = server.url("/missing/pkg.AppImage");
+        let silent = server.url("/silent/pkg.AppImage");
+        let cases = [
+            (vec![refused.clone(), missing.clone()], SourceFailure::Http { status: 404 }),
+            (vec![missing.clone(), silent.clone()], SourceFailure::TimedOut),
+            (vec![missing.clone(), refused.clone()], SourceFailure::Unreachable),
+        ];
+        for (urls, last) in cases {
+            let (view, log) = failed_update(&urls);
+            assert_eq!(
+                (view.phase, view.error, view.source_failure),
+                (UpdateDownloadPhase::Failed, Some(UpdateError::Sources), Some(last)),
+                "{urls:?}"
+            );
+            assert_eq!(log.len(), urls.len(), "{log:?}");
+            assert!(log.iter().zip(&urls).all(|(line, url)| line.starts_with(&format!("{url}: Some("))), "{log:?}");
+        }
     }
 }

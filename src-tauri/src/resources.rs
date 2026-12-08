@@ -153,7 +153,8 @@ fn http_error(e: reqwest::Error) -> r::ResourceError {
         Some(rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)) => {
             r::ResourceError::Intercepted(text)
         }
-        None if e.is_connect() && !e.is_timeout() => r::ResourceError::Unreachable(text),
+        None if e.is_timeout() => r::ResourceError::TimedOut(text),
+        None if e.is_connect() => r::ResourceError::Unreachable(text),
         _ => r::ResourceError::Invalid(text),
     }
 }
@@ -776,7 +777,7 @@ mod tests {
             ]);
             let cases: [(&str, String, &str, Option<u64>); 6] = [
                 ("connect failure", closed_port_url("/refused"), "Unreachable(", None),
-                ("no answer", server.url("/silent"), "timed out", None),
+                ("no answer", server.url("/silent"), "TimedOut(", None),
                 ("stall", server.url("/stall"), "Interrupted(", Some(100_000)),
                 ("HTTP 404", server.url("/missing"), "Http(404)", None),
                 ("size", server.url("/short"), "Integrity {", None),

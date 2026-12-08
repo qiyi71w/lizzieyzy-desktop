@@ -75,7 +75,7 @@ pub use recovery::RecoveryStep;
 pub use resources::{
     fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob, ResourceRun,
 };
-pub use update::{UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
+pub use update::{DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
 
 use crate::api::{
     ApiError, DocumentView, EngineFailureView, EngineNotice, ErrorKind, ExportKind, LastAction, LogsStatus,

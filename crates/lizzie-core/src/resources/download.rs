@@ -78,21 +78,19 @@ impl DownloadRoute {
 }
 
 /// 网络设置's GitHub download accelerator as entered: the prefix to save (empty for none,
-/// otherwise a whole `https://` address that ends in `/`), or the message key of why it is
-/// refused.
+/// otherwise the address ending in `/`), or the message key of why it is refused. Leading and
+/// trailing spaces, tabs and line breaks are dropped; the rest must start with `https://`, name a
+/// host right after it, and hold only visible ASCII characters with no `\`, `?` or `#`. The
+/// interface checks the same (`ui/src/engine/accelerator.ts`).
 pub fn github_accelerator(input: &str) -> Result<String, &'static str> {
     const REFUSED: &str = "Network.githubAcceleratorInvalid";
-    let text = input.trim();
+    let text = input.trim_matches(|c: char| c.is_ascii_whitespace());
     if text.is_empty() {
         return Ok(String::new());
     }
-    let usable = !text.contains(char::is_whitespace)
-        && url::Url::parse(text).is_ok_and(|u| {
-            u.scheme() == "https"
-                && u.host_str().is_some_and(|h| !h.is_empty())
-                && u.query().is_none()
-                && u.fragment().is_none()
-        });
+    let usable = text.strip_prefix("https://").is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+        && text.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '\\' | '?' | '#'))
+        && url::Url::parse(text).is_ok_and(|u| u.host_str().is_some_and(|h| !h.is_empty()));
     if !usable {
         return Err(REFUSED);
     }
