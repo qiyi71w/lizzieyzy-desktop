@@ -37,7 +37,7 @@ registerProduct({
     settingsSearch: "Search settings", settingsNoMatch: "No matching settings",
     settingsKeptDuringFox: "These settings were not saved and keep their previous values:\n{0}\n\nThey cannot be changed during Fox direct connection. Stop Fox direct connection, then change them.",
     githubAccelerator: "GitHub download accelerator",
-    githubAcceleratorSub: "Engine packages and program updates on GitHub are downloaded through this https:// address first, then from GitHub itself. Weights and the NVIDIA runtime don't use it.",
+    githubAcceleratorSub: "Engine packages and program updates on GitHub are downloaded through this https:// address. Only if that fails are they downloaded from GitHub directly. Weights and the NVIDIA runtime don't use it.",
     githubAcceleratorInvalid: "Enter a full address that starts with https://, or leave the field empty.",
   },
   JaJp: {

@@ -171,11 +171,12 @@ function nameByRow(control: HTMLElement, name: HTMLElement, description: HTMLEle
 
 /** A row of a group: its name with `sub` under it, `controls` at the end. A row with one bare text
  *  field is a label, so its name focuses the field; a select is never in a label, so a click beside
- *  it does not open its list. A row's one field or select is named as nameByRow says; otherwise its
- *  controls are named as nameControls says. Consecutive rows form one group. */
+ *  it does not open its list. A row's one field, select or radio group is named as nameByRow says;
+ *  otherwise its controls are named as nameControls says. Consecutive rows form one group. */
 export function row(host: ParentNode, title: string | Node, sub: string, ...controls: (Node | string)[]): HTMLElement {
   const only = controls.length === 1 ? controls[0] : null;
   const single = only instanceof HTMLElement && only.matches("input:not([type=checkbox], [type=radio]), select, textarea") ? only : null;
+  const group = only instanceof HTMLElement && only.getAttribute("role") === "radiogroup" ? only : null;
   const r = document.createElement(single && single.tagName !== "SELECT" ? "label" : "div");
   r.className = "ds-row";
   const end = document.createElement("span");
@@ -183,7 +184,8 @@ export function row(host: ParentNode, title: string | Node, sub: string, ...cont
   const slots = slotted(controls);
   end.append(...slots);
   const { text, name, description } = rowText(title, sub);
-  if (single) nameByRow(single, name, description);
+  const one = single ?? group;
+  if (one) nameByRow(one, name, description);
   else nameControls(name, slots);
   r.append(text, end);
   host.append(r);

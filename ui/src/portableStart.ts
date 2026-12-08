@@ -157,15 +157,24 @@ export async function bootPortableStart(): Promise<void> {
     escape = onEscape;
   };
 
+  /** A status line, in the document and empty before its text comes, so a screen reader reads
+   *  the text out when it is set. */
+  const statusLine = () => {
+    const said = element("p", "portable-status");
+    said.setAttribute("role", "status");
+    return said;
+  };
+  const say = (said: HTMLElement, status: Status) => {
+    said.classList.toggle("warning", status.warning);
+    said.textContent = status.text;
+  };
+
   const ask = (status: Status | null = null) => {
     const title = element("h1", "portable-title", product("portableTitle"));
     const body = element("p", "portable-text", product("portableBody"));
     const size = element("p", "portable-size", product("portableSize", formatBytes(view.bytes)));
     const note = element("p", "portable-note", product("portableEmptyNote"));
-    const said = element("p", status?.warning ? "portable-status warning" : "portable-status");
-    said.setAttribute("role", "status");
-    said.textContent = status?.text ?? "";
-    said.hidden = !status;
+    const said = statusLine();
     const copy = primaryButton(product("portableCopy"), () => void start());
     const empty = button(product("portableEmpty"), () => {
       copy.disabled = empty.disabled = true;
@@ -174,24 +183,27 @@ export async function bootPortableStart(): Promise<void> {
     // What happened to the last attempt comes first: a long failure must not sink below the fold.
     show([said, title, body, size, note], { primary: copy, others: [empty] }, () => void invoke("portable_start_close"));
     copy.focus();
+    // Once the region is in the accessibility tree, so the change is announced.
+    if (status) setTimeout(() => say(said, status), 100);
   };
 
   const start = async () => {
     const title = element("h1", "portable-title", product("portableCopying"));
+    title.id = "portable-copying";
     const note = element("p", "portable-text", product("portableCopyingNote"));
     const progress = element("progress", "");
     progress.max = Math.max(view.bytes, 1);
     progress.value = 0;
     const amount = element("span", "portable-amount", product("portableProgress", formatBytes(0), formatBytes(view.bytes)));
+    amount.id = "portable-amount";
+    progress.setAttribute("aria-labelledby", title.id);
+    progress.setAttribute("aria-describedby", amount.id);
     const meter = element("div", "portable-progress");
     meter.append(progress, amount);
-    const said = element("p", "portable-status");
-    said.setAttribute("role", "status");
-    said.hidden = true;
+    const said = statusLine();
     const cancel = button(product("cancel"), () => {
       cancel.disabled = true;
-      said.textContent = product("portableCancelling");
-      said.hidden = false;
+      say(said, { text: product("portableCancelling"), warning: false });
       void invoke("portable_start_cancel");
     });
     show([title, note, meter, said], { cancel }, () => cancel.click());

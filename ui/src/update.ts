@@ -149,27 +149,27 @@ registerProduct({
 registerProduct({
   ZhCn: {
     updateSectionSub: "更新选项改动后立即保存，不受“{0}”“{1}”影响。",
-    updateSourceSub: "程序更新和引擎包先从哪里下载；下载失败时改用另一处。检查更新始终读取所有来源。",
+    updateSourceSub: "程序更新和引擎包先从哪里下载。从所选来源下载失败、且另一处也提供该文件时，改用另一处。检查更新始终读取所有来源。",
   },
   ZhTw: {
     updateSectionSub: "更新選項變更後立即儲存，不受「{0}」「{1}」影響。",
-    updateSourceSub: "程式更新和引擎套件先從哪裡下載；下載失敗時改用另一處。檢查更新一律讀取所有來源。",
+    updateSourceSub: "程式更新和引擎套件先從哪裡下載。從所選來源下載失敗、且另一處也提供該檔案時，改用另一處。檢查更新一律讀取所有來源。",
   },
   EnUs: {
     updateSectionSub: "Update options are saved as soon as you change them; {0} and {1} do not affect them.",
-    updateSourceSub: "Where program updates and engine packages are downloaded from first; if that fails, the other is used. Checking for updates always reads every source.",
+    updateSourceSub: "Where program updates and engine packages are downloaded from first. If that download fails and the other source has the file too, the other source is used. Checking for updates always reads every source.",
   },
   JaJp: {
     updateSectionSub: "更新の設定は変更した時点で保存され、「{0}」「{1}」の影響を受けません。",
-    updateSourceSub: "プログラムの更新とエンジンパッケージを最初にどこからダウンロードするかを選びます。失敗した場合はもう一方を使います。更新の確認では常にすべての取得元を読み込みます。",
+    updateSourceSub: "プログラムの更新とエンジンパッケージを最初にどこからダウンロードするかを選びます。選んだ取得元からのダウンロードに失敗し、もう一方にも同じファイルがある場合は、もう一方を使います。更新の確認では常にすべての取得元を読み込みます。",
   },
   KoKr: {
     updateSectionSub: "업데이트 옵션은 바꾸는 즉시 저장되며 '{0}', '{1}'과 관계없습니다.",
-    updateSourceSub: "프로그램 업데이트와 엔진 패키지를 먼저 어디에서 다운로드할지 정합니다. 실패하면 다른 쪽을 사용합니다. 업데이트 확인은 항상 모든 소스를 읽습니다.",
+    updateSourceSub: "프로그램 업데이트와 엔진 패키지를 먼저 어디에서 다운로드할지 정합니다. 선택한 소스에서 다운로드하지 못했고 다른 쪽에도 같은 파일이 있으면 다른 쪽을 사용합니다. 업데이트 확인은 항상 모든 소스를 읽습니다.",
   },
   ThTh: {
     updateSectionSub: "ตัวเลือกการอัปเดตจะบันทึกทันทีที่เปลี่ยน ไม่ขึ้นกับปุ่ม “{0}” และ “{1}”",
-    updateSourceSub: "เลือกว่าจะดาวน์โหลดอัปเดตโปรแกรมและแพ็กเกจเอนจินจากที่ใดก่อน หากล้มเหลวจะใช้อีกแห่งหนึ่ง การตรวจสอบการอัปเดตจะอ่านทุกแหล่งเสมอ",
+    updateSourceSub: "เลือกว่าจะดาวน์โหลดอัปเดตโปรแกรมและแพ็กเกจเอนจินจากที่ใดก่อน หากดาวน์โหลดจากแหล่งที่เลือกไม่สำเร็จและอีกแห่งมีไฟล์เดียวกัน จะใช้อีกแห่งหนึ่ง การตรวจสอบการอัปเดตจะอ่านทุกแหล่งเสมอ",
   },
 });
 
@@ -365,6 +365,8 @@ export function buildUpdateSection(host: HTMLElement): void {
   host.append(result, details);
 
   let offerId: number | null = null;
+  /** After the rows' first view: an offer in a later one was found while they are open. */
+  let shown = false;
   let offerShow: ((v: UpdateView) => void) | null = null;
   const checkNow = button(t("WindowsUpdate.btnCheck"), "update.check", () => void run({ type: "Update", op: { type: "Check" } }));
   const updateNow = button(t("WindowsUpdate.btnUpdate"), "update.updateNow", () => {
@@ -399,6 +401,7 @@ export function buildUpdateSection(host: HTMLElement): void {
 
     const d = u.download;
     const offer = u.result?.offer ?? null;
+    let appeared = false;
     if ((offer?.id ?? null) !== offerId) {
       offerId = offer?.id ?? null;
       offerShow = null;
@@ -407,6 +410,7 @@ export function buildUpdateSection(host: HTMLElement): void {
         const parts = offerDetails(offer);
         details.append(parts.heading, parts.summary, parts.bar);
         offerShow = parts.show;
+        appeared = shown;
       }
     }
     details.hidden = !offer;
@@ -436,9 +440,13 @@ export function buildUpdateSection(host: HTMLElement): void {
     result.hidden = !result.textContent;
     result.classList.toggle("update-error", tone === "error");
     result.classList.toggle("update-warn", tone === "warning");
+    // An offer found while the rows are open: its long account must not push the buttons that
+    // act on it out of sight.
+    if (appeared) buttons.scrollIntoView({ block: "nearest" });
   };
   section = { root: host, show };
   if (state.view) show(state.view.update);
+  shown = true;
 }
 
 registerSettingTargets("about", ["menu.checkUpdate"]);

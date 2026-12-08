@@ -862,7 +862,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   An engine package can come from more than one address. With a **GitHub download accelerator**
   (GitHub 下载加速地址) set in **Config > Advanced** (综合设置 > 高级选项), next to **Network proxy**
   (网络代理), the package is asked for at that `https://` address followed by the whole GitHub
-  address (for example `https://example.com/https://github.com/…`) first, then at GitHub itself.
+  address (for example `https://example.com/https://github.com/…`) first, and at GitHub itself
+  only when that fails (as below).
   The setting is empty by default and is not imported from LizzieYzy Next (Java). It takes an
   address that starts with `https://` followed by the server's name, written in plain ASCII
   characters without spaces, `\`, `?` or `#`; anything else is refused when the settings are

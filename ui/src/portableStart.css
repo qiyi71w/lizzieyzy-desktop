@@ -75,8 +75,9 @@ body {
 .portable-status:first-child {
   margin: 0 0 12px;
 }
-.portable-status[hidden] {
-  display: none;
+/* Empty until its text comes; it stays in the document so a screen reader announces the text. */
+.portable-status:empty {
+  margin: 0;
 }
 .portable-status.warning {
   padding: 5px 12px;

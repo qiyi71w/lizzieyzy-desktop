@@ -63,7 +63,7 @@ pub fn open(app: &AppHandle, existing: ExistingData, start: Start) -> tauri::Res
     });
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("portable.html".into()))
         .title("LizzieYzy Next")
-        .inner_size(560.0, 280.0)
+        .inner_size(560.0, 360.0)
         .resizable(false)
         .center()
         .webview_data(app)
