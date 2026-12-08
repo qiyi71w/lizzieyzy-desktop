@@ -43,8 +43,10 @@ program has closed, the program opens again with that message, and **Check for u
 now** tries again with the package already downloaded. Updates never touch settings, logs, saved
 games, engines or weights.
 
-For the portable zip, only the files the new zip contains are replaced; anything else in the
-folder (your own files, the board synchronization tool's settings) stays. A folder that cannot be
+For the portable zip, only the files the new zip contains are replaced (the portable marker among
+them, so the folder stays portable); anything else in the folder (the program's data in
+`user-data`, which a package may not contain, your own files, the board synchronization tool's
+settings) stays. A folder that cannot be
 written (for example under `C:\Program Files`) is reported before the program closes, and
 nothing changes. If a file cannot be replaced after the program has closed (another copy of the
 program, or another program, still uses it), every file already replaced is put back and the

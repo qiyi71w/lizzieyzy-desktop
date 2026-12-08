@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use lizzie_core::storage::portable::ExistingData;
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 
 pub enum Failure {
@@ -24,17 +25,29 @@ impl Failure {
     }
 }
 
-/// The storage roots of the running identity ([`StorageRoots::installed`]), resolved from the
-/// user's folders Tauri's path API also uses; also before the application exists, for the crash
-/// log. `None` when the system names no such folders.
-pub fn storage_roots(identifier: &str) -> Option<StorageRoots> {
+/// The storage roots of the running identity ([`StorageRoots::resolve`]): the program folder's
+/// `user-data/` when the portable marker is next to this program, otherwise the user's folders
+/// Tauri's path API also uses; resolved before the application exists, for the crash log. With
+/// them, when this is a portable program's first start, the installed program's data it may copy
+/// ([`ExistingData::find`]); when the portable folder cannot be prepared for that question, the
+/// failure is reported and the program ends. `None` when the system names no such folders.
+pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingData>)> {
     let local_data = dirs::data_local_dir()?;
     let system = SystemDirs {
         config: dirs::config_dir()?,
         cache: dirs::cache_dir().unwrap_or_else(|| local_data.clone()),
         local_data,
     };
-    Some(StorageRoots::installed(Platform::current(), identifier, &system))
+    let platform = Platform::current();
+    let program = std::env::current_exe().ok();
+    let roots = StorageRoots::resolve(platform, identifier, &system, program.as_deref().and_then(Path::parent));
+    match ExistingData::find(&roots, &StorageRoots::installed(platform, identifier, &system)) {
+        Ok(existing) => Some((roots, existing)),
+        Err(e) => {
+            report(None, &Failure::Other(format!("{} ({e})", roots.config.display())));
+            std::process::exit(1);
+        }
+    }
 }
 
 /// Records the failure in `crash.log` under `logs`, writes it to stderr and, on Windows (no

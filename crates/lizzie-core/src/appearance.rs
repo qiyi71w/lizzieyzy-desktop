@@ -159,6 +159,10 @@ impl ThemeSettings {
             && (0..=3).contains(&self.stone_indicator_type)
             && COORDINATE_SIZES.contains(&self.coordinate_size)
     }
+    /// The theme's picture values.
+    pub(crate) fn images_mut(&mut self) -> [&mut String; 4] {
+        [&mut self.board_image, &mut self.background_image, &mut self.black_stone_image, &mut self.white_stone_image]
+    }
 }
 /// CoordinateLabels.SIZES: the coordinate sizes the theme page offers, in percent: 标准, 大, 特大.
 pub const COORDINATE_SIZES: [i32; 3] = [100, 140, 200];
@@ -338,7 +342,17 @@ pub fn load_theme(storage: &Storage, name: &str, defaults: &ThemeSettings) -> Th
     if let Ok(path) = theme_file(storage,name) {
         if let Ok(bytes) = std::fs::read(path) { if let Ok(Value::Object(raw)) = serde_json::from_slice(&bytes) { theme = merge_java(&theme,&raw); } }
     }
+    follow_moved_images(storage, theme.images_mut());
     theme
+}
+/// Points each value naming a picture copy kept in another folder's `themes/.images` at this
+/// program's copy of it ([`crate::storage::moved_copy`]): the copies move with the configuration
+/// root, but the settings and theme files name them by absolute path.
+pub(crate) fn follow_moved_images<'a>(storage: &Storage, values: impl IntoIterator<Item = &'a mut String>) {
+    let images = themes_dir(storage).join(".images");
+    for value in values {
+        if let Some(ours) = crate::storage::moved_copy(&images, value) { *value = ours; }
+    }
 }
 /// One entry of the theme combo box (ConfigDialog2.loadThemeTab, ConfigDialog2.java:4372-4384);
 /// "default" is Java's LizzieConfig.title.defaultTheme item. `replaced_images` names a bundled

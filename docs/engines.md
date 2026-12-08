@@ -1018,7 +1018,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Engine performance: the engine list has Java's thread policy (CFG uses the engine's config file;
   Benchmark uses the measured recommendation and sends `kata-set-param numSearchThreads` at start),
   **Performance check** (性能检测) opening the performance page, **Generate** to build a command
-  from chosen files (including the ikatago account form), and **Strength settings** for engines
+  from chosen files (including the ikatago account form, whose password becomes part of the
+  command and is saved with it in `config.json`, not in the credential store), and **Strength settings** for engines
   that publish a configuration schema (saved with
   the entry, the engine's config file is not edited). The official benchmark runs only when
   clicked, or after start-up when **Run smart benchmark on first launch** (首次启动智能测速) is

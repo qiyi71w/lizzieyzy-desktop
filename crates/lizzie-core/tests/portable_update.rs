@@ -27,15 +27,18 @@ fn package(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
     path
 }
 
-/// A portable folder of version 1 whose program was renamed by the user, with ReadBoard's own
-/// settings and a file of the user's.
+/// A portable folder of version 1 whose program was renamed by the user, with its marker, its
+/// data in `user-data/`, ReadBoard's own settings and a file of the user's.
 fn folder(root: &Path) -> PathBuf {
     let folder = root.join("portable");
     fs::create_dir_all(folder.join("readboard")).unwrap();
+    fs::create_dir_all(folder.join("user-data")).unwrap();
     fs::write(folder.join("LizzieYzy.exe"), "program 1").unwrap();
     fs::write(folder.join("LICENSE.txt"), "licence 1").unwrap();
+    fs::write(folder.join(".lizzieyzy-next-portable"), "").unwrap();
     fs::write(folder.join("readboard/readboard.exe"), "readboard 1").unwrap();
     fs::write(folder.join("readboard/config.readboard.json"), "user readboard settings").unwrap();
+    fs::write(folder.join("user-data/config.json"), "user settings").unwrap();
     fs::write(folder.join("my-notes.txt"), "user file").unwrap();
     folder
 }
@@ -46,6 +49,7 @@ fn read(path: impl AsRef<Path>) -> String {
 
 const VERSION_2: &[(&str, &str)] = &[
     ("LICENSE.txt", "licence 2"),
+    (".lizzieyzy-next-portable", ""),
     ("readboard/readboard.exe", "readboard 2"),
     ("readboard/runtimes/new.dll", "new 2"),
     (BINARY, "program 2"),
@@ -89,6 +93,7 @@ fn an_update_replaces_only_the_packages_files_and_keeps_the_portable_folder() {
     assert_eq!(
         snapshot(&folder),
         [
+            (".lizzieyzy-next-portable", ""),
             ("LICENSE.txt", "licence 2"),
             ("LizzieYzy.exe", "program 2"),
             ("my-notes.txt", "user file"),
@@ -97,6 +102,8 @@ fn an_update_replaces_only_the_packages_files_and_keeps_the_portable_folder() {
             ("readboard/readboard.exe", "readboard 2"),
             ("readboard/runtimes", "<dir>"),
             ("readboard/runtimes/new.dll", "new 2"),
+            ("user-data", "<dir>"),
+            ("user-data/config.json", "user settings"),
         ]
         .map(|(a, b)| (PathBuf::from(a), b.to_string()))
     );
@@ -113,6 +120,7 @@ fn a_package_that_is_not_this_programs_folder_is_refused_before_anything_changes
         vec![(BINARY, "p"), ("../escape.txt", "x")],
         vec![(BINARY, "p"), (".lizzieyzy-update/journal.json", "x")],
         vec![(BINARY, "p"), ("LizzieYzy.exe", "would overwrite the renamed program twice")],
+        vec![(BINARY, "p"), ("user-data/config.json", "would replace the user's data")],
     ];
     for files in cases {
         let zip = package(root.path(), &files);

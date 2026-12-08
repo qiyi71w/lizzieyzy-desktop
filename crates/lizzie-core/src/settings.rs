@@ -2528,11 +2528,6 @@ impl Storage {
         self.config_dir.join("opening-libraries.json")
     }
 
-    /// The credential storage's own files (Windows DPAPI entries).
-    pub fn credentials_dir(&self) -> PathBuf {
-        self.config_dir.join("secure-credentials")
-    }
-
     /// The SSH host keys the user trusted.
     pub fn ssh_known_hosts_file(&self) -> PathBuf {
         self.config_dir.join("ssh-known-hosts.json")
@@ -2540,8 +2535,9 @@ impl Storage {
 
     /// Whether the entry `name` directly in the configuration root belongs there: the settings
     /// file and the persist file with their backups (`config.json.…`, `persist.json.…`), the
-    /// files above, the user's themes (`themes/`, `hidden-themes.json`,
-    /// [`crate::appearance::themes_dir`]) and 落子声 copies (`sounds/`,
+    /// files above, the credential storage of a normal installation (`secure-credentials/`,
+    /// [`crate::storage::StorageRoots::credentials`]), the user's themes (`themes/`,
+    /// `hidden-themes.json`, [`crate::appearance::themes_dir`]) and 落子声 copies (`sounds/`,
     /// [`crate::stone_sound::sounds_dir`]). Every other entry is local data.
     pub fn in_config_root(name: &str) -> bool {
         matches!(

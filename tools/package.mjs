@@ -7,7 +7,8 @@
 //                          [--readboard-java-cache <dir>]
 //
 // Windows x64: NSIS installer and portable zip, both carrying the board synchronization helper
-// (qiyi71w/readboard, pinned below) as `readboard/` next to the program. macOS arm64/x64: dmg
+// (qiyi71w/readboard, pinned below) as `readboard/` next to the program; the portable zip also
+// carries the portable marker. macOS arm64/x64: dmg
 // (build each architecture with its --target on a Mac; an Apple Silicon Mac with Rosetta 2 builds
 // both). Linux x64: deb and AppImage (build on Ubuntu 24.04, see tools/packaging/build-linux.sh).
 // The macOS and Linux packages carry 棋盘同步工具(简易版) as the resource directory
@@ -57,6 +58,8 @@ const READBOARD = {
   size: 126901426,
   sha256: "6abb1c2764fe14f72f77a2444d314e037d1d1e95c6c95974cd6c9c67de6e9512",
 };
+// The portable zip's marker file (lizzie_core::storage::portable::MARKER).
+const PORTABLE_MARKER = ".lizzieyzy-next-portable";
 
 function fail(message) {
   console.error(`package: ${message}`);
@@ -287,19 +290,24 @@ for (const kind of platform.bundles) {
 }
 
 if (platform.os === "windows") {
-  // Portable zip: one folder with the program, the board synchronization helper and the
-  // licence. Data stays in the per-user directories of the identity, as for the installed
-  // program.
+  // Portable zip: one folder with the program, the board synchronization helper, the licence and
+  // the portable marker, which keeps the program's data in the folder's `user-data/`
+  // (lizzie_core::storage::portable::MARKER). The installer has no marker: its data stays in the
+  // per-user directories of the identity.
   const staging = fs.mkdtempSync(path.join(options.out, ".portable-"));
   const folder = path.join(staging, config.productName);
   fs.mkdirSync(folder);
   fs.copyFileSync(path.join(releaseDir, `${config.mainBinaryName}.exe`), path.join(folder, `${config.mainBinaryName}.exe`));
   fs.cpSync(readboardDir, path.join(folder, "readboard"), { recursive: true });
   fs.copyFileSync(path.join(root, "LICENSE.txt"), path.join(folder, "LICENSE.txt"));
+  fs.writeFileSync(path.join(folder, PORTABLE_MARKER), "");
   const file = `${assetPrefix}-portable.zip`;
-  fs.rmSync(path.join(options.out, file), { force: true });
-  run(windowsTar(), ["-a", "-c", "-f", path.join(options.out, file), "-C", staging, config.productName]);
+  const zip = path.join(options.out, file);
+  fs.rmSync(zip, { force: true });
+  run(windowsTar(), ["-a", "-c", "-f", zip, "-C", staging, config.productName]);
   fs.rmSync(staging, { recursive: true, force: true });
+  const marker = `${config.productName}/${PORTABLE_MARKER}`;
+  if (!run(windowsTar(), ["-t", "-f", zip]).split(/\r?\n/).includes(marker)) fail(`${file} has no ${marker}`);
   assets.push({ file, form: "portable-zip" });
 }
 
