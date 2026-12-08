@@ -444,13 +444,15 @@ fn updated_entry(
             offer.name, offer.size
         ));
     }
+    // The release asset's own GitHub address only: this maintainer tool has no user settings, so
+    // no accelerator, and the one address's failure is the error reported.
     let spec = r::DownloadSpec {
-        url: format!("{DOWNLOAD_URL}{}/{}", release.tag, offer.name),
+        urls: vec![format!("{DOWNLOAD_URL}{}/{}", release.tag, offer.name)],
         file_name: offer.name.clone(),
         size: Some(offer.size),
         sha256: offer.sha256.clone(),
     };
-    let downloaded = r::download(fetch, work_dir, &spec, &AtomicBool::new(false), |_| {})
+    let downloaded = r::download(fetch, work_dir, &spec, &AtomicBool::new(false), |_| {}, |_, _| {})
         .map_err(|e| format!("下载或校验 {} 失败：{e}", offer.name))?;
     let store = work_dir.join("install-check");
     let entry = (|| -> Result<Asset, String> {

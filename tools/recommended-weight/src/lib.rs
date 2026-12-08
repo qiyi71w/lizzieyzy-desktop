@@ -97,13 +97,15 @@ pub fn check(catalog_json: &str, fetch: &dyn r::Fetch, work_dir: &Path) -> Resul
         .size_bytes
         .filter(|n| *n <= MODEL_SIZE_LIMIT)
         .ok_or_else(|| format!("最强网络接口给出的大小超过 {MODEL_SIZE_LIMIT} 字节上限"))?;
+    // The one katagotraining address the network service names: weights never go through the
+    // GitHub download accelerator, and there is no other address to fall back to.
     let spec = r::DownloadSpec {
-        url: strongest.download_url.clone(),
+        urls: vec![strongest.download_url.clone()],
         file_name: file_name.clone(),
         size: Some(size),
         sha256: strongest.sha256.clone(),
     };
-    let downloaded = r::download(fetch, work_dir, &spec, &AtomicBool::new(false), |_| {})
+    let downloaded = r::download(fetch, work_dir, &spec, &AtomicBool::new(false), |_| {}, |_, _| {})
         .map_err(|e| format!("下载或校验 {file_name} 失败：{e}"))?;
     match r::read_weight_model_name(&downloaded.path) {
         Some(header) if header == name => {}
