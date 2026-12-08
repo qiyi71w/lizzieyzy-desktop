@@ -1981,6 +1981,8 @@ pub struct Config {
     pub edit: EditSettings,
     /// Network access (Java `ui.network-proxy-*`).
     pub network: NetworkSettings,
+    /// Where downloads come from (this product's own; nothing is imported from Java).
+    pub download: DownloadSettings,
     /// Web 旁观 (Java `web-board`).
     pub web_board: WebBoardSettings,
     /// 存档与读档 (Java `ui.auto-save-exit`, `resume-previous-game`, `load-save-zoom`).
@@ -2230,6 +2232,15 @@ pub struct NetworkSettings {
     pub proxy_host: String,
     /// `network-proxy-port` (manual mode; 1–65535 when manual).
     pub proxy_port: u16,
+}
+
+/// 网络设置's download options.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DownloadSettings {
+    /// GitHub download accelerator: an `https://` prefix put before a whole `https://github.com/`
+    /// address (see [`crate::resources::DownloadRoute`]); empty for none.
+    pub github_accelerator: String,
 }
 
 /// 野狐棋谱 (`ui.last-fox-name`, `last-fox-query-by-uid`, `fox-after-get`,

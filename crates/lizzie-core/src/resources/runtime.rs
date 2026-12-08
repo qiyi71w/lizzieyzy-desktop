@@ -59,7 +59,7 @@ impl RuntimePackage {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| invalid("Runtime URL has no archive name"))?;
         Ok(DownloadSpec {
-            url: self.url.clone(),
+            urls: vec![self.url.clone()],
             file_name: file_name.into(),
             size: Some(self.size),
             sha256: Some(self.sha256.clone()),

@@ -152,6 +152,8 @@ pub struct ResourceJob {
     pub online: Vec<r::RemoteWeight>,
     pub active_executable: Option<(String, String)>,
     pub current_weight: Option<String>,
+    /// Where engine packages come from, as the settings were when the task started.
+    pub route: r::DownloadRoute,
 }
 /// An off-lock result. Only complete_resource_task may admit it into application state.
 #[derive(Default)]
@@ -175,10 +177,17 @@ pub struct ResourceCompletion {
 pub struct ResourceRun {
     pub result: r::ResourceResult<ResourceCompletion>,
     pub acceleration: Option<Vec<ResourceAccelerationView>>,
+    /// Every download address the task tried, with why it was given up (`None`: it delivered),
+    /// for the log.
+    pub sources: Vec<(String, Option<String>)>,
 }
 impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
     fn from(result: r::ResourceResult<ResourceCompletion>) -> Self {
-        Self { result, acceleration: None }
+        Self {
+            result,
+            acceleration: None,
+            sources: Vec::new(),
+        }
     }
 }
 fn refused(key: &str) -> ResourceResult {
@@ -219,6 +228,26 @@ impl Workbench {
     }
     pub fn resource_network(&self) -> NetworkSettings {
         self.config.network.clone()
+    }
+    /// The GitHub download accelerator and 更新源 that order engine package and update downloads.
+    pub(super) fn download_route(&self) -> r::DownloadRoute {
+        r::DownloadRoute {
+            accelerator: self.config.download.github_accelerator.clone(),
+            first: self.config.update.source,
+        }
+    }
+    /// 网络设置's GitHub download accelerator: saved as [`r::github_accelerator`] accepts it, or
+    /// refused with its reason, the saved value unchanged. It applies to downloads started later.
+    pub fn set_github_accelerator(&mut self, input: &str) -> Result<ResourceResult, ApiError> {
+        let prefix = match r::github_accelerator(input) {
+            Ok(prefix) => prefix,
+            Err(key) => return Ok(refused(key)),
+        };
+        if prefix != self.config.download.github_accelerator {
+            self.commit_config(|c| c.download.github_accelerator = prefix)?;
+            self.resources.revision += 1;
+        }
+        Ok(ResourceResult::Done)
     }
     /// Starts one off-lock operation. Refusal never creates a task or changes settings.
     pub fn begin_resource_task(&mut self, operation: ResourceCommand) -> Result<ResourceJob, Box<ResourceResult>> {
@@ -329,7 +358,8 @@ impl Workbench {
             | ResourceCommand::OpenWeightSource { .. }
             | ResourceCommand::EnableTensorRt
             | ResourceCommand::SwitchBackToCuda
-            | ResourceCommand::SetNetworkProxy { .. } => return Err(Box::new(refused("AutoSetup.failed"))),
+            | ResourceCommand::SetNetworkProxy { .. }
+            | ResourceCommand::SetGithubAccelerator { .. } => return Err(Box::new(refused("AutoSetup.failed"))),
         };
         self.resources.next += 1;
         let id = self.resources.next;
@@ -400,6 +430,7 @@ impl Workbench {
             online: self.resources.online.clone(),
             active_executable,
             current_weight,
+            route: self.download_route(),
         })
     }
     pub fn resource_progress(&mut self, id: u64, phase: &str, bytes: u64, total: Option<u64>) -> bool {
@@ -473,7 +504,11 @@ impl Workbench {
     }
     /// A stale result is discarded, including its inventory and hardware identity.
     pub fn complete_resource_task(&mut self, id: u64, run: impl Into<ResourceRun>) -> bool {
-        let ResourceRun { result, acceleration } = run.into();
+        let ResourceRun {
+            result,
+            acceleration,
+            sources,
+        } = run.into();
         if !self.resources.active.as_ref().is_some_and(|t| t.id == id) {
             return false;
         }
@@ -614,6 +649,12 @@ impl Workbench {
             detail: detail.clone(),
             diagnosis,
         });
+        for (url, failure) in &sources {
+            match failure {
+                None => self.log(false, format!("resource task {id} downloaded from {url}")),
+                Some(why) => self.log(true, format!("resource task {id} gave up {url}: {why}")),
+            }
+        }
         self.log(
             status == "failed",
             format!("resource task {id} {status}: {key} {}", logged.as_deref().unwrap_or(&detail)),
@@ -861,6 +902,7 @@ impl Workbench {
         let mut v = self.resources.view.clone();
         v.task = self.resources.active.as_ref().map(|t| t.view.clone());
         v.network = self.config.network.clone();
+        v.github_accelerator = self.config.download.github_accelerator.clone();
         v.startup_needs_repair = self.config.engine.startup != EngineStartup::Empty
             && !self.config.engine.engines.iter().any(|p| !p.command.trim().is_empty());
         if let Some((p, foreground)) = self.setup_profile() {
@@ -1221,30 +1263,41 @@ pub fn fetch_remote_weights(fetch: &dyn r::Fetch) -> r::ResourceResult<Vec<r::Re
 }
 /// Executes the real acquisition/verification seam with either native or deterministic adapters.
 /// Every request of the task (files and the NVIDIA manifests) is made through [`r::RetryingFetch`].
+/// An engine package tries the addresses of [`ResourceJob::route`] in turn; weights and the NVIDIA
+/// runtime have their one address.
 pub fn run_resource_job(
     job: &ResourceJob,
     fetch: &dyn r::Fetch,
     probe: &dyn r::Probe,
     progress: impl FnMut(&str, u64, Option<u64>),
 ) -> ResourceRun {
-    let result = run_job(job, fetch, probe, progress);
+    let mut sources = Vec::new();
+    let result = run_job(job, fetch, probe, progress, &mut sources);
     let acceleration = result
         .is_err()
         .then(|| acceleration(&job.store, &job.catalog, job.machine.as_ref(), &job.host.loader_dirs).ok())
         .flatten();
-    ResourceRun { result, acceleration }
+    ResourceRun {
+        result,
+        acceleration,
+        sources,
+    }
 }
 fn run_job(
     job: &ResourceJob,
     fetch: &dyn r::Fetch,
     probe: &dyn r::Probe,
     mut progress: impl FnMut(&str, u64, Option<u64>),
+    sources: &mut Vec<(String, Option<String>)>,
 ) -> r::ResourceResult<ResourceCompletion> {
     if job.cancel.load(Ordering::Acquire) {
         return Err(r::ResourceError::Cancelled);
     }
     let retrying = r::RetryingFetch::new(fetch, &job.cancel);
     let fetch: &dyn r::Fetch = &retrying;
+    let mut source = |url: &str, failure: Option<&r::ResourceError>| {
+        sources.push((url.to_string(), failure.map(ToString::to_string)));
+    };
     let mut out = ResourceCompletion::default();
     let mut quick_model = None;
     let mut human_sl_model = None;
@@ -1255,14 +1308,19 @@ fn run_job(
                 ResourceItem::Package { asset, backend, .. } => {
                     let a = job.catalog.asset(asset)?;
                     let spec = r::DownloadSpec {
-                        url: job.catalog.asset_url(a)?,
+                        urls: job.catalog.asset_urls(a, &job.route)?,
                         file_name: a.asset_name.clone(),
                         size: Some(a.size_bytes),
                         sha256: Some(a.sha256.clone()),
                     };
-                    let d = r::download(fetch, &job.store.downloads_dir(), &spec, &job.cancel, |p| {
-                        progress("downloading", p.bytes, p.total)
-                    })?;
+                    let d = r::download(
+                        fetch,
+                        &job.store.downloads_dir(),
+                        &spec,
+                        &job.cancel,
+                        |p| progress("downloading", p.bytes, p.total),
+                        &mut source,
+                    )?;
                     progress("installing", d.size, Some(d.size));
                     installed_package = Some(job.store.install_package(
                         &job.catalog,
@@ -1279,14 +1337,19 @@ fn run_job(
                         return Err(r::ResourceError::Invalid("Not an analysis weight".into()));
                     }
                     let spec = r::DownloadSpec {
-                        url: job.catalog.model_url(m),
+                        urls: vec![job.catalog.model_url(m)],
                         file_name: m.file_name.clone(),
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
                     };
-                    let d = r::download(fetch, &job.store.weights_dir(), &spec, &job.cancel, |p| {
-                        progress("downloading", p.bytes, p.total)
-                    })?;
+                    let d = r::download(
+                        fetch,
+                        &job.store.weights_dir(),
+                        &spec,
+                        &job.cancel,
+                        |p| progress("downloading", p.bytes, p.total),
+                        &mut source,
+                    )?;
                     job.store.register_weight(&job.catalog, &d)?;
                 }
                 ResourceItem::OnlineWeight { name } => {
@@ -1296,41 +1359,56 @@ fn run_job(
                         .find(|m| &m.name == name)
                         .ok_or_else(|| r::ResourceError::Invalid("Network is not in the official cache".into()))?;
                     let spec = r::DownloadSpec {
-                        url: m.download_url.clone(),
+                        urls: vec![m.download_url.clone()],
                         file_name: m.file_name(),
                         size: m.size_bytes,
                         sha256: m.sha256.clone(),
                     };
-                    let d = r::download(fetch, &job.store.weights_dir(), &spec, &job.cancel, |p| {
-                        progress("downloading", p.bytes, p.total)
-                    })?;
+                    let d = r::download(
+                        fetch,
+                        &job.store.weights_dir(),
+                        &spec,
+                        &job.cancel,
+                        |p| progress("downloading", p.bytes, p.total),
+                        &mut source,
+                    )?;
                     job.store.register_weight(&job.catalog, &d)?;
                 }
                 ResourceItem::QuickModel => {
                     let m = job.catalog.model(QUICK_MODEL)?;
                     let spec = r::DownloadSpec {
-                        url: job.catalog.model_url(m),
+                        urls: vec![job.catalog.model_url(m)],
                         file_name: m.file_name.clone(),
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
                     };
-                    let d = r::download(fetch, &job.store.quick_models_dir(), &spec, &job.cancel, |p| {
-                        progress("downloading", p.bytes, p.total)
-                    })?;
+                    let d = r::download(
+                        fetch,
+                        &job.store.quick_models_dir(),
+                        &spec,
+                        &job.cancel,
+                        |p| progress("downloading", p.bytes, p.total),
+                        &mut source,
+                    )?;
                     quick_model = Some(d.path.to_string_lossy().into_owned());
                 }
                 ResourceItem::HumanSlModel => {
                     let m = job.catalog.model(HUMAN_SL_MODEL)?;
                     let directory = job.store.human_sl_models_dir();
                     let spec = r::DownloadSpec {
-                        url: job.catalog.model_url(m),
+                        urls: vec![job.catalog.model_url(m)],
                         file_name: m.file_name.clone(),
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
                     };
-                    let result = r::download(fetch, &directory, &spec, &job.cancel, |p| {
-                        progress("downloading", p.bytes, p.total)
-                    });
+                    let result = r::download(
+                        fetch,
+                        &directory,
+                        &spec,
+                        &job.cancel,
+                        |p| progress("downloading", p.bytes, p.total),
+                        &mut source,
+                    );
                     if result.is_err() && !matches!(result, Err(r::ResourceError::Cancelled)) {
                         let _ = std::fs::remove_file(directory.join(format!("{}.part", m.file_name)));
                     }
@@ -1348,6 +1426,7 @@ fn run_job(
                             &p.download_spec()?,
                             &job.cancel,
                             |p| progress("downloading", p.bytes, p.total),
+                            &mut source,
                         )?;
                         archives.push((p, d.path));
                     }

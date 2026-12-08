@@ -523,7 +523,7 @@ impl Fetch for MemoryFetch {
 }
 fn spec(data: &[u8]) -> DownloadSpec {
     DownloadSpec {
-        url: "https://fixture.invalid/resource".into(),
+        urls: vec!["https://fixture.invalid/resource".into()],
         file_name: "resource.zip".into(),
         size: Some(data.len() as u64),
         sha256: Some(digest(data)),
@@ -535,10 +535,10 @@ fn download_resumes_and_reuses_verified_target() {
     let data = b"a verified package";
     fs::write(dir.path().join("resource.zip.part"), &data[..5]).unwrap();
     let fetch = MemoryFetch::new(vec![(206, Some(data.len() as u64), data[5..].to_vec())]);
-    let result = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}).unwrap();
+    let result = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
     assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(5)]);
     assert_eq!(fs::read(&result.path).unwrap(), data);
-    let reused = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}).unwrap();
+    let reused = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
     assert!(reused.reused);
     assert_eq!(fetch.offsets.borrow().len(), 1);
 }
@@ -548,7 +548,7 @@ fn complete_partial_moves_without_network_and_416_restarts_invalid_partial() {
     let data = b"whole package";
     fs::write(dir.path().join("resource.zip.part"), data).unwrap();
     let fetch = MemoryFetch::new(vec![]);
-    download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}).unwrap();
+    download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
     assert!(fetch.offsets.borrow().is_empty());
     fs::remove_file(dir.path().join("resource.zip")).unwrap();
     fs::write(dir.path().join("resource.zip.part"), b"stale").unwrap();
@@ -556,7 +556,7 @@ fn complete_partial_moves_without_network_and_416_restarts_invalid_partial() {
         (416, Some(3), Vec::new()),
         (200, Some(data.len() as u64), data.to_vec()),
     ]);
-    download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}).unwrap();
+    download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
     assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(5), None]);
 }
 #[test]
@@ -568,11 +568,11 @@ fn range_ignored_restarts_and_integrity_failure_discards_only_partial() {
         (200, Some(data.len() as u64), data.to_vec()),
         (200, Some(data.len() as u64), data.to_vec()),
     ]);
-    download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}).unwrap();
+    download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
     assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(3), None]);
     fs::write(dir.path().join("resource.zip"), b"previous target").unwrap();
     let fetch = MemoryFetch::new(vec![(200, Some(data.len() as u64), vec![b'X'; data.len()])]);
-    let error = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}).unwrap_err();
+    let error = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap_err();
     assert!(matches!(error, ResourceError::Integrity { .. }));
     assert!(!dir.path().join("resource.zip.part").exists());
     assert_eq!(fs::read(dir.path().join("resource.zip")).unwrap(), b"previous target");
@@ -583,9 +583,14 @@ fn download_cancel_keeps_partial_and_remote_unhashed_weights_need_over_one_mib()
     let data = vec![7; 200_000];
     let token = cancelled(false);
     let fetch = MemoryFetch::new(vec![(200, Some(data.len() as u64), data.clone())]);
-    let error = download(&fetch, dir.path(), &spec(&data), &token, |_| {
-        token.store(true, Ordering::Relaxed)
-    })
+    let error = download(
+        &fetch,
+        dir.path(),
+        &spec(&data),
+        &token,
+        |_| token.store(true, Ordering::Relaxed),
+        |_, _| {},
+    )
     .unwrap_err();
     assert!(matches!(error, ResourceError::Cancelled));
     assert!(dir.path().join("resource.zip.part").is_file());
@@ -596,7 +601,7 @@ fn download_cancel_keeps_partial_and_remote_unhashed_weights_need_over_one_mib()
     nohash.sha256 = None;
     let fetch = MemoryFetch::new(vec![(200, Some(4), b"tiny".to_vec())]);
     assert!(matches!(
-        download(&fetch, dir.path(), &nohash, &cancelled(false), |_| {}),
+        download(&fetch, dir.path(), &nohash, &cancelled(false), |_| {}, |_, _| {}),
         Err(ResourceError::Integrity { .. })
     ));
 }
@@ -613,7 +618,7 @@ fn retrying_fetch_tries_again_after_no_response_from_the_partial_three_requests_
         ResourceError::Unreachable("tcp connect error: Connection refused".into()),
         ResourceError::Intercepted("received corrupt message of type InvalidContentType".into()),
     ]);
-    let result = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}).unwrap();
+    let result = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}, |_, _| {}).unwrap();
     assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(5); 3]);
     assert_eq!(fs::read(&result.path).unwrap(), data);
 
@@ -622,14 +627,14 @@ fn retrying_fetch_tries_again_after_no_response_from_the_partial_three_requests_
     fs::write(dir.path().join("resource.zip.part"), &data[..5]).unwrap();
     let intercepted = || ResourceError::Intercepted("InvalidContentType".into());
     let fetch = MemoryFetch::new(vec![]).failing_first((0..10).map(|_| intercepted()).collect());
-    let error = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}).unwrap_err();
+    let error = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}, |_, _| {}).unwrap_err();
     assert!(matches!(error, ResourceError::Intercepted(_)), "{error:?}");
     assert_eq!(fetch.offsets.borrow().len(), 3);
     assert_eq!(fs::read(dir.path().join("resource.zip.part")).unwrap(), &data[..5]);
 
-    // Without the wrapper (程序更新 moves on to its next source) the first failure is final.
+    // Without the wrapper the first failure of the one address is final.
     let fetch = MemoryFetch::new(vec![]).failing_first(vec![intercepted()]);
-    let error = download(&fetch, dir.path(), &spec(data), &token, |_| {}).unwrap_err();
+    let error = download(&fetch, dir.path(), &spec(data), &token, |_| {}, |_, _| {}).unwrap_err();
     assert!(matches!(error, ResourceError::Intercepted(_)), "{error:?}");
     assert_eq!(fetch.offsets.borrow().len(), 1);
 
@@ -644,7 +649,7 @@ fn retrying_fetch_tries_again_after_no_response_from_the_partial_three_requests_
     }
     let token = cancelled(false);
     let fetch = CancelOnFailure(&token, RefCell::new(0));
-    let error = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}).unwrap_err();
+    let error = download(&RetryingFetch::new(&fetch, &token), dir.path(), &spec(data), &token, |_| {}, |_, _| {}).unwrap_err();
     assert!(matches!(error, ResourceError::Cancelled), "{error:?}");
     assert_eq!(*fetch.1.borrow(), 1);
 }

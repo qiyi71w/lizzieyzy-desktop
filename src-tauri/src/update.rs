@@ -267,6 +267,7 @@ fn run(app: &AppHandle, shared: &State, step: UpdateStep) {
 /// base addresses, the n-th for the n-th of [`u::MANIFEST_SOURCES`], each serving the two
 /// manifests at `<base>/stable/` and `<base>/beta/`. A source without a base (an empty item, or
 /// one past the list) is unreachable, so such a build never reads the published manifests.
+/// Accelerated manifest addresses and package addresses are requested as they are.
 struct UpdateFetch(HttpFetch);
 
 impl r::Fetch for UpdateFetch {
@@ -309,7 +310,7 @@ fn fetcher(shared: &State) -> Result<UpdateFetch, String> {
 
 fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let network = shared.workbench.lock().unwrap().resource_network();
-    let (result, client_failure) = discover(&job.installed, job.selection, &network);
+    let (result, client_failure) = discover(&job.installed, job.channel, &job.route, &network);
     if let Some(e) = client_failure {
         shared.log.warn(&format!("update check: {e}"));
     }
@@ -332,7 +333,8 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
 /// failure, returned with its message.
 fn discover(
     installed: &InstalledApp,
-    selection: u::Selection,
+    channel: u::UpdateChannel,
+    route: &r::DownloadRoute,
     network: &NetworkSettings,
 ) -> (u::CheckResult, Option<String>) {
     struct Lazy<'a> {
@@ -354,7 +356,7 @@ fn discover(
         network,
         client: OnceLock::new(),
     };
-    let result = u::discover(installed, selection, &fetch);
+    let result = u::discover(installed, channel, route, &fetch);
     match fetch.client.into_inner() {
         Some(Err(e)) => (
             u::CheckResult {
@@ -373,20 +375,6 @@ fn describe(outcome: &u::CheckOutcome) -> String {
     match outcome {
         u::CheckOutcome::Offer(o) => format!("offer {} ({})", o.release.version, o.key),
         other => format!("{other:?}"),
-    }
-}
-
-fn host(url: &str) -> String {
-    let host = tauri::Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_default();
-    if host == "github.com" || host.ends_with(".githubusercontent.com") {
-        "GitHub".into()
-    } else if host.is_empty() {
-        "download source".into()
-    } else {
-        host
     }
 }
 
@@ -435,11 +423,27 @@ fn remove_stale(dir: &Path) {
 
 fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     remove_stale(&job.dir);
-    let result = transfer(app, shared, &job).and_then(|path| {
-        if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
-            publish(app, shared);
-        }
-        verify(app, &job.offer, &path).map(|()| path)
+    let result = fetcher(shared).map_err(|_| UpdateError::Sources).and_then(|fetch| {
+        let progress = |p: r::DownloadProgress| {
+            if shared
+                .workbench
+                .lock()
+                .unwrap()
+                .update_download_progress(job.id, p.bytes, p.total)
+            {
+                publish(app, shared);
+            }
+        };
+        let source = |url: &str, failure: Option<&r::ResourceError>| match failure {
+            None => shared.log.info(&format!("update download from {url}")),
+            Some(e) => shared.log.warn(&format!("update download gave up {url}: {e}")),
+        };
+        prepare(&fetch, &job, progress, source, |path| {
+            if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
+                publish(app, shared);
+            }
+            verify(app, &job.offer, path)
+        })
     });
     let result = match result {
         Err(_) if job.cancel.load(Ordering::Acquire) => Err(None),
@@ -456,41 +460,25 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     run(app, shared, step);
 }
 
-/// Java `ResumableDownloader.download`: each source in turn, continuing the partial file.
-fn transfer(app: &AppHandle, shared: &State, job: &UpdateDownloadJob) -> Result<PathBuf, UpdateError> {
-    let fetch = fetcher(shared).map_err(|_| UpdateError::Sources)?;
-    let mut failure = UpdateError::Sources;
-    for url in &job.urls {
-        let source = host(url);
-        let spec = r::DownloadSpec {
-            url: url.clone(),
-            ..job.spec.clone()
-        };
-        let progress = |p: r::DownloadProgress| {
-            if shared
-                .workbench
-                .lock()
-                .unwrap()
-                .update_download_progress(job.id, p.bytes, p.total)
-            {
-                publish(app, shared);
-            }
-        };
-        match r::download(&fetch, &job.dir, &spec, &job.cancel, progress) {
-            Ok(done) => return Ok(done.path),
-            Err(r::ResourceError::Cancelled) => return Err(UpdateError::Generic),
-            Err(r::ResourceError::Integrity { .. }) => return Err(UpdateError::Integrity),
-            Err(e @ r::ResourceError::Io(_)) => {
-                shared.log.warn(&format!("update download from {source}: {e}"));
-                failure = UpdateError::Generic;
-            }
-            Err(e) => shared.log.warn(&format!("update download from {source}: {e}")),
-        }
-        if job.cancel.load(Ordering::Acquire) {
-            break;
-        }
+/// Java `ResumableDownloader.download`, then the package's signature: the package from the
+/// first of its addresses that delivers one of its size (each address with its connection
+/// retries, the next one continuing the partial file), then `verify`. A package whose signature
+/// fails is rejected as it is: no other address is tried for it. When no address delivers, the
+/// last one's failure decides the error.
+fn prepare(
+    fetch: &dyn r::Fetch,
+    job: &UpdateDownloadJob,
+    progress: impl FnMut(r::DownloadProgress),
+    source: impl FnMut(&str, Option<&r::ResourceError>),
+    verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
+) -> Result<PathBuf, UpdateError> {
+    let fetch = r::RetryingFetch::new(fetch, &job.cancel);
+    match r::download(&fetch, &job.dir, &job.spec, &job.cancel, progress, source) {
+        Ok(done) => verify(&done.path).map(|()| done.path),
+        Err(r::ResourceError::Integrity { .. }) => Err(UpdateError::Integrity),
+        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => Err(UpdateError::Generic),
+        Err(_) => Err(UpdateError::Sources),
     }
-    Err(failure)
 }
 
 /// 查看 Release: the offered release's page (`notesUrl`), else the project's releases. No
@@ -1021,8 +1009,11 @@ fn wait_for_exit(_pid: u32, _timeout: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_https::{authority, Answer, Server};
     use lizzie_core::settings::ProxyMode;
-    use lizzie_core::update::{UpdateChannel, UpdateSource};
+    use lizzie_core::update::UpdateChannel;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
 
     /// A saved 手动代理 that makes no valid proxy: no HTTP client can be built.
     fn invalid_proxy(host: &str) -> NetworkSettings {
@@ -1045,11 +1036,8 @@ mod tests {
     #[test]
     fn a_build_without_the_update_key_says_so_whatever_the_proxy() {
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
-            let selection = u::Selection {
-                channel,
-                source: UpdateSource::Official,
-            };
-            let (result, client_failure) = discover(&appimage(false), selection, &invalid_proxy("bad host"));
+            let route = r::DownloadRoute::default();
+            let (result, client_failure) = discover(&appimage(false), channel, &route, &invalid_proxy("bad host"));
             assert!(
                 matches!(result.outcome, u::CheckOutcome::SigningNotConfigured),
                 "{channel:?}: {:?}",
@@ -1061,12 +1049,9 @@ mod tests {
 
     #[test]
     fn a_proxy_that_makes_no_client_fails_a_check_that_needs_the_network() {
-        let selection = u::Selection {
-            channel: UpdateChannel::Stable,
-            source: UpdateSource::Official,
-        };
         // An empty host is refused before any request could be made.
-        let (result, client_failure) = discover(&appimage(true), selection, &invalid_proxy(""));
+        let route = r::DownloadRoute::default();
+        let (result, client_failure) = discover(&appimage(true), UpdateChannel::Stable, &route, &invalid_proxy(""));
         assert!(
             matches!(result.outcome, u::CheckOutcome::Failed(u::FailureKind::Fetch)),
             "{:?}",
@@ -1074,5 +1059,74 @@ mod tests {
         );
         assert!((result.stable_failure, result.beta_failure) == (None, None));
         assert!(client_failure.is_some());
+    }
+
+    /// A transfer of the package `data` from `urls`, announced with its size.
+    fn package_job(dir: &Path, urls: Vec<String>, data: &[u8]) -> UpdateDownloadJob {
+        let manifest = serde_json::json!({
+            "version": "2612.20.1",
+            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "signature": "c2ln", "size": data.len()}},
+        });
+        let release = u::parse_release(&manifest.to_string()).unwrap();
+        let key = "linux-x86_64-appimage".to_string();
+        let asset = release.platforms[&key].clone();
+        UpdateDownloadJob {
+            id: 1,
+            dir: dir.into(),
+            spec: r::DownloadSpec {
+                urls,
+                file_name: asset.file_name(),
+                size: Some(asset.size),
+                sha256: None,
+            },
+            offer: Offer { release, key, asset },
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+    fn client() -> HttpFetch {
+        HttpFetch::build(&NetworkSettings::default(), Duration::from_millis(400), vec![authority()]).unwrap()
+    }
+
+    /// A package of the wrong size from one address is fetched again from the next, whose
+    /// package goes on to the signature check.
+    #[test]
+    fn a_package_of_the_wrong_size_is_fetched_from_the_next_address() {
+        let data: Arc<Vec<u8>> = Arc::new((0..200_000u32).map(|i| (i % 253) as u8).collect());
+        let server = Server::start(vec![
+            ("/a/pkg.AppImage", Answer::File(Arc::new(data[..150_000].to_vec()))),
+            ("/b/pkg.AppImage", Answer::File(data.clone())),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let job = package_job(dir.path(), vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")], &data);
+        let mut sources = Vec::new();
+        let mut checked = Vec::new();
+        let prepared = prepare(&client(), &job, |_| {}, |url, e| sources.push((url.to_string(), e.is_some())), |path| {
+            checked.push(std::fs::read(path).unwrap());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(prepared).unwrap(), *data);
+        assert_eq!(checked, [data.to_vec()]);
+        assert_eq!(sources, [(server.url("/a/pkg.AppImage"), true), (server.url("/b/pkg.AppImage"), false)]);
+        // The short package said its own length; a range would not have continued it.
+        assert_eq!(
+            server.requests(),
+            [("/a/pkg.AppImage".to_string(), None), ("/b/pkg.AppImage".to_string(), None)]
+        );
+    }
+
+    /// A package whose signature does not match is rejected; no other address is tried.
+    #[test]
+    fn a_package_whose_signature_fails_is_rejected_without_another_address() {
+        let data: Arc<Vec<u8>> = Arc::new((0..50_000u32).map(|i| (i % 249) as u8).collect());
+        let server = Server::start(vec![
+            ("/a/pkg.AppImage", Answer::File(data.clone())),
+            ("/b/pkg.AppImage", Answer::File(data.clone())),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let job = package_job(dir.path(), vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")], &data);
+        let result = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Err(UpdateError::Integrity));
+        assert_eq!(result, Err(UpdateError::Integrity));
+        assert_eq!(server.requests(), [("/a/pkg.AppImage".to_string(), None)]);
     }
 }

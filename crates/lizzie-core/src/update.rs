@@ -12,12 +12,12 @@
 //! reading it from several [`MANIFEST_SOURCES`] trusts no package more.
 //!
 //! This module does no I/O of its own: manifests are read through a caller-owned
-//! [`crate::resources::Fetch`].
+//! [`crate::resources::Fetch`], each from the candidates of a [`DownloadRoute`].
 
 pub mod deb;
 pub mod portable;
 
-use crate::resources::Fetch;
+use crate::resources::{DownloadRoute, Fetch};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -69,8 +69,8 @@ pub enum UpdateChannel {
     Beta,
 }
 
-/// 更新源 (`update-source`). Saved and imported from Java; the manifests a check reads do not
-/// depend on it.
+/// 更新源 (`update-source`). Saved and imported from Java. It orders the addresses of a package
+/// download ([`DownloadRoute::first`]); the manifests a check reads do not depend on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum UpdateSource {
     #[default]
@@ -332,22 +332,25 @@ pub struct Offer {
     pub asset: ReleaseAsset,
 }
 
-/// One manifest a check tried to read, for the log.
+/// One manifest address a check tried, for the log.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ManifestRead {
     /// [`ManifestSource::name`].
     pub source: &'static str,
     /// [`STABLE_POINTER`] or [`BETA_POINTER`].
     pub pointer: &'static str,
+    /// The address read: the manifest's own, or its accelerated address.
+    pub url: String,
     /// The version of the release the manifest describes, or why it was not considered.
     pub result: Result<semver::Version, String>,
 }
 
 impl fmt::Display for ManifestRead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (source, pointer, url) = (self.source, self.pointer, &self.url);
         match &self.result {
-            Ok(version) => write!(f, "{} {}: {version}", self.source, self.pointer),
-            Err(why) => write!(f, "{} {}: not used: {why}", self.source, self.pointer),
+            Ok(version) => write!(f, "{source} {pointer} from {url}: {version}"),
+            Err(why) => write!(f, "{source} {pointer} from {url}: not used: {why}"),
         }
     }
 }
@@ -361,7 +364,8 @@ pub struct CheckResult {
     pub stable_failure: Option<FailureKind>,
     /// 测试 channel: no source's [`BETA_POINTER`] manifest could be used.
     pub beta_failure: Option<FailureKind>,
-    /// In [`MANIFEST_SOURCES`] order; empty when the check read nothing.
+    /// In [`MANIFEST_SOURCES`] order, a manifest's accelerated address before its own; empty when
+    /// the check read nothing.
     pub reads: Vec<ManifestRead>,
 }
 
@@ -372,23 +376,6 @@ impl CheckResult {
             stable_failure: None,
             beta_failure: None,
             reads: Vec::new(),
-        }
-    }
-}
-
-/// 更新检查选择快照: the update channel and source, taken when a check starts. The manifests
-/// read depend on the channel alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Selection {
-    pub channel: UpdateChannel,
-    pub source: UpdateSource,
-}
-
-impl Selection {
-    pub fn of(settings: &UpdateSettings) -> Self {
-        Selection {
-            channel: settings.channel,
-            source: settings.source,
         }
     }
 }
@@ -413,17 +400,23 @@ fn fetch_text(fetch: &dyn Fetch, url: &str) -> Result<String, String> {
     String::from_utf8(body).map_err(|e| e.to_string())
 }
 
-/// Java `UpdateDiscovery.discover`: one check for `selection`, run off the state lock.
+/// Java `UpdateDiscovery.discover`: one check of `channel`, run off the state lock.
 ///
 /// 正式 reads every source's [`STABLE_POINTER`] manifest; 测试 reads every source's
-/// [`STABLE_POINTER`] and [`BETA_POINTER`] manifests. A manifest is used only when it announces
-/// the channel of its pointer. Of the manifests used, the newest release newer than this client
-/// with a package for this installation is offered; between equal versions a release goes
-/// before a test release, then the earlier source before the later. Without such a release the
-/// check finds [`CheckOutcome::NoPackage`] when a newer release lacks this installation's
-/// package, else [`CheckOutcome::NoUpdate`] (also when 正式 read only test releases); it fails
-/// only when no source gave a manifest it could use.
-pub fn discover(installed: &InstalledApp, selection: Selection, fetch: &dyn Fetch) -> CheckResult {
+/// [`STABLE_POINTER`] and [`BETA_POINTER`] manifests. Each manifest is read from the first of its
+/// `route` candidates (the accelerated address, then its own) that gives one. A manifest is used
+/// only when it announces the channel of its pointer. Of the manifests used, the newest release
+/// newer than this client with a package for this installation is offered; between equal versions
+/// a release goes before a test release, then the earlier source before the later. Without such a
+/// release the check finds [`CheckOutcome::NoPackage`] when a newer release lacks this
+/// installation's package, else [`CheckOutcome::NoUpdate`] (also when 正式 read only test
+/// releases); it fails only when no source gave a manifest it could use.
+pub fn discover(
+    installed: &InstalledApp,
+    channel: UpdateChannel,
+    route: &DownloadRoute,
+    fetch: &dyn Fetch,
+) -> CheckResult {
     if installed.form == InstallForm::Unpackaged {
         return CheckResult::of(CheckOutcome::UnavailableBuild);
     }
@@ -433,7 +426,7 @@ pub fn discover(installed: &InstalledApp, selection: Selection, fetch: &dyn Fetc
     let Some(key) = installed.asset_key().filter(|_| installed.form.hands_over()) else {
         return CheckResult::of(CheckOutcome::UnsupportedForm);
     };
-    let beta = selection.channel == UpdateChannel::Beta;
+    let beta = channel == UpdateChannel::Beta;
     let pointers: &[bool] = if beta { &[false, true] } else { &[false] };
     let mut reads = Vec::new();
     let mut answered = false;
@@ -449,7 +442,8 @@ pub fn discover(installed: &InstalledApp, selection: Selection, fetch: &dyn Fetc
             } else {
                 (STABLE_POINTER, source.stable)
             };
-            let read = read_manifest(fetch, url).and_then(|release| {
+            let (url, read) = read_manifest(fetch, route, source, pointer, url, &mut reads);
+            let read = read.and_then(|release| {
                 if release.prerelease == test {
                     return Ok(release);
                 }
@@ -481,7 +475,12 @@ pub fn discover(installed: &InstalledApp, selection: Selection, fetch: &dyn Fetc
                     Err(why)
                 }
             };
-            reads.push(ManifestRead { source: source.name, pointer, result });
+            reads.push(ManifestRead {
+                source: source.name,
+                pointer,
+                url,
+                result,
+            });
         }
     }
     let outcome = match best {
@@ -507,9 +506,34 @@ fn preferred(release: &Release, other: &Release) -> bool {
     release.version > other.version || (release.version == other.version && other.prerelease && !release.prerelease)
 }
 
-/// One manifest: [`FailureKind::Fetch`] when it could not be read, [`FailureKind::InvalidCandidate`]
-/// when what was read is not a manifest.
-fn read_manifest(fetch: &dyn Fetch, url: &str) -> Result<Release, (FailureKind, String)> {
-    let text = fetch_text(fetch, url).map_err(|e| (FailureKind::Fetch, format!("unreachable: {e}")))?;
-    parse_release(&text).map_err(|e| (FailureKind::InvalidCandidate, format!("invalid manifest: {e}")))
+/// One manifest from the first of its `route` candidates that gives one, with the address it came
+/// from (else the last one tried); the candidates before it are noted in `reads`.
+/// [`FailureKind::Fetch`] when it could not be read, [`FailureKind::InvalidCandidate`] when what
+/// was read is not a manifest.
+fn read_manifest(
+    fetch: &dyn Fetch,
+    route: &DownloadRoute,
+    source: &ManifestSource,
+    pointer: &'static str,
+    url: &str,
+    reads: &mut Vec<ManifestRead>,
+) -> (String, Result<Release, (FailureKind, String)>) {
+    let mut candidates = route.candidates(url, &[]).into_iter().peekable();
+    loop {
+        let candidate = candidates.next().expect("a manifest has its own address");
+        let read = fetch_text(fetch, &candidate)
+            .map_err(|e| (FailureKind::Fetch, format!("unreachable: {e}")))
+            .and_then(|text| {
+                parse_release(&text).map_err(|e| (FailureKind::InvalidCandidate, format!("invalid manifest: {e}")))
+            });
+        match read {
+            Err((_, why)) if candidates.peek().is_some() => reads.push(ManifestRead {
+                source: source.name,
+                pointer,
+                url: candidate,
+                result: Err(why),
+            }),
+            read => return (candidate, read),
+        }
+    }
 }

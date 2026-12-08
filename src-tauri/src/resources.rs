@@ -80,22 +80,59 @@ pub fn with_proxy(
     }
 }
 
-/// Redirecting HTTP client with one captured proxy setting for the whole task.
+/// Redirecting HTTP client with one captured proxy setting for the whole task. A request that
+/// gets no answer, or a read of its body that gets no data, fails after [`r::STALL_TIMEOUT`], so a
+/// download gives that address up for the next one. In an acceptance build,
+/// `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens that wait, and the certificate in the PEM file
+/// `LIZZIEYZY_TAURI_TEST_CA` is trusted too (local HTTPS servers).
 pub struct HttpFetch {
     client: reqwest::blocking::Client,
 }
 impl HttpFetch {
     pub fn new(settings: &NetworkSettings) -> r::ResourceResult<Self> {
-        let b = reqwest::blocking::Client::builder()
+        Self::build(settings, stall_timeout(), test_roots()?)
+    }
+    pub(crate) fn build(
+        settings: &NetworkSettings,
+        stall: Duration,
+        roots: Vec<reqwest::Certificate>,
+    ) -> r::ResourceResult<Self> {
+        let mut b = reqwest::blocking::Client::builder()
             .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(120))
+            .timeout(stall)
             .redirect(reqwest::redirect::Policy::limited(10));
+        for root in roots {
+            b = b.add_root_certificate(root);
+        }
         let b = with_proxy(b, settings).map_err(r::ResourceError::Invalid)?;
         Ok(Self {
             client: b.build().map_err(http_error)?,
         })
     }
+}
+#[cfg(feature = "acceptance")]
+fn stall_timeout() -> Duration {
+    std::env::var("LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS")
+        .ok()
+        .and_then(|ms| ms.trim().parse().ok())
+        .map_or(r::STALL_TIMEOUT, Duration::from_millis)
+}
+#[cfg(not(feature = "acceptance"))]
+fn stall_timeout() -> Duration {
+    r::STALL_TIMEOUT
+}
+#[cfg(feature = "acceptance")]
+fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
+    let Some(path) = std::env::var_os("LIZZIEYZY_TAURI_TEST_CA") else {
+        return Ok(Vec::new());
+    };
+    let pem = std::fs::read(path)?;
+    Ok(vec![reqwest::Certificate::from_pem(&pem).map_err(http_error)?])
+}
+#[cfg(not(feature = "acceptance"))]
+fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
+    Ok(Vec::new())
 }
 /// The error with its causes (a connection failure says why), without the URL: a connection that
 /// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
@@ -481,6 +518,11 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
+        ResourceCommand::SetGithubAccelerator { prefix } => {
+            let result = shared.workbench.lock().unwrap().set_github_accelerator(&prefix)?;
+            crate::publish(&app, &shared);
+            return Ok(response(result));
+        }
         ResourceCommand::ApplySetup {
             plan,
             make_default,
@@ -679,5 +721,130 @@ mod tests {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let error = failure(&format!("http://127.0.0.1:{port}/katago.zip"));
         assert!(matches!(error, r::ResourceError::Unreachable(_)), "{error:?}");
+    }
+
+    mod failover {
+        use super::super::*;
+        use crate::test_https::{authority, closed_port_url, Answer, Server};
+        use sha2::{Digest, Sha256};
+
+        /// How long the client under test waits for data before it gives an address up (the
+        /// product waits [`r::STALL_TIMEOUT`]).
+        const STALL: Duration = Duration::from_millis(400);
+
+        fn client() -> HttpFetch {
+            HttpFetch::build(&NetworkSettings::default(), STALL, vec![authority()]).unwrap()
+        }
+        fn package() -> Arc<Vec<u8>> {
+            Arc::new((0..300_000u32).map(|i| (i * 7 % 251) as u8).collect())
+        }
+        fn spec(urls: Vec<String>, data: &[u8]) -> r::DownloadSpec {
+            r::DownloadSpec {
+                urls,
+                file_name: "katago.zip".into(),
+                size: Some(data.len() as u64),
+                sha256: Some(format!("{:x}", Sha256::digest(data))),
+            }
+        }
+        /// Each address tried, with the failure it was given up for (`{:?}`, naming its kind).
+        type Sources = Vec<(String, Option<String>)>;
+        /// One download through the client under test, with what became of each address.
+        fn run(dir: &Path, spec: &r::DownloadSpec, cancel: &AtomicBool) -> (r::ResourceResult<r::Downloaded>, Sources) {
+            let mut sources = Vec::new();
+            let result = r::download(&client(), dir, spec, cancel, |_| {}, |url, e| {
+                sources.push((url.to_string(), e.map(|e| format!("{e:?}"))))
+            });
+            (result, sources)
+        }
+
+        /// The first address fails in each way that gives it up; the second delivers the file,
+        /// continuing what arrived from the first when there is any, and the file is verified.
+        #[test]
+        fn each_failure_moves_to_the_next_address_which_continues_the_partial_file() {
+            let data = package();
+            let mut short = data[..data.len() - 1000].to_vec();
+            short.extend_from_slice(&[0; 10]);
+            let mut corrupt = data.to_vec();
+            corrupt[150_000] ^= 0xff;
+            let server = Server::start(vec![
+                ("/silent", Answer::Silent),
+                ("/stall", Answer::StallAfter(data.clone(), 100_000)),
+                ("/missing", Answer::Status(404)),
+                ("/short", Answer::File(Arc::new(short))),
+                ("/corrupt", Answer::File(Arc::new(corrupt))),
+                ("/good", Answer::File(data.clone())),
+            ]);
+            let cases: [(&str, String, &str, Option<u64>); 6] = [
+                ("connect failure", closed_port_url("/refused"), "Unreachable(", None),
+                ("no answer", server.url("/silent"), "timed out", None),
+                ("stall", server.url("/stall"), "Interrupted(", Some(100_000)),
+                ("HTTP 404", server.url("/missing"), "Http(404)", None),
+                ("size", server.url("/short"), "Integrity {", None),
+                ("digest", server.url("/corrupt"), "Integrity {", None),
+            ];
+            for (name, first, failed, resumed_at) in cases {
+                let dir = tempfile::tempdir().unwrap();
+                let before = server.requests().len();
+                let (result, sources) = run(dir.path(), &spec(vec![first.clone(), server.url("/good")], &data), &AtomicBool::new(false));
+                let done = result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!(std::fs::read(&done.path).unwrap(), *data, "{name}");
+                assert!(!dir.path().join("katago.zip.part").exists(), "{name}");
+                assert_eq!(sources.len(), 2, "{name}: {sources:?}");
+                assert_eq!(sources[0].0, first, "{name}");
+                assert!(sources[0].1.as_ref().is_some_and(|e| e.contains(failed)), "{name}: {sources:?}");
+                assert_eq!(sources[1], (server.url("/good"), None), "{name}");
+                let good = server.requests()[before..].iter().filter(|(p, _)| p == "/good").cloned().collect::<Vec<_>>();
+                assert_eq!(good, [("/good".to_string(), resumed_at)], "{name}");
+            }
+        }
+
+        /// Every address failing fails the download with the last address's reason.
+        #[test]
+        fn when_every_address_fails_the_last_ones_reason_is_reported() {
+            let data = package();
+            let server = Server::start(vec![("/missing", Answer::Status(404)), ("/silent", Answer::Silent)]);
+            let dir = tempfile::tempdir().unwrap();
+            let urls = vec![server.url("/missing"), server.url("/silent")];
+            let (result, sources) = run(dir.path(), &spec(urls.clone(), &data), &AtomicBool::new(false));
+            let error = result.unwrap_err();
+            assert!(error.to_string().contains("timed out"), "{error:?}");
+            assert_eq!(sources.iter().map(|(u, _)| u.clone()).collect::<Vec<_>>(), urls);
+            assert_eq!(sources[0].1.as_deref(), Some("Http(404)"));
+            assert_eq!(sources[1].1, Some(format!("{error:?}")));
+        }
+
+        /// Cancelling (as 暂停 and 取消 do) stops at the address under way, keeps the partial
+        /// file and tries no other address; the next download continues it from that address.
+        #[test]
+        fn cancelling_keeps_the_partial_file_and_the_next_download_continues_it() {
+            let data = package();
+            let server = Server::start(vec![("/a", Answer::File(data.clone())), ("/b", Answer::File(data.clone()))]);
+            let dir = tempfile::tempdir().unwrap();
+            let spec = spec(vec![server.url("/a"), server.url("/b")], &data);
+            let cancel = AtomicBool::new(false);
+            let mut sources = Vec::new();
+            let result = r::download(
+                &client(),
+                dir.path(),
+                &spec,
+                &cancel,
+                |p| {
+                    if p.bytes > 0 {
+                        cancel.store(true, Ordering::Relaxed)
+                    }
+                },
+                |url, _| sources.push(url.to_string()),
+            );
+            assert!(matches!(result, Err(r::ResourceError::Cancelled)), "{result:?}");
+            assert!(sources.is_empty(), "{sources:?}");
+            let kept = std::fs::metadata(dir.path().join("katago.zip.part")).unwrap().len();
+            assert!(kept > 0 && kept < data.len() as u64, "{kept}");
+            assert_eq!(server.requests(), [("/a".to_string(), None)]);
+
+            let (result, sources) = run(dir.path(), &spec, &AtomicBool::new(false));
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
+            assert_eq!(sources, [(server.url("/a"), None)]);
+            assert_eq!(server.requests(), [("/a".to_string(), None), ("/a".to_string(), Some(kept))]);
+        }
     }
 }

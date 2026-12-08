@@ -263,6 +263,11 @@ impl Catalog {
             asset.release_repository, asset.release_tag, asset.asset_name
         ))
     }
+    /// The addresses a download of `asset` tries along `route`: its GitHub release asset, with
+    /// the accelerated address before it when an accelerator is set.
+    pub fn asset_urls(&self, asset: &Asset, route: &super::DownloadRoute) -> ResourceResult<Vec<String>> {
+        Ok(route.candidates(&self.asset_url(asset)?, &[]))
+    }
     pub fn model_url(&self, model: &Model) -> String {
         if model.download_url.is_empty() {
             format!(

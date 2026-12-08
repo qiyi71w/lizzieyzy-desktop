@@ -12,11 +12,11 @@ use lizzie_core::api::{
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::resources::{Fetch, FetchResponse, ResourceError, ResourceResult};
+use lizzie_core::resources::{DownloadRoute, Fetch, FetchResponse, ResourceError, ResourceResult};
 use lizzie_core::settings::Storage;
 use lizzie_core::update::{
-    discover, parse_release, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
-    Selection, UpdateChannel, UpdateSettings, UpdateSource, BETA_POINTER, MANIFEST_SOURCES, STABLE_POINTER,
+    self as update, parse_release, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
+    UpdateChannel, UpdateSettings, UpdateSource, BETA_POINTER, MANIFEST_SOURCES, STABLE_POINTER,
 };
 use lizzie_core::workbench::{UpdateDownloadJob, UpdateStep, UpdateTask, Workbench};
 use serde_json::json;
@@ -105,14 +105,13 @@ fn b() -> &'static ManifestSource {
     &MANIFEST_SOURCES[1]
 }
 
-const STABLE: Selection = Selection {
-    channel: UpdateChannel::Stable,
-    source: UpdateSource::Official,
-};
-const BETA: Selection = Selection {
-    channel: UpdateChannel::Beta,
-    source: UpdateSource::Official,
-};
+const STABLE: UpdateChannel = UpdateChannel::Stable;
+const BETA: UpdateChannel = UpdateChannel::Beta;
+
+/// A check without a GitHub download accelerator.
+fn discover(app: &InstalledApp, channel: UpdateChannel, site: &Site) -> CheckResult {
+    update::discover(app, channel, &DownloadRoute::default(), site)
+}
 
 fn offered_version(result: &CheckResult) -> Option<String> {
     match &result.outcome {
@@ -227,15 +226,12 @@ fn the_newer_of_the_two_sources_is_offered_whichever_it_is() {
         let site = Site::default()
             .with(newer.stable, manifest("0.3.0", false))
             .with(older.stable, manifest("0.2.0", false));
-        for source in [UpdateSource::Official, UpdateSource::Github] {
-            let selection = Selection { source, ..STABLE };
-            assert_eq!(
-                offered_version(&discover(&app, selection, &site)).as_deref(),
-                Some("0.3.0"),
-                "{} newer, {source:?}",
-                newer.name
-            );
-        }
+        assert_eq!(
+            offered_version(&discover(&app, STABLE, &site)).as_deref(),
+            Some("0.3.0"),
+            "{} newer",
+            newer.name
+        );
     }
 }
 
@@ -391,7 +387,7 @@ fn between_equal_versions_a_release_then_the_earlier_source_is_offered() {
         m["notesUrl"] = json!(notes);
         m.to_string()
     };
-    let notes = |site: &Site, selection: Selection| match discover(&app, selection, site).outcome {
+    let notes = |site: &Site, channel: UpdateChannel| match discover(&app, channel, site).outcome {
         CheckOutcome::Offer(offer) => offer.release.notes_url.unwrap(),
         other => panic!("{other:?}"),
     };
@@ -405,6 +401,70 @@ fn between_equal_versions_a_release_then_the_earlier_source_is_offered() {
         .with(a().beta, noted("0.2.0", true, "https://a.test/beta"))
         .with(b().stable, noted("0.2.0", false, "https://b.test/n"));
     assert_eq!(notes(&channels, BETA), "https://b.test/n");
+}
+
+/// Answers as `Site` does and keeps every address asked for.
+struct Recorded<'a>(&'a Site, std::cell::RefCell<Vec<String>>);
+
+impl Fetch for Recorded<'_> {
+    fn get(&self, url: &str, start: Option<u64>) -> ResourceResult<FetchResponse> {
+        self.1.borrow_mut().push(url.into());
+        self.0.get(url, start)
+    }
+}
+
+/// With a GitHub download accelerator, each manifest is read from its accelerated address
+/// first and from its own address only when that fails; both reads are kept for the log.
+#[test]
+fn the_accelerator_is_read_before_each_github_manifest_address() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute {
+        accelerator: "https://acc.test/gh/".into(),
+        first: UpdateSource::Official,
+    };
+    let fast = |url: &str| format!("https://acc.test/gh/{url}");
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.3.0", false))
+        .with(b().stable, manifest("0.2.0", false));
+    let fetch = Recorded(&site, Default::default());
+    let result = update::discover(&app, STABLE, &route, &fetch);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"));
+    assert_eq!(
+        fetch.1.take(),
+        [fast(a().stable), fast(b().stable), b().stable.to_string()],
+        "the accelerated address answered for the first source and failed for the second"
+    );
+    let reads: Vec<_> = result.reads.iter().map(|r| (r.url.clone(), r.result.is_ok())).collect();
+    assert_eq!(
+        reads,
+        [(fast(a().stable), true), (fast(b().stable), false), (b().stable.to_string(), true)]
+    );
+    assert!(result.reads[1].to_string().contains("unreachable"), "{}", result.reads[1]);
+    assert_eq!(result.stable_failure, None);
+}
+
+/// `GitHub download accelerator`: an `https://` address is saved ending in `/`; anything else
+/// is refused with its reason and the saved value stays.
+#[test]
+fn the_accelerator_takes_only_an_https_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let saved = |wb: &Workbench| wb.resource_snapshot().github_accelerator;
+    assert_eq!(wb.set_github_accelerator(" https://acc.test/gh ").unwrap(), lizzie_core::api::ResourceResult::Done);
+    assert_eq!(saved(&wb), "https://acc.test/gh/");
+    for refused in ["http://acc.test/", "acc.test", "ftp://acc.test/", "https://", "https://acc.test/?x=1", "https://acc .test/"] {
+        assert_eq!(
+            wb.set_github_accelerator(refused).unwrap(),
+            lizzie_core::api::ResourceResult::Refused {
+                message_key: "Network.githubAcceleratorInvalid".into()
+            },
+            "{refused}"
+        );
+        assert_eq!(saved(&wb), "https://acc.test/gh/", "{refused}");
+    }
+    assert_eq!(saved(&workbench(dir.path())), "https://acc.test/gh/", "kept for the next start");
+    wb.set_github_accelerator("").unwrap();
+    assert_eq!(saved(&wb), "");
 }
 
 // ------------------------------------------------------------------ the coordinator
@@ -754,6 +814,110 @@ fn the_beta_choice_keeps_the_saved_source() {
     assert_eq!((s.channel, s.source), (UpdateChannel::Beta, UpdateSource::Github));
     drop(wb);
     assert_eq!(view(&mut started(dir.path(), None)).settings, s, "saved");
+}
+
+/// An offer whose package is on GitHub with one mirror elsewhere.
+fn mirrored_offer(version: &str) -> CheckResult {
+    let github = format!("https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-{version}.AppImage");
+    let manifest = json!({
+        "version": version,
+        "platforms": {"linux-x86_64-appimage": {
+            "url": github,
+            "mirrors": ["https://mirror.test/app.AppImage"],
+            "signature": "c2lnbmF0dXJl",
+            "size": 1234,
+        }},
+    });
+    let site = Site::default().with(a().stable, manifest.to_string());
+    discover(&installed(InstallForm::AppImage), STABLE, &site)
+}
+
+/// 更新源 orders a package's addresses: Official site tries the mirror first, GitHub the
+/// accelerated GitHub address and GitHub first; the accelerator never goes before the mirror.
+#[test]
+fn the_update_source_orders_the_package_addresses() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    wb.set_github_accelerator("https://acc.test/").unwrap();
+    let id = check_id(wb.update(UpdateCommand::Check).unwrap());
+    wb.complete_update_check(id, mirrored_offer("0.2.0"));
+    let github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage";
+    let accelerated = format!("https://acc.test/{github}");
+    let offer = offer_id(&mut wb);
+    let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
+    assert_eq!(
+        job.spec.urls,
+        ["https://mirror.test/app.AppImage", accelerated.as_str(), github]
+    );
+    assert_eq!((job.spec.size, job.spec.sha256.as_deref()), (Some(1234), None));
+    wb.update(UpdateCommand::Cancel).unwrap();
+    wb.complete_update_download(job.id, Err(None));
+
+    wb.update(UpdateCommand::Settings {
+        settings: UpdateSettings {
+            source: UpdateSource::Github,
+            ..UpdateSettings::default()
+        },
+    })
+    .unwrap();
+    let retry = download(wb.update(UpdateCommand::Retry).unwrap());
+    assert_eq!(
+        retry.spec.urls,
+        [accelerated.as_str(), github, "https://mirror.test/app.AppImage"]
+    );
+}
+
+/// Changing only 更新源 withdraws nothing: an automatic check under way and its offer stay, a
+/// transfer under way keeps its order, and the next transfer takes the new one. Changing the
+/// channel still withdraws the automatic work.
+#[test]
+fn changing_only_the_update_source_keeps_the_automatic_check_and_its_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), Some(UpdateSettings { auto_download: true, ..AUTO }));
+    let github_first = UpdateSettings {
+        auto_download: true,
+        source: UpdateSource::Github,
+        ..AUTO
+    };
+    // While the check runs.
+    let id = check_id(wb.update_application_ready());
+    wb.update(UpdateCommand::Settings { settings: github_first }).unwrap();
+    assert!(view(&mut wb).auto_check_active && view(&mut wb).checking);
+    let job = download(wb.complete_update_check(id, mirrored_offer("0.2.0")));
+    assert_eq!(job.spec.urls[0], "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage");
+    // While its package downloads.
+    wb.update(UpdateCommand::Settings {
+        settings: UpdateSettings {
+            auto_download: true,
+            ..AUTO
+        },
+    })
+    .unwrap();
+    assert!(!job.cancel.load(Ordering::Acquire), "the transfer goes on in its own order");
+    let v = view(&mut wb);
+    assert_eq!(
+        (v.result.and_then(|r| r.offer).is_some(), v.download.phase, v.auto_download_active),
+        (true, UpdateDownloadPhase::Downloading, true)
+    );
+    // 暂停 then 继续: the new transfer takes the order now saved.
+    wb.update(UpdateCommand::TogglePause).unwrap();
+    wb.complete_update_download(job.id, Err(None));
+    let resumed = download(wb.update(UpdateCommand::TogglePause).unwrap());
+    assert_eq!(resumed.spec.urls[0], "https://mirror.test/app.AppImage");
+    wb.complete_update_download(resumed.id, Ok(resumed.dir.join("app.AppImage")));
+    assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Ready);
+
+    // A channel change withdraws the automatic offer and its prepared package.
+    wb.update(UpdateCommand::Settings {
+        settings: UpdateSettings {
+            auto_download: true,
+            channel: UpdateChannel::Beta,
+            ..AUTO
+        },
+    })
+    .unwrap();
+    let v = view(&mut wb);
+    assert!(v.result.is_none() && !v.auto_check_active);
 }
 
 // ------------------------------------------------------------------ Java import

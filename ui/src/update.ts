@@ -145,12 +145,30 @@ registerProduct({
 });
 
 registerProduct({
-  ZhCn: { updateSectionSub: "更新选项改动后立即保存，不受“{0}”“{1}”影响。" },
-  ZhTw: { updateSectionSub: "更新選項變更後立即儲存，不受「{0}」「{1}」影響。" },
-  EnUs: { updateSectionSub: "Update options are saved as soon as you change them; {0} and {1} do not affect them." },
-  JaJp: { updateSectionSub: "更新の設定は変更した時点で保存され、「{0}」「{1}」の影響を受けません。" },
-  KoKr: { updateSectionSub: "업데이트 옵션은 바꾸는 즉시 저장되며 '{0}', '{1}'과 관계없습니다." },
-  ThTh: { updateSectionSub: "ตัวเลือกการอัปเดตจะบันทึกทันทีที่เปลี่ยน ไม่ขึ้นกับปุ่ม “{0}” และ “{1}”" },
+  ZhCn: {
+    updateSectionSub: "更新选项改动后立即保存，不受“{0}”“{1}”影响。",
+    updateSourceSub: "程序更新和引擎包先从哪里下载；下载失败时改用另一处。检查更新始终读取所有来源。",
+  },
+  ZhTw: {
+    updateSectionSub: "更新選項變更後立即儲存，不受「{0}」「{1}」影響。",
+    updateSourceSub: "程式更新和引擎套件先從哪裡下載；下載失敗時改用另一處。檢查更新一律讀取所有來源。",
+  },
+  EnUs: {
+    updateSectionSub: "Update options are saved as soon as you change them; {0} and {1} do not affect them.",
+    updateSourceSub: "Where program updates and engine packages are downloaded from first; if that fails, the other is used. Checking for updates always reads every source.",
+  },
+  JaJp: {
+    updateSectionSub: "更新の設定は変更した時点で保存され、「{0}」「{1}」の影響を受けません。",
+    updateSourceSub: "プログラムの更新とエンジンパッケージを最初にどこからダウンロードするかを選びます。失敗した場合はもう一方を使います。更新の確認では常にすべての取得元を読み込みます。",
+  },
+  KoKr: {
+    updateSectionSub: "업데이트 옵션은 바꾸는 즉시 저장되며 '{0}', '{1}'과 관계없습니다.",
+    updateSourceSub: "프로그램 업데이트와 엔진 패키지를 먼저 어디에서 다운로드할지 정합니다. 실패하면 다른 쪽을 사용합니다. 업데이트 확인은 항상 모든 소스를 읽습니다.",
+  },
+  ThTh: {
+    updateSectionSub: "ตัวเลือกการอัปเดตจะบันทึกทันทีที่เปลี่ยน ไม่ขึ้นกับปุ่ม “{0}” และ “{1}”",
+    updateSourceSub: "เลือกว่าจะดาวน์โหลดอัปเดตโปรแกรมและแพ็กเกจเอนจินจากที่ใดก่อน หากล้มเหลวจะใช้อีกแห่งหนึ่ง การตรวจสอบการอัปเดตจะอ่านทุกแหล่งเสมอ",
+  },
 });
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
@@ -327,12 +345,16 @@ export function buildUpdateSection(host: HTMLElement): void {
   const beta = radio("update-channel", t("WindowsUpdate.channel.beta"), "update.channel.beta", () => saveSettings({ channel: "Beta" }));
   const official = radio("update-source", t("WindowsUpdate.source.official"), "update.source.official", () => saveSettings({ source: "Official" }));
   const github = radio("update-source", t("WindowsUpdate.source.github"), "update.source.github", () => saveSettings({ source: "Github" }));
-  // Each pair of choices is one segmented control.
-  for (const [title, ...choices] of [[t("WindowsUpdate.page.channel"), stable, beta], [t("WindowsUpdate.page.source"), official, github]] as const) {
+  // Each pair of choices is one segmented control; 更新源 says what it orders.
+  const pairs = [
+    [t("WindowsUpdate.page.channel"), "", stable, beta],
+    [t("WindowsUpdate.page.source"), product("updateSourceSub"), official, github],
+  ] as const;
+  for (const [title, sub, ...choices] of pairs) {
     const seg = el("span", "ds-seg");
     seg.setAttribute("role", "radiogroup");
     seg.append(...choices.map((choice) => choice.label));
-    row(host, title, "", seg);
+    row(host, title, sub, seg);
   }
 
   // The switch rows; their names change while a saved option waits for the next start.

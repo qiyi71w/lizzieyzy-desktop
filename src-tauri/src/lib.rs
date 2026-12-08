@@ -35,6 +35,8 @@ mod startup;
 mod stone_sound;
 mod storage;
 mod tencent_kifu;
+#[cfg(test)]
+mod test_https;
 mod tsumego_capture;
 mod tuning;
 mod update;

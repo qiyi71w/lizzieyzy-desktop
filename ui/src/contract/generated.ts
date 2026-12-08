@@ -5217,7 +5217,7 @@ confirmed: boolean, } | { "type": "EnableTensorRt" } | { "type": "SwitchBackToCu
 /**
  * Direct/System/Manual configuration.
  */
-settings: NetworkSettings, };
+settings: NetworkSettings, } | { "type": "SetGithubAccelerator", prefix: string, };
 
 export type ResourceResult = { "type": "Done" } | { "type": "Started", 
 /**
@@ -5358,6 +5358,10 @@ startupNeedsRepair: boolean,
  * Persisted network configuration.
  */
 network: NetworkSettings, 
+/**
+ * The saved GitHub download accelerator (empty for none).
+ */
+githubAccelerator: string, 
 /**
  * Saved profiles a setup may update, in list order.
  */

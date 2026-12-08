@@ -856,13 +856,30 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   Each request of these tasks (the files, and the NVIDIA manifests before the
   runtime's archives) whose connection cannot be made (refused, or a name that does not resolve)
   or whose HTTPS connection is answered with data that is not TLS is made again after half a
-  second, at most twice, a file resuming from its partial file; a timeout, a certificate the
-  program does not trust and a failure after the request was sent are not retried. A download
-  that still cannot reach its server says why (the network error). One whose HTTPS connection was
+  second, at most twice, a file resuming from its partial file.
+  An engine package can come from more than one address. With a **GitHub download accelerator**
+  (GitHub 下载加速地址) set in **Config > Advanced** (综合设置 > 高级选项), next to **Network proxy**
+  (网络代理), the package is asked for at that `https://` address followed by the whole GitHub
+  address (for example `https://example.com/https://github.com/…`) first, then at GitHub itself.
+  The setting is empty by default, accepts only an address that starts with `https://` (anything
+  else is refused with the reason and the saved value stays), and is not imported from LizzieYzy
+  Next (Java). **Update source** (更新源) on **Check for updates** (检查更新) decides whether GitHub
+  addresses come before or after addresses elsewhere; the catalog's engine packages have only
+  GitHub addresses for now. A download moves on to the next address when the current one cannot
+  be reached, gives no answer or sends no data for 30 seconds, answers with an HTTP error, or
+  delivers a file whose size or SHA-256 is not the package's (that file is discarded). The next
+  address continues from the part that has arrived, or starts over when it does not resume or
+  after a wrong file. Only when every address fails does the download fail, with the last
+  address's reason; the log has a line for every address tried, with why it was given up.
+  Stopping a download stops it at the address under way, keeps the partial file and tries no
+  other address. Weights (katagotraining.org's and the two b10 networks on GitHub) and the NVIDIA
+  runtime keep their one address and never go through the accelerator. A download that still
+  cannot reach its server says why (the network error). One whose HTTPS connection was
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
   blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
   program from that filtering, otherwise to check the network and proxy settings; the log keeps
-  the TLS error. The official weight list and **Check for updates** (检查更新) make each request once.
+  the TLS error. The official weight list and the update manifests make each request once
+  (see [Updates](updates.md#downloading-a-package) for program updates).
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
   nvJitLink, NVRTC, cuDNN and TensorRT): NVIDIA's release manifests only say where to download,

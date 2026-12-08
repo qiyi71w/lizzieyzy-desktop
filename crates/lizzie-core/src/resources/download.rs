@@ -1,5 +1,7 @@
-//! Java `downloadRemoteWeight` / `downloadAsset`: resume, integrity, cancellation and progress.
+//! Java `downloadRemoteWeight` / `downloadAsset`: resume, integrity, cancellation and progress,
+//! from the first of a download's candidate addresses that delivers the file.
 use super::{check_cancel, invalid, validate_sha256, ResourceError, ResourceResult};
+use crate::update::UpdateSource;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -9,23 +11,92 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// How long an address may send nothing before a download gives it up for the next one. The
+/// [`Fetch`] adapter fails a request, or a read of its body, that waits this long.
+pub const STALL_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// `total_length` is the entire resource length, not the length of a Range response body.
 pub struct FetchResponse {
     pub status: u16,
     pub total_length: Option<u64>,
     pub body: Box<dyn Read + Send>,
 }
-/// Adapter must honour the caller's proxy configuration and bound connection/read timeouts.
+/// Adapter must honour the caller's proxy configuration, bound the connection time and fail a
+/// request or read that receives nothing for [`STALL_TIMEOUT`].
 /// Range responses must start at the requested offset (validate Content-Range in the adapter).
 pub trait Fetch {
     fn get(&self, url: &str, start: Option<u64>) -> ResourceResult<FetchResponse>;
 }
 #[derive(Clone, Debug)]
 pub struct DownloadSpec {
-    pub url: String,
+    /// The addresses the file may come from, tried in this order (see [`DownloadRoute`]).
+    pub urls: Vec<String>,
     pub file_name: String,
     pub size: Option<u64>,
     pub sha256: Option<String>,
+}
+
+/// What the addresses of a GitHub download start with.
+const GITHUB: &str = "https://github.com/";
+
+/// Which addresses a download tries, and in which order: 网络设置's GitHub download accelerator
+/// and 更新源. Engine packages, update manifests and update packages go this way; weights and
+/// the NVIDIA runtime keep their one address.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DownloadRoute {
+    /// A prefix [`github_accelerator`] accepted (ending in `/`), or empty for none.
+    pub accelerator: String,
+    /// [`UpdateSource::Official`] tries the addresses outside GitHub first, [`UpdateSource::Github`]
+    /// the GitHub ones.
+    pub first: UpdateSource,
+}
+impl DownloadRoute {
+    /// The candidates of a file at `url` with its `mirrors`: each `https://github.com/` address
+    /// right after its accelerated address (the accelerator prefix before the whole address), and
+    /// the GitHub addresses before or after the others as [`Self::first`] says. Within each group
+    /// the given order stays.
+    pub fn candidates(&self, url: &str, mirrors: &[String]) -> Vec<String> {
+        let mut github = Vec::new();
+        let mut others = Vec::new();
+        for address in std::iter::once(url).chain(mirrors.iter().map(String::as_str)) {
+            if address.starts_with(GITHUB) {
+                if !self.accelerator.is_empty() {
+                    github.push(format!("{}{address}", self.accelerator));
+                }
+                github.push(address.to_string());
+            } else {
+                others.push(address.to_string());
+            }
+        }
+        let (mut head, tail) = match self.first {
+            UpdateSource::Official => (others, github),
+            UpdateSource::Github => (github, others),
+        };
+        head.extend(tail);
+        head
+    }
+}
+
+/// 网络设置's GitHub download accelerator as entered: the prefix to save (empty for none,
+/// otherwise a whole `https://` address that ends in `/`), or the message key of why it is
+/// refused.
+pub fn github_accelerator(input: &str) -> Result<String, &'static str> {
+    const REFUSED: &str = "Network.githubAcceleratorInvalid";
+    let text = input.trim();
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    let usable = !text.contains(char::is_whitespace)
+        && url::Url::parse(text).is_ok_and(|u| {
+            u.scheme() == "https"
+                && u.host_str().is_some_and(|h| !h.is_empty())
+                && u.query().is_none()
+                && u.fragment().is_none()
+        });
+    if !usable {
+        return Err(REFUSED);
+    }
+    Ok(if text.ends_with('/') { text.into() } else { format!("{text}/") })
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DownloadProgress {
@@ -104,7 +175,8 @@ pub const CONNECT_RETRIES: u32 = 2;
 pub const RETRY_DELAY: Duration = Duration::from_millis(500);
 /// A fetch that makes a request again when it failed before any response (the connection could
 /// not be made, or an HTTPS connection was answered without TLS), up to [`CONNECT_RETRIES`]
-/// times; cancellation ends the wait between attempts. Engine resource tasks fetch through it.
+/// times; cancellation ends the wait between attempts. Engine resource tasks and update package
+/// downloads fetch through it, so each candidate address gets these attempts before the next.
 pub struct RetryingFetch<'a> {
     fetch: &'a dyn Fetch,
     cancel: &'a AtomicBool,
@@ -133,20 +205,33 @@ impl Fetch for RetryingFetch<'_> {
         }
     }
 }
+/// Downloads `spec` from the first of its addresses that delivers it, continuing the partial
+/// file. An address is given up for the next when no connection can be made, a request or read
+/// waits past [`STALL_TIMEOUT`] or otherwise fails, it answers with an HTTP error, or the file it
+/// delivered has the wrong size or SHA-256 (the partial file is then discarded); the next address
+/// continues from what arrived (from the start when it ignores the range). `source` hears every
+/// address tried: `None` for the one that delivered, else why it was given up. The result is the
+/// last address's failure when none delivered.
+///
 /// Never removes an old target before its replacement is fully downloaded and verified.
-/// Cancellation retains `.part`; integrity failures discard it. Other I/O errors retain it.
+/// Cancellation retains `.part` and tries no further address; integrity failures discard it.
+/// Errors writing the file here end the download, retaining `.part`.
 pub fn download(
     fetch: &dyn Fetch,
     directory: &Path,
     spec: &DownloadSpec,
     cancel: &AtomicBool,
     mut progress: impl FnMut(DownloadProgress),
+    mut source: impl FnMut(&str, Option<&ResourceError>),
 ) -> ResourceResult<Downloaded> {
     if !super::matches_pattern(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", &spec.file_name) || spec.file_name.ends_with(".part") {
         return Err(invalid("Unsafe download file name"));
     }
     if let Some(sha) = &spec.sha256 {
         validate_sha256(sha)?;
+    }
+    if spec.urls.is_empty() {
+        return Err(invalid("No download address"));
     }
     check_cancel(cancel)?;
     fs::create_dir_all(directory)?;
@@ -172,24 +257,57 @@ pub fn download(
             return Ok(complete);
         }
     }
-    if part.is_file()
-        && spec
-            .size
-            .is_some_and(|n| fs::metadata(&part).is_ok_and(|m| m.len() > n))
-    {
-        fs::remove_file(&part)?;
+    let mut failure = None;
+    for url in &spec.urls {
+        match from_address(fetch, url, spec, &target, &part, cancel, &mut progress) {
+            Ok(done) => {
+                source(url, None);
+                return Ok(done);
+            }
+            Err(ResourceError::Cancelled) => return Err(ResourceError::Cancelled),
+            Err(e @ ResourceError::Io(_)) => {
+                source(url, Some(&e));
+                return Err(e);
+            }
+            Err(e) => {
+                source(url, Some(&e));
+                // A transfer cancelled while it waited fails as it stops: no other address.
+                check_cancel(cancel)?;
+                failure = Some(e);
+            }
+        }
     }
-    let mut offset = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    Err(failure.expect("at least one address was tried"))
+}
+
+/// One address of [`download`]: its `Io` errors are this computer's (writing the file), the
+/// response's own read failures are [`ResourceError::Interrupted`].
+fn from_address(
+    fetch: &dyn Fetch,
+    url: &str,
+    spec: &DownloadSpec,
+    target: &Path,
+    part: &Path,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(DownloadProgress),
+) -> ResourceResult<Downloaded> {
+    if spec
+        .size
+        .is_some_and(|n| fs::metadata(part).is_ok_and(|m| m.is_file() && m.len() > n))
+    {
+        fs::remove_file(part)?;
+    }
+    let mut offset = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     let mut restarted = false;
     loop {
         check_cancel(cancel)?;
-        let mut response = fetch.get(&spec.url, (offset > 0).then_some(offset))?;
+        let mut response = fetch.get(url, (offset > 0).then_some(offset))?;
         if offset > 0 && (response.status == 416 || response.status == 200) {
             if response.status == 416 {
-                if let Some(mut complete) = valid_existing(&part, spec) {
+                if let Some(mut complete) = valid_existing(part, spec) {
                     check_cancel(cancel)?;
-                    replace_file(&part, &target)?;
-                    complete.path = target;
+                    replace_file(part, target)?;
+                    complete.path = target.into();
                     progress(DownloadProgress {
                         bytes: complete.size,
                         total: Some(complete.size),
@@ -197,7 +315,7 @@ pub fn download(
                     return Ok(complete);
                 }
             }
-            fs::remove_file(&part)?;
+            fs::remove_file(part)?;
             offset = 0;
             if restarted {
                 return Err(invalid("Server rejected a restarted download"));
@@ -218,13 +336,16 @@ pub fn download(
             .create(true)
             .append(resumed)
             .truncate(!resumed)
-            .open(&part)?;
+            .open(part)?;
         let mut bytes = offset;
         let mut buffer = [0; 64 * 1024];
         let mut last = None;
         loop {
             check_cancel(cancel)?;
-            let n = response.body.read(&mut buffer)?;
+            let n = response
+                .body
+                .read(&mut buffer)
+                .map_err(|e| ResourceError::Interrupted(e.to_string()))?;
             if n == 0 {
                 break;
             }
@@ -240,30 +361,30 @@ pub fn download(
         output.sync_all()?;
         drop(output);
         check_cancel(cancel)?;
-        let digest = match verify_file(&part, spec.size.or(response.total_length), spec.sha256.as_deref()) {
+        let digest = match verify_file(part, spec.size.or(response.total_length), spec.sha256.as_deref()) {
             Ok(digest) => digest,
             Err(e @ ResourceError::Integrity { .. }) => {
-                fs::remove_file(&part)?;
+                fs::remove_file(part)?;
                 return Err(e);
             }
             Err(e) => return Err(e),
         };
         // Unknown-size remote weights must still meet the Java >1MiB floor.
         if spec.size.is_none() && spec.sha256.is_none() && bytes <= 1024 * 1024 {
-            fs::remove_file(&part)?;
+            fs::remove_file(part)?;
             return Err(ResourceError::Integrity {
                 expected: "> 1048576 bytes".into(),
                 actual: format!("{bytes} bytes"),
             });
         }
         check_cancel(cancel)?;
-        replace_file(&part, &target)?;
+        replace_file(part, target)?;
         progress(DownloadProgress {
             bytes,
             total: Some(bytes),
         });
         return Ok(Downloaded {
-            path: target,
+            path: target.into(),
             sha256: digest,
             size: bytes,
             reused: false,

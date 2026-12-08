@@ -15,7 +15,7 @@ and the Java settings `update-channel`, `update-source`, `auto-check-update` and
 | Option | Meaning |
 | --- | --- |
 | **Update channel** (更新通道) **Official** (正式) / **Test** (测试) | **Official** offers only releases; **Test** also offers test releases and takes whichever verified one is newer. |
-| **Update source** (更新源) **Official site** (官网) / GitHub | Saved, and imported from LizzieYzy Next (Java). It does not change where the program reads updates: every check reads all the [update sources](#where-updates-come-from). |
+| **Update source** (更新源) **Official site** (官网) / GitHub | Which addresses a package is downloaded from first: **Official site** tries addresses outside GitHub first, **GitHub** the GitHub addresses (see [downloading a package](#downloading-a-package)). It also orders engine package downloads. It does not change which manifests a check reads: every check reads all the [update sources](#where-updates-come-from). Changing it keeps a found update; a download under way keeps its order, and the next one (**Resume**, **Update now**) takes the new one. Imported from LizzieYzy Next (Java). |
 | **Check for updates at startup** (启动时自动检查更新) | Off by default. Checks once after start and shows a found update without taking focus. |
 | **Download updates automatically** (自动下载更新) | Off by default; only with the option above. Downloads and verifies a found update in the background, then shows it. It never installs. |
 
@@ -79,8 +79,26 @@ The package is checked while this program runs as you, and the package manager t
 same file from your cache folder as the administrator; as with any package you install from your
 own folders, programs running under your account are trusted with that file.
 
-Downloads use the proxy set in the program's network settings. The package is kept in the
-program's cache folder (`updates/<version>`); downloading another version removes it.
+The package is kept in the program's cache folder (`updates/<version>`); downloading another
+version removes it.
+
+### Downloading a package
+
+Downloads use the proxy set in the program's network settings. A package can come from several
+addresses: the address in the manifest and the manifest's `mirrors`, and, when **GitHub download
+accelerator** (GitHub 下载加速地址) is set in **Config > Advanced** (综合设置 > 高级选项), the
+accelerated form of each `https://github.com/` address (the accelerator's `https://` address
+followed by the whole GitHub address) right before it. **Update source** decides whether the
+GitHub addresses or the others come first. The download tries them in turn, each with the
+connection retries of engine downloads (two more attempts, half a second apart, when no
+connection can be made). It moves on to the next address when the current one cannot be reached,
+gives no answer or sends no data for 30 seconds, answers with an HTTP error, or delivers a file of
+the wrong size (which is discarded); the next address continues from the part that has arrived.
+The download fails only when every address failed, with the last one's reason. A package whose
+signature does not match is deleted and refused: it is not fetched again from another address.
+**Pause** and **Cancel** stop at the address under way and keep the partial file. The log has an
+`update download from <address>` or `update download gave up <address>: <reason>` line for every
+address tried.
 
 ## Where updates come from
 
@@ -111,8 +129,10 @@ own signature, checked after downloading and again before installing (see
 [update signing](#update-signing)), so a changed manifest cannot get an unsigned package, or an
 older package offered as a newer version, installed.
 
-The program's log has one `update check:` line per manifest read, with its version or why it was
-not used, then the result of the check.
+With a **GitHub download accelerator** set, each manifest is read at its accelerated address
+first, and at GitHub only when that gives no usable manifest. The program's log has one `update
+check:` line per manifest address read, with its version or why it was not used, then the result
+of the check.
 
 ## Update signing
 
@@ -219,4 +239,7 @@ per repository in the order above, each serving `<base>/stable/lizzieyzy-tauri-u
 `<base>/beta/lizzieyzy-tauri-update.json`. A repository without a base address (an empty item,
 or one past the end of the list) is unreachable. These builds can also take a test public key
 from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Use a separate test key for this, never the release key;
-write test manifests with `--base-url` pointing at the local server.
+write test manifests with `--base-url` pointing at the local server. For local HTTPS servers (an
+accelerator stand-in, say), `LIZZIEYZY_TAURI_TEST_CA` names a PEM certificate the build trusts
+besides the usual ones, and `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens the 30-second wait for
+data before a download moves on to its next address.
