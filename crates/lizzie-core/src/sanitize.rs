@@ -14,7 +14,9 @@
 //! through quoted text joined to it the way a launch argument does (`password=a"b c"`,
 //! `password=a\" b, c\"`), and `\u0025` decodes to `%` so a percent-encoded assignment
 //! hidden behind it is found. Java masked only the text before the first escape, quote
-//! or space and left the rest of the value visible.
+//! or space and left the rest of the value visible. A colon after an unquoted value and before
+//! a space or the end (`?token=x: HTTP 404`, an address then what became of it) is kept after
+//! the mask, where Java masked it with the value.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -117,11 +119,11 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
             "${1}${2}<redacted>${2}",
         ),
         Rule::new(
-            r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?!\\["'])([^"'\s,;}&]+)"#,
+            r#"(?i)((?<![A-Za-z0-9_-])(?:--?|/)?["']?{NAME}["']?(?![A-Za-z0-9_-])\s*(?:[=:]\s*|\s+))(?!\\["'])((?:[^"'\s,;}&:]|:(?!\s|$))+)"#,
             "${1}<redacted>",
         ),
         Rule::new(
-            r"(?i)([?&](?:token|key|secret|password|(?:x[-_]?)?api[-_]?key|(?:x[-_]?)?access[-_]?token|refresh[-_]?token|client[-_]?secret)=)[^&\s]+",
+            r"(?i)([?&](?:token|key|secret|password|(?:x[-_]?)?api[-_]?key|(?:x[-_]?)?access[-_]?token|refresh[-_]?token|client[-_]?secret)=)(?:[^&\s:]|:(?!\s|$))+",
             "${1}<redacted>",
         ),
         Rule::new(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s]+@", "${1}<redacted>@"),

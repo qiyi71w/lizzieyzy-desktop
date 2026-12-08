@@ -69,10 +69,19 @@ fn plink_passwords_are_whole_arguments_rather_than_query_values() {
 
 #[test]
 fn ordinary_credential_fields_preserve_following_diagnostic_context() {
-    assert_cases(&[(
-        "token=CANARY_TOKEN password=CANARY_PASSWORD stage=install status=failed",
-        "token=<redacted> password=<redacted> stage=install status=failed",
-    )]);
+    assert_cases(&[
+        (
+            "token=CANARY_TOKEN password=CANARY_PASSWORD stage=install status=failed",
+            "token=<redacted> password=<redacted> stage=install status=failed",
+        ),
+        // An address and then what became of it: the colon is the log's, not the value's.
+        (
+            "update download gave up https://host/pkg?token=CANARY_QUERY: HTTP 404",
+            "update download gave up https://host/pkg?token=<redacted>: HTTP 404",
+        ),
+        ("https://host/pkg?key=CANARY_KEY:", "https://host/pkg?key=<redacted>:"),
+        ("password=CANARY:PART: denied", "password=<redacted>: denied"),
+    ]);
 }
 
 #[test]
