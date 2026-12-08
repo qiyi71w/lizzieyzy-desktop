@@ -942,3 +942,255 @@ fn a_new_game_behind_unanswered_rules_waits_for_the_answer_to_its_own() {
     assert!(wb.view(false).rules_prompt.is_some(), "asked");
     assert_eq!(saved_ru(&wb).as_deref(), Some("Japanese"));
 }
+
+/// Answers every engine in `ids` until none has outstanding commands, stopping before any
+/// `genmove` so an active engine match stays in `MatchPhase::Playing` for inspection.
+fn answer_engines(wb: &mut Workbench, world: &World, ids: &[InstanceId]) {
+    loop {
+        let mut any = false;
+        for &id in ids {
+            let pending = world.take(id);
+            let mut deferred = Vec::new();
+            let mut ready = Vec::new();
+            for line in pending {
+                if line.split_once(' ').is_some_and(|(_, cmd)| cmd.starts_with("genmove")) {
+                    deferred.push(line);
+                } else {
+                    ready.push(line);
+                }
+            }
+            if !ready.is_empty() {
+                world.engines.lock().unwrap().get_mut(&id).unwrap().sent = ready;
+                any |= !answer_once(wb, world, id).is_empty();
+                world.engines.lock().unwrap().get_mut(&id).unwrap().sent.extend(deferred);
+            } else {
+                world.engines.lock().unwrap().get_mut(&id).unwrap().sent = deferred;
+            }
+        }
+        if !any {
+            break;
+        }
+    }
+}
+
+/// 人机续弈 (`GameKind::Genmove`, `continue_play: true`) replays the current line onto a new board:
+/// a Go record with 棋谱规则 carries them over (keeping the read text or JSON and syncing a newly
+/// chosen engine to them), one without declares none, and a Gomoku record keeps its 五子棋规则.
+#[test]
+fn replayed_human_continue_game_carries_original_record_rules() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+
+    for (sgf_text, expected_ru, expected_engine_rules) in [
+        ("(;SZ[19]KM[6.5]RU[Japanese];B[pd];W[dd])", Some("Japanese"), Some(JAPANESE)),
+        ("(;SZ[19]KM[6.5]RU[Korean];B[pd];W[dd])", Some("Korean"), Some(JAPANESE)),
+        (&format!("(;SZ[19]KM[7.5]RU[{FIRST_PASS}];B[pd];W[dd])"), Some(FIRST_PASS), Some(FIRST_PASS)),
+        ("(;SZ[19]KM[6.5];B[pd];W[dd])", None, None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let engines = vec![entry("a", "/opt/katago-a", 19), entry("b", "/opt/katago-b", 19)];
+        let (mut wb, a) = started_with(dir.path(), &world, engines);
+        apply(&mut wb, &world, a, CHINESE, true);
+        open(&mut wb, &world, Some(a), sgf_text);
+        wb.navigate(lizzie_core::browse::Navigation::Last);
+
+        // Continue on the second engine (which starts under Chinese startup rules).
+        let settings = GameSettings {
+            play_black: true,
+            continue_play: true,
+            auto_save: false,
+            ..GameSettings::default()
+        };
+        assert_eq!(
+            wb.game(GameCommand::Start {
+                kind: GameKind::Genmove,
+                settings,
+                autoplay: None,
+                engine: Some("b".into()),
+            })
+            .unwrap(),
+            CommandResult::Done,
+            "{sgf_text}"
+        );
+        let b = world.last();
+        assert_ne!(a, b);
+        answer_engines(&mut wb, &world, &[a, b]);
+        assert_eq!(saved_ru(&wb).as_deref(), expected_ru, "{sgf_text}");
+        if let Some(rules) = expected_engine_rules {
+            assert_eq!(world.rules(b), rules, "{sgf_text}: newly chosen engine synced to carried rules");
+        }
+        assert!(saved(&wb).contains(";B[pd];W[dd]"), "{sgf_text}: replayed moves kept");
+    }
+
+    // Gomoku continue-play keeps its Gomoku RU untouched.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let gomo = EngineProfile {
+        id: "gomo".into(),
+        name: "Gomo".into(),
+        command: "/opt/katagomo gtp".into(),
+        width: 15,
+        height: 15,
+        is_default: true,
+        category: Some(CategoryChoice {
+            category: EngineCategory::Gomoku,
+            source: CategorySource::User,
+        }),
+        ..EngineProfile::default()
+    };
+    let (mut wb, id) = started_with(dir.path(), &world, vec![gomo]);
+    open(&mut wb, &world, Some(id), "(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi])");
+    wb.navigate(lizzie_core::browse::Navigation::Last);
+    let settings = GameSettings {
+        play_black: true,
+        continue_play: true,
+        auto_save: false,
+        ..GameSettings::default()
+    };
+    assert_eq!(
+        wb.game(GameCommand::Start {
+            kind: GameKind::Genmove,
+            settings,
+            autoplay: None,
+            engine: None,
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+    answer_all(&mut wb, &world, id);
+    let written = saved(&wb);
+    assert!(written.contains("GM[4]") && written.contains("RU[Gomoku Renju]"), "{written}");
+}
+
+/// 围棋引擎对局 declares the confirmed 本局规则 as the record's 棋谱规则 (written to SGF `RU`
+/// per ADR 0008) only when both sides confirmed; when any side is unverified and the user consents
+/// to start anyway, no `RU` is declared while the match rules details snapshot stays intact; a
+/// Gomoku match keeps its 五子棋规则.
+#[test]
+fn go_engine_match_declares_record_rules_only_when_both_sides_confirm() {
+    use lizzie_core::api::{MatchCommand, MatchPhase, MatchSessionSettings};
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    use lizzie_core::settings::MatchSettings;
+
+    // Confirmed Go engine matches: standard preset name and custom KataGo JSON.
+    for (target_rules, expected_ru) in [(JAPANESE, "Japanese"), (FIRST_PASS, FIRST_PASS)] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let engines = vec![entry("a", "/opt/katago-a", 19), entry("b", "/opt/katago-b", 19)];
+        let (mut wb, a) = started_with(dir.path(), &world, engines);
+        let session = MatchSessionSettings {
+            kind: GameKind::Genmove,
+            auto_save: true,
+            ..MatchSessionSettings::default()
+        };
+        assert_eq!(
+            wb.engine_match(MatchCommand::Start {
+                settings: MatchSettings {
+                    rules: target_rules.into(),
+                    ..MatchSettings::default()
+                },
+                session,
+                first_engine: "a".into(),
+                second_engine: "b".into(),
+            })
+            .unwrap(),
+            CommandResult::Done
+        );
+        let b = world.last();
+        assert_ne!(a, b);
+        answer_engines(&mut wb, &world, &[a, b]);
+        let m = wb.view(false).engine_match.expect("match active");
+        assert_eq!(m.phase, MatchPhase::Playing, "{expected_ru}");
+        assert_eq!(saved_ru(&wb).as_deref(), Some(expected_ru), "{expected_ru}");
+        assert!(matches!(wb.inspect_match_rules(), CommandResult::MatchRulesDetails { .. }));
+        assert_eq!(wb.engine_match(MatchCommand::Stop).unwrap(), CommandResult::Done);
+        answer_engines(&mut wb, &world, &[a, b]);
+        assert_eq!(saved_ru(&wb).as_deref(), Some(expected_ru), "kept after stop");
+    }
+
+    // Unverified Go engine match (KataGo vs Leela Zero, user consents): no RU, details intact.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let engines = vec![entry("a", "/opt/katago-a", 19), entry("b", "/opt/leela", 19)];
+    let (mut wb, a) = started_with(dir.path(), &world, engines);
+    let session = MatchSessionSettings {
+        kind: GameKind::Genmove,
+        auto_save: false,
+        ..MatchSessionSettings::default()
+    };
+    assert_eq!(
+        wb.engine_match(MatchCommand::Start {
+            settings: MatchSettings {
+                rules: JAPANESE.into(),
+                ..MatchSettings::default()
+            },
+            session,
+            first_engine: "a".into(),
+            second_engine: "b".into(),
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+    let b = world.last();
+    answer_engines(&mut wb, &world, &[a, b]);
+    let m = wb.view(false).engine_match.expect("match waiting for consent");
+    assert!(m.rules_consent_required);
+    assert_eq!(
+        wb.engine_match(MatchCommand::ConfirmRules { game: m.game, allow: true }).unwrap(),
+        CommandResult::Done
+    );
+    answer_engines(&mut wb, &world, &[a, b]);
+    let m = wb.view(false).engine_match.expect("match playing");
+    assert_eq!(m.phase, MatchPhase::Playing);
+    assert_eq!(saved_ru(&wb), None, "unverified match must not declare RU");
+    assert!(
+        matches!(wb.inspect_match_rules(), CommandResult::MatchRulesDetails { ref text } if !text.is_empty()),
+        "match rules snapshot details must stay intact"
+    );
+
+    // Gomoku engine match keeps its Gomoku RU.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let gomo = |id: &str| EngineProfile {
+        id: id.into(),
+        name: id.into(),
+        command: format!("/opt/katagomo-{id} gtp"),
+        width: 15,
+        height: 15,
+        is_default: id == "g1",
+        category: Some(CategoryChoice {
+            category: EngineCategory::Gomoku,
+            source: CategorySource::User,
+        }),
+        ..EngineProfile::default()
+    };
+    let (mut wb, g1) = started_with(dir.path(), &world, vec![gomo("g1"), gomo("g2")]);
+    edit_confirmed(&mut wb, |confirmed| EditCommand::NewRecord {
+        game_type: GameType::Gomoku,
+        gomoku_rule: GomokuRule::Renju,
+        size: None,
+        confirmed,
+    });
+    let session = MatchSessionSettings {
+        kind: GameKind::Genmove,
+        auto_save: false,
+        ..MatchSessionSettings::default()
+    };
+    assert_eq!(
+        wb.engine_match(MatchCommand::Start {
+            settings: MatchSettings {
+                rules: JAPANESE.into(),
+                ..MatchSettings::default()
+            },
+            session,
+            first_engine: "g1".into(),
+            second_engine: "g2".into(),
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+    let g2 = world.last();
+    answer_engines(&mut wb, &world, &[g1, g2]);
+    let written = saved(&wb);
+    assert!(written.contains("GM[4]") && written.contains("RU[Gomoku Renju]"), "{written}");
+}

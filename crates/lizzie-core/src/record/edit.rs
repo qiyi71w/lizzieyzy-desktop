@@ -215,6 +215,17 @@ impl GameRecord {
                 };
                 Ok(Applied::content(None))
             }
+            DocumentEdit::CarryRules { rules, read } => {
+                if self.game_type != super::GameType::Go || rules.is_empty() {
+                    return Ok(Applied::unchanged(None));
+                }
+                if self.info.rules.as_deref() == Some(rules.as_str()) && self.info.rules_read == *read {
+                    return Ok(Applied::unchanged(None));
+                }
+                self.info.rules = Some(rules.clone());
+                self.info.rules_read = read.clone();
+                Ok(Applied::content(None))
+            }
             DocumentEdit::Play {
                 at,
                 color,
