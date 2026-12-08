@@ -627,6 +627,52 @@ fn two_changed_configs_whose_names_differ_only_by_case_keep_their_own_bytes() {
     assert_eq!(bytes, [b"# A upper\nmaxVisits = 100\n".to_vec(), b"# B lower\nnumSearchThreads = 7\n".to_vec()], "{command}");
 }
 
+/// The 引擎对战 sides Java remembers follow the engine they name: with the copy they name the
+/// copies (in the settings file's relative form) and still select that engine after a restart
+/// once the Java folder is gone; without it they keep the Java files.
+#[test]
+fn remembered_match_engines_follow_the_copied_engine() {
+    let engines = json!([
+        { "name": "Kata GTP", "isDefault": true, "command": "engines/katago/linux-x64/katago gtp -model weights/net.bin.gz -config engines/katago/configs/gtp.cfg" },
+        { "name": "Kata mine", "command": KATA_MINE },
+    ]);
+    let ui = json!({
+        "engine-pk-black-commands": KATA_MINE, "engine-pk-black-name": "Kata mine",
+        "engine-pk-white-commands": KATA_MINE, "engine-pk-white-name": "Kata mine",
+    });
+    for copy in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_with(tmp.path(), "Lizzie Next", engines.clone(), ui.clone());
+        let product = tmp.path().join("product");
+        {
+            let mut wb = workbench(&product, Recorder::default());
+            let p = preview(&mut wb, &java);
+            if copy {
+                copy_and_apply(&mut wb, p.id).unwrap().unwrap();
+            } else {
+                wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+            }
+        }
+        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(storage(&product).config_file).unwrap()).unwrap();
+        let sides = [&raw["matches"]["first"]["commands"], &raw["matches"]["second"]["commands"]];
+        if copy {
+            std::fs::rename(&java, tmp.path().join("moved away")).unwrap();
+            for side in sides {
+                assert_eq!(side.as_str(), Some(saved_commands(&product)[1].as_str()), "copy");
+                assert!(side.as_str().unwrap().starts_with("\"{resources}"), "{side}");
+            }
+        } else {
+            for side in sides {
+                assert!(side.as_str().unwrap().contains(&s(&java.join("configs/mine.cfg"))), "{side}");
+            }
+        }
+        let mut wb = workbench(&product, Recorder::default());
+        let view = wb.view(false).settings.matches;
+        assert_eq!((view.first_engine, view.second_engine), (1, 1), "copy {copy}");
+        assert!(missing_files(&view.settings.first.commands).is_empty(), "copy {copy}: {}", view.settings.first.commands);
+    }
+}
+
 /// R09-5: a config that was Java's shipped one at the preview and changed before the import is
 /// not made this program's `configs/gtp.cfg`: the import copies the changed one.
 #[test]

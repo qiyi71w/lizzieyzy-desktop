@@ -321,6 +321,19 @@ impl Workbench {
                 if let Some(command) = mapped.analysis_command.as_deref().and_then(|c| copied.rewrite(engine_files::ANALYSIS_COMMAND, c)) {
                     mapped.analysis_command = Some(command);
                 }
+                // A remembered 引擎对战 side names its engine by command (and name): it follows that
+                // engine's copy, so the side still finds the engine.
+                let original = &candidate.mapped;
+                for side in mapped.matches.iter_mut() {
+                    let Some(name_field) = side.field.strip_suffix(".commands").map(|s| format!("{s}.name")) else { continue };
+                    let Some(command) = side.value.as_str() else { continue };
+                    let name = original.matches.iter().find(|v| v.field == name_field).and_then(|v| v.value.as_str());
+                    let same_command = || original.engines.iter().flatten().filter(|m| m.profile.command == command);
+                    let engine = same_command().find(|m| Some(m.profile.name.as_str()) == name).or_else(|| same_command().next());
+                    if let Some(rewritten) = engine.and_then(|m| copied.rewrite(m.java_index, command)) {
+                        side.value = rewritten.into();
+                    }
+                }
                 std::borrow::Cow::Owned(mapped)
             }
             None => std::borrow::Cow::Borrowed(&candidate.mapped),
