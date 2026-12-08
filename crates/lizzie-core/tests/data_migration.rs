@@ -605,7 +605,8 @@ fn a_game_saved_after_a_stopped_move_is_not_replaced_at_the_next_start() {
 }
 
 /// The local data root already has saves of its own (a slot list, or games without one): the
-/// saves of 0.1.0 stay together in Roaming, and new slots never write over an earlier game.
+/// saves of 0.1.0 stay together in Roaming, and new slots never write over an earlier game, the
+/// local one included, which stays a slot.
 #[test]
 fn saves_already_in_the_local_folder_keep_the_old_saves_together() {
     for local_list in [true, false] {
@@ -633,6 +634,18 @@ fn saves_already_in_the_local_folder_keep_the_old_saves_together() {
         for game in [&b"(;GM[1])"[..], b"(;GM[1]C[old second game])"] {
             assert!(all.iter().any(|c| c == game), "{local_list}: {}", String::from_utf8_lossy(game));
         }
+        let store = lizzie_core::recovery::Store::open(&saves);
+        let slots: Vec<Vec<u8>> = (1..=store.manual_count())
+            .map(|index| {
+                let (path, _) = store.slot(lizzie_core::api::SlotRef::Manual { index }).unwrap();
+                std::fs::read(path).unwrap()
+            })
+            .collect();
+        assert_eq!(
+            slots,
+            [&b"(;GM[1]C[local game])"[..], b"(;GM[1]C[brand new])", b"(;GM[1]C[another])"],
+            "{local_list}"
+        );
     }
     // An empty save folder is no saves: the old ones move into it.
     let s = setup();
