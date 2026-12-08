@@ -6,9 +6,11 @@
 //! the credential storage's own folder and the trusted SSH host keys that protect those
 //! credentials. [`Storage`] places each kind of file in them. A normal
 //! installation takes the roots from the user's system folders ([`StorageRoots::installed`]); a
-//! program folder with the portable marker keeps them in its `user-data/` folder
-//! ([`StorageRoots::resolve`], [`portable`]). The roots are plain values, so a caller can also give
-//! its own.
+//! program folder with the portable marker keeps its configuration root, local data root,
+//! resources directory, update cache and WebView data in its `user-data/` folder
+//! ([`StorageRoots::resolve`], [`portable`]), while the credential storage and the trusted SSH host
+//! keys stay in the installed program's configuration folder. The roots are plain values, so a
+//! caller can also give its own.
 
 pub mod migration;
 pub mod portable;

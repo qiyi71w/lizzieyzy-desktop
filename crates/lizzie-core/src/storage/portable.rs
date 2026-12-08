@@ -1,9 +1,13 @@
 //! 便携版: the portable zip keeps its data in the program folder.
 //!
-//! The portable zip carries the marker file [`MARKER`] next to the program; with it, every storage
-//! root is the program folder's [`USER_DATA`] folder ([`StorageRoots::portable`]), so the whole
-//! folder can move to another drive or computer. Only the marker decides this: the installation
-//! form (installer or portable zip) is recognized as before.
+//! The portable zip carries the marker file [`MARKER`] next to the program; with it, the
+//! configuration root, the local data root, the resources directory, the update cache and the
+//! WebView data are in the program folder's [`USER_DATA`] folder ([`StorageRoots::portable`]), so
+//! the whole folder can move to another drive or computer. The credential storage and the trusted
+//! SSH host keys are not in it: they stay in the installed program's configuration folder, where
+//! Windows DPAPI entries can still be read (they open only on the computer and for the user that
+//! wrote them). Only the marker decides this: the installation form (installer or portable zip)
+//! is recognized as before.
 //!
 //! At the portable program's first start, when its `user-data/` folder does not exist yet and the
 //! program installed on this computer has settings, the user is asked once whether to copy that
