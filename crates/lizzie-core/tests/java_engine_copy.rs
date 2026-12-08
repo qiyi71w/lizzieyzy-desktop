@@ -605,6 +605,28 @@ fn two_changed_configs_of_one_name_keep_their_own_bytes() {
     assert_eq!(bytes, [b"# A\nmaxVisits = 100\n".to_vec(), b"# B\nnumSearchThreads = 7\n".to_vec()], "{command}");
 }
 
+/// Two changed configs whose names differ only by letter case are two files on Windows and macOS
+/// too: each keeps its bytes and the command names two distinct files.
+#[test]
+fn two_changed_configs_whose_names_differ_only_by_case_keep_their_own_bytes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Lizzie Next", json!([{ "name": "Two", "isDefault": true,
+        "command": "engines/katago/linux-x64/katago gtp -model weights/net.bin.gz -config a/Gtp.cfg -config b/gtp.cfg" }]), json!({}));
+    write(&java.join("a/Gtp.cfg"), b"# A upper\nmaxVisits = 100\n");
+    write(&java.join("b/gtp.cfg"), b"# B lower\nnumSearchThreads = 7\n");
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    copy_and_apply(&mut wb, p.id).unwrap().unwrap();
+    std::fs::rename(&java, tmp.path().join("moved away")).unwrap();
+    let command = read_back_commands(&product)[0].clone();
+    let configs = option_values(&command, "-config");
+    assert_eq!(configs.len(), 2, "{command}");
+    assert_ne!(configs[0].to_lowercase(), configs[1].to_lowercase(), "{command}");
+    let bytes: Vec<Vec<u8>> = configs.iter().map(|c| std::fs::read(c).unwrap()).collect();
+    assert_eq!(bytes, [b"# A upper\nmaxVisits = 100\n".to_vec(), b"# B lower\nnumSearchThreads = 7\n".to_vec()], "{command}");
+}
+
 /// R09-5: a config that was Java's shipped one at the preview and changed before the import is
 /// not made this program's `configs/gtp.cfg`: the import copies the changed one.
 #[test]

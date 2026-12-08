@@ -415,9 +415,13 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
 }
 
 /// The name the config `source` gets in `dir`: its own, or with `-2`, `-3`, … before its
-/// extension when another config there has it.
+/// extension when another config there has it. Names that differ only by letter case count as
+/// the same, since they are one file on Windows and macOS.
 fn unique_config_name(configs: &[ConfigCopy], dir: &Path, source: &Path) -> String {
-    let taken = |name: &str| configs.iter().any(|c| matches!(&c.target, ConfigTarget::Copy { dir: d, name: n, .. } if d == dir && n == name));
+    let taken = |name: &str| {
+        let name = name.to_lowercase();
+        configs.iter().any(|c| matches!(&c.target, ConfigTarget::Copy { dir: d, name: n, .. } if d == dir && n.to_lowercase() == name))
+    };
     let file = source.file_name().expect("a config file has a name").to_string_lossy().into_owned();
     let stem = source.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let extension = source.extension().map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()));
