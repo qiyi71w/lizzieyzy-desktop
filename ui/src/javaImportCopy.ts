@@ -17,7 +17,8 @@ registerProduct({
   ZhCn: {
     importCopyEngines: "把引擎文件复制到 LizzieYzy Next",
     importCopyEnginesSub: "从 LizzieYzy Next（Java 版）的文件夹复制这些引擎用到的引擎程序、权重和改过的配置文件，共 {0}。卸载 LizzieYzy Next（Java 版）后，这些引擎仍能使用。",
-    importCopyEnginesCopied: "之前的导入已复制过这些文件，引擎将改用这些副本；卸载 LizzieYzy Next（Java 版）后仍能使用。",
+    importCopyEnginesSubMax: "从 LizzieYzy Next（Java 版）的文件夹复制这些引擎用到的引擎程序、权重和改过的配置文件，最多 {0}：带凭据的引擎只在复制它的凭据时才复制它的文件。卸载 LizzieYzy Next（Java 版）后，这些引擎仍能使用。",
+    importCopyEnginesCopied: "这些引擎用到的文件已在 LizzieYzy Next 中，不需要额外空间。引擎将改用这些文件；卸载 LizzieYzy Next（Java 版）后仍能使用。",
     importCopying: "正在复制引擎文件",
     importCopyStop: "停止复制",
     importCopyStopping: "正在停止…",
@@ -28,12 +29,13 @@ registerProduct({
     importCopiedTag: "已复制",
     importUsesJavaTitle: "仍使用 LizzieYzy Next（Java 版）文件的引擎",
     importUsesJavaNote: "卸载 LizzieYzy Next（Java 版）或移动它的文件夹后，此引擎将无法启动。",
-    importJavaAppMissing: "此引擎随 LizzieYzy Next（Java 版）安装，已随它被 LizzieYzy Next 替换。请在{0}里下载 LizzieYzy Next 的引擎包。",
+    importJavaAppMissing: "此引擎用到的文件原在 LizzieYzy Next（Java 版）的应用里，现在找不到了：该应用可能已被替换、移动或删除。请在{0}里下载 LizzieYzy Next 的引擎包。",
   },
   ZhTw: {
     importCopyEngines: "把引擎檔案複製到 LizzieYzy Next",
     importCopyEnginesSub: "從 LizzieYzy Next（Java 版）的資料夾複製這些引擎用到的引擎、權重和改過的引擎設定，共 {0}。解除安裝 LizzieYzy Next（Java 版）後，這些引擎仍能使用。",
-    importCopyEnginesCopied: "先前的匯入已複製過這些檔案，引擎將改用這些副本；解除安裝 LizzieYzy Next（Java 版）後仍能使用。",
+    importCopyEnginesSubMax: "從 LizzieYzy Next（Java 版）的資料夾複製這些引擎用到的引擎、權重和改過的引擎設定，最多 {0}：帶憑據的引擎只在複製它的憑據時才複製它的檔案。解除安裝 LizzieYzy Next（Java 版）後，這些引擎仍能使用。",
+    importCopyEnginesCopied: "這些引擎用到的檔案已在 LizzieYzy Next 中，不需要額外空間。引擎將改用這些檔案；解除安裝 LizzieYzy Next（Java 版）後仍能使用。",
     importCopying: "正在複製引擎檔案",
     importCopyStop: "停止複製",
     importCopyStopping: "正在停止…",
@@ -44,12 +46,13 @@ registerProduct({
     importCopiedTag: "已複製",
     importUsesJavaTitle: "仍使用 LizzieYzy Next（Java 版）檔案的引擎",
     importUsesJavaNote: "解除安裝 LizzieYzy Next（Java 版）或移動它的資料夾後，此引擎將無法啟動。",
-    importJavaAppMissing: "此引擎隨 LizzieYzy Next（Java 版）安裝，已隨它被 LizzieYzy Next 取代。請在{0}裡下載 LizzieYzy Next 的引擎套件。",
+    importJavaAppMissing: "此引擎用到的檔案原在 LizzieYzy Next（Java 版）的應用程式裡，現在找不到了：該應用程式可能已被取代、移動或刪除。請在{0}裡下載 LizzieYzy Next 的引擎套件。",
   },
   EnUs: {
     importCopyEngines: "Copy the engine files into LizzieYzy Next",
     importCopyEnginesSub: "Copies the engines, weights and changed engine configs these engines use from the LizzieYzy Next (Java) folders ({0}). The engines then keep working after LizzieYzy Next (Java) is uninstalled.",
-    importCopyEnginesCopied: "An earlier import copied these files. The engines use those copies and keep working after LizzieYzy Next (Java) is uninstalled.",
+    importCopyEnginesSubMax: "Copies the engines, weights and changed engine configs these engines use from the LizzieYzy Next (Java) folders (up to {0}; an engine with credentials has its files copied only if its credentials are copied). The engines then keep working after LizzieYzy Next (Java) is uninstalled.",
+    importCopyEnginesCopied: "The files these engines use are already in LizzieYzy Next, so no extra space is needed. The engines use them and keep working after LizzieYzy Next (Java) is uninstalled.",
     importCopying: "Copying engine files",
     importCopyStop: "Stop copying",
     importCopyStopping: "Stopping…",
@@ -60,12 +63,13 @@ registerProduct({
     importCopiedTag: "Copied",
     importUsesJavaTitle: "Engines that still use LizzieYzy Next (Java) files",
     importUsesJavaNote: "Stops working when LizzieYzy Next (Java) is uninstalled or its folder is moved.",
-    importJavaAppMissing: "This engine came with LizzieYzy Next (Java), which LizzieYzy Next has replaced. Download a LizzieYzy Next engine package in {0}.",
+    importJavaAppMissing: "This engine used files inside the LizzieYzy Next (Java) app that are no longer there; the app may have been replaced, moved or deleted. Download a LizzieYzy Next engine package in {0}.",
   },
   JaJp: {
     importCopyEngines: "エンジンファイルを LizzieYzy Next にコピー",
     importCopyEnginesSub: "LizzieYzy Next（Java 版）のフォルダーから、これらのエンジンが使うエンジン、ウェイト、変更したエンジン設定をコピーします（{0}）。LizzieYzy Next（Java 版）をアンインストールしても、これらのエンジンを使えます。",
-    importCopyEnginesCopied: "以前のインポートでこれらのファイルをコピー済みです。エンジンはそのコピーを使い、LizzieYzy Next（Java 版）をアンインストールしても使えます。",
+    importCopyEnginesSubMax: "LizzieYzy Next（Java 版）のフォルダーから、これらのエンジンが使うエンジン、ウェイト、変更したエンジン設定をコピーします（最大 {0}。資格情報を含むエンジンのファイルは、その資格情報をコピーする場合にだけコピーします）。LizzieYzy Next（Java 版）をアンインストールしても、これらのエンジンを使えます。",
+    importCopyEnginesCopied: "これらのエンジンが使うファイルはすでに LizzieYzy Next にあるため、追加の空き容量は必要ありません。エンジンはそのファイルを使い、LizzieYzy Next（Java 版）をアンインストールしても使えます。",
     importCopying: "エンジンファイルをコピー中",
     importCopyStop: "コピーを停止",
     importCopyStopping: "停止中…",
@@ -76,12 +80,13 @@ registerProduct({
     importCopiedTag: "コピー済み",
     importUsesJavaTitle: "LizzieYzy Next（Java 版）のファイルを使うエンジン",
     importUsesJavaNote: "LizzieYzy Next（Java 版）をアンインストールするかフォルダーを移動すると、このエンジンは起動できなくなります。",
-    importJavaAppMissing: "このエンジンは LizzieYzy Next（Java 版）に付属していましたが、LizzieYzy Next に置き換えられました。{0} で LizzieYzy Next のエンジンパッケージをダウンロードしてください。",
+    importJavaAppMissing: "このエンジンが使っていたファイルは LizzieYzy Next（Java 版）のアプリ内にありましたが、見つかりません。アプリが置き換えられたか、移動または削除された可能性があります。{0} で LizzieYzy Next のエンジンパッケージをダウンロードしてください。",
   },
   KoKr: {
     importCopyEngines: "엔진 파일을 LizzieYzy Next로 복사",
     importCopyEnginesSub: "LizzieYzy Next(Java 판) 폴더에서 이 엔진들이 쓰는 엔진, 가중치, 변경한 엔진 설정을 복사합니다({0}). LizzieYzy Next(Java 판)를 제거해도 이 엔진들을 계속 쓸 수 있습니다.",
-    importCopyEnginesCopied: "이전 가져오기에서 이 파일들을 이미 복사했습니다. 엔진은 그 사본을 쓰며 LizzieYzy Next(Java 판)를 제거해도 쓸 수 있습니다.",
+    importCopyEnginesSubMax: "LizzieYzy Next(Java 판) 폴더에서 이 엔진들이 쓰는 엔진, 가중치, 변경한 엔진 설정을 복사합니다(최대 {0}. 자격 증명이 있는 엔진의 파일은 그 자격 증명을 복사할 때만 복사합니다). LizzieYzy Next(Java 판)를 제거해도 이 엔진들을 계속 쓸 수 있습니다.",
+    importCopyEnginesCopied: "이 엔진들이 쓰는 파일은 이미 LizzieYzy Next에 있어 추가 공간이 필요 없습니다. 엔진은 그 파일을 쓰며 LizzieYzy Next(Java 판)를 제거해도 쓸 수 있습니다.",
     importCopying: "엔진 파일 복사 중",
     importCopyStop: "복사 중지",
     importCopyStopping: "중지하는 중…",
@@ -92,12 +97,13 @@ registerProduct({
     importCopiedTag: "복사됨",
     importUsesJavaTitle: "아직 LizzieYzy Next(Java 판) 파일을 쓰는 엔진",
     importUsesJavaNote: "LizzieYzy Next(Java 판)를 제거하거나 폴더를 옮기면 이 엔진을 시작할 수 없습니다.",
-    importJavaAppMissing: "이 엔진은 LizzieYzy Next(Java 판)와 함께 설치되었는데, LizzieYzy Next로 교체되면서 없어졌습니다. {0}에서 LizzieYzy Next 엔진 패키지를 내려받으세요.",
+    importJavaAppMissing: "이 엔진이 쓰던 파일은 LizzieYzy Next(Java 판) 앱 안에 있었는데 지금은 찾을 수 없습니다. 앱이 교체되었거나 옮겨졌거나 삭제되었을 수 있습니다. {0}에서 LizzieYzy Next 엔진 패키지를 내려받으세요.",
   },
   ThTh: {
     importCopyEngines: "คัดลอกไฟล์เอนจินมาไว้ใน LizzieYzy Next",
     importCopyEnginesSub: "คัดลอกเอนจิน โมเดล และการตั้งค่าเอนจินที่แก้ไขแล้วที่เอนจินเหล่านี้ใช้ จากโฟลเดอร์ของ LizzieYzy Next (เวอร์ชัน Java) ({0}) เอนจินจะยังใช้งานได้แม้ถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java)",
-    importCopyEnginesCopied: "การนำเข้าครั้งก่อนคัดลอกไฟล์เหล่านี้ไว้แล้ว เอนจินจะใช้สำเนาเหล่านั้นและยังใช้งานได้แม้ถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java)",
+    importCopyEnginesSubMax: "คัดลอกเอนจิน โมเดล และการตั้งค่าเอนจินที่แก้ไขแล้วที่เอนจินเหล่านี้ใช้ จากโฟลเดอร์ของ LizzieYzy Next (เวอร์ชัน Java) (สูงสุด {0} เอนจินที่มีข้อมูลรับรองจะคัดลอกไฟล์ก็ต่อเมื่อคัดลอกข้อมูลรับรองของเอนจินนั้นด้วย) เอนจินจะยังใช้งานได้แม้ถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java)",
+    importCopyEnginesCopied: "ไฟล์ที่เอนจินเหล่านี้ใช้มีอยู่ใน LizzieYzy Next แล้ว จึงไม่ต้องใช้พื้นที่เพิ่ม เอนจินจะใช้ไฟล์เหล่านั้นและยังใช้งานได้แม้ถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java)",
     importCopying: "กำลังคัดลอกไฟล์เอนจิน",
     importCopyStop: "หยุดคัดลอก",
     importCopyStopping: "กำลังหยุด…",
@@ -108,7 +114,7 @@ registerProduct({
     importCopiedTag: "คัดลอกแล้ว",
     importUsesJavaTitle: "เอนจินที่ยังใช้ไฟล์ของ LizzieYzy Next (เวอร์ชัน Java)",
     importUsesJavaNote: "เอนจินนี้จะเริ่มไม่ได้เมื่อถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java) หรือย้ายโฟลเดอร์ของมัน",
-    importJavaAppMissing: "เอนจินนี้มากับ LizzieYzy Next (เวอร์ชัน Java) ซึ่ง LizzieYzy Next ได้แทนที่แล้ว ดาวน์โหลดแพ็กเกจเอนจินของ LizzieYzy Next ได้ใน {0}",
+    importJavaAppMissing: "ไฟล์ที่เอนจินนี้ใช้เคยอยู่ในแอป LizzieYzy Next (เวอร์ชัน Java) แต่ตอนนี้หาไม่พบ แอปอาจถูกแทนที่ ย้าย หรือลบไปแล้ว ดาวน์โหลดแพ็กเกจเอนจินของ LizzieYzy Next ได้ใน {0}",
   },
 });
 
@@ -118,10 +124,13 @@ function packagesPage(): string {
 }
 
 /** The switch to copy the engine files, with what the copy takes; none when no engine uses files
- *  in the Java folders. Off by default. */
+ *  in the Java folders. Off by default. The size counts every engine with credentials, whose files
+ *  are copied only with its credentials, so with such an engine among them it is the most it takes. */
 export function copyChoice(host: HTMLElement, p: ImportPreviewView): HTMLInputElement | null {
   if (p.engine_copy_bytes == null) return null;
-  const sub = p.engine_copy_bytes > 0 ? product("importCopyEnginesSub", size(p.engine_copy_bytes)) : product("importCopyEnginesCopied");
+  const most = p.engines.some((e) => e.credential && e.status === "Imported" && e.java_files === "InJavaFolders");
+  const sub = p.engine_copy_bytes === 0 ? product("importCopyEnginesCopied")
+    : product(most ? "importCopyEnginesSubMax" : "importCopyEnginesSub", size(p.engine_copy_bytes));
   const box = switchRow(host, product("importCopyEngines"), sub, false).input;
   box.dataset.key = "import-copy-engines";
   return box;

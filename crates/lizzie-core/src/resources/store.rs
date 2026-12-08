@@ -357,19 +357,21 @@ impl ResourceStore {
     }
     /// Puts the verified file `staged` (SHA-256 `digest`) into the weights folder as `name`, as
     /// 导入自定义权重 does ([`Self::import_weight`]: a taken name gets a number), and records it.
-    /// Returns the weight and its receipt file, for the caller to take back.
-    pub(crate) fn add_weight(&self, catalog: &Catalog, staged: &Path, name: &str, digest: String) -> ResourceResult<(PathBuf, PathBuf)> {
+    /// Returns the weight, its receipt file and the bytes that receipt file had before (a receipt
+    /// left without its weight), for the caller to take back.
+    pub(crate) fn add_weight(&self, catalog: &Catalog, staged: &Path, name: &str, digest: String) -> ResourceResult<(PathBuf, PathBuf, Option<Vec<u8>>)> {
         let extension = weight_extension_len(name).ok_or(ResourceError::UnsupportedWeight)?;
         let directory = self.weights_dir();
         fs::create_dir_all(&directory)?;
         let target = unique_weight_target(&directory, name, extension);
+        let receipt = weight_receipt_path(&target);
+        let earlier = fs::read(&receipt).ok();
         fs::hard_link(staged, &target)?;
         if let Err(error) = self.record_weight_digest(catalog, &target, digest) {
             let _ = fs::remove_file(&target);
             return Err(error);
         }
-        let receipt = weight_receipt_path(&target);
-        Ok((target, receipt))
+        Ok((target, receipt, earlier))
     }
     /// Puts the verified HumanSL model `staged` into the HumanSL folder as `name` (a taken name
     /// gets `_1`, `_2`, … as [`Self::import_human_sl_model`] does).

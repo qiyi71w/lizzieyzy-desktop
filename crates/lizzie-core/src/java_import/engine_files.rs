@@ -705,6 +705,8 @@ enum Undo {
     RemoveEmpty(PathBuf),
     /// `from` was moved aside to `aside`.
     PutBack { aside: PathBuf, from: PathBuf },
+    /// The file at `path` had `bytes` before it was written over.
+    Restore { path: PathBuf, bytes: Vec<u8> },
 }
 
 /// Creates `dir` with its missing parents, to be removed again on undo.
@@ -807,10 +809,11 @@ impl Staged {
                 ConfigTarget::Use { path, .. } => path.clone(),
                 ConfigTarget::Prepare { path, .. } => {
                     make_dirs_undone(path.parent().expect("configs folder"), &mut done.undo)?;
-                    // Created once: a config that appeared meanwhile is this product's and stays.
+                    // Created once: a config that appeared meanwhile is this product's and stays;
+                    // anything else there (a folder, a link leading nowhere) is no config to use.
                     match fs::hard_link(&staged, path) {
                         Ok(()) => done.undo.push(Undo::Remove(path.clone())),
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_file() => {}
                         Err(e) => return Err(e.into()),
                     }
                     path.clone()
@@ -844,6 +847,7 @@ impl Drop for Committed {
                 Undo::RemoveFolder(path) => fs::remove_dir_all(path),
                 Undo::RemoveEmpty(path) => fs::remove_dir(path),
                 Undo::PutBack { aside, from } => fs::rename(aside, from),
+                Undo::Restore { path, bytes } => fs::write(path, bytes),
             };
         }
         let _ = fs::remove_dir_all(&self.staging);
@@ -901,9 +905,13 @@ fn replace(staged: &Path, target: &Path, aside: &Path, undo: &mut Vec<Undo>) -> 
 fn add_weight(store: &ResourceStore, catalog: &Catalog, staged: &Path, name: &str, digest: String, undo: &mut Vec<Undo>) -> ResourceResult<PathBuf> {
     make_dirs_undone(&store.weights_dir(), undo)?;
     match store.add_weight(catalog, staged, name, digest.clone()) {
-        Ok((path, receipt)) => {
+        Ok((path, receipt, earlier)) => {
             undo.push(Undo::Remove(path.clone()));
-            undo.push(Undo::Remove(receipt));
+            // A receipt left there without its weight is put back as it was, not removed.
+            undo.push(match earlier {
+                Some(bytes) => Undo::Restore { path: receipt, bytes },
+                None => Undo::Remove(receipt),
+            });
             Ok(path)
         }
         Err(ResourceError::UnsupportedWeight) => {

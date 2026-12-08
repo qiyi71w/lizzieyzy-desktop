@@ -2392,7 +2392,7 @@ pub struct ImportEngineView {
     pub incompatible_fields: Vec<String>,
     pub java_files: JavaEngineFiles,
     /// The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
-    /// (`….app/Contents/app/`) and is gone: this product's app replaced it.
+    /// (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.
     pub java_app_missing: bool,
 }
 

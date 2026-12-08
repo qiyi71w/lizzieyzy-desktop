@@ -3622,7 +3622,8 @@ fn engine(
     view.credential = sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some();
     view.credential |= cloud_launch.as_ref().is_some_and(|launch|
         cloud::url_has_credentials(&launch.url) || sanitize(&launch.args) != launch.args);
-    view.java_app_missing = problems.iter().any(|p| match p {
+    // A remote engine's missing file is its key on this computer, never a bundled engine's.
+    view.java_app_missing = remote.is_none() && problems.iter().any(|p| match p {
         EngineProblem::ProgramNotFound { path } | EngineProblem::FileNotFound { path, .. } => in_java_app(Path::new(path)),
         _ => false,
     });

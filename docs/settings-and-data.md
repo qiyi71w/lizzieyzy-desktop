@@ -112,7 +112,10 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   When engines, or a customized local command of **Deep analysis settings**, use files
   inside the Java folder or the given Java program folder, the preview
   offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
-  default, with the total size; files elsewhere are never copied and stay referenced where they
+  default, with the total size; when an engine that needs **Copy credentials** (复制凭据) is among
+  them, the size is the most the copy takes, since that engine's files are copied only with its
+  credentials; when every file is already here, it says no extra space is needed. Files
+  elsewhere are never copied and stay referenced where they
   are. With it ticked, the import copies before writing the settings, with progress and a
   **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
   resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
@@ -134,14 +137,14 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   is refused until it is tried again. The commands then
   name the copies, saved relative to the resources folder. Copied engines are not engine
   packages: the report notes they are not managed here and can be replaced with this client's
-  package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, an engine that
-  came inside the LizzieYzy Next (Java) app is gone once this client replaced that app; the
-  report says to download an engine package instead. Remote (SSH) engines keep their command as
-  written (their files
+  package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, a local engine
+  whose files were inside a LizzieYzy Next (Java) app that is no longer there (replaced by this
+  client, moved or deleted) is marked in the report, which says to download an engine package
+  instead. Remote (SSH) engines keep their command as written (their files
   are on the host) and need a key file that exists when they log in with a key; a default or
   last engine choice that points to a left-out engine is left out too. An engine whose command
   holds a credential, or a remote engine with a saved password, is imported only after ticking
-  **Copy credentials** (复制凭据); **Deep analysis settings**'s remote password has its own box.
+  **Copy credentials**; **Deep analysis settings**'s remote password has its own box.
   Java's encrypted passwords go to the credential store described under [remote
   engines](engines.md#remote-engines), and credential values never appear in the preview, report
   or logs.

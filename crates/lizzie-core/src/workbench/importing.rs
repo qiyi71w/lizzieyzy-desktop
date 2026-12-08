@@ -149,10 +149,13 @@ impl Workbench {
 
     /// Ends the copy with its result: the staged files wait for the import of `preview` (they
     /// are dropped if that preview is no longer current). `Ok(false)` when the copy was stopped,
-    /// `Err` when it failed; either way nothing was kept and the preview can be applied again.
+    /// even once it had copied everything, `Err` when it failed; either way nothing was kept and
+    /// the preview can be applied again.
     pub fn finish_java_engine_copy(&mut self, preview: u64, staged: ResourceResult<Staged>) -> Result<bool, ApiError> {
-        self.java_copy = None;
+        let stopped = self.java_copy.take().is_some_and(|copy| copy.cancel.load(Ordering::Acquire));
         match staged {
+            // A stop that came after the copy's last check: the staged files are dropped too.
+            Ok(_) if stopped => Ok(false),
             Ok(staged) => {
                 if self.java_preview.as_ref().is_some_and(|(id, _)| *id == preview) {
                     self.java_engine_files = Some((preview, staged));
@@ -524,7 +527,7 @@ impl Workbench {
         for e in engines {
             let mut line = format!("java import engine {} {}: {:?}", e.index + 1, e.name, e.status);
             if e.java_files != JavaEngineFiles::Elsewhere { line += &format!(", files {:?}", e.java_files); }
-            if e.java_app_missing { line += ", in the replaced LizzieYzy Next (Java) app"; }
+            if e.java_app_missing { line += ", missing from a LizzieYzy Next (Java) app"; }
             if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
             if !e.problems.is_empty() { line += &format!(", problems {:?}", e.problems); }
             if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }

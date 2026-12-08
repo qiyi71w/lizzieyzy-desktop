@@ -132,6 +132,12 @@ fn read_back_commands(product: &Path) -> Vec<String> {
     settings::load_config(&st.config_file, &st.resources_dir).config.engine.engines.into_iter().map(|e| e.command).collect()
 }
 
+/// `command` with `/` for every `\`: the settings file keeps `{resources}` followed by the
+/// system's separator (`{resources}\…` on Windows).
+fn slashed(command: &str) -> String {
+    command.replace('\\', "/")
+}
+
 /// The settings and the resources folder, to compare before and after: the paths, then the bytes.
 fn product_files(product: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, Vec<u8>)>) {
     let files: Vec<_> = snapshot(&product.join("config")).into_iter().chain(snapshot(&storage(product).resources_dir)).collect();
@@ -193,7 +199,7 @@ fn copying_brings_the_engine_files_here_and_the_commands_keep_working_without_th
     assert!(settings::load_config(&storage(&product).config_file, &resources).config.engine.engines.iter().all(|e| e.managed.is_none()));
 
     // In the settings file the copies are relative to the resources folder; read back, actual paths.
-    let saved = saved_commands(&product);
+    let saved: Vec<String> = saved_commands(&product).iter().map(|c| slashed(c)).collect();
     for command in &saved[..3] {
         assert!(command.contains("{resources}/java-import/engines/linux-x64-"), "{command}");
         assert!(!command.contains("Lizzie Next"), "{command}");
@@ -203,7 +209,7 @@ fn copying_brings_the_engine_files_here_and_the_commands_keep_working_without_th
     assert!(saved[2].contains("{resources}/java-import/configs/"), "{}", saved[2]);
     // Outside the Java folders: kept; the changed config inside them: copied.
     let outside = tmp.path().join("outside");
-    assert!(saved[3].contains(&s(&outside.join("katago-other"))) && saved[3].contains(&s(&outside.join("far.bin.gz"))), "{}", saved[3]);
+    assert!(saved[3].contains(&slashed(&s(&outside.join("katago-other")))) && saved[3].contains(&slashed(&s(&outside.join("far.bin.gz")))), "{}", saved[3]);
     assert!(saved[3].contains("{resources}/java-import/configs/"), "{}", saved[3]);
     assert!(!saved[4].contains("{resources}"), "{}", saved[4]);
 
@@ -255,7 +261,7 @@ fn this_programs_own_configs_are_used_and_never_written_over() {
     import_with_copy(&mut wb, p.id);
     assert_eq!(std::fs::read(resources.join("configs/gtp.cfg")).unwrap(), b"# my gtp settings\n");
     let saved = saved_commands(&product);
-    assert!(saved[0].contains("{resources}/configs/gtp.cfg"), "{}", saved[0]);
+    assert!(slashed(&saved[0]).contains("{resources}/configs/gtp.cfg"), "{}", saved[0]);
     // The shipped configs are not copied into the engines' own folders.
     assert_eq!(std::fs::read_dir(resources.join("java-import/configs")).unwrap().count(), 2);
 }
@@ -360,12 +366,17 @@ fn a_bundled_engine_of_the_replaced_java_app_is_marked_for_the_package_guidance(
     let config = json!({ "leelaz": { "engine-settings-list": [
         { "name": "Bundled", "command": bundled },
         { "name": "Mine", "command": format!("\"{}\" gtp", s(&tmp.path().join("gone/katago"))) },
+        // A remote engine whose missing SSH key happens to lie in such a folder: the key is missing,
+        // but no bundled engine is.
+        { "name": "Remote", "command": "katago gtp", "useJavaSSH": true, "ip": "h", "userName": "u",
+          "useKeyGen": true, "keyGenPath": s(&app.join("id_ed25519")) },
     ] } });
     write(&java.join("config.txt"), config.to_string().as_bytes());
     let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
     let p = preview(&mut wb, &java);
     assert!(p.engines[0].java_app_missing && !p.engines[0].problems.is_empty(), "{:?}", p.engines[0]);
     assert!(!p.engines[1].java_app_missing && !p.engines[1].problems.is_empty(), "{:?}", p.engines[1]);
+    assert!(!p.engines[2].java_app_missing && !p.engines[2].problems.is_empty(), "{:?}", p.engines[2]);
 }
 
 #[test]
@@ -838,4 +849,56 @@ fn a_staging_name_in_use_is_left_alone() {
         }
         assert_eq!(sentinels(&import), before, "stopped {stop}");
     }
+}
+
+/// A stop that comes once the copy has copied everything still stops it: nothing is kept and the
+/// import, applied after all, uses the Java files.
+#[test]
+fn a_stop_after_the_copy_finished_copying_keeps_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let before = product_files(&product);
+    let p = preview(&mut wb, &java);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    let staged = job.run(|_, _| {});
+    assert!(staged.is_ok());
+    assert!(wb.cancel_java_engine_copy());
+    assert!(!wb.finish_java_engine_copy(p.id, staged).unwrap(), "stopped");
+    assert_eq!(product_files(&product), before);
+    let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    assert_eq!(report.engines[0].java_files, JavaEngineFiles::InJavaFolders);
+}
+
+/// A folder where this program's gtp.cfg goes is no config: the import with the copy is refused
+/// rather than naming it, and nothing is kept.
+#[test]
+fn a_folder_in_place_of_this_programs_gtp_cfg_is_not_taken_for_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    std::fs::create_dir_all(storage(&product).resources_dir.join("configs/gtp.cfg")).unwrap();
+    let before = product_files(&product);
+    let p = preview(&mut wb, &java);
+    let applied = copy_and_apply(&mut wb, p.id);
+    assert!(applied.is_err(), "{applied:?}");
+    assert_eq!(product_files(&product), before);
+}
+
+/// A weight receipt left without its weight, where a copied weight is recorded, is as it was
+/// once a failed import takes its files back.
+#[test]
+fn a_failed_import_keeps_a_weight_receipt_that_was_there_before() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let receipt = storage(&product).resources_dir.join("weights/net.bin.gz.resource.json");
+    write(&receipt, br#"{"sha256":"00","size":1,"modified_nanos":0,"catalog_model_id":null}"#);
+    let before = product_files(&product);
+    let p = preview(&mut wb, &java);
+    copy_and_fail_apply(&mut wb, &product, p.id);
+    assert_eq!(product_files(&product), before);
 }
