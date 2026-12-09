@@ -62,9 +62,14 @@ with `The update stopped at <location>: it is a link or a junction, …`, naming
 Replace it with an ordinary folder or file and update again. When the next start puts back an
 interrupted update and meets such a link, it does not restore through it and says `The last
 update did not finish, and some original files could not be restored yet: <location> is a link
-or a junction, …`; the update's working folder is kept, and once the link is replaced with an
-ordinary folder or file the next start finishes putting the files back. The log names such a
-location relative to the program folder (for example `readboard is a link`), not by its full
+or a junction, …`; the update's working folder is kept. When the link is a folder inside the
+program, once it is replaced with an ordinary folder or file the next start finishes putting the
+files back. When the link is the update's working folder `.lizzieyzy-update` itself, it holds
+what the next start needs to put the files back (the record of the update and the original
+files): put that folder, with its contents, back in place of the link as an ordinary folder, then
+start the program again. An empty folder in its place does not bring the original files back; the
+program then stays partly updated, so download it again from the Release page. The log names such
+a location relative to the program folder (for example `readboard is a link`), not by its full
 path.
 
 For the deb, the program asks for no password itself and never uses `sudo`: authorization is the

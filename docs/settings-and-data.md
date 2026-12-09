@@ -305,9 +305,10 @@ the settings keep into the old `resources/` in the `{resources}` form described 
 engines start from the new place without any change. On the same drive each entry is renamed.
 When the Roaming folder is on another drive or a network share, every file is copied next to its
 new place under a temporary name, checked against the original by size and SHA-256, and only then
-given its name; the originals of an entry are deleted only after all its files are written to
-the disk (flushed), in place, and their folders' names are written to the disk as well, which
-makes such a move a little slower; a read-only file stays read-only. A
+given its name; the originals of an entry are deleted only after the contents of all its files
+are written to the disk (flushed) and the copies are in place. Where the file system supports it
+(NTFS on Windows), the copies' folder names are made durable on the disk as well. This makes such a
+move a little slower; a read-only file stays read-only. A
 file that already exists in the local data folder with different content is not replaced: the old
 file stays in the Roaming folder and `app.log` names it. If that file is in `resources/`, the
 settings keep pointing at the old file in the Roaming folder. Saved games (`save/`) move only
