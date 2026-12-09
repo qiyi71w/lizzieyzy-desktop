@@ -434,10 +434,8 @@ fn run_refresher(app: AppHandle, shared: State) {
         .expect("engine refresh thread");
 }
 
-/// Files dropped on a window whose page takes drops (the main window and the portable program's
-/// first-start question; every other window turns its drop handler off). Before the program has
-/// started (the first-start question) there is no record to open a dropped file into: the drop is
-/// ignored.
+/// Files dropped on the main window. Before its state exists there is no record to open them
+/// into: the drop is ignored.
 fn dropped(app: &AppHandle, paths: &[PathBuf]) {
     let Some(shared) = app.try_state::<State>() else { return };
     let shared = shared.inner().clone();
@@ -3003,9 +3001,13 @@ pub fn run() {
         })
         // Tauri's `unstable` feature (the 弈客 web window's child webviews) makes every window's
         // page a child view, whose dropped files arrive as the page's events, not the window's.
+        // Only the main window's drops open files: one on the portable program's first-start
+        // question is ignored, even when it is handled after the answer has started the program.
         .on_webview_event(|webview, event| {
             if let WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                dropped(webview.app_handle(), paths);
+                if webview.label() == "main" {
+                    dropped(webview.app_handle(), paths);
+                }
             }
         })
         .invoke_handler(handlers())
