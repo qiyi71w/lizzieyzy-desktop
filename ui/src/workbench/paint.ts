@@ -1007,10 +1007,10 @@ function fillCircle(g: CanvasRenderingContext2D, x: number, y: number, radius: n
   g.fill();
 }
 
-/** drawCircle(g, x, y, radius, f): a BasicStroke(radius / f) oval. */
+/** drawCircle(g, x, y, radius, f): a BasicStroke(radius / f) oval centred with fillCircle. */
 function strokeCircle(g: CanvasRenderingContext2D, x: number, y: number, radius: number, width: number) {
   g.lineWidth = width;
-  circle(g, x, y, radius);
+  circle(g, x + 0.5, y + 0.5, radius);
   g.stroke();
 }
 
@@ -1128,21 +1128,25 @@ function inkCentre(font: string, s: string, dpr: number, fx = 0, fy = 0): { x: n
  *  centred on the stone: the stone's picture or disc is centred half a pixel right of and below
  *  (x, y) (drawStone, fillCircle), and the digits' own ink is off their font box's centre
  *  (jString centred the box on whole pixels, which left numbers up to a pixel and a half up and
- *  left of the stone's centre). The origin that centres the ink usually falls between device
- *  pixels, and not every platform draws text there: macOS moves it down to the next whole device
- *  pixel and across to a coarser step. On each axis the text goes at that origin when its ink,
- *  measured drawn there, lands nearer the centre than at the nearest whole device pixel, else at
- *  that pixel; what is left is under half a device pixel. */
+ *  left of the stone's centre). Horizontally each number centres its own ink; vertically digits at
+ *  the same font size share the ink centre of "0" so adjacent numbers (such as 14 beside 13) do
+ *  not round to opposite sides of a half-pixel boundary. The origin that centres the ink usually
+ *  falls between device pixels, and not every platform draws text there: macOS moves it down to
+ *  the next whole device pixel and across to a coarser step. On each axis the text goes at that
+ *  origin when its ink, measured drawn there, lands nearer the centre than at the nearest whole
+ *  device pixel, else at that pixel; what is left is under half a device pixel. */
 function stoneNumber(g: CanvasRenderingContext2D, s: string, x: number, y: number, maxH: number, maxW: number) {
   fitString(g, s, UI_FONT, maxH, maxW, false);
   const dpr = g.getTransform().a;
   const ink = inkCentre(g.font, s, dpr);
-  const [ox, oy] = [(x + 0.5) * dpr - ink.x, (y + 0.5) * dpr - ink.y];
+  const ref = inkCentre(g.font, "0", dpr);
+  const [ox, oy] = [(x + 0.5) * dpr - ink.x, (y + 0.5) * dpr - ref.y];
   const [fx, fy] = [ox - Math.floor(ox), oy - Math.floor(oy)];
-  const landed = inkCentre(g.font, s, dpr, fx, fy);
+  const landedX = inkCentre(g.font, s, dpr, fx, 0);
+  const landedY = inkCentre(g.font, "0", dpr, 0, fy);
   // the origin, or the whole device pixel nearest it when the ink drawn at the origin misses by more
   const nearer = (o: number, f: number, miss: number) => (Math.abs(miss) <= Math.abs(Math.round(f) - f) ? o : Math.round(o));
-  g.fillText(s, nearer(ox, fx, landed.x - ink.x - fx) / dpr, nearer(oy, fy, landed.y - ink.y - fy) / dpr);
+  g.fillText(s, nearer(ox, fx, landedX.x - ink.x - fx) / dpr, nearer(oy, fy, landedY.y - ref.y - fy) / dpr);
 }
 
 /** drawCoordinate's sizing (jString's) by face, weight, limits and label: the board repaints with
