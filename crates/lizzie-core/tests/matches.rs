@@ -3591,6 +3591,7 @@ fn an_analysis_game_pane_shows_the_summary_its_record_takes_and_the_time_apart()
         assert_eq!(clock.side, if n % 2 == 0 { Stone::Black } else { Stone::White });
         assert!(clock.running, "the engine searches this move");
         assert!(!live.contains("Move time"), "the pane's summary leaves the time to the clock: {live}");
+        assert!(live.contains("\nkomi: 7.5"), "a Go game's summary names its komi: {live}");
         m.command(MatchCommand::Intervention {
             op: MatchIntervention::PlayNow,
         });
@@ -3673,4 +3674,35 @@ fn showing_the_previous_candidates_shows_no_move_time() {
     m.serve(&|_, _| None);
     assert!(m.held.iter().any(|(_, _, c)| c.starts_with("genmove")));
     assert_eq!(m.wb.inspect().engine_match.unwrap().move_clock, None);
+}
+
+/// A Gomoku game has no komi: its engine-game summary, live in the pane and recorded when the move
+/// is played, has no komi line, as the analysis summary of a Gomoku record.
+#[test]
+fn a_gomoku_game_summary_has_no_komi_line() {
+    let gomoku = |id: &str, name: &str| EngineProfile {
+        id: id.into(),
+        name: name.into(),
+        command: "/opt/katagomo gtp".into(),
+        category: Some(lizzie_core::engine::dialect::CategoryChoice {
+            category: lizzie_core::engine::dialect::EngineCategory::Gomoku,
+            source: lizzie_core::engine::dialect::CategorySource::User,
+        }),
+        ..EngineProfile::default()
+    };
+    let mut m = Match::with_profiles(Some("en-US"), vec![gomoku("one", "First"), gomoku("two", "Second")]);
+    let to_gomoku = EditCommand::SetGameType { game_type: lizzie_core::record::GameType::Gomoku };
+    assert_eq!(m.wb.edit(to_gomoku).unwrap(), CommandResult::Done);
+    m.start(analysis_game());
+    m.serve(&|_, _| None);
+    let first = m.world.ids()[0];
+    m.out(first, "info move H8 visits 10 winrate 0.6 prior 0.5 order 0 pv H8");
+    let live = m.wb.inspect().comment_with_analysis.expect("the game's summary");
+    assert!(live.starts_with("Black win rate: 60.0%"), "{live}");
+    assert!(!live.contains("komi"), "no komi line in a Gomoku game: {live}");
+    m.command(MatchCommand::Intervention {
+        op: MatchIntervention::PlayNow,
+    });
+    m.serve(&|_, _| None);
+    assert_eq!(m.wb.document().record.node(ROOT).comment, live, "the record takes the same summary");
 }

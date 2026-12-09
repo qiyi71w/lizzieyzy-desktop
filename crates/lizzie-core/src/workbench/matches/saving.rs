@@ -145,12 +145,13 @@ impl Workbench {
         }
         let engine = result.engine.replace(' ', "");
         let visits = crate::formats::winrate_comment::playouts_text(result.visits);
-        comment.push_str(&format!(
-            "\n({engine} / {visits} {})\n{} {:.1}",
-            text("SGFParse.playouts"),
-            text("SGFParse.komi"),
-            result.komi
-        ));
+        comment.push_str(&format!("\n({engine} / {visits} {})", text("SGFParse.playouts")));
+        // A Gomoku game has no komi: its summary has no komi line, nor the parameters that follow
+        // it, as the analysis summary of a Gomoku record (`winrate_comment::format`).
+        if !run.go {
+            return comment;
+        }
+        comment.push_str(&format!("\n{} {:.1}", text("SGFParse.komi"), result.komi));
         if self.engines.is_katago(run.sides[index].instance) && result.score_lead.is_some() {
             let participant = &run.sides[index];
             // An analysis match leaves a `KataGoPda` engine's aggressiveness to the engine, which
