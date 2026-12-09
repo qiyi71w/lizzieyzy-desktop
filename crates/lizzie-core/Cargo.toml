@@ -17,6 +17,9 @@ fancy-regex = "0.16"
 unicode-normalization = "0.1"
 unicode-general-category = "1"
 sha2 = "0.10"
+# The 0.1.0 move tells a local data root that is the Roaming folder under another name (a link, a
+# junction, another case) by file identity.
+same-file = "1"
 # 弈客 request signing (`YikeApiClient.buildHeaders`: SHA-1 CheckSum, MD5 accesstoken).
 sha1 = "0.10"
 md-5 = "0.10"

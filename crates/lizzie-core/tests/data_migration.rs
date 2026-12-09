@@ -509,6 +509,27 @@ fn a_finished_move_never_runs_again() {
     assert!(s.roaming.join("logs").join("later.log").exists());
 }
 
+/// The local data root is the Roaming folder itself under another name (here a link to it):
+/// there is nothing to move, and every file stays as it is.
+#[cfg(unix)]
+#[test]
+fn a_local_data_root_that_is_the_roaming_folder_moves_and_removes_nothing() {
+    for other_volume in [false, true] {
+        let s = setup();
+        std::os::unix::fs::symlink(&s.roaming, &s.local).unwrap();
+        let before = tree(&s.roaming);
+        let outcome = migration::run(
+            &s.roots,
+            &Fake {
+                other_volume: other_volume.then(|| s.local.clone()),
+                ..Fake::default()
+            },
+        );
+        assert!(matches!(outcome, Outcome::NotNeeded), "{outcome:?}");
+        assert_eq!(tree(&s.roaming), before, "{other_volume}");
+    }
+}
+
 #[test]
 fn a_new_installation_records_the_move_as_finished() {
     let dir = tempfile::tempdir().unwrap();

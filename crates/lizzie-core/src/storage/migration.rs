@@ -243,8 +243,9 @@ pub struct Kept {
 /// What [`run`] did. Entries are paths relative to the Roaming folder and the local data root.
 #[derive(Debug)]
 pub enum Outcome {
-    /// Nothing to move: not a normal installation on Windows, or the move finished at an earlier
-    /// start.
+    /// Nothing to move: not a normal installation on Windows, the move finished at an earlier
+    /// start, or the local data root is the Roaming folder itself under another name (a link, a
+    /// junction, another case): its data is where it belongs already.
     NotNeeded,
     /// The move finished in this start. `moved` names the entries moved now; `kept` every source
     /// entry the move has left in place, at this start or an earlier one.
@@ -261,6 +262,18 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
     let Some(from) = roots.previous.as_deref() else {
         return Outcome::NotNeeded;
     };
+    // One folder under two names: every file would be its own identical copy, and go.
+    match same_file::is_same_file(from, &roots.local_data) {
+        Ok(true) => return Outcome::NotNeeded,
+        Ok(false) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(error) => {
+            return Outcome::Unfinished {
+                error,
+                kept: Vec::new(),
+            }
+        }
+    }
     let path = roots.local_data.join(JOURNAL);
     let journal = match files.read(&path) {
         Ok(bytes) => Journal::read(&bytes.unwrap_or_default()),
