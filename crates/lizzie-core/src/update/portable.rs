@@ -567,6 +567,9 @@ pub fn recover(folder: &Path) -> Recovery {
     for file in &journal.files {
         match work_file(folder, &format!("{NEW}/{file}")) {
             Ok(new) => finished &= !new.exists(),
+            // A staged file behind a link is not known to be in place: the update is undone, which
+            // puts back what it safely can, leaves that file and says where.
+            Err(e) if link_of(&e).is_some() => finished = false,
             Err(e) => return failed(e),
         }
     }

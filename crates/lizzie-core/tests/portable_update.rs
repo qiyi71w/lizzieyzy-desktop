@@ -437,3 +437,39 @@ fn a_backup_folder_that_is_a_link_is_not_used_to_put_files_back() {
     assert_eq!(portable::recover(&folder), Recovery::RolledBack);
     assert_eq!(snapshot(&folder), before);
 }
+
+/// An interrupted update whose staged `new/readboard/` now lies behind a link: nothing is read
+/// through it, the files already replaced are put back, the work folder with its journal stays,
+/// and the start says where; with the staged folder back a later start finishes.
+#[cfg(unix)]
+#[test]
+fn a_staged_folder_that_is_a_link_does_not_keep_the_replaced_files_from_going_back() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let before = snapshot(&folder);
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, 2);
+    let staged = folder.join(WORK_DIR_NAME).join("new/readboard");
+    let elsewhere = root.path().join("elsewhere-new");
+    fs::rename(&staged, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &staged).unwrap();
+    let elsewhere_before = snapshot(&elsewhere);
+    let journal = fs::read(folder.join(WORK_DIR_NAME).join("journal.json")).unwrap();
+
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
+        panic!("the update was taken for finished or undone through the linked staged folder")
+    };
+    assert_eq!(link.as_deref(), Some(staged.as_path()));
+    logged_without_install_path(&detail, &folder, &format!("{WORK_DIR_NAME}/new/readboard is a link"));
+    assert_eq!(snapshot(&elsewhere), elsewhere_before);
+    assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
+    assert_eq!(read(folder.join("readboard/readboard.exe")), "readboard 1");
+    assert_eq!(fs::read(folder.join(WORK_DIR_NAME).join("journal.json")).unwrap(), journal);
+    assert!(is_link(&staged));
+
+    fs::remove_file(&staged).unwrap();
+    fs::rename(&elsewhere, &staged).unwrap();
+    assert_eq!(portable::recover(&folder), Recovery::RolledBack);
+    assert_eq!(snapshot(&folder), before);
+}
