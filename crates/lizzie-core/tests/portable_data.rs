@@ -435,6 +435,27 @@ fn left_out_entries_named_in_another_case_follow_the_platforms_rule() {
     }
 }
 
+/// One entry under two names that differ in case, one in each root (Roaming `Themes`, Local
+/// `themes`): under the Windows and macOS rules they are one entry, copied once from the root it
+/// belongs to (themes are configuration: Roaming); under the Linux rule they are two, both copied.
+#[test]
+fn one_entry_named_in_two_cases_across_the_roots_is_copied_once_from_its_own_root() {
+    for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+        let s = installed();
+        std::fs::rename(s.installed.config.join("themes"), s.installed.config.join("Themes")).unwrap();
+        write(&s.installed.local_data.join("themes").join("other").join("theme.txt"), b"local");
+        let outcome = question_on(&s, platform).unwrap().copy(&mut |_| true).unwrap();
+        assert_eq!(outcome, CopyOutcome::Copied(Vec::new()), "{platform:?}");
+        let themes: Vec<String> = top(&s).into_iter().filter(|name| name.eq_ignore_ascii_case("themes")).collect();
+        if platform == Platform::Linux {
+            assert_eq!(themes, ["Themes", "themes"], "Linux compares names exactly");
+        } else {
+            assert_eq!(themes, ["Themes"], "{platform:?}");
+            assert_eq!(std::fs::read(s.roots.config.join("Themes").join("mine").join("theme.txt")).unwrap(), b"theme");
+        }
+    }
+}
+
 /// Links in the installed data, directly in either root or inside a folder that is copied, are
 /// neither followed nor made again: user-data holds none of them and nothing of what they point
 /// at, and the copy names each as not copied.

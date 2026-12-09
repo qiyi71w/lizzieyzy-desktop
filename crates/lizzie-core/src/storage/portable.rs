@@ -27,7 +27,6 @@
 //! [`ANSWER`], and only then is the work folder removed; after either answer the question never
 //! comes again.
 
-use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File};
@@ -232,8 +231,9 @@ impl ExistingData {
                     }
             })
         };
-        // Each name once: from the root it belongs to when that root has it.
-        let mut chosen: BTreeMap<OsString, (PathBuf, bool)> = BTreeMap::new();
+        // Each name once, as `platform` compares names: from the root it belongs to when that root
+        // has it.
+        let mut chosen: Vec<(OsString, PathBuf, bool)> = Vec::new();
         let mut roots_seen: Vec<&Path> = Vec::new();
         for root in [&installed.config, &installed.local_data] {
             if roots_seen.contains(&root.as_path()) {
@@ -261,21 +261,23 @@ impl ExistingData {
                     continue;
                 }
                 let name = entry.file_name();
-                let config = Storage::in_config_root(&name.to_string_lossy(), platform);
+                let text = name.to_string_lossy();
+                let config = Storage::in_config_root(&text, platform);
                 let owner = if config { &installed.config } else { &installed.local_data };
                 let belongs = root == owner;
-                match chosen.get(&name) {
-                    Some((_, true)) => {}
+                match chosen.iter_mut().find(|(known, ..)| platform.same_name(&known.to_string_lossy(), &text)) {
+                    Some((_, _, true)) => {}
                     Some(_) if !belongs => {}
-                    _ => {
-                        chosen.insert(name, (path, belongs));
-                    }
+                    Some(found) => *found = (name, path, belongs),
+                    None => chosen.push((name, path, belongs)),
                 }
             }
         }
+        chosen.sort_by(|a, b| a.0.cmp(&b.0));
         let resources = chosen
-            .get(std::ffi::OsStr::new("resources"))
-            .map(|(path, _)| path.clone())
+            .iter()
+            .find(|(name, ..)| platform.same_name(&name.to_string_lossy(), "resources"))
+            .map(|(_, path, _)| path.clone())
             .unwrap_or_else(|| installed.resources.clone());
         // The settings go into place last.
         let last = |path: &PathBuf| match path.file_name().and_then(|n| n.to_str()) {
@@ -283,7 +285,7 @@ impl ExistingData {
             Some("persist.json") => 1,
             _ => 0,
         };
-        let mut entries: Vec<PathBuf> = chosen.into_values().map(|(path, _)| path).collect();
+        let mut entries: Vec<PathBuf> = chosen.into_iter().map(|(_, path, _)| path).collect();
         entries.sort_by_key(last);
         let mut bytes = 0;
         for path in &entries {
