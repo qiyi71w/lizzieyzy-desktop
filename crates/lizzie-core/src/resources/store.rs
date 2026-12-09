@@ -278,12 +278,12 @@ impl ResourceStore {
                 // one that keeps coming and going fails the install like any other obstacle.
                 let mut attempts = 0;
                 loop {
-                    match place_new(staged, destination) {
+                    match place_new(staged, destination, Some(cancel)) {
                         Ok(()) => {
                             written_configs.push(destination.clone());
                             break;
                         }
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        Err(ResourceError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                             if config_present(destination)? {
                                 break;
                             }
@@ -292,7 +292,7 @@ impl ResourceStore {
                                 return Err(ResourceError::ConfigBlocked(destination.clone()));
                             }
                         }
-                        Err(e) => return Err(e.into()),
+                        Err(e) => return Err(e),
                     }
                 }
             }
@@ -383,7 +383,7 @@ impl ResourceStore {
         let target = unique_weight_target(&directory, name, extension);
         let receipt = weight_receipt_path(&target);
         let earlier = fs::read(&receipt).ok();
-        place_new(staged, &target)?;
+        place_new(staged, &target, None)?;
         if let Err(error) = self.record_weight_digest(catalog, &target, digest) {
             let _ = fs::remove_file(&target);
             return Err(error);
@@ -396,7 +396,7 @@ impl ResourceStore {
         let directory = self.human_sl_models_dir();
         fs::create_dir_all(&directory)?;
         let target = unique_human_sl_target(&directory, name);
-        place_new(staged, &target)?;
+        place_new(staged, &target, None)?;
         Ok(target)
     }
     pub fn import_weight(
@@ -424,7 +424,7 @@ impl ResourceStore {
             check_cancel(cancel)?;
             // The workbench serializes imports; creating only where nothing is also makes
             // collisions non-destructive.
-            place_new(&staged, &target)?;
+            place_new(&staged, &target, Some(cancel))?;
             let receipt = match self.record_weight_digest(catalog, &target, digest) {
                 Ok(receipt) => receipt,
                 Err(error) => {
@@ -465,7 +465,7 @@ impl ResourceStore {
                 return Err(invalid("AutoSetup.importHumanSlModelInvalid"));
             }
             check_cancel(cancel)?;
-            place_new(&staged, &target)?;
+            place_new(&staged, &target, Some(cancel))?;
             Ok(target)
         })();
         let _ = fs::remove_file(staged);
@@ -796,10 +796,10 @@ pub fn create_file_once(path: &Path, bytes: &[u8]) -> ResourceResult<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        match place_new(&staged, path) {
+        match place_new(&staged, path, None) {
             Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-            Err(e) => Err(e.into()),
+            Err(ResourceError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(e),
         }
     })();
     let _ = fs::remove_file(staged);
@@ -816,24 +816,31 @@ fn config_present(path: &Path) -> ResourceResult<bool> {
         Err(e) => Err(e.into()),
     }
 }
-/// Puts the finished file `staged` at `target` unless something is there (then `AlreadyExists`,
-/// with nothing changed): as a hard link, or, where the drive has none (exFAT, FAT), as a copy
-/// with its permissions and modified time; a copy that fails is removed.
-pub(crate) fn place_new(staged: &Path, target: &Path) -> std::io::Result<()> {
+/// Puts the finished file `staged` at `target` unless something is there (then an `AlreadyExists`
+/// I/O error, with nothing changed): as a hard link, or, where the drive has none (exFAT, FAT), as
+/// a copy with its permissions and modified time, stopped once `cancel` is set
+/// ([`ResourceError::Cancelled`]); a copy that stops or fails is removed.
+pub(crate) fn place_new(staged: &Path, target: &Path, cancel: Option<&AtomicBool>) -> ResourceResult<()> {
     match fs::hard_link(staged, target) {
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {}
-        result => return result,
+        result => return Ok(result?),
     }
     let mut input = File::open(staged)?;
     let meta = input.metadata()?;
     let mut output = OpenOptions::new().write(true).create_new(true).open(target)?;
-    let copied = (|| {
-        std::io::copy(&mut input, &mut output)?;
+    let copied = (|| -> ResourceResult<()> {
+        match cancel {
+            Some(cancel) => copy_stream(&mut input, &mut output, cancel)?,
+            None => {
+                std::io::copy(&mut input, &mut output)?;
+            }
+        }
         output.set_permissions(meta.permissions())?;
         if let Ok(modified) = meta.modified() {
             output.set_modified(modified)?;
         }
-        output.sync_all()
+        output.sync_all()?;
+        Ok(())
     })();
     if copied.is_err() {
         drop(output);

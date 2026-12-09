@@ -907,10 +907,10 @@ impl Staged {
                     make_dirs_undone(path.parent().expect("configs folder"), &mut done.undo)?;
                     // Created once: a config that appeared meanwhile is this product's and stays;
                     // anything else there (a folder, a link leading nowhere) is no config to use.
-                    match crate::resources::place_new(&staged, path) {
+                    match crate::resources::place_new(&staged, path, None) {
                         Ok(()) => done.undo.push(Undo::Remove(path.clone())),
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_file() => {}
-                        Err(e) => return Err(e.into()),
+                        Err(ResourceError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_file() => {}
+                        Err(e) => return Err(e),
                     }
                     path.clone()
                 }
@@ -1020,7 +1020,7 @@ fn add_weight(store: &ResourceStore, catalog: &Catalog, staged: &Path, name: &st
             let path = store.root().join(IMPORT_DIR).join("weights").join(&digest[..12]).join(name);
             if !path.is_file() {
                 make_dirs_undone(path.parent().expect("weight folder"), undo)?;
-                crate::resources::place_new(staged, &path)?;
+                crate::resources::place_new(staged, &path, None)?;
                 undo.push(Undo::Remove(path.clone()));
             }
             Ok(path)
