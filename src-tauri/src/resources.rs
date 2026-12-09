@@ -755,13 +755,25 @@ mod tests {
                 sha256: Some(format!("{:x}", Sha256::digest(data))),
             }
         }
-        /// Each address tried, with the failure it was given up for (`{:?}`, naming its kind).
+        /// Each address tried, with the kind of failure it was given up for ([`kind`]).
         type Sources = Vec<(String, Option<String>)>;
+        /// A failure's kind, with the HTTP status where there is one.
+        fn kind(e: &r::ResourceError) -> String {
+            match e {
+                r::ResourceError::Unreachable(_) => "Unreachable".into(),
+                r::ResourceError::TimedOut(_) => "TimedOut".into(),
+                r::ResourceError::Interrupted(_) => "Interrupted".into(),
+                r::ResourceError::Http(status) => format!("Http({status})"),
+                r::ResourceError::Integrity { .. } => "Integrity".into(),
+                r::ResourceError::Cancelled => "Cancelled".into(),
+                other => format!("{other:?}"),
+            }
+        }
         /// One download through the client under test, with what became of each address.
         fn run(dir: &Path, spec: &r::DownloadSpec, cancel: &AtomicBool) -> (r::ResourceResult<r::Downloaded>, Sources) {
             let mut sources = Vec::new();
             let result = r::download(&client(), dir, spec, cancel, |_| {}, |url, e| {
-                sources.push((url.to_string(), e.map(|e| format!("{e:?}"))))
+                sources.push((url.to_string(), e.map(kind)))
             });
             (result, sources)
         }
@@ -784,12 +796,12 @@ mod tests {
                 ("/good", Answer::File(data.clone())),
             ]);
             let cases: [(&str, String, &str, Option<u64>); 6] = [
-                ("connect failure", closed_port_url("/refused"), "Unreachable(", None),
-                ("no answer", server.url("/silent"), "TimedOut(", None),
-                ("stall", server.url("/stall"), "Interrupted(", Some(100_000)),
+                ("connect failure", closed_port_url("/refused"), "Unreachable", None),
+                ("no answer", server.url("/silent"), "TimedOut", None),
+                ("stall", server.url("/stall"), "Interrupted", Some(100_000)),
                 ("HTTP 404", server.url("/missing"), "Http(404)", None),
-                ("size", server.url("/short"), "Integrity {", None),
-                ("digest", server.url("/corrupt"), "Integrity {", None),
+                ("size", server.url("/short"), "Integrity", None),
+                ("digest", server.url("/corrupt"), "Integrity", None),
             ];
             for (name, first, failed, resumed_at) in cases {
                 let dir = tempfile::tempdir().unwrap();
@@ -800,7 +812,7 @@ mod tests {
                 assert!(!dir.path().join("katago.zip.part").exists(), "{name}");
                 assert_eq!(sources.len(), 2, "{name}: {sources:?}");
                 assert_eq!(sources[0].0, first, "{name}");
-                assert!(sources[0].1.as_ref().is_some_and(|e| e.contains(failed)), "{name}: {sources:?}");
+                assert_eq!(sources[0].1.as_deref(), Some(failed), "{name}: {sources:?}");
                 assert_eq!(sources[1], (server.url("/good"), None), "{name}");
                 let good = server.requests()[before..].iter().filter(|(p, _)| p == "/good").cloned().collect::<Vec<_>>();
                 assert_eq!(good, [("/good".to_string(), resumed_at)], "{name}");
@@ -819,7 +831,7 @@ mod tests {
             assert!(error.to_string().contains("timed out"), "{error:?}");
             assert_eq!(sources.iter().map(|(u, _)| u.clone()).collect::<Vec<_>>(), urls);
             assert_eq!(sources[0].1.as_deref(), Some("Http(404)"));
-            assert_eq!(sources[1].1, Some(format!("{error:?}")));
+            assert_eq!(sources[1].1, Some(kind(&error)));
         }
 
         /// Cancelling (as 暂停 and 取消 do) stops at the address under way, which is reported with
@@ -843,7 +855,7 @@ mod tests {
                         cancel.store(true, Ordering::Relaxed)
                     }
                 },
-                |url, e| sources.push((url.to_string(), e.map(|e| format!("{e:?}")))),
+                |url, e| sources.push((url.to_string(), e.map(kind))),
             );
             assert!(matches!(result, Err(r::ResourceError::Cancelled)), "{result:?}");
             assert_eq!(sources, [(server.url("/a"), Some("Cancelled".to_string()))]);
@@ -889,7 +901,7 @@ mod tests {
                 [("/other".to_string(), None), ("/good".to_string(), Some(100_000)), ("/good".to_string(), None)]
             );
             assert_eq!(sources.len(), 2, "{sources:?}");
-            assert!(sources[0].1.as_ref().is_some_and(|e| e.contains("Interrupted(")), "{sources:?}");
+            assert_eq!(sources[0].1.as_deref(), Some("Interrupted"), "{sources:?}");
             assert_eq!(sources[1], (server.url("/good"), None));
 
             // From the start the address fails again: the next one delivers.
@@ -907,7 +919,7 @@ mod tests {
                     ("/also-good".to_string(), None),
                 ]
             );
-            assert!(sources[1].1.as_ref().is_some_and(|e| e.contains("Integrity {")), "{sources:?}");
+            assert_eq!(sources[1].1.as_deref(), Some("Integrity"), "{sources:?}");
             assert_eq!(sources[2], (server.url("/also-good"), None));
 
             // No address delivers: the download fails and keeps nothing.

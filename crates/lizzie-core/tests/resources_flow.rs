@@ -246,14 +246,12 @@ fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
 /// put before an engine package's address, and the settings file keeps it as it is.
 #[test]
 fn an_engine_package_does_not_go_through_a_saved_accelerator_with_credentials() {
-    let (d, mut wb) = fixture();
-    wb.set_github_accelerator("https://acc.test/").unwrap();
-    drop(wb);
+    let d = tempfile::tempdir().unwrap();
+    // As an earlier version wrote it, before the format refused credentials.
     let file = d.path().join("config/config.json");
-    let saved = std::fs::read_to_string(&file).unwrap();
-    assert!(saved.contains("\"https://acc.test/\""), "{saved}");
-    let legacy = saved.replace("\"https://acc.test/\"", "\"https://user:secret@acc.test/\"");
-    std::fs::write(&file, &legacy).unwrap();
+    let legacy = r#"{"download":{"githubAccelerator":"https://user:secret@acc.test/"}}"#;
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, legacy).unwrap();
     let mut wb = Workbench::new(
         Storage::in_dirs(&d.path().join("config"), &d.path().join("data")),
         None,

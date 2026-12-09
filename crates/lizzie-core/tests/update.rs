@@ -568,12 +568,11 @@ fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
 #[test]
 fn a_saved_accelerator_with_credentials_is_not_used_and_the_settings_file_is_kept() {
     let dir = tempfile::tempdir().unwrap();
-    workbench(dir.path()).set_github_accelerator("https://acc.test/").unwrap();
+    // As an earlier version wrote it, before the format refused credentials.
     let file = dir.path().join("config/config.json");
-    let saved = std::fs::read_to_string(&file).unwrap();
-    assert!(saved.contains("\"https://acc.test/\""), "{saved}");
-    let legacy = saved.replace("\"https://acc.test/\"", "\"https://user:secret@acc.test/\"");
-    std::fs::write(&file, &legacy).unwrap();
+    let legacy = r#"{"download":{"githubAccelerator":"https://user:secret@acc.test/"}}"#;
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, legacy).unwrap();
 
     let mut wb = started(dir.path(), None);
     assert_eq!(wb.resource_snapshot().github_accelerator, "https://user:secret@acc.test/");

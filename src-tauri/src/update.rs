@@ -1112,13 +1112,16 @@ mod tests {
                 UpdateChannel::Stable => &[u::STABLE_POINTER],
                 UpdateChannel::Beta => &[u::STABLE_POINTER, u::BETA_POINTER],
             };
+            // Without an accelerator each manifest has exactly one record, at its own address.
             for source in u::MANIFEST_SOURCES {
                 for &pointer in pointers {
-                    let read = result.reads.iter().find(|r| (r.source, r.pointer) == (source.name, pointer));
-                    assert!(read.is_some(), "{channel:?}: no record of {} {pointer}", source.name);
+                    let url = if pointer == u::STABLE_POINTER { source.stable } else { source.beta };
+                    let records: Vec<_> = result.reads.iter().filter(|r| (r.source, r.pointer) == (source.name, pointer)).collect();
+                    assert_eq!(records.len(), 1, "{channel:?}: records of {} {pointer}: {records:?}", source.name);
+                    assert_eq!(records[0].url, url, "{channel:?}");
                 }
             }
-            assert!(result.reads.iter().all(|r| pointers.contains(&r.pointer)), "{:?}", result.reads);
+            assert_eq!(result.reads.len(), u::MANIFEST_SOURCES.len() * pointers.len(), "{:?}", result.reads);
             for read in &result.reads {
                 let why = read.result.as_ref().unwrap_err();
                 assert!(why.contains("not read") && why.contains("proxy"), "{read}");

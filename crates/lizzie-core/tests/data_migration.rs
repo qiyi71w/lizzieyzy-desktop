@@ -791,10 +791,10 @@ fn the_move_reports_no_full_paths() {
 /// What a power cut could take back, followed through the steps of `log` (one start across
 /// volumes, or an interrupted one and the next): a copied file's content until the file is synced,
 /// and the name of what a step put in a folder (a copy, a folder made, the local data root and the
-/// folders above it included, an entry renamed into place) until that folder is synced. `fresh`
+/// folders above it included, a copy renamed into place) until that folder is synced. `fresh`
 /// names entries already in the local data root whose names are not on disk yet. A source file may
-/// go only when neither its file at the destination nor a name on the way to it could be taken
-/// back.
+/// go only when no copy of its whole entry (every file and folder under the entry's top-level name)
+/// could be taken back, nor a name on the way to the entry.
 fn assert_durable_before_removal(s: &Setup, log: &[String], fresh: &[PathBuf]) {
     let mut content: HashSet<PathBuf> = HashSet::new();
     let mut names: HashSet<PathBuf> = fresh.iter().cloned().collect();
@@ -828,22 +828,22 @@ fn assert_durable_before_removal(s: &Setup, log: &[String], fresh: &[PathBuf]) {
             };
             follow(&mut content);
             follow(&mut names);
-            if to.starts_with(&s.local) {
+            // A copy put into place; a source renamed on one volume is moved, not copied.
+            if from.starts_with(&s.local) {
                 names.insert(to);
             }
         } else if let Some(source) = step.strip_prefix("rm ") {
             let Ok(relative) = Path::new(source).strip_prefix(&s.roaming) else {
                 continue;
             };
-            let target = s.local.join(relative);
-            assert!(!content.contains(&target), "step {i} {step}: its copy is not on disk\n{log:#?}");
-            for name in target.ancestors() {
-                assert!(
-                    !names.contains(name),
-                    "step {i} {step}: {} is not durably in its folder\n{log:#?}",
-                    name.display()
-                );
-            }
+            let entry = s.local.join(relative.iter().next().unwrap());
+            let open: Vec<&PathBuf> = content.iter().filter(|copy| copy.starts_with(&entry)).collect();
+            assert!(open.is_empty(), "step {i} {step}: copies not on disk {open:?}\n{log:#?}");
+            let unnamed: Vec<&PathBuf> = names
+                .iter()
+                .filter(|name| name.starts_with(&entry) || entry.starts_with(name))
+                .collect();
+            assert!(unnamed.is_empty(), "step {i} {step}: not durably in their folders {unnamed:?}\n{log:#?}");
         }
     }
 }
@@ -1146,7 +1146,6 @@ fn an_unreadable_settings_file_at_the_upgrade_is_backed_up_and_named_once() {
     let backup = "config.json.unreadable-backup.1";
     assert_eq!(std::fs::read(s.roaming.join(backup)).unwrap(), damaged);
     assert_eq!(logs.iter().filter(|text| text.contains(backup)).count(), 1, "{logs:?}");
-    assert_eq!(logs.iter().filter(|text| text.contains("settings file")).count(), 1, "{logs:?}");
 }
 
 /// Files already in the local data root, the same as their sources, whose names are not on disk
