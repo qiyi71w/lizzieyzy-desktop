@@ -939,12 +939,9 @@ fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
         )
     };
     if done == 0 {
-        return Ok(());
-    }
-    let e = std::io::Error::last_os_error();
-    match e.raw_os_error() {
-        Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => Err(std::io::ErrorKind::Unsupported.into()),
-        _ => Err(e),
+        Ok(())
+    } else {
+        Err(no_replace_failure(std::io::Error::last_os_error()))
     }
 }
 #[cfg(target_os = "macos")]
@@ -956,12 +953,9 @@ fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     );
     // SAFETY: both are NUL-terminated paths that live through the call.
     if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
-        return Ok(());
-    }
-    let e = std::io::Error::last_os_error();
-    match e.raw_os_error() {
-        Some(libc::EINVAL | libc::ENOTSUP) => Err(std::io::ErrorKind::Unsupported.into()),
-        _ => Err(e),
+        Ok(())
+    } else {
+        Err(no_replace_failure(std::io::Error::last_os_error()))
     }
 }
 #[cfg(windows)]
@@ -993,7 +987,27 @@ fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     if unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 {
         Ok(())
     } else {
-        Err(std::io::Error::last_os_error())
+        Err(no_replace_failure(std::io::Error::last_os_error()))
+    }
+}
+/// The system's errors by which a rename that never replaces says the system or the file system
+/// cannot do it (the copy is then made at its target, [`place_new`]).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const NO_REPLACE_UNSUPPORTED: &[i32] = &[libc::EINVAL, libc::ENOSYS, libc::EOPNOTSUPP];
+#[cfg(target_os = "macos")]
+const NO_REPLACE_UNSUPPORTED: &[i32] = &[libc::EINVAL, libc::ENOTSUP];
+#[cfg(windows)]
+const NO_REPLACE_UNSUPPORTED: &[i32] = &[
+    windows_sys::Win32::Foundation::ERROR_NOT_SUPPORTED as i32,
+    windows_sys::Win32::Foundation::ERROR_INVALID_FUNCTION as i32,
+];
+/// `e` from a rename that never replaces: [`NO_REPLACE_UNSUPPORTED`] becomes `Unsupported`; any
+/// other error (a file at the target, access refused) stays as it is.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos", windows))]
+fn no_replace_failure(e: std::io::Error) -> std::io::Error {
+    match e.raw_os_error() {
+        Some(code) if NO_REPLACE_UNSUPPORTED.contains(&code) => std::io::ErrorKind::Unsupported.into(),
+        _ => e,
     }
 }
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
@@ -1095,6 +1109,37 @@ fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
         return Err(std::io::ErrorKind::Unsupported.into());
     }
     fs::hard_link(from, to)
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
+mod renaming_without_replacing {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    /// The system's "not done" error codes on this system: unsupported, a file at the target (two
+    /// codes on Windows), access refused.
+    #[cfg(unix)]
+    const CODES: ([i32; 2], [i32; 1], i32) = ([libc::EINVAL, libc::ENOSYS], [libc::EEXIST], libc::EACCES);
+    #[cfg(windows)]
+    const CODES: ([i32; 2], [i32; 2], i32) = {
+        use windows_sys::Win32::Foundation::*;
+        ([ERROR_NOT_SUPPORTED as i32, ERROR_INVALID_FUNCTION as i32], [ERROR_ALREADY_EXISTS as i32, ERROR_FILE_EXISTS as i32], ERROR_ACCESS_DENIED as i32)
+    };
+
+    /// Where the system or the drive cannot rename without replacing, placing falls back to
+    /// copying at the target; a file at the target is `AlreadyExists`; refused access fails.
+    #[test]
+    fn only_an_unsupported_rename_falls_back() {
+        let (unsupported, exists, denied) = CODES;
+        for code in unsupported {
+            assert_eq!(no_replace_failure(Error::from_raw_os_error(code)).kind(), ErrorKind::Unsupported, "{code}");
+        }
+        for code in exists {
+            assert_eq!(no_replace_failure(Error::from_raw_os_error(code)).kind(), ErrorKind::AlreadyExists, "{code}");
+        }
+        let refused = no_replace_failure(Error::from_raw_os_error(denied));
+        assert_eq!((refused.kind(), refused.raw_os_error()), (ErrorKind::PermissionDenied, Some(denied)));
+    }
 }
 
 #[cfg(test)]
