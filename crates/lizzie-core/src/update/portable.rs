@@ -18,6 +18,11 @@
 //! stays portable: the program's data in the folder's `user-data/` ([`crate::storage::portable`]),
 //! which no package may contain, and anything else in the folder, such as ReadBoard's own
 //! settings, stay as they are.
+//!
+//! Nothing is written or removed through a link: when a folder on the way to a program file, or
+//! the file itself, is a symbolic link or (on Windows) a junction, replacing stops the whole
+//! update ([`PortableFailure::Link`]) and putting files back leaves that file alone
+//! ([`PortableFailure::Unrecovered`], [`Recovery::Failed`]), naming the link.
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -47,6 +52,10 @@ pub enum PortableFailure {
     Permission,
     /// A program file is in use and could not be replaced.
     InUse,
+    /// A folder on the way to a program file, or the file itself, is a link (a junction on
+    /// Windows): replacing the file through it could change what lies outside the program
+    /// folder, so the update stopped at [`PortableError::link`].
+    Link,
     /// Another file system failure.
     Io,
     /// Putting the old files back failed too; the work folder stays for the next start.
@@ -57,6 +66,9 @@ pub enum PortableFailure {
 pub struct PortableError {
     pub failure: PortableFailure,
     pub detail: String,
+    /// With [`PortableFailure::Link`], the link the update stopped at; with
+    /// [`PortableFailure::Unrecovered`], the link a replaced file could not be put back through.
+    pub link: Option<PathBuf>,
 }
 
 impl PortableError {
@@ -64,6 +76,7 @@ impl PortableError {
         PortableError {
             failure,
             detail: detail.into(),
+            link: None,
         }
     }
 }
@@ -83,9 +96,9 @@ pub enum Recovery {
     Completed,
     /// An interrupted update was undone: the program folder is as before.
     RolledBack,
-    /// An interrupted update could not be undone (a file is in use); it is tried again at the
-    /// next start.
-    Failed(String),
+    /// An interrupted update could not be undone (a file is in use, or the way to it passes
+    /// through `link`); it is tried again at the next start.
+    Failed { detail: String, link: Option<PathBuf> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +133,41 @@ fn work_dir(folder: &Path) -> PathBuf {
 
 fn below(base: &Path, relative: &str) -> PathBuf {
     relative.split('/').fold(base.to_path_buf(), |p, s| p.join(s))
+}
+
+/// A link (a symbolic link, or on Windows also a junction) on the way to a program file.
+#[derive(Debug)]
+struct Link(PathBuf);
+
+impl std::fmt::Display for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is a link", self.0.display())
+    }
+}
+
+impl std::error::Error for Link {}
+
+/// The link an error of [`program_file`] stopped at.
+fn link_of(e: &io::Error) -> Option<PathBuf> {
+    e.get_ref()?.downcast_ref::<Link>().map(|link| link.0.clone())
+}
+
+/// The program file `file` of `folder`, to be written or removed. Refused when a folder on the
+/// way to it, or the file itself, is a link: what is written or removed through it lies outside
+/// the program folder. Parts that do not exist yet are created as ordinary folders.
+fn program_file(folder: &Path, file: &str) -> io::Result<PathBuf> {
+    let mut path = folder.to_path_buf();
+    for part in file.split('/') {
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            // Rust reports a Windows junction (a name-surrogate reparse point) as a link too.
+            Ok(meta) if meta.file_type().is_symlink() => return Err(io::Error::other(Link(path))),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(below(folder, file)),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(path)
 }
 
 fn read_journal(work: &Path) -> io::Result<Journal> {
@@ -367,18 +415,25 @@ impl Claim {
         for file in &journal.files {
             if let Err(e) = replace(folder, &work, file) {
                 // The folder was writable when the update was prepared: what refuses now is a
-                // file another program keeps open (or a read-only file).
-                let failure = if in_use(&e) || e.kind() == io::ErrorKind::PermissionDenied {
+                // link on the way, or a file another program keeps open (or a read-only file).
+                let link = link_of(&e);
+                let failure = if link.is_some() {
+                    PortableFailure::Link
+                } else if in_use(&e) || e.kind() == io::ErrorKind::PermissionDenied {
                     PortableFailure::InUse
                 } else {
                     PortableFailure::Io
                 };
                 let detail = format!("{file}: {e}");
                 drop(lock);
-                return match undo(folder, &work, &journal) {
-                    Ok(()) => Err(PortableError::new(failure, detail)),
-                    Err(undo) => Err(PortableError::new(PortableFailure::Unrecovered, format!("{detail}; {undo}"))),
-                };
+                return Err(match undo(folder, &work, &journal) {
+                    Ok(()) => PortableError { failure, detail, link },
+                    Err(undo) => PortableError {
+                        failure: PortableFailure::Unrecovered,
+                        detail: format!("{detail}; {undo}"),
+                        link: link_of(&undo),
+                    },
+                });
             }
             replaced(file);
         }
@@ -394,7 +449,7 @@ impl Claim {
 
 /// One file: the current one is kept in `backup/`, the new one renamed over it.
 fn replace(folder: &Path, work: &Path, file: &str) -> io::Result<()> {
-    let target = below(folder, file);
+    let target = program_file(folder, file)?;
     let new = below(&work.join(NEW), file);
     if target.is_dir() {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, "a folder has the file's name"));
@@ -416,36 +471,41 @@ fn replace(folder: &Path, work: &Path, file: &str) -> io::Result<()> {
 
 /// Puts back every file the update replaced: a file still in `new/` was not replaced; a
 /// replaced one is restored from `backup/`, or removed when the update created it; one without
-/// either was put back by an earlier undo. Then the folders the update created and the work
-/// folder are removed. The first failure is returned and the work folder kept, so undoing again
-/// at the next start finishes it.
+/// either was put back by an earlier undo. A file whose way passes through a link is left alone.
+/// Then the folders the update created and the work folder are removed. The first failure (one
+/// at a link before any other) is returned and the work folder kept, so undoing again at the
+/// next start finishes it.
 fn undo(folder: &Path, work: &Path, journal: &Journal) -> io::Result<()> {
     let mut first = Ok(());
     for file in journal.files.iter().rev() {
         if below(&work.join(NEW), file).exists() {
             continue;
         }
-        let target = below(folder, file);
         let backup = below(&work.join(BACKUP), file);
-        let result = if backup.exists() {
-            retrying(|| fs::rename(&backup, &target))
-        } else if journal.created_files.contains(file) {
-            match retrying(|| fs::remove_file(&target)) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-                other => other,
+        let result = program_file(folder, file).and_then(|target| {
+            if backup.exists() {
+                retrying(|| fs::rename(&backup, &target))
+            } else if journal.created_files.contains(file) {
+                match retrying(|| fs::remove_file(&target)) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                    other => other,
+                }
+            } else {
+                Ok(())
             }
-        } else {
-            Ok(())
-        };
+        });
         if let Err(e) = result {
-            if first.is_ok() {
-                first = Err(io::Error::new(e.kind(), format!("{file}: {e}")));
+            let link = link_of(&e).is_some();
+            if first.as_ref().map_or_else(|f| link && link_of(f).is_none(), |_| true) {
+                first = Err(if link { e } else { io::Error::new(e.kind(), format!("{file}: {e}")) });
             }
         }
     }
     first?;
     for dir in journal.created_dirs.iter().rev() {
-        let _ = fs::remove_dir(below(folder, dir));
+        if let Ok(dir) = program_file(folder, dir) {
+            let _ = fs::remove_dir(dir);
+        }
     }
     remove_tree(work)
 }
@@ -461,7 +521,7 @@ pub fn recover(folder: &Path) -> Recovery {
     let lock = match lock(&work) {
         Ok(Some(lock)) => lock,
         Ok(None) => return Recovery::None,
-        Err(e) => return Recovery::Failed(e.to_string()),
+        Err(e) => return Recovery::Failed { detail: e.to_string(), link: None },
     };
     let journal = match read_journal(&work) {
         Ok(journal) if journal.stage == Stage::Applying => journal,
@@ -479,6 +539,6 @@ pub fn recover(folder: &Path) -> Recovery {
     }
     match undo(folder, &work, &journal) {
         Ok(()) => Recovery::RolledBack,
-        Err(e) => Recovery::Failed(e.to_string()),
+        Err(e) => Recovery::Failed { link: link_of(&e), detail: e.to_string() },
     }
 }

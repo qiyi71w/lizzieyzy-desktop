@@ -3585,7 +3585,7 @@ export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "Unsup
 
 export type UpdateDownloadPhase = "None" | "Downloading" | "Paused" | "Cancelled" | "Failed" | "Ready";
 
-export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Interrupted" | "Unrecovered" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
+export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
 
 export type UpdateOfferView = { 
 /**
@@ -3654,7 +3654,12 @@ installing: boolean,
  * The previous run closed to install an update, which did not happen: why (`Install` when
  * the installer did not start). Shown once at start.
  */
-handover_failed: UpdateError | null, };
+handover_failed: UpdateError | null, 
+/**
+ * With [`UpdateError::Link`] or [`UpdateError::Unrecovered`]: the full path of the link or
+ * junction in the program folder where the update stopped. Not translated.
+ */
+handover_location: string | null, };
 
 export type UpdateSettings = { 
 /**
