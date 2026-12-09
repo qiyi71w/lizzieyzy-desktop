@@ -1032,6 +1032,55 @@ fn weight_import_takes_onnx_by_extension_only() {
         Err(ResourceError::Invalid(key)) if key == "AutoSetup.importHumanSlModelInvalid"
     ));
 }
+/// A HumanSL model of the user's own comes in with its bytes; importing it again keeps the first.
+#[test]
+fn a_human_sl_model_of_ones_own_is_imported_beside_earlier_ones() {
+    let temp = TempDir::new().unwrap();
+    let c = catalog();
+    let store = ResourceStore::new(temp.path().join("resources"));
+    let source = temp.path().join("my human.bin.gz");
+    let bytes: Vec<u8> = (0..1_200_000u32).map(|i| (i % 251) as u8).collect();
+    fs::write(&source, &bytes).unwrap();
+    let human = c.model("humansl-b18c384nbt-v0").unwrap();
+    let first = store.import_human_sl_model(human, &source, &cancelled(false)).unwrap();
+    let second = store.import_human_sl_model(human, &source, &cancelled(false)).unwrap();
+    assert_ne!(first, second);
+    for path in [&first, &second] {
+        assert!(path.starts_with(store.human_sl_models_dir()), "{path:?}");
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}
+/// Where hard links cannot be made (exFAT, FAT; here the config folder on another file system
+/// than its staging), installing a package still creates the missing default configs, copied,
+/// and keeps the user's.
+#[cfg(target_os = "linux")]
+#[test]
+fn without_hard_links_a_package_install_still_creates_the_missing_configs() {
+    use std::os::unix::fs::MetadataExt;
+    let temp = TempDir::new().unwrap();
+    let device = |p: &Path| fs::metadata(p).unwrap().dev();
+    let elsewhere = [Path::new("/dev/shm"), Path::new(env!("CARGO_TARGET_TMPDIR"))]
+        .into_iter()
+        .find(|p| p.is_dir() && device(p) != device(temp.path()))
+        .expect("a file system other than the temporary folder's");
+    let other = tempfile::tempdir_in(elsewhere).unwrap();
+    let (c, zip) = fixture_package(temp.path(), b"engine one", None);
+    let store = ResourceStore::new(temp.path().join("resources"));
+    fs::create_dir_all(store.root()).unwrap();
+    std::os::unix::fs::symlink(other.path(), store.root().join("configs")).unwrap();
+    fs::write(store.gtp_config(), "user edits\n").unwrap();
+    let installed = store
+        .install_package(&c, "linux-cpu", &zip, ResourceSource::Download, None, &cancelled(false))
+        .unwrap();
+    assert_eq!(fs::read(&installed.executable).unwrap(), b"engine one");
+    assert_eq!(fs::read_to_string(store.gtp_config()).unwrap(), "user edits\n");
+    assert_eq!(
+        fs::read_to_string(store.analysis_config()).unwrap(),
+        "numAnalysisThreads = 2\nnumSearchThreadsPerAnalysisThread = 16\n"
+    );
+    let left: Vec<_> = fs::read_dir(store.root()).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n.to_string_lossy().contains("installing")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
 #[test]
 fn official_strongest_and_html_table_preserve_integrity_and_metadata() {
     let name = "kata1-tf3-b11c768-s12002M-d6304M";

@@ -273,12 +273,12 @@ impl ResourceStore {
             fs::create_dir_all(self.root.join("configs"))?;
             for (staged, destination) in &pending_configs {
                 check_cancel(cancel)?;
-                // Hard-link is an atomic create-if-absent, preserving even a concurrent user edit.
+                // Created only where nothing is ([`place_new`]), preserving even a concurrent user edit.
                 // A place taken by something that is gone again when looked at is tried again;
                 // one that keeps coming and going fails the install like any other obstacle.
                 let mut attempts = 0;
                 loop {
-                    match fs::hard_link(staged, destination) {
+                    match place_new(staged, destination) {
                         Ok(()) => {
                             written_configs.push(destination.clone());
                             break;
@@ -422,8 +422,9 @@ impl ResourceStore {
             copy_file(source, &staged, cancel)?;
             let digest = sha256_file(&staged)?;
             check_cancel(cancel)?;
-            // The workbench serializes imports; hard_link also makes collisions non-destructive.
-            fs::hard_link(&staged, &target)?;
+            // The workbench serializes imports; creating only where nothing is also makes
+            // collisions non-destructive.
+            place_new(&staged, &target)?;
             let receipt = match self.record_weight_digest(catalog, &target, digest) {
                 Ok(receipt) => receipt,
                 Err(error) => {
@@ -464,7 +465,7 @@ impl ResourceStore {
                 return Err(invalid("AutoSetup.importHumanSlModelInvalid"));
             }
             check_cancel(cancel)?;
-            fs::hard_link(&staged, &target)?;
+            place_new(&staged, &target)?;
             Ok(target)
         })();
         let _ = fs::remove_file(staged);
@@ -795,7 +796,7 @@ pub fn create_file_once(path: &Path, bytes: &[u8]) -> ResourceResult<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        match fs::hard_link(&staged, path) {
+        match place_new(&staged, path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
             Err(e) => Err(e.into()),
