@@ -19,9 +19,10 @@
 //! which no package may contain, and anything else in the folder, such as ReadBoard's own
 //! settings, stay as they are.
 //!
-//! Nothing is written or removed through a link: when a folder on the way to a program file, or
-//! the file itself, is a symbolic link or (on Windows) a junction, replacing stops the whole
-//! update ([`PortableFailure::Link`]) and putting files back leaves that file alone
+//! Nothing is read, written or removed through a link: when a folder on the way to a program
+//! file or to a file of the work folder (the work folder itself included), or that file itself,
+//! is a symbolic link or (on Windows) a junction, replacing stops the whole update
+//! ([`PortableFailure::Link`]) and putting files back leaves that file alone
 //! ([`PortableFailure::Unrecovered`], [`Recovery::Failed`]), naming the link.
 
 use serde::{Deserialize, Serialize};
@@ -152,9 +153,9 @@ fn link_of(e: &io::Error) -> Option<PathBuf> {
     e.get_ref()?.downcast_ref::<Link>().map(|link| link.0.clone())
 }
 
-/// The program file `file` of `folder`, to be written or removed. Refused when a folder on the
-/// way to it, or the file itself, is a link: what is written or removed through it lies outside
-/// the program folder. Parts that do not exist yet are created as ordinary folders.
+/// The program file `file` of `folder`, to be read, written or removed. Refused when a folder on
+/// the way to it, or the file itself, is a link: what is used through it lies outside the
+/// program folder. Parts that do not exist yet are created as ordinary folders.
 fn program_file(folder: &Path, file: &str) -> io::Result<PathBuf> {
     let mut path = folder.to_path_buf();
     for part in file.split('/') {
@@ -170,21 +171,27 @@ fn program_file(folder: &Path, file: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-fn read_journal(work: &Path) -> io::Result<Journal> {
-    let text = fs::read_to_string(work.join(JOURNAL))?;
+/// `file` (`/`-separated) in the work folder of `folder`, checked as [`program_file`] is: the
+/// work folder lies in the program folder, so neither it nor anything on the way may be a link.
+fn work_file(folder: &Path, file: &str) -> io::Result<PathBuf> {
+    program_file(folder, &format!("{WORK_DIR_NAME}/{file}"))
+}
+
+fn read_journal(folder: &Path) -> io::Result<Journal> {
+    let text = fs::read_to_string(work_file(folder, JOURNAL)?)?;
     serde_json::from_str(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// Written beside and renamed over the journal, so a crash leaves the old or the new one.
-fn write_journal(work: &Path, journal: &Journal) -> io::Result<()> {
+fn write_journal(folder: &Path, journal: &Journal) -> io::Result<()> {
     let text = serde_json::to_vec_pretty(journal).map_err(io::Error::other)?;
-    let temp = work.join(format!("{JOURNAL}.tmp"));
+    let temp = work_file(folder, &format!("{JOURNAL}.tmp"))?;
     {
         let mut file = File::create(&temp)?;
         io::Write::write_all(&mut file, &text)?;
         file.sync_all()?;
     }
-    fs::rename(temp, work.join(JOURNAL))
+    fs::rename(temp, work_file(folder, JOURNAL)?)
 }
 
 fn remove_tree(path: &Path) -> io::Result<()> {
@@ -229,8 +236,8 @@ fn entry_name(raw: &str) -> Result<Option<String>, PortableError> {
 }
 
 /// Takes the work folder's lock; `None` when a helper holds it.
-fn lock(work: &Path) -> io::Result<Option<File>> {
-    let file = File::options().create(true).truncate(false).write(true).open(work.join(LOCK))?;
+fn lock(folder: &Path) -> io::Result<Option<File>> {
+    let file = File::options().create(true).truncate(false).write(true).open(work_file(folder, LOCK)?)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
@@ -284,7 +291,7 @@ pub fn prepare(package: &Path, folder: &Path, program: &str, binary: &str, versi
     files.push((program_entry, program.to_string()));
 
     let work = work_dir(folder);
-    if let Ok(journal) = read_journal(&work) {
+    if let Ok(journal) = read_journal(folder) {
         if journal.stage == Stage::Applying {
             return Err(PortableError::new(PortableFailure::Io, "an earlier update is unfinished"));
         }
@@ -317,7 +324,7 @@ pub fn prepare(package: &Path, folder: &Path, program: &str, binary: &str, versi
             created_files: Vec::new(),
         };
         File::create(work.join(LOCK))?;
-        write_journal(&work, &journal)
+        write_journal(folder, &journal)
     })();
     result.map_err(|e| {
         let _ = remove_tree(&work);
@@ -336,11 +343,21 @@ fn classify_prepare(e: &io::Error) -> PortableFailure {
     }
 }
 
+/// A failure of the work folder's files: at a link, the update stops there.
+fn work_error(e: io::Error) -> PortableError {
+    let link = link_of(&e);
+    let failure = if link.is_some() { PortableFailure::Link } else { PortableFailure::Io };
+    PortableError {
+        failure,
+        detail: e.to_string(),
+        link,
+    }
+}
+
 /// Removes a prepared update that will not be applied (the helper did not start).
 pub fn discard(folder: &Path) {
-    let work = work_dir(folder);
-    if read_journal(&work).is_ok_and(|j| j.stage == Stage::Prepared) {
-        let _ = remove_tree(&work);
+    if read_journal(folder).is_ok_and(|j| j.stage == Stage::Prepared) {
+        let _ = remove_tree(&work_dir(folder));
     }
 }
 
@@ -355,12 +372,10 @@ pub struct Claim {
 /// Claims the prepared update of `folder`; the helper does this before it waits for the
 /// program to close.
 pub fn claim(folder: &Path) -> Result<Claim, PortableError> {
-    let work = work_dir(folder);
-    let io_error = |e: io::Error| PortableError::new(PortableFailure::Io, e.to_string());
-    let Some(lock) = lock(&work).map_err(io_error)? else {
+    let Some(lock) = lock(folder).map_err(work_error)? else {
         return Err(PortableError::new(PortableFailure::Io, "another update is running"));
     };
-    let journal = read_journal(&work).map_err(io_error)?;
+    let journal = read_journal(folder).map_err(work_error)?;
     if journal.stage != Stage::Prepared {
         return Err(PortableError::new(PortableFailure::Io, format!("the update is {:?}", journal.stage)));
     }
@@ -389,7 +404,6 @@ impl Claim {
         } = self;
         let folder = folder.as_path();
         let work = work_dir(folder);
-        let io_error = |e: io::Error| PortableError::new(PortableFailure::Io, e.to_string());
         let mut created = Vec::new();
         for file in &journal.files {
             let mut dir = Path::new(file).parent();
@@ -410,10 +424,10 @@ impl Claim {
             .cloned()
             .collect();
         journal.stage = Stage::Applying;
-        write_journal(&work, &journal).map_err(io_error)?;
+        write_journal(folder, &journal).map_err(work_error)?;
 
         for file in &journal.files {
-            if let Err(e) = replace(folder, &work, file) {
+            if let Err(e) = replace(folder, file) {
                 // The folder was writable when the update was prepared: what refuses now is a
                 // link on the way, or a file another program keeps open (or a read-only file).
                 let link = link_of(&e);
@@ -426,7 +440,7 @@ impl Claim {
                 };
                 let detail = format!("{file}: {e}");
                 drop(lock);
-                return Err(match undo(folder, &work, &journal) {
+                return Err(match undo(folder, &journal) {
                     Ok(()) => PortableError { failure, detail, link },
                     Err(undo) => PortableError {
                         failure: PortableFailure::Unrecovered,
@@ -438,7 +452,7 @@ impl Claim {
             replaced(file);
         }
         journal.stage = Stage::Committed;
-        let committed = write_journal(&work, &journal);
+        let committed = write_journal(folder, &journal);
         drop(lock);
         if committed.is_ok() {
             let _ = remove_tree(&work);
@@ -448,14 +462,14 @@ impl Claim {
 }
 
 /// One file: the current one is kept in `backup/`, the new one renamed over it.
-fn replace(folder: &Path, work: &Path, file: &str) -> io::Result<()> {
+fn replace(folder: &Path, file: &str) -> io::Result<()> {
     let target = program_file(folder, file)?;
-    let new = below(&work.join(NEW), file);
+    let new = work_file(folder, &format!("{NEW}/{file}"))?;
     if target.is_dir() {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, "a folder has the file's name"));
     }
     if target.exists() {
-        let backup = below(&work.join(BACKUP), file);
+        let backup = work_file(folder, &format!("{BACKUP}/{file}"))?;
         if let Some(parent) = backup.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -471,18 +485,19 @@ fn replace(folder: &Path, work: &Path, file: &str) -> io::Result<()> {
 
 /// Puts back every file the update replaced: a file still in `new/` was not replaced; a
 /// replaced one is restored from `backup/`, or removed when the update created it; one without
-/// either was put back by an earlier undo. A file whose way passes through a link is left alone.
-/// Then the folders the update created and the work folder are removed. The first failure (one
-/// at a link before any other) is returned and the work folder kept, so undoing again at the
-/// next start finishes it.
-fn undo(folder: &Path, work: &Path, journal: &Journal) -> io::Result<()> {
+/// either was put back by an earlier undo. A file whose way passes through a link (in the
+/// program folder or in the work folder) is left alone. Then the folders the update created and
+/// the work folder are removed. The first failure (one at a link before any other) is returned
+/// and the work folder kept, so undoing again at the next start finishes it.
+fn undo(folder: &Path, journal: &Journal) -> io::Result<()> {
     let mut first = Ok(());
     for file in journal.files.iter().rev() {
-        if below(&work.join(NEW), file).exists() {
-            continue;
-        }
-        let backup = below(&work.join(BACKUP), file);
-        let result = program_file(folder, file).and_then(|target| {
+        let result = work_file(folder, &format!("{NEW}/{file}")).and_then(|new| {
+            if new.exists() {
+                return Ok(());
+            }
+            let target = program_file(folder, file)?;
+            let backup = work_file(folder, &format!("{BACKUP}/{file}"))?;
             if backup.exists() {
                 retrying(|| fs::rename(&backup, &target))
             } else if journal.created_files.contains(file) {
@@ -507,38 +522,51 @@ fn undo(folder: &Path, work: &Path, journal: &Journal) -> io::Result<()> {
             let _ = fs::remove_dir(dir);
         }
     }
-    remove_tree(work)
+    remove_tree(&work_dir(folder))
 }
 
 /// At start: finishes or undoes an update a helper left unfinished, and removes the work folder
 /// of one that was prepared but never applied or that is done. Leaves a helper's running update
 /// alone.
 pub fn recover(folder: &Path) -> Recovery {
-    let work = work_dir(folder);
-    if !work.is_dir() {
-        return Recovery::None;
-    }
-    let lock = match lock(&work) {
+    let failed = |e: io::Error| Recovery::Failed {
+        link: link_of(&e),
+        detail: e.to_string(),
+    };
+    // The work folder itself a link: nothing in it is read, locked or moved.
+    let work = match program_file(folder, WORK_DIR_NAME) {
+        Ok(work) if work.is_dir() => work,
+        Err(e) if link_of(&e).is_some() => return failed(e),
+        _ => return Recovery::None,
+    };
+    let lock = match lock(folder) {
         Ok(Some(lock)) => lock,
         Ok(None) => return Recovery::None,
-        Err(e) => return Recovery::Failed { detail: e.to_string(), link: None },
+        Err(e) => return failed(e),
     };
-    let journal = match read_journal(&work) {
+    let journal = match read_journal(folder) {
         Ok(journal) if journal.stage == Stage::Applying => journal,
+        Err(e) if link_of(&e).is_some() => return failed(e),
         _ => {
             drop(lock);
             let _ = remove_tree(&work);
             return Recovery::None;
         }
     };
-    let finished = journal.files.iter().all(|f| !below(&work.join(NEW), f).exists());
+    let mut finished = true;
+    for file in &journal.files {
+        match work_file(folder, &format!("{NEW}/{file}")) {
+            Ok(new) => finished &= !new.exists(),
+            Err(e) => return failed(e),
+        }
+    }
     drop(lock);
     if finished {
         let _ = remove_tree(&work);
         return Recovery::Completed;
     }
-    match undo(folder, &work, &journal) {
+    match undo(folder, &journal) {
         Ok(()) => Recovery::RolledBack,
-        Err(e) => Recovery::Failed { link: link_of(&e), detail: e.to_string() },
+        Err(e) => failed(e),
     }
 }

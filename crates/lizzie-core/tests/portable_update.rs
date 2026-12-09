@@ -361,3 +361,66 @@ fn putting_files_back_at_start_does_not_go_through_a_link() {
     assert_eq!(snapshot(&folder), before);
     assert_eq!(snapshot(&outside), outside_before);
 }
+
+/// The update's own work folder is a link to a folder elsewhere at the next start: nothing is
+/// read, created or moved through it (no lock file, no backup taken from there), and the start
+/// says where. Without an update under way the same holds for an empty folder elsewhere.
+#[cfg(unix)]
+#[test]
+fn a_work_folder_that_is_a_link_is_not_used_at_start() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, 2);
+    let elsewhere = root.path().join("elsewhere-work");
+    fs::rename(folder.join(WORK_DIR_NAME), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, folder.join(WORK_DIR_NAME)).unwrap();
+    let elsewhere_before = snapshot(&elsewhere);
+
+    let Recovery::Failed { link, .. } = portable::recover(&folder) else {
+        panic!("the update was undone through the linked work folder")
+    };
+    assert_eq!(link.as_deref(), Some(folder.join(WORK_DIR_NAME).as_path()));
+    assert_eq!(snapshot(&elsewhere), elsewhere_before);
+    assert!(is_link(&folder.join(WORK_DIR_NAME)));
+
+    let empty = root.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    fs::remove_file(folder.join(WORK_DIR_NAME)).unwrap();
+    std::os::unix::fs::symlink(&empty, folder.join(WORK_DIR_NAME)).unwrap();
+    assert!(matches!(portable::recover(&folder), Recovery::Failed { link: Some(_), .. }));
+    assert!(snapshot(&empty).is_empty(), "{:?}", snapshot(&empty));
+}
+
+/// An interrupted update whose backup of `readboard/` now lies behind a link: the file backed
+/// up there is not taken from it, the others are put back, and the start says where; with the
+/// backup folder back a later start finishes.
+#[cfg(unix)]
+#[test]
+fn a_backup_folder_that_is_a_link_is_not_used_to_put_files_back() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let before = snapshot(&folder);
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, 3);
+    let backup = folder.join(WORK_DIR_NAME).join("backup/readboard");
+    let elsewhere = root.path().join("elsewhere-backup");
+    fs::rename(&backup, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &backup).unwrap();
+    let elsewhere_before = snapshot(&elsewhere);
+
+    let Recovery::Failed { link, .. } = portable::recover(&folder) else {
+        panic!("the file was put back through the linked backup folder")
+    };
+    assert_eq!(link.as_deref(), Some(backup.as_path()));
+    assert_eq!(snapshot(&elsewhere), elsewhere_before);
+    assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
+    assert_eq!(read(folder.join("readboard/readboard.exe")), "readboard 2");
+
+    fs::remove_file(&backup).unwrap();
+    fs::rename(&elsewhere, &backup).unwrap();
+    assert_eq!(portable::recover(&folder), Recovery::RolledBack);
+    assert_eq!(snapshot(&folder), before);
+}
