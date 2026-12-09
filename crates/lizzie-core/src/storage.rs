@@ -185,6 +185,16 @@ impl StorageRoots {
     }
 }
 
+/// Whether `a` and `b` name one folder, under the same name or two (a link, a junction, a drive
+/// mapped twice): compared by what they are on disk, not by their names. A folder that does not
+/// exist is no other one; another failure to look one up is returned.
+pub(crate) fn same_folder(a: &Path, b: &Path) -> std::io::Result<bool> {
+    match same_file::is_same_file(a, b) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        result => result,
+    }
+}
+
 /// The file in `folder` that a setting `value` means when the value names a copy the program
 /// keeps by its content (`<sha256>.<extension>`, as with the custom pictures and stone sounds) in a
 /// folder of the same name elsewhere: the configuration root moved with a portable folder, or the

@@ -222,24 +222,32 @@ impl ExistingData {
             installed.local_data.join(migration::JOURNAL),
         ];
         skipped.extend(installed.webview_data.as_ref().map(|dir| dir.join(WEBVIEW2)));
-        let excluded = |path: &Path| {
-            skipped.iter().any(|skip| {
-                skip.parent() == path.parent()
-                    && match (skip.file_name(), path.file_name()) {
-                        (Some(a), Some(b)) => platform.same_name(&a.to_string_lossy(), &b.to_string_lossy()),
-                        _ => false,
-                    }
-            })
-        };
         // Each name once, as `platform` compares names: from the root it belongs to when that root
-        // has it.
+        // has it. Folders compare as what they are on disk: the two roots may be one folder under
+        // two names, which is read once and whose skipped entries are skipped under either name.
         let mut chosen: Vec<(OsString, PathBuf, bool)> = Vec::new();
         let mut roots_seen: Vec<&Path> = Vec::new();
         for root in [&installed.config, &installed.local_data] {
-            if roots_seen.contains(&root.as_path()) {
+            let mut seen = false;
+            for earlier in &roots_seen {
+                match super::same_folder(earlier, root) {
+                    Ok(same) => seen |= same || *earlier == root.as_path(),
+                    Err(e) => problem(root, e),
+                }
+            }
+            if seen {
                 continue;
             }
             roots_seen.push(root);
+            let mut skipped_here = Vec::new();
+            for skip in &skipped {
+                let (Some(folder), Some(name)) = (skip.parent(), skip.file_name()) else { continue };
+                match super::same_folder(folder, root) {
+                    Ok(same) if same || folder == root.as_path() => skipped_here.push(name.to_string_lossy()),
+                    Ok(_) => {}
+                    Err(e) => problem(folder, e),
+                }
+            }
             let entries = match fs::read_dir(root) {
                 Ok(entries) => entries,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -257,11 +265,11 @@ impl ExistingData {
                     }
                 };
                 let path = entry.path();
-                if excluded(&path) {
-                    continue;
-                }
                 let name = entry.file_name();
                 let text = name.to_string_lossy();
+                if skipped_here.iter().any(|skip| platform.same_name(skip, &text)) {
+                    continue;
+                }
                 let config = Storage::in_config_root(&text, platform);
                 let owner = if config { &installed.config } else { &installed.local_data };
                 let belongs = root == owner;

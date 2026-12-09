@@ -263,10 +263,9 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
         return Outcome::NotNeeded;
     };
     // One folder under two names: every file would be its own identical copy, and go.
-    match same_file::is_same_file(from, &roots.local_data) {
+    match super::same_folder(from, &roots.local_data) {
         Ok(true) => return Outcome::NotNeeded,
         Ok(false) => {}
-        Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(error) => {
             return Outcome::Unfinished {
                 error,

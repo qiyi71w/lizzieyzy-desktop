@@ -77,7 +77,11 @@ fn copied_bytes(s: &Setup) -> u64 {
 /// stored form, everything else in Local; with the credentials, the update cache, the 0.1.0 move's
 /// journal and WebView2's data, which are not copied.
 fn installed() -> Setup {
-    let s = empty();
+    filled(empty())
+}
+
+/// [`installed`]'s data put into the roots of `s`.
+fn filled(s: Setup) -> Setup {
     let storage = s.installed.storage();
     resources(&storage.resources_dir);
     let config = serde_json::json!({ "engine": { "engines": [{ "id": "a", "command": command(&storage.resources_dir) }] } });
@@ -147,6 +151,32 @@ fn assert_engine_in_user_data(s: &Setup) {
     for part in actual.split('"').filter(|p| p.contains("resources")) {
         assert!(Path::new(part).is_file(), "{part}");
     }
+}
+
+/// The installed configuration root and local data root are one folder under two names: what is
+/// not copied (the credential storage, the trusted SSH host keys, the update cache, the 0.1.0
+/// move's journal, WebView2's data) stays out under either name, and the rest is copied once.
+#[cfg(unix)]
+#[test]
+fn installed_roots_that_are_one_folder_under_two_names_leave_out_the_same_entries() {
+    let plain = installed();
+    question(&plain).unwrap().copy(&mut |_| true).unwrap();
+
+    let s = empty();
+    std::fs::create_dir_all(&s.installed.config).unwrap();
+    std::fs::create_dir_all(s.installed.local_data.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&s.installed.config, &s.installed.local_data).unwrap();
+    let s = filled(s);
+    write(&s.installed.known_hosts, b"{\"hosts\":[]}");
+    let outcome = question(&s).unwrap().copy(&mut |_| true).unwrap();
+
+    assert_eq!(outcome, CopyOutcome::Copied(Vec::new()));
+    let names = top(&s);
+    for left_out in ["secure-credentials", "ssh-known-hosts.json", "updates", "migration-0.1.0.jsonl", "EBWebView"] {
+        assert!(!names.iter().any(|name| name.eq_ignore_ascii_case(left_out)), "{left_out} in {names:?}");
+    }
+    assert_eq!(names, top(&plain));
+    assert_engine_in_user_data(&s);
 }
 
 #[test]
