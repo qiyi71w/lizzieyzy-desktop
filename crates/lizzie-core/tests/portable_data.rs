@@ -497,6 +497,23 @@ fn one_entry_named_in_two_cases_across_the_roots_is_copied_once_from_its_own_roo
     }
 }
 
+/// Two names in one root that differ only in case (a folder that tells case apart) are two
+/// entries under every rule: names are taken for one only across the two roots.
+#[test]
+fn two_names_in_one_root_that_differ_in_case_are_both_copied() {
+    for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+        let s = installed();
+        if !case::tells_case_apart(s.dir.path()) {
+            return;
+        }
+        write(&s.installed.local_data.join("mygames").join("h.sgf"), b"(;C[other])");
+        let outcome = question_on(&s, platform).unwrap().copy(&mut |_| true).unwrap();
+        assert_eq!(outcome, CopyOutcome::Copied(Vec::new()), "{platform:?}");
+        assert_eq!(std::fs::read(s.roots.config.join("MyGames").join("g.sgf")).unwrap(), b"(;)", "{platform:?}");
+        assert_eq!(std::fs::read(s.roots.config.join("mygames").join("h.sgf")).unwrap(), b"(;C[other])", "{platform:?}");
+    }
+}
+
 /// Links in the installed data, directly in either root or inside a folder that is copied, are
 /// neither followed nor made again: user-data holds none of them and nothing of what they point
 /// at, and the copy names each as not copied.

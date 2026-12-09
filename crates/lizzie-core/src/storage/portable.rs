@@ -222,12 +222,13 @@ impl ExistingData {
             installed.local_data.join(migration::JOURNAL),
         ];
         skipped.extend(installed.webview_data.as_ref().map(|dir| dir.join(WEBVIEW2)));
-        // Each name once, as `platform` compares names: from the root it belongs to when that root
-        // has it. Folders compare as what they are on disk: the two roots may be one folder under
-        // two names, which is read once and whose skipped entries are skipped under either name.
-        let mut chosen: Vec<(OsString, PathBuf, bool)> = Vec::new();
+        // Each name once: from the root it belongs to when that root has it. Names in the two roots
+        // compare as `platform` compares them; within one root two names are two entries. Folders
+        // compare as what they are on disk: the two roots may be one folder under two names, which
+        // is read once and whose skipped entries are skipped under either name.
+        let mut chosen: Vec<(OsString, PathBuf, bool, usize)> = Vec::new();
         let mut roots_seen: Vec<&Path> = Vec::new();
-        for root in [&installed.config, &installed.local_data] {
+        for (index, root) in [&installed.config, &installed.local_data].into_iter().enumerate() {
             let mut seen = false;
             for earlier in &roots_seen {
                 match super::same_folder(earlier, root) {
@@ -273,11 +274,14 @@ impl ExistingData {
                 let config = Storage::in_config_root(&text, platform);
                 let owner = if config { &installed.config } else { &installed.local_data };
                 let belongs = root == owner;
-                match chosen.iter_mut().find(|(known, ..)| platform.same_name(&known.to_string_lossy(), &text)) {
-                    Some((_, _, true)) => {}
+                let same = |known: &OsString, at: usize| {
+                    if at == index { *known == name } else { platform.same_name(&known.to_string_lossy(), &text) }
+                };
+                match chosen.iter_mut().find(|(known, _, _, at)| same(known, *at)) {
+                    Some((_, _, true, _)) => {}
                     Some(_) if !belongs => {}
-                    Some(found) => *found = (name, path, belongs),
-                    None => chosen.push((name, path, belongs)),
+                    Some(found) => *found = (name, path, belongs, index),
+                    None => chosen.push((name, path, belongs, index)),
                 }
             }
         }
@@ -285,7 +289,7 @@ impl ExistingData {
         let resources = chosen
             .iter()
             .find(|(name, ..)| platform.same_name(&name.to_string_lossy(), "resources"))
-            .map(|(_, path, _)| path.clone())
+            .map(|(_, path, ..)| path.clone())
             .unwrap_or_else(|| installed.resources.clone());
         // The settings go into place last.
         let last = |path: &PathBuf| match path.file_name().and_then(|n| n.to_str()) {
@@ -293,7 +297,7 @@ impl ExistingData {
             Some("persist.json") => 1,
             _ => 0,
         };
-        let mut entries: Vec<PathBuf> = chosen.into_iter().map(|(_, path, _)| path).collect();
+        let mut entries: Vec<PathBuf> = chosen.into_iter().map(|(_, path, ..)| path).collect();
         entries.sort_by_key(last);
         let mut bytes = 0;
         for path in &entries {
