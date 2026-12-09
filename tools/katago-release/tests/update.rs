@@ -334,8 +334,7 @@ fn every_official_package_takes_the_fields_of_its_own_asset_and_nothing_else_cha
         "- [ ] 各后端版本检查",
         "  - [ ] `windows-rocm-gfx120x`（windows\\-x64\\, rocm\\, gfx120x）",
         "  - [ ] `linux-nvidia-cu121`（linux\\-x64\\, cuda\\, CUDA 12\\.1\\, cuDNN 9）",
-        "- [ ] macOS Metal 包另行构建",
-        "`macos-amd64`、`macos-arm64`",
+        "- [ ] macOS Metal 包另行构建：先将 `.github/workflows/katago-macos.yml` 中的 `KATAGO_TAG` 更新为 v1.18.1，再运行该工作流并核对产物标签为 v1.18.1，发布后更新 `macos-amd64`、`macos-arm64` 条目（本工作流不改这些条目）。",
         "cargo test -p lizzie-core --test resources",
         // Assets no entry takes are listed: Linux ROCm, other CUDA and cuDNN versions.
         "- katago\\-v1\\.18\\.1\\-rocm7\\.14\\.0\\-linux\\-x64\\.zip\n",
@@ -343,6 +342,7 @@ fn every_official_package_takes_the_fields_of_its_own_asset_and_nothing_else_cha
     ] {
         assert!(body.contains(text), "{text}\n{body}");
     }
+    assert!(!body.contains(&format!("以 {TAG} 构建")), "{body}");
     assert!(!body.contains("bs50.zip"), "{body}");
     assert!(body.contains("## 未更新的条目\n\n无。\n"), "{body}");
     // The work directory holds no package once read.

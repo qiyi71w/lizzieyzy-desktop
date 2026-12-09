@@ -1573,6 +1573,7 @@ fn an_analysis_engine_made_from_an_entry_of_another_category_is_not_started() {
     let v = wb.view(false);
     assert!(world.workers().is_empty() && v.batch.running.is_none());
     assert_eq!(v.batch.notice.expect("the end is reported").unfit, mismatch);
+    assert!(wb.take_background_saves().is_empty(), "an unfit batch record produces no background save");
     assert_eq!(records_in(&records), 1, "only the source record");
 
     // 精析设置 changed to an engine of the record's category: it analyses as usual.
@@ -1638,6 +1639,7 @@ fn the_users_own_analysis_command_that_refuses_the_rules_is_not_asked_again() {
     let v = wb.view(false);
     assert!(v.batch.running.is_none());
     assert_eq!(v.batch.notice.expect("the end is reported").unfit, Some(AnalysisUnfit::RulesRefused));
+    assert!(wb.take_background_saves().is_empty(), "a rules-refused batch record produces no background save");
     assert_eq!(records_in(&records), 1, "only the source record");
 
     // Another record is asked about afresh.

@@ -230,6 +230,48 @@ fn a_chinese_go_record_sends_cn_and_its_board_and_help_documents_are_refreshed()
 }
 
 #[test]
+fn missing_or_unreadable_help_documents_are_logged_while_the_tool_still_starts_and_copies_the_rest() {
+    // Missing packaged help document: logged with file and reason, others still copied, tool launches.
+    let mut r = rig(None, Some("en-US"), true, true);
+    let missing = r.tool.join("help_en.docx");
+    std::fs::remove_file(&missing).unwrap();
+    r.open();
+
+    assert_eq!(r.launches().len(), 1);
+    assert!(r.wb.view(false).readboard.running);
+    let work = r.data.join("readboard_java");
+    assert_eq!(std::fs::read_to_string(work.join("help.docx")).unwrap(), "zh");
+    assert_eq!(std::fs::read_to_string(work.join("help_jp.docx")).unwrap(), "ja");
+    assert!(!work.join("help_en.docx").exists());
+    let warnings = r.warnings();
+    let expected_prefix = format!("readboard: copying a help document failed: {}:", missing.display());
+    assert!(
+        warnings.iter().any(|w| w.starts_with(&expected_prefix) && w.len() > expected_prefix.len() + 1),
+        "{warnings:?}"
+    );
+
+    // Unreadable packaged help document (a directory where a file is expected): same behavior.
+    let mut r = rig(None, Some("ja-JP"), true, true);
+    let unreadable = r.tool.join("help_jp.docx");
+    std::fs::remove_file(&unreadable).unwrap();
+    std::fs::create_dir(&unreadable).unwrap();
+    r.open();
+
+    assert_eq!(r.launches().len(), 1);
+    assert!(r.wb.view(false).readboard.running);
+    let work = r.data.join("readboard_java");
+    assert_eq!(std::fs::read_to_string(work.join("help.docx")).unwrap(), "zh");
+    assert_eq!(std::fs::read_to_string(work.join("help_en.docx")).unwrap(), "en");
+    assert!(!work.join("help_jp.docx").exists());
+    let warnings = r.warnings();
+    let expected_prefix = format!("readboard: copying a help document failed: {}:", unreadable.display());
+    assert!(
+        warnings.iter().any(|w| w.starts_with(&expected_prefix) && w.len() > expected_prefix.len() + 1),
+        "{warnings:?}"
+    );
+}
+
+#[test]
 fn the_simplified_tool_gets_no_version_question_logging_contract_or_hosted_update() {
     let mut r = rig(None, None, true, true);
     r.open();

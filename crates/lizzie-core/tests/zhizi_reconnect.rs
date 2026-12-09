@@ -177,6 +177,7 @@ struct Zhizi {
     tx: Mutex<mpsc::Sender<(InstanceId, EngineInput)>>,
     endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
     waits: Arc<Mutex<Vec<Duration>>>,
+    launch_times: Arc<Mutex<Vec<Instant>>>,
     /// The transport waits as asked; otherwise it connects at once.
     honour: bool,
 }
@@ -184,6 +185,7 @@ struct Zhizi {
 impl Launcher for Zhizi {
     fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
         let cloud = spec.cloud.as_ref().expect("only 智子 engines are started");
+        self.launch_times.lock().unwrap().push(Instant::now());
         self.waits.lock().unwrap().push(spec.cloud_wait);
         let tx = Mutex::new(self.tx.lock().unwrap().clone());
         let wait = if self.honour { spec.cloud_wait } else { Duration::ZERO };
@@ -203,7 +205,9 @@ struct Bench {
     wb: Workbench,
     service: Service,
     tokens: Arc<AtomicUsize>,
+    token_times: Arc<Mutex<Vec<Instant>>>,
     waits: Arc<Mutex<Vec<Duration>>>,
+    launch_times: Arc<Mutex<Vec<Instant>>>,
     events: mpsc::Receiver<(InstanceId, EngineInput)>,
     endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
     _dir: tempfile::TempDir,
@@ -217,17 +221,22 @@ impl Bench {
         let socket_url = service.address.clone();
         let tokens = Arc::new(AtomicUsize::new(0));
         let counted = tokens.clone();
+        let token_times = Arc::new(Mutex::new(Vec::new()));
+        let recorded_tokens = token_times.clone();
         let (tx, events) = mpsc::channel();
         let endings = Arc::new(Mutex::new(Vec::new()));
         let waits = Arc::new(Mutex::new(Vec::new()));
+        let launch_times = Arc::new(Mutex::new(Vec::new()));
         let launcher = Zhizi {
             connector: CloudConnector::new(Arc::new(move |_, _| {
+                recorded_tokens.lock().unwrap().push(Instant::now());
                 counted.fetch_add(1, Ordering::SeqCst);
                 Ok(SocketCredentials { socket_url: socket_url.clone(), token: "fixture-token".into() })
             })),
             tx: Mutex::new(tx),
             endings: endings.clone(),
             waits: waits.clone(),
+            launch_times: launch_times.clone(),
             honour,
         };
         let mut wb = Workbench::new(
@@ -239,7 +248,7 @@ impl Bench {
         wb.set_auto_quick_analyze(false).unwrap();
         let settings = CloudSettings { provider: Provider::Zhizi, identifier: "fixture-account".into(), ..CloudSettings::default() };
         wb.activate_cloud(wb.cloud_ticket(), settings, true).unwrap();
-        let mut b = Bench { wb, service, tokens, waits, events, endings, _dir: dir };
+        let mut b = Bench { wb, service, tokens, token_times, waits, launch_times, events, endings, _dir: dir };
         assert!(b.until(|b| b.state() == ZhiziConnection::Connected), "the first session is established");
         b
     }
@@ -296,6 +305,14 @@ impl Bench {
     /// The waits the launches asked for, in seconds.
     fn waits(&self) -> Vec<u64> {
         self.waits.lock().unwrap().iter().map(Duration::as_secs).collect()
+    }
+
+    fn launch_time(&self, index: usize) -> Instant {
+        self.launch_times.lock().unwrap()[index]
+    }
+
+    fn token_time(&self, index: usize) -> Instant {
+        self.token_times.lock().unwrap()[index]
     }
 
     /// The service ends the session open now; new connections meet `mode`.
@@ -413,7 +430,6 @@ fn a_reconnection_connects_only_after_its_wait() {
     let mut b = Bench::connected(true);
     b.lose(SERVE);
     assert!(b.until(|b| b.launches() == 2));
-    let waiting = Instant::now();
     // While it waits the engine is starting in its seat and the connection is busy.
     let view = b.wb.inspect();
     assert!(view.engine.foreground.is_some_and(|f| !f.ready) && view.engine.down.is_none());
@@ -421,7 +437,10 @@ fn a_reconnection_connects_only_after_its_wait() {
     assert_eq!((b.tokens(), b.connections()), (1, 1), "nothing is asked of the service yet");
 
     assert!(b.until(|b| b.tokens() == 2));
-    assert!(waiting.elapsed() >= SECOND, "connected after {:?}", waiting.elapsed());
+    // Measure from just before the reconnection launch began its wait until the transport asked
+    // for a token, so scheduling lag before observing `launches() == 2` cannot shorten the span.
+    let waited = b.token_time(1).saturating_duration_since(b.launch_time(1));
+    assert!(waited >= SECOND, "connected after {waited:?}");
     assert!(b.until(|b| b.state() == ZhiziConnection::Connected));
     assert!(b.failures().is_empty());
 }

@@ -73,10 +73,7 @@ async function startTask(phase: DownloadPhase, op: ResourceCommand): Promise<voi
     chain.task = result.task;
     // A check's task names no package: 引擎设置 stops it at the checked package's row.
     if (op.type === "Verify") taskResource(result.task, op.target.assetId);
-  }
-  // A check answered at once.
-  else if (result.type === "Verified") void next(result.validation.status === "VALID" || result.validation.status === "ACTIVE");
-  else fail(resourceText("AutoSetup.failed"));
+  } else fail(resourceText("AutoSetup.failed"));
 }
 
 /** The engine choice and weight of the downloaded pair, once both are installed. */
@@ -89,7 +86,7 @@ function target(): { engine: ResourceEngineChoice; weight: string } | null {
   return engine && weight ? { engine, weight } : null;
 }
 
-/** The step after the current phase finished; `passed` is a check's answer when it came at once. */
+/** The step after the current phase finished; `passed` skips the check when already verified. */
 async function next(passed?: boolean): Promise<void> {
   const r = resourceView();
   if (!chain || !r) return;

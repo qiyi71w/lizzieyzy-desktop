@@ -689,8 +689,8 @@ fn pr_body(
     }
     let project_builds: Vec<String> = project_builds.iter().map(|id| format!("`{id}`")).collect();
     body.push_str(&format!(
-        "- [ ] macOS Metal 包另行构建：用 `.github/workflows/katago-macos.yml` 以 {tag} 构建，\
-         发布后更新 {} 条目（本工作流不改这些条目）。\n\
+        "- [ ] macOS Metal 包另行构建：先将 `.github/workflows/katago-macos.yml` 中的 `KATAGO_TAG` 更新为 {tag}，\
+         再运行该工作流并核对产物标签为 {tag}，发布后更新 {} 条目（本工作流不改这些条目）。\n\
          - [ ] 核对本工作流不改的字段：`licenseTexts` 中带版本的许可链接、`externalLibraries`、`cpuFeatures`、\
          `runtimeRequirement`，以及 `cuda`、`cudnn`、`tensorrt` 与 Windows NVIDIA 运行库的固定版本\
          （见上方依赖库版本变化）。\n\
