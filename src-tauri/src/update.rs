@@ -949,7 +949,8 @@ fn run_helper(folder: &Path, program: &OsStr, parent: u32, staging: &Path) -> i3
         note(&format!("failed ({failure:?}): {detail}"));
         let _ = std::fs::write(staging.join("handover-failed"), marker(failure, link));
     };
-    note(&format!("helper for {} in {}", program.to_string_lossy(), folder.display()));
+    // The log names no install path.
+    note(&format!("helper for {}", program.to_string_lossy()));
     let claim = match portable::claim(folder) {
         Ok(claim) => claim,
         Err(e) => {
@@ -1309,5 +1310,20 @@ mod tests {
             assert_eq!(log.len(), urls.len(), "{log:?}");
             assert!(log.iter().zip(&urls).all(|(line, url)| line.starts_with(&format!("{url}: Some("))), "{log:?}");
         }
+    }
+
+    /// The portable update helper's first note, which the next start writes to app.log, names the
+    /// helper and its program but not the folder the program is installed in.
+    #[test]
+    fn the_helper_names_itself_without_the_program_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Users").join("someone").join("LizzieYzy Next");
+        let staging = dir.path().join("staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        assert_eq!(run_helper(&folder, OsStr::new("lizzieyzy-next.exe"), std::process::id(), &staging), 1);
+        let notes = std::fs::read_to_string(staging.join(HELPER_LOG)).unwrap();
+        let banner = notes.lines().next().unwrap();
+        assert!(banner.starts_with("helper for lizzieyzy-next.exe"), "{notes}");
+        assert!(!banner.contains("someone") && !banner.contains("LizzieYzy Next"), "{notes}");
     }
 }
