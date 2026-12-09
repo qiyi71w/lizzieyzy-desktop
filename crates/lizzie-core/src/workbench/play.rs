@@ -568,13 +568,27 @@ impl Workbench {
     }
 
     /// A new record holding the root position and the moves up to the current node, with the
-    /// setup stones and side to play of the snapshots on the way.
+    /// setup stones and side to play of the snapshots on the way. A Go record's 棋谱规则 carry
+    /// over to the replayed record when declared.
     fn replay_to_new_board(&mut self) {
         let rec = self.doc.record.clone();
         let path = rec.path_to(self.cursor);
         let start = rec.position(ROOT);
         let root_to_play = rec.node(ROOT).to_play;
+        let carried_rules = (rec.game_type() == GameType::Go)
+            .then(|| {
+                rec.info
+                    .rules
+                    .as_deref()
+                    .filter(|r| !r.is_empty())
+                    .map(|r| (r.to_owned(), rec.info.rules_read.clone()))
+            })
+            .flatten();
+        let overridden = self.rules_overridden();
         self.reopen_empty_board(rec.size, false);
+        if let Some((rules, read)) = carried_rules {
+            self.carry_record_rules(rules, read, overridden);
+        }
         let w = rec.size.width as usize;
         for (i, stone) in start.stones.iter().enumerate() {
             if let Some(c) = stone {

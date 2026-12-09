@@ -11,7 +11,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   going back where it was. A toolbar popup opened from the keyboard and the board's context
   menu take the same keys. Items that destroy record content (**Clear board** (清空棋盘),
   **Delete move** (删除一手), **Delete branch** (删除分支), **Clear all setup stones** (清空全部设置子))
-  and **Help > Clear all personal data** (帮助 > 清除所有个人数据) are in red, like the bottom
+  and **Help** (帮助) > **Clear all personal data** (清除所有个人数据) are in red, like the bottom
   bar's. A menu or toolbar popup taller than the room it opens into scrolls inside, and the
   arrow keys keep the chosen item in view; a submenu that would cross the window's right edge
   opens to the left, and one that would cross the bottom moves up, so every item is reachable
@@ -25,7 +25,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   **Set engine rules (KataGo)** (引擎规则(KataGo)) (`Shift+D`), **Set engine parameters** (引擎参数)
   (`Alt+D`) and **GTP console** (GTP 控制台) (`E`), then **Engine settings** (引擎设置) (`Alt+X`,
   Java's **Engine** (引擎)), and last the **Contribute** (跑谱贡献) submenu, shown while
-  **Settings > Show contribute menu** (设置 > 显示跑谱贡献菜单) is ticked. Java's **KataGo auto
+  **Settings** (设置) > **Show contribute menu** (显示跑谱贡献菜单) is ticked. Java's **KataGo auto
   setup** (引擎一键设置) and **Remote Compute** (远程算力) items are not in it: the toolbar's
   **Setup** (一键设置), the bottom bar's **Remote Compute** and function search open those pages
   of the **Engine settings** window, and function search shows them under **Engine
@@ -37,14 +37,14 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   **View** keeps what the board and the graphs show, with **Show name in board**
   (棋盘下方显示黑白名字) and **Append candidate info to comment** (记录选点信息到评论中). **Show
   confirm dialog in creating new board** (显示清空棋盘提示对话框) and **Confirm before overwriting
-  a file when saving** (显示覆盖文件提示对话框) are in **Settings** (设置), together with this
+  a file when saving** (显示覆盖文件提示对话框) are in **Settings**, together with this
   product's **Notice when an analysis limit is reached** (达到分析限制时提示), which turns the
   analysis limit notice back on (Java had no switch for it); **Starting position setup**
   (起始局面设置) is in **Edit** (编辑); and **Edit game info** (编辑棋局信息) and **Set board size**
   (设置棋盘大小) are in **Game** (棋局). While an engine game runs, only the engine list,
   **Restart current engine** and **Shut down engine** are disabled; the rest of the engine menu
   stays usable (Java disabled the whole menu).
-- **File > New board** (文件 > 新建) is a submenu of new records, a change from Java's single
+- **File** (文件) > **New board** (新建) is a submenu of new records, a change from Java's single
   item: **Go game record** (围棋棋谱, 19 × 19), then a Gomoku record of each rule, 15 × 15:
   **Gomoku · Renju** (五子棋 · 有禁手), **Gomoku · Freestyle** (五子棋 · 无禁手), **Gomoku ·
   Standard** (五子棋 · 无禁手六不胜) and **Gomoku · Caro** (五子棋 · Caro), then **Other board
@@ -258,7 +258,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Tools** (标记工具)). A setting that cannot
   be saved is reported in the interface language, with the system's reason on its own line, and
   left unchanged.
-- **Config > Play & Controls** (综合设置 > 对局与操作) ends with **Stone sounds** (落子声), a group
+- **Config** (综合设置) > **Play & Controls** (对局与操作) ends with **Stone sounds** (落子声), a group
   this client adds: **Play sound** (播放落子声) is the same setting as the **Settings** menu item;
   **Volume** (音量) applies to all three stone sounds (100% by default: the files as Java plays
   them); **Move** (普通落子), **Capture** (提子) and **Capture of 3 or more stones** (提三子及以上)
@@ -268,12 +268,12 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   otherwise the row says why it was not used and the sound stays as it was. Whether a file plays
   is checked on the system it is chosen on, and again with **Apply** (确定): a file that changed in
   between and no longer qualifies keeps the dialog open with the reason in its row. Like the rest
-  of **Config** (综合设置), the changes apply with **Apply**; **Preview** plays the unsaved choice
+  of **Config**, the changes apply with **Apply**; **Preview** plays the unsaved choice
   at the unsaved volume. An imported file
   that later cannot be played shows `<name>: can't be played, using the default sound`, and the
   program's own sound plays instead. Java has no such setting: it plays its three files at full
   volume.
-- **Help > Diagnostics and Logs** (帮助 > 诊断与日志) shows this client's logs, opens the log
+- **Help** > **Diagnostics and Logs** (诊断与日志) shows this client's logs, opens the log
   folder and exports a diagnostics zip. **Diagnostic recording** (诊断记录) and its four modules
   (**Engine**, **GTP Summary** (GTP 摘要), **ReadBoard/Yike** (读盘/弈客), **Network/Remote**
   (网络/远程)) take effect on **Apply** (应用) without a restart and are saved (config `logging`,
@@ -281,8 +281,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   is always recorded. **Full Logs** (完整日志) is a session, not a setting: after a confirmation
   it writes the chosen scopes (**Engine/GTP** (引擎/GTP) → `logs/engine-trace.log`,
   **ReadBoard/Yike** → `logs/readboard-trace.log`, **Network/WebSocket** (网络/WebSocket) →
-  `logs/network-trace.log`; none chosen means all) until it is stopped (here or with **Help >
-  Stop Full Logs** (帮助 > 停止完整日志)). The scope choice is saved for
+  `logs/network-trace.log`; none chosen means all) until it is stopped (here or with **Help** >
+  **Stop Full Logs** (停止完整日志)). The scope choice is saved for
   the next session; while one runs its scopes are locked, and a restart never resumes it.
   Like Java, each full log rolls over at 10 MB or on a new day into `logs/archive/`
   (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
@@ -356,8 +356,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   any other dialog is open, the workbench shortcuts and the floating
   boards' mouse input are inactive. Below a 900 px wide window the toolbar button shows its
   icon only.
-- **Quick links** (快速启动) (shown in the menu bar while **Config > Show quick links**
-  (综合设置 > 显示快速启动) is on; off by default): one item per saved outside program, by name,
+- **Quick links** (快速启动) (shown in the menu bar while **Config** > **Show quick links**
+  (显示快速启动) is on; off by default): one item per saved outside program, by name,
   then **Settings**. Choosing a program starts its command at once, without asking or
   waiting; the command is split and its relative paths and working directory are resolved like
   an engine command. A program that cannot be started shows `Failed to run!`.
@@ -376,7 +376,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   typed by hand. Any other path is written bare, as in Java. A path holding both `"` and `'` is
   written as it is and needs its quoting typed by hand. Commands typed by hand or imported are
   split as before.
-- **Help > About** (帮助 > 关于) opens **Config** at **About** (also reachable from its navigation
+- **Help** > **About** (关于) opens **Config** at **About** (also reachable from its navigation
   and function search): the product name, the running version (the same as in the window
   title), a note that this client is migrated from LizzieYzy Next (Java), and **Project home**
   (项目主页) / **Downloads** (发布下载) / **Report an issue** (问题反馈) buttons that open this
@@ -403,7 +403,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Chinese **Chinese 2002** (中国规则 2002), Japanese and Korean **Japanese** (日本规则), others
   none), **Interface theme** (界面主题) and **Board and stones** (棋盘与棋子) (applied as they
   change, with a live preview; Black's and White's own pictures each on its own row, **Other
-  image** (其他图片) showing them while chosen, as **Settings > Theme** (设置 > 主题)),
+  image** (其他图片) showing them while chosen, as **Settings > Theme**),
   **Winrate graph** (胜率图) (the **Winrate graph settings** (胜率图设置) items and the **Winrate
   (score) perspective** (胜率(目数)视角), with a sample graph and its legend; **Imported** (已导入) marks the
   rows the import took over — after a restart midway what it took over is no longer known, so
@@ -483,13 +483,13 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     positions before and after each move; a move without that analysis gets no mark. They show
     while move numbers are off. **Not show rank mark on origin board(Board synchronization
     tool)** (原棋盘不显示评价标记(棋盘同步时)) hides them on the **Board synchronization tool**
-    (棋盘同步工具) float board only.
+    float board only.
   - **Candidates info** (选点信息): win rate / visits / score rows and their order (**Custom display
     order** (自定义顺序), with Java's preview), score as difference, order badges, red maxima,
     white text for White, no refresh under the mouse, the variation on hover (`Shift+F`), delayed
     candidates, replay interval (`R` replays the hovered variation step by step); `F` hides the
     candidates, holding `Z` hides them until released.
-  - **Config > Engine & Analysis** (综合设置 > 引擎与分析): blue ring on the best candidate, colour
+  - **Config** > **Engine & Analysis** (引擎与分析): blue ring on the best candidate, colour
     concentration, White's text and badges in white, circles for candidates beyond the limit
     (otherwise those are left out, except one that just dropped out, for 3 s), the low-visit
     ratio, PV visits on the hovered variation (last move or every move, above a threshold; KataGo
@@ -522,8 +522,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     branch's nodes: the numbers count the record's moves, without **From 1 in branch** or an SGF
     `MN` renumbering (the board still follows them).
   - Two changes from Java: a pass inside a branch keeps the branch's count, and setup stones
-    right after the root no longer start the count at 2; **Display in raw net > Display occupancy
-    by transparent(small)** (在纯网络中显示 > 以方块透明度表示占有率(小型)) has its own effect (Java
+    right after the root no longer start the count at 2; **Display in raw net** > **Display occupancy
+    by transparent(small)** (以方块透明度表示占有率(小型)) has its own effect (Java
     read the KataGo-estimate setting there); **Set Auto Play**'s **Play best candidate**
     (落子最佳选点) shows its own setting (Java filled it from the other check box).
 - Workbench panels (**Window > Panel**, Java shortcuts): **Sub board** (小棋盘) (`Alt+Z`),
@@ -537,8 +537,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (`Ctrl+Z`) keeps the main window on top.
   On macOS `Command` also works for `Ctrl+W` / `Ctrl+F`; `Ctrl+Z` takes the Control key only, as in
   Java. The panels sit where Java's fixed in-frame layout puts them for
-  each combination, until a panel arrangement says otherwise (**Window > Panel > Edit panel
-  layout** (窗口 > 面板 > 编辑面板布局), see
+  each combination, until a panel arrangement says otherwise (**Window** > **Panel** > **Edit panel
+  layout** (编辑面板布局), see
   [Panel arrangement](#panel-arrangement)). Dragging the board's left or right edge moves the board, dragging the
   comment's top edge changes its height (at least 68 px) and dragging the line between the
   variation tree and the list shares that column (the list keeps at least 36 px); a drag is
@@ -547,14 +547,14 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Without an arrangement, where **Edit panel layout**
   is available, the line between any other two neighbouring panels of a column can be dragged
   too; doing so saves a panel arrangement (see [Panel arrangement](#panel-arrangement)). `[` / `]`
-  (**Window > Main board/frame position**) move the board one eighth of the free width; **Panel >
-  Restore default panel sizes** (面板 > 恢复默认面板尺寸) restores the default sizes. In a small
+  (**Window > Main board/frame position**) move the board one eighth of the free width; **Panel** >
+  **Restore default panel sizes** (恢复默认面板尺寸) restores the default sizes. In a small
   window or at a large interface font the list keeps each column wide enough for its header and
   figures and scrolls sideways, and the win-rate graph scales its readout down to fit its width
   instead of cutting it. Holding
   `X` shows Java's key list over the workbench until the key is released; moving over the board,
   the variation tree or the list returns the keyboard to the workbench unless a comment is being
-  edited. **Toolbar > Top toolbar** (工具栏 > 顶部工具栏) is **Separated** (独立显示) (the second
+  edited. **Toolbar** > **Top toolbar** (顶部工具栏) is **Separated** (独立显示) (the second
   toolbar row), **Combined in menu** (合并在菜单栏上) or **Invisible** (不显示) (no toolbar row, as
   in the fixed Java build). Its **Custom items** (自定义内容) items show or hide each group of the
   row, as in Java: **Combine/separate toolbar buttons** (独立/合并工具栏按钮) (off by default),
@@ -624,7 +624,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   [the differences from LizzieYzy Next (Java)](differences-from-lizzieyzy-next.md#differences-from-lizzieyzy-next-java)); those that do not fit
   go to **More**, whose popup runs them; the navigation stays whole on the bar, so in a narrow
   window **Auto play** and then the left buttons go to **More** first. **Open** / **Save** act as
-  **File > Open** (文件 > 打开棋谱) / **File > Save** (文件 > 保存) (**Save** overwrites the
+  **File** > **Open** / **File** > **Save** (**Save** overwrites the
   record's own file, otherwise asks for a name), **Candidates** as `U`, **Move rating** as
   `Alt+M`, **Final score** as `Ctrl+Q`, and **Refresh** lets the current move's stored result
   give way and searches the move again while analysing. Function search locates a bottom button
@@ -721,7 +721,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     colour). They are saved with the page; a settings file from before **Interface theme** existed
     starts with **Silver** under **Java Classic**, **Morandi** under **Java Soft** and **Modern**
     otherwise, so the interface looks as it did. Changing **Appearance** or **Interface theme**,
-    from **View > Appearance theme** (显示 > 外观主题) or on the page, leaves the theme's file as it
+    from **View** > **Appearance theme** (外观主题) or on the page, leaves the theme's file as it
     is. Every window follows at once and opens on the chosen colours' ground. The windows that
     draw their own title bar (the main window, **Online kifu**, **AI Commentary** and the Yike web
     window) show it in
@@ -924,8 +924,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   it puts those windows back there when applied, and moving a window does not change the record.
   The window-wide **Independent main board (with origin board)** beside another format's board is
   not part of a layout: it is neither recorded nor restored (see
-  [Layout settings](#layout-settings)). **Panel > Visualized panel settings** (面板 >
-  可视化面板设置) also opens **Layout settings** with the current
+  [Layout settings](#layout-settings)). **Panel** > **Visualized panel settings** (可视化面板设置) also opens **Layout settings** with the current
   layout selected. Java configuration import: Java's mode and classic
   flag choose the current built-in layout, Java's panel flags and panel sizes go into it (panel
   sizes clear its arrangement, as Java has none), and Java's two saved layouts become the first two
@@ -1154,7 +1153,7 @@ one, the Java layout) is part of each layout's definition, with the panel sizes,
   **MultiView mode** still limit the comment as Java does (**Thinking mode** hides it while the
   candidate list shows, **MultiView mode** always); turned on in the layout, the comment shows
   beside the candidate list once the layout has an arrangement that places both (**Layout
-  settings > Arrangement** (布局设置 > 排列)). **Independent board mode > Independent sub board**
+  settings** > **Arrangement** (排列)). **Independent board mode > Independent sub board**
   now applies **Default mode** first, as in Java. Arrangements are an addition of this client.
   The menu: **Layout mode** (布局模式) is renamed **Layouts** and also holds **Independent both
   board** (from **Independent board mode**) and the custom layouts; **Custom layout 1 / 2** and

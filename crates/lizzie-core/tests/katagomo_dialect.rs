@@ -1573,6 +1573,7 @@ fn an_analysis_engine_made_from_an_entry_of_another_category_is_not_started() {
     let v = wb.view(false);
     assert!(world.workers().is_empty() && v.batch.running.is_none());
     assert_eq!(v.batch.notice.expect("the end is reported").unfit, mismatch);
+    assert!(wb.take_background_saves().is_empty(), "an unfit batch record produces no background save");
     assert_eq!(records_in(&records), 1, "only the source record");
 
     // 精析设置 changed to an engine of the record's category: it analyses as usual.
@@ -1638,6 +1639,7 @@ fn the_users_own_analysis_command_that_refuses_the_rules_is_not_asked_again() {
     let v = wb.view(false);
     assert!(v.batch.running.is_none());
     assert_eq!(v.batch.notice.expect("the end is reported").unfit, Some(AnalysisUnfit::RulesRefused));
+    assert!(wb.take_background_saves().is_empty(), "a rules-refused batch record produces no background save");
     assert_eq!(records_in(&records), 1, "only the source record");
 
     // Another record is asked about afresh.
@@ -1958,4 +1960,317 @@ fn the_analysis_commands_entry_stays_its_entry_while_that_makes_the_same_command
     let visits = other_visits(&wb);
     wb.save_analysis_engine_settings(visits, &from_go, false).unwrap().unwrap();
     assert_eq!(source(&wb), None);
+}
+
+/// A2 (case 1): Java re-import brings an analysis engine command (clearing `command_source`) while
+/// no foreground engine runs — the earlier automatic quick analysis 棋类不符 hold must release and
+/// re-evaluate.
+#[test]
+fn java_reimport_clearing_analysis_source_without_foreground_releases_unfit_hold() {
+    use lizzie_core::api::{AnalysisUnfit, EngineScope};
+    use lizzie_core::java_import::{self, JavaSource};
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _, from_go) = two_categories(dir.path(), &world);
+    choose_analysis_engine(&mut wb, &from_go, "go");
+    // Shut down every engine so no foreground engine is running before or after the import.
+    wb.shutdown_engines(EngineScope::All);
+    assert!(wb.view(false).engine.foreground.is_none());
+    wb.set_auto_quick_analyze(true).unwrap();
+    open(&mut wb, RENJU);
+    wb.engine_tick(std::time::Instant::now() + std::time::Duration::from_secs(120));
+    assert_eq!(
+        wb.view(false).quick.unfit,
+        Some(AnalysisUnfit::Category {
+            record: EngineCategory::Gomoku,
+            engine: EngineCategory::Go,
+            name: "KataGo".into(),
+        })
+    );
+    assert!(world.workers().is_empty());
+
+    // Prepare a Java config.txt that sets an analysis engine command (which clears command_source)
+    // and starts no foreground engine (auto-load-engine-type: 2 -> Empty).
+    let java_dir = dir.path().join("java");
+    std::fs::create_dir_all(&java_dir).unwrap();
+    let imported_exe = dir.path().join("imported-katago");
+    let imported_cfg = dir.path().join("imported.cfg");
+    std::fs::write(&imported_exe, "").unwrap();
+    std::fs::write(&imported_cfg, "").unwrap();
+    let imported_cmd = format!("{} analysis -config {}", imported_exe.display(), imported_cfg.display());
+    let config_txt = serde_json::json!({
+        "ui": {
+            "analysis-engine-command": imported_cmd,
+            "analysis-engine-command-customized": true,
+        },
+        "leelaz": {
+            "auto-load-engine-type": 2,
+        }
+    });
+    std::fs::write(java_dir.join("config.txt"), config_txt.to_string()).unwrap();
+
+    let candidate = java_import::read(&JavaSource::new(&java_dir, None)).unwrap();
+    let preview = wb.preview_java_import(candidate);
+    wb.apply_java_import(preview.id, &[], false, false, true, None).unwrap().unwrap();
+
+    assert!(wb.view(false).engine.foreground.is_none(), "still no foreground engine");
+    assert_eq!(wb.config().analysis_engine.command_source, None);
+    assert_eq!(wb.view(false).quick.unfit, None, "hold must be released after import cleared source");
+    assert_eq!(world.workers().len(), 1, "quick analysis must re-evaluate and start with the imported command");
+}
+
+/// A2 (case 2): Saving engine entries in engine management when only an entry's 引擎类别 changed
+/// (command text unchanged) must re-evaluate automatic quick analysis 棋类不符: releasing and
+/// resuming when matching, keeping/updating or entering mismatch when not matching.
+#[test]
+fn changing_only_engine_category_in_engine_management_reevaluates_quick_unfit() {
+    use lizzie_core::api::AnalysisUnfit;
+
+    let set_go_category = |wb: &mut Workbench, category: EngineCategory| {
+        let mut engines = wb.config().engine.engines.clone();
+        engines.iter_mut().find(|e| e.id == "go").unwrap().category = Some(CategoryChoice {
+            category,
+            source: CategorySource::User,
+        });
+        wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+    };
+
+    // Sub-case A: Held (Go on Gomoku) -> change category to Gomoku -> released & resumes.
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _, from_go) = two_categories(dir.path(), &world);
+    choose_analysis_engine(&mut wb, &from_go, "go");
+    wb.set_auto_quick_analyze(true).unwrap();
+    open_settled(&mut wb, &world, RENJU);
+    assert_eq!(
+        wb.view(false).quick.unfit,
+        Some(AnalysisUnfit::Category {
+            record: EngineCategory::Gomoku,
+            engine: EngineCategory::Go,
+            name: "KataGo".into(),
+        })
+    );
+    assert!(world.workers().is_empty());
+
+    set_go_category(&mut wb, EngineCategory::Gomoku);
+    assert_eq!(wb.config().analysis_engine.command_source.as_deref(), Some("go"), "tie kept when command unchanged");
+    let v = wb.view(false);
+    assert_eq!(v.quick.unfit, None, "hold released once category matches");
+    assert!(v.quick.running, "quick analysis resumed");
+    assert_eq!(world.workers().len(), 1);
+
+    // Sub-case C: Running (Gomoku on Gomoku) -> change category back to Go -> enters mismatch.
+    set_go_category(&mut wb, EngineCategory::Go);
+    let v = wb.view(false);
+    assert!(!v.quick.running, "active task stopped when entry became mismatching");
+    assert_eq!(
+        v.quick.unfit,
+        Some(AnalysisUnfit::Category {
+            record: EngineCategory::Gomoku,
+            engine: EngineCategory::Go,
+            name: "KataGo".into(),
+        })
+    );
+
+    // Sub-case B: Held (Go on Gomoku) -> change category to Caro -> stays unfit with updated category.
+    set_go_category(&mut wb, EngineCategory::Caro);
+    let v = wb.view(false);
+    assert!(!v.quick.running);
+    assert_eq!(
+        v.quick.unfit,
+        Some(AnalysisUnfit::Category {
+            record: EngineCategory::Gomoku,
+            engine: EngineCategory::Caro,
+            name: "KataGo".into(),
+        })
+    );
+    assert_eq!(world.workers().len(), 1, "no new worker started while still mismatching");
+}
+
+/// A3: A Gomoku record's analysis summary must not swallow a handwritten line starting with the
+/// komi label immediately below it, while still replacing a historical numeric komi line once.
+#[test]
+fn gomoku_summary_preserves_handwritten_komi_line_and_replaces_numeric_legacy_line() {
+    let java: serde_json::Value = serde_json::from_str(include_str!("../../../ui/src/i18n/javaStrings.json")).unwrap();
+    let komi_label = java["strings"]["ZhCn"]["SGFParse.komi"].as_str().unwrap();
+    let pda_label = java["strings"]["ZhCn"]["SGFParse.pda"].as_str().unwrap();
+    let wrn_label = java["strings"]["ZhCn"]["SGFParse.wrn"].as_str().unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let mut wb = workbench(dir.path(), &world);
+    open(&mut wb, "(;GM[4]FF[4]KM[5.5]RU[Gomoku Renju]SZ[15];B[hh]C[my note];W[hi];B[ih])");
+    let id = start(&mut wb, &world, identified_gomoku());
+    wb.navigate(Navigation::First);
+    wb.navigate(Navigation::Forward(1));
+    serve(&mut wb, &world, id);
+    out(&mut wb, id, "info move J10 visits 40 winrate 0.5 scoreMean 21.5 scoreStdev 0 scoreLead 21.5 prior 0.2 order 0 pv J10");
+
+    let text = wb.begin_save("gomoku.sgf", "interop:test").text;
+    let comment = first_move_comment(&text);
+    let summary = comment.strip_prefix("my note\n\n").expect("summary follows note").to_string();
+
+    // Handwritten lines starting with the komi label immediately after the summary (no blank line)
+    // must stay intact across reopen + re-save, and the summary is replaced once.
+    for handwritten in [
+        format!("{komi_label} 五子棋没有贴目，这手黑好"),
+        format!("{komi_label} 7.5 这行也是手写笔记"),
+        format!("{komi_label}这边白棋不错"),
+    ] {
+        let with_note = text.replace(&summary, &format!("{summary}\n{handwritten}"));
+        assert_ne!(with_note, text);
+        let dir2 = tempfile::tempdir().unwrap();
+        let mut reopened = workbench(dir2.path(), &World::new(GOM2026_RULES));
+        open(&mut reopened, &with_note);
+        let resaved = first_move_comment(&reopened.begin_save("resaved.sgf", "interop:test").text);
+        assert_eq!(resaved, format!("{comment}\n{handwritten}"), "handwritten line lost: {handwritten}");
+    }
+
+    // Historical numeric komi lines (with or without PDA/WRN params) are still replaced once.
+    for legacy_tail in [
+        format!("{komi_label} 7.5"),
+        format!("{komi_label} -6.5"),
+        format!("{komi_label} 7.5 {pda_label}1.5 {wrn_label}0.04"),
+    ] {
+        let earlier = text.replace(&summary, &format!("{summary}\n{legacy_tail}"));
+        assert_ne!(earlier, text);
+        let dir2 = tempfile::tempdir().unwrap();
+        let mut reopened = workbench(dir2.path(), &World::new(GOM2026_RULES));
+        open(&mut reopened, &earlier);
+        let resaved = first_move_comment(&reopened.begin_save("legacy.sgf", "interop:test").text);
+        assert_eq!(resaved, comment, "legacy komi line must be replaced once: {legacy_tail}");
+    }
+}
+
+/// A4: Starting or switching to an engine with a different 新局贴目 on an empty Gomoku record must
+/// not pollute the session komi, the `komi` sent to a Go engine, or the `KM` saved for a later Go
+/// record that has no `KM`.
+#[test]
+fn empty_gomoku_engine_start_and_switch_do_not_pollute_later_go_record_komi() {
+    use lizzie_core::engine::profile::EngineKomi;
+
+    let check = |prestart_gomoku: bool, gomoku_komi: f64| {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new(GOM2026_RULES);
+        let mut wb = workbench(dir.path(), &world);
+        // Keep engines running across switches when testing switch-to-running.
+        let mut analysis = wb.config().engine.analysis.clone();
+        analysis.fast_engine_change = true;
+        wb.set_analysis_settings(analysis).unwrap();
+
+        let gomoku = EngineProfile {
+            id: "gomo".into(),
+            name: "KataGomo".into(),
+            command: "/opt/katagomo gtp".into(),
+            width: 15,
+            height: 15,
+            komi: EngineKomi::Fixed(gomoku_komi),
+            is_default: true,
+            category: Some(CategoryChoice {
+                category: EngineCategory::Gomoku,
+                source: CategorySource::User,
+            }),
+            ..EngineProfile::default()
+        };
+        let go = EngineProfile {
+            id: "go".into(),
+            name: "KataGo".into(),
+            command: "/opt/katago gtp".into(),
+            width: 19,
+            height: 19,
+            komi: EngineKomi::FollowRules,
+            is_default: true,
+            category: Some(CategoryChoice {
+                category: EngineCategory::Go,
+                source: CategorySource::User,
+            }),
+            ..EngineProfile::default()
+        };
+        let go2 = EngineProfile {
+            id: "go2".into(),
+            name: "KataGo 2".into(),
+            command: "/opt/katago2 gtp".into(),
+            width: 19,
+            height: 19,
+            komi: EngineKomi::Fixed(6.5),
+            is_default: false,
+            category: Some(CategoryChoice {
+                category: EngineCategory::Go,
+                source: CategorySource::User,
+            }),
+            ..EngineProfile::default()
+        };
+        wb.save_engine_settings(vec![go, go2, gomoku], EngineStartup::Empty).unwrap();
+        let idx = |wb: &Workbench, id: &str| wb.config().engine.engines.iter().position(|e| e.id == id).unwrap() as u32;
+        let go_idx = idx(&wb, "go");
+        let go2_idx = idx(&wb, "go2");
+        let gomo_idx = idx(&wb, "gomo");
+
+        // Session starts at default Go komi 7.5.
+        assert_eq!(wb.view(false).komi, 7.5);
+
+        if prestart_gomoku {
+            // Start Gomoku engine first, then switch back to Go and restore session komi 7.5 so the
+            // Gomoku engine is already running when we switch to it on the empty Gomoku board.
+            new_record(&mut wb, GameType::Gomoku, GomokuRule::Freestyle);
+            wb.switch_engine(gomo_idx).unwrap();
+            let g_id = world.engine("/opt/katagomo");
+            serve(&mut wb, &world, g_id);
+            new_record(&mut wb, GameType::Go, GomokuRule::Freestyle);
+            wb.switch_engine(go_idx).unwrap();
+            let go_id = world.engine("/opt/katago");
+            serve(&mut wb, &world, go_id);
+            assert_eq!(wb.view(false).komi, 7.5);
+        }
+
+        // Now create an empty Gomoku record and start/switch to the Gomoku engine whose entry has
+        // Fixed(gomoku_komi) != 7.5, and also clear the Gomoku board while that engine is in front.
+        new_record(&mut wb, GameType::Gomoku, GomokuRule::Freestyle);
+        assert_eq!(wb.view(false).komi, 7.5);
+        wb.switch_engine(gomo_idx).unwrap();
+        let g_id = world.engine("/opt/katagomo");
+        serve(&mut wb, &world, g_id);
+        wb.edit(EditCommand::ClearBoard).unwrap();
+        serve(&mut wb, &world, g_id);
+
+        // Open a Go record WITHOUT KM (non-empty, so a freshly started Go engine uses the record's
+        // adopted session komi rather than its own new-game komi).
+        open(&mut wb, "(;SZ[19];B[pd];W[dd])");
+        assert_eq!(
+            wb.view(false).komi,
+            7.5,
+            "prestart={prestart_gomoku}: session komi polluted by empty Gomoku engine"
+        );
+        let saved = wb.begin_save("go-no-km.sgf", "interop:test").text;
+        assert!(
+            saved.contains("KM[7.5]"),
+            "prestart={prestart_gomoku}: saved Go SGF has wrong KM: {saved}"
+        );
+        // Start a fresh Go engine on this non-empty Go record and check the `komi` GTP command sent.
+        wb.switch_engine(go2_idx).unwrap();
+        let go2_id = world.engine("/opt/katago2");
+        let sent = serve(&mut wb, &world, go2_id);
+        let last_komi = world
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|p| p.0 == go2_id)
+            .unwrap()
+            .1
+            .log
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("komi "))
+            .cloned();
+        assert_eq!(
+            last_komi.as_deref(),
+            Some("komi 7.5"),
+            "prestart={prestart_gomoku}: Go engine received wrong komi (sent={sent:?})"
+        );
+    };
+
+    check(false, 0.0);
+    check(true, 5.5);
 }

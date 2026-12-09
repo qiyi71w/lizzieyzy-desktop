@@ -2450,7 +2450,7 @@ bonus: Array<number>,
  */
 record_bonus: number | null, };
 
-export type HumanSlRulesSource = "Engine" | "Startup" | "Default";
+export type HumanSlRulesSource = "Engine" | "NewBoardStartup" | "Startup" | "Default";
 
 export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, 
 /**
@@ -5233,15 +5233,7 @@ task: number, } | { "type": "Plan",
 /**
  * Exact changes awaiting confirmation.
  */
-plan: ResourcePlanView, } | { "type": "Verified", 
-/**
- * Version classification.
- */
-validation: EngineValidation, 
-/**
- * Required inference probe, when applicable.
- */
-cuda: CudaProbeResult | null, } | { "type": "Chosen", 
+plan: ResourcePlanView, } | { "type": "Chosen", 
 /**
  * Complete engine selection.
  */

@@ -2181,3 +2181,63 @@ fn each_installed_package_keeps_its_own_check() {
     assert_eq!(view.verifications[&b].status, r::ValidationStatus::Valid);
     assert_eq!(view.verification_executable.as_deref(), Some(b.as_str()), "the last check is still the last");
 }
+
+/// Importing a catalog experimental-backend package through the default entry without confirmation
+/// fails with its own localized reason key, leaves the UI detail empty, and writes the sanitized
+/// core reason only to the warning log.
+#[test]
+fn experimental_package_default_import_uses_localized_key_and_keeps_detail_in_log() {
+    use lizzie_core::api::ResourceOperation;
+    let (d, mut wb) = fixture();
+    let inspect = wb
+        .begin_resource_task(ResourceCommand::Inspect { refresh: true })
+        .unwrap();
+    run(&mut wb, &inspect, &Fetch(Vec::new()));
+    let bytes = archive();
+    let path = d.path().join("experimental-pkg.zip");
+    std::fs::write(&path, &bytes).unwrap();
+    let mut job = wb
+        .begin_resource_task(ResourceCommand::ImportPackage {
+            path: Some(path.to_string_lossy().into()),
+            backend: None,
+            confirmed: false,
+        })
+        .unwrap();
+    let platform = job.machine.as_ref().and_then(|m| m.platform()).unwrap().to_string();
+    let asset = job
+        .catalog
+        .assets
+        .values_mut()
+        .find(|a| a.platform == platform)
+        .expect("platform asset in catalog");
+    asset.release_tier = r::SupportTier::Experimental;
+    asset.size_bytes = bytes.len() as u64;
+    asset.sha256 = digest(&bytes);
+
+    wb.take_logs();
+    run(&mut wb, &job, &Fetch(Vec::new()));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!(
+        (
+            outcome.status.as_str(),
+            outcome.operation,
+            outcome.message_key.as_str(),
+            outcome.detail.as_str(),
+        ),
+        (
+            "failed",
+            ResourceOperation::ImportPackage,
+            "AutoSetup.importPackageExperimental",
+            "",
+        )
+    );
+    let prefix = format!("resource task {} failed: AutoSetup.importPackageExperimental ", job.id);
+    let logs = wb.take_logs();
+    let summary: Vec<_> = logs.iter().map(|l| (l.warn, l.text.as_str())).collect();
+    assert!(
+        logs.iter()
+            .any(|l| l.warn && l.text.starts_with(&prefix) && l.text.len() > prefix.len() && !l.text.contains(&d.path().to_string_lossy().to_string())),
+        "expected sanitized warning log with core detail: {summary:?}"
+    );
+    assert!(wb.resource_snapshot().inventory.packages.is_empty());
+}

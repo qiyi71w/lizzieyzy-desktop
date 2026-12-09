@@ -734,12 +734,14 @@ impl Workbench {
         self.new_game(game_type, rule, size);
     }
 
-    /// A new empty record of `game_type` (with `rule`) and `size`. The komi is the foreground
-    /// engine's 新局贴目 (`Leelaz.orikomi`, `Workbench::foreground_engine_komi`) when one runs,
-    /// else the current one.
+    /// A new empty record of `game_type` (with `rule`) and `size`. For a Go record the komi is
+    /// the foreground Go engine's 新局贴目 (`Leelaz.orikomi`, `Workbench::foreground_engine_komi`)
+    /// when one runs, else the current one; a Gomoku record leaves the Go session komi untouched.
     fn new_game(&mut self, game_type: GameType, rule: GomokuRule, size: BoardSize) {
-        if let Some(komi) = self.foreground_engine_komi() {
-            self.komi = komi;
+        if game_type == GameType::Go {
+            if let Some(komi) = self.foreground_engine_komi() {
+                self.komi = komi;
+            }
         }
         self.komi_changed = false;
         self.start_komi = None;

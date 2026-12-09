@@ -5,8 +5,12 @@
 // Run with `npm test` (Node 22.18 or later runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { HumanSlFeedbackView, MoveFeedback } from "../src/contract/generated.ts";
+import type { HumanSlFeedbackView, HumanSlRulesSource, HumanSlRulesView, MoveFeedback } from "../src/contract/generated.ts";
+import { setLanguage } from "../src/i18n/index.ts";
+import { coachRulesFor, coachRulesNote } from "../src/humansl/rulesText.ts";
 import { curveGeometry, outcome, recentRatings, signedPercent, summaryStats } from "../src/humansl/summary.ts";
+
+Object.assign(globalThis, { document: { documentElement: {} } });
 
 test("a resignation or a counted win is won or lost for the player, a drawn count is a draw, an uncounted game only over", () => {
   assert.equal(outcome({ type: "Resigned", winner: "White" }, true), "Lost");
@@ -58,4 +62,23 @@ test("the curve spans the box: 0 % at the bottom, 100 % at the top, the last poi
   assert.equal(one.line, "");
   assert.deepEqual(one.last, { x: 200, y: 30.4 });
   assert.deepEqual(curveGeometry([], 200, 80).last, { x: 200, y: 40 });
+});
+
+test("coach rules note distinguishes new-board startup rules from running-engine rules in every language and switches with from-current", () => {
+  const sources: HumanSlRulesSource[] = ["Engine", "NewBoardStartup", "Startup", "Default"];
+  const view = {
+    rules: { caption_key: "LizzieFrame.currentRules.chinese", source: "NewBoardStartup", bonus: [], record_bonus: null } as HumanSlRulesView,
+    current_rules: { caption_key: "LizzieFrame.currentRules.japanese", source: "Engine", bonus: [], record_bonus: null } as HumanSlRulesView,
+  };
+  for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
+    setLanguage(language);
+    const notes = sources.map((source) => coachRulesNote(source));
+    assert.equal(new Set(notes).size, sources.length, `${language}: ${notes.join(" | ")}`);
+    for (const note of notes) assert.ok(note && !note.startsWith("humanSlRules"), `${language}: ${note}`);
+    const onNewBoard = coachRulesFor(view, false);
+    const fromCurrent = coachRulesFor(view, true);
+    assert.equal(onNewBoard.source, "NewBoardStartup");
+    assert.equal(fromCurrent.source, "Engine");
+    assert.notEqual(coachRulesNote(onNewBoard.source), coachRulesNote(fromCurrent.source), language);
+  }
 });

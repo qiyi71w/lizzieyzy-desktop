@@ -151,7 +151,7 @@ Packages are built on Ubuntu 24.04 and need at least its system libraries (glibc
 
 ## Updating
 
-**Help > Check for updates** (帮助 > 检查更新) updates every installation from within the program; a
+**Help** (帮助) > **Check for updates** (检查更新) updates every installation from within the program; a
 portable folder stays portable, and a deb is installed by the system package manager after the
 system's authorization prompt. This needs packages built with the project's update key; the
 current packages have none yet, so **Check for updates** says that this version has no update signing
@@ -183,8 +183,8 @@ written.
 
 The installer uses these folders; the portable zip keeps the same files in its own `user-data`
 folder instead (see [Windows](#windows)). Uninstalling or deleting the program does not delete
-these folders; deleting a portable folder deletes its `user-data` with it. **Help > Diagnostics
-and Logs** (帮助 > 诊断与日志) shows the log files of the running program.
+these folders; deleting a portable folder deletes its `user-data` with it. **Help** > **Diagnostics
+and Logs** (诊断与日志) shows the log files of the running program.
 
 If `config.json` is damaged (its content is not settings), the program keeps it in the same
 folder as `config.json.unreadable-backup` (`.1`, `.2`, … when that name is taken) and starts with
@@ -205,10 +205,10 @@ install folder, package and data folders, and do not touch the normal program's 
 
 ## Moving over from LizzieYzy Next (Java)
 
-On first start the app opens its setup guide (**Settings > Initialization settings** (设置 >
-初始化设置) opens it again later). Its first page asks where the settings come from: choosing
-LizzieYzy Next (Java) imports them from its settings folder in the next step; **Help > Import
-settings from LizzieYzy Next (Java)** (帮助 > 从 LizzieYzy Next（Java 版）导入设置) runs
+On first start the app opens its setup guide (**Settings** (设置) > **Initialization settings**
+(初始化设置) opens it again later). Its first page asks where the settings come from: choosing
+LizzieYzy Next (Java) imports them from its settings folder in the next step; **Help** > **Import
+settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置) runs
 the same import later. The guide then sets up an engine (it can download the recommended engine
 and weight in the background), the rules, the look, the win-rate graph and analysis habits. No
 engine starts by itself while the guide is in progress (imported engines included); finishing,

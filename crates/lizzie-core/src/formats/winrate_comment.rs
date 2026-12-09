@@ -178,8 +178,9 @@ const EARLIER_VISITS_LABELS: [&str; 2] = ["방문", "การเข้าชม
 /// `winrateCommentRegex(isKataData, isSaiData)`. An earlier summary keeps the lead label it was
 /// written with when the score display changes since, so either label matches. It also keeps the
 /// visits label it was written with, so Java's earlier Korean and Thai labels match as well.
-/// Without `komi_line` (a Gomoku record) the summary ends with the visits; one written earlier
-/// with a komi line still matches as a whole, that line included.
+/// Without `komi_line` (a Gomoku record) the summary ends with the visits; an earlier version's
+/// numeric komi line (with optional PDA/breadth parameters) still matches as part of the summary,
+/// while handwritten prose starting with the komi label stays untouched.
 fn summary_pattern(labels: &CommentLabels, kind: Kind, komi_line: bool) -> String {
     let e = fancy_regex::escape;
     let head = format!(
@@ -193,8 +194,17 @@ fn summary_pattern(labels: &CommentLabels, kind: Kind, komi_line: bool) -> Strin
         .map(|l| e(l).into_owned())
         .collect::<Vec<_>>()
         .join("|");
-    let komi = format!("\\n{}.*", e(&labels.komi));
-    let komi = if komi_line { komi } else { format!("(?:{komi})?") };
+    let komi = if komi_line {
+        format!("\\n{}.*", e(&labels.komi))
+    } else {
+        let num = "[+-]?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?";
+        format!(
+            "(?:\\n{} {num}(?: {}{num})?(?: {}{num})?(?=\\r?\\n|$))?",
+            e(&labels.komi),
+            e(&labels.pda),
+            e(&labels.wrn),
+        )
+    };
     let tail = format!("\\(.* / [0-9\\.]*[kmKM]* (?:{visits})\\){komi}");
     let lead = format!("(?:{}|{})", e(&labels.lead_with_komi), e(&labels.lead));
     match kind {

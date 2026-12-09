@@ -705,7 +705,7 @@ impl Workbench {
     }
 
     /// The user chose to analyse this session with the engines' current rules.
-    fn rules_overridden(&self) -> bool {
+    pub(super) fn rules_overridden(&self) -> bool {
         self.rules_key().is_some_and(|key| self.rules_override == Some(key))
     }
 
@@ -895,6 +895,13 @@ impl Workbench {
         self.engines.rules_outcome(ahead.fg, &ahead.rules, ahead.rev)
     }
 
+    /// Whether the foreground engine is still the one asked in `ahead` and already holds rules
+    /// semantically equivalent to `ahead`'s target rules.
+    pub(super) fn rules_ahead_matches_engine(&self, ahead: &RulesAhead) -> bool {
+        self.engines.foreground() == Some(ahead.fg)
+            && self.engines.confirmed_rules(ahead.fg) == Some(&ahead.rules)
+    }
+
     /// The game stops waiting for the engine's answer to `ahead`: the engine did not confirm the
     /// startup rules ([`Engines::give_up_rules`]).
     pub(super) fn give_up_rules_ahead(&mut self, ahead: &RulesAhead) {
@@ -985,6 +992,16 @@ impl Workbench {
     /// `rules` become the open record's 棋谱规则 ([`DocumentEdit::SetRules`]).
     pub(super) fn declare_rules(&mut self, rules: KataRules) {
         let _ = self.apply_edit(DocumentEdit::SetRules { rules });
+    }
+
+    /// Carries a Go record's declared 棋谱规则 onto a newly replayed board (人机续弈重放) and
+    /// publishes them as the session rules, preserving an earlier override for the same engine.
+    pub(super) fn carry_record_rules(&mut self, rules: String, read: Option<String>, overridden: bool) {
+        let _ = self.apply_edit(DocumentEdit::CarryRules { rules: rules.clone(), read });
+        self.publish_record_rules(Some(&rules));
+        if overridden {
+            self.rules_override = self.rules_key();
+        }
     }
 
     /// Tells the runtime what the foreground and the secondary engine should do now. Both hold
@@ -1270,17 +1287,16 @@ impl Workbench {
         }
         let board = self.doc.id;
         // The engine's komi (`engine_komi`) becomes the game komi unless the user chose it
-        // (`targetKomi`): at once for a running engine, for a new one when it is ready and the
-        // game still empty.
+        // (`targetKomi`): for a running engine once any empty-board category follow settles, for a
+        // new one when it is ready and the game is still an empty Go game. A Gomoku record has no
+        // komi, so an engine's 新局贴目 never enters the Go session komi for it.
         let target_komi = if self.komi_changed { self.komi } else { self.engine_komi(&profile) };
         self.start_komi = None;
         self.auto_analysis_abandon();
         self.quick_engine_changed();
-        let instance = match self.engines.instance_of(&profile.id) {
-            Some(i) => {
-                self.apply_komi(target_komi);
-                i
-            }
+        let reused = self.engines.instance_of(&profile.id);
+        let instance = match reused {
+            Some(i) => i,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
                 Ok(i) => {
                     self.log(
@@ -1309,6 +1325,12 @@ impl Workbench {
         self.follow_engine = Some((instance, self.doc.id, true));
         if self.engines.phase(instance) == Some(Phase::Ready) {
             self.follow_engine_ready(instance);
+        }
+        if reused.is_some()
+            && self.doc.record.game_type() == GameType::Go
+            && profile.category.is_none_or(|c| c.category.is_go())
+        {
+            self.apply_komi(target_komi);
         }
         // The board made for this engine is a new game under its rules, now that it is in front:
         // a running engine's as for any new game, a starting engine's once it is ready.
@@ -2105,11 +2127,19 @@ impl Workbench {
         RuleSet::new_game_komi(self.chosen_rule_set())
     }
 
-    /// The 新局贴目 of the foreground engine, if one runs: of its saved entry, since the running
-    /// instance keeps the entry it was started with and a komi change does not restart it.
+    /// The 新局贴目 of the foreground engine, if a Go engine runs: of its saved entry, since the
+    /// running instance keeps the entry it was started with and a komi change does not restart it.
+    /// A Gomoku or Caro engine's entry has no Go komi to contribute.
     pub(super) fn foreground_engine_komi(&self) -> Option<f64> {
-        let running = self.engines.profile_of(self.engines.foreground()?)?;
+        let fg = self.engines.foreground()?;
+        if !self.known_category(fg).is_none_or(EngineCategory::is_go) {
+            return None;
+        }
+        let running = self.engines.profile_of(fg)?;
         let saved = self.config.engine.engines.iter().find(|p| p.id == running.id).unwrap_or(running);
+        if !saved.category.is_none_or(|c| c.category.is_go()) {
+            return None;
+        }
         Some(self.engine_komi(saved))
     }
 
@@ -2333,6 +2363,14 @@ impl Workbench {
             self.seat_secondary(i as u32);
             self.sync_engine();
         }
+        let category_changed = engines.iter().any(|after| {
+            old.iter()
+                .find(|before| before.id == after.id)
+                .is_some_and(|before| before.category != after.category)
+        });
+        if category_changed {
+            self.quick_category_changed();
+        }
         // A record held for an entry that is another engine now is tried with the engines as saved.
         self.quick_start_untied();
         Ok(true)
@@ -2464,12 +2502,12 @@ impl Workbench {
                         self.log(false, format!("engine ready: {name} {version}"));
                     }
                     // An empty record follows the engine first: the engine's komi then applies to
-                    // the record it now is.
+                    // the record it now is (Go only; a Gomoku record has no komi).
                     if self.follow_engine_ready(instance) {
                         self.sync_engine();
                     }
                     if let Some((_, komi)) = self.start_komi.take_if(|(i, _)| *i == instance) {
-                        if self.game_is_empty() {
+                        if self.game_is_empty() && self.doc.record.game_type() == GameType::Go {
                             self.apply_komi(komi);
                         }
                     }

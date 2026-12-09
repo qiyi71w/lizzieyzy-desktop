@@ -86,10 +86,13 @@ Additions that are not part of the newer release's changes:
   rules the new game's komi was chosen for. See [new boards](records.md#new-board-rules).
 - A Go record is saved with the rules it has now. Java writes back only the `RU` the file was
   read with (Java `SGFParser.saveToStream` has no `RU` of its own): rules changed in the rules
-  dialog are not saved, and a new game or an **AI Coach** game is saved without `RU`. Here the
-  rules applied in the rules panel, a new board's starting rules and a coach game's rules are
-  written, an `RU` that still names the same rules keeps its text, and rules without a name are
-  written as KataGo's rules JSON. See [record rules](records.md#record-rules) and
+  dialog are not saved, and a new game, a continued game replayed to a new board, an engine game or
+  an **AI Coach** game is saved without `RU`. Here the rules applied in the rules panel, a new
+  board's starting rules, a coach game's rules, the original record's rules carried into a
+  continued Genmove game, and a Go engine game's match rules when both engines confirmed them (if
+  any side is unverified, `RU` is omitted while **Match rule details** are kept) are written; an
+  `RU` that still names the same rules keeps its text, and rules without a name are written as
+  KataGo's rules JSON. See [record rules](records.md#record-rules) and
   [ADR 0008](adr/0008-record-rules-written-to-sgf-ru.md).
 - A lost Zhizi session is reconnected at most three times in a row, 1, 2 and 4 seconds after
   each loss, and a session lost again after that is reported as a start that failed, with the
@@ -114,7 +117,7 @@ the **Yike live** (弈客直播) list's **Status** (状态) column; the network 
 (Web 旁观) page. See [online records and board sync](online-and-sync.md).
 
 Board synchronization offers one tool per platform: Windows only the **Board synchronization
-tool** (棋盘同步工具), macOS and Linux only the **Board synchronization tool(Simplified)**
+tool**, macOS and Linux only the **Board synchronization tool(Simplified)**
 (棋盘同步工具(简易版)), which runs on a Java runtime shipped with the program. Java offered the
 simplified tool on every platform, on Windows beside the native one (Java `Menu.readBoardJava`,
 `BottomToolbar.syncBoardJava`), until LizzieYzy Next (Java) removed it in June 2026
@@ -132,8 +135,8 @@ Gomoku is a kind of record here, not a setting: Java's **Use no-capture rules fo
 (五子棋无提子规则) switch (Java `Config.noCapture`), which made every move and every record read
 while it was on capture nothing, is not part of this client. An SGF record with `GM[4]` is a
 Gomoku record with its own Gomoku rule and never captures; every other record is Go and captures
-as in Java. A Java settings import reports the switch as not migrated. **File > New board** (文件 >
-新建) is a submenu of Go and Gomoku records instead of one item, **Set board size** chooses the
+as in Java. A Java settings import reports the switch as not migrated. **File** (文件) > **New
+board** (新建) is a submenu of Go and Gomoku records instead of one item, **Set board size** chooses the
 game type too, and on a Gomoku record **Rules** (规则) and `Shift+D` open a **Gomoku rule** panel
 with a **Draw bias** (和棋归属) that also replaces the toolbar's **Komi**. See
 [Records](records.md#editing), [Interface](interface.md#menus-toolbars-and-dialogs) and
@@ -141,10 +144,10 @@ with a **Draw bias** (和棋归属) that also replaces the toolbar's **Komi**. S
 
 The English interface corrects Java's English text: misspellings (`Crtl+Shift+S`, `Suggetion`),
 words run together (`DoubleEngine mode`, `StopGame`), labels that named something else (**New
-board** (新建) was `New File`, **Main time (min)** (保留时间(分)) was `Save time(min)`) and controls or terms
+board** was `New File`, **Main time (min)** (保留时间(分)) was `Save time(min)`) and controls or terms
 written several ways (**GTP console** (GTP 控制台), **Hawk Eye** (超级鹰眼)), following the
 [term table](localization.md#terms). Controls that shared an English name now have their own: the
-toolbar's **Save and load** (存档) button and **File > Save** (文件 > 保存), the board context
+toolbar's **Save and load** (存档) button and **File** > **Save** (保存), the board context
 menu's **Insert black** (插入黑子) and the **Add black** (添加黑子) mode, and **Match rule details**
 and the **Match rules** choice. The lead after komi and the board difference are told apart:
 exported comments' win-rate summaries write `Lead:` or `Board lead:`, and the title bar's
@@ -272,6 +275,13 @@ also differs from Java's.
   `測定前に対象のエンジン項目を保存または選択してください。`, and Thai
   `โปรดบันทึกหรือเลือกรายการเอนจินเป้าหมายให้ชัดเจนก่อนทดสอบ` reads
   `โปรดบันทึกหรือเลือกเอนจินในรายการเป้าหมายให้ชัดเจนก่อนทดสอบ`.
+- The **Deep analysis settings** dialog's title (`AnalysisSettings.title`, all six languages,
+  simplified Chinese included) matches the **Analyze** (分析) menu item (`Menu.flashAnalyzeSettings`)
+  and the automatic quick-analysis notices instead of Java's flash-analysis wording: simplified
+  Chinese `闪电分析设置` reads `精析设置`, traditional Chinese `閃電分析設定` reads `精析設定`,
+  English `Flash Analyze Settings` reads `Deep analysis settings`, Japanese `フラッシュ分析の設定`
+  reads `詳細解析の設定`, Korean `플래시 분석 설정` reads `정밀 분석 설정`, and Thai
+  `การตั้งค่าการวิเคราะห์แฟลช` reads `การตั้งค่าการวิเคราะห์แบบละเอียด`.
 
 The new Japanese, Korean and Thai wording of these corrections has not been reviewed by native
 speakers either.

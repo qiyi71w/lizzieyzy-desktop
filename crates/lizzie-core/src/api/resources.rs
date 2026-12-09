@@ -205,13 +205,6 @@ pub enum ResourceResult {
         /// Exact changes awaiting confirmation.
         plan: ResourcePlanView,
     },
-    /// Version/probe result from an already-active target.
-    Verified {
-        /// Version classification.
-        validation: EngineValidation,
-        /// Required inference probe, when applicable.
-        cuda: Option<CudaProbeResult>,
-    },
     /// Native choosers completed (also delivered in the view after asynchronous verification).
     Chosen {
         /// Complete engine selection.

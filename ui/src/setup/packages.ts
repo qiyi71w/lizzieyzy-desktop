@@ -18,7 +18,7 @@ registerProduct({
     pkgOffline: "离线安装", pkgOfflineHint: "导入事先下载好的引擎包 ZIP（下载地址见各包的「详情」）。只接受与内置目录一致的官方包。",
     pkgImportIntro: "选择事先下载好的引擎包 ZIP，用于没有网络时安装。只接受与内置目录里本平台引擎包完全一致的文件（大小和 SHA-256 都相同），其他文件不会安装。安装后会自动检查 KataGo 版本，不改变引擎条目。",
     pkgImportKind: "这个 ZIP 是", pkgChooseZip: "选择 ZIP 文件…",
-    pkgRecheck: "重新检查本机", pkgRecheckHint: "重新检测本机硬件，并重新读取已安装的引擎、权重和配置。", pkgInspectDone: "本机检查完成。",
+    pkgRecheckHint: "重新检测本机硬件，并重新读取已安装的引擎、权重和配置。", pkgInspectDone: "本机检查完成。",
     pkgExperimentalNote: "本应用未完整验证这些后端。下载前请确认显卡型号与括号里的一致。", pkgNone: "没有适用于此平台的引擎包。",
     pkgInUse: "正在使用", pkgDownloading: "正在下载", pkgDetails: "详情", pkgReinstall: "重新安装",
     pkgReinstallConfirm: "重新下载并安装 {0}（{1}）？安装后会自动检查 KataGo 版本；引擎条目不变。", pkgViewInPage: "在引擎包页查看",
@@ -40,7 +40,7 @@ registerProduct({
     pkgOffline: "離線安裝", pkgOfflineHint: "匯入事先下載好的引擎套件 ZIP（下載網址見各套件的「詳情」）。只接受與內建目錄一致的官方套件。",
     pkgImportIntro: "選擇事先下載好的引擎套件 ZIP，用於沒有網路時安裝。只接受與內建目錄裡本平台引擎套件完全一致的檔案（大小和 SHA-256 都相同），其他檔案不會安裝。安裝後會自動檢查 KataGo 版本，不改變引擎條目。",
     pkgImportKind: "這個 ZIP 是", pkgChooseZip: "選擇 ZIP 檔案…",
-    pkgRecheck: "重新檢查本機", pkgRecheckHint: "重新偵測本機硬體，並重新讀取已安裝的引擎、權重和設定。", pkgInspectDone: "本機檢查完成。",
+    pkgRecheckHint: "重新偵測本機硬體，並重新讀取已安裝的引擎、權重和設定。", pkgInspectDone: "本機檢查完成。",
     pkgExperimentalNote: "本應用程式未完整驗證這些後端。下載前請確認顯示卡型號與括號裡的一致。", pkgNone: "沒有適用此平台的引擎套件。",
     pkgInUse: "使用中", pkgDownloading: "正在下載", pkgDetails: "詳情", pkgReinstall: "重新安裝",
     pkgReinstallConfirm: "重新下載並安裝 {0}（{1}）？安裝後會自動檢查 KataGo 版本；引擎條目不變。", pkgViewInPage: "在引擎套件頁查看",
@@ -62,7 +62,7 @@ registerProduct({
     pkgOffline: "Offline install", pkgOfflineHint: "Import an engine package ZIP you downloaded earlier (each package’s Details give its download address). Only official packages that match the built-in catalog are accepted.",
     pkgImportIntro: "Choose an engine package ZIP you downloaded earlier, to install without a network connection. Only a file identical to one of this platform’s packages in the built-in catalog (same size and SHA-256) is accepted; any other file is not installed. Once installed, KataGo’s version is checked; engine entries are not changed.",
     pkgImportKind: "This ZIP is", pkgChooseZip: "Choose ZIP file…",
-    pkgRecheck: "Check this computer again", pkgRecheckHint: "Detect this computer’s hardware again and reread the installed engines, weights and configurations.", pkgInspectDone: "Finished checking this computer.",
+    pkgRecheckHint: "Detect this computer’s hardware again and reread the installed engines, weights and configurations.", pkgInspectDone: "Finished checking this computer.",
     pkgExperimentalNote: "This app has not fully verified these backends. Before downloading, check that your graphics card matches the one in brackets.", pkgNone: "No engine package is available for this platform.",
     pkgInUse: "In use", pkgDownloading: "Downloading", pkgDetails: "Details", pkgReinstall: "Reinstall",
     pkgReinstallConfirm: "Download and install {0} ({1}) again? KataGo’s version is checked afterwards; engine entries are not changed.", pkgViewInPage: "Show in Engine packages",
@@ -84,7 +84,7 @@ registerProduct({
     pkgOffline: "オフラインインストール", pkgOfflineHint: "事前にダウンロードしたエンジンパッケージの ZIP をインポートします（ダウンロード先は各パッケージの「詳細」にあります）。内蔵カタログと一致する公式パッケージのみ受け付けます。",
     pkgImportIntro: "ネットワークがない環境でインストールするために、事前にダウンロードしたエンジンパッケージの ZIP を選びます。内蔵カタログにあるこのプラットフォームのパッケージと完全に同じファイル（サイズと SHA-256 が一致）だけを受け付け、それ以外はインストールしません。インストール後に KataGo のバージョンを自動で確認します。エンジン項目は変わりません。",
     pkgImportKind: "この ZIP の種類", pkgChooseZip: "ZIP ファイルを選択…",
-    pkgRecheck: "このコンピューターを再確認", pkgRecheckHint: "このコンピューターのハードウェアを再検出し、インストール済みのエンジン、重み、設定を読み直します。", pkgInspectDone: "このコンピューターの確認が完了しました。",
+    pkgRecheckHint: "このコンピューターのハードウェアを再検出し、インストール済みのエンジン、重み、設定を読み直します。", pkgInspectDone: "このコンピューターの確認が完了しました。",
     pkgExperimentalNote: "このアプリはこれらのバックエンドを十分に検証していません。ダウンロードする前に、お使いのグラフィックカードが括弧内のものと一致するか確認してください。", pkgNone: "このプラットフォーム向けのエンジンパッケージはありません。",
     pkgInUse: "使用中", pkgDownloading: "ダウンロード中", pkgDetails: "詳細", pkgReinstall: "再インストール",
     pkgReinstallConfirm: "{0}（{1}）をもう一度ダウンロードしてインストールしますか？インストール後に KataGo のバージョンを確認します。エンジン項目は変わりません。", pkgViewInPage: "エンジンパッケージで表示",
@@ -106,7 +106,7 @@ registerProduct({
     pkgOffline: "오프라인 설치", pkgOfflineHint: "미리 다운로드한 엔진 패키지 ZIP을 가져옵니다(다운로드 주소는 각 패키지의 「자세히」에 있습니다). 내장 목록과 일치하는 공식 패키지만 받습니다.",
     pkgImportIntro: "네트워크 없이 설치하려고 미리 다운로드한 엔진 패키지 ZIP을 고릅니다. 내장 목록에 있는 이 플랫폼의 패키지와 완전히 같은 파일(크기와 SHA-256 일치)만 받으며, 다른 파일은 설치하지 않습니다. 설치 후 KataGo 버전을 자동으로 확인하며 엔진 항목은 바뀌지 않습니다.",
     pkgImportKind: "이 ZIP의 종류", pkgChooseZip: "ZIP 파일 선택…",
-    pkgRecheck: "이 컴퓨터 다시 확인", pkgRecheckHint: "이 컴퓨터의 하드웨어를 다시 감지하고 설치된 엔진, 가중치, 설정을 다시 읽습니다.", pkgInspectDone: "이 컴퓨터 확인을 마쳤습니다.",
+    pkgRecheckHint: "이 컴퓨터의 하드웨어를 다시 감지하고 설치된 엔진, 가중치, 설정을 다시 읽습니다.", pkgInspectDone: "이 컴퓨터 확인을 마쳤습니다.",
     pkgExperimentalNote: "이 앱은 이 백엔드들을 충분히 검증하지 않았습니다. 다운로드하기 전에 그래픽 카드가 괄호 안의 것과 같은지 확인하세요.", pkgNone: "이 플랫폼용 엔진 패키지가 없습니다.",
     pkgInUse: "사용 중", pkgDownloading: "다운로드 중", pkgDetails: "자세히", pkgReinstall: "다시 설치",
     pkgReinstallConfirm: "{0}({1})을(를) 다시 다운로드해 설치할까요? 설치 후 KataGo 버전을 확인하며 엔진 항목은 바뀌지 않습니다.", pkgViewInPage: "엔진 패키지에서 보기",
@@ -128,7 +128,7 @@ registerProduct({
     pkgOffline: "ติดตั้งแบบออฟไลน์", pkgOfflineHint: "นำเข้าไฟล์ ZIP ของแพ็กเกจเอนจินที่ดาวน์โหลดไว้ก่อน (ที่อยู่ดาวน์โหลดอยู่ใน “รายละเอียด” ของแต่ละแพ็กเกจ) รับเฉพาะแพ็กเกจทางการที่ตรงกับแค็ตตาล็อกในตัว",
     pkgImportIntro: "เลือกไฟล์ ZIP ของแพ็กเกจเอนจินที่ดาวน์โหลดไว้ก่อน เพื่อติดตั้งโดยไม่ต้องใช้เครือข่าย รับเฉพาะไฟล์ที่ตรงกับแพ็กเกจของแพลตฟอร์มนี้ในแค็ตตาล็อกในตัวทุกประการ (ขนาดและ SHA-256 ตรงกัน) ไฟล์อื่นจะไม่ถูกติดตั้ง หลังติดตั้งจะตรวจสอบเวอร์ชัน KataGo โดยอัตโนมัติ และไม่เปลี่ยนเอนจินในรายการ",
     pkgImportKind: "ZIP นี้คือ", pkgChooseZip: "เลือกไฟล์ ZIP…",
-    pkgRecheck: "ตรวจสอบเครื่องนี้อีกครั้ง", pkgRecheckHint: "ตรวจหาฮาร์ดแวร์ของเครื่องนี้อีกครั้ง และอ่านเอนจิน โมเดล และการตั้งค่าที่ติดตั้งไว้ใหม่", pkgInspectDone: "ตรวจสอบเครื่องนี้เสร็จแล้ว",
+    pkgRecheckHint: "ตรวจหาฮาร์ดแวร์ของเครื่องนี้อีกครั้ง และอ่านเอนจิน โมเดล และการตั้งค่าที่ติดตั้งไว้ใหม่", pkgInspectDone: "ตรวจสอบเครื่องนี้เสร็จแล้ว",
     pkgExperimentalNote: "แอปนี้ยังไม่ได้ตรวจสอบแบ็กเอนด์เหล่านี้อย่างครบถ้วน ก่อนดาวน์โหลดโปรดตรวจว่าการ์ดจอของคุณตรงกับที่ระบุในวงเล็บ", pkgNone: "ไม่มีแพ็กเกจเอนจินสำหรับแพลตฟอร์มนี้",
     pkgInUse: "กำลังใช้", pkgDownloading: "กำลังดาวน์โหลด", pkgDetails: "รายละเอียด", pkgReinstall: "ติดตั้งใหม่",
     pkgReinstallConfirm: "ดาวน์โหลดและติดตั้ง {0} ({1}) อีกครั้งหรือไม่ หลังติดตั้งจะตรวจสอบเวอร์ชัน KataGo และไม่เปลี่ยนเอนจินในรายการ", pkgViewInPage: "ดูในแพ็กเกจเอนจิน",
@@ -297,7 +297,6 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
     const result = await resourceCommand({ type: "Verify", target, weight }, `setup.package.${installed.receipt.assetId}.use`);
     if (disposed) return;
     if (result?.type === "Started") { pending = { task: result.task, next: () => planSetup(target) }; complete(); }
-    else if (result?.type === "Verified" && (result.validation.status === "ACTIVE" || result.validation.status === "VALID")) await planSetup(target);
   };
   const reinstall = async (asset: Asset, title: string, backend: ExperimentalBackend | null, details: boolean) => {
     if (setupBusy()) return;

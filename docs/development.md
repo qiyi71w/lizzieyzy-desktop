@@ -136,7 +136,9 @@ bar (query, rows, selection, focus) and `lastActivation` the last opened result.
 Builds with `--features acceptance` (for example
 `npx tauri build --debug --no-bundle --features acceptance`) open a loopback-only control
 channel when `LIZZIEYZY_TAURI_ACCEPTANCE_PORT` is set. It takes newline-delimited JSON:
-`{"command": <Command>}` runs a command exactly as the UI does, `{"query": "view"}` returns the
+`{"command": <Command>}` runs a command exactly as the UI does (an optional `"document": <id>`
+field restricts the command to that record; omitting it skips the document-identity check),
+`{"query": "view"}` returns the
 current view without consuming anything the UI receives, and `{"query": "ui"}` returns what the
 window shows (title, focus, open dialogs, status lines, tree scroll, last stone sound, what each
 stone sound plays and the positions of visible controls). The `ui` report never carries what is typed or selected in a
@@ -145,7 +147,8 @@ code** (验证码) and **Custom Compute** (自建算力) link fields among them)
 password** (显示密码) shows a password as text. With the
 feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
 `<url>/<file name>` instead of the trusted source (digests and
-sizes stay pinned), for isolated download tests, and `LIZZIEYZY_TAURI_ZHIZI_BASE=<url>` sends
+sizes stay pinned), `LIZZIEYZY_TAURI_RESOURCE_CATALOG=<path>` loads a local resource catalog JSON
+for isolated resource and package-import tests, and `LIZZIEYZY_TAURI_ZHIZI_BASE=<url>` sends
 every Zhizi account, payment and socket-token request, and the model catalog's metadata, to `<url>`
 instead of the live service. `node tools/fake-zhizi.mjs` is such a service on the loopback
 interface: sign-in with any phone and `fixture-password` (or code `123456`), account and details
@@ -314,7 +317,7 @@ Write the release notes in the draft, then publish it; for a release that is not
 clear *Set as a pre-release* first. Leave *Set as the latest release* cleared: this program's
 releases do not take the repository's latest release, which LizzieYzy Next (Java) uses in a
 repository that publishes both. The workflow does not sign updates: its packages carry no
-update key, so **Help > Check for updates** (帮助 > 检查更新) in them says so. A release the
+update key, so **Help** (帮助) > **Check for updates** in them says so. A release the
 program can update to is still built as described in
 [docs/updates.md](updates.md#publishing-a-release-maintainers); publishing it starts
 `.github/workflows/update-pointer.yml`, which copies its update manifest to the pointer release

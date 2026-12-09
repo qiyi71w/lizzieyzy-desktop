@@ -17,7 +17,7 @@ Opening, browsing, saving, exporting and editing game records.
   comment), `B` (back to the main branch), the mouse wheel, the bottom bar navigation buttons and
   move-number field, and clicks in the variation tree. The variation tree scrolls with its own
   scroll bars and mouse wheel; it re-centres on the current node when the position changes.
-  **Window > Panel > Variation pane settings** (窗口 > 面板 > 分支面板设置) chooses how it fits:
+  **Window** (窗口) > **Panel** (面板) > **Variation pane settings** (分支面板设置) chooses how it fits:
   unticking **Use scroll pane to expand width** (使用滚动面板拓展宽度) lays the tree out inside
   the panel without scroll bars, with the current node in the middle row and the wheel stepping
   through the moves as over the board (the other two items are then disabled).
@@ -56,15 +56,15 @@ Opening, browsing, saving, exporting and editing game records.
 
 ## Saving and exporting
 
-- Save with **File > Save** (文件 > 保存), the toolbar save button or `Ctrl+S`: a record that came
+- Save with **File** (文件) > **Save** (保存), the toolbar save button or `Ctrl+S`: a record that came
   from (or was saved to) a file overwrites that same file, under its own name, after the Java
   **Replace file?** (覆盖原文件?) prompt (Cancel is the default;
   **Do not show again (turn it back on in the Settings menu)** (不再提示 (可在[菜单-设置]中再次打开))
   turns it off,
-  **Settings > Confirm before overwriting a file when saving** (设置 > 显示覆盖文件提示对话框) and
-  **Window > Reset window positions** (窗口 > 重置界面位置) turn it back on). A new, pasted or GIB
+  **Settings** (设置) > **Confirm before overwriting a file when saving** (显示覆盖文件提示对话框) and
+  **Window** > **Reset window positions** (重置界面位置) turn it back on). A new, pasted or GIB
   record goes to the save chooser instead.
-- Save As with **File > Save as** (文件 > 另存为) or `S`: the system save chooser opens in the last
+- Save As with **File** > **Save as** (另存为) or `S`: the system save chooser opens in the last
   save folder (at first the home folder, Documents on Windows) with the Java default name
   (`<black>_Vs_<white>` or `Untitled` in the interface language, then a timestamp). `.sgf` is added
   to a chosen name without it; if that file exists the Java
@@ -92,11 +92,11 @@ Opening, browsing, saving, exporting and editing game records.
   starts maximized and, when restored, returns to that saved position and size, as in Java. If
   nothing has been saved yet (for example, the first run was closed while maximized), the next
   start uses the default centred size.
-  **File > Force exit** (文件 > 强制退出) skips both the pending-save wait and window-placement
+  **File** > **Force exit** (强制退出) skips both the pending-save wait and window-placement
   capture; use normal close or Quit when a save must finish. Both exit paths end the whole
   application, including hidden tool windows such as **Online kifu** (在线棋谱), and shut down the
   owned engines.
-- **File > More save options** (文件 > 更多保存) has the Java exports, each through the save chooser like
+- **File** > **More save options** (更多保存) has the Java exports, each through the save chooser like
   **Save as** (same folder, default name, `.sgf` completion and replace prompt):
   - **Save raw game record** (保存纯净棋谱) (`Ctrl+Shift+S`): the whole tree without analysis
     (`LZ`, `LZ2`) and without move comments; the root comment and root analysis stay. The record
@@ -121,13 +121,13 @@ Opening, browsing, saving, exporting and editing game records.
     that window.
   Exports never replace the open record's revision or saved state otherwise; a failure leaves
   the old file untouched.
-- **File > Copy board screenshot** (文件 > 复制主棋盘到剪贴板) (`Shift+C`),
+- **File** > **Copy board screenshot** (复制主棋盘到剪贴板) (`Shift+C`),
   **Copy sub board screenshot** (复制小棋盘到剪贴板) (`Alt+C`) and **Copy SGF** (复制棋谱到剪贴板)
   (`Ctrl+C`) put the picture or the SGF text on the system clipboard; the board pictures come
   from the floating windows as for the screenshot entries.
-- **File > Save and load** (文件 > 存档与读档) or the toolbar's **Save and load** (存档) button opens Java's
+- **File** > **Save and load** (存档与读档) or the toolbar's **Save and load** (存档) button opens Java's
   save-and-load panel: slots with the board picture, name and time; **New record** (新建存档),
-  **Save** (保存) (asks first), **Rename** (重命名), **Delete** (删除), **Load** (加载) (or a click on the
+  **Save** (asks first), **Rename** (重命名), **Delete** (删除), **Load** (加载) (or a click on the
   picture), **Delete all** (全部删除), and the check boxes **Enlarge thumbnails on hover** (鼠标悬停放大缩略棋盘),
   **Auto Save** (自动存档) and **Auto Resume** (启动时自动恢复). A loaded slot opens as a new
   unsaved record without a file of its own (saving asks for a name) and the title shows the slot.
@@ -219,8 +219,8 @@ Opening, browsing, saving, exporting and editing game records.
     is edited; on a Gomoku record the dialog has only the two names),
     **Set board size** (设置棋盘大小) (`Ctrl+I`; the **Other** (其他) width and height
     fields show, on one line, only while **Other** is chosen; **Other** sizes are remembered),
-    the toolbar's **New empty board** (新建空白棋盘), the records of **File > New board** (文件 >
-    新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
+    the toolbar's **New empty board** (新建空白棋盘), the records of **File** > **New board**
+    (新建) and the bottom bar **Clear board** (清空棋盘) (Java's **New Board?**
     (新的棋盘?) prompt with **Do not show again**, Cancel
     by default), **Clear board** `Ctrl+Home` without asking, **Exchange white/black** (交换黑白)
     and the rotations / mirrors (`Ctrl+Shift+Alt+Right`, `Ctrl+Alt+arrows`; rotation needs a
@@ -249,12 +249,15 @@ Opening, browsing, saving, exporting and editing game records.
     edited, does not become the game komi and is never sent to an engine, and a record without
     one is saved without one. Opening a Gomoku record therefore leaves the game komi alone: a Go
     record without `KM` opened after a Gomoku record with `KM[5.5]` has the komi it would have had
-    anyway, and **Read komi from the SGF** (读取棋谱贴目), which carries the **Go only** (仅围棋)
+    anyway, starting or switching to a Gomoku / Caro engine on an empty Gomoku record (or clearing
+    or creating one while a Gomoku / Caro engine is in front) does not write that engine's new-game
+    komi into the Go session komi, and **Read komi from the SGF** (读取棋谱贴目), which carries the **Go only** (仅围棋)
     tag, applies to Go records only. An empty record turned into the other game type does not
     take a `KM` along. With **Append candidate info to comment** (记录选点信息到评论中) a Gomoku
-    record's summary has no komi line; a summary with a komi line that an earlier version wrote
-    is replaced by the new form the next time it is written, not added to. Go records are read,
-    commented and saved as before.
+    record's summary has no komi line; a summary with a numeric komi line that an earlier version
+    wrote is replaced by the new form the next time it is written (not added to), while a
+    handwritten comment line starting with the komi label immediately below the summary is kept. Go
+    records are read, commented and saved as before.
   - A new record is a Go or a Gomoku record from the start: **File > New board** offers a 19 × 19
     Go record and a 15 × 15 Gomoku record of each rule (**Renju** (有禁手), **Freestyle** (无禁手),
     **Standard** (无禁手六不胜), **Caro**), and its **Other board size** (其他棋盘大小) opens **Set
@@ -308,6 +311,11 @@ Opening, browsing, saving, exporting and editing game records.
       hand while the engine starts, has no rules, as the sentence before says.
     - An **AI Coach** game on a new board has the coach rules; one started from the current
       position takes them only when the record had no rules.
+    - A continued Go game against AI replayed onto a new board carries the original record's
+      declared rules (and has none when the original record had none).
+    - A Go engine game declares its match rules as the record's rules only when both engines
+      confirmed them; when any side is unverified (started with consent), the record declares no
+      rules and is saved without `RU`, while the game's match-rule details stay in its snapshot.
     - Undo, redo and the end of **Try** bring a record back with the rules it had, and the
       engine is given those again.
     - Saving writes rules that are the same as the `RU` the file was read with in that file's
@@ -323,7 +331,7 @@ Opening, browsing, saving, exporting and editing game records.
       rules is saved without `RU`.
     - A Gomoku record's `RU` is its Gomoku rule, as above.
     LizzieYzy Next (Java) writes back only the `RU` it read: rules changed in its rules dialog are not
-    saved, and new games and **AI Coach** games have no `RU`.
+    saved, and new games, continued games, engine games and **AI Coach** games have no `RU`.
   - The Gomoku rule decides which five in a row wins: Freestyle five or more; Standard exactly
     five; Renju exactly five for Black and five or more for White; Caro five or more, except
     that exactly five with an opposing stone at both ends does not win (the board edge is not a

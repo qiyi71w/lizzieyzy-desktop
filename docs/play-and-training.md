@@ -39,7 +39,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   timeout end the game as Java does: the result (B+R, W+R, B+T, W+T) is recorded, the played line
   becomes the main line, the game is saved to `MyGames/<time>(<black>_Vs_<white>).sgf` in this
   client's application data directory, and analysis stays paused; a finished game is counted with
-  **Game > Final score** (棋局 > 终局点目). While a game runs or gives its engine back, opening records,
+  **Game** > **Final score** (终局点目). While a game runs or gives its engine back, opening records,
   browsing, engine switching (also a resource plan's **Switch to this engine now** (立即切换引擎); saving
   the plan without switching stays available), komi/rules changes and the other analysis modes are
   refused; the engine is given back only after it answered the game's setup and confirmed the
@@ -50,9 +50,11 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   thinking about can be restarted or closed to end the wait. Opening a new-game dialog ends a
   running game and pauses analysis (cancelling resumes it); an analysis-mode game turns automatic
   moves on for the engine's side and off again at its end, and **Final score** stops the game's
-  analysis. Enter / `Alt+Enter` and the **Game > Continue game against AI** (棋局 > 人机续弈) menu items
+  analysis. Enter / `Alt+Enter` and the **Game** > **Continue game against AI** (人机续弈) menu items
   continue from the current position; **AI time use settings**, **AI Random Opening** (AI随机开局) and
-  `Alt+,` (one engine move) are available. Differences from Java: results are always SGF (`B+R`, not
+  `Alt+,` (one engine move) are available. Replaying a Go record onto a new board for a Genmove
+  continued game carries the original record's declared rules (see
+  [record rules](records.md#record-rules)). Differences from Java: results are always SGF (`B+R`, not
   the localized Japanese, Korean or Thai text Java writes there), the dialogs' switches are saved
   only with **Confirm** (确定) (Java saved some even when cancelled), a new board during a game ends
   the game first, **AI Random Opening** weights close candidates by their share of the most searched
@@ -60,7 +62,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   option is on), and **Continue from the current position** keeps the setup stones (`AB`/`AW`/`AE`) and side
   to play (`PL`) set between moves on the way to the current position (Java replayed only the moves,
   so the game could start from another position).
-- <a id="engine-games"></a>Engine games (**Game > New game > New engine game** (棋局 > 新对局 > 引擎对局),
+- <a id="engine-games"></a>Engine games (**Game** > **New game** > **New engine game**,
   `Alt+E`): two different engines of the engine list play each other in Java's
   **Genmove mode** (Genmove模式) (the engines' own `genmove` with per-side **Time** (每手用时) (sent to the
   **Custom Compute** engine as KataGo's per-move `maxTime`), the engine's own time or a raw GTP time
@@ -111,14 +113,17 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   an engine game, the rules caption in the **Captures** (提子) panel shows the game's rules instead of
   the engine's (**Checking match rules** (正在检查本局规则) while the engines are asked; the target's name,
   such as **Chinese** (中国规则), once both engines confirmed it; else each side's rules, such as
-  `Black: Chinese / White: Unconfirmed`). A played game's **Match rules** belong to its board: they
+  `Black: Chinese / White: Unconfirmed`). When both engines confirmed the target rules, a Go engine
+  game also declares them as the record's rules (`RU` on save); when any side is unverified, `RU` is
+  omitted while **Match rule details** (本局规则详情) keep the snapshot (see
+  [record rules](records.md#record-rules)). A played game's **Match rules** belong to its board: they
   stay while that board is shown and are gone once another board is opened or created. A start that
   failed once an engine had answered (rules refused, an engine that quit, or **Stop engine game**
   before the rules were read back) is kept as the latest failed preparation instead: it is shown on
   any board without its own game's **Match rules**, an ordinary SGF opened afterwards included,
   until the next engine game starts preparing. When both engines confirmed the rules and the game's
   opening values then failed (below), that failed preparation keeps the target's name in the
-  caption, and **Match rule details** (本局规则详情) shows the target, **Match rules could not be
+  caption, and **Match rule details** shows the target, **Match rules could not be
   prepared.** (无法准备本局规则。) and each side's confirmed rules. A click on the caption text or `Shift+D`
   opens **Match rule details**: a read-only, selectable text with the target, the outcome and, per side,
   the engine and its command, its status and the rules it confirmed (or why they are unavailable
@@ -172,8 +177,8 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   its own values) and is reported; one that refuses or does not answer is reported and stopped
   rather than reused. A participant whose connection closes while its values are being given back,
   before they are confirmed, is unrestored because the restore failed (**restore failed** (恢复失败), as
-  for quick analysis), not because it could not be stopped. **Game parameters** (对局参数) (**Game >
-  Game parameters** (棋局 > 对局参数), the top toolbar's **Game parameters** beside **Pause**, function
+  for quick analysis), not because it could not be stopped. **Game parameters** (对局参数) (**Game** >
+  **Game parameters**, the top toolbar's **Game parameters** beside **Pause**, function
   search): while an analysis-mode game is playing or paused, a panel shows **Black Settings** (黑方设置)
   and **White Settings** (白方设置) columns with each side's engine (**Engine 1** / **Engine 2**), its
   confirmed **Breadth** (广度) and **PDA** (激进度) (**Unconfirmed** (未确认) while unknown,
@@ -252,8 +257,8 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     offers **None** (不用), **Opening library: …** (开局库：…) and **SGF files** (SGF 文件, the
     existing SGF openings), with **Random** (随机) or **In order** (按顺序); in order, each opening
     is played twice with the engines swapping colours. Only libraries whose rule is the record's
-    can be chosen. Libraries are managed in **Config > Play & Controls > Opening library** (综合设置 >
-    对局与操作 > 开局库, tagged as Gomoku only): a table of name, rule, number of openings and source,
+    can be chosen. Libraries are managed in **Config** (综合设置) > **Play & Controls** (对局与操作) >
+    **Opening library** (tagged as Gomoku only): a table of name, rule, number of openings and source,
     **Import** (导入), **Delete** (删除) and **View license** (查看许可); importing and deleting apply
     at once. Two formats can be imported: KataGomo text (UTF-8, one opening per line as the board
     size followed by the moves in GTP coordinates, `#` comments, blank lines, CRLF and a BOM
@@ -299,7 +304,8 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   their rules. **Rules** is not a choice: it names the coach rules the game will take, fixed when
   the game starts, by the name the board's rules caption gives them, and it follows the way the
   game starts. A game on a new board shows the startup rules when they are applied at KataGo
-  startup and a KataGo is in front, because that game sets the engine back to them (see
+  startup and a KataGo is in front, because that game sets the engine back to them (`Rules applied
+  when starting on a new board; change them in KataGo rule settings`, see
   [new boards](records.md#new-board-rules)); otherwise, and with **Start from current
   position** (从当前局面开始) on, it shows the rules the running engine reported (`The
   running engine's rules; change them in KataGo rule settings`, see the [rules
@@ -307,9 +313,10 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   startup; without either, the 2027 Chinese rules, which the row says. The komi shown follows
   the same rules. On a new board the game waits, up to 5 seconds, for the engine to confirm the
   startup rules before the board is replaced: the open record stays as it is meanwhile, and
-  cancelling the start keeps it. Without a confirmation in that time the question about rules
-  the engine cannot use appears once and the game is played under the rules the engine
-  reported before. The AI's moves, **Live
+  cancelling the start keeps it. Without a confirmation in that time, if the engine's current rules
+  already match those startup rules, the game opens the new board without prompting; otherwise the
+  question about rules the engine cannot use appears once and the game is played under the rules the
+  engine reported before. The AI's moves, **Live
   feedback**, the review and the final count all use them (Java asked under the analysis rules,
   read again for every request, and Tromp-Taylor without any). **Handicap** offers **No handicap**
   (不让子), **Black first** (让先) and 2 to 9 stones. With **Black first** the player takes Black and
@@ -504,7 +511,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   Coach** answer or an **AI Commentary** reply that arrives after its mode or its record has ended
   is dropped and never reaches the record that follows. Back in review, analysis stays paused after
   a game and resumes after **Post-game review**.
-- HumanSL model (**Engine settings > Weights** (引擎设置 > 权重管理), or **Download and start** (下载并开始) in
+- HumanSL model (**Engine settings** (引擎设置) > **Weights**, or **Download and start** (下载并开始) in
   the **AI Coach** dialog): the official `b18c384nbt-humanv0.bin.gz` (99,066,230 bytes) is
   downloaded from katagotraining.org on demand and accepted only with the catalog's size and
   SHA-256; a file with the official name but another digest is reported as missing and never used.
@@ -516,7 +523,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
 
 ## Assessment and commentary
 
-- <a id="strength"></a>**Strength estimate** (**Analyze > Strength estimate** (分析 > 棋力评估), the top
+- <a id="strength"></a>**Strength estimate** (**Analyze** (分析) > **Strength estimate**, the top
   toolbar's **Strength** (棋力评估) button, function search): estimates each side's playing strength
   from the analysis already stored on the main line. The dashboard has four tabs, in this client's
   order: **Assessment** (测评) (rank, confidence and per-side metrics), **Match** (吻合度) (overall match
@@ -632,7 +639,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   its position is edited after its evidence was taken (also when **Follow-up question** reuses that
   evidence), the answer is shown but not stored (Java stored it into the stale node). **Stop** (停止),
   closing the window or opening another record cancels the request, closes the connection, ends the
-  reply reader and discards a late reply. **Settings > Connection** (设置 > 连接服务) offers Java's two
+  reply reader and discards a late reply. **Settings** (设置) > **Connection** (连接服务) offers Java's two
   connections. **API key** (API Key) works with any OpenAI-compatible service: service address
   (`/v1` is added to an address without a path), key and model; **Get models** (获取模型) lists
   `/models`; requests stream from `/chat/completions` and fall back to `/responses` only when the
@@ -643,7 +650,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   decide this, so a host name needs HTTPS even when it resolves to a private address, and other
   spellings of an address (one number, octal or hexadecimal parts, IPv4 inside IPv6) are refused.
   Plain HTTP is unencrypted: use it only on networks you trust. The service requests follow
-  **Settings > Network proxy** (设置 > 网络代理), and when a plain `http://` request goes through a proxy
+  **Settings** > **Network proxy** (网络代理), and when a plain `http://` request goes through a proxy
   (a manual proxy, or one the system settings pick for that address), the proxy can read the request
   and its key; the address note says so. The key filled in from this session belongs to the saved
   address: changing the address empties the field, so **Get models** never sends it to another
@@ -663,7 +670,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
 
 ## Life-and-death problems
 
-- **Tsumego frame** (**Analyze > Tsumego frame** (分析 > 死活题), Shift+E, the top toolbar's
+- **Tsumego frame** (**Analyze** > **Tsumego frame**, Shift+E, the top toolbar's
   **Tsumego** (死活) button, function search): frames the current position for engine reading like
   Java's tsumego frame. The attacker (**Auto detect** (自动检测) picks the colour with more stones,
   Black on a tie, as Java's detection effectively does) walls in the stones' bounding box at the
@@ -678,7 +685,7 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   or **Whole-game deep analysis**. The frame matches the fixed Java build's output exactly on
   randomized positions (7–19 lines, every option). Java's habit of going back before an earlier
   frame never applied after a real frame and is not kept.
-- **Capture Tsumego** (**Analyze > Capture tsumego** (分析 > 抓取死活题), the **Tsumego frame**
+- **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego frame**
   dialog's **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
   **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it
   full screen (dimmed): click the corner intersection (0,0), then the opposite corner of the first

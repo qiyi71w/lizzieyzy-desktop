@@ -67,6 +67,9 @@ pub enum ResourceError {
     /// A weight import of a file that is not a `.bin.gz`, `.txt.gz` or `.onnx` file; nothing was
     /// copied. The interface names the accepted formats in its own language.
     UnsupportedWeight,
+    /// A catalog experimental-backend package imported through the default entry without selecting
+    /// and confirming its experimental backend; nothing was installed.
+    ExperimentalPackage,
 }
 impl ResourceError {
     /// A request that failed before any response, which another attempt may not meet.
@@ -93,6 +96,9 @@ impl fmt::Display for ResourceError {
             Self::Interrupted(s) => write!(f, "Download interrupted: {s}"),
             Self::TimedOut(s) => write!(f, "No answer in time: {s}"),
             Self::UnsupportedWeight => f.write_str("Unsupported weight file; expected .bin.gz, .txt.gz or .onnx"),
+            Self::ExperimentalPackage => f.write_str(
+                "Experimental backend package requires selecting and confirming its experimental backend before importing",
+            ),
         }
     }
 }

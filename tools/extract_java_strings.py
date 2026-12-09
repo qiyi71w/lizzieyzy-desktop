@@ -131,6 +131,10 @@ LOCALES = {
 # Japanese, Korean and Thai "move focus"); each goes when its feature follows the fixed commit.
 # 评估此点 keeps naming the reason itself when it is unavailable (Java now keeps the item's name
 # and adds the reason in brackets) and its tooltip keeps the conditions this product checks.
+#
+# Deep analysis settings title & product name spelling: AnalysisSettings.title takes
+# Menu.flashAnalyzeSettings in all six locales so the dialog title matches the menu and prompts
+# that open it; ReadBoard.updateInstallConfirmMessage spells the product name as "LizzieYzy Next".
 CORRECTIONS: dict[str, dict[str, str]] = {
     "ZhCn": {
         "ConfigDialog2.modern.proxy.subtitle": "控制程序自身网络请求使用的代理策略",
@@ -168,6 +172,9 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "补齐或升级 NVIDIA 运行库、TensorRT 引擎和 HumanSL CUDA companion，不会改变任何引擎条目。",
         "AutoSetup.tensorRtRepairConfirmMessage": "将下载或升级约 %s 的 TensorRT 组件，不会改变当前引擎条目。\n\n%s",
         "FunctionSearch.description.engine.configuration": "打开引擎设置，配置可用引擎。",
+        # Deep analysis settings title & product name spelling (see above).
+        "AnalysisSettings.title": "精析设置",
+        "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 将重启棋盘同步工具以安装 readboard %s。是否继续？",
     },
     "ZhTw": {
         "ConfigDialog2.modern.proxy.subtitle": "選擇來自應用程式的網路請求如何使用代理",
@@ -243,6 +250,9 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "補齊或升級 NVIDIA 執行庫、TensorRT 引擎和 HumanSL CUDA companion，不會改變任何引擎條目。",
         "AutoSetup.tensorRtRepairConfirmMessage": "將下載或升級約 %s 的 TensorRT 元件，不會改變目前引擎條目。\n\n%s",
         "FunctionSearch.description.engine.configuration": "開啟引擎設定，設定可用的引擎。",
+        # Deep analysis settings title & product name spelling (see above).
+        "AnalysisSettings.title": "精析設定",
+        "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 將重啟棋盤同步工具以安裝 readboard %s。是否繼續？",
     },
     "EnUs": {
         "ConfigDialog2.modern.proxy.subtitle": "Choose how network requests from the app use a proxy",
@@ -272,7 +282,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AnalysisEngineCommandHelper.noWeight": "No KataGo weights were found. KataGo auto setup can download them.",
         "AnalysisFrame.column4": "Winrate (%)",
         "AnalysisPartGame.title": "Flash analysis",
-        "AnalysisSettings.title": "Flash analysis settings",
         "AnalysisTable.column1": "Index",
         "AnalysisTable.title": "Batch analysis progress table",
         "AutoPlay.chkAutoPlaySubbord": "Sub board (milliseconds)",
@@ -550,6 +559,9 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "Download or repair NVIDIA runtime, TensorRT engine, and HumanSL CUDA companion without changing engine entries.",
         "AutoSetup.tensorRtRepairConfirmMessage": "This downloads or upgrades about %s of TensorRT components. It will not change your current engine entry.\n\n%s",
         "FunctionSearch.description.engine.configuration": "Open engine settings to configure available engines.",
+        # Deep analysis settings title & product name spelling (see above).
+        "AnalysisSettings.title": "Deep analysis settings",
+        "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next will restart board synchronization to install readboard %s. Continue?",
     },
     "JaJp": {
         "ConfigDialog2.modern.proxy.subtitle": "アプリからのネットワーク リクエストでプロキシを使用する方法を選択します",
@@ -679,6 +691,9 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.tensorRtRepairConfirmMessage": "約 %s の TensorRT コンポーネントをダウンロードまたは更新します。現在のエンジン項目は変更しません。\n\n%s",
         "EngineThreadPolicy.selectTarget": "測定前に対象のエンジン項目を保存または選択してください。",
         "FunctionSearch.description.engine.configuration": "エンジン設定を開き、使用可能なエンジンを設定します。",
+        # Deep analysis settings title & product name spelling (see above).
+        "AnalysisSettings.title": "詳細解析の設定",
+        "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next は、リードボード %s をインストールするためにボードの同期を再開します。続く？",
     },
     "KoKr": {
         "AnalysisFrame.concentration": "집중:",
@@ -1009,6 +1024,9 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "NVIDIA 런타임, TensorRT 엔진, HumanSL CUDA companion을 보완하거나 업그레이드합니다. 엔진 항목은 변경하지 않습니다.",
         "AutoSetup.tensorRtRepairConfirmMessage": "약 %s의 TensorRT 구성 요소를 다운로드하거나 업그레이드합니다. 현재 엔진 항목은 변경하지 않습니다.\n\n%s",
         "FunctionSearch.description.engine.configuration": "엔진 설정을 열어 사용할 엔진을 설정합니다.",
+        # Deep analysis settings title & product name spelling (see above).
+        "AnalysisSettings.title": "정밀 분석 설정",
+        "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next은 리드 보드 %s을 설치하기 위해 보드 동기화를 다시 시작합니다. 계속하다?",
     },
     "ThTh": {
         "AnalysisFrame.concentration": "ความเข้มข้น:",
@@ -1575,6 +1593,9 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.tensorRtRepairConfirmMessage": "จะดาวน์โหลดหรืออัปเกรดคอมโพเนนต์ TensorRT ประมาณ %s และจะไม่เปลี่ยนเอนจินในรายการที่ใช้อยู่\n\n%s",
         "EngineThreadPolicy.selectTarget": "โปรดบันทึกหรือเลือกเอนจินในรายการเป้าหมายให้ชัดเจนก่อนทดสอบ",
         "FunctionSearch.description.engine.configuration": "เปิดการตั้งค่าเอนจินเพื่อตั้งค่าเอนจินที่ใช้งานได้",
+        # Deep analysis settings title & product name spelling (see above).
+        "AnalysisSettings.title": "การตั้งค่าการวิเคราะห์แบบละเอียด",
+        "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next จะรีสตาร์ทการซิงโครไนซ์บอร์ดเพื่อติดตั้งบอร์ดอ่าน %s ดำเนินการต่อ?",
     },
 }
 
