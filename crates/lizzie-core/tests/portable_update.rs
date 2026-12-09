@@ -455,7 +455,7 @@ fn a_staged_folder_that_is_a_link_does_not_keep_the_replaced_files_from_going_ba
     fs::rename(&staged, &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &staged).unwrap();
     let elsewhere_before = snapshot(&elsewhere);
-    let journal = fs::read(folder.join(WORK_DIR_NAME).join("journal.json")).unwrap();
+    let journal = folder.join(WORK_DIR_NAME).join("journal.json");
 
     let Recovery::Failed { link, detail } = portable::recover(&folder) else {
         panic!("the update was taken for finished or undone through the linked staged folder")
@@ -465,8 +465,34 @@ fn a_staged_folder_that_is_a_link_does_not_keep_the_replaced_files_from_going_ba
     assert_eq!(snapshot(&elsewhere), elsewhere_before);
     assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
     assert_eq!(read(folder.join("readboard/readboard.exe")), "readboard 1");
-    assert_eq!(fs::read(folder.join(WORK_DIR_NAME).join("journal.json")).unwrap(), journal);
+    assert!(journal.is_file(), "the work folder keeps the journal for the next start");
     assert!(is_link(&staged));
+
+    fs::remove_file(&staged).unwrap();
+    fs::rename(&elsewhere, &staged).unwrap();
+    assert_eq!(portable::recover(&folder), Recovery::RolledBack);
+    assert_eq!(snapshot(&folder), before);
+}
+
+/// An interrupted update that had replaced every file starts being undone at a start and stops at
+/// a link in its staged folder; the staged folder is then put back empty (as the helper left it).
+/// Missing staged files no longer mean the update is done: the next start finishes putting the
+/// old files back.
+#[cfg(unix)]
+#[test]
+fn an_update_whose_undo_began_is_undone_and_never_taken_for_finished() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let before = snapshot(&folder);
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, VERSION_2.len());
+    let staged = folder.join(WORK_DIR_NAME).join("new/readboard");
+    let elsewhere = root.path().join("elsewhere-new");
+    fs::rename(&staged, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &staged).unwrap();
+    assert!(matches!(portable::recover(&folder), Recovery::Failed { .. }));
+    assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "the undo began");
 
     fs::remove_file(&staged).unwrap();
     fs::rename(&elsewhere, &staged).unwrap();

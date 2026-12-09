@@ -110,6 +110,9 @@ enum Stage {
     Applying,
     /// Every file is replaced.
     Committed,
+    /// Files are being put back: what is missing from `new/` from then on was put back or never
+    /// replaced, never a sign that the update is done.
+    RollingBack,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -302,7 +305,7 @@ pub fn prepare(package: &Path, folder: &Path, program: &str, binary: &str, versi
 
     let work = work_dir(folder);
     if let Ok(journal) = read_journal(folder) {
-        if journal.stage == Stage::Applying {
+        if matches!(journal.stage, Stage::Applying | Stage::RollingBack) {
             return Err(PortableError::new(PortableFailure::Io, "an earlier update is unfinished"));
         }
     }
@@ -449,8 +452,9 @@ impl Claim {
                     PortableFailure::Io
                 };
                 let detail = format!("{file}: {e}");
+                let marked = rolling_back(folder, &mut journal);
                 drop(lock);
-                return Err(match undo(folder, &journal) {
+                return Err(match marked.and_then(|()| undo(folder, &journal)) {
                     Ok(()) => PortableError { failure, detail, link },
                     Err(undo) => PortableError {
                         failure: PortableFailure::Unrecovered,
@@ -535,6 +539,15 @@ fn undo(folder: &Path, journal: &Journal) -> io::Result<()> {
     remove_tree(&work_dir(folder))
 }
 
+/// Records in the journal that the update is being undone, before anything is put back.
+fn rolling_back(folder: &Path, journal: &mut Journal) -> io::Result<()> {
+    if journal.stage == Stage::RollingBack {
+        return Ok(());
+    }
+    journal.stage = Stage::RollingBack;
+    write_journal(folder, journal)
+}
+
 /// At start: finishes or undoes an update a helper left unfinished, and removes the work folder
 /// of one that was prepared but never applied or that is done. Leaves a helper's running update
 /// alone.
@@ -554,8 +567,8 @@ pub fn recover(folder: &Path) -> Recovery {
         Ok(None) => return Recovery::None,
         Err(e) => return failed(e),
     };
-    let journal = match read_journal(folder) {
-        Ok(journal) if journal.stage == Stage::Applying => journal,
+    let mut journal = match read_journal(folder) {
+        Ok(journal) if matches!(journal.stage, Stage::Applying | Stage::RollingBack) => journal,
         Err(e) if link_of(&e).is_some() => return failed(e),
         _ => {
             drop(lock);
@@ -563,20 +576,27 @@ pub fn recover(folder: &Path) -> Recovery {
             return Recovery::None;
         }
     };
-    let mut finished = true;
-    for file in &journal.files {
-        match work_file(folder, &format!("{NEW}/{file}")) {
-            Ok(new) => finished &= !new.exists(),
-            // A staged file behind a link is not known to be in place: the update is undone, which
-            // puts back what it safely can, leaves that file and says where.
-            Err(e) if link_of(&e).is_some() => finished = false,
-            Err(e) => return failed(e),
+    // Once files are being put back, only putting the rest back finishes it.
+    let mut finished = journal.stage == Stage::Applying;
+    if finished {
+        for file in &journal.files {
+            match work_file(folder, &format!("{NEW}/{file}")) {
+                Ok(new) => finished &= !new.exists(),
+                // A staged file behind a link is not known to be in place: the update is undone,
+                // which puts back what it safely can, leaves that file and says where.
+                Err(e) if link_of(&e).is_some() => finished = false,
+                Err(e) => return failed(e),
+            }
         }
     }
+    let marked = if finished { Ok(()) } else { rolling_back(folder, &mut journal) };
     drop(lock);
     if finished {
         let _ = remove_tree(&work);
         return Recovery::Completed;
+    }
+    if let Err(e) = marked {
+        return failed(e);
     }
     match undo(folder, &journal) {
         Ok(()) => Recovery::RolledBack,
