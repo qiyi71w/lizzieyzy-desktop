@@ -1489,6 +1489,14 @@ impl Engines {
         self.foreground.is_some_and(|id| self.analysing_by(id, doc, node))
     }
 
+    /// When the foreground engine's current search of this node began: its results' `elapsed`
+    /// counts from it. `None` while it does not search this node.
+    pub fn search_started(&self, doc: u64, node: NodeId) -> Option<Instant> {
+        let i = self.get(self.foreground?)?;
+        let request = i.stream.and_then(|n| i.request(n))?;
+        (request.key.doc == doc && request.key.node == node).then_some(request.started)
+    }
+
     /// Whether the foreground engine is told to analyse this node (the latest
     /// [`want`](Self::want)), whether or not the engine has answered yet.
     pub fn wants_analysis(&self, doc: u64, node: NodeId) -> bool {

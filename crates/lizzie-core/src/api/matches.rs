@@ -192,9 +192,23 @@ pub struct MatchView {
     pub rules_target_name: String,
     pub opening_index: Option<u32>,
     pub elapsed_seconds: f64,
+    /// The move being decided while the open document's game is on; `None` between moves and
+    /// while 显示上一手选点 shows the previous position's comment.
+    pub move_clock: Option<MatchMoveClockView>,
     /// The game's breadth and aggressiveness per participant position (对局参数会话); `None` in
     /// a Genmove match, which leaves both parameters alone.
     pub parameters: Option<MatchParametersView>,
+}
+
+/// The time of the move being decided as the record takes it when the move is played
+/// (`SGFParser.appendTime`): the comment pane's 此手用时 line counts on from it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+pub struct MatchMoveClockView {
+    pub side: Stone,
+    /// The move's time when the view was made.
+    pub elapsed_ms: u64,
+    /// Whether the time goes on after that: the engine is thinking about this move.
+    pub running: bool,
 }
 
 /// One participant position's parameter in the current game (Java `EngineGameParameterState.Value`).

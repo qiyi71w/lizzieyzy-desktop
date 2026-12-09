@@ -63,6 +63,7 @@ import "./editing/commands";
 import "./analysis/graphCommands";
 import { graphDestination, graphTarget, paintGraph, type GraphHits, type GraphReport } from "./analysis/graph";
 import { matchPlaying, sideName } from "./match/state";
+import { showMoveClock } from "./match/moveClock";
 import { bindTables, boardPointerMoved, clearTableSelection, mainTableSignature, pageStep, redo, renderMainTable, resetTables, stepMainVariationOrMove, stepVariationOrMove, tableBranchLength, tablesReport, undo } from "./analysis/table";
 import { frameReport, framesReport, handleTableKey, relayFrame, startFrame } from "./analysis/tableCommands";
 import { handleHawkeyeKey, hawkeyeReport, relayHawkeye, startHawkeye } from "./hawkeye/commands";
@@ -1665,6 +1666,8 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   const comment = playMode ? "" : (v.comment_with_analysis ?? pos.user_comment);
   const aiCommentary = playMode ? null : pos.ai_commentary;
   if (changed("comment", `${docSig}:${comment}:${aiCommentary}`)) renderCommentPanel($("commentText"), comment, aiCommentary);
+  // 此手用时: the engine game's move being decided, after the comment.
+  showMoveClock($("commentText"), playMode ? null : (v.engine_match?.move_clock ?? null));
   renderProblemPanel(v);
   place($("table"), P.table);
   if (P.shown.table && changed("table", `${at(P.table)}:${docSig}:${analysisRevision}:${historyRevision}:${mainTableSignature(v)}:${noAnalysis}`)) renderMainTable($("table"), noAnalysis ? { ...v, analysis: null } : v);

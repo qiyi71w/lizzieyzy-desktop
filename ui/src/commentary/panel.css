@@ -13,3 +13,6 @@
 #commentText .ai-commentary code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
 #commentText .ai-commentary table { border-collapse: collapse; margin: 4px 0; }
 #commentText .ai-commentary th, #commentText .ai-commentary td { border: 1px solid currentColor; padding: 3px 6px; text-align: left; }
+/* 此手用时 (match/moveClock.ts): steady digits while it counts; outside the comment's selection,
+   so copying the selected comment leaves it out. */
+#commentText .move-clock { font-variant-numeric: tabular-nums; user-select: none; }

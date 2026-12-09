@@ -1926,9 +1926,11 @@ pub struct WorkbenchView {
     /// 双引擎模式's right board: the secondary engine's results for the current node. Present
     /// only in 双引擎模式.
     pub secondary: Option<SecondaryView>,
-    /// 记录选点信息到评论中: the current comment as Java shows it while an engine analyses,
-    /// with the analysis summary appended (Java writes it into the node, `appendComment`);
-    /// absent when the comment pane shows `position.comment` unchanged.
+    /// The comment pane's text when it is not `position.comment` unchanged. 记录选点信息到评论中:
+    /// the current comment as Java shows it while an engine analyses, with the analysis summary
+    /// appended (Java writes it into the node, `appendComment`). While a game of an engine match
+    /// is on in the open document: always the pane's text, possibly empty (the game's summary of
+    /// the current search, else the comment or the previous position's summary).
     pub comment_with_analysis: Option<String>,
     /// Engines that failed to start or stopped unexpectedly since the last view, oldest first,
     /// each once: engine output between two views is coalesced into one, and every failure keeps
