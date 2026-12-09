@@ -107,8 +107,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   the previous engine keeps running for a quick switch back. Analysis menu items close or
   restart engines. As in Java, an engine's board size applies to a new empty game, and its
   new-game komi becomes the game komi unless the komi was set by hand (an engine that fails to start
-  changes nothing); a cleared board takes the foreground engine's new-game komi. Changing an
-  engine's new-game komi changes neither the current game nor the running engine. While an engine starts the status area shows `Engine is loading...`. When the engine
+  changes nothing); a cleared board takes the foreground engine's new-game komi. On a Gomoku record,
+  or for a Gomoku / Caro engine, starting or switching engines or clearing the board does not write
+  the entry's new-game komi into the Go session komi (see [Gomoku komi](records.md#gomoku-komi)).
+  Changing an engine's new-game komi changes neither the current game nor the running engine. While an engine starts the status area shows `Engine is loading...`. When the engine
   fails before it is ready (it cannot be started, ends while starting, or a remote or Zhizi
   connection fails first), the status area shows `Engine failed to load` and the dialog for a
   failed start keeps the title `Failed to start the engine`. When the foreground engine ends or
@@ -150,8 +152,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   you type and shows how many match; each keeps its number. A chosen engine that still matches
   stays chosen; otherwise the first match is chosen, also after clearing the field, and `↑` / `↓`
   and `Enter` work from the field. `No matching engines` shows when none match.
-- **Automatically check that engines are alive** (自动检测引擎是否存活) (**Config > Advanced >
-  Logging and analysis refresh** (综合设置 > 高级选项 > 日志与分析刷新), on by default, Java's
+- **Automatically check that engines are alive** (自动检测引擎是否存活) (**Config** (综合设置) >
+  **Advanced** (高级选项) > **Logging and analysis refresh** (日志与分析刷新), on by default, Java's
   `ui.auto-check-engine-alive`): when the foreground engine's process ends unexpectedly after it
   was ready, or a remote engine's command ends on the host or its connection is lost, the same
   engine starts again in the foreground. It is brought to the current position with the game's
@@ -478,8 +480,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   by the system credential store (Windows DPAPI, macOS Keychain, Linux Secret Service), or only
   until quitting when that store is unavailable; the password field shows which and is left empty
   to keep it. A typed password replaces the saved one only when its settings are saved. Remote
-  engines refresh at **Config > Advanced > SSH analysis refresh interval** (综合设置 > 高级选项 >
-  SSH 分析刷新间隔). Failures say what happened: a refused login (Java's **Remote SSH engine
+  engines refresh at **Config** > **Advanced** > **SSH analysis refresh interval** (SSH 分析刷新间隔). Failures say what happened: a refused login (Java's **Remote SSH engine
   connect error: Authentication failed!** (远程引擎连接错误: 认证失败!)), a connection or
   key-exchange failure or timeout (3 s each), a missing password, the
   remote command ending on the host (its exit code or signal), or a connection lost without the
@@ -860,7 +861,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   or whose HTTPS connection is answered with data that is not TLS is made again after half a
   second, at most twice, a file resuming from its partial file.
   An engine package can come from more than one address. With a **GitHub download accelerator**
-  (GitHub 下载加速地址) set in **Config > Advanced** (综合设置 > 高级选项), next to **Network proxy**
+  (GitHub 下载加速地址) set in **Config** > **Advanced**, next to **Network proxy**
   (网络代理), the package is asked for at that `https://` address followed by the whole GitHub
   address (for example `https://example.com/https://github.com/…`) first, and at GitHub itself
   only when that fails (as below).
@@ -901,7 +902,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   (离线安装) on **Engine packages**) installs a package zip downloaded earlier, for a computer
   without network access; the dialog says so first, and the zip
   is accepted only when its size and SHA-256 match one of this platform's packages in the built-in
-  catalog. **Import custom weight** (导入自定义权重) copies a weight file into the program's
+  catalog. Importing an experimental-backend catalog package through the default entry without
+  selecting and confirming that backend under **Experimental backends** (实验后端) fails with its
+  own localized reason directing you to **Experimental backends** (no second detail line; the
+  sanitized error goes to the log). **Import custom weight** (导入自定义权重) copies a weight file into the program's
   weights folder: KataGo's `.bin.gz` or `.txt.gz`, or KataGomo's `.onnx`. Only the file name's
   extension is checked, not the content; other files, `.onnx.gz`, `.zip` and files without an
   extension included, are refused and nothing is copied: the failure window (`Could not import
@@ -1019,7 +1023,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   Official models are named by family and purpose (for example **10B · balanced speed**
   (10B · 速度均衡) and **10B · lightweight fast** (10B · 轻量快速)).
   Selected-move focus is not supported by these releases.
-  Network access follows **Settings > Network proxy** (设置 > 网络代理) (direct by default, system,
+  Network access follows **Settings** (设置) > **Network proxy** (direct by default, system,
   or a manual HTTP proxy).
 - Engine performance: the engine list has Java's thread policy (CFG uses the engine's config file;
   Benchmark uses the measured recommendation and sends `kata-set-param numSearchThreads` at start),
@@ -1053,7 +1057,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 ## Contribute
 
 - **Contribute** (KataGo distributed training, the engine menu's **Contribute** submenu;
-  **Settings > Show contribute menu** (设置 > 显示跑谱贡献菜单) hides it):
+  **Settings** > **Show contribute menu** (显示跑谱贡献菜单) hides it):
   **KataGo Distributed Training Settings** (KataGo分布式跑谱设置) keeps Java's fields (engine path,
   optional config, custom command with the Java SSH remote, user name, password, simultaneous
   games, ownership, no rating games, auto save) and **Configured Engines** (已配置引擎) fills the
@@ -1214,8 +1218,9 @@ body of 60000 bytes or more and a title over 256 characters each fail the run be
 pushed. Text from the release is escaped before it reaches the body.
 
 The body ends with the maintainer's to-do list: check each updated package on its platform and
-hardware (it starts, reports the new version and analyses); build the macOS Metal packages for the
-new tag with `.github/workflows/katago-macos.yml` and update their entries separately; check the
+hardware (it starts, reports the new version and analyses); update the `KATAGO_TAG` pin in
+`.github/workflows/katago-macos.yml` to the new tag, run the workflow, verify that the resulting
+artifacts carry the new tag, and update the macOS Metal entries separately; check the
 fields the tool does not change (versioned license links, `externalLibraries`, `cpuFeatures`,
 `runtimeRequirement`, and `cuda`, `cudnn`, `tensorrt` with the pinned Windows NVIDIA runtime when
 the body reports a changed library version in a file name); handle the kept entries; and record

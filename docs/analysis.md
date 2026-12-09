@@ -51,7 +51,7 @@ record's saved analysis is unchanged.
   and resumes for this session only (never saved); opening another record ends the pause (a
   paused **Batch analyze** (批量分析) stays paused, the pause being the batch record's). Time
   and visit limits stop the current position once and resume on the next one. While
-  **Settings > Notice when an analysis limit is reached** (设置 > 达到分析限制时提示) is ticked (the
+  **Settings** (设置) > **Notice when an analysis limit is reached** (达到分析限制时提示) is ticked (the
   default), the first limit stop after an engine starts shows the `Ponder Stopped` notice. Its
   **Do not show again (turn it back on in the Settings menu)** (不再提示 (可在[菜单-设置]中再次打开))
   unticks that item, and no notice is shown, after engine restarts too, until it is ticked again;
@@ -71,8 +71,8 @@ record's saved analysis is unchanged.
   unticking the side to move starts or stops the current analysis at once. Opening or creating a
   record, board synchronization and other whole-board syncs are not judged, and games, engine
   matches, **AI Coach** (AI 陪练) and **Auto analyze** (自动分析) are not affected.
-- Stored analysis and the Lizzie cache (**Analyze** (分析) menu; **Config > Advanced > Advanced &
-  performance** (综合设置 > 高级选项 > 高级与性能), saved and taken over by the LizzieYzy Next (Java) import):
+- Stored analysis and the Lizzie cache (**Analyze** (分析) menu; **Config** > **Advanced** (高级选项) >
+  **Advanced & performance** (高级与性能), saved and taken over by the LizzieYzy Next (Java) import):
   - **Enable Lizzie cache** (启用 Lizzie 缓存) (on by default): a position's stored result is replaced
     only by a stronger one (more visits), after it was marked by clearing the Lizzie cache, or when
     it was made with another PDA than the engine now uses; automatic analysis, the playing engine of
@@ -94,8 +94,8 @@ record's saved analysis is unchanged.
     (the root without setup stones) stops at its first result, without the limit notice; resuming it
     with `Space` searches on until the position changes. Games, engine matches and **Auto analyze**
     are not stopped.
-- **View > Candidates info > Always show Black's winrate/score** (显示 > 选点信息 > 总是显示黑胜率/目数) and **View >
-  KataGo settings > Show score lead** (显示 > KataGo相关设置 > 目数显示) (**Including komi** (计算贴目后目数差) /
+- **View** (显示) > **Candidates info** (选点信息) > **Always show Black's winrate/score** (总是显示黑胜率/目数) and **View** >
+  **KataGo settings** (KataGo相关设置) > **Show score lead** (目数显示) (**Including komi** (计算贴目后目数差) /
   **Excluding komi** (盘面目数差)) are Java's two shared settings, both off by default, saved and taken
   over by the LizzieYzy Next (Java) import. The board candidates and the candidate table show the side to
   move, or Black with **Always show Black's winrate/score** (the table's change column keeps Java's
@@ -105,7 +105,7 @@ record's saved analysis is unchanged.
   with comment** (保存纯净棋谱(带评论)) export follows the same settings.
 - <a id="analysis-information"></a>Analysis information (Java menus, keys and defaults; the settings are saved and taken over by
   the LizzieYzy Next (Java) import):
-  - Win-rate graph (**View > Winrate graph settings** (显示 > 胜率图设置)): Black's win-rate line, the
+  - Win-rate graph (**View** > **Winrate graph settings** (胜率图设置)): Black's win-rate line, the
     score line or both, **Use area fill in single-curve mode** (单曲线模式使用面积填充) (two-sided around 50 %
     when one curve shows), **Show blunder bar** (显示柱状失误条), **Show hover info on the
     winrate graph (Black's view only)** (显示鼠标悬停信息(仅限黑视角)) and **Set initial max score lead**
@@ -163,7 +163,7 @@ record's saved analysis is unchanged.
     It shows the side to move's values, as in Java. Its four switches at the foot are reached with
     `Tab` and toggled with `Space` (which then leaves analysis alone); a click on one keeps the
     focus on the list.
-  - **Kata Position** (**View > KataGo settings > Show Kata position** (显示 > KataGo相关设置 > Kata形势显示),
+  - **Kata Position** (**View** > **KataGo settings** > **Show Kata position** (Kata形势显示),
     the bottom-bar button, `.` with **Use shortcut** (使用快捷键)): KataGo is asked for
     the ownership while it is shown, drawn on the main board, the sub board, both or hidden, in
     the five square styles; **Use per-move ownership** (按选点显示评估) shows a hovered candidate's own
@@ -222,7 +222,7 @@ record's saved analysis is unchanged.
 
 ## Dual-engine mode and automatic analysis
 
-- **Double engine mode** (**Window > Layouts** (窗口 > 布局), `Alt+6`; **Default mode** (默认模式) `Alt+1`):
+- **Double engine mode** (**Window** (窗口) > **Layouts** (布局), `Alt+6`; **Default mode** (默认模式) `Alt+1`):
   a second engine analyses the same position next to the foreground engine. The window keeps its
   size, and the two equal boards are the largest squares that fit side by side, centred in the
   workbench: the foreground engine's results on the left, the secondary engine's on the right, each
@@ -247,11 +247,11 @@ record's saved analysis is unchanged.
   rate when that engine has a result (Java showed the foreground's state and 0 / 50 %), it is no
   longer cut short when the window is wider than the two boards, and the comment summary compares
   with the secondary engine's own previous result.
-- Automatic quick analysis (**Config > Kifu Loading > Automatically run quick analysis** (综合设置 >
-  棋谱加载 > 打开棋谱后自动快速分析), on by default): after a record is opened,
+- Automatic quick analysis (**Config** > **Kifu Loading** (棋谱加载) > **Automatically run quick analysis**
+  (打开棋谱后自动快速分析), on by default): after a record is opened,
   every main-trunk move without analysis is analysed in the background. Which engine does it
   follows Java: a KataGo `analysis` process started for the task, or the foreground engine
-  itself. **Deep analysis settings > Reuse current foreground engine** (精析设置 > 复用当前前台引擎) borrows the
+  itself. **Deep analysis settings** (精析设置) > **Reuse current foreground engine** (复用当前前台引擎) borrows the
   foreground engine whatever it is; otherwise it is borrowed when it is a cloud engine, when it is
   this client's managed Windows NVIDIA KataGo with TensorRT, when it is the managed CUDA build and
   the lightweight model is off or cannot run (for example its model is not installed), or when the
@@ -282,7 +282,7 @@ record's saved analysis is unchanged.
   beside it, created from KataGo's example when missing; the dialog then says so under the
   command, with the file's path, instead of Java's separate message); **Choose Engine** (选择引擎) makes
   it the same way from a saved engine, and **Generate** (自动生成) asks for the KataGo program, model
-  and config files. **Remote engine** (远程引擎) with **Settings** (设置) runs the analysis command on an SSH
+  and config files. **Remote engine** (远程引擎) with **Settings** runs the analysis command on an SSH
   host instead (see [remote engines](engines.md#remote-engines)); the
   lightweight quick-analysis model is a file of this computer and is not used then. When it is
   used, its command carries the foreground KataGo's backend settings (DirectML, or OpenVINO with
@@ -397,13 +397,13 @@ record's saved analysis is unchanged.
 - <a id="track-point"></a>Move focus (right-click **Evaluate this point** (评估此点) / **Cancel
   evaluation** (取消评估) / **Clear all evaluation points** (清除所有评估选点) on an empty point): on a local
   KataGo whose `kata-analyze` accepts `focus`, each tracked point gets extra search until its
-  candidate reaches **Move-focus cumulative visit target** (选点重点研究累计计算量目标) (**Config > Engine &
-  Analysis** (综合设置 > 引擎与分析), default 500) or makes no progress for 8 seconds, counted from the
+  candidate reaches **Move-focus cumulative visit target** (选点重点研究累计计算量目标) (**Config** > **Engine &
+  Analysis** (引擎与分析), default 500) or makes no progress for 8 seconds, counted from the
   current search (a stored result with more visits does not count, and while points are tracked the
   position shows the current search's result). Adding or removing points re-sends only the analysis
   request, so KataGo keeps its search tree and the ordinary analysis time limit keeps counting; the
   engine is not restarted. The board draws a dashed outline in the move-rank colour of the point's
-  candidate against the best one (**Config > Theme > Attention quality outline** (综合设置 > 主题外观 >
+  candidate against the best one (**Config** > **Theme > Attention quality outline** (主题外观 >
   关注点质量外框), with its opacity) and a blue progress ring while it is searched.
   Tracked points belong to one position, engine and setting: browsing, editing, komi/rules
   changes or another engine end them, and pausing ends the extra search. A point is taken only
@@ -435,7 +435,7 @@ record's saved analysis is unchanged.
   sides, main line, pause-exit and auto-save on. It uses the normal foreground GTP engine, not
   another analysis process, and hands a running quick analysis back first. The board follows its
   progress; reverse-child depth-first traversal visits side branches before the main continuation.
-  Stop (**Analyze > Stop auto (batch) analysis** (分析 > 停止自动(批量)分析) or the settings dialog) keeps the
+  Stop (**Analyze** > **Stop auto (batch) analysis** (停止自动(批量)分析) or the settings dialog) keeps the
   current position and results. Natural completion optionally strengthens the before/after positions
   of sufficiently large win-rate or score changes; forced stop asks before that phase. Space exits
   without saving when **Exit Auto Analyze If Manually Paused Analysis** (手动暂停分析则退出自动分析) is on (the
@@ -544,8 +544,11 @@ record's saved analysis is unchanged.
     matching analysis engine in “Deep analysis settings”.` A refusal of anything else is the
     failed request it was.
   - Automatic quick analysis shows the reason on the card above the status panel, with a
-    **Deep analysis settings** link, and does not try again until another record is opened or
-    **Deep analysis settings**, the lightweight model or the foreground engine changes. **Flash
+    **Deep analysis settings** link, and does not try again until another record is opened,
+    **Deep analysis settings**, the lightweight model or the foreground engine changes, an engine
+    entry's game-type category is changed in **Engine settings** (引擎设置), or a LizzieYzy Next
+    (Java) settings import clears the analysis command's engine-entry link (even with no foreground
+    engine running). **Flash
     analysis** and **Batch deep analysis** show it where the failed request was reported, once
     for each start. No result of the engine that does not fit is shown or stored, and the batch
     saves no file for that record.
@@ -559,7 +562,7 @@ record's saved analysis is unchanged.
 
 ## Problem moves, Hawk eye and rules
 
-- **Quick-curve lightweight model** (快速曲线轻量模型) (**Engine settings > Weights** (引擎设置 > 权重管理)): the
+- **Quick-curve lightweight model** (快速曲线轻量模型) (**Engine settings** > **Weights** (权重管理)): the
   official lightweight b10 model is downloaded on demand (size and SHA-256 checked), which turns
   **Use automatically** (自动使用) on. A model file is used only while its SHA-256 matches the catalog
   (checked again when the file changes); with **Use automatically** and a KataGo of 1.17 or
@@ -587,7 +590,7 @@ record's saved analysis is unchanged.
   half by its side's name alone, with the count as description, and a click on a half takes the
   focus. A row here keeps the move and its details on two lines, where Java puts them on one line
   with larger type when they fit (Java `BlunderListPanel`).
-- **Hawk Eye** (`Y`, **Window > Panel** (窗口 > 面板) and **Analyze** menus, the top toolbar's eye
+- **Hawk Eye** (`Y`, **Window** > **Panel** (面板) and **Analyze** menus, the top toolbar's eye
   button, the bottom-bar button when enabled): a separate window on the analysis already stored with
   the record (nothing is analysed for it). Its **Statistics** (统计信息) page shows each side's
   **Accuracy** (吻合度), **Match** (吻合率), **BestMove%** (第一选点率), average score and

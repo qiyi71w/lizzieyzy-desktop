@@ -5,8 +5,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
 ## Importing LizzieYzy Next (Java) settings
 
 - Importing LizzieYzy Next (Java) settings: the guide's **Import settings** (导入设置) step at the first
-  start (no settings of this client yet) and **Help > Import settings from LizzieYzy Next (Java)**
-  (帮助 > 从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
+  start (no settings of this client yet) and **Help** (帮助) > **Import settings from LizzieYzy Next (Java)**
+  (从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
   `LizzieYzyNext` folders are suggested when they exist). The preview shows how many settings come
   over and the engine list, and under **Needs attention** (需要留意) only what may need the user:
@@ -15,8 +15,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   copied. Java window positions, settings Java no longer uses (including keys earlier Java
   versions left in `config.txt`, such as the Zen position estimate's), Java's own bookkeeping and
   what was not chosen are not listed; what happened to each Java setting, engine and saved game is
-  written to `app.log` (**Help > Diagnostics and Logs > Open log folder**
-  (帮助 > 诊断与日志 > 打开日志文件夹)) once the credentials have been settled, so the log's
+  written to `app.log` (**Help** > **Diagnostics and Logs** (诊断与日志) > **Open log folder**
+  (打开日志文件夹)) once the credentials have been settled, so the log's
   entries and totals are those of the report. For the remembered cloud token and password
   the log records the result of each one's import, never its value. Imported: record settings
   (load komi, go to last move, replace
@@ -349,7 +349,7 @@ Files named that way are the program's copies: one no settings name any more is 
 files put in `sounds/` are copied like any chosen file and never removed. Choosing the original
 file again writes a missing or damaged copy anew, and every sound using that copy plays it again
 without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next (Java)
-settings and **Help > Clear all personal data** (帮助 > 清除所有个人数据) leave them as they are.
+settings and **Help** > **Clear all personal data** (清除所有个人数据) leave them as they are.
 **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) runs in `readboard_java/` of the
 local data folder: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
 its window closes), and its help documents are copied there from the program's copy when they are

@@ -15,10 +15,10 @@ available again. Board synchronization and **Web Viewer** stay available.
 - **Online kifu** is one window for getting records from the web, with the program's own
   title bar like the main window's (drag to move, double-click or the button to maximize, minimize,
   close; on macOS the system's buttons over the bar) and five tabs: **Link** (链接) (**File > Open
-  from online** (文件 > 打开在线链接), `Q`), **Yike live** (弈客直播) (**Sync > Yike live** (同步 > 弈客直播),
-  `Shift+O` or the bottom bar's **Sync** popup), **Fox** (**Sync > Fox kifu** (同步 > 野狐棋谱) or
-  the bottom bar's **Sync** popup), **Tencent** (**Sync > Tencent kifu** (同步 > 腾讯棋谱)) and OGS
-  (**Sync > OGS game records** (同步 > OGS棋谱)). The toolbar's single **Online kifu** button opens
+  from online** (文件 > 打开在线链接), `Q`), **Yike live** (弈客直播) (**Sync** (同步) > **Yike live**,
+  `Shift+O` or the bottom bar's **Sync** popup), **Fox** (**Sync** > **Fox kifu** (野狐棋谱) or
+  the bottom bar's **Sync** popup), **Tencent** (**Sync** > **Tencent kifu** (腾讯棋谱)) and OGS
+  (**Sync** > **OGS game records** (OGS棋谱)). The toolbar's single **Online kifu** button opens
   whichever of **Fox**, **Tencent** and OGS the window showed last (remembered across restarts;
   **Fox** before any was shown), and its tooltip names that platform. Each of these entries, and
   function search for the tab's name, opens the window at its tab, or brings the open window forward
@@ -156,8 +156,8 @@ available again. Board synchronization and **Web Viewer** stay available.
     (`Upcoming`, `Live`, `Finished`, `Unknown`, with `*` before a pinned game); a finished game
     shows its result as Yike sends it. Java wrote these statuses in Chinese in every language.
   - A followed source only writes the main line. Your variations, comments and marks stay. The
-    cursor follows a new move only from the live end, on the first sync, or with **Sync > Always
-    go to the last move when a new move is played** (同步 > 有新的一手时总是跳转到最新一手). Java replaced the whole game
+    cursor follows a new move only from the live end, on the first sync, or with **Sync** > **Always
+    go to the last move when a new move is played** (有新的一手时总是跳转到最新一手). Java replaced the whole game
     on every update, losing variations and moving the cursor; this client does not. A finished game
     adds its result to the last move's comment.
   - **Open Yike web page** (打开弈客网页版) (on the **Yike live** tab, or **Sync > Open Yike web page**)
@@ -250,7 +250,7 @@ available again. Board synchronization and **Web Viewer** stay available.
 ## Board synchronization
 
 - Each platform offers one board synchronization tool: the **Board synchronization tool**
-  (棋盘同步工具) on Windows and the **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) on
+  on Windows and the **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) on
   macOS and Linux. The **Sync** menu, the bottom bar's **Sync** popup and function search list
   only that one, and `Alt+O` opens it in the main window and in **Independent main board**
   (浮动主棋盘).
@@ -272,8 +272,8 @@ available again. Board synchronization and **Web Viewer** stay available.
   to play; a last-move mark read from the board's picture gives the move to the other colour;
   and on Fox without a mark, a board that adds exactly one stone to the record's position, of
   the colour the move number expects and with no stone gone, leaves the move to the other
-  colour (Black after an even number), unless the record has stones placed without moves or a
-  declared side to play up to that position. When none of these decides it, the side to play
+  colour (Black after an even number), unless the record has stones placed or removed without
+  moves, a handicap declaration, or a declared side to play up to that position. When none of these decides it, the side to play
   stays what it was. A side to play that a snapshot position of the
   record declares itself (`PL`) comes before all of these. Go and Gomoku records behave alike
   here, and
@@ -337,9 +337,9 @@ available again. Board synchronization and **Web Viewer** stay available.
   (ad hoc), so after an update macOS no longer applies the permissions it gave the previous
   version and asks again, even though *System Settings* still shows the program switched on;
   switching it off and on does not help. Remove the program from both lists with the minus button,
-  then allow it again when the tool asks. On macOS 27 with Chinese as the system language the two
-  lists are 录屏与系统录音 (screen and system audio recording) and 设备控制和数据访问 (device control
-  and data access); their English names were not checked.
+  then allow it again when the tool asks. On macOS 27 with Chinese as the system language, those
+  two lists appear as `录屏与系统录音` (screen and system audio recording) and `设备控制和数据访问`
+  (device control and data access); their English list names on macOS 27 were not checked.
 - On a Gomoku record the synced moves capture nothing, whatever the board size; what the
   helper can read is up to the helper. A 15×15 Gomoku board in another window syncs with the
   Windows tool's **Background** (其他(后台)) platform, a custom 15×15 board size and **Select first row**
