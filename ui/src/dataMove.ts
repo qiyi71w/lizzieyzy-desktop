@@ -1,8 +1,10 @@
 // Windows: start-up could not finish moving version 0.1.0's engines, logs and saved games from
-// Roaming to the local app data folder (storage/migration.rs). Said once; the next start goes on.
+// Roaming to the local app data folder (storage/migration.rs). Said once, before the first-use
+// guide (startNotices.ts); the next start goes on.
 import { registerViewHandler } from "./app";
 import { message } from "./dialogs";
 import { product, registerProduct } from "./i18n";
+import { startNotice } from "./startNotices";
 
 registerProduct({
   ZhCn: {
@@ -32,5 +34,5 @@ registerProduct({
 });
 
 registerViewHandler((view) => {
-  if (view.data_move_unfinished) void message(product("dataMoveTitle"), product("dataMoveUnfinished"), "warning");
+  if (view.data_move_unfinished) startNotice(message(product("dataMoveTitle"), product("dataMoveUnfinished"), "warning"));
 });

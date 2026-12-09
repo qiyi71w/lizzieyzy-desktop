@@ -3,13 +3,13 @@
 //! any step.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use lizzie_core::settings;
-use lizzie_core::storage::migration::{self, Files, Kind, Outcome, SystemFiles, JOURNAL};
+use lizzie_core::storage::migration::{self, Files, Kind, Kept, Outcome, SystemFiles, Why, JOURNAL, PARTIAL};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 
 const ID: &str = "cn.lizzieyzy.desktop";
@@ -36,6 +36,14 @@ impl Fake {
         } else {
             Ok(())
         }
+    }
+    /// The changes that were made: the one the process ended at never was.
+    fn made(self) -> Vec<String> {
+        let mut log = self.log.into_inner();
+        if self.ended.get() {
+            log.pop();
+        }
+        log
     }
     /// Counts a change; `Err` when the process ends at it, after `partial` did what a cut-off
     /// change leaves behind.
@@ -65,7 +73,7 @@ impl Files for Fake {
         SystemFiles.kind(path)
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.change(format!("rename {}", from.display()), || {})?;
+        self.change(format!("rename {} -> {}", from.display(), to.display()), || {})?;
         if let Some(other) = &self.other_volume {
             if from.starts_with(other) != to.starts_with(other) {
                 return Err(io::Error::new(ErrorKind::CrossesDevices, "another volume"));
@@ -78,7 +86,7 @@ impl Files for Fake {
         SystemFiles.create_dir_all(dir)
     }
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.change(format!("copy {}", from.display()), || {
+        self.change(format!("copy {} -> {}", from.display(), to.display()), || {
             let bytes = std::fs::read(from).unwrap();
             std::fs::write(to, &bytes[..bytes.len() / 2]).unwrap();
         })?;
@@ -90,6 +98,10 @@ impl Files for Fake {
             std::fs::write(to, bytes).unwrap();
         }
         Ok(())
+    }
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        self.change(format!("sync {}", path.display()), || {})?;
+        SystemFiles.sync(path)
     }
     fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])> {
         self.alive()?;
@@ -279,7 +291,7 @@ fn assert_settings(s: &Setup) {
     assert_eq!(loaded.config.engine.engines[0].command, command(&resources));
 }
 
-fn kept(outcome: &Outcome) -> &[PathBuf] {
+fn kept(outcome: &Outcome) -> &[Kept] {
     match outcome {
         Outcome::Finished { kept, .. } | Outcome::Unfinished { kept, .. } => kept,
         Outcome::NotNeeded => &[],
@@ -368,7 +380,7 @@ fn files_already_in_the_local_folder_are_not_replaced_and_their_sources_stay() {
         let Outcome::Finished { kept, .. } = &outcome else {
             panic!("{outcome:?}")
         };
-        assert_eq!(kept, &[Path::new("logs").join("app.log")]);
+        assert_eq!(kept, &[Kept { entry: Path::new("logs").join("app.log"), why: Why::Different }]);
         assert_eq!(
             std::fs::read(s.local.join("logs").join("app.log")).unwrap(),
             b"newer log"
@@ -456,13 +468,15 @@ fn a_move_ended_at_any_step_finishes_at_the_next_start() {
                 "{other_volume} {end_at}: {ended:?}"
             );
             let step = files.log.borrow().last().cloned().unwrap();
-            let again = migration::run(
-                &s.roots,
-                &Fake {
-                    other_volume: volume(&s),
-                    ..Fake::default()
-                },
-            );
+            let next = Fake {
+                other_volume: volume(&s),
+                ..Fake::default()
+            };
+            let again = migration::run(&s.roots, &next);
+            if other_volume {
+                let log = [files.made(), next.made()].concat();
+                assert_durable_before_removal(&s, &log);
+            }
             assert!(
                 matches!(&again, Outcome::Finished { .. }),
                 "{other_volume} {end_at} {step}: {again:?}"
@@ -545,6 +559,9 @@ impl Files for FailRemoveOnce {
     }
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.inner.copy(from, to)
+    }
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        self.inner.sync(path)
     }
     fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])> {
         self.inner.digest(file)
@@ -724,10 +741,10 @@ fn the_move_reports_no_full_paths() {
     write(&s.local.join("resources").join("configs").join("gtp.cfg"), b"other");
     let outcome = migration::run(&s.roots, &Fake::default());
     assert!(!kept(&outcome).is_empty(), "{outcome:?}");
-    for entry in kept(&outcome) {
-        let text = entry.display().to_string();
+    for kept in kept(&outcome) {
+        let text = kept.entry.display().to_string();
         assert!(!text.contains(&path_text(&s.roaming)) && !text.contains(&path_text(&s.local)), "{text}");
-        assert!(s.roaming.join(entry).exists(), "{text}");
+        assert!(s.roaming.join(&kept.entry).exists(), "{text}");
     }
     let s = setup();
     let outcome = migration::run(
@@ -743,4 +760,365 @@ fn the_move_reports_no_full_paths() {
     };
     let text = error.to_string();
     assert!(!text.contains(&path_text(&s.roaming)) && !text.contains(&path_text(&s.local)), "{text}");
+}
+
+/// What a power cut could take back, followed through the steps of `log` (one start across
+/// volumes, or an interrupted one and the next): a copied file's content until the file is synced,
+/// and the name of what a step put in the local data root (a copy, a folder of one, an entry
+/// renamed into place) until its folder is synced. A source file may go only when neither its file
+/// at the destination nor a name on the way to it could be taken back.
+fn assert_durable_before_removal(s: &Setup, log: &[String]) {
+    let mut content: HashSet<PathBuf> = HashSet::new();
+    let mut names: HashSet<PathBuf> = HashSet::new();
+    let pair = |rest: &str| {
+        let (from, to) = rest.split_once(" -> ").unwrap();
+        (PathBuf::from(from), PathBuf::from(to))
+    };
+    for (i, step) in log.iter().enumerate() {
+        if let Some(rest) = step.strip_prefix("copy ") {
+            let (_, to) = pair(rest);
+            content.insert(to.clone());
+            names.insert(to);
+        } else if let Some(dir) = step.strip_prefix("mkdir ") {
+            let dir = PathBuf::from(dir);
+            if dir.starts_with(&s.local) && dir != s.local {
+                names.insert(dir);
+            }
+        } else if let Some(path) = step.strip_prefix("sync ") {
+            let path = Path::new(path);
+            content.remove(path);
+            names.retain(|name| name.parent() != Some(path));
+        } else if let Some(rest) = step.strip_prefix("rename ") {
+            let (from, to) = pair(rest);
+            let follow = |set: &mut HashSet<PathBuf>| {
+                *set = set
+                    .drain()
+                    .map(|path| match path.strip_prefix(&from) {
+                        Ok(below) if below.as_os_str().is_empty() => to.clone(),
+                        Ok(below) => to.join(below),
+                        Err(_) => path,
+                    })
+                    .collect();
+            };
+            follow(&mut content);
+            follow(&mut names);
+            if to.starts_with(&s.local) {
+                names.insert(to);
+            }
+        } else if let Some(source) = step.strip_prefix("rm ") {
+            let Ok(relative) = Path::new(source).strip_prefix(&s.roaming) else {
+                continue;
+            };
+            let target = s.local.join(relative);
+            assert!(!content.contains(&target), "step {i} {step}: its copy is not on disk\n{log:#?}");
+            for name in target.ancestors().take_while(|dir| *dir != s.local) {
+                assert!(
+                    !names.contains(name),
+                    "step {i} {step}: {} is not durably in its folder\n{log:#?}",
+                    name.display()
+                );
+            }
+        }
+    }
+}
+
+/// Across volumes a source goes only after its copy is on disk, renamed into place and named
+/// durably in its folder. The process ends where a copy is written but not on disk, where it is on
+/// disk but not in place, and where it is in place with its source not yet removed: the next start
+/// finishes, again in that order, and nothing is lost.
+#[test]
+fn across_volumes_a_source_goes_only_after_its_copy_is_durable_and_in_place() {
+    let s = setup();
+    let before = tree(&s.roaming);
+    let files = Fake {
+        other_volume: Some(s.local.clone()),
+        ..Fake::default()
+    };
+    assert!(matches!(migration::run(&s.roots, &files), Outcome::Finished { .. }));
+    let log = files.log.into_inner();
+    assert_durable_before_removal(&s, &log);
+    assert_moved(&s, &before);
+    assert_settings(&s);
+
+    // The changes are numbered from 1.
+    let at = |found: &dyn Fn(&str) -> bool| log.iter().position(|step| found(step)).unwrap() + 1;
+    let points = [
+        ("written, not on disk", at(&|step| step.starts_with("sync ") && step.contains(PARTIAL))),
+        ("on disk, not in place", at(&|step| step.starts_with("rename ") && step.contains(&format!("{PARTIAL} -> ")))),
+        ("in place, source not removed", at(&|step| step.starts_with("rm "))),
+    ];
+    for (point, end_at) in points {
+        let s = setup();
+        let before = tree(&s.roaming);
+        let files = Fake {
+            other_volume: Some(s.local.clone()),
+            end_at: Some(end_at),
+            ..Fake::default()
+        };
+        let ended = migration::run(&s.roots, &files);
+        assert!(matches!(ended, Outcome::Unfinished { .. }), "{point}: {ended:?}");
+        let all = all_content(&s);
+        for content in before.values().flatten() {
+            assert!(all.contains(content), "{point}: a source is gone");
+        }
+        let next = Fake {
+            other_volume: Some(s.local.clone()),
+            ..Fake::default()
+        };
+        let again = migration::run(&s.roots, &next);
+        assert!(matches!(again, Outcome::Finished { .. }), "{point}: {again:?}");
+        assert_durable_before_removal(&s, &[files.made(), next.made()].concat());
+        assert_moved(&s, &before);
+        assert_settings(&s);
+    }
+}
+
+/// What is at a link and what it points at, without following it.
+#[cfg(unix)]
+fn link_target(path: &Path) -> Option<PathBuf> {
+    path.symlink_metadata().ok().filter(|meta| meta.file_type().is_symlink())?;
+    std::fs::read_link(path).ok()
+}
+
+/// Every link under `dir`, links inside linked folders not followed.
+#[cfg(unix)]
+fn links_under(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        let kind = path.symlink_metadata().unwrap().file_type();
+        if kind.is_symlink() {
+            found.push(path);
+        } else if kind.is_dir() {
+            found.extend(links_under(&path));
+        }
+    }
+    found
+}
+
+/// 0.1.0's folder with links: to a file and to a folder at the top, to a file inside the logs,
+/// to a weight the settings name inside the resources, and to a game inside the save folder. The
+/// second engine's weight is the linked one.
+#[cfg(unix)]
+fn with_links(s: &Setup) -> PathBuf {
+    use std::os::unix::fs::symlink;
+    let outside = s._dir.path().join("outside");
+    write(&outside.join("target.txt"), b"LINK TARGET");
+    write(&outside.join("dir").join("inner.txt"), b"LINKED FOLDER");
+    write(&outside.join("w.bin.gz"), b"LINKED WEIGHT");
+    symlink(outside.join("target.txt"), s.roaming.join("file-link")).unwrap();
+    symlink(outside.join("dir"), s.roaming.join("dir-link")).unwrap();
+    symlink(outside.join("target.txt"), s.roaming.join("logs").join("nested-link")).unwrap();
+    let resources = s.roaming.join("resources");
+    symlink(outside.join("w.bin.gz"), resources.join("weights").join("linked.bin.gz")).unwrap();
+    symlink(outside.join("target.txt"), s.roaming.join("save").join("linked.sgf")).unwrap();
+    let linked = format!("\"{}\" gtp -model \"{}\"", path_text(&resources.join("engines").join("windows-x64-cpu").join("katago.exe")), path_text(&resources.join("weights").join("linked.bin.gz")));
+    let config = serde_json::json!({ "engine": { "engines": [
+        { "id": "a", "command": command(&resources) },
+        { "id": "b", "command": linked },
+    ] } });
+    write(&s.roaming.join("config.json"), config.to_string().as_bytes());
+    outside
+}
+
+/// Across volumes the move reads and copies no link: each, at any depth, stays in Roaming as it
+/// is, named in the outcome and the journal, and the move finishes. The save folder holding one
+/// stays whole; a setting naming a file through a link still names it in Roaming.
+#[cfg(unix)]
+#[test]
+fn across_volumes_links_stay_in_roaming_and_the_move_finishes() {
+    let s = setup();
+    let outside = with_links(&s);
+    let outside_before = tree(&outside);
+    let links: Vec<(PathBuf, PathBuf)> = links_under(&s.roaming)
+        .into_iter()
+        .map(|link| {
+            let target = link_target(&link).unwrap();
+            (link, target)
+        })
+        .collect();
+    let saves = tree(&s.roaming.join("save"));
+    let outcome = migration::run(
+        &s.roots,
+        &Fake {
+            other_volume: Some(s.local.clone()),
+            ..Fake::default()
+        },
+    );
+    let Outcome::Finished { kept, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    let want = [
+        ("dir-link", Why::Link),
+        ("file-link", Why::Link),
+        ("logs/nested-link", Why::Link),
+        ("resources/weights/linked.bin.gz", Why::Link),
+        ("save", Why::HoldsLink),
+    ]
+    .map(|(entry, why)| Kept { entry: PathBuf::from(entry), why });
+    assert_eq!(kept, &want);
+    let journal = std::fs::read_to_string(s.local.join(JOURNAL)).unwrap();
+    for kept in &want {
+        assert!(journal.contains(&format!("\"{}\"", kept.entry.display())), "{journal}");
+    }
+    // The links are where they were, as they were; nothing they point at was read into Local.
+    for (link, target) in &links {
+        assert_eq!(link_target(link).as_ref(), Some(target), "{}", link.display());
+    }
+    assert!(links_under(&s.local).is_empty());
+    for content in tree(&s.local).into_values().flatten() {
+        assert!(![&b"LINK TARGET"[..], b"LINKED FOLDER", b"LINKED WEIGHT"].contains(&content.as_slice()));
+    }
+    assert_eq!(tree(&outside), outside_before);
+    // The save folder as a whole stays; the rest of the logs moved.
+    assert_eq!(tree(&s.roaming.join("save")), saves);
+    assert!(!s.local.join("save").exists());
+    assert_eq!(std::fs::read(s.local.join("logs").join("app.log")).unwrap(), b"log");
+    assert_eq!(std::fs::read_dir(s.roaming.join("logs")).unwrap().count(), 1);
+    // The settings: the moved engine and weight in Local, the linked weight still in Roaming.
+    let loaded = settings::load_config(&s.roaming.join("config.json"), &s.local.join("resources"));
+    assert_eq!(loaded.config.engine.engines[0].command, command(&s.local.join("resources")));
+    let linked = s.roaming.join("resources").join("weights").join("linked.bin.gz");
+    assert!(loaded.config.engine.engines[1].command.contains(&path_text(&linked)), "{}", loaded.config.engine.engines[1].command);
+    assert!(matches!(migration::run(&s.roots, &Fake::default()), Outcome::NotNeeded));
+    assert!(link_target(&s.roaming.join("file-link")).is_some());
+}
+
+/// On one volume a link is renamed as itself, as any entry: never what it points at.
+#[cfg(unix)]
+#[test]
+fn on_one_volume_links_move_as_themselves() {
+    let s = setup();
+    let outside = with_links(&s);
+    let outside_before = tree(&outside);
+    let links: Vec<(PathBuf, PathBuf)> = links_under(&s.roaming)
+        .into_iter()
+        .map(|link| {
+            let target = link_target(&link).unwrap();
+            (link.strip_prefix(&s.roaming).unwrap().to_path_buf(), target)
+        })
+        .collect();
+    let outcome = migration::run(&s.roots, &Fake::default());
+    assert!(matches!(&outcome, Outcome::Finished { kept, .. } if kept.is_empty()), "{outcome:?}");
+    for (link, target) in &links {
+        assert_eq!(link_target(&s.local.join(link)).as_ref(), Some(target), "{}", link.display());
+    }
+    assert!(links_under(&s.roaming).is_empty());
+    assert_eq!(tree(&outside), outside_before);
+}
+
+/// Windows names files without regard to case: an entry of the configuration named in another
+/// case is configuration and stays in Roaming.
+#[test]
+fn configuration_named_in_another_case_stays_in_roaming() {
+    for other_volume in [false, true] {
+        let s = setup();
+        let variants = [Path::new("Themes").join("mine").join("theme.txt"), Path::new("SOUNDS").join("s.wav"), PathBuf::from("Config.JSON.old")];
+        for variant in &variants {
+            write(&s.roaming.join(variant), b"variant");
+        }
+        let outcome = migration::run(
+            &s.roots,
+            &Fake {
+                other_volume: other_volume.then(|| s.local.clone()),
+                ..Fake::default()
+            },
+        );
+        assert!(matches!(&outcome, Outcome::Finished { kept, .. } if kept.is_empty()), "{outcome:?}");
+        for variant in &variants {
+            assert_eq!(std::fs::read(s.roaming.join(variant)).unwrap(), b"variant", "{}", variant.display());
+            assert!(!s.local.join(variant.iter().next().unwrap()).exists(), "{}", variant.display());
+        }
+        assert_settings(&s);
+    }
+}
+
+/// The move ends after the logs, one of whose files stayed (Local had a different one), were
+/// recorded as done: the start that finishes the move still names that file.
+#[test]
+fn what_stayed_before_an_interruption_is_named_when_the_move_finishes() {
+    for other_volume in [false, true] {
+        let volume = |s: &Setup| other_volume.then(|| s.local.clone());
+        let conflicting = || {
+            let s = setup();
+            write(&s.local.join("logs").join("app.log"), b"newer log");
+            s
+        };
+        let s = conflicting();
+        let files = Fake {
+            other_volume: volume(&s),
+            ..Fake::default()
+        };
+        assert!(matches!(migration::run(&s.roots, &files), Outcome::Finished { .. }));
+        let logs_done = files.log.borrow().iter().position(|step| step.contains("{\"moved\":\"logs\"}")).unwrap();
+        let s = conflicting();
+        let ended = migration::run(
+            &s.roots,
+            &Fake {
+                other_volume: volume(&s),
+                // The change after the one recording the logs as done.
+                end_at: Some(logs_done + 2),
+                ..Fake::default()
+            },
+        );
+        assert!(matches!(ended, Outcome::Unfinished { .. }), "{ended:?}");
+        let again = migration::run(
+            &s.roots,
+            &Fake {
+                other_volume: volume(&s),
+                ..Fake::default()
+            },
+        );
+        let Outcome::Finished { moved, kept } = &again else {
+            panic!("{again:?}")
+        };
+        assert!(!moved.contains(&"logs".to_string()), "{moved:?}");
+        assert_eq!(kept, &[Kept { entry: Path::new("logs").join("app.log"), why: Why::Different }]);
+        assert_eq!(std::fs::read(s.roaming.join("logs").join("app.log")).unwrap(), b"log");
+    }
+}
+
+/// A staged file the settings writer left directly in Roaming stays there, neither moved nor
+/// removed; the settings themselves are rewritten as always.
+#[test]
+fn a_staged_file_left_by_a_settings_write_stays_where_it_is() {
+    for other_volume in [false, true] {
+        let s = setup();
+        let staged = s.roaming.join(".lizzie-sgf-4242-0.tmp");
+        write(&staged, b"{\"engine\":");
+        let outcome = migration::run(
+            &s.roots,
+            &Fake {
+                other_volume: other_volume.then(|| s.local.clone()),
+                ..Fake::default()
+            },
+        );
+        let Outcome::Finished { moved, kept } = &outcome else {
+            panic!("{outcome:?}")
+        };
+        assert!(kept.is_empty() && moved.iter().all(|entry| !entry.starts_with(".lizzie-sgf")), "{outcome:?}");
+        assert_eq!(std::fs::read(&staged).unwrap(), b"{\"engine\":");
+        assert!(!s.local.join(".lizzie-sgf-4242-0.tmp").exists());
+        assert_settings(&s);
+        assert!(matches!(migration::run(&s.roots, &Fake::default()), Outcome::NotNeeded));
+        assert!(staged.exists());
+    }
+}
+
+/// The settings file cannot be read at the upgrade: the move leaves it as it is, and the start
+/// that follows keeps its bytes in a backup and names that backup in the log once.
+#[test]
+fn an_unreadable_settings_file_at_the_upgrade_is_backed_up_and_named_once() {
+    let s = setup();
+    let damaged = b"{ \"engine\": not settings".to_vec();
+    write(&s.roaming.join("config.json"), &damaged);
+    assert!(matches!(migration::run(&s.roots, &SystemFiles), Outcome::Finished { .. }));
+    assert_eq!(std::fs::read(s.roaming.join("config.json")).unwrap(), damaged);
+    let mut wb = lizzie_core::workbench::Workbench::new(s.roots.storage(), None, Box::new(NoEngines), Vec::new());
+    let logs: Vec<String> = wb.take_logs().into_iter().map(|line| line.text).collect();
+    // The fixture's folder has a backup already: this one takes the next free name.
+    let backup = "config.json.unreadable-backup.1";
+    assert_eq!(std::fs::read(s.roaming.join(backup)).unwrap(), damaged);
+    assert_eq!(logs.iter().filter(|text| text.contains(backup)).count(), 1, "{logs:?}");
+    assert_eq!(logs.iter().filter(|text| text.contains("settings file")).count(), 1, "{logs:?}");
 }

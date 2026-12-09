@@ -58,27 +58,53 @@ fn assert_owned(roots: &StorageRoots) {
             .unwrap()
             .to_string()
     };
-    for path in config_files(&storage) {
-        assert!(
-            Storage::in_config_root(&entry(&path, &roots.config)),
-            "{}",
-            path.display()
-        );
+    for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+        for path in config_files(&storage) {
+            assert!(
+                Storage::in_config_root(&entry(&path, &roots.config), platform),
+                "{}",
+                path.display()
+            );
+        }
+        for path in local_files(&storage) {
+            assert!(
+                !Storage::in_config_root(&entry(&path, &roots.local_data), platform),
+                "{}",
+                path.display()
+            );
+        }
+        // A normal installation keeps its credential storage with the configuration.
+        if roots.credentials.starts_with(&roots.config) {
+            assert!(Storage::in_config_root(&entry(&roots.credentials, &roots.config), platform));
+        }
+        assert!(Storage::in_config_root("hidden-themes.json", platform));
+        assert!(Storage::in_config_root("config.json.unreadable-backup.1", platform));
+        assert!(Storage::in_config_root("persist.json.unreadable-backup", platform));
     }
-    for path in local_files(&storage) {
-        assert!(
-            !Storage::in_config_root(&entry(&path, &roots.local_data)),
-            "{}",
-            path.display()
-        );
+}
+
+/// Windows and macOS name files without regard to case, Linux exactly: an entry of the
+/// configuration root named in another case is configuration on the first two only, and no other
+/// name becomes configuration on any of them.
+#[test]
+fn configuration_names_compare_as_the_system_compares_file_names() {
+    let variants = ["Themes", "SOUNDS", "Config.Json", "PERSIST.JSON.unreadable-backup", "Secure-Credentials", "SSH-Known-Hosts.json"];
+    for platform in [Platform::Windows, Platform::MacOs] {
+        for name in variants {
+            assert!(Storage::in_config_root(name, platform), "{platform:?} {name}");
+        }
+        assert!(platform.same_name("Secure-Credentials", "secure-credentials"));
     }
-    // A normal installation keeps its credential storage with the configuration.
-    if roots.credentials.starts_with(&roots.config) {
-        assert!(Storage::in_config_root(&entry(&roots.credentials, &roots.config)));
+    for name in variants {
+        assert!(!Storage::in_config_root(name, Platform::Linux), "{name}");
     }
-    assert!(Storage::in_config_root("hidden-themes.json"));
-    assert!(Storage::in_config_root("config.json.unreadable-backup.1"));
-    assert!(Storage::in_config_root("persist.json.unreadable-backup"));
+    assert!(!Platform::Linux.same_name("Secure-Credentials", "secure-credentials"));
+    for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+        for name in ["Theme", "themes2", "config.jsonx", "config.json-old", "logs", "Logs", "resources", "save", ""] {
+            assert!(!Storage::in_config_root(name, platform), "{platform:?} {name}");
+        }
+        assert!(!platform.same_name("themes", "themes "));
+    }
 }
 
 #[test]

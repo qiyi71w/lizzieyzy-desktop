@@ -2,12 +2,18 @@
 //!
 //! Version `0.1.0` kept everything in the Roaming folder that is now the configuration root.
 //! [`run`], at start-up before the log, the settings or an engine are touched, moves every entry
-//! of that folder that is not configuration ([`Storage::in_config_root`]) to the local data root:
-//! - on the same volume an entry is renamed;
+//! of that folder that is not configuration ([`Storage::in_config_root`], names compared as
+//! Windows compares them) to the local data root:
+//! - on the same volume an entry is renamed; a link moves as itself, never what it points at;
 //! - across volumes (a redirected or network Roaming folder) an entry is copied beside its
 //!   destination under a name of its own ([`PARTIAL`]), each file checked against its source by
-//!   size and SHA-256, and then renamed into place: the destination's name only ever holds a whole
-//!   checked copy. The entry's sources go once it is in place;
+//!   size and SHA-256 and made durable ([`Files::sync`]), each folder of the copy made durable once
+//!   its content is, and then renamed into place and the folder it went into made durable: the
+//!   destination's name only ever holds a whole checked copy. The entry's sources go only after
+//!   that, and a copy placed at an earlier start is made durable again before they go;
+//! - across volumes a link (a symbolic link or a directory junction, at any depth) is never read
+//!   or copied: it stays where it is, and [`Outcome`] names it. A save folder holding a link stays
+//!   as a whole;
 //! - where the destination already has a file of that name, the source goes only when the two are
 //!   the same; otherwise neither is replaced or removed: the source file stays where it is, and
 //!   [`Outcome`] names it. This holds as well for a destination this move wrote at an earlier start
@@ -15,6 +21,9 @@
 //! - the save folder (`save/`, the slot list and its games) moves only as a whole: when the local
 //!   data root already has saves of its own, the whole folder stays where it is, so neither slot
 //!   list ever names the other's games;
+//! - what a cut-off write of the settings left directly in the Roaming folder (a staged file of
+//!   [`crate::formats::write_file_atomic`]) stays where it is: its name cannot tell a settings
+//!   write from another;
 //! - a Roaming folder that cannot be read is left as it is, and the next start tries again.
 //!
 //! Each step is recorded in the journal [`JOURNAL`] in the local data root, so an interrupted move
@@ -24,7 +33,6 @@
 //! which keep naming it; then the journal records the move as finished and it never runs again.
 //! Entries are named relative to the two folders, as [`Outcome`] gives them to the log.
 
-use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -32,7 +40,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::StorageRoots;
+use super::{Platform, StorageRoots};
 use crate::settings::{self, Storage};
 
 /// The journal of the move, in the local data root: one JSON value per line.
@@ -41,11 +49,13 @@ pub const JOURNAL: &str = "migration-0.1.0.jsonl";
 /// What the name of a copy across volumes ends with until it is checked and in place.
 pub const PARTIAL: &str = ".move-0.1.0";
 
-/// What a directory entry is; a link counts as a file (it is moved, not followed).
+/// What a directory entry is. A link (a symbolic link, or a directory junction on Windows) is
+/// never followed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     File,
     Dir,
+    Link,
 }
 
 /// The file operations of the move. [`SystemFiles`] is the file system; tests put failures,
@@ -61,6 +71,9 @@ pub trait Files {
     fn create_dir_all(&self, dir: &Path) -> io::Result<()>;
     /// Copies the file `from` to `to`, replacing what is there.
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
+    /// Waits until the content of the file `path`, or the names in the folder `path`, are on disk
+    /// (for a folder, where the system can tell its file system to).
+    fn sync(&self, path: &Path) -> io::Result<()>;
     /// The size and SHA-256 of the file `file`.
     fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])>;
     fn remove_file(&self, file: &Path) -> io::Result<()>;
@@ -78,24 +91,30 @@ pub trait Files {
 /// [`Files`] on the file system.
 pub struct SystemFiles;
 
+fn kind_of(file_type: std::fs::FileType) -> Kind {
+    // A directory junction is a link too (`is_symlink` on Windows), never a folder.
+    if file_type.is_symlink() {
+        Kind::Link
+    } else if file_type.is_dir() {
+        Kind::Dir
+    } else {
+        Kind::File
+    }
+}
+
 impl Files for SystemFiles {
     fn list(&self, dir: &Path) -> io::Result<Vec<(OsString, Kind)>> {
         std::fs::read_dir(dir)?
             .map(|entry| {
                 let entry = entry?;
-                let kind = if entry.file_type()?.is_dir() {
-                    Kind::Dir
-                } else {
-                    Kind::File
-                };
-                Ok((entry.file_name(), kind))
+                Ok((entry.file_name(), kind_of(entry.file_type()?)))
             })
             .collect()
     }
 
     fn kind(&self, path: &Path) -> io::Result<Option<Kind>> {
         match path.symlink_metadata() {
-            Ok(meta) => Ok(Some(if meta.is_dir() { Kind::Dir } else { Kind::File })),
+            Ok(meta) => Ok(Some(kind_of(meta.file_type()))),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
@@ -111,6 +130,28 @@ impl Files for SystemFiles {
 
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
         std::fs::copy(from, to).map(drop)
+    }
+
+    #[cfg(unix)]
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        std::fs::File::open(path)?.sync_all()
+    }
+
+    /// Windows flushes a file or a folder only through a handle open for writing; a folder opens
+    /// with backup semantics. A file system that cannot flush a folder (not NTFS) says so with
+    /// an invalid function or parameter: its folders' names cannot be made durable there.
+    #[cfg(windows)]
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)?;
+        match file.sync_all() {
+            Err(e) if matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) && file.metadata()?.is_dir() => Ok(()),
+            result => result,
+        }
     }
 
     fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])> {
@@ -155,18 +196,39 @@ impl Files for SystemFiles {
     }
 }
 
+/// Why a source entry stays in the Roaming folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The local data root already has a different one of that name.
+    Different,
+    /// It is a link, and the local data root is on another volume: the move does not copy what a
+    /// link points at.
+    Link,
+    /// It is the save folder, which moves only as a whole, and it holds a link that cannot go to
+    /// the other volume.
+    HoldsLink,
+}
+
+/// A source entry that stays in the Roaming folder, relative to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub entry: PathBuf,
+    pub why: Why,
+}
+
 /// What [`run`] did. Entries are paths relative to the Roaming folder and the local data root.
 #[derive(Debug)]
 pub enum Outcome {
     /// Nothing to move: not a normal installation on Windows, or the move finished at an earlier
     /// start.
     NotNeeded,
-    /// The move finished in this start. `moved` names the entries moved now; `kept` the source
-    /// entries left in place because the destination already had a different one of that name.
-    Finished { moved: Vec<String>, kept: Vec<PathBuf> },
+    /// The move finished in this start. `moved` names the entries moved now; `kept` every source
+    /// entry the move has left in place, at this start or an earlier one.
+    Finished { moved: Vec<String>, kept: Vec<Kept> },
     /// The move stopped at `error` (a Roaming folder that cannot be read included). What is not
-    /// moved yet stays where it is; the next start continues.
-    Unfinished { error: io::Error, kept: Vec<PathBuf> },
+    /// moved yet stays where it is; the next start continues. `kept` as for
+    /// [`Outcome::Finished`].
+    Unfinished { error: io::Error, kept: Vec<Kept> },
 }
 
 /// Moves `0.1.0`'s local data from `roots.previous` to `roots.local_data` (see the module), or
@@ -204,15 +266,22 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
         copied: Vec::new(),
         emptied: Vec::new(),
     };
-    match mover.all(&roots.storage().config_file) {
+    let result = mover.all(&roots.storage().config_file);
+    let kept = mover
+        .journal
+        .kept
+        .into_iter()
+        .map(|(entry, why)| Kept {
+            entry: PathBuf::from(entry),
+            why,
+        })
+        .collect();
+    match result {
         Ok(()) => Outcome::Finished {
             moved: mover.moved,
-            kept: mover.kept,
+            kept,
         },
-        Err(error) => Outcome::Unfinished {
-            error,
-            kept: mover.kept,
-        },
+        Err(error) => Outcome::Unfinished { error, kept },
     }
 }
 
@@ -227,6 +296,10 @@ enum Line {
     Placing(String),
     /// The source entry stays: the destination had a different one of that name.
     Kept(String),
+    /// The source entry stays: it is a link ([`Why::Link`]).
+    KeptLink(String),
+    /// The source entry stays: it is the save folder holding a link ([`Why::HoldsLink`]).
+    KeptHoldingLink(String),
     /// The entry of the Roaming folder is done.
     Moved(String),
     /// The settings file's paths are in the stored form.
@@ -238,9 +311,10 @@ enum Line {
 #[derive(Default)]
 struct Journal {
     started: bool,
-    placing: HashSet<String>,
-    kept: HashSet<String>,
-    moved: HashSet<String>,
+    placing: std::collections::HashSet<String>,
+    /// The source entries that stay, in the order they were recorded.
+    kept: Vec<(String, Why)>,
+    moved: std::collections::HashSet<String>,
     settings: bool,
     done: bool,
     /// The last line was cut off: the next line starts on a new one.
@@ -260,9 +334,9 @@ impl Journal {
                 Ok(Line::Placing(path)) => {
                     journal.placing.insert(path);
                 }
-                Ok(Line::Kept(path)) => {
-                    journal.kept.insert(path);
-                }
+                Ok(Line::Kept(path)) => journal.keep(path, Why::Different),
+                Ok(Line::KeptLink(path)) => journal.keep(path, Why::Link),
+                Ok(Line::KeptHoldingLink(path)) => journal.keep(path, Why::HoldsLink),
                 Ok(Line::Moved(name)) => {
                     journal.moved.insert(name);
                 }
@@ -272,6 +346,16 @@ impl Journal {
             }
         }
         journal
+    }
+
+    fn keeps(&self, path: &str) -> bool {
+        self.kept.iter().any(|(kept, _)| kept == path)
+    }
+
+    fn keep(&mut self, path: String, why: Why) {
+        if !self.keeps(&path) {
+            self.kept.push((path, why));
+        }
     }
 }
 
@@ -289,9 +373,10 @@ struct Mover<'a> {
     path: PathBuf,
     journal: Journal,
     moved: Vec<String>,
+    /// The source entries left in place in this start.
     kept: Vec<PathBuf>,
-    /// The source files of the current entry that are at the destination, which go once the whole
-    /// entry is done.
+    /// The source files of the current entry that are durable at the destination, which go once
+    /// the whole entry is done.
     copied: Vec<PathBuf>,
     /// The source folders of the current entry whose content went, innermost first.
     emptied: Vec<PathBuf>,
@@ -327,7 +412,11 @@ impl Mover<'_> {
         for (name, kind) in entries {
             let name = PathBuf::from(name);
             let text = key(&name);
-            if Storage::in_config_root(&text) || self.journal.moved.contains(&text) {
+            // The move happens on Windows only: names compare as Windows compares them.
+            if Storage::in_config_root(&text, Platform::Windows)
+                || crate::formats::is_staged_name(&text)
+                || self.journal.moved.contains(&text)
+            {
                 continue;
             }
             self.entry(&name, kind)?;
@@ -349,7 +438,7 @@ impl Mover<'_> {
                 .journal
                 .kept
                 .iter()
-                .filter_map(|kept| Path::new(kept).strip_prefix(&self.resources).ok().map(Path::to_path_buf))
+                .filter_map(|(kept, _)| Path::new(kept).strip_prefix(&self.resources).ok().map(Path::to_path_buf))
                 .collect();
             let resources = self.from.join(&self.resources);
             self.files.store_resource_paths(config_file, &resources, &keep)?;
@@ -371,9 +460,15 @@ impl Mover<'_> {
             None => self.journal.placing.contains(&key(relative)),
         };
         let mut present = self.files.kind(&target)?;
+        if let (true, Some(placed_kind)) = (placed, present) {
+            // Placed at an earlier start, maybe not yet durable: its folders' names are made so
+            // here, its files as they are compared with their sources below.
+            self.sync_folders(&target, placed_kind)?;
+            self.sync_parent(&target)?;
+        }
         if relative == self.save && kind == Kind::Dir && present == Some(Kind::Dir) && !placed {
             if !self.files.list(&target)?.is_empty() {
-                return self.keep(relative);
+                return self.keep(relative, Why::Different);
             }
             self.files.remove_dir(&target)?;
             present = None;
@@ -386,10 +481,11 @@ impl Mover<'_> {
             },
             (Kind::Dir, Some(Kind::Dir)) => self.children(relative),
             (Kind::File, Some(Kind::File)) if self.files.digest(&source)? == self.files.digest(&target)? => {
+                self.files.sync(&target)?;
                 self.copied.push(relative.to_path_buf());
                 Ok(())
             }
-            _ => self.keep(relative),
+            _ => self.keep(relative, Why::Different),
         }
     }
 
@@ -403,12 +499,16 @@ impl Mover<'_> {
         Ok(())
     }
 
-    /// The source entry `relative` stays where it is.
-    fn keep(&mut self, relative: &Path) -> io::Result<()> {
+    /// The source entry `relative` stays where it is, for `why`.
+    fn keep(&mut self, relative: &Path, why: Why) -> io::Result<()> {
         let name = key(relative);
-        if !self.journal.kept.contains(&name) {
-            self.record(&Line::Kept(name.clone()))?;
-            self.journal.kept.insert(name);
+        if !self.journal.keeps(&name) {
+            self.record(&match why {
+                Why::Different => Line::Kept(name.clone()),
+                Why::Link => Line::KeptLink(name.clone()),
+                Why::HoldsLink => Line::KeptHoldingLink(name.clone()),
+            })?;
+            self.journal.keep(name, why);
         }
         self.kept.push(relative.to_path_buf());
         Ok(())
@@ -421,17 +521,26 @@ impl Mover<'_> {
         PathBuf::from(name)
     }
 
-    /// Copies the source entry `relative` across volumes beside its destination, checks it, and
-    /// renames it into place.
+    /// Copies the source entry `relative` across volumes beside its destination, checks it, makes
+    /// it durable, and renames it into place; a link, or the save folder holding one, stays.
     fn place(&mut self, relative: &Path, kind: Kind) -> io::Result<()> {
+        if kind == Kind::Link {
+            return self.keep(relative, Why::Link);
+        }
+        if relative == self.save && kind == Kind::Dir && self.holds_link(&self.from.join(relative))? {
+            return self.keep(relative, Why::HoldsLink);
+        }
         let partial = self.partial(relative);
         self.copy(relative, &partial, kind)?;
         self.record(&Line::Placing(key(relative)))?;
         self.journal.placing.insert(key(relative));
-        self.files.rename(&partial, &self.to.join(relative))
+        let target = self.to.join(relative);
+        self.files.rename(&partial, &target)?;
+        self.sync_parent(&target)
     }
 
-    /// Copies the source entry `relative` of kind `kind` to `to`, each file checked.
+    /// Copies the source entry `relative` of kind `kind` to `to`, each file checked and made
+    /// durable, each folder made durable after its content; a link in it stays where it is.
     fn copy(&mut self, relative: &Path, to: &Path, kind: Kind) -> io::Result<()> {
         let source = self.from.join(relative);
         match kind {
@@ -444,6 +553,7 @@ impl Mover<'_> {
                         format!("the copy of {} differs from its source", relative.display()),
                     ));
                 }
+                self.files.sync(to)?;
                 self.copied.push(relative.to_path_buf());
             }
             Kind::Dir => {
@@ -453,16 +563,52 @@ impl Mover<'_> {
                 for (name, kind) in entries {
                     self.copy(&relative.join(&name), &to.join(&name), kind)?;
                 }
+                self.files.sync(to)?;
                 self.emptied.push(relative.to_path_buf());
             }
+            Kind::Link => self.keep(relative, Why::Link)?,
         }
         Ok(())
+    }
+
+    /// Whether the source folder `dir` has a link at any depth.
+    fn holds_link(&self, dir: &Path) -> io::Result<bool> {
+        for (name, kind) in self.files.list(dir)? {
+            let found = match kind {
+                Kind::Link => true,
+                Kind::Dir => self.holds_link(&dir.join(name))?,
+                Kind::File => false,
+            };
+            if found {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Makes the names in the folder `path` and in every folder below it durable.
+    fn sync_folders(&self, path: &Path, kind: Kind) -> io::Result<()> {
+        if kind != Kind::Dir {
+            return Ok(());
+        }
+        for (name, kind) in self.files.list(path)? {
+            self.sync_folders(&path.join(name), kind)?;
+        }
+        self.files.sync(path)
+    }
+
+    /// Makes the name of `path` in its folder durable.
+    fn sync_parent(&self, path: &Path) -> io::Result<()> {
+        match path.parent() {
+            Some(parent) => self.files.sync(parent),
+            None => Ok(()),
+        }
     }
 
     /// Removes the copy `path` of kind `kind` this move left unfinished.
     fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
         match kind {
-            Kind::File => self.files.remove_file(path),
+            Kind::File | Kind::Link => self.files.remove_file(path),
             Kind::Dir => {
                 for (name, kind) in self.files.list(path)? {
                     self.remove(&path.join(name), kind)?;
