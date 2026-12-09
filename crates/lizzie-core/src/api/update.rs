@@ -66,12 +66,21 @@ pub enum UpdateError {
     /// Portable zip: a program file was in use and could not be replaced; the old files were put
     /// back.
     InUse,
+    /// Portable zip: a folder on the way to a program file, or the file itself, is a link or a
+    /// junction ([`UpdateView::handover_location`]); the update stopped there so that nothing
+    /// outside the program folder changed, and the old files were put back.
+    Link,
     /// Portable zip: the replacement was interrupted (the computer stopped, say); the old files
     /// were put back at start.
     Interrupted,
     /// Portable zip: the old files could not all be put back yet; it is tried again at the next
-    /// start.
+    /// start. With [`UpdateView::handover_location`], the link or junction a file is not put back
+    /// through.
     Unrecovered,
+    /// Portable zip: as [`UpdateError::Unrecovered`], but the link or junction
+    /// ([`UpdateView::handover_location`]) is the update's work folder itself, which holds what
+    /// putting the old files back needs: an empty folder in its place does not bring them back.
+    UnrecoveredWorkFolder,
     /// Deb: the system's authorization prompt was dismissed; nothing was installed.
     AuthorizationDismissed,
     /// Deb: the system did not grant authorization, or could not ask for it; nothing was
@@ -184,4 +193,8 @@ pub struct UpdateView {
     /// The previous run closed to install an update, which did not happen: why (`Install` when
     /// the installer did not start). Shown once at start.
     pub handover_failed: Option<UpdateError>,
+    /// With [`UpdateError::Link`], [`UpdateError::Unrecovered`] or
+    /// [`UpdateError::UnrecoveredWorkFolder`]: the full path of the link or junction in the program
+    /// folder where the update stopped. Not translated.
+    pub handover_location: Option<String>,
 }

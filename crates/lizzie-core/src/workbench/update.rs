@@ -144,8 +144,9 @@ pub(super) struct UpdateFlow {
     show_offer: u64,
     prepared: Option<PathBuf>,
     installing: bool,
-    /// The previous run closed to hand an update over, which did not happen.
-    handover_failed: Option<UpdateError>,
+    /// The previous run closed to hand an update over, which did not happen; with the portable
+    /// update's link or junction where it stopped.
+    handover_failed: Option<(UpdateError, Option<String>)>,
 }
 
 impl Default for UpdateFlow {
@@ -255,10 +256,12 @@ impl Workbench {
     /// adapter learns this at start): the Windows installer did not start, the portable folder's
     /// files could not be replaced, or the program closed while the system package manager was
     /// installing a deb, which then did not install it. The program is unchanged except for
-    /// [`UpdateError::Unrecovered`] and [`UpdateError::PackageUnfinished`]; the prepared package
-    /// stays for another 立即更新.
-    pub fn update_handover_failed_last_run(&mut self, error: UpdateError) {
-        self.update.handover_failed = Some(error);
+    /// [`UpdateError::Unrecovered`], [`UpdateError::UnrecoveredWorkFolder`] and
+    /// [`UpdateError::PackageUnfinished`]; the prepared package
+    /// stays for another 立即更新. `location` is the link or junction in the portable program's
+    /// folder where the update stopped.
+    pub fn update_handover_failed_last_run(&mut self, error: UpdateError, location: Option<String>) {
+        self.update.handover_failed = Some((error, location));
     }
 
     /// The main window is ready: 启动时自动检查更新 starts its one check (`applicationReady`).
@@ -657,7 +660,8 @@ impl Workbench {
             },
             remind: u.show_offer,
             installing: u.installing,
-            handover_failed: u.handover_failed,
+            handover_failed: u.handover_failed.as_ref().map(|(error, _)| *error),
+            handover_location: u.handover_failed.as_ref().and_then(|(_, location)| location.clone()),
         }
     }
 }

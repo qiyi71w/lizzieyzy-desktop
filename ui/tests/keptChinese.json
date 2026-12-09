@@ -113,7 +113,9 @@
         "src-tauri/src/startup.rs": [
           "LizzieYzy Next 无法启动：找不到 Microsoft Edge WebView2 Runtime（{e}）。\\n\\n\\\n             请从 Microsoft 官网 https://developer.microsoft.com/microsoft-edge/webview2/ \\\n             下载安装“常青版（Evergreen）”运行时后再启动。安装版安装程序会自动安装它。",
           "LizzieYzy Next 无法启动：{e}",
-          "\\n\\n详细信息已写入：{}"
+          "\\n\\n详细信息已写入：{}",
+          "LizzieYzy Next 无法启动：无法访问配置文件夹（{}）。\\n\\n\\\n             请恢复网络连接或 AppData 文件夹的位置后重新启动。",
+          "LizzieYzy Next 无法启动：无法访问配置文件夹，系统给不出它的位置。\\n\\n\\\n             请恢复网络连接或 AppData 文件夹的位置后重新启动。"
         ]
       }
     },

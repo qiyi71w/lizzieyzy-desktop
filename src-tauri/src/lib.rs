@@ -59,11 +59,12 @@ use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
 use lizzie_core::storage::migration as storage_migration;
+use lizzie_core::storage::portable;
 use lizzie_core::storage::StorageRoots;
 use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -431,6 +432,32 @@ fn run_refresher(app: AppHandle, shared: State) {
             }
         })
         .expect("engine refresh thread");
+}
+
+/// Files dropped on the main window. Before its state exists there is no record to open them
+/// into: the drop is ignored.
+fn dropped(app: &AppHandle, paths: &[PathBuf]) {
+    let Some(shared) = app.try_state::<State>() else { return };
+    let shared = shared.inner().clone();
+    match paths {
+        // A single dropped file opens like the command line (LizzieFrame.java:4048).
+        [path] => {
+            start_open(app, &shared, path.to_string_lossy().into_owned(), OpenSource::Drop);
+        }
+        [] => {}
+        // Several files start 批量分析 (`openOrdinaryBatchAnalysis(files, true)`).
+        _ => {
+            let paths = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let mut wb = shared.workbench.lock().unwrap();
+            let open = BatchCommand::Open { mode: BatchMode::Ordinary, paths, source: OpenSource::Drop };
+            // Refused like the other batch entries while a running mode holds the engine.
+            if let Ok(Err(key)) = wb.batch_command(open) {
+                wb.refuse_batch(&key);
+            }
+            drop(wb);
+            publish(app, &shared);
+        }
+    }
 }
 
 fn start_open(app: &AppHandle, shared: &State, path: String, source: OpenSource) -> u64 {
@@ -2561,20 +2588,30 @@ fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bo
             kept
         }
     };
-    // Entries relative to the data folders: the log names no full paths.
-    for entry in kept {
-        log.warn(&format!(
-            "{} stays in the Roaming folder: the local data folder already has a different one of that name",
-            entry.display()
-        ));
+    // Entries relative to the data folders: the log names no full paths. Each entry the move has
+    // left in place so far is named, those of an earlier, interrupted start included.
+    for kept in kept {
+        let why = match kept.why {
+            storage_migration::Why::Different => "the local data folder already has a different one of that name",
+            storage_migration::Why::Link => "it is a link, and links are not copied to another drive",
+            storage_migration::Why::HoldsLink => {
+                "it holds a link, which is not copied to another drive, and the saves move only as a whole"
+            }
+        };
+        log.warn(&format!("{} stays in the Roaming folder: {why}", kept.entry.display()));
     }
     matches!(outcome, Outcome::Unfinished { .. })
 }
 
 /// The program itself: the credential storage, the log, the workbench, its engines and helpers,
 /// and the main window, with its files in `roots`; `moved` is what the move of version 0.1.0's
-/// data did.
-fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::Outcome>) -> Result<(), Box<dyn std::error::Error>> {
+/// data did, `not_copied` what the portable program's first-start copy did not bring.
+fn start(
+    app: &AppHandle,
+    roots: StorageRoots,
+    moved: Option<storage_migration::Outcome>,
+    not_copied: &[portable::NotCopied],
+) -> Result<(), Box<dyn std::error::Error>> {
     let storage = roots.storage();
     // One credential storage for every owner of passwords and keys.
     let store = secrets::Store::new(app.config().identifier.clone(), &roots.credentials);
@@ -2596,6 +2633,21 @@ fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::
         std::env::consts::ARCH
     ));
     let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    // Entries relative to the installed program's folders: the log names no full paths.
+    for entry in not_copied {
+        let folder = match entry.folder {
+            portable::Folder::Config => "the installed configuration folder",
+            portable::Folder::LocalData => "the installed local data folder",
+        };
+        let why = match entry.why {
+            portable::Why::Link => "it is a link, and links are not copied",
+            portable::Why::KeptByMove => {
+                "the 0.1.0 data migration left it in the Roaming folder, and the copy took that name from the local data folder"
+            }
+        };
+        let name = entry.entry.display();
+        log.warn(&format!("{name} in {folder} is not copied into the portable folder; it stays where it is: {why}"));
+    }
     if let Err(e) = earlier_known_hosts {
         log.warn(&format!(
             "the SSH host keys trusted in user-data/ssh-known-hosts.json are not taken in yet; the next start tries again: {e}"
@@ -2659,6 +2711,7 @@ fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::
     if data_move_unfinished {
         workbench.report_unfinished_data_move();
     }
+    workbench.report_portable_not_copied(not_copied);
     // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
     // Linux (readboard::kind). The helper's output reaches the workbench like engine
     // output, and so does a stopped helper's exit (a successor waits for it, and a tool
@@ -2803,8 +2856,12 @@ pub fn run() {
             // A portable program's first start asks about the installed program's data before the
             // program starts with its own.
             match existing {
-                Some(existing) => portable_start::open(app.handle(), existing, Box::new(move |app| start(app, roots, moved)))?,
-                None => start(app.handle(), roots, moved)?,
+                Some(existing) => portable_start::open(
+                    app.handle(),
+                    existing,
+                    Box::new(move |app, not_copied| start(app, roots, moved, &not_copied)),
+                )?,
+                None => start(app.handle(), roots, moved, &[])?,
             }
             Ok(())
         })
@@ -2930,29 +2987,6 @@ pub fn run() {
                     yike_browser::destroy(app);
                 }
             }
-            WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
-                let app = window.app_handle();
-                let shared = app.state::<State>().inner().clone();
-                match paths.as_slice() {
-                    // A single dropped file opens like the command line (LizzieFrame.java:4048).
-                    [path] => {
-                        start_open(app, &shared, path.to_string_lossy().into_owned(), OpenSource::Drop);
-                    }
-                    [] => {}
-                    // Several files start 批量分析 (`openOrdinaryBatchAnalysis(files, true)`).
-                    _ => {
-                        let paths = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-                        let mut wb = shared.workbench.lock().unwrap();
-                        let open = BatchCommand::Open { mode: BatchMode::Ordinary, paths, source: OpenSource::Drop };
-                        // Refused like the other batch entries while a running mode holds the engine.
-                        if let Ok(Err(key)) = wb.batch_command(open) {
-                            wb.refuse_batch(&key);
-                        }
-                        drop(wb);
-                        publish(app, &shared);
-                    }
-                }
-            }
             // Tauri's `unstable` feature (the 弈客 web window's child webviews) makes every
             // window's page a child view: macOS then gives a focused window's keys to the window
             // itself, not its page, until a click. A one-page window hands them to its page, as
@@ -2964,6 +2998,17 @@ pub fn run() {
                 }
             }
             _ => {}
+        })
+        // Tauri's `unstable` feature (the 弈客 web window's child webviews) makes every window's
+        // page a child view, whose dropped files arrive as the page's events, not the window's.
+        // Only the main window's drops open files: one on the portable program's first-start
+        // question is ignored, even when it is handled after the answer has started the program.
+        .on_webview_event(|webview, event| {
+            if let WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if webview.label() == "main" {
+                    dropped(webview.app_handle(), paths);
+                }
+            }
         })
         .invoke_handler(handlers())
         .build(context);

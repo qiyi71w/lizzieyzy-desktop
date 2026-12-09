@@ -230,9 +230,11 @@ impl Workbench {
         self.config.network.clone()
     }
     /// The GitHub download accelerator and 更新源 that order engine package and update downloads.
+    /// A saved accelerator [`r::github_accelerator`] refuses (one with a user name or password,
+    /// taken before it was refused) is not used; the settings keep it for 网络设置 to show.
     pub(super) fn download_route(&self) -> r::DownloadRoute {
         r::DownloadRoute {
-            accelerator: self.config.download.github_accelerator.clone(),
+            accelerator: r::github_accelerator(&self.config.download.github_accelerator).unwrap_or_default(),
             first: self.config.update.source,
         }
     }
@@ -612,6 +614,12 @@ impl Workbench {
                 }
             }
             Err(r::ResourceError::Cancelled) => ("cancelled", "AutoSetup.downloadCancelled", String::new()),
+            // The message names the location in the interface's language: the whole location is
+            // the detail it shows, the log keeps its file name.
+            Err(r::ResourceError::ConfigBlocked(path)) => {
+                logged = path.file_name().map(|name| name.to_string_lossy().into_owned());
+                ("failed", "AutoSetup.packageConfigBlocked", path.to_string_lossy().into_owned())
+            }
             Err(e) => {
                 let key = match &e {
                     r::ResourceError::ImportMismatch => "AutoSetup.importPackageMismatch",

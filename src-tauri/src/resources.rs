@@ -755,13 +755,25 @@ mod tests {
                 sha256: Some(format!("{:x}", Sha256::digest(data))),
             }
         }
-        /// Each address tried, with the failure it was given up for (`{:?}`, naming its kind).
+        /// Each address tried, with the kind of failure it was given up for ([`kind`]).
         type Sources = Vec<(String, Option<String>)>;
+        /// A failure's kind, with the HTTP status where there is one.
+        fn kind(e: &r::ResourceError) -> String {
+            match e {
+                r::ResourceError::Unreachable(_) => "Unreachable".into(),
+                r::ResourceError::TimedOut(_) => "TimedOut".into(),
+                r::ResourceError::Interrupted(_) => "Interrupted".into(),
+                r::ResourceError::Http(status) => format!("Http({status})"),
+                r::ResourceError::Integrity { .. } => "Integrity".into(),
+                r::ResourceError::Cancelled => "Cancelled".into(),
+                other => format!("{other:?}"),
+            }
+        }
         /// One download through the client under test, with what became of each address.
         fn run(dir: &Path, spec: &r::DownloadSpec, cancel: &AtomicBool) -> (r::ResourceResult<r::Downloaded>, Sources) {
             let mut sources = Vec::new();
             let result = r::download(&client(), dir, spec, cancel, |_| {}, |url, e| {
-                sources.push((url.to_string(), e.map(|e| format!("{e:?}"))))
+                sources.push((url.to_string(), e.map(kind)))
             });
             (result, sources)
         }
@@ -784,12 +796,12 @@ mod tests {
                 ("/good", Answer::File(data.clone())),
             ]);
             let cases: [(&str, String, &str, Option<u64>); 6] = [
-                ("connect failure", closed_port_url("/refused"), "Unreachable(", None),
-                ("no answer", server.url("/silent"), "TimedOut(", None),
-                ("stall", server.url("/stall"), "Interrupted(", Some(100_000)),
+                ("connect failure", closed_port_url("/refused"), "Unreachable", None),
+                ("no answer", server.url("/silent"), "TimedOut", None),
+                ("stall", server.url("/stall"), "Interrupted", Some(100_000)),
                 ("HTTP 404", server.url("/missing"), "Http(404)", None),
-                ("size", server.url("/short"), "Integrity {", None),
-                ("digest", server.url("/corrupt"), "Integrity {", None),
+                ("size", server.url("/short"), "Integrity", None),
+                ("digest", server.url("/corrupt"), "Integrity", None),
             ];
             for (name, first, failed, resumed_at) in cases {
                 let dir = tempfile::tempdir().unwrap();
@@ -800,7 +812,7 @@ mod tests {
                 assert!(!dir.path().join("katago.zip.part").exists(), "{name}");
                 assert_eq!(sources.len(), 2, "{name}: {sources:?}");
                 assert_eq!(sources[0].0, first, "{name}");
-                assert!(sources[0].1.as_ref().is_some_and(|e| e.contains(failed)), "{name}: {sources:?}");
+                assert_eq!(sources[0].1.as_deref(), Some(failed), "{name}: {sources:?}");
                 assert_eq!(sources[1], (server.url("/good"), None), "{name}");
                 let good = server.requests()[before..].iter().filter(|(p, _)| p == "/good").cloned().collect::<Vec<_>>();
                 assert_eq!(good, [("/good".to_string(), resumed_at)], "{name}");
@@ -819,11 +831,12 @@ mod tests {
             assert!(error.to_string().contains("timed out"), "{error:?}");
             assert_eq!(sources.iter().map(|(u, _)| u.clone()).collect::<Vec<_>>(), urls);
             assert_eq!(sources[0].1.as_deref(), Some("Http(404)"));
-            assert_eq!(sources[1].1, Some(format!("{error:?}")));
+            assert_eq!(sources[1].1, Some(kind(&error)));
         }
 
-        /// Cancelling (as 暂停 and 取消 do) stops at the address under way, keeps the partial
-        /// file and tries no other address; the next download continues it from that address.
+        /// Cancelling (as 暂停 and 取消 do) stops at the address under way, which is reported with
+        /// the cancellation, keeps the partial file and tries no other address; the next download
+        /// continues it from that address.
         #[test]
         fn cancelling_keeps_the_partial_file_and_the_next_download_continues_it() {
             let data = package();
@@ -842,10 +855,10 @@ mod tests {
                         cancel.store(true, Ordering::Relaxed)
                     }
                 },
-                |url, _| sources.push(url.to_string()),
+                |url, e| sources.push((url.to_string(), e.map(kind))),
             );
             assert!(matches!(result, Err(r::ResourceError::Cancelled)), "{result:?}");
-            assert!(sources.is_empty(), "{sources:?}");
+            assert_eq!(sources, [(server.url("/a"), Some("Cancelled".to_string()))]);
             let kept = std::fs::metadata(dir.path().join("katago.zip.part")).unwrap().len();
             assert!(kept > 0 && kept < data.len() as u64, "{kept}");
             assert_eq!(server.requests(), [("/a".to_string(), None)]);
@@ -854,6 +867,89 @@ mod tests {
             assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
             assert_eq!(sources, [(server.url("/a"), None)]);
             assert_eq!(server.requests(), [("/a".to_string(), None), ("/a".to_string(), Some(kept))]);
+        }
+
+        /// The requests made from `before` on, each with the offset its `Range` asked for.
+        fn since(server: &Server, before: usize) -> Vec<(String, Option<u64>)> {
+            server.requests()[before..].to_vec()
+        }
+
+        /// An address that continues the partial file an earlier address of the same download
+        /// left, and whose file then fails its check, downloads it once more from the start
+        /// (without `Range`); only when that fails too does the next address get it. When every
+        /// address fails, nothing is kept.
+        #[test]
+        fn a_file_continued_from_another_address_that_fails_its_check_is_downloaded_again_from_the_start() {
+            let data = package();
+            let other = Arc::new(data.iter().map(|b| b ^ 0x55).collect::<Vec<u8>>());
+            let mut corrupt = data.to_vec();
+            corrupt[250_000] ^= 0xff;
+            let server = Server::start(vec![
+                ("/other", Answer::StallAfter(other, 100_000)),
+                ("/good", Answer::File(data.clone())),
+                ("/corrupt", Answer::File(Arc::new(corrupt))),
+                ("/also-good", Answer::File(data.clone())),
+            ]);
+
+            let dir = tempfile::tempdir().unwrap();
+            let before = server.requests().len();
+            let (result, sources) = run(dir.path(), &spec(vec![server.url("/other"), server.url("/good")], &data), &AtomicBool::new(false));
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
+            assert!(!dir.path().join("katago.zip.part").exists());
+            assert_eq!(
+                since(&server, before),
+                [("/other".to_string(), None), ("/good".to_string(), Some(100_000)), ("/good".to_string(), None)]
+            );
+            assert_eq!(sources.len(), 2, "{sources:?}");
+            assert_eq!(sources[0].1.as_deref(), Some("Interrupted"), "{sources:?}");
+            assert_eq!(sources[1], (server.url("/good"), None));
+
+            // From the start the address fails again: the next one delivers.
+            let dir = tempfile::tempdir().unwrap();
+            let before = server.requests().len();
+            let urls = vec![server.url("/other"), server.url("/corrupt"), server.url("/also-good")];
+            let (result, sources) = run(dir.path(), &spec(urls, &data), &AtomicBool::new(false));
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
+            assert_eq!(
+                since(&server, before),
+                [
+                    ("/other".to_string(), None),
+                    ("/corrupt".to_string(), Some(100_000)),
+                    ("/corrupt".to_string(), None),
+                    ("/also-good".to_string(), None),
+                ]
+            );
+            assert_eq!(sources[1].1.as_deref(), Some("Integrity"), "{sources:?}");
+            assert_eq!(sources[2], (server.url("/also-good"), None));
+
+            // No address delivers: the download fails and keeps nothing.
+            let dir = tempfile::tempdir().unwrap();
+            let before = server.requests().len();
+            let urls = vec![server.url("/other"), server.url("/corrupt")];
+            let (result, _) = run(dir.path(), &spec(urls, &data), &AtomicBool::new(false));
+            assert!(matches!(result, Err(r::ResourceError::Integrity { .. })), "{result:?}");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+            assert_eq!(
+                since(&server, before),
+                [("/other".to_string(), None), ("/corrupt".to_string(), Some(100_000)), ("/corrupt".to_string(), None)]
+            );
+        }
+
+        /// A partial file this download did not write (left by an earlier run) is continued once:
+        /// when the result fails its check, the address is not asked again from the start.
+        #[test]
+        fn a_partial_file_of_unknown_origin_that_fails_its_check_is_not_downloaded_again() {
+            let data = package();
+            let server = Server::start(vec![("/good", Answer::File(data.clone()))]);
+            let dir = tempfile::tempdir().unwrap();
+            let left: Vec<u8> = data[..100_000].iter().map(|b| b ^ 0x55).collect();
+            std::fs::write(dir.path().join("katago.zip.part"), left).unwrap();
+            let (result, sources) = run(dir.path(), &spec(vec![server.url("/good")], &data), &AtomicBool::new(false));
+            assert!(matches!(result, Err(r::ResourceError::Integrity { .. })), "{result:?}");
+            assert_eq!(server.requests(), [("/good".to_string(), Some(100_000))]);
+            assert_eq!(sources.len(), 1, "{sources:?}");
+            assert!(!dir.path().join("katago.zip.part").exists());
+            assert!(!dir.path().join("katago.zip").exists());
         }
     }
 }

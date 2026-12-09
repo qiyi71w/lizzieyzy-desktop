@@ -28,7 +28,9 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   each engine's thread policy and benchmark results and its GTP configuration profile, analysis
   limits and interval, fast engine change, limit notice, **Automatically check that engines are
   alive** (自动检测引擎是否存活), KataGo rules, the start-up benchmark choice, the network proxy
-  (the **GitHub download accelerator** (GitHub 下载加速地址) has no Java setting and stays as it is) and
+  (the **GitHub download accelerator** (GitHub 下载加速地址) has no Java setting and stays as it is;
+  it takes an `https://<server>/` address without a user name or password, see
+  [Engines](engines.md)) and
   the board display settings (coordinates and **Board coordinates** (棋盘坐标)'s size and **Bold**
   (加粗), also those in themes, move numbers including the older `show-move-number` keys, **Win
   rates beside names** (姓名旁胜率) `show-name-winrates`, move-rank marks and judgement, candidate
@@ -114,9 +116,12 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
   default, with the total size; when an engine that needs **Copy credentials** (复制凭据) is among
   them, the size is the most the copy takes, since that engine's files are copied only with its
-  credentials; when every file is already here, it says no extra space is needed. Files
-  elsewhere are never copied and stay referenced where they
-  are. With it ticked, the import copies before writing the settings, with progress and a
+  credentials; when every file is already here, it says no extra space is needed. Whether a file
+  is inside those folders is decided by where it really is, with links and `..` resolved: a file
+  that really lies elsewhere, also when a command reaches it through a link or a `..` path, or a
+  link deep in a copied program folder points out of the Java folders, is never copied, and the
+  engine keeps naming it where it is. A file really inside is copied, also when the Java program
+  folder was given through a link. With it ticked, the import copies before writing the settings, with progress and a
   **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
   resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
   folder) is copied whole, once however many
@@ -124,9 +129,12 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   KataGo config that is unchanged from the one LizzieYzy Next (Java) ships is replaced by this
   client's `configs/gtp.cfg` or `configs/analysis.cfg` (created when missing: the GTP one from
   Java's unchanged file, the analysis one from this client's template; an existing one is never
-  written over); a changed config is copied to `java-import/configs/<engine entry id>/` (an id
+  written over), and all the copied engines that use Java's unchanged config share that one file;
+  a changed config is copied to `java-import/configs/<engine entry id>/` (an id
   that is not a plain file name is replaced by a hash of it; two configs of one name become
-  `name.cfg` and `name-2.cfg`). A weight
+  `name.cfg` and `name-2.cfg`). A weight that several commands name by different paths leading
+  to the same file is copied once, and every command names that copy; a weight inside a program
+  folder that is copied whole comes only with the folder, and the commands name it there. A weight
   that is one of the engine catalog's uses this client's copy of it (copied in under the
   catalog's file name when missing); any other weight is added to `weights/` as **Import custom
   weight** (导入自定义权重) does. Files an earlier import copied are used again. A config that
@@ -134,7 +142,10 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   the shipped one, or a weight taken for one this client has, that is no longer that file when
   it is copied makes the copy fail, and the import is previewed again. Only one import
   at a time, of any running copy of this client, puts its files in place; another one meanwhile
-  is refused until it is tried again. The commands then
+  is refused until it is tried again. On a drive without hard links (exFAT or FAT, as on many USB
+  sticks, for example under the portable program), the files are copied into place instead of
+  linked, and the import completes; a file already at the destination is never written over. The
+  commands then
   name the copies, saved relative to the resources folder. Copied engines are not engine
   packages: the report notes they are not managed here and can be replaced with this client's
   package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, a local engine
@@ -215,7 +226,13 @@ wait in the system cache folder (`updates/` under `%LOCALAPPDATA%\cn.lizzieyzy.d
 `~/Library/Caches/cn.lizzieyzy.desktop` or `~/.cache/cn.lizzieyzy.desktop`), and the web view
 keeps its own data where the system web view puts it by default (on Windows and Linux, the local
 data folder). A failure before the window opens (for example a missing WebView2 Runtime) is also
-written to `crash.log` and, on Windows, shown in a message box.
+written to `crash.log` and, on Windows, shown in a message box. On Windows, when the Roaming
+folder is redirected to a network location that cannot be reached as the program starts, the
+program shows `LizzieYzy Next cannot start: the configuration folder cannot be accessed
+(<location>).` with `Reconnect to the network or restore the location of the AppData folder, and
+start the program again.` (or says the system does not give the folder's location) and exits when
+the message is closed; it never starts with temporary settings. The portable program, whose
+saved passwords and trusted host keys are in that folder (below), stops the same way.
 
 The portable zip (Windows) keeps both folders in one: `user-data` next to the program. What
 decides this is the empty marker file `.lizzieyzy-next-portable` in the program's folder, which
@@ -250,10 +267,21 @@ data** (复制数据) copies the contents of the installed program's configurati
 data folder into `user-data`, except the credential store and the SSH host keys (the portable
 program uses the same ones on this computer, so nothing is entered again), the downloaded
 updates, the `0.1.0` move's record and the installed program's web view data (web page
-sign-ins are not copied and are entered again in the portable program); for an entry in
+sign-ins are not copied and are entered again in the portable program); on Windows and macOS
+these are left out whatever the letter case of their names. For an entry in
 both folders (a version `0.1.0` folder that has not been moved), the one in the folder it belongs
-to is copied. The installed program's files are only read; a folder of it that exists but cannot
-be read stops the copy with its name, before anything is copied. The copy is put together inside
+to is copied. A link (a symbolic link or, on Windows, a directory junction, at any depth) is
+neither copied nor made again in `user-data`, and what it points to is not read. The installed
+program's files are only read; a folder of it that exists but cannot
+be read stops the copy with its name, before anything is copied. On Windows, when the installed
+program's move from version `0.1.0` (below) has started but not finished, nothing is copied:
+the question stays and says `The installed LizzieYzy Next has not finished its 0.1.0 data
+migration, so its data cannot be copied yet. Start the installed LizzieYzy Next once, then open
+the portable version again.` An installed program that never ran a later version (its data still
+in the `0.1.0` layout) is copied as usual. When whether the installed program has settings cannot
+be checked (the folder denies access, for example), the question comes all the same and **Copy
+data** stops with the reason; only a missing `config.json` means there is nothing to ask about.
+The copy is put together inside
 `.copying-existing-data`, where the paths the copied settings keep inside the installed program's
 `resources/` are written in the `{resources}` form (so they name the copies in
 `user-data\resources`), and it is moved into place only when it is complete, the settings last;
@@ -262,7 +290,12 @@ leaves nothing copied in place: what was moved is removed at once, or at the nex
 the question when it cannot be removed then, and the next start asks again. Closing the question,
 or pressing Esc at it, quits without an answer. **Start empty** (从空白开始) starts with nothing
 copied. Either answer is recorded in `user-data\first-start.json`, and the question never comes
-again.
+again. When the copy left something behind (a link, or an entry the installed program's `0.1.0`
+move kept in the Roaming folder that the copy did not take from there), the main window shows
+`Some items were not copied` once after it opens, listing each with the reason; those entries
+stay where they were, unchanged, and `app.log` lists them too, named within the installed
+program's configuration or local data folder. When everything came over, there is no such
+notice.
 
 Moving over from version `0.1.0` (Windows): version `0.1.0` kept everything in
 `%APPDATA%\cn.lizzieyzy.desktop`. At the first start of a later version, before it writes a log,
@@ -272,16 +305,36 @@ the settings keep into the old `resources/` in the `{resources}` form described 
 engines start from the new place without any change. On the same drive each entry is renamed.
 When the Roaming folder is on another drive or a network share, every file is copied next to its
 new place under a temporary name, checked against the original by size and SHA-256, and only then
-given its name; the originals of an entry are deleted only after all its files are in place. A
+given its name; the originals of an entry are deleted only after the contents of all its files
+are written to the disk (flushed) and the copies are in place. Where the file system supports it
+(NTFS on Windows), the copies' folder names are made durable on the disk as well. This makes such a
+move a little slower; a read-only file stays read-only. A
 file that already exists in the local data folder with different content is not replaced: the old
 file stays in the Roaming folder and `app.log` names it. If that file is in `resources/`, the
 settings keep pointing at the old file in the Roaming folder. Saved games (`save/`) move only
 together: when the local data folder already has saved games, all of version `0.1.0`'s saved games
-stay in the Roaming folder. Each step is recorded in `migration-0.1.0.jsonl` in the local data
+stay in the Roaming folder. Links in the old folder (symbolic links and directory junctions, at
+any depth) move as themselves on the same drive. Across drives a link is neither copied nor
+followed: it stays in the Roaming folder, `app.log` names it with the reason, and settings paths
+that lead through it keep pointing at the Roaming folder; a `save/` folder holding a link stays
+there as a whole, and when `resources/` itself is a link it stays, with every engine, weight and
+config path still naming it. Entry names are compared as Windows compares them, so a `Themes`
+folder is the configuration folder's `themes` and stays. Across drives, a folder of the old
+folder that holds names the local data folder cannot keep apart (for example two names that
+differ only in case, which a Roaming folder with case sensitivity turned on can hold) stays in
+the Roaming folder as a whole, recorded and named in `app.log` like any entry that stayed; when
+that folder is `resources/`, the engine, weight and config paths keep pointing at it there. What
+a cut-off write of the settings leaves directly in the old folder (a `.lizzie-sgf-<n>-<n>.tmp`
+file) stays where it is, neither
+moved nor deleted. Each step is recorded in `migration-0.1.0.jsonl` in the local data
 folder, so a move that is cut off (the computer turned off, the program ended) continues at the
-next start, and a half-copied file is copied again. When the Roaming folder cannot be read,
+next start, and a half-copied file is copied again; when it finishes, `app.log` names every
+entry that stayed in the Roaming folder, those an earlier start kept included. A settings file
+that cannot be read as settings is left as it is by the move and then backed up as described
+below, with one note in `app.log`. When the Roaming folder cannot be read,
 nothing is moved: after the program starts it says
-`Data of version 0.1.0 not fully moved`, and the next start tries again. Once the move has
+`Data of version 0.1.0 not fully moved`, before the first-use guide of a new installation, which
+opens once that notice is closed; the next start tries again. Once the move has
 finished it never runs again. Known limitation: going back to version `0.1.0` afterwards is not
 supported; it looks in the Roaming folder and finds neither the moved engines nor the logs and
 saves.
@@ -294,7 +347,9 @@ on Windows, `downloads/` for package archives; an
 interrupted download stays next to its target as `<name>.part` and resumes from there); **Open
 app folder** (打开程序目录) opens it. Strength models imported for **Strength estimate** live in
 `strength-models/` and HumanSL 40 policy caches in `strength-humansl40-policy-cache/`, next to
-`resources/`.
+`resources/`. On a drive without hard links (exFAT or FAT), the files put into `resources/` are
+copied into place rather than linked, never over an existing file (see
+[Engines](engines.md)).
 `config.json` keeps a path inside `resources/` relative to it, written as `{resources}` followed
 by the rest of the path (`{resources}/weights/…`; `{resources}\weights\…` on Windows), so engines
 made from downloaded or imported resources (for example with **New from downloaded files**

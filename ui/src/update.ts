@@ -9,7 +9,7 @@ import { registerViewHandler, run, state } from "./app";
 import { formatBytes } from "./bytes";
 import { COMMANDS } from "./commands";
 import type { UpdateDownloadView, UpdateError, UpdateOfferView, UpdateResultView, UpdateSettings, UpdateView } from "./contract/generated";
-import { lastAddressText } from "./updateText";
+import { lastAddressText, linkStopText } from "./updateText";
 import { closeBox, message } from "./dialogs";
 import { errorText } from "./errorText";
 import { product, registerProduct, t } from "./i18n";
@@ -213,7 +213,8 @@ function handoverText(error: UpdateError): string {
     case "Permission": return product("updateErrorPermission");
     case "InUse": return product("updateErrorInUse");
     case "Interrupted": return product("updateErrorInterrupted");
-    case "Unrecovered": return product("updateErrorUnrecovered");
+    case "Unrecovered":
+    case "UnrecoveredWorkFolder": return product("updateErrorUnrecovered");
     case "AuthorizationDismissed": return product("updateErrorDismissed");
     case "Unauthorized": return product("updateErrorUnauthorized");
     case "PackageManager": return product("updateErrorPackageManager");
@@ -573,7 +574,8 @@ registerViewHandler((view) => {
   // The previous run closed to install an update, which did not happen.
   if (u.handover_failed && !handoverReported) {
     handoverReported = true;
-    void message(t("Message.title"), handoverText(u.handover_failed), "error");
+    const text = linkStopText(u.handover_failed, u.handover_location) ?? handoverText(u.handover_failed);
+    void message(t("Message.title"), text, "error");
   }
   // An offer the core asks to show: a manual check's, or once an automatic one's.
   if (u.remind > reminded) {

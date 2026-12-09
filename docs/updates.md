@@ -54,6 +54,24 @@ program reopens with a message. If the replacement is interrupted (the computer 
 the next start puts the old files back, or finishes the update when every file had already been
 replaced.
 
+The portable update never writes or deletes through a link. When a file it would replace, or a
+folder on the way to it inside the program folder (the hidden `.lizzieyzy-update` folder
+included), is a symbolic link or a directory junction, the update stops there: the files already
+replaced are put back, nothing outside the program folder is changed, and the program reopens
+with `The update stopped at <location>: it is a link or a junction, …`, naming the full location.
+Replace it with an ordinary folder or file and update again. When the next start puts back an
+interrupted update and meets such a link, it does not restore through it and says `The last
+update did not finish, and some original files could not be restored yet: <location> is a link
+or a junction, …`; the update's working folder is kept. When the link is a folder inside the
+program, once it is replaced with an ordinary folder or file the next start finishes putting the
+files back. When the link is the update's working folder `.lizzieyzy-update` itself, it holds
+what the next start needs to put the files back (the record of the update and the original
+files): put that folder, with its contents, back in place of the link as an ordinary folder, then
+start the program again. An empty folder in its place does not bring the original files back; the
+program then stays partly updated, so download it again from the Release page. The log names such
+a location relative to the program folder (for example `readboard is a link`), not by its full
+path.
+
 For the deb, the program asks for no password itself and never uses `sudo`: authorization is the
 system's own prompt. The package must be the offered version of the installed package for this
 architecture, or it is refused before the prompt. `apt-get` runs with `--no-remove`, so it
@@ -89,21 +107,27 @@ version removes it.
 Downloads use the proxy set in the program's network settings. A package can come from several
 addresses: the address in the manifest and the manifest's `mirrors`, and, when **GitHub download
 accelerator** (GitHub 下载加速地址) is set in **Config > Advanced** (综合设置 > 高级选项), the
-accelerated form of each `https://github.com/` address (the accelerator's `https://` address
-followed by the whole GitHub address) right before it. **Update source** decides whether the
+accelerated form of each `https://github.com/` address (the accelerator's `https://<server>/`
+address followed by the whole GitHub address) right before it. The accelerator takes no user name
+or password (see [Engines](engines.md) for its form); an address with one that an earlier version
+saved is not used, so the download goes to the package's own addresses. **Update source** decides whether the
 GitHub addresses or the others come first. The download tries them in turn, each with the
 connection retries of engine downloads (two more attempts, half a second apart, when no
 connection can be made). It moves on to the next address when the current one cannot be reached,
 gives no answer or sends no data for 30 seconds, answers with an HTTP error, or delivers a file of
 the wrong size (which is discarded). The next address continues from the part that has arrived,
-or starts over when it does not resume the download or after a file of the wrong size.
+or starts over when it does not resume the download or after a file of the wrong size. When an
+address resumes a part that another address delivered during the same download and the file then
+has the wrong size, that address downloads it once more from the start before the next address is
+tried.
 The download fails only when every address failed; the message then says why the last address
 failed (it could not be reached, did not answer in time, did not have the file or answered
 another HTTP error, broke off part-way, had its HTTPS connection intercepted, or delivered a file
 of the wrong size). A package whose signature does not match is deleted and refused: it is not
 fetched again from another address. **Pause** and **Cancel** stop at the address under way and
 keep the partial file. The log has an `update download from <address>` or `update download gave
-up <address>: <reason>` line for every address tried.
+up <address>: <reason>` line for every address tried, the address a pause or cancel stopped at
+included (`update download gave up <address>: Cancelled`).
 
 ## Where updates come from
 
@@ -141,8 +165,12 @@ was published for the other channel than its pointer's. A manifest the accelerat
 from an older copy is used as it is, so until the accelerator refreshes it the check can say
 there is no update, or no package for this installation, although GitHub already has one.
 Clearing **GitHub download accelerator** reads the manifests at GitHub directly, and downloads
-no longer try accelerated addresses. The program's log has one `update check:` line per
-manifest address read, with its version or why it was not used, then the result of the check.
+no longer try accelerated addresses. A saved accelerator address with a user name or password is
+not used here either: the manifests are read at GitHub. The program's log has one `update check:`
+line per manifest address read, with its version or why it was not used, then the result of the
+check. When the saved manual proxy cannot be used to make any connection, the check fails with
+that reason, and each manifest address the check would have read has its line saying `not read:
+no connection can be made through the saved proxy (<reason>)`.
 
 ## Update signing
 

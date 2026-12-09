@@ -866,10 +866,16 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   address (for example `https://example.com/https://github.com/…`) first, and at GitHub itself
   only when that fails (as below).
   The setting is empty by default and is not imported from LizzieYzy Next (Java). It takes an
-  address that starts with `https://` followed by the server's name, written in plain ASCII
-  characters without spaces, `\`, `?` or `#`; anything else is refused when the settings are
-  saved: the field turns red with the reason under it, the dialog stays open and the saved value
-  stays. Program updates read their manifests through the accelerator too: one that still serves
+  address of the form `https://<server>/` (a port and a path may follow the server's name), written
+  in plain ASCII characters without spaces, `\`, `?` or `#`; a missing `/` at the end is added. It
+  takes no user name or password: an address such as `https://user:password@<server>/` is refused
+  too. Anything else is refused when the settings are saved: the field turns red with the reason
+  under it (`Enter an address in the form https://<server>/, without a user name or password, or
+  leave the field empty.`), the dialog stays open and the saved value stays. An address with a user
+  name or password that an earlier version saved is not used: engine package and update downloads
+  go to their own addresses, **Config** > **Advanced** shows the field as invalid when it opens, and
+  the program does not rewrite the saved value on its own. Program updates read
+  their manifests through the accelerator too: one that still serves
   an older copy delays updates until it refreshes, and clearing the field reads GitHub directly
   (see [Updates](updates.md#where-updates-come-from)). **Update source** (更新源) on **Check for
   updates** (检查更新) decides whether GitHub addresses come before or after addresses elsewhere;
@@ -878,10 +884,14 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   be reached, gives no answer or sends no data for 30 seconds, answers with an HTTP error, or
   delivers a file whose size or SHA-256 is not the package's (that file is discarded). The next
   address continues from the part that has arrived, or starts over when it does not resume or
-  after a wrong file. Only when every address fails does the download fail, with the last
-  address's reason; the log has a line for every address tried, with why it was given up.
+  after a wrong file. When an address resumes a part that another address delivered during the
+  same download and the file then fails the size or SHA-256 check, that address downloads the
+  file once more from the start, and only then is the next address tried. Only when every address
+  fails does the download fail, with the last address's reason; the log has a line for every
+  address tried, with why it was given up.
   Stopping a download stops it at the address under way, keeps the partial file and tries no
-  other address. Weights (katagotraining.org's and the two b10 networks on GitHub) and the NVIDIA
+  other address; the log names that address (`gave up <address>: Cancelled`). Weights
+  (katagotraining.org's and the two b10 networks on GitHub) and the NVIDIA
   runtime keep their one address and never go through the accelerator. A download that still
   cannot reach its server says why (the network error). One whose HTTPS connection was
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
@@ -926,7 +936,16 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   The copy keeps the file's name and extension, a name already taken gets `-1`, `-2`, … before
   the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
   weight** writes its path into an engine entry's command line. An existing KataGo
-  can also be chosen. Every downloaded or imported package is started right after installing for
+  can also be chosen. Installing a package creates `configs/gtp.cfg` and `configs/analysis.cfg`
+  in the resources folder from the package's example files when they are missing and keeps
+  existing ones; when one of those places holds a folder, a link or anything else that is not a
+  regular file, the install fails (`The engine package was not installed: the config file location
+  below holds a folder, a link or something else that is not a regular file. Move or rename it, then
+  install again.`, with the location under it), the package is not recorded as installed and what
+  is there stays as it is. On a drive without hard links (exFAT or FAT, as on many USB sticks, for
+  example under the portable program), installing a package, importing a custom weight or HumanSL
+  model and creating a missing config copy the file into place instead of linking it, and an
+  existing file is never written over. Every downloaded or imported package is started right after installing for
   `katago version` (and, for NVIDIA drivers between 528.33 and 570.65, KataGo's one-second
   inference probe); the window's foot reports the install with the check's result (a passed check
   adds that **Use this setup** makes the package the engine, except for the package the engine in

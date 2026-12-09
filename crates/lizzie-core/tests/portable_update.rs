@@ -226,7 +226,7 @@ fn undoing_again_after_a_partly_failed_undo_keeps_the_files_already_put_back() {
     set_mode(&folder.join("readboard"), 0o555);
     let first = obeying_permissions(|| portable::recover(&folder));
     set_mode(&folder.join("readboard"), 0o755);
-    assert!(matches!(first, Recovery::Failed(_)), "{first:?}");
+    assert!(matches!(first, Recovery::Failed { link: None, .. }), "{first:?}");
     assert_eq!(read(folder.join("LICENSE.txt")), "licence 1");
 
     // The next start finishes putting them back without losing the ones already restored.
@@ -266,4 +266,236 @@ fn a_program_started_while_the_helper_waits_leaves_the_update_alone() {
     assert_eq!(portable::recover(&folder), Recovery::None);
     assert!(!folder.join(WORK_DIR_NAME).exists());
     assert_eq!(read(folder.join("LizzieYzy.exe")), "program 2");
+}
+
+/// Files outside the program folder, where a link in it may point.
+#[cfg(unix)]
+fn outside(root: &Path) -> PathBuf {
+    let outside = root.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("readboard.exe"), "outside readboard").unwrap();
+    fs::write(outside.join("licence.txt"), "outside licence").unwrap();
+    outside
+}
+
+#[cfg(unix)]
+fn is_link(path: &Path) -> bool {
+    path.symlink_metadata().unwrap().file_type().is_symlink()
+}
+
+/// A failure's detail, which goes to the log, names the link inside the program folder (`link`,
+/// relative to it) but not where the folder is installed.
+#[cfg(unix)]
+fn logged_without_install_path(detail: &str, folder: &Path, link: &str) {
+    let parent = folder.parent().unwrap().to_str().unwrap();
+    assert!(detail.contains(link) && !detail.contains(parent), "{detail}");
+}
+
+/// The program's `readboard/` folder is a link (on Windows, a junction) to a folder elsewhere:
+/// the update stops there, the files it had replaced are put back and nothing elsewhere changes.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_a_link_stops_the_update_and_nothing_outside_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let outside = outside(root.path());
+    fs::remove_dir_all(folder.join("readboard")).unwrap();
+    std::os::unix::fs::symlink(&outside, folder.join("readboard")).unwrap();
+    let (before, outside_before) = (snapshot(&folder), snapshot(&outside));
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+
+    let mut replaced = Vec::new();
+    let error = portable::claim(&folder).unwrap().apply(&mut |f| replaced.push(f.to_string())).unwrap_err();
+    assert_eq!(error.failure, PortableFailure::Link, "{error}");
+    assert_eq!(error.link.as_deref(), Some(folder.join("readboard").as_path()));
+    logged_without_install_path(&error.detail, &folder, "readboard is a link");
+    assert_eq!(replaced, ["LICENSE.txt", ".lizzieyzy-next-portable"], "the files before it were replaced");
+    assert_eq!(snapshot(&outside), outside_before);
+    assert_eq!(snapshot(&folder), before, "and put back");
+    assert!(is_link(&folder.join("readboard")));
+    assert!(!folder.join(WORK_DIR_NAME).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_file_that_is_a_link_stops_the_update_and_stays_a_link() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let outside = outside(root.path());
+    fs::remove_file(folder.join("LICENSE.txt")).unwrap();
+    std::os::unix::fs::symlink(outside.join("licence.txt"), folder.join("LICENSE.txt")).unwrap();
+    let (before, outside_before) = (snapshot(&folder), snapshot(&outside));
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+
+    let error = portable::claim(&folder).unwrap().apply(&mut |_| {}).unwrap_err();
+    assert_eq!(error.failure, PortableFailure::Link, "{error}");
+    assert_eq!(error.link.as_deref(), Some(folder.join("LICENSE.txt").as_path()));
+    logged_without_install_path(&error.detail, &folder, "LICENSE.txt is a link");
+    assert_eq!(snapshot(&outside), outside_before);
+    assert_eq!(snapshot(&folder), before);
+    assert!(is_link(&folder.join("LICENSE.txt")));
+    assert!(!folder.join(WORK_DIR_NAME).exists());
+}
+
+/// An interrupted update whose replaced `readboard/readboard.exe` now lies behind a link: the
+/// next start puts back what it safely can, leaves that file in the work folder rather than
+/// write through the link, and says where; once the link is gone a later start finishes.
+#[cfg(unix)]
+#[test]
+fn putting_files_back_at_start_does_not_go_through_a_link() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let outside = outside(root.path());
+    let before = snapshot(&folder);
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, 3);
+    let kept = root.path().join("kept-readboard");
+    fs::rename(folder.join("readboard"), &kept).unwrap();
+    std::os::unix::fs::symlink(&outside, folder.join("readboard")).unwrap();
+    let outside_before = snapshot(&outside);
+
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
+        panic!("the update was undone through the link")
+    };
+    assert_eq!(link.as_deref(), Some(folder.join("readboard").as_path()));
+    logged_without_install_path(&detail, &folder, "readboard is a link");
+    assert_eq!(snapshot(&outside), outside_before);
+    assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
+    assert!(folder.join(WORK_DIR_NAME).is_dir(), "the old readboard.exe is kept for the next start");
+
+    fs::remove_file(folder.join("readboard")).unwrap();
+    fs::rename(&kept, folder.join("readboard")).unwrap();
+    assert_eq!(portable::recover(&folder), Recovery::RolledBack);
+    assert_eq!(snapshot(&folder), before);
+    assert_eq!(snapshot(&outside), outside_before);
+}
+
+/// The update's own work folder is a link to a folder elsewhere at the next start: nothing is
+/// read, created or moved through it (no lock file, no backup taken from there), and the start
+/// says where. Without an update under way the same holds for an empty folder elsewhere.
+#[cfg(unix)]
+#[test]
+fn a_work_folder_that_is_a_link_is_not_used_at_start() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, 2);
+    let elsewhere = root.path().join("elsewhere-work");
+    fs::rename(folder.join(WORK_DIR_NAME), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, folder.join(WORK_DIR_NAME)).unwrap();
+    let elsewhere_before = snapshot(&elsewhere);
+
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
+        panic!("the update was undone through the linked work folder")
+    };
+    assert_eq!(link.as_deref(), Some(folder.join(WORK_DIR_NAME).as_path()));
+    logged_without_install_path(&detail, &folder, &format!("{WORK_DIR_NAME} is a link"));
+    assert_eq!(snapshot(&elsewhere), elsewhere_before);
+    assert!(is_link(&folder.join(WORK_DIR_NAME)));
+
+    let empty = root.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    fs::remove_file(folder.join(WORK_DIR_NAME)).unwrap();
+    std::os::unix::fs::symlink(&empty, folder.join(WORK_DIR_NAME)).unwrap();
+    assert!(matches!(portable::recover(&folder), Recovery::Failed { link: Some(_), .. }));
+    assert!(snapshot(&empty).is_empty(), "{:?}", snapshot(&empty));
+}
+
+/// An interrupted update whose backup of `readboard/` now lies behind a link: the file backed
+/// up there is not taken from it, the others are put back, and the start says where; with the
+/// backup folder back a later start finishes.
+#[cfg(unix)]
+#[test]
+fn a_backup_folder_that_is_a_link_is_not_used_to_put_files_back() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let before = snapshot(&folder);
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, 3);
+    let backup = folder.join(WORK_DIR_NAME).join("backup/readboard");
+    let elsewhere = root.path().join("elsewhere-backup");
+    fs::rename(&backup, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &backup).unwrap();
+    let elsewhere_before = snapshot(&elsewhere);
+
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
+        panic!("the file was put back through the linked backup folder")
+    };
+    assert_eq!(link.as_deref(), Some(backup.as_path()));
+    logged_without_install_path(&detail, &folder, &format!("{WORK_DIR_NAME}/backup/readboard is a link"));
+    assert_eq!(snapshot(&elsewhere), elsewhere_before);
+    assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
+    assert_eq!(read(folder.join("readboard/readboard.exe")), "readboard 2");
+
+    fs::remove_file(&backup).unwrap();
+    fs::rename(&elsewhere, &backup).unwrap();
+    assert_eq!(portable::recover(&folder), Recovery::RolledBack);
+    assert_eq!(snapshot(&folder), before);
+}
+
+/// An interrupted update whose staged `new/readboard/` now lies behind a link: nothing is read
+/// through it, the files already replaced are put back, the work folder with its journal stays,
+/// and the start says where; with the staged folder back a later start finishes.
+#[cfg(unix)]
+#[test]
+fn a_staged_folder_that_is_a_link_does_not_keep_the_replaced_files_from_going_back() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let before = snapshot(&folder);
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, 2);
+    let staged = folder.join(WORK_DIR_NAME).join("new/readboard");
+    let elsewhere = root.path().join("elsewhere-new");
+    fs::rename(&staged, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &staged).unwrap();
+    let elsewhere_before = snapshot(&elsewhere);
+    let journal = folder.join(WORK_DIR_NAME).join("journal.json");
+
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
+        panic!("the update was taken for finished or undone through the linked staged folder")
+    };
+    assert_eq!(link.as_deref(), Some(staged.as_path()));
+    logged_without_install_path(&detail, &folder, &format!("{WORK_DIR_NAME}/new/readboard is a link"));
+    assert_eq!(snapshot(&elsewhere), elsewhere_before);
+    assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
+    assert_eq!(read(folder.join("readboard/readboard.exe")), "readboard 1");
+    assert!(journal.is_file(), "the work folder keeps the journal for the next start");
+    assert!(is_link(&staged));
+
+    fs::remove_file(&staged).unwrap();
+    fs::rename(&elsewhere, &staged).unwrap();
+    assert_eq!(portable::recover(&folder), Recovery::RolledBack);
+    assert_eq!(snapshot(&folder), before);
+}
+
+/// An interrupted update that had replaced every file starts being undone at a start and stops at
+/// a link in its staged folder; the staged folder is then put back empty (as the helper left it).
+/// Missing staged files no longer mean the update is done: the next start finishes putting the
+/// old files back.
+#[cfg(unix)]
+#[test]
+fn an_update_whose_undo_began_is_undone_and_never_taken_for_finished() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = folder(root.path());
+    let before = snapshot(&folder);
+    let zip = package(root.path(), VERSION_2);
+    portable::prepare(&zip, &folder, "LizzieYzy.exe", BINARY, "0.2.0").unwrap();
+    interrupted_after(&folder, VERSION_2.len());
+    let staged = folder.join(WORK_DIR_NAME).join("new/readboard");
+    let elsewhere = root.path().join("elsewhere-new");
+    fs::rename(&staged, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &staged).unwrap();
+    assert!(matches!(portable::recover(&folder), Recovery::Failed { .. }));
+    assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "the undo began");
+
+    fs::remove_file(&staged).unwrap();
+    fs::rename(&elsewhere, &staged).unwrap();
+    assert_eq!(portable::recover(&folder), Recovery::RolledBack);
+    assert_eq!(snapshot(&folder), before);
 }

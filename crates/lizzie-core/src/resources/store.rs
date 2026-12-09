@@ -244,14 +244,15 @@ impl ResourceStore {
             experimental_backend: backend,
         };
         write_json(&stage.0.join("resource.json"), &receipt)?;
-        // Prepare missing configuration copies before touching the installed package.
+        // Prepare missing configuration copies before touching the installed package. Only a
+        // regular file there is the user's config; anything else stays and fails the install.
         let config_stage = Staging::new(&self.root.join("configs"))?;
         let mut pending_configs = Vec::new();
         for (file, destination) in [
             ("default_gtp.cfg", self.gtp_config()),
             ("analysis_example.cfg", self.analysis_config()),
         ] {
-            if !destination.exists() {
+            if !config_present(&destination)? {
                 let source = stage.0.join(file);
                 if !source.is_file() {
                     return Err(invalid(format!("Package lacks {file}")));
@@ -272,11 +273,27 @@ impl ResourceStore {
             fs::create_dir_all(self.root.join("configs"))?;
             for (staged, destination) in &pending_configs {
                 check_cancel(cancel)?;
-                // Hard-link is an atomic create-if-absent, preserving even a concurrent user edit.
-                match fs::hard_link(staged, destination) {
-                    Ok(()) => written_configs.push(destination.clone()),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(e.into()),
+                // Created only where nothing is ([`place_new`]), preserving even a concurrent user edit.
+                // A place taken by something that is gone again when looked at is tried again;
+                // one that keeps coming and going fails the install like any other obstacle.
+                let mut attempts = 0;
+                loop {
+                    match place_new(staged, destination, Some(cancel)) {
+                        Ok(()) => {
+                            written_configs.push(destination.clone());
+                            break;
+                        }
+                        Err(ResourceError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            if config_present(destination)? {
+                                break;
+                            }
+                            attempts += 1;
+                            if attempts == 3 {
+                                return Err(ResourceError::ConfigBlocked(destination.clone()));
+                            }
+                        }
+                        Err(e) => return Err(e),
+                    }
                 }
             }
             check_cancel(cancel)?;
@@ -366,7 +383,7 @@ impl ResourceStore {
         let target = unique_weight_target(&directory, name, extension);
         let receipt = weight_receipt_path(&target);
         let earlier = fs::read(&receipt).ok();
-        fs::hard_link(staged, &target)?;
+        place_new(staged, &target, None)?;
         if let Err(error) = self.record_weight_digest(catalog, &target, digest) {
             let _ = fs::remove_file(&target);
             return Err(error);
@@ -379,7 +396,7 @@ impl ResourceStore {
         let directory = self.human_sl_models_dir();
         fs::create_dir_all(&directory)?;
         let target = unique_human_sl_target(&directory, name);
-        fs::hard_link(staged, &target)?;
+        place_new(staged, &target, None)?;
         Ok(target)
     }
     pub fn import_weight(
@@ -405,8 +422,9 @@ impl ResourceStore {
             copy_file(source, &staged, cancel)?;
             let digest = sha256_file(&staged)?;
             check_cancel(cancel)?;
-            // The workbench serializes imports; hard_link also makes collisions non-destructive.
-            fs::hard_link(&staged, &target)?;
+            // The workbench serializes imports; creating only where nothing is also makes
+            // collisions non-destructive.
+            place_new(&staged, &target, Some(cancel))?;
             let receipt = match self.record_weight_digest(catalog, &target, digest) {
                 Ok(receipt) => receipt,
                 Err(error) => {
@@ -447,7 +465,7 @@ impl ResourceStore {
                 return Err(invalid("AutoSetup.importHumanSlModelInvalid"));
             }
             check_cancel(cancel)?;
-            fs::hard_link(&staged, &target)?;
+            place_new(&staged, &target, Some(cancel))?;
             Ok(target)
         })();
         let _ = fs::remove_file(staged);
@@ -778,14 +796,240 @@ pub fn create_file_once(path: &Path, bytes: &[u8]) -> ResourceResult<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        match fs::hard_link(&staged, path) {
+        match place_new(&staged, path, None) {
             Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-            Err(e) => Err(e.into()),
+            Err(ResourceError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(e),
         }
     })();
     let _ = fs::remove_file(staged);
     result
+}
+/// Whether a config file is at `path`: a regular file is (the user's from then on), nothing there
+/// is not, and anything else there (a folder, a link, even one to a file) is
+/// [`ResourceError::ConfigBlocked`].
+fn config_present(path: &Path) -> ResourceResult<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => Ok(true),
+        Ok(_) => Err(ResourceError::ConfigBlocked(path.into())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+/// Puts the finished file `staged` at `target` unless something is there (then an `AlreadyExists`
+/// I/O error, with nothing changed): as a hard link, or, where the drive has none (exFAT, FAT), as
+/// a copy with its permissions and modified time, stopped once `cancel` is set
+/// ([`ResourceError::Cancelled`]); a copy that stops or fails is removed. The copy is written whole
+/// in the target folder's [`SCRATCH`] folder, made durable, and only then given the target's name
+/// by a rename that never replaces, so a process that ends mid-copy leaves no partial file at
+/// `target`. Where the file system cannot rename without replacing, the copy is made at `target`
+/// itself, as before.
+pub(crate) fn place_new(staged: &Path, target: &Path, cancel: Option<&AtomicBool>) -> ResourceResult<()> {
+    match hard_link(staged, target) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {}
+        result => return Ok(result?),
+    }
+    if fs::symlink_metadata(target).is_ok() {
+        return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into());
+    }
+    let dir = target.parent().ok_or_else(|| invalid("No resource parent directory"))?;
+    let (temp, output) = scratch_file(dir)?;
+    let placed = copy_to(staged, output, &temp, cancel).and_then(|()| match rename_no_replace(&temp, target) {
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+            fs::remove_file(&temp)?;
+            copy_whole(staged, target, cancel)
+        }
+        other => Ok(other?),
+    });
+    if placed.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    // Removed once no other copy is under way in it.
+    let _ = fs::remove_dir(dir.join(SCRATCH));
+    placed
+}
+/// The folder, in a folder files are put into place in, where [`place_new`] writes their copies
+/// before they get their names: nothing is ever put into place in it, and no inventory lists it.
+/// Each copy is a file named `<process>-<n>` ([`scratch_name`]).
+const SCRATCH: &str = ".lizzieyzy-placing";
+/// Whether `name` is that of a copy [`place_new`] writes in the [`SCRATCH`] folder, and of which
+/// process: `<process>-<n>`, both numbers.
+fn scratch_name(name: &str) -> Option<&str> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    name.split_once('-').filter(|(process, n)| digits(process) && digits(n)).map(|(process, _)| process)
+}
+/// A new file in the [`SCRATCH`] folder of `dir`, for a copy under way. The copies other processes
+/// left there are removed first (files of the copies' names only; nothing else there is touched);
+/// one left under the very name this process takes (by an ended process whose number it now has:
+/// this process never gave that name out) is removed too.
+fn scratch_file(dir: &Path) -> ResourceResult<(PathBuf, File)> {
+    let scratch = dir.join(SCRATCH);
+    let own = std::process::id().to_string();
+    let path = scratch.join(format!("{own}-{}", NEXT_STAGE.fetch_add(1, Ordering::Relaxed)));
+    for _ in 0..8 {
+        match fs::create_dir(&scratch) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
+            _ => {}
+        }
+        match fs::symlink_metadata(&scratch) {
+            Ok(meta) if meta.is_dir() => {}
+            // Removed meanwhile by a copy that found it empty.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Ok(_) => return Err(invalid(format!("{} is not a folder", scratch.display()))),
+            Err(e) => return Err(e.into()),
+        }
+        for entry in fs::read_dir(&scratch).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let left = scratch_name(&name.to_string_lossy()).is_some_and(|process| process != own);
+            if left && entry.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        // Nothing else of this process is under the name it was just given.
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = fs::remove_file(&path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(std::io::Error::other(format!("no copy could be started in {}", scratch.display())).into())
+}
+/// Copies the file `from` to `to`, where nothing may be ([`copy_to`]).
+fn copy_whole(from: &Path, to: &Path, cancel: Option<&AtomicBool>) -> ResourceResult<()> {
+    let output = OpenOptions::new().write(true).create_new(true).open(to)?;
+    copy_to(from, output, to, cancel)
+}
+/// Copies the file `from` into `output`, the new file `to`, with its permissions and modified
+/// time, on disk when done; stopped once `cancel` is set. A copy that stops or fails is removed.
+fn copy_to(from: &Path, mut output: File, to: &Path, cancel: Option<&AtomicBool>) -> ResourceResult<()> {
+    let copied = (|| -> ResourceResult<()> {
+        let mut input = File::open(from)?;
+        let meta = input.metadata()?;
+        match cancel {
+            Some(cancel) => copy_placing(&mut input, &mut output, cancel)?,
+            None => {
+                std::io::copy(&mut input, &mut output)?;
+            }
+        }
+        output.set_permissions(meta.permissions())?;
+        if let Ok(modified) = meta.modified() {
+            output.set_modified(modified)?;
+        }
+        output.sync_all()?;
+        Ok(())
+    })();
+    if copied.is_err() {
+        drop(output);
+        let _ = fs::remove_file(to);
+    }
+    copied
+}
+/// [`copy_stream`], except where a unit test stops it once the first chunk is written.
+fn copy_placing(input: &mut File, output: &mut File, cancel: &AtomicBool) -> ResourceResult<()> {
+    #[cfg(test)]
+    if placing_without_hard_links::STOP_AFTER_FIRST_CHUNK.with(std::cell::Cell::get) {
+        return copy_stream(input, &mut placing_without_hard_links::StopAfterFirstWrite { inner: output, cancel }, cancel);
+    }
+    copy_stream(input, output, cancel)
+}
+/// Renames `from` to `to` unless something is at `to` (then `AlreadyExists`); `Unsupported` where
+/// the system or the file system cannot rename without replacing.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let (from, to) = (
+        std::ffi::CString::new(from.as_os_str().as_bytes())?,
+        std::ffi::CString::new(to.as_os_str().as_bytes())?,
+    );
+    // SAFETY: both are NUL-terminated paths that live through the call.
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done == 0 {
+        Ok(())
+    } else {
+        Err(no_replace_failure(std::io::Error::last_os_error()))
+    }
+}
+#[cfg(target_os = "macos")]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let (from, to) = (
+        std::ffi::CString::new(from.as_os_str().as_bytes())?,
+        std::ffi::CString::new(to.as_os_str().as_bytes())?,
+    );
+    // SAFETY: both are NUL-terminated paths that live through the call.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        Ok(())
+    } else {
+        Err(no_replace_failure(std::io::Error::last_os_error()))
+    }
+}
+#[cfg(windows)]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+    // A full path from a drive goes in the `\\?\` form, which has no length limit.
+    let wide = |path: &Path| -> Vec<u16> {
+        use std::path::{Component, Prefix};
+        let mut long = std::ffi::OsString::from(r"\\?\");
+        let mut whole = true;
+        for component in path.components() {
+            match component {
+                Component::Prefix(prefix) if matches!(prefix.kind(), Prefix::Disk(_)) => long.push(prefix.as_os_str()),
+                Component::RootDir => {}
+                Component::Normal(name) => {
+                    long.push(r"\");
+                    long.push(name);
+                }
+                _ => whole = false,
+            }
+        }
+        let path = if whole && path.is_absolute() { long.as_os_str() } else { path.as_os_str() };
+        path.encode_wide().chain(Some(0)).collect()
+    };
+    // Without MOVEFILE_REPLACE_EXISTING: a file at `to` fails it with ERROR_ALREADY_EXISTS or
+    // ERROR_FILE_EXISTS, both `AlreadyExists`.
+    // SAFETY: both are NUL-terminated wide strings that live through the call.
+    if unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 {
+        Ok(())
+    } else {
+        Err(no_replace_failure(std::io::Error::last_os_error()))
+    }
+}
+/// The system's errors by which a rename that never replaces says the system or the file system
+/// cannot do it (the copy is then made at its target, [`place_new`]).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const NO_REPLACE_UNSUPPORTED: &[i32] = &[libc::EINVAL, libc::ENOSYS, libc::EOPNOTSUPP];
+#[cfg(target_os = "macos")]
+const NO_REPLACE_UNSUPPORTED: &[i32] = &[libc::EINVAL, libc::ENOTSUP];
+#[cfg(windows)]
+const NO_REPLACE_UNSUPPORTED: &[i32] = &[
+    windows_sys::Win32::Foundation::ERROR_NOT_SUPPORTED as i32,
+    windows_sys::Win32::Foundation::ERROR_INVALID_FUNCTION as i32,
+];
+/// `e` from a rename that never replaces: [`NO_REPLACE_UNSUPPORTED`] becomes `Unsupported`; any
+/// other error (a file at the target, access refused) stays as it is.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos", windows))]
+fn no_replace_failure(e: std::io::Error) -> std::io::Error {
+    match e.raw_os_error() {
+        Some(code) if NO_REPLACE_UNSUPPORTED.contains(&code) => std::io::ErrorKind::Unsupported.into(),
+        _ => e,
+    }
+}
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
+fn rename_no_replace(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 fn modified_nanos(meta: &fs::Metadata) -> u128 {
     meta.modified()
@@ -873,4 +1117,238 @@ fn clean_cache(directory: &Path, include_partial: bool) -> ResourceResult<u64> {
         }
     }
     Ok(freed)
+}
+
+/// [`fs::hard_link`], except where a unit test makes its thread's drive one without hard links.
+fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if placing_without_hard_links::NO_HARD_LINKS.with(std::cell::Cell::get) {
+        return Err(std::io::ErrorKind::Unsupported.into());
+    }
+    fs::hard_link(from, to)
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
+mod renaming_without_replacing {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    /// The system's "not done" error codes on this system: unsupported, a file at the target (two
+    /// codes on Windows), access refused.
+    #[cfg(unix)]
+    const CODES: ([i32; 2], [i32; 1], i32) = ([libc::EINVAL, libc::ENOSYS], [libc::EEXIST], libc::EACCES);
+    #[cfg(windows)]
+    const CODES: ([i32; 2], [i32; 2], i32) = {
+        use windows_sys::Win32::Foundation::*;
+        ([ERROR_NOT_SUPPORTED as i32, ERROR_INVALID_FUNCTION as i32], [ERROR_ALREADY_EXISTS as i32, ERROR_FILE_EXISTS as i32], ERROR_ACCESS_DENIED as i32)
+    };
+
+    /// Where the system or the drive cannot rename without replacing, placing falls back to
+    /// copying at the target; a file at the target is `AlreadyExists`; refused access fails.
+    #[test]
+    fn only_an_unsupported_rename_falls_back() {
+        let (unsupported, exists, denied) = CODES;
+        for code in unsupported {
+            assert_eq!(no_replace_failure(Error::from_raw_os_error(code)).kind(), ErrorKind::Unsupported, "{code}");
+        }
+        for code in exists {
+            assert_eq!(no_replace_failure(Error::from_raw_os_error(code)).kind(), ErrorKind::AlreadyExists, "{code}");
+        }
+        let refused = no_replace_failure(Error::from_raw_os_error(denied));
+        assert_eq!((refused.kind(), refused.raw_os_error()), (ErrorKind::PermissionDenied, Some(denied)));
+    }
+}
+
+#[cfg(test)]
+mod placing_without_hard_links {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// This thread's files are put into place as on a drive without hard links (exFAT, FAT).
+        pub(super) static NO_HARD_LINKS: Cell<bool> = const { Cell::new(false) };
+        /// This thread's copies into place are stopped once their first chunk is written.
+        pub(super) static STOP_AFTER_FIRST_CHUNK: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Sets the stop once something is written through it.
+    pub(super) struct StopAfterFirstWrite<'a, W> {
+        pub inner: W,
+        pub cancel: &'a AtomicBool,
+    }
+
+    impl<W: Write> Write for StopAfterFirstWrite<'_, W> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let written = self.inner.write(bytes)?;
+            self.cancel.store(true, Ordering::Relaxed);
+            Ok(written)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.inner.flush()
+        }
+    }
+
+    fn without_hard_links<T>(run: impl FnOnce() -> T) -> T {
+        NO_HARD_LINKS.with(|c| c.set(true));
+        let out = run();
+        NO_HARD_LINKS.with(|c| c.set(false));
+        out
+    }
+
+    /// Every file under `dir`, relative to it, with its length.
+    fn files(dir: &Path) -> Vec<(PathBuf, u64)> {
+        let mut out = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(next) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&next) else { continue };
+            for entry in entries.flatten() {
+                let Ok(meta) = fs::symlink_metadata(entry.path()) else { continue };
+                if meta.is_dir() {
+                    stack.push(entry.path());
+                } else {
+                    out.push((entry.path().strip_prefix(dir).unwrap().to_path_buf(), meta.len()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    /// The process ends while a weight is copied into place: what it leaves under the weights
+    /// folder (taken at an instant of the copy, as a crash would leave it) is not offered as a
+    /// weight when the store is opened again. The copy that runs to its end leaves the whole file.
+    #[test]
+    fn a_weight_copy_cut_off_midway_is_not_offered() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = ResourceStore::new(temp.path().join("resources"));
+        fs::create_dir_all(store.weights_dir()).unwrap();
+        let staged = temp.path().join("big.bin.gz");
+        let bytes: Vec<u8> = (0..256u32 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        fs::write(&staged, &bytes).unwrap();
+        let target = store.weights_dir().join("big.bin.gz");
+        let (placed, cut) = std::thread::scope(|s| {
+            let place = s.spawn(|| without_hard_links(|| place_new(&staged, &target, None)));
+            let mut cut = None;
+            while cut.is_none() && !place.is_finished() {
+                cut = files(&store.weights_dir()).into_iter().find(|(_, len)| *len < bytes.len() as u64);
+            }
+            (place.join().unwrap(), cut)
+        });
+        placed.unwrap();
+        assert!(fs::read(&target).unwrap() == bytes, "the finished copy is whole");
+        let (name, len) = cut.expect("the copy was seen under way");
+
+        let reopened = ResourceStore::new(temp.path().join("after a crash"));
+        let left = reopened.weights_dir().join(&name);
+        fs::create_dir_all(left.parent().unwrap()).unwrap();
+        fs::write(&left, &bytes[..len as usize]).unwrap();
+        let weights = reopened.inventory().unwrap().weights;
+        assert!(weights.is_empty(), "{name:?} ({len} bytes) is offered: {weights:?}");
+    }
+
+    /// Putting a file into place never removes a file already there, whatever its name (a Java
+    /// weight kept under its own name can look like a copy under way, `model.placing-0-1`).
+    #[test]
+    fn files_in_place_are_never_removed_by_placing_another() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("weights");
+        fs::create_dir_all(&dir).unwrap();
+        let published = ["model.placing-0-1", "a.bin.gz.placing-12-1", "b.cfg.placing-99999999-3", "a.bin.gz"];
+        for name in published {
+            fs::write(dir.join(name), name).unwrap();
+        }
+        let staged = temp.path().join("new.bin.gz");
+        fs::write(&staged, b"new weight").unwrap();
+
+        without_hard_links(|| place_new(&staged, &dir.join("new.bin.gz"), None)).unwrap();
+
+        for name in published {
+            assert_eq!(fs::read(dir.join(name)).unwrap(), name.as_bytes(), "{name}");
+        }
+        assert_eq!(fs::read(dir.join("new.bin.gz")).unwrap(), b"new weight");
+        assert_eq!(files(&dir).len(), published.len() + 1, "{:?}", files(&dir));
+    }
+
+    /// Generating configs where the drive has no hard links never removes a file that was there:
+    /// not in a folder named like the scratch folder (this one's name or the earlier `.placing`)
+    /// beside the config, nor in such a folder the config itself goes into.
+    #[test]
+    fn placing_beside_or_inside_a_folder_named_like_the_scratch_folder_removes_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("engine");
+        let theirs = [".placing/12-1", ".placing/notes.txt", ".lizzieyzy-placing/notes.txt", ".lizzieyzy-placing/12-x", ".lizzieyzy-placing/sub/12-1"];
+        for name in theirs {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, name).unwrap();
+        }
+        let configs = ["analysis.cfg", ".placing/analysis.cfg", ".lizzieyzy-placing/analysis.cfg"];
+
+        without_hard_links(|| configs.iter().try_for_each(|name| create_file_once(&dir.join(name), name.as_bytes()))).unwrap();
+
+        for name in theirs.iter().chain(&configs) {
+            assert_eq!(fs::read(dir.join(name)).unwrap(), name.as_bytes(), "{name}");
+        }
+        assert_eq!(files(&dir).len(), theirs.len() + configs.len(), "{:?}", files(&dir));
+    }
+
+    /// A copy under way that an ended process left behind under the very name this process is
+    /// about to use (its process number reused) is no `analysis.cfg`: repairing the missing
+    /// config still creates it from the template.
+    #[test]
+    fn a_copy_left_under_the_name_about_to_be_used_does_not_count_as_the_config() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = ResourceStore::new(temp.path().join("resources"));
+        let configs = store.gtp_config().parent().unwrap().to_path_buf();
+        fs::create_dir_all(configs.join(SCRATCH)).unwrap();
+        fs::write(store.gtp_config(), b"# gtp").unwrap();
+        let (pid, next) = (std::process::id(), NEXT_STAGE.load(Ordering::Relaxed));
+        for n in next..next + 64 {
+            fs::write(configs.join(format!("analysis.cfg.placing-{pid}-{n}")), b"left").unwrap();
+            fs::write(configs.join(SCRATCH).join(format!("{pid}-{n}")), b"left").unwrap();
+        }
+
+        let repaired = without_hard_links(|| store.repair_analysis_config()).unwrap();
+
+        assert_eq!(repaired, store.analysis_config());
+        assert_eq!(fs::read(&repaired).unwrap(), ANALYSIS_EXAMPLE);
+    }
+
+    /// Where the drive has no hard links, an imported weight or HumanSL model is copied into
+    /// place; stopping the import once that copy has begun ends it stopped, with nothing left:
+    /// neither at its destination nor a copy under way.
+    #[test]
+    fn stopping_an_import_while_it_is_copied_into_place_leaves_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let catalog = crate::resources::Catalog::embedded().unwrap();
+        let store = ResourceStore::new(temp.path().join("resources"));
+        let human = catalog.model("humansl-b18c384nbt-v0").unwrap();
+        let bytes: Vec<u8> = (0..1_200_000u32).map(|i| (i % 251) as u8).collect();
+        for weight in [true, false] {
+            let (name, folder) = if weight { ("big.onnx", store.weights_dir()) } else { ("big human.bin.gz", store.human_sl_models_dir()) };
+            let source = temp.path().join(name);
+            fs::write(&source, &bytes).unwrap();
+            let destination = folder.join(name);
+            let cancel = AtomicBool::new(false);
+            STOP_AFTER_FIRST_CHUNK.with(|c| c.set(true));
+            let result = without_hard_links(|| {
+                if weight {
+                    store.import_weight(&catalog, &source, &cancel).map(|_| ())
+                } else {
+                    store.import_human_sl_model(human, &source, &cancel).map(|_| ())
+                }
+            });
+            STOP_AFTER_FIRST_CHUNK.with(|c| c.set(false));
+            assert!(matches!(result, Err(ResourceError::Cancelled)), "{name}: {result:?}");
+            assert!(!destination.exists(), "{name}");
+            assert!(names(&folder).is_empty(), "{name}: {:?}", files(&folder));
+        }
+        assert!(store.inventory().unwrap().weights.is_empty());
+    }
 }

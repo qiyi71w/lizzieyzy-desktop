@@ -67,7 +67,12 @@ anywhere else (for example an engine kept in a folder of your own) is copied as 
 leads to that place. The passwords and keys in the system credential store are not copied, but
 on this computer the portable program uses the same ones, so they need not be entered again.
 Web page sign-ins (the installed program's web view data) are not copied: sign in to those pages
-again in the portable program.
+again in the portable program. Links in the installed program's data (symbolic links and
+directory junctions) are not copied; when the copy leaves anything behind, the main window lists
+it once after it opens, and it stays where it was. When the installed program has not finished
+moving its version `0.1.0` data, nothing is copied: start the installed program once, then open
+the portable program again. The details are in
+[Settings and data](settings-and-data.md#data-folders).
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
 Windows 10 normally receives with Microsoft Edge. If it

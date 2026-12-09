@@ -1,0 +1,28 @@
+/* ---- The portable first-start copy's notice (portableNotCopied.ts): its sentence, then the
+   entries not copied in a read-only sunken box (DESIGN.md Dialogs, 进程输出), one per line, long
+   paths wrapping inside it; a long list scrolls in the box. */
+.modal-box:has(> .modal-body > .not-copied) {
+  max-width: min(640px, 94vw);
+}
+.not-copied {
+  width: min(600px, calc(94vw - 40px));
+}
+.not-copied p {
+  margin: 0 0 8px;
+}
+.not-copied-list {
+  max-height: min(16em, 40vh);
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+  white-space: normal;
+}
+.not-copied-list li + li {
+  margin-top: 4px;
+}

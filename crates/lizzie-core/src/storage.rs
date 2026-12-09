@@ -39,6 +39,37 @@ impl Platform {
             Platform::Linux
         }
     }
+
+    /// Whether `a` and `b` name the same entry of a folder on this system. Windows and macOS
+    /// compare file names without regard to case (letter by letter, each as its simple uppercase,
+    /// as NTFS and APFS do); Linux compares them exactly. The question whether an entry is one of
+    /// the program's own names goes by this rule ([`Storage::in_config_root`]).
+    pub fn same_name(self, a: &str, b: &str) -> bool {
+        match self {
+            Platform::Linux => a == b,
+            Platform::Windows | Platform::MacOs => a.chars().map(upper).eq(b.chars().map(upper)),
+        }
+    }
+
+    /// Whether the file name `name` begins with `prefix`, by the rule of [`Platform::same_name`].
+    pub fn name_starts_with(self, name: &str, prefix: &str) -> bool {
+        match self {
+            Platform::Linux => name.starts_with(prefix),
+            Platform::Windows | Platform::MacOs => {
+                let mut name = name.chars().map(upper);
+                prefix.chars().map(upper).all(|c| name.next() == Some(c))
+            }
+        }
+    }
+}
+
+/// `c` as the file systems that ignore case compare it: its uppercase when that is one letter.
+fn upper(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(u), None) => u,
+        _ => c,
+    }
 }
 
 /// The user's folders as the system names them, without the application identifier: the folders
@@ -151,6 +182,16 @@ impl StorageRoots {
         let earlier = self.storage().ssh_known_hosts_file();
         let taken = if earlier == self.known_hosts { Ok(()) } else { hosts.take_in(&earlier) };
         (hosts, taken)
+    }
+}
+
+/// Whether `a` and `b` name one folder, under the same name or two (a link, a junction, a drive
+/// mapped twice): compared by what they are on disk, not by their names. A folder that does not
+/// exist is no other one; another failure to look one up is returned.
+pub(crate) fn same_folder(a: &Path, b: &Path) -> std::io::Result<bool> {
+    match same_file::is_same_file(a, b) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        result => result,
     }
 }
 

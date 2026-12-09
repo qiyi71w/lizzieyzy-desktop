@@ -797,6 +797,14 @@ export type RecordFollowedView = { game_type: GameType,
  */
 gomoku_rule: GomokuRule | null, width: number, height: number, engine: string, };
 
+export type PortableNotCopiedView = { 
+/**
+ * Its full path.
+ */
+path: string, why: PortableNotCopiedWhy, };
+
+export type PortableNotCopiedWhy = "Link" | "KeptByMove";
+
 export type HistoryPoint = { node: number, move_number: number, to_play: Stone, visits: number, 
 /**
  * Side to move, 0–100.
@@ -1034,6 +1042,12 @@ engine_notice: EngineNotice | null,
  * folder that cannot be read, or a failed step); it continues at the next start. Once.
  */
 data_move_unfinished: boolean, 
+/**
+ * The portable program's first-start copy in this start did not bring these entries of the
+ * installed program's folders, which stay where they are ([`crate::storage::portable`]);
+ * empty when it brought everything. Once.
+ */
+portable_not_copied: Array<PortableNotCopiedView>, 
 /**
  * The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
  */
@@ -3585,7 +3599,7 @@ export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "Unsup
 
 export type UpdateDownloadPhase = "None" | "Downloading" | "Paused" | "Cancelled" | "Failed" | "Ready";
 
-export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Interrupted" | "Unrecovered" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
+export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "UnrecoveredWorkFolder" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
 
 export type UpdateOfferView = { 
 /**
@@ -3654,7 +3668,13 @@ installing: boolean,
  * The previous run closed to install an update, which did not happen: why (`Install` when
  * the installer did not start). Shown once at start.
  */
-handover_failed: UpdateError | null, };
+handover_failed: UpdateError | null, 
+/**
+ * With [`UpdateError::Link`], [`UpdateError::Unrecovered`] or
+ * [`UpdateError::UnrecoveredWorkFolder`]: the full path of the link or junction in the program
+ * folder where the update stopped. Not translated.
+ */
+handover_location: string | null, };
 
 export type UpdateSettings = { 
 /**

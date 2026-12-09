@@ -28,6 +28,7 @@ registerProduct({
     portableFailed: "数据未能复制（{0}）。这次复制的数据没有留在便携文件夹里。",
     portableFailedLeft: "数据未能复制（{0}）。复制了一部分的数据没能删除，下次启动时会删除。",
     portableEmptyFailed: "无法写入便携文件夹（{0}）。",
+    portableMoveUnfinished: "已安装的 LizzieYzy Next 还没完成 0.1.0 数据迁移，暂时不能复制。请先启动一次已安装的 LizzieYzy Next，再重新打开便携版。",
   },
   ZhTw: {
     portableTitle: "把本機已有的資料複製到可攜資料夾？",
@@ -44,6 +45,7 @@ registerProduct({
     portableFailed: "資料未能複製（{0}）。這次複製的資料沒有留在可攜資料夾裡。",
     portableFailedLeft: "資料未能複製（{0}）。複製了一部分的資料沒能刪除，下次啟動時會刪除。",
     portableEmptyFailed: "無法寫入可攜資料夾（{0}）。",
+    portableMoveUnfinished: "已安裝的 LizzieYzy Next 還沒完成 0.1.0 資料遷移，暫時無法複製。請先啟動一次已安裝的 LizzieYzy Next，再重新開啟可攜版。",
   },
   EnUs: {
     portableTitle: "Copy your existing data into this portable folder?",
@@ -60,6 +62,7 @@ registerProduct({
     portableFailed: "The data could not be copied ({0}). Nothing from this copy is left in the portable folder.",
     portableFailedLeft: "The data could not be copied ({0}). Part of it could not be removed yet; it is removed at the next start.",
     portableEmptyFailed: "The portable folder cannot be written to ({0}).",
+    portableMoveUnfinished: "The installed LizzieYzy Next has not finished its 0.1.0 data migration, so its data cannot be copied yet. Start the installed LizzieYzy Next once, then open the portable version again.",
   },
   JaJp: {
     portableTitle: "既存のデータをポータブルフォルダーにコピーしますか？",
@@ -76,6 +79,7 @@ registerProduct({
     portableFailed: "データをコピーできませんでした（{0}）。今回のコピーのデータはポータブルフォルダーに残っていません。",
     portableFailedLeft: "データをコピーできませんでした（{0}）。途中までコピーしたデータを削除できませんでした。次回の起動時に削除します。",
     portableEmptyFailed: "ポータブルフォルダーに書き込めません（{0}）。",
+    portableMoveUnfinished: "インストール版の LizzieYzy Next の 0.1.0 データ移行がまだ終わっていないため、今はコピーできません。インストール版の LizzieYzy Next を一度起動してから、ポータブル版を開き直してください。",
   },
   KoKr: {
     portableTitle: "이 컴퓨터의 데이터를 포터블 폴더로 복사할까요?",
@@ -92,6 +96,7 @@ registerProduct({
     portableFailed: "데이터를 복사하지 못했습니다({0}). 이번 복사의 데이터는 포터블 폴더에 남아 있지 않습니다.",
     portableFailedLeft: "데이터를 복사하지 못했습니다({0}). 일부 복사된 데이터를 아직 삭제하지 못했습니다. 다음 시작 때 삭제합니다.",
     portableEmptyFailed: "포터블 폴더에 쓸 수 없습니다({0}).",
+    portableMoveUnfinished: "설치된 LizzieYzy Next의 0.1.0 데이터 이전이 아직 끝나지 않아 지금은 복사할 수 없습니다. 설치된 LizzieYzy Next를 한 번 시작한 다음 포터블 버전을 다시 여세요.",
   },
   ThTh: {
     portableTitle: "คัดลอกข้อมูลที่มีอยู่ในเครื่องนี้ไปยังโฟลเดอร์เวอร์ชันพกพาไหม",
@@ -108,6 +113,7 @@ registerProduct({
     portableFailed: "คัดลอกข้อมูลไม่ได้ ({0}) ไม่มีข้อมูลจากการคัดลอกครั้งนี้เหลืออยู่ในโฟลเดอร์เวอร์ชันพกพา",
     portableFailedLeft: "คัดลอกข้อมูลไม่ได้ ({0}) ยังลบข้อมูลที่คัดลอกไปบางส่วนไม่ได้ จะลบเมื่อเริ่มโปรแกรมครั้งถัดไป",
     portableEmptyFailed: "เขียนลงโฟลเดอร์เวอร์ชันพกพาไม่ได้ ({0})",
+    portableMoveUnfinished: "LizzieYzy Next ที่ติดตั้งไว้ยังย้ายข้อมูล 0.1.0 ไม่เสร็จ จึงยังคัดลอกไม่ได้ ให้เปิด LizzieYzy Next ที่ติดตั้งไว้หนึ่งครั้ง แล้วเปิดเวอร์ชันพกพาอีกครั้ง",
   },
 });
 
@@ -122,7 +128,7 @@ interface FirstStartView {
 type CopyEvent =
   | { kind: "progress"; copied: number; total: number }
   | { kind: "cancelled" }
-  | { kind: "failed"; detail: string; left: boolean };
+  | { kind: "failed"; detail: string; left: boolean; move_unfinished: boolean };
 
 /** A note under the question: what happened to the last attempt. */
 interface Status {
@@ -220,7 +226,8 @@ export async function bootPortableStart(): Promise<void> {
           ask({ text: product("portableCancelled"), warning: false });
           break;
         case "failed":
-          ask({ text: product(event.left ? "portableFailedLeft" : "portableFailed", event.detail), warning: true });
+          if (event.move_unfinished) ask({ text: product("portableMoveUnfinished"), warning: true });
+          else ask({ text: product(event.left ? "portableFailedLeft" : "portableFailed", event.detail), warning: true });
           break;
       }
     };
