@@ -152,6 +152,10 @@ impl Files for Fake {
         self.change("settings".into(), || {})?;
         SystemFiles.store_resource_paths(config_file, resources_dir, keep)
     }
+    fn volume(&self, dir: &Path) -> io::Result<u64> {
+        self.alive()?;
+        Ok(if self.other_volume.as_ref().is_some_and(|other| dir.starts_with(other)) { 2 } else { 1 })
+    }
 }
 
 struct Setup {
@@ -674,6 +678,81 @@ fn on_one_volume_folders_move_as_they_are_whatever_names_they_hold() {
     assert_settings(&s);
 }
 
+/// Every path the saved engine command names opens the bytes it named before the move.
+fn assert_commands_open_their_files(s: &Setup) {
+    let loaded = settings::load_config(&s.roaming.join("config.json"), &s.local.join("resources"));
+    let command = &loaded.config.engine.engines[0].command;
+    let tokens: Vec<&str> = command.split('"').collect();
+    let path = |option: &str| tokens[tokens.iter().position(|t| t.contains(option)).unwrap() + 1];
+    assert_eq!(std::fs::read(tokens[1]).unwrap(), vec![7; 300_000], "{command}");
+    assert_eq!(std::fs::read(path("-model")).unwrap(), (0..=255u8).cycle().take(200_000).collect::<Vec<_>>(), "{command}");
+    assert_eq!(std::fs::read(path("-config")).unwrap(), b"numSearchThreads = 2", "{command}");
+}
+
+/// On one volume, into a local `resources/` that already has the same weight (an earlier start of
+/// this version) but no engines, with two names in two cases in a later folder of the Roaming
+/// `resources/`: uninterrupted, or ended at any step and started again, the move finishes,
+/// keeps nothing of `resources/`, and the saved command opens the engine, weight and config it
+/// named.
+#[test]
+fn on_one_volume_a_merge_with_an_equal_file_never_checks_names() {
+    let fixture = || {
+        let s = setup();
+        write(&s.roaming.join("resources").join("z").join("A.txt"), b"upper");
+        write(&s.roaming.join("resources").join("z").join("a.txt"), b"lower");
+        write(
+            &s.local.join("resources").join("weights").join("w.bin.gz"),
+            &(0..=255u8).cycle().take(200_000).collect::<Vec<_>>(),
+        );
+        s
+    };
+    if !case::tells_case_apart(&setup().roaming) {
+        return;
+    }
+    let steps = {
+        let s = fixture();
+        let files = Fake::default();
+        assert!(matches!(migration::run(&s.roots, &files), Outcome::Finished { .. }));
+        files.changes.get()
+    };
+    for end_at in std::iter::once(None).chain((1..=steps).map(Some)) {
+        let s = fixture();
+        if end_at.is_some() {
+            let ended = migration::run(&s.roots, &Fake { end_at, ..Fake::default() });
+            assert!(matches!(ended, Outcome::Unfinished { .. }), "{end_at:?}: {ended:?}");
+        }
+        let again = migration::run(&s.roots, &Fake::default());
+        let Outcome::Finished { kept, .. } = &again else {
+            panic!("{end_at:?}: {again:?}")
+        };
+        assert!(kept.iter().all(|k| !k.entry.starts_with("resources")), "{end_at:?}: {kept:?}");
+        assert_commands_open_their_files(&s);
+        assert_eq!(std::fs::read(s.local.join("resources").join("z").join("A.txt")).unwrap(), b"upper", "{end_at:?}");
+        assert_eq!(std::fs::read(s.local.join("resources").join("z").join("a.txt")).unwrap(), b"lower", "{end_at:?}");
+    }
+}
+
+/// On one volume, a file already in the local folder with the same content, then a later folder
+/// that cannot be listed: the folder is renamed with the rest and the move finishes.
+#[test]
+fn on_one_volume_an_equal_file_then_a_folder_that_cannot_be_listed_does_not_stop_the_move() {
+    let s = setup();
+    write(&s.local.join("logs").join("app.log"), b"log");
+    write(&s.roaming.join("logs").join("z").join("x.log"), b"x");
+    let files = Fake {
+        unreadable: Some(s.roaming.join("logs").join("z")),
+        ..Fake::default()
+    };
+    let outcome = migration::run(&s.roots, &files);
+    let Outcome::Finished { kept, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(std::fs::read(s.local.join("logs").join("z").join("x.log")).unwrap(), b"x");
+    assert!(!s.roaming.join("logs").exists());
+    assert_settings(&s);
+}
+
 #[test]
 fn a_roaming_folder_that_cannot_be_read_is_left_as_it_is_until_the_next_start() {
     let s = setup();
@@ -882,6 +961,9 @@ impl Files for FailRemoveOnce {
     }
     fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
         self.inner.store_resource_paths(config_file, resources_dir, keep)
+    }
+    fn volume(&self, dir: &Path) -> io::Result<u64> {
+        self.inner.volume(dir)
     }
 }
 

@@ -90,6 +90,9 @@ pub trait Files {
     /// Rewrites the settings file `config_file` so that its paths into `resources_dir` take the
     /// stored form, except those naming `keep` ([`settings::store_resource_paths`]).
     fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()>;
+    /// The volume the existing folder `dir` is on (Unix: its device; Windows: the volume serial
+    /// number): two folders with the same one are on one volume.
+    fn volume(&self, dir: &Path) -> io::Result<u64>;
 }
 
 /// [`Files`] on the file system.
@@ -122,6 +125,31 @@ impl Files for SystemFiles {
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    #[cfg(unix)]
+    fn volume(&self, dir: &Path) -> io::Result<u64> {
+        use std::os::unix::fs::MetadataExt;
+        Ok(std::fs::metadata(dir)?.dev())
+    }
+
+    #[cfg(windows)]
+    fn volume(&self, dir: &Path) -> io::Result<u64> {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS};
+        // Opened for nothing but its information; a folder needs backup semantics to be opened.
+        let folder = std::fs::OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir)?;
+        // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is valid; the handle lives through the call.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { GetFileInformationByHandle(folder.as_raw_handle() as _, &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(u64::from(info.dwVolumeSerialNumber))
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn volume(&self, _: &Path) -> io::Result<u64> {
+        Err(ErrorKind::Unsupported.into())
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -305,6 +333,7 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
         emptied: Vec::new(),
         unnamed: BTreeSet::new(),
         top: None,
+        one_volume: false,
     };
     let result = mover.all(&roots.storage().config_file);
     let kept = mover.journal.into_kept();
@@ -471,6 +500,9 @@ struct Mover<'a> {
     unnamed: BTreeSet<PathBuf>,
     /// The current top-level entry, and whether its names were checked yet ([`Mover::check_names`]).
     top: Option<(PathBuf, Kind, bool)>,
+    /// Both folders are on one volume ([`Files::volume`]): entries are renamed as they are and
+    /// their names never checked. A rename refused for crossing volumes overrules it.
+    one_volume: bool,
 }
 
 impl Mover<'_> {
@@ -489,6 +521,9 @@ impl Mover<'_> {
 
     fn all(&mut self, config_file: &Path) -> io::Result<()> {
         self.make_root()?;
+        // Decided once, before anything moves: on one volume every entry is renamed as it is.
+        // Where either volume cannot be told, the move takes them for two.
+        self.one_volume = matches!((self.files.volume(self.from), self.files.volume(self.to)), (Ok(a), Ok(b)) if a == b);
         if !self.journal.started {
             let (from, to) = (key(self.from), key(self.to));
             self.record(&Line::Start { from, to })?;
@@ -512,7 +547,7 @@ impl Mover<'_> {
             }
             // An entry kept at an earlier start stays. Otherwise, across volumes, a folder holding
             // names the local data root's drive takes for one cannot go there as it is: it stays
-            // whole ([`Unholdable`]); on one volume a rename takes it as it is.
+            // whole ([`Unholdable`]); on one volume a rename takes it as it is, and nothing is checked.
             if self.journal.keeps(&text) {
                 self.keep(&name, Why::Different)?;
             } else {
@@ -587,6 +622,7 @@ impl Mover<'_> {
             (_, None) => match self.files.rename(&source, &target) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == ErrorKind::CrossesDevices => {
+                    self.one_volume = false;
                     self.check_names()?;
                     self.place(relative, kind)
                 }
@@ -594,7 +630,8 @@ impl Mover<'_> {
             },
             (Kind::Dir, Some(Kind::Dir)) => self.children(relative),
             (Kind::File, Some(Kind::File)) if self.files.digest(&source)? == self.files.digest(&target)? => {
-                // The file there may be another name's, taken for this one by that drive.
+                // Across volumes the file there may be another name's, taken for this one by that
+                // drive.
                 self.check_names()?;
                 self.files.sync(&target)?;
                 self.reach(&target);
@@ -723,9 +760,10 @@ impl Mover<'_> {
 
     /// Across volumes, before anything of the current top-level entry is put in the local data
     /// root (once per entry): a folder holding two names the local drive may take for one
-    /// ([`Mover::holds_one_name_twice`]) cannot go there as it is ([`Unholdable`]).
+    /// ([`Mover::holds_one_name_twice`]) cannot go there as it is ([`Unholdable`]). On one volume
+    /// nothing is checked.
     fn check_names(&mut self) -> io::Result<()> {
-        let Some((top, kind, checked)) = self.top.as_mut() else { return Ok(()) };
+        let Some((top, kind, checked)) = self.top.as_mut().filter(|_| !self.one_volume) else { return Ok(()) };
         if std::mem::replace(checked, true) || *kind != Kind::Dir {
             return Ok(());
         }
