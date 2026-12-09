@@ -99,9 +99,10 @@ impl Workbench {
         }
     }
 
-    /// Java writes the match formatter into the live search-position node, not just its saved copy.
-    pub(super) fn match_record_analysis(&mut self, result: &NodeAnalysisView, seconds: f64) {
-        let Some(run) = self.matches.run.as_ref() else { return };
+    /// SGFParser.formatCommentPk: what the game says of `result`, its changes taken against the
+    /// same engine's previously recorded result. The pane shows it while the position is searched;
+    /// the decided move's record adds its time ([`Self::match_record_analysis`]).
+    pub(super) fn match_comment_text(&self, run: &Run, result: &NodeAnalysisView) -> String {
         let index = side_index(run.first_is_black, result.to_play);
         let previous = run.previous[index].as_ref();
         let text = |key| self.match_text(key);
@@ -165,18 +166,34 @@ impl Workbench {
                 }
             }
         }
-        if self.doc.record.node(result.node).move_number >= 3 && seconds > 0.0 {
+        comment
+    }
+
+    /// Java writes the match formatter into the live search-position node, not just its saved copy,
+    /// and `SGFParser.appendTime` adds the move's `time` from the third move on.
+    pub(super) fn match_record_analysis(&mut self, result: &NodeAnalysisView, time: Duration) {
+        let Some(run) = self.matches.run.as_ref() else { return };
+        let index = side_index(run.first_is_black, result.to_play);
+        let text = self.match_comment_text(run, result);
+        let mut comment = text.clone();
+        let millis = time.as_millis();
+        if self.doc.record.node(result.node).move_number >= 3 && millis > 0 {
+            // `moveTimeMs / 1000f`: whole milliseconds, as Java's `Float.toString` writes them.
             comment.push_str(&format!(
-                "\n{}{seconds}{}",
-                text("SGFParse.moveTime"),
-                text("SGFParse.seconds")
+                "\n{}{:?}{}",
+                self.match_text("SGFParse.moveTime"),
+                millis as f32 / 1000.0,
+                self.match_text("SGFParse.seconds")
             ));
         }
         let _ = self.edit_document(DocumentEdit::SetComment {
             node: result.node,
             comment,
         });
-        self.matches.run.as_mut().unwrap().previous[index] = Some(result.clone());
+        let doc = self.doc.id;
+        let run = self.matches.run.as_mut().unwrap();
+        run.previous[index] = Some(result.clone());
+        run.recorded = Some((doc, result.node, text));
     }
 
     /// SGFParser.appendGameTimeAndPlayouts writes totals into the live root before saving; the

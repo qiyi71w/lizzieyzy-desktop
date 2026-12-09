@@ -1022,9 +1022,11 @@ score: ScoreView | null,
  */
 secondary: SecondaryView | null, 
 /**
- * 记录选点信息到评论中: the current comment as Java shows it while an engine analyses,
- * with the analysis summary appended (Java writes it into the node, `appendComment`);
- * absent when the comment pane shows `position.comment` unchanged.
+ * The comment pane's text when it is not `position.comment` unchanged. 记录选点信息到评论中:
+ * the current comment as Java shows it while an engine analyses, with the analysis summary
+ * appended (Java writes it into the node, `appendComment`). While a game of an engine match
+ * is on in the open document: always the pane's text, possibly empty (the game's summary of
+ * the current search, else the comment or the previous position's summary).
  */
 comment_with_analysis: string | null, 
 /**
@@ -3139,10 +3141,25 @@ export type MatchView = { id: number, game: number, phase: MatchPhase, kind: Gam
  */
 rules_target_name: string, opening_index: number | null, elapsed_seconds: number, 
 /**
+ * The move being decided while the open document's game is on; `None` between moves and
+ * while 显示上一手选点 shows the previous position's comment.
+ */
+move_clock: MatchMoveClockView | null, 
+/**
  * The game's breadth and aggressiveness per participant position (对局参数会话); `None` in
  * a Genmove match, which leaves both parameters alone.
  */
 parameters: MatchParametersView | null, };
+
+export type MatchMoveClockView = { side: Stone, 
+/**
+ * The move's time when the view was made.
+ */
+elapsed_ms: number, 
+/**
+ * Whether the time goes on after that: the engine is thinking about this move.
+ */
+running: boolean, };
 
 export type PkBoardView = { 
 /**

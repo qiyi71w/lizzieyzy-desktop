@@ -69,6 +69,9 @@ struct Run {
     score: MatchScoreView,
     total_seconds: [f64; 2],
     previous: [Option<NodeAnalysisView>; 2],
+    /// The latest recorded engine-game summary without its move time (document, node, text):
+    /// the pane shows it while the next position has no result yet, with the live move time.
+    recorded: Option<(u64, NodeId, String)>,
     opening_scores: Vec<(u32, MatchScoreView)>,
     opening: Option<usize>,
     /// 加载开局 开局库 on a Gomoku record (when not SGF 文件…): the games start from its openings.
@@ -548,6 +551,7 @@ impl Workbench {
                     score: MatchScoreView::default(),
                     total_seconds: [0.0, 0.0],
                     previous: [None, None],
+                    recorded: None,
                     opening_scores: Vec::new(),
                     opening: None,
                     fixed,
@@ -658,8 +662,10 @@ impl Workbench {
                     }
                     MatchIntervention::PlayNow if r.values.kind == GameKind::Analysis => {
                         r.play_now = true;
+                        // The move takes the time of its search so far, as a result arriving now would.
+                        let (time, _) = self.match_search_time();
                         if let Some(result) = self.store.get(&self.doc.record, self.cursor).cloned() {
-                            self.match_analysis(&result, Duration::ZERO);
+                            self.match_analysis(&result, time);
                         }
                     }
                     _ => return Ok(CommandResult::Unchanged),
@@ -1460,7 +1466,7 @@ impl Workbench {
         let evaluation = self.store.get(&self.doc.record, node).cloned();
         if let Some(evaluation) = evaluation {
             self.matches.run.as_mut().unwrap().sides[n].visits += evaluation.visits as f64;
-            self.match_record_analysis(&evaluation, turn.started.elapsed().as_secs_f64());
+            self.match_record_analysis(&evaluation, turn.started.elapsed());
         }
         // Leelaz.parseLineForGenmovePk checks resign before the move-count/full-board guards.
         if matches!(reply, GenmoveReply::Resign) {
@@ -1632,7 +1638,7 @@ impl Workbench {
         let diff = r.values.random_winrate_diff;
         let check = r.settings.check_random_visits;
         let percent = r.settings.random_visits_percent;
-        self.match_record_analysis(result, elapsed.as_secs_f64());
+        self.match_record_analysis(result, elapsed);
         if resign_now {
             self.match_end(MatchEnd::Resigned, Some(side.opposite()));
             return;
@@ -2018,6 +2024,7 @@ impl Workbench {
             p.visits = 0.0;
         }
         r.previous = [None, None];
+        r.recorded = None;
         r.move_time = (ROOT, Duration::ZERO, Duration::ZERO);
         self.match_prepare_board();
         self.match_rules_publish(rules::RulesPhase::Preparing, false);
@@ -2127,8 +2134,85 @@ impl Workbench {
             rules_target_name: r.rules_target_name.clone(),
             opening_index: r.opening.map(|i| i as u32),
             elapsed_seconds: r.started.elapsed().as_secs_f64(),
+            move_clock: self.match_move_clock(r),
             parameters: self.match_params_view(),
         })
+    }
+    /// A game of the match is on in the open document (`EngineGameSnapshot.playing()`).
+    fn match_game_on(&self) -> Option<&Run> {
+        self.matches
+            .run
+            .as_ref()
+            .filter(|r| r.doc == self.doc.id && matches!(r.phase, MatchPhase::Playing | MatchPhase::Paused))
+    }
+    /// The comment pane while a game is on (LizzieFrame.setComment's engine-game branch): with
+    /// 显示上一手选点 the previous position's recorded comment; else the game's summary of the
+    /// current search, the position's own comment, or with 记录选点信息到评论中 the previous
+    /// position's summary, whose move time the pane replaces by the live one.
+    pub(super) fn match_comment_pane(&self) -> Option<String> {
+        let r = self.match_game_on()?;
+        let rec = &self.doc.record;
+        let parent = rec.parent(self.cursor);
+        if self.config.matches.show_previous_bestmoves {
+            if let Some(parent) = parent {
+                return Some(rec.node(parent).comment.clone());
+            }
+        }
+        if let Some(result) = self.store.get(rec, self.cursor) {
+            return Some(self.match_comment_text(r, result));
+        }
+        let own = &rec.node(self.cursor).comment;
+        if !own.is_empty() {
+            return Some(own.clone());
+        }
+        let previous = parent.filter(|_| self.config.record.append_winrate_to_comment).map(|parent| {
+            match &r.recorded {
+                Some((doc, node, text)) if *doc == self.doc.id && *node == parent => text.clone(),
+                _ => rec.node(parent).comment.clone(),
+            }
+        });
+        Some(previous.unwrap_or_default())
+    }
+    /// The move being decided, timed as its record takes it (`SGFParser.appendTime`): a genmove
+    /// turn from its request; an analysis game's current search with the time parameter
+    /// revisions took from it, held while the position is not searched. Not while 显示上一手选点
+    /// shows the previous position's comment.
+    fn match_move_clock(&self, r: &Run) -> Option<MatchMoveClockView> {
+        self.match_game_on()?;
+        if self.config.matches.show_previous_bestmoves {
+            return None;
+        }
+        let (side, elapsed, running) = match r.values.kind {
+            GameKind::Genmove => {
+                let turn = r.turn.as_ref().filter(|t| t.doc == r.doc && t.node == self.cursor)?;
+                (turn.side, turn.started.elapsed(), true)
+            }
+            GameKind::Analysis => {
+                let (node, carried, _) = r.move_time;
+                let carried = if node == self.cursor { carried } else { Duration::ZERO };
+                let (search, running) = self.match_search_time();
+                (self.match_side(), carried + search, running)
+            }
+        };
+        Some(MatchMoveClockView {
+            side,
+            elapsed_ms: elapsed.as_millis() as u64,
+            running,
+        })
+    }
+    /// An analysis game's search of the move being decided, as its results' `elapsed` counts it:
+    /// since the foreground engine began searching the position, or while it does not, the latest
+    /// result's. Whether it searches now.
+    fn match_search_time(&self) -> (Duration, bool) {
+        let search = self
+            .match_wants_analysis(self.cursor)
+            .then(|| self.engines.search_started(self.doc.id, self.cursor))
+            .flatten();
+        match (search, &self.matches.run) {
+            (Some(started), _) => (started.elapsed(), true),
+            (None, Some(r)) if r.move_time.0 == self.cursor => (r.move_time.2, false),
+            _ => (Duration::ZERO, false),
+        }
     }
     pub(super) fn take_match_outcome(
         &mut self,

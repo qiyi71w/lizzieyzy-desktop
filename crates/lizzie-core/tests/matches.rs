@@ -3544,3 +3544,133 @@ fn the_rules_entry_is_remembered_and_an_unreadable_one_is_the_2002_rules() {
     assert_eq!(wb.config().matches.komi, 6.5);
     assert_eq!(shown(&wb).as_deref(), Some("CHINESE"));
 }
+
+fn analysis_game() -> MatchSessionSettings {
+    MatchSessionSettings {
+        kind: GameKind::Analysis,
+        time_enabled: false,
+        visits_enabled: true,
+        first_visits: 1000,
+        second_visits: 1000,
+        auto_save: false,
+        ..MatchSessionSettings::default()
+    }
+}
+
+fn move_clock(m: &Match) -> MatchMoveClockView {
+    m.wb.inspect().engine_match.unwrap().move_clock.expect("a move is being decided")
+}
+
+/// LizzieFrame.setComment during an engine game and SGFParser.appendTime: the pane shows the game's
+/// summary of the current search as the record takes it when the move is played (formatCommentPk:
+/// the side to play's win rate, its change since the same engine's previous move), the record adds
+/// the move's whole milliseconds from the third move on, and until the next engine's first result
+/// the pane keeps the summary just recorded, its move time left to the live clock.
+#[test]
+fn an_analysis_game_pane_shows_the_summary_its_record_takes_and_the_time_apart() {
+    let mut m = Match::with_locale(Some("en-US"));
+    m.start(analysis_game());
+    m.serve(&|_, _| None);
+    let ids = m.world.ids();
+    let moves = [
+        ("D4", "0.60", "Black win rate: 60.0%"),
+        ("Q16", "0.45", "White win rate: 45.0%"),
+        ("D16", "0.55", "Black win rate: 55.0% (-5.0%)"),
+        ("Q4", "0.50", "White win rate: 50.0% (+5.0%)"),
+    ];
+    for (n, (point, winrate, first_line)) in moves.into_iter().enumerate() {
+        let searched = m.wb.cursor();
+        std::thread::sleep(Duration::from_millis(5));
+        m.out(
+            ids[n % 2],
+            &format!("info move {point} visits 10 winrate {winrate} scoreLead 0.5 scoreStdev 1.0 prior 0.5 order 0 pv {point}"),
+        );
+        let live = m.wb.inspect().comment_with_analysis.expect("the game's summary");
+        assert_eq!(live.lines().next().map(str::trim_end), Some(first_line), "move {n}: {live}");
+        let clock = move_clock(&m);
+        assert_eq!(clock.side, if n % 2 == 0 { Stone::Black } else { Stone::White });
+        assert!(clock.running, "the engine searches this move");
+        assert!(!live.contains("Move time"), "the pane's summary leaves the time to the clock: {live}");
+        m.command(MatchCommand::Intervention {
+            op: MatchIntervention::PlayNow,
+        });
+        m.serve(&|_, _| None);
+        let recorded = m.wb.document().record.node(searched).comment.clone();
+        if n < 3 {
+            assert_eq!(recorded, live, "move {n}");
+        } else {
+            let time = recorded
+                .strip_prefix(live.as_str())
+                .and_then(|rest| rest.strip_prefix("\nMove time:"))
+                .and_then(|rest| rest.strip_suffix(" seconds"))
+                .unwrap_or_else(|| panic!("the summary, then the move's time: {recorded:?}"));
+            let (whole, millis) = time.split_once('.').unwrap_or_else(|| panic!("{time}"));
+            assert!(
+                whole.parse::<u64>().is_ok() && (1..=3).contains(&millis.len()) && millis.parse::<u32>().is_ok(),
+                "whole milliseconds as Java's Float.toString writes them: {time}"
+            );
+        }
+        assert_eq!(
+            m.wb.inspect().comment_with_analysis.as_deref(),
+            Some(live.as_str()),
+            "before the next result the pane keeps the recorded summary without its time"
+        );
+    }
+}
+
+#[test]
+fn an_analysis_move_time_runs_with_the_search_and_holds_while_paused() {
+    let mut m = Match::new();
+    m.start(analysis_game());
+    m.serve(&|_, _| None);
+    let first = m.world.ids()[0];
+    m.out(first, "info move D4 visits 10 winrate 0.5 prior 0.5 order 0 pv D4");
+    let running = move_clock(&m);
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(move_clock(&m).elapsed_ms >= running.elapsed_ms + 30);
+    m.command(MatchCommand::Pause);
+    m.serve(&|_, _| None);
+    let held = move_clock(&m);
+    assert!(!held.running);
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(move_clock(&m), held);
+}
+
+#[test]
+fn a_genmove_turn_times_its_move_from_the_request() {
+    let mut m = Match::new();
+    m.start(genmove());
+    m.serve(&|_, _| None);
+    let asked = move_clock(&m);
+    assert_eq!((asked.side, asked.running), (Stone::Black, true));
+    std::thread::sleep(Duration::from_millis(30));
+    let later = move_clock(&m);
+    assert!(later.elapsed_ms >= asked.elapsed_ms + 30);
+    let before = Instant::now();
+    m.finish_turn("D4");
+    let next = move_clock(&m);
+    assert_eq!(next.side, Stone::White);
+    assert!(
+        u128::from(next.elapsed_ms) <= before.elapsed().as_millis(),
+        "the next move's time starts at its own request"
+    );
+}
+
+/// With 显示上一手选点 Java shows the previous position's comment as recorded, without a live time.
+#[test]
+fn showing_the_previous_candidates_shows_no_move_time() {
+    let mut m = Match::new();
+    m.command(MatchCommand::Start {
+        settings: MatchSettings {
+            rules: "chinese".into(),
+            show_previous_bestmoves: true,
+            ..MatchSettings::default()
+        },
+        session: genmove(),
+        first_engine: "one".into(),
+        second_engine: "two".into(),
+    });
+    m.serve(&|_, _| None);
+    assert!(m.held.iter().any(|(_, _, c)| c.starts_with("genmove")));
+    assert_eq!(m.wb.inspect().engine_match.unwrap().move_clock, None);
+}

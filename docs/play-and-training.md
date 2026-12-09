@@ -83,7 +83,19 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   name, is cut at the box's edge. In a narrow dialog (a small window or a large **Interface font
   size** (界面字体大小)) each of those two rows puts Black's box above White's, each across the row. Both
   engines run as their own processes (other running engines are closed); the engine to move is the
-  foreground engine, so its analysis is what the board, the lists and the graph show. A match is
+  foreground engine, so its analysis is what the board, the lists and the graph show. While a game
+  is on, the **Comments** (评论) panel shows the game's summary of the position being searched (the
+  side to play's win rate and lead, with the change since that engine's previous move, as the saved
+  record writes it) and below it `Move time:` with the whole seconds the move has taken so far. It
+  counts while the engine thinks; in an analysis-mode game it stops while the game is paused and
+  counts again from the new search after **Continue**, while a Genmove move already being chosen
+  keeps counting until it lands. With **Append candidate info to comment** (记录选点信息到评论中) on,
+  the panel keeps the summary of the move just played until the next engine reports. From the third
+  move on, the saved record gives each move that had analysis its time in seconds to the
+  millisecond (such as `Move time:4.012 seconds`), also a move made with **Play now**; a Genmove
+  engine that reports no analysis while choosing leaves neither summary nor time. With **Display
+  candidates** (选点显示) set to **Previous move** (前一手) in **Engine game config**, the panel shows the
+  previous position's comment as recorded, without a running time. A match is
   accepted before it starts: it starts only once both engines are ready and answered their setup. A
   move counts only if it answers the game, record and position it was asked for; a late answer after
   the match is stopped, a new game or an engine exit changes nothing. **Pause** lets a Genmove move

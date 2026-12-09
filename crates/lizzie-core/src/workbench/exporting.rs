@@ -157,8 +157,12 @@ impl Workbench {
 
     /// The comment pane while an engine is loaded (`LizzieFrame.appendComment` writes the
     /// summary into the current move's comment; `setComment` shows the previous move's while
-    /// the current one has neither comment nor summary yet).
+    /// the current one has neither comment nor summary yet). A game of an engine match shows its
+    /// own summaries ([`Workbench::match_comment_pane`]).
     pub(super) fn comment_with_analysis(&self) -> Option<String> {
+        if let Some(shown) = self.match_comment_pane() {
+            return Some(crate::commentary::codec::remove_blocks(&shown));
+        }
         if !self.config.record.append_winrate_to_comment || self.engines.foreground().is_none() {
             return None;
         }
