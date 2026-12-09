@@ -24,7 +24,8 @@ struct Fake {
     /// The local data root is on another volume: renaming into it is refused.
     other_volume: Option<PathBuf>,
     /// That volume compares names ignoring case, as Windows does: a name in it means the entry
-    /// there of that name in any case.
+    /// there of that name in any case (by lowercase, which takes U+1F80 and U+1F88 for one, as NTFS
+    /// does and `Platform::same_name` does not).
     folds_case: bool,
     corrupt: bool,
     unreadable: Option<PathBuf>,
@@ -44,7 +45,7 @@ impl Fake {
         let mut at = root.clone();
         for name in rest.iter() {
             let existing = std::fs::read_dir(&at).ok().and_then(|entries| {
-                entries.flatten().map(|e| e.file_name()).find(|n| n.to_string_lossy().eq_ignore_ascii_case(&name.to_string_lossy()))
+                entries.flatten().map(|e| e.file_name()).find(|n| n.to_string_lossy().to_lowercase() == name.to_string_lossy().to_lowercase())
             });
             at.push(existing.as_deref().unwrap_or(name));
         }
@@ -497,6 +498,31 @@ fn a_save_folder_holding_two_names_in_one_case_stays_whole() {
     assert_eq!(kept, &[Kept { entry: PathBuf::from("save"), why: Why::Different }]);
     assert_eq!(tree(&saves), before);
     assert!(!s.local.join("save").exists());
+    assert_settings(&s);
+}
+
+/// Two names that this program's rule tells apart but the local data root's drive takes for one
+/// (U+1F80 and U+1F88, one under NTFS's uppercase table): the copy there shows it, and the folder
+/// stays whole in Roaming, both files in it, nothing of it in the local data root.
+#[test]
+fn a_folder_whose_copy_does_not_keep_every_name_stays_whole() {
+    let s = setup();
+    if !case::tells_case_apart(&s.roaming) {
+        return;
+    }
+    write(&s.roaming.join("logs").join("\u{1F80}.log"), b"small");
+    write(&s.roaming.join("logs").join("\u{1F88}.log"), b"title");
+    let logs = tree(&s.roaming.join("logs"));
+    assert_eq!(logs.len(), 4, "{logs:?}");
+
+    let outcome = migration::run(&s.roots, &case_folding(&s));
+    let Outcome::Finished { kept, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(kept, &[Kept { entry: PathBuf::from("logs"), why: Why::Different }]);
+    assert_eq!(tree(&s.roaming.join("logs")), logs);
+    assert!(!s.local.join("logs").exists());
+    assert!(std::fs::read_dir(&s.local).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with("logs")));
     assert_settings(&s);
 }
 

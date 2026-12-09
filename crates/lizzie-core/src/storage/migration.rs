@@ -435,6 +435,19 @@ fn key(relative: &Path) -> String {
     relative.to_string_lossy().into_owned()
 }
 
+/// The copy of a folder in the local data root does not hold every name its source has: that
+/// drive takes two of them for one (or changes one), so the folder cannot move as it is.
+#[derive(Debug)]
+struct Unholdable;
+
+impl std::fmt::Display for Unholdable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the local data folder cannot hold every name of the folder")
+    }
+}
+
+impl std::error::Error for Unholdable {}
+
 struct Mover<'a> {
     files: &'a dyn Files,
     from: &'a Path,
@@ -496,11 +509,20 @@ impl Mover<'_> {
             }
             // A folder holding two names Windows takes for one (a folder of Roaming that tells case
             // apart) cannot go to the local data root as it is: it stays whole, as decided at an
-            // earlier start too.
+            // earlier start too. Names the rule here does not see as one, but the local data root's
+            // drive does, are found when its copy there does not keep every name ([`Unholdable`]).
             if self.journal.keeps(&text) || (kind == Kind::Dir && self.holds_one_name_twice(&self.from.join(&name))?) {
                 self.keep(&name, Why::Different)?;
             } else {
-                self.entry(&name, kind)?;
+                match self.entry(&name, kind) {
+                    Err(e) if e.get_ref().is_some_and(|e| e.is::<Unholdable>()) => {
+                        // Nothing of the source goes; what reached the local data root stays a copy.
+                        self.copied.clear();
+                        self.emptied.clear();
+                        self.keep(&name, Why::Different)?;
+                    }
+                    other => other?,
+                }
             }
             for dir in std::mem::take(&mut self.unnamed) {
                 self.files.sync(&dir)?;
@@ -617,13 +639,39 @@ impl Mover<'_> {
             return self.keep(relative, Why::HoldsLink);
         }
         let partial = self.partial(relative);
+        let (copied, emptied) = (self.copied.len(), self.emptied.len());
         self.copy(relative, &partial, kind)?;
+        if kind == Kind::Dir && !self.holds_every_name(&self.from.join(relative), &partial)? {
+            self.remove(&partial, Kind::Dir)?;
+            self.copied.truncate(copied);
+            self.emptied.truncate(emptied);
+            return Err(io::Error::other(Unholdable));
+        }
         self.record(&Line::Placing(key(relative)))?;
         self.journal.placing.insert(key(relative));
         let target = self.to.join(relative);
         self.files.rename(&partial, &target)?;
         self.reach(&target);
         Ok(())
+    }
+
+    /// Whether the copy `copy` of the source folder `source` holds each of its names (but its
+    /// links, which stay) exactly as the source has it, at every depth: a drive that takes two of
+    /// them for one, or changes a name, does not.
+    fn holds_every_name(&self, source: &Path, copy: &Path) -> io::Result<bool> {
+        let mut want: Vec<(OsString, Kind)> = self.files.list(source)?.into_iter().filter(|(_, kind)| *kind != Kind::Link).collect();
+        let mut have = self.files.list(copy)?;
+        want.sort();
+        have.sort();
+        if want != have {
+            return Ok(false);
+        }
+        for (name, kind) in &want {
+            if *kind == Kind::Dir && !self.holds_every_name(&source.join(name), &copy.join(name))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Copies the source entry `relative` of kind `kind` to `to`, each file checked and made
