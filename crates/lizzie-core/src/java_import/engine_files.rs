@@ -1,8 +1,10 @@
 //! The import's choice to copy the Java engine files: the engine programs, weights and engine
 //! configs that imported engines (and a customized local 精析 command) use from the Java work
 //! directory or the given Java program folder (the two roots) come into this product's resources
-//! directory, so the engines keep working once the Java program is gone. Files outside the two
-//! roots keep their paths; the Java files are only read.
+//! directory, so the engines keep working once the Java program is gone. Where a file really is,
+//! links and `..` resolved, decides whether it is in the roots (themselves taken as they really
+//! are): files outside them, also through a link in them, keep their paths and are not copied;
+//! the Java files are only read.
 //!
 //! - Program (the command's program, or the file of `-jar`): the folder holding it is copied
 //!   whole to `java-import/engines/<folder name>-<short hash of its path>/`, once for all engines
@@ -17,7 +19,8 @@
 //! - Weight (`-model` and the other model options): one with the SHA-256 of a catalog model is
 //!   this product's copy of that model (copied in under the model's file name when missing); any
 //!   other comes into `weights/` as 导入自定义权重 brings it (unless a weight there has its
-//!   SHA-256). A file inside a copied program folder is used from the copy.
+//!   SHA-256). A file inside a copied program folder is used from the copy. Paths that lead to
+//!   one file are that one file: it is copied once and every command names the one copy.
 //!
 //! [`survey`] notes, while reading, which files of each engine are in the roots. [`plan`] says
 //! what copying takes against the resources directory and the Java files as they are; a config
@@ -94,20 +97,91 @@ enum Role {
 
 #[derive(Clone, Debug, PartialEq)]
 struct JavaFile {
+    /// Where the file really is.
     path: PathBuf,
+    /// The paths the command names it by.
+    names: Vec<PathBuf>,
     role: Role,
+}
+
+/// The two roots: where they really are, and (to tell from a link's target alone that it leads
+/// out of them) also as given.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Roots {
+    real: Vec<PathBuf>,
+    named: Vec<PathBuf>,
+}
+
+impl Roots {
+    fn new(given: &[&Path]) -> Roots {
+        let real: Vec<PathBuf> = given.iter().filter_map(|r| fs::canonicalize(r).ok()).collect();
+        let mut named: Vec<PathBuf> = real.iter().map(|r| lexical(r)).chain(given.iter().map(|r| lexical(r))).collect();
+        named.dedup();
+        Roots { real, named }
+    }
+
+    /// Where the file `path` names really is, with its metadata, when that is in the roots.
+    fn file(&self, path: &Path) -> Option<(PathBuf, fs::Metadata)> {
+        let real = fs::canonicalize(path).ok()?;
+        if !self.real.iter().any(|r| real.starts_with(r)) {
+            return None;
+        }
+        let meta = fs::metadata(&real).ok().filter(fs::Metadata::is_file)?;
+        Some((real, meta))
+    }
+
+    /// The same for the link `link`; a target that does not even name a place in the roots is
+    /// not looked at.
+    fn link(&self, link: &Path) -> Option<(PathBuf, fs::Metadata)> {
+        let target = lexical(&link.parent()?.join(fs::read_link(link).ok()?));
+        if !self.named.iter().any(|r| target.starts_with(r)) {
+            return None;
+        }
+        self.file(link)
+    }
+}
+
+/// `path` with `.` and `..` taken as written and Windows' verbatim prefixes (`\\?\C:`,
+/// `\\?\UNC\…`) in their plain form, to compare paths without reading the disk.
+fn lexical(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::Prefix(p) => match p.kind() {
+                Prefix::VerbatimDisk(d) => out.push(format!("{}:", d as char)),
+                Prefix::VerbatimUNC(server, share) => {
+                    let mut plain = std::ffi::OsString::from(r"\\");
+                    plain.push(server);
+                    plain.push(r"\");
+                    plain.push(share);
+                    out.push(plain);
+                }
+                _ => out.push(c),
+            },
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// The files in the Java folders each imported local engine's command names, by Java index, and
 /// those of the customized local 精析 command under [`ANALYSIS_COMMAND`].
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EngineFiles(Vec<(usize, Vec<JavaFile>)>);
+pub struct EngineFiles {
+    engines: Vec<(usize, Vec<JavaFile>)>,
+    roots: Roots,
+}
 
 impl EngineFiles {
     /// Whether the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) uses files in the Java
     /// folders.
     pub fn uses_java_folders(&self, index: usize) -> bool {
-        self.0.iter().any(|(i, _)| *i == index)
+        self.engines.iter().any(|(i, _)| *i == index)
     }
 }
 
@@ -115,7 +189,8 @@ impl EngineFiles {
 /// is customized and runs here), name in the two roots of `source`. Weights the size of a model
 /// of this product's catalog are hashed, to tell later whether they are that model.
 pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine], analysis: Option<&str>) -> EngineFiles {
-    let roots: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
+    let given: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
+    let roots = Roots::new(&given);
     let catalog = Catalog::embedded().ok();
     let commands = engines
         .iter()
@@ -129,35 +204,41 @@ pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine], analysis: Op
             out.push((index, files));
         }
     }
-    EngineFiles(out)
+    EngineFiles { engines: out, roots }
 }
 
 /// The files in `roots` the command `command` names: its program, the file of `-jar`, configs and
-/// weights.
-fn command_files(command: &str, roots: &[&Path], catalog: Option<&Catalog>) -> Vec<JavaFile> {
-    let inside = |p: &Path| p.is_absolute() && roots.iter().any(|r| p.starts_with(r)) && p.is_file();
-    let program = |path: &Path| JavaFile { path: path.to_path_buf(), role: Role::Program { whole: !roots.iter().any(|r| path.parent() == Some(*r)) } };
+/// weights, each once however many paths name it.
+fn command_files(command: &str, roots: &Roots, catalog: Option<&Catalog>) -> Vec<JavaFile> {
     let tokens = split_command(command.trim());
     let mut files: Vec<JavaFile> = Vec::new();
-    if let Some(path) = tokens.first().map(Path::new).filter(|p| inside(p)) {
-        files.push(program(path));
-    }
-    for w in tokens.windows(2) {
-        let path = Path::new(&w[1]);
-        let option = w[0].trim_start_matches('-');
-        if !w[0].starts_with('-') || !inside(path) || files.iter().any(|f| f.path == path) {
+    // The program (no option), then every option's value.
+    let named = tokens.first().map(|p| (None, p)).into_iter().chain(tokens.windows(2).filter_map(|w| Some((Some(w[0].strip_prefix('-')?.trim_start_matches('-')), &w[1]))));
+    for (option, name) in named {
+        let name = Path::new(name);
+        let program = match option {
+            None | Some("jar") => true,
+            Some(o) if o == "config" || WEIGHT_OPTIONS.contains(&o) => false,
+            Some(_) => continue,
+        };
+        if !name.is_absolute() {
             continue;
         }
-        let file = if option == "jar" {
-            program(path)
-        } else if option == "config" {
-            JavaFile { path: path.to_path_buf(), role: Role::Config }
-        } else if WEIGHT_OPTIONS.contains(&option) {
-            JavaFile { path: path.to_path_buf(), role: Role::Weight { digest: catalog.and_then(|c| model_digest(c, path, None)) } }
-        } else {
+        let Some((path, _)) = roots.file(name) else { continue };
+        if let Some(file) = files.iter_mut().find(|f| f.path == path) {
+            if !file.names.iter().any(|n| n == name) {
+                file.names.push(name.to_path_buf());
+            }
             continue;
+        }
+        let role = if program {
+            Role::Program { whole: !roots.real.iter().any(|r| path.parent() == Some(r.as_path())) }
+        } else if option == Some("config") {
+            Role::Config
+        } else {
+            Role::Weight { digest: catalog.and_then(|c| model_digest(c, &path, None)) }
         };
-        files.push(file);
+        files.push(JavaFile { path, names: vec![name.to_path_buf()], role });
     }
     files
 }
@@ -279,6 +360,8 @@ pub struct CopyPlan {
     folders: Vec<FolderCopy>,
     weights: Vec<WeightCopy>,
     configs: Vec<ConfigCopy>,
+    /// Each path the engines name a file by, with where that file really is.
+    names: Vec<(PathBuf, PathBuf)>,
     /// The bytes staging copies or writes.
     pub bytes: u64,
 }
@@ -295,11 +378,12 @@ impl CopyPlan {
 pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog) -> std::io::Result<CopyPlan> {
     let root = store.root().to_path_buf();
     let chosen: Vec<(&usize, &Vec<JavaFile>, &String)> = files
-        .0
+        .engines
         .iter()
         .filter_map(|(i, f)| engines.iter().find(|(e, _)| e == i).map(|(_, id)| (i, f, id)))
         .collect();
-    let mut plan = CopyPlan { root: root.clone(), engines: Vec::new(), folders: Vec::new(), weights: Vec::new(), configs: Vec::new(), bytes: 0 };
+    let names = chosen.iter().flat_map(|(_, files, _)| files.iter()).flat_map(|f| f.names.iter().map(|n| (n.clone(), f.path.clone()))).collect();
+    let mut plan = CopyPlan { root: root.clone(), engines: Vec::new(), folders: Vec::new(), weights: Vec::new(), configs: Vec::new(), names, bytes: 0 };
     // Program folders first: a weight inside one is used from the copy. A folder that is one of
     // the roots brings the programs of every engine there and the libraries beside them.
     let mut sources: Vec<(PathBuf, Option<Vec<PathBuf>>)> = Vec::new();
@@ -315,11 +399,11 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
         }
     }
     for (source, programs) in sources {
-        let listed = folder_files(&source, programs.as_deref())?;
+        let listed = folder_files(&source, programs.as_deref(), &files.roots)?;
         let name = source.file_name().map_or_else(|| "engine".into(), |n| n.to_string_lossy().into_owned());
         let hash = format!("{:x}", Sha256::digest(source.to_string_lossy().as_bytes()));
         let target = root.join(IMPORT_DIR).join("engines").join(format!("{name}-{}", &hash[..8]));
-        let reuse = folder_files(&target, None).is_ok_and(|there| there == listed);
+        let reuse = folder_files(&target, None, &Roots::default()).is_ok_and(|there| there == listed);
         if !reuse {
             plan.bytes += listed.iter().map(|(_, size, _)| size).sum::<u64>();
         }
@@ -449,9 +533,9 @@ fn product_model(store: &ResourceStore, weights: &[crate::resources::InstalledWe
 }
 
 /// The files of `folder` (relative path, size, modified time), sorted: every file below it, or
-/// with `only` those programs and the libraries beside them. Linked folders are not followed and
-/// links leading nowhere are left out.
-fn folder_files(folder: &Path, only: Option<&[PathBuf]>) -> std::io::Result<Vec<(PathBuf, u64, Option<std::time::SystemTime>)>> {
+/// with `only` those programs and the libraries beside them. Linked folders are not followed; a
+/// linked file is listed only when it really is a file in `roots`.
+fn folder_files(folder: &Path, only: Option<&[PathBuf]>, roots: &Roots) -> std::io::Result<Vec<(PathBuf, u64, Option<std::time::SystemTime>)>> {
     let mut out = Vec::new();
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
@@ -460,13 +544,20 @@ fn folder_files(folder: &Path, only: Option<&[PathBuf]>) -> std::io::Result<Vec<
             let path = entry.path();
             let name = entry.file_name();
             let child = rel.join(&name);
-            if entry.file_type()?.is_dir() {
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
                 if only.is_none() {
                     stack.push(child);
                 }
                 continue;
             }
-            let Ok(meta) = fs::metadata(&path) else { continue };
+            let meta = if kind.is_symlink() {
+                let Some((_, meta)) = roots.link(&path) else { continue };
+                meta
+            } else {
+                let Ok(meta) = fs::metadata(&path) else { continue };
+                meta
+            };
             if !meta.is_file() {
                 continue;
             }
@@ -730,6 +821,8 @@ pub struct Committed {
     shared: Vec<(PathBuf, PathBuf)>,
     /// (engine, config source) → path here.
     configs: Vec<(usize, PathBuf, PathBuf)>,
+    /// Each path the engines name a file by → where that file really is.
+    names: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Staged {
@@ -754,10 +847,11 @@ impl Staged {
             engines: self.plan.engines.clone(),
             shared: Vec::new(),
             configs: Vec::new(),
+            names: std::mem::take(&mut self.plan.names),
         };
         // What the plan uses of this product is still there (an import that put it in place may
         // have taken it back since).
-        let kept = self.plan.folders.iter().filter(|f| f.reuse).all(|f| folder_files(&f.target, None).is_ok_and(|there| there == f.files))
+        let kept = self.plan.folders.iter().filter(|f| f.reuse).all(|f| folder_files(&f.target, None, &Roots::default()).is_ok_and(|there| there == f.files))
             && self.plan.weights.iter().all(|w| !matches!(&w.target, WeightTarget::Use { path, .. } if !path.is_file()))
             && self.plan.configs.iter().all(|c| match &c.target {
                 ConfigTarget::Use { path, .. } => path.is_file(),
@@ -811,7 +905,7 @@ impl Staged {
                     make_dirs_undone(path.parent().expect("configs folder"), &mut done.undo)?;
                     // Created once: a config that appeared meanwhile is this product's and stays;
                     // anything else there (a folder, a link leading nowhere) is no config to use.
-                    match fs::hard_link(&staged, path) {
+                    match crate::resources::place_new(&staged, path) {
                         Ok(()) => done.undo.push(Undo::Remove(path.clone())),
                         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_file() => {}
                         Err(e) => return Err(e.into()),
@@ -877,7 +971,8 @@ impl Committed {
             return None;
         }
         crate::engine::command_line::replace_values(command, |value| {
-            let path = Path::new(value);
+            let named = Path::new(value);
+            let path = self.names.iter().find(|(n, _)| n == named).map(|(_, real)| real)?;
             self.configs
                 .iter()
                 .find(|(e, source, _)| *e == index && source == path)
@@ -918,7 +1013,7 @@ fn add_weight(store: &ResourceStore, catalog: &Catalog, staged: &Path, name: &st
             let path = store.root().join(IMPORT_DIR).join("weights").join(&digest[..12]).join(name);
             if !path.is_file() {
                 make_dirs_undone(path.parent().expect("weight folder"), undo)?;
-                fs::hard_link(staged, &path)?;
+                crate::resources::place_new(staged, &path)?;
                 undo.push(Undo::Remove(path.clone()));
             }
             Ok(path)
