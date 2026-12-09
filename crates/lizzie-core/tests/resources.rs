@@ -843,6 +843,74 @@ fn a_folder_appearing_at_a_config_location_during_the_install_fails_it() {
     }
     panic!("the folder never appeared between the install's look and its commit");
 }
+/// A folder that comes and goes at a config file's location while the install puts the file in
+/// place: the install may fail (the folder was there) or succeed, but it never succeeds without
+/// the config as a regular file, even when the folder that made the place taken is gone when the
+/// install looks again.
+#[test]
+fn an_install_that_succeeds_has_both_configs_even_when_an_obstacle_comes_and_goes() {
+    use std::sync::Arc;
+    let large = vec![b'#'; 4 << 20];
+    let temp = TempDir::new().unwrap();
+    let zip = temp.path().join("engine.zip");
+    archive(
+        &zip,
+        &[("katago", b"engine one"), ("default_gtp.cfg", b"numSearchThreads = 8\n"), ("analysis_example.cfg", &large)],
+    );
+    let mut c = catalog();
+    let asset = c.assets.get_mut("linux-cpu").unwrap();
+    asset.sha256 = sha256_file(&zip).unwrap();
+    asset.size_bytes = fs::metadata(&zip).unwrap().len();
+    asset.executable_sha256 = digest(b"engine one");
+    asset.executable_size_bytes = 10;
+    let mut outcomes = (0, 0);
+    for round in 0..60 {
+        let store = ResourceStore::new(temp.path().join(format!("resources-{round}")));
+        let ended = Arc::new(AtomicBool::new(false));
+        // Once the gtp config is staged, a folder keeps appearing at its place and going again.
+        let watcher = {
+            let (root, gtp, ended) = (store.root().to_path_buf(), store.gtp_config(), ended.clone());
+            std::thread::spawn(move || {
+                while !ended.load(Ordering::Acquire) {
+                    let staged = fs::read_dir(&root).into_iter().flatten().flatten().any(|e| {
+                        e.file_name().to_string_lossy().starts_with("configs.installing-") && e.path().join("gtp.cfg").exists()
+                    });
+                    if staged {
+                        fs::create_dir_all(gtp.parent().unwrap()).unwrap();
+                        while !ended.load(Ordering::Acquire) {
+                            let _ = fs::create_dir(&gtp);
+                            let _ = fs::remove_dir(&gtp);
+                        }
+                        return;
+                    }
+                    std::thread::yield_now();
+                }
+            })
+        };
+        let result = store.install_package(&c, "linux-cpu", &zip, ResourceSource::Download, None, &cancelled(false));
+        ended.store(true, Ordering::Release);
+        watcher.join().unwrap();
+        match result {
+            Ok(_) => {
+                outcomes.0 += 1;
+                for config in [store.gtp_config(), store.analysis_config()] {
+                    assert!(
+                        fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_file()),
+                        "round {round}: installed without {}",
+                        config.display()
+                    );
+                }
+                assert_eq!(fs::read_to_string(store.gtp_config()).unwrap(), "numSearchThreads = 8\n");
+                assert_eq!(store.inventory().unwrap().packages.len(), 1);
+            }
+            Err(_) => {
+                outcomes.1 += 1;
+                assert!(store.inventory().unwrap().packages.is_empty(), "round {round}");
+            }
+        }
+    }
+    println!("installed {}, failed {}", outcomes.0, outcomes.1);
+}
 #[test]
 fn package_checksums_zip_slip_and_unknown_offline_import_leave_install_unchanged() {
     let temp = TempDir::new().unwrap();

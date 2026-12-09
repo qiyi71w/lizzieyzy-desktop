@@ -274,12 +274,26 @@ impl ResourceStore {
             for (staged, destination) in &pending_configs {
                 check_cancel(cancel)?;
                 // Hard-link is an atomic create-if-absent, preserving even a concurrent user edit.
-                match fs::hard_link(staged, destination) {
-                    Ok(()) => written_configs.push(destination.clone()),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                        config_present(destination)?;
+                // A place taken by something that is gone again when looked at is tried again;
+                // one that keeps coming and going fails the install like any other obstacle.
+                let mut attempts = 0;
+                loop {
+                    match fs::hard_link(staged, destination) {
+                        Ok(()) => {
+                            written_configs.push(destination.clone());
+                            break;
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            if config_present(destination)? {
+                                break;
+                            }
+                            attempts += 1;
+                            if attempts == 3 {
+                                return Err(ResourceError::ConfigBlocked(destination.clone()));
+                            }
+                        }
+                        Err(e) => return Err(e.into()),
                     }
-                    Err(e) => return Err(e.into()),
                 }
             }
             check_cancel(cancel)?;
