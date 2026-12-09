@@ -15,7 +15,7 @@ test("an empty field or a whole https:// address is taken, ending in a slash", (
   ]) assert.equal(githubAccelerator(input), kept, JSON.stringify(input));
 });
 
-test("anything that does not start with https:// and a host, or holds other characters, is refused", () => {
+test("anything that does not start with https:// and a host, holds a user name or password, or holds other characters, is refused", () => {
   for (const input of [
     "https:mirror.example/",
     "https:/mirror.example/",
@@ -32,5 +32,10 @@ test("anything that does not start with https:// and a host, or holds other char
     "\u00a0https://acc.test/",
     "https://acc.test/\u3000",
     "https://bücher.example/",
+    "https://user@acc.test/",
+    "https://user:secret@acc.test/gh/",
+    "https://:secret@acc.test/",
+    "https://@acc.test/",
+    " https://user:secret@acc.test",
   ]) assert.equal(githubAccelerator(input), null, JSON.stringify(input));
 });

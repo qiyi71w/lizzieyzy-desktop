@@ -24,42 +24,42 @@ registerProduct({
     settingsKeptDuringFox: "以下设置没有保存，仍是原来的值：\n{0}\n\n野狐直连期间不能修改它们，请停止野狐直连后再改。",
     githubAccelerator: "GitHub 下载加速地址",
     githubAcceleratorSub: "GitHub 上的引擎包和程序更新先经这个 https:// 地址下载，不成功再直接从 GitHub 下载。权重和 NVIDIA 运行库不经过它。",
-    githubAcceleratorInvalid: "请输入以 https:// 开头的完整地址，或者留空。",
+    githubAcceleratorInvalid: "请按 https://<server>/ 的格式填写，不要带用户名或密码；不用加速请留空。",
   },
   ZhTw: {
     settingsSearch: "搜尋設定", settingsNoMatch: "沒有符合的設定",
     settingsKeptDuringFox: "以下設定沒有儲存，仍是原來的值：\n{0}\n\n野狐直連期間不能修改它們，請停止野狐直連後再改。",
     githubAccelerator: "GitHub 下載加速位址",
     githubAcceleratorSub: "GitHub 上的引擎套件和程式更新先經這個 https:// 位址下載，不成功再直接從 GitHub 下載。權重和 NVIDIA 執行環境不經過它。",
-    githubAcceleratorInvalid: "請輸入以 https:// 開頭的完整位址，或者留空。",
+    githubAcceleratorInvalid: "請按 https://<server>/ 的格式填寫，不要帶使用者名稱或密碼；不使用加速請留空。",
   },
   EnUs: {
     settingsSearch: "Search settings", settingsNoMatch: "No matching settings",
     settingsKeptDuringFox: "These settings were not saved and keep their previous values:\n{0}\n\nThey cannot be changed during Fox direct connection. Stop Fox direct connection, then change them.",
     githubAccelerator: "GitHub download accelerator",
     githubAcceleratorSub: "Engine packages and program updates on GitHub are downloaded through this https:// address. Only if that fails are they downloaded from GitHub directly. Weights and the NVIDIA runtime don't use it.",
-    githubAcceleratorInvalid: "Enter a full address that starts with https://, or leave the field empty.",
+    githubAcceleratorInvalid: "Enter an address in the form https://<server>/, without a user name or password, or leave the field empty.",
   },
   JaJp: {
     settingsSearch: "設定を検索", settingsNoMatch: "一致する設定はありません",
     settingsKeptDuringFox: "次の設定は保存されず、元の値のままです：\n{0}\n\n野狐接続中は変更できません。野狐接続を停止してから変更してください。",
     githubAccelerator: "GitHub ダウンロード高速化アドレス",
     githubAcceleratorSub: "GitHub 上のエンジンパッケージとプログラムの更新は、まずこの https:// アドレス経由でダウンロードし、失敗したら GitHub から直接ダウンロードします。ウェイトと NVIDIA ランタイムには使いません。",
-    githubAcceleratorInvalid: "https:// で始まる完全なアドレスを入力するか、空欄にしてください。",
+    githubAcceleratorInvalid: "https://<server>/ の形式で、ユーザー名やパスワードを含めずに入力するか、空欄にしてください。",
   },
   KoKr: {
     settingsSearch: "설정 검색", settingsNoMatch: "일치하는 설정이 없습니다",
     settingsKeptDuringFox: "다음 설정은 저장되지 않았으며 이전 값 그대로입니다:\n{0}\n\nFox 연결 중에는 변경할 수 없습니다. Fox 연결을 중지한 뒤 변경하세요.",
     githubAccelerator: "GitHub 다운로드 가속 주소",
     githubAcceleratorSub: "GitHub에 있는 엔진 패키지와 프로그램 업데이트는 먼저 이 https:// 주소를 거쳐 다운로드하고, 실패하면 GitHub에서 직접 다운로드합니다. 가중치와 NVIDIA 런타임에는 사용하지 않습니다.",
-    githubAcceleratorInvalid: "https://로 시작하는 전체 주소를 입력하거나 비워 두세요.",
+    githubAcceleratorInvalid: "https://<server>/ 형식으로 사용자 이름이나 비밀번호 없이 입력하거나 비워 두세요.",
   },
   ThTh: {
     settingsSearch: "ค้นหาการตั้งค่า", settingsNoMatch: "ไม่พบการตั้งค่าที่ตรงกัน",
     settingsKeptDuringFox: "การตั้งค่าต่อไปนี้ไม่ได้บันทึกและยังคงเป็นค่าเดิม:\n{0}\n\nแก้ไขไม่ได้ขณะเชื่อมต่อ Fox โปรดหยุดการเชื่อมต่อ Fox แล้วจึงแก้ไข",
     githubAccelerator: "ที่อยู่เร่งความเร็วการดาวน์โหลด GitHub",
     githubAcceleratorSub: "แพ็กเกจเอนจินและอัปเดตโปรแกรมบน GitHub จะดาวน์โหลดผ่านที่อยู่ https:// นี้ก่อน หากไม่สำเร็จจึงดาวน์โหลดจาก GitHub โดยตรง โมเดลและรันไทม์ NVIDIA ไม่ใช้ที่อยู่นี้",
-    githubAcceleratorInvalid: "ป้อนที่อยู่แบบเต็มที่ขึ้นต้นด้วย https:// หรือเว้นว่างไว้",
+    githubAcceleratorInvalid: "ป้อนที่อยู่ในรูปแบบ https://<server>/ โดยไม่ใส่ชื่อผู้ใช้หรือรหัสผ่าน หรือเว้นว่างไว้",
   },
 });
 
@@ -373,6 +373,9 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   accelerator.placeholder = "https://"; accelerator.spellcheck = false; accelerator.autocomplete = "off"; accelerator.inputMode = "url";
   const acceleratorError = rowError(row(advanced, product("githubAccelerator"), product("githubAcceleratorSub"), accelerator), [accelerator]);
   const refuseAccelerator = () => { showPage("advanced"); acceleratorError.show(accelerator, product("githubAcceleratorInvalid")); accelerator.focus(); };
+  // A saved address the check refuses (one with a user name or password, taken before it was
+  // refused) is not used by downloads: the field shows it marked, for the user to correct.
+  if (githubAccelerator(savedAccelerator) === null) acceleratorError.show(accelerator, product("githubAcceleratorInvalid"));
   // 日志与分析刷新 (3279-3310): 控制台隐藏时仍记录 GTP, 自动检测引擎是否存活 and the two refresh intervals.
   groupTitle(advanced, t("ConfigDialog2.modern.engineHealth.title"), t("ConfigDialog2.modern.engineHealth.subtitle"));
   const alwaysGtp = toggleRow(advanced, "config.engine.always-gtp", "settings.analysis.alwaysGtp", t("ConfigDialog2.modern.engineHealth.alwaysGtp"), t("ConfigDialog2.modern.engineHealth.alwaysGtpSub"), settings.alwaysGtp);

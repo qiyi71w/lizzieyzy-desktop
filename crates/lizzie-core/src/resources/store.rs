@@ -244,14 +244,15 @@ impl ResourceStore {
             experimental_backend: backend,
         };
         write_json(&stage.0.join("resource.json"), &receipt)?;
-        // Prepare missing configuration copies before touching the installed package.
+        // Prepare missing configuration copies before touching the installed package. Only a
+        // regular file there is the user's config; anything else stays and fails the install.
         let config_stage = Staging::new(&self.root.join("configs"))?;
         let mut pending_configs = Vec::new();
         for (file, destination) in [
             ("default_gtp.cfg", self.gtp_config()),
             ("analysis_example.cfg", self.analysis_config()),
         ] {
-            if !destination.exists() {
+            if !config_present(&destination)? {
                 let source = stage.0.join(file);
                 if !source.is_file() {
                     return Err(invalid(format!("Package lacks {file}")));
@@ -273,10 +274,26 @@ impl ResourceStore {
             for (staged, destination) in &pending_configs {
                 check_cancel(cancel)?;
                 // Hard-link is an atomic create-if-absent, preserving even a concurrent user edit.
-                match fs::hard_link(staged, destination) {
-                    Ok(()) => written_configs.push(destination.clone()),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(e.into()),
+                // A place taken by something that is gone again when looked at is tried again;
+                // one that keeps coming and going fails the install like any other obstacle.
+                let mut attempts = 0;
+                loop {
+                    match fs::hard_link(staged, destination) {
+                        Ok(()) => {
+                            written_configs.push(destination.clone());
+                            break;
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            if config_present(destination)? {
+                                break;
+                            }
+                            attempts += 1;
+                            if attempts == 3 {
+                                return Err(ResourceError::ConfigBlocked(destination.clone()));
+                            }
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
                 }
             }
             check_cancel(cancel)?;
@@ -786,6 +803,17 @@ pub fn create_file_once(path: &Path, bytes: &[u8]) -> ResourceResult<()> {
     })();
     let _ = fs::remove_file(staged);
     result
+}
+/// Whether a config file is at `path`: a regular file is (the user's from then on), nothing there
+/// is not, and anything else there (a folder, a link, even one to a file) is
+/// [`ResourceError::ConfigBlocked`].
+fn config_present(path: &Path) -> ResourceResult<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => Ok(true),
+        Ok(_) => Err(ResourceError::ConfigBlocked(path.into())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
 }
 fn modified_nanos(meta: &fs::Metadata) -> u128 {
     meta.modified()

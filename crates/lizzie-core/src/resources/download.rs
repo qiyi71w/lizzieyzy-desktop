@@ -80,16 +80,19 @@ impl DownloadRoute {
 /// 网络设置's GitHub download accelerator as entered: the prefix to save (empty for none,
 /// otherwise the address ending in `/`), or the message key of why it is refused. Leading and
 /// trailing spaces, tabs and line breaks are dropped; the rest must start with `https://`, name a
-/// host right after it, and hold only visible ASCII characters with no `\`, `?` or `#`. The
-/// interface checks the same (`ui/src/engine/accelerator.ts`).
+/// host right after it with no user name or password (no `@` before the first `/` after it), and
+/// hold only visible ASCII characters with no `\`, `?` or `#`. The interface checks the same
+/// (`ui/src/engine/accelerator.ts`). A saved value it refuses (one taken before this format) is
+/// not used.
 pub fn github_accelerator(input: &str) -> Result<String, &'static str> {
     const REFUSED: &str = "Network.githubAcceleratorInvalid";
     let text = input.trim_matches(|c: char| c.is_ascii_whitespace());
     if text.is_empty() {
         return Ok(String::new());
     }
-    let usable = text.strip_prefix("https://").is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
-        && text.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '\\' | '?' | '#'))
+    let usable = text.strip_prefix("https://").is_some_and(|rest| {
+        !rest.is_empty() && !rest.starts_with('/') && !rest.split('/').next().is_some_and(|host| host.contains('@'))
+    }) && text.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '\\' | '?' | '#'))
         && url::Url::parse(text).is_ok_and(|u| u.host_str().is_some_and(|h| !h.is_empty()));
     if !usable {
         return Err(REFUSED);
@@ -207,9 +210,12 @@ impl Fetch for RetryingFetch<'_> {
 /// file. An address is given up for the next when no connection can be made, a request or read
 /// waits past [`STALL_TIMEOUT`] or otherwise fails, it answers with an HTTP error, or the file it
 /// delivered has the wrong size or SHA-256 (the partial file is then discarded); the next address
-/// continues from what arrived (from the start when it ignores the range). `source` hears every
-/// address tried: `None` for the one that delivered, else why it was given up. The result is the
-/// last address's failure when none delivered.
+/// continues from what arrived (from the start when it ignores the range). An address that
+/// continued what an earlier address of this download wrote, and whose file then failed its size
+/// or SHA-256, is asked once more from the start before it is given up; a partial file from
+/// before this download is not. `source` hears every address tried: `None` for the one that
+/// delivered, else why it was given up ([`ResourceError::Cancelled`] for the one under way when
+/// the download was stopped). The result is the last address's failure when none delivered.
 ///
 /// Never removes an old target before its replacement is fully downloaded and verified.
 /// Cancellation retains `.part` and tries no further address; integrity failures discard it.
@@ -256,13 +262,18 @@ pub fn download(
         }
     }
     let mut failure = None;
+    // Whether the partial file was started from nothing by an address of this download.
+    let mut written_here = false;
     for url in &spec.urls {
-        match from_address(fetch, url, spec, &target, &part, cancel, &mut progress) {
+        match from_address(fetch, url, spec, &target, &part, cancel, &mut progress, &mut written_here) {
             Ok(done) => {
                 source(url, None);
                 return Ok(done);
             }
-            Err(ResourceError::Cancelled) => return Err(ResourceError::Cancelled),
+            Err(ResourceError::Cancelled) => {
+                source(url, Some(&ResourceError::Cancelled));
+                return Err(ResourceError::Cancelled);
+            }
             Err(e @ ResourceError::Io(_)) => {
                 source(url, Some(&e));
                 return Err(e);
@@ -279,7 +290,11 @@ pub fn download(
 }
 
 /// One address of [`download`]: its `Io` errors are this computer's (writing the file), the
-/// response's own read failures are [`ResourceError::Interrupted`].
+/// response's own read failures are [`ResourceError::Interrupted`]. `written_here` says whether
+/// the partial file on disk was started from nothing by an address of this download (this one
+/// sets it when it starts the file); continuing such a file, which another address wrote, and
+/// failing the check starts this address once more from nothing.
+#[allow(clippy::too_many_arguments)]
 fn from_address(
     fetch: &dyn Fetch,
     url: &str,
@@ -288,6 +303,7 @@ fn from_address(
     part: &Path,
     cancel: &AtomicBool,
     progress: &mut impl FnMut(DownloadProgress),
+    written_here: &mut bool,
 ) -> ResourceResult<Downloaded> {
     if spec
         .size
@@ -296,6 +312,8 @@ fn from_address(
         fs::remove_file(part)?;
     }
     let mut offset = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    // Another address of this download wrote the partial file this one continues.
+    let mut continues_another = offset > 0 && *written_here;
     let mut restarted = false;
     loop {
         check_cancel(cancel)?;
@@ -327,6 +345,7 @@ fn from_address(
         let resumed = offset > 0 && response.status == 206;
         if !resumed {
             offset = 0;
+            *written_here = true;
         }
         let total = spec.size.or(response.total_length);
         let mut output = OpenOptions::new()
@@ -363,6 +382,12 @@ fn from_address(
             Ok(digest) => digest,
             Err(e @ ResourceError::Integrity { .. }) => {
                 fs::remove_file(part)?;
+                if resumed && continues_another {
+                    // What the other address wrote may be what spoilt the file: once from nothing.
+                    continues_another = false;
+                    offset = 0;
+                    continue;
+                }
                 return Err(e);
             }
             Err(e) => return Err(e),

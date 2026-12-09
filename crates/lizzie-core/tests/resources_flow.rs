@@ -242,6 +242,53 @@ fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
     assert!(logs[0].0 && logs[0].1.contains(&format!("gave up {accelerated}: Integrity failure")), "{logs:?}");
     assert!(!logs[1].0 && logs[1].1.contains(&format!("downloaded from {github}")), "{logs:?}");
 }
+/// An accelerator saved with a user name or password (taken before the format refused it) is not
+/// put before an engine package's address, and the settings file keeps it as it is.
+#[test]
+fn an_engine_package_does_not_go_through_a_saved_accelerator_with_credentials() {
+    let (d, mut wb) = fixture();
+    wb.set_github_accelerator("https://acc.test/").unwrap();
+    drop(wb);
+    let file = d.path().join("config/config.json");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("\"https://acc.test/\""), "{saved}");
+    let legacy = saved.replace("\"https://acc.test/\"", "\"https://user:secret@acc.test/\"");
+    std::fs::write(&file, &legacy).unwrap();
+    let mut wb = Workbench::new(
+        Storage::in_dirs(&d.path().join("config"), &d.path().join("data")),
+        None,
+        Box::new(NoLaunch),
+        vec![d.path().into()],
+    );
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    let github = job.catalog.asset_url(&job.catalog.assets["linux-cpu"]).unwrap();
+    let fetch = ByAddress(bytes, Mutex::default());
+    run(&mut wb, &job, &fetch);
+    assert_eq!(*fetch.1.lock().unwrap(), [(github, None)]);
+    assert_eq!(wb.resource_snapshot().inventory.packages.len(), 1);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy);
+}
+/// A folder at the engine package's config file location fails the install: the outcome names
+/// the location, nothing is installed and the folder stays.
+#[test]
+fn a_folder_at_the_config_location_fails_the_package_install_naming_it() {
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    let gtp = job.store.gtp_config();
+    std::fs::create_dir_all(gtp.join("mine")).unwrap();
+    run(&mut wb, &job, &Fetch(bytes));
+    let view = wb.resource_snapshot();
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!(
+        (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
+        ("failed", "AutoSetup.packageConfigBlocked", gtp.to_string_lossy().as_ref())
+    );
+    assert!(view.inventory.packages.is_empty());
+    assert!(gtp.join("mine").is_dir());
+    assert!(wb.config().engine.engines.is_empty());
+}
 /// Weights and the NVIDIA runtime keep their one address: the accelerator is not put before
 /// them, whether they are on GitHub, katagotraining or NVIDIA's server.
 #[test]
@@ -556,11 +603,14 @@ impl r::Fetch for CancelFetch {
         })
     }
 }
+/// 取消 stops the download at the address under way: the log names it, the partial file stays and
+/// no profile changes.
 #[test]
 fn cancel_retains_partial_and_changes_no_profile() {
     let (_d, mut wb) = fixture();
     let bytes = archive();
     let job = package_job(&mut wb, &bytes);
+    let github = job.catalog.asset_url(&job.catalog.assets["linux-cpu"]).unwrap();
     let fetch = CancelFetch {
         bytes,
         cancel: job.cancel.clone(),
@@ -575,6 +625,9 @@ fn cancel_retains_partial_and_changes_no_profile() {
     assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "cancelled");
     assert!(wb.config().engine.engines.is_empty());
     assert!(job.store.inventory().unwrap().packages.is_empty());
+    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    assert_eq!(logs.iter().filter(|l| l.contains(&github)).count(), 1, "{logs:?}");
+    assert!(logs.iter().any(|l| l.contains(&format!("gave up {github}: Cancelled"))), "{logs:?}");
 }
 #[test]
 fn mismatched_import_refuses_without_install() {
