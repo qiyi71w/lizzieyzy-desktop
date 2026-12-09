@@ -421,7 +421,14 @@ impl ExistingData {
                 return Ok(None);
             }
         }
-        settings::store_resource_paths(&staged.join("config.json"), &self.resources, &[])?;
+        // A setting naming a resource behind a link that was not copied keeps naming it where it
+        // is (the resources directory itself as the link is the empty relative path).
+        let keep: Vec<PathBuf> = copy
+            .links
+            .iter()
+            .filter_map(|link| link.strip_prefix(&self.resources).ok().map(Path::to_path_buf))
+            .collect();
+        settings::store_resource_paths(&staged.join("config.json"), &self.resources, &keep)?;
         Ok(Some(copy.links))
     }
 

@@ -2694,25 +2694,27 @@ pub fn save_config(path: &Path, config: &Config, resources_dir: &Path) -> std::i
 
 /// Rewrites the settings file at `path` so that its paths into the resources directory
 /// `resources_dir` take the stored form ([`resource_paths`]), except paths naming `keep` (paths
-/// relative to `resources_dir`, and what is below them), which stay as they are. Only those strings
-/// change: everything else in the file, an earlier version's layout state included, stays as it
-/// was written. A missing file, or one that is not settings, is left as it is.
+/// relative to `resources_dir`, and what is below them; an empty one is `resources_dir` itself),
+/// which take their actual form: they name those files where they are, wherever the settings file
+/// goes. Only those strings change: everything else in the file, an earlier version's layout state
+/// included, stays as it was written. A missing file, or one that is not settings, is left as it
+/// is.
 pub fn store_resource_paths(path: &Path, resources_dir: &Path, keep: &[PathBuf]) -> std::io::Result<()> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let (Ok(mut raw), Ok(mut actual)) = (
+    let (Ok(mut raw), Ok(written)) = (
         serde_json::from_slice::<serde_json::Value>(&bytes),
         serde_json::from_slice::<Config>(&bytes),
     ) else {
         return Ok(());
     };
-    actual.convert_resource_paths(resources_dir, PathForm::Actual);
-    let mut stored = actual.clone();
+    let mut stored = written.clone();
+    stored.convert_resource_paths(resources_dir, PathForm::Actual);
     stored.store_resource_paths_keeping(resources_dir, keep);
-    if !patch_strings(&mut raw, &serde_json::to_value(&actual)?, &serde_json::to_value(&stored)?) {
+    if !patch_strings(&mut raw, &serde_json::to_value(&written)?, &serde_json::to_value(&stored)?) {
         return Ok(());
     }
     save_json(path, &raw)

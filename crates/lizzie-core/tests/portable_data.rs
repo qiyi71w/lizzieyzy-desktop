@@ -519,6 +519,49 @@ fn links_at_any_depth_are_left_out_and_named() {
     assert_engine_in_user_data(&s);
 }
 
+/// The resources directory, or a folder in it, is a link (as a cross-volume 0.1.0 migration that
+/// kept a linked resources folder in Roaming leaves it): it is not copied, and the copied settings
+/// still name the files behind it where they are; paths into what was copied name the copy. Both
+/// for settings in the stored form and for settings naming the installed files in full.
+#[cfg(unix)]
+#[test]
+fn settings_naming_files_behind_a_link_that_is_not_copied_still_name_them() {
+    use std::os::unix::fs::symlink;
+    for stored in [true, false] {
+        // The linked part, relative to the resources directory: all of it, or its weights.
+        for linked in ["", "weights"] {
+            let s = installed();
+            let resources = s.installed.storage().resources_dir;
+            if !stored {
+                let config = serde_json::json!({ "engine": { "engines": [{ "id": "a", "command": command(&resources) }] } });
+                write(&s.installed.storage().config_file, config.to_string().as_bytes());
+            }
+            let at = if linked.is_empty() { resources.clone() } else { resources.join(linked) };
+            let outside = s.dir.path().join("outside-resources");
+            std::fs::rename(&at, &outside).unwrap();
+            symlink(&outside, &at).unwrap();
+            let outcome = question(&s).unwrap().copy(&mut |_| true).unwrap();
+            let CopyOutcome::Copied(not_copied) = &outcome else {
+                panic!("{outcome:?}")
+            };
+            assert_eq!(not_copied.iter().map(|n| n.path.clone()).collect::<Vec<_>>(), [at.clone()], "{stored} {linked:?}");
+            let behind = |relative: &str| linked.is_empty() || Path::new(relative).starts_with(linked);
+            let named = |relative: &str| {
+                let root = if behind(relative) { &resources } else { &s.roots.resources };
+                root.join(relative).display().to_string()
+            };
+            let files = ["engines/windows-x64-cpu/katago.exe", "weights/w.bin.gz", "configs/gtp.cfg"];
+            let want = format!("\"{}\" gtp -model \"{}\" -config \"{}\"", named(files[0]), named(files[1]), named(files[2]));
+            let loaded = settings::load_config(&s.roots.storage().config_file, &s.roots.resources);
+            assert_eq!(loaded.config.engine.engines[0].command, want, "{stored} {linked:?}");
+            for file in files {
+                assert!(Path::new(&named(file)).is_file(), "{file}");
+                assert_eq!(s.roots.resources.join(file).exists(), !behind(file), "{stored} {linked:?} {file}");
+            }
+        }
+    }
+}
+
 /// Windows: an installed program whose 0.1.0 data migration began and is not finished (the
 /// journal empty, without its finish, or with the finish cut off) is not copied: the copy fails
 /// saying so, places nothing, records no answer, and the question comes again; once the installed
