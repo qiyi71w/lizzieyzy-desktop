@@ -850,15 +850,22 @@ pub(crate) fn place_new(staged: &Path, target: &Path, cancel: Option<&AtomicBool
 }
 /// The folder, in a folder files are put into place in, where [`place_new`] writes their copies
 /// before they get their names: nothing is ever put into place in it, and no inventory lists it.
-/// Each copy is named `<process>-<n>`.
-const SCRATCH: &str = ".placing";
+/// Each copy is a file named `<process>-<n>` ([`scratch_name`]).
+const SCRATCH: &str = ".lizzieyzy-placing";
+/// Whether `name` is that of a copy [`place_new`] writes in the [`SCRATCH`] folder, and of which
+/// process: `<process>-<n>`, both numbers.
+fn scratch_name(name: &str) -> Option<&str> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    name.split_once('-').filter(|(process, n)| digits(process) && digits(n)).map(|(process, _)| process)
+}
 /// A new file in the [`SCRATCH`] folder of `dir`, for a copy under way. The copies other processes
-/// left there are removed first; one left under the very name this process takes (by an ended
-/// process whose number it now has: this process never gave that name out) is removed too.
+/// left there are removed first (files of the copies' names only; nothing else there is touched);
+/// one left under the very name this process takes (by an ended process whose number it now has:
+/// this process never gave that name out) is removed too.
 fn scratch_file(dir: &Path) -> ResourceResult<(PathBuf, File)> {
     let scratch = dir.join(SCRATCH);
-    let own = format!("{}-", std::process::id());
-    let path = scratch.join(format!("{own}{}", NEXT_STAGE.fetch_add(1, Ordering::Relaxed)));
+    let own = std::process::id().to_string();
+    let path = scratch.join(format!("{own}-{}", NEXT_STAGE.fetch_add(1, Ordering::Relaxed)));
     for _ in 0..8 {
         match fs::create_dir(&scratch) {
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
@@ -872,7 +879,9 @@ fn scratch_file(dir: &Path) -> ResourceResult<(PathBuf, File)> {
             Err(e) => return Err(e.into()),
         }
         for entry in fs::read_dir(&scratch).into_iter().flatten().flatten() {
-            if !entry.file_name().to_string_lossy().starts_with(&own) {
+            let name = entry.file_name();
+            let left = scratch_name(&name.to_string_lossy()).is_some_and(|process| process != own);
+            if left && entry.file_type().is_ok_and(|t| t.is_file()) {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -900,7 +909,7 @@ fn copy_to(from: &Path, mut output: File, to: &Path, cancel: Option<&AtomicBool>
         let mut input = File::open(from)?;
         let meta = input.metadata()?;
         match cancel {
-            Some(cancel) => copy_stream(&mut input, &mut output, cancel)?,
+            Some(cancel) => copy_placing(&mut input, &mut output, cancel)?,
             None => {
                 std::io::copy(&mut input, &mut output)?;
             }
@@ -917,6 +926,14 @@ fn copy_to(from: &Path, mut output: File, to: &Path, cancel: Option<&AtomicBool>
         let _ = fs::remove_file(to);
     }
     copied
+}
+/// [`copy_stream`], except where a unit test stops it once the first chunk is written.
+fn copy_placing(input: &mut File, output: &mut File, cancel: &AtomicBool) -> ResourceResult<()> {
+    #[cfg(test)]
+    if placing_without_hard_links::STOP_AFTER_FIRST_CHUNK.with(std::cell::Cell::get) {
+        return copy_stream(input, &mut placing_without_hard_links::StopAfterFirstWrite { inner: output, cancel }, cancel);
+    }
+    copy_stream(input, output, cancel)
 }
 /// Renames `from` to `to` unless something is at `to` (then `AlreadyExists`); `Unsupported` where
 /// the system or the file system cannot rename without replacing.
@@ -1150,6 +1167,25 @@ mod placing_without_hard_links {
     thread_local! {
         /// This thread's files are put into place as on a drive without hard links (exFAT, FAT).
         pub(super) static NO_HARD_LINKS: Cell<bool> = const { Cell::new(false) };
+        /// This thread's copies into place are stopped once their first chunk is written.
+        pub(super) static STOP_AFTER_FIRST_CHUNK: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Sets the stop once something is written through it.
+    pub(super) struct StopAfterFirstWrite<'a, W> {
+        pub inner: W,
+        pub cancel: &'a AtomicBool,
+    }
+
+    impl<W: Write> Write for StopAfterFirstWrite<'_, W> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let written = self.inner.write(bytes)?;
+            self.cancel.store(true, Ordering::Relaxed);
+            Ok(written)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.inner.flush()
+        }
     }
 
     fn without_hard_links<T>(run: impl FnOnce() -> T) -> T {
@@ -1239,6 +1275,29 @@ mod placing_without_hard_links {
         assert_eq!(files(&dir).len(), published.len() + 1, "{:?}", files(&dir));
     }
 
+    /// Generating configs where the drive has no hard links never removes a file that was there:
+    /// not in a folder named like the scratch folder (this one's name or the earlier `.placing`)
+    /// beside the config, nor in such a folder the config itself goes into.
+    #[test]
+    fn placing_beside_or_inside_a_folder_named_like_the_scratch_folder_removes_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("engine");
+        let theirs = [".placing/12-1", ".placing/notes.txt", ".lizzieyzy-placing/notes.txt", ".lizzieyzy-placing/12-x", ".lizzieyzy-placing/sub/12-1"];
+        for name in theirs {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, name).unwrap();
+        }
+        let configs = ["analysis.cfg", ".placing/analysis.cfg", ".lizzieyzy-placing/analysis.cfg"];
+
+        without_hard_links(|| configs.iter().try_for_each(|name| create_file_once(&dir.join(name), name.as_bytes()))).unwrap();
+
+        for name in theirs.iter().chain(&configs) {
+            assert_eq!(fs::read(dir.join(name)).unwrap(), name.as_bytes(), "{name}");
+        }
+        assert_eq!(files(&dir).len(), theirs.len() + configs.len(), "{:?}", files(&dir));
+    }
+
     /// A copy under way that an ended process left behind under the very name this process is
     /// about to use (its process number reused) is no `analysis.cfg`: repairing the missing
     /// config still creates it from the template.
@@ -1262,38 +1321,30 @@ mod placing_without_hard_links {
     }
 
     /// Where the drive has no hard links, an imported weight or HumanSL model is copied into
-    /// place; stopping the import during that copy ends it stopped, with nothing left: neither at
-    /// its destination nor a copy under way.
+    /// place; stopping the import once that copy has begun ends it stopped, with nothing left:
+    /// neither at its destination nor a copy under way.
     #[test]
     fn stopping_an_import_while_it_is_copied_into_place_leaves_nothing() {
         let temp = tempfile::tempdir().unwrap();
         let catalog = crate::resources::Catalog::embedded().unwrap();
         let store = ResourceStore::new(temp.path().join("resources"));
         let human = catalog.model("humansl-b18c384nbt-v0").unwrap();
-        let bytes: Vec<u8> = (0..256u32 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        let bytes: Vec<u8> = (0..1_200_000u32).map(|i| (i % 251) as u8).collect();
         for weight in [true, false] {
             let (name, folder) = if weight { ("big.onnx", store.weights_dir()) } else { ("big human.bin.gz", store.human_sl_models_dir()) };
             let source = temp.path().join(name);
             fs::write(&source, &bytes).unwrap();
             let destination = folder.join(name);
             let cancel = AtomicBool::new(false);
-            let result = std::thread::scope(|s| {
-                let import = s.spawn(|| {
-                    without_hard_links(|| {
-                        if weight {
-                            store.import_weight(&catalog, &source, &cancel).map(|_| ())
-                        } else {
-                            store.import_human_sl_model(human, &source, &cancel).map(|_| ())
-                        }
-                    })
-                });
-                // Stopped once the copy into place has begun.
-                while !import.is_finished() && !fs::read_dir(folder.join(SCRATCH)).is_ok_and(|mut e| e.any(|e| e.is_ok_and(|e| e.metadata().is_ok_and(|m| m.len() > 0)))) {
-                    std::hint::spin_loop();
+            STOP_AFTER_FIRST_CHUNK.with(|c| c.set(true));
+            let result = without_hard_links(|| {
+                if weight {
+                    store.import_weight(&catalog, &source, &cancel).map(|_| ())
+                } else {
+                    store.import_human_sl_model(human, &source, &cancel).map(|_| ())
                 }
-                cancel.store(true, Ordering::Relaxed);
-                import.join().unwrap()
             });
+            STOP_AFTER_FIRST_CHUNK.with(|c| c.set(false));
             assert!(matches!(result, Err(ResourceError::Cancelled)), "{name}: {result:?}");
             assert!(!destination.exists(), "{name}");
             assert!(names(&folder).is_empty(), "{name}: {:?}", files(&folder));
