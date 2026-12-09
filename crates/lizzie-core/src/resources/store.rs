@@ -383,7 +383,7 @@ impl ResourceStore {
         let target = unique_weight_target(&directory, name, extension);
         let receipt = weight_receipt_path(&target);
         let earlier = fs::read(&receipt).ok();
-        fs::hard_link(staged, &target)?;
+        place_new(staged, &target)?;
         if let Err(error) = self.record_weight_digest(catalog, &target, digest) {
             let _ = fs::remove_file(&target);
             return Err(error);
@@ -396,7 +396,7 @@ impl ResourceStore {
         let directory = self.human_sl_models_dir();
         fs::create_dir_all(&directory)?;
         let target = unique_human_sl_target(&directory, name);
-        fs::hard_link(staged, &target)?;
+        place_new(staged, &target)?;
         Ok(target)
     }
     pub fn import_weight(
@@ -814,6 +814,31 @@ fn config_present(path: &Path) -> ResourceResult<bool> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e.into()),
     }
+}
+/// Puts the finished file `staged` at `target` unless something is there (then `AlreadyExists`,
+/// with nothing changed): as a hard link, or, where the drive has none (exFAT, FAT), as a copy
+/// with its permissions and modified time; a copy that fails is removed.
+pub(crate) fn place_new(staged: &Path, target: &Path) -> std::io::Result<()> {
+    match fs::hard_link(staged, target) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {}
+        result => return result,
+    }
+    let mut input = File::open(staged)?;
+    let meta = input.metadata()?;
+    let mut output = OpenOptions::new().write(true).create_new(true).open(target)?;
+    let copied = (|| {
+        std::io::copy(&mut input, &mut output)?;
+        output.set_permissions(meta.permissions())?;
+        if let Ok(modified) = meta.modified() {
+            output.set_modified(modified)?;
+        }
+        output.sync_all()
+    })();
+    if copied.is_err() {
+        drop(output);
+        let _ = fs::remove_file(target);
+    }
+    copied
 }
 fn modified_nanos(meta: &fs::Metadata) -> u128 {
     meta.modified()
