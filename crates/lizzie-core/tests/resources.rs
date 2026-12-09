@@ -1050,48 +1050,6 @@ fn a_human_sl_model_of_ones_own_is_imported_beside_earlier_ones() {
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
 }
-/// Where the weights' drive has no hard links (exFAT, FAT), an imported weight or HumanSL model
-/// is copied into place; stopping the import while it is copied there ends it stopped, with
-/// nothing at its destination. Where hard links work, placing is instant and there is nothing to
-/// stop (the test then has nothing to show).
-#[test]
-fn stopping_an_import_while_it_is_copied_into_place_leaves_nothing() {
-    let temp = TempDir::new().unwrap();
-    fs::write(temp.path().join("probe"), b"").unwrap();
-    if fs::hard_link(temp.path().join("probe"), temp.path().join("probe link")).is_ok() {
-        return;
-    }
-    let c = catalog();
-    let store = ResourceStore::new(temp.path().join("resources"));
-    let human = c.model("humansl-b18c384nbt-v0").unwrap();
-    let bytes: Vec<u8> = (0..256u32 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
-    for weight in [true, false] {
-        let (name, folder) = if weight { ("big.onnx", store.weights_dir()) } else { ("big human.bin.gz", store.human_sl_models_dir()) };
-        let source = temp.path().join(name);
-        fs::write(&source, &bytes).unwrap();
-        let destination = folder.join(name);
-        let cancel = AtomicBool::new(false);
-        let result = std::thread::scope(|s| {
-            let import = s.spawn(|| {
-                if weight {
-                    store.import_weight(&c, &source, &cancel).map(|_| ())
-                } else {
-                    store.import_human_sl_model(human, &source, &cancel).map(|_| ())
-                }
-            });
-            while !destination.exists() && !import.is_finished() {
-                std::hint::spin_loop();
-            }
-            cancel.store(true, Ordering::Relaxed);
-            import.join().unwrap()
-        });
-        assert!(matches!(result, Err(ResourceError::Cancelled)), "{name}: {result:?}");
-        assert!(!destination.exists(), "{name}");
-        let left: Vec<_> = fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert!(left.is_empty(), "{name}: {left:?}");
-    }
-    assert!(store.inventory().unwrap().weights.is_empty());
-}
 /// Where hard links cannot be made (exFAT, FAT; here the config folder on another file system
 /// than its staging), installing a package still creates the missing default configs, copied,
 /// and keeps the user's.
