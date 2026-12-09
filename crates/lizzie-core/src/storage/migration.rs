@@ -223,8 +223,9 @@ impl Files for SystemFiles {
 /// Why a source entry stays in the Roaming folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// The local data root already has a different one of that name, or the folder copied there
-    /// holds another entry under a name Windows takes for the same (one differing only in case).
+    /// The local data root already has a different one of that name; or it is a folder directly
+    /// in the Roaming folder holding, at some depth, two names Windows takes for one (differing
+    /// only in case), which stays whole.
     Different,
     /// It is a link, and the local data root is on another volume: the move does not copy what a
     /// link points at.
@@ -493,7 +494,14 @@ impl Mover<'_> {
             {
                 continue;
             }
-            self.entry(&name, kind)?;
+            // A folder holding two names Windows takes for one (a folder of Roaming that tells case
+            // apart) cannot go to the local data root as it is: it stays whole, as decided at an
+            // earlier start too.
+            if self.journal.keeps(&text) || (kind == Kind::Dir && self.holds_one_name_twice(&self.from.join(&name))?) {
+                self.keep(&name, Why::Different)?;
+            } else {
+                self.entry(&name, kind)?;
+            }
             for dir in std::mem::take(&mut self.unnamed) {
                 self.files.sync(&dir)?;
             }
@@ -639,17 +647,8 @@ impl Mover<'_> {
                 self.files.create_dir_all(to)?;
                 let mut entries = self.files.list(&source)?;
                 entries.sort();
-                // The move happens on Windows only: two names the source folder tells apart by case
-                // are one there, and the second copy would replace the first.
-                let mut names: Vec<String> = Vec::new();
                 for (name, kind) in entries {
-                    let text = name.to_string_lossy().into_owned();
-                    if names.iter().any(|known| Platform::Windows.same_name(known, &text)) {
-                        self.keep(&relative.join(&name), Why::Different)?;
-                        continue;
-                    }
                     self.copy(&relative.join(&name), &to.join(&name), kind)?;
-                    names.push(text);
                 }
                 self.files.sync(to)?;
                 self.emptied.push(relative.to_path_buf());
@@ -657,6 +656,21 @@ impl Mover<'_> {
             Kind::Link => self.keep(relative, Why::Link)?,
         }
         Ok(())
+    }
+
+    /// Whether the source folder `dir`, or a folder in it (links not followed), holds two names
+    /// that Windows takes for one.
+    fn holds_one_name_twice(&self, dir: &Path) -> io::Result<bool> {
+        let entries = self.files.list(dir)?;
+        for (i, (name, kind)) in entries.iter().enumerate() {
+            let text = name.to_string_lossy();
+            if entries[..i].iter().any(|(other, _)| Platform::Windows.same_name(&other.to_string_lossy(), &text))
+                || (*kind == Kind::Dir && self.holds_one_name_twice(&dir.join(name))?)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether the source folder `dir` has a link at any depth.

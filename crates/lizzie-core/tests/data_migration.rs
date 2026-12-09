@@ -421,34 +421,122 @@ fn files_already_in_the_local_folder_are_not_replaced_and_their_sources_stay() {
     }
 }
 
+/// Across volumes onto a local data root that takes names in any case for one ([`Fake`]'s
+/// `folds_case`), as Windows does.
+fn case_folding(s: &Setup) -> Fake {
+    Fake {
+        other_volume: Some(s.local.clone()),
+        folds_case: true,
+        ..Fake::default()
+    }
+}
+
 /// The Roaming folder can hold two names that differ only in case (a folder with per-folder case
-/// sensitivity); the local data root on another volume cannot. The second stays in Roaming as a
-/// conflict, like a different file already at the destination, and both contents remain.
+/// sensitivity); the local data root on another volume cannot. The folder of the Roaming folder
+/// holding them stays whole in Roaming as a conflict; with the resources, the engine commands
+/// keep naming them there, each its own file.
 #[test]
-fn across_volumes_two_names_in_one_case_where_the_destination_has_one_keep_the_second() {
+fn resources_holding_two_names_in_one_case_stay_whole_and_each_command_opens_its_own() {
     let s = setup();
-    // The fixture holds `app.log` and `APP.LOG` in one Roaming folder, as only a host file system
+    // The fixture holds `NET.cfg` and `net.cfg` in one Roaming folder, as only a host file system
     // that tells case apart can.
     if !case::tells_case_apart(&s.roaming) {
         return;
     }
-    write(&s.roaming.join("logs").join("APP.LOG"), b"upper log");
-    let files = Fake {
-        other_volume: Some(s.local.clone()),
-        folds_case: true,
-        ..Fake::default()
-    };
-    let outcome = migration::run(&s.roots, &files);
+    let resources = s.roaming.join("resources");
+    write(&resources.join("configs").join("NET.cfg"), b"upper config");
+    write(&resources.join("configs").join("net.cfg"), b"lower config");
+    let exe = path_text(&resources.join("engines").join("windows-x64-cpu").join("katago.exe"));
+    let engines: Vec<_> = ["NET.cfg", "net.cfg"]
+        .iter()
+        .map(|cfg| {
+            let config = path_text(&resources.join("configs").join(cfg));
+            serde_json::json!({ "id": cfg, "command": format!("\"{exe}\" gtp -config \"{config}\"") })
+        })
+        .collect();
+    let config_file = s.roaming.join("config.json");
+    write(&config_file, serde_json::json!({ "engine": { "engines": engines } }).to_string().as_bytes());
+    let before = tree(&resources);
+
+    let outcome = migration::run(&s.roots, &case_folding(&s));
     let Outcome::Finished { kept, .. } = &outcome else {
         panic!("{outcome:?}")
     };
-    assert_eq!(kept, &[Kept { entry: Path::new("logs").join("app.log"), why: Why::Different }]);
-    assert_eq!(std::fs::read(s.local.join("logs").join("APP.LOG")).unwrap(), b"upper log");
-    assert_eq!(std::fs::read(s.roaming.join("logs").join("app.log")).unwrap(), b"log");
-    assert!(!s.roaming.join("logs").join("APP.LOG").exists());
+    assert_eq!(kept, &[Kept { entry: PathBuf::from("resources"), why: Why::Different }]);
+    assert_eq!(tree(&resources), before);
+    assert!(!s.local.join("resources").exists());
     let journal = std::fs::read_to_string(s.local.join(JOURNAL)).unwrap();
-    assert!(journal.lines().any(|line| line == r#"{"kept":"logs/app.log"}"#), "{journal}");
+    assert!(journal.lines().any(|line| line == r#"{"kept":"resources"}"#), "{journal}");
+    let loaded = settings::load_config(&config_file, &s.local.join("resources"));
+    for (engine, bytes) in loaded.config.engine.engines.iter().zip([&b"upper config"[..], b"lower config"]) {
+        let tokens: Vec<&str> = engine.command.split('"').collect();
+        let config = tokens[tokens.iter().position(|t| t.contains("-config")).unwrap() + 1];
+        assert_eq!(std::fs::read(config).unwrap(), bytes, "{}", engine.command);
+    }
+}
+
+/// The save folder holding two games in one case stays whole in Roaming: nothing of it reaches
+/// the local data root, and its slot list keeps naming its own games.
+#[test]
+fn a_save_folder_holding_two_names_in_one_case_stays_whole() {
+    let s = setup();
+    if !case::tells_case_apart(&s.roaming) {
+        return;
+    }
+    let saves = s.roaming.join("save");
+    write(&saves.join("game2.sgf"), b"(;GM[1]C[second])");
+    write(&saves.join("GAME2.sgf"), b"(;GM[1]C[SECOND])");
+    let slots = serde_json::json!({ "slots": [{ "name": "a" }, { "name": "b" }] }).to_string();
+    write(&saves.join("save.json"), slots.as_bytes());
+    let before = tree(&saves);
+
+    let outcome = migration::run(&s.roots, &case_folding(&s));
+    let Outcome::Finished { kept, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(kept, &[Kept { entry: PathBuf::from("save"), why: Why::Different }]);
+    assert_eq!(tree(&saves), before);
+    assert!(!s.local.join("save").exists());
     assert_settings(&s);
+}
+
+/// The process ends at each step of a move with a folder that stays whole for two names in one
+/// case; the next start finishes it, and that folder is still whole in Roaming, nothing of it in
+/// the local data root.
+#[test]
+fn a_folder_kept_whole_stays_whole_when_the_move_ends_at_any_step() {
+    let fixture = || {
+        let s = setup();
+        write(&s.roaming.join("logs").join("APP.LOG"), b"upper log");
+        s
+    };
+    if !case::tells_case_apart(&setup().roaming) {
+        return;
+    }
+    let steps = {
+        let s = fixture();
+        let files = case_folding(&s);
+        assert!(matches!(migration::run(&s.roots, &files), Outcome::Finished { .. }));
+        files.changes.get()
+    };
+    for end_at in 1..=steps {
+        let s = fixture();
+        let logs = tree(&s.roaming.join("logs"));
+        let files = Fake {
+            end_at: Some(end_at),
+            ..case_folding(&s)
+        };
+        let ended = migration::run(&s.roots, &files);
+        assert!(matches!(ended, Outcome::Unfinished { .. }), "{end_at}: {ended:?}");
+        let again = migration::run(&s.roots, &case_folding(&s));
+        let Outcome::Finished { kept, .. } = &again else {
+            panic!("{end_at}: {again:?}")
+        };
+        assert_eq!(kept, &[Kept { entry: PathBuf::from("logs"), why: Why::Different }], "{end_at}");
+        assert_eq!(tree(&s.roaming.join("logs")), logs, "{end_at}");
+        assert!(!s.local.join("logs").exists(), "{end_at}");
+        assert_settings(&s);
+    }
 }
 
 #[test]
