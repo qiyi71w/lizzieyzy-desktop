@@ -196,11 +196,6 @@ async function send(op: ResourceCommand): Promise<ResourceResult | null> {
     setupStatus(resourceText(r.message_key));
     await message(guideAfter !== null ? t("AutoSetup.failed") : failureTitle(op.type), resourceText(r.message_key), "warning");
   } else if (r.type === "Plan") await confirmSetup(r.plan);
-  else if (r.type === "Verified") {
-    const keys = { ACTIVE: "AutoSetup.validationRunning", VALID: "AutoSetup.validationPassed", TIMED_OUT: "AutoSetup.validationTimedOut", WRONG_ARCHITECTURE: "AutoSetup.validationWrongArchitecture", MISSING_DEPENDENCY: "AutoSetup.validationMissingDependency", START_FAILED: "AutoSetup.validationStartFailed" };
-    setupStatus(`${resourceText(keys[r.validation.status])}${r.validation.detail ? `\n${r.validation.detail}` : ""}`);
-    if (r.validation.status !== "VALID" && r.validation.status !== "ACTIVE") await message(t("AutoSetup.engineValidation"), footerStatus, "error");
-  }
   if (r.type === "Done" && op.type === "ApplySetup") setupStatus(t("AutoSetup.setupDone"));
   return r;
 }

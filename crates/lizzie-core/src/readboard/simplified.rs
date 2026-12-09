@@ -128,7 +128,13 @@ pub fn prepare_work_dir(dir: &Path, work_dir: &Path) -> io::Result<Vec<io::Error
     let mut failures = Vec::new();
     for name in HELP_FILES {
         let source = dir.join(name);
-        let Ok(packaged) = fs::read(&source) else { continue };
+        let packaged = match fs::read(&source) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                failures.push(io::Error::new(e.kind(), format!("{}: {e}", source.display())));
+                continue;
+            }
+        };
         let target = work_dir.join(name);
         if fs::read(&target).is_ok_and(|existing| existing == packaged) {
             continue;

@@ -22,7 +22,6 @@ export function accelerationCard(ctx: SetupContext): SetupCard {
     const result = await resourceCommand(op, from);
     if (disposed) return;
     if (result?.type === "Started") { pending = { task: result.task, next }; complete(); }
-    else if (result?.type === "Verified" && (result.validation.status === "ACTIVE" || result.validation.status === "VALID")) await next();
   };
   const activate = async (asset: string, command: "EnableTensorRt" | "SwitchBackToCuda", from: string) => {
     const r = resourceView(), installed = r && currentPackage(r, asset);

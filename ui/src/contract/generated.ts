@@ -5233,15 +5233,7 @@ task: number, } | { "type": "Plan",
 /**
  * Exact changes awaiting confirmation.
  */
-plan: ResourcePlanView, } | { "type": "Verified", 
-/**
- * Version classification.
- */
-validation: EngineValidation, 
-/**
- * Required inference probe, when applicable.
- */
-cuda: CudaProbeResult | null, } | { "type": "Chosen", 
+plan: ResourcePlanView, } | { "type": "Chosen", 
 /**
  * Complete engine selection.
  */
