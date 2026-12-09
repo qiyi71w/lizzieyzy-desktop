@@ -319,8 +319,13 @@ followed: it stays in the Roaming folder, `app.log` names it with the reason, an
 that lead through it keep pointing at the Roaming folder; a `save/` folder holding a link stays
 there as a whole, and when `resources/` itself is a link it stays, with every engine, weight and
 config path still naming it. Entry names are compared as Windows compares them, so a `Themes`
-folder is the configuration folder's `themes` and stays. What a cut-off write of the settings
-leaves directly in the old folder (a `.lizzie-sgf-<n>-<n>.tmp` file) stays where it is, neither
+folder is the configuration folder's `themes` and stays. Across drives, a folder of the old
+folder that holds names the local data folder cannot keep apart (for example two names that
+differ only in case, which a Roaming folder with case sensitivity turned on can hold) stays in
+the Roaming folder as a whole, recorded and named in `app.log` like any entry that stayed; when
+that folder is `resources/`, the engine, weight and config paths keep pointing at it there. What
+a cut-off write of the settings leaves directly in the old folder (a `.lizzie-sgf-<n>-<n>.tmp`
+file) stays where it is, neither
 moved nor deleted. Each step is recorded in `migration-0.1.0.jsonl` in the local data
 folder, so a move that is cut off (the computer turned off, the program ended) continues at the
 next start, and a half-copied file is copied again; when it finishes, `app.log` names every
