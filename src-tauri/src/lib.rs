@@ -64,7 +64,7 @@ use lizzie_core::storage::StorageRoots;
 use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -432,6 +432,34 @@ fn run_refresher(app: AppHandle, shared: State) {
             }
         })
         .expect("engine refresh thread");
+}
+
+/// Files dropped on a window whose page takes drops (the main window and the portable program's
+/// first-start question; every other window turns its drop handler off). Before the program has
+/// started (the first-start question) there is no record to open a dropped file into: the drop is
+/// ignored.
+fn dropped(app: &AppHandle, paths: &[PathBuf]) {
+    let Some(shared) = app.try_state::<State>() else { return };
+    let shared = shared.inner().clone();
+    match paths {
+        // A single dropped file opens like the command line (LizzieFrame.java:4048).
+        [path] => {
+            start_open(app, &shared, path.to_string_lossy().into_owned(), OpenSource::Drop);
+        }
+        [] => {}
+        // Several files start 批量分析 (`openOrdinaryBatchAnalysis(files, true)`).
+        _ => {
+            let paths = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let mut wb = shared.workbench.lock().unwrap();
+            let open = BatchCommand::Open { mode: BatchMode::Ordinary, paths, source: OpenSource::Drop };
+            // Refused like the other batch entries while a running mode holds the engine.
+            if let Ok(Err(key)) = wb.batch_command(open) {
+                wb.refuse_batch(&key);
+            }
+            drop(wb);
+            publish(app, &shared);
+        }
+    }
 }
 
 fn start_open(app: &AppHandle, shared: &State, path: String, source: OpenSource) -> u64 {
@@ -2961,32 +2989,6 @@ pub fn run() {
                     yike_browser::destroy(app);
                 }
             }
-            // Before the program has started (the portable program's first-start question) there is
-            // no record to open a dropped file into: the drop is ignored.
-            WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
-                let app = window.app_handle();
-                let Some(shared) = app.try_state::<State>() else { return };
-                let shared = shared.inner().clone();
-                match paths.as_slice() {
-                    // A single dropped file opens like the command line (LizzieFrame.java:4048).
-                    [path] => {
-                        start_open(app, &shared, path.to_string_lossy().into_owned(), OpenSource::Drop);
-                    }
-                    [] => {}
-                    // Several files start 批量分析 (`openOrdinaryBatchAnalysis(files, true)`).
-                    _ => {
-                        let paths = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-                        let mut wb = shared.workbench.lock().unwrap();
-                        let open = BatchCommand::Open { mode: BatchMode::Ordinary, paths, source: OpenSource::Drop };
-                        // Refused like the other batch entries while a running mode holds the engine.
-                        if let Ok(Err(key)) = wb.batch_command(open) {
-                            wb.refuse_batch(&key);
-                        }
-                        drop(wb);
-                        publish(app, &shared);
-                    }
-                }
-            }
             // Tauri's `unstable` feature (the 弈客 web window's child webviews) makes every
             // window's page a child view: macOS then gives a focused window's keys to the window
             // itself, not its page, until a click. A one-page window hands them to its page, as
@@ -2998,6 +3000,13 @@ pub fn run() {
                 }
             }
             _ => {}
+        })
+        // Tauri's `unstable` feature (the 弈客 web window's child webviews) makes every window's
+        // page a child view, whose dropped files arrive as the page's events, not the window's.
+        .on_webview_event(|webview, event| {
+            if let WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                dropped(webview.app_handle(), paths);
+            }
         })
         .invoke_handler(handlers())
         .build(context);
