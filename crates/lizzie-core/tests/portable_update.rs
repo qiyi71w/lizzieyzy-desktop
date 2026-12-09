@@ -283,6 +283,14 @@ fn is_link(path: &Path) -> bool {
     path.symlink_metadata().unwrap().file_type().is_symlink()
 }
 
+/// A failure's detail, which goes to the log, names the link inside the program folder (`link`,
+/// relative to it) but not where the folder is installed.
+#[cfg(unix)]
+fn logged_without_install_path(detail: &str, folder: &Path, link: &str) {
+    let parent = folder.parent().unwrap().to_str().unwrap();
+    assert!(detail.contains(link) && !detail.contains(parent), "{detail}");
+}
+
 /// The program's `readboard/` folder is a link (on Windows, a junction) to a folder elsewhere:
 /// the update stops there, the files it had replaced are put back and nothing elsewhere changes.
 #[cfg(unix)]
@@ -301,6 +309,7 @@ fn a_folder_that_is_a_link_stops_the_update_and_nothing_outside_changes() {
     let error = portable::claim(&folder).unwrap().apply(&mut |f| replaced.push(f.to_string())).unwrap_err();
     assert_eq!(error.failure, PortableFailure::Link, "{error}");
     assert_eq!(error.link.as_deref(), Some(folder.join("readboard").as_path()));
+    logged_without_install_path(&error.detail, &folder, "readboard is a link");
     assert_eq!(replaced, ["LICENSE.txt", ".lizzieyzy-next-portable"], "the files before it were replaced");
     assert_eq!(snapshot(&outside), outside_before);
     assert_eq!(snapshot(&folder), before, "and put back");
@@ -323,6 +332,7 @@ fn a_program_file_that_is_a_link_stops_the_update_and_stays_a_link() {
     let error = portable::claim(&folder).unwrap().apply(&mut |_| {}).unwrap_err();
     assert_eq!(error.failure, PortableFailure::Link, "{error}");
     assert_eq!(error.link.as_deref(), Some(folder.join("LICENSE.txt").as_path()));
+    logged_without_install_path(&error.detail, &folder, "LICENSE.txt is a link");
     assert_eq!(snapshot(&outside), outside_before);
     assert_eq!(snapshot(&folder), before);
     assert!(is_link(&folder.join("LICENSE.txt")));
@@ -347,10 +357,11 @@ fn putting_files_back_at_start_does_not_go_through_a_link() {
     std::os::unix::fs::symlink(&outside, folder.join("readboard")).unwrap();
     let outside_before = snapshot(&outside);
 
-    let Recovery::Failed { link, .. } = portable::recover(&folder) else {
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
         panic!("the update was undone through the link")
     };
     assert_eq!(link.as_deref(), Some(folder.join("readboard").as_path()));
+    logged_without_install_path(&detail, &folder, "readboard is a link");
     assert_eq!(snapshot(&outside), outside_before);
     assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
     assert!(folder.join(WORK_DIR_NAME).is_dir(), "the old readboard.exe is kept for the next start");
@@ -378,10 +389,11 @@ fn a_work_folder_that_is_a_link_is_not_used_at_start() {
     std::os::unix::fs::symlink(&elsewhere, folder.join(WORK_DIR_NAME)).unwrap();
     let elsewhere_before = snapshot(&elsewhere);
 
-    let Recovery::Failed { link, .. } = portable::recover(&folder) else {
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
         panic!("the update was undone through the linked work folder")
     };
     assert_eq!(link.as_deref(), Some(folder.join(WORK_DIR_NAME).as_path()));
+    logged_without_install_path(&detail, &folder, &format!("{WORK_DIR_NAME} is a link"));
     assert_eq!(snapshot(&elsewhere), elsewhere_before);
     assert!(is_link(&folder.join(WORK_DIR_NAME)));
 
@@ -411,10 +423,11 @@ fn a_backup_folder_that_is_a_link_is_not_used_to_put_files_back() {
     std::os::unix::fs::symlink(&elsewhere, &backup).unwrap();
     let elsewhere_before = snapshot(&elsewhere);
 
-    let Recovery::Failed { link, .. } = portable::recover(&folder) else {
+    let Recovery::Failed { link, detail } = portable::recover(&folder) else {
         panic!("the file was put back through the linked backup folder")
     };
     assert_eq!(link.as_deref(), Some(backup.as_path()));
+    logged_without_install_path(&detail, &folder, &format!("{WORK_DIR_NAME}/backup/readboard is a link"));
     assert_eq!(snapshot(&elsewhere), elsewhere_before);
     assert_eq!(read(folder.join("LICENSE.txt")), "licence 1", "a file it can put back is put back");
     assert_eq!(read(folder.join("readboard/readboard.exe")), "readboard 2");

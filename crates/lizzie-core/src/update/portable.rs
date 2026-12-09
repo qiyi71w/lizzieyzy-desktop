@@ -136,21 +136,26 @@ fn below(base: &Path, relative: &str) -> PathBuf {
     relative.split('/').fold(base.to_path_buf(), |p, s| p.join(s))
 }
 
-/// A link (a symbolic link, or on Windows also a junction) on the way to a program file.
+/// A link (a symbolic link, or on Windows also a junction) on the way to a program file: its
+/// full path, for the user, and its `/`-separated path in the program folder, which is all the
+/// error's text (and so the log) says: the log names no full paths.
 #[derive(Debug)]
-struct Link(PathBuf);
+struct Link {
+    path: PathBuf,
+    relative: String,
+}
 
 impl std::fmt::Display for Link {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} is a link", self.0.display())
+        write!(f, "{} is a link", self.relative)
     }
 }
 
 impl std::error::Error for Link {}
 
-/// The link an error of [`program_file`] stopped at.
+/// The full path of the link an error of [`program_file`] stopped at.
 fn link_of(e: &io::Error) -> Option<PathBuf> {
-    e.get_ref()?.downcast_ref::<Link>().map(|link| link.0.clone())
+    e.get_ref()?.downcast_ref::<Link>().map(|link| link.path.clone())
 }
 
 /// The program file `file` of `folder`, to be read, written or removed. Refused when a folder on
@@ -158,12 +163,17 @@ fn link_of(e: &io::Error) -> Option<PathBuf> {
 /// program folder. Parts that do not exist yet are created as ordinary folders.
 fn program_file(folder: &Path, file: &str) -> io::Result<PathBuf> {
     let mut path = folder.to_path_buf();
+    let mut end = 0;
     for part in file.split('/') {
         path.push(part);
+        end += part.len();
         match fs::symlink_metadata(&path) {
             // Rust reports a Windows junction (a name-surrogate reparse point) as a link too.
-            Ok(meta) if meta.file_type().is_symlink() => return Err(io::Error::other(Link(path))),
-            Ok(_) => {}
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let relative = file[..end].to_string();
+                return Err(io::Error::other(Link { path, relative }));
+            }
+            Ok(_) => end += 1,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(below(folder, file)),
             Err(e) => return Err(e),
         }
