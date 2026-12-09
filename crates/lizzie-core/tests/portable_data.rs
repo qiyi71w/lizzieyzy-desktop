@@ -13,6 +13,9 @@ use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, Folder, No
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 use lizzie_core::workbench::Workbench;
 
+#[path = "support/case.rs"]
+mod case;
+
 const ID: &str = "cn.lizzieyzy.desktop.acceptance";
 
 struct Setup {
@@ -448,6 +451,10 @@ fn left_out_entries_named_in_another_case_follow_the_platforms_rule() {
     let variants = ["SECURE-CREDENTIALS", "Ssh-Known-Hosts.json", "Migration-0.1.0.JSONL", "ebwebview", "UPDATES"];
     for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
         let s = installed();
+        // The Linux rule's fixture has each name beside its other-case variant in one folder.
+        if platform == Platform::Linux && !case::tells_case_apart(s.dir.path()) {
+            continue;
+        }
         write(&s.installed.config.join("SECURE-CREDENTIALS").join("api-key-2.dpapi"), b"secret");
         write(&s.installed.config.join("Ssh-Known-Hosts.json"), b"{}");
         write(&s.installed.local_data.join("Migration-0.1.0.JSONL"), b"\"done\"\n");
@@ -472,6 +479,10 @@ fn left_out_entries_named_in_another_case_follow_the_platforms_rule() {
 fn one_entry_named_in_two_cases_across_the_roots_is_copied_once_from_its_own_root() {
     for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
         let s = installed();
+        // The Linux rule copies `Themes` and `themes` into one folder.
+        if platform == Platform::Linux && !case::tells_case_apart(s.dir.path()) {
+            continue;
+        }
         std::fs::rename(s.installed.config.join("themes"), s.installed.config.join("Themes")).unwrap();
         write(&s.installed.local_data.join("themes").join("other").join("theme.txt"), b"local");
         let outcome = question_on(&s, platform).unwrap().copy(&mut |_| true).unwrap();

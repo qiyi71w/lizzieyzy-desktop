@@ -12,6 +12,9 @@ use lizzie_core::settings;
 use lizzie_core::storage::migration::{self, Files, Kind, Kept, Outcome, SystemFiles, Why, JOURNAL, PARTIAL};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 
+#[path = "support/case.rs"]
+mod case;
+
 const ID: &str = "cn.lizzieyzy.desktop";
 
 /// Real file operations, with the Roaming and Local folders optionally on two volumes, copies
@@ -424,6 +427,11 @@ fn files_already_in_the_local_folder_are_not_replaced_and_their_sources_stay() {
 #[test]
 fn across_volumes_two_names_in_one_case_where_the_destination_has_one_keep_the_second() {
     let s = setup();
+    // The fixture holds `app.log` and `APP.LOG` in one Roaming folder, as only a host file system
+    // that tells case apart can.
+    if !case::tells_case_apart(&s.roaming) {
+        return;
+    }
     write(&s.roaming.join("logs").join("APP.LOG"), b"upper log");
     let files = Fake {
         other_volume: Some(s.local.clone()),
