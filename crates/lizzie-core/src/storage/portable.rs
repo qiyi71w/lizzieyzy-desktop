@@ -81,8 +81,23 @@ pub enum CopyOutcome {
 /// An entry of the installed program's folders that the copy does not bring.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotCopied {
+    /// Its full path.
     pub path: PathBuf,
+    /// The installed folder it is in, and its path relative to that folder (for the log, which
+    /// names no full paths).
+    pub folder: Folder,
+    pub entry: PathBuf,
     pub why: Why,
+}
+
+/// One of the installed program's folders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Folder {
+    /// The configuration root (on Windows the Roaming folder, which also holds what the 0.1.0
+    /// data migration left there).
+    Config,
+    /// The local data root.
+    LocalData,
 }
 
 /// Why an entry is not copied.
@@ -135,6 +150,8 @@ pub struct ExistingData {
     move_unfinished: bool,
     /// What the 0.1.0 data migration left in the Roaming folder that the copy does not bring.
     kept: Vec<NotCopied>,
+    /// The installed configuration root and local data root, which the links found are named in.
+    installed: (PathBuf, PathBuf),
 }
 
 impl ExistingData {
@@ -290,7 +307,9 @@ impl ExistingData {
                             !top.is_some_and(|top| entries.contains(&top))
                         })
                         .map(|k| NotCopied {
-                            path: roaming.join(k.entry),
+                            path: roaming.join(&k.entry),
+                            folder: Folder::Config,
+                            entry: k.entry,
                             why: Why::KeptByMove,
                         })
                         .collect();
@@ -307,6 +326,7 @@ impl ExistingData {
             unreadable,
             move_unfinished,
             kept,
+            installed: (installed.config.clone(), installed.local_data.clone()),
         }))
     }
 
@@ -362,7 +382,15 @@ impl ExistingData {
         // The answer is recorded: a work folder that cannot be removed now goes at the next start.
         let _ = remove_tree(&self.target.join(WORK));
         let mut not_copied = self.kept.clone();
-        not_copied.extend(links.into_iter().map(|path| NotCopied { path, why: Why::Link }));
+        let (config, local_data) = &self.installed;
+        // Every entry copied is in one of the two folders.
+        not_copied.extend(links.into_iter().map(|path| {
+            let (folder, entry) = match path.strip_prefix(local_data) {
+                Ok(entry) => (Folder::LocalData, entry.to_path_buf()),
+                Err(_) => (Folder::Config, path.strip_prefix(config).unwrap_or(&path).to_path_buf()),
+            };
+            NotCopied { path, folder, entry, why: Why::Link }
+        }));
         not_copied.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(CopyOutcome::Copied(not_copied))
     }

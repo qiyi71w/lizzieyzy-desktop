@@ -9,7 +9,7 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::settings::{self, CustomStoneSound, StoneSoundSettings};
 use lizzie_core::api::PortableNotCopiedWhy;
-use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, NotCopied as PortableNotCopied, Why};
+use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, Folder, NotCopied as PortableNotCopied, Why};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 use lizzie_core::workbench::Workbench;
 
@@ -462,8 +462,19 @@ fn links_at_any_depth_are_left_out_and_named() {
     let existing = question(&s).unwrap();
     assert_eq!(existing.bytes(), copied_bytes(&s), "links take no space in the copy");
     let outcome = existing.copy(&mut |_| true).unwrap();
-    let mut named: Vec<PortableNotCopied> =
-        links.iter().map(|(link, _)| PortableNotCopied { path: link.clone(), why: Why::Link }).collect();
+    // Each named with its installed folder and its path relative to it, as the log gives it.
+    let mut named: Vec<PortableNotCopied> = links
+        .iter()
+        .map(|(link, _)| {
+            let (folder, root) = if link.starts_with(&s.installed.local_data) {
+                (Folder::LocalData, &s.installed.local_data)
+            } else {
+                (Folder::Config, &s.installed.config)
+            };
+            let entry = link.strip_prefix(root).unwrap().to_path_buf();
+            PortableNotCopied { path: link.clone(), folder, entry, why: Why::Link }
+        })
+        .collect();
     named.sort_by(|a, b| a.path.cmp(&b.path));
     assert_eq!(outcome, CopyOutcome::Copied(named));
     let mut found = Vec::new();
@@ -532,7 +543,12 @@ fn entries_a_finished_migration_left_in_roaming_are_named_when_not_copied() {
         &[STARTED, b"{\"kept\":\"save/game1.sgf\"}\n{\"kept\":\"logs/app.log\"}\n{\"kept\":\"extra/notes.txt\"}\n\"done\"\n"].concat(),
     );
     let outcome = question(&s).unwrap().copy(&mut |_| true).unwrap();
-    let kept = |relative: &str| PortableNotCopied { path: roaming.join(relative), why: Why::KeptByMove };
+    let kept = |relative: &str| PortableNotCopied {
+        path: roaming.join(relative),
+        folder: Folder::Config,
+        entry: PathBuf::from(relative),
+        why: Why::KeptByMove,
+    };
     assert_eq!(outcome, CopyOutcome::Copied(vec![kept("logs/app.log"), kept("save/game1.sgf")]));
     assert_eq!(std::fs::read(s.roots.config.join("extra").join("notes.txt")).unwrap(), b"only in roaming");
     assert_eq!(std::fs::read(s.roots.storage().save_dir.join("game1.sgf")).unwrap(), b"(;GM[1])\n", "Local's saves");
@@ -576,7 +592,12 @@ fn the_entries_not_copied_are_shown_once() {
     let s = installed();
     let mut wb = workbench(&s.roots);
     assert!(wb.view(true).portable_not_copied.is_empty(), "nothing to say");
-    let entries = [PortableNotCopied { path: s.installed.local_data.join("file-link"), why: Why::Link }];
+    let entries = [PortableNotCopied {
+        path: s.installed.local_data.join("file-link"),
+        folder: Folder::LocalData,
+        entry: PathBuf::from("file-link"),
+        why: Why::Link,
+    }];
     wb.report_portable_not_copied(&entries);
     let shown = wb.view(true).portable_not_copied;
     assert_eq!(shown.len(), 1);

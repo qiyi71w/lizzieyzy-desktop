@@ -2607,15 +2607,20 @@ fn start(
         std::env::consts::ARCH
     ));
     let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    // Entries relative to the installed program's folders: the log names no full paths.
     for entry in not_copied {
+        let folder = match entry.folder {
+            portable::Folder::Config => "the installed configuration folder",
+            portable::Folder::LocalData => "the installed local data folder",
+        };
         let why = match entry.why {
             portable::Why::Link => "it is a link, and links are not copied",
             portable::Why::KeptByMove => {
                 "the 0.1.0 data migration left it in the Roaming folder, and the copy took that name from the local data folder"
             }
         };
-        let path = entry.path.display();
-        log.warn(&format!("{path} is not copied into the portable folder; it stays where it is: {why}"));
+        let name = entry.entry.display();
+        log.warn(&format!("{name} in {folder} is not copied into the portable folder; it stays where it is: {why}"));
     }
     if let Err(e) = earlier_known_hosts {
         log.warn(&format!(
