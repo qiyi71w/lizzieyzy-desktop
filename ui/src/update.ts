@@ -213,7 +213,8 @@ function handoverText(error: UpdateError): string {
     case "Permission": return product("updateErrorPermission");
     case "InUse": return product("updateErrorInUse");
     case "Interrupted": return product("updateErrorInterrupted");
-    case "Unrecovered": return product("updateErrorUnrecovered");
+    case "Unrecovered":
+    case "UnrecoveredWorkFolder": return product("updateErrorUnrecovered");
     case "AuthorizationDismissed": return product("updateErrorDismissed");
     case "Unauthorized": return product("updateErrorUnauthorized");
     case "PackageManager": return product("updateErrorPackageManager");

@@ -186,19 +186,20 @@ pub fn setup(app: &AppHandle, shared: &State) {
         }
         let _ = std::fs::remove_file(staging.join(HELPER_LOG));
     }
-    if installed.form == InstallForm::PortableZip {
-        let folder = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-        match folder.map(|f| portable::recover(&f)) {
-            Some(Recovery::Completed) => shared.log.info("update: finished an interrupted portable update"),
-            Some(Recovery::RolledBack) => {
+    let portable_folder = || std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    if let Some(folder) = (installed.form == InstallForm::PortableZip).then(portable_folder).flatten() {
+        match portable::recover(&folder) {
+            Recovery::Completed => shared.log.info("update: finished an interrupted portable update"),
+            Recovery::RolledBack => {
                 shared.log.warn("update: undid an interrupted portable update; the program is unchanged");
                 failure = failure.or(Some((UpdateError::Interrupted, None)));
             }
-            Some(Recovery::Failed { detail, link }) => {
+            Recovery::Failed { detail, link } => {
                 shared.log.warn(&format!("update: an interrupted portable update could not be undone: {detail}"));
-                failure = Some((UpdateError::Unrecovered, link.map(|l| l.display().to_string())));
+                let error = unrecovered_error(&folder, link.as_deref());
+                failure = Some((error, link.map(|l| l.display().to_string())));
             }
-            Some(Recovery::None) | None => {}
+            Recovery::None => {}
         }
     }
     remove_installed(&staging, &installed.version);
@@ -209,6 +210,17 @@ pub fn setup(app: &AppHandle, shared: &State) {
             .log
             .warn(&format!("update: the previous run's update did not happen ({error:?})"));
         wb.update_handover_failed_last_run(error, location);
+    }
+}
+
+/// The failure to show for an interrupted portable update in `folder` that could not be undone
+/// at the link `link`: the update's work folder itself as the link holds what undoing needs, which
+/// a folder put in its place does not bring back.
+fn unrecovered_error(folder: &Path, link: Option<&Path>) -> UpdateError {
+    if link == Some(folder.join(portable::WORK_DIR_NAME).as_path()) {
+        UpdateError::UnrecoveredWorkFolder
+    } else {
+        UpdateError::Unrecovered
     }
 }
 
@@ -1325,5 +1337,18 @@ mod tests {
         let banner = notes.lines().next().unwrap();
         assert!(banner.starts_with("helper for lizzieyzy-next.exe"), "{notes}");
         assert!(!banner.contains("someone") && !banner.contains("LizzieYzy Next"), "{notes}");
+    }
+
+    /// An update that could not be undone at a link: the work folder itself as the link has its
+    /// own failure; a link inside the program or inside the work folder keeps the usual one.
+    #[test]
+    fn the_work_folder_as_the_link_has_its_own_failure() {
+        let folder = Path::new("/apps/LizzieYzy Next");
+        let work = folder.join(portable::WORK_DIR_NAME);
+        assert_eq!(unrecovered_error(folder, Some(&work)), UpdateError::UnrecoveredWorkFolder);
+        for link in [folder.join("readboard"), work.join("new/readboard"), work.join("backup/readboard")] {
+            assert_eq!(unrecovered_error(folder, Some(&link)), UpdateError::Unrecovered, "{}", link.display());
+        }
+        assert_eq!(unrecovered_error(folder, None), UpdateError::Unrecovered);
     }
 }

@@ -256,7 +256,8 @@ impl Workbench {
     /// adapter learns this at start): the Windows installer did not start, the portable folder's
     /// files could not be replaced, or the program closed while the system package manager was
     /// installing a deb, which then did not install it. The program is unchanged except for
-    /// [`UpdateError::Unrecovered`] and [`UpdateError::PackageUnfinished`]; the prepared package
+    /// [`UpdateError::Unrecovered`], [`UpdateError::UnrecoveredWorkFolder`] and
+    /// [`UpdateError::PackageUnfinished`]; the prepared package
     /// stays for another 立即更新. `location` is the link or junction in the portable program's
     /// folder where the update stopped.
     pub fn update_handover_failed_last_run(&mut self, error: UpdateError, location: Option<String>) {

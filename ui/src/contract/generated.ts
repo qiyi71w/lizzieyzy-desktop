@@ -3599,7 +3599,7 @@ export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "Unsup
 
 export type UpdateDownloadPhase = "None" | "Downloading" | "Paused" | "Cancelled" | "Failed" | "Ready";
 
-export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
+export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "UnrecoveredWorkFolder" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
 
 export type UpdateOfferView = { 
 /**
@@ -3670,8 +3670,9 @@ installing: boolean,
  */
 handover_failed: UpdateError | null, 
 /**
- * With [`UpdateError::Link`] or [`UpdateError::Unrecovered`]: the full path of the link or
- * junction in the program folder where the update stopped. Not translated.
+ * With [`UpdateError::Link`], [`UpdateError::Unrecovered`] or
+ * [`UpdateError::UnrecoveredWorkFolder`]: the full path of the link or junction in the program
+ * folder where the update stopped. Not translated.
  */
 handover_location: string | null, };
 

@@ -53,3 +53,18 @@ test("a portable update stopped at a link names the location in every language",
   assert.equal(linkStopText("Unrecovered", null), null);
   assert.equal(linkStopText("InUse", location), null);
 });
+
+test("an unrecovered update whose work folder is a link asks for that folder back, in every language", () => {
+  const work = String.raw`D:\LizzieYzy Next\.lizzieyzy-update`;
+  const inside = String.raw`D:\LizzieYzy Next\readboard`;
+  for (const language of LANGUAGES) {
+    setLanguage(language);
+    const workFolder = linkStopText("UnrecoveredWorkFolder", work);
+    const subfolder = linkStopText("Unrecovered", inside);
+    assert.ok(workFolder?.includes(work) && !workFolder.includes("{"), `${language}: ${workFolder}`);
+    // The folder to put back, by name, and where to get the program when it is gone.
+    assert.ok(workFolder.split(".lizzieyzy-update").length > 2 && workFolder.includes("Release"), `${language}: ${workFolder}`);
+    assert.ok(subfolder?.includes(inside), `${language}: ${subfolder}`);
+    assert.notEqual(workFolder, linkStopText("Unrecovered", work), `${language}: the subfolder sentence is not used`);
+  }
+});
