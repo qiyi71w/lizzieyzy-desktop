@@ -66,7 +66,7 @@ pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingD
     let platform = Platform::current();
     let program = std::env::current_exe().ok();
     let roots = StorageRoots::resolve(platform, identifier, &system, program.as_deref().and_then(Path::parent));
-    match ExistingData::find(&roots, &StorageRoots::installed(platform, identifier, &system)) {
+    match ExistingData::find(&roots, &StorageRoots::installed(platform, identifier, &system), platform) {
         Ok(existing) => Some((roots, existing)),
         Err(e) => {
             report(None, &Failure::Other(format!("{} ({e})", roots.config.display())));

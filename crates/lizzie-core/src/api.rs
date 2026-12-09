@@ -1939,6 +1939,10 @@ pub struct WorkbenchView {
     /// Start-up could not finish moving version 0.1.0's data to the local data root (a Roaming
     /// folder that cannot be read, or a failed step); it continues at the next start. Once.
     pub data_move_unfinished: bool,
+    /// The portable program's first-start copy in this start did not bring these entries of the
+    /// installed program's folders, which stay where they are ([`crate::storage::portable`]);
+    /// empty when it brought everything. Once.
+    pub portable_not_copied: Vec<PortableNotCopiedView>,
     /// The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
     pub record_followed: Option<RecordFollowedView>,
     /// The running 人机对弈 (also while it gives the engine back).
@@ -2730,6 +2734,22 @@ pub struct RecordFollowedView {
     pub width: u16,
     pub height: u16,
     pub engine: String,
+}
+
+/// An entry of the installed program's folders the portable first-start copy did not bring.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct PortableNotCopiedView {
+    /// Its full path.
+    pub path: String,
+    pub why: PortableNotCopiedWhy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum PortableNotCopiedWhy {
+    /// A link: links are not copied.
+    Link,
+    /// The 0.1.0 data migration left it in the Roaming folder.
+    KeptByMove,
 }
 
 /// Java `ZhiziEngineConnections.State`: no 智子 engine runs (`Disconnected`), one keeps its

@@ -33,6 +33,7 @@ import "./workbench/displayPage";
 import "./about";
 import "./update";
 import "./dataMove";
+import "./portableNotCopied";
 import { startNoticesClosed } from "./startNotices";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
