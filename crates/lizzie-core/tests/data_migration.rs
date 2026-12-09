@@ -82,7 +82,10 @@ impl Files for Fake {
         SystemFiles.rename(from, to)
     }
     fn create_dir_all(&self, dir: &Path) -> io::Result<()> {
-        self.change(format!("mkdir {}", dir.display()), || {})?;
+        // The folders this makes, outermost first, for the checker of durable names.
+        let mut made: Vec<String> = dir.ancestors().take_while(|d| !d.exists()).map(|d| d.display().to_string()).collect();
+        made.reverse();
+        self.change(format!("mkdir {} new {}", dir.display(), made.join("|")), || {})?;
         SystemFiles.create_dir_all(dir)
     }
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -186,6 +189,8 @@ fn setup() -> Setup {
     let roots = StorageRoots::installed(Platform::Windows, ID, &system);
     let roaming = base("Roaming").join(ID);
     let local = base("Local").join(ID);
+    // The system's own folder is there; the local data root is not yet.
+    std::fs::create_dir_all(base("Local")).unwrap();
     let command = command(&roaming.join("resources"));
     let config = serde_json::json!({ "engine": { "engines": [{ "id": "a", "command": command }] } });
     write(&roaming.join("config.json"), config.to_string().as_bytes());
@@ -475,7 +480,7 @@ fn a_move_ended_at_any_step_finishes_at_the_next_start() {
             let again = migration::run(&s.roots, &next);
             if other_volume {
                 let log = [files.made(), next.made()].concat();
-                assert_durable_before_removal(&s, &log);
+                assert_durable_before_removal(&s, &log, &[]);
             }
             assert!(
                 matches!(&again, Outcome::Finished { .. }),
@@ -764,12 +769,14 @@ fn the_move_reports_no_full_paths() {
 
 /// What a power cut could take back, followed through the steps of `log` (one start across
 /// volumes, or an interrupted one and the next): a copied file's content until the file is synced,
-/// and the name of what a step put in the local data root (a copy, a folder of one, an entry
-/// renamed into place) until its folder is synced. A source file may go only when neither its file
-/// at the destination nor a name on the way to it could be taken back.
-fn assert_durable_before_removal(s: &Setup, log: &[String]) {
+/// and the name of what a step put in a folder (a copy, a folder made, the local data root and the
+/// folders above it included, an entry renamed into place) until that folder is synced. `fresh`
+/// names entries already in the local data root whose names are not on disk yet. A source file may
+/// go only when neither its file at the destination nor a name on the way to it could be taken
+/// back.
+fn assert_durable_before_removal(s: &Setup, log: &[String], fresh: &[PathBuf]) {
     let mut content: HashSet<PathBuf> = HashSet::new();
-    let mut names: HashSet<PathBuf> = HashSet::new();
+    let mut names: HashSet<PathBuf> = fresh.iter().cloned().collect();
     let pair = |rest: &str| {
         let (from, to) = rest.split_once(" -> ").unwrap();
         (PathBuf::from(from), PathBuf::from(to))
@@ -779,11 +786,9 @@ fn assert_durable_before_removal(s: &Setup, log: &[String]) {
             let (_, to) = pair(rest);
             content.insert(to.clone());
             names.insert(to);
-        } else if let Some(dir) = step.strip_prefix("mkdir ") {
-            let dir = PathBuf::from(dir);
-            if dir.starts_with(&s.local) && dir != s.local {
-                names.insert(dir);
-            }
+        } else if let Some(rest) = step.strip_prefix("mkdir ") {
+            let (_, made) = rest.split_once(" new ").unwrap();
+            names.extend(made.split('|').filter(|dir| !dir.is_empty()).map(PathBuf::from));
         } else if let Some(path) = step.strip_prefix("sync ") {
             let path = Path::new(path);
             content.remove(path);
@@ -811,7 +816,7 @@ fn assert_durable_before_removal(s: &Setup, log: &[String]) {
             };
             let target = s.local.join(relative);
             assert!(!content.contains(&target), "step {i} {step}: its copy is not on disk\n{log:#?}");
-            for name in target.ancestors().take_while(|dir| *dir != s.local) {
+            for name in target.ancestors() {
                 assert!(
                     !names.contains(name),
                     "step {i} {step}: {} is not durably in its folder\n{log:#?}",
@@ -836,7 +841,7 @@ fn across_volumes_a_source_goes_only_after_its_copy_is_durable_and_in_place() {
     };
     assert!(matches!(migration::run(&s.roots, &files), Outcome::Finished { .. }));
     let log = files.log.into_inner();
-    assert_durable_before_removal(&s, &log);
+    assert_durable_before_removal(&s, &log, &[]);
     assert_moved(&s, &before);
     assert_settings(&s);
 
@@ -867,7 +872,7 @@ fn across_volumes_a_source_goes_only_after_its_copy_is_durable_and_in_place() {
         };
         let again = migration::run(&s.roots, &next);
         assert!(matches!(again, Outcome::Finished { .. }), "{point}: {again:?}");
-        assert_durable_before_removal(&s, &[files.made(), next.made()].concat());
+        assert_durable_before_removal(&s, &[files.made(), next.made()].concat(), &[]);
         assert_moved(&s, &before);
         assert_settings(&s);
     }
@@ -1121,4 +1126,86 @@ fn an_unreadable_settings_file_at_the_upgrade_is_backed_up_and_named_once() {
     assert_eq!(std::fs::read(s.roaming.join(backup)).unwrap(), damaged);
     assert_eq!(logs.iter().filter(|text| text.contains(backup)).count(), 1, "{logs:?}");
     assert_eq!(logs.iter().filter(|text| text.contains("settings file")).count(), 1, "{logs:?}");
+}
+
+/// Files already in the local data root, the same as their sources, whose names are not on disk
+/// yet: each source goes only once the file and every name on the way to it are.
+#[test]
+fn an_identical_file_in_the_local_folder_is_durable_before_its_source_goes() {
+    for other_volume in [false, true] {
+        let s = setup();
+        let logs = s.local.join("logs");
+        write(&logs.join("app.log"), b"log");
+        write(&logs.join("crash.log"), b"crash");
+        let before = tree(&s.roaming);
+        let files = Fake {
+            other_volume: other_volume.then(|| s.local.clone()),
+            ..Fake::default()
+        };
+        let outcome = migration::run(&s.roots, &files);
+        assert!(matches!(&outcome, Outcome::Finished { kept, .. } if kept.is_empty()), "{outcome:?}");
+        let fresh = [logs.clone(), logs.join("app.log"), logs.join("crash.log")];
+        assert_durable_before_removal(&s, &files.made(), &fresh);
+        assert_moved(&s, &before);
+    }
+}
+
+/// Read-only files (the user's mark) move across volumes as any other: a read-only source, and a
+/// read-only file the same as its source already in the local data root. Both stay read-only.
+#[test]
+fn read_only_files_move_across_volumes_and_stay_read_only() {
+    let s = setup();
+    let read_only = |path: &Path| {
+        let mut permissions = std::fs::metadata(path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(path, permissions).unwrap();
+    };
+    let weight = Path::new("resources").join("weights").join("w.bin.gz");
+    let crash = Path::new("logs").join("crash.log");
+    read_only(&s.roaming.join(&weight));
+    read_only(&s.roaming.join(&crash));
+    write(&s.local.join(&crash), b"crash");
+    read_only(&s.local.join(&crash));
+    let before = tree(&s.roaming);
+    let outcome = migration::run(
+        &s.roots,
+        &Fake {
+            other_volume: Some(s.local.clone()),
+            ..Fake::default()
+        },
+    );
+    assert!(matches!(&outcome, Outcome::Finished { kept, .. } if kept.is_empty()), "{outcome:?}");
+    assert_moved(&s, &before);
+    assert_settings(&s);
+    for file in [&weight, &crash] {
+        assert!(std::fs::metadata(s.local.join(file)).unwrap().permissions().readonly(), "{}", file.display());
+    }
+}
+
+/// Across volumes the resources directory of 0.1.0 is itself a link: it stays in Roaming, and the
+/// settings still name the engine, weight and configuration through it there; nothing it points
+/// at is read into the local data root.
+#[cfg(unix)]
+#[test]
+fn across_volumes_a_linked_resources_directory_stays_and_the_settings_still_name_it() {
+    let s = setup();
+    let outside = s._dir.path().join("outside-resources");
+    let resources = s.roaming.join("resources");
+    std::fs::rename(&resources, &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, &resources).unwrap();
+    let outcome = migration::run(
+        &s.roots,
+        &Fake {
+            other_volume: Some(s.local.clone()),
+            ..Fake::default()
+        },
+    );
+    let Outcome::Finished { kept, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(kept, &[Kept { entry: PathBuf::from("resources"), why: Why::Link }]);
+    assert_eq!(link_target(&resources), Some(outside.clone()));
+    assert!(!s.local.join("resources").exists());
+    let loaded = settings::load_config(&s.roaming.join("config.json"), &s.local.join("resources"));
+    assert_eq!(loaded.config.engine.engines[0].command, command(&resources));
 }

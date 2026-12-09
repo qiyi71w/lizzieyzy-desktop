@@ -51,7 +51,8 @@ impl Config {
     }
 
     /// [`PathForm::Stored`] for the resources directory `resources_dir`, except that a path naming
-    /// one of `keep` (paths relative to `resources_dir`) or something below it stays as it is.
+    /// one of `keep` (paths relative to `resources_dir`; an empty one is `resources_dir` itself) or
+    /// something below it stays as it is.
     pub fn store_resource_paths_keeping(&mut self, resources_dir: &Path, keep: &[PathBuf]) {
         let mut paths = Paths::new(resources_dir, PathForm::Stored);
         paths.keep = keep.iter().map(|path| path.to_string_lossy().into_owned()).collect();
@@ -154,10 +155,12 @@ impl Paths {
         }
         let inside = rest.trim_start_matches(is_separator);
         let kept = |keep: &String| {
-            dir_prefix(inside, keep.trim_end_matches(is_separator)).is_some_and(|n| {
-                let after = &inside[n..];
-                after.is_empty() || after.starts_with(',') || after.starts_with(is_separator)
-            })
+            let keep = keep.trim_end_matches(is_separator);
+            keep.is_empty()
+                || dir_prefix(inside, keep).is_some_and(|n| {
+                    let after = &inside[n..];
+                    after.is_empty() || after.starts_with(',') || after.starts_with(is_separator)
+                })
         };
         (self.form == PathForm::Actual || !self.keep.iter().any(kept)).then_some((len, with))
     }
