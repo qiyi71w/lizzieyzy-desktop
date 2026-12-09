@@ -173,7 +173,7 @@ pub fn setup(app: &AppHandle, shared: &State) {
         if pending {
             return None;
         }
-        deb_left_unobserved(&installed, version)
+        deb_left_unobserved(&installed, version).map(|error| (error, None))
     });
     if !pending {
         let _ = std::fs::remove_file(marker);
@@ -192,11 +192,11 @@ pub fn setup(app: &AppHandle, shared: &State) {
             Some(Recovery::Completed) => shared.log.info("update: finished an interrupted portable update"),
             Some(Recovery::RolledBack) => {
                 shared.log.warn("update: undid an interrupted portable update; the program is unchanged");
-                failure = failure.or(Some(UpdateError::Interrupted));
+                failure = failure.or(Some((UpdateError::Interrupted, None)));
             }
-            Some(Recovery::Failed(e)) => {
-                shared.log.warn(&format!("update: an interrupted portable update could not be undone: {e}"));
-                failure = Some(UpdateError::Unrecovered);
+            Some(Recovery::Failed { detail, link }) => {
+                shared.log.warn(&format!("update: an interrupted portable update could not be undone: {detail}"));
+                failure = Some((UpdateError::Unrecovered, link.map(|l| l.display().to_string())));
             }
             Some(Recovery::None) | None => {}
         }
@@ -204,11 +204,11 @@ pub fn setup(app: &AppHandle, shared: &State) {
     remove_installed(&staging, &installed.version);
     let mut wb = shared.workbench.lock().unwrap();
     wb.set_update_installation(installed, staging);
-    if let Some(error) = failure {
+    if let Some((error, location)) = failure {
         shared
             .log
             .warn(&format!("update: the previous run's update did not happen ({error:?})"));
-        wb.update_handover_failed_last_run(error);
+        wb.update_handover_failed_last_run(error, location);
     }
 }
 
@@ -332,7 +332,8 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
 /// [`u::discover`] with the HTTP client built at its first request, so what needs no network
 /// (an unpackaged build, a build without the update key, an unsupported form) is reported even
 /// when the saved proxy cannot make a client. Such a client failure is the check's `Fetch`
-/// failure, returned with its message.
+/// failure, returned with its message; no request was sent, and each manifest address the check
+/// would have read is noted as not read because of the proxy.
 fn discover(
     installed: &InstalledApp,
     channel: u::UpdateChannel,
@@ -360,15 +361,23 @@ fn discover(
     };
     let result = u::discover(installed, channel, route, &fetch);
     match fetch.client.into_inner() {
-        Some(Err(e)) => (
-            u::CheckResult {
+        Some(Err(e)) => {
+            let reads = result
+                .reads
+                .into_iter()
+                .map(|read| u::ManifestRead {
+                    result: Err(format!("not read: no connection can be made through the saved proxy ({e})")),
+                    ..read
+                })
+                .collect();
+            let result = u::CheckResult {
                 outcome: u::CheckOutcome::Failed(u::FailureKind::Fetch),
                 stable_failure: None,
                 beta_failure: None,
-                reads: Vec::new(),
-            },
-            Some(e),
-        ),
+                reads,
+            };
+            (result, Some(e))
+        }
         _ => (result, None),
     }
 }
@@ -382,7 +391,7 @@ fn describe(outcome: &u::CheckOutcome) -> String {
 
 /// The Tauri updater's view of `offer`, with this build's key and the offer's own platform
 /// entry. Restoring always requires the signature to carry the announced version.
-fn tauri_update(app: &AppHandle, offer: &Offer) -> Result<tauri_plugin_updater::Update, String> {
+fn tauri_update<R: tauri::Runtime>(app: &AppHandle<R>, offer: &Offer) -> Result<tauri_plugin_updater::Update, String> {
     let endpoint = tauri::Url::parse(u::MANIFEST_SOURCES[0].stable).map_err(|e| e.to_string())?;
     let updater = app
         .updater_builder()
@@ -397,8 +406,9 @@ fn tauri_update(app: &AppHandle, offer: &Offer) -> Result<tauri_plugin_updater::
         .ok_or_else(|| "the release is not newer than this program".to_string())
 }
 
-/// Checks a downloaded package's signature; a package that fails is deleted.
-fn verify(app: &AppHandle, offer: &Offer, path: &Path) -> Result<(), UpdateError> {
+/// Checks a downloaded package's signature with the Tauri updater; a package that fails is
+/// deleted.
+fn verify<R: tauri::Runtime>(app: &AppHandle<R>, offer: &Offer, path: &Path) -> Result<(), UpdateError> {
     let update = tauri_update(app, offer).map_err(|_| UpdateError::Generic)?;
     let bytes = std::fs::read(path).map_err(|_| UpdateError::Generic)?;
     if update.verify(&bytes).is_err() {
@@ -806,28 +816,42 @@ fn portable_error(failure: PortableFailure) -> UpdateError {
     match failure {
         PortableFailure::Permission => UpdateError::Permission,
         PortableFailure::InUse => UpdateError::InUse,
+        PortableFailure::Link => UpdateError::Link,
         PortableFailure::Unrecovered => UpdateError::Unrecovered,
         PortableFailure::Package | PortableFailure::Io => UpdateError::Install,
     }
 }
 
-/// The helper's result as the handover marker records it.
-fn marker_reason(failure: PortableFailure) -> &'static str {
-    match portable_error(failure) {
+/// The helper's result as the handover marker records it: the reason, then the link or junction
+/// where the update stopped.
+fn marker(failure: PortableFailure, link: Option<&Path>) -> String {
+    let reason = match portable_error(failure) {
         UpdateError::Permission => "permission",
         UpdateError::InUse => "in-use",
+        UpdateError::Link => "link",
         UpdateError::Unrecovered => "unrecovered",
         _ => "install",
+    };
+    match link {
+        Some(link) => format!("{reason} {}", link.display()),
+        None => reason.into(),
     }
 }
 
-fn marker_error(reason: &str) -> UpdateError {
-    match reason.trim() {
+fn marker_error(marker: &str) -> (UpdateError, Option<String>) {
+    let marker = marker.trim();
+    let (reason, location) = match marker.split_once(' ') {
+        Some((reason, location)) => (reason, Some(location.to_string())),
+        None => (marker, None),
+    };
+    let error = match reason {
         "permission" => UpdateError::Permission,
         "in-use" => UpdateError::InUse,
+        "link" => UpdateError::Link,
         "unrecovered" => UpdateError::Unrecovered,
         _ => UpdateError::Install,
-    }
+    };
+    (error, location)
 }
 
 /// 立即更新 on the portable zip, while the program runs: unpacks the verified package into the
@@ -921,15 +945,15 @@ fn run_helper(folder: &Path, program: &OsStr, parent: u32, staging: &Path) -> i3
             let _ = writeln!(file, "{text}");
         }
     };
-    let failed = |note: &mut dyn FnMut(&str), failure: PortableFailure, detail: &str| {
+    let failed = |note: &mut dyn FnMut(&str), failure: PortableFailure, detail: &str, link: Option<&Path>| {
         note(&format!("failed ({failure:?}): {detail}"));
-        let _ = std::fs::write(staging.join("handover-failed"), marker_reason(failure));
+        let _ = std::fs::write(staging.join("handover-failed"), marker(failure, link));
     };
     note(&format!("helper for {} in {}", program.to_string_lossy(), folder.display()));
     let claim = match portable::claim(folder) {
         Ok(claim) => claim,
         Err(e) => {
-            failed(&mut note, e.failure, &e.detail);
+            failed(&mut note, e.failure, &e.detail, e.link.as_deref());
             reopen(folder, program, &mut note);
             return 1;
         }
@@ -937,7 +961,7 @@ fn run_helper(folder: &Path, program: &OsStr, parent: u32, staging: &Path) -> i3
     note(&format!("version {}", claim.version()));
     if !wait_for_exit(parent, EXIT_WAIT) {
         // The program is still open: nothing was changed, and it is not opened a second time.
-        failed(&mut note, PortableFailure::InUse, "the program did not close");
+        failed(&mut note, PortableFailure::InUse, "the program did not close", None);
         return 1;
     }
     #[cfg(feature = "acceptance")]
@@ -956,7 +980,7 @@ fn run_helper(folder: &Path, program: &OsStr, parent: u32, staging: &Path) -> i3
     });
     match result {
         Ok(()) => note(&format!("done: {count} files")),
-        Err(e) => failed(&mut note, e.failure, &e.detail),
+        Err(e) => failed(&mut note, e.failure, &e.detail, e.link.as_deref()),
     }
     reopen(folder, program, &mut note);
     0
@@ -1057,24 +1081,43 @@ mod tests {
     }
 
     #[test]
-    fn a_proxy_that_makes_no_client_fails_a_check_that_needs_the_network() {
+    fn a_proxy_that_makes_no_client_fails_the_check_and_notes_each_manifest_not_read() {
         // An empty host is refused before any request could be made.
-        let route = r::DownloadRoute::default();
-        let (result, client_failure) = discover(&appimage(true), UpdateChannel::Stable, &route, &invalid_proxy(""));
-        assert!(
-            matches!(result.outcome, u::CheckOutcome::Failed(u::FailureKind::Fetch)),
-            "{:?}",
-            result.outcome
-        );
-        assert!((result.stable_failure, result.beta_failure) == (None, None));
-        assert!(client_failure.is_some());
+        for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
+            let route = r::DownloadRoute::default();
+            let (result, client_failure) = discover(&appimage(true), channel, &route, &invalid_proxy(""));
+            assert!(
+                matches!(result.outcome, u::CheckOutcome::Failed(u::FailureKind::Fetch)),
+                "{:?}",
+                result.outcome
+            );
+            assert!((result.stable_failure, result.beta_failure) == (None, None));
+            assert!(client_failure.is_some());
+            // Every manifest this check reads has its record, saying it was not read because of
+            // the proxy; nothing else is recorded.
+            let pointers: &[&str] = match channel {
+                UpdateChannel::Stable => &[u::STABLE_POINTER],
+                UpdateChannel::Beta => &[u::STABLE_POINTER, u::BETA_POINTER],
+            };
+            for source in u::MANIFEST_SOURCES {
+                for &pointer in pointers {
+                    let read = result.reads.iter().find(|r| (r.source, r.pointer) == (source.name, pointer));
+                    assert!(read.is_some(), "{channel:?}: no record of {} {pointer}", source.name);
+                }
+            }
+            assert!(result.reads.iter().all(|r| pointers.contains(&r.pointer)), "{:?}", result.reads);
+            for read in &result.reads {
+                let why = read.result.as_ref().unwrap_err();
+                assert!(why.contains("not read") && why.contains("proxy"), "{read}");
+            }
+        }
     }
 
-    /// A transfer of the package `data` from `urls`, announced with its size.
-    fn package_job(dir: &Path, urls: Vec<String>, data: &[u8]) -> UpdateDownloadJob {
+    /// A transfer of the package `data` from `urls`, announced with its size and `signature`.
+    fn package_job(dir: &Path, urls: Vec<String>, data: &[u8], signature: &str) -> UpdateDownloadJob {
         let manifest = serde_json::json!({
             "version": "2612.20.1",
-            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "signature": "c2ln", "size": data.len()}},
+            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "signature": signature, "size": data.len()}},
         });
         let release = u::parse_release(&manifest.to_string()).unwrap();
         let key = "linux-x86_64-appimage".to_string();
@@ -1106,7 +1149,8 @@ mod tests {
             ("/b/pkg.AppImage", Answer::File(data.clone())),
         ]);
         let dir = tempfile::tempdir().unwrap();
-        let job = package_job(dir.path(), vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")], &data);
+        let urls = vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")];
+        let job = package_job(dir.path(), urls, &data, "c2ln");
         let mut sources = Vec::new();
         let mut checked = Vec::new();
         let prepared = prepare(&client(), &job, |_| {}, |url, e| sources.push((url.to_string(), e.is_some())), |path| {
@@ -1124,19 +1168,68 @@ mod tests {
         );
     }
 
-    /// A package whose signature does not match is rejected; no other address is tried.
-    #[test]
-    fn a_package_whose_signature_fails_is_rejected_without_another_address() {
-        let data: Arc<Vec<u8>> = Arc::new((0..50_000u32).map(|i| (i % 249) as u8).collect());
+    /// A throwaway update key (`tauri signer generate`, its secret key not kept) and its
+    /// signature of [`signed_package`] for version 2612.20.1 (`tauri signer sign --app-version`).
+    const TEST_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDMxMDRFNDNENzE0NkUzNkUKUldSdTQwWnhQZVFFTVdkRjBydkFMRW1XUktmS0pOU2VNSDI4M2dhY2FGYWIySTVyeE1PSVQxR24K";
+    const TEST_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSdTQwWnhQZVFFTVJ1MVRub2NoUDVqRFpvSCt5bG51OU1BUThFTEdFYVBqQXdtb0lwWHBBY0E5eDZKZktyQ0pnWFEwTEMyZ2JqekwrcDlFZHdicy9KQytwZVJMQldiU1FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2Nzk5NjU5CWZpbGU6cGtnLkFwcEltYWdlCXZlcnNpb246MjYxMi4yMC4xCmE1Ny9kcHVNeWtGS2RReDVocmRZQ1R1d01LLzcwT2tYbDJ5RXFRL25CcWhmazNXN0QwY3lsV1lrVldjRi8vcHhUNDd6UTBxVDhEOFBVNlEyT2x1Z0J3PT0K";
+
+    fn signed_package() -> Vec<u8> {
+        (0..50_000u32).map(|i| (i % 249) as u8).collect()
+    }
+
+    /// A program with the updater plugin as the program sets it up, and the test key as its
+    /// update key.
+    fn updater_app() -> tauri::App<tauri::test::MockRuntime> {
+        let _ = PUBKEY.set(TEST_PUBKEY.into());
+        assert_eq!(pubkey(), TEST_PUBKEY);
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".into(), config["plugins"]["updater"].clone());
+        tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .unwrap()
+    }
+
+    /// The package transfer with the program's own signature check, from addresses `a` and `b`
+    /// that both serve `served`: the result, whether the package was left, and the requests.
+    fn transfer_checked(served: Vec<u8>) -> (Result<PathBuf, DownloadFailure>, bool, Vec<(String, Option<u64>)>) {
+        let app = updater_app();
+        let served = Arc::new(served);
         let server = Server::start(vec![
-            ("/a/pkg.AppImage", Answer::File(data.clone())),
-            ("/b/pkg.AppImage", Answer::File(data.clone())),
+            ("/a/pkg.AppImage", Answer::File(served.clone())),
+            ("/b/pkg.AppImage", Answer::File(served.clone())),
         ]);
         let dir = tempfile::tempdir().unwrap();
-        let job = package_job(dir.path(), vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")], &data);
-        let result = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Err(UpdateError::Integrity));
+        let urls = vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")];
+        let job = package_job(dir.path(), urls, &served, TEST_SIGNATURE);
+        let result = prepare(&client(), &job, |_| {}, |_, _| {}, |path| verify(app.handle(), &job.offer, path));
+        let left = job.dir.join(&job.spec.file_name).exists();
+        (result, left, server.requests())
+    }
+
+    /// A package changed after it was signed is refused by the signature check the program
+    /// uses and deleted; no other address is tried for it.
+    #[test]
+    fn a_tampered_package_is_refused_by_the_signature_check_and_deleted() {
+        let mut tampered = signed_package();
+        tampered[25_000] ^= 1;
+        let (result, left, requests) = transfer_checked(tampered);
         assert_eq!(result, Err(UpdateError::Integrity.into()));
-        assert_eq!(server.requests(), [("/a/pkg.AppImage".to_string(), None)]);
+        assert!(!left, "the package was not deleted");
+        assert_eq!(requests, [("/a/pkg.AppImage".to_string(), None)]);
+    }
+
+    #[test]
+    fn the_signed_package_passes_the_signature_check() {
+        let (result, left, requests) = transfer_checked(signed_package());
+        assert!(result.is_ok(), "{result:?}");
+        assert!(left);
+        assert_eq!(requests, [("/a/pkg.AppImage".to_string(), None)]);
     }
 
     struct NoEngine;
