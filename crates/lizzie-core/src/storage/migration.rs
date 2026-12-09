@@ -223,7 +223,8 @@ impl Files for SystemFiles {
 /// Why a source entry stays in the Roaming folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// The local data root already has a different one of that name.
+    /// The local data root already has a different one of that name, or the folder copied there
+    /// holds another entry under a name Windows takes for the same (one differing only in case).
     Different,
     /// It is a link, and the local data root is on another volume: the move does not copy what a
     /// link points at.
@@ -638,8 +639,17 @@ impl Mover<'_> {
                 self.files.create_dir_all(to)?;
                 let mut entries = self.files.list(&source)?;
                 entries.sort();
+                // The move happens on Windows only: two names the source folder tells apart by case
+                // are one there, and the second copy would replace the first.
+                let mut names: Vec<String> = Vec::new();
                 for (name, kind) in entries {
+                    let text = name.to_string_lossy().into_owned();
+                    if names.iter().any(|known| Platform::Windows.same_name(known, &text)) {
+                        self.keep(&relative.join(&name), Why::Different)?;
+                        continue;
+                    }
                     self.copy(&relative.join(&name), &to.join(&name), kind)?;
+                    names.push(text);
                 }
                 self.files.sync(to)?;
                 self.emptied.push(relative.to_path_buf());

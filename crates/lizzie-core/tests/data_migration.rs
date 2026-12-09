@@ -20,6 +20,9 @@ const ID: &str = "cn.lizzieyzy.desktop";
 struct Fake {
     /// The local data root is on another volume: renaming into it is refused.
     other_volume: Option<PathBuf>,
+    /// That volume compares names ignoring case, as Windows does: a name in it means the entry
+    /// there of that name in any case.
+    folds_case: bool,
     corrupt: bool,
     unreadable: Option<PathBuf>,
     /// The process ends during this change (1 is the first).
@@ -30,6 +33,20 @@ struct Fake {
 }
 
 impl Fake {
+    /// The entry `path` means: on a volume that folds case, the existing entry of each name below
+    /// the local data root in whatever case it has.
+    fn at(&self, path: &Path) -> PathBuf {
+        let Some(root) = self.other_volume.as_ref().filter(|_| self.folds_case) else { return path.to_path_buf() };
+        let Ok(rest) = path.strip_prefix(root) else { return path.to_path_buf() };
+        let mut at = root.clone();
+        for name in rest.iter() {
+            let existing = std::fs::read_dir(&at).ok().and_then(|entries| {
+                entries.flatten().map(|e| e.file_name()).find(|n| n.to_string_lossy().eq_ignore_ascii_case(&name.to_string_lossy()))
+            });
+            at.push(existing.as_deref().unwrap_or(name));
+        }
+        at
+    }
     fn alive(&self) -> io::Result<()> {
         if self.ended.get() {
             Err(io::Error::other("the process has ended"))
@@ -66,11 +83,11 @@ impl Files for Fake {
         if self.unreadable.as_deref() == Some(dir) {
             return Err(io::Error::new(ErrorKind::PermissionDenied, "refused"));
         }
-        SystemFiles.list(dir)
+        SystemFiles.list(&self.at(dir))
     }
     fn kind(&self, path: &Path) -> io::Result<Option<Kind>> {
         self.alive()?;
-        SystemFiles.kind(path)
+        SystemFiles.kind(&self.at(path))
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.change(format!("rename {} -> {}", from.display(), to.display()), || {})?;
@@ -79,21 +96,21 @@ impl Files for Fake {
                 return Err(io::Error::new(ErrorKind::CrossesDevices, "another volume"));
             }
         }
-        SystemFiles.rename(from, to)
+        SystemFiles.rename(&self.at(from), &self.at(to))
     }
     fn create_dir_all(&self, dir: &Path) -> io::Result<()> {
         // The folders this makes, outermost first, for the checker of durable names.
         let mut made: Vec<String> = dir.ancestors().take_while(|d| !d.exists()).map(|d| d.display().to_string()).collect();
         made.reverse();
         self.change(format!("mkdir {} new {}", dir.display(), made.join("|")), || {})?;
-        SystemFiles.create_dir_all(dir)
+        SystemFiles.create_dir_all(&self.at(dir))
     }
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.change(format!("copy {} -> {}", from.display(), to.display()), || {
             let bytes = std::fs::read(from).unwrap();
             std::fs::write(to, &bytes[..bytes.len() / 2]).unwrap();
         })?;
-        SystemFiles.copy(from, to)?;
+        SystemFiles.copy(from, &self.at(to))?;
         if self.corrupt {
             // As long as its source, so only the SHA-256 tells them apart.
             let mut bytes = std::fs::read(to).unwrap();
@@ -104,19 +121,19 @@ impl Files for Fake {
     }
     fn sync(&self, path: &Path) -> io::Result<()> {
         self.change(format!("sync {}", path.display()), || {})?;
-        SystemFiles.sync(path)
+        SystemFiles.sync(&self.at(path))
     }
     fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])> {
         self.alive()?;
-        SystemFiles.digest(file)
+        SystemFiles.digest(&self.at(file))
     }
     fn remove_file(&self, file: &Path) -> io::Result<()> {
         self.change(format!("rm {}", file.display()), || {})?;
-        SystemFiles.remove_file(file)
+        SystemFiles.remove_file(&self.at(file))
     }
     fn remove_dir(&self, dir: &Path) -> io::Result<()> {
         self.change(format!("rmdir {}", dir.display()), || {})?;
-        SystemFiles.remove_dir(dir)
+        SystemFiles.remove_dir(&self.at(dir))
     }
     fn read(&self, file: &Path) -> io::Result<Option<Vec<u8>>> {
         self.alive()?;
@@ -399,6 +416,31 @@ fn files_already_in_the_local_folder_are_not_replaced_and_their_sources_stay() {
         assert!(matches!(migration::run(&s.roots, &Fake::default()), Outcome::NotNeeded));
         assert_eq!(std::fs::read(s.roaming.join("logs").join("app.log")).unwrap(), b"log");
     }
+}
+
+/// The Roaming folder can hold two names that differ only in case (a folder with per-folder case
+/// sensitivity); the local data root on another volume cannot. The second stays in Roaming as a
+/// conflict, like a different file already at the destination, and both contents remain.
+#[test]
+fn across_volumes_two_names_in_one_case_where_the_destination_has_one_keep_the_second() {
+    let s = setup();
+    write(&s.roaming.join("logs").join("APP.LOG"), b"upper log");
+    let files = Fake {
+        other_volume: Some(s.local.clone()),
+        folds_case: true,
+        ..Fake::default()
+    };
+    let outcome = migration::run(&s.roots, &files);
+    let Outcome::Finished { kept, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(kept, &[Kept { entry: Path::new("logs").join("app.log"), why: Why::Different }]);
+    assert_eq!(std::fs::read(s.local.join("logs").join("APP.LOG")).unwrap(), b"upper log");
+    assert_eq!(std::fs::read(s.roaming.join("logs").join("app.log")).unwrap(), b"log");
+    assert!(!s.roaming.join("logs").join("APP.LOG").exists());
+    let journal = std::fs::read_to_string(s.local.join(JOURNAL)).unwrap();
+    assert!(journal.lines().any(|line| line == r#"{"kept":"logs/app.log"}"#), "{journal}");
+    assert_settings(&s);
 }
 
 #[test]
