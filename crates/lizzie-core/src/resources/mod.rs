@@ -70,6 +70,9 @@ pub enum ResourceError {
     /// A catalog experimental-backend package imported through the default entry without selecting
     /// and confirming its experimental backend; nothing was installed.
     ExperimentalPackage,
+    /// An engine package's config file location holds something that is not a regular file (a
+    /// folder, a link): it was left as it is and the package was not installed.
+    ConfigBlocked(std::path::PathBuf),
 }
 impl ResourceError {
     /// A request that failed before any response, which another attempt may not meet.
@@ -99,6 +102,9 @@ impl fmt::Display for ResourceError {
             Self::ExperimentalPackage => f.write_str(
                 "Experimental backend package requires selecting and confirming its experimental backend before importing",
             ),
+            Self::ConfigBlocked(path) => {
+                write!(f, "The config file location is not a regular file: {}", path.display())
+            }
         }
     }
 }

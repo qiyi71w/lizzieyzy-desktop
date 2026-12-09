@@ -748,6 +748,101 @@ fn failed_install_restores_previous_package_and_preserves_config_obstacle() {
     assert_eq!(fs::read(first.directory.join("resource.json")).unwrap(), receipt);
     assert_eq!(fs::read_to_string(store.root().join("configs")).unwrap(), "keep me");
 }
+/// A config file location that holds a folder or a link (even one to a regular file) is no
+/// config: the install fails naming the location, the folder, the link and its target stay as
+/// they are, and the package is not installed. A regular file there is the user's config, kept.
+#[test]
+fn a_config_location_that_is_not_a_regular_file_fails_the_install_and_stays() {
+    let temp = TempDir::new().unwrap();
+    let (c, zip) = fixture_package(temp.path(), b"engine one", None);
+    let store = ResourceStore::new(temp.path().join("resources"));
+    let install = || store.install_package(&c, "linux-cpu", &zip, ResourceSource::Download, None, &cancelled(false));
+    let named = |error: ResourceError| {
+        let text = error.to_string();
+        assert!(text.contains(&store.gtp_config().display().to_string()), "{text}");
+    };
+    fs::create_dir_all(store.gtp_config().join("mine")).unwrap();
+    named(install().unwrap_err());
+    assert!(store.gtp_config().join("mine").is_dir());
+    assert!(!store.analysis_config().exists());
+    assert!(store.inventory().unwrap().packages.is_empty());
+
+    #[cfg(unix)]
+    {
+        fs::remove_dir_all(store.gtp_config()).unwrap();
+        let elsewhere = temp.path().join("elsewhere.cfg");
+        fs::write(&elsewhere, "numSearchThreads = 2\n").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, store.gtp_config()).unwrap();
+        named(install().unwrap_err());
+        assert!(fs::symlink_metadata(store.gtp_config()).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_link(store.gtp_config()).unwrap(), elsewhere);
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "numSearchThreads = 2\n");
+        assert!(!store.analysis_config().exists());
+        assert!(store.inventory().unwrap().packages.is_empty());
+        fs::remove_file(store.gtp_config()).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    fs::remove_dir_all(store.gtp_config()).unwrap();
+    fs::write(store.gtp_config(), "user edits\n").unwrap();
+    install().unwrap();
+    assert_eq!(fs::read_to_string(store.gtp_config()).unwrap(), "user edits\n");
+    assert_eq!(store.inventory().unwrap().packages.len(), 1);
+}
+/// A folder that appears at a config file's location after the install looked there, before it
+/// puts the file in place, fails the install the same way. The package's large analysis config
+/// gives the folder time to appear while it is copied.
+#[test]
+fn a_folder_appearing_at_a_config_location_during_the_install_fails_it() {
+    use std::sync::Arc;
+    let large = vec![b'#'; 32 << 20];
+    for _ in 0..5 {
+        let temp = TempDir::new().unwrap();
+        let zip = temp.path().join("engine.zip");
+        archive(
+            &zip,
+            &[("katago", b"engine one"), ("default_gtp.cfg", b"numSearchThreads = 8\n"), ("analysis_example.cfg", &large)],
+        );
+        let mut c = catalog();
+        let asset = c.assets.get_mut("linux-cpu").unwrap();
+        asset.sha256 = sha256_file(&zip).unwrap();
+        asset.size_bytes = fs::metadata(&zip).unwrap().len();
+        asset.executable_sha256 = digest(b"engine one");
+        asset.executable_size_bytes = 10;
+        let store = ResourceStore::new(temp.path().join("resources"));
+        let ended = Arc::new(AtomicBool::new(false));
+        // Once the gtp config is staged, the folder takes its place: true when it got there first.
+        let watcher = {
+            let (root, gtp, ended) = (store.root().to_path_buf(), store.gtp_config(), ended.clone());
+            std::thread::spawn(move || {
+                while !ended.load(Ordering::Acquire) {
+                    let staged = fs::read_dir(&root).into_iter().flatten().flatten().any(|e| {
+                        e.file_name().to_string_lossy().starts_with("configs.installing-") && e.path().join("gtp.cfg").exists()
+                    });
+                    if staged {
+                        fs::create_dir_all(gtp.parent().unwrap()).unwrap();
+                        return fs::create_dir(&gtp).is_ok();
+                    }
+                    std::thread::yield_now();
+                }
+                false
+            })
+        };
+        let result = store.install_package(&c, "linux-cpu", &zip, ResourceSource::Download, None, &cancelled(false));
+        ended.store(true, Ordering::Release);
+        if !watcher.join().unwrap() {
+            continue;
+        }
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains(&store.gtp_config().display().to_string()), "{error}");
+        assert!(store.gtp_config().is_dir());
+        assert_eq!(fs::read_dir(store.gtp_config()).unwrap().count(), 0);
+        assert!(!store.analysis_config().exists());
+        assert!(store.inventory().unwrap().packages.is_empty());
+        return;
+    }
+    panic!("the folder never appeared between the install's look and its commit");
+}
 #[test]
 fn package_checksums_zip_slip_and_unknown_offline_import_leave_install_unchanged() {
     let temp = TempDir::new().unwrap();

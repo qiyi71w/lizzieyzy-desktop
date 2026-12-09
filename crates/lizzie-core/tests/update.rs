@@ -512,8 +512,9 @@ fn the_accelerator_takes_only_an_https_address() {
 
 /// The accelerator's format, the same table as the interface's check
 /// (`ui/tests/githubAccelerator.test.ts`): only text that starts with `https://` and names a host
-/// right after it, in visible ASCII without `\`, `?` or `#`; spaces, tabs and line breaks around
-/// it are dropped. Anything else is refused and the saved value stays.
+/// right after it, with no user name or password before it, in visible ASCII without `\`, `?` or
+/// `#`; spaces, tabs and line breaks around it are dropped. Anything else is refused and the saved
+/// value stays.
 #[test]
 fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
     let dir = tempfile::tempdir().unwrap();
@@ -544,6 +545,11 @@ fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
         "\u{a0}https://acc.test/",
         "https://acc.test/\u{3000}",
         "https://bücher.example/",
+        "https://user@acc.test/",
+        "https://user:secret@acc.test/gh/",
+        "https://:secret@acc.test/",
+        "https://@acc.test/",
+        " https://user:secret@acc.test",
     ] {
         assert_eq!(
             wb.set_github_accelerator(refused).unwrap(),
@@ -554,6 +560,34 @@ fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
         );
         assert_eq!(saved(&wb), "https://acc.test:8443/gh/", "{refused:?}");
     }
+}
+
+/// An accelerator saved with a user name or password (taken before the format refused it) is
+/// not used: the update check and the package download go to their own addresses. It stays as
+/// saved, for 网络设置 to show as invalid, and the settings file is not rewritten.
+#[test]
+fn a_saved_accelerator_with_credentials_is_not_used_and_the_settings_file_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    workbench(dir.path()).set_github_accelerator("https://acc.test/").unwrap();
+    let file = dir.path().join("config/config.json");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("\"https://acc.test/\""), "{saved}");
+    let legacy = saved.replace("\"https://acc.test/\"", "\"https://user:secret@acc.test/\"");
+    std::fs::write(&file, &legacy).unwrap();
+
+    let mut wb = started(dir.path(), None);
+    assert_eq!(wb.resource_snapshot().github_accelerator, "https://user:secret@acc.test/");
+    let check = match wb.update(UpdateCommand::Check).unwrap().task {
+        Some(UpdateTask::Check(job)) => job,
+        other => panic!("expected a check, got {other:?}"),
+    };
+    assert_eq!(check.route.accelerator, "");
+    wb.complete_update_check(check.id, mirrored_offer("0.2.0"));
+    let offer = offer_id(&mut wb);
+    let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
+    let github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage";
+    assert_eq!(job.spec.urls, ["https://mirror.test/app.AppImage", github]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy);
 }
 
 // ------------------------------------------------------------------ the coordinator
