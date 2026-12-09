@@ -304,6 +304,7 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
         copied: Vec::new(),
         emptied: Vec::new(),
         unnamed: BTreeSet::new(),
+        top: None,
     };
     let result = mover.all(&roots.storage().config_file);
     let kept = mover.journal.into_kept();
@@ -468,6 +469,8 @@ struct Mover<'a> {
     /// The folders of the local data root that names of the current entry's copies went into, or
     /// lead through, since they were last made durable: each is made so before a source goes.
     unnamed: BTreeSet<PathBuf>,
+    /// The current top-level entry, and whether its names were checked yet ([`Mover::check_names`]).
+    top: Option<(PathBuf, Kind, bool)>,
 }
 
 impl Mover<'_> {
@@ -507,13 +510,13 @@ impl Mover<'_> {
             {
                 continue;
             }
-            // A folder holding two names Windows takes for one (a folder of Roaming that tells case
-            // apart) cannot go to the local data root as it is: it stays whole, as decided at an
-            // earlier start too. Names the rule here does not see as one, but the local data root's
-            // drive does, are found when its copy there does not keep every name ([`Unholdable`]).
-            if self.journal.keeps(&text) || (kind == Kind::Dir && self.holds_one_name_twice(&self.from.join(&name))?) {
+            // An entry kept at an earlier start stays. Otherwise, across volumes, a folder holding
+            // names the local data root's drive takes for one cannot go there as it is: it stays
+            // whole ([`Unholdable`]); on one volume a rename takes it as it is.
+            if self.journal.keeps(&text) {
                 self.keep(&name, Why::Different)?;
             } else {
+                self.top = Some((name.clone(), kind, false));
                 match self.entry(&name, kind) {
                     Err(e) if e.get_ref().is_some_and(|e| e.is::<Unholdable>()) => {
                         // Nothing of the source goes; what reached the local data root stays a copy.
@@ -583,11 +586,16 @@ impl Mover<'_> {
         match (kind, present) {
             (_, None) => match self.files.rename(&source, &target) {
                 Ok(()) => Ok(()),
-                Err(e) if e.kind() == ErrorKind::CrossesDevices => self.place(relative, kind),
+                Err(e) if e.kind() == ErrorKind::CrossesDevices => {
+                    self.check_names()?;
+                    self.place(relative, kind)
+                }
                 Err(e) => Err(e),
             },
             (Kind::Dir, Some(Kind::Dir)) => self.children(relative),
             (Kind::File, Some(Kind::File)) if self.files.digest(&source)? == self.files.digest(&target)? => {
+                // The file there may be another name's, taken for this one by that drive.
+                self.check_names()?;
                 self.files.sync(&target)?;
                 self.reach(&target);
                 self.copied.push(relative.to_path_buf());
@@ -640,9 +648,16 @@ impl Mover<'_> {
         }
         let partial = self.partial(relative);
         let (copied, emptied) = (self.copied.len(), self.emptied.len());
-        self.copy(relative, &partial, kind)?;
-        if kind == Kind::Dir && !self.holds_every_name(&self.from.join(relative), &partial)? {
-            self.remove(&partial, Kind::Dir)?;
+        let held = match self.copy(relative, &partial, kind) {
+            Ok(()) => kind != Kind::Dir || self.holds_every_name(&self.from.join(relative), &partial)?,
+            // Two names of the source went to one place in the copy, one a file and one a folder.
+            Err(e) if matches!(e.kind(), ErrorKind::AlreadyExists | ErrorKind::IsADirectory | ErrorKind::NotADirectory) => false,
+            Err(e) => return Err(e),
+        };
+        if !held {
+            if let Some(left) = self.files.kind(&partial)? {
+                self.remove(&partial, left)?;
+            }
             self.copied.truncate(copied);
             self.emptied.truncate(emptied);
             return Err(io::Error::other(Unholdable));
@@ -706,15 +721,33 @@ impl Mover<'_> {
         Ok(())
     }
 
+    /// Across volumes, before anything of the current top-level entry is put in the local data
+    /// root (once per entry): a folder holding two names the local drive may take for one
+    /// ([`Mover::holds_one_name_twice`]) cannot go there as it is ([`Unholdable`]).
+    fn check_names(&mut self) -> io::Result<()> {
+        let Some((top, kind, checked)) = self.top.as_mut() else { return Ok(()) };
+        if std::mem::replace(checked, true) || *kind != Kind::Dir {
+            return Ok(());
+        }
+        let top = self.from.join(top.clone());
+        if self.holds_one_name_twice(&top)? {
+            return Err(io::Error::other(Unholdable));
+        }
+        Ok(())
+    }
+
     /// Whether the source folder `dir`, or a folder in it (links not followed), holds two names
-    /// that Windows takes for one.
+    /// that Windows takes for one ([`Platform::same_name`]), or that are one in lowercase (as
+    /// NTFS's uppercase table takes U+1F80 and U+1F88 for one): when in doubt, one.
     fn holds_one_name_twice(&self, dir: &Path) -> io::Result<bool> {
         let entries = self.files.list(dir)?;
         for (i, (name, kind)) in entries.iter().enumerate() {
             let text = name.to_string_lossy();
-            if entries[..i].iter().any(|(other, _)| Platform::Windows.same_name(&other.to_string_lossy(), &text))
-                || (*kind == Kind::Dir && self.holds_one_name_twice(&dir.join(name))?)
-            {
+            let one = |other: &OsString| {
+                let other = other.to_string_lossy();
+                Platform::Windows.same_name(&other, &text) || other.to_lowercase() == text.to_lowercase()
+            };
+            if entries[..i].iter().any(|(other, _)| one(other)) || (*kind == Kind::Dir && self.holds_one_name_twice(&dir.join(name))?) {
                 return Ok(true);
             }
         }

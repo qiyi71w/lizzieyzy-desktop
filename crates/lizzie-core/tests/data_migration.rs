@@ -23,10 +23,9 @@ const ID: &str = "cn.lizzieyzy.desktop";
 struct Fake {
     /// The local data root is on another volume: renaming into it is refused.
     other_volume: Option<PathBuf>,
-    /// That volume compares names ignoring case, as Windows does: a name in it means the entry
-    /// there of that name in any case (by lowercase, which takes U+1F80 and U+1F88 for one, as NTFS
-    /// does and `Platform::same_name` does not).
-    folds_case: bool,
+    /// That volume takes the names that are one under this rule for one: a name in it means the
+    /// entry there that is one with it ([`case_folding`], [`normalizing`]).
+    fold: Option<fn(&str) -> String>,
     corrupt: bool,
     unreadable: Option<PathBuf>,
     /// The process ends during this change (1 is the first).
@@ -37,15 +36,15 @@ struct Fake {
 }
 
 impl Fake {
-    /// The entry `path` means: on a volume that folds case, the existing entry of each name below
-    /// the local data root in whatever case it has.
+    /// The entry `path` means: on a volume that folds names, the existing entry below the local
+    /// data root that each name is one with.
     fn at(&self, path: &Path) -> PathBuf {
-        let Some(root) = self.other_volume.as_ref().filter(|_| self.folds_case) else { return path.to_path_buf() };
+        let (Some(root), Some(fold)) = (self.other_volume.as_ref(), self.fold) else { return path.to_path_buf() };
         let Ok(rest) = path.strip_prefix(root) else { return path.to_path_buf() };
         let mut at = root.clone();
         for name in rest.iter() {
             let existing = std::fs::read_dir(&at).ok().and_then(|entries| {
-                entries.flatten().map(|e| e.file_name()).find(|n| n.to_string_lossy().to_lowercase() == name.to_string_lossy().to_lowercase())
+                entries.flatten().map(|e| e.file_name()).find(|n| fold(&n.to_string_lossy()) == fold(&name.to_string_lossy()))
             });
             at.push(existing.as_deref().unwrap_or(name));
         }
@@ -422,13 +421,23 @@ fn files_already_in_the_local_folder_are_not_replaced_and_their_sources_stay() {
     }
 }
 
-/// Across volumes onto a local data root that takes names in any case for one ([`Fake`]'s
-/// `folds_case`), as Windows does.
+/// Across volumes onto a local data root that takes names in any case for one, as Windows does
+/// (by lowercase, which takes U+1F80 and U+1F88 for one, as NTFS does and `Platform::same_name`
+/// does not).
 fn case_folding(s: &Setup) -> Fake {
     Fake {
         other_volume: Some(s.local.clone()),
-        folds_case: true,
+        fold: Some(|name| name.to_lowercase()),
         ..Fake::default()
+    }
+}
+
+/// As [`case_folding`], on a drive that also takes `e` with a combining acute accent and `é` for
+/// one (as a drive normalizing names does): a pair no rule of this program sees as one.
+fn normalizing(s: &Setup) -> Fake {
+    Fake {
+        fold: Some(|name| name.to_lowercase().replace("e\u{301}", "é")),
+        ..case_folding(s)
     }
 }
 
@@ -563,6 +572,106 @@ fn a_folder_kept_whole_stays_whole_when_the_move_ends_at_any_step() {
         assert!(!s.local.join("logs").exists(), "{end_at}");
         assert_settings(&s);
     }
+}
+
+/// The local data root already has `logs` (made by an earlier start of this version), and the
+/// Roaming `logs` holds two names the local drive takes for one, with the same content. Moving
+/// to the existing folder, uninterrupted or ended at any step and started again: `logs` stays
+/// whole in Roaming, unchanged, and the journal keeps it.
+#[test]
+fn into_an_existing_folder_two_names_taken_for_one_keep_the_folder_whole() {
+    let fixture = || {
+        let s = setup();
+        write(&s.roaming.join("logs").join("\u{1F80}.log"), b"same");
+        write(&s.roaming.join("logs").join("\u{1F88}.log"), b"same");
+        std::fs::create_dir_all(s.local.join("logs")).unwrap();
+        s
+    };
+    if !case::tells_case_apart(&setup().roaming) {
+        return;
+    }
+    let steps = {
+        let s = fixture();
+        let files = case_folding(&s);
+        assert!(matches!(migration::run(&s.roots, &files), Outcome::Finished { .. }));
+        files.changes.get()
+    };
+    for end_at in std::iter::once(None).chain((1..=steps).map(Some)) {
+        let s = fixture();
+        let logs = tree(&s.roaming.join("logs"));
+        if end_at.is_some() {
+            let files = Fake { end_at, ..case_folding(&s) };
+            let ended = migration::run(&s.roots, &files);
+            assert!(matches!(ended, Outcome::Unfinished { .. }), "{end_at:?}: {ended:?}");
+        }
+        let again = migration::run(&s.roots, &case_folding(&s));
+        let Outcome::Finished { kept, .. } = &again else {
+            panic!("{end_at:?}: {again:?}")
+        };
+        assert_eq!(kept, &[Kept { entry: PathBuf::from("logs"), why: Why::Different }], "{end_at:?}");
+        assert_eq!(tree(&s.roaming.join("logs")), logs, "{end_at:?}");
+        let journal = std::fs::read_to_string(s.local.join(JOURNAL)).unwrap();
+        assert!(journal.lines().any(|line| line == r#"{"kept":"logs"}"#), "{end_at:?}: {journal}");
+        assert_settings(&s);
+    }
+}
+
+/// Two names that no rule of this program takes for one but the local drive does, as a folder
+/// and a file (the copy cannot even be made) or as two files (the copy keeps one name): the
+/// move finishes with the folder whole in Roaming, unchanged, nothing of it in the local data
+/// root, not even a copy under way.
+#[test]
+fn names_the_local_drive_alone_takes_for_one_keep_the_folder_whole() {
+    for folder in [false, true] {
+        let s = setup();
+        if !case::tells_case_apart(&s.roaming) {
+            return;
+        }
+        let logs = s.roaming.join("logs");
+        if folder {
+            write(&logs.join("e\u{301}").join("x.log"), b"in a folder");
+        } else {
+            write(&logs.join("e\u{301}"), b"decomposed");
+        }
+        write(&logs.join("é"), b"composed");
+        let before = tree(&logs);
+
+        let outcome = migration::run(&s.roots, &normalizing(&s));
+        let Outcome::Finished { kept, .. } = &outcome else {
+            panic!("{folder}: {outcome:?}")
+        };
+        assert_eq!(kept, &[Kept { entry: PathBuf::from("logs"), why: Why::Different }], "{folder}");
+        assert_eq!(tree(&logs), before, "{folder}");
+        let local: Vec<_> = std::fs::read_dir(&s.local).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(local.iter().all(|name| !name.to_string_lossy().starts_with("logs")), "{folder}: {local:?}");
+        assert_settings(&s);
+    }
+}
+
+/// On one volume a rename takes a folder as it is: a save folder with names in two cases, and a
+/// folder with a folder in it that cannot be listed, move like any other.
+#[test]
+fn on_one_volume_folders_move_as_they_are_whatever_names_they_hold() {
+    let s = setup();
+    if !case::tells_case_apart(&s.roaming) {
+        return;
+    }
+    write(&s.roaming.join("save").join("game2.sgf"), b"(;C[lower])");
+    write(&s.roaming.join("save").join("GAME2.sgf"), b"(;C[upper])");
+    write(&s.roaming.join("logs").join("closed").join("x.log"), b"x");
+    let save = tree(&s.roaming.join("save"));
+    let files = Fake {
+        unreadable: Some(s.roaming.join("logs").join("closed")),
+        ..Fake::default()
+    };
+    let outcome = migration::run(&s.roots, &files);
+    let Outcome::Finished { kept, .. } = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(tree(&s.local.join("save")), save);
+    assert_eq!(std::fs::read(s.local.join("logs").join("closed").join("x.log")).unwrap(), b"x");
+    assert_settings(&s);
 }
 
 #[test]
