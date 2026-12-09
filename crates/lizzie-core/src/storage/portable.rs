@@ -17,11 +17,15 @@
 //! is still open. A `user-data/` folder without it holds the portable program's own data and is
 //! never asked about.
 //!
-//! Copying only reads the installed program's folders. It is put together in the work folder and
-//! moved into place only once complete; the names being moved are written down first, so whatever
-//! stops the move (a failed rename, a crash, a power cut) the next start or choice removes them
-//! again before anything else happens. The answer is recorded in [`ANSWER`], and only then is the
-//! work folder removed; after either answer the question never comes again.
+//! Copying only reads the installed program's folders. A link in them (a symbolic link or a
+//! directory junction, at any depth) is never followed or made again; the copy names it, with what
+//! the installed program's 0.1.0 data migration left in Roaming and the copy does not bring, and
+//! on Windows a migration that is not finished stops the copy before it begins. The copy is put
+//! together in the work folder and moved into place only once complete; the names being moved are
+//! written down first, so whatever stops the move (a failed rename, a crash, a power cut) the next
+//! start or choice removes them again before anything else happens. The answer is recorded in
+//! [`ANSWER`], and only then is the work folder removed; after either answer the question never
+//! comes again.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -30,7 +34,8 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use super::{migration, StorageRoots};
+use super::migration::{self, Recorded};
+use super::{Platform, StorageRoots};
 use crate::settings::{self, Storage};
 
 /// The marker file next to the program: its presence makes the program portable. Java's portable
@@ -64,12 +69,31 @@ pub fn is_marked(program_folder: &Path) -> bool {
 }
 
 /// How a copy ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CopyOutcome {
-    /// The data is in the `user-data/` folder.
-    Copied,
+    /// The data is in the `user-data/` folder, except what is named here, which stays where it is
+    /// in the installed program's folders; sorted by path.
+    Copied(Vec<NotCopied>),
     /// The copy was stopped: nothing of it is left, and the question stays open.
     Cancelled,
+}
+
+/// An entry of the installed program's folders that the copy does not bring.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotCopied {
+    pub path: PathBuf,
+    pub why: Why,
+}
+
+/// Why an entry is not copied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// A link (a symbolic link, or a directory junction on Windows), at any depth: what it points
+    /// at is never read, and the link is not made again.
+    Link,
+    /// The 0.1.0 data migration left it in the Roaming folder ([`migration::Kept`]), and the copy
+    /// takes that name from the local data root.
+    KeptByMove,
 }
 
 /// Why a copy did not finish, and whether part of it is still in `user-data/`.
@@ -78,6 +102,9 @@ pub struct CopyFailure {
     pub error: io::Error,
     /// Part of the copy could not be removed; the next start or choice removes it.
     pub left: bool,
+    /// The installed program's 0.1.0 data migration began and is not finished: nothing is copied
+    /// until the installed program has started once and finished it.
+    pub move_unfinished: bool,
 }
 
 impl fmt::Display for CopyFailure {
@@ -104,6 +131,10 @@ pub struct ExistingData {
     /// The first folder or entry of the installed program that could not be read: the copy
     /// would miss it, so it does not start.
     unreadable: Option<String>,
+    /// The installed program's 0.1.0 data migration is not finished: the copy does not start.
+    move_unfinished: bool,
+    /// What the 0.1.0 data migration left in the Roaming folder that the copy does not bring.
+    kept: Vec<NotCopied>,
 }
 
 impl ExistingData {
@@ -118,10 +149,22 @@ impl ExistingData {
     /// data root's for local data, the configuration root's for configuration, either when only one
     /// has an entry, as with version 0.1.0's folder), without the credential storage and the
     /// trusted SSH host keys (the portable program shares them), the update cache, the 0.1.0
-    /// move's journal and WebView2's data. A root
-    /// that does not exist has nothing to copy; one that exists but cannot be read, or an entry in
-    /// it that cannot be, makes the copy fail ([`ExistingData::copy`]).
-    pub fn find(roots: &StorageRoots, installed: &StorageRoots) -> io::Result<Option<ExistingData>> {
+    /// move's journal and WebView2's data. Names compare as `platform` compares them
+    /// ([`Platform::same_name`]). A root that does not exist has nothing to copy; one that exists
+    /// but cannot be read, or an entry in it that cannot be, makes the copy fail
+    /// ([`ExistingData::copy`]), and so does an installed settings file that cannot even be looked
+    /// up for another reason than its absence.
+    ///
+    /// On Windows (an installation with a 0.1.0 folder, [`StorageRoots::previous`]) the journal of
+    /// the 0.1.0 data migration is read, never acted on ([`migration::recorded`]): a migration that
+    /// began and is not finished makes the copy fail ([`CopyFailure::move_unfinished`]); the
+    /// entries a finished one left in the Roaming folder that the copy does not take from there are
+    /// named in its outcome ([`Why::KeptByMove`]).
+    pub fn find(
+        roots: &StorageRoots,
+        installed: &StorageRoots,
+        platform: Platform,
+    ) -> io::Result<Option<ExistingData>> {
         if roots.config == installed.config {
             return Ok(None);
         }
@@ -139,7 +182,7 @@ impl ExistingData {
         if open {
             recover(&target)?;
         }
-        if roots.storage().config_file.exists() || !installed.storage().config_file.is_file() {
+        if roots.storage().config_file.exists() {
             remove_tree(&work)?;
             return Ok(None);
         }
@@ -147,6 +190,15 @@ impl ExistingData {
         let mut problem = |path: &Path, e: io::Error| {
             unreadable.get_or_insert_with(|| format!("{}: {e}", path.display()));
         };
+        let settings = installed.storage().config_file;
+        match fs::metadata(&settings) {
+            Ok(meta) if meta.is_file() => {}
+            Err(e) if e.kind() != io::ErrorKind::NotFound => problem(&settings, e),
+            _ => {
+                remove_tree(&work)?;
+                return Ok(None);
+            }
+        }
         let mut skipped = vec![
             installed.credentials.clone(),
             installed.known_hosts.clone(),
@@ -154,6 +206,15 @@ impl ExistingData {
             installed.local_data.join(migration::JOURNAL),
         ];
         skipped.extend(installed.webview_data.as_ref().map(|dir| dir.join(WEBVIEW2)));
+        let excluded = |path: &Path| {
+            skipped.iter().any(|skip| {
+                skip.parent() == path.parent()
+                    && match (skip.file_name(), path.file_name()) {
+                        (Some(a), Some(b)) => platform.same_name(&a.to_string_lossy(), &b.to_string_lossy()),
+                        _ => false,
+                    }
+            })
+        };
         // Each name once: from the root it belongs to when that root has it.
         let mut chosen: BTreeMap<OsString, (PathBuf, bool)> = BTreeMap::new();
         let mut roots_seen: Vec<&Path> = Vec::new();
@@ -179,11 +240,11 @@ impl ExistingData {
                     }
                 };
                 let path = entry.path();
-                if skipped.contains(&path) {
+                if excluded(&path) {
                     continue;
                 }
                 let name = entry.file_name();
-                let config = Storage::in_config_root(&name.to_string_lossy(), super::Platform::current());
+                let config = Storage::in_config_root(&name.to_string_lossy(), platform);
                 let owner = if config { &installed.config } else { &installed.local_data };
                 let belongs = root == owner;
                 match chosen.get(&name) {
@@ -214,6 +275,29 @@ impl ExistingData {
                 Err((at, e)) => problem(&at, e),
             }
         }
+        let mut move_unfinished = false;
+        let mut kept = Vec::new();
+        if let Some(roaming) = &installed.previous {
+            match migration::recorded(&installed.local_data) {
+                Ok(Recorded::Nothing) => {}
+                Ok(Recorded::Unfinished) => move_unfinished = true,
+                // An entry kept under a name the copy takes from the Roaming folder comes along.
+                Ok(Recorded::Finished { kept: entries_kept }) => {
+                    kept = entries_kept
+                        .into_iter()
+                        .filter(|k| {
+                            let top = k.entry.components().next().map(|c| roaming.join(c));
+                            !top.is_some_and(|top| entries.contains(&top))
+                        })
+                        .map(|k| NotCopied {
+                            path: roaming.join(k.entry),
+                            why: Why::KeptByMove,
+                        })
+                        .collect();
+                }
+                Err(e) => problem(&installed.local_data.join(migration::JOURNAL), e),
+            }
+        }
         fs::create_dir_all(&work)?;
         Ok(Some(ExistingData {
             target,
@@ -221,6 +305,8 @@ impl ExistingData {
             resources,
             bytes,
             unreadable,
+            move_unfinished,
+            kept,
         }))
     }
 
@@ -233,35 +319,52 @@ impl ExistingData {
     /// often; when it returns false the copy stops and is removed ([`CopyOutcome::Cancelled`]). The
     /// copied settings' paths into the installed program's resources directory are stored relative
     /// to the resources directory ([`settings::resource_paths`]), so they name the copied
-    /// resources. An entry the folder already has keeps its own content. On an error the copy is
-    /// removed as well; what cannot be removed is reported ([`CopyFailure::left`]) and goes at the
-    /// next start or choice. Finally the answer is recorded.
+    /// resources. A link at any depth is not copied: it is named in the outcome with what the 0.1.0
+    /// data migration left behind ([`NotCopied`]). An entry the folder already has keeps its own
+    /// content. On an error the copy is removed as well; what cannot be removed is reported
+    /// ([`CopyFailure::left`]) and goes at the next start or choice. Finally the answer is
+    /// recorded.
     pub fn copy(&self, progress: &mut dyn FnMut(u64) -> bool) -> Result<CopyOutcome, CopyFailure> {
-        if let Some(unreadable) = &self.unreadable {
-            let error = io::Error::other(format!("cannot read {unreadable}"));
-            return Err(CopyFailure { error, left: false });
+        let refused = |error, move_unfinished| CopyFailure {
+            error,
+            left: false,
+            move_unfinished,
+        };
+        if self.move_unfinished {
+            let error = io::Error::other("the installed program's 0.1.0 data migration is not finished");
+            return Err(refused(error, true));
         }
-        let left = |error| CopyFailure { error, left: true };
-        recover(&self.target).map_err(left)?;
+        if let Some(unreadable) = &self.unreadable {
+            return Err(refused(io::Error::other(format!("cannot read {unreadable}")), false));
+        }
+        let failed = |error, left| CopyFailure {
+            error,
+            left,
+            move_unfinished: false,
+        };
+        recover(&self.target).map_err(|error| failed(error, true))?;
         let staged = self.target.join(WORK).join(STAGED);
-        let copied = match self.copy_into(&staged, progress) {
-            Ok(copied) => copied,
+        let links = match self.copy_into(&staged, progress) {
+            Ok(links) => links,
             Err(error) => {
                 let left = remove_tree(&staged).is_err();
-                return Err(CopyFailure { error, left });
+                return Err(failed(error, left));
             }
         };
-        if !copied {
-            remove_tree(&staged).map_err(left)?;
+        let Some(links) = links else {
+            remove_tree(&staged).map_err(|error| failed(error, true))?;
             return Ok(CopyOutcome::Cancelled);
-        }
+        };
         if let Err(error) = self.place(&staged).and_then(|()| record(&self.target, true)) {
             let left = recover(&self.target).is_err();
-            return Err(CopyFailure { error, left });
+            return Err(failed(error, left));
         }
         // The answer is recorded: a work folder that cannot be removed now goes at the next start.
         let _ = remove_tree(&self.target.join(WORK));
-        Ok(CopyOutcome::Copied)
+        let mut not_copied = self.kept.clone();
+        not_copied.extend(links.into_iter().map(|path| NotCopied { path, why: Why::Link }));
+        not_copied.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(CopyOutcome::Copied(not_copied))
     }
 
     /// Starts the portable program without the installed program's data: what a stopped copy left
@@ -273,21 +376,23 @@ impl ExistingData {
         Ok(())
     }
 
-    fn copy_into(&self, staged: &Path, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<bool> {
+    /// Puts the copy together in `staged`; the links it passed over, or `None` when stopped.
+    fn copy_into(&self, staged: &Path, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<Option<Vec<PathBuf>>> {
         fs::create_dir_all(staged)?;
         let mut copy = Copier {
             copied: 0,
             buffer: vec![0; 1 << 20],
             progress,
+            links: Vec::new(),
         };
         for from in &self.entries {
             let Some(name) = from.file_name() else { continue };
             if !copy.entry(from, &staged.join(name))? {
-                return Ok(false);
+                return Ok(None);
             }
         }
         settings::store_resource_paths(&staged.join("config.json"), &self.resources, &[])?;
-        Ok(true)
+        Ok(Some(copy.links))
     }
 
     /// Moves the complete copy's entries into place, the settings last, after writing down their
@@ -353,11 +458,14 @@ fn remove_entry(path: &Path) -> io::Result<()> {
     }
 }
 
-/// The size of the files under `path`; a link counts as itself. The error names what could not be
-/// read.
+/// The size of the files under `path`; a link counts for nothing, as it is not copied. The error
+/// names what could not be read.
 fn size(path: &Path) -> Result<u64, (PathBuf, io::Error)> {
     let at = |e| (path.to_path_buf(), e);
     let meta = fs::symlink_metadata(path).map_err(at)?;
+    if meta.file_type().is_symlink() {
+        return Ok(0);
+    }
     if !meta.is_dir() {
         return Ok(meta.len());
     }
@@ -372,12 +480,19 @@ struct Copier<'a> {
     copied: u64,
     buffer: Vec<u8>,
     progress: &'a mut dyn FnMut(u64) -> bool,
+    /// The links passed over.
+    links: Vec<PathBuf>,
 }
 
 impl Copier<'_> {
-    /// Copies `from` to `to`; false when stopped.
+    /// Copies `from` to `to`; false when stopped. A link (a symbolic link or a directory junction)
+    /// is passed over without reading what it points at.
     fn entry(&mut self, from: &Path, to: &Path) -> io::Result<bool> {
         let meta = fs::symlink_metadata(from)?;
+        if meta.file_type().is_symlink() {
+            self.links.push(from.to_path_buf());
+            return Ok(true);
+        }
         if meta.is_dir() {
             fs::create_dir(to)?;
             for entry in fs::read_dir(from)? {
@@ -387,16 +502,6 @@ impl Copier<'_> {
                 }
             }
             return Ok(true);
-        }
-        if meta.file_type().is_symlink() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(fs::read_link(from)?, to)?;
-            // A Windows link to a file is copied as the file; a link to a folder is left out.
-            #[cfg(not(unix))]
-            if fs::metadata(from).is_ok_and(|target| target.is_file()) {
-                fs::copy(from, to)?;
-            }
-            return Ok((self.progress)(self.copied));
         }
         let mut reader = File::open(from)?;
         let mut writer = File::create_new(to)?;

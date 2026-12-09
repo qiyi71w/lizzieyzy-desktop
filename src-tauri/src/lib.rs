@@ -59,6 +59,7 @@ use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
 use lizzie_core::storage::migration as storage_migration;
+use lizzie_core::storage::portable;
 use lizzie_core::storage::StorageRoots;
 use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
@@ -2578,8 +2579,13 @@ fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bo
 
 /// The program itself: the credential storage, the log, the workbench, its engines and helpers,
 /// and the main window, with its files in `roots`; `moved` is what the move of version 0.1.0's
-/// data did.
-fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::Outcome>) -> Result<(), Box<dyn std::error::Error>> {
+/// data did, `not_copied` what the portable program's first-start copy did not bring.
+fn start(
+    app: &AppHandle,
+    roots: StorageRoots,
+    moved: Option<storage_migration::Outcome>,
+    not_copied: &[portable::NotCopied],
+) -> Result<(), Box<dyn std::error::Error>> {
     let storage = roots.storage();
     // One credential storage for every owner of passwords and keys.
     let store = secrets::Store::new(app.config().identifier.clone(), &roots.credentials);
@@ -2601,6 +2607,16 @@ fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::
         std::env::consts::ARCH
     ));
     let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    for entry in not_copied {
+        let why = match entry.why {
+            portable::Why::Link => "it is a link, and links are not copied",
+            portable::Why::KeptByMove => {
+                "the 0.1.0 data migration left it in the Roaming folder, and the copy took that name from the local data folder"
+            }
+        };
+        let path = entry.path.display();
+        log.warn(&format!("{path} is not copied into the portable folder; it stays where it is: {why}"));
+    }
     if let Err(e) = earlier_known_hosts {
         log.warn(&format!(
             "the SSH host keys trusted in user-data/ssh-known-hosts.json are not taken in yet; the next start tries again: {e}"
@@ -2664,6 +2680,7 @@ fn start(app: &AppHandle, roots: StorageRoots, moved: Option<storage_migration::
     if data_move_unfinished {
         workbench.report_unfinished_data_move();
     }
+    workbench.report_portable_not_copied(not_copied);
     // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
     // Linux (readboard::kind). The helper's output reaches the workbench like engine
     // output, and so does a stopped helper's exit (a successor waits for it, and a tool
@@ -2808,8 +2825,12 @@ pub fn run() {
             // A portable program's first start asks about the installed program's data before the
             // program starts with its own.
             match existing {
-                Some(existing) => portable_start::open(app.handle(), existing, Box::new(move |app| start(app, roots, moved)))?,
-                None => start(app.handle(), roots, moved)?,
+                Some(existing) => portable_start::open(
+                    app.handle(),
+                    existing,
+                    Box::new(move |app, not_copied| start(app, roots, moved, &not_copied)),
+                )?,
+                None => start(app.handle(), roots, moved, &[])?,
             }
             Ok(())
         })
@@ -2935,9 +2956,12 @@ pub fn run() {
                     yike_browser::destroy(app);
                 }
             }
+            // Before the program has started (the portable program's first-start question) there is
+            // no record to open a dropped file into: the drop is ignored.
             WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
                 let app = window.app_handle();
-                let shared = app.state::<State>().inner().clone();
+                let Some(shared) = app.try_state::<State>() else { return };
+                let shared = shared.inner().clone();
                 match paths.as_slice() {
                     // A single dropped file opens like the command line (LizzieFrame.java:4048).
                     [path] => {

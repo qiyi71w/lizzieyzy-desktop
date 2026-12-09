@@ -378,6 +378,8 @@ pub struct Workbench {
     engine_notice: Option<EngineNotice>,
     /// The move of version 0.1.0's data stopped in this start ([`Self::report_unfinished_data_move`]).
     data_move_unfinished: bool,
+    /// What the portable first-start copy did not bring ([`Self::report_portable_not_copied`]).
+    portable_not_copied: Vec<crate::api::PortableNotCopiedView>,
     logs: Vec<LogLine>,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
@@ -607,6 +609,7 @@ impl Workbench {
             engine_failures: Vec::new(),
             engine_notice: None,
             data_move_unfinished: false,
+            portable_not_copied: Vec::new(),
             logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text })
                 .chain(theme_notes.into_iter().map(|text| LogLine { warn: false, text }))
                 .collect(),
@@ -1344,6 +1347,23 @@ impl Workbench {
         self.data_move_unfinished = true;
     }
 
+    /// The portable program's first-start copy in this start did not bring `entries`
+    /// ([`crate::storage::portable::CopyOutcome::Copied`]): the interface names them once.
+    pub fn report_portable_not_copied(&mut self, entries: &[crate::storage::portable::NotCopied]) {
+        use crate::api::{PortableNotCopiedView, PortableNotCopiedWhy};
+        use crate::storage::portable::Why;
+        self.portable_not_copied = entries
+            .iter()
+            .map(|entry| PortableNotCopiedView {
+                path: entry.path.display().to_string(),
+                why: match entry.why {
+                    Why::Link => PortableNotCopiedWhy::Link,
+                    Why::KeptByMove => PortableNotCopiedWhy::KeptByMove,
+                },
+            })
+            .collect();
+    }
+
     /// Help > "清除所有个人数据": the personal data this product stores so far is the recent
     /// record list, 野狐棋谱's 近期搜索 (`fox-recent-searches`) and OGS 棋谱's 近期搜索 (kept only
     /// by this product; Java forgets them with the window). (Java removed a mistyped
@@ -1477,6 +1497,7 @@ impl Workbench {
         }
         v.engine_notice = self.engine_notice.take();
         v.data_move_unfinished = std::mem::take(&mut self.data_move_unfinished);
+        v.portable_not_copied = std::mem::take(&mut self.portable_not_copied);
         v.record_followed = self.record_followed.take();
         v.flash_outcome = self.take_flash_outcome();
         v.rules_prompt = self.rules_prompt.take();
@@ -1507,6 +1528,7 @@ impl Workbench {
         }
         v.engine_notice = self.engine_notice;
         v.data_move_unfinished = self.data_move_unfinished;
+        v.portable_not_copied = self.portable_not_copied.clone();
         v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
@@ -1630,6 +1652,7 @@ impl Workbench {
             engine_failures: Vec::new(),
             engine_notice: None,
             data_move_unfinished: false,
+            portable_not_copied: Vec::new(),
             record_followed: None,
             rules_prompt: None,
             java_import: self.java_import_view(),

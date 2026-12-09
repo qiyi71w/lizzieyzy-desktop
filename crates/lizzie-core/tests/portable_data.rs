@@ -8,7 +8,8 @@ use lizzie_core::appearance::{self, AppearanceSettings, ThemeSettings};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::settings::{self, CustomStoneSound, StoneSoundSettings};
-use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData};
+use lizzie_core::api::PortableNotCopiedWhy;
+use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, NotCopied as PortableNotCopied, Why};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 use lizzie_core::workbench::Workbench;
 
@@ -121,7 +122,7 @@ fn originals(s: &Setup) -> (Tree, Tree) {
 }
 
 fn question(s: &Setup) -> Option<ExistingData> {
-    ExistingData::find(&s.roots, &s.installed).unwrap()
+    ExistingData::find(&s.roots, &s.installed, Platform::Windows).unwrap()
 }
 
 /// The names directly in `user-data/`.
@@ -156,7 +157,7 @@ fn the_question_comes_only_when_the_installed_program_has_settings_and_the_folde
     let existing = question(&s).expect("the installed program has settings");
     assert_eq!(existing.bytes(), copied_bytes(&s), "the space the copy needs");
     // A normal installation never asks.
-    assert!(ExistingData::find(&s.installed, &s.installed).unwrap().is_none());
+    assert!(ExistingData::find(&s.installed, &s.installed, Platform::Windows).unwrap().is_none());
     // A portable folder that already has settings is not asked either.
     write(&s.roots.storage().config_file, b"{}");
     assert!(question(&s).is_none());
@@ -174,7 +175,7 @@ fn copying_brings_the_data_and_leaves_the_original_unchanged() {
             true
         })
         .unwrap();
-    assert_eq!(outcome, CopyOutcome::Copied);
+    assert_eq!(outcome, CopyOutcome::Copied(Vec::new()));
     assert!(seen.windows(2).all(|w| w[0] <= w[1]), "progress only grows");
     assert_eq!(seen.last(), Some(&copied_bytes(&s)));
     assert_eq!(originals(&s), before, "the installed program's data is only read");
@@ -217,7 +218,7 @@ fn a_cancelled_copy_leaves_nothing_and_is_asked_again() {
     assert_eq!(originals(&s), before);
     // The next start asks again, and a copy then completes.
     let again = question(&s).expect("asked again");
-    assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied);
+    assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
     assert_engine_in_user_data(&s);
     assert_eq!(originals(&s), before);
 }
@@ -232,7 +233,7 @@ fn version_0_1_0_data_still_in_roaming_is_copied_with_its_engines() {
     write(&roaming.join("config.json"), config.to_string().as_bytes());
     write(&roaming.join("logs").join("app.log"), b"old log");
     let before = originals(&s);
-    assert_eq!(question(&s).unwrap().copy(&mut |_| true).unwrap(), CopyOutcome::Copied);
+    assert_eq!(question(&s).unwrap().copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
     assert_eq!(originals(&s), before);
     assert_eq!(std::fs::read(s.roots.storage().logs_dir.join("app.log")).unwrap(), b"old log");
     assert_engine_in_user_data(&s);
@@ -312,7 +313,7 @@ fn a_move_into_place_stopped_part_way_is_removed_before_either_choice() {
         let again = question(&s).expect("asked again");
         assert_eq!(top(&s), [portable::WORK], "nothing of the stopped attempt is left");
         if copy {
-            assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied);
+            assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
             assert_eq!(tree(&s.roots.storage().save_dir), tree(&s.installed.storage().save_dir), "the saves as they are now");
             assert_engine_in_user_data(&s);
         } else {
@@ -336,7 +337,7 @@ fn a_failed_move_into_place_removes_what_it_moved_and_says_what_is_left() {
     drop(stuck);
     let again = question(&s).expect("asked again");
     assert_eq!(std::fs::read_dir(s.roots.config.join(portable::WORK)).unwrap().count(), 0, "the rest is removed");
-    assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied);
+    assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
     assert_engine_in_user_data(&s);
 }
 
@@ -364,7 +365,7 @@ fn an_installed_folder_that_cannot_be_read_fails_the_copy_and_is_asked_again() {
         assert_eq!(originals(&s), before);
         let again = question(&s).expect("asked again once it can be read");
         assert_eq!(again.bytes(), full);
-        assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied);
+        assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
         assert_eq!(tree(&s.roots.storage().save_dir), tree(&s.installed.storage().save_dir));
         assert_engine_in_user_data(&s);
     }
@@ -393,9 +394,195 @@ fn a_question_closed_unanswered_comes_again_beside_the_web_views_data() {
     assert!(question(&s).is_some());
     write(&s.roots.config.join("EBWebView").join("Local State"), b"{\"portable\":1}");
     let again = question(&s).expect("closed unanswered: asked again");
-    assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied);
+    assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
     assert_eq!(std::fs::read(s.roots.config.join("EBWebView").join("Local State")).unwrap(), b"{\"portable\":1}");
     assert_engine_in_user_data(&s);
+}
+
+/// The copy's question as `platform` compares names.
+fn question_on(s: &Setup, platform: Platform) -> Option<ExistingData> {
+    ExistingData::find(&s.roots, &s.installed, platform).unwrap()
+}
+
+/// The 0.1.0 data migration's journal in the installed local data root.
+fn journal(s: &Setup, bytes: &[u8]) {
+    write(&s.installed.local_data.join("migration-0.1.0.jsonl"), bytes);
+}
+
+const STARTED: &[u8] = b"{\"start\":{\"from\":\"R\",\"to\":\"L\"}}\n";
+
+/// Entries that are not copied, named in a case of their own: under the Windows and macOS rules
+/// they are still left out, under the Linux rule names compare exactly as before.
+#[test]
+fn left_out_entries_named_in_another_case_follow_the_platforms_rule() {
+    let variants = ["SECURE-CREDENTIALS", "Ssh-Known-Hosts.json", "Migration-0.1.0.JSONL", "ebwebview", "UPDATES"];
+    for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+        let s = installed();
+        write(&s.installed.config.join("SECURE-CREDENTIALS").join("api-key-2.dpapi"), b"secret");
+        write(&s.installed.config.join("Ssh-Known-Hosts.json"), b"{}");
+        write(&s.installed.local_data.join("Migration-0.1.0.JSONL"), b"\"done\"\n");
+        write(&s.installed.local_data.join("ebwebview").join("Local State"), b"{}");
+        write(&s.installed.local_data.join("UPDATES").join("handover-failed"), b"install");
+        let outcome = question_on(&s, platform).unwrap().copy(&mut |_| true).unwrap();
+        assert_eq!(outcome, CopyOutcome::Copied(Vec::new()));
+        let copied: Vec<&str> = variants.iter().copied().filter(|name| s.roots.config.join(name).exists()).collect();
+        if platform == Platform::Linux {
+            assert_eq!(copied, variants, "Linux compares names exactly");
+        } else {
+            assert!(copied.is_empty(), "{platform:?}: {copied:?} copied");
+        }
+        assert_engine_in_user_data(&s);
+    }
+}
+
+/// Links in the installed data, directly in either root or inside a folder that is copied, are
+/// neither followed nor made again: user-data holds none of them and nothing of what they point
+/// at, and the copy names each as not copied.
+#[cfg(unix)]
+#[test]
+fn links_at_any_depth_are_left_out_and_named() {
+    use std::os::unix::fs::symlink;
+    let s = installed();
+    let outside = s.dir.path().join("outside");
+    write(&outside.join("secret.txt"), b"outside file");
+    write(&outside.join("games").join("g.sgf"), b"(;C[outside])");
+    let links = [
+        (s.installed.local_data.join("file-link"), outside.join("secret.txt")),
+        (s.installed.local_data.join("folder-link"), outside.join("games")),
+        (s.installed.config.join("themes").join("linked-theme"), outside.join("games")),
+        (s.installed.storage().save_dir.join("linked.sgf"), outside.join("games").join("g.sgf")),
+        (s.installed.storage().resources_dir.join("weights").join("linked.bin.gz"), outside.join("secret.txt")),
+        // To an entry that is left out itself.
+        (s.installed.storage().logs_dir.join("keys"), s.installed.credentials.clone()),
+    ];
+    for (link, target) in &links {
+        symlink(target, link).unwrap();
+    }
+    let before = originals(&s);
+    let existing = question(&s).unwrap();
+    assert_eq!(existing.bytes(), copied_bytes(&s), "links take no space in the copy");
+    let outcome = existing.copy(&mut |_| true).unwrap();
+    let mut named: Vec<PortableNotCopied> =
+        links.iter().map(|(link, _)| PortableNotCopied { path: link.clone(), why: Why::Link }).collect();
+    named.sort_by(|a, b| a.path.cmp(&b.path));
+    assert_eq!(outcome, CopyOutcome::Copied(named));
+    let mut found = Vec::new();
+    let mut stack = vec![s.roots.config.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            assert!(!kind.is_symlink(), "a link in user-data: {}", entry.path().display());
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else {
+                found.push(std::fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+    for content in [&b"outside file"[..], b"(;C[outside])", b"secret"] {
+        assert!(!found.iter().any(|f| f == content), "{} was read into user-data", String::from_utf8_lossy(content));
+    }
+    assert_eq!(originals(&s), before);
+    assert_engine_in_user_data(&s);
+}
+
+/// Windows: an installed program whose 0.1.0 data migration began and is not finished (the
+/// journal empty, without its finish, or with the finish cut off) is not copied: the copy fails
+/// saying so, places nothing, records no answer, and the question comes again; once the installed
+/// program has finished the migration, the copy goes ahead.
+#[test]
+fn an_unfinished_data_migration_of_the_installed_program_fails_the_copy() {
+    let cut: Vec<u8> = [STARTED, b"\"do"].concat();
+    for unfinished in [&b""[..], STARTED, &cut] {
+        let s = installed();
+        journal(&s, unfinished);
+        let before = originals(&s);
+        let failure = question(&s).expect("asked").copy(&mut |_| true).unwrap_err();
+        assert!(failure.move_unfinished && !failure.left, "{failure}");
+        assert_eq!(top(&s), [portable::WORK], "nothing placed, no answer");
+        assert_eq!(originals(&s), before, "the installed data is only read");
+        journal(&s, &[STARTED, b"\"done\"\n"].concat());
+        let again = question(&s).expect("asked again");
+        assert_eq!(again.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+        assert_engine_in_user_data(&s);
+    }
+    // Not on the other systems, where there is no 0.1.0 folder to move.
+    let s = installed();
+    journal(&s, STARTED);
+    let linux = StorageRoots::installed(Platform::Linux, ID, &s.system);
+    assert!(linux.previous.is_none());
+    let existing = ExistingData::find(&s.roots, &linux, Platform::Linux).unwrap().expect("asked");
+    assert!(matches!(existing.copy(&mut |_| true), Ok(CopyOutcome::Copied(_))));
+}
+
+/// Windows: after a finished 0.1.0 data migration that left entries in Roaming, the copy goes
+/// ahead and names those it does not bring (their name is taken from the local data root); one
+/// under a name taken from Roaming comes along and is not named. Without a journal the copy is
+/// as before.
+#[test]
+fn entries_a_finished_migration_left_in_roaming_are_named_when_not_copied() {
+    let s = installed();
+    let roaming = s.installed.config.clone();
+    write(&roaming.join("save").join("game1.sgf"), b"(;C[roaming])\n");
+    write(&roaming.join("logs").join("app.log"), b"roaming log");
+    write(&roaming.join("extra").join("notes.txt"), b"only in roaming");
+    journal(
+        &s,
+        &[STARTED, b"{\"kept\":\"save/game1.sgf\"}\n{\"kept\":\"logs/app.log\"}\n{\"kept\":\"extra/notes.txt\"}\n\"done\"\n"].concat(),
+    );
+    let outcome = question(&s).unwrap().copy(&mut |_| true).unwrap();
+    let kept = |relative: &str| PortableNotCopied { path: roaming.join(relative), why: Why::KeptByMove };
+    assert_eq!(outcome, CopyOutcome::Copied(vec![kept("logs/app.log"), kept("save/game1.sgf")]));
+    assert_eq!(std::fs::read(s.roots.config.join("extra").join("notes.txt")).unwrap(), b"only in roaming");
+    assert_eq!(std::fs::read(s.roots.storage().save_dir.join("game1.sgf")).unwrap(), b"(;GM[1])\n", "Local's saves");
+
+    let s = installed();
+    std::fs::remove_file(s.installed.local_data.join("migration-0.1.0.jsonl")).unwrap();
+    assert_eq!(question(&s).unwrap().copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_engine_in_user_data(&s);
+}
+
+/// The installed settings file cannot even be looked up (its folder cannot be searched): the
+/// question still comes, the copy fails naming it and places nothing, and once it can be read the
+/// question comes again. Not finding it is still no question at all.
+#[cfg(unix)]
+#[test]
+fn installed_settings_that_cannot_be_looked_up_fail_the_copy_and_keep_the_question() {
+    let s = installed();
+    let before = originals(&s);
+    let guard = ReadOnly::set(vec![s.installed.config.clone()], 0o000);
+    if std::fs::metadata(s.installed.storage().config_file).is_ok() {
+        eprintln!("skipped: these privileges search a folder without permissions");
+        return;
+    }
+    let failure = question(&s).expect("asked").copy(&mut |_| true).unwrap_err();
+    assert!(!failure.left && !failure.move_unfinished);
+    assert!(failure.to_string().contains(&s.installed.storage().config_file.display().to_string()), "{failure}");
+    assert_eq!(top(&s), [portable::WORK], "nothing placed, no answer");
+    drop(guard);
+    assert_eq!(originals(&s), before);
+    assert_eq!(question(&s).expect("asked again").copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_engine_in_user_data(&s);
+
+    let s = installed();
+    std::fs::remove_file(s.installed.storage().config_file).unwrap();
+    assert!(question(&s).is_none(), "no installed settings: nothing to ask");
+}
+
+/// What the copy did not bring reaches the interface once, at the start after the copy.
+#[test]
+fn the_entries_not_copied_are_shown_once() {
+    let s = installed();
+    let mut wb = workbench(&s.roots);
+    assert!(wb.view(true).portable_not_copied.is_empty(), "nothing to say");
+    let entries = [PortableNotCopied { path: s.installed.local_data.join("file-link"), why: Why::Link }];
+    wb.report_portable_not_copied(&entries);
+    let shown = wb.view(true).portable_not_copied;
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].path, s.installed.local_data.join("file-link").display().to_string());
+    assert_eq!(shown[0].why, PortableNotCopiedWhy::Link);
+    assert!(wb.view(true).portable_not_copied.is_empty(), "once");
 }
 
 struct NoEngine;
@@ -465,7 +652,7 @@ fn chosen_pictures_and_sounds_come_with_the_first_start_copy() {
     let s = installed();
     choose_media(&s.installed, &s.dir.path().join("outside"));
     assert_media_found(&s.installed);
-    assert_eq!(question(&s).unwrap().copy(&mut |_| true).unwrap(), CopyOutcome::Copied);
+    assert_eq!(question(&s).unwrap().copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
     std::fs::rename(&s.installed.config, s.dir.path().join("Roaming away")).unwrap();
     std::fs::rename(&s.installed.local_data, s.dir.path().join("Local away")).unwrap();
     assert_media_found(&s.roots);

@@ -292,15 +292,7 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
         unnamed: BTreeSet::new(),
     };
     let result = mover.all(&roots.storage().config_file);
-    let kept = mover
-        .journal
-        .kept
-        .into_iter()
-        .map(|(entry, why)| Kept {
-            entry: PathBuf::from(entry),
-            why,
-        })
-        .collect();
+    let kept = mover.journal.into_kept();
     match result {
         Ok(()) => Outcome::Finished {
             moved: mover.moved,
@@ -308,6 +300,36 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
         },
         Err(error) => Outcome::Unfinished { error, kept },
     }
+}
+
+/// What the journal in the local data root says about the move, for a reader of an installation's
+/// folders that moves nothing itself (the portable program's first copy, [`super::portable`]).
+#[derive(Debug)]
+pub enum Recorded {
+    /// There is no journal: the move never began.
+    Nothing,
+    /// The move began and is not finished, by the rule that lets [`run`] go on: no line of the
+    /// journal records the finish (an empty journal, or one whose finish was cut off, included).
+    Unfinished,
+    /// The move is finished; `kept` names every source entry it left in the Roaming folder.
+    Finished { kept: Vec<Kept> },
+}
+
+/// Reads the journal in `local_data` ([`Recorded`]) without changing anything.
+pub fn recorded(local_data: &Path) -> io::Result<Recorded> {
+    let bytes = match std::fs::read(local_data.join(JOURNAL)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Recorded::Nothing),
+        Err(e) => return Err(e),
+    };
+    let journal = Journal::read(&bytes);
+    Ok(if journal.done {
+        Recorded::Finished {
+            kept: journal.into_kept(),
+        }
+    } else {
+        Recorded::Unfinished
+    })
 }
 
 /// One line of the journal. Entries are paths relative to both folders.
@@ -381,6 +403,17 @@ impl Journal {
         if !self.keeps(&path) {
             self.kept.push((path, why));
         }
+    }
+
+    /// The source entries that stay, in the order they were recorded.
+    fn into_kept(self) -> Vec<Kept> {
+        self.kept
+            .into_iter()
+            .map(|(entry, why)| Kept {
+                entry: PathBuf::from(entry),
+                why,
+            })
+            .collect()
     }
 }
 

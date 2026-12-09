@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lizzie_core::settings::Language;
-use lizzie_core::storage::portable::{CopyOutcome, ExistingData};
+use lizzie_core::storage::portable::{CopyOutcome, ExistingData, NotCopied};
 use lizzie_core::storage::StorageRoots;
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -20,8 +20,8 @@ use crate::storage::WebviewData;
 
 pub const LABEL: &str = "portable-start";
 
-/// The program's start, run once the question is answered.
-pub type Start = Box<dyn FnOnce(&AppHandle) -> Result<(), Box<dyn std::error::Error>> + Send>;
+/// The program's start, run once the question is answered, with what the copy did not bring.
+pub type Start = Box<dyn FnOnce(&AppHandle, Vec<NotCopied>) -> Result<(), Box<dyn std::error::Error>> + Send>;
 
 struct FirstStart {
     existing: ExistingData,
@@ -48,7 +48,8 @@ pub enum CopyEvent {
     Progress { copied: u64, total: u64 },
     Cancelled,
     /// `left`: part of the copy could not be removed (the next start or choice removes it).
-    Failed { detail: String, left: bool },
+    /// `move_unfinished`: the installed program's 0.1.0 data migration is not finished.
+    Failed { detail: String, left: bool, move_unfinished: bool },
 }
 
 /// Asks the question in its window; `start` starts the program afterwards.
@@ -84,13 +85,13 @@ pub fn closing(app: &AppHandle) -> bool {
 }
 
 /// Starts the program and closes the window.
-fn proceed(app: &AppHandle) {
+fn proceed(app: &AppHandle, not_copied: Vec<NotCopied>) {
     let Some(start) = app.state::<FirstStart>().start.lock().unwrap().take() else {
         return;
     };
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Err(e) = start(&handle) {
+        if let Err(e) = start(&handle, not_copied) {
             let logs = handle.state::<StorageRoots>().storage().logs_dir;
             crate::startup::report(Some(&logs), &crate::startup::Failure::Other(e.to_string()));
             std::process::exit(1);
@@ -137,13 +138,17 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
             return;
         }
         let _ = match result {
-            Ok(CopyOutcome::Copied) => {
+            Ok(CopyOutcome::Copied(not_copied)) => {
                 let _ = events.send(CopyEvent::Progress { copied: total, total });
-                proceed(&app);
+                proceed(&app, not_copied);
                 Ok(())
             }
             Ok(CopyOutcome::Cancelled) => events.send(CopyEvent::Cancelled),
-            Err(failure) => events.send(CopyEvent::Failed { detail: failure.error.to_string(), left: failure.left }),
+            Err(failure) => events.send(CopyEvent::Failed {
+                detail: failure.error.to_string(),
+                left: failure.left,
+                move_unfinished: failure.move_unfinished,
+            }),
         };
     });
 }
@@ -164,6 +169,6 @@ pub fn portable_start_close(window: tauri::WebviewWindow) -> Result<(), String> 
 #[tauri::command]
 pub fn portable_start_empty(app: AppHandle) -> Result<(), String> {
     app.state::<FirstStart>().existing.start_empty().map_err(|e| e.to_string())?;
-    proceed(&app);
+    proceed(&app, Vec::new());
     Ok(())
 }
