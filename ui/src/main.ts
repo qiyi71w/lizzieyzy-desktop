@@ -33,6 +33,7 @@ import "./workbench/displayPage";
 import "./about";
 import "./update";
 import "./dataMove";
+import { startNoticesClosed } from "./startNotices";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
 import { markTreeTooWide, onTreeTooWideCleared, treeFit } from "./display/variationTree";
@@ -2357,8 +2358,10 @@ async function boot() {
   await getCurrentWindow().setFocus();
   schedule();
   // A first use, or one left midway (the guide's progress in the settings): the guide opens over the
-  // shown workbench at the step reached. The reopened guide's language change brings it back once
-  // at the step it restarted from.
+  // shown workbench at the step reached, once a start-up notice shown with it is closed
+  // (startNotices.ts). The reopened guide's language change brings it back once at the step it
+  // restarted from.
+  await startNoticesClosed();
   if (first.settings.onboarding.state === "InProgress") openGuide(false);
   else if (first.settings.onboarding_reopen) {
     const at = first.settings.onboarding_reopen;

@@ -2561,12 +2561,17 @@ fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bo
             kept
         }
     };
-    // Entries relative to the data folders: the log names no full paths.
-    for entry in kept {
-        log.warn(&format!(
-            "{} stays in the Roaming folder: the local data folder already has a different one of that name",
-            entry.display()
-        ));
+    // Entries relative to the data folders: the log names no full paths. Each entry the move has
+    // left in place so far is named, those of an earlier, interrupted start included.
+    for kept in kept {
+        let why = match kept.why {
+            storage_migration::Why::Different => "the local data folder already has a different one of that name",
+            storage_migration::Why::Link => "it is a link, and links are not copied to another drive",
+            storage_migration::Why::HoldsLink => {
+                "it holds a link, which is not copied to another drive, and the saves move only as a whole"
+            }
+        };
+        log.warn(&format!("{} stays in the Roaming folder: {why}", kept.entry.display()));
     }
     matches!(outcome, Outcome::Unfinished { .. })
 }

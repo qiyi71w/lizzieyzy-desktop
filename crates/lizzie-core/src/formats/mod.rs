@@ -196,6 +196,17 @@ fn create_staged(dir: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
     ))
 }
 
+/// Whether `name` has the form of the staged files of [`write_file_atomic`]
+/// (`.lizzie-sgf-<process>-<n>.tmp`, [`create_staged`]): what a write that was cut off leaves
+/// beside its target. The name says nothing of which file it was meant to replace.
+pub fn is_staged_name(name: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    name.strip_prefix(".lizzie-sgf-")
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .and_then(|rest| rest.split_once('-'))
+        .is_some_and(|(process, n)| digits(process) && digits(n))
+}
+
 /// Determines the side to play of every node (`SNAPSHOT_NODE_KIND.md`, "SGF 初始行棋方统一规则").
 ///
 /// Initial snapshots (before the first real action on their path) use, in order: the explicit

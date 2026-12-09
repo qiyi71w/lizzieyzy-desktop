@@ -183,7 +183,7 @@ impl ExistingData {
                     continue;
                 }
                 let name = entry.file_name();
-                let config = Storage::in_config_root(&name.to_string_lossy());
+                let config = Storage::in_config_root(&name.to_string_lossy(), super::Platform::current());
                 let owner = if config { &installed.config } else { &installed.local_data };
                 let belongs = root == owner;
                 match chosen.get(&name) {

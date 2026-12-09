@@ -18,6 +18,7 @@ use resource_paths::PathForm;
 use std::path::{Path, PathBuf};
 
 use crate::humansl::{CoachLevel, Pace};
+use crate::storage::Platform;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -2535,25 +2536,27 @@ impl Storage {
         self.config_dir.join("ssh-known-hosts.json")
     }
 
-    /// Whether the entry `name` directly in the configuration root belongs there: the settings
-    /// file and the persist file with their backups (`config.json.…`, `persist.json.…`), the
-    /// files above, the credential storage of a normal installation (`secure-credentials/`,
-    /// [`crate::storage::StorageRoots::credentials`]), the user's themes (`themes/`,
-    /// `hidden-themes.json`, [`crate::appearance::themes_dir`]) and 落子声 copies (`sounds/`,
-    /// [`crate::stone_sound::sounds_dir`]). Every other entry is local data.
-    pub fn in_config_root(name: &str) -> bool {
-        matches!(
-            name,
-            "config.json"
-                | "persist.json"
-                | "opening-libraries.json"
-                | "themes"
-                | "hidden-themes.json"
-                | "sounds"
-                | "secure-credentials"
-                | "ssh-known-hosts.json"
-        ) || name.starts_with("config.json.")
-            || name.starts_with("persist.json.")
+    /// Whether the entry `name` directly in the configuration root of a program on `platform`
+    /// belongs there: the settings file and the persist file with their backups (`config.json.…`,
+    /// `persist.json.…`), the files above, the credential storage of a normal installation
+    /// (`secure-credentials/`, [`crate::storage::StorageRoots::credentials`]), the user's themes
+    /// (`themes/`, `hidden-themes.json`, [`crate::appearance::themes_dir`]) and 落子声 copies
+    /// (`sounds/`, [`crate::stone_sound::sounds_dir`]). Every other entry is local data. Names
+    /// compare as the system's file names do ([`Platform::same_name`]): on Windows and macOS
+    /// `Themes` is `themes`.
+    pub fn in_config_root(name: &str, platform: Platform) -> bool {
+        const NAMES: [&str; 8] = [
+            "config.json",
+            "persist.json",
+            "opening-libraries.json",
+            "themes",
+            "hidden-themes.json",
+            "sounds",
+            "secure-credentials",
+            "ssh-known-hosts.json",
+        ];
+        NAMES.iter().any(|known| platform.same_name(name, known))
+            || ["config.json.", "persist.json."].iter().any(|prefix| platform.name_starts_with(name, prefix))
     }
 }
 
