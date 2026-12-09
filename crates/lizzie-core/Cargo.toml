@@ -44,6 +44,14 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # 检查更新: release versions as the Tauri updater compares them.
 semver = "1"
 
+# A copied resource file gets its name by a rename that never replaces (renameat2 / renamex_np /
+# MoveFileExW).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 tempfile = "3"
 # The SSH transport test reads the algorithms its in-process russh server reports it negotiated.

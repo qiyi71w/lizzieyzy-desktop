@@ -819,15 +819,62 @@ fn config_present(path: &Path) -> ResourceResult<bool> {
 /// Puts the finished file `staged` at `target` unless something is there (then an `AlreadyExists`
 /// I/O error, with nothing changed): as a hard link, or, where the drive has none (exFAT, FAT), as
 /// a copy with its permissions and modified time, stopped once `cancel` is set
-/// ([`ResourceError::Cancelled`]); a copy that stops or fails is removed.
+/// ([`ResourceError::Cancelled`]); a copy that stops or fails is removed. The copy is written whole
+/// under a name of its own ([`PLACING`], which no inventory offers), made durable, and only then
+/// given the target's name by a rename that never replaces, so a process that ends mid-copy leaves
+/// no partial file at `target`. Where the file system cannot rename without replacing, the copy is
+/// made at `target` itself, as before. What an ended process left under such names in the target's
+/// folder is removed.
 pub(crate) fn place_new(staged: &Path, target: &Path, cancel: Option<&AtomicBool>) -> ResourceResult<()> {
     match fs::hard_link(staged, target) {
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {}
         result => return Ok(result?),
     }
-    let mut input = File::open(staged)?;
+    if fs::symlink_metadata(target).is_ok() {
+        return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into());
+    }
+    if let Some(dir) = target.parent() {
+        remove_left_placings(dir);
+    }
+    let temp = sibling_path(target, PLACING);
+    let placed = copy_whole(staged, &temp, cancel).and_then(|()| match rename_no_replace(&temp, target) {
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+            fs::remove_file(&temp)?;
+            copy_whole(staged, target, cancel)
+        }
+        other => Ok(other?),
+    });
+    if placed.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    placed
+}
+/// What the name of a copy being put into place has after its target's ([`place_new`]).
+const PLACING: &str = "placing";
+/// Whether `name` is that of a copy [`place_new`] was putting into place in another process (one
+/// that ended before finishing it): `<target>.placing-<process>-<n>`.
+fn left_placing(name: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    name.rsplit_once(&format!(".{PLACING}-"))
+        .and_then(|(target, rest)| (!target.is_empty()).then_some(rest))
+        .and_then(|rest| rest.split_once('-'))
+        .is_some_and(|(process, n)| digits(process) && digits(n) && process != std::process::id().to_string())
+}
+/// Removes from `dir` the copies [`left_placing`] names; one that cannot be removed stays.
+fn remove_left_placings(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        if left_placing(&entry.file_name().to_string_lossy()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+/// Copies the file `from` to `to`, where nothing may be, with its permissions and modified time,
+/// on disk when done; stopped once `cancel` is set. A copy that stops or fails is removed.
+fn copy_whole(from: &Path, to: &Path, cancel: Option<&AtomicBool>) -> ResourceResult<()> {
+    let mut input = File::open(from)?;
     let meta = input.metadata()?;
-    let mut output = OpenOptions::new().write(true).create_new(true).open(target)?;
+    let mut output = OpenOptions::new().write(true).create_new(true).open(to)?;
     let copied = (|| -> ResourceResult<()> {
         match cancel {
             Some(cancel) => copy_stream(&mut input, &mut output, cancel)?,
@@ -844,9 +891,91 @@ pub(crate) fn place_new(staged: &Path, target: &Path, cancel: Option<&AtomicBool
     })();
     if copied.is_err() {
         drop(output);
-        let _ = fs::remove_file(target);
+        let _ = fs::remove_file(to);
     }
     copied
+}
+/// Renames `from` to `to` unless something is at `to` (then `AlreadyExists`); `Unsupported` where
+/// the system or the file system cannot rename without replacing.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let (from, to) = (
+        std::ffi::CString::new(from.as_os_str().as_bytes())?,
+        std::ffi::CString::new(to.as_os_str().as_bytes())?,
+    );
+    // SAFETY: both are NUL-terminated paths that live through the call.
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    match e.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => Err(std::io::ErrorKind::Unsupported.into()),
+        _ => Err(e),
+    }
+}
+#[cfg(target_os = "macos")]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let (from, to) = (
+        std::ffi::CString::new(from.as_os_str().as_bytes())?,
+        std::ffi::CString::new(to.as_os_str().as_bytes())?,
+    );
+    // SAFETY: both are NUL-terminated paths that live through the call.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    match e.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOTSUP) => Err(std::io::ErrorKind::Unsupported.into()),
+        _ => Err(e),
+    }
+}
+#[cfg(windows)]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+    // A full path from a drive goes in the `\\?\` form, which has no length limit.
+    let wide = |path: &Path| -> Vec<u16> {
+        use std::path::{Component, Prefix};
+        let mut long = std::ffi::OsString::from(r"\\?\");
+        let mut whole = true;
+        for component in path.components() {
+            match component {
+                Component::Prefix(prefix) if matches!(prefix.kind(), Prefix::Disk(_)) => long.push(prefix.as_os_str()),
+                Component::RootDir => {}
+                Component::Normal(name) => {
+                    long.push(r"\");
+                    long.push(name);
+                }
+                _ => whole = false,
+            }
+        }
+        let path = if whole && path.is_absolute() { long.as_os_str() } else { path.as_os_str() };
+        path.encode_wide().chain(Some(0)).collect()
+    };
+    // Without MOVEFILE_REPLACE_EXISTING: a file at `to` fails it with ERROR_ALREADY_EXISTS or
+    // ERROR_FILE_EXISTS, both `AlreadyExists`.
+    // SAFETY: both are NUL-terminated wide strings that live through the call.
+    if unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
+fn rename_no_replace(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 fn modified_nanos(meta: &fs::Metadata) -> u128 {
     meta.modified()
@@ -934,4 +1063,83 @@ fn clean_cache(directory: &Path, include_partial: bool) -> ResourceResult<u64> {
         }
     }
     Ok(freed)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod placing_without_hard_links {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    /// A folder on another file system than `dir`'s, where a file staged in it cannot be hard
+    /// linked into `dir` (as on an exFAT drive) and is copied instead.
+    fn elsewhere(dir: &Path) -> tempfile::TempDir {
+        let device = |p: &Path| fs::metadata(p).unwrap().dev();
+        let place = [Path::new("/dev/shm"), Path::new(env!("CARGO_MANIFEST_DIR"))]
+            .into_iter()
+            .find(|p| p.is_dir() && device(p) != device(dir))
+            .expect("a file system other than the temporary folder's");
+        tempfile::tempdir_in(place).unwrap()
+    }
+
+    /// The process ends while a weight is copied into place: what it leaves in the weights folder
+    /// (taken at an instant of the copy, as a crash would leave it) is not offered as a weight when
+    /// the store is opened again. The copy that runs to its end leaves the whole file.
+    #[test]
+    fn a_weight_copy_cut_off_midway_is_not_offered() {
+        let temp = tempfile::tempdir().unwrap();
+        let other = elsewhere(temp.path());
+        let store = ResourceStore::new(temp.path().join("resources"));
+        fs::create_dir_all(store.weights_dir()).unwrap();
+        let staged = other.path().join("big.bin.gz");
+        let bytes: Vec<u8> = (0..256u32 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        fs::write(&staged, &bytes).unwrap();
+        let target = store.weights_dir().join("big.bin.gz");
+        let (placed, cut) = std::thread::scope(|s| {
+            let place = s.spawn(|| place_new(&staged, &target, None));
+            let mut cut = None;
+            while cut.is_none() && !place.is_finished() {
+                cut = fs::read_dir(store.weights_dir()).unwrap().flatten().find_map(|entry| {
+                    let len = entry.metadata().ok()?.len();
+                    (len < bytes.len() as u64).then(|| (entry.file_name(), len))
+                });
+            }
+            (place.join().unwrap(), cut)
+        });
+        placed.unwrap();
+        assert!(fs::read(&target).unwrap() == bytes, "the finished copy is whole");
+        let (name, len) = cut.expect("the copy was seen under way");
+
+        let reopened = ResourceStore::new(temp.path().join("after a crash"));
+        fs::create_dir_all(reopened.weights_dir()).unwrap();
+        fs::write(reopened.weights_dir().join(&name), &bytes[..len as usize]).unwrap();
+        let weights = reopened.inventory().unwrap().weights;
+        assert!(weights.is_empty(), "{name:?} ({len} bytes) is offered: {weights:?}");
+    }
+
+    /// A copy an ended process left on the way into place is removed when the next file is copied
+    /// into that folder; files merely named like one (another purpose, no process number, this
+    /// process's own) are kept.
+    #[test]
+    fn copies_an_ended_process_left_are_removed_and_nothing_else() {
+        let temp = tempfile::tempdir().unwrap();
+        let other = elsewhere(temp.path());
+        let dir = temp.path().join("weights");
+        fs::create_dir_all(&dir).unwrap();
+        let own = format!("c.bin.gz.placing-{}-7", std::process::id());
+        let kept = ["a.bin.gz.placing-x-1", "a.bin.gz.importing-12-1", ".placing-12-1", "a.bin.gz.placing-12", own.as_str(), "a.bin.gz"];
+        for name in kept.iter().chain(&["a.bin.gz.placing-12-1", "b.cfg.placing-99999999-3"]) {
+            fs::write(dir.join(name), b"left").unwrap();
+        }
+        let staged = other.path().join("new.bin.gz");
+        fs::write(&staged, b"new weight").unwrap();
+
+        place_new(&staged, &dir.join("new.bin.gz"), None).unwrap();
+
+        let mut left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        let mut expected: Vec<_> = kept.iter().chain(&["new.bin.gz"]).map(|n| n.to_string()).collect();
+        expected.sort();
+        assert_eq!(left, expected);
+        assert_eq!(fs::read(dir.join("new.bin.gz")).unwrap(), b"new weight");
+    }
 }

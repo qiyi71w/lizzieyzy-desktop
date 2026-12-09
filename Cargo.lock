@@ -2923,6 +2923,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "image",
+ "libc",
  "log",
  "md-5",
  "percent-encoding",
@@ -2942,6 +2943,7 @@ dependencies = [
  "unicode-general-category",
  "unicode-normalization",
  "url",
+ "windows-sys 0.61.2",
  "zip 2.6.1",
 ]
 
