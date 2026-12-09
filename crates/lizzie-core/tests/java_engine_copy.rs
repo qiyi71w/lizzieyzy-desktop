@@ -1057,3 +1057,24 @@ fn without_hard_links_the_files_are_copied_into_place() {
     let left: Vec<_> = std::fs::read_dir(other.path()).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n.to_string_lossy().starts_with(".staging")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+/// Two engines on Java's unchanged gtp.cfg, imported where this program has none yet: the copy
+/// creates this program's gtp.cfg once and both engines use it.
+#[test]
+fn two_engines_on_javas_unchanged_config_share_this_programs_new_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let gtp = "-config engines/katago/configs/gtp.cfg";
+    let java = java_with(tmp.path(), "Lizzie Next", json!([
+        { "name": "A", "isDefault": true, "command": format!("engines/katago/linux-x64/katago gtp -model weights/net.bin.gz {gtp}") },
+        { "name": "B", "command": format!("engines/katago/linux-x64/katago gtp {gtp}") },
+    ]), json!({}));
+    let product = tmp.path().join("product");
+    let resources = storage(&product).resources_dir;
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    copy_and_apply(&mut wb, p.id).unwrap().unwrap();
+    assert_eq!(std::fs::read(resources.join("configs/gtp.cfg")).unwrap(), JAVA_GTP);
+    for command in read_back_commands(&product) {
+        assert_eq!(option_values(&command, "-config"), [s(&resources.join("configs/gtp.cfg"))], "{command}");
+    }
+}

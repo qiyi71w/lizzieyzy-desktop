@@ -850,11 +850,13 @@ impl Staged {
             names: std::mem::take(&mut self.plan.names),
         };
         // What the plan uses of this product is still there (an import that put it in place may
-        // have taken it back since).
+        // have taken it back since); a config this plan prepares for another engine is put in
+        // place below.
+        let prepares = |path: &Path| self.plan.configs.iter().any(|c| matches!(&c.target, ConfigTarget::Prepare { path: p, .. } if p == path));
         let kept = self.plan.folders.iter().filter(|f| f.reuse).all(|f| folder_files(&f.target, None, &Roots::default()).is_ok_and(|there| there == f.files))
             && self.plan.weights.iter().all(|w| !matches!(&w.target, WeightTarget::Use { path, .. } if !path.is_file()))
             && self.plan.configs.iter().all(|c| match &c.target {
-                ConfigTarget::Use { path, .. } => path.is_file(),
+                ConfigTarget::Use { path, .. } => path.is_file() || prepares(path),
                 ConfigTarget::Copy { dir, name, reuse: true } => same_bytes(&dir.join(name), &c.source),
                 _ => true,
             });
