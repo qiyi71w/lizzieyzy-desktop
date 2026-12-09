@@ -32,3 +32,12 @@ test("a text the chosen language lacks is the session language's", () => {
   // Java's bundles have no table for 系统默认 itself; it resolves first, else the session's text.
   assert.equal(tIn("System", "Lizzie.hint.restart"), "Please restart Lizzie to apply changes.");
 });
+
+test("the deep analysis settings dialog title matches its menu item in every language", () => {
+  for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
+    const title = tIn(language, "AnalysisSettings.title");
+    const menu = tIn(language, "Menu.flashAnalyzeSettings");
+    assert.ok(title && title !== "AnalysisSettings.title", language);
+    assert.equal(title, menu, language);
+  }
+});

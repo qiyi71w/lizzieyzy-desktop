@@ -615,6 +615,7 @@ impl Workbench {
             Err(e) => {
                 let key = match &e {
                     r::ResourceError::ImportMismatch => "AutoSetup.importPackageMismatch",
+                    r::ResourceError::ExperimentalPackage => "AutoSetup.importPackageExperimental",
                     r::ResourceError::Invalid(key) if key == "AutoSetup.humanSlModelChecksumFailed" =>
                         "AutoSetup.humanSlModelChecksumFailed",
                     r::ResourceError::Invalid(key) if key == "AutoSetup.importHumanSlModelInvalid" =>
@@ -1490,7 +1491,7 @@ fn run_job(
                 if !experimental.is_empty() {
                     let digest = r::sha256_file(Path::new(path))?;
                     if experimental.iter().any(|a| a.sha256.eq_ignore_ascii_case(&digest)) {
-                        return Err(r::ResourceError::Invalid("AutoSetup.experimentalBackendConfirm".into()));
+                        return Err(r::ResourceError::ExperimentalPackage);
                     }
                 }
             }

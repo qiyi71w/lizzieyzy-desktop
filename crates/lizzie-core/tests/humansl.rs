@@ -3645,18 +3645,21 @@ fn the_coach_rules_follow_the_running_engine_then_the_startup_rules() {
     let r = rules(&f);
     assert_eq!((r.source, r.caption_key), (HumanSlRulesSource::Default, "LizzieFrame.currentRules.chinese2027"));
     assert_eq!(f.wb.inspect().settings.human_sl.even_komi, 7.0);
-    // The running engine's rules, by handicap: a point a stone, none, a point a stone but one.
+    // Startup rules on a new board with a ready KataGo, while from-current follows the engine.
     let mut f = fixture(true);
     foreground(&mut f);
     let r = rules(&f);
-    assert_eq!(r.source, HumanSlRulesSource::Engine);
+    assert_eq!(r.source, HumanSlRulesSource::NewBoardStartup);
+    assert_eq!(f.wb.inspect().settings.human_sl.current_rules.source, HumanSlRulesSource::Engine);
     assert_eq!(r.bonus, [0, 0, 2, 3, 4, 5, 6, 7, 8, 9]);
+    // With 启动时自动应用 off, the running engine's rules apply to a new board too.
     let mut f = fixture_with(true, |c| c.engine.auto_load_kata_rules = false);
     foreground_with(
         &mut f,
         r#"{"ko":"SIMPLE","scoring":"TERRITORY","suicide":false,"tax":"SEKI","whiteHandicapBonus":"0","friendlyPassOk":false,"hasButton":false}"#,
     );
     let r = rules(&f);
+    assert_eq!(r.source, HumanSlRulesSource::Engine);
     assert_eq!((r.caption_key, r.bonus), ("LizzieFrame.currentRules.japanese", vec![0; 10]));
     assert_eq!(f.wb.inspect().settings.human_sl.even_komi, 6.5);
     // A handicap record from the current position: White gets nothing for its stones, said so.
@@ -3991,12 +3994,12 @@ fn a_new_board_whose_engine_does_not_answer_in_time_asks_and_plays_under_the_rul
 }
 
 /// The wait ends unanswered while other rules are still on their way to the engine (the record
-/// before declares them), and the rules the engine reported last are the startup rules: they
-/// are not confirmed either, since what the engine holds once it answers is not known. The
-/// 规则不可用 question is asked, once, the game begins under the rules the engine reported, and
-/// the engine is set back to them should it take the others late.
+/// before declares them), and the rules the engine reported last are already equivalent to the
+/// startup rules: no same-rules mismatch prompt is shown, the game begins under those rules, and
+/// the engine is still set back to them should it take the others late, leaving session rules
+/// confirmed. When the engine last reported different rules, the prompt is still shown.
 #[test]
-fn a_new_board_behind_unanswered_rules_of_the_record_before_asks_when_the_wait_ends() {
+fn a_new_board_behind_unanswered_rules_of_the_record_before_prompts_only_when_rules_differ() {
     let rules = |text: &str| serde_json::from_str::<Value>(text).unwrap();
     let sets = |sent: &[String], to: &str| {
         sent.iter().any(|c| c.starts_with("kata-set-rules") && rules(&c["kata-set-rules ".len()..]) == rules(to))
@@ -4016,22 +4019,39 @@ fn a_new_board_behind_unanswered_rules_of_the_record_before_asks_when_the_wait_e
     assert!(f.wb.view(false).rules_prompt.is_none());
     f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
     assert_eq!(phase(&f), HumanSlPhase::Playing);
-    let prompt = f.wb.view(false).rules_prompt.expect("asked");
-    assert_eq!((prompt.failure.as_str(), prompt.target_key), ("UNCONFIRMED", Some("LizzieFrame.currentRules.chinese")));
-    assert!(f.wb.view(false).rules_prompt.is_none(), "asked once");
+    assert!(f.wb.view(false).rules_prompt.is_none(), "no prompt when target and engine rules are equivalent");
     assert_eq!((saved_ru(&f).as_deref(), f.wb.inspect().komi), (Some("Chinese"), 7.5));
 
-    // The late answers: the engine takes the rules of the record before.
+    // The late answers: the engine takes the rules of the record before, then is restored to Chinese.
     let sent = serve_taking(&mut f, fg, &mut held);
     assert!(sets(&sent, JAPANESE), "the rules that were on their way: {sent:?}");
     assert_eq!(rules(&held), rules(CHINESE), "the engine holds the game's rules: {sent:?}");
     f.wb.engine_tick(Instant::now() + Duration::from_secs(12));
     serve_taking(&mut f, fg, &mut held);
     let view = f.wb.view(false);
-    assert!(view.rules_prompt.is_none(), "not asked again");
+    assert!(view.rules_prompt.is_none(), "not asked after restore");
+    assert_eq!(view.engine.session_rules.as_ref().map(|r| r.status), Some(lizzie_core::api::RulesStatus::Confirmed));
     assert_eq!(view.engine.rules.as_deref().map(rules), Some(rules(CHINESE)));
     assert_eq!((saved_ru(&f).as_deref(), view.komi), (Some("Chinese"), 7.5));
     assert_eq!(coach_rules(&mut f, id)["scoring"], "AREA");
+
+    // Different engine rules with another in-flight request still prompt on timeout.
+    let mut f = fixture(true);
+    let fg = foreground_with(&mut f, JAPANESE);
+    let mut held = JAPANESE.to_string();
+    let t = f.wb.begin_open(lizzie_core::workbench::OpenOrigin::File { path: "/y.sgf".into(), source: OpenSource::Drop });
+    let read = lizzie_core::formats::sgf::read("(;SZ[19]KM[7.5]RU[tromp-taylor];B[pd])").unwrap();
+    assert!(f.wb.complete_open(t, Ok((lizzie_core::record::RecordFormat::Sgf, read))));
+    let id = start(&mut f, settings(PlayerColor::Black), false);
+    ready(&mut f, id);
+    f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    let prompt = f.wb.view(false).rules_prompt.expect("asked when engine rules differ from startup rules");
+    assert_eq!(
+        (prompt.failure.as_str(), prompt.target_key, prompt.observed_key),
+        ("UNCONFIRMED", Some("LizzieFrame.currentRules.chinese"), Some("LizzieFrame.currentRules.japanese"))
+    );
+    let _ = serve_taking(&mut f, fg, &mut held);
 }
 
 /// 启动时自动应用 off: a new board sends KataGo no rules; 陪练规则 are the ones it reported, and
@@ -4156,9 +4176,9 @@ fn the_setup_shows_the_rules_a_game_on_a_new_board_will_take() {
         let mut held = JAPANESE.to_string();
         let shown = f.wb.inspect().settings.human_sl;
         assert_eq!((shown.rules.caption_key, shown.even_komi), (caption, even), "{komi}");
-        assert_eq!((shown.rules.source, &shown.rules.bonus[..4]), (HumanSlRulesSource::Engine, &[0, 0, 2, 3][..]));
+        assert_eq!((shown.rules.source, &shown.rules.bonus[..4]), (HumanSlRulesSource::NewBoardStartup, &[0, 0, 2, 3][..]));
         // From the current position the game goes on under the rules the engine holds.
-        assert_eq!(shown.current_rules.caption_key, "LizzieFrame.currentRules.japanese");
+        assert_eq!((shown.current_rules.source, shown.current_rules.caption_key), (HumanSlRulesSource::Engine, "LizzieFrame.currentRules.japanese"));
         assert_eq!(shown.current_rules.bonus[..4], [0; 4]);
         let id = start(&mut f, settings(PlayerColor::Black), false);
         ready(&mut f, id);

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { ImportEngineView, ResourceOperation } from "../src/contract/generated.ts";
 import { setLanguage, t } from "../src/i18n/index.ts";
 import { programFolderRow } from "../src/javaImportProgram.ts";
-import { failureTitle } from "../src/setup/setupText.ts";
+import { failureTitle, resourceText } from "../src/setup/setupText.ts";
 
 // setLanguage also sets the document language.
 Object.assign(globalThis, { document: { documentElement: {} } });
@@ -28,6 +28,15 @@ test("commands that run no task keep the general failure title", () => {
   for (const language of LANGUAGES) {
     setLanguage(language);
     for (const command of ["PlanSetup", "ApplySetup", "CancelTask", "EnableTensorRt"] as const) assert.equal(failureTitle(command), t("AutoSetup.failed"));
+  }
+});
+
+test("default-entry import of an experimental backend package has a localized reason naming Experimental backends in every language", () => {
+  for (const language of LANGUAGES) {
+    setLanguage(language);
+    const reason = resourceText("AutoSetup.importPackageExperimental");
+    assert.ok(reason && reason !== "AutoSetup.importPackageExperimental" && reason !== t("AutoSetup.failed"), `${language}: ${reason}`);
+    assert.ok(reason.includes(t("AutoSetup.experimentalBackends")), `${language}: ${reason}`);
   }
 });
 

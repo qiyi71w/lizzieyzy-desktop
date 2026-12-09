@@ -895,6 +895,13 @@ impl Workbench {
         self.engines.rules_outcome(ahead.fg, &ahead.rules, ahead.rev)
     }
 
+    /// Whether the foreground engine is still the one asked in `ahead` and already holds rules
+    /// semantically equivalent to `ahead`'s target rules.
+    pub(super) fn rules_ahead_matches_engine(&self, ahead: &RulesAhead) -> bool {
+        self.engines.foreground() == Some(ahead.fg)
+            && self.engines.confirmed_rules(ahead.fg) == Some(&ahead.rules)
+    }
+
     /// The game stops waiting for the engine's answer to `ahead`: the engine did not confirm the
     /// startup rules ([`Engines::give_up_rules`]).
     pub(super) fn give_up_rules_ahead(&mut self, ahead: &RulesAhead) {
