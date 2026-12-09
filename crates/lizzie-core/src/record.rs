@@ -555,6 +555,12 @@ pub enum DocumentEdit {
     SetRules {
         rules: KataRules,
     },
+    /// Carries a Go record's declared 棋谱规则 (`info.rules` and `info.rules_read`) onto a newly
+    /// replayed Go record (人机续弈重放). A Gomoku record or empty text leaves the record unchanged.
+    CarryRules {
+        rules: String,
+        read: Option<String>,
+    },
     /// The record's 棋类; refused ([`EditError::GameTypeNeedsEmptyRecord`]) unless the record
     /// [`is_empty`](GameRecord::is_empty). A `GM` the record was read with goes, so the saved
     /// file states the new 棋类.

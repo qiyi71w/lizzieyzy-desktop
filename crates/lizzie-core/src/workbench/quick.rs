@@ -603,7 +603,25 @@ impl Workbench {
     /// refusal is forgotten, and a record held for it is tried again.
     fn quick_unfit_reconsider(&mut self) {
         self.quick.refused = None;
-        if self.quick.held.take().is_some() {
+        if self.quick.held.take().is_some() || std::mem::take(&mut self.quick.untied) {
+            self.quick_start();
+        }
+    }
+
+    /// An engine entry's 引擎类别 changed in engine management: a record held for the analysis
+    /// engine is judged again, and an active task whose analysis engine is now unfit stops and
+    /// enters the unfit state.
+    pub(super) fn quick_category_changed(&mut self) {
+        self.quick.refused = None;
+        let was_held = self.quick.held.take().is_some();
+        let now_unfit = self.analysis_borrow(AnalysisPurpose::AutoQuick).is_none()
+            && self.analysis_unfit(true).is_some();
+        if now_unfit {
+            self.quick_cancel();
+        }
+        if was_held || now_unfit {
+            self.quick.untied = false;
+            self.quick.start_at = None;
             self.quick_start();
         }
     }
@@ -1522,20 +1540,21 @@ impl Workbench {
     }
 
     /// `next` is about to take the current configuration's place, however it was made (a settings
-    /// change, an engine set up from resources, an import): whether its engine entries end the
-    /// tie between the analysis command and the entry 选择引擎 made it from (`command_source`),
-    /// in which case `next` loses the tie. They do when that entry makes another analysis command
-    /// than before, or is there on one side only: it is then another engine under the same id,
-    /// whose 引擎类别 says nothing about the command made earlier, which is one of no entry from
-    /// then on, as a command written by hand is. An entry renamed, or changed in what its
-    /// analysis command does not take from it, keeps the tie. Once `next` is the configuration,
-    /// [`Self::analysis_source_untied`] follows.
+    /// change, an engine set up from resources, an import): whether the tie between the analysis
+    /// command and the entry 选择引擎 made it from (`command_source`) ends, in which case `next`
+    /// has no tie to that entry. That happens when `next` already dropped or replaced
+    /// `command_source` (for example a Java import bringing an analysis command), or when that
+    /// entry makes another analysis command than before, or is there on one side only: it is then
+    /// another engine under the same id, whose 引擎类别 says nothing about the command made
+    /// earlier, which is one of no entry from then on, as a command written by hand is. An entry
+    /// renamed, or changed in what its analysis command does not take from it, keeps the tie. Once
+    /// `next` is the configuration, [`Self::analysis_source_untied`] follows.
     pub(super) fn analysis_source_untie(&self, next: &mut crate::settings::Config) -> bool {
         let Some(id) = self.config.analysis_engine.command_source.as_deref() else {
             return false;
         };
         if next.analysis_engine.command_source.as_deref() != Some(id) {
-            return false;
+            return true;
         }
         fn command<'a>(list: &'a [EngineProfile], id: &str) -> Option<&'a str> {
             list.iter().find(|p| p.id == id).map(|p| p.command.as_str())

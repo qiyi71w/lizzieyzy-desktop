@@ -1146,6 +1146,14 @@ impl Workbench {
             r.phase = MatchPhase::Playing;
             r.setup_deadline = None;
             r.started = Instant::now();
+            // A Go match declares its 本局规则 as the record's 棋谱规则 only when both sides
+            // confirmed them; an unverified match leaves `RU` omitted while keeping its snapshot.
+            let confirmed_rules = (r.go && confirmed)
+                .then(|| crate::engine::rules::KataRules::parse(&r.settings.rules))
+                .flatten();
+            if let Some(rules) = confirmed_rules {
+                self.declare_rules(rules);
+            }
             self.match_rules_publish(rules::RulesPhase::Playing, confirmed);
             // A Gomoku position the rules have already ended (当前局面续弈 after a five or two
             // passes in a row) has no game left to play: it ends so before any move or search.
