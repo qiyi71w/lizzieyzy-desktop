@@ -1078,3 +1078,35 @@ fn two_engines_on_javas_unchanged_config_share_this_programs_new_one() {
         assert_eq!(option_values(&command, "-config"), [s(&resources.join("configs/gtp.cfg"))], "{command}");
     }
 }
+
+/// A value of any option naming a file the copied program folder brings (Leela Zero's `-w`) names
+/// the copy; one naming a link in that folder to a file outside the Java folders keeps its path.
+#[cfg(unix)]
+#[test]
+fn any_option_naming_a_file_of_a_copied_folder_names_the_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("Lizzie Next");
+    let folder = java.join("engines/leelaz");
+    write(&folder.join("leelaz"), b"#!/bin/sh\necho leelaz\n");
+    write(&folder.join("weights.gz"), b"leela weights");
+    write(&tmp.path().join("outside/far.gz"), b"far weights");
+    std::os::unix::fs::symlink(tmp.path().join("outside/far.gz"), folder.join("far.gz")).unwrap();
+    let config = json!({ "leelaz": { "engine-settings-list": [
+        { "name": "Leela", "isDefault": true, "command": format!("\"{}\" -g -w \"{}\"", s(&folder.join("leelaz")), s(&folder.join("weights.gz"))) },
+        { "name": "Leela far", "command": format!("\"{}\" -g -w \"{}\"", s(&folder.join("leelaz")), s(&folder.join("far.gz"))) },
+    ] } });
+    write(&java.join("config.txt"), config.to_string().as_bytes());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    copy_and_apply(&mut wb, p.id).unwrap().unwrap();
+    std::fs::rename(&java, tmp.path().join("moved away")).unwrap();
+
+    let commands = read_back_commands(&product);
+    let copies = storage(&product).resources_dir.join("java-import/engines");
+    let weight = &option_values(&commands[0], "-w")[0];
+    assert!(Path::new(weight).starts_with(&copies), "{}", commands[0]);
+    assert_eq!(std::fs::read(weight).unwrap(), b"leela weights");
+    assert!(Path::new(&split_command(&commands[1])[0]).starts_with(&copies), "{}", commands[1]);
+    assert_eq!(option_values(&commands[1], "-w"), [s(&folder.join("far.gz"))]);
+}

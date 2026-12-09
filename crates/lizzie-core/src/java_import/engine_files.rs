@@ -967,19 +967,24 @@ impl Committed {
     }
 
     /// The command of the engine of Java index `index` (or the 精析 command, [`ANALYSIS_COMMAND`])
-    /// using the copies, if it changes.
+    /// using the copies, if it changes. A value the survey did not take for a file of the command
+    /// (another option's file, such as Leela Zero's `-w`) is matched by where it really is.
     pub fn rewrite(&self, index: usize, command: &str) -> Option<String> {
         if !self.copied(index) {
             return None;
         }
         crate::engine::command_line::replace_values(command, |value| {
             let named = Path::new(value);
-            let path = self.names.iter().find(|(n, _)| n == named).map(|(_, real)| real)?;
+            let path = match self.names.iter().find(|(n, _)| n == named) {
+                Some((_, real)) => real.clone(),
+                None if named.is_absolute() => fs::canonicalize(named).ok()?,
+                None => return None,
+            };
             self.configs
                 .iter()
-                .find(|(e, source, _)| *e == index && source == path)
+                .find(|(e, source, _)| *e == index && *source == path)
                 .map(|(_, _, here)| here)
-                .or_else(|| self.shared.iter().find(|(source, _)| source == path).map(|(_, here)| here))
+                .or_else(|| self.shared.iter().find(|(source, _)| *source == path).map(|(_, here)| here))
                 .map(|here| here.to_string_lossy().into_owned())
         })
     }
