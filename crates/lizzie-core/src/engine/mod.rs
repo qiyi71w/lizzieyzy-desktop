@@ -13,6 +13,7 @@
 //! - [`process`]: the OS process launcher.
 //! - [`diagnosis`]: why an engine could not start (Windows path error, too old a macOS).
 //! - [`ssh`]: engines that run on an SSH host.
+//! - [`ikatago`]: iKataGo commands, whose passwords are kept apart from the settings.
 //! - [`tuning`]: thread policy, benchmark results and GTP configuration of a profile.
 
 pub mod analysis_command;
@@ -24,6 +25,7 @@ pub mod diagnosis;
 pub mod gtp;
 pub mod gtp_config;
 mod gpu_tuning;
+pub mod ikatago;
 pub mod kata_analysis;
 pub mod process;
 pub mod profile;

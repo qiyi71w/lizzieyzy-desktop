@@ -1,5 +1,7 @@
 // GetEngineLine.java:57-82,91-105,111-148,154-170. The shell owns native file choosers; their
-// titles and filter names come from here.
+// titles and filter names come from here. An ikatago command keeps its password apart: the
+// command reads `--password "{saved-password}"` and the password goes to the system credential
+// store, staged until the engine list is saved.
 import { run } from "../app";
 import type { ScanChooserText } from "../contract/generated";
 import { formPanel } from "../dialogs";
@@ -7,13 +9,50 @@ import { product, registerProduct, t } from "../i18n";
 import { button, footer, input, primaryButton, row, segmented } from "./controls";
 
 // Java's JFileChooser lists every file besides its filter; the native chooser needs it named.
+// Where an ikatago command's password is kept, as the SSH password field says it.
 registerProduct({
-  ZhCn: { scanAllFiles: "所有文件" },
-  EnUs: { scanAllFiles: "All files" },
-  ZhTw: { scanAllFiles: "所有檔案" },
-  JaJp: { scanAllFiles: "すべてのファイル" },
-  KoKr: { scanAllFiles: "모든 파일" },
-  ThTh: { scanAllFiles: "ไฟล์ทั้งหมด" },
+  ZhCn: {
+    scanAllFiles: "所有文件",
+    ikatagoPasswordStored: "iKataGo 密码已保存在系统凭据库",
+    ikatagoPasswordSession: "iKataGo 密码只在本次运行中记住，退出后需要重新输入",
+    ikatagoPasswordNone: "{0} 没有已保存的 iKataGo 密码；请用“{1}”重新输入",
+    ikatagoUserNameNone: "命令没有 --username，找不到已保存的 iKataGo 密码；请用“{0}”重新生成",
+  },
+  EnUs: {
+    scanAllFiles: "All files",
+    ikatagoPasswordStored: "The iKataGo password is kept in the system credential store",
+    ikatagoPasswordSession: "The iKataGo password is kept only until you quit; enter it again next time",
+    ikatagoPasswordNone: "No iKataGo password is saved for {0}; use “{1}” to enter it again",
+    ikatagoUserNameNone: "The command has no --username, so no saved iKataGo password can be found; use “{0}” to make it again",
+  },
+  ZhTw: {
+    scanAllFiles: "所有檔案",
+    ikatagoPasswordStored: "iKataGo 密碼已儲存在系統憑據庫",
+    ikatagoPasswordSession: "iKataGo 密碼只在本次執行中記住，結束後需要重新輸入",
+    ikatagoPasswordNone: "{0} 沒有已儲存的 iKataGo 密碼；請用「{1}」重新輸入",
+    ikatagoUserNameNone: "命令沒有 --username，找不到已儲存的 iKataGo 密碼；請用「{0}」重新產生",
+  },
+  JaJp: {
+    scanAllFiles: "すべてのファイル",
+    ikatagoPasswordStored: "iKataGo のパスワードはシステムの資格情報ストレージに保存済み",
+    ikatagoPasswordSession: "iKataGo のパスワードは今回の実行中のみ保持します。終了後はもう一度入力してください",
+    ikatagoPasswordNone: "{0} には保存済みの iKataGo パスワードがありません。「{1}」で入力し直してください",
+    ikatagoUserNameNone: "コマンドに --username がないため、保存済みの iKataGo パスワードが見つかりません。「{0}」で作り直してください",
+  },
+  KoKr: {
+    scanAllFiles: "모든 파일",
+    ikatagoPasswordStored: "iKataGo 비밀번호가 시스템 자격 증명 저장소에 저장됨",
+    ikatagoPasswordSession: "iKataGo 비밀번호는 이번 실행 동안만 기억합니다. 종료한 뒤에는 다시 입력해야 합니다",
+    ikatagoPasswordNone: "{0}에 저장된 iKataGo 비밀번호가 없습니다. '{1}'(으)로 다시 입력하세요",
+    ikatagoUserNameNone: "명령에 --username이 없어 저장된 iKataGo 비밀번호를 찾을 수 없습니다. '{0}'(으)로 다시 만드세요",
+  },
+  ThTh: {
+    scanAllFiles: "ไฟล์ทั้งหมด",
+    ikatagoPasswordStored: "บันทึกรหัสผ่าน iKataGo ไว้ในที่เก็บข้อมูลรับรองของระบบแล้ว",
+    ikatagoPasswordSession: "จำรหัสผ่าน iKataGo ไว้จนกว่าจะปิดโปรแกรมเท่านั้น ครั้งถัดไปต้องป้อนอีกครั้ง",
+    ikatagoPasswordNone: "ไม่มีรหัสผ่าน iKataGo ที่บันทึกไว้สำหรับ {0} โปรดใช้ “{1}” ป้อนอีกครั้ง",
+    ikatagoUserNameNone: "คำสั่งไม่มี --username จึงหารหัสผ่าน iKataGo ที่บันทึกไว้ไม่พบ โปรดใช้ “{0}” สร้างใหม่",
+  },
 });
 
 /** The titles and filter names of 自动生成's choosers: the executable (ikatago's own for
@@ -28,7 +67,10 @@ export function scanChooserText(ikatago = false): ScanChooserText {
   };
 }
 
-export async function scanEngine(): Promise<string | null> {
+/** A generated command line; for ikatago, the user name whose password it staged. */
+export interface Scanned { command: string; ikatagoUser?: string }
+
+export async function scanEngine(): Promise<Scanned | null> {
   const body = document.createElement("div");
   body.className = "engine-scan";
   const prompt = document.createElement("p"); prompt.textContent = t("MoreEngines.chooseTypeTitle"); body.append(prompt);
@@ -64,8 +106,28 @@ export async function scanEngine(): Promise<string | null> {
     if (!accepted) return null;
     result = await run({ type: "Tuning", op: { type: "ScanIkatago", platform: platform.value(), user_name: user.value, password: password.value, text: scanChooserText(true) } });
     password.value = "";
-  } else {
-    result = await run({ type: "Tuning", op: { type: "Scan", engine_type: type, analysis: false, text: scanChooserText() } });
+    return result?.type === "Tuning" && result.result.type === "IkatagoScanned" ? { command: result.result.command, ikatagoUser: user.value } : null;
   }
-  return result?.type === "Tuning" && result.result.type === "Scanned" ? result.result.command : null;
+  result = await run({ type: "Tuning", op: { type: "Scan", engine_type: type, analysis: false, text: scanChooserText() } });
+  return result?.type === "Tuning" && result.result.type === "Scanned" ? { command: result.result.command } : null;
+}
+
+/** Ends the staging of `user`'s scanned password: kept once the engine list was saved, else the
+ *  previous password comes back. */
+export async function settleIkatagoPassword(user: string, keep: boolean): Promise<void> {
+  await run({ type: "Tuning", op: { type: "SettleIkatagoPassword", user_name: user, keep } });
+}
+
+/** Where the password of an ikatago command with the saved-password placeholder is kept, as a
+ *  line for its row; empty for any other command. */
+export async function ikatagoPasswordHint(command: string): Promise<string> {
+  const r = await run({ type: "Tuning", op: { type: "IkatagoPasswordState", command } });
+  if (r?.type !== "Tuning" || r.result.type !== "IkatagoPassword") return "";
+  const { user_name: user, state } = r.result;
+  if (user === null) return product("ikatagoUserNameNone", t("MoreEngines.scan"));
+  switch (state) {
+    case "Stored": return product("ikatagoPasswordStored");
+    case "Session": return product("ikatagoPasswordSession");
+    case "None": return product("ikatagoPasswordNone", user, t("MoreEngines.scan"));
+  }
 }

@@ -77,9 +77,11 @@ fn error(key: &str) -> ApiError {
 }
 /// A refused start's explanation for a command error, which carries text only: the Java text in
 /// `language` for too old a macOS; for a missing NVIDIA runtime, the interface's key
-/// `product.nvidiaRuntimeMissing` with the missing files as its detail line (the interface words
-/// it in its language). Starts are refused for the system alone; output diagnoses are read from
-/// a started engine and never refuse one.
+/// `product.nvidiaRuntimeMissing` with the missing files as its detail line; for a missing iKataGo
+/// password, `product.ikatagoPasswordMissing` with the user name as its detail line, or
+/// `product.ikatagoUserNameMissing` (the interface words them in its language). Starts are
+/// refused for the system or a missing password alone; output diagnoses are read from a started
+/// engine and never refuse one.
 fn refusal_text(language: crate::settings::Language, refusal: &StartupDiagnosis) -> String {
     match refusal {
         StartupDiagnosis::MacOsTooOld { minimum, actual } => java_text(language, "KataGoSetup.macos.minimumVersion")
@@ -88,13 +90,23 @@ fn refusal_text(language: crate::settings::Language, refusal: &StartupDiagnosis)
         StartupDiagnosis::NvidiaRuntimeMissing { missing } => {
             format!("product.nvidiaRuntimeMissing\n{}", missing.join(", "))
         }
+        StartupDiagnosis::IkatagoPasswordMissing { user_name: Some(user_name) } => {
+            format!("product.ikatagoPasswordMissing\n{user_name}")
+        }
+        StartupDiagnosis::IkatagoPasswordMissing { user_name: None } => "product.ikatagoUserNameMissing".into(),
         StartupDiagnosis::PathTooLong | StartupDiagnosis::OldOnnxRuntime { .. } => refusal.to_string(),
     }
 }
 impl Workbench {
+    /// Where iKataGo passwords come from when an engine starts, here or in a process the shell
+    /// starts for a benchmark or the GTP configuration ([`crate::engine::ikatago::launch_spec`]).
+    pub fn set_ikatago_passwords(&mut self, passwords: Arc<dyn crate::engine::ikatago::PasswordPort>) {
+        self.engines.set_ikatago_passwords(passwords);
+    }
     /// A packaged engine this system is too old for is not started for a benchmark or the GTP
     /// configuration either (Java `BenchmarkExecution` goes through
-    /// `configureBundledProcessBuilder`). The command error shows the explanation as it is.
+    /// `configureBundledProcessBuilder`), nor an iKataGo command without its saved password.
+    /// The command error shows the explanation as it is.
     fn refuse(&self, spec: &crate::engine::gtp::LaunchSpec) -> Result<(), ApiError> {
         match self.engines.launch_refusal(spec) {
             Some(refusal) => Err(error(&refusal_text(self.active_language, &refusal))),

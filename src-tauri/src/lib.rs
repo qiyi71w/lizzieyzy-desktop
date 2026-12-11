@@ -15,6 +15,7 @@ mod diagnostics;
 mod floatboard;
 mod fox_kifu;
 mod gtp_console;
+mod ikatago;
 mod independent;
 mod kifu_web;
 mod logging;
@@ -2622,6 +2623,8 @@ fn start(
     let ssh_adapter = ssh::Adapter::new(store.clone(), known_hosts);
     app.manage(ssh_adapter.clone());
     app.manage(contribution::Adapter::new(store.clone()));
+    let ikatago_adapter = ikatago::Adapter::new(store.clone());
+    app.manage(ikatago_adapter.clone());
     let cloud_adapter = Arc::new(cloud::Adapter::new(store, ssh_adapter.known_hosts()));
     app.manage(cloud_adapter.clone());
     app.manage(cloud_dispatch::Requests::default());
@@ -2707,6 +2710,7 @@ fn start(
     // A Windows engine run from WSL names its files as Windows does.
     #[cfg(not(windows))]
     workbench.set_windows_path_converter(Box::new(lizzie_core::engine::analysis_command::wslpath));
+    workbench.set_ikatago_passwords(ikatago_adapter);
     if let Ok(reply) = cloud_adapter.dispatch(&workbench.config().cloud, &workbench.config().network,
         lizzie_core::cloud::CloudCommand::State) {
         workbench.set_cloud_authenticated(reply.state.authenticated);
@@ -3044,6 +3048,10 @@ pub fn run() {
                 commentary::shutdown(app);
                 resources::shutdown();
                 tuning::shutdown();
+                // An iKataGo password scanned into a draft no save confirmed is not kept.
+                if let Some(ikatago) = app.try_state::<Arc<ikatago::Adapter>>() {
+                    ikatago.unstage_all();
+                }
                 online::shutdown();
                 shared.processes.wait(Duration::from_secs(4));
                 shared.helpers.wait(Duration::from_secs(2));
