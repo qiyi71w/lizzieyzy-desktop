@@ -18,7 +18,7 @@ import { resourceText } from "../setup/setupText";
 import { modelName } from "../setup/weightText";
 import { onTuningChange, tuningView } from "../setup/performance";
 import { configureGtp } from "./gtpConfig";
-import { scanChooserText, scanEngine } from "./scan";
+import { ikatagoPasswordHint, scanChooserText, scanEngine, settleIkatagoPassword } from "./scan";
 import { tuningText } from "./tuningText";
 import { stepper } from "../design/stepper";
 import { icon } from "../design/icons";
@@ -370,11 +370,24 @@ export function engineListCard(): SetupCard {
   command.rows = 3; command.dataset.key = "engine.command";
   command.setAttribute("aria-label", caption(t("MoreEngines.lblCommand")));
   let scanBusy = false, gtpBusy = false;
+  // An ikatago scan stages its user name's password until the draft is saved (kept) or dropped
+  // (the previous password comes back).
+  const stagedIkatago = new Set<string>();
+  const settleIkatago = async (keep: boolean) => {
+    const users = [...stagedIkatago];
+    stagedIkatago.clear();
+    for (const user of users) await settleIkatagoPassword(user, keep);
+    void refreshIkatago();
+  };
   const scan = button(`${t("MoreEngines.scan")}…`, async () => {
     const entryId = engines[selected]?.id; scanBusy = true; updatePolicy();
     try {
       const scanned = await scanEngine();
-      if (scanned !== null && engines[selected]?.id === entryId) { command.value = scanned; updatePolicy(); void refreshFiles(); changed(); }
+      if (scanned !== null && engines[selected]?.id === entryId) {
+        command.value = scanned.command;
+        if (scanned.ikatagoUser !== undefined) stagedIkatago.add(scanned.ikatagoUser);
+        updatePolicy(); void refreshFiles(); void refreshIkatago(); changed();
+      } else if (scanned?.ikatagoUser !== undefined) await settleIkatagoPassword(scanned.ikatagoUser, false);
     } finally { scanBusy = false; updatePolicy(); }
   });
   scan.dataset.key = "engine.scan";
@@ -391,6 +404,22 @@ export function engineListCard(): SetupCard {
   const commandActions = document.createElement("span"); commandActions.className = "engine-list-command-actions"; commandActions.append(scan, gtp);
   commandRow.classList.add("engine-list-wide");
   commandRow.append(command, commandActions);
+  // Where an ikatago command's password is kept, under the row's name (as the SSH password
+  // field says it): the system credential store, this run only, or nowhere (scan it again).
+  const ikatagoHint = document.createElement("span");
+  ikatagoHint.className = "ds-row-sub"; ikatagoHint.id = "engine-ikatago-password";
+  ikatagoHint.dataset.key = "engine.ikatagoPassword"; ikatagoHint.hidden = true;
+  commandRow.querySelector(".ds-row-text")!.append(ikatagoHint);
+  command.setAttribute("aria-describedby", ikatagoHint.id);
+  let ikatagoTicket = 0;
+  const refreshIkatago = async () => {
+    const ticket = ++ikatagoTicket;
+    const text = selected >= 0 && command.value.trim() ? await ikatagoPasswordHint(command.value) : "";
+    if (ticket !== ikatagoTicket) return;
+    ikatagoHint.textContent = text;
+    ikatagoHint.hidden = !text;
+  };
+  command.addEventListener("input", () => void refreshIkatago());
   // 程序, 权重 and 配置: a local KataGo entry's program, -model and -config as the core reads the
   // command, each a list of what is installed or downloaded here, the file the command names when
   // it is none of them (外部 KataGo / 其他位置), and 其他文件… (the file chooser). A choice replaces
@@ -651,7 +680,7 @@ export function engineListCard(): SetupCard {
     ssh: remoteEngine.checked ? remote.read() : undefined, category: draftCategory(),
   });
   /** An entry 从已下载资源新建 added is unsaved until it is saved, whatever its fields hold. */
-  const dirty = (): boolean => selected >= 0 && (engines[selected] === fresh?.entry || JSON.stringify(read()) !== JSON.stringify(engines[selected]) || remote.typedPassword() !== null);
+  const dirty = (): boolean => selected >= 0 && (engines[selected] === fresh?.entry || JSON.stringify(read()) !== JSON.stringify(engines[selected]) || remote.typedPassword() !== null || stagedIkatago.size > 0);
 
   // The draft's fields, each with the row that shows it and the name the footer gives it. A field
   // that the draft and another part of the program (another page of this window, another window)
@@ -864,6 +893,9 @@ export function engineListCard(): SetupCard {
     draftReading = entry ? readings.get(readingKey(entry)) ?? null : null;
     updatePolicy();
     void refreshFiles();
+    // A dropped draft's scanned ikatago passwords go back to what they were.
+    if (stagedIkatago.size) void settleIkatago(false);
+    else void refreshIkatago();
     renderTable();
     changed();
   };
@@ -958,6 +990,7 @@ export function engineListCard(): SetupCard {
     const settle = draft.ssh ? await remote.stagePassword() : null;
     const saved = (!draft.ssh || settle !== null) && await persist(next, startup);
     await settle?.(saved);
+    if (saved) await settleIkatago(true);
     if (saved) {
       // The core keeps the list grouped by category, so the entry may now stand elsewhere; a new
       // one is the entry whose identity the list did not have.

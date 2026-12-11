@@ -4922,7 +4922,7 @@ fn an_engine_imported_again_as_another_engine_is_no_longer_the_analysis_commands
     write("fake-katago");
     import(&mut wb);
     let id = wb.config().engine.engines[0].id.clone();
-    let made = wb.generate_analysis_command(Some(&id)).unwrap().0;
+    let made = wb.generate_analysis_command(Some(&id)).unwrap().command;
     let chosen = AnalysisEngineSettings {
         command: made.clone(),
         command_source: Some(id.clone()),

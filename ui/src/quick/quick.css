@@ -214,6 +214,10 @@
 .analysis-settings-command-row > .engine-hint {
   overflow-wrap: anywhere;
 }
+/* An analysis.cfg the generation could not check: the user has to see to it (DESIGN.md 警告). */
+.analysis-settings-command-row > .analysis-settings-unchecked {
+  color: var(--ds-warning-text);
+}
 .analysis-settings-rules {
   display: flex;
   flex-direction: column;

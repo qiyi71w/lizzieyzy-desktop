@@ -1110,3 +1110,55 @@ fn any_option_naming_a_file_of_a_copied_folder_names_the_copy() {
     assert!(Path::new(&split_command(&commands[1])[0]).starts_with(&copies), "{}", commands[1]);
     assert_eq!(option_values(&commands[1], "-w"), [s(&folder.join("far.gz"))]);
 }
+
+/// Imports the engines `ids` of the Java settings, each on its own changed config, with their
+/// copy; per engine: its saved id, the folder of its config, and that config's bytes.
+fn import_engines_by_id(ids: &[&str]) -> Vec<(String, String, Vec<u8>)> {
+    let tmp = tempfile::tempdir().unwrap();
+    let engines: Vec<serde_json::Value> = ids.iter().enumerate().map(|(i, id)| json!({ "id": id, "name": format!("Engine {i}"), "isDefault": i == 0,
+        "command": format!("engines/katago/linux-x64/katago gtp -model weights/net.bin.gz -config c{i}/kata.cfg") })).collect();
+    let java = java_with(tmp.path(), "Lizzie Next", json!(engines), json!({}));
+    for i in 0..ids.len() {
+        write(&java.join(format!("c{i}/kata.cfg")), format!("# engine {i}\nmaxVisits = {}\n", 100 + i).as_bytes());
+    }
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    copy_and_apply(&mut wb, p.id).unwrap().unwrap();
+    std::fs::rename(&java, tmp.path().join("moved away")).unwrap();
+    let st = storage(&product);
+    let configs = st.resources_dir.join("java-import/configs");
+    settings::load_config(&st.config_file, &st.resources_dir).config.engine.engines.into_iter().map(|e| {
+        let config = PathBuf::from(&option_values(&e.command, "-config")[0]);
+        assert_eq!(config.parent().and_then(Path::parent), Some(configs.as_path()), "{}", e.command);
+        let folder = config.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        (e.id, folder, std::fs::read(&config).unwrap())
+    }).collect()
+}
+
+fn assert_own_folders(imported: &[(String, String, Vec<u8>)], ids: &[&str]) {
+    let saved: Vec<&str> = imported.iter().map(|(id, _, _)| id.as_str()).collect();
+    assert_eq!(saved, ids, "the engine ids stay as in Java's settings");
+    for (i, (_, folder, bytes)) in imported.iter().enumerate() {
+        assert_eq!(*bytes, format!("# engine {i}\nmaxVisits = {}\n", 100 + i).into_bytes(), "{imported:?}");
+        assert!(!imported[..i].iter().any(|(_, other, _)| other.eq_ignore_ascii_case(folder)), "one folder on Windows and macOS: {imported:?}");
+    }
+}
+
+/// Two engines whose ids differ only by letter case get config folders that are two folders on
+/// Windows and macOS too; each command names its own config.
+#[test]
+fn engine_ids_that_differ_only_by_case_get_their_own_config_folders() {
+    let ids = ["KataGo", "katago"];
+    assert_own_folders(&import_engines_by_id(&ids), &ids);
+}
+
+/// The name taken instead of a case-only twin (the id's hash) is itself the plain id of another
+/// engine of this import: the folder is named once more.
+#[test]
+fn a_case_only_twin_whose_hash_name_is_another_engines_id_still_gets_its_own_folder() {
+    use sha2::{Digest, Sha256};
+    let hash = format!("{:x}", Sha256::digest(b"katago"))[..16].to_string();
+    let ids = ["KataGo", hash.as_str(), "katago"];
+    assert_own_folders(&import_engines_by_id(&ids), &ids);
+}

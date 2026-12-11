@@ -1240,10 +1240,13 @@ pub enum CommandResult {
     /// Answer to a [`Command::Tuning`].
     Tuning { result: TuningResult },
     /// A generated analysis engine command ([`Command::GenerateAnalysisCommand`]);
-    /// `generated_config` is the `analysis.cfg` created for it, if one was.
+    /// `generated_config` is the `analysis.cfg` created for it, if one was; `unchecked_config` is
+    /// the `analysis.cfg` it names, as it writes it, when that is a Windows engine's file that
+    /// could not be reached from here to be checked or created.
     AnalysisCommand {
         command: String,
         generated_config: Option<String>,
+        unchecked_config: Option<String>,
     },
     /// 死活题 framed the position; each colour in `no_room` is one "没有布置 [x方] 劫材的空间"
     /// message, in order.

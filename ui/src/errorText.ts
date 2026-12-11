@@ -8,7 +8,7 @@
 // 搜索线程 save, a HumanSL start); those go through `messageText`.
 // Every key is written out so the Java string extractor keeps it.
 import { isApiError } from "./contract/client";
-import { nvidiaRuntimeMissingText } from "./engine/diagnosis";
+import { diagnosisText, nvidiaRuntimeMissingText } from "./engine/diagnosis";
 import { product, registerProduct, t } from "./i18n";
 
 registerProduct({
@@ -93,6 +93,11 @@ export function messageText(message: string, other: (message: string) => string 
   };
   const cut = message.indexOf("\n");
   const key = cut < 0 ? message : message.slice(0, cut);
+  // The GTP configuration of an iKataGo command without its saved password: the explanation an
+  // engine start refused for it gives, with the user name (the detail) in its sentence.
+  if (key === "product.ikatagoPasswordMissing" || key === "product.ikatagoUserNameMissing") {
+    return diagnosisText({ type: "IkatagoPasswordMissing", user_name: cut < 0 ? null : message.slice(cut + 1) });
+  }
   const text = texts[key];
   if (text === undefined) return other(message);
   return cut < 0 ? text : `${text}\n${message.slice(cut + 1)}`;

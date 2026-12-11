@@ -135,12 +135,12 @@ const RULES_FAILURES: Record<string, string> = {
  *  with the 智子 plan hint when the failed engine's plan is known in `view`, the view the failure
  *  came with (an empty plan starts as VIP 包月, as the socket token request sends it). Taken when
  *  the failure arrives, so a window queued behind others keeps the plan that failed. A start with
- *  a known cause adds what to do under it (Java's startup diagnostic summary); a packaged engine
- *  refused before it started (too old a macOS, a missing NVIDIA runtime) reads as that
- *  explanation alone (Java's refusal message). */
+ *  a known cause adds what to do under it (Java's startup diagnostic summary); an engine refused
+ *  before it started (a packaged one on too old a macOS or without its NVIDIA runtime, an iKataGo
+ *  command without its saved password) reads as that explanation alone (Java's refusal message). */
 function failureText(failure: EngineFailureView, view: WorkbenchView | null): string {
   const diagnosis = failure.diagnosis;
-  if (diagnosis?.type === "MacOsTooOld" || diagnosis?.type === "NvidiaRuntimeMissing") return diagnosisText(diagnosis);
+  if (diagnosis?.type === "MacOsTooOld" || diagnosis?.type === "NvidiaRuntimeMissing" || diagnosis?.type === "IkatagoPasswordMissing") return diagnosisText(diagnosis);
   const text = causeText(failure, view);
   return diagnosis ? `${text}\n\n${diagnosisText(diagnosis)}` : text;
 }
@@ -208,8 +208,9 @@ function endedWindow(failure: EngineFailureView, text: string): void {
 /** EngineFailedMessage: the failure text, the engine's output when it wrote any, then the launch
  *  command as a row whose text takes a line of its own, with 复制错误 and 导出诊断包. A remote
  *  engine's failure takes SSHController's wording; a configured engine whose login or connection
- *  failed opens 更多引擎 afterwards (SSHController.java:38-54). The 跑谱贡献 engine's failure also
- *  offers 重启引擎 (restartContribute, EngineFailedMessage.java:331-340). */
+ *  failed opens 更多引擎 afterwards (SSHController.java:38-54), as does one whose iKataGo password
+ *  is not saved. The 跑谱贡献 engine's failure also offers 重启引擎 (restartContribute,
+ *  EngineFailedMessage.java:331-340). */
 async function failureDialog(failure: EngineFailureView, text: string, restartContribution = false): Promise<void> {
   const body = document.createElement("div"); body.className = "engine-failure";
   const summary = document.createElement("pre"); summary.className = "engine-failure-summary"; summary.textContent = `${failure.engine_name}: ${text}`;
@@ -258,8 +259,10 @@ async function failureDialog(failure: EngineFailureView, text: string, restartCo
   }
   footer(body, { start: diagnosticActions(error), others, cancel: button(product("close"), () => dialog.close()) });
   await dialog.closed;
-  // SSHController.java:21-30 opens 更多引擎; here the engine list with the failed entry selected.
-  if (index >= 0 && (remote?.type === "Authentication" || remote?.type === "Connect" || remote?.type === "PasswordMissing")) await openEngineSettings("engines", { engineId: failure.profile_id });
+  // SSHController.java:21-30 opens 更多引擎; here the engine list with the failed entry selected,
+  // also for an iKataGo entry without its saved password (scanned again there).
+  const opens = remote?.type === "Authentication" || remote?.type === "Connect" || remote?.type === "PasswordMissing" || failure.diagnosis?.type === "IkatagoPasswordMissing";
+  if (index >= 0 && opens) await openEngineSettings("engines", { engineId: failure.profile_id });
 }
 
 /** The 跑谱贡献 engine ended abnormally: the failure window with 重启引擎, queued with the others. */

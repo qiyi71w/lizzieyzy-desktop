@@ -28,6 +28,22 @@ pub type Vault = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<(Stri
 fn unavailable() -> io::Error {
     io::Error::other("System secure credential storage is unavailable.")
 }
+/// The credential-storage name of an account whose name keeps its case (SSH `user@host:port`,
+/// an iKataGo user name). The storage compares names without case: `%` and every character with
+/// a lower-case form are written as six-digit `%XXXXXX` code points (one width for every
+/// character), so `Alice@h:22` and `alice@h:22` stay apart. A name already in lower case is
+/// unchanged.
+pub fn case_kept_account(account: &str) -> String {
+    let mut out = String::with_capacity(account.len());
+    for c in account.chars() {
+        if c == '%' || c.to_lowercase().ne(std::iter::once(c)) {
+            out.push_str(&format!("%{:06X}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
 fn normalize(account: &str) -> String {
     let account = account.trim().to_lowercase();
     if account.is_empty() {
@@ -434,5 +450,25 @@ mod platform {
     }
     pub fn delete(_: &str, _: &Path, _: &str, _: &str) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::case_kept_account;
+
+    #[test]
+    fn accounts_differing_only_in_case_keep_their_own_storage_names() {
+        // The storage lower-cases names; distinct accounts must stay distinct after that.
+        let stored = |account: &str| case_kept_account(account).to_lowercase();
+        assert_ne!(stored("Alice@h:22"), stored("alice@h:22"));
+        assert_ne!(stored("a%0041@h:22"), stored("aA@h:22"));
+        // 'Ẑ' (U+1E90) then '0', and U+1E900: escapes of different lengths must not meet.
+        assert_ne!(stored("\u{1E90}0@h:22"), stored("\u{1E900}@h:22"));
+        assert_eq!(
+            case_kept_account("alice@host:22"),
+            "alice@host:22",
+            "lower-case names are unchanged"
+        );
     }
 }

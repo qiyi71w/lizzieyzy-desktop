@@ -492,6 +492,69 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   where the server honours signals, and the channel is closed. A remote engine that ends on its
   own or loses its connection is started again over a new connection (**Automatically check that
   engines are alive**, above).
+- <a id="ikatago"></a>iKataGo: **Generate**'s iKataGo choice opens an account form (**Choose
+  platform** (选择平台)) for the platform, the user name and the password, then asks for the iKataGo
+  client program. The command it writes ends in
+  `--username "<user name>" --password "{saved-password}"`: the password itself is kept in the
+  system credential store (Windows DPAPI, macOS Keychain, Linux Secret Service) under that user
+  name, with its letter case, and never goes into `config.json`. A command counts as an iKataGo
+  command when it is one simple command: its program's file name starts with `ikatago` (in any
+  letter case), it has exactly one `--password` value, and outside quotes it separates its parts
+  with spaces only (no tab or line break) and holds none of `;`, `&`, `|`, `<`, `>`, a backtick or
+  `$(`. Text inside quotes does not count here, so a quoted program path with spaces or `&`, or a
+  password holding such characters, is recognized and moved as usual; spaces and line breaks
+  before or after the whole command do not count either. Other programs' `--password` values are left as written,
+  and so is any other command: one with more than one `--password` value, one that falls back to a
+  second client (`||`), runs another command after it, or separates its parts with tabs is saved
+  and started as written, local or remote: its password is not moved or filled in, it is never
+  refused for a missing password, and its row says nothing about a saved password.
+  - The command row says where the password is: `The iKataGo password is kept in the system
+    credential store`, or, where no credential store is available, `The iKataGo password is kept
+    only until you quit; enter it again next time`. A new scan replaces the saved password once the
+    engine list is saved; **Discard changes**, or quitting without saving, keeps the
+    earlier one, and a scan with an empty password field keeps it too.
+  - Starting the engine gives the client the saved password in place of `{saved-password}`. The
+    engine list shows the command with the placeholder; failure messages, logs and diagnostics show
+    it with the password masked (`--password <redacted>`). A local engine gets the saved password
+    only when none of its arguments after the program holds a backtick, `$(`, a tab or a line
+    break, even inside quotes, or consists only of `;`, `&`, `|`, `<` and `>`: such a command (for
+    example one whose user name holds a backtick) is started as written, the client gets
+    `{saved-password}` itself and the login fails. Keep these characters out of the user name.
+    Entries with the same user name share one password: a new scan updates it for all of them, and
+    deleting an entry does not delete the password.
+  - When no password is saved for the command's user name (on another computer, or after a run
+    that kept it only until quitting), the engine is not started: `No iKataGo password is saved for
+    <user name>, so the engine was not started. Use “Generate” to enter the password again, save,
+    then start the engine.` A command with the placeholder but no `--username` is refused the same
+    way with `This iKataGo command has no --username, so no saved password can be found and the
+    engine was not started. Use “Generate” to make the command again, save, then start the
+    engine.` Closing the message opens the engine list on that entry, whose row says the same;
+    generate the command again and save. The
+    performance page's benchmark and the GTP configuration reading refuse such an entry the same way.
+  - A remote (SSH) iKataGo entry gets its password put into the remote command as it connects,
+    quoted for a POSIX shell. On a Windows host whose SSH default shell is `cmd`, a password with
+    `\` or `"` in it may reach the client changed, and the login fails.
+  - A password written into an iKataGo command (by an earlier version of this client, by hand, or
+    by a LizzieYzy Next (Java) import with **Copy credentials** (复制凭据), see
+    [Importing LizzieYzy Next (Java) settings](settings-and-data.md#importing-lizzieyzy-next-java-settings))
+    moves into the credential store by itself: when the program starts, whenever it saves its
+    settings, and as a Java import saves them. The store takes the password first; only then does
+    the command become `--password "{saved-password}"`, and an **Engine game** (引擎对局) side that
+    remembers exactly that command is rewritten with it, so nothing has to be entered again. A
+    command without `--username` is left as it is. Several entries with one user name keep the
+    password of the last one in the list, which also replaces a password saved before.
+  - Where no credential store is available (for example Linux without Secret Service), or the
+    store does not take a password, the command keeps it as written and the engine starts as
+    before; the password then stays in `config.json`. When the settings cannot be written after
+    the store took the password, a settings save or a Java import puts the store back as it was,
+    so the engines keep their earlier password. At start the store is not put back: this run uses
+    the password the store now holds, `config.json` still holds the typed one, and the next start
+    tries again.
+  - An **Engine game** side remembers the whole command it was played with. A side whose entry was
+    edited or deleted after that game names no entry's command, so a password in it stays in the
+    settings as written; choose that side's engine in **Engine game** again and save.
+  - An earlier version that does not know the placeholder sends `{saved-password}` to iKataGo as
+    the password and the login fails; generate the command again in that version.
 - Cloud engines: **Remote Compute** is the last page of the **Engine settings** window (below).
   The bottom toolbar's **Remote Compute** button and function search open that window at this
   page,
@@ -1047,8 +1110,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Engine performance: the engine list has Java's thread policy (CFG uses the engine's config file;
   Benchmark uses the measured recommendation and sends `kata-set-param numSearchThreads` at start),
   **Performance check** (性能检测) opening the performance page, **Generate** to build a command
-  from chosen files (including the ikatago account form, whose password becomes part of the
-  command and is saved with it in `config.json`, not in the credential store), and **Strength settings** for engines
+  from chosen files (including the iKataGo account form, whose password goes to the credential
+  store, see [iKataGo](#ikatago)), and **Strength settings** for engines
   that publish a configuration schema (saved with
   the entry, the engine's config file is not edited). The official benchmark runs only when
   clicked, or after start-up when **Run smart benchmark on first launch** (首次启动智能测速) is

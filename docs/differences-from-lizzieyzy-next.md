@@ -103,6 +103,16 @@ Additions that are not part of the newer release's changes:
   busy and refuses the disconnect (Java `Leelaz.zhiziConnectionBusy`), which left no way to stop
   it. The other refusals of a busy engine are the same. See
   [remote and cloud engines](engines.md#remote-and-cloud-engines).
+- The iKataGo account form of **Generate** (自动生成) (**Choose platform** (选择平台)) writes
+  `--password "{saved-password}"` into the engine command and keeps the password in the system
+  credential store; Java writes the password into the command in plain text, so it is
+  saved with the settings (Java `GetEngineLine`). Passwords already in a command are moved into
+  the credential store at start, when the settings are saved and when Java settings are imported,
+  where the store takes them; otherwise they stay in the settings as written. An
+  earlier version of this client given such a command sends `{saved-password}` itself to iKataGo
+  and the login fails until the command is generated again there. See
+  [iKataGo](engines.md#ikatago) and
+  [ADR 0012](adr/0012-ikatago-password-placeholder-and-credential-store.md).
 - The window that reports a failed engine resource task is titled after the operation, for
   example `Could not import custom weight` or `Could not download`; Java titles every such
   failure `Auto setup failed` (Java `KataGoAutoSetupDialog`), which the first-use guide and the

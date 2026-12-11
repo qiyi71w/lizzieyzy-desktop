@@ -1145,6 +1145,8 @@ pub struct Engines {
     library_dirs: Vec<PathBuf>,
     /// The system processes start on and the catalog of what packaged engines need of it.
     host: Option<(HostSystem, Catalog)>,
+    /// Where the passwords of iKataGo commands are kept ([`super::ikatago`]).
+    ikatago_passwords: Option<Arc<dyn super::ikatago::PasswordPort>>,
     measured_hardware: Option<(String, String, u64)>,
     apple_hardware: Option<serde_json::Value>,
     instances: Vec<Instance>,
@@ -1313,6 +1315,7 @@ impl Engines {
             roots,
             library_dirs: Vec::new(),
             host: None,
+            ikatago_passwords: None,
             measured_hardware: None,
             apple_hardware: None,
             instances: Vec::new(),
@@ -1597,11 +1600,26 @@ impl Engines {
     pub fn set_host_system(&mut self, host: HostSystem, catalog: Catalog) {
         self.host = Some((host, catalog));
     }
+    /// Where the passwords of iKataGo commands come from when one starts; without it an iKataGo
+    /// command with the saved-password placeholder is refused.
+    pub fn set_ikatago_passwords(&mut self, passwords: Arc<dyn super::ikatago::PasswordPort>) {
+        self.ikatago_passwords = Some(passwords);
+    }
+    /// Where iKataGo passwords are kept, once set.
+    pub fn ikatago_passwords(&self) -> Option<&dyn super::ikatago::PasswordPort> {
+        self.ikatago_passwords.as_deref()
+    }
 
-    /// Java `MacOsEngineCompatibility` before every bundled launch: the explanation that refuses
-    /// to start `spec`'s packaged engine on this system, if any. Engine processes this runtime
-    /// does not start itself (benchmarks, the GTP configuration) ask before they start.
+    /// The explanation that refuses to start `spec` before its process exists, if any: Java
+    /// `MacOsEngineCompatibility` / `ensureBundledRuntimeReady` for a packaged engine on this
+    /// system, and an iKataGo command whose saved password is missing. Engine processes this
+    /// runtime does not start itself (benchmarks, the GTP configuration) ask before they start.
     pub fn launch_refusal(&self, spec: &LaunchSpec) -> Option<StartupDiagnosis> {
+        self.packaged_refusal(spec)
+            .or_else(|| super::ikatago::launch_spec(spec, self.ikatago_passwords.as_deref()).err())
+    }
+
+    fn packaged_refusal(&self, spec: &LaunchSpec) -> Option<StartupDiagnosis> {
         if spec.remote.is_some() || spec.cloud.is_some() {
             return None;
         }
@@ -1609,13 +1627,16 @@ impl Engines {
         host.refuse_engine(catalog, std::path::Path::new(&spec.program))
     }
 
-    /// Every engine process of this runtime starts here, after [`Self::launch_refusal`] (Java
-    /// `configureBundledProcessBuilder`): a refused engine's process never exists.
+    /// Every engine process of this runtime starts here, after the checks of
+    /// [`Self::launch_refusal`] (Java `configureBundledProcessBuilder`): a refused engine's
+    /// process never exists. An iKataGo client gets its saved password in its arguments here
+    /// only; `spec`, kept for messages and logs, keeps the placeholder.
     fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> Result<Box<dyn EngineIo>, LaunchError> {
-        if let Some(refusal) = self.launch_refusal(spec) {
+        if let Some(refusal) = self.packaged_refusal(spec) {
             return Err(LaunchError::refused(refusal));
         }
-        self.launcher.launch(id, spec).map_err(|e| LaunchError::failed(e.to_string()))
+        let spec = super::ikatago::launch_spec(spec, self.ikatago_passwords.as_deref()).map_err(LaunchError::refused)?;
+        self.launcher.launch(id, &spec).map_err(|e| LaunchError::failed(e.to_string()))
     }
 
     pub fn roots(&self) -> &[PathBuf] {
