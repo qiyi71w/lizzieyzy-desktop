@@ -299,6 +299,9 @@ pub struct Workbench {
     tree_sent_for: Option<(u64, u64)>,
     sounds: Vec<StoneSound>,
     engines: Engines,
+    /// How a Windows path names a file here while this program does not run on Windows
+    /// ([`Workbench::set_windows_path_converter`]); none until one is given.
+    windows_paths: Box<dyn Fn(&str) -> Option<PathBuf> + Send>,
     store: AnalysisStore,
     /// 双引擎模式's secondary engine results for the open document (`BoardData.bestMoves2` and
     /// its summary), read from `LZ2`/`LZOP2` or reported by the secondary engine.
@@ -574,6 +577,7 @@ impl Workbench {
             tree_sent_for: None,
             sounds: Vec::new(),
             engines,
+            windows_paths: Box::new(|_| None),
             store,
             secondary_store,
             paused: false,

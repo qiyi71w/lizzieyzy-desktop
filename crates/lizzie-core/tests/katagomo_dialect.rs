@@ -1479,7 +1479,7 @@ fn two_categories(dir: &std::path::Path, world: &World) -> (Workbench, String, S
     assert!(wb.switch_engine(at).unwrap());
     let fg = katagomo_process(world);
     serve(&mut wb, world, fg);
-    let made = |wb: &Workbench, id: &str| wb.generate_analysis_command(Some(id)).unwrap().0;
+    let made = |wb: &Workbench, id: &str| wb.generate_analysis_command(Some(id)).unwrap().command;
     let (from_gomoku, from_go) = (made(&wb, "gomo"), made(&wb, "go"));
     (wb, from_gomoku, from_go)
 }
@@ -1815,7 +1815,7 @@ fn an_entry_saved_as_another_engine_does_not_refuse_the_command_made_from_it_bef
     wb.set_auto_quick_analyze(true).unwrap();
 
     // 选择引擎 takes the entry again: the command is its Gomoku engine's, judged as one.
-    let made = wb.generate_analysis_command(Some("go")).unwrap().0;
+    let made = wb.generate_analysis_command(Some("go")).unwrap().command;
     assert_ne!(made, from_go);
     choose_analysis_engine(&mut wb, &made, "go");
     assert_eq!(wb.config().analysis_engine.command_source.as_deref(), Some("go"));
@@ -1884,7 +1884,7 @@ fn an_entry_set_up_again_is_no_longer_the_analysis_commands_entry_when_its_switc
         file("go.cfg").display()
     );
     wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
-    let from_go = wb.generate_analysis_command(Some("go")).unwrap().0;
+    let from_go = wb.generate_analysis_command(Some("go")).unwrap().command;
     choose_analysis_engine(&mut wb, &from_go, "go");
     wb.set_auto_quick_analyze(true).unwrap();
     open_settled(&mut wb, &world, RENJU);
@@ -1913,7 +1913,7 @@ fn an_entry_set_up_again_is_no_longer_the_analysis_commands_entry_when_its_switc
 
     let refused = wb.apply_resource_setup(plan.id, false, true, None).unwrap_err();
     assert_eq!(refused.message, "AnalysisSettings.reuseStatus.application_exclusive_mode");
-    assert_ne!(wb.generate_analysis_command(Some("go")).unwrap().0, from_go);
+    assert_ne!(wb.generate_analysis_command(Some("go")).unwrap().command, from_go);
     assert_eq!(wb.config().analysis_engine.command, from_go);
     assert_eq!(wb.config().analysis_engine.command_source, None);
     assert_eq!(world.workers().len(), 1, "tried with the command of no entry");

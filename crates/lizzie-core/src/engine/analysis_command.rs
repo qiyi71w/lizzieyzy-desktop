@@ -12,9 +12,47 @@ use super::tuning::overrides;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Generated {
     pub command: String,
-    /// The `analysis.cfg` beside the engine's config, when its location could be resolved; the
-    /// caller creates it from KataGo's example when it is missing.
-    pub config: Option<PathBuf>,
+    /// Where the `analysis.cfg` the command names is, when that could be told; the caller creates
+    /// it from KataGo's example when it is missing.
+    pub config: Option<AnalysisConfig>,
+}
+
+/// Where the `analysis.cfg` of a generated command is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AnalysisConfig {
+    /// A file of this computer, by its absolute path.
+    Host(PathBuf),
+    /// A Windows engine's file named as Windows does (`E:\…`, `\\server\…`) while this program
+    /// does not run on Windows (a Windows KataGo run from WSL): the path as the command writes it,
+    /// which reaches a file here only through a conversion such as [`wslpath`].
+    Windows(String),
+}
+
+/// 自动生成 / 选择引擎's analysis command (`Workbench::generate_analysis_command`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeCommand {
+    pub command: String,
+    /// The `analysis.cfg` the command names, created because it was missing.
+    pub created_config: Option<String>,
+    /// The `analysis.cfg` the command names, as it writes it, when it is a Windows engine's file
+    /// that could not be reached from here to be checked or created.
+    pub unchecked_config: Option<String>,
+}
+
+/// WSL's conversion of a Windows path to the path of the same file here (`wslpath -u`). `None`
+/// when there is no `wslpath` or it refuses the path (a drive that is not mounted, a network
+/// share reached only from Windows).
+pub fn wslpath(windows: &str) -> Option<PathBuf> {
+    let out = std::process::Command::new("wslpath")
+        .arg("-u")
+        .arg(windows)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let path = String::from_utf8(out.stdout).ok()?;
+    let path = path.strip_suffix('\n').unwrap_or(&path);
+    (out.status.success() && !path.is_empty()).then(|| PathBuf::from(path))
 }
 
 fn sibling_config(config: &Path) -> PathBuf {
@@ -45,7 +83,7 @@ pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated
         .ok_or("AnalysisEngineCommandHelper.missingConfig")?;
     // The launch resolves the config against the engine's root; its arguments are the command's
     // tokens after the program.
-    let config = prepare_launch(command, roots)
+    let host = prepare_launch(command, roots)
         .and_then(|spec| spec.args.get(at).map(PathBuf::from))
         .filter(|p| p.is_absolute())
         .map(|p| sibling_config(&p));
@@ -53,14 +91,18 @@ pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated
     // `\\server\…`) separates the config's folders with `\`, maybe mixed with `/`, which only
     // Windows reads; elsewhere `\` is part of a file name.
     let token = &parts[at + 1];
-    let windows = parts[0].to_ascii_lowercase().ends_with(".exe")
-        || token.as_bytes().get(1) == Some(&b':')
-        || token.starts_with("\\\\");
+    let windows_path = token.as_bytes().get(1) == Some(&b':') || token.starts_with("\\\\");
+    let windows = parts[0].to_ascii_lowercase().ends_with(".exe") || windows_path;
     parts[at + 1] = if cfg!(not(windows)) && windows && token.contains('\\') {
         let dir = token.rfind(['/', '\\']).map_or(0, |end| end + 1);
         format!("{}analysis.cfg", &token[..dir])
     } else {
         sibling_config(Path::new(token)).to_string_lossy().into_owned()
+    };
+    let config = match host {
+        Some(path) => Some(AnalysisConfig::Host(path)),
+        None if cfg!(not(windows)) && windows_path => Some(AnalysisConfig::Windows(parts[at + 1].clone())),
+        None => None,
     };
     if !parts.iter().any(|t| t == "-quit-without-waiting") {
         parts.push("-quit-without-waiting".into());

@@ -1599,9 +1599,10 @@ async fn run_command(
         Command::GenerateAnalysisCommand { engine } => {
             let generated = shared.workbench.lock().unwrap().generate_analysis_command(engine.as_deref());
             Ok(match generated {
-                Ok((command, generated_config)) => CommandResult::AnalysisCommand {
-                    command,
-                    generated_config,
+                Ok(made) => CommandResult::AnalysisCommand {
+                    command: made.command,
+                    generated_config: made.created_config,
+                    unchecked_config: made.unchecked_config,
                 },
                 Err(key) => CommandResult::Refused {
                     message_key: key.to_string(),
@@ -2703,6 +2704,9 @@ fn start(
     let mut workbench = Workbench::new(storage, locale.as_deref(), Box::new(launcher), engine_roots());
     workbench.set_diagnostics(diagnostics);
     workbench.set_host_system(host_system());
+    // A Windows engine run from WSL names its files as Windows does.
+    #[cfg(not(windows))]
+    workbench.set_windows_path_converter(Box::new(lizzie_core::engine::analysis_command::wslpath));
     if let Ok(reply) = cloud_adapter.dispatch(&workbench.config().cloud, &workbench.config().network,
         lizzie_core::cloud::CloudCommand::State) {
         workbench.set_cloud_authenticated(reply.state.authenticated);

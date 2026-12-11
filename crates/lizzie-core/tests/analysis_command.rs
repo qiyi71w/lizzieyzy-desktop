@@ -2,6 +2,8 @@
 //! `KataGoAutoSetupHelper.experimentalBackendOverrides`): the batch size of backends that pad
 //! every batch, and the backend settings a command made for the same KataGo carries. Expectations
 //! follow the Java tests and KataGo's own rule, `max(2, (analysis threads × search threads + 1) / 2)`.
+//! Also the command 选择引擎 makes from an engine entry, and the `analysis.cfg` it checks or creates
+//! for a Windows engine run from WSL.
 
 use std::path::{Path, PathBuf};
 
@@ -163,4 +165,123 @@ fn backend_settings_follow_the_engine_command() {
         backend_overrides("katago gtp -override-config numSearchThreads=4,onnxProvider=directml,maxVisits=9"),
         Some("onnxProvider=directml".into())
     );
+}
+
+/// 选择引擎 on a host that is not Windows, where an engine entry may run a Windows KataGo (WSL).
+#[cfg(not(windows))]
+mod windows_engine_from_wsl {
+    use std::path::{Path, PathBuf};
+
+    use lizzie_core::engine::analysis_command::MadeCommand;
+    use lizzie_core::engine::gtp::LaunchSpec;
+    use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+    use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
+    use lizzie_core::resources::ANALYSIS_EXAMPLE;
+    use lizzie_core::settings::Storage;
+    use lizzie_core::workbench::Workbench;
+
+    struct NoEngine;
+    impl Launcher for NoEngine {
+        fn launch(&self, _: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+            Err(std::io::Error::other("not started"))
+        }
+    }
+
+    /// 选择引擎 on the only engine entry, which runs `command`, with `convert` as the conversion of
+    /// Windows paths to paths here.
+    fn chosen(dir: &Path, command: &str, convert: impl Fn(&str) -> Option<PathBuf> + Send + 'static) -> MadeCommand {
+        let mut wb = Workbench::new(Storage::in_dirs(&dir.join("config"), &dir.join("data")), None, Box::new(NoEngine), Vec::new());
+        wb.set_windows_path_converter(Box::new(convert));
+        let entry = EngineProfile { id: "win".into(), name: "KataGo".into(), command: command.into(), ..EngineProfile::default() };
+        wb.save_engine_settings(vec![entry], EngineStartup::Empty).unwrap();
+        wb.generate_analysis_command(Some("win")).unwrap()
+    }
+
+    /// What `wslpath -u` does with the drives mounted under `drives` and the distribution `Ubuntu`
+    /// being this one.
+    fn mounted(drives: &Path) -> impl Fn(&str) -> Option<PathBuf> + Send + 'static {
+        let drives = drives.to_path_buf();
+        move |windows: &str| {
+            let unix = windows.replace('\\', "/");
+            match unix.strip_prefix("//wsl.localhost/Ubuntu") {
+                Some(rest) => Some(PathBuf::from(rest)),
+                None => Some(drives.join(unix[..1].to_lowercase()).join(&unix[3..])),
+            }
+        }
+    }
+
+    const ENGINE: &str = r"/mnt/d/k/katago.exe gtp -model D:\k\m.bin.gz -config D:\k\gtp.cfg";
+    const ANALYSIS: &str = r"/mnt/d/k/katago.exe analysis -model D:\k\m.bin.gz -config D:\k\analysis.cfg -quit-without-waiting";
+
+    /// The config's folder, reached through the conversion, gets the missing `analysis.cfg`, which
+    /// is reported created; the command still names it as Windows does, for the engine reads it. A
+    /// `\\wsl.localhost\…` config is reached the same way.
+    #[test]
+    fn a_missing_analysis_config_is_created_where_the_conversion_finds_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let drives = dir.path().join("mnt");
+        let made = chosen(dir.path(), ENGINE, mounted(&drives));
+        let file = drives.join("d/k/analysis.cfg");
+        assert_eq!(
+            made,
+            MadeCommand {
+                command: ANALYSIS.into(),
+                created_config: Some(file.to_string_lossy().into_owned()),
+                unchecked_config: None,
+            }
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), ANALYSIS_EXAMPLE);
+
+        let share = format!(r"\\wsl.localhost\Ubuntu{}", dir.path().join("share").display()).replace('/', "\\");
+        let made = chosen(dir.path(), &format!(r"/mnt/d/k/katago.exe gtp -config {share}\gtp.cfg"), mounted(&drives));
+        let file = dir.path().join("share/analysis.cfg");
+        assert_eq!(made.command, format!(r"/mnt/d/k/katago.exe analysis -config {share}\analysis.cfg -quit-without-waiting"));
+        assert_eq!((made.created_config, made.unchecked_config), (Some(file.to_string_lossy().into_owned()), None));
+        assert!(file.is_file());
+    }
+
+    /// An `analysis.cfg` already there, reached through the conversion, is the user's: left as it is.
+    #[test]
+    fn an_analysis_config_already_there_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let drives = dir.path().join("mnt");
+        let file = drives.join("d/k/analysis.cfg");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "numAnalysisThreads = 3\n").unwrap();
+        let made = chosen(dir.path(), ENGINE, mounted(&drives));
+        assert_eq!(made, MadeCommand { command: ANALYSIS.into(), created_config: None, unchecked_config: None });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "numAnalysisThreads = 3\n");
+    }
+
+    /// A path the conversion refuses (a drive not mounted, no `wslpath`): the same command, nothing
+    /// created, and its `analysis.cfg` reported unchecked as the command names it.
+    #[test]
+    fn an_analysis_config_the_conversion_refuses_is_reported_unchecked() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = chosen(dir.path(), ENGINE, |_| None);
+        assert_eq!(
+            made,
+            MadeCommand { command: ANALYSIS.into(), created_config: None, unchecked_config: Some(r"D:\k\analysis.cfg".into()) }
+        );
+    }
+
+    /// An engine of this computer is made as before: its `analysis.cfg` is created beside its
+    /// config, whatever the conversion would say.
+    #[test]
+    fn an_engine_of_this_computer_does_not_go_through_the_conversion() {
+        let dir = tempfile::tempdir().unwrap();
+        let configs = dir.path().join("k");
+        std::fs::create_dir_all(&configs).unwrap();
+        let made = chosen(dir.path(), &format!("katago gtp -config {}", configs.join("gtp.cfg").display()), |_| None);
+        let file = configs.join("analysis.cfg");
+        assert_eq!(
+            made,
+            MadeCommand {
+                command: format!("katago analysis -config {} -quit-without-waiting", file.display()),
+                created_config: Some(file.to_string_lossy().into_owned()),
+                unchecked_config: None,
+            }
+        );
+        assert!(file.is_file());
+    }
 }

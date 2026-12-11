@@ -1035,7 +1035,7 @@ fn a_game_started_on_a_chosen_entry_that_moved_meanwhile_plays_that_entry() {
 fn an_analysis_command_chosen_from_an_entry_that_moved_meanwhile_is_made_from_that_entry() {
     let config = tempfile::tempdir().unwrap();
     let b = regrouped_meanwhile(config.path());
-    let (command, _) = b.wb.generate_analysis_command(Some("small")).unwrap();
+    let command = b.wb.generate_analysis_command(Some("small")).unwrap().command;
     assert!(command.starts_with("/opt/small analysis"), "{command}");
 }
 

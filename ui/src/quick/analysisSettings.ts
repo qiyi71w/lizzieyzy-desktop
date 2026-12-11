@@ -13,8 +13,17 @@ import { button, footer, primaryButton, row, switchRow } from "../engine/control
 import { editAnalysisRules } from "../engine/rules";
 import { editRemoteEngine, stagePassword } from "../engine/remote";
 import { scanChooserText } from "../engine/scan";
-import { format, product, t } from "../i18n";
+import { format, product, registerProduct, t } from "../i18n";
 import "./quick.css";
+
+registerProduct({
+  ZhCn: { analysisConfigUnchecked: "无法从这里检查或创建 analysis.cfg：{0}。请确认引擎能读到它。" },
+  ZhTw: { analysisConfigUnchecked: "無法從這裡檢查或建立 analysis.cfg：{0}。請確認引擎能讀到它。" },
+  EnUs: { analysisConfigUnchecked: "analysis.cfg could not be checked or created from here: {0}. Make sure the engine can read it." },
+  JaJp: { analysisConfigUnchecked: "ここからは analysis.cfg を確認または作成できません: {0}。エンジンがこのファイルを読み込めることを確認してください。" },
+  KoKr: { analysisConfigUnchecked: "여기에서 analysis.cfg를 확인하거나 만들 수 없습니다: {0}. 엔진이 이 파일을 읽을 수 있는지 확인하세요." },
+  ThTh: { analysisConfigUnchecked: "ไม่สามารถตรวจสอบหรือสร้าง analysis.cfg จากที่นี่ได้: {0} โปรดตรวจสอบว่าเอนจินอ่านไฟล์นี้ได้" },
+});
 
 /** AnalysisEngineCommandHelper / AnalysisSettings refusal texts; literal t() calls keep the keys in
  *  the Java string extraction (run() shows SaveAnalysisEngineSettings' commandRequired itself). */
@@ -59,7 +68,10 @@ function reuseTargetText(): string {
   return `${t("AnalysisSettings.reuseStatus.target")} ${name} - ${availabilityText(engine.lease)}`;
 }
 
-type Generated = { command: string; generatedConfig: string | null } | { refused: string };
+/** The generated command, the analysis.cfg the generation created, and a Windows engine's
+ *  analysis.cfg it could not reach to check or create. */
+type Made = { command: string; generatedConfig: string | null; uncheckedConfig: string | null };
+type Generated = Made | { refused: string };
 
 /** GenerateAnalysisCommand: the analysis command from the entry with this id (null: the current
  *  engine). The display resolution falls back silently (resolveAnalysisEngineCommandForDisplay);
@@ -67,7 +79,7 @@ type Generated = { command: string; generatedConfig: string | null } | { refused
 async function generate(engine: string | null, quiet: boolean): Promise<Generated | null> {
   try {
     const result = await dispatch({ type: "GenerateAnalysisCommand", engine }, null);
-    if (result.type === "AnalysisCommand") return { command: result.command, generatedConfig: result.generated_config };
+    if (result.type === "AnalysisCommand") return { command: result.command, generatedConfig: result.generated_config, uncheckedConfig: result.unchecked_config };
     if (result.type === "Refused") {
       if (!quiet) await message(t("Message.title"), commandHelperText(result.message_key), "warning");
       return { refused: result.message_key };
@@ -189,12 +201,12 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
   // resolveAnalysisEngineCommandForDisplay: a command that follows the managed engine is
   // generated again from the current engine; otherwise (or when that fails) the saved one shows.
   let shown = saved.command;
-  let generatedConfig: string | null = null;
+  let made: Made | null = null;
   if (!saved.commandCustomized) {
     const result = await generate(null, true);
     if (result && "command" in result) {
       shown = result.command;
-      generatedConfig = result.generatedConfig;
+      made = result;
     }
   }
   let rules = saved.specificRules;
@@ -212,22 +224,28 @@ export async function openAnalysisEngineSettings(options: AnalysisSettingsOption
   command.value = shown;
   command.setAttribute("aria-label", t("AnalysisSettings.lblEngineCmd"));
   command.addEventListener("input", () => { source = null; });
-  // A missing analysis.cfg the generation wrote: said under the command, with its path (the
-  // dialog's text is selectable), and replaced at the next generation.
+  // A missing analysis.cfg the generation wrote, or a Windows engine's one it could not reach:
+  // said under the command, with its path (the dialog's text is selectable), and replaced at the
+  // next generation.
   const generatedStatus = text("", "engine-hint analysis-settings-generated");
   generatedStatus.setAttribute("role", "status");
-  generatedStatus.dataset.key = "analysisSettings.generatedConfig";
-  const showGeneratedConfig = (path: string | null) => {
-    generatedStatus.textContent = path === null ? "" : format(t("AnalysisEngineCommandHelper.generatedConfig"), path);
-    generatedStatus.hidden = path === null;
+  const showGeneratedConfig = (made: Made | null) => {
+    const created = made?.generatedConfig ?? null;
+    const unchecked = made?.uncheckedConfig ?? null;
+    generatedStatus.dataset.key = unchecked === null ? "analysisSettings.generatedConfig" : "analysisSettings.uncheckedConfig";
+    generatedStatus.classList.toggle("analysis-settings-unchecked", unchecked !== null);
+    generatedStatus.textContent = unchecked !== null
+      ? product("analysisConfigUnchecked", unchecked)
+      : created !== null ? format(t("AnalysisEngineCommandHelper.generatedConfig"), created) : "";
+    generatedStatus.hidden = created === null && unchecked === null;
   };
-  showGeneratedConfig(generatedConfig);
+  showGeneratedConfig(made);
   const take = (result: Generated | null, entry: string) => {
     if (!result || !("command" in result)) return;
     command.value = result.command;
     edited = true;
     source = entry;
-    showGeneratedConfig(result.generatedConfig);
+    showGeneratedConfig(result);
   };
   // 自动生成 (GetEngineLine(dialog, true, true, false, false)): the KataGo executable, model and
   // config choosers build an `analysis … -quit-without-waiting` line.

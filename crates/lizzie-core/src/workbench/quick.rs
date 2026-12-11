@@ -26,7 +26,7 @@ use crate::api::{
     UnrestoredReason,
 };
 use crate::engine::dialect::{self, EngineCategory};
-use crate::engine::analysis_command::{self, recommended_threads};
+use crate::engine::analysis_command::{self, recommended_threads, AnalysisConfig, MadeCommand};
 use crate::engine::gtp::{join_command, prepare_launch, InfoLine};
 use crate::engine::kata_analysis::{self, QueryOptions, Response};
 use crate::engine::profile::EngineProfile;
@@ -440,14 +440,24 @@ impl Workbench {
 
     /// 自动生成 / 选择引擎: the analysis command made from the entry with id `engine` (the
     /// foreground engine, else the default one), creating the `analysis.cfg` it names when missing.
-    /// Returns the command and the created file.
-    pub fn generate_analysis_command(&self, engine: Option<&str>) -> Result<(String, Option<String>), &'static str> {
+    /// A Windows engine's `analysis.cfg` named as Windows does, while this program does not run
+    /// on Windows, is found here through [`Self::set_windows_path_converter`]; one that cannot be
+    /// is reported unchecked, the command made all the same.
+    pub fn generate_analysis_command(&self, engine: Option<&str>) -> Result<MadeCommand, &'static str> {
         let profile = self.analysis_source(engine)?;
         if profile.is_remote() {
             return Err("AnalysisEngineCommandHelper.remoteUnsupported");
         }
         let generated = analysis_command::from_engine_command(&profile.command, self.engines.roots())?;
-        let created = match generated.config {
+        let (file, unchecked_config) = match generated.config {
+            Some(AnalysisConfig::Host(path)) => (Some(path), None),
+            Some(AnalysisConfig::Windows(path)) => match (self.windows_paths)(&path).filter(|p| p.is_absolute()) {
+                Some(here) => (Some(here), None),
+                None => (None, Some(path)),
+            },
+            None => (None, None),
+        };
+        let created_config = match file {
             Some(path) if !path.exists() => {
                 r::create_file_once(&path, r::ANALYSIS_EXAMPLE)
                     .map_err(|_| "AnalysisEngineCommandHelper.generateConfigFailed")?;
@@ -455,7 +465,14 @@ impl Workbench {
             }
             _ => None,
         };
-        Ok((generated.command, created))
+        Ok(MadeCommand { command: generated.command, created_config, unchecked_config })
+    }
+
+    /// How a Windows path names a file here while this program does not run on Windows (WSL's
+    /// [`analysis_command::wslpath`]): `None` when it names none. Without one, a Windows engine's
+    /// `analysis.cfg` named as Windows does is not checked.
+    pub fn set_windows_path_converter(&mut self, convert: Box<dyn Fn(&str) -> Option<PathBuf> + Send>) {
+        self.windows_paths = convert;
     }
 
     /// The analysis process command for this launch, tuned for the request.
@@ -519,7 +536,7 @@ impl Workbench {
             return (a.command.clone(), source.and_then(entry));
         }
         match self.generate_analysis_command(None) {
-            Ok((command, _)) => (command, self.analysis_source(None).ok().and_then(entry)),
+            Ok(made) => (made.command, self.analysis_source(None).ok().and_then(entry)),
             Err(_) => (a.command.clone(), None),
         }
     }

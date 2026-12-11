@@ -595,7 +595,7 @@ impl Workbench {
             return Err(ENGINE_UNSUPPORTED);
         }
         let base = match self.generate_analysis_command(entry.map(|_| profile.id.as_str())) {
-            Ok((command, _)) => command,
+            Ok(made) => made.command,
             Err("AnalysisEngineCommandHelper.generateConfigFailed") => {
                 return Err(self.missing_program_or_config(&profile.command))
             }
