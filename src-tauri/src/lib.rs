@@ -3044,6 +3044,10 @@ pub fn run() {
                 commentary::shutdown(app);
                 resources::shutdown();
                 tuning::shutdown();
+                // An iKataGo password scanned into a draft no save confirmed is not kept.
+                if let Some(ikatago) = app.try_state::<Arc<ikatago::Adapter>>() {
+                    ikatago.unstage_all();
+                }
                 online::shutdown();
                 shared.processes.wait(Duration::from_secs(4));
                 shared.helpers.wait(Duration::from_secs(2));

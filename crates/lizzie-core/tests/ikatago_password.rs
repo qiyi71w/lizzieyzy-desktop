@@ -331,3 +331,81 @@ fn entries_of_one_user_name_share_its_password_and_keep_it_when_one_is_deleted()
     assert_eq!(bench.wb.config().engine.engines.len(), 1);
     assert_eq!(bench.gtp_configuration_launch(&ids[1], &port).1.last().unwrap(), "new-pw");
 }
+
+/// Remote (SSH) engines: what the connector would run, captured at the launcher (as the SSH
+/// connector receives it) without connecting anywhere.
+#[derive(Clone, Default)]
+struct Remotes(Arc<Mutex<Vec<String>>>);
+
+struct Idle;
+impl lizzie_core::engine::runtime::EngineIo for Idle {
+    fn send(&mut self, _: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn terminate(self: Box<Self>) {}
+}
+
+impl lizzie_core::engine::runtime::Launcher for Remotes {
+    fn launch(
+        &self,
+        _: InstanceId,
+        spec: &lizzie_core::engine::gtp::LaunchSpec,
+    ) -> std::io::Result<Box<dyn lizzie_core::engine::runtime::EngineIo>> {
+        self.0.lock().unwrap().push(spec.remote.as_ref().expect("a remote launch").command.clone());
+        Ok(Box::new(Idle))
+    }
+}
+
+fn remote_bench(dir: &Path, port: Arc<Port>, command: &str) -> (Workbench, Remotes) {
+    let remotes = Remotes::default();
+    let mut wb = Workbench::new(
+        Storage::in_dirs(&dir.join("config"), &dir.join("data")),
+        None,
+        Box::new(remotes.clone()),
+        Vec::new(),
+    );
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb.set_ikatago_passwords(port);
+    let profile = EngineProfile {
+        name: "remote iKataGo".into(),
+        command: command.into(),
+        ssh: Some(lizzie_core::engine::ssh::SshSettings {
+            host: "gpu.example".into(),
+            port: "22".into(),
+            user: "go".into(),
+            ..Default::default()
+        }),
+        ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    (wb, remotes)
+}
+
+#[test]
+fn a_remote_ikatago_entry_runs_with_its_saved_password_or_is_refused_before_connecting() {
+    let saved = format!("~/ikatago --platform colab --username \"Alice\" --password \"{PLACEHOLDER}\"");
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, remotes) = remote_bench(dir.path(), Port::with(&[("Alice", "pw with space")]), &saved);
+    assert_eq!(
+        *remotes.0.lock().unwrap(),
+        ["~/ikatago --platform colab --username \"Alice\" --password \"pw with space\""],
+        "the remote shell gets the password as one argument"
+    );
+    assert!(wb.view(false).engine_failures.is_empty());
+    assert_eq!(wb.config().engine.engines[0].command, saved, "the saved command keeps the placeholder");
+
+    // No password kept for Bob: refused before the connector runs anything.
+    let dir = tempfile::tempdir().unwrap();
+    let bob = format!("~/ikatago --platform colab --username Bob --password {PLACEHOLDER}");
+    let (mut wb, remotes) = remote_bench(dir.path(), Port::with(&[("Alice", "pw")]), &bob);
+    assert!(remotes.0.lock().unwrap().is_empty(), "nothing was run on the host");
+    let failure = wb.view(false).engine_failures.pop().expect("a refusal");
+    assert_eq!(failure.diagnosis, Some(StartupDiagnosis::IkatagoPasswordMissing { user_name: Some("Bob".into()) }));
+
+    // Another remote program keeps its command as written.
+    let dir = tempfile::tempdir().unwrap();
+    let other = format!("~/katago gtp --username Alice --password {PLACEHOLDER}");
+    let (_, remotes) = remote_bench(dir.path(), Port::with(&[("Alice", "pw")]), &other);
+    assert_eq!(*remotes.0.lock().unwrap(), [other]);
+}

@@ -110,27 +110,36 @@ pub fn scan_command(exe: &str, platform: &str, user_name: &str) -> String {
 }
 
 /// The launch `spec` starts as: an iKataGo client whose `--password` is the placeholder gets its
-/// user name's password from `passwords` in its place. Every other launch is unchanged (other
-/// programs, a password typed into the command, remote and cloud engines). Refused, before any
-/// process exists, when the command names no `--username` or no password is kept for it.
+/// user name's password from `passwords` in its place, as an argument of a local process or, for
+/// an SSH engine, written into the command its host runs. Every other launch is unchanged (other
+/// programs, a password typed into the command, cloud engines). Refused, before any process or
+/// connection exists, when the command names no `--username` or no password is kept for it.
 pub fn launch_spec<'a>(
     spec: &'a LaunchSpec,
     passwords: Option<&dyn PasswordPort>,
 ) -> Result<Cow<'a, LaunchSpec>, StartupDiagnosis> {
-    let saved = |w: &[String]| w[0] == PASSWORD && w[1] == PLACEHOLDER;
-    if spec.remote.is_some()
-        || spec.cloud.is_some()
-        || !is_ikatago_program(&spec.program)
-        || !spec.args.windows(2).any(saved)
-    {
+    if spec.cloud.is_some() {
         return Ok(Cow::Borrowed(spec));
     }
-    let user_name = last_value(spec.args.iter().map(String::as_str), USER_NAME);
-    let password = user_name
-        .zip(passwords)
-        .and_then(|(user, passwords)| passwords.read(user))
-        .filter(|p| !p.is_empty())
-        .ok_or_else(|| StartupDiagnosis::IkatagoPasswordMissing { user_name: user_name.map(String::from) })?;
+    if let Some(remote) = &spec.remote {
+        let Some(command) = parse(&remote.command).filter(|c| c.passwords().any(|t| t.value == PLACEHOLDER)) else {
+            return Ok(Cow::Borrowed(spec));
+        };
+        let password = kept(command.user_name(), passwords)?;
+        let mut line = remote.command.clone();
+        let spans: Vec<_> = command.passwords().filter(|t| t.value == PLACEHOLDER).map(|t| t.span.clone()).collect();
+        for span in spans.into_iter().rev() {
+            line.replace_range(span, &shell_quoted(&password));
+        }
+        let mut launch = spec.clone();
+        launch.remote.as_mut().unwrap().command = line;
+        return Ok(Cow::Owned(launch));
+    }
+    let saved = |w: &[String]| w[0] == PASSWORD && w[1] == PLACEHOLDER;
+    if !is_ikatago_program(&spec.program) || !spec.args.windows(2).any(saved) {
+        return Ok(Cow::Borrowed(spec));
+    }
+    let password = kept(last_value(spec.args.iter().map(String::as_str), USER_NAME), passwords)?;
     let mut launch = spec.clone();
     for at in 1..launch.args.len() {
         if saved(&launch.args[at - 1..=at]) {
@@ -138,4 +147,28 @@ pub fn launch_spec<'a>(
         }
     }
     Ok(Cow::Owned(launch))
+}
+
+/// The password kept for `user_name`, or the refusal for a command without one.
+fn kept(user_name: Option<&str>, passwords: Option<&dyn PasswordPort>) -> Result<String, StartupDiagnosis> {
+    user_name
+        .zip(passwords)
+        .and_then(|(user, passwords)| passwords.read(user))
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| StartupDiagnosis::IkatagoPasswordMissing { user_name: user_name.map(String::from) })
+}
+
+/// `text` as one argument of a POSIX shell command line (an SSH host runs the command through
+/// its shell): double quotes, with the characters they leave special escaped.
+fn shell_quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        if matches!(c, '"' | '\\' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
 }

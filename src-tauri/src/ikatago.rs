@@ -49,8 +49,12 @@ impl Adapter {
     }
 
     /// A scanned password, kept until [`Self::settle`]: the first stage of a user name remembers
-    /// the password to put back.
+    /// the password to put back. An empty password (the field left blank) changes and stages
+    /// nothing: the user name keeps the password it has.
     pub fn stage(&self, user_name: &str, password: &str) -> SshPasswordState {
+        if password.is_empty() {
+            return self.state(user_name);
+        }
         let previous = self.read(user_name);
         self.staged
             .lock()
@@ -68,6 +72,15 @@ impl Adapter {
             self.scan_write(user_name, previous.as_deref().unwrap_or(""));
         }
         self.state(user_name)
+    }
+
+    /// The application ends: every password still staged (scanned into a draft no save
+    /// confirmed) is put back as it was, so the next run reads what was remembered before.
+    pub fn unstage_all(&self) {
+        let staged: Vec<_> = self.staged.lock().unwrap().drain().collect();
+        for (user_name, previous) in staged {
+            self.scan_write(&user_name, previous.as_deref().unwrap_or(""));
+        }
     }
 }
 
@@ -179,5 +192,43 @@ mod tests {
         let next_run = adapter(Some(vault));
         assert_eq!(next_run.read("Alice").as_deref(), Some("upper"));
         assert_eq!(next_run.read("alice").as_deref(), Some("lower"));
+    }
+
+    #[test]
+    fn a_scan_with_an_empty_password_leaves_the_saved_one_as_it_was() {
+        for keep in [true, false] {
+            let vault = Vault::default();
+            let ikatago = adapter(Some(vault.clone()));
+            ikatago.scan_write("alice", "saved");
+            assert_eq!(ikatago.stage("alice", ""), SshPasswordState::Stored, "the result says where it is kept");
+            ikatago.settle("alice", keep);
+            assert_eq!(ikatago.read("alice").as_deref(), Some("saved"), "keep = {keep}");
+            assert_eq!(adapter(Some(vault)).read("alice").as_deref(), Some("saved"), "keep = {keep}");
+        }
+    }
+
+    /// What the normal exit path does to the adapter (`RunEvent::Exit` in `lib.rs`).
+    fn quit(ikatago: &Adapter) {
+        ikatago.unstage_all();
+    }
+
+    #[test]
+    fn quitting_with_an_unsaved_scan_leaves_the_previous_password_for_the_next_run() {
+        let vault = Vault::default();
+        let ikatago = adapter(Some(vault.clone()));
+        ikatago.scan_write("alice", "old");
+        ikatago.stage("alice", "new");
+        ikatago.stage("bob", "first");
+        // The application's normal exit (`prepare_exit`) with no save in between.
+        quit(&ikatago);
+        let next_run = adapter(Some(vault.clone()));
+        assert_eq!(next_run.read("alice").as_deref(), Some("old"));
+        assert_eq!(next_run.read("bob"), None);
+
+        // Saved before quitting: the scanned password stays.
+        ikatago.stage("alice", "new");
+        ikatago.settle("alice", true);
+        quit(&ikatago);
+        assert_eq!(adapter(Some(vault)).read("alice").as_deref(), Some("new"));
     }
 }
