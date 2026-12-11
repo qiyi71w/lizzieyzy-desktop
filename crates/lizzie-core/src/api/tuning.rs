@@ -37,12 +37,23 @@ pub enum TuningCommand {
         text: ScanChooserText,
     },
     /// ikatago Scan prompts for platform/account in UI, then chooses its executable in the shell.
+    /// The password goes to the system credential store (else it is kept for this run only) and
+    /// the command carries `--password "{saved-password}"`: answered `IkatagoScanned`. The
+    /// password is staged for the saving of the engine list: the user name keeps its previous
+    /// password until [`TuningCommand::SettleIkatagoPassword`].
     ScanIkatago {
         platform: String,
         user_name: String,
         password: String,
         text: ScanChooserText,
     },
+    /// Where the password of the iKataGo command `command` is kept, for a command with the
+    /// saved-password placeholder: answered `IkatagoPassword`; `Done` for any other command.
+    IkatagoPasswordState { command: String },
+    /// Ends the staging of a [`TuningCommand::ScanIkatago`] password of `user_name`: `keep` once
+    /// the engine list was saved, otherwise the user name gets its previous password back.
+    /// Answered `IkatagoPassword`.
+    SettleIkatagoPassword { user_name: String, keep: bool },
     /// 引擎列表 更换…: the chooser for `file` of the uncommitted command line `command` (the weights
     /// and config start in the current file's folder); the line with only that file's value
     /// replaced comes back as `Scanned`. Refused with `product.commandFileMissing` when the line
@@ -85,6 +96,12 @@ pub enum TuningResult {
     },
     /// A command line to place in the uncommitted 引擎列表 form (Scan, ReplaceCommandFile).
     Scanned { command: String },
+    /// [`TuningCommand::ScanIkatago`]: the command line for the form, and where the password of
+    /// its user name went (`Stored`; `Session` when the system credential store is unavailable).
+    IkatagoScanned { command: String, password: crate::api::SshPasswordState },
+    /// Where the password of `user_name` is kept; `user_name` is `None` for a command that
+    /// names no `--username` (no password can be found for it).
+    IkatagoPassword { user_name: Option<String>, state: crate::api::SshPasswordState },
 }
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

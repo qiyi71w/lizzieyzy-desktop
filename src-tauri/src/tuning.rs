@@ -5,7 +5,9 @@ use lizzie_core::engine::{
     benchmark::{self, BenchmarkJob, Observation},
     command_line::{self, CommandFile, ReplaceError},
     gtp::LaunchSpec,
-    gtp_config, tuning,
+    gtp_config,
+    ikatago::{self, PasswordPort},
+    tuning,
 };
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -15,7 +17,7 @@ use std::sync::{
     mpsc, Arc, LazyLock, Mutex,
 };
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Window, Wry};
+use tauri::{AppHandle, Manager, Window, Wry};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -37,10 +39,13 @@ impl Drop for Process {
         registry().lock().unwrap().remove(&self.id);
     }
 }
-fn spawn(spec: &LaunchSpec) -> Result<Process, String> {
+/// Starts `spec`; an iKataGo client gets its saved password from `passwords` in its arguments
+/// here only, and is refused before it starts without one.
+fn spawn(spec: &LaunchSpec, passwords: Option<&dyn PasswordPort>) -> Result<Process, String> {
     if ENDING.load(Ordering::Acquire) {
         return Err("Application is exiting".into());
     }
+    let spec = ikatago::launch_spec(spec, passwords).map_err(|refusal| refusal.to_string())?;
     let mut cmd = Command::new(&spec.program);
     cmd.args(&spec.args)
         .stdin(Stdio::piped())
@@ -106,6 +111,7 @@ fn lines(mut reader: impl Read, tx: mpsc::Sender<String>) {
 }
 fn collect(
     spec: &LaunchSpec,
+    passwords: Option<&dyn PasswordPort>,
     cancel: &AtomicBool,
     timeout: Duration,
     mut progress: impl FnMut(&str),
@@ -113,7 +119,7 @@ fn collect(
     if cancel.load(Ordering::Acquire) || ENDING.load(Ordering::Acquire) {
         return Err("AutoSetup.benchmarkCancelled".into());
     }
-    let process = spawn(spec)?;
+    let process = spawn(spec, passwords)?;
     let (stdout, stderr) = {
         let mut c = process.child.lock().unwrap();
         (
@@ -193,8 +199,10 @@ fn run_official(app: &AppHandle, shared: &State, job: &BenchmarkJob) -> Result<O
     } else {
         None
     };
+    let passwords = ikatago_passwords(app);
     let output = collect(
         &job.target.benchmark(5),
+        Some(&*passwords),
         &job.cancel,
         Duration::from_secs(30 * 60),
         |line| {
@@ -290,6 +298,10 @@ fn executable(app: &AppHandle, owner: Option<&Window>, text: &ScanChooserText) -
 fn selected(shared: &State, id: &str) -> Result<(String, LaunchSpec), ApiError> {
     shared.workbench.lock().unwrap().gtp_configuration_target(id)
 }
+/// The iKataGo passwords engine processes started here get ([`ikatago::launch_spec`]).
+fn ikatago_passwords(app: &AppHandle) -> Arc<crate::ikatago::Adapter> {
+    app.state::<Arc<crate::ikatago::Adapter>>().inner().clone()
+}
 /// `owner`: the window whose request this is; the choosers it opens are owned by it.
 pub async fn dispatch(
     app: AppHandle,
@@ -357,7 +369,7 @@ pub async fn dispatch(
         }
         TuningCommand::InspectGtpConfiguration { engine_id } => tauri::async_runtime::spawn_blocking(move || {
             let (_, spec) = selected(&shared, &engine_id)?;
-            let mut session = GtpSession::open(&spec).map_err(api_error)?;
+            let mut session = GtpSession::open(&spec, &*ikatago_passwords(&app)).map_err(api_error)?;
             let schema = gtp_config::inspect(&mut session).map_err(api_error)?;
             result(TuningResult::GtpSchema { engine_id, schema })
         })
@@ -371,7 +383,7 @@ pub async fn dispatch(
             if configuration.protocol != "zengtp-config" {
                 return Err(api_error("Unsupported GTP configuration protocol"));
             }
-            let mut session = GtpSession::open(&spec).map_err(api_error)?;
+            let mut session = GtpSession::open(&spec, &*ikatago_passwords(&app)).map_err(api_error)?;
             let saved = gtp_config::apply(&mut session, &configuration.profile).map_err(api_error)?;
             shared
                 .workbench
@@ -398,14 +410,29 @@ pub async fn dispatch(
             if [&user_name, &password].iter().any(|s| s.contains(['\r', '\n', '"'])) {
                 return Err(api_error("Invalid ikatago credentials"));
             }
-            result(TuningResult::Scanned {
-                command: format!(
-                    "\"{exe}\" --platform {platform} --username \"{user_name}\" --password \"{password}\""
-                ),
+            let password = ikatago_passwords(&app).stage(&user_name, &password);
+            result(TuningResult::IkatagoScanned {
+                command: ikatago::scan_command(&exe, &platform, &user_name),
+                password,
             })
         })
         .await
         .map_err(|e| api_error(e.to_string()))?,
+        TuningCommand::IkatagoPasswordState { command } => {
+            let Some(saved) = ikatago::parse(&command).filter(|c| c.is_saved()) else {
+                return result(TuningResult::Done);
+            };
+            let user_name = saved.user_name().map(String::from);
+            let state = match &user_name {
+                Some(user_name) => ikatago_passwords(&app).state(user_name),
+                None => lizzie_core::api::SshPasswordState::None,
+            };
+            result(TuningResult::IkatagoPassword { user_name, state })
+        }
+        TuningCommand::SettleIkatagoPassword { user_name, keep } => {
+            let state = ikatago_passwords(&app).settle(&user_name, keep);
+            result(TuningResult::IkatagoPassword { user_name: Some(user_name), state })
+        }
         TuningCommand::Scan {
             engine_type,
             analysis,
@@ -493,8 +520,8 @@ struct GtpSession {
     next: u64,
 }
 impl GtpSession {
-    fn open(spec: &LaunchSpec) -> Result<Self, String> {
-        let process = spawn(spec)?;
+    fn open(spec: &LaunchSpec, passwords: &dyn PasswordPort) -> Result<Self, String> {
+        let process = spawn(spec, Some(passwords))?;
         let (stdin, stdout, stderr) = {
             let mut c = process.child.lock().unwrap();
             (
@@ -592,6 +619,7 @@ fn run_experimental(app: &AppHandle, shared: &State, job: &BenchmarkJob) -> Resu
             args: vec!["-n".into(), "hw.memsize".into()],
             ..LaunchSpec::default()
         },
+        None,
         &job.cancel,
         Duration::from_secs(3),
         |_| {},
@@ -602,6 +630,7 @@ fn run_experimental(app: &AppHandle, shared: &State, job: &BenchmarkJob) -> Resu
     let model = job.target.environment["model"]["size"].as_u64().unwrap_or(0);
     let mut candidates = benchmark::apple_candidates(memory, model);
     benchmark::shuffle(&mut candidates, &mut seed);
+    let passwords = ikatago_passwords(app);
     let mut smoke = Vec::new();
     for candidate in candidates {
         if job.cancel.load(Ordering::Acquire) {
@@ -609,7 +638,7 @@ fn run_experimental(app: &AppHandle, shared: &State, job: &BenchmarkJob) -> Resu
         }
         let mut spec = job.target.benchmark(5);
         spec.args = benchmark::apple_benchmark_args(&spec.args, &candidate, true);
-        let output = collect(&spec, &job.cancel, Duration::from_secs(600), |line| {
+        let output = collect(&spec, Some(&*passwords), &job.cancel, Duration::from_secs(600), |line| {
             shared
                 .workbench
                 .lock()
@@ -630,7 +659,7 @@ fn run_experimental(app: &AppHandle, shared: &State, job: &BenchmarkJob) -> Resu
     for candidate in shortlist {
         let mut spec = job.target.benchmark(5);
         spec.args = benchmark::apple_benchmark_args(&spec.args, &candidate, false);
-        if let Ok(output) = collect(&spec, &job.cancel, Duration::from_secs(1800), |line| {
+        if let Ok(output) = collect(&spec, Some(&*passwords), &job.cancel, Duration::from_secs(1800), |line| {
             shared
                 .workbench
                 .lock()
@@ -655,7 +684,7 @@ fn run_experimental(app: &AppHandle, shared: &State, job: &BenchmarkJob) -> Resu
             spec.args.retain(|s| s != "-s");
             spec.args
                 .extend(["-t".into(), official.recommended_threads.to_string()]);
-            if let Ok(output) = collect(&spec, &job.cancel, Duration::from_secs(1800), |line| {
+            if let Ok(output) = collect(&spec, Some(&*passwords), &job.cancel, Duration::from_secs(1800), |line| {
                 shared.workbench.lock().unwrap().benchmark_progress(
                     job.id,
                     &format!("{} verification {}/3: {line}", candidate.id, round + 1),
@@ -692,7 +721,7 @@ fn apple_identity(cancel: &AtomicBool) -> Result<serde_json::Value, String> {
             args: args.into_iter().map(String::from).collect(),
             ..LaunchSpec::default()
         };
-        let value = collect(&spec, cancel, Duration::from_secs(3), |_| {});
+        let value = collect(&spec, None, cancel, Duration::from_secs(3), |_| {});
         let value = if key == "rosetta" {
             value.unwrap_or_else(|_| "0".into())
         } else {

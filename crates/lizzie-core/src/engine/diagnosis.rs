@@ -26,6 +26,9 @@ pub enum StartupDiagnosis {
     /// app's NVIDIA runtime, the Windows system folders nor the system `PATH` holds the `missing`
     /// runtime files.
     NvidiaRuntimeMissing { missing: Vec<String> },
+    /// The iKataGo command carries the saved-password placeholder, but names no `--username`
+    /// (`None`) or no password is kept for `user_name` in the credential store or this run.
+    IkatagoPasswordMissing { user_name: Option<String> },
 }
 
 impl fmt::Display for StartupDiagnosis {
@@ -50,6 +53,12 @@ impl fmt::Display for StartupDiagnosis {
                  computer, add the folder that holds these files to the system PATH, then restart \
                  this app. Missing: {}",
                 missing.join(", ")
+            ),
+            StartupDiagnosis::IkatagoPasswordMissing { user_name: Some(user_name) } => {
+                write!(f, "No iKataGo password is saved for {user_name}; scan the engine again")
+            }
+            StartupDiagnosis::IkatagoPasswordMissing { user_name: None } => f.write_str(
+                "The iKataGo command names no --username, so no saved password can be found; scan the engine again",
             ),
         }
     }

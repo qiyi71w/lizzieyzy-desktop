@@ -15,6 +15,7 @@ mod diagnostics;
 mod floatboard;
 mod fox_kifu;
 mod gtp_console;
+mod ikatago;
 mod independent;
 mod kifu_web;
 mod logging;
@@ -2621,6 +2622,8 @@ fn start(
     let ssh_adapter = ssh::Adapter::new(store.clone(), known_hosts);
     app.manage(ssh_adapter.clone());
     app.manage(contribution::Adapter::new(store.clone()));
+    let ikatago_adapter = ikatago::Adapter::new(store.clone());
+    app.manage(ikatago_adapter.clone());
     let cloud_adapter = Arc::new(cloud::Adapter::new(store, ssh_adapter.known_hosts()));
     app.manage(cloud_adapter.clone());
     app.manage(cloud_dispatch::Requests::default());
@@ -2703,6 +2706,7 @@ fn start(
     let mut workbench = Workbench::new(storage, locale.as_deref(), Box::new(launcher), engine_roots());
     workbench.set_diagnostics(diagnostics);
     workbench.set_host_system(host_system());
+    workbench.set_ikatago_passwords(ikatago_adapter);
     if let Ok(reply) = cloud_adapter.dispatch(&workbench.config().cloud, &workbench.config().network,
         lizzie_core::cloud::CloudCommand::State) {
         workbench.set_cloud_authenticated(reply.state.authenticated);
