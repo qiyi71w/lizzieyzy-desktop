@@ -60,6 +60,37 @@ fn password_values<'a>(args: impl Iterator<Item = &'a str> + Clone + 'a) -> impl
     args.clone().zip(args.skip(1)).enumerate().filter(|(_, (name, _))| *name == PASSWORD).map(|(at, _)| at + 1)
 }
 
+/// What a shell reads as more than one command, a redirection or a substitution, outside quotes.
+const SHELL_OPERATORS: [char; 6] = [';', '&', '|', '<', '>', '`'];
+
+/// Whether `line` is one simple command as a shell reads it: outside the quotes the tokenizer
+/// knows (`'…'`, `"…"`), no whitespace but spaces, no [`SHELL_OPERATORS`] and no `$(`.
+fn simple_command(line: &str) -> bool {
+    let mut quote = None;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if (c.is_whitespace() && c != ' ') || SHELL_OPERATORS.contains(&c) => return false,
+            None if c == '$' && chars.peek() == Some(&'(') => return false,
+            None => {}
+        }
+    }
+    true
+}
+
+/// Whether the arguments of a local start are those of one simple command ([`simple_command`]),
+/// as far as they show it: their quotes are gone, so an argument that is a shell operator alone
+/// (`||`, `;`, `>`…), or holds other whitespace than spaces, a backtick or `$(`, marks a shell line.
+fn simple_args(args: &[String]) -> bool {
+    args.iter().all(|arg| {
+        let operator = !arg.is_empty() && arg.chars().all(|c| SHELL_OPERATORS.contains(&c));
+        !operator && !arg.contains(|c: char| (c.is_whitespace() && c != ' ') || c == '`') && !arg.contains("$(")
+    })
+}
+
 /// An iKataGo command line: who it logs in as and the password it carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IkatagoCommand<'a> {
@@ -67,12 +98,17 @@ pub struct IkatagoCommand<'a> {
     tokens: Vec<CommandToken>,
 }
 
-/// `command` as an iKataGo command; `None` for any other command, also an `ikatago…` program
-/// without `--password <value>` or with more than one (a shell line that falls back to another
-/// client, each with its own account: saved and started as written). The command is read as a
-/// launch reads it: without the spaces and line breaks around it.
+/// `command` as an iKataGo command; `None` for any other command: one not starting an `ikatago…`
+/// program, one without `--password <value>` or with more than one (each could be another
+/// account's), and a shell line that is not one simple command ([`simple_command`]: a fallback to
+/// another client, a second command, other argument separators). Those are saved and started as
+/// written. The command is read as a launch reads it: without the spaces and line breaks around
+/// it.
 pub fn parse(command: &str) -> Option<IkatagoCommand<'_>> {
     let line = command.trim();
+    if !simple_command(line) {
+        return None;
+    }
     let tokens = gtp::command_tokens(line);
     let command = IkatagoCommand { line, tokens };
     (is_ikatago_program(&command.tokens.first()?.value) && command.passwords().count() == 1).then_some(command)
@@ -192,8 +228,9 @@ fn moved(command: &str, passwords: &dyn PasswordPort) -> Option<(String, String,
 /// its user name's password from `passwords` in its place, as an argument of a local process or,
 /// for an SSH engine, written into the command its host runs. Every other launch is unchanged
 /// (other programs, a password typed into the command, a command with more than one `--password`
-/// value, cloud engines). Refused, before any process or connection exists, when the command
-/// names no `--username` or no password is kept for it.
+/// value or written as a shell line of more than one simple command, cloud engines). Refused,
+/// before any process or connection exists, when the command names no `--username` or no
+/// password is kept for it.
 pub fn launch_spec<'a>(
     spec: &'a LaunchSpec,
     passwords: Option<&dyn PasswordPort>,
@@ -218,7 +255,7 @@ pub fn launch_spec<'a>(
     let (Some(at), None) = (values.next(), values.next()) else {
         return Ok(Cow::Borrowed(spec));
     };
-    if !is_ikatago_program(&spec.program) || spec.args[at] != PLACEHOLDER {
+    if !is_ikatago_program(&spec.program) || spec.args[at] != PLACEHOLDER || !simple_args(&spec.args) {
         return Ok(Cow::Borrowed(spec));
     }
     let password = kept(last_value(args(), USER_NAME), passwords)?;

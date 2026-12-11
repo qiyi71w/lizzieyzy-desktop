@@ -888,3 +888,84 @@ fn a_local_command_with_two_passwords_starts_as_written() {
     let launched = ikatago::launch_spec(&spec, Some(&*port)).expect("not refused");
     assert_eq!(launched.args, ["--username", "A", "--password", "{saved-password}", "--username", "B", "--password", "pB"]);
 }
+
+/// An iKataGo password command is one simple command: outside quotes it holds no whitespace but
+/// spaces, nor `;` `&` `|` `<` `>` `` ` `` `$(`. A shell line that runs more than one command, or
+/// separates arguments otherwise, is saved and runs as written, and nothing of it is stored.
+#[test]
+fn a_remote_shell_line_of_several_commands_is_saved_and_run_as_written() {
+    // Every case is checked; the failures are reported together.
+    let mut wrong = Vec::new();
+    for line in [
+        // A tab the shell splits at, unseen by a count of `--password` values.
+        "~/ikatago --platform colab --username A --password pA || ~/other --username B --password\tpB",
+        // The only password belongs to another service.
+        "~/ikatago --platform colab --username A || ~/other --username B --password pB",
+        "~/ikatago --platform colab --username A ; ~/other --username B --password pB",
+        "~/ikatago --platform colab --username A --password pA && echo $(cat ~/b) > /dev/null",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let port = Port::store(&[], &[]);
+        let (wb, remotes) = remote_bench(dir.path(), port.clone(), line);
+        let saved = wb.config().engine.engines[0].command.clone();
+        let run = remotes.0.lock().unwrap().clone();
+        let stored = (port.read("A"), port.read("B"));
+        if saved != line || run != [line] || stored != (None, None) {
+            wrong.push(format!("{line:?}: saved {saved:?}, run {run:?}, stored {stored:?}"));
+        }
+    }
+    // A placeholder in such a line gets no password, another account's least of all.
+    for line in [
+        "~/ikatago --platform colab --password \"{saved-password}\" || ~/other --username B",
+        "~/ikatago --username A --password \"{saved-password}\" || ~/other --username\tB",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let port = Port::store(&[("A", "pw-A"), ("B", "pw-B")], &[]);
+        let (mut wb, remotes) = remote_bench(dir.path(), port.clone(), line);
+        let run = remotes.0.lock().unwrap().clone();
+        let failures = wb.view(false).engine_failures.len();
+        if run != [line] || failures != 0 {
+            wrong.push(format!("{line:?}: run {run:?}, failures {failures}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A local start runs no shell, but a command written as a shell line is the same command as on a
+/// host: started as written, its placeholder filled by no account.
+#[test]
+fn a_local_shell_line_starts_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = Port::store(&[("B", "pw-B")], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+    let client = fake_program(dir.path(), "client", "ikatago");
+    let written = format!("\"{}\" --platform colab --password \"{{saved-password}}\" || other --username B", client.display());
+    let ids = bench.save(std::slice::from_ref(&written));
+    let (_, spec) = bench.wb.gtp_configuration_target(&ids[0]).expect("not refused");
+    let launched = ikatago::launch_spec(&spec, Some(&*port)).expect("not refused");
+    assert_eq!(launched.args, ["--platform", "colab", "--password", "{saved-password}", "||", "other", "--username", "B"]);
+}
+
+#[test]
+fn simple_commands_with_quoted_special_characters_still_move_and_get_their_password() {
+    // A remote client of one account.
+    let single = "~/ikatago --platform colab --username \"Alice\" --password \"p|w;x&y\"";
+    let dir = tempfile::tempdir().unwrap();
+    let port = Port::store(&[], &[]);
+    let (wb, remotes) = remote_bench(dir.path(), port.clone(), single);
+    assert_eq!(wb.config().engine.engines[0].command, "~/ikatago --platform colab --username \"Alice\" --password \"{saved-password}\"");
+    assert_eq!(port.read("Alice").as_deref(), Some("p|w;x&y"));
+    assert_eq!(*remotes.0.lock().unwrap(), ["~/ikatago --platform colab --username \"Alice\" --password \"p|w;x&y\""]);
+
+    // A local client in a folder whose name holds a space and `&`, as the scan writes its command.
+    let dir = tempfile::tempdir().unwrap();
+    let port = Port::store(&[], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+    let client = fake_program(dir.path(), "go & play", "ikatago");
+    let typed = command(&client, Some("Bob"), "b;o|b");
+    let ids = bench.save(std::slice::from_ref(&typed));
+    assert_eq!(commands(bench.wb.config()), [command(&client, Some("Bob"), PLACEHOLDER).as_str()]);
+    assert_eq!(port.read("Bob").as_deref(), Some("b;o|b"));
+    let (_, args) = bench.gtp_configuration_launch(&ids[0], &port);
+    assert_eq!(args.last().map(String::as_str), Some("b;o|b"));
+}
