@@ -55,6 +55,11 @@ fn last_value<'a>(args: impl Iterator<Item = &'a str> + Clone, option: &str) -> 
     args.clone().zip(args.skip(1)).filter(|(name, _)| *name == option).map(|(_, value)| value).last()
 }
 
+/// The positions of the values following a `--password` among `args`.
+fn password_values<'a>(args: impl Iterator<Item = &'a str> + Clone + 'a) -> impl Iterator<Item = usize> + 'a {
+    args.clone().zip(args.skip(1)).enumerate().filter(|(_, (name, _))| *name == PASSWORD).map(|(at, _)| at + 1)
+}
+
 /// An iKataGo command line: who it logs in as and the password it carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IkatagoCommand<'a> {
@@ -63,13 +68,14 @@ pub struct IkatagoCommand<'a> {
 }
 
 /// `command` as an iKataGo command; `None` for any other command, also an `ikatago…` program
-/// without `--password <value>`. The command is read as a launch reads it: without the spaces
-/// and line breaks around it.
+/// without `--password <value>` or with more than one (a shell line that falls back to another
+/// client, each with its own account: saved and started as written). The command is read as a
+/// launch reads it: without the spaces and line breaks around it.
 pub fn parse(command: &str) -> Option<IkatagoCommand<'_>> {
     let line = command.trim();
     let tokens = gtp::command_tokens(line);
     let command = IkatagoCommand { line, tokens };
-    (is_ikatago_program(&command.tokens.first()?.value) && command.password().is_some()).then_some(command)
+    (is_ikatago_program(&command.tokens.first()?.value) && command.passwords().count() == 1).then_some(command)
 }
 
 impl IkatagoCommand<'_> {
@@ -96,13 +102,13 @@ impl IkatagoCommand<'_> {
         self.password().unwrap_or_default()
     }
 
-    /// Every `--password` of the command is the placeholder.
+    /// The command's `--password` is the placeholder.
     pub fn is_saved(&self) -> bool {
         self.passwords().all(|t| t.value == PLACEHOLDER)
     }
 
-    /// The command with every `--password` value written as `"{saved-password}"`, the rest as
-    /// it was (without the spaces and line breaks around it, as [`parse`] reads it).
+    /// The command with its `--password` value written as `"{saved-password}"`, the rest as it
+    /// was (without the spaces and line breaks around it, as [`parse`] reads it).
     pub fn saved(&self) -> String {
         let mut line = self.line.to_string();
         let spans: Vec<_> = self.passwords().map(|t| t.span.clone()).collect();
@@ -182,11 +188,12 @@ fn moved(command: &str, passwords: &dyn PasswordPort) -> Option<(String, String,
     Some((command.saved(), user_name.to_string(), previous))
 }
 
-/// The launch `spec` starts as: an iKataGo client whose `--password` is the placeholder gets its
-/// user name's password from `passwords` in its place, as an argument of a local process or, for
-/// an SSH engine, written into the command its host runs. Every other launch is unchanged (other
-/// programs, a password typed into the command, cloud engines). Refused, before any process or
-/// connection exists, when the command names no `--username` or no password is kept for it.
+/// The launch `spec` starts as: an iKataGo client whose one `--password` is the placeholder gets
+/// its user name's password from `passwords` in its place, as an argument of a local process or,
+/// for an SSH engine, written into the command its host runs. Every other launch is unchanged
+/// (other programs, a password typed into the command, a command with more than one `--password`
+/// value, cloud engines). Refused, before any process or connection exists, when the command
+/// names no `--username` or no password is kept for it.
 pub fn launch_spec<'a>(
     spec: &'a LaunchSpec,
     passwords: Option<&dyn PasswordPort>,
@@ -195,30 +202,28 @@ pub fn launch_spec<'a>(
         return Ok(Cow::Borrowed(spec));
     }
     if let Some(remote) = &spec.remote {
-        let Some(command) = parse(&remote.command).filter(|c| c.passwords().any(|t| t.value == PLACEHOLDER)) else {
+        let Some(command) = parse(&remote.command).filter(|c| c.is_saved()) else {
             return Ok(Cow::Borrowed(spec));
         };
         let password = kept(command.user_name(), passwords)?;
         let mut line = command.line.to_string();
-        let spans: Vec<_> = command.passwords().filter(|t| t.value == PLACEHOLDER).map(|t| t.span.clone()).collect();
-        for span in spans.into_iter().rev() {
-            line.replace_range(span, &shell_quoted(&password));
-        }
+        let span = command.passwords().next().unwrap().span.clone();
+        line.replace_range(span, &shell_quoted(&password));
         let mut launch = spec.clone();
         launch.remote.as_mut().unwrap().command = line;
         return Ok(Cow::Owned(launch));
     }
-    let saved = |w: &[String]| w[0] == PASSWORD && w[1] == PLACEHOLDER;
-    if !is_ikatago_program(&spec.program) || !spec.args.windows(2).any(saved) {
+    let args = || spec.args.iter().map(String::as_str);
+    let mut values = password_values(args());
+    let (Some(at), None) = (values.next(), values.next()) else {
+        return Ok(Cow::Borrowed(spec));
+    };
+    if !is_ikatago_program(&spec.program) || spec.args[at] != PLACEHOLDER {
         return Ok(Cow::Borrowed(spec));
     }
-    let password = kept(last_value(spec.args.iter().map(String::as_str), USER_NAME), passwords)?;
+    let password = kept(last_value(args(), USER_NAME), passwords)?;
     let mut launch = spec.clone();
-    for at in 1..launch.args.len() {
-        if saved(&launch.args[at - 1..=at]) {
-            launch.args[at].clone_from(&password);
-        }
-    }
+    launch.args[at] = password;
     Ok(Cow::Owned(launch))
 }
 

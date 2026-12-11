@@ -843,3 +843,47 @@ fn the_moved_password_is_the_one_the_launch_passed() {
         assert_eq!(after.gtp_configuration_launch("entry-0", &port).1, before, "{end:?}");
     }
 }
+
+/// A command carrying more than one `--password` value (an SSH host's shell fallback to another
+/// client, each with its own account) is no iKataGo password command: it is saved and runs as
+/// written, and nothing of it goes to the credential store.
+#[test]
+fn a_remote_command_with_two_passwords_is_saved_and_run_as_written() {
+    let fallback = "~/ikatago --platform colab --username A --password pA || ~/other-client --username B --password pB";
+    let dir = tempfile::tempdir().unwrap();
+    let port = Port::store(&[], &[]);
+    let (wb, remotes) = remote_bench(dir.path(), port.clone(), fallback);
+    assert_eq!(wb.config().engine.engines[0].command, fallback, "the settings keep it as written");
+    assert_eq!(commands(&saved_settings(dir.path())), [fallback]);
+    assert_eq!(*remotes.0.lock().unwrap(), [fallback], "the host runs it as written");
+    assert_eq!((port.read("A"), port.read("B")), (None, None), "nothing went to the store");
+
+    // One client with its own account still moves and gets its password back at the launch.
+    let single = "~/ikatago --platform colab --username \"Alice\" --password \"pw-1\"";
+    let dir = tempfile::tempdir().unwrap();
+    let port = Port::store(&[], &[]);
+    let (wb, remotes) = remote_bench(dir.path(), port.clone(), single);
+    let saved = "~/ikatago --platform colab --username \"Alice\" --password \"{saved-password}\"";
+    assert_eq!(wb.config().engine.engines[0].command, saved);
+    assert_eq!(port.read("Alice").as_deref(), Some("pw-1"));
+    assert_eq!(*remotes.0.lock().unwrap(), [single]);
+}
+
+#[test]
+fn a_local_command_with_two_passwords_starts_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = Port::store(&[], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+    let client = fake_program(dir.path(), "client", "ikatago");
+    let written = format!(
+        "\"{}\" --username A --password \"{{saved-password}}\" --username B --password pB",
+        client.display()
+    );
+    let ids = bench.save(std::slice::from_ref(&written));
+    assert_eq!(commands(bench.wb.config()), [written.as_str()]);
+    assert_eq!(port.read("B"), None);
+    // Not refused for a missing password: the client gets the arguments as written.
+    let (_, spec) = bench.wb.gtp_configuration_target(&ids[0]).expect("not refused");
+    let launched = ikatago::launch_spec(&spec, Some(&*port)).expect("not refused");
+    assert_eq!(launched.args, ["--username", "A", "--password", "{saved-password}", "--username", "B", "--password", "pB"]);
+}
