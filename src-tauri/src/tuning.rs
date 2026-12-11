@@ -731,3 +731,50 @@ fn apple_identity(cancel: &AtomicBool) -> Result<serde_json::Value, String> {
     }
     Ok(serde_json::Value::Object(hardware))
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::ikatago::Adapter;
+    use crate::secrets::{Store, Vault};
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    /// A fake iKataGo client: it writes its arguments, one per line, to `args.txt` beside it.
+    fn fake_client(dir: &Path) -> std::path::PathBuf {
+        let program = dir.join("ikatago");
+        std::fs::write(&program, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/args.txt.part\"\nmv \"$(dirname \"$0\")/args.txt.part\" \"$(dirname \"$0\")/args.txt\"\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
+    /// The shell's own starts (benchmarks, the GTP configuration) go through `spawn`: an iKataGo
+    /// client gets its user name's saved password there, and without one it is not started.
+    #[test]
+    fn a_tuning_start_gives_an_ikatago_client_its_saved_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = fake_client(dir.path());
+        let command = format!("\"{}\" --platform colab --username \"Alice\" --password \"{{saved-password}}\"", program.display());
+        let spec = lizzie_core::engine::gtp::prepare_launch(&command, &[]).unwrap();
+        let passwords = Adapter::new(Store::memory("tuning-test", Some(Vault::default())));
+
+        // No password saved for Alice: refused before the client runs.
+        assert!(spawn(&spec, Some(&*passwords)).is_err());
+        assert!(!dir.path().join("args.txt").exists());
+
+        passwords.scan_write("Alice", "s3cret");
+        let process = spawn(&spec, Some(&*passwords)).unwrap();
+        let args = dir.path().join("args.txt");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !args.exists() {
+            assert!(Instant::now() < deadline, "the client was not started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(process);
+        assert_eq!(
+            std::fs::read_to_string(&args).unwrap().lines().collect::<Vec<_>>(),
+            ["--platform", "colab", "--username", "Alice", "--password", "s3cret"]
+        );
+        assert_eq!(spec.args.last().map(String::as_str), Some("{saved-password}"), "the spec keeps the placeholder");
+    }
+}

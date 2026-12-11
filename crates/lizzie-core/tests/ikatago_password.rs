@@ -3,9 +3,10 @@
 //! client gets the password its `--username` has in the credential port (a fake one here), and
 //! the failure text, logs and settings only ever hold the placeholder. A start without a
 //! password for the command is refused before any process exists, by the engine launcher and by
-//! the shell's own starts for the GTP configuration (`gtp_configuration_target`, then
-//! `ikatago::launch_spec` as the shell spawns it). The client is a fake `ikatago` program that
-//! writes its arguments to a file.
+//! the shell's own starts for the GTP configuration (`gtp_configuration_target`; the shell's
+//! spawn, which puts the password in, is tested in `src-tauri/src/tuning.rs`). Other tests here
+//! read what such a start passes through `ikatago::launch_spec`. The client is a fake `ikatago`
+//! program that writes its arguments to a file.
 //!
 //! Passwords typed into iKataGo commands (settings of an earlier version, a Java import, a
 //! hand-written command) move into the credential store where it can keep them: when the settings
@@ -13,6 +14,9 @@
 //! leaves its entry as it was, and a settings file that could not be written then is moved again at
 //! the next start.
 #![cfg(unix)]
+
+#[path = "support/permissions.rs"]
+mod permissions;
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -33,14 +37,14 @@ use lizzie_core::workbench::Workbench;
 
 /// The credential port with its passwords in memory. `store` says whether the credential store is
 /// there for a migration write, which still fails for the user names in `failing`; `watched` is a
-/// file whose content each migration write records in `seen`.
+/// file whose content each migration write records in `seen` (`None` while it does not exist).
 #[derive(Default)]
 struct Port {
     kept: Mutex<HashMap<String, String>>,
     store: bool,
     failing: Vec<&'static str>,
     watched: Option<PathBuf>,
-    seen: Mutex<Vec<String>>,
+    seen: Mutex<Vec<Option<String>>>,
 }
 
 impl Port {
@@ -72,7 +76,12 @@ impl PasswordPort for Port {
     }
     fn migration_write(&self, user_name: &str, password: &str) -> Result<Option<String>, StoreUnavailable> {
         if let Some(file) = &self.watched {
-            self.seen.lock().unwrap().push(std::fs::read_to_string(file).unwrap_or_default());
+            let content = match std::fs::read_to_string(file) {
+                Ok(text) => Some(text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => panic!("{} could not be read: {e}", file.display()),
+            };
+            self.seen.lock().unwrap().push(content);
         }
         if !self.store || self.failing.contains(&user_name) {
             return Err(StoreUnavailable);
@@ -256,7 +265,7 @@ fn the_launched_client_gets_the_saved_password_while_the_failure_logs_and_settin
     let secret = "s3cret-Alice";
     let mut bench = bench(dir.path(), Port::with(&[("Alice", secret)]));
     let program = fake_program(dir.path(), "client", "iKataGo");
-    let saved = command(&program, Some("Alice"), PLACEHOLDER);
+    let saved = command(&program, Some("Alice"), "{saved-password}");
     bench.save(std::slice::from_ref(&saved));
     bench.wb.start_engines();
 
@@ -275,16 +284,18 @@ fn the_launched_client_gets_the_saved_password_while_the_failure_logs_and_settin
 }
 
 #[test]
-fn the_gtp_configuration_start_gets_the_saved_password_too() {
+fn the_gtp_configuration_start_is_given_the_saved_command() {
     let dir = tempfile::tempdir().unwrap();
     let port = Port::with(&[("Alice", "s3cret-Alice")]);
     let mut bench = bench(dir.path(), port.clone());
     let program = fake_program(dir.path(), "client", "ikatago");
     let saved = command(&program, Some("Alice"), PLACEHOLDER);
     let ids = bench.save(std::slice::from_ref(&saved));
-    let (command, args) = bench.gtp_configuration_launch(&ids[0], &port);
+    // What the shell spawns for the GTP configuration (`tuning.rs` puts the password in there).
+    let (command, spec) = bench.wb.gtp_configuration_target(&ids[0]).expect("not refused");
     assert_eq!(command, saved, "the saved command is what the configuration is saved against");
-    assert_eq!(args, ["--platform", "colab", "--username", "Alice", "--password", "s3cret-Alice"]);
+    assert_eq!(spec.args, ["--platform", "colab", "--username", "Alice", "--password", "{saved-password}"]);
+    assert!(!started(&program), "nothing started yet");
 }
 
 #[test]
@@ -329,7 +340,7 @@ fn other_programs_and_typed_passwords_start_as_written() {
         command(&typed, Some("Alice"), "typed-password"),
     ]);
     let (_, args) = bench.gtp_configuration_launch(&ids[0], &port);
-    assert_eq!(args, ["gtp", "--username", "Alice", "--password", PLACEHOLDER]);
+    assert_eq!(args, ["gtp", "--username", "Alice", "--password", "{saved-password}"]);
     let (_, args) = bench.gtp_configuration_launch(&ids[1], &port);
     assert_eq!(args.last().map(String::as_str), Some("typed-password"));
 }
@@ -510,7 +521,10 @@ fn a_password_in_the_settings_read_at_start_moves_to_the_store_and_the_match_sid
     assert_eq!(commands(bench.wb.config()), [saved.as_str(), other.as_str()]);
     assert_eq!(sides(bench.wb.config()), [saved.as_str(), other.as_str()], "the sides name the same commands");
     assert_eq!(selected(&mut bench.wb), [0, 1], "the match still selects the original entries");
-    assert_eq!(commands(&saved_settings(dir.path())), [saved.as_str(), other.as_str()]);
+    // The settings file holds the moved commands and sides once the start has read them.
+    let on_disk = saved_settings(dir.path());
+    assert_eq!(commands(&on_disk), [saved.as_str(), other.as_str()]);
+    assert_eq!(sides(&on_disk), [saved.as_str(), other.as_str()]);
     // A later settings save keeps it so.
     bench.wb.set_auto_quick_analyze(true).unwrap();
     bench.wb.set_auto_quick_analyze(false).unwrap();
@@ -585,6 +599,21 @@ fn a_failed_store_write_leaves_its_entry_its_side_and_the_settings_file_as_they_
 }
 
 #[test]
+fn a_start_whose_only_store_write_is_refused_leaves_the_settings_file_byte_for_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = fake_program(dir.path(), "client", "ikatago");
+    write_settings(dir.path(), &[command(&client, Some("Bob"), "bob-pw")]);
+    let file = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).config_file;
+    let before = std::fs::read(&file).unwrap();
+    let port = Port::store(&[], &["Bob"]);
+    let bench = bench(dir.path(), port.clone());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(port.read("Bob"), None);
+    drop(bench);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+#[test]
 fn without_the_credential_store_typed_passwords_stay_as_they_are() {
     let dir = tempfile::tempdir().unwrap();
     let client = fake_program(dir.path(), "client", "ikatago");
@@ -607,7 +636,6 @@ fn without_the_credential_store_typed_passwords_stay_as_they_are() {
 
 #[test]
 fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_moves_the_password_again() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let client = fake_program(dir.path(), "client", "ikatago");
     let typed = command(&client, Some("Dave"), "dave-pw");
@@ -617,7 +645,7 @@ fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_move
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
 
     let port = Port::store(&[], &[]);
-    let first_run = bench(dir.path(), port.clone());
+    let first_run = permissions::obeying_permissions(|| bench(dir.path(), port.clone()));
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(std::fs::read(settings_dir.join("config.json")).unwrap(), before, "the settings file could not change");
     assert_eq!(port.read("Dave").as_deref(), Some("dave-pw"));
@@ -645,6 +673,7 @@ fn a_java_import_moves_the_copied_password_to_the_store_before_the_settings_are_
     std::fs::create_dir_all(&java).unwrap();
     let config = serde_json::json!({
         "ui": {
+            "autoload-default": true,
             "engine-pk-black-commands": typed, "engine-pk-black-name": "iKataGo",
             "engine-pk-white-commands": typed, "engine-pk-white-name": "iKataGo",
         },
@@ -655,8 +684,12 @@ fn a_java_import_moves_the_copied_password_to_the_store_before_the_settings_are_
     std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
     for copy in [&[][..], &[0]] {
         let product = tmp.path().join(format!("product-{}", copy.len()));
-        let config_file = Storage::in_dirs(&product.join("config"), &product.join("data")).config_file;
-        let port = Arc::new(Port { store: true, watched: Some(config_file.clone()), ..Port::default() });
+        // The first-use guide is done, so the import starts the engines it brings.
+        let mut settings = Config::default();
+        settings.onboarding = lizzie_core::settings::Onboarding::Completed;
+        let storage = Storage::in_dirs(&product.join("config"), &product.join("data"));
+        settings::save_config(&storage.config_file, &settings, &storage.resources_dir).unwrap();
+        let port = Arc::new(Port { store: true, watched: Some(storage.config_file.clone()), ..Port::default() });
         let mut bench = bench(&product, port.clone());
         let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
         let preview = bench.wb.preview_java_import(candidate);
@@ -665,26 +698,26 @@ fn a_java_import_moves_the_copied_password_to_the_store_before_the_settings_are_
         assert!(!serde_json::to_string(&report).unwrap().contains("erin-pw"), "the report");
         assert_eq!(files_holding(&product, "erin-pw", &[]), Vec::<PathBuf>::new(), "{copy:?}");
         if copy.is_empty() {
-            // Not confirmed: the command is not imported, so nothing moves.
-            assert!(bench.wb.config().engine.engines.iter().all(|p| !p.command.contains("Erin")));
+            // Not confirmed: the entry is not imported, so nothing moves.
+            assert!(bench.wb.config().engine.engines.iter().all(|p| p.id != "ikatago-1"));
             assert_eq!(port.read("Erin"), None);
             continue;
         }
         // The password moved before the imported settings were written: the file never held it.
         let seen = port.seen.lock().unwrap().clone();
-        assert_eq!(seen.len(), 1);
-        assert!(!seen[0].contains("erin-pw"));
+        assert!(!seen.is_empty(), "the password went through a migration write");
+        assert!(seen.iter().flatten().all(|text| !text.contains("erin-pw")), "{seen:?}");
         assert_eq!(port.read("Erin").as_deref(), Some("erin-pw"));
         let written = saved_settings(&product);
         assert_eq!(written.engine.engines, bench.wb.config().engine.engines);
         assert_eq!(written.matches, bench.wb.config().matches);
-        let entry = &written.engine.engines[0];
+        let entry = written.engine.engines.iter().find(|p| p.id == "ikatago-1").expect("imported");
         let parsed = ikatago::parse(&entry.command).unwrap();
         assert!(parsed.is_saved() && parsed.user_name() == Some("Erin"), "{}", entry.command);
         assert_eq!(sides(&written), [entry.command.as_str(), entry.command.as_str()]);
         assert_eq!(selected(&mut bench.wb), [0, 0]);
-        let (_, args) = bench.gtp_configuration_launch(&entry.id.clone(), &port);
-        assert_eq!(args.last().map(String::as_str), Some("erin-pw"));
+        // The engine start that follows the import gives the client the password.
+        assert_eq!(received(&client).last().map(String::as_str), Some("erin-pw"));
     }
 }
 
@@ -713,7 +746,7 @@ fn a_settings_save_that_fails_after_the_store_write_leaves_the_saved_password_as
     let settings_dir = dir.path().join("config");
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
     let typed = command(&client, Some("Alice"), "pw-B");
-    let result = bench.wb.save_engine_settings(edited(&typed), EngineStartup::Default);
+    let result = permissions::obeying_permissions(|| bench.wb.save_engine_settings(edited(&typed), EngineStartup::Default));
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(result.is_err(), "the save failed");
     assert_eq!(commands(bench.wb.config()), [saved.as_str()], "the entry is as it was");

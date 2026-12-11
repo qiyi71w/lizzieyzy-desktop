@@ -263,6 +263,22 @@ mod windows_engine_from_wsl {
             made,
             MadeCommand { command: ANALYSIS.into(), created_config: None, unchecked_config: Some(r"D:\k\analysis.cfg".into()) }
         );
+        // Nothing was written: no `analysis.cfg` under the run's folder, nor one named as the
+        // command names it in the working folder.
+        let mut written = Vec::new();
+        let mut stack = vec![dir.path().to_path_buf()];
+        while let Some(at) = stack.pop() {
+            for entry in std::fs::read_dir(&at).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.to_string_lossy().contains("analysis.cfg") {
+                    written.push(path);
+                }
+            }
+        }
+        assert_eq!(written, Vec::<PathBuf>::new());
+        assert!(!Path::new(r"D:\k\analysis.cfg").exists());
     }
 
     /// A `.exe` engine's config named relative to the folder it starts in (`cfg\gtp.cfg`, or just

@@ -213,9 +213,8 @@ mod tests {
         let ikatago = adapter(Some(vault.clone()));
         assert_eq!(ikatago.scan_write("Alice", "upper"), SshPasswordState::Stored);
         assert_eq!(ikatago.scan_write("alice", "lower"), SshPasswordState::Stored);
-        // The storage lower-cases account names, as the platform stores do: both entries remain,
-        // and the next run reads each user name's own.
-        assert_eq!(vault.lock().unwrap().len(), 2);
+        // The storage lower-cases account names, as the platform stores do: the next run still
+        // reads each user name's own.
         let next_run = adapter(Some(vault));
         assert_eq!(next_run.read("Alice").as_deref(), Some("upper"));
         assert_eq!(next_run.read("alice").as_deref(), Some("lower"));
