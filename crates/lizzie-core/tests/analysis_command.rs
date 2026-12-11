@@ -289,6 +289,47 @@ mod windows_engine_from_wsl {
         assert_eq!(files(dir.path()), before);
     }
 
+    /// A `.exe` engine's config named from the root of the drive it runs on (`\tmp\gtp.cfg`): only
+    /// Windows knows that drive, so its `analysis.cfg` is reported unchecked and nothing is written
+    /// here, not even where the Linux path of the same name would be. Drive and UNC configs are
+    /// as before.
+    #[test]
+    fn a_config_named_from_the_drive_root_is_reported_unchecked() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("k");
+        let linux_twin = dir.path().join("cfg");
+        std::fs::create_dir_all(&program).unwrap();
+        std::fs::create_dir_all(&linux_twin).unwrap();
+        let root_relative = format!("{}\\gtp.cfg", linux_twin.display()).replace('/', "\\");
+        let written = root_relative.replace("gtp.cfg", "analysis.cfg");
+        let made = chosen(dir.path(), &format!("{}/katago.exe gtp -config {root_relative}", program.display()), |_| None);
+        assert_eq!(
+            made,
+            MadeCommand {
+                command: format!("{}/katago.exe analysis -config {written} -quit-without-waiting", program.display()),
+                created_config: None,
+                unchecked_config: Some(written.clone()),
+            }
+        );
+        assert!(!linux_twin.join("analysis.cfg").exists());
+        assert!(!program.join("analysis.cfg").exists());
+
+        for config in [r"D:\k\gtp.cfg", r"\\srv\k\gtp.cfg"] {
+            let dir = tempfile::tempdir().unwrap();
+            let made = chosen(dir.path(), &format!(r"/mnt/d/k/katago.exe gtp -config {config}"), |_| None);
+            let analysis = config.replace("gtp.cfg", "analysis.cfg");
+            assert_eq!(
+                made,
+                MadeCommand {
+                    command: format!(r"/mnt/d/k/katago.exe analysis -config {analysis} -quit-without-waiting"),
+                    created_config: None,
+                    unchecked_config: Some(analysis.clone()),
+                },
+                "{config}"
+            );
+        }
+    }
+
     /// A `.exe` engine's config named relative to the folder it starts in (`cfg\gtp.cfg`, or just
     /// `default_gtp.cfg`): the missing `analysis.cfg` is created in that folder of the launch (here
     /// the program's), the command naming it as before.

@@ -111,6 +111,10 @@ pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated
         None
     } else if windows_path {
         Some(AnalysisConfig::Windows(written.clone()))
+    } else if token.starts_with('\\') {
+        // Named from the root of the drive the engine runs on (`\tmp\gtp.cfg`), which only
+        // Windows knows: no Linux path names it.
+        Some(AnalysisConfig::Unresolved(written.clone()))
     } else {
         // A relative config, which the Windows engine reads from the folder it starts in.
         Some(match launch.and_then(|spec| spec.working_dir).filter(|dir| dir.is_absolute()) {
