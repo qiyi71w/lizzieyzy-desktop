@@ -26,6 +26,9 @@ pub enum AnalysisConfig {
     /// does not run on Windows (a Windows KataGo run from WSL): the path as the command writes it,
     /// which reaches a file here only through a conversion such as [`wslpath`].
     Windows(String),
+    /// A Windows engine's file named relative to the folder it starts in, while that folder is not
+    /// known (a program found on `PATH`): the path as the command writes it.
+    Unresolved(String),
 }
 
 /// 自动生成 / 选择引擎's analysis command (`Workbench::generate_analysis_command`).
@@ -83,26 +86,37 @@ pub fn from_engine_command(command: &str, roots: &[PathBuf]) -> Result<Generated
         .ok_or("AnalysisEngineCommandHelper.missingConfig")?;
     // The launch resolves the config against the engine's root; its arguments are the command's
     // tokens after the program.
-    let host = prepare_launch(command, roots)
+    let launch = prepare_launch(command, roots);
+    let host = launch
+        .as_ref()
         .and_then(|spec| spec.args.get(at).map(PathBuf::from))
         .filter(|p| p.is_absolute())
         .map(|p| sibling_config(&p));
     // A Windows engine run from WSL (a `.exe` program, or a config named as Windows does: `E:\…`,
     // `\\server\…`) separates the config's folders with `\`, maybe mixed with `/`, which only
     // Windows reads; elsewhere `\` is part of a file name.
-    let token = &parts[at + 1];
+    let token = parts[at + 1].clone();
     let windows_path = token.as_bytes().get(1) == Some(&b':') || token.starts_with("\\\\");
     let windows = parts[0].to_ascii_lowercase().ends_with(".exe") || windows_path;
     parts[at + 1] = if cfg!(not(windows)) && windows && token.contains('\\') {
         let dir = token.rfind(['/', '\\']).map_or(0, |end| end + 1);
         format!("{}analysis.cfg", &token[..dir])
     } else {
-        sibling_config(Path::new(token)).to_string_lossy().into_owned()
+        sibling_config(Path::new(&token)).to_string_lossy().into_owned()
     };
-    let config = match host {
-        Some(path) => Some(AnalysisConfig::Host(path)),
-        None if cfg!(not(windows)) && windows_path => Some(AnalysisConfig::Windows(parts[at + 1].clone())),
-        None => None,
+    let written = &parts[at + 1];
+    let config = if let Some(path) = host {
+        Some(AnalysisConfig::Host(path))
+    } else if cfg!(windows) || !windows {
+        None
+    } else if windows_path {
+        Some(AnalysisConfig::Windows(written.clone()))
+    } else {
+        // A relative config, which the Windows engine reads from the folder it starts in.
+        Some(match launch.and_then(|spec| spec.working_dir).filter(|dir| dir.is_absolute()) {
+            Some(dir) => AnalysisConfig::Host(dir.join(sibling_config(Path::new(&token.replace('\\', "/"))))),
+            None => AnalysisConfig::Unresolved(written.clone()),
+        })
     };
     if !parts.iter().any(|t| t == "-quit-without-waiting") {
         parts.push("-quit-without-waiting".into());

@@ -441,8 +441,9 @@ impl Workbench {
     /// 自动生成 / 选择引擎: the analysis command made from the entry with id `engine` (the
     /// foreground engine, else the default one), creating the `analysis.cfg` it names when missing.
     /// A Windows engine's `analysis.cfg` named as Windows does, while this program does not run
-    /// on Windows, is found here through [`Self::set_windows_path_converter`]; one that cannot be
-    /// is reported unchecked, the command made all the same.
+    /// on Windows, is found here through [`Self::set_windows_path_converter`]; one that cannot be,
+    /// or one named relative to a starting folder that is not known, is reported unchecked, the
+    /// command made all the same.
     pub fn generate_analysis_command(&self, engine: Option<&str>) -> Result<MadeCommand, &'static str> {
         let profile = self.analysis_source(engine)?;
         if profile.is_remote() {
@@ -455,6 +456,7 @@ impl Workbench {
                 Some(here) => (Some(here), None),
                 None => (None, Some(path)),
             },
+            Some(AnalysisConfig::Unresolved(path)) => (None, Some(path)),
             None => (None, None),
         };
         let created_config = match file {

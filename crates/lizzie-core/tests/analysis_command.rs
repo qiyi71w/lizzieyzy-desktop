@@ -265,6 +265,46 @@ mod windows_engine_from_wsl {
         );
     }
 
+    /// A `.exe` engine's config named relative to the folder it starts in (`cfg\gtp.cfg`, or just
+    /// `default_gtp.cfg`): the missing `analysis.cfg` is created in that folder of the launch (here
+    /// the program's), the command naming it as before.
+    #[test]
+    fn a_relative_config_gets_its_analysis_config_in_the_folder_the_engine_starts_in() {
+        for (config, written, beside) in [(r"cfg\gtp.cfg", r"cfg\analysis.cfg", "cfg/analysis.cfg"), ("default_gtp.cfg", "analysis.cfg", "analysis.cfg")] {
+            let dir = tempfile::tempdir().unwrap();
+            let program = dir.path().join("k");
+            std::fs::create_dir_all(&program).unwrap();
+            let made = chosen(dir.path(), &format!("{}/katago.exe gtp -config {config}", program.display()), |_| None);
+            let file = program.join(beside);
+            assert_eq!(
+                made,
+                MadeCommand {
+                    command: format!("{}/katago.exe analysis -config {written} -quit-without-waiting", program.display()),
+                    created_config: Some(file.to_string_lossy().into_owned()),
+                    unchecked_config: None,
+                },
+                "{config}"
+            );
+            assert_eq!(std::fs::read(&file).unwrap(), ANALYSIS_EXAMPLE, "{config}");
+        }
+    }
+
+    /// A `.exe` engine whose starting folder is not known (a program found on `PATH`) with a
+    /// relative config: its `analysis.cfg` is reported unchecked, nothing created.
+    #[test]
+    fn a_relative_config_of_an_engine_starting_nowhere_known_is_reported_unchecked() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = chosen(dir.path(), r"katago.exe gtp -config cfg\gtp.cfg", |_| None);
+        assert_eq!(
+            made,
+            MadeCommand {
+                command: r"katago.exe analysis -config cfg\analysis.cfg -quit-without-waiting".into(),
+                created_config: None,
+                unchecked_config: Some(r"cfg\analysis.cfg".into()),
+            }
+        );
+    }
+
     /// An engine of this computer is made as before: its `analysis.cfg` is created beside its
     /// config, whatever the conversion would say.
     #[test]
