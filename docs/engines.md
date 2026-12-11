@@ -501,9 +501,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   command when it is one simple command: its program's file name starts with `ikatago` (in any
   letter case), it has exactly one `--password` value, and outside quotes it separates its parts
   with spaces only (no tab or line break) and holds none of `;`, `&`, `|`, `<`, `>`, a backtick or
-  `$(`. Text inside quotes does not count, so a quoted program path with spaces or `&`, or a
-  password holding such characters, is handled as usual; spaces and line breaks before or after
-  the whole command do not count either. Other programs' `--password` values are left as written,
+  `$(`. Text inside quotes does not count here, so a quoted program path with spaces or `&`, or a
+  password holding such characters, is recognized and moved as usual; spaces and line breaks
+  before or after the whole command do not count either. Other programs' `--password` values are left as written,
   and so is any other command: one with more than one `--password` value, one that falls back to a
   second client (`||`), runs another command after it, or separates its parts with tabs is saved
   and started as written, local or remote: its password is not moved or filled in, it is never
@@ -514,14 +514,22 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     engine list is saved; **Discard changes**, or quitting without saving, keeps the
     earlier one, and a scan with an empty password field keeps it too.
   - Starting the engine gives the client the saved password in place of `{saved-password}`. The
-    command shown in the engine list, failure messages, logs and diagnostics keeps the placeholder.
+    engine list shows the command with the placeholder; failure messages, logs and diagnostics show
+    it with the password masked (`--password <redacted>`). A local engine gets the saved password
+    only when none of its arguments after the program holds a backtick, `$(`, a tab or a line
+    break, even inside quotes, or consists only of `;`, `&`, `|`, `<` and `>`: such a command (for
+    example one whose user name holds a backtick) is started as written, the client gets
+    `{saved-password}` itself and the login fails. Keep these characters out of the user name.
     Entries with the same user name share one password: a new scan updates it for all of them, and
     deleting an entry does not delete the password.
-  - When no password is saved for the command's user name (on another computer, after a run that
-    kept it only until quitting, or for a command without `--username`), the engine is not started:
-    `No iKataGo password is saved for <user name>, so the engine was not started. Use “Generate” to
-    enter the password again, save, then start the engine.` Closing the message opens the engine
-    list on that entry, whose row says the same; generate the command again and save. The
+  - When no password is saved for the command's user name (on another computer, or after a run
+    that kept it only until quitting), the engine is not started: `No iKataGo password is saved for
+    <user name>, so the engine was not started. Use “Generate” to enter the password again, save,
+    then start the engine.` A command with the placeholder but no `--username` is refused the same
+    way with `This iKataGo command has no --username, so no saved password can be found and the
+    engine was not started. Use “Generate” to make the command again, save, then start the
+    engine.` Closing the message opens the engine list on that entry, whose row says the same;
+    generate the command again and save. The
     performance page's benchmark and the GTP configuration reading refuse such an entry the same way.
   - A remote (SSH) iKataGo entry gets its password put into the remote command as it connects,
     quoted for a POSIX shell. On a Windows host whose SSH default shell is `cmd`, a password with
@@ -537,9 +545,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     password of the last one in the list, which also replaces a password saved before.
   - Where no credential store is available (for example Linux without Secret Service), or the
     store does not take a password, the command keeps it as written and the engine starts as
-    before. When the settings cannot be written after the store took the password, a save or a
-    Java import puts the store back as it was, so the engines keep their earlier password; at
-    start, the next start moves it again.
+    before; the password then stays in `config.json`. When the settings cannot be written after
+    the store took the password, a settings save or a Java import puts the store back as it was,
+    so the engines keep their earlier password. At start the store is not put back: this run uses
+    the password the store now holds, `config.json` still holds the typed one, and the next start
+    tries again.
   - An **Engine game** side remembers the whole command it was played with. A side whose entry was
     edited or deleted after that game names no entry's command, so a password in it stays in the
     settings as written; choose that side's engine in **Engine game** again and save.

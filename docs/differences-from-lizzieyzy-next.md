@@ -106,8 +106,9 @@ Additions that are not part of the newer release's changes:
 - The iKataGo account form of **Generate** (自动生成) (**Choose platform** (选择平台)) writes
   `--password "{saved-password}"` into the engine command and keeps the password in the system
   credential store; Java writes the password into the command in plain text, so it is
-  saved with the settings (Java `GetEngineLine`). Passwords already in a command move into the
-  credential store at start, when the settings are saved and when Java settings are imported. An
+  saved with the settings (Java `GetEngineLine`). Passwords already in a command are moved into
+  the credential store at start, when the settings are saved and when Java settings are imported,
+  where the store takes them; otherwise they stay in the settings as written. An
   earlier version of this client given such a command sends `{saved-password}` itself to iKataGo
   and the login fails until the command is generated again there. See
   [iKataGo](engines.md#ikatago) and

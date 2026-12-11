@@ -289,19 +289,20 @@ record's saved analysis is unchanged.
   its cache folder and NPU device), so it runs on the same backend. The hint's
   **here** (这里) link opens KataGo's analysis engine documentation in the system browser.
   - A Windows KataGo run from the Linux version in WSL: when the command is made from an engine
-    entry (the never-edited command above, **Choose Engine**, and **AI Coach**, which makes its
-    command the same way) and the entry is a Windows engine (an `.exe` program, or a config path
-    with a drive letter or starting with `\\`), the `analysis.cfg` is looked up on the Linux side:
-    a drive-letter or `\\…` path through `wslpath -u`, a relative config path in the folder the
-    engine starts in (usually the program's folder). A missing file is created there from KataGo's
-    example and the dialog says so with the Linux-side path; an existing one is left as it is. The
-    command itself keeps the Windows paths, which the Windows engine reads. When the path cannot be
-    reached from Linux (`wslpath` is missing or refuses it, for example an unmounted drive or
-    network share; the path starts from the root of the current drive with a single `\`, such as
-    `\katago\gtp.cfg`; or the program is found through `PATH`, so its folder is unknown), the
-    command is still filled in, nothing is created, and the dialog shows `analysis.cfg could not be
-    checked or created from here: <path>. Make sure the engine can read it.` in the same place; the
-    next command made replaces it.
+    entry (the never-edited command above and **Choose Engine**; **AI Coach** makes its command the
+    same way but shows neither notice below) and the entry is a Windows engine (an `.exe` program,
+    or a config path with a drive letter or starting with `\\`), the `analysis.cfg` is looked up on
+    the Linux side: a drive-letter or `\\…` path through `wslpath -u`, a relative config path in
+    the folder the engine starts in (usually the program's folder). A missing file is created there
+    from KataGo's example and **Deep analysis settings** says so under the command with the
+    Linux-side path; an existing one is left as it is. The command itself keeps the Windows paths,
+    which the Windows engine reads. When the path cannot be reached from Linux (`wslpath` is
+    missing or refuses it, for example an unmounted drive or network share; the path starts from
+    the root of the current drive with a single `\`, such as `\katago\gtp.cfg`; or the program is
+    found through `PATH`, so its folder is unknown), the command is still filled in, nothing is
+    created, and the dialog shows `analysis.cfg could not be checked or created from here: <path>.
+    Make sure the engine can read it.` in the same place. The notice stays until a command is next
+    made from an engine entry; **Generate** with its file choosers does not replace it.
   - Batch size: KataGo pads every batch to `nnMaxBatchSize` on DirectML and on OpenVINO NPUs (and
     for any command with `onnxPadBatch=true` or `metalPadBatch=true`), and the bundled
     `analysis.cfg` sets 64. As in Java, every analysis process started for such a command

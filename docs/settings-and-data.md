@@ -164,10 +164,11 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   engines](engines.md#remote-engines), and credential values never appear in the preview, report
   or logs. Java writes an iKataGo password into the engine command in plain text; with **Copy
   credentials** ticked, the import moves it to the credential store in the same step that saves the
-  settings (the settings are never written with it), and the command and the **Engine game**
-  sides that name it keep `--password "{saved-password}"`, see
-  [iKataGo](engines.md#ikatago). Without a credential store, or when the store does not take it,
-  the command keeps the password as Java wrote it.
+  settings, when the store takes it and the command is one the move applies to (see
+  [iKataGo](engines.md#ikatago)): the settings are then never written with it, and the command and
+  the **Engine game** sides that name it keep `--password "{saved-password}"`. Otherwise (no
+  credential store, the store does not take it, or another kind of command) the command keeps the
+  password as Java wrote it, in `config.json`.
   Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
   Remembered cloud token and password each have a separate, initially unchecked consent box.
   On Windows they are looked up where and in the order Java reads them: first Java's system
@@ -260,8 +261,13 @@ the passwords and keys kept there are entered again and remote hosts are trusted
 next start and then removed; for a host that both files trust with different keys, the shared
 file's key is kept and the old file is left in place. An engine command is saved in `config.json` as
 it is, so a password written into it is in `user-data`, travels with the folder and comes along
-with the first-start copy; an iKataGo password is the exception, as it moves into the credential
-store (see [iKataGo](engines.md#ikatago)) and stays on this computer. Since the settings keep paths inside
+with the first-start copy. Only an iKataGo password that the credential store has taken stays on
+this computer (the command names it as `{saved-password}`, see [iKataGo](engines.md#ikatago)); a
+plain-text one is moved there at start or when the settings are saved, but stays in `config.json`
+after the first-start copy (which does not change commands), for a command the move does not
+apply to, when the store does not take it or the settings cannot be written back at start, and in
+an **Engine game** side whose command no longer matches an engine entry. Check `config.json`
+before sharing the folder. Since the settings keep paths inside
 `resources/` relative to it (see below), engines start unchanged after the folder moves to another
 drive or computer; the copies of chosen pictures (`themes\.images`) and stone sounds (`sounds\`)
 are found in the folder's new place as well. Updating the portable zip replaces only the files the

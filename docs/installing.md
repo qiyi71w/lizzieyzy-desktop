@@ -52,10 +52,15 @@ computer (an iKataGo engine there says no password is saved and opens its entry;
 [iKataGo](engines.md#ikatago)). The SSH host keys you trusted stay with them, in
 `%APPDATA%\cn.lizzieyzy.desktop\ssh-known-hosts.json`, shared with the installed program, so a
 changed server key that one program refuses is refused by the other too, before a saved password
-is sent; on another computer remote hosts are trusted again. An iKataGo command in the settings
-names its password only as `{saved-password}`; a password typed into such a command, or left in it
-by an earlier version, moves into the credential store when the program starts or saves its
-settings, so it does not stay in `user-data` or travel with the folder.
+is sent; on another computer remote hosts are trusted again. An iKataGo password that the
+credential store has taken stays on this computer: the command in the settings names it only as
+`{saved-password}`. A password typed into an iKataGo command, or left in it by an earlier version,
+is moved there when the program starts or saves its settings, but `user-data\config.json` can
+still hold it in plain text: right after the first-start copy below (which does not change
+commands), when the command is not one the move applies to (see [iKataGo](engines.md#ikatago)),
+when the credential store does not take it, when the settings could not be written back at start,
+or in an **Engine game** (引擎对局) side whose command no longer matches an engine entry. Check
+`config.json` before you share the folder.
 
 The first time the portable program starts where LizzieYzy Next is already installed with its
 settings, before the portable program has a `user-data` folder, it asks whether to copy that
