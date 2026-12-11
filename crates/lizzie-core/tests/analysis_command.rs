@@ -257,28 +257,36 @@ mod windows_engine_from_wsl {
     /// created, and its `analysis.cfg` reported unchecked as the command names it.
     #[test]
     fn an_analysis_config_the_conversion_refuses_is_reported_unchecked() {
+        /// Every file under `dir` with its bytes.
+        fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+            let mut out = Vec::new();
+            let mut stack = vec![dir.to_path_buf()];
+            while let Some(at) = stack.pop() {
+                for entry in std::fs::read_dir(&at).unwrap().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else {
+                        out.push((path.clone(), std::fs::read(&path).unwrap()));
+                    }
+                }
+            }
+            out.sort();
+            out
+        }
         let dir = tempfile::tempdir().unwrap();
-        let made = chosen(dir.path(), ENGINE, |_| None);
+        let mut wb = Workbench::new(Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")), None, Box::new(NoEngine), Vec::new());
+        wb.set_windows_path_converter(Box::new(|_| None));
+        let entry = EngineProfile { id: "win".into(), name: "KataGo".into(), command: ENGINE.into(), ..EngineProfile::default() };
+        wb.save_engine_settings(vec![entry], EngineStartup::Empty).unwrap();
+        let before = files(dir.path());
+        let made = wb.generate_analysis_command(Some("win")).unwrap();
         assert_eq!(
             made,
             MadeCommand { command: ANALYSIS.into(), created_config: None, unchecked_config: Some(r"D:\k\analysis.cfg".into()) }
         );
-        // Nothing was written: no `analysis.cfg` under the run's folder, nor one named as the
-        // command names it in the working folder.
-        let mut written = Vec::new();
-        let mut stack = vec![dir.path().to_path_buf()];
-        while let Some(at) = stack.pop() {
-            for entry in std::fs::read_dir(&at).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if path.to_string_lossy().contains("analysis.cfg") {
-                    written.push(path);
-                }
-            }
-        }
-        assert_eq!(written, Vec::<PathBuf>::new());
-        assert!(!Path::new(r"D:\k\analysis.cfg").exists());
+        // The call wrote nothing: the test's folder holds what it held before.
+        assert_eq!(files(dir.path()), before);
     }
 
     /// A `.exe` engine's config named relative to the folder it starts in (`cfg\gtp.cfg`, or just

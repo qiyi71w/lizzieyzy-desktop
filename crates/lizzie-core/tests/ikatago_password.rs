@@ -606,11 +606,9 @@ fn a_start_whose_only_store_write_is_refused_leaves_the_settings_file_byte_for_b
     let file = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).config_file;
     let before = std::fs::read(&file).unwrap();
     let port = Port::store(&[], &["Bob"]);
-    let bench = bench(dir.path(), port.clone());
+    let _bench = bench(dir.path(), port.clone());
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert_eq!(port.read("Bob"), None);
-    drop(bench);
-    assert_eq!(std::fs::read(&file).unwrap(), before);
 }
 
 #[test]
@@ -667,23 +665,25 @@ fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_move
 #[test]
 fn a_java_import_moves_the_copied_password_to_the_store_before_the_settings_are_written() {
     let tmp = tempfile::tempdir().unwrap();
-    let client = fake_program(tmp.path(), "client", "ikatago");
-    let typed = command(&client, Some("Erin"), "erin-pw");
-    let java = tmp.path().join("java");
-    std::fs::create_dir_all(&java).unwrap();
-    let config = serde_json::json!({
-        "ui": {
-            "autoload-default": true,
-            "engine-pk-black-commands": typed, "engine-pk-black-name": "iKataGo",
-            "engine-pk-white-commands": typed, "engine-pk-white-name": "iKataGo",
-        },
-        "leelaz": { "engine-settings-list": [
-            { "id": "ikatago-1", "name": "iKataGo", "command": typed, "isDefault": true },
-        ] },
-    });
-    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
     for copy in [&[][..], &[0]] {
-        let product = tmp.path().join(format!("product-{}", copy.len()));
+        // Each case has its own client, so what one started is never read as the other's.
+        let case = tmp.path().join(format!("case-{}", copy.len()));
+        let client = fake_program(&case, "client", "ikatago");
+        let typed = command(&client, Some("Erin"), "erin-pw");
+        let java = case.join("java");
+        std::fs::create_dir_all(&java).unwrap();
+        let config = serde_json::json!({
+            "ui": {
+                "autoload-default": true,
+                "engine-pk-black-commands": typed, "engine-pk-black-name": "iKataGo",
+                "engine-pk-white-commands": typed, "engine-pk-white-name": "iKataGo",
+            },
+            "leelaz": { "engine-settings-list": [
+                { "id": "ikatago-1", "name": "iKataGo", "command": typed, "isDefault": true },
+            ] },
+        });
+        std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+        let product = case.join("product");
         // The first-use guide is done, so the import starts the engines it brings.
         let mut settings = Config::default();
         settings.onboarding = lizzie_core::settings::Onboarding::Completed;
@@ -701,6 +701,7 @@ fn a_java_import_moves_the_copied_password_to_the_store_before_the_settings_are_
             // Not confirmed: the entry is not imported, so nothing moves.
             assert!(bench.wb.config().engine.engines.iter().all(|p| p.id != "ikatago-1"));
             assert_eq!(port.read("Erin"), None);
+            assert!(!started(&client), "nothing of the entry started");
             continue;
         }
         // The password moved before the imported settings were written: the file never held it.

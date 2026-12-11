@@ -748,29 +748,42 @@ mod tests {
         program
     }
 
-    /// The shell's own starts (benchmarks, the GTP configuration) go through `spawn`: an iKataGo
-    /// client gets its user name's saved password there, and without one it is not started.
+    /// The GTP configuration inspection (`InspectGtpConfiguration`) as the shell runs it, without
+    /// the window: the workbench's target for the entry (`selected`), then `GtpSession::open`. An
+    /// iKataGo client gets its user name's saved password there; without one it is not started.
     #[test]
-    fn a_tuning_start_gives_an_ikatago_client_its_saved_password() {
+    fn the_gtp_configuration_start_gives_an_ikatago_client_its_saved_password() {
         let dir = tempfile::tempdir().unwrap();
         let program = fake_client(dir.path());
-        let command = format!("\"{}\" --platform colab --username \"Alice\" --password \"{{saved-password}}\"", program.display());
-        let spec = lizzie_core::engine::gtp::prepare_launch(&command, &[]).unwrap();
         let passwords = Adapter::new(Store::memory("tuning-test", Some(Vault::default())));
+        let launcher = lizzie_core::engine::process::ProcessLauncher::new(Arc::new(|_, _| {}));
+        let storage = lizzie_core::settings::Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+        let mut workbench = lizzie_core::workbench::Workbench::new(storage, None, Box::new(launcher), Vec::new());
+        workbench.set_ikatago_passwords(passwords.clone());
+        let entry = lizzie_core::engine::profile::EngineProfile {
+            name: "iKataGo".into(),
+            command: format!("\"{}\" --platform colab --username \"Alice\" --password \"{{saved-password}}\"", program.display()),
+            ..Default::default()
+        };
+        workbench
+            .save_engine_settings(vec![entry], lizzie_core::engine::profile::EngineStartup::Empty)
+            .unwrap();
+        let id = workbench.config().engine.engines[0].id.clone();
+        let args = dir.path().join("args.txt");
 
         // No password saved for Alice: refused before the client runs.
-        assert!(spawn(&spec, Some(&*passwords)).is_err());
-        assert!(!dir.path().join("args.txt").exists());
+        assert!(workbench.gtp_configuration_target(&id).is_err());
+        assert!(!args.exists());
 
         passwords.scan_write("Alice", "s3cret");
-        let process = spawn(&spec, Some(&*passwords)).unwrap();
-        let args = dir.path().join("args.txt");
+        let (_, spec) = workbench.gtp_configuration_target(&id).unwrap();
+        let session = GtpSession::open(&spec, &*passwords).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !args.exists() {
             assert!(Instant::now() < deadline, "the client was not started");
             std::thread::sleep(Duration::from_millis(20));
         }
-        drop(process);
+        drop(session);
         assert_eq!(
             std::fs::read_to_string(&args).unwrap().lines().collect::<Vec<_>>(),
             ["--platform", "colab", "--username", "Alice", "--password", "s3cret"]
