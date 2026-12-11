@@ -132,7 +132,11 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   written over), and all the copied engines that use Java's unchanged config share that one file;
   a changed config is copied to `java-import/configs/<engine entry id>/` (an id
   that is not a plain file name is replaced by a hash of it; two configs of one name become
-  `name.cfg` and `name-2.cfg`). A weight that several commands name by different paths leading
+  `name.cfg` and `name-2.cfg`). Within one import no two of these folders share a name, even
+  ignoring letter case: an engine whose id differs from an earlier one's only by case (`KataGo`
+  and `katago`) gets the hash-named folder instead, so each keeps its own config on Windows,
+  macOS and case-insensitive drives (exFAT, NTFS) as well; the engine ids stay as in Java's
+  settings. A re-import still replaces a folder of the same name an earlier import left. A weight that several commands name by different paths leading
   to the same file is copied once, and every command names that copy; a weight inside a program
   folder that is copied whole comes only with the folder, and the commands name it there. A weight
   that is one of the engine catalog's uses this client's copy of it (copied in under the
@@ -158,7 +162,12 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   **Copy credentials**; **Deep analysis settings**'s remote password has its own box.
   Java's encrypted passwords go to the credential store described under [remote
   engines](engines.md#remote-engines), and credential values never appear in the preview, report
-  or logs.
+  or logs. Java writes an iKataGo password into the engine command in plain text; with **Copy
+  credentials** ticked, the import moves it to the credential store in the same step that saves the
+  settings (the settings are never written with it), and the command and the **Engine game**
+  sides that name it keep `--password "{saved-password}"`, see
+  [iKataGo](engines.md#ikatago). Without a credential store, or when the store does not take it,
+  the command keeps the password as Java wrote it.
   Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
   Remembered cloud token and password each have a separate, initially unchecked consent box.
   On Windows they are looked up where and in the order Java reads them: first Java's system
@@ -250,8 +259,9 @@ the passwords and keys kept there are entered again and remote hosts are trusted
 `user-data\ssh-known-hosts.json` from an earlier version is merged into the shared file at the
 next start and then removed; for a host that both files trust with different keys, the shared
 file's key is kept and the old file is left in place. An engine command is saved in `config.json` as
-it is, so a password written into it (for example an iKataGo password) is in `user-data`, travels
-with the folder and comes along with the first-start copy. Since the settings keep paths inside
+it is, so a password written into it is in `user-data`, travels with the folder and comes along
+with the first-start copy; an iKataGo password is the exception, as it moves into the credential
+store (see [iKataGo](engines.md#ikatago)) and stays on this computer. Since the settings keep paths inside
 `resources/` relative to it (see below), engines start unchanged after the folder moves to another
 drive or computer; the copies of chosen pictures (`themes\.images`) and stone sounds (`sounds\`)
 are found in the folder's new place as well. Updating the portable zip replaces only the files the

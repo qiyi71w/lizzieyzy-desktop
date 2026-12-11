@@ -45,14 +45,17 @@ weights, saves, downloaded updates and the web view's data. You can move the who
 downloaded or imported files start from the new place without any change, and so do the
 pictures and stone sounds you chose. The empty file `.lizzieyzy-next-portable` next to the
 program is what makes it portable; do not delete it. The passwords and keys the program keeps
-in the system credential store are the exception: Windows encrypts them for your user account
-on this computer, so they stay in `%APPDATA%\cn.lizzieyzy.desktop\secure-credentials` and have
-to be entered again on another computer. The SSH host keys you trusted stay with them, in
+in the system credential store are the exception, the iKataGo passwords of engine commands among
+them: Windows encrypts them for your user account on this computer, so they stay in
+`%APPDATA%\cn.lizzieyzy.desktop\secure-credentials` and have to be entered again on another
+computer (an iKataGo engine there says no password is saved and opens its entry; see
+[iKataGo](engines.md#ikatago)). The SSH host keys you trusted stay with them, in
 `%APPDATA%\cn.lizzieyzy.desktop\ssh-known-hosts.json`, shared with the installed program, so a
 changed server key that one program refuses is refused by the other too, before a saved password
-is sent; on another computer remote hosts are trusted again. An engine command is saved in the settings as it is,
-including a password written into it (for example an iKataGo password): that password is in
-`user-data`, travels with the folder, and the first-start copy below brings it along.
+is sent; on another computer remote hosts are trusted again. An iKataGo command in the settings
+names its password only as `{saved-password}`; a password typed into such a command, or left in it
+by an earlier version, moves into the credential store when the program starts or saves its
+settings, so it does not stay in `user-data` or travel with the folder.
 
 The first time the portable program starts where LizzieYzy Next is already installed with its
 settings, before the portable program has a `user-data` folder, it asks whether to copy that
@@ -64,8 +67,9 @@ copied, and the question never comes back. Closing the question, or pressing Esc
 the next start asks again. Engine commands and other paths in the settings that lead into the
 installed program's `resources` folder point to the copies in `user-data\resources`; a path
 anywhere else (for example an engine kept in a folder of your own) is copied as it is and still
-leads to that place. The passwords and keys in the system credential store are not copied, but
-on this computer the portable program uses the same ones, so they need not be entered again.
+leads to that place. The passwords and keys in the system credential store (iKataGo passwords
+included) are not copied, but on this computer the portable program uses the same ones, so they
+need not be entered again.
 Web page sign-ins (the installed program's web view data) are not copied: sign in to those pages
 again in the portable program. Links in the installed program's data (symbolic links and
 directory junctions) are not copied; when the copy leaves anything behind, the main window lists
@@ -243,7 +247,10 @@ their box ticked; on Windows the preview already looks them up and offers only t
 [the lookup order](settings-and-data.md#importing-lizzieyzy-next-java-settings)). For the AI
 explanation key the preview only checks that Java kept one; the key
 is read and copied when you confirm with its box ticked. Without a credential store they are
-kept until you quit.
+kept until you quit. An imported iKataGo command's password goes to the credential store as the
+import saves the settings, and the command keeps only `{saved-password}`; without a credential
+store, or when the store does not take it, the command keeps the password as Java wrote it (see
+[iKataGo](engines.md#ikatago)).
 An engine command carrying a key or token comes over only when you tick that engine; an
 engine-match side using such a command comes over with it. The analysis-engine command has no
 such choice: one carrying a key or token is not imported (enter it again in the analysis
