@@ -324,7 +324,7 @@ fn fetcher(shared: &State) -> Result<UpdateFetch, String> {
 
 fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let network = shared.workbench.lock().unwrap().resource_network();
-    let (result, client_failure) = discover(&job.installed, job.channel, &job.route, &network);
+    let (result, client_failure) = discover(&job.installed, job.channel, &job.route, pubkey(), &network);
     if let Some(e) = client_failure {
         shared.log.warn(&format!("update check: {e}"));
     }
@@ -350,6 +350,7 @@ fn discover(
     installed: &InstalledApp,
     channel: u::UpdateChannel,
     route: &r::DownloadRoute,
+    pubkey: &str,
     network: &NetworkSettings,
 ) -> (u::CheckResult, Option<String>) {
     struct Lazy<'a> {
@@ -371,7 +372,7 @@ fn discover(
         network,
         client: OnceLock::new(),
     };
-    let result = u::discover(installed, channel, route, &fetch);
+    let result = u::discover(installed, channel, route, pubkey, &fetch);
     match fetch.client.into_inner() {
         Some(Err(e)) => {
             let reads = result
@@ -413,7 +414,11 @@ fn tauri_update<R: tauri::Runtime>(app: &AppHandle<R>, offer: &Offer) -> Result<
         .and_then(|b| b.build())
         .map_err(|e| e.to_string())?;
     updater
-        .restore_update(offer.release.raw.clone())
+        .restore_update(serde_json::json!({
+            "version": offer.release.version.to_string(),
+            "url": offer.asset.url,
+            "signature": offer.asset.signature,
+        }))
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "the release is not newer than this program".to_string())
 }
@@ -1083,7 +1088,7 @@ mod tests {
     fn a_build_without_the_update_key_says_so_whatever_the_proxy() {
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
             let route = r::DownloadRoute::default();
-            let (result, client_failure) = discover(&appimage(false), channel, &route, &invalid_proxy("bad host"));
+            let (result, client_failure) = discover(&appimage(false), channel, &route, "", &invalid_proxy("bad host"));
             assert!(
                 matches!(result.outcome, u::CheckOutcome::SigningNotConfigured),
                 "{channel:?}: {:?}",
@@ -1098,7 +1103,7 @@ mod tests {
         // An empty host is refused before any request could be made.
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
             let route = r::DownloadRoute::default();
-            let (result, client_failure) = discover(&appimage(true), channel, &route, &invalid_proxy(""));
+            let (result, client_failure) = discover(&appimage(true), channel, &route, TEST_PUBKEY, &invalid_proxy(""));
             assert!(
                 matches!(result.outcome, u::CheckOutcome::Failed(u::FailureKind::Fetch)),
                 "{:?}",
@@ -1131,25 +1136,32 @@ mod tests {
 
     /// A transfer of the package `data` from `urls`, announced with its size and `signature`.
     fn package_job(dir: &Path, urls: Vec<String>, data: &[u8], signature: &str) -> UpdateDownloadJob {
-        let manifest = serde_json::json!({
-            "version": "2612.20.1",
-            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "signature": signature, "size": data.len()}},
-        });
-        let release = u::parse_release(&manifest.to_string()).unwrap();
-        let key = "linux-x86_64-appimage".to_string();
-        let asset = release.platforms[&key].clone();
+        let offer = test_offer("2612.20.1", &urls, signature, data.len() as u64);
         UpdateDownloadJob {
             id: 1,
             dir: dir.into(),
             spec: r::DownloadSpec {
                 urls,
-                file_name: asset.file_name(),
-                size: Some(asset.size),
+                file_name: offer.asset.file_name(),
+                size: Some(offer.asset.size),
                 sha256: None,
             },
-            offer: Offer { release, key, asset },
+            offer,
             cancel: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    fn test_offer(version: &str, urls: &[String], signature: &str, size: u64) -> Offer {
+        let key = "linux-x86_64-appimage".to_string();
+        let asset = u::ReleaseAsset { url: urls[0].clone(), mirrors: urls[1..].to_vec(), signature: signature.into(), size };
+        let release = u::Release {
+            version: version.parse().unwrap(),
+            prerelease: false,
+            sequence: 1,
+            notes_url: None,
+            platforms: [(key.clone(), asset.clone())].into(),
+        };
+        Offer { release, key, asset }
     }
     fn client() -> HttpFetch {
         HttpFetch::build(&NetworkSettings::default(), Duration::from_millis(400), vec![authority()]).unwrap()
@@ -1254,19 +1266,6 @@ mod tests {
             Err(std::io::Error::other("not started"))
         }
     }
-    /// The first source's stable manifest is `body`; every other address is a 404.
-    struct Manifest(String);
-    impl r::Fetch for Manifest {
-        fn get(&self, url: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-            let ok = url == u::MANIFEST_SOURCES[0].stable;
-            let body = if ok { self.0.clone() } else { String::new() };
-            Ok(r::FetchResponse {
-                status: if ok { 200 } else { 404 },
-                total_length: Some(body.len() as u64),
-                body: Box::new(std::io::Cursor::new(body.into_bytes())),
-            })
-        }
-    }
 
     /// 立即更新 on an offer whose package is at `urls` (the manifest's address, then its
     /// mirrors), every one of which fails: the download view after the transfer, with what the
@@ -1281,15 +1280,15 @@ mod tests {
         );
         let installed = appimage(true);
         wb.set_update_installation(installed.clone(), dir.path().join("cache/updates"));
-        let manifest = serde_json::json!({
-            "version": "9.0.0",
-            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "mirrors": urls[1..], "signature": "c2ln", "size": 50_000}},
-        });
         let Some(UpdateTask::Check(check)) = wb.update(UpdateCommand::Check).unwrap().task else {
             panic!("no check")
         };
-        let route = r::DownloadRoute::default();
-        let result = u::discover(&installed, UpdateChannel::Stable, &route, &Manifest(manifest.to_string()));
+        let result = u::CheckResult {
+            outcome: u::CheckOutcome::Offer(Box::new(test_offer("9.0.0", urls, "c2ln", 50_000))),
+            stable_failure: None,
+            beta_failure: None,
+            reads: Vec::new(),
+        };
         wb.complete_update_check(check.id, result);
         let offer = wb.view(false).update.result.and_then(|r| r.offer).expect("an offer").id;
         let Some(UpdateTask::Download(job)) = wb.update(UpdateCommand::Update { offer }).unwrap().task else {

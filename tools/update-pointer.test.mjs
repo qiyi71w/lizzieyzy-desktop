@@ -87,10 +87,21 @@ if (process.platform === "win32") {
   fs.writeFileSync(path.join(BIN, "gh"), `#!/bin/sh\nexec ${sh(process.execPath)} ${sh(FAKE_GH_FILE)} "$@"\n`, { mode: 0o755 });
 }
 
+// Structurally valid fixture for the pointer's shape checks. Discovery tests use real signatures.
+const PACKAGE_SIGNATURE = Buffer.from([
+  "untrusted comment: fixture",
+  Buffer.concat([Buffer.from("ED"), Buffer.alloc(72)]).toString("base64"),
+  "trusted comment: version:2612.20.1",
+  Buffer.alloc(64).toString("base64"),
+].join("\n")).toString("base64");
+
 function manifest(version, prerelease) {
-  const platforms = { "linux-x86_64-appimage": { url: "https://example.test/a.AppImage", signature: "c2ln", size: 1 } };
-  return JSON.stringify({ version, prerelease, platforms });
+  const platforms = { "linux-x86_64-appimage": { url: "https://example.test/a.AppImage", signature: PACKAGE_SIGNATURE, size: 1 } };
+  return signedShape({ version, prerelease, sequence: 42, platforms });
 }
+
+// The pointer step copies the exact signed artifact; the client's cryptographic checks use real keys.
+const signedShape = (payload) => JSON.stringify({ payload: JSON.stringify(payload), signature: "c2ln" });
 
 /** A repository with `releases` ({ tag: { isDraft, isPrerelease, assets: { name: text } } }) whose
  *  next `failUploads` uploads fail. */
@@ -139,6 +150,31 @@ test("a release older than the pointer's leaves the pointer as it is; the same o
   }
 });
 
+test("run after migration preserves a newer legacy pointer and accepts a same or newer signed release", (t) => {
+  const version = "2612.20.2";
+  const { platforms } = JSON.parse(JSON.parse(manifest(version, false)).payload);
+  platforms["linux-x86_64-appimage"].signature = "c2ln";
+  const legacy = JSON.stringify({ version: `v${version}`, platforms });
+  const releases = () => ({
+    "tauri-next-2026-12-20.1": { isDraft: false, assets: { [MANIFEST]: manifest("2612.20.1", false) } },
+    "tauri-next-2026-12-20.2": { isDraft: false, assets: { [MANIFEST]: manifest(version, false) } },
+    "tauri-next-2026-12-21.1": { isDraft: false, assets: { [MANIFEST]: manifest("2612.21.1", false) } },
+    "tauri-stable": { isDraft: false, isPrerelease: true, assets: { [MANIFEST]: legacy } },
+  });
+  const older = repository(t, releases());
+  const skipped = older.run("--tag", "tauri-next-2026-12-20.1", "--repo", REPO);
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.match(skipped.stdout, /^skip: tauri-stable already carries version 2612\.20\.2/m);
+  assert.deepEqual(writes(older.state().calls), []);
+  assert.equal(older.state().releases["tauri-stable"].assets[MANIFEST], legacy);
+  for (const tag of ["tauri-next-2026-12-20.2", "tauri-next-2026-12-21.1"]) {
+    const repo = repository(t, releases());
+    const updated = repo.run("--tag", tag, "--repo", REPO);
+    assert.equal(updated.status, 0, updated.stderr);
+    assert.equal(repo.state().releases["tauri-stable"].assets[MANIFEST], repo.state().releases[tag].assets[MANIFEST]);
+  }
+});
+
 test("an unreadable manifest on the pointer is replaced", (t) => {
   const tag = "tauri-next-2026-12-20.1";
   const repo = repository(t, {
@@ -155,7 +191,7 @@ test("a manifest on the pointer without usable platforms is replaced", (t) => {
   const tag = "tauri-next-2026-12-20.1";
   const repo = repository(t, {
     [tag]: { isDraft: false, assets: { [MANIFEST]: manifest("2612.20.1", false) } },
-    "tauri-stable": { isDraft: false, isPrerelease: true, assets: { [MANIFEST]: JSON.stringify({ version: "2612.21.1", prerelease: false }) } },
+    "tauri-stable": { isDraft: false, isPrerelease: true, assets: { [MANIFEST]: signedShape({ version: "2612.21.1", prerelease: false, sequence: 42 }) } },
   });
   const run = repo.run("--tag", tag, "--repo", REPO);
   assert.equal(run.status, 0, run.stderr);
@@ -172,7 +208,7 @@ test("text from the tag or a manifest never reaches the output as a workflow com
   assert.match(tag.stderr, /^> ::error::from the tag$/m);
 
   const release = "tauri-next-2026-12-20.1";
-  const injected = (version) => JSON.stringify({ ...JSON.parse(manifest("2612.20.1", false)), version });
+  const injected = (version) => signedShape({ ...JSON.parse(JSON.parse(manifest("2612.20.1", false)).payload), version });
   const wrong = repository(t, { [release]: { isDraft: false, assets: { [MANIFEST]: injected("2612.20.1\n  ::warning::from the manifest") } } });
   const failed = wrong.run("--tag", release, "--repo", REPO);
   assert.equal(failed.status, 1);
@@ -283,16 +319,17 @@ test("a release that is missing, a draft, without its manifest or with another v
     [{ [tag]: { isDraft: false, assets: { "a.AppImage": "package" } } }, /has no lizzieyzy-tauri-update\.json/],
     [{ [tag]: { isDraft: false, assets: { [MANIFEST]: manifest("2612.20.2", false) } } }, /is for version 2612\.20\.2, not 2612\.20\.1/],
     [{ [tag]: { isDraft: false, assets: { [MANIFEST]: "<html>" } } }, /is not JSON/],
+    [{ [tag]: { isDraft: false, assets: { [MANIFEST]: JSON.parse(manifest("2612.20.1", false)).payload } } }, /is not a signed manifest envelope/],
     // Platforms the program would refuse the whole manifest for.
     ...[
       [undefined, /has no platforms/],
       [{}, /has no platforms/],
-      [{ linux: { url: "https://example.test/a.AppImage", signature: " ", size: 1 } }, /has no signature for linux/],
-      [{ linux: { url: "file:///a.AppImage", signature: "c2ln", size: 1 } }, /has no valid url for linux/],
-      [{ linux: { url: "https://example.test/a.AppImage", signature: "c2ln", size: 0 } }, /has no size for linux/],
-      [{ linux: { url: "https://example.test/a.AppImage", signature: "c2ln", size: 1, mirrors: ["ftp://m.test/a"] } }, /has an invalid mirror for linux/],
+      [{ linux: { url: "https://example.test/a.AppImage", signature: " ", size: 1 } }, /invalid package signature for linux/],
+      [{ linux: { url: "file:///a.AppImage", signature: PACKAGE_SIGNATURE, size: 1 } }, /has no valid url for linux/],
+      [{ linux: { url: "https://example.test/a.AppImage", signature: PACKAGE_SIGNATURE, size: 0 } }, /has no size for linux/],
+      [{ linux: { url: "https://example.test/a.AppImage", signature: PACKAGE_SIGNATURE, size: 1, mirrors: ["ftp://m.test/a"] } }, /has an invalid mirror for linux/],
     ].map(([platforms, error]) => [
-      { [tag]: { isDraft: false, assets: { [MANIFEST]: JSON.stringify({ version: "2612.20.1", prerelease: false, platforms }) } } },
+      { [tag]: { isDraft: false, assets: { [MANIFEST]: signedShape({ version: "2612.20.1", prerelease: false, sequence: 42, platforms }) } } },
       error,
     ]),
   ]) {

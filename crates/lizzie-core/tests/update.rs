@@ -4,6 +4,9 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::sync::LazyLock;
+
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 use lizzie_core::api::{
     ImportReason, ImportStatus, ImportTarget, UpdateCommand, UpdateDownloadPhase, UpdateError, UpdateOrigin,
@@ -15,7 +18,7 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::resources::{DownloadRoute, Fetch, FetchResponse, ResourceError, ResourceResult};
 use lizzie_core::settings::Storage;
 use lizzie_core::update::{
-    self as update, parse_release, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
+    self as update, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
     UpdateChannel, UpdateSettings, UpdateSource, BETA_POINTER, MANIFEST_SOURCES, STABLE_POINTER,
 };
 use lizzie_core::workbench::{UpdateDownloadJob, UpdateStep, UpdateTask, Workbench};
@@ -53,13 +56,14 @@ fn installed(form: InstallForm) -> InstalledApp {
 }
 
 fn entry(name: &str) -> serde_json::Value {
-    json!({"url": format!("https://example.test/{name}"), "signature": "c2lnbmF0dXJl", "size": 1234})
+    json!({"url": format!("https://example.test/{name}"), "signature": TEST_PACKAGE_SIGNATURE.as_str(), "size": 1234})
 }
 
 /// A release manifest with entries for Windows NSIS, macOS x86_64 and the Linux AppImage.
-fn manifest(version: &str, prerelease: bool) -> String {
+fn payload(version: &str, prerelease: bool) -> serde_json::Value {
     json!({
         "version": version,
+        "sequence": 42,
         "prerelease": prerelease,
         "notesUrl": format!("https://example.test/releases/{version}"),
         "platforms": {
@@ -68,7 +72,37 @@ fn manifest(version: &str, prerelease: bool) -> String {
             "linux-x86_64-appimage": entry("app.AppImage"),
         },
     })
-    .to_string()
+}
+
+// Independent Minisign signer; only ephemeral keys are used. Tests pass through discovery
+// with the same envelope and public-key encoding the maintainer's Tauri signer emits.
+static TEST_KEY: LazyLock<minisign::KeyPair> =
+    LazyLock::new(|| minisign::KeyPair::generate_unencrypted_keypair().unwrap());
+static TEST_PUBKEY: LazyLock<String> =
+    LazyLock::new(|| STANDARD.encode(TEST_KEY.pk.to_box().unwrap().into_string()));
+static TEST_PACKAGE_SIGNATURE: LazyLock<String> =
+    LazyLock::new(|| sign(&TEST_KEY, "fixture update", "0.2.0"));
+
+fn pubkey() -> &'static str {
+    TEST_PUBKEY.as_str()
+}
+
+fn sign(key: &minisign::KeyPair, payload: &str, purpose: &str) -> String {
+    let comment = format!("timestamp:1234\tfile:fixture\tversion:{purpose}");
+    let signature = minisign::sign(Some(&key.pk), &key.sk, payload.as_bytes(), Some(&comment), None).unwrap();
+    STANDARD.encode(signature.into_string())
+}
+
+fn envelope(key: &minisign::KeyPair, payload: &str, purpose: &str) -> serde_json::Value {
+    json!({ "payload": payload, "signature": sign(key, payload, purpose) })
+}
+
+fn signed(payload: &serde_json::Value) -> String {
+    envelope(&TEST_KEY, &payload.to_string(), "lizzieyzy-update-manifest-v1").to_string()
+}
+
+fn manifest(version: &str, prerelease: bool) -> String {
+    signed(&payload(version, prerelease))
 }
 
 /// Manifests by address; an address not listed is unreachable.
@@ -118,7 +152,7 @@ const BETA: UpdateChannel = UpdateChannel::Beta;
 
 /// A check without a GitHub download accelerator.
 fn discover(app: &InstalledApp, channel: UpdateChannel, site: &Site) -> CheckResult {
-    update::discover(app, channel, &DownloadRoute::default(), site)
+    update::discover(app, channel, &DownloadRoute::default(), pubkey(), site)
 }
 
 fn offered_version(result: &CheckResult) -> Option<String> {
@@ -130,31 +164,104 @@ fn offered_version(result: &CheckResult) -> Option<String> {
 
 #[test]
 fn a_manifest_entry_without_signature_size_or_valid_addresses_is_refused() {
-    let release = parse_release(&manifest("v0.2.0", false)).unwrap();
-    assert_eq!(release.version, semver::Version::new(0, 2, 0));
-    assert_eq!(
-        release.notes_url.as_deref(),
-        Some("https://example.test/releases/v0.2.0")
-    );
-    let broken = [
-        json!({"version": "0.2.0", "platforms": {"linux-x86_64-appimage": {"url": "https://e.test/a", "size": 1}}}),
-        json!({"version": "0.2.0", "platforms": {"linux-x86_64-appimage": {"url": "https://e.test/a", "signature": "s", "size": 0}}}),
-        json!({"version": "0.2.0", "platforms": {"linux-x86_64-appimage": {"url": "file:///a", "signature": "s", "size": 1}}}),
-        json!({"version": "0.2.0", "platforms": {"linux-x86_64-appimage": {"url": "https://e.test/a", "signature": "s", "size": 1, "mirrors": ["ftp://m/a"]}}}),
-        json!({"version": "0.2.0", "notesUrl": "javascript:alert(1)", "platforms": {"linux-x86_64-appimage": entry("a")}}),
-        json!({"version": "0.2.0", "prerelease": "yes", "platforms": {"linux-x86_64-appimage": entry("a")}}),
-        json!({"version": "0.2.0", "platforms": {}}),
-        json!({"version": "latest", "platforms": {"linux-x86_64-appimage": entry("a")}}),
-    ];
-    for text in broken {
-        assert!(parse_release(&text.to_string()).is_err(), "{text}");
+    let app = installed(InstallForm::AppImage);
+    let mut good = payload("0.2.0", false);
+    good["pub_date"] = json!("2026-12-20T00:00:00Z");
+    let result = discover(&app, STABLE, &Site::default().with(a().stable, signed(&good)));
+    let CheckOutcome::Offer(offer) = result.outcome else { panic!("{result:?}") };
+    assert_eq!(offer.release.sequence, 42);
+    assert_eq!(offer.release.notes_url.as_deref(), Some("https://example.test/releases/0.2.0"));
+    for (field, bad) in [
+        ("/version", json!("latest")),
+        ("/prerelease", json!(null)),
+        ("/sequence", json!(0)),
+        ("/sequence", json!(9_007_199_254_740_992_u64)),
+        ("/pub_date", json!("yesterday")),
+        ("/notesUrl", json!("file:///a")),
+        ("/platforms/linux-x86_64-appimage/url", json!("file:///a")),
+        ("/platforms/linux-x86_64-appimage/mirrors", json!(["ftp://m/a"])),
+        ("/platforms/linux-x86_64-appimage/signature", json!("")),
+        ("/platforms/linux-x86_64-appimage/size", json!(0)),
+        ("/platforms", json!({})),
+    ] {
+        let mut malformed = good.clone();
+        if field.ends_with("/mirrors") {
+            malformed["platforms"]["linux-x86_64-appimage"]["mirrors"] = bad;
+        } else {
+            *malformed.pointer_mut(field).unwrap() = bad;
+        }
+        let site = Site::default().with(a().stable, signed(&malformed));
+        assert_eq!(discover(&app, STABLE, &site).outcome, CheckOutcome::Failed(FailureKind::InvalidCandidate), "{field}");
     }
+}
+
+#[test]
+fn only_the_program_key_and_manifest_purpose_authorize_all_release_fields() {
+    let app = installed(InstallForm::AppImage);
+    let mut good = payload("0.9.0", false);
+    good["pub_date"] = json!("2026-12-20T00:00:00Z");
+    good["platforms"]["linux-x86_64-appimage"]["mirrors"] = json!(["https://mirror.test/app.AppImage"]);
+    let body = good.to_string();
+    let correct = envelope(&TEST_KEY, &body, "lizzieyzy-update-manifest-v1");
+    let other_key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let mut missing_signature = correct.clone();
+    missing_signature.as_object_mut().unwrap().remove("signature");
+    // Corrupt the trusted-comment signature while keeping the message signature intact.
+    let signature_box = STANDARD.decode(correct["signature"].as_str().unwrap()).unwrap();
+    let signature_box = String::from_utf8(signature_box).unwrap();
+    let mut lines: Vec<_> = signature_box.lines().collect();
+    let mut global_signature = STANDARD.decode(lines[3]).unwrap();
+    global_signature[0] ^= 1;
+    let invalid_global_signature = STANDARD.encode(global_signature);
+    lines[3] = &invalid_global_signature;
+    let mut counterfeit = vec![
+        body.clone(),
+        json!({"payload": body, "signature": STANDARD.encode(lines.join("\n"))}).to_string(),
+        missing_signature.to_string(),
+        envelope(&other_key, &body, "lizzieyzy-update-manifest-v1").to_string(),
+        // Same bytes and trusted key, but signed as a package. Even this must not be accepted.
+        envelope(&TEST_KEY, &body, "0.9.0").to_string(),
+    ];
+    for (field, new_value) in [
+        ("/version", json!("0.9.1")),
+        ("/sequence", json!(43)),
+        ("/pub_date", json!("2026-12-21T00:00:00Z")),
+        ("/notesUrl", json!("https://untrusted.test/release")),
+        ("/platforms", json!({"linux-x86_64-appimage": entry("other.AppImage")})),
+        ("/platforms/linux-x86_64-appimage/url", json!("https://untrusted.test/file")),
+        ("/platforms/linux-x86_64-appimage/mirrors/0", json!("https://untrusted.test/mirror")),
+        ("/platforms/linux-x86_64-appimage/signature", json!(sign(&TEST_KEY, "different package bytes", "0.2.0"))),
+        ("/platforms/linux-x86_64-appimage/size", json!(5678)),
+    ] {
+        let mut tampered = good.clone();
+        *tampered.pointer_mut(field).unwrap() = new_value;
+        counterfeit.push(json!({"payload": tampered.to_string(), "signature": correct["signature"]}).to_string());
+    }
+    for bad in counterfeit {
+        let site = Site::default().with(a().stable, bad);
+        let fetch = Recorded(&site, Default::default());
+        let result = update::discover(&app, STABLE, &DownloadRoute::default(), pubkey(), &fetch);
+        assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::InvalidCandidate));
+        assert_eq!(fetch.1.take(), [a().stable, b().stable]);
+        let with_good = site.with(b().stable, manifest("0.2.0", false));
+        assert_eq!(offered_version(&discover(&app, STABLE, &with_good)).as_deref(), Some("0.2.0"));
+    }
+
+    good["prerelease"] = json!(true);
+    let beta = Site::default().with(a().beta, signed(&good));
+    assert_eq!(offered_version(&discover(&app, BETA, &beta)).as_deref(), Some("0.9.0"));
+
+    let tampered = json!({"payload": good.to_string(), "signature": correct["signature"]}).to_string();
+    let beta = Site::default().with(a().beta, tampered);
+    let rejected = discover(&app, BETA, &beta);
+    assert_eq!(rejected.beta_failure, Some(FailureKind::InvalidCandidate));
+    assert!(offered_version(&rejected).is_none());
 }
 
 #[test]
 fn a_build_that_cannot_update_itself_reads_nothing() {
     // An empty site: any read would fail the check instead of giving these answers.
-    let site = Site::default();
+    let site = Recorded(&Site::default(), Default::default());
     let mut unsigned = installed(InstallForm::AppImage);
     unsigned.signing_configured = false;
     for (app, expected) in [
@@ -162,7 +269,41 @@ fn a_build_that_cannot_update_itself_reads_nothing() {
         (unsigned, CheckOutcome::SigningNotConfigured),
         (installed(InstallForm::Other), CheckOutcome::UnsupportedForm),
     ] {
-        assert_eq!(discover(&app, STABLE, &site).outcome, expected, "{:?}", app.form);
+        let result = update::discover(&app, STABLE, &DownloadRoute::default(), pubkey(), &site);
+        assert_eq!(result.outcome, expected, "{:?}", app.form);
+        assert!(site.1.take().is_empty());
+    }
+    for key in ["", "not a public key"] {
+        let result = update::discover(&installed(InstallForm::AppImage), STABLE, &DownloadRoute::default(), key, &site);
+        assert_eq!(result.outcome, CheckOutcome::SigningNotConfigured);
+        assert!(site.1.take().is_empty());
+    }
+}
+
+#[test]
+fn official_and_test_manifests_select_each_supported_installation() {
+    let cases = [
+        (InstallForm::Nsis, "x86_64", "windows-x86_64-nsis", "x64-setup.exe"),
+        (InstallForm::PortableZip, "x86_64", "windows-x86_64-zip", "x64-portable.zip"),
+        (InstallForm::App, "aarch64", "darwin-aarch64-app", "arm64.app.tar.gz"),
+        (InstallForm::App, "x86_64", "darwin-x86_64-app", "x64.app.tar.gz"),
+        (InstallForm::AppImage, "x86_64", "linux-x86_64-appimage", "x64.AppImage"),
+        (InstallForm::Deb, "x86_64", "linux-x86_64-deb", "x64.deb"),
+    ];
+    for (channel, pointer) in [(STABLE, a().stable), (BETA, a().beta)] {
+        let mut manifest = payload("0.2.0", channel == BETA);
+        for (_, _, key, file) in cases {
+            manifest["platforms"][key] = entry(file);
+        }
+        let site = Site::default().with(pointer, signed(&manifest));
+        for (form, arch, key, file) in cases {
+            let mut app = installed(form);
+            app.arch = arch.into();
+            let result = discover(&app, channel, &site);
+            let CheckOutcome::Offer(offer) = result.outcome else { panic!("{key}: {result:?}") };
+            assert_eq!(offer.key, key);
+            assert_eq!(offer.asset.file_name(), file);
+        }
     }
 }
 
@@ -187,9 +328,9 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
         discover(&installed(InstallForm::PortableZip), STABLE, &site).outcome,
         CheckOutcome::NoPackage
     );
-    let mut with_zip: serde_json::Value = serde_json::from_str(&manifest("0.2.0", false)).unwrap();
+    let mut with_zip = payload("0.2.0", false);
     with_zip["platforms"]["windows-x86_64-zip"] = entry("portable.zip");
-    let zip_site = Site::default().with(b().stable, with_zip.to_string());
+    let zip_site = Site::default().with(b().stable, signed(&with_zip));
     let CheckOutcome::Offer(offer) = discover(&installed(InstallForm::PortableZip), STABLE, &zip_site).outcome else {
         panic!("no zip offer")
     };
@@ -199,9 +340,9 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
         discover(&installed(InstallForm::Deb), STABLE, &site).outcome,
         CheckOutcome::NoPackage
     );
-    let mut with_deb: serde_json::Value = serde_json::from_str(&manifest("0.2.0", false)).unwrap();
+    let mut with_deb = payload("0.2.0", false);
     with_deb["platforms"]["linux-x86_64-deb"] = entry("app.deb");
-    let deb_site = Site::default().with(a().stable, with_deb.to_string());
+    let deb_site = Site::default().with(a().stable, signed(&with_deb));
     let CheckOutcome::Offer(offer) = discover(&installed(InstallForm::Deb), STABLE, &deb_site).outcome else {
         panic!("no deb offer")
     };
@@ -219,7 +360,7 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
     let test = Site::default().with(a().stable, manifest("0.3.0-beta.1", true));
     assert_eq!(
         discover(&installed(InstallForm::Nsis), STABLE, &test).outcome,
-        CheckOutcome::NoUpdate
+        CheckOutcome::Failed(FailureKind::InvalidCandidate)
     );
     assert_eq!(
         discover(&installed(InstallForm::Nsis), STABLE, &Site::default()).outcome,
@@ -283,9 +424,13 @@ fn a_source_that_is_unreachable_or_invalid_leaves_the_other() {
 fn a_check_fails_only_when_every_source_fails() {
     let app = installed(InstallForm::AppImage);
     let not_json = Site::default().with(b().stable, "<html>".into());
-    for (channel, site) in [(STABLE, Site::default()), (STABLE, not_json), (BETA, Site::default())] {
+    for (channel, site, failure) in [
+        (STABLE, Site::default(), FailureKind::Fetch),
+        (STABLE, not_json, FailureKind::InvalidCandidate),
+        (BETA, Site::default(), FailureKind::Fetch),
+    ] {
         let result = discover(&app, channel, &site);
-        assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::Fetch), "{channel:?}");
+        assert_eq!(result.outcome, CheckOutcome::Failed(failure), "{channel:?}");
         assert!(result.reads.iter().all(|r| r.result.is_err()));
         assert_eq!(result.reads.len(), MANIFEST_SOURCES.len() * if channel == BETA { 2 } else { 1 });
     }
@@ -360,11 +505,11 @@ fn the_beta_channel_reports_a_pointer_no_source_could_give() {
 #[test]
 fn a_lower_release_with_this_installations_package_wins_over_a_higher_one_without() {
     let app = installed(InstallForm::Deb);
-    let mut with_deb: serde_json::Value = serde_json::from_str(&manifest("0.2.0", false)).unwrap();
+    let mut with_deb = payload("0.2.0", false);
     with_deb["platforms"]["linux-x86_64-deb"] = entry("app.deb");
     let site = Site::default()
         .with(a().stable, manifest("0.3.0", false))
-        .with(b().stable, with_deb.to_string());
+        .with(b().stable, signed(&with_deb));
     let CheckOutcome::Offer(offer) = discover(&app, STABLE, &site).outcome else {
         panic!("no offer")
     };
@@ -383,7 +528,7 @@ fn a_lower_release_with_this_installations_package_wins_over_a_higher_one_withou
     // 测试: the newest test release has no package, a lower release has.
     let beta = Site::default()
         .with(a().beta, manifest("0.4.0-beta.1", true))
-        .with(b().stable, with_deb.to_string());
+        .with(b().stable, signed(&with_deb));
     assert_eq!(offered_version(&discover(&app, BETA, &beta)).as_deref(), Some("0.2.0"));
 }
 
@@ -391,9 +536,9 @@ fn a_lower_release_with_this_installations_package_wins_over_a_higher_one_withou
 fn between_equal_versions_a_release_then_the_earlier_source_is_offered() {
     let app = installed(InstallForm::AppImage);
     let noted = |version: &str, prerelease: bool, notes: &str| {
-        let mut m: serde_json::Value = serde_json::from_str(&manifest(version, prerelease)).unwrap();
+        let mut m = payload(version, prerelease);
         m["notesUrl"] = json!(notes);
-        m.to_string()
+        signed(&m)
     };
     let notes = |site: &Site, channel: UpdateChannel| match discover(&app, channel, site).outcome {
         CheckOutcome::Offer(offer) => offer.release.notes_url.unwrap(),
@@ -435,7 +580,7 @@ fn the_accelerator_is_read_before_each_github_manifest_address() {
         .with(&fast(a().stable), manifest("0.3.0", false))
         .with(b().stable, manifest("0.2.0", false));
     let fetch = Recorded(&site, Default::default());
-    let result = update::discover(&app, STABLE, &route, &fetch);
+    let result = update::discover(&app, STABLE, &route, pubkey(), &fetch);
     assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"));
     assert_eq!(
         fetch.1.take(),
@@ -453,7 +598,7 @@ fn the_accelerator_is_read_before_each_github_manifest_address() {
 
 /// An accelerated manifest that announces the other channel than its pointer's is passed over
 /// like an unreachable one: the pointer's own address is read next, and both reads are kept.
-/// Only when the last address also gives the other channel does 正式 find no update in it.
+/// When every response is for the wrong channel the check fails.
 #[test]
 fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
     let app = installed(InstallForm::AppImage);
@@ -466,7 +611,7 @@ fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
     let site = Site::default()
         .with(&fast(a().stable), manifest("0.2.0", true))
         .with(a().stable, manifest("0.3.0", false));
-    let result = update::discover(&app, STABLE, &route, &site);
+    let result = update::discover(&app, STABLE, &route, pubkey(), &site);
     assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"), "{:?}", result.outcome);
     let reads: Vec<_> = result.reads.iter().take(2).map(|r| (r.url.clone(), r.result.is_ok())).collect();
     assert_eq!(reads, [(fast(a().stable), false), (a().stable.to_string(), true)]);
@@ -475,15 +620,37 @@ fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
     let site = Site::default()
         .with(&fast(a().beta), manifest("0.4.0", false))
         .with(a().beta, manifest("0.3.0-beta.1", true));
-    let result = update::discover(&app, BETA, &route, &site);
+    let result = update::discover(&app, BETA, &route, pubkey(), &site);
     assert_eq!(offered_version(&result).as_deref(), Some("0.3.0-beta.1"), "{:?}", result.outcome);
     assert_eq!(result.beta_failure, None);
-    // Both addresses give a test release on the stable pointer: still no update, as before.
+    // Both addresses give a test release on the stable pointer: there is no trusted response.
     let site = Site::default()
         .with(&fast(a().stable), manifest("0.2.0", true))
         .with(a().stable, manifest("0.3.0", true));
-    let result = update::discover(&app, STABLE, &route, &site);
-    assert!(matches!(result.outcome, CheckOutcome::NoUpdate), "{:?}", result.outcome);
+    let result = update::discover(&app, STABLE, &route, pubkey(), &site);
+    assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::InvalidCandidate));
+}
+
+#[test]
+fn a_signed_manifest_with_a_malformed_package_signature_gives_way_to_the_direct_one() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute {
+        accelerator: "https://acc.test/gh/".into(),
+        first: UpdateSource::Official,
+    };
+    let fast = format!("https://acc.test/gh/{}", a().stable);
+    let mut malformed = payload("0.3.0", false);
+    malformed["platforms"]["linux-x86_64-appimage"]["signature"] = json!("c2ln");
+    let site = Site::default().with(&fast, signed(&malformed));
+    let result = update::discover(&app, STABLE, &route, pubkey(), &site);
+    assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::InvalidCandidate));
+    let site = site.with(a().stable, manifest("0.2.0", false));
+    let fetch = Recorded(&site, Default::default());
+    let result = update::discover(&app, STABLE, &route, pubkey(), &fetch);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
+    assert_eq!(fetch.1.take(), [
+        fast, a().stable.to_string(), format!("https://acc.test/gh/{}", b().stable), b().stable.to_string(),
+    ]);
 }
 
 /// `GitHub download accelerator`: an `https://` address is saved ending in `/`; anything else
@@ -943,14 +1110,16 @@ fn mirrored_offer(version: &str) -> CheckResult {
     let github = format!("https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-{version}.AppImage");
     let manifest = json!({
         "version": version,
+        "prerelease": false,
+        "sequence": 42,
         "platforms": {"linux-x86_64-appimage": {
             "url": github,
             "mirrors": ["https://mirror.test/app.AppImage"],
-            "signature": "c2lnbmF0dXJl",
+            "signature": TEST_PACKAGE_SIGNATURE.as_str(),
             "size": 1234,
         }},
     });
-    let site = Site::default().with(a().stable, manifest.to_string());
+    let site = Site::default().with(a().stable, signed(&manifest));
     discover(&installed(InstallForm::AppImage), STABLE, &site)
 }
 
