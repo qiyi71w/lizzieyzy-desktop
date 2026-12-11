@@ -59,7 +59,9 @@ impl Workbench {
         if next == self.config && persisted == self.persisted {
             return Ok(false);
         }
-        crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
+        // A layout change keeps the engine entries in force, whose typed passwords are already in
+        // the settings file: a failed write loses none.
+        let _ = crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
         let format_changed = next.layouts.current().format != self.format();
         if persisted == self.persisted {
             self.write_config(&next)?;

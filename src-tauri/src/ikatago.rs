@@ -109,10 +109,20 @@ impl PasswordPort for Adapter {
         }
     }
 
-    fn migration_write(&self, user_name: &str, password: &str) -> Result<(), StoreUnavailable> {
-        self.store
-            .write(KIND, &case_kept_account(user_name), password)
-            .map_err(|_| StoreUnavailable)
+    fn migration_write(&self, user_name: &str, password: &str) -> Result<Option<String>, StoreUnavailable> {
+        let account = case_kept_account(user_name);
+        // What the storage held, to put back; one it cannot read is not overwritten.
+        let previous = self.store.read(KIND, &account).map_err(|_| StoreUnavailable)?;
+        self.store.write(KIND, &account, password).map_err(|_| StoreUnavailable)?;
+        Ok(previous.filter(|p| !p.is_empty()))
+    }
+
+    fn migration_undo(&self, user_name: &str, previous: Option<&str>) {
+        let account = case_kept_account(user_name);
+        let _ = match previous {
+            Some(password) => self.store.write(KIND, &account, password),
+            None => self.store.delete(KIND, &account),
+        };
     }
 }
 
@@ -172,12 +182,29 @@ mod tests {
     }
 
     #[test]
-    fn a_migration_writes_to_the_storage() {
+    fn a_migration_writes_to_the_storage_and_its_undo_puts_back_what_it_held() {
         let vault = Vault::default();
-        assert_eq!(adapter(Some(vault.clone())).migration_write("alice", "moved"), Ok(()));
-        let next_run = adapter(Some(vault));
+        assert_eq!(adapter(Some(vault.clone())).migration_write("alice", "moved"), Ok(None));
+        let next_run = adapter(Some(vault.clone()));
         assert_eq!(next_run.read("alice").as_deref(), Some("moved"));
         assert_eq!(next_run.state("alice"), SshPasswordState::Stored);
+
+        // Undone (the settings could not be written): the storage holds what it held before.
+        let ikatago = adapter(Some(vault.clone()));
+        let previous = ikatago.migration_write("alice", "newer").unwrap();
+        assert_eq!(previous.as_deref(), Some("moved"));
+        ikatago.migration_undo("alice", previous.as_deref());
+        assert_eq!(adapter(Some(vault.clone())).read("alice").as_deref(), Some("moved"));
+        let previous = ikatago.migration_write("bob", "first").unwrap();
+        ikatago.migration_undo("bob", previous.as_deref());
+        assert_eq!(adapter(Some(vault.clone())).read("bob"), None);
+
+        // This run's password of a user name stays through a migration and its undo.
+        let unavailable = adapter(None);
+        unavailable.stage("carol", "session-only");
+        assert_eq!(unavailable.migration_write("carol", "moved"), Err(StoreUnavailable));
+        unavailable.migration_undo("carol", None);
+        assert_eq!(unavailable.read("carol").as_deref(), Some("session-only"));
     }
 
     #[test]

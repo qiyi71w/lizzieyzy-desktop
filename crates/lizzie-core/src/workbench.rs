@@ -686,14 +686,16 @@ impl Workbench {
     }
 
     fn save_config(&mut self) -> Result<(), ApiError> {
-        self.move_typed_passwords();
+        let _ = self.move_typed_passwords();
         self.write_config(&self.config)
     }
 
     /// Moves the passwords typed into the iKataGo commands of the settings in force to the
-    /// credential store before they are written ([`crate::engine::ikatago::migrate`]); a change
-    /// about to be written moves its own the same way.
-    fn move_typed_passwords(&mut self) -> bool {
+    /// credential store before they are written ([`crate::engine::ikatago::migrate`]). Those
+    /// commands are in the settings file as they were read or committed, so a write that fails
+    /// loses nothing: the next start moves them again. A change about to be written moves its
+    /// own, and puts the store back when it cannot be written ([`Self::commit_config`]).
+    fn move_typed_passwords(&mut self) -> crate::engine::ikatago::Migration {
         crate::engine::ikatago::migrate(&mut self.config, self.engines.ikatago_passwords())
     }
 
@@ -728,14 +730,16 @@ impl Workbench {
     /// state that a restart would lose. A `{resources}` the change writes into a path becomes the
     /// resources directory, as reading the settings file makes it. Engine entries that end the
     /// analysis command's tie to its entry end it in the same change ([`Self::analysis_source_untie`]),
-    /// and passwords typed into iKataGo commands move to the credential store first.
+    /// and passwords typed into iKataGo commands move to the credential store first: when the
+    /// change cannot be written, the store gets back what it held, so the entries in force start
+    /// as before.
     fn commit_config(&mut self, change: impl FnOnce(&mut Config)) -> Result<(), ApiError> {
         let mut next = self.config.clone();
         change(&mut next);
         next.convert_resource_paths(&self.storage.resources_dir, settings::resource_paths::PathForm::Actual);
-        crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
+        let moved = crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
         let untied = self.analysis_source_untie(&mut next);
-        self.write_config(&next)?;
+        self.write_config(&next).inspect_err(|_| moved.undo(self.engines.ikatago_passwords()))?;
         self.config = next;
         if untied {
             self.analysis_source_untied();
@@ -759,7 +763,7 @@ impl Workbench {
             return Ok(());
         }
         if self.layouts_unsaved.get() {
-            self.move_typed_passwords();
+            let _ = self.move_typed_passwords();
             return self.save_settings_files(&self.config, Some(&self.persisted));
         }
         settings::save_json(&self.storage.persist_file, &self.persisted)
@@ -1411,7 +1415,9 @@ impl Workbench {
             next.layouts.set(id, definition);
         }
         next.record.show_replace_file_hint = true;
-        crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
+        // Typed passwords here are those of the settings in force, already in the settings file:
+        // a failed reset loses none ([`Self::move_typed_passwords`]).
+        let _ = crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
         // The settings are written first: when they cannot be, the persist file, the view and the
         // later window-state writes stay as they were. When the persist file then cannot be
         // deleted, the settings file is put back as it was (or removed if there was none), so

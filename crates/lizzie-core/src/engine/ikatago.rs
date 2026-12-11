@@ -29,9 +29,14 @@ pub trait PasswordPort: Send + Sync {
     /// this run only. Says where it went; an empty password forgets the user name's
     /// ([`SshPasswordState::None`]).
     fn scan_write(&self, user_name: &str, password: &str) -> SshPasswordState;
-    /// A password moved out of a command: into the credential store only. When the store cannot
-    /// keep it, fails and leaves this run's passwords as they were.
-    fn migration_write(&self, user_name: &str, password: &str) -> Result<(), StoreUnavailable>;
+    /// A password moved out of a command: into the credential store only. Returns what the store
+    /// held for `user_name` before (`None` for nothing), for [`Self::migration_undo`]. When the
+    /// store cannot be read or cannot keep it, fails and leaves this run's passwords as they were.
+    fn migration_write(&self, user_name: &str, password: &str) -> Result<Option<String>, StoreUnavailable>;
+    /// Puts back what the credential store held for `user_name` before a migration write
+    /// (`previous`, or nothing) when the settings that write was for could not be written. The
+    /// store only, like the write: this run's passwords stay as they are.
+    fn migration_undo(&self, user_name: &str, previous: Option<&str>);
 }
 
 /// [`PasswordPort::migration_write`] could not reach the credential store.
@@ -58,10 +63,12 @@ pub struct IkatagoCommand<'a> {
 }
 
 /// `command` as an iKataGo command; `None` for any other command, also an `ikatago…` program
-/// without `--password <value>`.
+/// without `--password <value>`. The command is read as a launch reads it: without the spaces
+/// and line breaks around it.
 pub fn parse(command: &str) -> Option<IkatagoCommand<'_>> {
-    let tokens = gtp::command_tokens(command);
-    let command = IkatagoCommand { line: command, tokens };
+    let line = command.trim();
+    let tokens = gtp::command_tokens(line);
+    let command = IkatagoCommand { line, tokens };
     (is_ikatago_program(&command.tokens.first()?.value) && command.password().is_some()).then_some(command)
 }
 
@@ -95,7 +102,7 @@ impl IkatagoCommand<'_> {
     }
 
     /// The command with every `--password` value written as `"{saved-password}"`, the rest as
-    /// it was.
+    /// it was (without the spaces and line breaks around it, as [`parse`] reads it).
     pub fn saved(&self) -> String {
         let mut line = self.line.to_string();
         let spans: Vec<_> = self.passwords().map(|t| t.span.clone()).collect();
@@ -118,34 +125,61 @@ pub fn scan_command(exe: &str, platform: &str, user_name: &str) -> String {
 /// entry's password is its command rewritten to the saved form ([`IkatagoCommand::saved`]), and
 /// with it each 引擎对战 side naming the old command: no copy of the password stays, and the side
 /// still finds its entry. An entry the store did not take, or whose command names no `--username`,
-/// stays as it is. Without `passwords` nothing changes. Returns whether a command changed.
-pub fn migrate(config: &mut Config, passwords: Option<&dyn PasswordPort>) -> bool {
-    let Some(passwords) = passwords else { return false };
-    let mut changed = false;
+/// stays as it is. Without `passwords` nothing changes. When the settings changed so cannot be
+/// written, [`Migration::undo`] puts the store back as it was.
+pub fn migrate(config: &mut Config, passwords: Option<&dyn PasswordPort>) -> Migration {
+    let mut migration = Migration::default();
+    let Some(passwords) = passwords else { return migration };
     for entry in &mut config.engine.engines {
-        let Some(saved) = moved(&entry.command, passwords) else { continue };
+        let Some((saved, user_name, previous)) = moved(&entry.command, passwords) else { continue };
+        migration.previous.push((user_name, previous));
         let typed = std::mem::replace(&mut entry.command, saved);
         for side in [&mut config.matches.first, &mut config.matches.second] {
             if side.commands == typed {
                 side.commands.clone_from(&entry.command);
             }
         }
-        changed = true;
     }
-    changed
+    migration
 }
 
-/// `command`'s saved form once its typed password is in the credential store; `None` when it
-/// carries none to move (another program, the placeholder, an empty password, no `--username`) or
-/// the store did not take it.
-fn moved(command: &str, passwords: &dyn PasswordPort) -> Option<String> {
+/// What [`migrate`] wrote to the credential store: each user name it wrote, with what the store
+/// held before.
+#[must_use]
+#[derive(Debug, Default)]
+pub struct Migration {
+    previous: Vec<(String, Option<String>)>,
+}
+
+impl Migration {
+    /// A command changed.
+    pub fn changed(&self) -> bool {
+        !self.previous.is_empty()
+    }
+
+    /// The settings the migration changed could not be written: the store gets back what it held
+    /// before ([`PasswordPort::migration_undo`]), so the entries still saved start as they did.
+    pub fn undo(self, passwords: Option<&dyn PasswordPort>) {
+        let Some(passwords) = passwords else { return };
+        for (user_name, previous) in self.previous.into_iter().rev() {
+            passwords.migration_undo(&user_name, previous.as_deref());
+        }
+    }
+}
+
+/// `command`'s saved form once its typed password is in the credential store, with the user name
+/// it is kept for and what the store held for it before; `None` when it carries none to move
+/// (another program, the placeholder, an empty password, no `--username`) or the store did not take
+/// it.
+fn moved(command: &str, passwords: &dyn PasswordPort) -> Option<(String, String, Option<String>)> {
     let command = parse(command).filter(|c| !c.is_saved())?;
     let password = command.typed_password();
     if password.is_empty() || password == PLACEHOLDER {
         return None;
     }
-    passwords.migration_write(command.user_name()?, password).ok()?;
-    Some(command.saved())
+    let user_name = command.user_name()?;
+    let previous = passwords.migration_write(user_name, password).ok()?;
+    Some((command.saved(), user_name.to_string(), previous))
 }
 
 /// The launch `spec` starts as: an iKataGo client whose `--password` is the placeholder gets its
@@ -165,7 +199,7 @@ pub fn launch_spec<'a>(
             return Ok(Cow::Borrowed(spec));
         };
         let password = kept(command.user_name(), passwords)?;
-        let mut line = remote.command.clone();
+        let mut line = command.line.to_string();
         let spans: Vec<_> = command.passwords().filter(|t| t.value == PLACEHOLDER).map(|t| t.span.clone()).collect();
         for span in spans.into_iter().rev() {
             line.replace_range(span, &shell_quoted(&password));

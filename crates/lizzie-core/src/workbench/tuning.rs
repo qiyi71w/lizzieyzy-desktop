@@ -107,7 +107,7 @@ impl Workbench {
     /// the next start moves the passwords again.
     pub fn set_ikatago_passwords(&mut self, passwords: Arc<dyn crate::engine::ikatago::PasswordPort>) {
         self.engines.set_ikatago_passwords(passwords);
-        if self.move_typed_passwords() {
+        if self.move_typed_passwords().changed() {
             let _ = if self.layouts_unsaved.get() {
                 self.save_settings_files(&self.config, Some(&self.persisted))
             } else {

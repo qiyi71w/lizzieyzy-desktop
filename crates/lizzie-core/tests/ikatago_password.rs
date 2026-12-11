@@ -70,15 +70,21 @@ impl PasswordPort for Port {
         self.kept.lock().unwrap().insert(user_name.into(), password.into());
         SshPasswordState::Stored
     }
-    fn migration_write(&self, user_name: &str, password: &str) -> Result<(), StoreUnavailable> {
+    fn migration_write(&self, user_name: &str, password: &str) -> Result<Option<String>, StoreUnavailable> {
         if let Some(file) = &self.watched {
             self.seen.lock().unwrap().push(std::fs::read_to_string(file).unwrap_or_default());
         }
         if !self.store || self.failing.contains(&user_name) {
             return Err(StoreUnavailable);
         }
-        self.kept.lock().unwrap().insert(user_name.into(), password.into());
-        Ok(())
+        Ok(self.kept.lock().unwrap().insert(user_name.into(), password.into()))
+    }
+    fn migration_undo(&self, user_name: &str, previous: Option<&str>) {
+        let mut kept = self.kept.lock().unwrap();
+        match previous {
+            Some(password) => kept.insert(user_name.into(), password.into()),
+            None => kept.remove(user_name),
+        };
     }
 }
 
@@ -679,5 +685,128 @@ fn a_java_import_moves_the_copied_password_to_the_store_before_the_settings_are_
         assert_eq!(selected(&mut bench.wb), [0, 0]);
         let (_, args) = bench.gtp_configuration_launch(&entry.id.clone(), &port);
         assert_eq!(args.last().map(String::as_str), Some("erin-pw"));
+    }
+}
+
+/// The entry `entry-0` saved with `command` (its name and id as [`write_settings`] gives them).
+fn edited(command: &str) -> Vec<EngineProfile> {
+    vec![EngineProfile {
+        id: "entry-0".into(),
+        name: "iKataGo 0".into(),
+        command: command.into(),
+        is_default: true,
+        ..EngineProfile::default()
+    }]
+}
+
+#[test]
+fn a_settings_save_that_fails_after_the_store_write_leaves_the_saved_password_as_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let client = fake_program(dir.path(), "client", "ikatago");
+    let saved = command(&client, Some("Alice"), PLACEHOLDER);
+    write_settings(dir.path(), std::slice::from_ref(&saved));
+    let port = Port::store(&[("Alice", "pw-A")], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+
+    // The edit types password B in; the settings cannot be written.
+    let settings_dir = dir.path().join("config");
+    std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let typed = command(&client, Some("Alice"), "pw-B");
+    let result = bench.wb.save_engine_settings(edited(&typed), EngineStartup::Default);
+    std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(result.is_err(), "the save failed");
+    assert_eq!(commands(bench.wb.config()), [saved.as_str()], "the entry is as it was");
+    let (_, args) = bench.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("pw-A"), "this run still starts it with A");
+    drop(bench);
+    std::fs::remove_file(client.parent().unwrap().join("args.txt")).unwrap();
+    let mut next_run = self::bench(dir.path(), port.clone());
+    let (_, args) = next_run.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("pw-A"), "the next run too");
+    std::fs::remove_file(client.parent().unwrap().join("args.txt")).unwrap();
+
+    // The same edit saved again uses B.
+    next_run.wb.save_engine_settings(edited(&typed), EngineStartup::Default).unwrap();
+    assert_eq!(commands(&saved_settings(dir.path())), [saved.as_str()]);
+    let (_, args) = next_run.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("pw-B"));
+}
+
+#[test]
+fn a_java_import_that_fails_after_the_store_write_leaves_the_saved_password_as_it_was() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = fake_program(tmp.path(), "client", "ikatago");
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let typed = command(&client, Some("Erin"), "pw-B");
+    let config = serde_json::json!({ "leelaz": { "engine-settings-list": [
+        { "id": "ikatago-1", "name": "iKataGo", "command": typed, "isDefault": true },
+    ] } });
+    // A Java persist file: the import writes the window state too.
+    let persist = serde_json::json!({ "filesystem": { "last-folder": "/games" } });
+    std::fs::write(java.join("persist"), persist.to_string()).unwrap();
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let product = tmp.path().join("product");
+    write_settings(&product, &[command(&client, Some("Erin"), PLACEHOLDER)]);
+    let port = Port::store(&[("Erin", "pw-A")], &[]);
+    let mut bench = bench(&product, port.clone());
+
+    // persist.json cannot be replaced: a directory is in its place.
+    let persist = Storage::in_dirs(&product.join("config"), &product.join("data")).persist_file;
+    let _ = std::fs::remove_file(&persist);
+    std::fs::create_dir_all(persist.join("blocker")).unwrap();
+    let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
+    let preview = bench.wb.preview_java_import(candidate);
+    assert!(bench.wb.apply_java_import(preview.id, &[0], false, false, true, None).is_err());
+    let (_, args) = bench.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("pw-A"), "the entry still starts with A");
+    std::fs::remove_file(client.parent().unwrap().join("args.txt")).unwrap();
+
+    // Once the obstacle is gone the same preview imports, with B.
+    std::fs::remove_dir_all(&persist).unwrap();
+    bench.wb.apply_java_import(preview.id, &[0], false, false, true, None).unwrap().unwrap();
+    let id = bench.wb.config().engine.engines[0].id.clone();
+    let (_, args) = bench.gtp_configuration_launch(&id, &port);
+    assert_eq!(args.last().map(String::as_str), Some("pw-B"));
+}
+
+#[test]
+fn saving_only_a_newly_typed_password_changes_no_setting_and_the_next_start_uses_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = fake_program(dir.path(), "client", "ikatago");
+    let saved = command(&client, Some("Alice"), PLACEHOLDER);
+    write_settings(dir.path(), std::slice::from_ref(&saved));
+    let port = Port::store(&[("Alice", "pw-A")], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+    let changed = bench.wb.save_engine_settings(edited(&command(&client, Some("Alice"), "pw-B")), EngineStartup::Default).unwrap();
+    // The settings in force are as they were (the command keeps the placeholder): the editor
+    // waits for no other view.
+    assert!(!changed, "the reply says nothing changed");
+    assert_eq!(commands(bench.wb.config()), [saved.as_str()]);
+    let (_, args) = bench.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("pw-B"));
+}
+
+#[test]
+fn the_moved_password_is_the_one_the_launch_passed() {
+    // The command box may leave spaces or a line break after the command.
+    for end in ["   ", "\n", "\r\n"] {
+        let dir = tempfile::tempdir().unwrap();
+        let client = fake_program(dir.path(), "client", "ikatago");
+        let typed = format!("{}{end}", command(&client, Some("Alice"), "pw"));
+        write_settings(dir.path(), std::slice::from_ref(&typed));
+        let args_file = client.parent().unwrap().join("args.txt");
+
+        // Without the store the typed command starts as written.
+        let unmigrated = Port::with(&[]);
+        let before = bench(dir.path(), unmigrated.clone()).gtp_configuration_launch("entry-0", &unmigrated).1;
+        std::fs::remove_file(&args_file).unwrap();
+
+        let port = Port::store(&[], &[]);
+        let after = bench(dir.path(), port.clone());
+        assert_eq!(port.read("Alice").as_deref(), Some("pw"), "{end:?}");
+        assert!(ikatago::parse(&after.wb.config().engine.engines[0].command).unwrap().is_saved(), "{end:?}");
+        assert_eq!(after.gtp_configuration_launch("entry-0", &port).1, before, "{end:?}");
     }
 }
