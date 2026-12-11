@@ -424,6 +424,9 @@ impl Workbench {
                 ));
             }
         };
+        // Passwords copied into iKataGo commands move to the credential store before the imported
+        // settings are written: the settings file never holds them.
+        crate::engine::ikatago::migrate(&mut config, self.engines.ikatago_passwords());
         // An engine imported again as another engine is no longer the analysis command's entry.
         let untied = self.analysis_source_untie(&mut config);
         if let Err(e) = self.save_settings_files(&config, persist_write.as_ref()) {

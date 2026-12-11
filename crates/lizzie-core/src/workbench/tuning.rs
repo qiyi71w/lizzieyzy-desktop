@@ -100,8 +100,20 @@ fn refusal_text(language: crate::settings::Language, refusal: &StartupDiagnosis)
 impl Workbench {
     /// Where iKataGo passwords come from when an engine starts, here or in a process the shell
     /// starts for a benchmark or the GTP configuration ([`crate::engine::ikatago::launch_spec`]).
+    /// Given once the settings are read at start, before any engine starts: passwords typed into
+    /// their iKataGo commands move to the credential store, and the settings are written so (with
+    /// the window state while upgraded layouts are not saved yet, as [`Self::save_persisted`]
+    /// writes them). When they cannot be written, this run starts the entries from the store and
+    /// the next start moves the passwords again.
     pub fn set_ikatago_passwords(&mut self, passwords: Arc<dyn crate::engine::ikatago::PasswordPort>) {
         self.engines.set_ikatago_passwords(passwords);
+        if self.move_typed_passwords() {
+            let _ = if self.layouts_unsaved.get() {
+                self.save_settings_files(&self.config, Some(&self.persisted))
+            } else {
+                self.write_config(&self.config)
+            };
+        }
     }
     /// A packaged engine this system is too old for is not started for a benchmark or the GTP
     /// configuration either (Java `BenchmarkExecution` goes through

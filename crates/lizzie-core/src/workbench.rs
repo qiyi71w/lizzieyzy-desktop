@@ -685,8 +685,16 @@ impl Workbench {
         self.active_language
     }
 
-    fn save_config(&self) -> Result<(), ApiError> {
+    fn save_config(&mut self) -> Result<(), ApiError> {
+        self.move_typed_passwords();
         self.write_config(&self.config)
+    }
+
+    /// Moves the passwords typed into the iKataGo commands of the settings in force to the
+    /// credential store before they are written ([`crate::engine::ikatago::migrate`]); a change
+    /// about to be written moves its own the same way.
+    fn move_typed_passwords(&mut self) -> bool {
+        crate::engine::ikatago::migrate(&mut self.config, self.engines.ikatago_passwords())
     }
 
     fn write_config(&self, config: &Config) -> Result<(), ApiError> {
@@ -719,11 +727,13 @@ impl Workbench {
     /// A user settings change: applied only once it is on disk, so the projection never shows a
     /// state that a restart would lose. A `{resources}` the change writes into a path becomes the
     /// resources directory, as reading the settings file makes it. Engine entries that end the
-    /// analysis command's tie to its entry end it in the same change ([`Self::analysis_source_untie`]).
+    /// analysis command's tie to its entry end it in the same change ([`Self::analysis_source_untie`]),
+    /// and passwords typed into iKataGo commands move to the credential store first.
     fn commit_config(&mut self, change: impl FnOnce(&mut Config)) -> Result<(), ApiError> {
         let mut next = self.config.clone();
         change(&mut next);
         next.convert_resource_paths(&self.storage.resources_dir, settings::resource_paths::PathForm::Actual);
+        crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
         let untied = self.analysis_source_untie(&mut next);
         self.write_config(&next)?;
         self.config = next;
@@ -744,11 +754,12 @@ impl Workbench {
 
     /// Writes the window state. Before the settings file holds upgraded layouts it is written with
     /// them, as one change: the persist file no longer keeps the old sizes and 排列 they came from.
-    fn save_persisted(&self) -> Result<(), ApiError> {
+    fn save_persisted(&mut self) -> Result<(), ApiError> {
         if self.persist_reset.is_some() {
             return Ok(());
         }
         if self.layouts_unsaved.get() {
+            self.move_typed_passwords();
             return self.save_settings_files(&self.config, Some(&self.persisted));
         }
         settings::save_json(&self.storage.persist_file, &self.persisted)
@@ -1400,6 +1411,7 @@ impl Workbench {
             next.layouts.set(id, definition);
         }
         next.record.show_replace_file_hint = true;
+        crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
         // The settings are written first: when they cannot be, the persist file, the view and the
         // later window-state writes stay as they were. When the persist file then cannot be
         // deleted, the settings file is put back as it was (or removed if there was none), so

@@ -55,10 +55,11 @@ impl Workbench {
     /// Commits a layout change that may change the current layout: the settings file and, when
     /// the floating boards are to open elsewhere, the window state, as one change. A new format
     /// starts or stops the secondary engine as switching modes always has.
-    fn commit_layouts(&mut self, next: Config, persisted: Persisted) -> Result<bool, ApiError> {
+    fn commit_layouts(&mut self, mut next: Config, persisted: Persisted) -> Result<bool, ApiError> {
         if next == self.config && persisted == self.persisted {
             return Ok(false);
         }
+        crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
         let format_changed = next.layouts.current().format != self.format();
         if persisted == self.persisted {
             self.write_config(&next)?;

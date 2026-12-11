@@ -6,6 +6,12 @@
 //! the shell's own starts for the GTP configuration (`gtp_configuration_target`, then
 //! `ikatago::launch_spec` as the shell spawns it). The client is a fake `ikatago` program that
 //! writes its arguments to a file.
+//!
+//! Passwords typed into iKataGo commands (settings of an earlier version, a Java import, a
+//! hand-written command) move into the credential store where it can keep them: when the settings
+//! are read at start, when they are saved and when a Java import is applied. A move that fails
+//! leaves its entry as it was, and a settings file that could not be written then is moved again at
+//! the next start.
 #![cfg(unix)]
 
 use std::collections::HashMap;
@@ -21,33 +27,58 @@ use lizzie_core::engine::ikatago::{self, PasswordPort, StoreUnavailable, PLACEHO
 use lizzie_core::engine::process::ProcessLauncher;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, InstanceId};
-use lizzie_core::settings::Storage;
+use lizzie_core::java_import::{self, JavaSource};
+use lizzie_core::settings::{self, Config, MatchIdentity, Storage};
 use lizzie_core::workbench::Workbench;
 
-/// The credential port with its passwords in memory.
+/// The credential port with its passwords in memory. `store` says whether the credential store is
+/// there for a migration write, which still fails for the user names in `failing`; `watched` is a
+/// file whose content each migration write records in `seen`.
 #[derive(Default)]
-struct Port(Mutex<HashMap<String, String>>);
+struct Port {
+    kept: Mutex<HashMap<String, String>>,
+    store: bool,
+    failing: Vec<&'static str>,
+    watched: Option<PathBuf>,
+    seen: Mutex<Vec<String>>,
+}
 
 impl Port {
     fn with(passwords: &[(&str, &str)]) -> Arc<Port> {
+        Arc::new(Port::keeping(passwords))
+    }
+
+    fn keeping(passwords: &[(&str, &str)]) -> Port {
         let port = Port::default();
         for (user, password) in passwords {
             port.scan_write(user, password);
         }
-        Arc::new(port)
+        port
+    }
+
+    /// A port whose credential store is there, keeping `passwords` already.
+    fn store(passwords: &[(&str, &str)], failing: &[&'static str]) -> Arc<Port> {
+        Arc::new(Port { store: true, failing: failing.to_vec(), ..Port::keeping(passwords) })
     }
 }
 
 impl PasswordPort for Port {
     fn read(&self, user_name: &str) -> Option<String> {
-        self.0.lock().unwrap().get(user_name).cloned()
+        self.kept.lock().unwrap().get(user_name).cloned()
     }
     fn scan_write(&self, user_name: &str, password: &str) -> SshPasswordState {
-        self.0.lock().unwrap().insert(user_name.into(), password.into());
+        self.kept.lock().unwrap().insert(user_name.into(), password.into());
         SshPasswordState::Stored
     }
-    fn migration_write(&self, _: &str, _: &str) -> Result<(), StoreUnavailable> {
-        Err(StoreUnavailable)
+    fn migration_write(&self, user_name: &str, password: &str) -> Result<(), StoreUnavailable> {
+        if let Some(file) = &self.watched {
+            self.seen.lock().unwrap().push(std::fs::read_to_string(file).unwrap_or_default());
+        }
+        if !self.store || self.failing.contains(&user_name) {
+            return Err(StoreUnavailable);
+        }
+        self.kept.lock().unwrap().insert(user_name.into(), password.into());
+        Ok(())
     }
 }
 
@@ -408,4 +439,245 @@ fn a_remote_ikatago_entry_runs_with_its_saved_password_or_is_refused_before_conn
     let other = format!("~/katago gtp --username Alice --password {PLACEHOLDER}");
     let (_, remotes) = remote_bench(dir.path(), Port::with(&[("Alice", "pw")]), &other);
     assert_eq!(*remotes.0.lock().unwrap(), [other]);
+}
+
+/// Settings as an earlier version (or a hand edit) left them, written before the workbench starts:
+/// an entry `entry-<i>` named `iKataGo <i>` per command, the first the default, and the 引擎对战
+/// sides naming the first entry and the last. Automatic quick analysis is off, as [`bench`] sets
+/// it, so that starting saves nothing by itself. Returns the settings written.
+fn write_settings(dir: &Path, commands: &[String]) -> Config {
+    let storage = Storage::in_dirs(&dir.join("config"), &dir.join("data"));
+    let mut config = Config::default();
+    config.record.auto_quick_analyze_on_load = false;
+    config.engine.engines = commands
+        .iter()
+        .enumerate()
+        .map(|(i, command)| EngineProfile {
+            id: format!("entry-{i}"),
+            name: format!("iKataGo {i}"),
+            command: command.clone(),
+            is_default: i == 0,
+            ..EngineProfile::default()
+        })
+        .collect();
+    let side = |i: usize| MatchIdentity { commands: commands[i].clone(), name: format!("iKataGo {i}") };
+    config.matches.first = side(0);
+    config.matches.second = side(commands.len() - 1);
+    settings::save_config(&storage.config_file, &config, &storage.resources_dir).unwrap();
+    saved_settings(dir)
+}
+
+/// What the settings file holds now.
+fn saved_settings(dir: &Path) -> Config {
+    let file = Storage::in_dirs(&dir.join("config"), &dir.join("data")).config_file;
+    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+}
+
+fn commands(config: &Config) -> Vec<&str> {
+    config.engine.engines.iter().map(|p| p.command.as_str()).collect()
+}
+
+fn sides(config: &Config) -> [&str; 2] {
+    [config.matches.first.commands.as_str(), config.matches.second.commands.as_str()]
+}
+
+/// The entries the 引擎对战 settings select, by position in the engine list.
+fn selected(wb: &mut Workbench) -> [u32; 2] {
+    let matches = wb.view(false).settings.matches;
+    [matches.first_engine, matches.second_engine]
+}
+
+#[test]
+fn a_password_in_the_settings_read_at_start_moves_to_the_store_and_the_match_sides_follow() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = fake_program(dir.path(), "client", "ikatago");
+    let katago = fake_program(dir.path(), "katago", "katago");
+    let typed = command(&client, Some("Alice"), "typed-Alice-pw");
+    // Another program's password is not an iKataGo password: it stays where it is.
+    let other = format!("\"{}\" gtp --username Alice --password other-pw", katago.display());
+    write_settings(dir.path(), &[typed.clone(), other.clone()]);
+
+    let port = Port::store(&[], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+    let saved = command(&client, Some("Alice"), PLACEHOLDER);
+    assert_eq!(port.read("Alice").as_deref(), Some("typed-Alice-pw"), "the store holds the password");
+    assert_eq!(commands(bench.wb.config()), [saved.as_str(), other.as_str()]);
+    assert_eq!(sides(bench.wb.config()), [saved.as_str(), other.as_str()], "the sides name the same commands");
+    assert_eq!(selected(&mut bench.wb), [0, 1], "the match still selects the original entries");
+    assert_eq!(commands(&saved_settings(dir.path())), [saved.as_str(), other.as_str()]);
+    // A later settings save keeps it so.
+    bench.wb.set_auto_quick_analyze(true).unwrap();
+    bench.wb.set_auto_quick_analyze(false).unwrap();
+    assert_eq!(files_holding(dir.path(), "typed-Alice-pw", &[&client, &katago]), Vec::<PathBuf>::new());
+    assert_eq!(sides(&saved_settings(dir.path())), [saved.as_str(), other.as_str()]);
+    assert!(!files_holding(dir.path(), "other-pw", &[&client, &katago]).is_empty());
+    assert_eq!(port.read("Alice").as_deref(), Some("typed-Alice-pw"), "the other program's password moved nothing");
+
+    // The client started from the entry gets the password.
+    bench.wb.start_engines();
+    assert_eq!(received(&client), ["--platform", "colab", "--username", "Alice", "--password", "typed-Alice-pw"]);
+}
+
+#[test]
+fn a_password_typed_into_a_saved_engine_list_moves_to_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = Port::store(&[], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+    let client = fake_program(dir.path(), "client", "ikatago");
+    bench.save(&[command(&client, Some("Bob"), "typed-Bob-pw")]);
+    let saved = command(&client, Some("Bob"), PLACEHOLDER);
+    assert_eq!(commands(bench.wb.config()), [saved.as_str()]);
+    assert_eq!(commands(&saved_settings(dir.path())), [saved.as_str()]);
+    assert_eq!(port.read("Bob").as_deref(), Some("typed-Bob-pw"));
+    assert_eq!(files_holding(dir.path(), "typed-Bob-pw", &[&client]), Vec::<PathBuf>::new());
+
+    bench.wb.start_engines();
+    assert_eq!(received(&client).last().map(String::as_str), Some("typed-Bob-pw"));
+}
+
+#[test]
+fn the_typed_password_replaces_the_stored_one_and_the_later_entry_of_a_user_name_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = fake_program(dir.path(), "first", "ikatago");
+    let second = fake_program(dir.path(), "second", "ikatago");
+    write_settings(
+        dir.path(),
+        &[command(&first, Some("Carol"), "first-pw"), command(&second, Some("Carol"), "second-pw")],
+    );
+    let port = Port::store(&[("Carol", "stored-pw")], &[]);
+    let mut bench = bench(dir.path(), port.clone());
+    assert_eq!(port.read("Carol").as_deref(), Some("second-pw"));
+    let saved = [command(&first, Some("Carol"), PLACEHOLDER), command(&second, Some("Carol"), PLACEHOLDER)];
+    assert_eq!(commands(bench.wb.config()), [saved[0].as_str(), saved[1].as_str()]);
+    assert_eq!(selected(&mut bench.wb), [0, 1]);
+    let (_, args) = bench.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("second-pw"));
+}
+
+#[test]
+fn a_failed_store_write_leaves_its_entry_its_side_and_the_settings_file_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice = fake_program(dir.path(), "alice", "ikatago");
+    let bob = fake_program(dir.path(), "bob", "ikatago");
+    let typed = [command(&alice, Some("Alice"), "alice-pw"), command(&bob, Some("Bob"), "bob-pw")];
+    let written = write_settings(dir.path(), &typed);
+
+    // Bob's write fails: Alice's entry moves, Bob's stays as written and nothing of his is kept.
+    let port = Port::store(&[], &["Bob"]);
+    let mut bench = bench(dir.path(), port.clone());
+    let alice_saved = command(&alice, Some("Alice"), PLACEHOLDER);
+    for config in [bench.wb.config(), &saved_settings(dir.path())] {
+        assert_eq!(commands(config), [alice_saved.as_str(), typed[1].as_str()]);
+        assert_eq!(sides(config), [alice_saved.as_str(), typed[1].as_str()]);
+        assert_eq!(config.engine.engines[1], written.engine.engines[1]);
+        assert_eq!(config.matches.second, written.matches.second);
+    }
+    assert_eq!(port.read("Bob"), None, "not kept for this run either");
+    assert_eq!(selected(&mut bench.wb), [0, 1]);
+    let (_, args) = bench.gtp_configuration_launch("entry-1", &port);
+    assert_eq!(args.last().map(String::as_str), Some("bob-pw"), "the entry starts as before");
+}
+
+#[test]
+fn without_the_credential_store_typed_passwords_stay_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = fake_program(dir.path(), "client", "ikatago");
+    let typed = command(&client, Some("Alice"), "alice-pw");
+    let written = write_settings(dir.path(), std::slice::from_ref(&typed));
+    let port = Port::with(&[]);
+    let mut bench = bench(dir.path(), port.clone());
+    assert_eq!((&bench.wb.config().engine.engines, &bench.wb.config().matches), (&written.engine.engines, &written.matches));
+    // A save, of the engine list too, writes them as they are.
+    bench.save(std::slice::from_ref(&typed));
+    bench.wb.set_auto_quick_analyze(true).unwrap();
+    bench.wb.set_auto_quick_analyze(false).unwrap();
+    let saved = saved_settings(dir.path());
+    assert_eq!(commands(&saved), [typed.as_str()]);
+    assert_eq!(saved.matches, written.matches);
+    assert_eq!(port.read("Alice"), None, "not kept for this run");
+    bench.wb.start_engines();
+    assert_eq!(received(&client).last().map(String::as_str), Some("alice-pw"));
+}
+
+#[test]
+fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_moves_the_password_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let client = fake_program(dir.path(), "client", "ikatago");
+    let typed = command(&client, Some("Dave"), "dave-pw");
+    write_settings(dir.path(), std::slice::from_ref(&typed));
+    let settings_dir = dir.path().join("config");
+    let before = std::fs::read(settings_dir.join("config.json")).unwrap();
+    std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let port = Port::store(&[], &[]);
+    let first_run = bench(dir.path(), port.clone());
+    std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(std::fs::read(settings_dir.join("config.json")).unwrap(), before, "the settings file could not change");
+    assert_eq!(port.read("Dave").as_deref(), Some("dave-pw"));
+    // This run starts the entry with the password.
+    let (_, args) = first_run.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("dave-pw"));
+    drop(first_run);
+    std::fs::remove_file(client.parent().unwrap().join("args.txt")).unwrap();
+
+    // The next start reads the password from the settings again and moves it.
+    let next_run = bench(dir.path(), port.clone());
+    let saved = command(&client, Some("Dave"), PLACEHOLDER);
+    assert_eq!(commands(&saved_settings(dir.path())), [saved.as_str()]);
+    assert_eq!(files_holding(dir.path(), "dave-pw", &[&client]), Vec::<PathBuf>::new());
+    let (_, args) = next_run.gtp_configuration_launch("entry-0", &port);
+    assert_eq!(args.last().map(String::as_str), Some("dave-pw"));
+}
+
+#[test]
+fn a_java_import_moves_the_copied_password_to_the_store_before_the_settings_are_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = fake_program(tmp.path(), "client", "ikatago");
+    let typed = command(&client, Some("Erin"), "erin-pw");
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let config = serde_json::json!({
+        "ui": {
+            "engine-pk-black-commands": typed, "engine-pk-black-name": "iKataGo",
+            "engine-pk-white-commands": typed, "engine-pk-white-name": "iKataGo",
+        },
+        "leelaz": { "engine-settings-list": [
+            { "id": "ikatago-1", "name": "iKataGo", "command": typed, "isDefault": true },
+        ] },
+    });
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    for copy in [&[][..], &[0]] {
+        let product = tmp.path().join(format!("product-{}", copy.len()));
+        let config_file = Storage::in_dirs(&product.join("config"), &product.join("data")).config_file;
+        let port = Arc::new(Port { store: true, watched: Some(config_file.clone()), ..Port::default() });
+        let mut bench = bench(&product, port.clone());
+        let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
+        let preview = bench.wb.preview_java_import(candidate);
+        assert!(!serde_json::to_string(&preview).unwrap().contains("erin-pw"), "the preview");
+        let report = bench.wb.apply_java_import(preview.id, copy, false, false, true, None).unwrap().unwrap();
+        assert!(!serde_json::to_string(&report).unwrap().contains("erin-pw"), "the report");
+        assert_eq!(files_holding(&product, "erin-pw", &[]), Vec::<PathBuf>::new(), "{copy:?}");
+        if copy.is_empty() {
+            // Not confirmed: the command is not imported, so nothing moves.
+            assert!(bench.wb.config().engine.engines.iter().all(|p| !p.command.contains("Erin")));
+            assert_eq!(port.read("Erin"), None);
+            continue;
+        }
+        // The password moved before the imported settings were written: the file never held it.
+        let seen = port.seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert!(!seen[0].contains("erin-pw"));
+        assert_eq!(port.read("Erin").as_deref(), Some("erin-pw"));
+        let written = saved_settings(&product);
+        assert_eq!(written.engine.engines, bench.wb.config().engine.engines);
+        assert_eq!(written.matches, bench.wb.config().matches);
+        let entry = &written.engine.engines[0];
+        let parsed = ikatago::parse(&entry.command).unwrap();
+        assert!(parsed.is_saved() && parsed.user_name() == Some("Erin"), "{}", entry.command);
+        assert_eq!(sides(&written), [entry.command.as_str(), entry.command.as_str()]);
+        assert_eq!(selected(&mut bench.wb), [0, 0]);
+        let (_, args) = bench.gtp_configuration_launch(&entry.id.clone(), &port);
+        assert_eq!(args.last().map(String::as_str), Some("erin-pw"));
+    }
 }

@@ -4,13 +4,16 @@
 //! `--username` (case kept) through a [`PasswordPort`], which the desktop backs with the system
 //! credential store. Only the arguments of the process being started get the real password
 //! ([`launch_spec`]); failure messages, logs, diagnostics and every shown command keep the
-//! placeholder. Other programs' commands are never changed, whatever they carry.
+//! placeholder. Other programs' commands are never changed, whatever they carry. A password
+//! typed into an iKataGo command (an earlier version's settings, a Java import, a hand-written
+//! command) moves into the credential store where it can keep it ([`migrate`]).
 
 use std::borrow::Cow;
 
 use super::diagnosis::StartupDiagnosis;
 use super::gtp::{self, CommandToken, LaunchSpec};
 use crate::api::SshPasswordState;
+use crate::settings::Config;
 
 /// What a saved iKataGo command carries in place of its password.
 pub const PLACEHOLDER: &str = "{saved-password}";
@@ -107,6 +110,42 @@ impl IkatagoCommand<'_> {
 /// apart. `user_name` holds no quote or line break (the form refuses them).
 pub fn scan_command(exe: &str, platform: &str, user_name: &str) -> String {
     format!("\"{exe}\" --platform {platform} --username \"{user_name}\" --password \"{PLACEHOLDER}\"")
+}
+
+/// Moves the passwords typed into the iKataGo commands of `config`'s engine entries into the
+/// credential store, entry by entry in list order, so the later entry of a user name is the one
+/// kept, over a password stored before. Only once [`PasswordPort::migration_write`] took an
+/// entry's password is its command rewritten to the saved form ([`IkatagoCommand::saved`]), and
+/// with it each 引擎对战 side naming the old command: no copy of the password stays, and the side
+/// still finds its entry. An entry the store did not take, or whose command names no `--username`,
+/// stays as it is. Without `passwords` nothing changes. Returns whether a command changed.
+pub fn migrate(config: &mut Config, passwords: Option<&dyn PasswordPort>) -> bool {
+    let Some(passwords) = passwords else { return false };
+    let mut changed = false;
+    for entry in &mut config.engine.engines {
+        let Some(saved) = moved(&entry.command, passwords) else { continue };
+        let typed = std::mem::replace(&mut entry.command, saved);
+        for side in [&mut config.matches.first, &mut config.matches.second] {
+            if side.commands == typed {
+                side.commands.clone_from(&entry.command);
+            }
+        }
+        changed = true;
+    }
+    changed
+}
+
+/// `command`'s saved form once its typed password is in the credential store; `None` when it
+/// carries none to move (another program, the placeholder, an empty password, no `--username`) or
+/// the store did not take it.
+fn moved(command: &str, passwords: &dyn PasswordPort) -> Option<String> {
+    let command = parse(command).filter(|c| !c.is_saved())?;
+    let password = command.typed_password();
+    if password.is_empty() || password == PLACEHOLDER {
+        return None;
+    }
+    passwords.migration_write(command.user_name()?, password).ok()?;
+    Some(command.saved())
 }
 
 /// The launch `spec` starts as: an iKataGo client whose `--password` is the placeholder gets its

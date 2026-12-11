@@ -1605,6 +1605,10 @@ impl Engines {
     pub fn set_ikatago_passwords(&mut self, passwords: Arc<dyn super::ikatago::PasswordPort>) {
         self.ikatago_passwords = Some(passwords);
     }
+    /// Where iKataGo passwords are kept, once set.
+    pub fn ikatago_passwords(&self) -> Option<&dyn super::ikatago::PasswordPort> {
+        self.ikatago_passwords.as_deref()
+    }
 
     /// The explanation that refuses to start `spec` before its process exists, if any: Java
     /// `MacOsEngineCompatibility` / `ensureBundledRuntimeReady` for a packaged engine on this
