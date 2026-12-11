@@ -293,17 +293,23 @@ fn model_digest(catalog: &Catalog, path: &Path, known: Option<&String>) -> Optio
 }
 
 /// The folder name an engine id gets under `java-import/configs/`: the id when it is a plain file
-/// name on every system, else a hash of it (an id from Java's settings may hold anything).
-fn config_dir_name(id: &str) -> String {
+/// name on every system, else a hash of it (an id from Java's settings may hold anything). A name
+/// `taken` by another engine's folder of this import, compared without letter case (one folder on
+/// Windows and macOS), gives way to the id's hash, then to a hash of that, until one is free.
+fn config_dir_name(id: &str, taken: impl Fn(&str) -> bool) -> String {
+    let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()))[..16].to_string();
     let lower = id.to_ascii_lowercase();
     let device = ["con", "prn", "aux", "nul"].contains(&lower.as_str())
         || (lower.len() == 4 && (lower.starts_with("com") || lower.starts_with("lpt")) && lower.as_bytes()[3].is_ascii_digit());
     let plain = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if plain && !device {
-        id.to_string()
-    } else {
-        format!("{:x}", Sha256::digest(id.as_bytes()))[..16].to_string()
+    let mut name = if plain && !device { id.to_string() } else { hash(id) };
+    if taken(&name) {
+        name = hash(id);
     }
+    while taken(&name) {
+        name = hash(&name);
+    }
+    name
 }
 
 /// A program folder to copy: its files (relative path, size, modified time) as they are now.
@@ -412,6 +418,8 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
     let in_folder = |plan: &CopyPlan, path: &Path| plan.folders.iter().any(|c| c.files.iter().any(|(rel, _, _)| c.source.join(rel) == path));
     let inventory = store.inventory().map_err(std::io::Error::other)?;
     let mut prepared: Vec<Purpose> = Vec::new();
+    // Each engine's config folder name (all ASCII), by engine.
+    let mut config_dirs: Vec<(usize, String)> = Vec::new();
     for (index, files, id) in &chosen {
         plan.engines.push(**index);
         for f in files.iter() {
@@ -465,7 +473,15 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
                             }
                         }
                         None => {
-                            let dir = root.join(IMPORT_DIR).join("configs").join(config_dir_name(id));
+                            let name = match config_dirs.iter().find(|(e, _)| e == *index) {
+                                Some((_, name)) => name.clone(),
+                                None => {
+                                    let name = config_dir_name(id, |n| config_dirs.iter().any(|(_, t)| t.eq_ignore_ascii_case(n)));
+                                    config_dirs.push((**index, name.clone()));
+                                    name
+                                }
+                            };
+                            let dir = root.join(IMPORT_DIR).join("configs").join(name);
                             let name = unique_config_name(&plan.configs, &dir, &f.path);
                             ConfigTarget::Copy { dir, name, reuse: false }
                         }
