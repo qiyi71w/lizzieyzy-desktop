@@ -441,6 +441,9 @@ impl Workbench {
         if self.queue_after_current(GameCommand::Start { kind, settings: settings.clone(), autoplay, engine: engine.clone() }) {
             return Ok(CommandResult::Done);
         }
+        if self.setup_mode() {
+            return Ok(refused("EngineManager.setupModeActive"));
+        }
         if let Some(refusal) = self.foreground_mode_conflict() {
             return Ok(refusal);
         }
@@ -507,6 +510,9 @@ impl Workbench {
         }
         if self.queue_after_current(GameCommand::Continue { kind, human }) {
             return Ok(CommandResult::Done);
+        }
+        if self.setup_mode() {
+            return Ok(refused("EngineManager.setupModeActive"));
         }
         let Some(fg) = self.engines.foreground() else {
             return Ok(CommandResult::Unchanged);

@@ -1008,8 +1008,9 @@ impl Workbench {
     /// the browsing position; the secondary engine analyses only in 双引擎模式 and only while the
     /// foreground engine may (the user's pause and a foreground limit stop it too, as Java
     /// mirrors the primary engine's commands), and stops alone at its own limit. While
-    /// 综合设置 holds analysis, or a 搜索线程数 restore runs, neither engine analyses, in every
-    /// mode. A waiting analysis engine warm-up decides again on the changed state.
+    /// 综合设置 holds analysis, a 搜索线程数 restore runs, or 起始局面设置模式 is active,
+    /// neither engine analyses, in every mode. A waiting analysis engine warm-up decides again on
+    /// the changed state.
     pub(super) fn sync_engine(&mut self) {
         self.sync_engine_wishes();
         self.settle_new_game_rules();
@@ -1052,6 +1053,15 @@ impl Workbench {
         }
         if self.side_hold.is_some_and(|l| l != here) {
             self.side_hold = None;
+        }
+        // 起始局面设置模式 pauses both engines' desired analysis without closing them or sending
+        // intermediate board rebuilds on each stone click; leaving setup mode syncs the final
+        // root position and restores the pre-entry pause state.
+        if self.setup_mode() {
+            self.sync_search(false);
+            self.engines.want_secondary(None, false);
+            self.engines.want(None, false);
+            return;
         }
         // 批量分析 analyses its own record with the foreground engine (the user's pause stops it,
         // as Java's ponder toggle does); the secondary engine stays idle meanwhile. The open
@@ -1358,6 +1368,10 @@ impl Workbench {
     pub fn restart_engine(&mut self) -> Result<bool, ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() { return Err(ApiError::new(ErrorKind::Unavailable, "Fox.conflict")); }
         if let Some(key) = self.foreground_lifecycle_held() { return Err(ApiError::new(ErrorKind::Unavailable, key)); }
+        if self.setup_mode() {
+            self.engine_notice = Some(EngineNotice::SetupModeActive);
+            return Ok(true);
+        }
         let fg = self.engines.foreground();
         let id = match fg {
             Some(fg) => self.engines.profile_of(fg).map(|p| p.id.clone()),
@@ -1565,6 +1579,9 @@ impl Workbench {
             }
             return Ok(false);
         }
+        if self.setup_mode() {
+            return Ok(false);
+        }
         // A position 分析 黑 / 白 holds resumes like a limit stop (`togglePonder` with
         // `underPonder` ponders).
         let running = !self.paused && self.limit_stop.is_none() && self.side_hold.is_none();
@@ -1597,6 +1614,9 @@ impl Workbench {
     /// Java enables pondering when H is turned on; switching H off resumes the same analysis
     /// path as an ordinary resume, including limits and session-rules handling.
     pub fn toggle_raw_net(&mut self) -> bool {
+        if self.setup_mode() {
+            return false;
+        }
         if !self.engines.toggle_raw_net(self.double_engine()) {
             return false;
         }
@@ -1609,6 +1629,9 @@ impl Workbench {
     }
 
     pub fn stop_raw_net(&mut self) -> bool {
+        if self.setup_mode() {
+            return false;
+        }
         if !self.engines.stop_raw_net() { return false; }
         self.paused = false;
         self.limit_stop = None;
@@ -2649,6 +2672,7 @@ impl Workbench {
                     }
                     let running = node == self.cursor
                         && !self.paused
+                        && !self.setup_mode()
                         && self.limit_stop.is_none()
                         && !self.engines.raw_net_active();
                     if running && !secondary {

@@ -1243,6 +1243,365 @@ fn no_foreground_engine_starts_during_setup_mode() {
 }
 
 #[test]
+fn setup_mode_pauses_running_foreground_engine_drops_stale_output_and_resumes_on_exit() {
+    use lizzie_core::api::{AnalysisStatus, CommandResult};
+    use lizzie_core::record::ROOT;
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(
+        vec![profile("KataGo", "/opt/katago"), profile("Other", "/opt/other")],
+        EngineStartup::Default,
+    )
+    .unwrap();
+    wb.start_engines();
+    let a = world.launched()[0].0;
+    answer_all(&mut wb, &world, a, KATA);
+    out(&mut wb, a, &info("Q16", 40));
+    let before = wb.view(false);
+    assert!(before.engine.analysing);
+    assert_eq!(before.analysis.as_ref().unwrap().visits, 40);
+
+    // Entering setup mode while the foreground engine is analysing pauses it without closing or
+    // reloading it.
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    let entered = wb.view(false);
+    assert!(wb.setup_mode());
+    assert!(!world.terminated(a));
+    assert_eq!(world.launched().len(), 1);
+    assert_eq!(entered.engine.foreground.as_ref().map(|f| f.instance), Some(a));
+    assert!(!entered.engine.analysing);
+    assert!(!entered.engine.paused);
+    assert_eq!(entered.engine.status, AnalysisStatus::Paused);
+
+    // Edit setup stones and side to play before the engine finishes answering `stop`: every
+    // effective edit bumps the root stamp and drops stale in-flight output from before the edit.
+    let d4 = Point { x: 3, y: 15 };
+    let q16 = Point { x: 15, y: 3 };
+    let mut prev_stamp = wb.document().record.node(ROOT).stamp;
+    let mut assert_restamped = |wb: &Workbench| {
+        let next = wb.document().record.node(ROOT).stamp;
+        assert_ne!(next, prev_stamp, "root stamp must advance on setup edits");
+        prev_stamp = next;
+    };
+
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: d4, stone: Some(Stone::Black) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_restamped(&wb);
+    assert!(wb.view(false).analysis.is_none(), "pre-edit root analysis cleared");
+
+    // Late output from the pre-edit stream must be dropped because the root stamp changed.
+    out(&mut wb, a, &info("Q16", 120));
+    assert!(wb.view(false).analysis.is_none(), "stale in-flight output dropped");
+
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: d4, stone: Some(Stone::White) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_restamped(&wb);
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: q16, stone: Some(Stone::Black) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_restamped(&wb);
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: d4, stone: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert_restamped(&wb);
+    assert_eq!(wb.edit(EditCommand::SetupClearAll).unwrap(), CommandResult::Done);
+    assert_restamped(&wb);
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: d4, stone: Some(Stone::Black) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_restamped(&wb);
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: q16, stone: Some(Stone::White) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_restamped(&wb);
+    assert_eq!(
+        wb.edit(EditCommand::SetupSideToPlay { color: Stone::White }).unwrap(),
+        CommandResult::Done
+    );
+    assert_restamped(&wb);
+
+    out(&mut wb, a, &info("D16", 200));
+    assert!(wb.view(false).analysis.is_none(), "late output still dropped after edits");
+
+    let during_setup = answer_all(&mut wb, &world, a, KATA);
+    assert_eq!(during_setup, ["stop"], "only stops analysis during setup mode: {during_setup:?}");
+
+    // Switching or restarting the foreground engine during setup mode is still refused without
+    // closing the running engine; Space does not corrupt pre-entry pause state.
+    wb.switch_engine(1).unwrap();
+    assert_eq!(wb.view(false).engine_notice, Some(EngineNotice::SetupModeActive));
+    wb.restart_engine().unwrap();
+    assert_eq!(wb.view(false).engine_notice, Some(EngineNotice::SetupModeActive));
+    assert!(!wb.toggle_analysis().unwrap());
+    assert!(!world.terminated(a));
+    assert_eq!(world.launched().len(), 1);
+
+    // Exiting setup mode syncs the edited root position to the same running engine and resumes
+    // analysis automatically because it was analysing before entry.
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert!(!wb.setup_mode());
+    let after_exit = answer_all(&mut wb, &world, a, KATA);
+    assert!(after_exit.iter().any(|c| c == "clear_board"), "{after_exit:?}");
+    assert!(
+        after_exit.iter().any(|c| c.contains("B D4") && c.contains("W Q16"))
+            || (after_exit.iter().any(|c| c == "play B D4") && after_exit.iter().any(|c| c == "play W Q16")),
+        "{after_exit:?}"
+    );
+    assert!(after_exit.iter().any(|c| c.starts_with("kata-analyze W ")), "{after_exit:?}");
+    assert!(!world.terminated(a));
+    assert_eq!(world.launched().len(), 1);
+
+    out(&mut wb, a, &info("D16", 55));
+    let resumed = wb.view(false);
+    assert!(resumed.engine.analysing);
+    assert!(!resumed.engine.paused);
+    assert_eq!(resumed.analysis.as_ref().unwrap().visits, 55);
+}
+
+#[test]
+fn setup_mode_preserves_manual_pause_and_still_syncs_edited_position_on_exit() {
+    use lizzie_core::api::CommandResult;
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, a) = started(dir.path(), &world);
+    wb.toggle_analysis().unwrap();
+    answer_all(&mut wb, &world, a, KATA);
+    assert!(wb.view(false).engine.paused);
+    assert!(!wb.view(false).engine.analysing);
+
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: Point { x: 3, y: 15 }, stone: Some(Stone::Black) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetupSideToPlay { color: Stone::White }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+
+    let after_exit = answer_all(&mut wb, &world, a, KATA);
+    assert!(after_exit.iter().any(|c| c == "clear_board"), "{after_exit:?}");
+    assert!(after_exit.iter().any(|c| c.contains("B D4")), "{after_exit:?}");
+    assert!(!after_exit.iter().any(|c| c.starts_with("kata-analyze")), "{after_exit:?}");
+    assert!(!world.terminated(a));
+    assert_eq!(world.launched().len(), 1);
+    let v = wb.view(false);
+    assert!(v.engine.paused);
+    assert!(!v.engine.analysing);
+}
+
+#[test]
+fn setup_mode_with_running_engine_keeps_conversion_prompt_root_only_and_mode_guards() {
+    use lizzie_core::api::{CommandResult, GameCommand, GameKind};
+    use lizzie_core::record::{DocumentEdit, Setup, ROOT};
+    use lizzie_core::settings::GameSettings;
+    use lizzie_core::workbench::SETUP_MODE_ROOT_ONLY;
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, a) = started(dir.path(), &world);
+    open(&mut wb, "(;SZ[19];B[pd];W[dp])");
+    wb.navigate(Navigation::Last);
+    answer_all(&mut wb, &world, a, KATA);
+
+    // Moves exist -> asks for conversion confirmation first while keeping engine analysing.
+    let target = match wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap() {
+        CommandResult::NeedsEditConfirmation { target } => target,
+        other => panic!("expected conversion prompt, got {other:?}"),
+    };
+    assert!(!wb.setup_mode());
+    assert!(wb.view(false).engine.analysing);
+
+    // Confirming converts moves into root setup stones and enters setup mode without sending an
+    // intermediate `kata-analyze` before pausing.
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: Some(target) }).unwrap(),
+        CommandResult::Done
+    );
+    assert!(wb.setup_mode());
+    let on_convert = answer_all(&mut wb, &world, a, KATA);
+    assert_eq!(on_convert, ["stop"], "must not start analysis before pausing: {on_convert:?}");
+    assert!(!world.terminated(a));
+    assert_eq!(world.launched().len(), 1);
+
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    let on_exit = answer_all(&mut wb, &world, a, KATA);
+    assert!(on_exit.iter().any(|c| c.starts_with("kata-analyze B ")), "{on_exit:?}");
+
+    // Root-only constraint still holds when root has a non-action snapshot child.
+    open(&mut wb, "(;SZ[19])");
+    answer_all(&mut wb, &world, a, KATA);
+    wb.edit_document(DocumentEdit::AppendSnapshot {
+        at: ROOT,
+        setup: Setup::default(),
+        to_play: Stone::White,
+        explicit_to_play: Some(Stone::White),
+    })
+    .unwrap();
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Refused { message_key: SETUP_MODE_ROOT_ONLY.into() }
+    );
+    assert!(!wb.setup_mode());
+
+    // Whole-game deep analysis refuses entering setup mode.
+    open(&mut wb, "(;SZ[19];B[pd];W[dp])");
+    answer_all(&mut wb, &world, a, KATA);
+    let mut analysis_engine = wb.config().analysis_engine.clone();
+    analysis_engine.reuse_current_engine = true;
+    wb.save_analysis_engine_settings(analysis_engine, "", true).unwrap().unwrap();
+    assert_eq!(wb.start_whole_game_analysis(500).unwrap(), Ok(true));
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Refused { message_key: "WholeGameAnalysis.conflict.analysis".into() }
+    );
+    assert!(!wb.setup_mode());
+    wb.stop_whole_game_analysis();
+    answer_all(&mut wb, &world, a, KATA);
+
+    // Active game against AI refuses entering setup mode.
+    open(&mut wb, "(;SZ[19])");
+    answer_all(&mut wb, &world, a, KATA);
+    assert_eq!(
+        wb.game(GameCommand::Start {
+            kind: GameKind::Genmove,
+            settings: GameSettings::default(),
+            autoplay: None,
+            engine: None,
+        })
+        .unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Refused { message_key: "AnalysisSettings.reuseStatus.play_mode".into() }
+    );
+    assert!(!wb.setup_mode());
+}
+
+#[test]
+fn setup_mode_refuses_game_or_coach_start_and_ignores_raw_net_without_clearing_pause() {
+    use lizzie_core::api::{CommandResult, GameCommand, GameKind, HumanSlCommand};
+    use lizzie_core::settings::{GameSettings, HumanSlTrainingSettings};
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, a) = started(dir.path(), &world);
+    wb.toggle_analysis().unwrap();
+    answer_all(&mut wb, &world, a, KATA);
+    assert!(wb.view(false).engine.paused);
+
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert!(wb.setup_mode());
+
+    // Starting or continuing a game against AI or starting AI Coach is refused during setup mode,
+    // preserving setup_mode and manual pause.
+    let mut continue_settings = GameSettings::default();
+    continue_settings.continue_play = true;
+    let mut autoplay = lizzie_core::settings::AutoPlaySettings::default();
+    autoplay.time_enabled = true;
+    autoplay.time_seconds = 1;
+    assert_eq!(
+        wb.game(GameCommand::Start {
+            kind: GameKind::Analysis,
+            settings: continue_settings,
+            autoplay: Some(autoplay),
+            engine: None,
+        })
+        .unwrap(),
+        CommandResult::Refused { message_key: "EngineManager.setupModeActive".into() }
+    );
+    assert_eq!(
+        wb.game(GameCommand::Continue { kind: GameKind::Analysis, human: None }).unwrap(),
+        CommandResult::Refused { message_key: "EngineManager.setupModeActive".into() }
+    );
+    assert_eq!(
+        wb.human_sl(HumanSlCommand::Start {
+            settings: HumanSlTrainingSettings::default(),
+            from_current: true,
+            advanced_visible: false,
+            stop_batch: false,
+            engine: None,
+        })
+        .unwrap(),
+        CommandResult::Refused { message_key: "EngineManager.setupModeActive".into() }
+    );
+    assert!(wb.setup_mode());
+    assert!(wb.view(false).game.is_none());
+    assert!(!wb.human_sl_active());
+    assert!(wb.view(false).engine.paused);
+
+    // Raw-net toggles are ignored during setup mode so they neither enter pending state nor
+    // overwrite the pre-entry manual pause.
+    assert!(!wb.toggle_raw_net());
+    assert!(!wb.stop_raw_net());
+    let during = wb.view(false);
+    assert!(during.raw_net.is_none());
+    assert!(during.engine.paused);
+
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    let after_exit = answer_all(&mut wb, &world, a, KATA);
+    assert!(!after_exit.iter().any(|c| c.starts_with("kata-analyze") || c.starts_with("kata-raw-nn")), "{after_exit:?}");
+    let v = wb.view(false);
+    assert!(!wb.setup_mode());
+    assert!(v.engine.paused);
+    assert!(!v.engine.analysing);
+    assert!(v.raw_net.is_none());
+
+    // When raw-net was already active before entering setup mode, stop_raw_net is also ignored
+    // inside setup mode and works again after exit.
+    assert!(wb.toggle_raw_net());
+    wb.toggle_analysis().unwrap();
+    answer_all(&mut wb, &world, a, KATA);
+    assert!(wb.view(false).engine.paused);
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert!(!wb.stop_raw_net());
+    assert!(wb.view(false).engine.paused);
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert!(wb.view(false).engine.paused);
+    assert!(wb.stop_raw_net());
+}
+
+#[test]
 fn variations_carry_the_captures_of_each_move() {
     use lizzie_core::record::Point;
     let dir = tempfile::tempdir().unwrap();

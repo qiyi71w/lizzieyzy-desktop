@@ -302,6 +302,9 @@ impl Workbench {
         stop_batch: bool,
         engine: Option<String>,
     ) -> Result<CommandResult, ApiError> {
+        if self.setup_mode() {
+            return Ok(refused("EngineManager.setupModeActive"));
+        }
         if self.game_active() || self.match_active() {
             return Ok(refused("LizzieFrame.engineGameStopFirstHint"));
         }
