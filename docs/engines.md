@@ -498,12 +498,16 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `--username "<user name>" --password "{saved-password}"`: the password itself is kept in the
   system credential store (Windows DPAPI, macOS Keychain, Linux Secret Service) under that user
   name, with its letter case, and never goes into `config.json`. A command counts as an iKataGo
-  command when its program's file name starts with `ikatago` (in any letter case) and it has
-  exactly one `--password` value; other programs' `--password` values are left as written. A
-  command with more than one `--password` value (for example a remote command that falls back to a
-  second client with `||`) is not treated as an iKataGo password command either: it is saved and
-  started as written, its passwords are not moved or filled in, it is never refused for a missing
-  password, and its row says nothing about a saved password.
+  command when it is one simple command: its program's file name starts with `ikatago` (in any
+  letter case), it has exactly one `--password` value, and outside quotes it separates its parts
+  with spaces only (no tab or line break) and holds none of `;`, `&`, `|`, `<`, `>`, a backtick or
+  `$(`. Text inside quotes does not count, so a quoted program path with spaces or `&`, or a
+  password holding such characters, is handled as usual; spaces and line breaks before or after
+  the whole command do not count either. Other programs' `--password` values are left as written,
+  and so is any other command: one with more than one `--password` value, one that falls back to a
+  second client (`||`), runs another command after it, or separates its parts with tabs is saved
+  and started as written, local or remote: its password is not moved or filled in, it is never
+  refused for a missing password, and its row says nothing about a saved password.
   - The command row says where the password is: `The iKataGo password is kept in the system
     credential store`, or, where no credential store is available, `The iKataGo password is kept
     only until you quit; enter it again next time`. A new scan replaces the saved password once the
