@@ -1,16 +1,33 @@
-// 死活题 and 抓取死活题 entries of the command catalog (Menu.java 分析 menu, the 死活 toolbar button
-// and its 自定义工具栏 check item, FunctionCatalog game.tsumego / menu.captureTsumeGo), their keys
-// (Input.java VK_E / VK_T with Shift) and the capture overlay's results.
+// 死活分析's and 抓取死活题's entries of the command catalog (Menu.java 分析 menu, the 死活 toolbar
+// button and its 自定义工具栏 check item, FunctionCatalog game.tsumego / menu.captureTsumeGo), their
+// keys (Input.java VK_E / VK_T with Shift, and Enter to start the analysis in 编题态), the capture
+// overlay's results and the bar's view.
 import { listen } from "@tauri-apps/api/event";
-import { run, state } from "../app";
+import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { CapturedProblem } from "../contract/generated";
-import { edit } from "../editing/state";
-import { captureRecord, openCaptureFrame, openTsumego, startCapture } from "./dialogs";
+import { message } from "../dialogs";
+import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
+import { focusTsumegoBar, refreshTsumegoBar, startTsumegoAnalysis } from "./bar";
+import { captureRecord, openCaptureFrame, startCapture } from "./dialogs";
+import { enterRefusal } from "./model";
+
+/** 死活题: enters 死活分析 on the shown position (empty board or a local shape: 编题态 with the frame
+ *  previewed). A position the frame cannot take as a whole says why; a running session takes the
+ *  keyboard to its bar. */
+async function enterTsumego(): Promise<void> {
+  if (state.view?.tsumego) {
+    focusTsumegoBar();
+    return;
+  }
+  const r = await run({ type: "Tsumego", op: { op: "Enter" } });
+  const refusal = r?.type === "TsumegoEntered" ? enterRefusal(r.outcome) : null;
+  if (refusal) await message(t("Message.title"), product(refusal.key, ...refusal.args), "warning");
+}
 
 Object.assign(COMMANDS, {
-  "game.tsumego": { run: openTsumego },
+  "game.tsumego": { run: () => void enterTsumego() },
   "menu.captureTsumeGo": { run: openCaptureFrame },
   // 自定义工具栏 > 死活 (show-tsume-go-menu).
   "menu.showTsumeGoMenu": {
@@ -19,25 +36,33 @@ Object.assign(COMMANDS, {
   },
 } satisfies Record<string, CommandEntry>);
 
-/** Shift+E opens 死活题, Shift+T starts the capture; Ctrl and Alt with E / T belong to other
+/** Shift+E enters 死活分析, Shift+T starts the capture; Ctrl and Alt with E / T belong to other
  *  features first (Input.java:330-337, 642-651). On a record whose 棋类 cannot use them they say
- *  why instead (功能可用性表). */
+ *  why instead (功能可用性表). Enter in 编题态 starts the analysis. */
 export function handleTsumegoKey(e: KeyboardEvent): boolean {
+  if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && state.view?.tsumego?.phase === "Editing") {
+    if (!e.repeat) void startTsumegoAnalysis();
+    return true;
+  }
   if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
   if (e.code === "KeyE") {
-    if (!refuseUnavailable("game.tsumego")) openTsumego();
+    if (!refuseUnavailable("game.tsumego")) void enterTsumego();
   } else if (e.code === "KeyT") {
     if (!refuseUnavailable("menu.captureTsumeGo")) void startCapture();
   } else return false;
   return true;
 }
 
-// CaptureTsumeGo.processStoneData: the stones are placed, then 死活题 opens to frame them. A
-// cancelled capture shows the instructions again. The problem replaces the record its capture was
-// started on; with another record open by then it is dropped.
-void listen<CapturedProblem | null>("tsumego-capture-done", async (e) => {
-  if (!e.payload) return;
-  const result = await edit({ op: "LoadCapturedProblem", problem: e.payload }, captureRecord);
-  if (result?.type === "Done") openTsumego();
+registerViewHandler((view) => refreshTsumegoBar(view.tsumego));
+
+// CaptureTsumeGo.processStoneData: the captured stones become 原题面 in 编题态, ready to be checked
+// and corrected before the analysis (a session already running keeps the record it will restore).
+// With another record open by then the problem is dropped. A cancelled capture shows the
+// instructions again.
+void listen<CapturedProblem | null>("tsumego-capture-done", (e) => {
+  if (e.payload) void run({ type: "Tsumego", op: { op: "EnterCaptured", problem: e.payload } }, captureRecord);
 });
 void listen("tsumego-capture-cancelled", () => openCaptureFrame());
+// A record file dropped on the window while 死活分析 runs opens like 打开棋谱 (Rust hands the drop
+// here), so leaving the session asks first when 原题面 is unsaved.
+void listen<string>("tsumego-dropped-record", (e) => void run({ type: "OpenRecord", path: e.payload, source: "Drop" }));

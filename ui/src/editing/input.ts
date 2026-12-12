@@ -247,6 +247,12 @@ export function pressBoard(point: Point | null, button: number, detail: number, 
     else if (button === 0 && onNames) toggleNameWinrates();
     return false;
   }
+  // 死活分析's 编题态: a left press puts a black stone, a right press a white one; pressing a stone of
+  // that colour removes it, one of the other colour turns it (the core's ToggleProblemStone).
+  if (state.view.tsumego?.phase === "Editing") {
+    if (point) void run({ type: "Tsumego", op: { op: "ToggleProblemStone", point, color: button === 2 ? "White" : "Black" } });
+    return false;
+  }
   if (state.view.editing.setup_mode) {
     if (point) setupClick(point, button === 2);
     return false;

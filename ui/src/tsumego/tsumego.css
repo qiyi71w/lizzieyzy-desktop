@@ -1,22 +1,12 @@
-/* 死活题 / 抓取死活题: non-modal windows over the workbench, above it and below modal dialogs
+/* 抓取死活题 and its 参数设置: non-modal windows over the workbench, above it and below modal dialogs
    (#dialog, 30): the dialog's ground, radius and shadow without a scrim, the close box in the
-   title, the footer last (design/dialog.css). 死活题 and 参数设置 are grouped rows. */
+   title, the footer last (design/dialog.css). 参数设置 is grouped rows. */
 .tsumego-window {
   position: fixed;
   z-index: 29;
 }
 .tsumego-window:focus {
   outline: none;
-}
-
-/* 死活题: centred over the window (setLocationRelativeTo). */
-.tsumego-frame {
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-}
-.tsumego-frame > .tsumego-body {
-  width: min(480px, 92vw);
 }
 
 /* 抓取死活题 at (20, 20): each step's text beside its picture; 参数设置, the tip and 开始抓取 below. */

@@ -1,7 +1,7 @@
-// Pure validation and feedback mapping for 死活围墙 (shared by the transitional dialog and tests).
-// Keeps front-end validation aligned with `lizzie_core::tsumego::max_wall_distance` and
-// `CommandResult::TsumegoNotFramed` / `TsumegoFramed`.
-import type { BoardSize, CommandResult, Stone, TsumegoFrameFailure } from "../contract/generated.ts";
+// Pure validation and feedback mapping for 死活围墙 (the 死活分析 bar and its tests). Keeps the
+// wall distance field aligned with `lizzie_core::tsumego::max_wall_distance` and names the
+// product message of each `TsumegoFrameFailure`.
+import type { BoardSize, TsumegoFrameFailure } from "../contract/generated.ts";
 
 export const MIN_WALL_DISTANCE = 1;
 const INT32_MIN = -2147483648;
@@ -36,16 +36,17 @@ export function validateWallDistance(raw: string, size: BoardSize): WallDistance
   return { ok: true, value };
 }
 
-export type TsumegoFeedback =
-  | { kind: "framed"; attacker: Stone; komi: number; noRoom: Stone[] }
-  | { kind: "notFramed"; key: string; args: (string | number)[] }
-  | { kind: "ignored" };
+/** A registered product message key with its format arguments. */
+export interface ProductMessage {
+  key: string;
+  args: (string | number)[];
+}
 
 /** Maps a `TsumegoFrameFailure` to a registered product message key and format arguments. */
-export function frameFailureMessage(reason: TsumegoFrameFailure): { key: string; args: (string | number)[] } {
+export function frameFailureMessage(reason: TsumegoFrameFailure): ProductMessage {
   switch (reason.type) {
     case "EmptyBoard":
-      return { key: "tsumegoEmptyBoard", args: [] };
+      return { key: "tsumegoEmptyProblem", args: [] };
     case "AllEdgesTouched":
       return { key: "tsumegoAllEdgesTouched", args: [] };
     case "InvalidWallDistance":
@@ -54,17 +55,4 @@ export function frameFailureMessage(reason: TsumegoFrameFailure): { key: string;
       }
       return { key: "tsumegoWallDistanceRange", args: [reason.min, reason.max] };
   }
-}
-
-/** Classifies a `FrameTsumego` command result for the transitional UI entry. */
-export function classifyFrameResult(result: CommandResult | null | undefined): TsumegoFeedback {
-  if (!result) return { kind: "ignored" };
-  if (result.type === "TsumegoFramed") {
-    return { kind: "framed", attacker: result.attacker, komi: result.komi, noRoom: result.no_room };
-  }
-  if (result.type === "TsumegoNotFramed") {
-    const msg = frameFailureMessage(result.reason);
-    return { kind: "notFramed", key: msg.key, args: msg.args };
-  }
-  return { kind: "ignored" };
 }

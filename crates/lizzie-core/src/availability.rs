@@ -454,7 +454,6 @@ fn edit_feature(op: &EditCommand) -> Option<Feature> {
     use EditCommand as E;
     match op {
         E::ContinueLadder => Some(Feature::Ladder),
-        E::FrameTsumego { .. } | E::LoadCapturedProblem { .. } => Some(Feature::Tsumego),
         E::Play { .. }
         | E::Pass
         | E::Insert { .. }

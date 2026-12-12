@@ -354,6 +354,32 @@ const RICH_RECORD: &str = "(;GM[1]SZ[19]KM[5.5]RU[japanese]PB[Alpha]PW[Beta]RE[B
     (;W[df]C[main line];B[ef])\
     (;W[fd]C[side variation];B[fe]))";
 
+/// The discard question's problem; panics on any other answer.
+fn asks(result: CommandResult) -> TsumegoProblemTag {
+    match result {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => problem,
+        other => panic!("expected the discard question, got {other:?}"),
+    }
+}
+
+/// 返回原谱 answered "discard" for `problem`, the problem a question was about.
+fn exit_discarding(problem: TsumegoProblemTag) -> Command {
+    Command::Tsumego {
+        op: TsumegoCommand::Exit { discard: Some(problem) },
+    }
+}
+
+/// 返回原谱 as the page sends it when the user agrees to drop unsaved 原题面: it asks, then answers
+/// for the problem asked about. A session with nothing unsaved ends at the first step.
+fn back_discarding(h: &mut Harness) -> CommandResult {
+    match h.dispatch(Command::Tsumego {
+        op: TsumegoCommand::Exit { discard: None },
+    }) {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => h.dispatch(exit_discarding(problem)),
+        other => other,
+    }
+}
+
 #[test]
 fn exit_atomically_restores_record_stamps_komi_rules_pause_region_and_dual_caches() {
     for start_paused in [false, true] {
@@ -481,21 +507,13 @@ fn exit_atomically_restores_record_stamps_komi_rules_pause_region_and_dual_cache
         h.serve_gtp(fg);
         h.serve_gtp(sec);
         // Dirty problem requires confirmation before Exit.
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: false }
-            }),
-            CommandResult::TsumegoNeedsDiscardConfirmation
-        );
+        let problem = asks(h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::Exit { discard: None },
+        }));
         assert!(h.wb.tsumego_active());
 
         // Confirmed Exit restores everything atomically.
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: true }
-            }),
-            CommandResult::Done
-        );
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
         assert!(!h.wb.tsumego_active());
 
         // Late engine output from the closed session must not corrupt restored caches.
@@ -844,12 +862,7 @@ fn smart_entry_routes_all_edges_touched_and_captured_preserves_outer_snapshot() 
         }),
         CommandResult::Done
     );
-    assert_eq!(
-        h.dispatch(Command::Tsumego {
-            op: TsumegoCommand::Exit { discard_unsaved: true }
-        }),
-        CommandResult::Done
-    );
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
     assert_eq!(h.wb.document().id, orig_doc_id);
     assert_eq!(h.wb.document().record.info.black, "OrigB");
     assert_eq!(h.wb.document().record.size, BoardSize { width: 9, height: 9 });
@@ -1467,17 +1480,12 @@ fn six_cross_action_triggers_guard_dirty_problem_and_auto_exit_clean_session() {
 
         make_dirty_session(&mut h);
         let session_doc = h.wb.document().id;
-        assert_eq!(h.dispatch(open_cmd.clone()), CommandResult::TsumegoNeedsDiscardConfirmation);
+        let problem = asks(h.dispatch(open_cmd.clone()));
         assert!(h.wb.tsumego_active(), "cancelling confirmation keeps session active");
         assert_eq!(h.wb.document().id, session_doc, "target open aborted");
 
         // Confirm discard, then retry target open.
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: true }
-            }),
-            CommandResult::Done
-        );
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
         assert!(matches!(h.dispatch(open_cmd.clone()), CommandResult::OpenStarted { .. }));
         assert_eq!(h.wb.document().record.info.black, "Opened");
 
@@ -1497,17 +1505,12 @@ fn six_cross_action_triggers_guard_dirty_problem_and_auto_exit_clean_session() {
         };
         make_dirty_session(&mut h);
         let session_doc = h.wb.document().id;
-        assert_eq!(h.dispatch(cmd.clone()), CommandResult::TsumegoNeedsDiscardConfirmation);
+        let problem = asks(h.dispatch(cmd.clone()));
         assert!(h.wb.tsumego_active());
         assert_eq!(h.wb.document().id, session_doc);
 
         // Clean session auto-exits and creates a new board.
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: true }
-            }),
-            CommandResult::Done
-        );
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
         make_clean_session(&mut h);
         let pre_id = h.wb.document().id;
         assert_eq!(h.dispatch(cmd), CommandResult::Done);
@@ -1524,16 +1527,11 @@ fn six_cross_action_triggers_guard_dirty_problem_and_auto_exit_clean_session() {
             },
         };
         make_dirty_session(&mut h);
-        assert_eq!(h.dispatch(cmd.clone()), CommandResult::TsumegoNeedsDiscardConfirmation);
+        let problem = asks(h.dispatch(cmd.clone()));
         assert!(h.wb.tsumego_active());
         assert_eq!(h.wb.document().record.game_type(), GameType::Go);
 
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: true }
-            }),
-            CommandResult::Done
-        );
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
         make_clean_session(&mut h);
         assert_eq!(h.dispatch(cmd), CommandResult::Done);
         assert!(!h.wb.tsumego_active());
@@ -1553,16 +1551,11 @@ fn six_cross_action_triggers_guard_dirty_problem_and_auto_exit_clean_session() {
             },
         };
         make_dirty_session(&mut h);
-        assert_eq!(h.dispatch(cmd.clone()), CommandResult::TsumegoNeedsDiscardConfirmation);
+        let problem = asks(h.dispatch(cmd.clone()));
         assert!(h.wb.tsumego_active());
         assert!(h.wb.view(false).game.is_none());
 
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: true }
-            }),
-            CommandResult::Done
-        );
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
         make_clean_session(&mut h);
         assert_eq!(h.dispatch(cmd), CommandResult::Done);
         assert!(!h.wb.tsumego_active());
@@ -1585,16 +1578,11 @@ fn six_cross_action_triggers_guard_dirty_problem_and_auto_exit_clean_session() {
             },
         };
         make_dirty_session(&mut h);
-        assert_eq!(h.dispatch(cmd.clone()), CommandResult::TsumegoNeedsDiscardConfirmation);
+        let problem = asks(h.dispatch(cmd.clone()));
         assert!(h.wb.tsumego_active());
         assert!(h.wb.view(false).engine_match.is_none());
 
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: true }
-            }),
-            CommandResult::Done
-        );
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
         make_clean_session(&mut h);
         assert_eq!(h.dispatch(cmd), CommandResult::Done);
         assert!(!h.wb.tsumego_active());
@@ -1615,16 +1603,11 @@ fn six_cross_action_triggers_guard_dirty_problem_and_auto_exit_clean_session() {
             },
         };
         make_dirty_session(&mut h);
-        assert_eq!(h.dispatch(cmd.clone()), CommandResult::TsumegoNeedsDiscardConfirmation);
+        let problem = asks(h.dispatch(cmd.clone()));
         assert!(h.wb.tsumego_active());
         assert!(!h.wb.human_sl_active());
 
-        assert_eq!(
-            h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: true }
-            }),
-            CommandResult::Done
-        );
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
         make_clean_session(&mut h);
         assert_eq!(h.dispatch(cmd), CommandResult::Done);
         assert!(!h.wb.tsumego_active());
@@ -1696,21 +1679,15 @@ fn rev01_complete_open_and_online_kifu_triggers_respect_tsumego_session_guard() 
         },
     ];
     for cmd in &online_kifu_cmds {
-        assert_eq!(
-            h.wb.game_gate(cmd),
-            Some(CommandResult::TsumegoNeedsDiscardConfirmation),
+        assert!(
+            matches!(h.wb.game_gate(cmd), Some(CommandResult::TsumegoNeedsDiscardConfirmation { .. })),
             "dirty session must guard {cmd:?}"
         );
         assert!(h.wb.tsumego_active());
     }
 
     // 3. Clean session auto-exits when any online/kifu open trigger fires.
-    assert_eq!(
-        h.dispatch(Command::Tsumego {
-            op: TsumegoCommand::Exit { discard_unsaved: true }
-        }),
-        CommandResult::Done
-    );
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
     for cmd in &online_kifu_cmds {
         assert_eq!(
             h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
@@ -1970,7 +1947,7 @@ fn rev04_quick_analysis_scoring_and_auto_analysis_are_isolated_from_tsumego_sess
 
         assert_eq!(
             h.dispatch(Command::Tsumego {
-                op: TsumegoCommand::Exit { discard_unsaved: false }
+                op: TsumegoCommand::Exit { discard: None }
             }),
             CommandResult::Done
         );
@@ -2091,7 +2068,7 @@ fn export_problem_sgf_clears_dirty_across_phase_switches_and_isolates_sessions()
     //    even if both sessions reached the same problem revision number.
     assert_eq!(
         h.dispatch(Command::Tsumego {
-            op: TsumegoCommand::Exit { discard_unsaved: false }
+            op: TsumegoCommand::Exit { discard: None }
         }),
         CommandResult::Done
     );
@@ -2114,12 +2091,7 @@ fn export_problem_sgf_clears_dirty_across_phase_switches_and_isolates_sessions()
         .wb
         .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
         .unwrap();
-    assert_eq!(
-        h.dispatch(Command::Tsumego {
-            op: TsumegoCommand::Exit { discard_unsaved: true }
-        }),
-        CommandResult::Done
-    );
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
     assert_eq!(
         h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
         CommandResult::TsumegoEntered {
@@ -2140,4 +2112,57 @@ fn export_problem_sgf_clears_dirty_across_phase_switches_and_isolates_sessions()
         h.wb.view(false).tsumego.unwrap().problem_dirty,
         "stale export from a closed session must not clear a new session's dirty mark"
     );
+}
+
+#[test]
+fn a_discard_answered_for_an_earlier_problem_keeps_the_newer_one() {
+    let mut h = Harness::new();
+    let toggle = |h: &mut Harness, x: u16| {
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone {
+                    point: Point { x, y: 2 },
+                    color: Stone::Black,
+                }
+            }),
+            CommandResult::Done
+        );
+    };
+    let new_board = Command::Edit {
+        op: EditCommand::NewBoard { confirmed: None },
+    };
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    let asked = asks(h.dispatch(new_board.clone()));
+
+    // 原题面 changes before the answer arrives (the question was open in another window).
+    toggle(&mut h, 3);
+    let again = asks(h.dispatch(exit_discarding(asked)));
+    assert_ne!(again, asked, "the question names the problem as it now stands");
+    assert!(h.wb.tsumego_active(), "a stale answer keeps the session");
+    assert_eq!(h.wb.view(false).tsumego.unwrap().problem_stone_count, 2, "and the newer edit");
+
+    // A later session's problem is not the one asked about either, even at the same revision.
+    assert_eq!(h.dispatch(exit_discarding(again)), CommandResult::Done);
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    toggle(&mut h, 3);
+    let current = asks(h.dispatch(new_board.clone()));
+    assert_eq!(current.revision, again.revision);
+    assert!(matches!(
+        h.dispatch(exit_discarding(again)),
+        CommandResult::TsumegoNeedsDiscardConfirmation { .. }
+    ));
+    assert!(h.wb.tsumego_active());
+
+    // The answer about the current problem drops it and the action can go on.
+    assert_eq!(h.dispatch(exit_discarding(current)), CommandResult::Done);
+    assert!(!h.wb.tsumego_active());
+    assert!(!matches!(h.dispatch(new_board), CommandResult::TsumegoNeedsDiscardConfirmation { .. }));
 }

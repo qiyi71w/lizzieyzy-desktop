@@ -142,6 +142,15 @@ Additions that are not part of the newer release's changes:
   missing room for a placed threat; and frame komi is balanced to a half-integer from the exact
   outside area difference (kept within ±150). See
   [Tsumego frame](play-and-training.md#tsumego-frame).
+- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) session with a bar under the
+  workbench instead of Java's centred **Tsumego frame** dialog over the board, whose **Confirm**
+  replaced the open record. The problem is edited on the board (left click Black, right click
+  White) with a translucent preview of the frame, Enter analyses it, and **Back to game record**
+  (返回原谱) restores the record set aside with its engine results; leaving with an unsaved
+  original problem asks first. Shift+E on stones that reach all four edges says why instead of
+  doing nothing. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session for
+  checking instead of opening the frame dialog. See
+  [Tsumego frame](play-and-training.md#tsumego-frame).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;

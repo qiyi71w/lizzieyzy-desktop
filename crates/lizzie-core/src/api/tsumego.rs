@@ -33,6 +33,14 @@ pub enum TsumegoAnchor {
     Center,
 }
 
+/// Which 原题面 a discard question is about: the session and the problem's revision when asked.
+/// A discard answered for it drops only that problem, never one edited or started since.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TsumegoProblemTag {
+    pub session: u64,
+    pub revision: u64,
+}
+
 /// Commands for the reversible 死活分析 session.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
 #[serde(tag = "op")]
@@ -78,9 +86,10 @@ pub enum TsumegoCommand {
     KeepOnMainBoard,
     /// 返回原谱: exits the session and atomically restores the pre-session document, cursor,
     /// komi, rules context, pause state, search region and primary/secondary analysis caches.
-    /// When `discard_unsaved` is `false` and 原题面 has unsaved edits or comes from an unsaved
-    /// capture, returns `TsumegoNeedsDiscardConfirmation` without exiting.
-    Exit { discard_unsaved: bool },
+    /// When 原题面 has unsaved edits or comes from an unsaved capture, `discard` must name that
+    /// problem as a `TsumegoNeedsDiscardConfirmation` named it; otherwise (none, or an answer
+    /// given for an earlier problem) the session stays and the result asks again.
+    Exit { discard: Option<TsumegoProblemTag> },
     /// 仅导出原题面 SGF via the save chooser (available in both 编题态 and 分析态).
     ExportProblemSgf { suggested_name: String },
     /// 仅导出原题面 SGF to an explicit path (after overwrite confirmation or automation).

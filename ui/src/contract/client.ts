@@ -40,6 +40,8 @@ function chooses(command: Command): boolean {
       return command.op.type === "ChooseKeyFile";
     case "Contribution":
       return command.op.type === "ChooseFile";
+    case "Tsumego":
+      return command.op.op === "ExportProblemSgf";
     case "Tuning":
       return command.op.type === "Scan" || command.op.type === "ScanIkatago" || command.op.type === "ReplaceCommandFile";
     case "Resource": {

@@ -1,4 +1,4 @@
-//! Reversible 死活分析 (tsumego analysis) session core and legacy transition entries.
+//! Reversible 死活分析 (tsumego analysis) session core.
 //!
 //! A 死活分析 session isolates all problem editing, 死活围墙 framing, frame komi (围墙贴目),
 //! optional box-only `allow` search region and trial variations from the open main record by
@@ -20,7 +20,7 @@ use crate::api::{
     ApiError, Command, CommandResult, EditCommand, ErrorKind, FoxKifuCommand, GameCommand, HumanSlCommand,
     MatchCommand, OgsKifuCommand, OnlineCommand, RecoveryCommand, RulesPromptView, TencentKifuCommand, TsumegoAnchor,
     TsumegoAppliedFrameView, TsumegoCommand, TsumegoEnterOutcome, TsumegoFrameFailure, TsumegoMode, TsumegoPhase,
-    TsumegoPreviewView, TsumegoSessionView,
+    TsumegoPreviewView, TsumegoProblemTag, TsumegoSessionView,
 };
 use crate::availability::Feature;
 use crate::engine::runtime::InstanceId;
@@ -209,6 +209,21 @@ pub(super) struct TsumegoSession {
     frame: TsumegoFrameSettings,
     preview: Option<TsumegoPreviewView>,
     applied: Option<AppliedFrame>,
+}
+
+impl TsumegoSession {
+    /// This session's 原题面 as it stands, for a discard question and its answer.
+    fn problem_tag(&self) -> TsumegoProblemTag {
+        TsumegoProblemTag {
+            session: self.id,
+            revision: self.problem.revision,
+        }
+    }
+
+    /// The discard question about this session's 原题面 as it stands.
+    fn discard_question(&self) -> CommandResult {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem: self.problem_tag() }
+    }
 }
 
 fn frame_options(settings: &TsumegoFrameSettings) -> FrameOptions {
@@ -416,7 +431,7 @@ impl Workbench {
         let session = self.tsumego_session.as_ref()?;
         if is_cross_action_trigger(command) {
             if session.problem.dirty {
-                return Some(CommandResult::TsumegoNeedsDiscardConfirmation);
+                return Some(session.discard_question());
             }
             self.tsumego_restore_origin();
             return None;
@@ -437,9 +452,7 @@ impl Workbench {
                 op: EditCommand::SetSetupMode { .. }
                     | EditCommand::ConvertToStartingPosition { .. }
                     | EditCommand::TryPlay
-                    | EditCommand::Transform { .. }
-                    | EditCommand::FrameTsumego { .. }
-                    | EditCommand::LoadCapturedProblem { .. },
+                    | EditCommand::Transform { .. },
             } => {
                 return Some(refused("EngineManager.setupModeActive"));
             }
@@ -521,7 +534,7 @@ impl Workbench {
             TsumegoCommand::StartAnalysis => self.tsumego_start_analysis(),
             TsumegoCommand::SwitchToEditing => self.tsumego_switch_to_editing(),
             TsumegoCommand::KeepOnMainBoard => self.tsumego_keep_on_main_board(),
-            TsumegoCommand::Exit { discard_unsaved } => self.tsumego_exit(discard_unsaved),
+            TsumegoCommand::Exit { discard } => self.tsumego_exit(discard),
             TsumegoCommand::ExportProblemSgf { .. } | TsumegoCommand::ExportProblemSgfTo { .. } => {
                 if !self.tsumego_active() {
                     return Ok(CommandResult::Unchanged);
@@ -1170,12 +1183,14 @@ impl Workbench {
 
     // ------------------------------------------------------------------ exit & keep
 
-    fn tsumego_exit(&mut self, discard_unsaved: bool) -> Result<CommandResult, ApiError> {
+    fn tsumego_exit(&mut self, discard: Option<TsumegoProblemTag>) -> Result<CommandResult, ApiError> {
         let Some(session) = self.tsumego_session.as_ref() else {
             return Ok(CommandResult::Unchanged);
         };
-        if session.problem.dirty && !discard_unsaved {
-            return Ok(CommandResult::TsumegoNeedsDiscardConfirmation);
+        // Unsaved 原题面 is dropped only on an answer about this very problem: an answer given for
+        // an earlier session or revision asks again instead of discarding newer edits.
+        if session.problem.dirty && discard != Some(session.problem_tag()) {
+            return Ok(session.discard_question());
         }
         self.tsumego_restore_origin();
         Ok(CommandResult::Done)
@@ -1287,101 +1302,6 @@ impl Workbench {
         self.tree_sent_for = None;
         self.sounds.clear();
         self.sync_engine();
-        Ok(CommandResult::Done)
-    }
-
-    // ------------------------------------------------------------------ legacy transition entries
-
-    /// 死活题 确定 (legacy transition entry kept compiling until 04 replaces the dialog):
-    /// validates `wall_distance` explicitly against the current board size, builds the modern
-    /// frame, and returns structured feedback when the board is empty, touches all four edges, or
-    /// has an invalid wall distance.
-    pub(super) fn frame_tsumego(&mut self, choices: TsumegoFrameSettings) -> Result<CommandResult, ApiError> {
-        if self.whole_game_active() {
-            return Ok(CommandResult::Refused {
-                message_key: "WholeGameAnalysis.conflict.analysis".into(),
-            });
-        }
-        let record = &self.doc.record;
-        let position = record.position(self.cursor);
-        let black_to_play = record.node(self.cursor).to_play == Stone::Black;
-        let options = frame_options(&choices);
-        let frame = match build_frame(record.size, &position.stones, black_to_play, &options) {
-            FrameOutcome::Built(frame) => frame,
-            other => {
-                return Ok(CommandResult::TsumegoNotFramed {
-                    reason: frame_failure(&other).unwrap(),
-                });
-            }
-        };
-        if choices != self.config.tsumego.frame {
-            self.commit_config(|c| c.tsumego.frame = choices)?;
-        }
-        let to_play = if frame.black_to_play {
-            Stone::Black
-        } else {
-            Stone::White
-        };
-        self.adopt_position(frame.stones, to_play)?;
-        // `setKomi` + `changeKomi`: the frame's komi is kept like one the user typed.
-        self.set_komi(frame.komi)?;
-        Ok(CommandResult::TsumegoFramed {
-            attacker: frame.attacker,
-            komi: frame.komi,
-            no_room: frame.no_room,
-        })
-    }
-
-    /// The finished 抓取死活题 (legacy transition entry kept compiling until 04 replaces the flow).
-    pub(super) fn load_captured_problem(&mut self, problem: CapturedProblem) -> Result<CommandResult, ApiError> {
-        let (bw, bh) = (problem.width, problem.height);
-        if !(1..=4).contains(&problem.direction)
-            || bw == 0
-            || bh == 0
-            || problem.stones.len() != usize::from(bw) * usize::from(bh)
-        {
-            return Err(ApiError::new(ErrorKind::InvalidArgument, "captured problem"));
-        }
-        // `reopen(bw, bw)` when the board is smaller than the capture, else `clear`.
-        let current = self.doc.record.size;
-        let size = if current.width < bw || current.height < bh {
-            let side = bw.clamp(2, MAX_BOARD);
-            BoardSize {
-                width: side,
-                height: side,
-            }
-        } else {
-            current
-        };
-        self.new_board(size);
-        let mut stones = vec![None; size.area()];
-        let (w, h) = (i32::from(size.width), i32::from(size.height));
-        let (cw, ch) = (i32::from(bw), i32::from(bh));
-        for y in 0..ch {
-            for x in 0..cw {
-                let color = match problem.stones[(y * cw + x) as usize] {
-                    1 => Stone::Black,
-                    2 => Stone::White,
-                    _ => continue,
-                };
-                let (px, py) = match problem.direction {
-                    1 => (x, y),
-                    2 => (w - (cw - x), y),
-                    3 => (x, h - (ch - y)),
-                    _ => (w - (cw - x), h - (ch - y)),
-                };
-                // A capture taller than the square board it opened has no place for its last rows.
-                if !(0..w).contains(&px) || !(0..h).contains(&py) {
-                    continue;
-                }
-                let index = size.index(Point {
-                    x: px as u16,
-                    y: py as u16,
-                });
-                stones[index].get_or_insert(color);
-            }
-        }
-        self.adopt_position(stones, Stone::Black)?;
         Ok(CommandResult::Done)
     }
 
