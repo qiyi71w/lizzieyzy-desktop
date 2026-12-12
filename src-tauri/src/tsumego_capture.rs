@@ -189,9 +189,10 @@ fn wait_until(mut gone: impl FnMut() -> bool, mut sleep: impl FnMut(Duration)) -
 }
 
 /// Hides the main window and returns once it has left the screen: the window system no longer
-/// shows it (on X11 the server has unmapped it, on Windows the desktop has been composed without
-/// it, with the hiding animation off). After [`HIDE_LIMIT`] it returns anyway and the capture goes
-/// ahead, the window possibly still in the picture.
+/// shows it (on X11 the server has unmapped it, on macOS the window server no longer lists it on
+/// screen, on Windows the desktop has been composed without it, with the hiding animation off).
+/// After [`HIDE_LIMIT`] it returns anyway and the capture goes ahead, the window possibly still in
+/// the picture.
 fn hide_main(main: &WebviewWindow) {
     #[cfg(windows)]
     set_transitions(main, false);
@@ -248,7 +249,32 @@ fn off_screen_check(main: &WebviewWindow) -> Box<dyn FnMut() -> bool> {
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+/// On macOS: whether the window server has taken the main window off the screen. AppKit reports it
+/// hidden as soon as it is ordered out, before the screen is composed without it.
+#[cfg(target_os = "macos")]
+fn off_screen_check(main: &WebviewWindow) -> Box<dyn FnMut() -> bool> {
+    use objc2_app_kit::NSWindow;
+    use objc2_core_graphics::{kCGNullWindowID, CGWindowListCreate, CGWindowListOption};
+    let (tx, rx) = std::sync::mpsc::channel();
+    let window = main.clone();
+    let _ = main.run_on_main_thread(move || {
+        // SAFETY: on the main thread; the live NSWindow of the open main window.
+        let number = window.ns_window().ok().map(|w| unsafe { &*w.cast::<NSWindow>() }.windowNumber());
+        let _ = tx.send(number);
+    });
+    let Some(number) = rx.recv().ok().flatten() else {
+        return Box::new(|| true);
+    };
+    Box::new(move || {
+        let Some(shown) = CGWindowListCreate(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID) else {
+            return true;
+        };
+        // SAFETY: indices below the count; the values are window numbers, not objects.
+        !(0..shown.count()).any(|i| unsafe { shown.value_at_index(i) } as isize == number)
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn off_screen_check(_main: &WebviewWindow) -> impl FnMut() -> bool {
     || true
 }
