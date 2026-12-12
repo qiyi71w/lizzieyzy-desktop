@@ -9,20 +9,27 @@
   outline: none;
 }
 
-/* 抓取死活题 at (20, 20): each step's text beside its picture, 抓取前隐藏主窗口 under them; 参数设置,
-   the tip and 开始抓取 below. */
+/* 抓取死活题 at (20, 20): the note on a grid found, each marking step's text beside its picture, the
+   step that finishes, then 抓取前隐藏主窗口; 参数设置, the tip and 开始抓取 below. The steps' text wraps
+   at a reading width, narrower when the window is (the pictures keep their size); the notes span
+   both columns and wrap in the width the steps set. */
 .capture-frame {
   left: 20px;
   top: 20px;
 }
 .capture-grid {
   display: grid;
-  grid-template-columns: max-content max-content;
+  grid-template-columns: minmax(0, max-content) max-content;
   align-items: center;
   gap: 12px 20px;
 }
 .capture-step {
-  white-space: pre-wrap;
+  max-width: 22em;
+}
+.capture-note {
+  grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
 }
 .capture-grid img {
   display: block;
