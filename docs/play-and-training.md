@@ -813,10 +813,13 @@ available again.
     session keeps the record it set aside first.
   - The client takes the pictures itself: GDI on Windows, Core Graphics on macOS (needs System
     Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
-    `GetImage` for each display on X11. On Wayland the desktop portal's screenshot (the desktop
-    may ask for permission) gives one picture of the whole desktop, shown in one full-screen
-    window and fitted like a picture file. Java used only the primary screen and re-captured the
-    live screen while the pointer moved.
+    `GetImage` for each display on X11. On Wayland the desktop portal's screenshot gives one
+    picture of the whole desktop, shown in one full-screen window and fitted like a picture file.
+    The desktop may ask once whether the program may take screenshots (GNOME: `Allow Applications
+    to Take Screenshots?`, remembered after **Allow**). GNOME asks only the program in front, so
+    the first capture after the program starts takes that answer before the main window hides; a
+    refusal ends the capture with its reason. Java used only the primary screen and re-captured
+    the live screen while the pointer moved.
 - <a id="tsumego-pictures"></a>**Open tsumego picture** (打开图片; **Analyze**, the **Tsumego
   analysis** bar, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
   the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the

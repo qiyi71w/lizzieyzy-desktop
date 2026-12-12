@@ -259,7 +259,10 @@ fn off_screen_check(main: &WebviewWindow) -> Box<dyn FnMut() -> bool> {
     let window = main.clone();
     let _ = main.run_on_main_thread(move || {
         // SAFETY: on the main thread; the live NSWindow of the open main window.
-        let number = window.ns_window().ok().map(|w| unsafe { &*w.cast::<NSWindow>() }.windowNumber());
+        let number = window
+            .ns_window()
+            .ok()
+            .map(|w| unsafe { &*w.cast::<NSWindow>() }.windowNumber());
         let _ = tx.send(number);
     });
     let Some(number) = rx.recv().ok().flatten() else {
@@ -403,6 +406,11 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
         .tsumego
         .hides_main_window(displays.len());
     if let Some(main) = app.get_webview_window("main").filter(|_| hide) {
+        #[cfg(target_os = "linux")]
+        tauri::async_runtime::spawn_blocking(screen::permit)
+            .await
+            .map_err(|e| unavailable(e.to_string()))?
+            .map_err(unavailable)?;
         app.state::<Capture>().0.lock().unwrap().hid_main();
         tauri::async_runtime::spawn_blocking(move || hide_main(&main))
             .await

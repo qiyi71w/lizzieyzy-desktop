@@ -55,6 +55,15 @@ pub fn capture(displays: &[Display]) -> Result<Pictures, String> {
     platform::capture(displays)
 }
 
+/// Settles, while the main window is still in front, whether the program may take the pictures.
+/// A Wayland desktop portal asks the user once, and GNOME lets only the focused program ask: a
+/// capture that hid the main window first would be refused without the question. So until this
+/// process has had a portal picture, one is taken here and dropped. Elsewhere it does nothing.
+#[cfg(target_os = "linux")]
+pub fn permit() -> Result<(), String> {
+    platform::permit()
+}
+
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{Display, Pictures};
@@ -175,12 +184,26 @@ mod platform {
     use super::{Display, Pictures};
     use lizzie_core::tsumego::image::DecodedImage;
 
+    /// Whether the portal has given this process a picture: its permission is settled.
+    static ANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    fn wayland() -> bool {
+        std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland"))
+    }
+
     pub fn capture(displays: &[Display]) -> Result<Pictures, String> {
-        if std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland")) {
+        if wayland() {
             return portal().map(Pictures::Desktop);
         }
         let pictures = displays.iter().map(|d| x11(d.x, d.y, d.width, d.height));
         pictures.collect::<Result<_, _>>().map(Pictures::Displays)
+    }
+
+    pub fn permit() -> Result<(), String> {
+        if wayland() && !ANSWERED.load(std::sync::atomic::Ordering::Relaxed) {
+            portal()?;
+        }
+        Ok(())
     }
 
     fn x11(x: i32, y: i32, width: u32, height: u32) -> Result<DecodedImage, String> {
@@ -276,6 +299,7 @@ mod platform {
         let picture = image::open(&path).map_err(|e| format!("screenshot portal: {e}"));
         let _ = std::fs::remove_file(&path);
         let picture = picture?.to_rgba8();
+        ANSWERED.store(true, std::sync::atomic::Ordering::Relaxed);
         let (width, height) = picture.dimensions();
         Ok(DecodedImage {
             width,
