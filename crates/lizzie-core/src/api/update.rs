@@ -6,9 +6,10 @@ use ts_rs::TS;
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(tag = "type")]
 pub enum UpdateCommand {
-    /// The page's 更新通道, 更新源 and the two automatic options, saved at once.
+    /// The page's 更新通道 and the two automatic options, saved at once (下载源 is saved with
+    /// [`crate::api::ResourceCommand::SetDownloadSource`]).
     Settings { settings: UpdateSettings },
-    /// 检查更新: a manual check with the saved channel and source.
+    /// 检查更新: a manual check with the saved channel and 下载源.
     Check,
     /// 立即更新 on the offer `offer`: prepares its package if needed, then installs it.
     Update { offer: u64 },

@@ -650,8 +650,10 @@ fn earlier_update_source_and_accelerator_settings_become_one_download_source() {
         let mut wb = started(dir.path(), None);
         assert_eq!(view(&mut wb).settings.auto_check, legacy.contains("autoCheck"), "the update options stay");
         assert_eq!(choose(&mut wb, DownloadSource::GithubOnly, &expected.custom_prefix), Saved::Done);
-        let written = std::fs::read_to_string(&file).unwrap();
-        assert!(!written.contains("githubAccelerator") && !written.contains(r#""source":"Github""#), "{written}");
+        let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(written.pointer("/update/source"), None, "{written}");
+        assert_eq!(written.pointer("/download/githubAccelerator"), None, "{written}");
+        assert_eq!(written["download"], json!({"source": {"type": "GithubOnly"}, "customPrefix": expected.custom_prefix}), "{written}");
         let again = DownloadSettings { source: DownloadSource::GithubOnly, ..expected.clone() };
         assert_eq!(started(dir.path(), None).resource_snapshot().download, again, "{legacy}");
     }
