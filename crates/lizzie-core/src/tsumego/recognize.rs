@@ -284,6 +284,10 @@ enum Axis {
 /// Offset to either side of a line for its contrast: lines up to three pixels thick.
 const SIDE: usize = 2;
 
+/// The wider offset the grid's lines are also looked for at: lines up to seven pixels thick (a
+/// board's thick edge on a screen at twice the scale).
+const WIDE: usize = 4;
+
 /// The longest period looked for, in pixels.
 const MAX_PERIOD: usize = 800;
 
@@ -298,19 +302,30 @@ fn profile(l: &Luma, axis: Axis, span: (usize, usize), dark: bool) -> Vec<f64> {
     };
     let (from, to) = (span.0.min(across), span.1.min(across));
     let mut out = vec![0.0; length];
-    if to <= from || length <= 2 * SIDE {
+    if to <= from || length <= 2 * WIDE {
         return out;
     }
     let stride = ((to - from) / 700).max(1);
-    for (p, slot) in out.iter_mut().enumerate().take(length - SIDE).skip(SIDE) {
+    let at = |p: usize, q: usize| match axis {
+        Axis::Rows => l.at(q, p),
+        Axis::Columns => l.at(p, q),
+    };
+    for (p, slot) in out.iter_mut().enumerate().take(length - WIDE).skip(WIDE) {
         let (mut sum, mut n) = (0.0f64, 0u32);
         for q in (from..to).step_by(stride) {
-            let (a, here, b) = match axis {
-                Axis::Rows => (l.at(q, p - SIDE), l.at(q, p), l.at(q, p + SIDE)),
-                Axis::Columns => (l.at(p - SIDE, q), l.at(p, q), l.at(p + SIDE, q)),
-            };
-            let response = if dark { a.min(b) - here } else { here - a.max(b) };
-            sum += f64::from(response.max(0.0));
+            let here = at(p, q);
+            let response = [SIDE, WIDE]
+                .map(|s| {
+                    let (a, b) = (at(p - s, q), at(p + s, q));
+                    if dark {
+                        a.min(b) - here
+                    } else {
+                        here - a.max(b)
+                    }
+                })
+                .into_iter()
+                .fold(0.0, f32::max);
+            sum += f64::from(response);
             n += 1;
         }
         *slot = sum / f64::from(n.max(1));
