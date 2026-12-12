@@ -787,10 +787,12 @@ available again.
   - **Back to game record** from a study leaves without a question.
 - **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** bar's
   **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program. **Analyze** >
-  **Capture tsumego** shows the instructions first; **Start** (开始抓取) or Shift+T there, and
-  Shift+T on the workbench, start the capture straight away. It is refused before the screen is
-  taken, with the same reason as **Tsumego frame**, during a game, an engine match, **AI Coach**,
-  **Whole-game deep analysis** or on a Gomoku record.
+  **Capture tsumego** shows the instructions first: the grid is found on the screen or marked by
+  three clicks (pictured), then the corner squares align it and **Import problem** or Enter
+  takes the stones into **Edit**. **Start** (开始抓取) or Shift+T there, and Shift+T on the
+  workbench, start the capture straight away. It is refused before the screen is taken, with the
+  same reason as **Tsumego frame**, during a game, an engine match, **AI Coach**, **Whole-game deep
+  analysis** or on a Gomoku record.
   - **Hide the main window before capturing** (抓取前隐藏主窗口), in the instructions window and in
     its **Settings** (参数设置), hides the main window first so the problem under it is taken; it
     comes back when the capture ends. Until switched, it is on with one display and off with
