@@ -1,10 +1,13 @@
 name: Update pointer
 
-# When a maintainer publishes a release tauri-next-YYYY-MM-DD.N, tools/update-pointer.mjs copies
-# the update manifest uploaded with its signed packages to the pointer release the program reads:
-# tauri-stable for a release, tauri-beta for a test release (docs/updates.md#the-pointer-releases).
-# A manual run (Run workflow) takes the tag and, unless the dry run is cleared, only prints what it
-# would change.
+# When a maintainer publishes a release tauri-next-YYYY-MM-DD.N, tools/update-pointer.mjs verifies
+# the signed update manifest uploaded with its packages and copies it to the pointer release the
+# program reads: tauri-stable for a release, tauri-beta for a test release
+# (docs/updates.md#the-pointer-releases). A manual run (Run workflow) takes the tag, also of an
+# earlier release whose manifest was signed again to withdraw a newer one, and, unless the dry run
+# is cleared, only prints what it would change. The update public key the step verifies with is
+# the repository variable UPDATE_PUBLIC_KEY (the content of the .key.pub file); the step has no
+# signing key, and a manifest that does not verify with it is never copied.
 on:
   release:
     types: [published]
@@ -26,8 +29,10 @@ permissions:
 # run cleared) share one group: one runs at a time and a running one is never cancelled. GitHub
 # keeps at most one run waiting in a group, so a newer writing run arriving while one waits
 # replaces it, and the replaced run shows as cancelled: run the workflow again by hand with its
-# tag. Dry runs and runs for other releases write nothing; each has a group of its own, so they
-# never replace a waiting run.
+# tag. The step compares release sequences, so runs that take turns in any order leave the newest
+# sequence on the pointer; the other repository's runs do not take turns with these, and the step
+# never moves a pointer to an older sequence. Dry runs and runs for other releases write nothing;
+# each has a group of its own, so they never replace a waiting run.
 concurrency:
   group: >-
     ${{ ((github.event_name == 'release' && startsWith(github.event.release.tag_name, 'tauri-next-'))
@@ -45,16 +50,26 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The step comes from the default branch, not from the commit the tag is on: a tag on an
+      # older commit must not run an older step.
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Copy the release's manifest to its pointer release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
         run: |
-          args=(--tag "$TAG" --repo "$GITHUB_REPOSITORY")
+          if [[ -z "$UPDATE_PUBLIC_KEY" ]]; then
+            echo "::error::set the repository variable UPDATE_PUBLIC_KEY to the update public key (the content of the .key.pub file)"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/update.key.pub"
+          printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$key"
+          args=(--tag "$TAG" --repo "$GITHUB_REPOSITORY" --update-pubkey "$key")
           if [[ "$DRY_RUN" == true ]]; then
             args+=(--dry-run)
           fi

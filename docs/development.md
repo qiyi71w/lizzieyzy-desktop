@@ -262,8 +262,8 @@ Updates from within the program need packages signed with the project's update k
 `--update-pubkey` builds the public key in, and with the Tauri CLI's private key variables set
 the script signs the NSIS installer, the portable zip, a macOS `.app.tar.gz`, the AppImage and the
 deb and writes a `.update.json` per platform. On a trusted machine, `tools/update-manifest.mjs`
-signs the combined `lizzieyzy-tauri-update.json` for one channel and release sequence. See
-[Updates](updates.md#the-release-manifest).
+signs the combined `lizzieyzy-tauri-update.json` for one channel, giving it that channel's next
+release sequence. See [Updates](updates.md#the-release-manifest).
 
 ### Release version
 
