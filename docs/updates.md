@@ -9,13 +9,13 @@ publishes a release the program can update to.
 The **Check for updates** page shows the current version and these options. Versions appear as
 release names such as `next-2026-12-20.1`, here and in the **New version available** (发现新版本)
 window (see [release version](development.md#release-version)). The options are saved at once,
-and the Java settings `update-channel`, `update-source`, `auto-check-update` and
-`auto-download-update` are imported:
+and the Java settings `update-channel`, `auto-check-update` and `auto-download-update` are
+imported (Java's `update-source` is not: **Download source** (下载源) replaces it):
 
 | Option | Meaning |
 | --- | --- |
 | **Update channel** (更新通道) **Official** (正式) / **Test** (测试) | **Official** offers only releases; **Test** also offers test releases and takes whichever verified one is newer. |
-| **Update source** (更新源) **Official site** (官网) / GitHub | Which addresses a package is downloaded from first: **Official site** tries addresses outside GitHub first, **GitHub** the GitHub addresses (see [downloading a package](#downloading-a-package)). It also orders engine package downloads. It does not change which manifests a check reads: every check reads all the [update sources](#where-updates-come-from). Changing it keeps a found update; a download under way keeps its order, and the next one (**Resume** (继续), **Update now** (立即更新)) takes the new one. Imported from LizzieYzy Next (Java). |
+| **Download source** | Where manifests and packages are downloaded from, the same setting as in **Config > Advanced** (综合设置 > 高级选项) (see [where downloads come from](#where-downloads-come-from)). It is saved at once here, and the list offers **Custom accelerator address** (自定义加速地址) once **Config > Advanced** holds a usable address. Changing it keeps a found update; a check or download under way keeps the source it started with, and the next one (**Check for updates**, **Resume** (继续), **Update now** (立即更新)) takes the new one. |
 | **Check for updates at startup** (启动时自动检查更新) | Off by default. Checks once after start and shows a found update without taking focus. |
 | **Download updates automatically** (自动下载更新) | Off by default; only with the option above. Downloads and verifies a found update in the background, then shows it. It never installs. |
 
@@ -102,16 +102,46 @@ own folders, programs running under your account are trusted with that file.
 The package is kept in the program's cache folder (`updates/<version>`); downloading another
 version removes it.
 
+### Where downloads come from
+
+**Download source** decides where program updates (their manifests and packages), engine
+packages and the two b10 weights on GitHub are downloaded from. **Config > Advanced** and
+**Check for updates** show the same saved setting; the first saves it with the
+dialog's **Apply** (确定), the second at once. A choice **Check for updates** saves while the
+dialog is open replaces the **Advanced** rows unless they were edited; an edit made before that
+save does not overwrite it: **Apply** stops, and the row says `The download source was just
+changed in Check for updates; …` and shows the saved choice.
+
+| Choice | Addresses tried |
+| --- | --- |
+| **Automatic** (自动), the default | The file's own addresses in order: GitHub, then the manifest's `mirrors`. No third-party accelerator. |
+| **GitHub only** (仅 GitHub) | For a file on GitHub, its GitHub address alone: no mirror, accelerator or custom address. |
+| An accelerator site | A file's GitHub address through the site first, then GitHub directly. No mirror and no other site. This version offers no site yet: one is added only after its terms, HTTPS, resumed downloads and whole-file digests have been checked. |
+| **Custom accelerator address** (自定义加速地址) | The same through the address entered in **Config > Advanced**: the `https://<server>/` address followed by the whole GitHub address (see [Engines](engines.md) for its form). |
+
+Whatever the choice, files that are not on GitHub (katagotraining.org weights, the NVIDIA
+runtime) keep their own addresses, the proxy in the network settings is used (a manual proxy that
+cannot be reached is not bypassed), and every file is checked the same way: engine packages and
+the catalog's weights against their pinned size and SHA-256, weights from the online list as
+[Engines](engines.md) describes, update packages against their signature. The
+custom address is kept while another choice is selected. A site or custom address may hand a
+download on (redirect) only over HTTPS within that site or to GitHub; a redirect anywhere else
+gives that address up, and the download tries GitHub next. A chosen site that this version no
+longer offers, or a custom address with a user name or password that an earlier version saved,
+is not used and nothing is sent to it or to another accelerator in its place: downloads come from
+GitHub alone, and both places say so until another choice is made or the address is corrected.
+
+Earlier versions had **Update source** (更新源) and a **GitHub download accelerator** (GitHub
+下载加速地址). Their settings become **Custom accelerator address** with that address when an
+accelerator was set, otherwise **Automatic**; the proxy is kept. The settings file keeps the
+earlier form until the settings are next saved.
+
 ### Downloading a package
 
 Downloads use the proxy set in the program's network settings. A package can come from several
-addresses: the address in the manifest and the manifest's `mirrors`, and, when **GitHub download
-accelerator** (GitHub 下载加速地址) is set in **Config > Advanced** (综合设置 > 高级选项), the
-accelerated form of each `https://github.com/` address (the accelerator's `https://<server>/`
-address followed by the whole GitHub address) right before it. The accelerator takes no user name
-or password (see [Engines](engines.md) for its form); an address with one that an earlier version
-saved is not used, so the download goes to the package's own addresses. **Update source** decides whether the
-GitHub addresses or the others come first. The download tries them in turn, each with the
+addresses, which **Download source** chooses (see [above](#where-downloads-come-from)): the
+address in the manifest and the manifest's `mirrors`, or the GitHub address through an
+accelerator and then directly. The download tries them in turn, each with the
 connection retries of engine downloads (two more attempts, half a second apart, when no
 connection can be made). It moves on to the next address when the current one cannot be reached,
 gives no answer or sends no data for 30 seconds, answers with an HTTP error, or delivers a file of
@@ -159,18 +189,16 @@ own signature, checked after downloading and again before installing (see
 [update signing](#update-signing)), so a changed manifest cannot get an unsigned package, or an
 older package offered as a newer version, installed.
 
-With a **GitHub download accelerator** set, each manifest is read at its accelerated address
-first, and at GitHub when that gives no usable manifest: one that cannot be read, is broken, or
-was published for the other channel than its pointer's. A manifest the accelerator still serves
-from an older copy is used as it is, so until the accelerator refreshes it the check can say
-there is no update, or no package for this installation, although GitHub already has one.
-Clearing **GitHub download accelerator** reads the manifests at GitHub directly, and downloads
-no longer try accelerated addresses. A saved accelerator address with a user name or password is
-not used here either: the manifests are read at GitHub. The program's log has one `update check:`
-line per manifest address read, with its version or why it was not used, then the result of the
-check. When the saved manual proxy cannot be used to make any connection, the check fails with
-that reason, and each manifest address the check would have read has its line saying `not read:
-no connection can be made through the saved proxy (<reason>)`.
+With an accelerator chosen in **Download source**, each manifest is read at its accelerated
+address first, and at GitHub when that gives no usable manifest: one that cannot be read, is
+broken, or was published for the other channel than its pointer's. A manifest the accelerator
+still serves from an older copy is used as it is, so until the accelerator refreshes it the check
+can say there is no update, or no package for this installation, although GitHub already has one.
+**Automatic** and **GitHub only** read the manifests at GitHub directly. The program's log has
+one `update check:` line per manifest address read, with its version or why it was not used, then
+the result of the check. When the saved manual proxy cannot be used to make any connection, the
+check fails with that reason, and each manifest address the check would have read has its line
+saying `not read: no connection can be made through the saved proxy (<reason>)`.
 
 ## Update signing
 
@@ -281,4 +309,6 @@ from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Use a separate test key for this, never th
 write test manifests with `--base-url` pointing at the local server. For local HTTPS servers (an
 accelerator stand-in, say), `LIZZIEYZY_TAURI_TEST_CA` names a PEM certificate the build trusts
 besides the usual ones, and `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens the 30-second wait for
-data before a download moves on to its next address.
+data before a download moves on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists
+accelerator sites for **Download source** in place of the built-in ones, as comma-separated
+`id=https://<server>/` items each named by its id.

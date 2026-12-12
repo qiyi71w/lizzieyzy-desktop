@@ -3701,11 +3701,9 @@ autoCheck: boolean,
 /**
  * 自动下载更新: only with 启动时自动检查更新 (`UpdatePreferences.autoDownload`).
  */
-autoDownload: boolean, channel: UpdateChannel, source: UpdateSource, };
+autoDownload: boolean, channel: UpdateChannel, };
 
 export type UpdateChannel = "Stable" | "Beta";
-
-export type UpdateSource = "Official" | "Github";
 
 export type InstallForm = "Nsis" | "App" | "AppImage" | "PortableZip" | "Deb" | "Other" | "Unpackaged";
 
@@ -4855,6 +4853,30 @@ proxyPort: number, };
 
 export type ProxyMode = "Direct" | "System" | "Manual";
 
+export type DownloadSource = { "type": "Auto" } | { "type": "GithubOnly" } | { "type": "Site", id: string, } | { "type": "Custom" };
+
+export type DownloadSettings = { source: DownloadSource, 
+/**
+ * The one custom accelerator address: an `https://` prefix put before a whole GitHub address
+ * ([`crate::resources::github_accelerator`]), empty for none. One saved before that format
+ * refused it is kept as it was, for the settings to show until it is corrected.
+ */
+customPrefix: string, };
+
+export type DownloadSite = { 
+/**
+ * Saved in the settings; never given to another service.
+ */
+id: string, 
+/**
+ * How the settings name it.
+ */
+name: string, 
+/**
+ * Put before a whole GitHub address, ending in `/` ([`github_accelerator`]).
+ */
+prefix: string, };
+
 export type ResourceItem = { "type": "Package", 
 /**
  * Catalog asset identifier.
@@ -5260,7 +5282,7 @@ confirmed: boolean, } | { "type": "EnableTensorRt" } | { "type": "SwitchBackToCu
 /**
  * Direct/System/Manual configuration.
  */
-settings: NetworkSettings, } | { "type": "SetGithubAccelerator", prefix: string, };
+settings: NetworkSettings, } | { "type": "SetDownloadSource", settings: DownloadSettings, expected: DownloadSettings, };
 
 export type ResourceResult = { "type": "Done" } | { "type": "Started", 
 /**
@@ -5394,9 +5416,13 @@ startupNeedsRepair: boolean,
  */
 network: NetworkSettings, 
 /**
- * The saved GitHub download accelerator (empty for none).
+ * The saved 下载源 and custom accelerator address.
  */
-githubAccelerator: string, 
+download: DownloadSettings, 
+/**
+ * The accelerators 下载源 offers, in the order shown.
+ */
+downloadSites: Array<DownloadSite>, 
 /**
  * Saved profiles a setup may update, in list order.
  */

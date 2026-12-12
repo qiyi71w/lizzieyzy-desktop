@@ -12,7 +12,8 @@
 //! reading it from several [`MANIFEST_SOURCES`] trusts no package more.
 //!
 //! This module does no I/O of its own: manifests are read through a caller-owned
-//! [`crate::resources::Fetch`], each from the candidates of a [`DownloadRoute`].
+//! [`crate::resources::Fetch`], each from the candidates of a [`DownloadRoute`] (下载源, saved
+//! with the network settings rather than here).
 
 pub mod deb;
 pub mod portable;
@@ -69,18 +70,10 @@ pub enum UpdateChannel {
     Beta,
 }
 
-/// 更新源 (`update-source`). Saved and imported from Java. It orders the addresses of a package
-/// download ([`DownloadRoute::first`]); the manifests a check reads do not depend on it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub enum UpdateSource {
-    #[default]
-    Official,
-    Github,
-}
-
 /// The saved update preferences (Java `ui.auto-check-update`, `ui.auto-download-update`,
-/// `ui.update-channel`, `ui.update-source`; all off, 正式, 官网 by default). The automatic ones
-/// take effect at the next start; turning one off takes effect at once.
+/// `ui.update-channel`; all off and 正式 by default). The automatic ones take effect at the next
+/// start; turning one off takes effect at once. Java's 更新源 is not one of them: where updates
+/// come from is 下载源 ([`crate::settings::DownloadSource`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UpdateSettings {
@@ -89,7 +82,6 @@ pub struct UpdateSettings {
     /// 自动下载更新: only with 启动时自动检查更新 (`UpdatePreferences.autoDownload`).
     pub auto_download: bool,
     pub channel: UpdateChannel,
-    pub source: UpdateSource,
 }
 
 impl UpdateSettings {
@@ -404,11 +396,11 @@ fn fetch_text(fetch: &dyn Fetch, url: &str) -> Result<String, String> {
 ///
 /// 正式 reads every source's [`STABLE_POINTER`] manifest; 测试 reads every source's
 /// [`STABLE_POINTER`] and [`BETA_POINTER`] manifests. Each manifest is read from the first of its
-/// `route` candidates (the accelerated address, then its own) that gives one announcing the
-/// channel of its pointer; a candidate that gives anything else is passed over for the next. Of
-/// the manifests used, the newest release newer than this client with a package for this
-/// installation is offered; between equal versions a release goes before a test release, then the
-/// earlier source before the later. Without such a release the check finds
+/// `route` candidates (through the chosen accelerator, then its own address) that gives one
+/// announcing the channel of its pointer; a candidate that gives anything else is passed over for
+/// the next. Of the manifests used, the newest release newer than this client with a package for
+/// this installation is offered; between equal versions a release goes before a test release,
+/// then the earlier source before the later. Without such a release the check finds
 /// [`CheckOutcome::NoPackage`] when a newer release lacks this installation's package, else
 /// [`CheckOutcome::NoUpdate`] (also when 正式's last candidate read only a test release); it fails
 /// only when no source gave a manifest it could use.

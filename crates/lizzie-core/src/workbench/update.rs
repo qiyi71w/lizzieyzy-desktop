@@ -7,9 +7,10 @@
 //! 立即更新 is the one confirmation that prepares (if needed) and installs it. The automatic
 //! options are taken from the settings once at start (`captureStartupPolicy`): turning one on
 //! applies from the next start, turning it off (or changing the channel) withdraws this run's
-//! automatic work at once. 更新源 only orders a package's download addresses: changing it keeps
-//! the check result and its offer, a transfer under way keeps the order it started with, and the
-//! next transfer (继续, 重试, 立即更新) takes the new order.
+//! automatic work at once. 下载源 ([`crate::settings::DownloadSource`]) only decides where
+//! manifests and packages are read: changing it keeps the check result and its offer, a check or
+//! transfer under way keeps the 下载源 it started with, and the next one (检查更新, 继续, 重试,
+//! 立即更新) takes the new one.
 
 use super::Workbench;
 use crate::api::{
@@ -31,7 +32,7 @@ pub struct UpdateCheckJob {
     pub installed: InstalledApp,
     /// 更新检查选择快照: the channel when the check started.
     pub channel: UpdateChannel,
-    /// The GitHub download accelerator when the check started.
+    /// 下载源 when the check started.
     pub route: DownloadRoute,
 }
 
@@ -43,8 +44,8 @@ pub struct UpdateDownloadJob {
     pub id: u64,
     /// The update staging folder of this release; other releases' folders beside it are stale.
     pub dir: PathBuf,
-    /// The package's addresses ordered by the settings when this transfer started: the
-    /// manifest's address and its `mirrors` along [`DownloadRoute`]; its size, and no digest
+    /// The package's addresses ordered by 下载源 when this transfer started: the manifest's
+    /// address and its `mirrors` along [`DownloadRoute`]; its size, and no digest
     /// (the signature stands for it).
     pub spec: DownloadSpec,
     pub offer: Offer,
@@ -296,13 +297,10 @@ impl Workbench {
     }
 
     /// Java `UpdatePreferences.persistAutoCheck` / `persistAutoDownload` and
-    /// `CheckUpdateDialog.persistSelection`: 更新源 is kept while 测试 is chosen.
+    /// `CheckUpdateDialog.persistSelection`.
     fn set_update_settings(&mut self, settings: UpdateSettings) -> Result<UpdateStep, ApiError> {
         let old = self.config.update;
-        let mut next = settings.normalized();
-        if next.channel == UpdateChannel::Beta {
-            next.source = old.source;
-        }
+        let next = settings.normalized();
         if next == old {
             return Ok(UpdateStep::default());
         }
@@ -313,8 +311,7 @@ impl Workbench {
 
     /// The saved update settings changed from `old` (the page, or a Java import): turning an
     /// automatic option off, or changing the channel, withdraws this run's automatic work at once.
-    /// Turning one on waits for the next start. 更新源 alone withdraws nothing: no check depends on
-    /// it, and only transfers started later take its order.
+    /// Turning one on waits for the next start.
     pub(super) fn update_settings_replaced(&mut self, old: UpdateSettings) {
         let next = self.config.update;
         if (old.auto_check && !next.auto_check) || old.channel != next.channel {

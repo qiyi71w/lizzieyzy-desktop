@@ -80,9 +80,10 @@ pub fn with_proxy(
     }
 }
 
-/// Redirecting HTTP client with one captured proxy setting for the whole task. A request that
-/// gets no answer, or a read of its body that gets no data, fails after [`r::STALL_TIMEOUT`], so a
-/// download gives that address up for the next one. In an acceptance build,
+/// HTTP client with one captured proxy setting for the whole task. It follows up to ten
+/// redirects, those of an accelerator only where [`r::redirect_allowed`] lets them lead. A request
+/// that gets no answer, or a read of its body that gets no data, fails after [`r::STALL_TIMEOUT`],
+/// so a download gives that address up for the next one. In an acceptance build,
 /// `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens that wait, and the certificate in the PEM file
 /// `LIZZIEYZY_TAURI_TEST_CA` is trusted too (local HTTPS servers).
 pub struct HttpFetch {
@@ -101,7 +102,19 @@ impl HttpFetch {
             .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
             .timeout(stall)
-            .redirect(reqwest::redirect::Policy::limited(10));
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                let allowed = attempt
+                    .previous()
+                    .first()
+                    .is_none_or(|first| r::redirect_allowed(first.as_str(), attempt.url().as_str()));
+                if attempt.previous().len() > 10 {
+                    attempt.error("Too many redirects")
+                } else if allowed {
+                    attempt.follow()
+                } else {
+                    attempt.error("Redirect to another site refused")
+                }
+            }));
         for root in roots {
             b = b.add_root_certificate(root);
         }
@@ -133,6 +146,22 @@ fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
 #[cfg(not(feature = "acceptance"))]
 fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
     Ok(Vec::new())
+}
+/// An acceptance build's stand-ins for 下载源's built-in accelerators: `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`
+/// lists `id=prefix` items separated by commas, each named by its id; an item whose prefix the
+/// custom address check refuses is left out. Without the variable the built-in list stays.
+#[cfg(feature = "acceptance")]
+pub fn test_download_sites() -> Option<Vec<r::DownloadSite>> {
+    let list = std::env::var("LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES").ok()?;
+    Some(
+        list.split(',')
+            .filter_map(|item| {
+                let (id, prefix) = item.trim().split_once('=')?;
+                let prefix = r::github_accelerator(prefix).ok().filter(|p| !p.is_empty())?;
+                Some(r::DownloadSite { id: id.into(), name: id.into(), prefix })
+            })
+            .collect(),
+    )
 }
 /// The error with its causes (a connection failure says why), without the URL: a connection that
 /// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
@@ -527,8 +556,8 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
-        ResourceCommand::SetGithubAccelerator { prefix } => {
-            let result = shared.workbench.lock().unwrap().set_github_accelerator(&prefix)?;
+        ResourceCommand::SetDownloadSource { settings, expected } => {
+            let result = shared.workbench.lock().unwrap().set_download_source(settings, &expected)?;
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
@@ -817,6 +846,40 @@ mod tests {
                 let good = server.requests()[before..].iter().filter(|(p, _)| p == "/good").cloned().collect::<Vec<_>>();
                 assert_eq!(good, [("/good".to_string(), resumed_at)], "{name}");
             }
+        }
+
+        /// An accelerator's redirect to another site gives its address up before anything reaches
+        /// that site, and the GitHub address delivers the file; a redirect within the
+        /// accelerator's own site is followed.
+        #[test]
+        fn an_accelerator_redirects_only_within_its_own_site() {
+            let data = package();
+            let file = "https://github.com/o/r/releases/download/v1/katago.zip";
+            let elsewhere = Server::start(vec![("/katago.zip", Answer::File(data.clone()))]);
+            let github = Server::start(vec![("/katago.zip", Answer::File(data.clone()))]);
+            let accelerator = Server::start(vec![
+                (&format!("/away/{file}"), Answer::Redirect(elsewhere.url("/katago.zip"))),
+                (&format!("/home/{file}"), Answer::Redirect("/cache/katago.zip".into())),
+                ("/cache/katago.zip", Answer::File(data.clone())),
+            ]);
+
+            let away = accelerator.url(&format!("/away/{file}"));
+            let dir = tempfile::tempdir().unwrap();
+            let (result, sources) = run(dir.path(), &spec(vec![away.clone(), github.url("/katago.zip")], &data), &AtomicBool::new(false));
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
+            assert_eq!(sources.len(), 2, "{sources:?}");
+            assert_eq!(sources[0].0, away);
+            assert!(sources[0].1.as_deref().is_some_and(|why| why.contains("Redirect to another site refused")), "{sources:?}");
+            assert_eq!(sources[1], (github.url("/katago.zip"), None));
+            assert!(elsewhere.requests().is_empty(), "{:?}", elsewhere.requests());
+
+            let home = accelerator.url(&format!("/home/{file}"));
+            let dir = tempfile::tempdir().unwrap();
+            let (result, sources) = run(dir.path(), &spec(vec![home.clone(), github.url("/katago.zip")], &data), &AtomicBool::new(false));
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
+            assert_eq!(sources, [(home, None)]);
+            assert!(accelerator.requests().iter().any(|(path, _)| path == "/cache/katago.zip"));
+            assert_eq!(github.requests(), [("/katago.zip".to_string(), None)]);
         }
 
         /// Every address failing fails the download with the last address's reason.

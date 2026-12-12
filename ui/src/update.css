@@ -32,11 +32,21 @@
   display: none;
 }
 
-/* 综合设置 > 关于 > 检查更新: the channel, source and automatic options as grouped rows, then the
+/* 综合设置 > 关于 > 检查更新: the channel, 下载源 and automatic options as grouped rows, then the
    status line, the offer a check found and the buttons under the group. */
-.update-choice.disabled,
 .update-check.disabled {
   color: var(--ds-text-off);
+}
+/* 下载源 saved but not in force (downloads come from GitHub alone): a line of its own at the
+   row's end, in the warning colour (not an input error: nothing here can be corrected). */
+.update-source-note {
+  flex: 1 1 100%;
+  color: var(--ds-warning-text);
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+}
+.update-source-note[hidden] {
+  display: none;
 }
 .engine-settings-form > :is(.update-result, .update-details) {
   align-self: stretch;

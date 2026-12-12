@@ -1,4 +1,4 @@
-// 网络设置's GitHub download accelerator as entered, checked the way the core checks it
+// 下载源's custom accelerator address as entered, checked the way the core checks it
 // (`resources::github_accelerator`), so 保存设置 can say why before sending it.
 
 /** What the core saves for `input`: "" for none, the address ending in `/`, or null when it is

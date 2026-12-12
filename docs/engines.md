@@ -923,27 +923,27 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   runtime's archives) whose connection cannot be made (refused, or a name that does not resolve)
   or whose HTTPS connection is answered with data that is not TLS is made again after half a
   second, at most twice, a file resuming from its partial file.
-  An engine package can come from more than one address. With a **GitHub download accelerator**
-  (GitHub 下载加速地址) set in **Config** > **Advanced**, next to **Network proxy**
-  (网络代理), the package is asked for at that `https://` address followed by the whole GitHub
-  address (for example `https://example.com/https://github.com/…`) first, and at GitHub itself
-  only when that fails (as below).
-  The setting is empty by default and is not imported from LizzieYzy Next (Java). It takes an
-  address of the form `https://<server>/` (a port and a path may follow the server's name), written
-  in plain ASCII characters without spaces, `\`, `?` or `#`; a missing `/` at the end is added. It
-  takes no user name or password: an address such as `https://user:password@<server>/` is refused
-  too. Anything else is refused when the settings are saved: the field turns red with the reason
-  under it (`Enter an address in the form https://<server>/, without a user name or password, or
-  leave the field empty.`), the dialog stays open and the saved value stays. An address with a user
-  name or password that an earlier version saved is not used: engine package and update downloads
-  go to their own addresses, **Config** > **Advanced** shows the field as invalid when it opens, and
-  the program does not rewrite the saved value on its own. Program updates read
-  their manifests through the accelerator too: one that still serves
-  an older copy delays updates until it refreshes, and clearing the field reads GitHub directly
-  (see [Updates](updates.md#where-updates-come-from)). **Update source** (更新源) on **Check for
-  updates** (检查更新) decides whether GitHub addresses come before or after addresses elsewhere;
-  the catalog's engine packages have only
-  GitHub addresses for now. A download moves on to the next address when the current one cannot
+  An engine package can come from more than one address, chosen by **Download source** (下载源)
+  in **Config** > **Advanced**, next to **Network proxy** (网络代理), and in **Check for
+  updates** (检查更新) (see [Updates](updates.md#where-downloads-come-from)). **Automatic** (自动)
+  and **GitHub only** (仅 GitHub) download the catalog's packages from GitHub. With an accelerator
+  chosen, such as **Custom accelerator address** (自定义加速地址), the package is asked for at that
+  `https://` address followed by the whole GitHub address (for example
+  `https://example.com/https://github.com/…`) first, and at GitHub itself only when that fails (as
+  below); no other accelerator is tried.
+  The custom address is empty by default and is not imported from LizzieYzy Next (Java). It takes
+  an address of the form `https://<server>/` (a port and a path may follow the server's name),
+  written in plain ASCII characters without spaces, `\`, `?` or `#`; a missing `/` at the end is
+  added. It takes no user name or password: an address such as `https://user:password@<server>/`
+  is refused too. Anything else is refused when the settings are applied: the field turns red with
+  the reason under it (`Enter an address in the form https://<server>/, without a user name or
+  password.`), the dialog stays open and the saved value stays. An address with a user name or
+  password that an earlier version saved is not used: engine package and update downloads go to
+  GitHub alone, **Config** > **Advanced** shows the field as invalid when it opens, and the
+  program does not rewrite the saved value on its own. Program updates read their manifests
+  through the accelerator too: one that still serves an older copy delays updates until it
+  refreshes (see [Updates](updates.md#where-updates-come-from)). A download moves on to the next
+  address when the current one cannot
   be reached, gives no answer or sends no data for 30 seconds, answers with an HTTP error, or
   delivers a file whose size or SHA-256 is not the package's (that file is discarded). The next
   address continues from the part that has arrived, or starts over when it does not resume or
@@ -953,9 +953,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   fails does the download fail, with the last address's reason; the log has a line for every
   address tried, with why it was given up.
   Stopping a download stops it at the address under way, keeps the partial file and tries no
-  other address; the log names that address (`gave up <address>: Cancelled`). Weights
-  (katagotraining.org's and the two b10 networks on GitHub) and the NVIDIA
-  runtime keep their one address and never go through the accelerator. A download that still
+  other address; the log names that address (`gave up <address>: Cancelled`). The two b10
+  networks on GitHub follow **Download source** like the packages and are checked against the
+  catalog's size and SHA-256 whichever address delivers them; katagotraining.org's weights and the
+  NVIDIA runtime keep their one address and never go through an accelerator. A download that still
   cannot reach its server says why (the network error). One whose HTTPS connection was
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
   blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the

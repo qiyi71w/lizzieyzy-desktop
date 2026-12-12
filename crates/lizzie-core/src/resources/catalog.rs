@@ -263,10 +263,15 @@ impl Catalog {
             asset.release_repository, asset.release_tag, asset.asset_name
         ))
     }
-    /// The addresses a download of `asset` tries along `route`: its GitHub release asset, with
-    /// the accelerated address before it when an accelerator is set.
+    /// The addresses a download of `asset` tries along `route` ([`super::DownloadRoute::candidates`]).
     pub fn asset_urls(&self, asset: &Asset, route: &super::DownloadRoute) -> ResourceResult<Vec<String>> {
         Ok(route.candidates(&self.asset_url(asset)?, &[]))
+    }
+    /// The addresses a download of `model` tries along `route`: a weight on GitHub (the two b10
+    /// networks) as [`super::DownloadRoute::candidates`] orders it, one on katagotraining at its
+    /// one address. Either way the file is checked against the catalog's size and SHA-256.
+    pub fn model_urls(&self, model: &Model, route: &super::DownloadRoute) -> Vec<String> {
+        route.candidates(&self.model_url(model), &[])
     }
     pub fn model_url(&self, model: &Model) -> String {
         if model.download_url.is_empty() {

@@ -7,7 +7,7 @@ use lizzie_core::{
         runtime::{EngineInput, EngineIo, InstanceId, Launcher},
     },
     resources as r,
-    settings::{NetworkSettings, ProxyMode, Storage},
+    settings::{DownloadSettings, DownloadSource, NetworkSettings, ProxyMode, Storage},
     workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, Workbench},
 };
 use sha2::{Digest, Sha256};
@@ -68,6 +68,12 @@ impl r::Fetch for Fetch {
             body: Box::new(Cursor::new(self.0[offset..].to_vec())),
         })
     }
+}
+/// Saves 下载源 as 网络设置 does, sent from the setting saved now.
+fn choose(wb: &mut Workbench, source: DownloadSource, custom_prefix: &str) {
+    let expected = wb.config().download.clone();
+    let next = DownloadSettings { source, custom_prefix: custom_prefix.into() };
+    assert_eq!(wb.set_download_source(next, &expected).unwrap(), ResourceResult::Done);
 }
 fn fixture() -> (tempfile::TempDir, Workbench) {
     let d = tempfile::tempdir().unwrap();
@@ -221,13 +227,13 @@ impl r::Fetch for ByAddress {
         Fetch(bytes).get(url, start)
     }
 }
-/// With a GitHub download accelerator, an engine package is asked for through it first; bytes
-/// from there that are not the package (its SHA-256 differs) are discarded and the GitHub
-/// address delivers the package, which is installed. Each address is logged.
+/// Through a chosen accelerator, an engine package is asked for through it first; bytes from
+/// there that are not the package (its SHA-256 differs) are discarded and the GitHub address
+/// delivers the package, which is installed. Each address is logged.
 #[test]
 fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
     let (_d, mut wb) = fixture();
-    assert_eq!(wb.set_github_accelerator("https://acc.test/").unwrap(), ResourceResult::Done);
+    choose(&mut wb, DownloadSource::Custom, "https://acc.test/");
     let bytes = archive();
     let job = package_job(&mut wb, &bytes);
     let github = job.catalog.asset_url(&job.catalog.assets["linux-cpu"]).unwrap();
@@ -243,7 +249,7 @@ fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
     assert!(!logs[1].0 && logs[1].1.contains(&format!("downloaded from {github}")), "{logs:?}");
 }
 /// An accelerator saved with a user name or password (taken before the format refused it) is not
-/// put before an engine package's address, and the settings file keeps it as it is.
+/// put before an engine package's address, nor is any other, and the settings file keeps it as it is.
 #[test]
 fn an_engine_package_does_not_go_through_a_saved_accelerator_with_credentials() {
     let d = tempfile::tempdir().unwrap();
@@ -287,32 +293,46 @@ fn a_folder_at_the_config_location_fails_the_package_install_naming_it() {
     assert!(gtp.join("mine").is_dir());
     assert!(wb.config().engine.engines.is_empty());
 }
-/// Weights and the NVIDIA runtime keep their one address: the accelerator is not put before
-/// them, whether they are on GitHub, katagotraining or NVIDIA's server.
+/// The catalog's weights on GitHub (the two b10 networks) go through a chosen accelerator and then
+/// GitHub, checked against the catalog's size and SHA-256 whichever address delivers; on 仅 GitHub
+/// they come from GitHub alone. Weights on katagotraining and the NVIDIA runtime keep their one
+/// address whatever 下载源 says.
 #[test]
-fn weights_and_the_nvidia_runtime_do_not_go_through_the_accelerator() {
+fn github_weights_follow_the_download_source_and_other_downloads_keep_their_address() {
     let catalog = r::Catalog::embedded().unwrap();
-    for model in ["b10-lightweight", catalog.default_model_id.as_str()] {
-        let (_d, mut wb) = fixture();
-        wb.set_github_accelerator("https://acc.test/").unwrap();
-        let bytes = b"fixture weight".to_vec();
-        let mut job = wb
-            .begin_resource_task(ResourceCommand::Download {
-                item: ResourceItem::Model { model: model.into() },
-            })
-            .unwrap();
-        let m = job.catalog.models.get_mut(model).unwrap();
-        m.size_bytes = bytes.len() as u64;
-        m.sha256 = digest(&bytes);
-        let url = job.catalog.model_url(&job.catalog.models[model]);
-        let fetch = ByAddress(bytes, Mutex::default());
-        run(&mut wb, &job, &fetch);
-        assert_eq!(*fetch.1.lock().unwrap(), [(url, None)], "{model}");
-        assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "done", "{model}");
+    let b10 = ["b10-lightweight", "b10-balanced"];
+    for model in b10 {
+        assert!(catalog.model_url(&catalog.models[model]).starts_with("https://github.com/"), "{model}");
+    }
+    for (source, prefix) in [(DownloadSource::Custom, "https://acc.test/"), (DownloadSource::GithubOnly, "")] {
+        for model in b10.into_iter().chain([catalog.default_model_id.as_str()]) {
+            let (_d, mut wb) = fixture();
+            choose(&mut wb, source.clone(), prefix);
+            let bytes = b"fixture weight".to_vec();
+            let mut job = wb
+                .begin_resource_task(ResourceCommand::Download {
+                    item: ResourceItem::Model { model: model.into() },
+                })
+                .unwrap();
+            let m = job.catalog.models.get_mut(model).unwrap();
+            m.size_bytes = bytes.len() as u64;
+            m.sha256 = digest(&bytes);
+            let url = job.catalog.model_url(&job.catalog.models[model]);
+            let fetch = ByAddress(bytes, Mutex::default());
+            run(&mut wb, &job, &fetch);
+            let expected = if b10.contains(&model) && !prefix.is_empty() {
+                // The accelerator's bytes are not the weight's: given up, then GitHub delivers.
+                vec![(format!("{prefix}{url}"), None), (url, None)]
+            } else {
+                vec![(url, None)]
+            };
+            assert_eq!(*fetch.1.lock().unwrap(), expected, "{model} {source:?}");
+            assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "done", "{model} {source:?}");
+        }
     }
 
     let (_d, mut wb) = fixture();
-    wb.set_github_accelerator("https://acc.test/").unwrap();
+    choose(&mut wb, DownloadSource::Custom, "https://acc.test/");
     let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
     install_nvidia_runtime(&mut wb, &source);
     let asked = source.asked.lock().unwrap().clone();

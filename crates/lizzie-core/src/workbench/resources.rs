@@ -14,7 +14,7 @@ use crate::{
         runtime::Phase,
     },
     resources as r,
-    settings::{NetworkSettings, ProxyMode, Storage},
+    settings::{DownloadSettings, DownloadSource, NetworkSettings, ProxyMode, Storage},
 };
 use std::{
     collections::BTreeMap,
@@ -79,6 +79,8 @@ pub(super) struct ResourceFlow {
     official_sent: Option<OfficialKey>,
     /// The official list load in flight.
     remote_load: Option<u64>,
+    /// The accelerators 下载源 offers ([`r::builtin_download_sites`], or an acceptance build's).
+    sites: Vec<r::DownloadSite>,
 }
 impl ResourceFlow {
     pub(super) fn new(storage: &Storage) -> Self {
@@ -123,6 +125,7 @@ impl ResourceFlow {
             online_revision: 0,
             official_sent: None,
             remote_load: None,
+            sites: r::builtin_download_sites(),
         }
     }
     pub(super) fn store(&self) -> &r::ResourceStore {
@@ -152,7 +155,8 @@ pub struct ResourceJob {
     pub online: Vec<r::RemoteWeight>,
     pub active_executable: Option<(String, String)>,
     pub current_weight: Option<String>,
-    /// Where engine packages come from, as the settings were when the task started.
+    /// Where engine packages and the catalog's weights come from: 下载源 as it was when the task
+    /// started.
     pub route: r::DownloadRoute,
 }
 /// An off-lock result. Only complete_resource_task may admit it into application state.
@@ -229,26 +233,62 @@ impl Workbench {
     pub fn resource_network(&self) -> NetworkSettings {
         self.config.network.clone()
     }
-    /// The GitHub download accelerator and 更新源 that order engine package and update downloads.
-    /// A saved accelerator [`r::github_accelerator`] refuses (one with a user name or password,
-    /// taken before it was refused) is not used; the settings keep it for 网络设置 to show.
+    /// 下载源 as downloads take it now: engine packages, the catalog's weights and update
+    /// manifests and packages. A site this version does not offer, or a custom address in another
+    /// format (one saved before the format refused it), downloads from GitHub alone: no request
+    /// goes to it, nor to another accelerator in its place.
     pub(super) fn download_route(&self) -> r::DownloadRoute {
-        r::DownloadRoute {
-            accelerator: r::github_accelerator(&self.config.download.github_accelerator).unwrap_or_default(),
-            first: self.config.update.source,
+        let d = &self.config.download;
+        let accelerated = |prefix: Option<String>| prefix.filter(|p| !p.is_empty()).map_or(r::DownloadRoute::Github, r::DownloadRoute::Accelerated);
+        match &d.source {
+            DownloadSource::Auto => r::DownloadRoute::Official,
+            DownloadSource::GithubOnly => r::DownloadRoute::Github,
+            DownloadSource::Site { id } => accelerated(self.resources.sites.iter().find(|s| &s.id == id).map(|s| s.prefix.clone())),
+            DownloadSource::Custom => accelerated(r::github_accelerator(&d.custom_prefix).ok()),
         }
     }
-    /// 网络设置's GitHub download accelerator: saved as [`r::github_accelerator`] accepts it, or
-    /// refused with its reason, the saved value unchanged. It applies to downloads started later.
-    pub fn set_github_accelerator(&mut self, input: &str) -> Result<ResourceResult, ApiError> {
-        let prefix = match r::github_accelerator(input) {
-            Ok(prefix) => prefix,
-            Err(key) => return Ok(refused(key)),
+    /// The accelerators 下载源 offers in place of [`r::builtin_download_sites`] (an acceptance
+    /// build's local stand-ins). Each prefix must be one [`r::github_accelerator`] accepts.
+    pub fn set_download_sites(&mut self, sites: Vec<r::DownloadSite>) {
+        self.resources.sites = sites;
+        self.resources.revision += 1;
+    }
+    /// 下载源 as 网络设置 or 检查更新 saves it. `expected` is the setting the sender showed: when it
+    /// is no longer the saved one (the other place saved since) nothing is saved, with
+    /// `Network.downloadSourceChanged`. The custom address is saved as [`r::github_accelerator`]
+    /// accepts it, or refused with its reason; sent back unchanged, a saved one it refuses stays
+    /// as it is. 自定义 needs an accepted address (`Network.githubAcceleratorInvalid`), and a site
+    /// must be one this version offers (`Network.downloadSiteUnavailable`). A refusal changes
+    /// nothing. Only downloads and checks started later take the new setting: one under way, and
+    /// an update offer already found, stay as they are.
+    pub fn set_download_source(&mut self, next: DownloadSettings, expected: &DownloadSettings) -> Result<ResourceResult, ApiError> {
+        let saved = &self.config.download;
+        let custom_prefix = if next.custom_prefix == saved.custom_prefix {
+            next.custom_prefix
+        } else {
+            match r::github_accelerator(&next.custom_prefix) {
+                Ok(prefix) => prefix,
+                Err(key) => return Ok(refused(key)),
+            }
         };
-        if prefix != self.config.download.github_accelerator {
-            self.commit_config(|c| c.download.github_accelerator = prefix)?;
-            self.resources.revision += 1;
+        let next = DownloadSettings { source: next.source, custom_prefix };
+        if next == *saved {
+            return Ok(ResourceResult::Done);
         }
+        if expected != saved {
+            return Ok(refused("Network.downloadSourceChanged"));
+        }
+        match &next.source {
+            DownloadSource::Custom if !r::github_accelerator(&next.custom_prefix).is_ok_and(|p| !p.is_empty()) => {
+                return Ok(refused("Network.githubAcceleratorInvalid"));
+            }
+            DownloadSource::Site { id } if next.source != saved.source && !self.resources.sites.iter().any(|s| &s.id == id) => {
+                return Ok(refused("Network.downloadSiteUnavailable"));
+            }
+            _ => {}
+        }
+        self.commit_config(|c| c.download = next)?;
+        self.resources.revision += 1;
         Ok(ResourceResult::Done)
     }
     /// Starts one off-lock operation. Refusal never creates a task or changes settings.
@@ -361,7 +401,7 @@ impl Workbench {
             | ResourceCommand::EnableTensorRt
             | ResourceCommand::SwitchBackToCuda
             | ResourceCommand::SetNetworkProxy { .. }
-            | ResourceCommand::SetGithubAccelerator { .. } => return Err(Box::new(refused("AutoSetup.failed"))),
+            | ResourceCommand::SetDownloadSource { .. } => return Err(Box::new(refused("AutoSetup.failed"))),
         };
         self.resources.next += 1;
         let id = self.resources.next;
@@ -911,7 +951,8 @@ impl Workbench {
         let mut v = self.resources.view.clone();
         v.task = self.resources.active.as_ref().map(|t| t.view.clone());
         v.network = self.config.network.clone();
-        v.github_accelerator = self.config.download.github_accelerator.clone();
+        v.download = self.config.download.clone();
+        v.download_sites = self.resources.sites.clone();
         v.startup_needs_repair = self.config.engine.startup != EngineStartup::Empty
             && !self.config.engine.engines.iter().any(|p| !p.command.trim().is_empty());
         if let Some((p, foreground)) = self.setup_profile() {
@@ -1346,7 +1387,7 @@ fn run_job(
                         return Err(r::ResourceError::Invalid("Not an analysis weight".into()));
                     }
                     let spec = r::DownloadSpec {
-                        urls: vec![job.catalog.model_url(m)],
+                        urls: job.catalog.model_urls(m, &job.route),
                         file_name: m.file_name.clone(),
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
@@ -1386,7 +1427,7 @@ fn run_job(
                 ResourceItem::QuickModel => {
                     let m = job.catalog.model(QUICK_MODEL)?;
                     let spec = r::DownloadSpec {
-                        urls: vec![job.catalog.model_url(m)],
+                        urls: job.catalog.model_urls(m, &job.route),
                         file_name: m.file_name.clone(),
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
@@ -1405,7 +1446,7 @@ fn run_job(
                     let m = job.catalog.model(HUMAN_SL_MODEL)?;
                     let directory = job.store.human_sl_models_dir();
                     let spec = r::DownloadSpec {
-                        urls: vec![job.catalog.model_url(m)],
+                        urls: job.catalog.model_urls(m, &job.route),
                         file_name: m.file_name.clone(),
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),

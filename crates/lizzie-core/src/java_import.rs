@@ -188,12 +188,10 @@ pub struct Mapped {
     pub quick_link_programs: Option<Vec<crate::quick_links::QuickLinkProgram>>,
     /// A program command carries credentials: the list comes over only when confirmed.
     pub quick_link_credential: bool,
-    /// 检查更新: `ui.auto-check-update`, `ui.auto-download-update`, `ui.update-channel`,
-    /// `ui.update-source`.
+    /// 检查更新: `ui.auto-check-update`, `ui.auto-download-update`, `ui.update-channel`.
     pub update_auto_check: Option<bool>,
     pub update_auto_download: Option<bool>,
     pub update_channel: Option<crate::update::UpdateChannel>,
-    pub update_source: Option<crate::update::UpdateSource>,
     /// 布局模式 (`ui.extra-mode`); 默认 also stands for 经典, which `ui.is-classic-mode` (one of
     /// `panels`) marks.
     pub extra_mode: Option<Format>,
@@ -2994,12 +2992,12 @@ impl Reader<'_> {
         }
     }
 
-    /// 检查更新 (`UpdatePreferences`, `UpdateChannel.fromConfigValue`,
-    /// `UpdateSource.fromConfigValue`): Java reads the two switches as booleans and the channel and
-    /// source as text, where only `beta` / `github` (any case, trimmed) choose 测试 / GitHub and any
-    /// other value means 正式 / 官网.
+    /// 检查更新 (`UpdatePreferences`, `UpdateChannel.fromConfigValue`): Java reads the two switches
+    /// as booleans and the channel as text, where only `beta` (any case, trimmed) chooses 测试 and
+    /// any other value means 正式. Java's 更新源 (`update-source`, 官网 or GitHub first) is not
+    /// carried over: 下载源 replaces it, and an import leaves the 下载源 chosen here as it is.
     fn updates(&mut self, ui: &Map<String, Value>, handled: &mut Handled) {
-        use crate::update::{UpdateChannel, UpdateSource};
+        use crate::update::UpdateChannel;
         const TARGET: ImportTarget = ImportTarget::Update;
         for key in ["auto-check-update", "auto-download-update"] {
             let Some(v) = ui.get(key) else { continue };
@@ -3026,11 +3024,9 @@ impl Reader<'_> {
             self.mapped.update_channel = Some(channel);
             self.imported("ui.update-channel".into(), TARGET, format!("{channel:?}"));
         }
-        if let Some(v) = ui.get("update-source") {
+        if ui.contains_key("update-source") {
             handled.push(("ui", "update-source"));
-            let source = if text(v) == "github" { UpdateSource::Github } else { UpdateSource::Official };
-            self.mapped.update_source = Some(source);
-            self.imported("ui.update-source".into(), TARGET, format!("{source:?}"));
+            self.not_carried_over("ui.update-source".into());
         }
     }
 
@@ -3727,18 +3723,13 @@ impl Mapped {
 
     /// 检查更新 after the import; 自动下载更新 counts only with 启动时自动检查更新.
     fn update_after(&self, current: &crate::update::UpdateSettings) -> Option<crate::update::UpdateSettings> {
-        if self.update_auto_check.is_none()
-            && self.update_auto_download.is_none()
-            && self.update_channel.is_none()
-            && self.update_source.is_none()
-        {
+        if self.update_auto_check.is_none() && self.update_auto_download.is_none() && self.update_channel.is_none() {
             return None;
         }
         let mut next = *current;
         next.auto_check = self.update_auto_check.unwrap_or(next.auto_check);
         next.auto_download = self.update_auto_download.unwrap_or(next.auto_download);
         next.channel = self.update_channel.unwrap_or(next.channel);
-        next.source = self.update_source.unwrap_or(next.source);
         Some(next.normalized())
     }
 

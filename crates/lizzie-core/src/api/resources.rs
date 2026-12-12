@@ -1,5 +1,8 @@
 //! Confirmed engine-resource operations. Detection never downloads or changes a profile.
-use crate::{resources::*, settings::NetworkSettings};
+use crate::{
+    resources::*,
+    settings::{DownloadSettings, NetworkSettings},
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -165,11 +168,15 @@ pub enum ResourceCommand {
         /// Direct/System/Manual configuration.
         settings: NetworkSettings,
     },
-    /// Save the GitHub download accelerator: an `https://` address put before whole
-    /// `https://github.com/` addresses, or empty for none. Anything else is refused with
-    /// `Network.githubAcceleratorInvalid` and the saved value stays.
-    SetGithubAccelerator {
-        prefix: String,
+    /// Save 下载源, which 网络设置 and 检查更新 share. `expected` is the setting the sender showed:
+    /// when the other place saved another since, nothing is saved and the refusal is
+    /// `Network.downloadSourceChanged`. A custom address in another format is refused with
+    /// `Network.githubAcceleratorInvalid` (one already saved, sent back unchanged, stays), as is
+    /// 自定义 without an address; a site this version does not offer with
+    /// `Network.downloadSiteUnavailable`. A refusal saves nothing.
+    SetDownloadSource {
+        settings: DownloadSettings,
+        expected: DownloadSettings,
     },
 }
 /// Preview requiring a separate ApplySetup confirmation.
@@ -454,8 +461,10 @@ pub struct ResourcesView {
     pub startup_needs_repair: bool,
     /// Persisted network configuration.
     pub network: NetworkSettings,
-    /// The saved GitHub download accelerator (empty for none).
-    pub github_accelerator: String,
+    /// The saved 下载源 and custom accelerator address.
+    pub download: DownloadSettings,
+    /// The accelerators 下载源 offers, in the order shown.
+    pub download_sites: Vec<DownloadSite>,
     /// Saved profiles a setup may update, in list order.
     pub setup_targets: Vec<SetupTargetView>,
 }

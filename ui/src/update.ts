@@ -8,13 +8,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { registerViewHandler, run, state } from "./app";
 import { formatBytes } from "./bytes";
 import { COMMANDS } from "./commands";
-import type { UpdateDownloadView, UpdateError, UpdateOfferView, UpdateResultView, UpdateSettings, UpdateView } from "./contract/generated";
+import type { DownloadSettings, UpdateDownloadView, UpdateError, UpdateOfferView, UpdateResultView, UpdateSettings, UpdateView } from "./contract/generated";
 import { lastAddressText, linkStopText } from "./updateText";
 import { closeBox, message } from "./dialogs";
 import { errorText } from "./errorText";
 import { product, registerProduct, t } from "./i18n";
 import { footer, groupTitle, row, switchRow } from "./engine/controls";
+import { customUsable, fillSources, notInForce, refusalText, sourceOf, sourceValue } from "./engine/downloadSource";
 import { openSettingsAt, registerSettingTargets } from "./engine/settingsTargets";
+import { resourceView } from "./setup/dialog";
 import "./update.css";
 
 registerProduct({
@@ -149,27 +151,21 @@ registerProduct({
 registerProduct({
   ZhCn: {
     updateSectionSub: "更新选项改动后立即保存，不受“{0}”“{1}”影响。",
-    updateSourceSub: "程序更新和引擎包先从哪里下载。从所选来源下载失败、且另一处也提供该文件时，改用另一处。检查更新始终读取所有来源。",
   },
   ZhTw: {
     updateSectionSub: "更新選項變更後立即儲存，不受「{0}」「{1}」影響。",
-    updateSourceSub: "程式更新和引擎套件先從哪裡下載。從所選來源下載失敗、且另一處也提供該檔案時，改用另一處。檢查更新一律讀取所有來源。",
   },
   EnUs: {
     updateSectionSub: "Update options are saved as soon as you change them; {0} and {1} do not affect them.",
-    updateSourceSub: "Where program updates and engine packages are downloaded from first. If that download fails and the other source has the file too, the other source is used. Checking for updates always reads every source.",
   },
   JaJp: {
     updateSectionSub: "更新の設定は変更した時点で保存され、「{0}」「{1}」の影響を受けません。",
-    updateSourceSub: "プログラムの更新とエンジンパッケージを最初にどこからダウンロードするかを選びます。選んだ取得元からのダウンロードに失敗し、もう一方にも同じファイルがある場合は、もう一方を使います。更新の確認では常にすべての取得元を読み込みます。",
   },
   KoKr: {
     updateSectionSub: "업데이트 옵션은 바꾸는 즉시 저장되며 '{0}', '{1}'과 관계없습니다.",
-    updateSourceSub: "프로그램 업데이트와 엔진 패키지를 먼저 어디에서 다운로드할지 정합니다. 선택한 소스에서 다운로드하지 못했고 다른 쪽에도 같은 파일이 있으면 다른 쪽을 사용합니다. 업데이트 확인은 항상 모든 소스를 읽습니다.",
   },
   ThTh: {
     updateSectionSub: "ตัวเลือกการอัปเดตจะบันทึกทันทีที่เปลี่ยน ไม่ขึ้นกับปุ่ม “{0}” และ “{1}”",
-    updateSourceSub: "เลือกว่าจะดาวน์โหลดอัปเดตโปรแกรมและแพ็กเกจเอนจินจากที่ใดก่อน หากดาวน์โหลดจากแหล่งที่เลือกไม่สำเร็จและอีกแห่งมีไฟล์เดียวกัน จะใช้อีกแห่งหนึ่ง การตรวจสอบการอัปเดตจะอ่านทุกแหล่งเสมอ",
   },
 });
 
@@ -314,6 +310,17 @@ async function saveSettings(change: Partial<UpdateSettings>): Promise<void> {
   if (result === null && state.view) section?.show(state.view.update);
 }
 
+/** 下载源, saved at once: the same setting as 高级's (downloadSource.ts), sent from the one shown.
+ *  A refusal says why and the select returns to the saved setting. */
+async function saveDownloadSource(value: string, saved: DownloadSettings): Promise<void> {
+  const op = { type: "SetDownloadSource" as const, settings: { ...saved, source: sourceOf(value) }, expected: saved };
+  const result = await run({ type: "Resource", op });
+  if (result?.type === "Resource" && result.result.type === "Refused") {
+    await message(t("Message.title"), refusalText(result.result.message_key, t("ConfigDialog2.modern.nav.advanced")), "warning");
+  }
+  if (state.view) section?.show(state.view.update);
+}
+
 function radio(name: string, text: string, key: string, onPick: () => void): { label: HTMLLabelElement; input: HTMLInputElement } {
   const input = el("input");
   input.type = "radio";
@@ -334,19 +341,24 @@ export function buildUpdateSection(host: HTMLElement): void {
 
   const stable = radio("update-channel", t("WindowsUpdate.channel.stable"), "update.channel.stable", () => saveSettings({ channel: "Stable" }));
   const beta = radio("update-channel", t("WindowsUpdate.channel.beta"), "update.channel.beta", () => saveSettings({ channel: "Beta" }));
-  const official = radio("update-source", t("WindowsUpdate.source.official"), "update.source.official", () => saveSettings({ source: "Official" }));
-  const github = radio("update-source", t("WindowsUpdate.source.github"), "update.source.github", () => saveSettings({ source: "Github" }));
-  // Each pair of choices is one segmented control; 更新源 says what it orders.
-  const pairs = [
-    [t("WindowsUpdate.page.channel"), "", stable, beta],
-    [t("WindowsUpdate.page.source"), product("updateSourceSub"), official, github],
-  ] as const;
-  for (const [title, sub, ...choices] of pairs) {
-    const seg = el("span", "ds-seg");
-    seg.setAttribute("role", "radiogroup");
-    seg.append(...choices.map((choice) => choice.label));
-    row(host, title, sub, seg);
-  }
+  const channel = el("span", "ds-seg");
+  channel.setAttribute("role", "radiogroup");
+  channel.append(stable.label, beta.label);
+  row(host, t("WindowsUpdate.page.channel"), "", channel);
+  // 下载源: the same setting as 高级's, where its custom accelerator address is entered, so 自定义
+  // is offered here once that address is one downloads can use.
+  const advancedPage = t("ConfigDialog2.modern.nav.advanced");
+  const source = el("select");
+  source.dataset.key = "update.downloadSource";
+  let savedSource: DownloadSettings | null = null;
+  source.onchange = () => { if (savedSource) void saveDownloadSource(source.value, savedSource); };
+  const sourceSub = [product("downloadSourceSub"), product("downloadSourceWhere", advancedPage), product("downloadSourceTiming")].join("\n");
+  const sourceRow = row(host, product("downloadSource"), sourceSub, source);
+  sourceRow.dataset.settingTarget = "update.download-source";
+  // Why the saved setting downloads from GitHub alone, when it does.
+  const sourceNote = el("span", "update-source-note");
+  sourceNote.setAttribute("role", "status");
+  sourceRow.append(sourceNote);
 
   // The switch rows; their names change while a saved option waits for the next start.
   const check = (key: string, onChange: (on: boolean) => void) => {
@@ -386,13 +398,14 @@ export function buildUpdateSection(host: HTMLElement): void {
     const s = u.settings;
     stable.input.checked = s.channel === "Stable";
     beta.input.checked = s.channel === "Beta";
-    // 测试 always reads GitHub (refreshSourceState).
-    const isStable = s.channel === "Stable";
-    official.input.disabled = github.input.disabled = !isStable;
-    official.label.classList.toggle("disabled", !isStable);
-    github.label.classList.toggle("disabled", !isStable);
-    official.input.checked = isStable && s.source === "Official";
-    github.input.checked = !isStable || s.source === "Github";
+    const r = resourceView();
+    if (r && (JSON.stringify(r.download) !== JSON.stringify(savedSource) || source.value !== sourceValue(r.download.source))) {
+      savedSource = r.download;
+      fillSources(source, r.download, r.downloadSites, customUsable(r.download));
+      sourceNote.textContent = notInForce(r.download, r.downloadSites, advancedPage) ?? "";
+    }
+    source.disabled = !r;
+    sourceNote.hidden = !sourceNote.textContent;
     autoCheck.input.checked = s.autoCheck;
     autoDownload.input.checked = s.autoDownload;
     autoDownload.input.disabled = !s.autoCheck;

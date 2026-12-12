@@ -167,8 +167,8 @@ body {
 }
 /* An invalid field keeps its danger edge and ground under the pointer and with the focus (the
    focus ring stays outside it): the state selectors match the hover and focus rules above. */
-:where(input.invalid, input[aria-invalid="true"]),
-:where(input.invalid, input[aria-invalid="true"]):is(:hover:enabled, :focus-visible) {
+:where(input.invalid, input[aria-invalid="true"], select.invalid, select[aria-invalid="true"]),
+:where(input.invalid, input[aria-invalid="true"], select.invalid, select[aria-invalid="true"]):is(:hover:enabled, :focus-visible) {
   border-color: var(--ds-danger);
   background-color: var(--ds-danger-soft);
 }

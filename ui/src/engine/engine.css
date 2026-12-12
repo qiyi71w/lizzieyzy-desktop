@@ -182,7 +182,7 @@
 .settings-proxy-part input[data-key="settings.proxy.port"] {
   width: calc(var(--ds-size) * 5.5);
 }
-/* GitHub 下载加速地址: room for a whole address, never wider than its row. */
+/* 下载源's custom accelerator address: room for a whole address, never wider than its row. */
 .ds-row input[data-key="settings.download.githubAccelerator"] {
   width: calc(var(--ds-size) * 18);
   max-width: 100%;

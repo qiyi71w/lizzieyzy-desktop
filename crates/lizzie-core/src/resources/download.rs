@@ -1,8 +1,9 @@
 //! Java `downloadRemoteWeight` / `downloadAsset`: resume, integrity, cancellation and progress,
 //! from the first of a download's candidate addresses that delivers the file.
 use super::{check_cancel, invalid, validate_sha256, ResourceError, ResourceResult};
-use crate::update::UpdateSource;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
+use ts_rs::TS;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -39,49 +40,79 @@ pub struct DownloadSpec {
 /// What the addresses of a GitHub download start with.
 const GITHUB: &str = "https://github.com/";
 
-/// Which addresses a download tries, and in which order: 网络设置's GitHub download accelerator
-/// and 更新源. Engine packages, update manifests and update packages go this way; weights and
-/// the NVIDIA runtime keep their one address.
+/// Which addresses a download tries, and in which order: 下载源 ([`crate::settings::DownloadSource`])
+/// as it was when the download started. Engine packages, the catalog's weights, update manifests
+/// and update packages go this way. A file with no GitHub address (katagotraining weights, the
+/// NVIDIA runtime) keeps its own addresses whatever the route.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DownloadRoute {
-    /// A prefix [`github_accelerator`] accepted (ending in `/`), or empty for none.
-    pub accelerator: String,
-    /// [`UpdateSource::Official`] tries the addresses outside GitHub first, [`UpdateSource::Github`]
-    /// the GitHub ones.
-    pub first: UpdateSource,
+pub enum DownloadRoute {
+    /// 自动: the file's own addresses in their order, GitHub's and the project's own mirrors.
+    #[default]
+    Official,
+    /// 仅 GitHub, and a chosen accelerator that cannot be used (a site this version does not
+    /// offer, a custom address in another format): only the file's GitHub addresses.
+    Github,
+    /// A chosen accelerator, a prefix [`github_accelerator`] accepted (ending in `/`): each GitHub
+    /// address through it, then directly. No other address, and no other accelerator.
+    Accelerated(String),
 }
 impl DownloadRoute {
-    /// The candidates of a file at `url` with its `mirrors`: each `https://github.com/` address
-    /// right after its accelerated address (the accelerator prefix before the whole address), and
-    /// the GitHub addresses before or after the others as [`Self::first`] says. Within each group
-    /// the given order stays.
+    /// The candidates of a file at `url` with its `mirrors`, in the order given within each kind.
     pub fn candidates(&self, url: &str, mirrors: &[String]) -> Vec<String> {
-        let mut github = Vec::new();
-        let mut others = Vec::new();
-        for address in std::iter::once(url).chain(mirrors.iter().map(String::as_str)) {
-            if address.starts_with(GITHUB) {
-                if !self.accelerator.is_empty() {
-                    github.push(format!("{}{address}", self.accelerator));
-                }
-                github.push(address.to_string());
-            } else {
-                others.push(address.to_string());
-            }
+        let all: Vec<&str> = std::iter::once(url).chain(mirrors.iter().map(String::as_str)).collect();
+        let github = || all.iter().copied().filter(|a| a.starts_with(GITHUB));
+        if github().next().is_none() {
+            return all.iter().map(|a| a.to_string()).collect();
         }
-        let (mut head, tail) = match self.first {
-            UpdateSource::Official => (others, github),
-            UpdateSource::Github => (github, others),
-        };
-        head.extend(tail);
-        head
+        match self {
+            DownloadRoute::Official => all.iter().map(|a| a.to_string()).collect(),
+            DownloadRoute::Github => github().map(String::from).collect(),
+            DownloadRoute::Accelerated(prefix) => github().flat_map(|a| [format!("{prefix}{a}"), a.to_string()]).collect(),
+        }
     }
 }
 
-/// 网络设置's GitHub download accelerator as entered: the prefix to save (empty for none,
-/// otherwise the address ending in `/`), or the message key of why it is refused. Leading and
-/// trailing spaces, tabs and line breaks are dropped; the rest must start with `https://`, name a
-/// host right after it with no user name or password (no `@` before the first `/` after it), and
-/// hold only visible ASCII characters with no `\`, `?` or `#`. The interface checks the same
+/// Whether an answer to `first` may redirect the request to `next`. An address through an
+/// accelerator (its prefix before a whole GitHub address) is handed on only over HTTPS, within
+/// that site or to GitHub (`github.com` and its `githubusercontent.com` file hosts), so a chosen
+/// site cannot pass the download to one nobody chose: the address is then given up for the next.
+/// Other addresses (GitHub's own, katagotraining's, NVIDIA's) follow their redirects.
+pub fn redirect_allowed(first: &str, next: &str) -> bool {
+    if first.starts_with(GITHUB) || !first.contains(GITHUB) {
+        return true;
+    }
+    let (Ok(first), Ok(next)) = (url::Url::parse(first), url::Url::parse(next)) else {
+        return false;
+    };
+    next.scheme() == "https"
+        && (next.origin() == first.origin()
+            || next.host_str().is_some_and(|host| host == "github.com" || host.ends_with(".githubusercontent.com")))
+}
+
+/// A public GitHub accelerator this version offers by name (下载源's 加速站). The saved choice is
+/// its `id`, which stays with this one service whatever the order of the list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadSite {
+    /// Saved in the settings; never given to another service.
+    pub id: String,
+    /// How the settings name it.
+    pub name: String,
+    /// Put before a whole GitHub address, ending in `/` ([`github_accelerator`]).
+    pub prefix: String,
+}
+
+/// The accelerators built into this version: a site is listed only once it has passed
+/// admission (terms of use, HTTPS, Range, whole-file SHA-256 and a measured gain). None has yet.
+pub fn builtin_download_sites() -> Vec<DownloadSite> {
+    Vec::new()
+}
+
+/// A custom accelerator address as entered: the prefix to save (empty for none, otherwise the
+/// address ending in `/`), or the message key of why it is refused. Leading and trailing spaces,
+/// tabs and line breaks are dropped; the rest must start with `https://`, name a host right after
+/// it with no user name or password (no `@` before the first `/` after it), and hold only visible
+/// ASCII characters with no `\`, `?` or `#`. The interface checks the same
 /// (`ui/src/engine/accelerator.ts`). A saved value it refuses (one taken before this format) is
 /// not used.
 pub fn github_accelerator(input: &str) -> Result<String, &'static str> {
