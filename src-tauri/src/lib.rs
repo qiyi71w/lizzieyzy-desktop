@@ -53,7 +53,7 @@ use std::time::{Duration, Instant};
 
 use lizzie_core::api::{
     ApiError, BatchCommand, BatchMode, Command, CommandReply, CommandResult, ConsoleLineView, ContributionCommand,
-    ErrorKind, LogsStatus, OpenSource, SshCredentialCommand, WebBoardCommand, WorkbenchView,
+    ErrorKind, LogsStatus, OpenSource, SshCredentialCommand, TsumegoCommand, WebBoardCommand, WorkbenchView,
 };
 use lizzie_core::engine::process::{ProcessLauncher, ProcessWaiter};
 use lizzie_core::formats;
@@ -682,15 +682,22 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
-    let record = Workbench::command_record(&command, document);
-    let (open, gate) = {
+    let mut record = Workbench::command_record(&command, document);
+    let (open, gate, exited_session) = {
         let mut wb = shared.workbench.lock().unwrap();
         // The record the command was sent for decides before anything else.
         if let Some(result) = wb.record_gate(&command, document) {
             return Ok(CommandReply { result, replaced: None, other_record: true });
         }
-        // A running game decides next what conflicting commands do.
-        (wb.document().id, wb.game_gate(&command))
+        // A running game or 死活分析 session decides next what conflicting commands do.
+        let before_gate = wb.document().id;
+        let gate = wb.game_gate(&command);
+        let open = wb.document().id;
+        let exited = gate.is_none() && open != before_gate;
+        if exited && record.is_some() {
+            record = Some(open);
+        }
+        (open, gate, exited)
     };
     let result = match gate {
         Some(result) => {
@@ -698,6 +705,9 @@ pub async fn dispatch(
             result
         }
         None => {
+            if exited_session {
+                publish(&app, &shared);
+            }
             let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
@@ -1370,6 +1380,17 @@ async fn run_command(
         }
         Command::HumanSl { op } => {
             let result = open_record!(shared, record).human_sl(op)?;
+            publish(&app, &shared);
+            Ok(result)
+        }
+        Command::Tsumego {
+            op: TsumegoCommand::ExportProblemSgf { suggested_name },
+        } => output::export_tsumego_problem(&app, &shared, suggested_name, record).await,
+        Command::Tsumego {
+            op: TsumegoCommand::ExportProblemSgfTo { path },
+        } => output::start_export_tsumego_problem(&app, &shared, &path, record),
+        Command::Tsumego { op } => {
+            let result = open_record!(shared, record).tsumego(op)?;
             publish(&app, &shared);
             Ok(result)
         }

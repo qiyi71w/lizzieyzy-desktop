@@ -39,3 +39,17 @@ Every record carries its game type (Go or Gomoku) and Gomoku rule, changed only 
 document edit operation; one rules seam (`GameRules`) decides whether a move is legal and which
 stones it removes. Readers take the game type from what they read (`GM` in SGF; GIB and online
 sources are always Go) and place each move as Java does while reading.
+
+Reversible tsumego analysis sessions live in the core (`Command::Tsumego`, projected via
+`WorkbenchView.tsumego`), independent of Tauri and DOM. Entering a session moves the pre-session
+document, cursor, komi, komi-changed flag, session rules context, pause state, search region and
+primary/secondary analysis stores into an atomic snapshot and allocates fresh session document ids,
+so returning to the original record restores every node stamp and cached engine result without
+loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters
+across explicit editing (engines declaratively paused with a live pure-function frame preview) and
+analysis (derived framed record with frame komi and optional box-only `allow` search region
+covering the problem interior and placed ko-threat points) phases. Session entry is refused during
+active games, engine matches, AI Coach sessions, whole-game analysis and on Gomoku records;
+cross-action triggers (opening a record, starting a new board, switching game type, or starting a
+game, engine match or AI Coach session) guard unsaved problem edits with a confirmation result or
+cleanly close a clean session before continuing.

@@ -1608,7 +1608,8 @@ impl Workbench {
             | Command::Batch { .. }
             | Command::Tuning { .. }
             | Command::Game { .. }
-            | Command::Match { .. } => Some(refused("AnalysisSettings.reuseStatus.human_sl_game")),
+            | Command::Match { .. }
+            | Command::Tsumego { .. } => Some(refused("AnalysisSettings.reuseStatus.human_sl_game")),
             _ => None,
         }
     }
