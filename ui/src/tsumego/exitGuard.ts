@@ -17,11 +17,13 @@ export interface ExitGuardIo {
 
 /** Sends `command` for `record`, asking first when it would leave a session with unsaved 原题面.
  *  The answer is the action's own once it ran; a declined or outdated question answers the core's
- *  `TsumegoNeedsDiscardConfirmation`, which tells callers that nothing happened. 返回原谱 itself
- *  (`TsumegoCommand::Exit`) asks in its own words (bar.ts) and is passed through. */
+ *  `TsumegoNeedsDiscardConfirmation`, which tells callers that nothing happened. 返回原谱
+ *  (`TsumegoCommand::Exit`) and the switch to 局部研究 (`SwitchMode`) stay in the session's hands
+ *  and ask in their own words (bar.ts), so they are passed through. */
 export async function dispatchLeavingTsumego(command: Command, record: number | null, io: ExitGuardIo): Promise<CommandResult> {
   const result = await io.dispatch(command, record);
-  if (result.type !== "TsumegoNeedsDiscardConfirmation" || (command.type === "Tsumego" && command.op.op === "Exit")) return result;
+  const ownQuestion = command.type === "Tsumego" && (command.op.op === "Exit" || command.op.op === "SwitchMode");
+  if (result.type !== "TsumegoNeedsDiscardConfirmation" || ownQuestion) return result;
   if (!(await io.confirmLeave(command))) return result;
   const exit = await io.dispatch({ type: "Tsumego", op: { op: "Exit", discard: result.problem } }, null);
   if (exit.type !== "Done") return exit;

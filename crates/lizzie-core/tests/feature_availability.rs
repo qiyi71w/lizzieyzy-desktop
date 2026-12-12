@@ -178,6 +178,12 @@ fn listed_commands() -> Vec<(Command, &'static str)> {
             },
             tsumego,
         ),
+        (
+            C::Tsumego {
+                op: TsumegoCommand::EnterLocalStudy,
+            },
+            tsumego,
+        ),
         (C::ToggleKataEstimate, estimate),
         (
             C::SetKataEstimate {

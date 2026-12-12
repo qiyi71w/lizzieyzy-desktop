@@ -91,7 +91,7 @@ pub const TABLE: &[FeatureRow] = &[
     },
     FeatureRow {
         feature: Feature::Tsumego,
-        functions: &["game.tsumego", "menu.captureTsumeGo"],
+        functions: &["game.tsumego", "game.local-study", "menu.captureTsumeGo"],
         unavailable: &[(GOMOKU, "gomokuUnavailableTsumego")],
     },
     FeatureRow {
@@ -285,6 +285,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         C::Tsumego { op } => match op {
             TsumegoCommand::Exit { .. } => None,
             TsumegoCommand::Enter
+            | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }
             | TsumegoCommand::ToggleProblemStone { .. }
             | TsumegoCommand::SetProblemStone { .. }
@@ -297,7 +298,17 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::SwitchToEditing
             | TsumegoCommand::KeepOnMainBoard
             | TsumegoCommand::ExportProblemSgf { .. }
-            | TsumegoCommand::ExportProblemSgfTo { .. } => Some(Feature::Tsumego),
+            | TsumegoCommand::ExportProblemSgfTo { .. }
+            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::AddStudyRegion { .. }
+            | TsumegoCommand::UndoStudyRegion
+            | TsumegoCommand::ClearStudyRegions
+            | TsumegoCommand::SetStudyDepth { .. }
+            | TsumegoCommand::FlipStudyToPlay
+            | TsumegoCommand::BalanceKomi
+            | TsumegoCommand::CancelBalanceKomi
+            | TsumegoCommand::SetStudyKomi { .. }
+            | TsumegoCommand::ResetStudyKomi => Some(Feature::Tsumego),
         },
         C::CloudAccount { .. }
         | C::CloudActivate { .. }

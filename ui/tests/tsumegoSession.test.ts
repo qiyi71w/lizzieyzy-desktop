@@ -1,13 +1,14 @@
 // 死活分析 in the interface: what the bar and the board show of the core's session view
-// (ui/src/tsumego/model.ts), leaving a session with unsaved 原题面 for another action
-// (ui/src/tsumego/exitGuard.ts), the bar's words in every language and 死活题's 棋类 judgement.
-// Run with `npm test`.
+// (ui/src/tsumego/model.ts) in 死活围墙 and 局部研究, leaving a session with unsaved 原题面 for another
+// action (ui/src/tsumego/exitGuard.ts), the bar's words in every language and the 棋类 judgement of
+// 死活题 and 局部研究. Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Command, CommandResult, TsumegoPreviewView, TsumegoSessionView } from "../src/contract/generated.ts";
+import type { Command, CommandResult, TsumegoPreviewView, TsumegoSessionView, TsumegoStudyView } from "../src/contract/generated.ts";
 import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
-import { autoAttacker, enterRefusal, frameGhost, frameKomi, sessionNotes } from "../src/tsumego/model.ts";
+import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
+import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
 import "../src/tsumego/text.ts";
@@ -40,6 +41,8 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     applied: null,
     has_variations: false,
     origin_komi: 7.5,
+    study: null,
+    study_kept: false,
     ...patch,
   };
 }
@@ -82,16 +85,71 @@ test("自动检测 shows the attacker it resolved to, in 编题态 from the prev
   assert.equal(frameKomi(session({ preview: { status: "EmptyBoard" } })), null);
 });
 
-test("死活题 on a position the frame cannot take as a whole says so in every language instead of doing nothing", () => {
-  const allEdges = enterRefusal({ kind: "AllEdgesTouched", attacker: "Black" });
+test("死活题 on a board too small for any frame says so in every language; every other position enters", () => {
   const tooSmall = enterRefusal({ kind: "BoardTooSmall", min: 1, max: 0 });
-  assert.deepEqual(allEdges, { key: "tsumegoEnterAllEdges", args: [] });
   assert.deepEqual(tooSmall, { key: "tsumegoBoardTooSmall", args: [] });
   assert.equal(enterRefusal({ kind: "EditingEmpty" }), null);
   assert.equal(enterRefusal({ kind: "EditingLocal" }), null);
-  for (const language of LANGUAGES) {
-    for (const message of [allEdges!, tooSmall!]) assert.notEqual(productIn(language, message.key), message.key, `${message.key} in ${language}`);
+  // Stones on all four edges: 局部研究, whose bar shows how to mark a region.
+  assert.equal(enterRefusal({ kind: "LocalStudy" }), null);
+  for (const language of LANGUAGES) assert.notEqual(productIn(language, tooSmall!.key), tooSmall!.key, `${tooSmall!.key} in ${language}`);
+});
+
+const STUDY: TsumegoStudyView = {
+  regions: [],
+  depth: 8,
+  to_play: "Black",
+  origin_to_play: "Black",
+  komi: 7.5,
+  komi_locked: false,
+  balancing: false,
+  balance_unavailable: null,
+};
+
+test("局部研究 guides the first region, then says nothing; 死活围墙's frame notes have no place in it", () => {
+  const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", phase: "Analyzing", preview: null, study: { ...STUDY, ...study } });
+  assert.deepEqual(sessionNotes(studying({})), [{ key: "tsumegoStudyHint", args: [] }]);
+  assert.deepEqual(sessionNotes(studying({ regions: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] })), []);
+});
+
+test("a refused 分析 or mode switch leaves its note only while the session still gives that reason", () => {
+  const empty = { key: "tsumegoEmptyProblem", args: [] };
+  // 分析 on an empty 原题面: the note stays while the preview says the same, and goes once stones
+  // make the frame build or the preview gives another reason.
+  assert.equal(noteOutlived(empty, session({ preview: { status: "EmptyBoard" } })), false);
+  assert.equal(noteOutlived(empty, session()), true);
+  assert.equal(noteOutlived(empty, session({ preview: { status: "InvalidWallDistance", min: 2, max: 1 } })), true);
+  // A frame refused while analysing is the answer to that action: it stays until the next.
+  assert.equal(noteOutlived({ key: "tsumegoWallDistanceRange", args: [2, 6] }, ANALYZING), false);
+  // 请先框选 stays until the study has an area; other notes (a rebuilt frame) are not about state.
+  const needs = { key: "tsumegoStudyNeedsRegion", args: [] };
+  const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", phase: "Analyzing", preview: null, study: { ...STUDY, ...study } });
+  assert.equal(noteOutlived(needs, studying({})), false);
+  assert.equal(noteOutlived(needs, studying({ regions: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] })), true);
+  assert.equal(noteOutlived({ key: "tsumegoVariationsReset", args: [] }, session()), false);
+});
+
+test("a locked 平衡贴目 shows beside the game komi, the game komi shows nothing", () => {
+  assert.equal(studyKomiBadge(STUDY, 7.5), null);
+  const badge = studyKomiBadge({ ...STUDY, komi: 26.5, komi_locked: true }, 7.5)!;
+  assert.equal(productIn("ZhCn", badge.key, ...badge.args), "平衡贴目 26.5（原 7.5）");
+  assert.equal(productIn("EnUs", badge.key, ...badge.args), "Balanced komi 26.5 (was 7.5)");
+});
+
+test("平衡贴目 is greyed with the reason for the engine in every language, and works with KataGo", () => {
+  assert.equal(balanceRefusal(STUDY), null);
+  for (const reason of ["NoEngine", "NotKataGo"] as const) {
+    const key = balanceRefusal({ ...STUDY, balance_unavailable: reason })!;
+    for (const language of LANGUAGES) assert.notEqual(productIn(language, key), key, `${key} in ${language}`);
   }
+  assert.notEqual(balanceRefusal({ ...STUDY, balance_unavailable: "NoEngine" }), balanceRefusal({ ...STUDY, balance_unavailable: "NotKataGo" }));
+});
+
+test("a typed 手数深度 is a whole number from 1 to 999 and a typed komi a half point within ±150", () => {
+  for (const [raw, value] of [["1", 1], [" 12 ", 12], ["+999", 999]] as const) assert.deepEqual(readStudyDepth(raw), { ok: true, value }, raw);
+  for (const raw of ["", "0", "1000", "4.5", "-3", "abc", "1e2"]) assert.deepEqual(readStudyDepth(raw), { ok: false, note: { key: "tsumegoDepthRange", args: [1, 999] } }, raw);
+  for (const [raw, value] of [["7.5", 7.5], ["-26.5", -26.5], ["0", 0], ["150", 150], [".5", 0.5]] as const) assert.deepEqual(readStudyKomi(raw), { ok: true, value }, raw);
+  for (const raw of ["", "7.3", "150.5", "-151", "x", "Infinity", "1e1"]) assert.deepEqual(readStudyKomi(raw), { ok: false, note: { key: "tsumegoKomiRange", args: [-150, 150] } }, raw);
 });
 
 // The six actions that end a session (the core's cross-action triggers). Only their kind matters
@@ -175,7 +233,7 @@ test("an answer given after 原题面 changed drops neither the newer problem no
   }
 });
 
-test("nothing is asked when the core does not ask, and 返回原谱 asks in its own words", async () => {
+test("nothing is asked when the core does not ask, and 返回原谱 and the mode switch ask in their own words", async () => {
   const sent: Command[] = [];
   let asked = 0;
   const io = {
@@ -192,8 +250,11 @@ test("nothing is asked when the core does not ask, and 返回原谱 asks in its 
   assert.equal((await dispatchLeavingTsumego(ACTIONS[1][1], 1, io)).type, "Done");
   const back: Command = { type: "Tsumego", op: { op: "Exit", discard: null } };
   assert.equal((await dispatchLeavingTsumego(back, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
+  // Switching to 局部研究 asks its own question and never leaves the session.
+  const study: Command = { type: "Tsumego", op: { op: "SwitchMode", mode: "LocalStudy", discard: null } };
+  assert.equal((await dispatchLeavingTsumego(study, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
   assert.equal(asked, 0);
-  assert.deepEqual(sent, [ACTIONS[1][1], back]);
+  assert.deepEqual(sent, [ACTIONS[1][1], back, study]);
 });
 
 // The bar's own words (tsumego/text.ts) and the Java words it names the frame options with.
@@ -204,8 +265,15 @@ const PRODUCT_KEYS = [
   "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoKeep",
   "tsumegoSaveAs", "tsumegoExportProblem", "tsumegoExportProblemTip", "tsumegoProblemFile", "tsumegoEmptyProblem",
   "tsumegoAllEdgesTouched", "tsumegoWallDistanceRange", "tsumegoBoardTooSmall", "tsumegoNoRoomBlack", "tsumegoNoRoomWhite",
-  "tsumegoVariationsReset", "tsumegoEnterAllEdges", "tsumegoDiscardOnBack", "tsumegoDiscardAndBack", "tsumegoDiscardOnLeave",
+  "tsumegoVariationsReset", "tsumegoDiscardOnBack", "tsumegoDiscardAndBack", "tsumegoDiscardOnLeave",
   "tsumegoDiscardAndContinue", "tsumegoStay", "tsumegoProblemToPlay", "tsumegoDiscardOnCapture", "tsumegoDiscardAndCapture",
+  // 局部研究
+  "tsumegoMode", "tsumegoModeFrame", "tsumegoModeStudy", "tsumegoStudyHint", "tsumegoStudyNeedsRegion", "tsumegoStudyRestarted",
+  "tsumegoRegionTool", "tsumegoRegionToolTip", "tsumegoUndoRegion", "tsumegoClearRegions", "tsumegoDepth", "tsumegoDepthTip",
+  "tsumegoDepthCustom", "tsumegoDepthRange", "tsumegoKomi", "tsumegoKomiRange", "tsumegoBalanceKomi", "tsumegoBalanceKomiTip",
+  "tsumegoRebalance", "tsumegoBalancing", "tsumegoCancelBalance", "tsumegoResetKomi", "tsumegoBalancedKomi",
+  "tsumegoBalanceNoEngine", "tsumegoBalanceNotKataGo", "tsumegoStartToPlay", "tsumegoStartToPlayTip", "tsumegoIsolate",
+  "tsumegoIsolateTip", "tsumegoDiscardOnStudy", "tsumegoDiscardAndStudy",
 ];
 const JAVA_KEYS = [
   "TsumeGoFrame.lblToPlay", "TsumeGoFrame.rdoKeepOn", "TsumeGoFrame.rdoBlackToPlay", "TsumeGoFrame.rdoWhiteToPlay",
@@ -227,10 +295,17 @@ test("every word of the 死活分析 bar is written in all six languages, with t
     assert.notEqual(productIn("EnUs", key), productIn("ZhCn", key), `${key} in English`);
   }
   for (const key of JAVA_KEYS) for (const language of LANGUAGES) assert.notEqual(tIn(language, key), key, `${key} in ${language}`);
+  // 分析 > 局部研究 and its function search words, each language from its own table (tIn would
+  // fall back to another language's text).
+  const own = productStrings.strings as Record<string, Record<string, string>>;
+  for (const key of ["Menu.localStudy", "FunctionSearch.aliases.game.local-study", "FunctionSearch.description.game.local-study"]) {
+    for (const language of LANGUAGES) assert.ok(own[language]?.[key], `${key} in ${language}`);
+    assert.notEqual(own.EnUs[key], own.ZhCn[key], `${key} in English`);
+  }
 });
 
-test("on a Gomoku record 死活题 and 抓取死活题 stay greyed with their reason in every language", () => {
-  for (const id of ["game.tsumego", "menu.captureTsumeGo"]) {
+test("on a Gomoku record 死活题, 局部研究 and 抓取死活题 stay greyed with their reason in every language", () => {
+  for (const id of ["game.tsumego", "game.local-study", "menu.captureTsumeGo"]) {
     assert.equal(unavailableReason(id, "Go"), null, id);
     const reason = unavailableReason(id, "Gomoku");
     assert.equal(reason?.key, "gomokuUnavailableTsumego", id);

@@ -686,11 +686,12 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   the top toolbar's **Tsumego** (死活) button, function search) starts a **Tsumego analysis**
   (死活分析) session on the shown position: an empty board starts an empty problem, a local shape
   becomes the original problem (原题面). The open record is set aside untouched, with its cursor,
-  komi and engine results. A position whose stones reach all four edges, or a board too small for
-  a frame, starts no session and says why in a message. The engine keeps running, paused, while
-  the problem is edited.
+  komi and engine results. A position whose stones reach all four edges starts the session in
+  [**Local study**](#local-study) (局部研究) instead; a board too small for a frame starts no session and
+  says why in a message. The engine keeps running, paused, while the problem is edited.
   - The **Tsumego analysis** bar sits between the workbench and the bottom toolbar, so it never
-    covers the board. Its first line holds **Edit** (编题) / **Analyze** (分析), the attacker
+    covers the board. Its first line holds the mode switch **Tsumego frame** (死活围墙) / **Local
+    study**, then in the frame **Edit** (编题) / **Analyze** (分析), the attacker
     **Auto detect** resolved (for example `Auto (Black attacks)`), the frame komi, **Options**
     (参数), notes, **Back to game record** (返回原谱), **Keep on main board** (保留到主棋盘),
     **Save as SGF** (另存为 SGF) and **Export original problem** (仅导出原题面). **Options** opens
@@ -745,6 +746,43 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     question.
   - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
     analysis**.
+- <a id="local-study"></a>**Local study** (局部研究; **Analyze** > **Local study**, function search,
+  the **Tsumego analysis** bar's mode switch, or Shift+E and the **Tsumego** button on stones that
+  reach all four edges) studies a local fight of a real game: every stone, capture and the game
+  information stay, a ko just taken is still a ko, and what followed the position in the record
+  becomes the start of the study's trial variations. Browsing back stops at that start, and its
+  position stays as it is: deleting, moving or recolouring its stones does nothing, while the stones
+  of trial moves can be edited as usual. Leaving restores the record set aside, its engine results
+  and the calculation region in use; the calculation region settings are never changed.
+  - A click on the board plays a trial move as usual. A drag across two or more intersections marks
+    an area the engine's search is confined to (`kata-analyze` `allow` for both colours); further
+    drags add areas, for example outside ko threats. Alt+drag also marks an area, and so does every
+    click or drag while **Mark area** (框选／追加区域) is on. **Undo last area** (撤回上一块区域) and
+    **Clear areas** (清除区域) take them back; with no area the whole board is searched, and the
+    bar shows how to mark one.
+  - **Move depth** (手数深度) `1`, `4`, `8`, `999` or a typed whole number from 1 to 999 sets how
+    many moves the areas bind, for this study only. It starts at the calculation region's depth.
+  - **Balance komi** (平衡贴目) sets komi from KataGo's score lead of the shown position, rounded to
+    the nearest half point within ±149.5, so that the win rate returns to about 50%, and locks it:
+    later trial moves keep it, and the bar shows it, for example `Balanced komi 26.5 (was 7.5)`.
+    With no lead yet, the engine analyses until the first one arrives (`Calculating…`, with
+    **Cancel** (取消)). **Rebalance** (重新平衡) takes the current lead again, the **Komi** (贴目)
+    field sets a komi by hand (a multiple of 0.5 within ±150) and **Restore komi** (还原贴目) goes
+    back to the game komi. Without a ready KataGo in the foreground, **Balance komi** is greyed and
+    pressing it says why; a typed komi still works. The record keeps the game komi: **Keep on main
+    board** and **Save as SGF** always write it, and leave out engine results made with another
+    komi.
+  - **Start to play** (起点先手) **Black** (黑先) / **White** (白先) restarts the study from its start
+    with that side to play; trial variations are cleared (the bar says so) and the record is
+    unchanged.
+  - **Isolate as tsumego** (隔离为纯净死活题), or **Tsumego frame** in the mode switch, takes the
+    stones inside the marked areas into the frame's **Edit** as the original problem. With no area,
+    a position a frame fits is taken whole, and stones on all four edges say `Mark a local area
+    first, then switch to the tsumego frame.` in the bar. **Local study** in the mode switch returns
+    to the study as it was (areas, move depth, locked komi, side to play, trial variations and
+    engine results), asking first when the original problem was edited and is unsaved. A session
+    started on an empty board or a captured problem studies that original problem instead.
+  - **Back to game record** from a study leaves without a question.
 - **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** bar's
   **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
   **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it

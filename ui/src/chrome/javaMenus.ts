@@ -21,6 +21,7 @@
 // still leads to it.
 // 显示 > 外观主题 > 外观模式 is this product's own submenu;
 // 窗口 > 面板 > 编辑面板布局… is this product's own item (the panel arrangement's edit mode);
+// 分析 > 局部研究 (after 死活题) is this product's own item (死活分析's 局部研究);
 // 窗口 > 布局 is this product's list of layouts (GLOSSARY.md 布局, ADR 0002) in place of Java's
 // 布局模式 and the two 自定义布局 items: the seven built-in layouts with Java's item texts and ids
 // made from their keys (浮动双棋盘(Alt+7) joins them from 浮动棋盘模式), the custom layouts (a
@@ -1467,6 +1468,11 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "item",
     "key": "Menu.tsumeGo",
     "id": "game.tsumego"
+   },
+   {
+    "t": "item",
+    "key": "Menu.localStudy",
+    "id": "game.local-study"
    },
    {
     "t": "item",

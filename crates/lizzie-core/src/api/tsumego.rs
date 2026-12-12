@@ -12,9 +12,12 @@ use crate::tsumego::capture::CapturedProblem;
 pub enum TsumegoMode {
     /// 死活围墙: pure 原题面 separated from enclosing wall parameters.
     Frame,
+    /// 局部研究: the whole real position kept, the engine's search confined to the chosen local
+    /// regions, with a session-only move depth, side to play and 平衡贴目.
+    LocalStudy,
 }
 
-/// Phase within 死活围墙 mode.
+/// Phase within 死活围墙 mode; 局部研究 is always [`TsumegoPhase::Analyzing`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum TsumegoPhase {
     /// 编题态: analysis paused, pure 原题面 shown with live translucent frame preview.
@@ -48,9 +51,11 @@ pub enum TsumegoCommand {
     /// Smart entry into 死活分析 from the current board position:
     /// - Empty board → enters 编题态 (empty 原题面).
     /// - Local position that can be framed → enters 编题态 with live preview.
-    /// - Full-board position touching all four edges → leaves the record untouched and returns
-    ///   `TsumegoEntered` with [`TsumegoEnterOutcome::AllEdgesTouched`] (never silent).
+    /// - Full-board position touching all four edges → enters 局部研究 on it
+    ///   ([`TsumegoEnterOutcome::LocalStudy`]).
     Enter,
+    /// Enters 局部研究 on the current position (the 局部研究 menu item and function search).
+    EnterLocalStudy,
     /// Enters (or replaces the pure 原题面 inside) 死活分析 编题态 with a captured problem,
     /// preserving any outer pre-session snapshot and marking 原题面 dirty.
     EnterCaptured { problem: CapturedProblem },
@@ -94,6 +99,38 @@ pub enum TsumegoCommand {
     ExportProblemSgf { suggested_name: String },
     /// 仅导出原题面 SGF to an explicit path (after overwrite confirmation or automation).
     ExportProblemSgfTo { path: String },
+    /// The bar's mode switch (and 隔离为纯净死活题, which is the switch to [`TsumegoMode::Frame`]):
+    /// - 局部研究 → 死活围墙: with chosen regions, the stones inside them at the shown position
+    ///   become 原题面; without, the shown position does when a frame can be built from it,
+    ///   else `TsumegoStudyNeedsRegion`. Either way 编题态 opens and the 局部研究 (regions, depth,
+    ///   平衡贴目, side to play, trial tree and its analysis) is kept to come back to.
+    /// - 死活围墙 → 局部研究: back to the kept 局部研究, or a new one on the original record's
+    ///   position when the session began on one; both drop 原题面, so unsaved edits need `discard`
+    ///   naming it as [`TsumegoCommand::Exit`] does. A session begun on an empty board or a
+    ///   captured problem studies the current 原题面 instead, which stays the session's.
+    SwitchMode { mode: TsumegoMode, discard: Option<TsumegoProblemTag> },
+    /// 局部研究: adds the rectangle between two corners to the chosen regions (框选 / 追加区域).
+    AddStudyRegion { from: Point, to: Point },
+    /// 局部研究: 撤回上一块区域.
+    UndoStudyRegion,
+    /// 局部研究: 清除区域.
+    ClearStudyRegions,
+    /// 局部研究: how many moves the `allow` regions bind (`1`, `4`, `8`, `999` or custom, 1–999);
+    /// the user's 强制计算区域 defaults stay as they are.
+    SetStudyDepth { depth: u32 },
+    /// 局部研究: 切换先手. The study starts again from its start position with the other side to
+    /// play; trial moves go, the original record is untouched.
+    FlipStudyToPlay,
+    /// 局部研究: 平衡贴目 / 重新平衡. Sets and locks the komi that brings the current position's
+    /// KataGo `scoreLead` to zero (rounded to the nearest `x.5`, within ±150). Without a lead yet
+    /// it analyses until the first one arrives (`balancing` in the view; [`Self::CancelBalanceKomi`]).
+    BalanceKomi,
+    /// 局部研究: stops waiting for the lead 平衡贴目 asked for.
+    CancelBalanceKomi,
+    /// 局部研究: the komi typed into the bar, locked like a balanced one.
+    SetStudyKomi { komi: f64 },
+    /// 局部研究: back to the original game komi.
+    ResetStudyKomi,
 }
 
 /// Structured outcome of [`TsumegoCommand::Enter`].
@@ -104,9 +141,9 @@ pub enum TsumegoEnterOutcome {
     EditingEmpty,
     /// Entered 编题态 from a local position with live preview projection.
     EditingLocal,
-    /// Position touches all four edges and cannot be framed as a whole; the original record stays
-    /// untouched so callers can show a clear prompt or transition into 局部研究.
-    AllEdgesTouched { attacker: Stone },
+    /// Entered 局部研究: [`TsumegoCommand::EnterLocalStudy`], or [`TsumegoCommand::Enter`] on a
+    /// position whose stones reach all four edges (no 死活围墙 fits the whole board).
+    LocalStudy,
     /// Board is too small (`max < min`) to build any 死活围墙.
     BoardTooSmall { min: i32, max: i32 },
 }
@@ -169,4 +206,44 @@ pub struct TsumegoSessionView {
     pub applied: Option<TsumegoAppliedFrameView>,
     pub has_variations: bool,
     pub origin_komi: f64,
+    /// 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
+    pub study: Option<TsumegoStudyView>,
+    /// In 死活围墙: a 局部研究 is kept to come back to (the session left it for 死活围墙).
+    pub study_kept: bool,
+}
+
+/// One rectangle chosen in 局部研究, corners inclusive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct TsumegoStudyRegion {
+    pub from: Point,
+    pub to: Point,
+}
+
+/// Why 平衡贴目 cannot read a lead from the foreground engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum TsumegoBalanceUnavailable {
+    /// No foreground engine runs.
+    NoEngine,
+    /// The foreground engine is not KataGo, which reports `scoreLead`.
+    NotKataGo,
+}
+
+/// Projection of 局部研究.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct TsumegoStudyView {
+    /// The chosen regions in the order they were added (撤回上一块区域 takes the last).
+    pub regions: Vec<TsumegoStudyRegion>,
+    /// How many moves the regions bind.
+    pub depth: u32,
+    /// The side to play at the study's start; `origin_to_play` is the record's.
+    pub to_play: Stone,
+    pub origin_to_play: Stone,
+    /// The komi the engine analyses with; the record keeps `origin_komi`.
+    pub komi: f64,
+    /// A 平衡贴目 (or a typed komi) is locked in place of the game komi.
+    pub komi_locked: bool,
+    /// 平衡贴目 waits for the first lead of the current position.
+    pub balancing: bool,
+    /// Why 平衡贴目 is greyed; `None` while the foreground engine is KataGo.
+    pub balance_unavailable: Option<TsumegoBalanceUnavailable>,
 }

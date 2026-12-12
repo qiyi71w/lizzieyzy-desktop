@@ -98,6 +98,9 @@ impl Workbench {
     }
 
     fn write_edit(&mut self, edit: DocumentEdit, local: bool) -> Result<Applied, EditError> {
+        if self.tsumego_study_refuses(&edit) {
+            return Ok(Applied::default());
+        }
         let move_played = matches!(
             &edit,
             DocumentEdit::Play { .. }
@@ -614,9 +617,9 @@ impl Workbench {
     }
 
     /// `Board.deleteMove` of `node`: asks while something follows it; the root clears the board
-    /// (protected while 死活分析 owns the root position).
+    /// (protected, like a study's start, while 死活分析 owns the position).
     fn delete(&mut self, node: NodeId, confirmed: Option<EditTarget>) -> Result<CommandResult, ApiError> {
-        if self.tsumego_active() && node == ROOT {
+        if self.tsumego_holds(node) {
             return done(false);
         }
         if let Some(answer) = self.confirmation(!self.doc.record.node(node).children.is_empty(), confirmed) {
@@ -673,7 +676,8 @@ impl Workbench {
         self.doc.record = Arc::new(record);
         self.doc.revision += 1;
         let komi = self.doc.record.info.komi;
-        if komi != self.komi {
+        // 局部研究's record keeps the game komi while the engine analyses with the study's.
+        if komi != self.komi && !self.tsumego_studying() {
             self.komi = komi;
             self.reset_analysis();
             self.limit_stop = None;

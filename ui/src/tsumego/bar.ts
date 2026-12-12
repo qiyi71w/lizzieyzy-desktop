@@ -1,14 +1,17 @@
 // 死活分析's control bar: between the workbench and the bottom toolbar while a session runs, in
 // the AI 陪练 bar's grammar (the bars' ground, controls as segments of capsules), so the board
-// itself is never covered. The first line holds the session: its name, 编题 / 分析, the attacker
-// 自动检测 resolved and the 围墙贴目, the notes, then 返回原谱 / 保留到主棋盘 and 另存为 SGF /
-// 仅导出原题面. 参数 opens a second line with the 死活围墙 options (先手方, 进攻方, 添加劫材, 墙面间距,
-// 仅限框内搜索) and, in 编题态, 围墙预览 and the problem tools (清空题面, 位置, the shifts, 屏幕抓取,
-// where other problem sources join). Every control is a native button or field in the Tab order;
-// a click leaves the keyboard where it was. Rust owns the session; this bar sends `Tsumego`
-// commands and shows `WorkbenchView.tsumego`.
+// itself is never covered. The first line holds the session: its name, the working mode 死活围墙 /
+// 局部研究, then in 死活围墙 编题 / 分析, the attacker 自动检测 resolved and the 围墙贴目, in 局部研究
+// the locked 平衡贴目, the notes, then 返回原谱 / 保留到主棋盘 and 另存为 SGF / 仅导出原题面. 参数
+// opens a second line with the mode's controls: in 死活围墙 its options (先手方, 进攻方, 添加劫材,
+// 墙面间距, 仅限框内搜索) and, in 编题态, 围墙预览 and the problem tools (清空题面, 位置, the shifts,
+// 屏幕抓取, where other problem sources join); in 局部研究 the regions, 手数深度, 贴目 with 平衡贴目,
+// 起点先手 and 隔离为纯净死活题. Every control is a native button or field in the Tab order; a click
+// leaves the keyboard where it was. Rust owns the session; this bar sends `Tsumego` commands and
+// shows `WorkbenchView.tsumego`.
 import { run, saveRecordAs, saveStamp, state } from "../app";
-import type { CommandResult, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoSessionView } from "../contract/generated";
+import type { CommandResult, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoSessionView } from "../contract/generated";
+import { setStudyTool, studyToolLit } from "../analysis/region";
 import { confirm } from "../dialogs";
 import { icon, type IconName } from "../design/icons";
 import { stepper } from "../design/stepper";
@@ -16,13 +19,13 @@ import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
 import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
-import { autoAttacker, frameKomi, sessionNotes } from "./model";
+import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge } from "./model";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
 import "./bar.css";
 
 /** Notes that guide rather than warn. */
-const GUIDES: Record<string, true> = { tsumegoEmptyProblem: true, tsumegoVariationsReset: true };
+const GUIDES: Record<string, true> = { tsumegoEmptyProblem: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true };
 
 const ui = {
   /** 围墙预览: the frame drawn over 原题面 in 编题态. */
@@ -36,7 +39,7 @@ const ui = {
 let host: HTMLElement | null = null;
 let paint: ((s: TsumegoSessionView) => void) | null = null;
 let focusFirst: (() => void) | null = null;
-let clearWall: (() => void) | null = null;
+let clearFields: (() => void) | null = null;
 let layoutChanged = () => {};
 
 /** 墙面间距 as the field shows it: `null` when it shows the distance in use, a new distance, or why
@@ -110,6 +113,12 @@ function setOn(b: HTMLButtonElement, on: boolean): void {
   b.setAttribute("aria-pressed", String(on));
 }
 
+/** Greyed but still a Tab stop (DESIGN.md: unavailable buttons are aria-disabled). */
+function greyed(b: HTMLButtonElement, off: boolean): void {
+  b.classList.toggle("disabled", off);
+  b.setAttribute("aria-disabled", String(off));
+}
+
 /** A 死活围墙 option as a capsule: its Java name, then one segment per choice. */
 function choices<T extends string>(key: string, label: string, options: [T, string][], pick: (value: T) => void) {
   const buttons = options.map(([value, text]) => segment(`${key}.${value}`, text, () => pick(value)));
@@ -120,15 +129,16 @@ function choices<T extends string>(key: string, label: string, options: [T, stri
 }
 
 /** The settings the core answered for, with `patch` over them; the reply shows in the notes. A
- *  墙面间距 typed but not yet entered goes with them, or stops them when it is out of range. */
-async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<void> {
+ *  墙面间距 typed but not yet entered goes with them, or stops them when it is out of range.
+ *  Whether the core took them: false when they were refused or could not be saved. */
+async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<boolean> {
   const s = state.view?.tsumego;
-  if (!s) return;
+  if (!s) return false;
   const wall = readWall();
   if (!wall.ok) {
     ui.note = wall.note;
     repaint();
-    return;
+    return false;
   }
   ui.note = null;
   const typed = wall.value === null ? {} : { wallDistance: wall.value };
@@ -136,11 +146,12 @@ async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<void> {
   if (r?.type === "TsumegoFrameApplied") ui.note = r.variations_reset ? { key: "tsumegoVariationsReset", args: [] } : null;
   else if (r?.type === "TsumegoNotFramed") ui.note = frameFailureMessage(r.reason);
   repaint();
+  return r !== null && r.type !== "Refused";
 }
 
 /** 分析 (or Enter in 编题态): the frame is built from 原题面 and the engine analyses it; moves
  *  alternate again, as after Java's 确定. A 墙面间距 still being typed is taken first; out of
- *  range, it is marked and nothing starts. */
+ *  range, or not taken (refused, or its save failed), nothing starts. */
 export async function startTsumegoAnalysis(): Promise<void> {
   const wall = readWall();
   if (!wall.ok) {
@@ -148,7 +159,7 @@ export async function startTsumegoAnalysis(): Promise<void> {
     repaint();
     return;
   }
-  if (wall.value !== null) await setFrame({ wallDistance: wall.value });
+  if (wall.value !== null && !(await setFrame({ wallDistance: wall.value }))) return;
   ui.note = null;
   const r = await send({ op: "StartAnalysis" });
   if (r?.type === "TsumegoFrameApplied") choosePlacement("alternate", false);
@@ -166,6 +177,62 @@ async function exportProblem(): Promise<void> {
   if (r?.type === "NeedsTsumegoProblemOverwriteConfirmation" && (await confirm(t("LizzieFrame.warning"), t("LizzieFrame.prompt.sgfExists")))) {
     await send({ op: "ExportProblemSgfTo", path: r.path });
   }
+}
+
+/** The mode switch: 局部研究 → 死活围墙 isolates the regions (or takes a position a frame fits,
+ *  else says to mark a region first); 死活围墙 → 局部研究 goes back to the study or the record's
+ *  position, asking first when that drops unsaved 原题面. */
+export async function switchTsumegoMode(mode: TsumegoMode): Promise<void> {
+  if (state.view?.tsumego?.mode === mode) return;
+  ui.note = null;
+  let r = await send({ op: "SwitchMode", mode, discard: null });
+  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("study"))) r = await send({ op: "SwitchMode", mode, discard: r.problem });
+  if (r?.type === "TsumegoStudyNeedsRegion") ui.note = { key: "tsumegoStudyNeedsRegion", args: [] };
+  repaint();
+}
+
+/** 切换先手: the study starts again with the other side to play. */
+async function flipStudyToPlay(): Promise<void> {
+  ui.note = null;
+  const r = await send({ op: "FlipStudyToPlay" });
+  if (r?.type === "TsumegoStudyRestarted" && r.variations_reset) ui.note = { key: "tsumegoStudyRestarted", args: [] };
+  repaint();
+}
+
+/** A study number field: `read` checks the typed text, `apply` sends a changed value; a refused
+ *  text is marked with its reason and kept until changed. */
+function studyField(key: string, label: string, read: (raw: string) => { ok: true; value: number } | { ok: false; note: ProductMessage }, apply: (value: number) => void) {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "decimal";
+  input.className = "tb-input";
+  input.dataset.key = key;
+  input.setAttribute("aria-label", label);
+  const enter = () => {
+    const checked = read(input.value);
+    input.classList.toggle("invalid", !checked.ok);
+    input.setAttribute("aria-invalid", String(!checked.ok));
+    ui.note = checked.ok ? null : checked.note;
+    if (checked.ok) apply(checked.value);
+    repaint();
+  };
+  input.addEventListener("change", enter);
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    enter();
+  });
+  return {
+    input,
+    /** Shows `value` unless the field is being typed in or holds a refused text. */
+    show: (value: number) => {
+      if (document.activeElement !== input && !input.classList.contains("invalid")) input.value = String(value);
+    },
+    clear: () => {
+      input.classList.remove("invalid");
+      input.removeAttribute("aria-invalid");
+    },
+  };
 }
 
 const optionsOpen = () => ui.options ?? (window.innerWidth >= 900 && window.innerHeight >= 600);
@@ -194,6 +261,8 @@ export function bindTsumegoBar(onLayout: () => void): void {
   const title = document.createElement("span");
   title.className = "ts-title";
   title.textContent = product("tsumegoBar");
+  const frameMode = segment("tsumego.mode.frame", product("tsumegoModeFrame"), () => void switchTsumegoMode("Frame"));
+  const studyMode = segment("tsumego.mode.study", product("tsumegoModeStudy"), () => void switchTsumegoMode("LocalStudy"));
   const editPhase = segment("tsumego.phase.edit", product("tsumegoPhaseEdit"), () => {
     ui.note = null;
     void send({ op: "SwitchToEditing" });
@@ -205,6 +274,9 @@ export function bindTsumegoBar(onLayout: () => void): void {
   const komi = document.createElement("span");
   komi.className = "ts-komi";
   komi.dataset.name = "tsumego.komi";
+  const studyKomi = document.createElement("span");
+  studyKomi.className = "ts-badge ts-study-komi";
+  studyKomi.dataset.name = "tsumego.studyKomi";
   const options = segment("tsumego.options", product("tsumegoParameters"), () => {
     ui.options = !optionsOpen();
     repaint();
@@ -221,19 +293,15 @@ export function bindTsumegoBar(onLayout: () => void): void {
     segment("tsumego.back", product("tsumegoBack"), () => void backToRecord()),
     segment("tsumego.keep", product("tsumegoKeep"), () => void send({ op: "KeepOnMainBoard" })),
   );
-  const save = capsule(
-    "tsumego.save", "",
-    segment("tsumego.saveAs", product("tsumegoSaveAs"), () => void saveRecordAs()),
-    segment("tsumego.exportProblem", product("tsumegoExportProblem"), () => void exportProblem(), product("tsumegoExportProblemTip")),
-  );
+  const exportSegment = segment("tsumego.exportProblem", product("tsumegoExportProblem"), () => void exportProblem(), product("tsumegoExportProblemTip"));
+  const save = capsule("tsumego.save", "", segment("tsumego.saveAs", product("tsumegoSaveAs"), () => void saveRecordAs()), exportSegment);
   const actions = document.createElement("span");
   actions.className = "ts-actions";
   actions.append(leave, save);
   const main = document.createElement("div");
   main.className = "ts-row";
-  // A working-mode switch (死活围墙 / 局部研究) goes between the title and 编题｜分析; a mode's own
-  // controls take the place of the second line.
-  main.append(title, capsule("tsumego.phase", "", editPhase, analyzePhase), badge, komi, capsule("tsumego.optionsToggle", "", options), notes, actions);
+  const phase = capsule("tsumego.phase", "", editPhase, analyzePhase);
+  main.append(title, capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, badge, komi, studyKomi, capsule("tsumego.optionsToggle", "", options), notes, actions);
 
   // ---- 参数: the 死活围墙 options, then the problem tools of 编题态
   const toPlay = choices("tsumego.toPlay", t("TsumeGoFrame.lblToPlay"), [
@@ -329,10 +397,67 @@ export function bindTsumegoBar(onLayout: () => void): void {
   problemTools.className = "ts-group";
   problemTools.append(problemSide.el, capsule("tsumego.clearCap", "", clear), align, shift, sources);
 
+  // ---- 局部研究's controls, in place of 死活围墙's
+  const regionTool = segment("tsumego.regionTool", product("tsumegoRegionTool"), () => {
+    setStudyTool(!studyToolLit());
+    repaint();
+  }, product("tsumegoRegionToolTip"));
+  const undoRegion = segment("tsumego.undoRegion", product("tsumegoUndoRegion"), () => void send({ op: "UndoStudyRegion" }));
+  const clearRegions = segment("tsumego.clearRegions", product("tsumegoClearRegions"), () => void send({ op: "ClearStudyRegions" }));
+  const depthName = product("tsumegoDepth");
+  const depthCaption = caption(depthName);
+  depthCaption.title = product("tsumegoDepthTip");
+  const depthPresets = STUDY_DEPTHS.map((depth) => segment(`tsumego.depth.${depth}`, String(depth), () => void send({ op: "SetStudyDepth", depth })));
+  const depth = studyField("tsumego.depth", product("tsumegoDepthCustom"), readStudyDepth, (value) => {
+    if (value !== state.view?.tsumego?.study?.depth) void send({ op: "SetStudyDepth", depth: value });
+  });
+  depth.input.inputMode = "numeric";
+  depth.input.min = String(MIN_STUDY_DEPTH);
+  depth.input.max = String(MAX_STUDY_DEPTH);
+  const depthField = document.createElement("span");
+  depthField.className = "tb-group";
+  depthField.append(stepper(depth.input));
+  const komiName = product("tsumegoKomi");
+  const komiField = studyField("tsumego.studyKomiField", komiName, readStudyKomi, (value) => {
+    if (value !== state.view?.tsumego?.study?.komi) void send({ op: "SetStudyKomi", komi: value });
+  });
+  komiField.input.min = String(-MAX_STUDY_KOMI);
+  komiField.input.max = String(MAX_STUDY_KOMI);
+  komiField.input.step = "0.5";
+  const komiGroup = caption(komiName);
+  komiGroup.append(stepper(komiField.input));
+  // While 计算中 the press waits for the lead already asked for; greyed for the engine, the core
+  // says why.
+  const balance = segment("tsumego.balanceKomi", product("tsumegoBalanceKomi"), () => {
+    if (!state.view?.tsumego?.study?.balancing) void send({ op: "BalanceKomi" });
+  });
+  const cancelBalance = segment("tsumego.cancelBalance", product("tsumegoCancelBalance"), () => void send({ op: "CancelBalanceKomi" }));
+  const resetKomi = segment("tsumego.resetKomi", product("tsumegoResetKomi"), () => {
+    if (state.view?.tsumego?.study?.komi_locked) void send({ op: "ResetStudyKomi" });
+  });
+  const startName = product("tsumegoStartToPlay");
+  const startToPlay = choices("tsumego.startToPlay", startName, [
+    ["Black", t("TsumeGoFrame.rdoBlackToPlay")],
+    ["White", t("TsumeGoFrame.rdoWhiteToPlay")],
+  ], (color: Stone) => {
+    if (color !== state.view?.tsumego?.study?.to_play) void flipStudyToPlay();
+  });
+  startToPlay.el.title = product("tsumegoStartToPlayTip");
+  const isolate = segment("tsumego.isolate", product("tsumegoIsolate"), () => void switchTsumegoMode("Frame"), product("tsumegoIsolateTip"));
+  const studyTools = document.createElement("span");
+  studyTools.className = "ts-group";
+  studyTools.append(
+    capsule("tsumego.regions", "", regionTool, undoRegion, clearRegions),
+    capsule("tsumego.depthCap", depthName, depthCaption, ...depthPresets, depthField),
+    capsule("tsumego.komiCap", komiName, komiGroup, balance, cancelBalance, resetKomi),
+    startToPlay.el,
+    capsule("tsumego.isolateCap", "", isolate),
+  );
+
   const second = document.createElement("div");
   second.className = "ts-row";
   second.id = "tsumegoOptions";
-  second.append(frameOptions, problemTools);
+  second.append(frameOptions, problemTools, studyTools);
   bar.append(main, second);
   document.getElementById("bottombar")!.before(bar);
   host = bar;
@@ -345,19 +470,29 @@ export function bindTsumegoBar(onLayout: () => void): void {
   let notesShown = "";
   paint = (s) => {
     const editing = s.phase === "Editing";
+    const study = s.study;
+    setOn(frameMode, !study);
+    setOn(studyMode, !!study);
+    phase.hidden = !!study;
     setOn(editPhase, editing);
     setOn(analyzePhase, !editing);
     analyzePhase.title = editing ? product("tsumegoStartAnalysisTip") : "";
-    const resolved: Stone | null = autoAttacker(s);
+    const resolved: Stone | null = study ? null : autoAttacker(s);
     setText(badge, resolved ? product(resolved === "Black" ? "tsumegoAutoBlack" : "tsumegoAutoWhite") : "");
     badge.hidden = !resolved;
-    const k = frameKomi(s);
+    const k = study ? null : frameKomi(s);
     setText(komi, k === null ? "" : product("tsumegoFrameKomi", String(k)));
     komi.hidden = k === null;
+    const locked = study ? studyKomiBadge(study, s.origin_komi) : null;
+    setText(studyKomi, locked ? product(locked.key, ...locked.args) : "");
+    studyKomi.hidden = !locked;
+    exportSegment.hidden = !!study;
     const open = optionsOpen();
     setOn(options, open);
     options.setAttribute("aria-expanded", String(open));
     second.hidden = !open;
+    frameOptions.hidden = !!study;
+    studyTools.hidden = !study;
     toPlay.set(s.frame.toPlay);
     problemSide.set(s.problem_to_play);
     attacker.set(s.frame.attacker);
@@ -368,7 +503,30 @@ export function bindTsumegoBar(onLayout: () => void): void {
     setOn(boxOnly, s.frame.allowBoxOnly);
     setOn(preview, ui.preview);
     preview.hidden = !editing;
-    problemTools.hidden = !editing;
+    problemTools.hidden = !editing || !!study;
+    if (study) {
+      setOn(regionTool, studyToolLit());
+      // Greyed segments stay in the Tab order (aria-disabled) and do nothing when pressed.
+      greyed(undoRegion, study.regions.length === 0);
+      greyed(clearRegions, study.regions.length === 0);
+      depthPresets.forEach((b, i) => setOn(b, STUDY_DEPTHS[i] === study.depth));
+      depth.show(study.depth);
+      komiField.show(study.komi);
+      // Greyed with its reason: pressing it says why.
+      const refusal = balanceRefusal(study);
+      const busy = study.balancing;
+      setText(balance, product(busy ? "tsumegoBalancing" : study.komi_locked ? "tsumegoRebalance" : "tsumegoBalanceKomi"));
+      balance.title = refusal ? product(refusal) : product("tsumegoBalanceKomiTip");
+      greyed(balance, !!refusal || busy);
+      balance.setAttribute("aria-busy", String(busy));
+      cancelBalance.hidden = !busy;
+      greyed(resetKomi, !study.komi_locked);
+      startToPlay.set(study.to_play);
+    }
+    // A refusal about the session as it stood goes once the session no longer says so; a typed
+    // 墙面间距 out of range keeps its own note while the field is marked.
+    const draftNote = wall.classList.contains("invalid") && (ui.note?.key === "tsumegoWallDistanceRange" || ui.note?.key === "tsumegoBoardTooSmall");
+    if (ui.note && !draftNote && noteOutlived(ui.note, s)) ui.note = null;
     const shown = sessionNotes(s);
     if (ui.note && !shown.some((n) => n.key === ui.note!.key)) shown.push(ui.note);
     const text = JSON.stringify(shown);
@@ -382,26 +540,33 @@ export function bindTsumegoBar(onLayout: () => void): void {
       }));
     }
   };
-  focusFirst = () => (state.view?.tsumego?.phase === "Editing" ? analyzePhase : editPhase).focus();
-  clearWall = () => {
+  focusFirst = () => {
+    const s = state.view?.tsumego;
+    (s?.study ? studyMode : s?.phase === "Editing" ? analyzePhase : editPhase).focus();
+  };
+  clearFields = () => {
     wall.classList.remove("invalid");
     wall.removeAttribute("aria-invalid");
+    depth.clear();
+    komiField.clear();
   };
 }
 
-let shownPhase: string | null = null;
+let shownState: string | null = null;
 
 /** Shows, updates or hides the bar for the latest view. A session starting takes the keyboard to
- *  the bar (Enter then starts the analysis); a session ending forgets the bar's notes. */
+ *  the bar (Enter then starts the analysis); a session ending, or changing its mode or phase,
+ *  forgets the bar's notes; leaving 局部研究 puts 框选／追加区域 out. */
 export function refreshTsumegoBar(s: TsumegoSessionView | null): void {
   if (!host) return;
-  const was = shownPhase;
-  shownPhase = s?.phase ?? null;
-  if (was !== shownPhase) ui.note = null;
+  const was = shownState;
+  shownState = s ? `${s.mode}/${s.phase}` : null;
+  if (was !== shownState) ui.note = null;
+  if (!s?.study) setStudyTool(false);
   host.hidden = !s;
   if (!s) return;
-  // A new session starts from its saved 墙面间距, not a refused one typed in the last.
-  if (was === null) clearWall?.();
+  // A new session starts from its saved values, not refused ones typed in the last.
+  if (was === null) clearFields?.();
   paint?.(s);
   if (was === null) focusFirst?.();
 }
@@ -423,8 +588,10 @@ export function tsumegoBarReport() {
     rect: box(host),
     preview: ui.preview,
     optionsOpen: optionsOpen(),
-    badge: host.querySelector<HTMLElement>(".ts-badge:not([hidden])")?.textContent ?? null,
+    badge: host.querySelector<HTMLElement>(".ts-badge:not([hidden]):not(.ts-study-komi)")?.textContent ?? null,
     komi: host.querySelector<HTMLElement>(".ts-komi:not([hidden])")?.textContent ?? null,
+    studyKomi: host.querySelector<HTMLElement>(".ts-study-komi:not([hidden])")?.textContent ?? null,
+    regionTool: studyToolLit(),
     notes: [...host.querySelectorAll<HTMLElement>(".ts-note")].map((n) => ({ text: n.textContent ?? "", warning: n.classList.contains("warning") })),
     focused: host.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key ?? null : null,
     controls: [...host.querySelectorAll<HTMLElement>("button, input")]

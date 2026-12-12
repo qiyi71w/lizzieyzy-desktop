@@ -405,6 +405,33 @@ impl GameRecord {
         id
     }
 
+    /// Copies node `source` of `from` without its children (its kind, setup, side to play,
+    /// comment, marks and properties) as a new child of `at`, after `at`'s existing children,
+    /// with a new stamp.
+    pub(crate) fn graft_node(&mut self, at: NodeId, from: &GameRecord, source: NodeId) -> NodeId {
+        let node = from.node(source);
+        let id = self.push_child(at, node.kind);
+        let copy = self.node_mut(id);
+        copy.setup = node.setup.clone();
+        copy.explicit_to_play = node.explicit_to_play;
+        copy.to_play = node.to_play;
+        copy.comment = node.comment.clone();
+        copy.marks = node.marks.clone();
+        copy.properties = node.properties.clone();
+        copy.branch_numbers_from_one = node.branch_numbers_from_one;
+        id
+    }
+
+    /// Copies everything after `source` of `from` (its children and their variations, each node
+    /// as [`GameRecord::graft_node`] copies it) under `at`, after `at`'s existing children.
+    pub(crate) fn graft_children(&mut self, at: NodeId, from: &GameRecord, source: NodeId) {
+        let mut pending: Vec<(NodeId, NodeId)> = from.node(source).children.iter().rev().map(|&c| (at, c)).collect();
+        while let Some((parent, original)) = pending.pop() {
+            let id = self.graft_node(parent, from, original);
+            pending.extend(from.node(original).children.iter().rev().map(|&c| (id, c)));
+        }
+    }
+
     /// Makes `self` (an earlier state of the same document) safe to resume after `newer`: node
     /// ids and stamps handed out by `newer` are never handed out again, so nothing made for a
     /// node of `newer` can be mistaken for a node of `self`.

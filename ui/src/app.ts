@@ -203,6 +203,9 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "LizzieFrame.setupModeRequiresRootOnly": t("LizzieFrame.setupModeRequiresRootOnly"),
           "EngineManager.setupModeActive": t("EngineManager.setupModeActive"),
           "SpinAndMirror.noneSquareError": t("SpinAndMirror.noneSquareError"),
+          // 局部研究's 平衡贴目 without an engine that gives a score lead.
+          "product.tsumegoBalanceNoEngine": product("tsumegoBalanceNoEngine"),
+          "product.tsumegoBalanceNotKataGo": product("tsumegoBalanceNotKataGo"),
           // 人机对弈 refusals (the game's gate and the 新对局 dialogs).
           "LizzieFrame.waitEngineLoadingHint": t("LizzieFrame.waitEngineLoadingHint"),
           "LizzieFrame.openFileFailed.inGame": t("LizzieFrame.openFileFailed.inGame"),

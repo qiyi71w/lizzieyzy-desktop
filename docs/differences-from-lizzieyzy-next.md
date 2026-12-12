@@ -147,10 +147,13 @@ Additions that are not part of the newer release's changes:
   replaced the open record. The problem is edited on the board (left click Black, right click
   White) with a translucent preview of the frame, Enter analyses it, and **Back to game record**
   (返回原谱) restores the record set aside with its engine results; leaving with an unsaved
-  original problem asks first. Shift+E on stones that reach all four edges says why instead of
-  doing nothing. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session for
+  original problem asks first. Shift+E on stones that reach all four edges starts a **Local study**
+  (局部研究) of the real position instead of doing nothing: the engine's search is confined to
+  dragged areas, with a move depth and a locked **Balance komi** (平衡贴目) that the record never
+  keeps. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session for
   checking instead of opening the frame dialog. See
-  [Tsumego frame](play-and-training.md#tsumego-frame).
+  [Tsumego frame](play-and-training.md#tsumego-frame) and
+  [Local study](play-and-training.md#local-study).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;

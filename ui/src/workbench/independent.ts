@@ -125,7 +125,8 @@ export function relayIndependent(v: WorkbenchView, scenes: IndependentScenes): v
     let payload: IndependentPayload;
     if (board === "Main") {
       if (!scenes.main) continue;
-      payload = { ...common, board, marginRatio: scenes.main.marginRatio, allowDrag: v.settings.edit.allowDrag, selectMode: selecting(false), scene: scenes.main.scene };
+      // 局部研究 tells a click from a drag at the release, so every press there is a selection's.
+      payload = { ...common, board, marginRatio: scenes.main.marginRatio, allowDrag: v.settings.edit.allowDrag, selectMode: selecting(false) || !!v.tsumego?.study, scene: scenes.main.scene };
     } else {
       if (!scenes.sub) continue;
       payload = { ...common, board, scene: scenes.sub };

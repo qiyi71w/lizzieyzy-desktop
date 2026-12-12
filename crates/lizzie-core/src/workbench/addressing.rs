@@ -87,6 +87,7 @@ fn addresses_record(command: &Command) -> bool {
         C::Tsumego { op } => match op {
             TsumegoCommand::Exit { .. } => false,
             TsumegoCommand::Enter
+            | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }
             | TsumegoCommand::ToggleProblemStone { .. }
             | TsumegoCommand::SetProblemStone { .. }
@@ -99,7 +100,17 @@ fn addresses_record(command: &Command) -> bool {
             | TsumegoCommand::SwitchToEditing
             | TsumegoCommand::KeepOnMainBoard
             | TsumegoCommand::ExportProblemSgf { .. }
-            | TsumegoCommand::ExportProblemSgfTo { .. } => true,
+            | TsumegoCommand::ExportProblemSgfTo { .. }
+            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::AddStudyRegion { .. }
+            | TsumegoCommand::UndoStudyRegion
+            | TsumegoCommand::ClearStudyRegions
+            | TsumegoCommand::SetStudyDepth { .. }
+            | TsumegoCommand::FlipStudyToPlay
+            | TsumegoCommand::BalanceKomi
+            | TsumegoCommand::CancelBalanceKomi
+            | TsumegoCommand::SetStudyKomi { .. }
+            | TsumegoCommand::ResetStudyKomi => true,
         },
         // 存档与读档 writes the open record into a slot; what names its slot, the panel's
         // settings and the automatic saves (the record open at their moment) are of no record.

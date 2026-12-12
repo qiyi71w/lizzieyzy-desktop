@@ -741,13 +741,8 @@ impl GameRecord {
                 return Applied::unchanged(None);
             }
         }
-        let played = self
-            .path_to(at)
-            .into_iter()
-            .rev()
-            .find(|&n| self.node(n).kind == NodeKind::Move { color: stone, point });
         let mut map = HashMap::new();
-        if let Some(m) = played.filter(|_| self.played_stone_stands(at, point)) {
+        if let Some(m) = self.played_move(at, point, stone) {
             let parent = self.parent(m).expect("a move has a parent");
             let index = self.node(parent).children.iter().position(|&c| c == m).expect("child");
             let mut carry = self.take(m);
@@ -777,9 +772,7 @@ impl GameRecord {
                 }
             }
         } else {
-            let Some(anchor) = self.path_to(at).into_iter().rev().find(|&n| {
-                self.node(n).setup.add_black.contains(&point) || self.node(n).setup.add_white.contains(&point)
-            }) else {
+            let Some(anchor) = self.setup_anchor(at, point) else {
                 return Applied::unchanged(None);
             };
             let had_stone_before = self
@@ -823,6 +816,31 @@ impl GameRecord {
             }
         }
         Applied::content(map.get(&at).copied())
+    }
+
+    /// The node [`DocumentEdit::EditStone`] changes for the stone `point` shows at `at`: the move
+    /// that played it while that stone still stands, else the setup that placed it; `None` for an
+    /// empty point.
+    pub fn stone_origin(&self, at: NodeId, point: Point) -> Option<NodeId> {
+        let stone = self.size.contains(point).then(|| self.position(at).at(point)).flatten()?;
+        self.played_move(at, point, stone).or_else(|| self.setup_anchor(at, point))
+    }
+
+    /// The move on the path to `at` that played the `stone` standing at `point`.
+    fn played_move(&self, at: NodeId, point: Point, stone: Stone) -> Option<NodeId> {
+        self.path_to(at)
+            .into_iter()
+            .rev()
+            .find(|&n| self.node(n).kind == NodeKind::Move { color: stone, point })
+            .filter(|_| self.played_stone_stands(at, point))
+    }
+
+    /// The latest setup on the path to `at` that places a stone on `point`.
+    fn setup_anchor(&self, at: NodeId, point: Point) -> Option<NodeId> {
+        self.path_to(at).into_iter().rev().find(|&n| {
+            let setup = &self.node(n).setup;
+            setup.add_black.contains(&point) || setup.add_white.contains(&point)
+        })
     }
 
     /// Whether the stone `point` holds at `at` is the one its latest move played there (a later
