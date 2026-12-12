@@ -8,19 +8,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after } from "node:test";
-import { MANIFEST_PURPOSE } from "./update-manifest-format.mjs";
 
 export const MANIFEST = "lizzieyzy-tauri-update.json";
 export const PREVIOUS = "lizzieyzy-tauri-update.previous.json";
 
-// `gh release view|download|create|upload` on the releases of $FAKE_GH_STATE
-// ({ repos: { "owner/name": { tag: { isDraft, isPrerelease, latest, assets: { name: base64 } } } } });
-// every call is kept. `upload --clobber` deletes an asset of the same name before uploading, as the
-// gh manual says ("Delete and re-upload existing assets of the same name"); an upload whose entry
-// in `failUploads` (taken in order) is true fails after that deletion, as a network error during
-// the transfer would. It runs as the script of `node fake-gh.cjs <args>`, or preloaded into a Node
-// named gh.exe (`gh.exe <args>`, whose first argument Node has taken for the script path);
-// preloaded into any other Node it does nothing.
+// `gh release list|view|download|create|upload` on the releases of $FAKE_GH_STATE
+// ({ repos: { "owner/name": { tag: { isDraft, isPrerelease, latest, assets: { name: base64 },
+// unfinished: { name: true } } } } }); every call is kept. `upload --clobber` deletes an asset of
+// the same name before uploading, as the gh manual says ("Delete and re-upload existing assets of
+// the same name"). Each upload takes the next entry of `failUploads`: `true` fails after that
+// deletion, as a network error during the transfer would; "stored" stores the asset and then
+// fails, as a lost response would; "unfinished" leaves an asset that is listed but not uploaded
+// (state "starter", not downloadable) and fails. It runs as the script of `node fake-gh.cjs
+// <args>`, or preloaded into a Node named gh.exe (`gh.exe <args>`, whose first argument Node has
+// taken for the script path); preloaded into any other Node it does nothing.
 const FAKE_GH = `const fs = require("fs"), path = require("path");
 const preloaded = path.basename(process.execPath).toLowerCase() === "gh.exe";
 if (require.main === module || preloaded) {
@@ -36,25 +37,36 @@ if (require.main === module || preloaded) {
   const release = releases[tag];
   if (command === "create") {
     releases[tag] = { isDraft: false, isPrerelease: args.includes("--prerelease"), latest: !args.includes("--latest=false"), assets: {} };
+  } else if (command === "list") {
+    fs.writeSync(1, JSON.stringify(Object.keys(releases).map((tagName) => ({ tagName }))));
   } else if (!release) {
     fail("release not found");
   } else if (command === "view") {
     const view = {};
     for (const field of option("--json").split(",")) {
       view[field] = field === "assets"
-        ? Object.entries(release.assets).map(([name, data]) => ({ name, size: Buffer.from(data, "base64").length }))
+        ? Object.entries(release.assets).map(([name, data]) => ({
+          name, size: Buffer.from(data, "base64").length, state: release.unfinished?.[name] ? "starter" : "uploaded" }))
         : release[field];
     }
     fs.writeSync(1, JSON.stringify(view));
   } else if (command === "download") {
     const name = option("--pattern");
     if (!(name in release.assets)) fail("no assets match the file pattern");
+    if (release.unfinished?.[name]) fail("HTTP 404: asset not uploaded");
     fs.writeFileSync(path.join(option("--dir"), name), Buffer.from(release.assets[name], "base64"));
   } else if (command === "upload") {
     const name = path.basename(args[3]);
     if (name in release.assets && !args.includes("--clobber")) fail("asset under the same name already exists");
+    const failure = state.failUploads.shift();
     delete release.assets[name];
-    if (state.failUploads.shift()) fail("HTTP 502: upload failed");
+    if (release.unfinished) delete release.unfinished[name];
+    if (failure === "stored") release.assets[name] = fs.readFileSync(args[3]).toString("base64");
+    if (failure === "unfinished") {
+      release.assets[name] = "";
+      (release.unfinished ??= {})[name] = true;
+    }
+    if (failure) fail("HTTP 502: upload failed");
     release.assets[name] = fs.readFileSync(args[3]).toString("base64");
   } else {
     fail("the stand-in does not know this command");
@@ -137,7 +149,9 @@ export function testKey() {
     + `${Buffer.concat([Buffer.from("Ed"), id, raw]).toString("base64")}\n`);
   return {
     pubkey,
-    sign(text, trusted = `timestamp:1765000000\tfile:manifest\tversion:${MANIFEST_PURPOSE}`) {
+    // The manifest purpose of the protocol (docs/updates.md#the-release-manifest), written out here
+    // rather than taken from the code under test.
+    sign(text, trusted = "timestamp:1765000000\tfile:manifest\tversion:lizzieyzy-update-manifest-v1") {
       const signature = sign(null, createHash("blake2b512").update(text, "utf8").digest(), privateKey);
       const global = sign(null, Buffer.concat([signature, Buffer.from(trusted)]), privateKey);
       return encode(`untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), id, signature]).toString("base64")}\n`

@@ -270,19 +270,25 @@ signing key that does not belong to it is caught here) and does not overwrite an
 file.
 
 Each channel numbers its releases with its own *release sequence*, independent of the version
-and of the other channel. The tool gives the manifest the channel's next one: it reads the
-channel's pointer releases (see [below](#the-pointer-releases)) in both repositories the program
-reads, takes the highest sequence among the manifests there that verify with the public key, and
-adds one; the first release of a channel is `#1`. It prints the sequence, for example
+and of the other channel. The tool gives the manifest the channel's next one: in both
+repositories the program reads, it reads the channel's pointer releases (see
+[below](#the-pointer-releases)) and every `tauri-next-` release, drafts included, takes the
+highest sequence among the manifests there that verify with the public key, and adds one; the
+first release of a channel is `#1`. A manifest uploaded to its release, even a draft, therefore
+holds its sequence before it reaches a pointer. The tool prints the sequence, for example
 `update-manifest: 2612.20.1 (official #3, after #2, version 2612.13.1), … -> lizzieyzy-tauri-update.json`.
-A release is signed once. The tool refuses, without writing a file:
+A release is signed once, and each release signed normally is newer than every release of the
+channel signed before it. The tool refuses, without writing a file:
 
 - a release that already carries a manifest signed for it in either repository: publish that
-  file, or delete it from the release first to sign the release again;
-- the version the channel's newest manifest already carries: run the pointer step for it
-  instead;
-- a version older than that one: making an earlier release current again is a
-  [withdrawal](#withdrawing-a-release);
+  file, or delete it from the release (in each repository that has it) to sign the release
+  again;
+- a version that a signed manifest of the channel already carries: run the pointer step for its
+  release instead;
+- a version older than one a signed manifest of the channel carries: making an earlier release
+  current again is a [withdrawal](#withdrawing-a-release);
+- a package file not named for its platform and the release's version as `tools/package.mjs`
+  names it;
 - a channel whose pointers carry two different manifests with the same sequence.
 
 Upload the packages, their `.sig` files and the resulting `lizzieyzy-tauri-update.json` to the
@@ -310,9 +316,11 @@ it has no signing key and copies the uploaded signed file byte for byte.
 
 The step fails without writing when the tag is not a release tag `tauri-next-YYYY-MM-DD.N`, the
 release is still a draft or has no manifest, the manifest does not verify with the public key
-(another key, altered content, a package signature, a malformed envelope), it is for another
-version than the tag's, or a package it lists is not an asset of this release in one of the two
-repositories, at its GitHub address and with the listed size.
+(another key, altered content, a package signature, a malformed envelope), it is not byte for byte
+in the form `tools/update-manifest.mjs` writes or has an invalid date, it is for another version
+than the tag's, or a package it lists is not an asset of this release in one of the two
+repositories, at its GitHub address, named for its platform and version and with the listed size.
+The workflow runs the step from the repository's default branch, whatever commit the tag is on.
 
 Pointers are compared by release sequence, never by version. Before writing, the step reads the
 pointer and the same channel's pointer in the other repository, and prints what each carries
@@ -321,25 +329,29 @@ pointer and the same channel's pointer in the other repository, and prints what 
 | The pointers carry | The step |
 | --- | --- |
 | An older sequence of the channel, nothing, or a manifest that does not verify or is of the other channel | Replaces the manifest (`replace:` or `upload:`). |
-| This very file | Writes nothing and succeeds (`unchanged:`). |
+| This release's manifest, byte for byte, on this repository's pointer | Writes nothing and succeeds (`unchanged:`). |
 | A newer sequence, here or in the other repository | Writes nothing and succeeds (`skip:`): a late or repeated run of an earlier release cannot take the place of a newer decision. |
-| This sequence with other content, here or in the other repository | Fails without writing: one sequence is one signed manifest. Sign the release again (delete its manifest first) to give it a new sequence. |
+| This sequence with other content, here or in the other repository | Fails without writing: one sequence is one signed manifest. Sign the release again to give it a new sequence: a withdrawal with `--withdraw` (its manifest stays on the release), any other release after deleting its manifest from the release. |
 
-The replaced manifest stays on the pointer as `lizzieyzy-tauri-update.previous.json`, which the
-program does not read; the step counts it like the current one. Replacing goes through `gh release
-upload --clobber`, which deletes the old manifest before uploading the new one, so while the upload
-runs the pointer briefly has no manifest and the program reads the other repository. If the upload
-fails, the step puts the replaced manifest back and fails; run it again. If putting it back fails
-too, the step says the pointer has no manifest until it runs again; the kept
-`lizzieyzy-tauri-update.previous.json` still stops an older release from taking the empty place,
-and running the step again for the release completes it.
+The newest decision of the channel that the pointer carried stays on it as
+`lizzieyzy-tauri-update.previous.json`, which the program does not read; the step counts it like
+the current one. Replacing goes through `gh release upload --clobber`, which deletes the old
+manifest before uploading the new one, so while the upload runs the pointer briefly has no
+manifest and the program reads the other repository. If the upload reports an error, the step
+reads the pointer again: when the new manifest arrived after all, it succeeds; when the pointer
+has no manifest, it puts the replaced one back (only a verified manifest of this channel) and
+fails; run it again. If putting it back fails too, the step says the pointer has no manifest until
+it runs again; the kept `lizzieyzy-tauri-update.previous.json` still stops an older release from
+taking the empty place, and running the step again for the release completes it. An upload left
+unfinished counts as no file.
 
-Writing runs of the workflow take turns (one at a time). Run writes through the workflow rather
-than locally, so they take turns with it. If the release was published before its manifest was
-uploaded, upload it and run the workflow by hand (*Run workflow* on the Actions page) with the tag;
-clear *Only print what would change*, which is on by default. With it on, or locally with
-`--dry-run`, the step reads the releases and prints what it found, the target and the `gh`
-commands it would run, without writing:
+Writing runs of the workflow in one repository take turns (one at a time); runs in the two
+repositories do not wait for each other, and each pointer only ever moves to a newer sequence.
+Run writes through the workflow rather than locally, so they take turns with it. If the release
+was published before its manifest was uploaded, upload it and run the workflow by hand (*Run
+workflow* on the Actions page) with the tag; clear *Only print what would change*, which is on by
+default. With it on, or locally with `--dry-run`, the step reads the releases and prints what it
+found, the target and the `gh` commands it would run, without writing:
 
 ```sh
 node tools/update-pointer.mjs --tag tauri-next-2026-12-20.1 --repo qiyi71w/lizzieyzy-desktop \
@@ -358,15 +370,16 @@ node tools/update-manifest.mjs --withdraw --tag tauri-next-2026-12-20.1 \
   --update-pubkey ~/.lizzieyzy-tauri-update.key.pub --out lizzieyzy-tauri-update.json
 ```
 
-The tool reads the signed manifest on that release, keeps its channel, version, packages and
-release link, and signs it again with the channel's next sequence (it refuses when the release
-has no signed manifest, or when it is already the channel's current one). Upload the file to that
-release in place of its manifest (`gh release upload tauri-next-2026-12-20.1
+The tool reads the newest signed manifest on that release, keeps its channel, version, packages
+and release link, and signs it again with the channel's next sequence. It refuses when the release
+has no signed manifest, when no pointer carries a release of the channel yet, or when the release
+is not older than the one the channel's pointers carry (it is the current one, or newer). Upload
+the file to that release in place of its manifest (`gh release upload tauri-next-2026-12-20.1
 lizzieyzy-tauri-update.json --clobber`, in each repository that has the release), then run the
 pointer workflow by hand for that tag with the dry run cleared. The pointer then carries the newer
 sequence with the older version, and a late run for the withdrawn release leaves it as it is. An
 installed program is never downgraded: one already on the withdrawn version stays on it until a
-newer release.
+newer release. The next normal release of the channel must be newer than the withdrawn one.
 
 ### Trying an update locally
 

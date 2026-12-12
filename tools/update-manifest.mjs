@@ -9,13 +9,15 @@
 //   node tools/update-manifest.mjs --withdraw --tag <release tag> --update-pubkey <file> [--out <file>]
 //                                  [--sources <owner/name>,...]
 //
-// The release sequence is the channel's next one: one more than the highest sequence of a manifest
-// that verifies with the update public key on the channel's pointer releases in the repositories
-// the program reads (--sources, default both), read with `gh` (tools/update-github.mjs). A release
-// is signed once: the tool refuses a tag whose release already carries a manifest signed for it,
-// and a version that is not newer than the channel's current one unless --withdraw. --withdraw
-// signs the manifest already on the tag's release again, unchanged but for the new sequence and
-// date, so the channel's newest decision points to that release.
+// The tool reads, with `gh` (tools/update-github.mjs), every manifest of the channel that verifies
+// with the update public key in the repositories the program reads (--sources, default both): on
+// their pointer releases and on their `tauri-next-*` releases, drafts included. The release
+// sequence is one more than the highest of them, so a manifest uploaded to its release right
+// after signing holds its sequence. A release is signed once: the tool refuses a tag whose release
+// already carries a manifest signed for it, and a version that is not newer than every one signed
+// for the channel. --withdraw signs the manifest already on the tag's release again, unchanged
+// but for the new sequence and date, so the channel's newest decision goes back to that release;
+// its version must be older than the one the channel's pointers carry.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -24,20 +26,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tagVersion } from "./release-version.mjs";
 import {
-  MANIFEST_NAME, MANIFEST_PURPOSE, MAX_MANIFEST_BYTES, compareVersions, isObject, openManifest, publicKey, validatePayload, webUrl,
+  MANIFEST_NAME, MANIFEST_PURPOSE, MAX_MANIFEST_BYTES, compareVersions, envelopeText, isObject, openManifest, packageEnding, publicKey,
+  validatePayload, webUrl,
 } from "./update-manifest-format.mjs";
-import { SOURCES, decisions, downloadAsset, examine, latest, pointerOf, readPointer, release } from "./update-github.mjs";
+import { SOURCES, decisions, latest, pointerOf, readPointer, releaseManifests } from "./update-github.mjs";
 
 const REPOSITORY = "https://github.com/qiyi71w/lizzieyzy-desktop";
 const TAURI_CLI = fileURLToPath(new URL("../node_modules/@tauri-apps/cli/tauri.js", import.meta.url));
-const PACKAGE_SUFFIX = new Map([
-  ["windows-x86_64-nsis", "-setup.exe"],
-  ["windows-x86_64-zip", "-portable.zip"],
-  ["darwin-aarch64-app", ".app.tar.gz"],
-  ["darwin-x86_64-app", ".app.tar.gz"],
-  ["linux-x86_64-appimage", ".AppImage"],
-  ["linux-x86_64-deb", ".deb"],
-]);
 
 function optionsFrom(argv) {
   const options = { prerelease: false, withdraw: false, out: MANIFEST_NAME, fragments: [] };
@@ -91,11 +86,11 @@ function platformsFrom(options, version) {
     if (entry?.version !== version) throw new Error(`${path.basename(fragment)} must be version ${version}`);
     if (!isObject(entry.platforms)) throw new Error(`${path.basename(fragment)} has no platforms`);
     for (const [key, item] of Object.entries(entry.platforms)) {
-      const suffix = PACKAGE_SUFFIX.get(key);
-      if (!suffix) throw new Error(`unknown update platform ${key}`);
+      const ending = packageEnding(key, version);
+      if (!ending) throw new Error(`unknown update platform ${key}`);
       const file = item?.file;
-      if (typeof file !== "string" || !/^[a-z\d][\w.-]*$/i.test(file) || !file.endsWith(suffix)) {
-        throw new Error(`${key} requires a ${suffix} package file name`);
+      if (typeof file !== "string" || !/^[a-z\d][\w.-]*$/i.test(file) || !file.endsWith(ending)) {
+        throw new Error(`${key} requires a package file named <name>${ending}, as tools/package.mjs writes it`);
       }
       if (Object.hasOwn(platforms, key)) throw new Error(`${key} appears twice`);
       platforms[key] = { url: `${base}/${encodeURIComponent(file)}`, signature: item.signature,
@@ -125,14 +120,10 @@ function generate(options) {
   const sources = options.sources ? options.sources.split(",") : SOURCES;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "update-manifest-"));
   try {
-    // The manifests already signed for this release, on its release in any of the repositories.
-    const signed = [];
-    for (const [i, repo] of sources.entries()) {
-      if (!release(repo, tag, "assets")?.assets.some((asset) => asset.name === MANIFEST_NAME)) continue;
-      const found = examine(downloadAsset(repo, tag, MANIFEST_NAME, path.join(work, `release-${i}`)), key, `release ${tag} in ${repo}`);
-      if (found.manifest?.version === version) signed.push(found);
-    }
-    signed.sort((a, b) => b.manifest.sequence - a.manifest.sequence);
+    // Every signed manifest: on the releases (the ones of this tag among them) and on the pointers.
+    const signedReleases = releaseManifests(sources, key, path.join(work, "releases"));
+    const signed = signedReleases.filter((item) => item.tag === tag && item.manifest.version === version)
+      .sort((a, b) => b.manifest.sequence - a.manifest.sequence);
     if (!withdraw && signed.length > 0) {
       throw new Error(`${signed[0].where} already carries its signed manifest #${signed[0].manifest.sequence}: publish `
         + "that one, or delete it from the release to sign the release again");
@@ -143,24 +134,35 @@ function generate(options) {
     const base = withdraw ? signed[0].manifest
       : { prerelease: options.prerelease, notesUrl: `${REPOSITORY}/releases/tag/${tag}`, platforms };
     const pointer = pointerOf(base.prerelease);
-    const head = latest(decisions(sources.flatMap((repo, i) => {
+    const published = decisions(sources.flatMap((repo, i) => {
       const found = readPointer(repo, pointer, key, path.join(work, `pointer-${i}`));
       return [found?.current, found?.previous];
-    }), base.prerelease));
-    const current = head && `${head.where} carries version ${head.manifest.version} (#${head.manifest.sequence})`;
+    }), base.prerelease);
+    // The channel's decision on the pointers; two of one sequence stop everything.
+    const head = latest(published);
+    const known = [...published, ...decisions(signedReleases, base.prerelease)];
+    const newest = known.reduce((top, item) => (!top || item.manifest.sequence > top.manifest.sequence ? item : top), null);
+    const carries = (item) => `${item.where} carries version ${item.manifest.version} (#${item.manifest.sequence})`;
     if (withdraw) {
       if (!head) throw new Error(`no ${pointer} carries a release of this channel yet: there is nothing to withdraw`);
-      if (head.manifest.version === version) throw new Error(`${current}: it is already the current release`);
-    } else if (head) {
       const order = compareVersions(version, head.manifest.version);
-      if (order === 0) throw new Error(`${current}: run the pointer step for ${tag} instead of signing it again`);
-      if (order !== 1) {
-        throw new Error(`${current}, newer than ${version}: to make ${tag} the current release again, use --withdraw`);
+      if (order === 0) throw new Error(`${carries(head)}: it is already the current release`);
+      if (order !== -1) {
+        throw new Error(`${version} is not older than ${head.manifest.version}, which ${head.where} carries `
+          + `(#${head.manifest.sequence}): a withdrawal goes back to an earlier release; publish a newer release instead`);
+      }
+    } else {
+      const highest = known.reduce((top, item) => (!top || compareVersions(item.manifest.version, top.manifest.version) > 0 ? item : top), null);
+      const order = highest && compareVersions(version, highest.manifest.version);
+      if (order === 0) throw new Error(`${carries(highest)}: run the pointer step for ${tag} instead of signing it again`);
+      if (highest && order !== 1) {
+        throw new Error(`${carries(highest)}, newer than ${version}: a release is signed once and only newer releases follow; `
+          + `to make ${tag} the current release again, use --withdraw`);
       }
     }
     const manifest = {
       version,
-      sequence: (head?.manifest.sequence ?? 0) + 1,
+      sequence: (newest?.manifest.sequence ?? 0) + 1,
       prerelease: base.prerelease,
       pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
       notesUrl: base.notesUrl,
@@ -168,7 +170,7 @@ function generate(options) {
     };
     validatePayload(manifest);
     const payload = JSON.stringify(manifest);
-    const envelope = JSON.stringify({ payload, signature: signedPayload(payload) }, null, 2) + "\n";
+    const envelope = envelopeText(payload, signedPayload(payload));
     try {
       openManifest(Buffer.from(envelope), key);
     } catch (error) {
@@ -177,7 +179,7 @@ function generate(options) {
     if (Buffer.byteLength(envelope) > MAX_MANIFEST_BYTES) throw new Error("manifest is unexpectedly large");
     fs.writeFileSync(options.out, envelope, { flag: "wx" });
     const channel = `${base.prerelease ? "test" : "official"} #${manifest.sequence}`;
-    const after = head ? `after #${head.manifest.sequence}, version ${head.manifest.version}` : "the channel's first";
+    const after = newest ? `after #${newest.manifest.sequence}, version ${newest.manifest.version}` : "the channel's first";
     console.log(`update-manifest: ${version} (${channel}, ${withdraw ? "withdrawing to it " : ""}${after}), `
       + `${Object.keys(manifest.platforms).sort().join(", ")} -> ${options.out}`);
   } finally {

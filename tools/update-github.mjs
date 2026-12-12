@@ -61,18 +61,42 @@ export function describe(where, found) {
   return `${where}: #${sequence}, version ${version}${prerelease ? ", test release" : ""}`;
 }
 
+/** The assets of a release view that are uploaded: a failed upload can leave one that is listed
+ *  but cannot be downloaded. */
+export const uploaded = (assets) => assets.filter((asset) => (asset.state ?? "uploaded") === "uploaded");
+
 /** The pointer release `pointer` of `repo`, its assets downloaded under `dir`: null when there is
  *  none, else `{ current, previous }`, each an examined manifest or null when absent. */
 export function readPointer(repo, pointer, key, dir) {
   const found = release(repo, pointer, "assets");
   if (!found) return null;
-  const read = (name, where) => (found.assets.some((asset) => asset.name === name)
+  const assets = uploaded(found.assets);
+  const read = (name, where) => (assets.some((asset) => asset.name === name)
     ? examine(downloadAsset(repo, pointer, name, path.join(dir, name)), key, where)
     : null);
   return {
     current: read(MANIFEST_NAME, `${repo} ${pointer}`),
     previous: read(PREVIOUS_NAME, `${repo} ${pointer} (previous)`),
   };
+}
+
+/** Every manifest that verifies with `key` on a release `tauri-next-*` of `repos`, drafts
+ *  included, downloaded under `dir`; each also names its `tag`. A manifest is uploaded to its
+ *  release right after signing, so these are all the decisions signed so far. */
+export function releaseManifests(repos, key, dir) {
+  const found = [];
+  let read = 0;
+  for (const repo of repos) {
+    const tags = JSON.parse(gh(["release", "list", "--repo", repo, "--limit", "1000", "--json", "tagName"]));
+    for (const { tagName: tag } of tags) {
+      if (!tag.startsWith("tauri-next-")) continue;
+      const view = release(repo, tag, "assets");
+      if (!view || !uploaded(view.assets).some((asset) => asset.name === MANIFEST_NAME)) continue;
+      const item = examine(downloadAsset(repo, tag, MANIFEST_NAME, path.join(dir, String(read++))), key, `release ${tag} in ${repo}`);
+      if (item.manifest) found.push({ ...item, tag });
+    }
+  }
+  return found;
 }
 
 /** The verified manifests of the channel `prerelease` among `found` (examined manifests or null). */

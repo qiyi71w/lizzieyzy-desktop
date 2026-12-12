@@ -7,6 +7,25 @@ export const MANIFEST_NAME = "lizzieyzy-tauri-update.json";
 export const MANIFEST_PURPOSE = "lizzieyzy-update-manifest-v1";
 export const MAX_MANIFEST_BYTES = 1024 * 1024;
 
+// Each update platform's package, as tools/package.mjs names it: `<binary>_<version>_` followed by this.
+const PACKAGES = new Map([
+  ["windows-x86_64-nsis", "windows-x64-setup.exe"],
+  ["windows-x86_64-zip", "windows-x64-portable.zip"],
+  ["darwin-aarch64-app", "macos-arm64.app.tar.gz"],
+  ["darwin-x86_64-app", "macos-x64.app.tar.gz"],
+  ["linux-x86_64-appimage", "linux-x64.AppImage"],
+  ["linux-x86_64-deb", "linux-x64.deb"],
+]);
+
+/** The end of the package file name of update platform `platform` for release `version`, or null
+ *  when the platform is not one of the update platforms. */
+export function packageEnding(platform, version) {
+  return PACKAGES.has(platform) ? `_${version}_${PACKAGES.get(platform)}` : null;
+}
+
+/** The signed manifest file as tools/update-manifest.mjs writes it. */
+export const envelopeText = (payload, signature) => JSON.stringify({ payload, signature }, null, 2) + "\n";
+
 export const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 export const isPositiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
 
@@ -84,8 +103,10 @@ export function openManifest(bytes, key) {
   if (!isObject(envelope) || typeof envelope.payload !== "string" || typeof envelope.signature !== "string") {
     throw new Error("is not a signed manifest envelope");
   }
+  // Lines as the program's Minisign decoder reads them (Rust `str::lines`): the first is the
+  // untrusted comment, whatever it holds; nothing is trimmed.
   const text = decodeBase64(envelope.signature);
-  const lines = text && isUtf8(text) ? text.toString("utf8").trim().split(/\r?\n/) : [];
+  const lines = text && isUtf8(text) ? text.toString("utf8").split("\n").map((line) => line.replace(/\r$/, "")) : [];
   const packet = decodeBase64(lines[1]);
   const global = decodeBase64(lines[3]);
   const trusted = lines[2]?.startsWith("trusted comment: ") ? lines[2].slice(17) : null;
@@ -111,6 +132,21 @@ export function openManifest(bytes, key) {
   }
   validatePayload(manifest);
   return manifest;
+}
+
+/** Fails unless `bytes`, a manifest file that opened as `manifest`, is in the exact form
+ *  tools/update-manifest.mjs writes, so that what the program reads is what was checked here (it
+ *  refuses, for one, a field given twice), and has a publication date the program can read. */
+export function checkPublishable(bytes, manifest) {
+  const { payload, signature } = JSON.parse(bytes.toString("utf8"));
+  if (bytes.toString("utf8") !== envelopeText(payload, signature) || JSON.stringify(JSON.parse(payload)) !== payload) {
+    throw new Error("is not in the form tools/update-manifest.mjs writes");
+  }
+  const date = manifest.pub_date;
+  if (date != null && (typeof date !== "string" || Number.isNaN(Date.parse(date))
+      || !/^\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d:\d\d(\.\d+)?([Zz]|[+-]\d\d:\d\d)$/.test(date))) {
+    throw new Error("has an invalid pub_date");
+  }
 }
 
 /** -1, 0 or 1 as release version `a` (`X.Y.Z`) is older than, the same as or newer than `b`; null

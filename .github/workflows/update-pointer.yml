@@ -30,8 +30,9 @@ permissions:
 # keeps at most one run waiting in a group, so a newer writing run arriving while one waits
 # replaces it, and the replaced run shows as cancelled: run the workflow again by hand with its
 # tag. The step compares release sequences, so runs that take turns in any order leave the newest
-# sequence on the pointer. Dry runs and runs for other releases write nothing; each has a group of
-# its own, so they never replace a waiting run.
+# sequence on the pointer; the other repository's runs do not take turns with these, and the step
+# never moves a pointer to an older sequence. Dry runs and runs for other releases write nothing;
+# each has a group of its own, so they never replace a waiting run.
 concurrency:
   group: >-
     ${{ ((github.event_name == 'release' && startsWith(github.event.release.tag_name, 'tauri-next-'))
@@ -49,8 +50,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The step comes from the default branch, not from the commit the tag is on: a tag on an
+      # older commit must not run an older step.
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Copy the release's manifest to its pointer release
         env:
