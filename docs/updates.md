@@ -177,28 +177,28 @@ test release on `tauri-stable` is passed over, and so is a release on `tauri-bet
 the program offers the newest version that is newer than the running program and has a package
 for this installation; when the newest one has no such package, a lower one that has is offered.
 Between equal versions a release goes before a test release, then the first repository before
-the second. A repository that cannot be reached, has no pointer release yet, or returns a broken
-manifest is skipped, so one whose pointer is behind or missing does not hide a newer version in
-the other. The check fails only when no repository gave a valid manifest, or, with **Test**, when
-every manifest read was published for the other channel. **Test** also says when neither
-repository gave a usable manifest of one kind (release or test release) and only the other kind
-was considered.
+the second. A repository that cannot be reached, has no pointer release yet, or returns a
+manifest that is malformed, unsigned, signed with another key or on the wrong channel is skipped.
+The check fails if none of its sources provides a trusted manifest. **Test** also says when
+neither repository gave a usable manifest for one of its channels.
 
-The manifests are not signed. They only say where the packages are: every package carries its
-own signature, checked after downloading and again before installing (see
-[update signing](#update-signing)), so a changed manifest cannot get an unsigned package, or an
-older package offered as a newer version, installed.
+The program verifies the signed manifest with its built-in update key before it shows a version,
+offers a release link or uses a package address. The signature covers the channel, release
+sequence, version, publication date and release link, and every platform entry including its
+size, addresses and package signature. A malformed package signature makes the manifest unusable.
+Each package's separate signature is checked against the package after downloading and again
+before installing (see [update signing](#update-signing)).
 
 With an accelerator chosen in **Download source**, each manifest is read at its accelerated
-address first, and at GitHub when that gives no usable manifest: one that cannot be read, is
-broken, or was published for the other channel than its pointer's. A manifest the accelerator
-still serves from an older copy is used as it is, so until the accelerator refreshes it the check
-can say there is no update, or no package for this installation, although GitHub already has one.
-**Automatic** and **GitHub only** read the manifests at GitHub directly. The program's log has
-one `update check:` line per manifest address read, with its version or why it was not used, then
-the result of the check. When the saved manual proxy cannot be used to make any connection, the
-check fails with that reason, and each manifest address the check would have read has its line
-saying `not read: no connection can be made through the saved proxy (<reason>)`.
+address first, and at GitHub when that gives no usable manifest: one that cannot be read, fails
+verification, or was published for the other channel than its pointer's. A signed manifest the
+accelerator still serves from an older copy is still usable, so until the accelerator refreshes
+it the check can say there is no update, or no package for this installation, although GitHub
+already has one. **Automatic** and **GitHub only** read the manifests at GitHub directly. The
+program's log has one `update check:` line per manifest address read, with its version or why it
+was not used, then the result of the check. When the saved manual proxy cannot be used to make
+any connection, the check fails with that reason, and each manifest address the check would have
+read has its line saying `not read: no connection can be made through the saved proxy (<reason>)`.
 
 ## Update signing
 
@@ -253,18 +253,27 @@ with the same two variables; the key files are mounted read-only into the build 
 
 ### The release manifest
 
-Collect the `.update.json` files of all platforms and write the manifest for the release's tag,
-`tauri-` followed by its display version (see
-[release version](development.md#release-version)):
+Collect the `.update.json` files from a trusted build of the release. On a trusted machine with
+the Tauri CLI installed (`npm ci`) and the same signing-key environment as above, run the manifest
+tool. Supply the next release sequence for this channel, a positive integer independent of both
+the app version and the other channel's sequence:
 
 ```sh
-node tools/update-manifest.mjs --tag tauri-next-2026-12-20.1 --out lizzieyzy-tauri-update.json target/packages/*.update.json
+node tools/update-manifest.mjs --tag tauri-next-2026-12-20.1 --sequence 42 --out lizzieyzy-tauri-update.json target/packages/*.update.json
 ```
 
-Upload the packages, their `.sig` files and `lizzieyzy-tauri-update.json` to the GitHub release
-with tag `tauri-next-2026-12-20.1`, then publish it. For a test release (**Test** channel only),
-write the manifest with `--prerelease`. The manifest's `prerelease` mark, not the GitHub release's
-*pre-release* setting, decides the channel.
+For a test release, add `--prerelease` and use the test channel's sequence. The signed channel
+mark selects the channel regardless of GitHub's pre-release setting. The tool checks every
+fragment against the tag, checks the package signature format and signs the manifest locally.
+Upload the packages, their `.sig` files and the resulting `lizzieyzy-tauri-update.json` to the
+matching release, then publish it. Keep that exact signed file for every pointer and mirror of
+this release. The tool does not overwrite an existing output file.
+
+The file is a JSON envelope with a `payload` string (the manifest's exact UTF-8 JSON text) and a
+`signature` string (Tauri's base64-encoded Minisign signature of that text). Its authenticated
+comment uses `version:lizzieyzy-update-manifest-v1`, reserved for manifests. Package signatures
+use the actual app version and cannot authorize a manifest. Clients never obtain their public key
+from an update source.
 
 ### The pointer releases
 
@@ -274,18 +283,16 @@ release's `lizzieyzy-tauri-update.json` to the pointer release of the same repos
 `tauri-stable` for a release, `tauri-beta` for a test release. The manifest already on the
 pointer is replaced, also by the same version again; a missing pointer release is created,
 marked as pre-release and not as the latest release, so the repository's latest release stays
-the one it was (in `wimi321/lizzieyzy-next`, LizzieYzy Next (Java)'s). The step neither writes
-nor changes manifests: the one uploaded with the
-signed packages is copied as it is. It fails, changing nothing, when the tag is not a release tag
-`tauri-next-YYYY-MM-DD.N`, the release is still a draft, or it has no manifest or a manifest of
-another version.
+the one it was (in `wimi321/lizzieyzy-next`, LizzieYzy Next (Java)'s). The step uses no signing
+key and copies the uploaded signed file as is. It fails without writing when the tag is not a
+release tag `tauri-next-YYYY-MM-DD.N`, the release is still a draft, or it has no well-formed
+envelope for that version. Clients verify the signature independently.
 
-A pointer never goes back to an older version: when it already carries a newer version (an older
-release published, or run again, after a newer one), the step writes nothing, prints `skip:` and
-the two versions, and succeeds. A manifest on the pointer that cannot be read is replaced. If
-uploading the new manifest fails, the step puts the previous manifest back and fails, so run it
-again; while the upload runs, the pointer briefly has no manifest and the program reads the other
-repository.
+A pointer already carrying a newer version is left untouched, including when it still carries a
+legacy unsigned manifest. The step prints `skip:` and the two versions and succeeds. A manifest
+on the pointer that cannot be read is replaced. If uploading the new manifest fails, the step
+puts the previous manifest back and fails, so run it again. While the upload runs, the pointer
+briefly has no manifest and the program reads the other repository.
 
 If the release was published before its manifest was uploaded, upload it and run the workflow by
 hand (*Run workflow* on the Actions page) with the tag; clear *Only print what would change*,
@@ -305,10 +312,11 @@ GitHub when `LIZZIEYZY_TAURI_UPDATE_BASE` is set: a comma-separated list of base
 per repository in the order above, each serving `<base>/stable/lizzieyzy-tauri-update.json` and
 `<base>/beta/lizzieyzy-tauri-update.json`. A repository without a base address (an empty item,
 or one past the end of the list) is unreachable. These builds can also take a test public key
-from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Use a separate test key for this, never the release key;
-write test manifests with `--base-url` pointing at the local server. For local HTTPS servers (an
-accelerator stand-in, say), `LIZZIEYZY_TAURI_TEST_CA` names a PEM certificate the build trusts
-besides the usual ones, and `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens the 30-second wait for
-data before a download moves on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists
-accelerator sites for **Download source** in place of the built-in ones, as comma-separated
-`id=https://<server>/` items each named by its id.
+from `LIZZIEYZY_TAURI_UPDATE_PUBKEY`. Generate a separate test key, sign the packages and the
+manifest with it, and never reuse the release key for a fixture. Write test manifests with
+`--base-url` pointing at the local server. For local HTTPS servers (an accelerator stand-in, say),
+`LIZZIEYZY_TAURI_TEST_CA` names a PEM certificate the build trusts besides the usual ones, and
+`LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens the 30-second wait for data before a download moves
+on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists accelerator sites for
+**Download source** in place of the built-in ones, as comma-separated `id=https://<server>/`
+items each named by its id.

@@ -4,9 +4,9 @@
 //
 //   node tools/update-pointer.mjs --tag <release tag> [--repo <owner/name>] [--dry-run]
 //
-// The release must be published and carry `lizzieyzy-tauri-update.json`, the manifest the
-// maintainer uploaded with the signed packages, with platforms the program accepts (each with a
-// web address, a signature and a size); this step neither writes nor changes manifests.
+// The release must be published and carry `lizzieyzy-tauri-update.json`, the signed manifest
+// uploaded with its packages. This step checks its shape and tag and copies the file unchanged;
+// it has no signing key. Clients verify the signature independently.
 // The manifest's `prerelease` mark decides the pointer: `tauri-beta` for a test release, else
 // `tauri-stable`, in the same repository (--repo, default $GITHUB_REPOSITORY). The manifest there
 // is replaced, unless it is of a newer version: then the step changes nothing and succeeds,
@@ -23,8 +23,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tagVersion } from "./release-version.mjs";
+import { MANIFEST_NAME, readEnvelope } from "./update-manifest-format.mjs";
 
-export const MANIFEST_NAME = "lizzieyzy-tauri-update.json";
+export { MANIFEST_NAME };
 const NOTES = `Pointer release: ${MANIFEST_NAME} here is the update manifest of the newest release of this channel, `
   + "read by LizzieYzy Next's Check for updates. It is replaced on every release; download packages from the release itself.";
 
@@ -50,53 +51,17 @@ class ManifestError extends Error {}
 
 /** The manifest on release `tag`, downloaded into `dir`; `gh` failures throw an Error, an asset
  *  that is not a manifest a ManifestError (its `file` still downloaded). */
-function download(repo, tag, dir) {
+function download(repo, tag, dir, options) {
   fs.mkdirSync(dir, { recursive: true });
   gh(["release", "download", tag, "--repo", repo, "--pattern", MANIFEST_NAME, "--dir", dir]);
   const file = path.join(dir, MANIFEST_NAME);
-  let manifest;
+  const text = fs.readFileSync(file, "utf8");
   try {
-    manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    const { version, prerelease } = readEnvelope(text, options);
+    return { file, version, prerelease };
   } catch (error) {
-    throw new ManifestError(`${MANIFEST_NAME} on ${tag} is not JSON: ${error.message}`);
+    throw new ManifestError(`${MANIFEST_NAME} on ${tag} ${error.message}`);
   }
-  if (typeof manifest !== "object" || manifest === null || typeof manifest.version !== "string") {
-    throw new ManifestError(`${MANIFEST_NAME} on ${tag} has no version`);
-  }
-  if (!["boolean", "undefined"].includes(typeof manifest.prerelease) && manifest.prerelease !== null) {
-    throw new ManifestError(`${MANIFEST_NAME} on ${tag} has a prerelease mark that is not true or false`);
-  }
-  const problem = platformsProblem(manifest.platforms);
-  if (problem) throw new ManifestError(`${MANIFEST_NAME} on ${tag} ${problem}`);
-  return { file, version: manifest.version.trim().replace(/^v/, ""), prerelease: manifest.prerelease === true };
-}
-
-const httpUrl = (value) => {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value.trim());
-    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname !== "";
-  } catch {
-    return false;
-  }
-};
-
-/** Why the manifest's `platforms` would make the program refuse the whole manifest, as
- *  lizzie_core::update::parse_release does; null when every entry is usable. */
-function platformsProblem(platforms) {
-  if (typeof platforms !== "object" || platforms === null || Array.isArray(platforms) || Object.keys(platforms).length === 0) {
-    return "has no platforms";
-  }
-  for (const [key, entry] of Object.entries(platforms)) {
-    const text = (name) => (typeof entry?.[name] === "string" ? entry[name].trim() : "");
-    if (!httpUrl(text("url"))) return `has no valid url for ${key}`;
-    if (text("signature") === "") return `has no signature for ${key}`;
-    if (!Number.isSafeInteger(entry.size) || entry.size <= 0) return `has no size for ${key}`;
-    if (entry.mirrors !== undefined && !(Array.isArray(entry.mirrors) && entry.mirrors.every(httpUrl))) {
-      return `has an invalid mirror for ${key}`;
-    }
-  }
-  return null;
 }
 
 /** `text` with every line that a GitHub runner would read as a workflow command (`::name::` or
@@ -143,7 +108,7 @@ export function updatePointer({ tag, repo, dryRun = false, log = (line) => conso
     if (current?.assets.some((asset) => asset.name === MANIFEST_NAME)) {
       const dir = path.join(work, "pointer");
       try {
-        previous = download(repo, pointer, dir);
+        previous = download(repo, pointer, dir, { allowLegacy: true });
       } catch (error) {
         if (!(error instanceof ManifestError)) throw error;
         previous = { file: path.join(dir, MANIFEST_NAME), unreadable: error.message };
