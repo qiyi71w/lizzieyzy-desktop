@@ -198,7 +198,7 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "product.quickLinkFailed": product("quickLinkFailed"),
           "LizzieFrame.setupEditRequiresRootOnly": t("LizzieFrame.setupEditRequiresRootOnly"),
           "LizzieFrame.setupModeRequiresRootOnly": t("LizzieFrame.setupModeRequiresRootOnly"),
-          "LizzieFrame.setupModeEngineNotReady": t("LizzieFrame.setupModeEngineNotReady"),
+          "EngineManager.setupModeActive": t("EngineManager.setupModeActive"),
           "SpinAndMirror.noneSquareError": t("SpinAndMirror.noneSquareError"),
           // 人机对弈 refusals (the game's gate and the 新对局 dialogs).
           "LizzieFrame.waitEngineLoadingHint": t("LizzieFrame.waitEngineLoadingHint"),

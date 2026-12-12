@@ -119,6 +119,15 @@ Additions that are not part of the newer release's changes:
   setup's own preview and confirmation keep. A failure with a reason of its own shows that
   reason alone, the technical detail going to the log. See
   [engine resources](engines.md#engine-resources-and-performance).
+- **Starting position setup** (起始局面设置) can be entered while the foreground engine (and the
+  secondary engine in **Double engine mode** (双引擎模式)) is running: analysis pauses without
+  closing the running engines or reloading weights, setup edits invalidate stale in-flight
+  analysis output, and leaving setup mode syncs the edited position and restores the prior pause
+  state. LizzieYzy Next (Java) refuses entering setup mode while a foreground engine runs (Java
+  `LizzieFrame.toggleSetupMode`). Starting or switching an engine, or restarting the foreground
+  engine, during setup mode, the root-only and conversion checks, and mutual exclusion with games,
+  engine games, **AI Coach** and **Whole-game deep analysis** (整盘精析) remain as before. See
+  [Editing](records.md#editing) and [ADR 0013](adr/0013-tsumego-session-and-local-study.md).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;

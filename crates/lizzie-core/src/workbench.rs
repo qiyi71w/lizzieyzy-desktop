@@ -63,7 +63,7 @@ use std::sync::Arc;
 use analysis::AnalysisStore;
 pub use cloud::{CloudTicket, ZHIZI_ACTIVATION_RETIRED, ZHIZI_BUSY};
 pub use analysis::LogLine;
-pub use editing::{NOT_SQUARE, SETUP_ENGINE_RUNNING, SETUP_MODE_ROOT_ONLY, SETUP_ROOT_ONLY};
+pub use editing::{NOT_SQUARE, SETUP_MODE_ROOT_ONLY, SETUP_ROOT_ONLY};
 pub use flash::ANALYSIS_COMMAND_MISSING;
 pub use readboard::ReadBoardInstall;
 pub use fox_kifu::FoxKifuJob;

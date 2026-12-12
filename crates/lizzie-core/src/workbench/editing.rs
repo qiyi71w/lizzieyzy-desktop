@@ -20,8 +20,6 @@ use crate::settings::EditSettings;
 pub const SETUP_ROOT_ONLY: &str = "LizzieFrame.setupEditRequiresRootOnly";
 /// `LizzieFrame.setupModeRequiresRootOnly`.
 pub const SETUP_MODE_ROOT_ONLY: &str = "LizzieFrame.setupModeRequiresRootOnly";
-/// `LizzieFrame.setupModeEngineNotReady`: setup mode needs the foreground engine closed.
-pub const SETUP_ENGINE_RUNNING: &str = "LizzieFrame.setupModeEngineNotReady";
 /// `SpinAndMirror.noneSquareError`.
 pub const NOT_SQUARE: &str = "SpinAndMirror.noneSquareError";
 /// 棋类 changes only on a record without moves and setup stones.
@@ -751,9 +749,16 @@ impl Workbench {
     }
 
     fn convert_to_start(&mut self) {
+        self.convert_to_start_with(false);
+    }
+
+    fn convert_to_start_with(&mut self, enter_setup: bool) {
         let applied = self.apply_edit(DocumentEdit::ConvertToStartingPosition { node: self.cursor });
-        self.editing.setup_mode = false;
+        self.editing.setup_mode = enter_setup && applied.is_ok() && !self.doc.record.has_children_of_root();
         if applied.is_ok() {
+            self.limit_stop = None;
+            self.secondary_limit_stop = None;
+            self.hold_for_side(ROOT);
             // Board.java:1320: the converted history is set like a read one, its engine-game and
             // KataGo marks taken from the root `DZ` it keeps (`syncBoardKataFlagsWithHistory`).
             self.read_record_marks();
@@ -782,20 +787,24 @@ impl Workbench {
         if self.editing.setup_mode {
             return done(false);
         }
-        if self.engines.foreground().is_some() {
-            return refused(SETUP_ENGINE_RUNNING);
+        if self.whole_game_active() {
+            return refused(super::flash::WHOLE_GAME_CONFLICT);
         }
         if let Some(answer) = self.confirmation(self.doc.record.has_actions(), confirmed) {
             return Ok(answer);
         }
         if self.doc.record.has_actions() {
-            self.convert_to_start();
+            self.convert_to_start_with(true);
+            if self.editing.setup_mode {
+                return done(true);
+            }
         }
         if self.doc.record.has_children_of_root() {
             return refused(SETUP_MODE_ROOT_ONLY);
         }
         self.cursor = ROOT;
         self.editing.setup_mode = true;
+        self.sync_engine();
         done(true)
     }
 
@@ -803,6 +812,9 @@ impl Workbench {
         match self.apply_edit(edit) {
             Ok(applied) => {
                 if applied.changed {
+                    self.limit_stop = None;
+                    self.secondary_limit_stop = None;
+                    self.hold_for_side(self.cursor);
                     self.sync_engine();
                 }
                 done(applied.changed)
