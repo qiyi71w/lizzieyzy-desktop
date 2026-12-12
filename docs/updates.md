@@ -256,7 +256,9 @@ with the same two variables; the key files are mounted read-only into the build 
 
 Collect the `.update.json` files from a trusted build of the release. On a trusted machine with
 the Tauri CLI installed (`npm ci`), the same signing-key environment as above and the GitHub CLI
-(`gh`, signed in or with `GH_TOKEN` set), run the manifest tool with the public key:
+(`gh`, signed in or with `GH_TOKEN` set, with push access to both repositories the program reads:
+GitHub lists draft releases only to such an account, and the tool refuses to sign without it), run
+the manifest tool with the public key:
 
 ```sh
 node tools/update-manifest.mjs --tag tauri-next-2026-12-20.1 --update-pubkey ~/.lizzieyzy-tauri-update.key.pub \

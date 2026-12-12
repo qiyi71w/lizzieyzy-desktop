@@ -84,11 +84,16 @@ export function readPointer(repo, pointer, key, dir, { withPrevious = true } = {
 /** Every manifest that verifies with `key` on a release `tauri-next-*` of `repos`, drafts
  *  included, downloaded under `dir`; each also names its `tag`. A manifest is uploaded to its
  *  release right after signing, so these are all the decisions signed so far. Every release is
- *  listed, page by page. */
+ *  listed, page by page; GitHub lists drafts only to accounts with push access, so a repository
+ *  without it fails rather than give an incomplete history. */
 export function releaseManifests(repos, key, dir) {
   const found = [];
   let read = 0;
   for (const repo of repos) {
+    if (gh(["api", `repos/${repo}`, "--jq", ".permissions.push"]).trim() !== "true") {
+      throw new Error(`the GitHub account in use has no push access to ${repo}, so it cannot see the draft releases there `
+        + "that may hold a signed manifest: sign with an account or GH_TOKEN that has push access to every repository read");
+    }
     const tags = gh(["api", "--paginate", `repos/${repo}/releases?per_page=100`, "--jq", ".[].tag_name"]).split("\n");
     for (const tag of tags) {
       if (!tag.startsWith("tauri-next-")) continue;

@@ -228,6 +228,20 @@ test("the sequence follows every signed manifest of the channel in either reposi
   assert.match(stopped.stderr, /carry release sequence #2 with different content/);
 });
 
+test("signing needs push access to every repository it reads, since only that lists their drafts", (t) => {
+  const work = fixture(t);
+  const staged = sign(work, "2612.20.1");
+  work.gh.set(B, { [releaseTag("2612.20.1")]: release(staged.text, true) });
+  work.gh.denyPush(B);
+  for (const args of [["--tag", releaseTag("2612.20.2"), appImage(work, "2612.20.2")], ["--withdraw", "--tag", releaseTag("2612.20.1")]]) {
+    const run = work.generate([...args, "--out", "refused.json"]);
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stderr, /no push access to other\/lizzieyzy-next/);
+    assert.equal(fs.existsSync(path.join(work.cwd, "refused.json")), false);
+  }
+  assert.deepEqual(writes(work.gh.state().calls), []);
+});
+
 test("--withdraw signs an earlier release's own manifest again as the channel's next decision, never a newer one", (t) => {
   const work = fixture(t);
   const first = sign(work, "2612.20.1");

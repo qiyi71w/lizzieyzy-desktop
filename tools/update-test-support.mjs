@@ -12,8 +12,9 @@ import { after } from "node:test";
 export const MANIFEST = "lizzieyzy-tauri-update.json";
 export const PREVIOUS = "lizzieyzy-tauri-update.previous.json";
 
-// `gh release view|download|create|upload` and `gh api --paginate repos/<repo>/releases …` (the tag
-// names, one per line) on the releases of $FAKE_GH_STATE
+// `gh release view|download|create|upload`, `gh api repos/<repo> --jq .permissions.push` (false
+// for a repository in `noPush`) and `gh api --paginate repos/<repo>/releases …` (the tag names, one
+// per line; drafts left out for a repository in `noPush`, as GitHub does) on the releases of $FAKE_GH_STATE
 // ({ repos: { "owner/name": { tag: { isDraft, isPrerelease, latest, assets: { name: base64 },
 // unfinished: { name: true } } } } }); every call is kept. `upload --clobber` deletes an asset of
 // the same name before uploading, as the gh manual says ("Delete and re-upload existing assets of
@@ -36,8 +37,11 @@ if (require.main === module || preloaded) {
   const fail = (message) => { save(); fs.writeSync(2, message + "\\n"); process.exit(1); };
   const [, command, tag] = args;
   if (args[0] === "api") {
-    const [, repo] = /^repos\\/([^/]+\\/[^/]+)\\/releases\\b/.exec(args.find((arg) => arg.startsWith("repos/"))) ?? [];
-    fs.writeSync(1, Object.keys(state.repos[repo] ?? {}).map((name) => name + "\\n").join(""));
+    const [, repo, releasesPath] = /^repos\\/([^/]+\\/[^/]+)(\\/releases)?\\b/.exec(args.find((arg) => arg.startsWith("repos/"))) ?? [];
+    const push = !(state.noPush ?? []).includes(repo);
+    fs.writeSync(1, releasesPath
+      ? Object.entries(state.repos[repo] ?? {}).filter(([, r]) => push || !r.isDraft).map(([name]) => name + "\\n").join("")
+      : String(push) + "\\n");
     save();
     process.exit(0);
   }
@@ -139,6 +143,12 @@ export function standIn(t, repos, failUploads = [], failDownloads = []) {
     set(repo, releases) {
       const state = JSON.parse(fs.readFileSync(file, "utf8"));
       state.repos[repo] = mapAssets({ [repo]: releases }, encode)[repo];
+      fs.writeFileSync(file, JSON.stringify(state));
+    },
+    /** Makes the signed-in account one without push access to `repo`, which sees no drafts there. */
+    denyPush(repo) {
+      const state = JSON.parse(fs.readFileSync(file, "utf8"));
+      state.noPush = [...(state.noPush ?? []), repo];
       fs.writeFileSync(file, JSON.stringify(state));
     },
   };
