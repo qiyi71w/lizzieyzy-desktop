@@ -142,7 +142,7 @@ fn generate() -> String {
         UpdateCommand, UpdateOrigin, UpdateOutcome, UpdateDownloadPhase, UpdateError, UpdateOfferView,
         UpdateResultView, UpdateDownloadView, SourceFailure, UpdateView,
         lizzie_core::update::UpdateSettings, lizzie_core::update::UpdateChannel,
-        lizzie_core::update::UpdateSource, lizzie_core::update::InstallForm, lizzie_core::update::FailureKind,
+        lizzie_core::update::InstallForm, lizzie_core::update::FailureKind,
         CommentaryPreferences, CommentarySettings, CommentaryConnectionFacts, CommentaryAccount,
         CommentaryModel, CommentarySecureStorage, CommentaryChatGptFacts, CommentaryText,
         CommentaryStatus, CommentaryTone, CommentaryOutputState,

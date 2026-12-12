@@ -1,4 +1,4 @@
-// 网络设置's GitHub download accelerator as 保存设置 checks it (ui/src/engine/accelerator.ts): the
+// 下载源's custom accelerator address as 保存设置 checks it (ui/src/engine/accelerator.ts): the
 // same table as the core's `the_accelerator_is_saved_only_in_the_format_the_interface_checks`
 // (crates/lizzie-core/tests/update.rs), so the field refuses exactly what the core would.
 // Run with `npm test`.

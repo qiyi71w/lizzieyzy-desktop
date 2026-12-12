@@ -2,8 +2,8 @@
 // (createDisplaySection 2955-3356). Every setting row carries its ConfigSettingTargets id as
 // `data-setting-target`; edits stay a draft until 保存设置. The dialog is a page list with icons
 // and a search field on the left and the pages, each a grouped list under its title, on the right.
-import { run, state } from "../app";
-import type { AnalysisSettings, Command, MoveRect, ProxyMode } from "../contract/generated";
+import { registerViewHandler, run, state } from "../app";
+import type { AnalysisSettings, Command, DownloadSettings, MoveRect, ProxyMode } from "../contract/generated";
 import { icon, type IconName } from "../design/icons";
 import { formPanel, message } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
@@ -17,49 +17,32 @@ import { tagGameTypeSettings } from "../availability/settingTags";
 import { buildOpeningLibrarySettings } from "../openings/settingsGroup";
 import { holdAnalysis, SettingsSave, type PageSave, type Send } from "./settingsSave";
 import { githubAccelerator } from "./accelerator";
+import { fillSources, notInForce, refusalText, sourceOf } from "./downloadSource";
 
 registerProduct({
   ZhCn: {
     settingsSearch: "搜索设置", settingsNoMatch: "没有匹配的设置",
     settingsKeptDuringFox: "以下设置没有保存，仍是原来的值：\n{0}\n\n野狐直连期间不能修改它们，请停止野狐直连后再改。",
-    githubAccelerator: "GitHub 下载加速地址",
-    githubAcceleratorSub: "GitHub 上的引擎包和程序更新先经这个 https:// 地址下载，不成功再直接从 GitHub 下载。权重和 NVIDIA 运行库不经过它。",
-    githubAcceleratorInvalid: "请按 https://<server>/ 的格式填写，不要带用户名或密码；不用加速请留空。",
   },
   ZhTw: {
     settingsSearch: "搜尋設定", settingsNoMatch: "沒有符合的設定",
     settingsKeptDuringFox: "以下設定沒有儲存，仍是原來的值：\n{0}\n\n野狐直連期間不能修改它們，請停止野狐直連後再改。",
-    githubAccelerator: "GitHub 下載加速位址",
-    githubAcceleratorSub: "GitHub 上的引擎套件和程式更新先經這個 https:// 位址下載，不成功再直接從 GitHub 下載。權重和 NVIDIA 執行環境不經過它。",
-    githubAcceleratorInvalid: "請按 https://<server>/ 的格式填寫，不要帶使用者名稱或密碼；不使用加速請留空。",
   },
   EnUs: {
     settingsSearch: "Search settings", settingsNoMatch: "No matching settings",
     settingsKeptDuringFox: "These settings were not saved and keep their previous values:\n{0}\n\nThey cannot be changed during Fox direct connection. Stop Fox direct connection, then change them.",
-    githubAccelerator: "GitHub download accelerator",
-    githubAcceleratorSub: "Engine packages and program updates on GitHub are downloaded through this https:// address. Only if that fails are they downloaded from GitHub directly. Weights and the NVIDIA runtime don't use it.",
-    githubAcceleratorInvalid: "Enter an address in the form https://<server>/, without a user name or password, or leave the field empty.",
   },
   JaJp: {
     settingsSearch: "設定を検索", settingsNoMatch: "一致する設定はありません",
     settingsKeptDuringFox: "次の設定は保存されず、元の値のままです：\n{0}\n\n野狐接続中は変更できません。野狐接続を停止してから変更してください。",
-    githubAccelerator: "GitHub ダウンロード高速化アドレス",
-    githubAcceleratorSub: "GitHub 上のエンジンパッケージとプログラムの更新は、まずこの https:// アドレス経由でダウンロードし、失敗したら GitHub から直接ダウンロードします。ウェイトと NVIDIA ランタイムには使いません。",
-    githubAcceleratorInvalid: "https://<server>/ の形式で、ユーザー名やパスワードを含めずに入力するか、空欄にしてください。",
   },
   KoKr: {
     settingsSearch: "설정 검색", settingsNoMatch: "일치하는 설정이 없습니다",
     settingsKeptDuringFox: "다음 설정은 저장되지 않았으며 이전 값 그대로입니다:\n{0}\n\nFox 연결 중에는 변경할 수 없습니다. Fox 연결을 중지한 뒤 변경하세요.",
-    githubAccelerator: "GitHub 다운로드 가속 주소",
-    githubAcceleratorSub: "GitHub에 있는 엔진 패키지와 프로그램 업데이트는 먼저 이 https:// 주소를 거쳐 다운로드하고, 실패하면 GitHub에서 직접 다운로드합니다. 가중치와 NVIDIA 런타임에는 사용하지 않습니다.",
-    githubAcceleratorInvalid: "https://<server>/ 형식으로 사용자 이름이나 비밀번호 없이 입력하거나 비워 두세요.",
   },
   ThTh: {
     settingsSearch: "ค้นหาการตั้งค่า", settingsNoMatch: "ไม่พบการตั้งค่าที่ตรงกัน",
     settingsKeptDuringFox: "การตั้งค่าต่อไปนี้ไม่ได้บันทึกและยังคงเป็นค่าเดิม:\n{0}\n\nแก้ไขไม่ได้ขณะเชื่อมต่อ Fox โปรดหยุดการเชื่อมต่อ Fox แล้วจึงแก้ไข",
-    githubAccelerator: "ที่อยู่เร่งความเร็วการดาวน์โหลด GitHub",
-    githubAcceleratorSub: "แพ็กเกจเอนจินและอัปเดตโปรแกรมบน GitHub จะดาวน์โหลดผ่านที่อยู่ https:// นี้ก่อน หากไม่สำเร็จจึงดาวน์โหลดจาก GitHub โดยตรง โมเดลและรันไทม์ NVIDIA ไม่ใช้ที่อยู่นี้",
-    githubAcceleratorInvalid: "ป้อนที่อยู่ในรูปแบบ https://<server>/ โดยไม่ใส่ชื่อผู้ใช้หรือรหัสผ่าน หรือเว้นว่างไว้",
   },
 });
 
@@ -367,15 +350,40 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   const proxyAddress = row(advanced, t("ConfigDialog2.modern.proxy.manual"), "", ...address); proxyAddress.dataset.settingTarget = "config.proxy.manual-address";
   const toggleManual = () => { host.disabled = port.disabled = mode.value !== "Manual"; }; mode.onchange = toggleManual; toggleManual();
   const proxyError = rowError(proxyAddress, [mode, host, port]);
-  // GitHub 下载加速地址, this product's own row after 网络代理: saved with 保存设置.
-  const savedAccelerator = resourceView()?.githubAccelerator ?? "";
-  const accelerator = input(savedAccelerator); accelerator.dataset.key = "settings.download.githubAccelerator";
-  accelerator.placeholder = "https://"; accelerator.spellcheck = false; accelerator.autocomplete = "off"; accelerator.inputMode = "url";
-  const acceleratorError = rowError(row(advanced, product("githubAccelerator"), product("githubAcceleratorSub"), accelerator), [accelerator]);
-  const refuseAccelerator = () => { showPage("advanced"); acceleratorError.show(accelerator, product("githubAcceleratorInvalid")); accelerator.focus(); };
-  // A saved address the check refuses (one with a user name or password, taken before it was
-  // refused) is not used by downloads: the field shows it marked, for the user to correct.
-  if (githubAccelerator(savedAccelerator) === null) acceleratorError.show(accelerator, product("githubAcceleratorInvalid"));
+  // 下载源 and its custom accelerator address (downloadSource.ts), this product's own rows after
+  // 网络代理: saved with 保存设置. 检查更新 on 关于 saves the same setting at once; while neither
+  // row here is edited they follow it, and a draft made before it saved is refused, not written
+  // over it. The address stays while another source is chosen.
+  let savedDownload: DownloadSettings = resourceView()?.download ?? { source: { type: "Auto" }, customPrefix: "" };
+  const sites = () => resourceView()?.downloadSites ?? [];
+  const source = document.createElement("select"); source.dataset.key = "settings.download.source";
+  fillSources(source, savedDownload, sites());
+  const sourceRow = row(advanced, product("downloadSource"), `${product("downloadSourceSub")}\n${product("downloadSourceTiming")}`, source);
+  sourceRow.dataset.settingTarget = "config.download.source";
+  const sourceError = rowError(sourceRow, [source]);
+  const customPrefix = input(savedDownload.customPrefix); customPrefix.dataset.key = "settings.download.customPrefix";
+  customPrefix.placeholder = "https://"; customPrefix.spellcheck = false; customPrefix.autocomplete = "off"; customPrefix.inputMode = "url";
+  const customError = rowError(row(advanced, product("downloadSourceCustom"), product("customPrefixSub"), customPrefix), [customPrefix]);
+  const refuseCustom = (reason = product("customPrefixInvalid")) => { showPage("advanced"); customError.show(customPrefix, reason); customPrefix.focus(); };
+  /** The address field is for 自定义 alone. Leaving 自定义 with an address the core would refuse
+   *  puts back the saved one, so a disabled field never holds what 保存设置 cannot send. */
+  const sourceChanged = () => {
+    if (source.value !== "Custom" && githubAccelerator(customPrefix.value) === null && customPrefix.value !== savedDownload.customPrefix) {
+      customPrefix.value = savedDownload.customPrefix;
+    }
+    if (source.value !== "Custom") customPrefix.dispatchEvent(new Event("input"));
+    customPrefix.disabled = source.value !== "Custom";
+  };
+  source.addEventListener("change", sourceChanged);
+  customPrefix.disabled = source.value !== "Custom";
+  /** A saved setting that is not in force (a site this version does not offer, a custom address
+   *  in another format) says so at its row; downloads then come from GitHub alone. */
+  const showNotInForce = () => {
+    const why = notInForce(savedDownload, sites());
+    if (why && savedDownload.source.type === "Custom") customError.show(customPrefix, why);
+    else if (why) sourceError.show(source, why);
+  };
+  showNotInForce();
   // 日志与分析刷新 (3279-3310): 控制台隐藏时仍记录 GTP, 自动检测引擎是否存活 and the two refresh intervals.
   groupTitle(advanced, t("ConfigDialog2.modern.engineHealth.title"), t("ConfigDialog2.modern.engineHealth.subtitle"));
   const alwaysGtp = toggleRow(advanced, "config.engine.always-gtp", "settings.analysis.alwaysGtp", t("ConfigDialog2.modern.engineHealth.alwaysGtp"), t("ConfigDialog2.modern.engineHealth.alwaysGtpSub"), settings.alwaysGtp);
@@ -400,6 +408,27 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     const names = changed.map((control) => control.closest(".ds-row")?.querySelector(".ds-row-title")?.firstChild?.textContent?.trim() ?? "");
     return [...new Set(names)].filter((name) => name !== "");
   };
+  /** Shows `now`, 下载源 as saved elsewhere (检查更新), in its rows, as what they opened with. */
+  const adoptDownload = (now: DownloadSettings) => {
+    savedDownload = now;
+    fillSources(source, now, sites());
+    customPrefix.value = now.customPrefix;
+    for (const control of [source, customPrefix]) { control.dispatchEvent(new Event("input")); opened.set(control, shownValue(control)); }
+    customPrefix.disabled = source.value !== "Custom";
+    showNotInForce();
+  };
+  /** 下载源 refused by the core: a draft made before 检查更新 saved another now shows that one. */
+  const refuseDownload = (key: string) => {
+    if (key === "Network.githubAcceleratorInvalid") { refuseCustom(); return; }
+    const now = resourceView()?.download;
+    if (key === "Network.downloadSourceChanged" && now) adoptDownload(now);
+    showPage("advanced"); sourceError.show(source, refusalText(key, t("WindowsUpdate.page.title"))); source.focus();
+  };
+  // While neither 下载源 row is edited, they follow what 检查更新 saves.
+  const stopFollowing = registerViewHandler(() => {
+    const now = resourceView()?.download;
+    if (now && JSON.stringify(now) !== JSON.stringify(savedDownload) && !edited(source, customPrefix).length) adoptDownload(now);
+  });
   const dialog = formPanel(t("Menu.comprehensiveSettings"), body);
   /** 保存设置 (saveConfig): true once everything was applied and the dialog closed. */
   const apply = async (): Promise<boolean> => {
@@ -413,9 +442,15 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
       proxyError.show(field, t(field === host ? "ConfigDialog2.modern.proxy.hostRequired" : "ConfigDialog2.modern.proxy.invalidPort"));
       field.focus(); return false;
     }
-    // What the core saves for the field, null when it would refuse it.
-    const acceleratorText = githubAccelerator(accelerator.value);
-    if (acceleratorText === null) { refuseAccelerator(); return false; }
+    // What 下载源 saves, when one of its rows was edited: the address as the core keeps it (an
+    // unchanged saved one as it is), checked before anything is sent.
+    const downloadRows = edited(source, customPrefix);
+    let download: DownloadSettings | null = null;
+    if (downloadRows.length) {
+      const prefix = customPrefix.value === savedDownload.customPrefix ? savedDownload.customPrefix : githubAccelerator(customPrefix.value);
+      if (prefix === null || (source.value === "Custom" && !githubAccelerator(prefix))) { refuseCustom(); return false; }
+      download = { source: sourceOf(source.value), customPrefix: prefix };
+    }
     settings.limitTime = time.checked; settings.limitPlayout = visits.checked; settings.fastEngineChange = fast.checked;
     settings.autoCheckEngineAlive = checkAlive.checked;
     settings.enableLizzieCache = cache.checked; settings.stopAtEmptyBoard = stopEmpty.checked; settings.alwaysGtp = alwaysGtp.checked;
@@ -435,9 +470,10 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
         const result = await resourceCommand({ type: "SetNetworkProxy", settings: proxy }); if (!result || result.type === "Refused") return false;
       }
     }
-    if (acceleratorText !== savedAccelerator) {
-      const sent = await saving.send({ type: "Resource", op: { type: "SetGithubAccelerator", prefix: acceleratorText } }, edited(accelerator));
-      if (sent === "failed") { if (saving.refused) refuseAccelerator(); return false; }
+    if (download && JSON.stringify(download) !== JSON.stringify(savedDownload)) {
+      const op = { type: "SetDownloadSource" as const, settings: download, expected: savedDownload };
+      const sent = await saving.send({ type: "Resource", op }, downloadRows);
+      if (sent === "failed") { if (saving.refused) refuseDownload(saving.refused); return false; }
     }
     if (benchmark.checked !== startupBenchmark && !(await send({ type: "Tuning", op: { type: "SetStartupBenchmark", enabled: benchmark.checked } }, benchmark))) return false;
     const nowGame = state.view?.settings ?? loading;
@@ -476,6 +512,7 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   footer(body, { primary: save, cancel });
   onOpened?.(body);
   await dialog.closed;
+  stopFollowing();
   stoneSounds.closed();
   openingLibraries.closed();
   for (const page of registered) page.closed?.();

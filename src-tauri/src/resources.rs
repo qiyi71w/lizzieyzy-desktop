@@ -134,6 +134,22 @@ fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
 fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
     Ok(Vec::new())
 }
+/// An acceptance build's stand-ins for 下载源's built-in accelerators: `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`
+/// lists `id=prefix` items separated by commas, each named by its id; an item whose prefix the
+/// custom address check refuses is left out. Without the variable the built-in list stays.
+#[cfg(feature = "acceptance")]
+pub fn test_download_sites() -> Option<Vec<r::DownloadSite>> {
+    let list = std::env::var("LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES").ok()?;
+    Some(
+        list.split(',')
+            .filter_map(|item| {
+                let (id, prefix) = item.trim().split_once('=')?;
+                let prefix = r::github_accelerator(prefix).ok().filter(|p| !p.is_empty())?;
+                Some(r::DownloadSite { id: id.into(), name: id.into(), prefix })
+            })
+            .collect(),
+    )
+}
 /// The error with its causes (a connection failure says why), without the URL: a connection that
 /// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
 /// failure of an answering server (such as its certificate) and a timeout are neither: another
@@ -527,8 +543,8 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
-        ResourceCommand::SetGithubAccelerator { prefix } => {
-            let result = shared.workbench.lock().unwrap().set_github_accelerator(&prefix)?;
+        ResourceCommand::SetDownloadSource { settings, expected } => {
+            let result = shared.workbench.lock().unwrap().set_download_source(settings, &expected)?;
             crate::publish(&app, &shared);
             return Ok(response(result));
         }

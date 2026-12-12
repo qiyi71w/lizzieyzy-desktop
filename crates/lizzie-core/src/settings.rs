@@ -1982,7 +1982,7 @@ pub struct Config {
     pub edit: EditSettings,
     /// Network access (Java `ui.network-proxy-*`).
     pub network: NetworkSettings,
-    /// Where downloads come from (this product's own; nothing is imported from Java).
+    /// 下载源 (this product's own: nothing is imported from Java, whose 更新源 is not carried over).
     pub download: DownloadSettings,
     /// Web 旁观 (Java `web-board`).
     pub web_board: WebBoardSettings,
@@ -2048,8 +2048,7 @@ pub struct Config {
     pub logging: crate::diagnostics::LoggingSettings,
     /// 快速启动 (Java `ui.show-quick-links`, `leelaz.program-name-list`, `program-command-list`).
     pub quick_links: crate::quick_links::QuickLinkSettings,
-    /// 检查更新 (Java `ui.auto-check-update`, `ui.auto-download-update`, `ui.update-channel`,
-    /// `ui.update-source`).
+    /// 检查更新 (Java `ui.auto-check-update`, `ui.auto-download-update`, `ui.update-channel`).
     pub update: crate::update::UpdateSettings,
     /// 黑白胜率大字.
     #[serde(deserialize_with = "lenient")]
@@ -2235,13 +2234,60 @@ pub struct NetworkSettings {
     pub proxy_port: u16,
 }
 
-/// 网络设置's download options.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+/// 下载源: where engine packages, the catalog's weights and program updates (with their update
+/// manifests) are downloaded from. 网络设置 and 检查更新 show and save this one setting.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
+pub enum DownloadSource {
+    /// 自动: the official addresses (GitHub and the project's own mirrors).
+    #[default]
+    Auto,
+    /// 仅 GitHub: a file on GitHub comes only from GitHub, through no mirror or accelerator.
+    GithubOnly,
+    /// A built-in accelerator by its [`crate::resources::DownloadSite::id`]: GitHub files through
+    /// it first, then from GitHub. One this version does not offer downloads from GitHub alone.
+    Site { id: String },
+    /// The custom accelerator address ([`DownloadSettings::custom_prefix`]): GitHub files through
+    /// it first, then from GitHub. While the address has another format, from GitHub alone.
+    Custom,
+}
+
+/// 网络设置's download options: 下载源 and the custom accelerator address, which stays while
+/// another source is chosen.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct DownloadSettings {
-    /// GitHub download accelerator: an `https://` prefix put before a whole `https://github.com/`
-    /// address (see [`crate::resources::DownloadRoute`]); empty for none.
-    pub github_accelerator: String,
+    pub source: DownloadSource,
+    /// The one custom accelerator address: an `https://` prefix put before a whole GitHub address
+    /// ([`crate::resources::github_accelerator`]), empty for none. One saved before that format
+    /// refused it is kept as it was, for the settings to show until it is corrected.
+    pub custom_prefix: String,
+}
+
+/// [`DownloadSettings`] as stored. Earlier versions kept a GitHub download accelerator
+/// (`githubAccelerator`) and an 更新源 order of 官网 or GitHub (`update.source`, ignored): without
+/// a saved `source`, an accelerator address makes 自定义 with that address, as it was (also one
+/// in another format, which is then not used), and none makes 自动. Nothing is written back until
+/// the settings are next saved, so a start that cannot save keeps the earlier file.
+impl<'de> Deserialize<'de> for DownloadSettings {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize, Default)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Stored {
+            #[serde(deserialize_with = "lenient")]
+            source: Option<DownloadSource>,
+            #[serde(deserialize_with = "lenient")]
+            custom_prefix: String,
+            #[serde(deserialize_with = "lenient")]
+            github_accelerator: String,
+        }
+        let stored = Stored::deserialize(d)?;
+        Ok(match stored.source {
+            Some(source) => DownloadSettings { source, custom_prefix: stored.custom_prefix },
+            None if stored.github_accelerator.trim().is_empty() => DownloadSettings::default(),
+            None => DownloadSettings { source: DownloadSource::Custom, custom_prefix: stored.github_accelerator },
+        })
+    }
 }
 
 /// 野狐棋谱 (`ui.last-fox-name`, `last-fox-query-by-uid`, `fox-after-get`,

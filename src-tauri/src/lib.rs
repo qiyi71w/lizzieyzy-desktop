@@ -2707,6 +2707,10 @@ fn start(
     let mut workbench = Workbench::new(storage, locale.as_deref(), Box::new(launcher), engine_roots());
     workbench.set_diagnostics(diagnostics);
     workbench.set_host_system(host_system());
+    #[cfg(feature = "acceptance")]
+    if let Some(sites) = resources::test_download_sites() {
+        workbench.set_download_sites(sites);
+    }
     // A Windows engine run from WSL names its files as Windows does.
     #[cfg(not(windows))]
     workbench.set_windows_path_converter(Box::new(lizzie_core::engine::analysis_command::wslpath));

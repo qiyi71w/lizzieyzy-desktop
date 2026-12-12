@@ -1,5 +1,7 @@
 # 更新清单读取多个来源取最新，引擎包可从镜像下载
 
+下载源偏好、R2 镜像范围和更新清单选择规则由 [ADR 0013](0013-download-sources-and-signed-manifests.md) 取代。以下保留原决定及其背景。
+
 程序内置的更新地址写进每个已安装的副本，以后很难更改；本程序又要迁入 Java 版的仓库 `wimi321/lizzieyzy-next`，而那里的 `releases/latest` 和 `channel-beta` 属于 Java 版。因此更新清单从固定的指针 release 读取：**Official** 读 `tauri-stable`，**Test** 读 `tauri-beta`。程序读取 `wimi321/lizzieyzy-next` 和 `qiyi71w/lizzieyzy-desktop` 两个仓库的同名 release，取其中版本最新的一份，所以某一边的指针暂时没有更新时，用户也能看到新版本，迁入后也不需要发过渡版本。清单列出的每个包都带签名，签名绑定包的版本，下载后和安装前都要验证，多一个来源不会让未签名或冒充新版本的包被安装。在国内访问 GitHub 常常很慢，所以引擎包的清单每项可以有多个下载地址，并允许用户填写 GitHub 下载加速地址。
 
 ## Considered Options

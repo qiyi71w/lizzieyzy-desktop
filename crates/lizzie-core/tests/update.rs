@@ -6,17 +6,17 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use lizzie_core::api::{
-    ImportReason, ImportStatus, ImportTarget, UpdateCommand, UpdateDownloadPhase, UpdateError, UpdateOrigin,
-    UpdateOutcome, UpdateView,
+    ImportReason, ImportStatus, ImportTarget, ResourceResult as Saved, UpdateCommand, UpdateDownloadPhase, UpdateError,
+    UpdateOrigin, UpdateOutcome, UpdateView,
 };
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::resources::{DownloadRoute, Fetch, FetchResponse, ResourceError, ResourceResult};
-use lizzie_core::settings::Storage;
+use lizzie_core::resources::{DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult};
+use lizzie_core::settings::{DownloadSettings, DownloadSource, Storage};
 use lizzie_core::update::{
     self as update, parse_release, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
-    UpdateChannel, UpdateSettings, UpdateSource, BETA_POINTER, MANIFEST_SOURCES, STABLE_POINTER,
+    UpdateChannel, UpdateSettings, BETA_POINTER, MANIFEST_SOURCES, STABLE_POINTER,
 };
 use lizzie_core::workbench::{UpdateDownloadJob, UpdateStep, UpdateTask, Workbench};
 use serde_json::json;
@@ -116,9 +116,20 @@ fn b() -> &'static ManifestSource {
 const STABLE: UpdateChannel = UpdateChannel::Stable;
 const BETA: UpdateChannel = UpdateChannel::Beta;
 
-/// A check without a GitHub download accelerator.
+/// A check on 自动.
 fn discover(app: &InstalledApp, channel: UpdateChannel, site: &Site) -> CheckResult {
     update::discover(app, channel, &DownloadRoute::default(), site)
+}
+
+/// Saves 下载源 as 网络设置 does, sent from the setting saved now.
+fn choose(wb: &mut Workbench, source: DownloadSource, custom_prefix: &str) -> Saved {
+    let expected = wb.config().download.clone();
+    let next = DownloadSettings { source, custom_prefix: custom_prefix.into() };
+    wb.set_download_source(next, &expected).unwrap()
+}
+
+fn refused(key: &str) -> Saved {
+    Saved::Refused { message_key: key.into() }
 }
 
 fn offered_version(result: &CheckResult) -> Option<String> {
@@ -421,15 +432,12 @@ impl Fetch for Recorded<'_> {
     }
 }
 
-/// With a GitHub download accelerator, each manifest is read from its accelerated address
-/// first and from its own address only when that fails; both reads are kept for the log.
+/// Through a chosen accelerator, each manifest is read from its accelerated address first and
+/// from its own address only when that fails; both reads are kept for the log.
 #[test]
 fn the_accelerator_is_read_before_each_github_manifest_address() {
     let app = installed(InstallForm::AppImage);
-    let route = DownloadRoute {
-        accelerator: "https://acc.test/gh/".into(),
-        first: UpdateSource::Official,
-    };
+    let route = DownloadRoute::Accelerated("https://acc.test/gh/".into());
     let fast = |url: &str| format!("https://acc.test/gh/{url}");
     let site = Site::default()
         .with(&fast(a().stable), manifest("0.3.0", false))
@@ -457,10 +465,7 @@ fn the_accelerator_is_read_before_each_github_manifest_address() {
 #[test]
 fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
     let app = installed(InstallForm::AppImage);
-    let route = DownloadRoute {
-        accelerator: "https://acc.test/gh/".into(),
-        first: UpdateSource::Official,
-    };
+    let route = DownloadRoute::Accelerated("https://acc.test/gh/".into());
     let fast = |url: &str| format!("https://acc.test/gh/{url}");
     // 正式: the accelerated stable pointer gives a test release, the direct one a release.
     let site = Site::default()
@@ -486,31 +491,27 @@ fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
     assert!(matches!(result.outcome, CheckOutcome::NoUpdate), "{:?}", result.outcome);
 }
 
-/// `GitHub download accelerator`: an `https://` address is saved ending in `/`; anything else
-/// is refused with its reason and the saved value stays.
+/// 自定义's address: an `https://` address is saved ending in `/`; anything else is refused with
+/// its reason and the saved setting stays. 自定义 needs an address; another source keeps it.
 #[test]
-fn the_accelerator_takes_only_an_https_address() {
+fn the_custom_address_takes_only_an_https_address() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());
-    let saved = |wb: &Workbench| wb.resource_snapshot().github_accelerator;
-    assert_eq!(wb.set_github_accelerator(" https://acc.test/gh ").unwrap(), lizzie_core::api::ResourceResult::Done);
-    assert_eq!(saved(&wb), "https://acc.test/gh/");
-    for refused in ["http://acc.test/", "acc.test", "ftp://acc.test/", "https://", "https://acc.test/?x=1", "https://acc .test/"] {
-        assert_eq!(
-            wb.set_github_accelerator(refused).unwrap(),
-            lizzie_core::api::ResourceResult::Refused {
-                message_key: "Network.githubAcceleratorInvalid".into()
-            },
-            "{refused}"
-        );
-        assert_eq!(saved(&wb), "https://acc.test/gh/", "{refused}");
+    let saved = |wb: &Workbench| wb.resource_snapshot().download;
+    let custom = |prefix: &str| DownloadSettings { source: DownloadSource::Custom, custom_prefix: prefix.into() };
+    assert_eq!(choose(&mut wb, DownloadSource::Custom, " https://acc.test/gh "), Saved::Done);
+    assert_eq!(saved(&wb), custom("https://acc.test/gh/"));
+    for refused_address in ["http://acc.test/", "acc.test", "ftp://acc.test/", "https://", "https://acc.test/?x=1", "https://acc .test/"] {
+        assert_eq!(choose(&mut wb, DownloadSource::Custom, refused_address), refused("Network.githubAcceleratorInvalid"), "{refused_address}");
+        assert_eq!(saved(&wb), custom("https://acc.test/gh/"), "{refused_address}");
     }
-    assert_eq!(saved(&workbench(dir.path())), "https://acc.test/gh/", "kept for the next start");
-    wb.set_github_accelerator("").unwrap();
-    assert_eq!(saved(&wb), "");
+    assert_eq!(saved(&workbench(dir.path())), custom("https://acc.test/gh/"), "kept for the next start");
+    assert_eq!(choose(&mut wb, DownloadSource::Custom, ""), refused("Network.githubAcceleratorInvalid"));
+    assert_eq!(choose(&mut wb, DownloadSource::Auto, "https://acc.test/gh/"), Saved::Done);
+    assert_eq!(saved(&wb), DownloadSettings { source: DownloadSource::Auto, custom_prefix: "https://acc.test/gh/".into() });
 }
 
-/// The accelerator's format, the same table as the interface's check
+/// The custom address's format, the same table as the interface's check
 /// (`ui/tests/githubAccelerator.test.ts`): only text that starts with `https://` and names a host
 /// right after it, with no user name or password before it, in visible ASCII without `\`, `?` or
 /// `#`; spaces, tabs and line breaks around it are dropped. Anything else is refused and the saved
@@ -519,17 +520,17 @@ fn the_accelerator_takes_only_an_https_address() {
 fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());
-    let saved = |wb: &Workbench| wb.resource_snapshot().github_accelerator;
+    let saved = |wb: &Workbench| wb.resource_snapshot().download.custom_prefix;
     for (input, kept) in [
         ("", ""),
         (" \thttps://acc.test/gh\r\n", "https://acc.test/gh/"),
         ("https://acc.test/", "https://acc.test/"),
         ("https://acc.test:8443/gh/", "https://acc.test:8443/gh/"),
     ] {
-        assert_eq!(wb.set_github_accelerator(input).unwrap(), lizzie_core::api::ResourceResult::Done, "{input:?}");
+        assert_eq!(choose(&mut wb, DownloadSource::Auto, input), Saved::Done, "{input:?}");
         assert_eq!(saved(&wb), kept, "{input:?}");
     }
-    for refused in [
+    for input in [
         "https:mirror.example/",
         "https:/mirror.example/",
         "https:///mirror.example/",
@@ -551,20 +552,15 @@ fn the_accelerator_is_saved_only_in_the_format_the_interface_checks() {
         "https://@acc.test/",
         " https://user:secret@acc.test",
     ] {
-        assert_eq!(
-            wb.set_github_accelerator(refused).unwrap(),
-            lizzie_core::api::ResourceResult::Refused {
-                message_key: "Network.githubAcceleratorInvalid".into()
-            },
-            "{refused:?}"
-        );
-        assert_eq!(saved(&wb), "https://acc.test:8443/gh/", "{refused:?}");
+        assert_eq!(choose(&mut wb, DownloadSource::Auto, input), refused("Network.githubAcceleratorInvalid"), "{input:?}");
+        assert_eq!(saved(&wb), "https://acc.test:8443/gh/", "{input:?}");
     }
 }
 
-/// An accelerator saved with a user name or password (taken before the format refused it) is
-/// not used: the update check and the package download go to their own addresses. It stays as
-/// saved, for 网络设置 to show as invalid, and the settings file is not rewritten.
+/// An accelerator saved with a user name or password (taken before the format refused it)
+/// becomes 自定义 with that address as it was, which is not used: the check and the package
+/// download go to GitHub alone, not to the address, the mirror or any other accelerator. The
+/// settings file is not rewritten, and once the address is corrected it is used.
 #[test]
 fn a_saved_accelerator_with_credentials_is_not_used_and_the_settings_file_is_kept() {
     let dir = tempfile::tempdir().unwrap();
@@ -575,18 +571,127 @@ fn a_saved_accelerator_with_credentials_is_not_used_and_the_settings_file_is_kep
     std::fs::write(&file, legacy).unwrap();
 
     let mut wb = started(dir.path(), None);
-    assert_eq!(wb.resource_snapshot().github_accelerator, "https://user:secret@acc.test/");
+    let raw = DownloadSettings { source: DownloadSource::Custom, custom_prefix: "https://user:secret@acc.test/".into() };
+    assert_eq!(wb.resource_snapshot().download, raw);
     let check = match wb.update(UpdateCommand::Check).unwrap().task {
         Some(UpdateTask::Check(job)) => job,
         other => panic!("expected a check, got {other:?}"),
     };
-    assert_eq!(check.route.accelerator, "");
+    assert_eq!(check.route, DownloadRoute::Github);
     wb.complete_update_check(check.id, mirrored_offer("0.2.0"));
     let offer = offer_id(&mut wb);
     let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
     let github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage";
-    assert_eq!(job.spec.urls, ["https://mirror.test/app.AppImage", github]);
+    assert_eq!(job.spec.urls, [github]);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy);
+    // Sent back unchanged with another source it stays; corrected, it is used.
+    assert_eq!(choose(&mut wb, DownloadSource::Custom, "https://user:secret@acc.test/"), Saved::Done);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy, "nothing to save");
+    wb.update(UpdateCommand::Cancel).unwrap();
+    wb.complete_update_download(job.id, Err(None));
+    assert_eq!(choose(&mut wb, DownloadSource::Custom, "https://acc.test/"), Saved::Done);
+    let retry = download(wb.update(UpdateCommand::Retry).unwrap());
+    assert_eq!(retry.spec.urls, [format!("https://acc.test/{github}").as_str(), github]);
+}
+
+// ------------------------------------------------------------------ 下载源
+
+/// The settings of earlier versions, an 更新源 order and a GitHub download accelerator, become
+/// one 下载源 when read: either 更新源 with no accelerator is 自动, an accelerator is 自定义 with
+/// its address. Reading writes nothing, so every start reads the same; the first save writes the
+/// new form, after which the earlier keys are gone and nothing is converted again.
+#[test]
+fn earlier_update_source_and_accelerator_settings_become_one_download_source() {
+    let auto = DownloadSettings::default();
+    let custom = DownloadSettings { source: DownloadSource::Custom, custom_prefix: "https://acc.test/gh/".into() };
+    for (legacy, expected) in [
+        (r#"{"update":{"source":"Official"},"download":{"githubAccelerator":""}}"#, &auto),
+        (r#"{"update":{"source":"Github","autoCheck":true}}"#, &auto),
+        (r#"{"update":{"source":"Github"},"download":{"githubAccelerator":"https://acc.test/gh/"}}"#, &custom),
+        (r#"{"download":{"githubAccelerator":"https://acc.test/gh/"}}"#, &custom),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config/config.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, legacy).unwrap();
+        for _ in 0..2 {
+            assert_eq!(&started(dir.path(), None).resource_snapshot().download, expected, "{legacy}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy, "{legacy}");
+        }
+        let mut wb = started(dir.path(), None);
+        assert_eq!(view(&mut wb).settings.auto_check, legacy.contains("autoCheck"), "the update options stay");
+        assert_eq!(choose(&mut wb, DownloadSource::GithubOnly, &expected.custom_prefix), Saved::Done);
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert!(!written.contains("githubAccelerator") && !written.contains(r#""source":"Github""#), "{written}");
+        let again = DownloadSettings { source: DownloadSource::GithubOnly, ..expected.clone() };
+        assert_eq!(started(dir.path(), None).resource_snapshot().download, again, "{legacy}");
+    }
+}
+
+/// A 下载源 the settings file cannot take is not in force: the earlier file and setting stay, and
+/// the next start reads them as before.
+#[cfg(unix)]
+#[test]
+fn a_download_source_that_cannot_be_saved_keeps_the_earlier_settings() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    let file = config.join("config.json");
+    let legacy = r#"{"download":{"githubAccelerator":"https://acc.test/gh/"}}"#;
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(&file, legacy).unwrap();
+    let mut wb = started(dir.path(), None);
+    let before = wb.resource_snapshot().download;
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let expected = wb.config().download.clone();
+    let result = wb.set_download_source(DownloadSettings { source: DownloadSource::GithubOnly, ..expected.clone() }, &expected);
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(wb.resource_snapshot().download, before);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy);
+    assert_eq!(started(dir.path(), None).resource_snapshot().download, before);
+}
+
+/// 网络设置 saves its draft with 保存设置, 检查更新 at once. A draft opened before 检查更新 saved
+/// another 下载源 does not write over it: it is refused, and the setting stays as 检查更新 saved
+/// it. A draft sent unchanged, or one matching what is saved, saves nothing and is no refusal.
+#[test]
+fn a_stale_draft_does_not_write_over_a_download_source_saved_elsewhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let opened = wb.config().download.clone();
+    assert_eq!(choose(&mut wb, DownloadSource::GithubOnly, ""), Saved::Done, "检查更新 saves at once");
+    let draft = DownloadSettings { source: DownloadSource::Custom, custom_prefix: "https://acc.test/".into() };
+    assert_eq!(wb.set_download_source(draft, &opened).unwrap(), refused("Network.downloadSourceChanged"));
+    assert_eq!(wb.config().download.source, DownloadSource::GithubOnly);
+    let same = DownloadSettings { source: DownloadSource::GithubOnly, custom_prefix: String::new() };
+    assert_eq!(wb.set_download_source(same, &opened).unwrap(), Saved::Done);
+    assert_eq!(workbench(dir.path()).config().download.source, DownloadSource::GithubOnly);
+}
+
+/// A built-in accelerator is chosen by its id: reordering the list keeps it, a site the list does
+/// not offer cannot be chosen, and a chosen one the list no longer offers sends nothing to it or
+/// to another site in its place (the update check reads GitHub alone).
+#[test]
+fn a_chosen_site_is_kept_by_its_id_and_never_replaced_by_another() {
+    let site = |id: &str, prefix: &str| DownloadSite { id: id.into(), name: id.into(), prefix: prefix.into() };
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    wb.set_download_sites(vec![site("one", "https://one.test/"), site("two", "https://two.test/gh/")]);
+    assert_eq!(choose(&mut wb, DownloadSource::Site { id: "three".into() }, ""), refused("Network.downloadSiteUnavailable"));
+    assert_eq!(choose(&mut wb, DownloadSource::Site { id: "two".into() }, ""), Saved::Done);
+    wb.set_download_sites(vec![site("two", "https://two.test/gh/"), site("one", "https://one.test/")]);
+    let route = |wb: &mut Workbench| match wb.update(UpdateCommand::Check).unwrap().task {
+        Some(UpdateTask::Check(job)) => {
+            wb.complete_update_check(job.id, CheckResult { outcome: CheckOutcome::NoUpdate, stable_failure: None, beta_failure: None, reads: Vec::new() });
+            job.route
+        }
+        other => panic!("expected a check, got {other:?}"),
+    };
+    assert_eq!(route(&mut wb), DownloadRoute::Accelerated("https://two.test/gh/".into()));
+    wb.set_download_sites(vec![site("one", "https://one.test/")]);
+    assert_eq!(route(&mut wb), DownloadRoute::Github);
+    assert_eq!(wb.resource_snapshot().download.source, DownloadSource::Site { id: "two".into() }, "kept as chosen");
 }
 
 // ------------------------------------------------------------------ the coordinator
@@ -633,7 +738,6 @@ const AUTO: UpdateSettings = UpdateSettings {
     auto_check: true,
     auto_download: false,
     channel: UpdateChannel::Stable,
-    source: UpdateSource::Official,
 };
 
 #[test]
@@ -915,29 +1019,6 @@ fn a_manual_check_is_not_withdrawn_and_old_check_results_are_dropped() {
     assert_eq!(v.origin, Some(UpdateOrigin::Manual));
 }
 
-#[test]
-fn the_beta_choice_keeps_the_saved_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut wb = started(dir.path(), None);
-    let github = UpdateSettings {
-        source: UpdateSource::Github,
-        ..UpdateSettings::default()
-    };
-    wb.update(UpdateCommand::Settings { settings: github }).unwrap();
-    wb.update(UpdateCommand::Settings {
-        settings: UpdateSettings {
-            channel: UpdateChannel::Beta,
-            source: UpdateSource::Official,
-            ..github
-        },
-    })
-    .unwrap();
-    let s = view(&mut wb).settings;
-    assert_eq!((s.channel, s.source), (UpdateChannel::Beta, UpdateSource::Github));
-    drop(wb);
-    assert_eq!(view(&mut started(dir.path(), None)).settings, s, "saved");
-}
-
 /// An offer whose package is on GitHub with one mirror elsewhere.
 fn mirrored_offer(version: &str) -> CheckResult {
     let github = format!("https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-{version}.AppImage");
@@ -954,78 +1035,71 @@ fn mirrored_offer(version: &str) -> CheckResult {
     discover(&installed(InstallForm::AppImage), STABLE, &site)
 }
 
-/// 更新源 orders a package's addresses: Official site tries the mirror first, GitHub the
-/// accelerated GitHub address and GitHub first; the accelerator never goes before the mirror.
+/// 下载源 decides a package's addresses: 自动 its own (GitHub, then the mirror), 仅 GitHub the
+/// GitHub one alone, 自定义 and a chosen site the GitHub one through that accelerator and then
+/// directly, with no mirror and no other accelerator. Each transfer takes the setting saved when
+/// it starts.
 #[test]
-fn the_update_source_orders_the_package_addresses() {
+fn the_download_source_decides_the_package_addresses() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = started(dir.path(), None);
-    wb.set_github_accelerator("https://acc.test/").unwrap();
     let id = check_id(wb.update(UpdateCommand::Check).unwrap());
     wb.complete_update_check(id, mirrored_offer("0.2.0"));
     let github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage";
-    let accelerated = format!("https://acc.test/{github}");
     let offer = offer_id(&mut wb);
     let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
-    assert_eq!(
-        job.spec.urls,
-        ["https://mirror.test/app.AppImage", accelerated.as_str(), github]
-    );
+    assert_eq!(job.spec.urls, [github, "https://mirror.test/app.AppImage"]);
     assert_eq!((job.spec.size, job.spec.sha256.as_deref()), (Some(1234), None));
-    wb.update(UpdateCommand::Cancel).unwrap();
-    wb.complete_update_download(job.id, Err(None));
-
-    wb.update(UpdateCommand::Settings {
-        settings: UpdateSettings {
-            source: UpdateSource::Github,
-            ..UpdateSettings::default()
-        },
-    })
-    .unwrap();
-    let retry = download(wb.update(UpdateCommand::Retry).unwrap());
-    assert_eq!(
-        retry.spec.urls,
-        [accelerated.as_str(), github, "https://mirror.test/app.AppImage"]
-    );
+    let mut last = job.id;
+    let mut retry_with = |wb: &mut Workbench, source: DownloadSource, prefix: &str| {
+        wb.update(UpdateCommand::Cancel).unwrap();
+        wb.complete_update_download(last, Err(None));
+        assert_eq!(choose(wb, source, prefix), Saved::Done);
+        let job = download(wb.update(UpdateCommand::Retry).unwrap());
+        last = job.id;
+        job.spec.urls
+    };
+    assert_eq!(retry_with(&mut wb, DownloadSource::GithubOnly, ""), [github]);
+    let accelerated = format!("https://acc.test/{github}");
+    assert_eq!(retry_with(&mut wb, DownloadSource::Custom, "https://acc.test/"), [accelerated.as_str(), github]);
+    wb.set_download_sites(vec![DownloadSite { id: "fast".into(), name: "Fast".into(), prefix: "https://fast.test/gh/".into() }]);
+    let through_site = format!("https://fast.test/gh/{github}");
+    let site = DownloadSource::Site { id: "fast".into() };
+    assert_eq!(retry_with(&mut wb, site, "https://acc.test/"), [through_site.as_str(), github]);
 }
 
-/// Changing only 更新源 withdraws nothing: an automatic check under way and its offer stay, a
-/// transfer under way keeps its order, and the next transfer takes the new one. Changing the
-/// channel still withdraws the automatic work.
+/// Changing only 下载源 withdraws nothing: an automatic check under way and its offer stay, a
+/// check or transfer under way keeps the setting it started with, and the next one (here the
+/// automatic download, then 继续) takes the new one. Changing the channel still withdraws the
+/// automatic work.
 #[test]
-fn changing_only_the_update_source_keeps_the_automatic_check_and_its_offer() {
+fn changing_only_the_download_source_keeps_the_automatic_check_and_its_offer() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = started(dir.path(), Some(UpdateSettings { auto_download: true, ..AUTO }));
-    let github_first = UpdateSettings {
-        auto_download: true,
-        source: UpdateSource::Github,
-        ..AUTO
-    };
+    let github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage";
     // While the check runs.
-    let id = check_id(wb.update_application_ready());
-    wb.update(UpdateCommand::Settings { settings: github_first }).unwrap();
+    let check = match wb.update_application_ready().task {
+        Some(UpdateTask::Check(job)) => job,
+        other => panic!("expected a check, got {other:?}"),
+    };
+    assert_eq!(choose(&mut wb, DownloadSource::Custom, "https://acc.test/"), Saved::Done);
+    assert_eq!(check.route, DownloadRoute::Official, "the check goes on as it started");
     assert!(view(&mut wb).auto_check_active && view(&mut wb).checking);
-    let job = download(wb.complete_update_check(id, mirrored_offer("0.2.0")));
-    assert_eq!(job.spec.urls[0], "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage");
+    let job = download(wb.complete_update_check(check.id, mirrored_offer("0.2.0")));
+    assert_eq!(job.spec.urls, [format!("https://acc.test/{github}").as_str(), github]);
     // While its package downloads.
-    wb.update(UpdateCommand::Settings {
-        settings: UpdateSettings {
-            auto_download: true,
-            ..AUTO
-        },
-    })
-    .unwrap();
-    assert!(!job.cancel.load(Ordering::Acquire), "the transfer goes on in its own order");
+    assert_eq!(choose(&mut wb, DownloadSource::GithubOnly, "https://acc.test/"), Saved::Done);
+    assert!(!job.cancel.load(Ordering::Acquire), "the transfer goes on with its own addresses");
     let v = view(&mut wb);
     assert_eq!(
         (v.result.and_then(|r| r.offer).is_some(), v.download.phase, v.auto_download_active),
         (true, UpdateDownloadPhase::Downloading, true)
     );
-    // 暂停 then 继续: the new transfer takes the order now saved.
+    // 暂停 then 继续: the new transfer takes the setting now saved.
     wb.update(UpdateCommand::TogglePause).unwrap();
     wb.complete_update_download(job.id, Err(None));
     let resumed = download(wb.update(UpdateCommand::TogglePause).unwrap());
-    assert_eq!(resumed.spec.urls[0], "https://mirror.test/app.AppImage");
+    assert_eq!(resumed.spec.urls, [github]);
     wb.complete_update_download(resumed.id, Ok(resumed.dir.join("app.AppImage")));
     assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Ready);
 
@@ -1051,6 +1125,8 @@ fn java_dir(root: &Path, config: serde_json::Value) -> PathBuf {
     java
 }
 
+/// Java's update switches and channel come over as Java reads them. Its 更新源 does not: the
+/// import reports it as not carried over and leaves the 下载源 chosen here as it is.
 #[test]
 fn java_update_settings_come_over_with_javas_reading() {
     let dir = tempfile::tempdir().unwrap();
@@ -1059,13 +1135,10 @@ fn java_update_settings_come_over_with_javas_reading() {
         json!({"ui": {"auto-check-update": true, "auto-download-update": true, "update-channel": " BETA ", "update-source": "GitHub"}}),
     );
     let mut wb = workbench(dir.path());
+    assert_eq!(choose(&mut wb, DownloadSource::Custom, "https://acc.test/"), Saved::Done);
+    let chosen = wb.config().download.clone();
     let p = wb.preview_java_import(java_import::read(&JavaSource::new(&java, None)).unwrap());
-    for key in [
-        "ui.auto-check-update",
-        "ui.auto-download-update",
-        "ui.update-channel",
-        "ui.update-source",
-    ] {
+    for key in ["ui.auto-check-update", "ui.auto-download-update", "ui.update-channel"] {
         let it = p.items.iter().find(|i| i.key == key).unwrap();
         assert_eq!(
             (it.status, it.target),
@@ -1073,6 +1146,8 @@ fn java_update_settings_come_over_with_javas_reading() {
             "{key}"
         );
     }
+    let it = p.items.iter().find(|i| i.key == "ui.update-source").unwrap();
+    assert_eq!((it.status, it.reason), (ImportStatus::NotMigrated, Some(ImportReason::NotCarriedOver)));
     wb.apply_java_import(p.id, &[], false, false, true, None)
         .unwrap()
         .unwrap();
@@ -1080,14 +1155,15 @@ fn java_update_settings_come_over_with_javas_reading() {
         auto_check: true,
         auto_download: true,
         channel: UpdateChannel::Beta,
-        source: UpdateSource::Github,
     };
     assert_eq!(wb.view(false).update.settings, expected);
     assert!(
         !wb.view(false).update.auto_check_active,
         "imported automatic options apply from the next start"
     );
-    assert_eq!(workbench(dir.path()).view(false).update.settings, expected);
+    let mut next = workbench(dir.path());
+    let settings = next.view(false).update.settings;
+    assert_eq!((settings, &next.config().download), (expected, &chosen));
 }
 
 #[test]
@@ -1107,8 +1183,9 @@ fn java_update_values_outside_its_choices_read_as_the_defaults() {
     wb.apply_java_import(p.id, &[], false, false, true, None)
         .unwrap()
         .unwrap();
-    // 自动下载更新 needs 启动时自动检查更新; other channels and sources mean 正式 / 官网.
+    // 自动下载更新 needs 启动时自动检查更新; other channels mean 正式.
     assert_eq!(wb.view(false).update.settings, UpdateSettings::default());
+    assert_eq!(wb.config().download, DownloadSettings::default());
 }
 
 #[test]

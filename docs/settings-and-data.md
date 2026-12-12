@@ -28,9 +28,9 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   each engine's thread policy and benchmark results and its GTP configuration profile, analysis
   limits and interval, fast engine change, limit notice, **Automatically check that engines are
   alive** (自动检测引擎是否存活), KataGo rules, the start-up benchmark choice, the network proxy
-  (the **GitHub download accelerator** (GitHub 下载加速地址) has no Java setting and stays as it is;
-  it takes an `https://<server>/` address without a user name or password, see
-  [Engines](engines.md)) and
+  (**Download source** (下载源) and its custom accelerator address are this program's own and stay
+  as they are; Java's `update-source` is reported as not carried over, see
+  [Updates](updates.md#where-downloads-come-from)) and
   the board display settings (coordinates and **Board coordinates** (棋盘坐标)'s size and **Bold**
   (加粗), also those in themes, move numbers including the older `show-move-number` keys, **Win
   rates beside names** (姓名旁胜率) `show-name-winrates`, move-rank marks and judgement, candidate
