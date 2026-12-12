@@ -119,6 +119,20 @@ Additions that are not part of the newer release's changes:
   setup's own preview and confirmation keep. A failure with a reason of its own shows that
   reason alone, the technical detail going to the log. See
   [engine resources](engines.md#engine-resources-and-performance).
+- **Tsumego frame** (死活题) uses a modern, symmetric frame algorithm instead of reproducing Java's
+  `Tsumego` defects: **Auto detect** (自动检测) determines the outer surrounding attacker from
+  open-side contour and enclosure geometry rather than stone count (Java's per-colour bounding boxes
+  always tied and fell back to whichever side had more stones); empty boards, positions reaching
+  all four edges, and invalid **Wall Distance** (墙面间距) values (`< 1`, non-integers, or above
+  `max(width, height) - 3`) leave the record unchanged with an explicit explanation instead of
+  framing an empty board, silently ignoring the request, or falling back to an older saved value;
+  all four wall directions and non-square boards share one canonical orientation (fixing Java's
+  reversed defender stones on right-side frames and height-for-width miscalculations on top/bottom
+  non-square frames); **Add Ko Threat** (添加劫材) scans all four corners in both orientations plus
+  safe edge slots without touching the problem or outer wall safety distance and never reports
+  missing room for a placed threat; and frame komi is balanced to a half-integer from the exact
+  outside area difference (kept within ±150). See
+  [Tsumego frame](play-and-training.md#tsumego-frame).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;

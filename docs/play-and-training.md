@@ -682,21 +682,34 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
 
 ## Life-and-death problems
 
-- **Tsumego frame** (**Analyze** > **Tsumego frame**, Shift+E, the top toolbar's
-  **Tsumego** (死活) button, function search): frames the current position for engine reading like
-  Java's tsumego frame. The attacker (**Auto detect** (自动检测) picks the colour with more stones,
-  Black on a tie, as Java's detection effectively does) walls in the stones' bounding box at the
-  chosen **Wall Distance** (墙面间距) and fills the side of the board nearest the problem; the defender
-  fills the rest. **Add Ko Threat** (添加劫材) adds Java's small corner shapes for either side and names
-  a side whose shape has no room. **Confirm** replaces the open record with a new game holding only
-  that position: moves, variations, names and the root comment go, the side to play is kept or set
-  by **To Play** (先手方), and the komi becomes the frame's (7.5 for the attacker, or twice the
-  attacker's area beyond half the board, negated for White; kept within ±150) and is sent to the
-  engine like a typed komi. A position with stones out to all four edges is left as it is. The
-  dialog's choices are remembered. Framing is refused during a game, an engine match, **AI Coach**
-  or **Whole-game deep analysis**. The frame matches the fixed Java build's output exactly on
-  randomized positions (7–19 lines, every option). Java's habit of going back before an earlier
-  frame never applied after a real frame and is not kept.
+- <a id="tsumego-frame"></a>**Tsumego frame** (**Analyze** > **Tsumego frame**, Shift+E, the top
+  toolbar's **Tsumego** (死活) button, function search): surrounds the current local problem with an
+  attacker's wall and balanced outside territory so an engine focuses on the problem.
+  - **Auto detect** (自动检测) identifies the outer surrounding side (attacker) and inner surrounded
+    side (defender) from the stones' open-side outer contour, bounding-box enclosure, and outward
+    distribution relative to the problem's corner/edge/center anchor—rather than comparing stone
+    counts—so a large surrounded dragon with more stones than the outer wall is still classified as
+    the defender; only an exact geometric tie falls back to the effective side to play.
+  - Wall and territory filling run through a single canonical orientation across all four sides
+    (left, right, top and bottom) on both square and non-square boards without ever overwriting or
+    removing original problem stones.
+  - **Wall Distance** (墙面间距) must be a whole number from `1` up to `max(width, height) - 3` for
+    the open board; invalid inputs, empty boards, and positions whose stones plus wall gap reach
+    all four edges leave the open record unchanged and report the reason instead of silently falling
+    back to an older saved distance or doing nothing.
+  - **Add Ko Threat** (添加劫材) scans all four board corners (both horizontal and vertical
+    orientations) and then safe edge slots inside the opposite territory without touching the
+    problem interior or outer wall safety margin, reporting a missing side only when no legal slot
+    exists.
+  - **Confirm** replaces the open record with a new game holding only the framed position: moves,
+    variations, names and the root comment go, the side to play is kept or set by **To Play**
+    (先手方), and the komi becomes the frame komi (calculated from the exact attacker/defender
+    outside area difference to a half-integer within ±150, negated when White attacks) and is sent
+    to the engine like a typed komi. The dialog's valid choices are remembered, together with the
+    persisted `allowBoxOnly` frame setting (default `false`; older settings files without it load
+    with `false`). Framing is refused during a game, an engine match, **AI Coach** or
+    **Whole-game deep analysis**. Java's habit of going back before an earlier frame never applied
+    after a real frame and is not kept.
 - **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego frame**
   dialog's **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
   **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it

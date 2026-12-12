@@ -253,6 +253,7 @@ fn begin_new_game(wb: &mut Workbench, how: &str) {
                 attacker: TsumegoAttacker::Auto,
                 ko_threat: TsumegoKoThreat::None,
                 wall_distance: 1,
+                allow_box_only: false,
             };
             let framed = wb.edit(EditCommand::FrameTsumego { settings }).unwrap();
             assert!(matches!(framed, CommandResult::TsumegoFramed { .. }), "{framed:?}");

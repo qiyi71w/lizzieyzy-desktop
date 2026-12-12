@@ -1248,15 +1248,34 @@ pub enum CommandResult {
         generated_config: Option<String>,
         unchecked_config: Option<String>,
     },
-    /// 死活题 framed the position; each colour in `no_room` is one "没有布置 [x方] 劫材的空间"
-    /// message, in order.
-    TsumegoFramed { no_room: Vec<Stone> },
+    /// 死活题 framed the position: names the resolved attacker, applied frame komi (围墙贴目), and
+    /// each colour in `no_room` whose requested ko threat had no legal space, attacker first.
+    TsumegoFramed {
+        attacker: Stone,
+        komi: f64,
+        no_room: Vec<Stone>,
+    },
+    /// 死活题 could not frame the position and left the record unchanged.
+    TsumegoNotFramed { reason: TsumegoFrameFailure },
     /// Answer to [`Command::ClickReview`]; `None` when no move on the current line, the current
     /// node included, was played at the point.
     ClickReview { review: Option<ClickReviewView> },
     /// Answer to [`Command::InspectMatchRules`]: the 本局规则详情 text, as the saved record's
     /// 本局规则 block has it.
     MatchRulesDetails { text: String },
+}
+
+/// Structured reason why a 死活围墙 could not be built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
+pub enum TsumegoFrameFailure {
+    /// The board contains no stones.
+    EmptyBoard,
+    /// Stones plus the required wall gap reach all four board edges.
+    AllEdgesTouched,
+    /// `wall_distance` is outside the legal range `[min, max]` for the board size (`max < min`
+    /// means the board is too small to build any wall).
+    InvalidWallDistance { min: i32, max: i32 },
 }
 
 /// What one command sent by the page is answered with.

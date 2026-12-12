@@ -705,15 +705,17 @@ impl Default for TsumegoSettings {
 }
 
 /// The 死活题 dialog (`tsume-go-to-play` 1, `tsume-go-attaker` 1, `tsume-go-ko-threat` 1,
-/// `tsume-go-wall-distance` 1).
+/// `tsume-go-wall-distance` 1) plus the modern `allow_box_only` option (default `false`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TsumegoFrameSettings {
     pub to_play: crate::tsumego::TsumegoToPlay,
     pub attacker: crate::tsumego::TsumegoAttacker,
     pub ko_threat: crate::tsumego::TsumegoKoThreat,
-    /// 墙面间距; a confirmed value that is not above 0 keeps the previous one.
+    /// 墙面间距: empty lines between the problem stones and the enclosing wall (`>= 1`).
     pub wall_distance: i32,
+    /// Restrict KataGo search to the problem interior and placed ko-threat points (`allow`).
+    pub allow_box_only: bool,
 }
 
 impl Default for TsumegoFrameSettings {
@@ -723,6 +725,7 @@ impl Default for TsumegoFrameSettings {
             attacker: Default::default(),
             ko_threat: Default::default(),
             wall_distance: 1,
+            allow_box_only: false,
         }
     }
 }
