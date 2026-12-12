@@ -201,6 +201,7 @@ impl AppliedFrame {
 
 /// Reversible 死活分析 session state owned by [`Workbench`].
 pub(super) struct TsumegoSession {
+    id: u64,
     origin: OriginSnapshot,
     mode: TsumegoMode,
     phase: TsumegoPhase,
@@ -326,16 +327,22 @@ impl Workbench {
             .is_some_and(|s| s.phase == TsumegoPhase::Editing)
     }
 
-    /// Revision of the current session's 原题面, carried onto save jobs so a completed save clears
-    /// `problem.dirty` only while the problem has not changed since.
-    pub(super) fn tsumego_problem_revision(&self) -> Option<u64> {
-        self.tsumego_session.as_ref().map(|s| s.problem.revision)
+    /// Active 死活分析 session identifier, constant across 编题态↔分析态 document swaps.
+    pub(super) fn tsumego_session_id(&self) -> Option<u64> {
+        self.tsumego_session.as_ref().map(|s| s.id)
     }
 
-    /// Marks 原题面 clean when a save or export captured at `revision` succeeds.
-    pub(super) fn tsumego_mark_problem_saved(&mut self, revision: u64) {
+    /// Session id and revision of the current session's 原题面, carried onto save jobs so a
+    /// completed save clears `problem.dirty` only for the same session while the problem has not
+    /// changed since.
+    pub(super) fn tsumego_problem_revision(&self) -> Option<(u64, u64)> {
+        self.tsumego_session.as_ref().map(|s| (s.id, s.problem.revision))
+    }
+
+    /// Marks 原题面 clean when a save or export captured for `(session_id, revision)` succeeds.
+    pub(super) fn tsumego_mark_problem_saved(&mut self, session_id: u64, revision: u64) {
         if let Some(session) = &mut self.tsumego_session {
-            if session.problem.revision == revision {
+            if session.id == session_id && session.problem.revision == revision {
                 session.problem.dirty = false;
             }
         }
@@ -653,6 +660,7 @@ impl Workbench {
         self.cursor = ROOT;
         self.sounds.clear();
         self.tsumego_session = Some(TsumegoSession {
+            id: self.doc.id,
             origin,
             mode: TsumegoMode::Frame,
             phase: TsumegoPhase::Editing,
@@ -768,6 +776,7 @@ impl Workbench {
             self.cursor = ROOT;
             self.sounds.clear();
             self.tsumego_session = Some(TsumegoSession {
+                id: self.doc.id,
                 origin,
                 mode: TsumegoMode::Frame,
                 phase: TsumegoPhase::Editing,

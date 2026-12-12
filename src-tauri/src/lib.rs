@@ -683,7 +683,7 @@ pub async fn dispatch(
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
     let mut record = Workbench::command_record(&command, document);
-    let (open, gate, exited_session) = {
+    let (before_gate, open, gate, exited_session) = {
         let mut wb = shared.workbench.lock().unwrap();
         // The record the command was sent for decides before anything else.
         if let Some(result) = wb.record_gate(&command, document) {
@@ -697,7 +697,7 @@ pub async fn dispatch(
         if exited && record.is_some() {
             record = Some(open);
         }
-        (open, gate, exited)
+        (before_gate, open, gate, exited)
     };
     let result = match gate {
         Some(result) => {
@@ -714,7 +714,27 @@ pub async fn dispatch(
             result?
         }
     };
-    Ok(shared.workbench.lock().unwrap().reply(result, record, open))
+    let wb = shared.workbench.lock().unwrap();
+    Ok(dispatch_reply(&wb, result, record, open, before_gate, exited_session))
+}
+
+fn dispatch_reply(
+    wb: &Workbench,
+    result: CommandResult,
+    record: Option<u64>,
+    open: u64,
+    before_gate: u64,
+    exited_session: bool,
+) -> CommandReply {
+    let mut reply = wb.reply(result, record, open);
+    // When a clean 死活分析 auto-exit restored the original record (`before_gate -> open`) and the
+    // follow-up command acted in place on `open` (leaving `wb.made == Some((before_gate, open))`),
+    // report the session-to-origin replacement so subsequent record-bound commands do not carry
+    // the closed session's document id before the async view arrives.
+    if exited_session && reply.replaced.is_none() {
+        reply.replaced = wb.replacement_of(before_gate);
+    }
+    reply
 }
 
 /// `record`: the record the command is held to (`Workbench::command_record`). The arms of the
@@ -3261,4 +3281,94 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         tsumego_capture::tsumego_capture_cancel,
         acceptance::acceptance_ui_report
     ]
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::dispatch_reply;
+    use lizzie_core::api::{Command, CommandResult, EditCommand, TsumegoCommand};
+    use lizzie_core::engine::gtp::LaunchSpec;
+    use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
+    use lizzie_core::record::GameType;
+    use lizzie_core::settings::Storage;
+    use lizzie_core::workbench::Workbench;
+
+    struct NoEngines;
+
+    impl Launcher for NoEngines {
+        fn launch(&self, _: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+            Err(std::io::Error::other("no engines"))
+        }
+    }
+
+    #[test]
+    fn dispatch_reply_reports_origin_replacement_after_clean_tsumego_auto_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+        let mut wb = Workbench::new(storage, None, Box::new(NoEngines), Vec::new());
+        let origin_id = wb.document().id;
+
+        assert!(matches!(
+            wb.tsumego(TsumegoCommand::Enter).unwrap(),
+            CommandResult::TsumegoEntered { .. }
+        ));
+        let session_id = wb.document().id;
+        assert_ne!(session_id, origin_id);
+
+        // Clean cross-action command that acts in place on the restored origin record.
+        let command = Command::Edit {
+            op: EditCommand::SetGameType {
+                game_type: GameType::Gomoku,
+            },
+        };
+        let mut record = Workbench::command_record(&command, Some(session_id));
+        let before_gate = wb.document().id;
+        assert_eq!(wb.game_gate(&command), None);
+        let open = wb.document().id;
+        let exited = open != before_gate;
+        assert!(exited);
+        assert_eq!(open, origin_id);
+        if exited && record.is_some() {
+            record = Some(open);
+        }
+        let result = wb.edit(EditCommand::SetGameType {
+            game_type: GameType::Gomoku,
+        }).unwrap();
+        assert_eq!(result, CommandResult::Done);
+
+        let reply = dispatch_reply(&wb, result, record, open, before_gate, exited);
+        assert_eq!(reply.replaced.map(|r| r.document), Some(origin_id));
+        assert!(!reply.other_record);
+
+        // Clean cross-action command that replaces the restored origin with a fresh document.
+        assert_eq!(
+            wb.edit(EditCommand::SetGameType {
+                game_type: GameType::Go,
+            })
+            .unwrap(),
+            CommandResult::Done
+        );
+        assert!(matches!(
+            wb.tsumego(TsumegoCommand::Enter).unwrap(),
+            CommandResult::TsumegoEntered { .. }
+        ));
+        let session_id_2 = wb.document().id;
+        let clear = Command::Edit { op: EditCommand::ClearBoard };
+        let mut record = Workbench::command_record(&clear, Some(session_id_2));
+        let before_gate = wb.document().id;
+        assert_eq!(wb.game_gate(&clear), None);
+        let open = wb.document().id;
+        let exited = open != before_gate;
+        if exited && record.is_some() {
+            record = Some(open);
+        }
+        let result = wb.edit(EditCommand::ClearBoard).unwrap();
+        assert_eq!(result, CommandResult::Done);
+        let new_board_id = wb.document().id;
+        assert_ne!(new_board_id, origin_id);
+
+        let reply = dispatch_reply(&wb, result, record, open, before_gate, exited);
+        assert_eq!(reply.replaced.map(|r| r.document), Some(new_board_id));
+        assert!(!reply.other_record);
+    }
 }

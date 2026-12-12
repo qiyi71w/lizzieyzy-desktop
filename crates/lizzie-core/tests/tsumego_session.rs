@@ -2005,3 +2005,139 @@ fn rev04_quick_analysis_scoring_and_auto_analysis_are_isolated_from_tsumego_sess
         );
     }
 }
+
+#[test]
+fn export_problem_sgf_clears_dirty_across_phase_switches_and_isolates_sessions() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]KM[6.5]AB[cc][dc][cd]AW[dd])");
+
+    // 1. Export started in 编题态 completes after StartAnalysis swapped the working doc id.
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 4, y: 2 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+
+    let export_path = h.dir.path().join("export_editing_to_analyzing.sgf");
+    let job_edit = h
+        .wb
+        .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
+        .unwrap();
+    let doc_before = h.wb.document().id;
+    assert!(matches!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::StartAnalysis
+        }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    assert_ne!(h.wb.document().id, doc_before);
+    assert!(h.wb.complete_save(job_edit.ticket, Ok(())));
+    assert!(
+        !h.wb.view(false).tsumego.unwrap().problem_dirty,
+        "completing problem export after StartAnalysis must still clear problem_dirty"
+    );
+
+    // 2. Export started in 分析态 completes after SwitchToEditing swapped the working doc id.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SwitchToEditing
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 5, y: 2 },
+                color: Stone::White,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert!(matches!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::StartAnalysis
+        }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+    let job_ana = h
+        .wb
+        .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
+        .unwrap();
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SwitchToEditing
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.complete_save(job_ana.ticket, Ok(())));
+    assert!(
+        !h.wb.view(false).tsumego.unwrap().problem_dirty,
+        "completing problem export after SwitchToEditing must still clear problem_dirty"
+    );
+
+    // 3. A stale export from a previous session must NOT clear problem_dirty in a newer session
+    //    even if both sessions reached the same problem revision number.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::Exit { discard_unsaved: false }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 4, y: 2 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    let stale_job = h
+        .wb
+        .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
+        .unwrap();
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::Exit { discard_unsaved: true }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 4, y: 2 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.complete_save(stale_job.ticket, Ok(())));
+    assert!(
+        h.wb.view(false).tsumego.unwrap().problem_dirty,
+        "stale export from a closed session must not clear a new session's dirty mark"
+    );
+}

@@ -186,8 +186,8 @@ struct PendingSave {
     export: Option<ExportKind>,
     /// True for 仅导出原题面 SGF: never overwrites `doc.path` or `doc.saved_revision`.
     tsumego_problem_export: bool,
-    /// Revision of the active 死活分析 原题面 captured by this save/export, cleared on success.
-    tsumego_problem_revision: Option<u64>,
+    /// Session id and revision of the active 死活分析 原题面 captured by this save/export, cleared on success.
+    tsumego_problem_revision: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1078,8 +1078,19 @@ impl Workbench {
                 });
             }
             Ok(()) => {
-                if self.doc.id == save.document && !automatic {
-                    if !save.tsumego_problem_export {
+                if !automatic {
+                    if save.tsumego_problem_export {
+                        if let Some((session_id, rev)) = save.tsumego_problem_revision {
+                            self.tsumego_mark_problem_saved(session_id, rev);
+                            if self.tsumego_session_id() == Some(session_id) {
+                                if let Some(parent) = Path::new(&save.path).parent() {
+                                    self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
+                                    // The written file stands even if the folder cannot be remembered.
+                                    let _ = self.save_persisted();
+                                }
+                            }
+                        }
+                    } else if self.doc.id == save.document {
                         match save.export {
                             None => {
                                 self.doc.path = Some(save.path.clone());
@@ -1093,14 +1104,14 @@ impl Workbench {
                             }
                             Some(ExportKind::RawWithComments | ExportKind::Branch) => {}
                         }
-                    }
-                    if let Some(rev) = save.tsumego_problem_revision {
-                        self.tsumego_mark_problem_saved(rev);
-                    }
-                    if let Some(parent) = Path::new(&save.path).parent() {
-                        self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
-                        // The written file stands even if the folder cannot be remembered.
-                        let _ = self.save_persisted();
+                        if let Some((session_id, rev)) = save.tsumego_problem_revision {
+                            self.tsumego_mark_problem_saved(session_id, rev);
+                        }
+                        if let Some(parent) = Path::new(&save.path).parent() {
+                            self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
+                            // The written file stands even if the folder cannot be remembered.
+                            let _ = self.save_persisted();
+                        }
                     }
                 }
                 self.save_outcome = Some(SaveOutcome::Saved {

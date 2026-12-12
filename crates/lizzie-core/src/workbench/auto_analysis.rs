@@ -151,11 +151,13 @@ impl Workbench {
         if self.auto_analysis.run.is_some() { return Ok(Ok(false)); }
         if let Err(key) = check_auto_settings(&settings) { return Ok(Err(key)); }
         // hasManualAutoAnalysisStartConflict: a whole-game session, a running flash request,
-        // a batch (`isBatchAna`, `isBatchAnalysisMode`), or an active 死活分析 session.
+        // a batch (`isBatchAna`, `isBatchAnalysisMode`), starting-position setup mode, or an
+        // active 死活分析 session.
         if self.whole_game_active()
             || self.flash_active()
             || self.flash_releasing()
             || self.batch_engaged()
+            || self.setup_mode()
             || self.tsumego_active()
         {
             return Ok(Err("AutoAnalyze.conflict"));
