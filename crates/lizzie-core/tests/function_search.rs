@@ -42,8 +42,9 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // gave no switch, the later upstream's 棋盘坐标 row, the newer Java commit's OGS棋谱, this
     // product's eight settings found inside their dialogs and windows, the 引擎设置 window's 引擎包
     // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, 对局与操作's 开局库,
-    // 设置's 达到分析限制时提示, the restored 同步 > 棋盘同步工具(简易版), and 分析 > 局部研究.
-    assert_eq!(browse.len(), 381);
+    // 设置's 达到分析限制时提示, the restored 同步 > 棋盘同步工具(简易版), 分析 > 局部研究, and 分析's
+    // 打开图片 and 粘贴图片识图.
+    assert_eq!(browse.len(), 383);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));

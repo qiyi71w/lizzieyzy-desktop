@@ -19,6 +19,8 @@
 //!   search (`allow`), along with a balanced frame komi (围墙贴目) within `[-150.0, 150.0]`.
 
 pub mod capture;
+pub mod image;
+pub mod recognize;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

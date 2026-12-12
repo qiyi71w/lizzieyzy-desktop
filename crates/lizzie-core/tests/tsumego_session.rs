@@ -847,6 +847,7 @@ fn smart_entry_routes_all_edges_to_local_study_and_captured_preserves_outer_snap
                     height: 12,
                     stones: tall_stones,
                 },
+                discard: None,
             },
         }),
         CommandResult::Done
@@ -863,24 +864,120 @@ fn smart_entry_routes_all_edges_to_local_study_and_captured_preserves_outer_snap
     );
     assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
 
-    // Capturing again inside the session replaces 原题面 while preserving the original outer record.
+    // Capturing again inside the session replaces 原题面, once its unsaved edits may go, while
+    // preserving the original outer record.
     assert_eq!(
-        h.dispatch(Command::Tsumego {
-            op: TsumegoCommand::EnterCaptured {
-                problem: CapturedProblem {
-                    direction: 1,
-                    width: 2,
-                    height: 2,
-                    stones: vec![1, 2, 0, 0],
-                },
-            },
-        }),
+        capture_discarding(&mut h, CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] }),
         CommandResult::Done
     );
     assert_eq!(back_discarding(&mut h), CommandResult::Done);
     assert_eq!(h.wb.document().id, orig_doc_id);
     assert_eq!(h.wb.document().record.info.black, "OrigB");
     assert_eq!(h.wb.document().record.size, BoardSize { width: 9, height: 9 });
+}
+
+#[test]
+fn pictures_imported_one_after_another_in_a_session_keep_the_outermost_record() {
+    let mut h = Harness::new();
+    h.open_sgf(RICH_RECORD);
+    let fg = h.start_primary();
+    h.serve_gtp(fg);
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("D14", 120, 0.63, 4.2));
+    let origin_cursor = h.wb.cursor();
+    let doc = h.wb.document().id;
+    let revision = h.wb.document().revision;
+    let stamps = node_stamps(&h.wb.document().record);
+    let check = || Command::Tsumego { op: TsumegoCommand::CheckImport };
+    let picture = |direction: u8, width: u16, height: u16, stones: Vec<u8>| CapturedProblem { direction, width, height, stones };
+
+    assert_eq!(h.dispatch(check()), CommandResult::Done, "nothing stops a picture coming in");
+    assert_eq!((h.wb.document().id, h.wb.tsumego_active()), (doc, false), "asking changes nothing");
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    // A first picture replaces the record's position as 原题面, then its analysis runs.
+    assert_eq!(capture_discarding(&mut h, picture(1, 3, 3, vec![1, 1, 2, 0, 2, 1, 2, 2, 0])), CommandResult::Done);
+    let s = h.wb.view(false).tsumego.unwrap();
+    assert_eq!((s.mode, s.phase, s.problem_dirty, s.problem_stone_count), (TsumegoMode::Frame, TsumegoPhase::Editing, true, 7));
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::StartAnalysis }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    // A second, tall picture while analysing: back in 编题态 with it in the lower right corner.
+    assert!(matches!(h.dispatch(check()), CommandResult::TsumegoNeedsDiscardConfirmation { .. }), "inside a session unsaved 原题面 is asked about");
+    let mut tall = vec![0u8; 4 * 12];
+    tall[0] = 2;
+    tall[11 * 4 + 3] = 1;
+    assert_eq!(capture_discarding(&mut h, picture(4, 4, 12, tall)), CommandResult::Done);
+    let s = h.wb.view(false).tsumego.unwrap();
+    assert_eq!((s.phase, s.problem_dirty, s.problem_stone_count), (TsumegoPhase::Editing, true, 2));
+    let position = h.wb.document().record.position(ROOT);
+    assert_eq!(position.at(Point { x: 18, y: 18 }), Some(Stone::Black), "the last row of the tall picture");
+    assert_eq!(position.at(Point { x: 15, y: 7 }), Some(Stone::White));
+    // A third picture, then back to the record: the record from before the session, whole.
+    assert_eq!(capture_discarding(&mut h, picture(2, 2, 2, vec![0, 1, 2, 0])), CommandResult::Done);
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    h.serve_gtp(fg);
+    assert_eq!(h.wb.document().id, doc);
+    assert_eq!(h.wb.document().revision, revision);
+    assert_eq!(h.wb.cursor(), origin_cursor);
+    assert_eq!(node_stamps(&h.wb.document().record), stamps);
+    let view = h.wb.view(false);
+    assert_eq!(view.position.comment, "branch junction");
+    assert_eq!(h.wb.document().record.node(origin_cursor).children.len(), 2);
+    assert_eq!(view.analysis.as_ref().unwrap().visits, 120);
+}
+
+#[test]
+fn a_picture_replaces_unsaved_edits_only_on_an_answer_about_that_revision() {
+    let mut h = Harness::new();
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    let edit = |h: &mut Harness, x: u16| {
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone { point: Point { x, y: 0 }, color: Stone::Black },
+        })
+    };
+    edit(&mut h, 0);
+    let problem = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![0, 2, 2, 0] };
+    let picture = |discard| Command::Tsumego {
+        op: TsumegoCommand::EnterCaptured { problem: problem.clone(), discard },
+    };
+    let asked = |r: CommandResult| match r {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => problem,
+        other => panic!("not asked: {other:?}"),
+    };
+    let black_at_origin = |h: &Harness| h.wb.document().record.position(ROOT).at(Point { x: 0, y: 0 }) == Some(Stone::Black);
+    // Asked before the import (CheckImport) and agreed to; then 原题面 is edited again while the
+    // picture is calibrated: the answer was about the earlier problem, so it is asked about anew.
+    let agreed = asked(h.dispatch(Command::Tsumego { op: TsumegoCommand::CheckImport }));
+    edit(&mut h, 1);
+    let again = asked(h.dispatch(picture(Some(agreed))));
+    assert_ne!(again, agreed);
+    assert!(black_at_origin(&h), "the edited problem stays");
+    assert!(asked(h.dispatch(picture(None))) == again, "no answer: nothing changes");
+    assert!(black_at_origin(&h));
+    // An answer about the problem as it is now lets the picture in.
+    assert_eq!(h.dispatch(picture(Some(again))), CommandResult::Done);
+    assert!(!black_at_origin(&h));
+    assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 1, y: 0 }), Some(Stone::White));
+}
+
+/// Enters `problem` into the session, agreeing to drop unsaved 原题面 when asked.
+fn capture_discarding(h: &mut Harness, problem: CapturedProblem) -> CommandResult {
+    let enter = |discard| Command::Tsumego {
+        op: TsumegoCommand::EnterCaptured { problem: problem.clone(), discard },
+    };
+    match h.dispatch(enter(None)) {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => h.dispatch(enter(Some(problem))),
+        other => other,
+    }
 }
 
 // ---------------------------------------------------------------------------- 3. 分析态 derivation, allow_box_only & round-trip
@@ -1339,6 +1436,17 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
 
 // ---------------------------------------------------------------------------- 5. Five refusals & six cross-action triggers
 
+/// Entering 死活分析 and asking whether a picture could come in give the same refusal.
+fn refuses_entry(h: &mut Harness, key: &str) {
+    for op in [TsumegoCommand::Enter, TsumegoCommand::CheckImport] {
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: op.clone() }),
+            CommandResult::Refused { message_key: key.into() },
+            "{op:?}"
+        );
+    }
+}
+
 #[test]
 fn five_mutual_exclusion_guards_refuse_entering_tsumego() {
     // 1. Gomoku record (via 功能可用性表).
@@ -1352,12 +1460,7 @@ fn five_mutual_exclusion_guards_refuse_entering_tsumego() {
             }),
             CommandResult::Done
         );
-        assert_eq!(
-            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
-            CommandResult::Refused {
-                message_key: "product.gomokuUnavailableTsumego".into()
-            }
-        );
+        refuses_entry(&mut h, "product.gomokuUnavailableTsumego");
         assert_eq!(
             h.wb.tsumego(TsumegoCommand::Enter).unwrap(),
             CommandResult::Refused {
@@ -1383,12 +1486,7 @@ fn five_mutual_exclusion_guards_refuse_entering_tsumego() {
         );
         h.serve_gtp(fg);
         assert!(h.wb.view(false).game.is_some());
-        assert_eq!(
-            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
-            CommandResult::Refused {
-                message_key: "AnalysisSettings.reuseStatus.play_mode".into()
-            }
-        );
+        refuses_entry(&mut h, "AnalysisSettings.reuseStatus.play_mode");
     }
 
     // 3. Active engine match.
@@ -1408,12 +1506,7 @@ fn five_mutual_exclusion_guards_refuse_entering_tsumego() {
         });
         assert_eq!(res, CommandResult::Done);
         assert!(h.wb.view(false).engine_match.is_some());
-        assert_eq!(
-            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
-            CommandResult::Refused {
-                message_key: "LizzieFrame.engineGameStopFirstHint".into()
-            }
-        );
+        refuses_entry(&mut h, "LizzieFrame.engineGameStopFirstHint");
     }
 
     // 4. Active AI coach (HumanSL).
@@ -1431,12 +1524,7 @@ fn five_mutual_exclusion_guards_refuse_entering_tsumego() {
         });
         assert_eq!(res, CommandResult::Done);
         assert!(h.wb.human_sl_active());
-        assert_eq!(
-            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
-            CommandResult::Refused {
-                message_key: "AnalysisSettings.reuseStatus.human_sl_game".into()
-            }
-        );
+        refuses_entry(&mut h, "AnalysisSettings.reuseStatus.human_sl_game");
     }
 
     // 5. Active whole-game analysis (整盘精析).
@@ -1447,12 +1535,7 @@ fn five_mutual_exclusion_guards_refuse_entering_tsumego() {
         let res = h.dispatch(Command::StartWholeGameAnalysis { visits: 500 });
         assert_eq!(res, CommandResult::Done);
         assert_ne!(h.wb.view(false).whole_game.state, WholeGameState::Idle);
-        assert_eq!(
-            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
-            CommandResult::Refused {
-                message_key: "WholeGameAnalysis.conflict.analysis".into()
-            }
-        );
+        refuses_entry(&mut h, "WholeGameAnalysis.conflict.analysis");
     }
 }
 

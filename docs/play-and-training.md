@@ -4,11 +4,13 @@ Games against engines, **AI Coach** (AI 陪练), **Strength estimate** (棋力�
 and life-and-death problems.
 
 On a Gomoku record, **AI Coach**, **AI Commentary**, **Strength estimate** and the
-life-and-death problems (**Tsumego frame** (死活题) and **Capture Tsumego** (抓取死活题)) are
-unavailable: their menu items and toolbar buttons are greyed out with the reason as their tooltip,
-function search lists them as unavailable with the same reason, and their shortcuts show it
-instead of acting. Opening a Gomoku record, or making the empty record a Gomoku one, closes the
-**AI Commentary** window; going back to a Go record makes everything available again.
+life-and-death problems (**Tsumego frame** (死活题), **Local study** (局部研究), **Capture Tsumego**
+(抓取死活题) and the problem pictures **Open tsumego picture** (打开图片) and **Paste tsumego
+picture** (粘贴图片识图)) are unavailable: their menu items and toolbar buttons are greyed out with
+the reason as their tooltip, function search lists them as unavailable with the same reason, and
+their shortcuts show it instead of acting. Opening a Gomoku record, or making the empty record a
+Gomoku one, closes the **AI Commentary** window; going back to a Go record makes everything
+available again.
 
 ## Games
 
@@ -700,11 +702,11 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
     **Frame preview** (围墙预览) and the problem tools: **Problem to play** (题面先手, the original
     problem's own side to play, which **To Play**'s **Keep on** (继承) takes and the exported or
     kept problem keeps), **Clear problem** (清空题面), **Position** (位置) with five anchors,
-    one-line moves and **Capture** (屏幕抓取). It is open from a 900×600 window up until the user
-    toggles it; in a short window the bar scrolls within about a third of the window. Every
-    control is reached with Tab; Space or Enter presses it. A **Wall Distance** still being typed
-    counts when **Analyze** or another option is pressed; out of range, it is marked and nothing
-    changes.
+    one-line moves and the problem sources **Capture** (屏幕抓取), **Open tsumego picture** and
+    **Paste tsumego picture**. It is open from a 900×600 window up until the user toggles it; in
+    a short window the bar scrolls within about a third of the window. Every control is reached
+    with Tab; Space or Enter presses it. A **Wall Distance** still being typed counts when
+    **Analyze** or another option is pressed; out of range, it is marked and nothing changes.
   - In **Edit**, left click places Black, right click places White, clicking a stone of the same
     colour removes it and clicking the other colour replaces it. **Frame preview** draws the wall,
     outside territory and ko threats the frame would add as translucent stones (ko threats
@@ -787,16 +789,53 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
   **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it
   full screen (dimmed): click the corner intersection (0,0), then the opposite corner of the first
-  square, then move until the blue grid covers the problem and click. Stones are read with Java's
-  helper rules (near-gray pixels of a square-sized box: enough dark pixels make black; enough light
-  ones make white when the box shows a stone's edge or shading, not a flat white background) and the
-  **Settings** (参数设置) thresholds. The problem becomes the original problem of a **Tsumego
-  analysis** session in **Edit**, in the board corner it came from (on a square board as wide as
-  the captured area's longer side when the board is smaller), Black to play; a running session
-  takes it as its new problem, asking first when its original problem is unsaved. Escape or a
-  zero first square cancels and the instructions return. Java ran a separate Java helper and
-  re-captured the live screen while the pointer moved; here the picture is taken once by the
+  square, then move until the blue grid covers the problem and click. Stones are read against
+  the board's own colour, measured in the middle of the marked grid's squares, so light or dark
+  wood, a dark theme and white or grey paper all work: a point is a stone when a ring round it
+  (clear of the lines and of the stone's centre, where move numbers, triangles and letters sit)
+  differs from the board by more than **Sensitivity** (灵敏度) allows and JPEG noise does not; a
+  white stone printed as an outline on paper is found by its round outline. The **Settings**
+  (参数设置) thresholds still bound what counts as dark or light. The problem becomes the
+  original problem of a **Tsumego analysis** session in **Edit**, in the board corner it came
+  from (on a square board as wide as the captured area's longer side when the board is smaller),
+  Black to play; a running session takes it as its new problem, asking first when its original
+  problem is unsaved. Escape or a zero first square cancels and the instructions return. Java ran
+  a separate Java helper and re-captured the live screen while the pointer moved; here the picture
+  is taken once by the
   client itself: GDI on Windows, Core Graphics on macOS (needs System
   Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
   `GetImage` on X11 and the desktop portal's screenshot on Wayland (the desktop may ask for
   permission). Only the primary screen is used, as in Java.
+- <a id="tsumego-pictures"></a>**Open tsumego picture** (打开图片; **Analyze**, the **Tsumego
+  analysis** bar, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
+  the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the
+  picture on the clipboard, and with none there a note says to copy one first and nothing else
+  happens. In **Edit**, Ctrl+V (Cmd+V on macOS) does the same when the clipboard holds a picture,
+  pastes a game record as everywhere else when it holds text (or when the window may not read
+  the clipboard itself), and with neither shows the same note and stays in the session. A picture
+  on the clipboard that does not arrive, or for **Paste tsumego picture** a clipboard the window
+  may not read, shows `Couldn't read the clipboard. Copy the picture again, then paste.`
+  instead. A file or clipboard picture larger than 32 MB, more than 12000 pixels a side or 25
+  megapixels in all, cut short or damaged, or in another format is refused with the reason and
+  the limits, before the alignment opens. One picture is read at a time: a second open or paste
+  while one is loading or being aligned is ignored.
+  - The picture opens in **Align board grid** (标定棋盘), over the whole window. When the picture
+    shows a regular grid, it starts on that grid with the board corner its edges point to;
+    otherwise three clicks mark it: an intersection at a corner of the problem, the next one
+    diagonally (the square size and the corner the problem goes in), then the opposite corner
+    of the problem (the grid follows the pointer). The four corner squares of the grid are then
+    dragged until its lines lie on the board's: a drag of about a square adds or drops a line, a
+    shorter one evens out the spacing. A magnifier beside the pointer shows the picture enlarged
+    while marking or dragging, a guide at the top says what to do next, and right-click goes back
+    a step (from a found grid, to marking by hand). The stones read show as yellow (black) and
+    magenta (white) dots and follow every change, with **Sensitivity** in the layer's bar; the
+    value set there is kept for the next picture. **Start over** (重新标定) marks again, Escape or
+    **Cancel** (取消) closes, and Enter or **Import problem** (导入题面) takes the stones read.
+  - The stones become the original problem of a **Tsumego analysis** session in **Edit**, in the
+    board corner they came from (on a square board as wide as the longer side when the board is
+    smaller), ready to correct, place with **Position** and analyse. Outside a session this starts
+    one on the shown record, refused like **Tsumego frame** during a game, an engine match, **AI
+    Coach**, **Whole-game deep analysis** or on a Gomoku record. Inside a session the picture
+    replaces the original problem, asking first when it is unsaved; the record set aside when the
+    session started stays as it was, however many pictures follow, and **Back to game record**
+    restores it.

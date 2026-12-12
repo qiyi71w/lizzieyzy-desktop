@@ -154,6 +154,16 @@ Additions that are not part of the newer release's changes:
   checking instead of opening the frame dialog. See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).
+- **Capture Tsumego** reads stones against the board's own colour measured in the marked grid,
+  with a **Sensitivity** (灵敏度) setting, instead of Java's fixed thresholds over a square box:
+  dark boards and themes, paper scans, numbered or marked stones and JPEG noise read correctly,
+  and a problem taller than it is wide keeps its bottom rows. **Settings** (参数设置) checks each
+  value against the range its label gives and stays open on a wrong one (Java saved nothing and
+  closed), and offers **Restore defaults** (恢复默认). **Open tsumego picture** (打开图片) and
+  **Paste tsumego picture** (粘贴图片识图), with Ctrl+V / Cmd+V in **Edit** (编题), read a problem from a
+  picture file or the clipboard, which Java could not; the grid is found in the picture or marked
+  with three clicks, then adjusted with corner handles and a magnifier. See
+  [problem pictures](play-and-training.md#tsumego-pictures).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;

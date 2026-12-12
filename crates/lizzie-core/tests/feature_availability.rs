@@ -168,6 +168,7 @@ fn listed_commands() -> Vec<(Command, &'static str)> {
                         height: 2,
                         stones: vec![1, 2, 0, 0],
                     },
+                    discard: None,
                 },
             },
             tsumego,

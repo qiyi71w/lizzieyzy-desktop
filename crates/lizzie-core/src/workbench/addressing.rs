@@ -85,7 +85,8 @@ fn addresses_record(command: &Command) -> bool {
             | HumanSlCommand::ReviewFrom { .. } => false,
         },
         C::Tsumego { op } => match op {
-            TsumegoCommand::Exit { .. } => false,
+            // Asking whether a picture could come in changes nothing.
+            TsumegoCommand::Exit { .. } | TsumegoCommand::CheckImport => false,
             TsumegoCommand::Enter
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }

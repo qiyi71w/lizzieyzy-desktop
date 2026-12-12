@@ -304,8 +304,8 @@ test("every word of the 死活分析 bar is written in all six languages, with t
   }
 });
 
-test("on a Gomoku record 死活题, 局部研究 and 抓取死活题 stay greyed with their reason in every language", () => {
-  for (const id of ["game.tsumego", "game.local-study", "menu.captureTsumeGo"]) {
+test("on a Gomoku record 死活题, 局部研究, 抓取死活题, 打开图片 and 粘贴图片识图 stay greyed with their reason in every language", () => {
+  for (const id of ["game.tsumego", "game.local-study", "menu.captureTsumeGo", "menu.openTsumegoImage", "menu.pasteTsumegoImage"]) {
     assert.equal(unavailableReason(id, "Go"), null, id);
     const reason = unavailableReason(id, "Gomoku");
     assert.equal(reason?.key, "gomokuUnavailableTsumego", id);

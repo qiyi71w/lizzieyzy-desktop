@@ -10,17 +10,17 @@
 //! 3. any point: the marked area runs from the origin to it, its spacing fitted to a whole number
 //!    of squares ([`Selection::new`]); every move redraws it with the stones read so far.
 //!
-//! Recognition counts the near-gray pixels of a spacing-sized box around each intersection: black
-//! when enough are dark, white when enough are light and the box is a stone rather than a flat
-//! white background (its upper-left edge is not all white, or it has shading). Java's arithmetic
-//! is kept: `Math.round` rounds half up, the box positions are computed in `float`.
+//! The stones are read by [`super::recognize`], against the board's own colour. Java's
+//! arithmetic for the marked area is kept: `Math.round` rounds half up.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::recognize::{self, CalibrationGrid};
 use crate::settings::CaptureSettings;
 
-/// A screen picture: `width * height` pixels, 4 bytes each (R, G, B, unused), row-major.
+/// A picture of a board (a screen capture or an imported image): `width * height` pixels, 4
+/// bytes each (R, G, B, unused), row-major.
 pub struct Picture<'a> {
     pub width: u32,
     pub height: u32,
@@ -28,18 +28,14 @@ pub struct Picture<'a> {
 }
 
 impl Picture<'_> {
-    /// The pixel at screen `(x, y)`; outside the screen it is black, as a screen capture of an
-    /// area beyond the display reads.
-    fn rgb(&self, x: i64, y: i64) -> (i32, i32, i32) {
+    /// The pixel at `(x, y)`, `None` outside the picture.
+    pub fn sample(&self, x: i64, y: i64) -> Option<(i32, i32, i32)> {
         if x < 0 || y < 0 || x >= i64::from(self.width) || y >= i64::from(self.height) {
-            return (0, 0, 0);
+            return None;
         }
         let i = (y as usize * self.width as usize + x as usize) * 4;
-        (
-            i32::from(self.rgba[i]),
-            i32::from(self.rgba[i + 1]),
-            i32::from(self.rgba[i + 2]),
-        )
+        let px = self.rgba.get(i..i + 3)?;
+        Some((i32::from(px[0]), i32::from(px[1]), i32::from(px[2])))
     }
 }
 
@@ -74,15 +70,6 @@ pub struct CapturePreview {
 
 /// Java `Math.round(double)` (half up; NaN is 0).
 fn round(x: f64) -> i64 {
-    if x.is_nan() {
-        0
-    } else {
-        (x + 0.5).floor() as i64
-    }
-}
-
-/// Java `Math.round(float)`.
-fn round_f(x: f32) -> i64 {
     if x.is_nan() {
         0
     } else {
@@ -152,33 +139,22 @@ impl Selection {
         self.rows + 1
     }
 
-    /// The stones of the area in `picture` (`recognizeBoard`), row-major.
-    pub fn recognize(&self, picture: &Picture, settings: &CaptureSettings) -> Vec<u8> {
-        // The captured image starts half a square before the area and is one square larger.
-        let left = round(f64::from(self.x_min) - self.cell_width / 2.0);
-        let top = round(f64::from(self.y_min) - self.cell_height / 2.0);
-        let image_width = round(f64::from(self.width) + self.cell_width);
-        let image_height = round(f64::from(self.height) + self.cell_height);
-        let (gap_w, gap_h) = (self.cell_width as f32, self.cell_height as f32);
-        let sample_w = round_f(gap_w);
-        let sample_h = round_f(gap_h);
-        let (bw, bh) = (self.board_width(), self.board_height());
-        let mut stones = Vec::with_capacity((bw * bh) as usize);
-        for row in 0..bh {
-            for col in 0..bw {
-                let mut start_x = round_f(col as f32 * gap_w);
-                let mut start_y = round_f(row as f32 * gap_h);
-                if start_x + sample_w > image_width {
-                    start_x = image_width - sample_w;
-                }
-                if start_y + sample_h > image_height {
-                    start_y = image_height - sample_h;
-                }
-                let at = |x: i64, y: i64| picture.rgb(left + start_x + x, top + start_y + y);
-                stones.push(classify(at, sample_w, sample_h, settings));
-            }
+    /// The marked area as a grid: its intersections, from the origin's corner.
+    pub fn grid(&self) -> CalibrationGrid {
+        let lines = |n: i32| (n + 1).clamp(0, i32::from(u16::MAX)) as u16;
+        CalibrationGrid {
+            left: f64::from(self.x_min),
+            top: f64::from(self.y_min),
+            cell_width: self.cell_width,
+            cell_height: self.cell_height,
+            columns: lines(self.columns),
+            rows: lines(self.rows),
         }
-        stones
+    }
+
+    /// The stones of the area in `picture`, row-major.
+    pub fn recognize(&self, picture: &Picture, settings: &CaptureSettings) -> Vec<u8> {
+        recognize::recognize(picture, &self.grid(), settings)
     }
 
     pub fn preview(&self, picture: &Picture, settings: &CaptureSettings) -> CapturePreview {
@@ -197,61 +173,6 @@ impl Selection {
 
     /// The finished capture (`close`): its size, the corner from step 2 and the stones.
     pub fn problem(&self, direction: u8, picture: &Picture, settings: &CaptureSettings) -> CapturedProblem {
-        CapturedProblem {
-            direction,
-            width: self.board_width().clamp(0, i32::from(u16::MAX)) as u16,
-            height: self.board_height().clamp(0, i32::from(u16::MAX)) as u16,
-            stones: self.recognize(picture, settings),
-        }
-    }
-}
-
-/// `getColorPercent` + the decision of `recognizeBoard` for one box.
-fn classify(at: impl Fn(i64, i64) -> (i32, i32, i32), w: i64, h: i64, s: &CaptureSettings) -> u8 {
-    let total = w * h;
-    if total <= 0 {
-        return 0;
-    }
-    let white_min = 255 - s.white_offset;
-    let (mut black, mut white, mut pure, mut almost) = (0i64, 0i64, 0i64, 0i64);
-    for y in 0..h {
-        for x in 0..w {
-            let (r, g, b) = at(x, y);
-            if (r - g).abs() >= s.gray_offset || (g - b).abs() >= s.gray_offset || (b - r).abs() >= s.gray_offset {
-                continue;
-            }
-            if r <= s.black_offset && g <= s.black_offset && b <= s.black_offset {
-                black += 1;
-            }
-            if r >= white_min && g >= white_min && b >= white_min {
-                white += 1;
-            }
-            if r >= 225 && g >= 225 && b >= 225 {
-                pure += 1;
-            }
-            if r >= 190 && g >= 190 && b >= 190 {
-                almost += 1;
-            }
-        }
-    }
-    let percent = |n: i64| (100 * n / total) as i32;
-    if percent(black) >= s.black_percent {
-        return 1;
-    }
-    if percent(white) < s.white_percent {
-        return 0;
-    }
-    // A stone leaves board colour around its edge: the row a quarter down is not white all
-    // through its first third.
-    let row = round(h as f64 / 4.0);
-    let limit = round(w as f64 * 2.0 / 6.0);
-    let edged = (0..limit).any(|x| {
-        let (r, g, b) = at(x, row);
-        r < 225 || g < 225 || b < 225
-    });
-    if edged || percent(almost) - percent(pure) >= 10 {
-        2
-    } else {
-        0
+        self.grid().problem(direction, picture, settings)
     }
 }

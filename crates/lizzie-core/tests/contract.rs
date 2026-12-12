@@ -181,6 +181,8 @@ fn generate() -> String {
         TsumegoPreviewView, TsumegoAppliedFrameView, TsumegoSessionView, TsumegoProblemTag,
         TsumegoStudyRegion, TsumegoBalanceUnavailable, TsumegoStudyView,
         lizzie_core::tsumego::capture::CapturedProblem, lizzie_core::tsumego::capture::CapturePreview,
+        lizzie_core::tsumego::recognize::CalibrationGrid, lizzie_core::tsumego::recognize::DetectedGrid,
+        lizzie_core::tsumego::image::ImageRejection, lizzie_core::tsumego::image::PictureLoad,
         lizzie_core::engine::ssh::SshSettings, lizzie_core::engine::ssh::RemoteFailure,
         lizzie_core::engine::cloud::CloudStartFailure, lizzie_core::engine::diagnosis::StartupDiagnosis,
         SshCredentialCommand, SshPasswordState,
@@ -206,6 +208,7 @@ fn generate() -> String {
     out.push_str(&rule_constants());
     out.push_str(&availability_constants());
     out.push_str(&zhizi_weight_constants());
+    out.push_str(&capture_constants());
     out.truncate(out.trim_end().len());
     out.push('\n');
     out
@@ -232,6 +235,22 @@ fn availability_constants() -> String {
     format!(
         "\n/** 功能可用性表: each feature's function ids and the 棋类 it is unavailable on, with the reason (a product message key). */\n\
          export const FEATURE_AVAILABILITY: ReadonlyArray<{{ readonly feature: string; readonly functions: ReadonlyArray<string>; readonly unavailable: Readonly<Partial<Record<GameType, string>>> }}> = {};\n",
+        serde_json::to_string(&rows).unwrap(),
+    )
+}
+
+/// 抓取死活题 参数设置's ranges and defaults (`CaptureSettings::RANGES`, `Default`): the dialog, its
+/// 恢复默认 and the calibration's 灵敏度 read them from here; the UI keeps no copy of its own.
+fn capture_constants() -> String {
+    use lizzie_core::settings::CaptureSettings;
+    let defaults = serde_json::to_value(CaptureSettings::default()).unwrap();
+    let rows: Vec<serde_json::Value> = CaptureSettings::RANGES
+        .iter()
+        .map(|&(field, min, max)| serde_json::json!({ "field": field, "min": min, "max": max, "default": defaults[field] }))
+        .collect();
+    format!(
+        "\n/** 抓取死活题 参数设置: each recognition setting's range (inclusive) and default. */\n\
+         export const CAPTURE_SETTING_RANGES: ReadonlyArray<{{ readonly field: keyof CaptureSettings; readonly min: number; readonly max: number; readonly default: number }}> = {};\n",
         serde_json::to_string(&rows).unwrap(),
     )
 }

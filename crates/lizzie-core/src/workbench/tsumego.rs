@@ -573,7 +573,12 @@ impl Workbench {
         match op {
             TsumegoCommand::Enter => self.tsumego_enter(),
             TsumegoCommand::EnterLocalStudy => self.tsumego_enter_local_study(),
-            TsumegoCommand::EnterCaptured { problem } => self.tsumego_enter_captured(problem),
+            TsumegoCommand::CheckImport => Ok(match self.tsumego_session.as_ref() {
+                Some(session) if session.problem.dirty => session.discard_question(),
+                Some(_) => CommandResult::Done,
+                None => self.tsumego_entry_refusal().unwrap_or(CommandResult::Done),
+            }),
+            TsumegoCommand::EnterCaptured { problem, discard } => self.tsumego_enter_captured(problem, discard),
             TsumegoCommand::ToggleProblemStone { point, color } => self.tsumego_toggle_stone(point, color),
             TsumegoCommand::SetProblemStone { point, stone } => self.tsumego_set_stone(point, stone),
             TsumegoCommand::ClearProblem => self.tsumego_clear_problem(),
@@ -782,12 +787,7 @@ impl Workbench {
         })
     }
 
-    fn tsumego_enter_captured(&mut self, captured: CapturedProblem) -> Result<CommandResult, ApiError> {
-        if !self.tsumego_active() {
-            if let Some(refusal) = self.tsumego_entry_refusal() {
-                return Ok(refusal);
-            }
-        }
+    fn tsumego_enter_captured(&mut self, captured: CapturedProblem, discard: Option<TsumegoProblemTag>) -> Result<CommandResult, ApiError> {
         let (bw, bh) = (captured.width, captured.height);
         if !(1..=4).contains(&captured.direction)
             || bw == 0
@@ -795,6 +795,19 @@ impl Workbench {
             || captured.stones.len() != usize::from(bw) * usize::from(bh)
         {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "captured problem"));
+        }
+        match self.tsumego_session.as_ref() {
+            // Unsaved 原题面 goes only on an answer about it as it is now: an answer given before
+            // it was edited again asks once more.
+            Some(session) if session.problem.dirty && discard != Some(session.problem_tag()) => {
+                return Ok(session.discard_question());
+            }
+            Some(_) => {}
+            None => {
+                if let Some(refusal) = self.tsumego_entry_refusal() {
+                    return Ok(refusal);
+                }
+            }
         }
 
         let current_size = self
@@ -1407,8 +1420,15 @@ impl Workbench {
         Ok(CommandResult::Done)
     }
 
-    /// 抓取死活题 参数设置 确定: Java keeps whatever integers were typed.
+    /// 抓取死活题 参数设置 确定 and the calibration's 识别灵敏度: each value within its range
+    /// ([`CaptureSettings::out_of_range`]); Java kept whatever integers were typed.
     pub fn set_capture_settings(&mut self, settings: CaptureSettings) -> Result<bool, ApiError> {
+        if let Some(bad) = settings.out_of_range() {
+            return Err(ApiError::new(
+                ErrorKind::InvalidArgument,
+                format!("{} must be {} to {}", bad.setting, bad.min, bad.max),
+            ));
+        }
         if self.config.tsumego.capture == settings {
             return Ok(false);
         }

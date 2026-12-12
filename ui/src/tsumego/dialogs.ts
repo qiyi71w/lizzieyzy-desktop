@@ -4,14 +4,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { run, shownRecord, state } from "../app";
 import { errorText } from "../errorText";
-import type { CaptureSettings } from "../contract/generated";
 import { closeBox, formPanel, message } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
 import { button, footer, primaryButton, row } from "../engine/controls";
 import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
-import { confirmDiscardProblem } from "./confirm";
+import type { TsumegoProblemTag } from "../contract/generated";
+import { checkReplace } from "./pictures";
+import { CAPTURE_DEFAULTS, CAPTURE_FIELDS, checkCaptureSettings, type CaptureField } from "./calibration/source";
+import "./calibration/text";
 import "./tsumego.css";
 
 // The macOS hint names the path in each language's own System Settings (macOS 15 and later).
@@ -155,35 +157,48 @@ export function openCaptureFrame(): void {
 /** A Java label as a row name: without its trailing colon. */
 const named = (text: string) => text.replace(/\s*[:：]\s*$/, "");
 
-/** 参数设置 over the instructions window: five IntDocument fields as one group of rows; 确定 saves
- *  them all only when each parses (else Menu.inputIntegerHint) and closes either way. */
+/** 参数设置 over the instructions window: five IntDocument fields and 灵敏度 as one group of rows.
+ *  确定 saves them all and closes when each is a whole number in its range; else it names the first
+ *  that is not with its range and leaves the window open on that field. 恢复默认 puts the defaults
+ *  in the fields, saved by 确定 like a typed value. */
 async function openCaptureSettings(): Promise<void> {
   const saved = state.view?.settings.tsumego.capture;
   if (!saved) return;
   const body = el("div", "capture-settings");
-  const fields = {
-    blackOffset: intField(saved.blackOffset, "capture.blackOffset"),
-    whiteOffset: intField(saved.whiteOffset, "capture.whiteOffset"),
-    blackPercent: intField(saved.blackPercent, "capture.blackPercent"),
-    whitePercent: intField(saved.whitePercent, "capture.whitePercent"),
-    grayOffset: intField(saved.grayOffset, "capture.grayOffset"),
+  const names: Record<CaptureField, string> = {
+    blackOffset: named(t("CaptureTsumeGoSettings.lblBlackOffset")),
+    whiteOffset: named(t("CaptureTsumeGoSettings.lblWhiteOffset")),
+    blackPercent: named(t("CaptureTsumeGoSettings.lblBlackPercent")),
+    whitePercent: named(t("CaptureTsumeGoSettings.lblWhitePercent")),
+    grayOffset: named(t("CaptureTsumeGoSettings.lblGrayOffset")),
+    sensitivity: product("calibSensitivity"),
   };
-  row(body, named(t("CaptureTsumeGoSettings.lblBlackOffset")), "", fields.blackOffset);
-  row(body, named(t("CaptureTsumeGoSettings.lblWhiteOffset")), "", fields.whiteOffset);
-  row(body, named(t("CaptureTsumeGoSettings.lblBlackPercent")), "", fields.blackPercent);
-  row(body, named(t("CaptureTsumeGoSettings.lblWhitePercent")), "", fields.whitePercent);
-  row(body, named(t("CaptureTsumeGoSettings.lblGrayOffset")), "", fields.grayOffset);
+  const fields = {} as Record<CaptureField, HTMLInputElement>;
+  for (const { field } of CAPTURE_FIELDS) {
+    fields[field] = intField(saved[field], `capture.${field}`);
+    row(body, names[field], field === "sensitivity" ? product("calibSensitivityTip") : "", fields[field]);
+  }
   const dialog = formPanel(t("CaptureTsumeGoSettings.title"), body);
   const confirm = primaryButton(t("CaptureTsumeGoSettings.btnConfirm"), async () => {
-    const values = Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, parseJavaInt(f.value)]));
-    if (Object.values(values).some((v) => v === null)) await message(t("Message.title"), t("Menu.inputIntegerHint"));
-    else void run({ type: "SetCaptureSettings", settings: values as CaptureSettings });
+    const typed = Object.fromEntries(CAPTURE_FIELDS.map(({ field }) => [field, fields[field].value])) as Record<CaptureField, string>;
+    const checked = checkCaptureSettings(typed, parseJavaInt);
+    if (!checked.ok) {
+      await message(t("Message.title"), product("captureRange", names[checked.field], checked.min, checked.max), "warning");
+      fields[checked.field].focus();
+      fields[checked.field].select();
+      return;
+    }
+    void run({ type: "SetCaptureSettings", settings: checked.settings });
     await dialog.close();
   });
   confirm.dataset.key = "capture.settingsConfirm";
   const cancel = button(t("CaptureTsumeGoSettings.btnCancel"), () => void dialog.close());
   cancel.dataset.key = "capture.settingsCancel";
-  footer(body, { primary: confirm, cancel });
+  const restore = button(product("captureRestoreDefaults"), () => {
+    for (const { field } of CAPTURE_FIELDS) fields[field].value = String(CAPTURE_DEFAULTS[field]);
+  });
+  restore.dataset.key = "capture.settingsDefaults";
+  footer(body, { start: [restore], primary: confirm, cancel });
   await dialog.closed;
 }
 
@@ -192,13 +207,21 @@ let macHintShown = false;
 /** The record shown when the capture running now, or the last one, was started: the one whose
  *  死活分析 receives its captured problem. */
 export let captureRecord: number | null = null;
+/** The unsaved 原题面 agreed to be replaced when that capture started. */
+export let captureDiscard: TsumegoProblemTag | null = null;
 
 /** LizzieFrame.startCaptureTsumeGo: the instructions window hides and the full-screen overlay opens
  *  over a picture of the screen (Rust minimizes the main window first and restores it after). The
  *  captured problem replaces a running session's 原题面, so unsaved 原题面 is asked about first. */
 export async function startCapture(): Promise<void> {
-  if (state.view?.tsumego?.problem_dirty && !(await confirmDiscardProblem("capture"))) return;
+  let discard: TsumegoProblemTag | null = null;
+  if (state.view?.tsumego?.problem_dirty) {
+    const go = await checkReplace(shownRecord(), "capture");
+    if (!go) return;
+    discard = go.discard;
+  }
   captureRecord = shownRecord();
+  captureDiscard = discard;
   closeCaptureFrame();
   if (document.documentElement.dataset.os === "mac" && !macHintShown) {
     macHintShown = true;

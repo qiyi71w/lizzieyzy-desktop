@@ -90,6 +90,7 @@ import { handleMatchKey } from "./match/commands";
 import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
 import { bindTsumegoBar, tsumegoBarReport, tsumegoPreviewShown } from "./tsumego/bar";
+import { calibrationReport } from "./tsumego/calibration/view";
 import { frameGhost } from "./tsumego/model";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
@@ -2116,6 +2117,9 @@ function uiReport() {
     coach: coachReport(),
     /** 死活分析's bar: its box, notes and controls (tab order, cut labels), or null when hidden. */
     tsumego: tsumegoBarReport(),
+    /** A problem picture's calibration layer: its step, grid, stones read, magnifier, guide and
+     *  controls, and where the picture lies on the screen; null when none is open. */
+    calibration: calibrationReport(),
     /** AI 解说 (T26): whether its window is open and what it shows, settings dialog included. */
     commentary: commentaryReport(),
     /** 跑谱贡献 (T36): the KataGo分布式训练 window as drawn, or null when it is closed. */

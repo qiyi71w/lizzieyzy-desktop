@@ -56,9 +56,16 @@ pub enum TsumegoCommand {
     Enter,
     /// Enters 局部研究 on the current position (the 局部研究 menu item and function search).
     EnterLocalStudy,
+    /// Whether a captured or imported problem could enter now, asked before a picture is
+    /// calibrated: outside a session `Done` when [`Self::EnterCaptured`] would enter, else the
+    /// refusal it would give (a game, engine match, AI 陪练, 整盘精析 or Gomoku record); inside one
+    /// `Done`, or `TsumegoNeedsDiscardConfirmation` naming 原题面 when it has unsaved edits.
+    CheckImport,
     /// Enters (or replaces the pure 原题面 inside) 死活分析 编题态 with a captured problem,
-    /// preserving any outer pre-session snapshot and marking 原题面 dirty.
-    EnterCaptured { problem: CapturedProblem },
+    /// preserving any outer pre-session snapshot and marking 原题面 dirty. Unsaved 原题面 is
+    /// replaced only when `discard` names it as it is now; otherwise nothing changes and the
+    /// answer is `TsumegoNeedsDiscardConfirmation` naming it.
+    EnterCaptured { problem: CapturedProblem, discard: Option<TsumegoProblemTag> },
     /// 编题态 stone toggle: empty → place `color`; same `color` → remove; opposite colour → overwrite.
     ToggleProblemStone { point: Point, color: Stone },
     /// 编题态 explicit stone write (`Some` places/overwrites, `None` erases).

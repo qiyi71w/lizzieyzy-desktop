@@ -5,10 +5,10 @@
 // the locked 平衡贴目, the notes, then 返回原谱 / 保留到主棋盘 and 另存为 SGF / 仅导出原题面. 参数
 // opens a second line with the mode's controls: in 死活围墙 its options (先手方, 进攻方, 添加劫材,
 // 墙面间距, 仅限框内搜索) and, in 编题态, 围墙预览 and the problem tools (清空题面, 位置, the shifts,
-// 屏幕抓取, where other problem sources join); in 局部研究 the regions, 手数深度, 贴目 with 平衡贴目,
-// 起点先手 and 隔离为纯净死活题. Every control is a native button or field in the Tab order; a click
-// leaves the keyboard where it was. Rust owns the session; this bar sends `Tsumego` commands and
-// shows `WorkbenchView.tsumego`.
+// and the problem sources 屏幕抓取, 打开图片 and 粘贴图片识图); in 局部研究 the regions, 手数深度,
+// 贴目 with 平衡贴目, 起点先手 and 隔离为纯净死活题. Every control is a native button or field in the
+// Tab order; a click leaves the keyboard where it was. Rust owns the session; this bar sends
+// `Tsumego` commands and shows `WorkbenchView.tsumego`.
 import { run, saveRecordAs, saveStamp, state } from "../app";
 import type { CommandResult, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoSessionView } from "../contract/generated";
 import { setStudyTool, studyToolLit } from "../analysis/region";
@@ -19,6 +19,7 @@ import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
 import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
+import { openProblemPicture, pasteProblemPicture } from "./pictures";
 import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge } from "./model";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
@@ -386,8 +387,11 @@ export function bindTsumegoBar(onLayout: () => void): void {
   ];
   const shift = capsule("tsumego.shift", "", ...shifts.map(([name, glyph, key, dx, dy]) =>
     iconSegment(`tsumego.shift.${name}`, glyph, product(key), () => void send({ op: "NudgeProblem", dx, dy }))));
-  // Where problems come from; later sources (pasted or opened pictures) join 屏幕抓取 here.
-  const sources = capsule("tsumego.sources", "", segment("tsumego.capture", t("TsumeGoFrame.btnCapture"), openCaptureFrame));
+  // Where problems come from: the screen, a picture file, the clipboard's picture.
+  const sources = capsule("tsumego.sources", "",
+    segment("tsumego.capture", t("TsumeGoFrame.btnCapture"), openCaptureFrame),
+    segment("tsumego.openPicture", t("Menu.openTsumegoImage"), () => void openProblemPicture()),
+    segment("tsumego.pastePicture", t("Menu.pasteTsumegoImage"), () => void pasteProblemPicture()));
   // 原题面's own side to play (what 先手方 继承 takes, and what 仅导出原题面 and 保留到主棋盘 keep).
   const problemSide = choices("tsumego.problemToPlay", product("tsumegoProblemToPlay"), [
     ["Black", t("TsumeGoFrame.rdoBlackToPlay")],

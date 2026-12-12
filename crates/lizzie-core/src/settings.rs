@@ -730,15 +730,17 @@ impl Default for TsumegoFrameSettings {
     }
 }
 
-/// 抓取死活题 参数设置: how screen pixels count as stones (`capture-black-offset` 120,
+/// 抓取死活题 参数设置: how picture pixels count as stones (`capture-black-offset` 120,
 /// `capture-black-percent` 25, `capture-white-offset` 120, `capture-white-percent` 15 and the gray
-/// offset Java keeps under `capture-gray-percent`, 80). Java takes any integers.
+/// offset Java keeps under `capture-gray-percent`, 80), and this product's 识别灵敏度 (50), how
+/// far from the board's own colour a stone must be. Java takes any integers; each value here has
+/// a range ([`CaptureSettings::out_of_range`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CaptureSettings {
     /// 黑最大偏色: each channel of a black pixel is at most this.
     pub black_offset: i32,
-    /// 黑最低占比: percent of black pixels that makes a black stone.
+    /// 黑最低占比: percent of black pixels around a point that makes a black stone.
     pub black_percent: i32,
     /// 白最大偏色: each channel of a white pixel is at least 255 minus this.
     pub white_offset: i32,
@@ -746,6 +748,8 @@ pub struct CaptureSettings {
     pub white_percent: i32,
     /// 最大灰度偏色: channels of a counted pixel differ by less than this.
     pub gray_offset: i32,
+    /// 识别灵敏度: 0 (a stone must differ strongly from the board) to 100 (slightly).
+    pub sensitivity: i32,
 }
 
 impl Default for CaptureSettings {
@@ -756,7 +760,59 @@ impl Default for CaptureSettings {
             white_offset: 120,
             white_percent: 15,
             gray_offset: 80,
+            sensitivity: 50,
         }
+    }
+}
+
+/// A [`CaptureSettings`] value outside its range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptureSettingOutOfRange {
+    /// The setting's camelCase name, as the settings file and the UI name it.
+    pub setting: &'static str,
+    pub min: i32,
+    pub max: i32,
+}
+
+impl CaptureSettings {
+    /// Each setting with its range, as 参数设置's Java labels give them: offsets are channel
+    /// values, percentages and sensitivity percents (a percentage of 0 would read every point as
+    /// that colour).
+    pub const RANGES: [(&'static str, i32, i32); 6] = [
+        ("blackOffset", 0, 255),
+        ("blackPercent", 1, 100),
+        ("whiteOffset", 0, 255),
+        ("whitePercent", 1, 100),
+        ("grayOffset", 0, 255),
+        ("sensitivity", 0, 100),
+    ];
+
+    fn values(&self) -> [i32; 6] {
+        [
+            self.black_offset,
+            self.black_percent,
+            self.white_offset,
+            self.white_percent,
+            self.gray_offset,
+            self.sensitivity,
+        ]
+    }
+
+    /// The first value outside its range, if any.
+    pub fn out_of_range(&self) -> Option<CaptureSettingOutOfRange> {
+        Self::RANGES
+            .iter()
+            .zip(self.values())
+            .find(|((_, min, max), v)| !(*min..=*max).contains(v))
+            .map(|(&(setting, min, max), _)| CaptureSettingOutOfRange { setting, min, max })
+    }
+
+    /// Each value moved into its range: what recognition reads, whatever a settings file or a
+    /// Java configuration kept from before the ranges.
+    pub fn clamped(&self) -> Self {
+        let [black_offset, black_percent, white_offset, white_percent, gray_offset, sensitivity] =
+            std::array::from_fn(|i| self.values()[i].clamp(Self::RANGES[i].1, Self::RANGES[i].2));
+        Self { black_offset, black_percent, white_offset, white_percent, gray_offset, sensitivity }
     }
 }
 

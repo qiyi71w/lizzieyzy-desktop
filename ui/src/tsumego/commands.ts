@@ -1,7 +1,9 @@
-// 死活分析's, 局部研究's and 抓取死活题's entries of the command catalog (Menu.java 分析 menu, the 死活
-// toolbar button and its 自定义工具栏 check item, FunctionCatalog game.tsumego / game.local-study /
-// menu.captureTsumeGo), their keys (Input.java VK_E / VK_T with Shift, and Enter to start the
-// analysis in 编题态), the capture overlay's results and the bar's view.
+// 死活分析's, 局部研究's, 抓取死活题's and the problem pictures' entries of the command catalog
+// (Menu.java 分析 menu, the 死活 toolbar button and its 自定义工具栏 check item, FunctionCatalog
+// game.tsumego / game.local-study / menu.captureTsumeGo, and this product's menu.openTsumegoImage /
+// menu.pasteTsumegoImage), their keys (Input.java VK_E / VK_T with Shift, Enter to start the
+// analysis in 编题态, and Ctrl+V / Cmd+V reading a picture there), the capture overlay's results and
+// the bar's view.
 import { listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
@@ -9,9 +11,11 @@ import type { CapturedProblem } from "../contract/generated";
 import { message } from "../dialogs";
 import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
+import { pastesPictures } from "./calibration/source";
 import { focusTsumegoBar, refreshTsumegoBar, startTsumegoAnalysis, switchTsumegoMode } from "./bar";
-import { captureRecord, openCaptureFrame, startCapture } from "./dialogs";
+import { captureDiscard, captureRecord, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
+import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
 
 /** 死活题: enters 死活分析 on the shown position (empty board or a local shape: 编题态 with the frame
  *  previewed; stones on all four edges: 局部研究, whose bar says how to mark a region). A board too
@@ -39,6 +43,8 @@ Object.assign(COMMANDS, {
   "game.tsumego": { run: () => void enterTsumego() },
   "game.local-study": { run: () => void enterLocalStudy() },
   "menu.captureTsumeGo": { run: openCaptureFrame },
+  "menu.openTsumegoImage": { run: () => void openProblemPicture() },
+  "menu.pasteTsumegoImage": { run: () => void pasteProblemPicture() },
   // 自定义工具栏 > 死活 (show-tsume-go-menu).
   "menu.showTsumeGoMenu": {
     run: () => void run({ type: "SetTsumegoButtonShown", shown: !(state.view?.settings.tsumego.showButton ?? true) }),
@@ -48,10 +54,15 @@ Object.assign(COMMANDS, {
 
 /** Shift+E enters 死活分析, Shift+T starts the capture; Ctrl and Alt with E / T belong to other
  *  features first (Input.java:330-337, 642-651). On a record whose 棋类 cannot use them they say
- *  why instead (功能可用性表). Enter in 编题态 starts the analysis. */
+ *  why instead (功能可用性表). Enter in 编题态 starts the analysis; Ctrl+V / Cmd+V in 死活围墙's
+ *  编题态 calibrates a picture on the clipboard and pastes anything else as a game record. */
 export function handleTsumegoKey(e: KeyboardEvent): boolean {
   if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && state.view?.tsumego?.phase === "Editing") {
     if (!e.repeat) void startTsumegoAnalysis();
+    return true;
+  }
+  if (e.key.toUpperCase() === "V" && (e.ctrlKey || e.metaKey) && !e.altKey && pastesPictures(state.view?.tsumego)) {
+    if (!e.repeat) void pasteInEditing();
     return true;
   }
   if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -70,7 +81,7 @@ registerViewHandler((view) => refreshTsumegoBar(view.tsumego));
 // With another record open by then the problem is dropped. A cancelled capture shows the
 // instructions again.
 void listen<CapturedProblem | null>("tsumego-capture-done", (e) => {
-  if (e.payload) void run({ type: "Tsumego", op: { op: "EnterCaptured", problem: e.payload } }, captureRecord);
+  if (e.payload) void enterProblem(e.payload, captureRecord, captureDiscard, "capture");
 });
 void listen("tsumego-capture-cancelled", () => openCaptureFrame());
 // A record file dropped on the window while 死活分析 runs opens like 打开棋谱 (Rust hands the drop

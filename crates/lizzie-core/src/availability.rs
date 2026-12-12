@@ -91,7 +91,13 @@ pub const TABLE: &[FeatureRow] = &[
     },
     FeatureRow {
         feature: Feature::Tsumego,
-        functions: &["game.tsumego", "game.local-study", "menu.captureTsumeGo"],
+        functions: &[
+            "game.tsumego",
+            "game.local-study",
+            "menu.captureTsumeGo",
+            "menu.pasteTsumegoImage",
+            "menu.openTsumegoImage",
+        ],
         unavailable: &[(GOMOKU, "gomokuUnavailableTsumego")],
     },
     FeatureRow {
@@ -287,6 +293,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             TsumegoCommand::Enter
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }
+            | TsumegoCommand::CheckImport
             | TsumegoCommand::ToggleProblemStone { .. }
             | TsumegoCommand::SetProblemStone { .. }
             | TsumegoCommand::ClearProblem

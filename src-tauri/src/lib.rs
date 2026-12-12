@@ -40,6 +40,7 @@ mod tencent_kifu;
 #[cfg(test)]
 mod test_https;
 mod tsumego_capture;
+mod tsumego_image;
 mod tuning;
 mod update;
 mod web_board;
@@ -2820,6 +2821,7 @@ fn start(
     let _ = cell.set(shared.clone());
     app.manage(shared.clone());
     app.manage(tsumego_capture::Capture::default());
+    app.manage(tsumego_image::ImportedPicture::default());
     app.manage(fox_kifu::Adapter::default());
     app.manage(tencent_kifu::Adapter::default());
     app.manage(ogs_kifu::Adapter::default());
@@ -2844,7 +2846,8 @@ fn start(
     let restored = placement.map(|p| restored_config(app, config, p));
     #[cfg(target_os = "windows")]
     let config = restored.as_ref().unwrap_or(config);
-    let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app);
+    // 粘贴图片识图 reads the clipboard's image through the page's clipboard API.
+    let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app).enable_clipboard_access();
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let main = main.decorations(false);
     let window = main.build()?;
@@ -3205,7 +3208,13 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         tsumego_capture::tsumego_capture_preview,
         tsumego_capture::tsumego_capture_spacing,
         tsumego_capture::tsumego_capture_finish,
-        tsumego_capture::tsumego_capture_cancel
+        tsumego_capture::tsumego_capture_cancel,
+        tsumego_image::tsumego_image_open,
+        tsumego_image::tsumego_image_paste,
+        tsumego_image::tsumego_image_picture,
+        tsumego_image::tsumego_image_preview,
+        tsumego_image::tsumego_image_problem,
+        tsumego_image::tsumego_image_close
     ]
 }
 
@@ -3289,6 +3298,12 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         tsumego_capture::tsumego_capture_spacing,
         tsumego_capture::tsumego_capture_finish,
         tsumego_capture::tsumego_capture_cancel,
+        tsumego_image::tsumego_image_open,
+        tsumego_image::tsumego_image_paste,
+        tsumego_image::tsumego_image_picture,
+        tsumego_image::tsumego_image_preview,
+        tsumego_image::tsumego_image_problem,
+        tsumego_image::tsumego_image_close,
         acceptance::acceptance_ui_report
     ]
 }
